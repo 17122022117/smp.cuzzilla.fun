@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CUZZILLA.FUN</title>
+<meta name="description" content="Some of them will return.">
+<meta name="theme-color" content="#050607">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cuzzilla.fun/">
+<meta property="og:title" content="CUZZILLA.FUN">
+<meta property="og:description" content="Some of them will return.">
+<meta property="og:image" content="https://cuzzilla.fun/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<!-- shared SVG paint for every chair -->
+<svg class="defs" width="0" height="0" aria-hidden="true">
+  <defs>
+    <linearGradient id="metalV" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#1b1f22"/><stop offset=".45" stop-color="#7d878c"/>
+      <stop offset=".6" stop-color="#3a4145"/><stop offset="1" stop-color="#15181a"/>
+    </linearGradient>
+    <linearGradient id="metal" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#5d666b"/><stop offset="1" stop-color="#16191b"/>
+    </linearGradient>
+    <linearGradient id="canvasG" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#1a201d"/><stop offset=".5" stop-color="#0e1210"/><stop offset="1" stop-color="#070908"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+<div class="vignette" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<a class="brand" href="/" aria-label="cuzzilla.fun">CUZZILLA<span>.FUN</span></a>
+
+<!-- 1. gate: a click is needed anyway so the browser allows sound -->
+<section id="gate" class="view">
+  <p class="mono kicker" id="gateKicker">// INCOMING TRANSMISSION</p>
+  <h1 class="wordmark">CUZZILLA<span>.FUN</span></h1>
+  <div class="countdown" data-countdown></div>
+  <button id="receive" class="btn" type="button">▶ RECEIVE TRANSMISSION</button>
+  <button id="quiet" class="link mono" type="button" hidden>enter quietly</button>
+  <p class="mono hint">headphones recommended</p>
+  <p class="mono status" id="status" hidden></p>
+</section>
+
+<!-- 2. stage: the announcement itself -->
+<section id="stage" class="view" hidden>
+  <div class="spot" aria-hidden="true"></div>
+  <div class="floor" aria-hidden="true"></div>
+  <div class="chair-wrap" id="chairWrap"></div>
+  <div class="cards" id="cards" aria-live="polite"></div>
+  <div class="act" id="act" hidden>
+    <div class="extras left" id="extrasL"></div>
+    <div class="screen" id="screen"></div>
+    <div class="extras right" id="extrasR"></div>
+  </div>
+  <div class="stage-ui">
+    <button id="next" class="link mono" type="button" hidden>next ›</button>
+    <button id="skip" class="link mono" type="button">skip ✕</button>
+  </div>
+</section>
+
+<!-- 3. hub: where people land after (and between) transmissions -->
+<section id="hub" class="view" hidden>
+  <div class="hero">
+    <div class="hero-chair" id="heroChair"></div>
+    <div class="hero-text">
+      <p class="mono kicker" id="txNo"></p>
+      <h2 class="hero-name" id="heroName"></h2>
+      <p class="hero-line" id="heroLine"></p>
+      <p class="mono aka-line" id="heroAka"></p>
+      <button id="replay" class="btn small" type="button">▶ REPLAY</button>
+    </div>
+  </div>
+  <div class="countdown big" data-countdown></div>
+  <div class="more" id="more">
+    <div class="ghosts" aria-hidden="true"></div>
+    <p class="more-line">MORE WILL RETURN.</p>
+    <p class="mono next" id="nextTx"></p>
+  </div>
+  <div class="archive" id="archiveWrap" hidden>
+    <p class="mono kicker">// ALREADY RETURNED</p>
+    <div class="archive-row" id="archive"></div>
+  </div>
+  <button id="newTx" class="btn new" type="button" hidden>● NEW TRANSMISSION ▶</button>
+</section>
+
+<!-- 4. after the countdown -->
+<section id="finale" class="view" hidden>
+  <p class="mono kicker">// TRANSMISSION ENDS</p>
+  <h1 class="wordmark">THE WAIT IS OVER.</h1>
+  <p class="mono hint">cuzzilla.fun</p>
+</section>
+
+<div id="eggs"></div>
+<div class="lightbox" id="lightbox" hidden><img alt=""></div>
+
+<footer class="foot mono">
+  <a href="https://github.com/17122022117/cuzzilla.fun" target="_blank" rel="noopener noreferrer">source</a>
+</footer>
+<noscript><p class="mono noscript">this transmission requires javascript.</p></noscript>
+</body>
+</html>

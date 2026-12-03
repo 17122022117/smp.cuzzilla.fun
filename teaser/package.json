@@ -1,0 +1,14 @@
+{
+  "name": "cuzzilla-teaser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/",
+    "preview": "node build.mjs && node test/serve.mjs",
+    "deploy": "node build.mjs && node --test test/ && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.164.0"
+  }
+}

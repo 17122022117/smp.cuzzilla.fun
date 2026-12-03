@@ -1,0 +1,17 @@
+# cuzzilla.fun teaser. Deploy: npm run deploy (builds from private/, runs tests, then wrangler deploy).
+name = "cuzzilla-teaser"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "cuzzilla.fun", custom_domain = true },
+  { pattern = "www.cuzzilla.fun", custom_domain = true },
+]
+
+[assets]
+directory = "./dist-assets"
+binding = "ASSETS"
+# Every request goes through the Worker first: media is gated by reveal time, and all responses get security headers.
+run_worker_first = true
