@@ -26,10 +26,9 @@ This file is public: no player names, inside jokes or dates here (those live in 
 - The client's only external link is the GitHub repo (exact URL, `noopener`), covered by client/test lockdown tests.
 - Server features must stay vanilla-feeling: polish (tab, chat, small stats), not gameplay changes.
 
-## Server polish backlog (to brainstorm with the owner)
-- Tab list (TAB plugin by NEZNAMY): branded header/footer, ping, online count, per-player playtime and death count.
-- Stats: deaths via the vanilla `deathCount` scoreboard objective (no plugin), or PlaceholderAPI + Statistic expansion for
-  formatted playtime (`%statistic_time_played%`).
-- Chat: custom format (name colours, optional nickname flair), branded join/leave lines, personalised messages.
-- MOTD + NanoLimbo waiting room text in the brand voice.
-- Every plugin: commands hidden via `ops.sh perms` (LuckPerms negations for `tab.*`, `placeholderapi.*`, …) + command audit.
+## Server polish (decided 2026-12-03, details in DECISIONS.md)
+- Tab list (TAB): wordmark header + brand line; rows `name ☠ deaths ⏱ playtime ping`; footer `DAY n / 14 · online · ping`.
+- Deaths under name tags; `/stats [player]` in chat.
+- Chat: `[SMP] ✦flair✦ name » msg`, with a hover card (flair, deaths, playtime, first-join day). Players pick flair with `/flair`.
+- Milestone broadcasts (deaths, playtime, season firsts, daily title at 21:00 +04): the lines are inside jokes, kept in gitignored `smp/private/`.
+- Every plugin: commands hidden via `ops.sh perms`, plus a command audit.

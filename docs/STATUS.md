@@ -126,7 +126,9 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 ## Phase 8: Branding (planned, see docs/BRANDING.md)
 - [ ] Login/auth page + error/kick pages in the smp.cuzzilla.fun look
 - [ ] Client: title/favicon/loading splash, SmpScreen branding, GitHub button (only allowed external link) + lockdown tests
-- [ ] Server polish brainstorm with owner → TAB plugin, chat format, playtime/death count, MOTD/limbo text
+- [x] Server polish brainstorm with owner (decisions: docs/DECISIONS.md § Server polish)
+- [ ] smp-polish plugin (`smp/polish/`): chat prefix+flair+hover, /flair, /stats, milestones, daily title, day counter, PAPI placeholders
+- [ ] TAB + PlaceholderAPI wired in compose + test stack, configs in `smp/config`, perms hidden, e2e tests in client/test
 - [ ] Launch switch: smp.cuzzilla.fun Worker → launch page pointing to play.smp.cuzzilla.fun:8443
 
 ## Blockers / notes

@@ -14,3 +14,8 @@ teaser/dist-assets/
 teaser/src/schedule.gen.js
 teaser/.wrangler/
 node_modules/
+
+# server inside jokes + season start (private until the season)
+smp/private/
+smp/polish/build/
+smp/polish/.gradle/

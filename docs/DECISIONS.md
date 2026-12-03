@@ -91,3 +91,23 @@
   persistent bind mount (world + plugins + configs survive updates); `smp/plugins/` holds custom jars; the version is
   `SMP_VERSION` because launch may happen on a newer release than 26.3.
 - Test stack: peaceful + fresh player state per run (a dead test player broke a screen-flow test).
+
+## Server polish (2026-12-03, session 3 brainstorm with the owner)
+- **Tab list = "cinematic"**: TAB (NEZNAMY, Modrinth, pinned) shows a wordmark header plus a brand line, each row shows
+  `name ☠ deaths ⏱ playtime ping`, and the footer reads `DAY n / 14 · online · your ping`. The day counts real days from the
+  season start, which lives in the private config.
+- **Stats**: deaths and playtime appear in the tab list, as deaths under name tags (TAB belowname), and through `/stats [player]`.
+  Source is the vanilla statistics (DEATHS, PLAY_ONE_MINUTE), so nothing new is tracked.
+- **Chat = branded prefix + flair + hover card**: `[SMP] ✦flair✦ name » msg`. Hovering the name shows the flair, deaths,
+  playtime and first-join day.
+- **Flair is player-chosen** with `/flair <text>` / `/flair clear`: length-limited, plain text only (no formatting codes),
+  rate-limited, with a private blocklist. Moderation is console-only (`smppolish flair clear <player>` over SSH).
+- **Inside jokes = milestone broadcasts only** (owner picked): death-count steps, playtime steps, season firsts (first
+  death, Nether, End, diamonds, dragon) and a daily title at 21:00 +04 (most deaths, most playtime that day).
+  The owner writes the lines; they live in the private config. No custom join/leave or death lines, no rotating MOTD.
+- **Implementation**: TAB for the tab list and belowname. Our own small Paper plugin **smp-polish** (`smp/polish/`, Java,
+  Gradle) does chat, /flair, /stats, milestones and the day counter, and exposes `%smppolish_*%` placeholders to TAB via
+  PlaceholderAPI. Rejected off-the-shelf chat plugins: each adds a dozen commands to hide, and none does the
+  milestones or flair rules we want. The public repo holds the code plus neutral default lines; real jokes and the season start
+  go in gitignored `smp/private/`.
+- Players get exactly two new commands, `/flair` and `/stats`. TAB's and PlaceholderAPI's commands are hidden via `ops.sh perms`.
