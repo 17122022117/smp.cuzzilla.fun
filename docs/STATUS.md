@@ -43,7 +43,9 @@ _Last updated: 2026-12-03 (server stack written)_
 
 ## Phase 4: Client
 - [ ] Build webcraft @ 50c8314 on this PC (JDK 17 + 25)
-- [ ] Disable the auto-updater
+- [x] Disable the update checker (gateway adds `&noupdate=1`)
+- [x] Source cloned at `~/webcraft-build` @ 50c8314
+- [ ] Owner: install JDKs/deps via pacman + official launcher, launch 26.3 once
 - [ ] Deploy `site/` to homelab `/var/www/mc/game/`
 
 ## Phase 5: nginx + TLS

@@ -34,7 +34,8 @@ def current_player(request: web.Request) -> Player | None:
 
 
 def game_url(cfg: Config) -> str:
-    return f"{cfg.game_path}?server={quote(cfg.ws_url, safe='')}"
+    # noupdate=1: stop webcraft's update check (GitHub fetch + "new version" popup); we pin the build.
+    return f"{cfg.game_path}?server={quote(cfg.ws_url, safe='')}&noupdate=1"
 
 
 def _cookie_kwargs(cfg: Config) -> dict:

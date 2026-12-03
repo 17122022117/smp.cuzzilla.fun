@@ -32,7 +32,7 @@ browser ─(mc.<domain> → CF 302 once)→ https://play.<domain>:8443  (host ng
 ```
 - Client: https://github.com/chiikabu/webcraft, **pinned at `50c8314331a05b6f7ce1e79a11aff38137f4b0ec`**
   (v26.3.1, 2026-11-30). It is a young, single-author project, so do not bump it casually. It ships an
-  auto-updater (`minecraft-web-updater.js`), which must be disabled or neutered in our build so it stays pinned.
+  update checker (`minecraft-web-updater.js`). It only shows a "new version" popup and never replaces files; the gateway's redirect adds `&noupdate=1` to disable it.
 - The client auto-joins via `/game/?server=wss://play.<domain>:8443/connect` (quick-play).
   `wss://` with a port has been verified to work (see DECISIONS.md). Avoid `/socket/` in the WS path,
   because the client treats that as a vex relay.
@@ -73,6 +73,13 @@ ops.sh               backup / wipe / admin helpers
 - itzg syncs ./smp/config → /data only when the source is newer, so after Paper rewrites its configs, edit data/smp/ directly.
 - The webcraft engine is ~250 MB raw (classes263.wasm 140 MB + server worker 109 MB); serve precompressed .gz/.br.
 - Limbo has no auto-return; players refresh the page. Possible improvement: a Velocity reconnect plugin.
+
+## Client build
+- Source checkout: `~/webcraft-build` (pinned commit, outside this repo).
+- Needs: JDK 17 + 25 (pacman `jdk17-openjdk jdk25-openjdk`), python-pillow, python-brotli, binaryen (wasm-opt),
+  official launcher with 26.3 launched once (`~/.minecraft/versions/26.3/26.3.jar`).
+- Build: `python build.py all --jdk17 /usr/lib/jvm/java-17-openjdk --jdk25 /usr/lib/jvm/java-25-openjdk --no-relays`
+  → staged site → `./ops.sh push-client <site> <user@homelab>`.
 
 ## Homelab
 - SSH: _TBD (owner will provide)_
