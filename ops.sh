@@ -6,9 +6,13 @@ cd "$(dirname "$0")"
 die() { echo "error: $*" >&2; exit 1; }
 rcon() { docker compose exec -T smp rcon-cli "$@"; }
 rand() { python3 -c 'import secrets;print(secrets.token_urlsafe(48))'; }
+# where the world + backups live (.env: SMP_DATA_DIR / SMP_BACKUP_DIR; default inside the repo)
+envval() { [[ -f .env ]] && sed -n "s/^$1=//p" .env | tail -1; }
+paths() { DATA="$(envval SMP_DATA_DIR)"; DATA="${DATA:-./data}"; BACKUPS="$(envval SMP_BACKUP_DIR)"; BACKUPS="${BACKUPS:-./backups}"; }
+paths
 
 cmd_init() {
-  mkdir -p secrets data/smp data/velocity backups
+  mkdir -p secrets
   if [[ ! -s secrets/forwarding.secret ]]; then
     umask 077; rand | tr -d '\n' > secrets/forwarding.secret
     echo "created secrets/forwarding.secret"
@@ -21,6 +25,8 @@ cmd_init() {
     chmod 600 .env
     echo "created .env: fill in PUBLIC_URL and the DISCORD_* / GUILD_ID values"
   fi
+  paths
+  mkdir -p "$DATA/smp" "$DATA/velocity" "$BACKUPS"
 }
 
 # Hide non-vanilla commands from regular players (Paper sends only permitted commands to the client).
@@ -74,7 +80,7 @@ cmd_pregen() {
 
 cmd_players() { docker compose exec gateway python -m smpgate.cli "$@"; }
 
-cmd_backup() { docker compose exec backup backup now; ls -lh backups | tail -5; }
+cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
 cmd_logs() { docker compose logs -f --tail=100 "${@:-gateway velocity smp limbo}"; }
 
@@ -84,7 +90,7 @@ cmd_wipe() {
   read -rp "Delete the world and all player data (backups are kept)? Type 'wipe': " ok
   [[ "$ok" == "wipe" ]] || die "aborted"
   docker compose stop smp
-  rm -rf data/smp/world data/smp/world_nether data/smp/world_the_end data/smp/dimensions
+  rm -rf "$DATA/smp/world" "$DATA/smp/world_nether" "$DATA/smp/world_the_end" "$DATA/smp/dimensions"
   echo "world deleted; 'docker compose up -d' creates a fresh one"
 }
 

@@ -34,7 +34,7 @@ services:
       HEALTH_USE_PROXY: "true"          # haproxy-protocol is on
     secrets: [forwarding]
     volumes:
-      - ./data/velocity:/server
+      - ${SMP_DATA_DIR:-./data}/velocity:/server
       - ./velocity:/config:ro           # velocity.toml synced into /server
     depends_on:
       - smp
@@ -74,9 +74,9 @@ services:
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
     secrets: [forwarding]
     volumes:
-      # ./data/smp is the persistent server dir: world, plugins/ (+ their data), configs, stats.
+      # $SMP_DATA_DIR/smp (default: data/smp in the repo) is the persistent server dir: world, plugins/ (+ their data), configs, stats.
       # It survives image updates, version bumps and plugin changes. Back it up before either.
-      - ./data/smp:/data
+      - ${SMP_DATA_DIR:-./data}/smp:/data
       - ./smp/config:/config:ro         # synced into /data (paper-global.yml etc.)
       - ./smp/plugins:/plugins:ro       # custom/pinned plugin jars + TAB/ configs, synced into /data/plugins
       - ./smp/private:/private:ro       # gitignored: polish.yml (season start, inside-joke lines, flair blocklist)
@@ -98,8 +98,8 @@ services:
       PRUNE_BACKUPS_DAYS: "5"
       INITIAL_DELAY: 10m
     volumes:
-      - ./data/smp:/data:ro
-      - ./backups:/backups
+      - ${SMP_DATA_DIR:-./data}/smp:/data:ro
+      - ${SMP_BACKUP_DIR:-./backups}:/backups
     depends_on:
       - smp
 

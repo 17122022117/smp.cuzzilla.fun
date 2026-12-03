@@ -10,6 +10,8 @@ Order matters: bring each layer up and test it before adding the next, so a fail
 `ssh -t hosani@<homelab> 'sudo bash ~/smp/deploy/homelab-root.sh'` does steps 1 and 3 below plus the docker group,
 the compose plugin, `/var/www/mc/game`, ufw 8443 and a narrow sudoers rule (nginx -t / reload). Repo lives in `~/smp`
 (`/home` has the space; `/` is small).
+World + backups live on the separate SSD: `.env` `SMP_DATA_DIR=/mnt/smp.cuzzilla.fun/data`,
+`SMP_BACKUP_DIR=/mnt/smp.cuzzilla.fun/backups` (the root script creates `/mnt/smp.cuzzilla.fun` owned by hosani).
 
 ## 1. TLS cert (DNS-01, no inbound ports needed)
 ```sh
