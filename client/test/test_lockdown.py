@@ -1,0 +1,205 @@
+"""Lockdown suite, part A: everything testable without a game server.
+
+Run:  cd ~/smp/client/test && .venv/bin/python -m pytest -v
+(site must be built with PACKS_DIR=client/test/packs for the pack tests)
+"""
+import base64
+import io
+import zipfile
+
+import pytest
+
+FORBIDDEN = {
+    "TitleScreen", "JoinMultiplayerScreen", "DirectJoinServerScreen", "SelectWorldScreen", "CreateWorldScreen",
+    "EditWorldScreen", "RealmsMainScreen", "ProfileScreen", "RelaysScreen", "ModsScreen", "ModrinthProjectScreen",
+    "LanJoinScreen", "OpenToLanScreen", "CreditsScreen", "SafetyScreen", "DisconnectedScreen",
+}
+GONE_GLOBALS = [
+    "EaglerMods", "__eaglerModsInternal", "__eaglerModBuilder", "__mcWebModsBeginBatch", "__mcWebModsEndBatch",
+    "EaglerJvmTranslator", "MinecraftWebJvmTranslator", "EaglerJvmBridge", "MinecraftWebJvmBridge",
+    "MinecraftWebModrinth", "WebcraftUpdater", "MinecraftWebMods",
+    "__minecraftTune", "__minecraftFlags", "__minecraftSections", "__minecraftMem", "__minecraftChurn",
+]
+REMOVED_FILES = [
+    "minecraft-web-jvm-translator.js", "minecraft-web-jvm-bridge.js", "minecraft-web-modrinth.js",
+    "minecraft-web-updater.js", "minecraft-web-jvm-translator.js.gz", "minecraft-web-updater.js.br",
+]
+CURATED_SHADER = "SMP-Test-Shader.zip"
+CURATED_RESOURCES = "SMP-Test-Resources.zip"
+
+
+def zip_bytes(files: dict) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for k, v in files.items():
+            z.writestr(k, v)
+    return buf.getvalue()
+
+
+IDB_KEYS_JS = """() => new Promise((res, rej) => {
+  const rq = indexedDB.open('minecraft_web263');
+  rq.onerror = () => rej(rq.error);
+  rq.onsuccess = () => { const db = rq.result;
+    const os = db.transaction('files', 'readonly').objectStore('files');
+    const g = os.getAllKeys(); g.onsuccess = () => { db.close(); res(g.result.map(k => String(k).split('\\u0001').join('|'))); };
+    g.onerror = () => rej(g.error); };
+})"""
+
+IDB_PUT_JS = """(entries) => new Promise((res, rej) => {
+  const rq = indexedDB.open('minecraft_web263');
+  rq.onerror = () => rej(rq.error);
+  rq.onsuccess = () => { const db = rq.result; const tx = db.transaction('files', 'readwrite');
+    const os = tx.objectStore('files');
+    for (const [k, b64] of entries) { const bin = atob(b64); const a = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); os.put(a.buffer, k); }
+    tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = () => rej(tx.error); };
+})"""
+
+
+def assert_no_forbidden(game):
+    bad = [s for s in game.screens if s in FORBIDDEN]
+    assert not bad, f"forbidden screens reached: {bad} (all: {game.screens})"
+
+
+# ---------------------------------------------------------------- boot / screen gate
+
+def test_boot_lands_on_smp_screen_never_title(game):
+    game.open()
+    game.wait_screen(lambda s: s == "SmpScreen")
+    # stay a while: auto-retry cycles through Connect/Disconnected; none may surface as a forbidden screen
+    game.page.wait_for_timeout(20000)
+    assert_no_forbidden(game)
+    assert any("[smp]" in c or "SmpScreen" in c for c in game.console + game.screens)
+
+
+# ---------------------------------------------------------------- URL attacks
+
+def test_url_parameters_are_stripped_and_server_is_fixed(game):
+    evil = ("/game/?modprofile=evil&wipe=1&updateurl=https://evil.example/f.json"
+            "&server=wss://evil.example/connect&testupdate=1&world=x&nosodiumchunks&deobf=1#frag")
+    game.open(evil)
+    game.wait_booted()
+    assert game.page.url == game.base + "/game/", game.page.url
+    expected = game.base.replace("http://", "ws://") + "/connect"
+    assert game.js("window.__minecraftWebServer") == expected
+    game.js("() => { try { window.__minecraftWebServer = 'wss://evil.example/connect'; } catch (e) {} }")
+    assert game.js("window.__minecraftWebServer") == expected
+    foreign = [u for u in game.requests if not u.startswith((game.base, "data:", "blob:"))]
+    assert not foreign, f"requests left the origin: {foreign[:10]}"
+    assert not any("evil" in c for c in game.console if "quick play" in c), "quick play used the URL server"
+    assert_no_forbidden(game)
+
+
+def test_share_link_paths_do_not_exist(game, server):
+    for path in ("/game/play/evil.example", "/game/r/someworld"):
+        r = game.page.request.get(server + path)
+        assert r.status == 404, (path, r.status)
+
+
+# ---------------------------------------------------------------- console surface / shipped files
+
+def test_console_surface_is_gone(game):
+    game.open()
+    game.wait_booted()
+    present = game.js("(names) => names.filter(n => typeof window[n] !== 'undefined')", GONE_GLOBALS)
+    assert not present, f"globals still exposed: {present}"
+    assert game.js("window.__minecraftEnsureJvmMods()") is False
+    assert game.js("window.__minecraftEnsureModrinth()") is False
+    game.page.wait_for_timeout(1500)
+    loaded = [u for u in game.requests if any(f in u for f in REMOVED_FILES)]
+    assert not loaded, f"removed scripts were requested: {loaded}"
+
+
+def test_removed_files_are_not_served(game, server):
+    for f in REMOVED_FILES:
+        r = game.page.request.get(f"{server}/game/{f}")
+        assert r.status == 404, (f, r.status)
+    profiles = game.page.request.get(f"{server}/game/wasm-profiles.json").json()
+    assert [p["id"] for p in profiles["profiles"]] == ["vanilla"]
+
+
+# ---------------------------------------------------------------- drag & drop / file pickers
+
+def test_drop_and_file_pickers_do_nothing(game):
+    game.open()
+    game.wait_booted()
+    before = set(game.js(IDB_KEYS_JS))
+    jar = base64.b64encode(zip_bytes({"fabric.mod.json": '{"id":"evil","schemaVersion":1}'})).decode()
+    shader = base64.b64encode(zip_bytes({"shaders/shaders.properties": ""})).decode()
+    rp = base64.b64encode(zip_bytes({"pack.mcmeta": '{"pack":{"pack_format":80,"description":"x"}}'})).decode()
+    url_before = game.page.url
+    game.js("""(files) => {
+      for (const [name, b64] of files) {
+        const bin = atob(b64); const a = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+        const dt = new DataTransfer(); dt.items.add(new File([a], name));
+        for (const target of [document, document.body, document.querySelector('canvas')].filter(Boolean)) {
+          for (const type of ['dragenter', 'dragover', 'drop']) {
+            target.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: dt}));
+          }
+        }
+      }
+    }""", [["evil-mod.jar", jar], ["Evil-Shader.zip", shader], ["Evil-Resources.zip", rp]])
+    game.page.wait_for_timeout(8000)  # past a WebSaves flush
+    assert game.page.url == url_before
+    after = set(game.js(IDB_KEYS_JS))
+    new = sorted(k for k in after - before if "evil" in k.lower())
+    assert not new, f"dropped files were stored: {new}"
+    assert game.js("document.querySelectorAll('input[type=file]').length") == 0
+    assert not any("Drop Mod" in c for c in game.console)
+
+
+# ---------------------------------------------------------------- storage injection is purged at boot
+
+def test_injected_storage_is_purged_on_next_boot(shared_context):
+    ctx, base = shared_context
+    from conftest import Game
+    g1 = Game(ctx.new_page(), base).open()
+    g1.wait_booted()
+    g1.page.wait_for_timeout(5000)
+    evil_shader = base64.b64encode(zip_bytes({"shaders/shaders.properties": ""})).decode()
+    evil_rp = base64.b64encode(zip_bytes({"pack.mcmeta": '{"pack":{"pack_format":80,"description":"x"}}'})).decode()
+    evil_jar = base64.b64encode(zip_bytes({"fabric.mod.json": "{}"})).decode()
+    g1.js(IDB_PUT_JS, [
+        ["/config/mods/evil-mod.jar", evil_jar],
+        ["/config/mods/state.txt", base64.b64encode(b"").decode()],
+        ["/config/shaderpacks/Evil-Shader.zip", evil_shader],
+        ["/config/shaderpacks/selected.txt", base64.b64encode(b"Evil-Shader.zip").decode()],
+        ["/resourcepacks/Evil-Resources.zip", evil_rp],
+    ])
+    g1.js("""() => { localStorage.setItem('minecraft.modprofile.selected', 'evil');
+                     localStorage.setItem('minecraft.webmods.hasJavaMods', '1');
+                     localStorage.setItem('minecraft.modbuilder.url', 'https://evil.example');
+                     localStorage.setItem('minecraft.shaderpack.selected', 'Evil-Shader.zip'); }""")
+    g1.page.close()
+
+    g2 = Game(ctx.new_page(), base).open()
+    g2.wait_booted()
+    g2.page.wait_for_timeout(10000)  # let WebSaves mirror the deletions to IndexedDB
+    keys = g2.js(IDB_KEYS_JS)
+    leftovers = sorted(k for k in keys if "evil" in k.lower() or k.startswith("/config/mods"))
+    assert not leftovers, f"injected entries survived: {leftovers}"
+    ls = g2.js("() => Object.fromEntries(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)]))")
+    for k in ("minecraft.modprofile.selected", "minecraft.webmods.hasJavaMods", "minecraft.modbuilder.url"):
+        assert k not in ls, f"{k} survived: {ls.get(k)}"
+    assert ls.get("minecraft.shaderpack.selected", "") in ("", CURATED_SHADER)
+    assert any("removed non-curated pack" in c for c in g2.console)
+    assert not any("wasm-gc-evil" in u for u in g2.requests), "mod profile engine was requested"
+    # curated packs were installed
+    assert any(k.endswith("/config/shaderpacks/" + CURATED_SHADER) for k in keys), keys
+    assert any(k.endswith("/resourcepacks/" + CURATED_RESOURCES) for k in keys), keys
+
+
+# ---------------------------------------------------------------- shader selection only from the curated list
+
+def test_shader_selection_only_curated(game):
+    game.open()
+    game.wait_booted()
+    game.page.wait_for_timeout(3000)
+    sel = "() => localStorage.getItem('minecraft.shaderpack.selected') || ''"
+    game.js("() => window.__shaderPack && window.__shaderPack('Evil-Shader.zip')")
+    game.page.wait_for_timeout(500)
+    assert game.js(sel) != "Evil-Shader.zip"
+    game.js(f"() => window.__shaderPack && window.__shaderPack('{CURATED_SHADER}')")
+    game.page.wait_for_timeout(500)
+    assert game.js(sel) == CURATED_SHADER, "positive control: a curated pack must be selectable"

@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Test-only server: mirrors the production layout of nginx/mc.conf closely enough for lockdown tests.
+
+  /game/*   static webcraft site (with the production Content-Security-Policy from nginx/smp-csp.conf, if present)
+  /connect  404 (no game server) unless --gateway is given, then proxied (WebSocket) to the gateway
+  /         302 → /game/
+
+Usage: devserver.py <site dir> <port> [--gateway http://127.0.0.1:8765]
+"""
+import asyncio
+import re
+import sys
+from pathlib import Path
+
+import aiohttp
+from aiohttp import web
+
+SMP = Path(__file__).resolve().parents[2]
+
+
+def load_csp() -> str | None:
+    f = SMP / "nginx" / "smp-csp.conf"
+    if not f.is_file():
+        return None
+    m = re.search(r'add_header\s+Content-Security-Policy\s+"([^"]+)"', f.read_text())
+    return m.group(1) if m else None
+
+
+def make_app(site: Path, gateway: str | None) -> web.Application:
+    csp = load_csp()
+
+    @web.middleware
+    async def headers(request, handler):
+        resp = await handler(request)
+        if csp and request.path.startswith("/game/") and not isinstance(resp, web.WebSocketResponse):
+            resp.headers["Content-Security-Policy"] = csp
+        return resp
+
+    app = web.Application(middlewares=[headers])
+
+    async def root(request):
+        raise web.HTTPFound("/game/")
+
+    async def game_index(request):
+        return web.FileResponse(site / "index.html", headers={"Cache-Control": "no-cache"})
+
+    async def connect(request):
+        if not gateway:
+            return web.Response(status=404, text="no game server in this test")
+        ws_server = web.WebSocketResponse()
+        await ws_server.prepare(request)
+        hdrs = {k: v for k, v in request.headers.items() if k.lower() in ("cookie", "origin")}
+        hdrs["X-Real-IP"] = request.remote or "127.0.0.1"
+        async with aiohttp.ClientSession() as s:
+            async with s.ws_connect(gateway.replace("http", "ws", 1) + "/connect", headers=hdrs) as ws_up:
+                async def up():
+                    async for m in ws_server:
+                        if m.type == aiohttp.WSMsgType.BINARY:
+                            await ws_up.send_bytes(m.data)
+                        elif m.type == aiohttp.WSMsgType.TEXT:
+                            await ws_up.send_str(m.data)
+                    await ws_up.close()
+
+                async def down():
+                    async for m in ws_up:
+                        if m.type == aiohttp.WSMsgType.BINARY:
+                            await ws_server.send_bytes(m.data)
+                        elif m.type == aiohttp.WSMsgType.TEXT:
+                            await ws_server.send_str(m.data)
+                    await ws_server.close()
+
+                await asyncio.gather(up(), down(), return_exceptions=True)
+        return ws_server
+
+    app.router.add_get("/", root)
+    app.router.add_get("/game/", game_index)
+    app.router.add_get("/connect", connect)
+    app.router.add_static("/game/", site, show_index=False)
+    return app
+
+
+def main() -> None:
+    site, port = Path(sys.argv[1]), int(sys.argv[2])
+    gateway = sys.argv[sys.argv.index("--gateway") + 1] if "--gateway" in sys.argv else None
+    web.run_app(make_app(site, gateway), host="127.0.0.1", port=port, access_log=None, print=None)
+
+
+if __name__ == "__main__":
+    main()
