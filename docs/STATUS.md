@@ -1,6 +1,21 @@
 # Status
 
-_Last updated: 2026-12-03 (client lockdown implemented, 15/15 tests green)_
+## NEXT SESSION: start here
+Done so far: gateway (Discord auth + bridge + skins), server stack files, client build pipeline, client lockdown,
+curated packs, skins, 18/18 automated tests, two owner manual test passes. Nothing is deployed yet.
+Remaining, in order:
+1. Owner prerequisites (docs/SETUP.md): SSH access to the homelab, domain, router forward TCP 8443,
+   Cloudflare API token + DNS records + Redirect Rule, Discord app + bot + guild ID.
+2. Production client build: `client/build.sh` (NO PACKS_DIR → real curated packs from client/packs.json).
+3. Deploy per docs/DEPLOY.md: certbot DNS-01 → `./ops.sh init` + .env → `docker compose up -d --build` →
+   nginx/mc.conf + nginx/smp-csp.conf → `./ops.sh push-client` → first join → `./ops.sh perms` → `./ops.sh pregen`.
+4. Verify on the homelab (DEPLOY.md troubleshooting map): command audit, anti-xray, cert renew dry-run,
+   each friend's browser (Chromium/Safari only).
+Manual test stack any time: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login
+(run it from a normal terminal, not via the prompt's `!`).
+
+
+_Last updated: 2026-12-03 end of day (client lockdown + skins + curated packs done, owner-tested)_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -78,8 +93,7 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
       Leaves, Default Dark Mode, Faithful 32x. Check with client/test/check_packs.py.
 - [x] Skins: Options → Skins… (per-browser PNG library, Wear uploads to gateway /skin, everyone loads /skins/<uuid>)
 - [x] Suite: 18/18 (incl. Modrinth download + tamper rejection, skin upload → client applies it)
-- [ ] Owner manual check #2: Skins screen (add PNG, Wear, Arms toggle, Default skin), shader/resource pack lists,
-      Options without "Online...". Run: cd client/test && .venv/bin/python stack.py → open /dev-login
+- [x] Owner manual check #2 (2026-12-03): skin added + worn, shader pack and resource pack tested, all fine.
 - [ ] PRODUCTION build: `client/build.sh` WITHOUT PACKS_DIR (uses client/packs.json); test builds use PACKS_DIR
 
 ## Phase 5: nginx + TLS
