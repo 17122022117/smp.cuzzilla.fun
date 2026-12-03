@@ -201,6 +201,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/healthz", healthz)
+    from . import skins
+    skins.setup(app)
     return app
 
 

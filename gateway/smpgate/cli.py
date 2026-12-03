@@ -4,6 +4,7 @@
   rename <who> <new_name>   change a player's locked MC name
   ban <who> / unban <who>   block or allow a player (kicked within RECHECK_SECONDS)
   forget <who>              delete the record (they get a fresh name on next login)
+  skin-reset <who>          remove a player's uploaded skin
 
 <who> = Discord user ID or current MC name.
 """
@@ -30,7 +31,7 @@ def main(argv: list[str]) -> int:
             print(f"{p.mc_name:<17}{p.discord_username:<26}{p.discord_id:<21}{last:<17}{'yes' if p.banned else ''}")
         print(f"{len(players)} player(s)")
         return 0
-    if cmd in ("rename", "ban", "unban", "forget"):
+    if cmd in ("rename", "ban", "unban", "forget", "skin-reset"):
         need = 2 if cmd == "rename" else 1
         if len(args) != need:
             print(__doc__)
@@ -43,6 +44,11 @@ def main(argv: list[str]) -> int:
             if cmd == "rename":
                 db.rename(p.discord_id, args[1])
                 print(f"{p.mc_name} -> {args[1]} (takes effect on their next join)")
+            elif cmd == "skin-reset":
+                from pathlib import Path
+                (Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent / "skins" / f"{p.discord_id}.png").unlink(missing_ok=True)
+                db.set_skin(p.discord_id, None)
+                print(f"skin of {p.mc_name} removed")
             elif cmd == "forget":
                 db.delete(p.discord_id)
                 print(f"forgot {p.mc_name}")

@@ -1,0 +1,78 @@
+{
+ "shaderpacks": [
+  {
+   "project": "complementary-reimagined",
+   "version": "r5.10",
+   "file": "ComplementaryReimagined_r5.10.zip",
+   "url": "https://cdn.modrinth.com/data/HVnmMxH1/versions/RKfUB9VC/ComplementaryReimagined_r5.10.zip",
+   "sha1": "ce5f303920c12f858c6b4c27a521fe7a1ba70aea",
+   "sha512": "edced01fb330af215ac73b8d9d31011565089f971f87145b87f413f40ee2128b48970aed26f8e5e879899647ec847b3eefca64bfc013aabbcf25275a207f663d",
+   "size": 567387
+  },
+  {
+   "project": "makeup-ultra-fast-shaders",
+   "version": "9.6b",
+   "file": "MakeUp-UltraFast-9.6b.zip",
+   "url": "https://cdn.modrinth.com/data/izsIPI7a/versions/lmC9ppNR/MakeUp-UltraFast-9.6b.zip",
+   "sha1": "a9c8a6e6282baa102002a59a848430346ea81996",
+   "sha512": "a44b5d1fc74d62aae61b91c76ee84d2213547586b79119ab84926b78e30cafd01ed7ded3451f478fd1634f2e7026e839b828a4eb197ccf4408f599d23dc2dce4",
+   "size": 406863
+  },
+  {
+   "project": "miniature-shader",
+   "version": "2.19",
+   "file": "miniature-shader-2.19.zip",
+   "url": "https://cdn.modrinth.com/data/UaS8ROxa/versions/LWmZ94RG/miniature-shader-2.19.zip",
+   "sha1": "f66501ebcc5197f72ef19065eb0fa851707d7f9f",
+   "sha512": "bc2d9f3d135e8608f4735e5372b893e17cdc630b7536ec1e0b9a4d2734167d1a2102e60de60731d21d8a9741cec1a82530d03bf634b7e7cf9a0f107077c0e7fa",
+   "size": 43913
+  },
+  {
+   "project": "photon-shader",
+   "version": "v1.4",
+   "file": "photon_v1.4.zip",
+   "url": "https://cdn.modrinth.com/data/lLqFfGNs/versions/BnGklH5y/photon_v1.4.zip",
+   "sha1": "96c7730f5891a42e39bbf1f0f5a98fa99628a7fe",
+   "sha512": "2dec87084dccf91a72a06235ecbfb3627f066699b5f70583f06077cba61433aedbfa6af28eb68bf1cdc726149cc3d9a587517cfab59e6a24e9d6a40b6874d655",
+   "size": 3857333
+  }
+ ],
+ "resourcepacks": [
+  {
+   "project": "fast-better-grass",
+   "version": "26.3",
+   "file": "Fast Better Grass.zip",
+   "url": "https://cdn.modrinth.com/data/dspVZXKP/versions/Alviiov6/Fast%20Better%20Grass.zip",
+   "sha1": "ca670657742ed2f479877da9440547372e5f92b5",
+   "sha512": "f4a63fbacbcae3831749b901092e287ea328ac11ba9dbec8ab6def67b0ff958b218fd9cc27ae7da3afd124a5b14d9ad559cf01a8ac9dd05e5bcd7fc9abe7e286",
+   "size": 10907
+  },
+  {
+   "project": "better-leaves",
+   "version": "9.6",
+   "file": "Better-Leaves-9.6.zip",
+   "url": "https://cdn.modrinth.com/data/uvpymuxq/versions/w4ReEpuG/Better-Leaves-9.6.zip",
+   "sha1": "fa3a961b82a9f15a4e80b1f7f021bc121649f073",
+   "sha512": "793dacaca4c200656e8875195e42975ecb628af114e13aad2059368b51cf45f00280f86075368e9adf492e847718a9d593bdf481664e10cf1aa9628d2a51a8d6",
+   "size": 1977146
+  },
+  {
+   "project": "default-dark-mode",
+   "version": "2026.9.0-26.3",
+   "file": "Default-Dark-Mode-26.3-2026.9.0.zip",
+   "url": "https://cdn.modrinth.com/data/6SLU7tS5/versions/1x3lSLAL/Default-Dark-Mode-26.3-2026.9.0.zip",
+   "sha1": "fcc1fc604099baa78794ebfac2fd4b6b7a45aee4",
+   "sha512": "85ce27a77eda65a84b17a0495def5f6b72c405f7cbe82d17939a98134319a5baa1ce7f18179c9c67fd444d5798ce4f3822d982fed590399a2aefd4ebcc73751f",
+   "size": 761869
+  },
+  {
+   "project": "faithful-32x",
+   "version": "26.3-september-2026",
+   "file": "Faithful 32x - 26.3.zip",
+   "url": "https://cdn.modrinth.com/data/w0TnApzs/versions/lDYpMiqk/Faithful%2032x%20-%2026.3.zip",
+   "sha1": "0f20dfdff314da4da3bdf365f66718e8c344075b",
+   "sha512": "e90ec63af7f239dbb99aa20c98b23d830e76898f65d3e31b7f0b53bb36db12dcd8c38d6930c743237c9c3db7bf708423fa1d1b2fd497dd6c281dbe216b779db9",
+   "size": 13116019
+  }
+ ]
+}

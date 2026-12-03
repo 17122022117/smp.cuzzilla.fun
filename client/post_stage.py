@@ -4,9 +4,9 @@
 * Delete code we never want reachable (mod translator/bridge, Modrinth client, updater), all compressed variants,
   so even a console call can't load them from our server.
 * Pin wasm-profiles.json to vanilla only.
-* Copy curated packs (client/packs) into site/smp-packs/ with a manifest (sha256), if present.
+* Write site/smp-packs/manifest.json: pinned Modrinth packs (client/packs.json) + local zips (client/packs/).
 
-Usage: post_stage.py <site dir> <packs dir>
+Usage: post_stage.py <site dir> <packs dir> [packs.json]
 """
 import hashlib
 import json
@@ -25,6 +25,7 @@ VANILLA_PROFILES = {"profiles": [{"id": "vanilla", "name": "vanilla", "clientWas
 
 def main() -> None:
     site, packs = Path(sys.argv[1]), Path(sys.argv[2])
+    pins = Path(sys.argv[3]) if len(sys.argv) > 3 else None
     if not (site / "index.html").is_file():
         sys.exit(f"post_stage: {site} is not a staged site")
     removed = []
@@ -40,6 +41,13 @@ def main() -> None:
     out = site / "smp-packs"
     shutil.rmtree(out, ignore_errors=True)
     manifest = {"shaderpacks": [], "resourcepacks": []}
+    # 1. pinned Modrinth files (browser downloads them from cdn.modrinth.com; licence-friendly)
+    if pins and pins.is_file():
+        for kind, entries in json.loads(pins.read_text()).items():
+            for e in entries:
+                manifest[kind].append({"file": e["file"], "url": e["url"], "sha1": e["sha1"], "size": e["size"],
+                                       "project": e.get("project"), "version": e.get("version")})
+    # 2. local zips (test packs, or packs whose licence allows self-hosting)
     for kind in manifest:
         src = packs / kind
         if not src.is_dir():
@@ -48,11 +56,11 @@ def main() -> None:
         for z in sorted(src.glob("*.zip")):
             data = z.read_bytes()
             shutil.copyfile(z, out / kind / z.name)
-            manifest[kind].append({"file": z.name, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)})
+            manifest[kind].append({"file": z.name, "url": f"smp-packs/{kind}/{z.name}",
+                                   "sha1": hashlib.sha1(data).hexdigest(), "size": len(data)})
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"post_stage: packs: {len(manifest['shaderpacks'])} shader, {len(manifest['resourcepacks'])} resource")
-
 
 if __name__ == "__main__":
     main()

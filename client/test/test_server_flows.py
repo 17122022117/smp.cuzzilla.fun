@@ -99,3 +99,33 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
         assert player.in_world or "SmpScreen" in player.screens[mark:]
     finally:
         stack.start_paper()
+
+
+def test_uploaded_skin_is_loaded_by_the_client(player, stack):
+    import struct
+    import sys
+    import urllib.request
+    import zlib
+    sys.path.insert(0, str(stack_dir()))
+    from smpgate import mcproto
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + b"\x20\x60\xc0\xff" * 64 for _ in range(64))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 64, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    c = stack.cookie()
+    req = urllib.request.Request(stack.base + "/skin", data=png, method="POST", headers={
+        "Cookie": f"{c['name']}={c['value']}", "Origin": stack.base, "X-Skin-Model": "slim", "Content-Type": "image/png"})
+    assert urllib.request.urlopen(req).status == 200
+    uuid = mcproto.uuid_str(mcproto.offline_uuid("smptester"))
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.wait_until(lambda: any("remote skin applied for " + uuid in l for l in player.console),
+                      "the client to load the uploaded skin", 60000)
+    assert any(u.endswith("/skins/" + uuid.replace("-", "") + ".png") for u in player.requests)
+
+
+def stack_dir():
+    from pathlib import Path
+    return Path(__file__).resolve().parents[2] / "gateway"

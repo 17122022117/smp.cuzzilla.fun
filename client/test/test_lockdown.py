@@ -228,3 +228,56 @@ def test_csp_does_not_break_the_game(game):
     game.page.wait_for_timeout(5000)
     violations = [c for c in game.console if "Content Security Policy" in c]
     assert not violations, f"CSP blocked something the game needs: {violations[:5]}"
+
+
+# ---------------------------------------------------------------- file pickers: only the PNG skin picker survives
+
+def test_only_the_skin_picker_survives(game):
+    game.open()
+    game.wait_booted()
+    result = game.js("""() => new Promise(res => {
+      const a = document.createElement('input'); a.type = 'file'; a.id = 'rogue'; document.body.appendChild(a);
+      const b = document.createElement('input'); b.type = 'file'; b.id = 'skin'; b.accept = '.png,image/png';
+      b.setAttribute('data-smp-skin', '1'); document.body.appendChild(b);
+      const c = document.createElement('input'); c.type = 'file'; c.id = 'fake'; c.accept = '.jar';
+      c.setAttribute('data-smp-skin', '1'); document.body.appendChild(c);
+      setTimeout(() => res(['rogue', 'skin', 'fake'].filter(id => document.getElementById(id))), 300);
+    })""")
+    assert result == ["skin"], result
+
+
+# ---------------------------------------------------------------- curated packs from Modrinth (network), sha1-pinned
+
+def test_modrinth_pack_is_downloaded_and_tampered_pack_rejected(browser, tmp_path):
+    import json
+    import socket
+    import subprocess
+    import sys
+    import time
+    from conftest import HERE, SITE, Game, free_port
+    pins = json.loads((HERE.parent / "packs.json").read_text())
+    mini = next(e for e in pins["shaderpacks"] if e["project"] == "miniature-shader")
+    tampered = dict(mini, file="Tampered-Shader.zip", sha1="0" * 40)
+    (tmp_path / "manifest.json").write_text(json.dumps({"shaderpacks": [mini, tampered], "resourcepacks": []}))
+    port = free_port()
+    env = dict(__import__("os").environ, SMP_MANIFEST=str(tmp_path / "manifest.json"))
+    proc = subprocess.Popen([sys.executable, str(HERE / "devserver.py"), str(SITE), str(port)], env=env)
+    try:
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", port), 0.2).close()
+                break
+            except OSError:
+                time.sleep(0.1)
+        ctx = browser.new_context()
+        g = Game(ctx.new_page(), f"http://127.0.0.1:{port}").open()
+        g.wait_booted()
+        g.page.wait_for_timeout(8000)
+        keys = g.js(IDB_KEYS_JS)
+        assert "/config/shaderpacks/" + mini["file"] in keys, keys
+        assert not any("Tampered" in k for k in keys), keys
+        assert any("checksum mismatch" in c and "Tampered" in c for c in g.console)
+        assert any(u.startswith("https://cdn.modrinth.com/") for u in g.requests)
+        ctx.close()
+    finally:
+        proc.terminate()

@@ -55,3 +55,16 @@
 - Shader and resource packs: curated by the owner, shipped with the site, and anything else is purged at boot.
 - Maintainability: overlay files + anchor-based edit scripts on top of a pinned upstream commit; anchors fail
   loudly when upstream changes.
+
+## Client follow-ups after owner testing (2026-12-03)
+- Owner plays without op, same privileges as everyone; moderation only via server console over SSH.
+- Options → "Online..." button removed (server listing toggle is pointless without a server list).
+- Curated packs are downloaded by each browser **from Modrinth's CDN**, pinned by hash (client/packs.json).
+  Reason: self-hosting zips is redistribution, which Complementary ("not allowed ... direct file upload") and the
+  All-Rights-Reserved packs forbid; downloading from Modrinth is normal use. CSP allows only cdn.modrinth.com extra.
+  Picks: shaders Complementary Reimagined, MakeUp Ultra Fast, Miniature, Photon; resource packs Fast Better Grass,
+  Better Leaves, Default Dark Mode, Faithful 32x. Advantage packs (fullbright, glowing ores) deliberately excluded.
+- Skins: in-client "Skins" screen (Options) with a per-browser list of PNGs; the chosen skin is uploaded to the
+  gateway (validated PNG, bound to the player's Discord-bound name) and every client fetches others' skins from
+  our own /skins endpoint. No Mojang signing, no SkinsRestorer, no in-game command. Requires one controlled
+  exception to the file-input ban (PNG-only skin picker).

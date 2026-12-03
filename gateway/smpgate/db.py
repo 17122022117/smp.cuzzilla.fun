@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS players (
     last_login       INTEGER NOT NULL
 );
 """
+# added later; applied with ALTER TABLE when missing
+MIGRATIONS = [
+    ("skin_model", "ALTER TABLE players ADD COLUMN skin_model TEXT"),
+    ("skin_updated", "ALTER TABLE players ADD COLUMN skin_updated INTEGER"),
+]
 
 
 @dataclass
@@ -35,6 +40,10 @@ class DB:
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA busy_timeout=5000")
         self.conn.executescript(SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(players)")}
+        for col, sql in MIGRATIONS:
+            if col not in cols:
+                self.conn.execute(sql)
 
     def _row(self, row) -> Player | None:
         if row is None:
@@ -97,3 +106,14 @@ class DB:
         rows = self.conn.execute(
             "SELECT discord_id, discord_username, mc_name, banned, created_at, last_login FROM players ORDER BY mc_name")
         return [self._row(r) for r in rows]  # type: ignore[misc]
+
+    # ------------------------------------------------------------ skins
+    def set_skin(self, discord_id: str, model: str | None) -> None:
+        """model None = no skin."""
+        self.conn.execute("UPDATE players SET skin_model=?, skin_updated=? WHERE discord_id=?",
+                          (model, int(time.time()) if model else None, discord_id))
+
+    def skins(self) -> list[tuple[str, str, str, int]]:
+        """(discord_id, mc_name, model, updated) for players with a skin."""
+        return list(self.conn.execute(
+            "SELECT discord_id, mc_name, skin_model, skin_updated FROM players WHERE skin_model IS NOT NULL AND banned=0"))

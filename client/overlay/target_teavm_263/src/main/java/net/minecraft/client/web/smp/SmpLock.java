@@ -76,6 +76,7 @@ public final class SmpLock {
 		installed = true;
 		early();
 		Gui.webScreenFilter = SmpLock::filter;
+		SmpSkins.startPolling();
 	}
 
 	/** Pack screens and shaders only; no file inputs, no mods, no worlds, no Modrinth. Replaces WebPacks.install(). */
@@ -143,6 +144,7 @@ public final class SmpLock {
 			|| s instanceof RelaysScreen
 			|| s instanceof ProfileScreen
 			|| s instanceof CreditsScreen
+			|| s instanceof net.minecraft.client.gui.screens.options.OnlineOptionsScreen
 			|| s instanceof ModsScreen
 			|| s instanceof ModrinthProjectScreen
 			|| (s instanceof PackSelectionScreen p && !isResourcePackScreen(p));
@@ -151,6 +153,7 @@ public final class SmpLock {
 	/** Allowlist while not in a world: connecting/loading, settings, packs, confirmations. */
 	static boolean allowedOutOfWorld(final Screen s) {
 		return s instanceof OptionsScreen
+			|| s instanceof SmpSkinScreen
 			|| s instanceof OptionsSubScreen
 			|| s instanceof PackSelectionScreen
 			|| s instanceof ShaderPackScreen

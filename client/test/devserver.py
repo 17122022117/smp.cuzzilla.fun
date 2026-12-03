@@ -43,6 +43,12 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     async def root(request):
         raise web.HTTPFound("/game/")
 
+    manifest_override = os.environ.get("SMP_MANIFEST")
+    if manifest_override:  # test-only: serve a different curated-pack manifest
+        async def manifest(request):
+            return web.FileResponse(manifest_override, headers={"Cache-Control": "no-cache"})
+        app.router.add_get("/game/smp-packs/manifest.json", manifest)
+
     async def game_index(request):
         return web.FileResponse(site / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -82,6 +88,21 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
             raise resp
         app.router.add_get("/dev-login", dev_login)
 
+    async def to_gateway(request):  # like nginx `location /` → gateway
+        if not gateway:
+            raise web.HTTPNotFound()
+        hdrs = {k: v for k, v in request.headers.items()
+                if k.lower() in ("cookie", "origin", "content-type", "x-skin-model")}
+        async with aiohttp.ClientSession() as s:
+            async with s.request(request.method, gateway + request.path_qs, headers=hdrs,
+                                 data=await request.read()) as r:
+                body = await r.read()
+                return web.Response(status=r.status, body=body,
+                                    headers={k: v for k, v in r.headers.items()
+                                             if k.lower() in ("content-type", "cache-control")})
+
+    app.router.add_route("*", "/skin", to_gateway)
+    app.router.add_get("/skins/{tail:.*}", to_gateway)
     app.router.add_get("/", root)
     app.router.add_get("/game/", game_index)
     app.router.add_get("/connect", connect)

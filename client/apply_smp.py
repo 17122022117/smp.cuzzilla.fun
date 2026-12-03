@@ -17,6 +17,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SMP = "net.minecraft.client.web.smp.SmpLock"
+REMOTE_SKINS = "target_teavm_263/src/main/java/net/minecraft/client/web/WebRemoteSkins.java"
+SKINS = "net.minecraft.client.web.smp.SmpSkins"
 SHADERS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPacks.java"
 SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackScreen.java"
 
@@ -88,6 +90,15 @@ EDITS = [
      f"\tprivate void switchTab(final int tab) {{\n\t\tif ({SMP}.ENABLED && tab != TAB_INSTALLED) {{\n\t\t\treturn;\n\t\t}}\n"),
     (SHADER_SCREEN, "\tprivate void removeSelected() {\n",
      f"\tprivate void removeSelected() {{\n\t\tif ({SMP}.ENABLED) {{\n\t\t\treturn;\n\t\t}}\n"),
+    # --- skins: every player's skin comes from our own /skins (offline UUIDs are v3: don't skip them)
+    (REMOTE_SKINS, "if (url.isEmpty() && id.version() != 4) {",
+     f"if (url.isEmpty() && id.version() != 4 && !{SMP}.ENABLED) {{"),
+    (REMOTE_SKINS, 'fetchDirectPngJs("https://mc-heads.net/skin/" + rawId, "https://minotar.net/skin/" + rawId, (ok, pngBytes) -> {',
+     f'fetchDirectPngJs({SMP}.ENABLED ? {SKINS}.url(rawId) : "https://mc-heads.net/skin/" + rawId,'
+     f' {SMP}.ENABLED ? {SKINS}.url(rawId) : "https://minotar.net/skin/" + rawId, (ok, pngBytes) -> {{'),
+    (REMOTE_SKINS, 'PlayerModelType model = PlayerModelType.byLegacyServicesName(knownModel.isEmpty() ? "classic" : knownModel);',
+     f'PlayerModelType model = PlayerModelType.byLegacyServicesName({SMP}.ENABLED ? {SKINS}.model(rawId)'
+     ' : (knownModel.isEmpty() ? "classic" : knownModel));'),
 ]
 
 INDEX = "target_teavm_263/wasm-gc/index.html"
@@ -121,6 +132,9 @@ PATCH_EDITS = [
         ("      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n",
          "      if (webScreenFilter != null) { // SmpLock\n         screen = webScreenFilter.apply(screen);\n      }\n\n"
          "      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n"),
+    ]),    ("net/minecraft/client/gui/screens/options/OptionsScreen", [
+        ("      subHeader.addChild(this.createOnlineButton());\n",
+         "      subHeader.addChild(net.minecraft.client.web.smp.SmpSkins.optionsButton(this)); // SmpLock: Skins... replaces Online...\n"),
     ]),
 ]
 

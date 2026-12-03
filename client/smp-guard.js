@@ -43,14 +43,17 @@
 		window.addEventListener(type, block, true);
 	});
 
-	// 5. Hidden file pickers: if any <input type=file> ever appears, it is removed. (None should exist.)
+	// 5. File pickers: any <input type=file> that appears is removed, except the PNG skin picker.
 	try {
 		new MutationObserver(function (records) {
 			for (var r = 0; r < records.length; r++) {
 				var added = records[r].addedNodes;
 				for (var n = 0; n < added.length; n++) {
 					var node = added[n];
-					if (node && node.tagName === "INPUT" && String(node.type).toLowerCase() === "file") {
+					// the only allowed picker: our PNG skin picker (SmpSkins.pickPng), image/png only
+					var skinPicker = node && node.getAttribute && node.getAttribute("data-smp-skin") === "1"
+						&& String(node.accept) === ".png,image/png";
+					if (node && node.tagName === "INPUT" && String(node.type).toLowerCase() === "file" && !skinPicker) {
 						node.remove();
 						console.warn("[smp] removed a file input");
 					}

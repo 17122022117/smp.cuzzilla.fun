@@ -17,11 +17,12 @@ import org.teavm.jso.typedarrays.Int8Array;
 
 /**
  * Curated shader and resource packs. The site ships {@code smp-packs/manifest.json} plus the zips
- * (client/post_stage.py). At boot, before Minecraft scans its pack folders:
+ * (client/post_stage.py): pinned Modrinth CDN URLs + sha1 (or our own origin for test packs). At boot, before
+ * Minecraft scans its pack folders:
  * <ul>
  *   <li>every zip in /config/shaderpacks and /resourcepacks that is NOT in the manifest is deleted
  *       (undoes anything injected into IndexedDB);</li>
- *   <li>missing or changed curated zips are downloaded from our own origin;</li>
+ *   <li>missing or changed curated zips are downloaded and their sha1 verified;</li>
  *   <li>a shader selection naming a non-curated pack is reset to Off.</li>
  * </ul>
  * /downloads (server-pushed resource packs) is left alone.
@@ -29,11 +30,14 @@ import org.teavm.jso.typedarrays.Int8Array;
 public final class SmpPacks {
 	static final String SHADER_DIR = "/config/shaderpacks";
 	static final String RESOURCE_DIR = "/resourcepacks";
-	private static final String STATE = "/config/smp-packs.json"; // file -> sha256 we last installed
+	private static final String STATE = "/config/smp-packs.json"; // kind/file -> sha1 we last installed
 	private static final String LS_SHADER_SELECTED = "minecraft.shaderpack.selected";
 
+	/** file name -> sha1 */
 	private static final Map<String, String> SHADERS = new LinkedHashMap<>();
 	private static final Map<String, String> RESOURCES = new LinkedHashMap<>();
+	/** file name -> download URL (cdn.modrinth.com, or smp-packs/... on our own origin) */
+	private static final Map<String, String> URLS = new HashMap<>();
 	private static boolean synced;
 
 	private SmpPacks() {
@@ -80,8 +84,11 @@ public final class SmpPacks {
 		for (JsonElement e : list) {
 			JsonObject o = e.getAsJsonObject();
 			String file = o.get("file").getAsString();
-			if (file.indexOf('/') < 0 && file.indexOf('\\') < 0 && file.toLowerCase().endsWith(".zip")) {
-				into.put(file, o.get("sha256").getAsString());
+			String url = o.get("url").getAsString();
+			boolean urlOk = url.startsWith("https://cdn.modrinth.com/") || url.startsWith("smp-packs/");
+			if (urlOk && file.indexOf('/') < 0 && file.indexOf('\\') < 0 && file.toLowerCase().endsWith(".zip")) {
+				into.put(file, o.get("sha1").getAsString().toLowerCase());
+				URLS.put(file, url);
 			}
 		}
 	}
@@ -110,14 +117,20 @@ public final class SmpPacks {
 			if (new File(path).isFile() && e.getValue().equals(state.get(key))) {
 				continue;
 			}
-			Int8Array bytes = getBytes("smp-packs/" + kind + "/" + e.getKey());
+			Int8Array bytes = getBytes(URLS.get(e.getKey()));
 			if (bytes == null) {
 				System.out.println("[smp] could not download " + key);
 				continue;
 			}
+			byte[] data = bytes.copyToJavaArray();
+			String sha1 = com.google.common.hash.Hashing.sha1().hashBytes(data).toString();
+			if (!sha1.equals(e.getValue())) {
+				System.out.println("[smp] checksum mismatch for " + key + ", not installed");
+				continue;
+			}
 			try {
 				WebSaves.mkdirs(dir);
-				WebSaves.writeFile(path, bytes.copyToJavaArray());
+				WebSaves.writeFile(path, data);
 				state.put(key, e.getValue());
 				System.out.println("[smp] installed " + key);
 			} catch (Throwable t) {
