@@ -1,18 +1,26 @@
 # Status
 
 ## NEXT SESSION: start here
-Session 2 (2026-12-03 afternoon) = **smp.cuzzilla.fun branding + public repo + teaser site** (plan: Phase 7 below).
-Done before: gateway, server stack files, client build, lockdown, packs, skins, 18/18 tests, two owner test passes.
+Last session (2 = 2026-12-03 afternoon) ended on an owner break. Session 2 summary:
+- Project renamed **smp.cuzzilla.fun** (never bare "cuzzilla.fun": apex/www/mc. are the owner's DDNS for other servers).
+  Discord server gets the same name. Game host is now `play.smp.cuzzilla.fun:8443` (CNAME → apex DDNS, grey cloud).
+- Public repo https://github.com/17122022117/smp.cuzzilla.fun (history on noreply email; low-key teaser README).
+- Teaser **LIVE** on https://smp.cuzzilla.fun (Cloudflare Worker, `teaser/`). The owner approved the live deployment. Reveals run
+  by themselves (next: 2026-12-06 21:00 +04). Private data in gitignored `teaser/private/` (NOTES.md = every owner instruction).
+- Compose: `SMP_VERSION`, `smp/plugins/` mount, persistent `./data/smp`; client test stack made deterministic (18/18).
 Nothing of the game stack is deployed yet. Remaining, in order:
-1. Teaser is live on https://smp.cuzzilla.fun. Next reveal 2026-12-06 21:00 +04 happens automatically (nothing to do).
-   Preview locally: `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock). Re-run `npm run build` after editing private/.
-2. Owner prerequisites (docs/SETUP.md): SSH to the homelab, router forward TCP 8443, Cloudflare API token + DNS
-   records + Redirect Rule, Discord app + bot + guild ID. Name/domain: **smp.cuzzilla.fun** (game: play.smp.cuzzilla.fun, CNAME → apex DDNS, grey).
-3. Phase 8 branding (auth page, client, server polish — server polish needs a brainstorm with the owner first).
+1. **Server polish brainstorm with the owner** (tab list/TAB plugin, chat format, death count, playtime, inside jokes;
+   ideas in docs/BRANDING.md). Bring concrete options for the owner to react to.
+2. Phase 8 branding: login page + client (title/splash, GitHub button + lockdown tests), same look as the teaser.
+3. Owner prerequisites (docs/SETUP.md): SSH to homelab, router TCP 8443, Cloudflare API token + `play.smp` record,
+   Discord app (redirect `https://play.smp.cuzzilla.fun:8443/callback`) + bot + guild ID.
 4. Production client build (`client/build.sh` without PACKS_DIR) → deploy per docs/DEPLOY.md → verify.
-Manual test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login (Claude starts it in the background).
+5. Launch switch: the smp.cuzzilla.fun Worker becomes the entry page → play.smp.cuzzilla.fun:8443 (after the countdown).
+Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`
+(build + 9 leak tests + wrangler; wrangler is logged in on this PC). Never print the reveal order to the owner.
+Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login (Claude starts it in the background).
 
-_Last updated: 2026-12-03 session 2_
+_Last updated: 2026-12-03 end of session 2_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -102,7 +110,7 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [ ] All 9 checks pass
 - [ ] Every friend has tested in their own browser (Chromium/Safari, no Firefox)
 
-## Phase 7: smp.cuzzilla.fun teaser + public repo (session 2, IN PROGRESS)
+## Phase 7: smp.cuzzilla.fun teaser + public repo (session 2) ✅
 - [x] Teaser media downloaded into gitignored teaser/private/ (Discord links expired 2026-12-04 ~03:00 +04)
 - [x] Test stack deterministic (peaceful, player state reset per run)
 - [x] docker-compose: SMP_VERSION variable, smp/plugins/ mount, persistent ./data/smp documented; MOTD smp.cuzzilla.fun
@@ -112,6 +120,8 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
       Schedule FROZEN in teaser/private/schedule.json (owner reveal 2026-12-03 15:00 +04, 17 random reveals 21:00 +04, Dec 6 → Feb 5)
 - [x] **LIVE on https://smp.cuzzilla.fun** (2026-12-03). Verified live: only the owner reveal in /api/state, 27/27 media gated
       correctly, random /m/ guesses 404, CSP on. Redeploy: `cd teaser && npm run deploy` (wrangler logged in on this PC).
+- [x] Renamed everything to smp.cuzzilla.fun (site, OG image, README, docs, MOTD, env/nginx templates, GitHub repo)
+- [x] Owner approved the live site
 
 ## Phase 8: Branding (planned, see docs/BRANDING.md)
 - [ ] Login/auth page + error/kick pages in the smp.cuzzilla.fun look
