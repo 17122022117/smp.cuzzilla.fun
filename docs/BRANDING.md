@@ -6,7 +6,7 @@ This file is public: no player names, inside jokes or dates here (those live in 
 ## Surfaces
 | Surface | Where | Status |
 |---|---|---|
-| Teaser site | `teaser/` → https://cuzzilla.fun (Cloudflare Worker) | live |
+| Teaser site | `teaser/` → https://smp.cuzzilla.fun (Cloudflare Worker) | live |
 | GitHub repo | README.md | live (deliberately low-key) |
 | Login / auth | gateway login page, error + kick pages | planned |
 | Client | page title, favicon, loading splash, SmpScreen, a "cuzzilla.fun on GitHub" button | planned |

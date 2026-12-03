@@ -4,7 +4,7 @@
 Session 2 (2026-12-03 afternoon) = **cuzzilla.fun branding + public repo + teaser site** (plan: Phase 7 below).
 Done before: gateway, server stack files, client build, lockdown, packs, skins, 18/18 tests, two owner test passes.
 Nothing of the game stack is deployed yet. Remaining, in order:
-1. Teaser deploy: owner runs `! cd ~/smp/teaser && npx wrangler login`, then Claude runs `npm run deploy` and verifies live.
+1. Teaser is live on https://smp.cuzzilla.fun. Next reveal 2026-12-06 21:00 +04 happens automatically (nothing to do).
    Preview locally: `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock). Re-run `npm run build` after editing private/.
 2. Owner prerequisites (docs/SETUP.md): SSH to the homelab, router forward TCP 8443, Cloudflare API token + DNS
    records + Redirect Rule, Discord app + bot + guild ID. Domain is now known: **cuzzilla.fun**.
@@ -96,7 +96,7 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 ## Phase 5: nginx + TLS
 - [ ] certbot DNS-01 cert for `play.<domain>` (commands in DEPLOY.md)
 - [ ] install nginx/mc.conf (written)
-- [ ] Cloudflare Redirect Rule `mc.<domain>` → `https://play.<domain>:8443/`
+- [ ] Launch: smp.cuzzilla.fun Worker sends players to `https://play.cuzzilla.fun:8443/` (replaces the mc. Redirect Rule; mc. is the owner's)
 
 ## Phase 6: Verification (see PLAN.md § Verification)
 - [ ] All 9 checks pass
@@ -110,8 +110,8 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] Teaser Worker (teaser/): API + gated media + Doomsday-style page; 9/9 leak tests (`cd teaser && npm test`);
       visually checked desktop + phone (gate, sequence, act, hub, archive, egg, NOT-return card, overlay); OG image
       Schedule FROZEN in teaser/private/schedule.json (owner reveal 2026-12-03 15:00 +04, 17 random reveals 21:00 +04, Dec 6 → Feb 5)
-- [ ] Deploy to https://cuzzilla.fun — BLOCKED on owner: `! cd ~/smp/teaser && npx wrangler login`, then `npm run deploy`.
-      Custom domains cuzzilla.fun + www need no existing conflicting DNS records on the apex/www.
+- [x] **LIVE on https://smp.cuzzilla.fun** (2026-12-03). Verified live: only the owner reveal in /api/state, 27/27 media gated
+      correctly, random /m/ guesses 404, CSP on. Redeploy: `cd teaser && npm run deploy` (wrangler logged in on this PC).
 
 ## Phase 8: Branding (planned, see docs/BRANDING.md)
 - [ ] Login/auth page + error/kick pages in the cuzzilla.fun look

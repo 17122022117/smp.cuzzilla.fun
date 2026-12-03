@@ -9,7 +9,7 @@ Active work: client lockdown, see `docs/CLIENT-LOCKDOWN-PLAN.md` (approved 2026-
 (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
 (build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
 The full original plan is in `docs/PLAN.md`.
-Teaser site (live on https://cuzzilla.fun, Cloudflare Worker): `teaser/` — see `teaser/README.md`. **Player list, reveal
+Teaser site (live on https://smp.cuzzilla.fun, Cloudflare Worker): `teaser/` — see `teaser/README.md`. **Player list, reveal
 schedule and media live only in gitignored `teaser/private/` (NOTES.md has every owner instruction). Never commit them,
 never mention players/inside jokes in tracked files — the repo is public.**
 
@@ -21,8 +21,8 @@ Whitelist = membership in the owner's Discord server. Runs on the owner's homela
 ## Hard constraints (do not re-litigate)
 - **ISP blocks inbound 80/443.** Other ports CAN be forwarded (not CGNAT). The site runs on **8443**.
 - **ISP is hostile to VPNs**, so no WireGuard/VPS tunnels and no Cloudflare Tunnel.
-- **Cloudflare proxy is never in the game path.** `play.<domain>` is DNS-only (grey cloud). Only `mc.<domain>`
-  is orange-clouded, and only for a Redirect Rule (302 → `https://play.<domain>:8443/`).
+- **Cloudflare proxy is never in the game path.** `play.<domain>` is DNS-only (grey cloud). Only `smp.cuzzilla.fun`
+  (teaser/launch Worker) is on Cloudflare, and it only links/redirects to `https://play.cuzzilla.fun:8443/`.
 - TLS = Let's Encrypt via **DNS-01** (certbot-dns-cloudflare), cert lives on the homelab.
 - Server is **offline mode**, so identity is enforced by our gateway (forced username per Discord ID).
 - **Paper** (not Fabric): weak homelab CPU, built-in anti-xray. Keep gameplay as vanilla as possible.
@@ -33,7 +33,7 @@ Whitelist = membership in the owner's Discord server. Runs on the owner's homela
 
 ## Architecture
 ```
-browser ─(mc.<domain> → CF 302 once)→ https://play.<domain>:8443  (host nginx, LE cert, direct)
+browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.<domain>:8443  (host nginx, LE cert, direct)
    /            -> gateway (login page, Discord OAuth)
    /game/*      -> static webcraft build, protected by auth_request -> gateway /_auth
    /connect     -> gateway WS bridge ──PROXY v2/TCP──> velocity:25577 (docker net only)
@@ -125,7 +125,9 @@ ops.sh               backup / wipe / admin helpers
 ## Homelab
 - SSH: _TBD (owner will provide)_
 - OS / Docker / CPU / RAM / nginx layout: _TBD_
-- Domain: **cuzzilla.fun** (Cloudflare DNS). Game: `play.cuzzilla.fun:8443` (grey), `mc.cuzzilla.fun` 302; apex = teaser Worker.
+- Domain: **cuzzilla.fun** (Cloudflare DNS). Apex `cuzzilla.fun`, `www` and `mc.` are the owner's EXISTING DDNS/other-server
+  records: never touch them. `smp.cuzzilla.fun` = teaser Worker now, friends' entry link at launch (replaces the planned
+  mc. redirect). Game: `play.cuzzilla.fun:8443` (grey cloud).
   Home IP static?: _TBD_
 
 ## Conventions

@@ -42,7 +42,7 @@ Check: `curl -sI -b 'smp_session=…' https://play.<domain>:8443/game/wasm-gc/cl
 2. Put your own gateway-assigned name (`./ops.sh players list`) in `SMP_OPS`, then run `docker compose up -d smp`.
 3. Run `./ops.sh perms`, then do the command audit with a non-op account (`/` + Tab shows only vanilla commands).
 4. Run `./ops.sh pregen 5000`. It takes a while on a weak CPU, so do it days before launch.
-5. Set up the Cloudflare Redirect Rule for `mc.<domain>` and test it.
+5. Point the smp.cuzzilla.fun Worker's launch page at `https://play.cuzzilla.fun:8443/` and test it (no mc. Redirect Rule).
 
 ## Troubleshooting map (most likely first)
 | Symptom | Likely cause | Fix |

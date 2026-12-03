@@ -4,7 +4,7 @@
 
 **A two-week Minecraft season. Coming soon.**
 
-[cuzzilla.fun](https://cuzzilla.fun) · no launcher · no IP · no password · no excuses
+[smp.cuzzilla.fun](https://smp.cuzzilla.fun) · no launcher · no IP · no password · no excuses
 
 </div>
 
@@ -16,7 +16,7 @@ The real **Minecraft: Java Edition** client, running in a browser tab and joined
 Everyone in the season gets one link. They click **Login with Discord** once and spawn in.
 Nothing to install, no server address to type, no "bro what's the IP again" in the group chat for the 40th time.
 
-Everything else is classified. Check [cuzzilla.fun](https://cuzzilla.fun) from time to time.
+Everything else is classified. Check [smp.cuzzilla.fun](https://smp.cuzzilla.fun) from time to time.
 
 ## How it works
 

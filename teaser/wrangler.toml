@@ -5,9 +5,10 @@ compatibility_date = "2026-11-01"
 workers_dev = false
 preview_urls = false
 
+# smp.cuzzilla.fun = the friends' one link: teaser now, launch page later. (Apex, www and mc. are the owner's
+# DDNS/other servers: never attach this Worker there.)
 routes = [
-  { pattern = "cuzzilla.fun", custom_domain = true },
-  { pattern = "www.cuzzilla.fun", custom_domain = true },
+  { pattern = "smp.cuzzilla.fun", custom_domain = true },
 ]
 
 [assets]

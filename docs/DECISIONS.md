@@ -75,7 +75,8 @@
 
 ## Branding + teaser (2026-12-03, session 2)
 - Server brand = **cuzzilla.fun** (owner's domain). Every surface gets branded (docs/BRANDING.md).
-- Teaser site runs as a **Cloudflare Worker** on the cuzzilla.fun apex: free, port 443 (the homelab can't serve 443),
+- Teaser site runs as a **Cloudflare Worker** on **smp.cuzzilla.fun** (apex/www/mc. are the owner's DDNS for other
+  servers, so they're off limits). It is also the friends' entry link at launch, replacing the planned mc. Redirect Rule. Free, port 443 (the homelab can't serve 443),
   live before the homelab exists. Not the game path, so the "no Cloudflare proxy in the game path" rule still holds.
 - Teaser reveals must be unleakable: the schedule and the player data are compiled into the Worker (server-side only),
   `/api/state` returns only entries whose reveal time has passed (Cloudflare's clock), media sits under random names

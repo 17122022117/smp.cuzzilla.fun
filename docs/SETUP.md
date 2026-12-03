@@ -12,7 +12,8 @@ Steps only you can do. Paste results/IDs into the session (never paste secrets i
 
 ## 3. Cloudflare
 - DNS: `play.<domain>` A record → your home IP, **proxy OFF (grey cloud)**.
-- DNS: `mc.<domain>` A record → any IP (e.g. `192.0.2.1`), **proxy ON (orange)**. It only serves a redirect.
+- SUPERSEDED (2026-12-03): `mc.cuzzilla.fun` is the owner's existing record; the entry link is the smp.cuzzilla.fun Worker.
+- (old) DNS: `mc.<domain>` A record → any IP (e.g. `192.0.2.1`), **proxy ON (orange)**. It only serves a redirect.
 - Rules → Redirect Rules: if hostname equals `mc.<domain>` → static redirect to `https://play.<domain>:8443/`, 302.
 - My Profile → API Tokens → Create token → "Edit zone DNS" template, limited to your zone. Used by certbot
   (and DDNS if your IP is dynamic).

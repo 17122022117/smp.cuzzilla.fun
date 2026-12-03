@@ -1,6 +1,6 @@
 # teaser: cuzzilla.fun
 
-The "coming soon" site on https://cuzzilla.fun. It's a Cloudflare Worker serving a static page plus a tiny API.
+The "coming soon" site on https://smp.cuzzilla.fun. It's a Cloudflare Worker serving a static page plus a tiny API.
 
 ## How the secrets stay secret
 - The page (`public/`) contains **no data**. Everything it shows comes from `GET /api/state`.
