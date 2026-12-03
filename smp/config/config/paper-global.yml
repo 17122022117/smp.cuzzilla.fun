@@ -1,0 +1,14 @@
+# Partial Paper global config; Paper fills in every other key with defaults on first start.
+# NOTE: itzg only copies this over if it is newer than the copy in data/smp/config/, so after Paper
+# has rewritten the file, edit data/smp/config/paper-global.yml directly (or delete it to re-sync).
+proxies:
+  velocity:
+    enabled: true
+    online-mode: false
+    secret: '${CFG_FORWARDING_SECRET}'
+
+# Vanilla parity: Paper disables these by default; vanilla allows them.
+unsupported-settings:
+  allow-headless-pistons: true
+  allow-permanent-block-break-exploits: true
+  allow-piston-duplication: true      # TNT / carpet / rail duping

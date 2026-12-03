@@ -1,0 +1,75 @@
+# NanoLimbo: waiting room players land in when the SMP is down/restarting.
+bind:
+  ip: "0.0.0.0"
+  port: 25565
+
+maxPlayers: -1
+
+ping:
+  description: "<gray>SMP is restarting"
+  version: "SMP"
+  protocol: -1
+
+dimension: THE_END
+
+playerList:
+  enable: true
+  username: "waiting"
+
+headerAndFooter:
+  enable: true
+  header: "<white>SMP"
+  footer: "<gray>Waiting room"
+
+gameMode: 3
+secureProfile: false
+
+brandName:
+  enable: true
+  content: "SMP limbo"
+
+joinMessage:
+  enable: true
+  text: "<yellow>The SMP is restarting. <white>Refresh the page in a minute to rejoin."
+
+bossBar:
+  enable: true
+  text: "<yellow>SMP restarting — refresh the page in a minute"
+  health: 1.0
+  color: YELLOW
+  division: SOLID
+
+actionBar:
+  enable: false
+  text: ""
+
+title:
+  enable: true
+  title: "<yellow><b>Hang tight"
+  subtitle: "<white>SMP is restarting, refresh in a minute"
+  fadeIn: 10
+  stay: 200
+  fadeOut: 10
+
+infoForwarding:
+  type: MODERN
+  secret: '@/run/secrets/forwarding'
+  tokens: []
+
+# Long timeout: players may idle here for a while.
+readTimeout: 30000
+logPlayersIp: true
+debugLevel: 2
+
+netty:
+  transportType: NIO
+  threads:
+    bossGroup: 1
+    workerGroup: 2
+
+traffic:
+  enable: true
+  maxPacketSize: 8192
+  interval: 7.0
+  maxPacketRate: 500.0
+  maxPacketBytesRate: 2048.0

@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-03 (gateway written)_
+_Last updated: 2026-12-03 (server stack written)_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -27,14 +27,19 @@ _Last updated: 2026-12-03 (gateway written)_
       the gateway fails closed with "unexpected login start layout" if it differs)
 - [ ] Docker image build (no Docker on the dev PC; build on homelab)
 
-## Phase 3: Server stack
-- [ ] docker-compose.yml (velocity, smp, limbo, gateway)
-- [ ] Velocity config (offline, modern forwarding, haproxy, announce-proxy-commands=false, limbo fallback)
-- [ ] Paper config (anti-xray mode 2, vanilla-parity toggles, view/sim distance)
-- [ ] LuckPerms on both: hide non-vanilla commands
-- [ ] NanoLimbo container
-- [ ] Chunky pre-generation (~5k radius)
-- [ ] ops.sh (backup/wipe)
+## Phase 3: Server stack ✅ files written, not yet run (no Docker on dev PC)
+- [x] docker-compose.yml: gateway (127.0.0.1:8765), velocity (itzg/mc-proxy), smp (itzg Paper 26.3),
+      limbo (NanoLimbo v1.14.0 image), backup (itzg/mc-backup every 6h, 5-day prune)
+- [x] Forwarding secret via compose secret `secrets/forwarding.secret` → Velocity file, Paper `CFG_FORWARDING_SECRET_FILE`, NanoLimbo `@file`
+- [x] velocity.toml: offline, modern fwd, haproxy-protocol, try smp→limbo, failover on, announce-proxy-commands=false, kick-existing-players
+- [x] Paper partial configs (smp/config/): velocity fwd, anti-xray mode 2 (overworld + nether ores), vanilla-parity unsupported-settings; spigot send-namespaced=false
+- [x] Plugins via MODRINTH_PROJECTS: luckperms, chunky (both have 26.3 builds as of 2026-12-03)
+- [x] ops.sh: init, perms (LuckPerms negations), pregen, players, backup, logs, console, wipe, push-client
+- [x] nginx/mc.conf (8443, auth_request on /game/, gzip_static, WS /connect)
+- [x] docs/DEPLOY.md runbook + troubleshooting map
+- [ ] First real `docker compose up` on homelab
+- [ ] Command audit as non-op; extend `ops.sh perms` node list as needed
+- [ ] Chunky pre-generation
 
 ## Phase 4: Client
 - [ ] Build webcraft @ 50c8314 on this PC (JDK 17 + 25)
@@ -42,8 +47,8 @@ _Last updated: 2026-12-03 (gateway written)_
 - [ ] Deploy `site/` to homelab `/var/www/mc/game/`
 
 ## Phase 5: nginx + TLS
-- [ ] certbot DNS-01 cert for `play.<domain>`
-- [ ] nginx `mc.conf` on 8443
+- [ ] certbot DNS-01 cert for `play.<domain>` (commands in DEPLOY.md)
+- [ ] install nginx/mc.conf (written)
 - [ ] Cloudflare Redirect Rule `mc.<domain>` → `https://play.<domain>:8443/`
 
 ## Phase 6: Verification (see PLAN.md § Verification)

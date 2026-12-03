@@ -47,11 +47,12 @@ docs/STATUS.md       phase checklist, kept current
 docs/DECISIONS.md    decision log with reasons
 docs/SETUP.md        manual steps only the owner can do (Discord app, CF, router, SSH)
 docs/PLAN.md         original approved plan
+docs/DEPLOY.md       deploy runbook + troubleshooting map (start here when deploying)
 docker-compose.yml   velocity, smp, limbo, gateway (+ optional cloudflare-ddns)
 .env.example         secrets template (real .env is gitignored)
 velocity/            velocity.toml, LuckPerms config
 smp/config/          server.properties, paper-*.yml, spigot.yml
-limbo/               NanoLimbo settings.yml
+limbo/               NanoLimbo settings.yml + Dockerfile
 gateway/             Python 3.12 aiohttp app + WS bridge + tests
 nginx/mc.conf        host nginx site (listen 8443 ssl)
 ops.sh               backup / wipe / admin helpers
@@ -65,6 +66,13 @@ ops.sh               backup / wipe / admin helpers
 - webcraft connection quirk: the first connect to a URL speaks Eaglercraft ("Accept: MOTD" text or binary
   0x01 0x02 …). The bridge closes it and webcraft retries in raw mode (cached per page load).
 - The gateway trusts `X-Real-IP`, so its port must only be published on 127.0.0.1 (nginx is the only client).
+
+## Stack notes (non-obvious)
+- Velocity listens on 25565 inside docker (itzg/mc-proxy default), gateway VELOCITY_PORT=25565.
+- Velocity has no LuckPerms on purpose: announce-proxy-commands=false hides proxy commands; /server is harmless.
+- itzg syncs ./smp/config → /data only when the source is newer, so after Paper rewrites its configs, edit data/smp/ directly.
+- The webcraft engine is ~250 MB raw (classes263.wasm 140 MB + server worker 109 MB); serve precompressed .gz/.br.
+- Limbo has no auto-return; players refresh the page. Possible improvement: a Velocity reconnect plugin.
 
 ## Homelab
 - SSH: _TBD (owner will provide)_

@@ -1,0 +1,55 @@
+# Velocity config. Synced into /server by itzg/mc-proxy on every start.
+config-version = "2.7"
+
+# Only reachable on the docker network; the gateway is the only client.
+bind = "0.0.0.0:25565"
+motd = "<green>SMP"
+show-max-players = 20
+
+# Identity is enforced by the Discord gateway (it rewrites the login name), not by Mojang.
+online-mode = false
+force-key-authentication = false
+prevent-client-proxy-connections = false
+
+player-info-forwarding-mode = "modern"
+forwarding-secret-file = "/run/secrets/forwarding"
+
+announce-forge = false
+# A reconnect (browser refresh) replaces a stale session instead of "already connected".
+# Safe because names are locked to Discord accounts by the gateway.
+kick-existing-players = true
+ping-passthrough = "DISABLED"
+sample-players-in-ping = false
+enable-player-address-logging = true
+
+[servers]
+smp = "smp:25565"
+limbo = "limbo:25565"
+try = ["smp", "limbo"]
+
+[forced-hosts]
+
+[advanced]
+compression-threshold = 256
+compression-level = -1
+login-ratelimit = 1000
+connection-timeout = 5000
+read-timeout = 30000
+# The gateway sends PROXY v2 so Velocity/Paper see real player IPs.
+haproxy-protocol = true
+tcp-fast-open = false
+bungee-plugin-message-channel = true
+show-ping-requests = false
+# SMP crashes or restarts -> players drop into the limbo instead of a disconnect screen.
+failover-on-unexpected-server-disconnect = true
+# Keep /server, /velocity, /glist ... out of players' tab-complete.
+announce-proxy-commands = false
+log-command-executions = false
+log-player-connections = true
+accepts-transfers = false
+
+[query]
+enabled = false
+port = 25565
+map = "Velocity"
+show-plugins = false

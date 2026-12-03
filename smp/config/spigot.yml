@@ -1,0 +1,4 @@
+# Partial spigot.yml; Spigot/Paper adds all other defaults on first start.
+commands:
+  # Hide "minecraft:", "bukkit:", "paper:" ... duplicates from tab-complete.
+  send-namespaced: false

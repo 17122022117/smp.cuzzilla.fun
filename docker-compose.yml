@@ -1,0 +1,99 @@
+# SMP stack. Only the gateway publishes a port, and only on 127.0.0.1 (host nginx proxies to it).
+# Usage: ./ops.sh init  (once), then  docker compose up -d --build
+name: smp
+
+secrets:
+  forwarding:
+    file: ./secrets/forwarding.secret   # created by ./ops.sh init
+
+services:
+  gateway:
+    build: ./gateway
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      VELOCITY_HOST: velocity
+      VELOCITY_PORT: "25565"
+      DB_PATH: /data/gateway.db
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8765}:8080"
+    volumes:
+      - gateway-data:/data
+    depends_on:
+      - velocity
+
+  velocity:
+    image: itzg/mc-proxy:latest
+    restart: unless-stopped
+    environment:
+      TYPE: VELOCITY
+      VELOCITY_VERSION: ${VELOCITY_VERSION:-latest}
+      MEMORY: 512m
+      HEALTH_USE_PROXY: "true"          # haproxy-protocol is on
+    secrets: [forwarding]
+    volumes:
+      - ./data/velocity:/server
+      - ./velocity:/config:ro           # velocity.toml synced into /server
+    depends_on:
+      - smp
+      - limbo
+
+  smp:
+    image: itzg/minecraft-server:latest
+    restart: unless-stopped
+    stop_grace_period: 2m
+    tty: true
+    stdin_open: true
+    environment:
+      EULA: "TRUE"
+      TYPE: PAPER
+      VERSION: "26.3"
+      MEMORY: ${SMP_MEMORY:-6G}
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "FALSE"              # Velocity does identity (via our gateway) and forwards it
+      ENFORCE_SECURE_PROFILE: "FALSE"
+      MOTD: "SMP"
+      DIFFICULTY: ${SMP_DIFFICULTY:-normal}
+      MAX_PLAYERS: "20"
+      VIEW_DISTANCE: "10"
+      SIMULATION_DISTANCE: "6"
+      SPAWN_PROTECTION: "0"
+      ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
+      OPS: ${SMP_OPS:-}
+      SEED: ${SMP_SEED:-}
+      MODRINTH_PROJECTS: |
+        luckperms
+        chunky
+      RCON_PASSWORD: ${RCON_PASSWORD}
+      # Paper configs in ./smp/config get ${CFG_*} placeholders replaced
+      REPLACE_ENV_VARIABLES: "TRUE"
+      CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+    secrets: [forwarding]
+    volumes:
+      - ./data/smp:/data
+      - ./smp/config:/config:ro         # synced into /data (paper-global.yml etc.)
+
+  limbo:
+    build: ./limbo
+    restart: unless-stopped
+    secrets: [forwarding]
+    volumes:
+      - ./limbo/settings.yml:/limbo/settings.yml:ro
+
+  backup:
+    image: itzg/mc-backup:latest
+    restart: unless-stopped
+    environment:
+      RCON_HOST: smp
+      RCON_PASSWORD: ${RCON_PASSWORD}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL:-6h}
+      PRUNE_BACKUPS_DAYS: "5"
+      INITIAL_DELAY: 10m
+    volumes:
+      - ./data/smp:/data:ro
+      - ./backups:/backups
+    depends_on:
+      - smp
+
+volumes:
+  gateway-data:

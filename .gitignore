@@ -6,3 +6,4 @@ backups/
 site/
 __pycache__/
 .venv/
+secrets/

@@ -27,7 +27,7 @@ class Config:
     required_role_id: str | None
     session_secret: str
     velocity_host: str = "velocity"
-    velocity_port: int = 25577
+    velocity_port: int = 25565
     proxy_protocol: bool = True
     forward_host: str = ""      # address put in the rewritten handshake; defaults to public hostname
     db_path: str = "/data/gateway.db"
@@ -80,7 +80,7 @@ class Config:
             required_role_id=(env("REQUIRED_ROLE_ID") or "").strip() or None,
             session_secret=secret,
             velocity_host=env("VELOCITY_HOST", "velocity"),
-            velocity_port=int(env("VELOCITY_PORT", "25577")),
+            velocity_port=int(env("VELOCITY_PORT", "25565")),
             proxy_protocol=env("PROXY_PROTOCOL", "true").lower() in ("1", "true", "yes"),
             forward_host=env("FORWARD_HOST", ""),
             db_path=env("DB_PATH", "/data/gateway.db"),
