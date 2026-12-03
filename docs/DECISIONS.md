@@ -116,3 +116,9 @@
   bundled config.yml (one per death/playtime step, season firsts, daily title). Inside jokes may override them later in
   `smp/private/polish.yml`. The config is always read from the jar, so new defaults ship with a new jar; the private file
   is the only override. The owner confirmed the season start (private file only).
+
+## Pre-season test phase (2026-12-03, owner)
+- Until the season, the server is a flat creative test plot (`testworld`) so friends can check the browser client works
+  without getting an SMP experience early. Separate world from the season's `world`. `./ops.sh phase test|season`.
+- smp-polish announces nothing before the season start (no milestones, firsts or daily title in the test world).
+- The teaser advertises it ("SIGNAL TEST") without mentioning dates or what the countdown means.

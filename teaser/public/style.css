@@ -217,3 +217,11 @@ button { font: inherit; color: inherit; }
 }
 
 body[data-view="stage"] .foot, body[data-view="stage"] .brand { display: none; }
+
+/* pre-season signal test (links to the creative test server; remove at launch) */
+.signal { width: min(640px, 100%); margin: 8px auto 48px; padding: 22px 24px; text-align: left;
+  border: 1px solid rgba(79,122,82,.5); border-left: 3px solid var(--glow); background: rgba(79,122,82,.08);
+  box-shadow: 0 0 40px rgba(143,209,158,.06); }
+.signal .kicker { margin: 0 0 10px; color: var(--glow); }
+.signal-line { margin: 0 0 10px; font-family: var(--title); font-size: clamp(18px, 3.6vw, 26px); letter-spacing: .08em; color: var(--text); }
+.signal-sub { margin: 0 0 16px; font-size: 12px; line-height: 1.7; letter-spacing: .04em; color: var(--iron); }

@@ -19,8 +19,10 @@ Remaining, in order:
    Until then nobody can log in (membership check needs the bot in the guild).
 2. Then: first real login + join from a browser (owner), command audit as non-op, test from mobile data, mspt check
    with a few players (N5105 is weak: watch `/mspt` via `./ops.sh console`).
-3. The current world is a throwaway: the owner will **regenerate it ~2 months from now** (close to launch). Then
-   `./ops.sh wipe` (+ optional SMP_SEED), restart, `./ops.sh pregen 5000` days before launch (slow on the N5105).
+3. **Pre-season test phase is live** (`./ops.sh phase test`): flat creative `testworld`, 512 border, no TNT/mobs/fire;
+   smp-polish is silent until the season start. The teaser hub has a "SIGNAL TEST" panel linking to the test server
+   (remove it at launch). For the season (~2 months): `./ops.sh wipe` (removes the old random `world`), optional SMP_SEED,
+   `./ops.sh phase season`, then `./ops.sh pregen 5000` days before launch (slow on the N5105).
 4. Optional: inside-joke overrides for milestone lines; NanoLimbo waiting-room text in the brand voice.
 5. Launch switch: the smp.cuzzilla.fun Worker becomes the entry page → play.smp.cuzzilla.fun:8443 (after the countdown).
 Root fs on the homelab has ~8.6 GB free (Docker images live there); `docker image rm eclipse-temurin:25-jdk` frees 0.4 GB.
