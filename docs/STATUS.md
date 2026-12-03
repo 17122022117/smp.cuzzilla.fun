@@ -54,6 +54,17 @@ _Last updated: 2026-12-03 (client built)_
 - [ ] Optional: WebGPU shaders need `naga` (build said "no WebGPU shaders"; WebGL2 is the default and works)
 - [ ] Deploy `site/` to homelab `/var/www/mc/game/`
 
+## Phase 4b: Client lockdown (plan: docs/CLIENT-LOCKDOWN-PLAN.md), IN PROGRESS
+Owner decisions: client-side lockdown only (no anticheat); curated shader/resource packs only; mod system OFF
+(real perf mods can't run in webcraft's translator; built-in optimisations are the "performance mods").
+- [ ] 1. build.sh restructure (pin reset, apply_smp.py, post-stage)
+- [ ] 2. Screen gate (Gui.webScreenFilter) + SmpScreen
+- [ ] 3. Mods off, profile/relays/worker/debug hooks off
+- [ ] 4. smp-guard.js (query kill, fixed server, drop guard), updater removal, post-stage deletions
+- [ ] 5. Curated packs (SmpPacks)
+- [ ] 6. Dev stack + Playwright lockdown suite, CSP
+- [ ] 7. Docs, UPSTREAM.md, gateway redirect → /game/
+
 ## Phase 5: nginx + TLS
 - [ ] certbot DNS-01 cert for `play.<domain>` (commands in DEPLOY.md)
 - [ ] install nginx/mc.conf (written)

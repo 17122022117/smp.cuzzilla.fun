@@ -1,6 +1,7 @@
 # smp — 2-week browser Minecraft SMP
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
+Active work: client lockdown, see `docs/CLIENT-LOCKDOWN-PLAN.md` (approved 2026-12-03).
 The full original plan is in `docs/PLAN.md`.
 
 ## Goal

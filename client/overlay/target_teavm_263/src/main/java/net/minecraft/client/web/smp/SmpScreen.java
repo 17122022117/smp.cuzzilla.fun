@@ -1,0 +1,107 @@
+// SMP lockdown for webcraft (https://github.com/chiikabu/webcraft). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import java.util.List;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+
+/**
+ * Replaces the title screen, server list, disconnect screen and every other "outside the SMP" screen.
+ * Only Reconnect and Options. Auto-(re)connects when the server was unreachable; waits for the player after a
+ * kick or a deliberate disconnect.
+ */
+public final class SmpScreen extends Screen {
+	private static final int GREY = -6250336;
+	private static final int RED = -43691;
+	private static final int[] BACKOFF_SECONDS = {3, 10, 20, 30, 60};
+	private static int failures;
+
+	private final Component status;
+	private final boolean error;
+	private boolean auto;
+	private int countdownTicks;
+
+	private SmpScreen(final Component status, final boolean error, final boolean auto, final int delaySeconds) {
+		super(Component.literal("SMP"));
+		this.status = status;
+		this.error = error;
+		this.auto = auto;
+		this.countdownTicks = Math.max(1, delaySeconds * 20);
+	}
+
+	/** First boot (no quick-play) or anything odd before ever joining: connect right away. */
+	static SmpScreen connecting() {
+		return new SmpScreen(Component.literal("Connecting to the SMP…"), false, true, 0);
+	}
+
+	/** Couldn't reach / was dropped before joining (server restarting, network): retry with backoff. */
+	static SmpScreen failed(final Component why) {
+		int delay = BACKOFF_SECONDS[Math.min(failures, BACKOFF_SECONDS.length - 1)];
+		failures++;
+		return new SmpScreen(why, true, true, delay);
+	}
+
+	/** Kicked, or left via the pause menu: show why and wait for Reconnect. */
+	static SmpScreen stopped(final Component why) {
+		return new SmpScreen(why, false, false, 0);
+	}
+
+	static void resetBackoff() {
+		failures = 0;
+	}
+
+	@Override
+	protected void init() {
+		int x = this.width / 2 - 100;
+		int y = this.height / 2 + 24;
+		this.addRenderableWidget(Button.builder(Component.literal("Reconnect"), b -> this.connectNow()).bounds(x, y, 200, 20).build());
+		this.addRenderableWidget(Button.builder(Component.translatable("menu.options"),
+			b -> this.minecraft.gui.setScreen(new OptionsScreen(this, this.minecraft.options))).bounds(x, y + 24, 200, 20).build());
+	}
+
+	private void connectNow() {
+		this.auto = false; // coming back here (e.g. Cancel on the connect screen) must not loop
+		String address = SmpLock.serverAddress();
+		ServerData data = new ServerData("SMP", address, ServerData.Type.OTHER);
+		ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(address), data, false, null);
+	}
+
+	@Override
+	public void tick() {
+		if (this.auto && --this.countdownTicks <= 0) {
+			this.connectNow();
+		}
+	}
+
+	@Override
+	public boolean shouldCloseOnEsc() {
+		return false;
+	}
+
+	@Override
+	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
+		super.extractRenderState(graphics, mouseX, mouseY, a);
+		int cx = this.width / 2;
+		int y = this.height / 2 - 60;
+		graphics.centeredText(this.font, this.title, cx, y, -1);
+		y += 20;
+		List<FormattedCharSequence> lines = this.font.split(this.status, Math.min(this.width - 40, 320));
+		for (int i = 0; i < Math.min(lines.size(), 5); i++) {
+			graphics.centeredText(this.font, lines.get(i), cx, y, this.error ? RED : GREY);
+			y += 10;
+		}
+		if (this.auto) {
+			int seconds = Math.max(1, (this.countdownTicks + 19) / 20);
+			graphics.centeredText(this.font, Component.literal("Retrying in " + seconds + "s"), cx, this.height / 2 + 8, GREY);
+		}
+		graphics.text(this.font, "Powered by webcraft (github.com/chiikabu/webcraft)", 2, this.height - 10, GREY);
+	}
+}

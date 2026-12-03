@@ -1,0 +1,195 @@
+// SMP lockdown for webcraft (https://github.com/chiikabu/webcraft). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import java.io.File;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Gui;
+import net.minecraft.client.gui.components.PopupScreen;
+import net.minecraft.client.gui.screens.AccessibilityOnboardingScreen;
+import net.minecraft.client.gui.screens.AlertScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.ConnectScreen;
+import net.minecraft.client.gui.screens.CreditsAndAttributionScreen;
+import net.minecraft.client.gui.screens.DirectJoinServerScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
+import net.minecraft.client.gui.screens.GenericMessageScreen;
+import net.minecraft.client.gui.screens.GenericWaitingScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.ProgressScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.gui.screens.multiplayer.WarningScreen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.gui.screens.options.OptionsSubScreen;
+import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
+import net.minecraft.client.gui.screens.telemetry.TelemetryInfoScreen;
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.web.CreditsScreen;
+import net.minecraft.client.web.LanJoinScreen;
+import net.minecraft.client.web.OpenToLanScreen;
+import net.minecraft.client.web.ProfileScreen;
+import net.minecraft.client.web.RelaysScreen;
+import net.minecraft.client.web.mods.ModrinthProjectScreen;
+import net.minecraft.client.web.mods.ModsScreen;
+import net.minecraft.client.web.shaderpack.ShaderOptionsScreen;
+import net.minecraft.client.web.shaderpack.ShaderPackScreen;
+import net.minecraft.network.chat.Component;
+import org.teavm.jso.JSBody;
+
+/**
+ * All SMP-only policy lives here. Hooked in from upstream code by tiny anchored edits (client/apply_smp.py):
+ * <ul>
+ *   <li>{@code Gui.setScreen} → {@link #filter}: the only place every screen change passes through.</li>
+ *   <li>{@code WebMain.boot} → {@link #install}: before any webcraft feature installs itself.</li>
+ * </ul>
+ */
+public final class SmpLock {
+	public static final boolean ENABLED = true;
+
+	private static boolean installed;
+	/** True once the player reached the world since the last connect attempt: a later disconnect is a kick/leave. */
+	private static boolean wasInWorld;
+
+	private SmpLock() {
+	}
+
+	public static void install() {
+		if (installed) {
+			return;
+		}
+		installed = true;
+		Gui.webScreenFilter = SmpLock::filter;
+		purge();
+	}
+
+	/** Pack screens and shaders only; no file inputs, no mods, no worlds, no Modrinth. Replaces WebPacks.install(). */
+	public static void installPacks() {
+		PackSelectionScreen.openPackFolderOverride = () -> {
+		};
+		PackSelectionScreen.openPackFolderTitleOverride = Component.literal("Packs are provided by the server");
+		net.minecraft.client.web.shaderpack.ShaderPacks.install();
+	}
+
+	/** The one server this client may join: our own origin's /connect (set and frozen by smp-guard.js). */
+	@JSBody(script = "var s = window.__minecraftWebServer; if (typeof s === 'string' && s) { return s; }"
+		+ " return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/connect';")
+	public static native String serverAddress();
+
+	// ------------------------------------------------------------------ screen gate
+
+	public static Screen filter(final Screen screen) {
+		Minecraft mc = Minecraft.getInstance();
+		boolean inWorld = mc != null && mc.level != null;
+		if (screen == null) {
+			if (inWorld) {
+				wasInWorld = true;
+				SmpScreen.resetBackoff();
+			}
+			return null;
+		}
+		if (screen instanceof SmpScreen) {
+			return screen;
+		}
+		if (screen instanceof ConnectScreen) {
+			wasInWorld = false;
+			return screen;
+		}
+		if (screen instanceof DisconnectedScreen) {
+			Component why = screen.getNarrationMessage();
+			return wasInWorld ? SmpScreen.stopped(why) : SmpScreen.failed(why);
+		}
+		if (isEscape(screen)) {
+			if (inWorld) {
+				return null;
+			}
+			// TitleScreen at boot, or JoinMultiplayerScreen after Pause → Disconnect
+			return wasInWorld ? SmpScreen.stopped(Component.literal("You left the server.")) : SmpScreen.connecting();
+		}
+		if (!inWorld && !allowedOutOfWorld(screen)) {
+			return wasInWorld ? SmpScreen.stopped(Component.empty()) : SmpScreen.connecting();
+		}
+		return screen;
+	}
+
+	/** Screens that lead away from the SMP. Blocked everywhere. instanceof, not class names (TeaVM strips them). */
+	static boolean isEscape(final Screen s) {
+		return s instanceof TitleScreen
+			|| s instanceof JoinMultiplayerScreen
+			|| s instanceof DirectJoinServerScreen
+			|| s instanceof WarningScreen
+			|| s instanceof SelectWorldScreen
+			|| s instanceof CreateWorldScreen
+			|| s instanceof EditWorldScreen
+			|| s instanceof net.minecraft.realms.RealmsScreen
+			|| s instanceof com.mojang.realmsclient.RealmsMainScreen
+			|| s instanceof OpenToLanScreen
+			|| s instanceof LanJoinScreen
+			|| s instanceof RelaysScreen
+			|| s instanceof ProfileScreen
+			|| s instanceof CreditsScreen
+			|| s instanceof ModsScreen
+			|| s instanceof ModrinthProjectScreen
+			|| (s instanceof PackSelectionScreen p && !isResourcePackScreen(p));
+	}
+
+	/** Allowlist while not in a world: connecting/loading, settings, packs, confirmations. */
+	static boolean allowedOutOfWorld(final Screen s) {
+		return s instanceof OptionsScreen
+			|| s instanceof OptionsSubScreen
+			|| s instanceof PackSelectionScreen
+			|| s instanceof ShaderPackScreen
+			|| s instanceof ShaderOptionsScreen
+			|| s instanceof ConfirmScreen
+			|| s instanceof AlertScreen
+			|| s instanceof PopupScreen
+			|| s instanceof GenericMessageScreen
+			|| s instanceof GenericWaitingScreen
+			|| s instanceof ProgressScreen
+			|| s instanceof LevelLoadingScreen
+			|| s instanceof AccessibilityOnboardingScreen
+			|| s instanceof CreditsAndAttributionScreen
+			|| s instanceof TelemetryInfoScreen;
+	}
+
+	static boolean isResourcePackScreen(final PackSelectionScreen p) {
+		String dir = String.valueOf(p.packDir()).replace('\\', '/');
+		return dir.endsWith("/resourcepacks") || dir.equals("resourcepacks") || dir.endsWith("/resourcepacks/");
+	}
+
+	// ------------------------------------------------------------------ storage purge
+
+	/** Remove anything a player may have injected into browser storage for features we disabled. */
+	static void purge() {
+		deleteTree(new File("/config/mods"));
+		clearLocalStorage();
+	}
+
+	static void deleteTree(final File f) {
+		if (!f.exists()) {
+			return;
+		}
+		File[] kids = f.listFiles();
+		if (kids != null) {
+			for (File k : kids) {
+				deleteTree(k);
+			}
+		}
+		if (!f.delete()) {
+			System.out.println("[smp] could not delete " + f);
+		}
+	}
+
+	@JSBody(script = "try {"
+		+ " var ls = window.localStorage, drop = [];"
+		+ " for (var i = 0; i < ls.length; i++) { var k = ls.key(i);"
+		+ "   if (k === 'minecraft.modprofile.selected' || k === 'minecraft.webmods.hasJavaMods'"
+		+ "     || k === 'minecraft.modbuilder.url' || k === 'minecraft_web:modrinth.installed'"
+		+ "     || k.indexOf('eagler.mod.') === 0 || k.indexOf('webcraft.updater.') === 0) { drop.push(k); } }"
+		+ " for (var j = 0; j < drop.length; j++) { ls.removeItem(drop[j]); }"
+		+ "} catch (e) {}")
+	private static native void clearLocalStorage();
+}

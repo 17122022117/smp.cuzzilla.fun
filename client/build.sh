@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-# Reproducible webcraft client build (Prism-sourced game files + smp TeaVM fix).
+# Reproducible SMP client build:
+#   pinned upstream webcraft → TeaVM fixes → SMP lockdown (overlay + anchored edits) → build.py → post-stage
 #   client/build.sh [webcraft-build dir]   (default ~/webcraft-build)
 set -euo pipefail
+WEBCRAFT_COMMIT=50c8314331a05b6f7ce1e79a11aff38137f4b0ec   # bump per client/UPSTREAM.md
+
 W="${1:-$HOME/webcraft-build}"
 P="${PRISM_DIR:-$HOME/.local/share/PrismLauncher}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -10,7 +13,14 @@ MC="$W/mc-official"   # official-launcher-style view over Prism's files (stage_s
 ARGS=(--minecraft-dir "$MC" --jdk17 "$JDK17" --jdk25 "$JDK25" --no-relays)
 cd "$W"
 
-# 0. official layout: versions/26.3/{26.3.jar,26.3.json}, real libraries/ from Mojang, assets symlinked to Prism
+# 0a. clean upstream at the pinned commit. Tracked edits are reverted and untracked files (our overlay copies)
+#     removed; ignored build caches/generated sources are kept (-fd, not -fdx).
+git fetch -q origin "$WEBCRAFT_COMMIT" 2>/dev/null || true
+git reset -q --hard "$WEBCRAFT_COMMIT"
+git clean -q -fd -e mc-official/ -e '*.log'
+
+# 0b. official layout: versions/26.3/{26.3.jar,26.3.json}, real libraries/ from Mojang,
+#     assets/ a real dir with indexes+objects symlinked to Prism
 mkdir -p "$MC/versions/26.3"
 # assets/ must be a REAL dir: stage_site resolves it and takes libraries/ from its parent.
 [[ -L "$MC/assets" ]] && rm "$MC/assets"
@@ -38,7 +48,7 @@ python3 "$HERE/fetch_libs.py" "$MC" "$MC/versions/26.3/26.3.json"
 # 1. stock patched TeaVM (skipped by build.py if already built)
 python build.py compiler "${ARGS[@]}"
 
-# 2. smp fix + republish the compiler when needed
+# 2. smp TeaVM fix + republish the compiler when needed
 SRC="$W/build/teavm/source" MARK="$W/build/teavm/smp-fix.txt"
 python3 "$HERE/fix_teavm.py" "$SRC"
 FIXSHA=$(sha256sum "$HERE/fix_teavm.py" | cut -c1-64)
@@ -50,5 +60,13 @@ if [[ ! -f "$MARK" || "$(cat "$MARK")" != "$FIXSHA" ]]; then
   echo "$FIXSHA" > "$MARK"
 fi
 
-# 3. everything else
+# 3. SMP lockdown: overlay files + anchored edits. Mojang-class patches are regenerated from build/raw,
+#    so make sure the decompiled sources exist (first build on a machine).
+[[ -f build/raw/net/minecraft/client/gui/Gui.java ]] || python build.py sources "${ARGS[@]}"
+python3 "$HERE/apply_smp.py" "$W"
+
+# 4. everything else
 python build.py all "${ARGS[@]}"
+
+# 5. post-stage: remove shipped code we don't want reachable, add curated packs
+python3 "$HERE/post_stage.py" "$W/site" "$HERE/packs"

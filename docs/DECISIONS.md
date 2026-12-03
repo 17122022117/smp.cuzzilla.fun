@@ -44,3 +44,14 @@
 ## Deployment: Docker Compose
 - itzg/mc-proxy (Velocity), itzg/minecraft-server (Paper), NanoLimbo on temurin, gateway image.
 - Host nginx (already installed) handles TLS on 8443.
+
+## Client lockdown (2026-12-03)
+- The client must be SMP-only: no title screen, singleplayer, server list, mods, imports. Settings + curated packs only.
+- Enforcement is client-side only (owner's call). Accepted limit: devtools / self-built clients can bypass;
+  storage injections are purged at boot. Anti-xray remains the server-side safety net.
+- Mod system OFF entirely. Real Fabric perf mods can't run (the translator only hooks ~54 events); webcraft's
+  built-in optimisations (sodiumChunks, culling, fastGui, …) are the performance layer and can't be toggled
+  (URL params are stripped).
+- Shader and resource packs: curated by the owner, shipped with the site, and anything else is purged at boot.
+- Maintainability: overlay files + anchor-based edit scripts on top of a pinned upstream commit; anchors fail
+  loudly when upstream changes.
