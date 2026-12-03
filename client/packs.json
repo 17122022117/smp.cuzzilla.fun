@@ -26,15 +26,6 @@
    "sha1": "f66501ebcc5197f72ef19065eb0fa851707d7f9f",
    "sha512": "bc2d9f3d135e8608f4735e5372b893e17cdc630b7536ec1e0b9a4d2734167d1a2102e60de60731d21d8a9741cec1a82530d03bf634b7e7cf9a0f107077c0e7fa",
    "size": 43913
-  },
-  {
-   "project": "photon-shader",
-   "version": "v1.4",
-   "file": "photon_v1.4.zip",
-   "url": "https://cdn.modrinth.com/data/lLqFfGNs/versions/BnGklH5y/photon_v1.4.zip",
-   "sha1": "96c7730f5891a42e39bbf1f0f5a98fa99628a7fe",
-   "sha512": "2dec87084dccf91a72a06235ecbfb3627f066699b5f70583f06077cba61433aedbfa6af28eb68bf1cdc726149cc3d9a587517cfab59e6a24e9d6a40b6874d655",
-   "size": 3857333
   }
  ],
  "resourcepacks": [

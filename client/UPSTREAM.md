@@ -27,8 +27,10 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
 5. Run the lockdown suite: `cd client/test && .venv/bin/python -m pytest -v`. All must pass.
    Then add tests for anything new upstream added (new globals → `GONE_GLOBALS`, new screens → `SmpLock.isEscape`
    and `FORBIDDEN`, new URL params are already stripped).
-6. Do the manual checklist in `docs/CLIENT-LOCKDOWN-PLAN.md` (Verification → Manual checklist).
-7. Rebuild without `PACKS_DIR` (real curated packs) and deploy: `./ops.sh push-client ~/webcraft-build/site <user@homelab>`.
+6. Re-check the curated shader packs in webcraft's shader engine: `cd client/test && .venv/bin/python check_packs.py`
+   (Photon was dropped for failing; re-test it if upstream improves the GLSL translator).
+7. Do the manual checklist in `docs/CLIENT-LOCKDOWN-PLAN.md` (Verification → Manual checklist).
+8. Rebuild without `PACKS_DIR` (real curated packs) and deploy: `./ops.sh push-client ~/webcraft-build/site <user@homelab>`.
 
 ## Checking a new screen against the gate
 `SmpLock.filter` allowlists screens while not in a world and blocklists escape screens in-world. A new upstream

@@ -107,6 +107,14 @@ ops.sh               backup / wipe / admin helpers
   and rustup isn't installed. Not needed unless we want shader packs.
   Then `./ops.sh push-client <site> <user@homelab>`.
 
+## Skins & packs (client)
+- Skins: overlay SmpSkins/SmpSkinScreen (Options → Skins…, replaces "Online…" via OptionsScreen.webOnlineButtonOverride);
+  gateway smpgate/skins.py stores PNGs next to the DB (/data/skins/<discord id>.png); clients load /skins/<offline uuid>.png
+  (WebRemoteSkins hooks). Moderation: `./ops.sh players skin-reset <who>`.
+- Packs: client/packs.json pins Modrinth files (sha1); SmpPacks downloads from cdn.modrinth.com (the only external
+  origin in the CSP). Don't self-host zips unless the licence allows redistribution.
+- port263 (Mojang) classes can't reference webcraft classes (compiled first) → use static hook fields set at boot.
+
 ## Homelab
 - SSH: _TBD (owner will provide)_
 - OS / Docker / CPU / RAM / nginx layout: _TBD_

@@ -68,3 +68,7 @@
   gateway (validated PNG, bound to the player's Discord-bound name) and every client fetches others' skins from
   our own /skins endpoint. No Mojang signing, no SkinsRestorer, no in-game command. Requires one controlled
   exception to the file-input ban (PNG-only skin picker).
+- Pack compatibility checked in webcraft's shader engine (2026-12-03): Complementary Reimagined r5.10, MakeUp
+  Ultra Fast 9.6b, Miniature 2.19 load with 0 errors. **Photon v1.4 removed**: GLSL ES compile errors (uint/int
+  arithmetic in composite19/final) + undecodable custom textures in webcraft's WebGL2 translator. Re-test on webcraft
+  updates. All 4 resource packs download + verify fine.

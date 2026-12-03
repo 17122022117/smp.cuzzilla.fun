@@ -3,6 +3,7 @@
 Everything lives in client/test/stack/ (gitignored); jars are downloaded once and sha256-checked.
 """
 import hashlib
+import json
 import os
 import secrets
 import socket
@@ -195,6 +196,12 @@ class Stack:
 if __name__ == "__main__":
     # Manual testing: python stack.py  → open the printed /dev-login URL in Chromium. Ctrl+C stops everything.
     site = Path(os.environ.get("SMP_SITE", str(Path.home() / "webcraft-build" / "site")))
+    if "SMP_MANIFEST" not in os.environ:  # show the real curated packs (client/packs.json, from Modrinth)
+        pins = json.loads((SMP / "client" / "packs.json").read_text())
+        STACK.mkdir(exist_ok=True)
+        (STACK / "real-manifest.json").write_text(json.dumps(
+            {k: [{"file": e["file"], "url": e["url"], "sha1": e["sha1"], "size": e["size"]} for e in v] for k, v in pins.items()}))
+        os.environ["SMP_MANIFEST"] = str(STACK / "real-manifest.json")
     s = Stack(site, manual=True)
     try:
         s.start()

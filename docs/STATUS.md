@@ -71,8 +71,16 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
       Discord leave → kicked + can't rejoin, proxy down → auto-reconnect, Paper stop → limbo. **Full suite 15/15.**
       Confirmed for production: Velocity 4.3.2-SNAPSHOT + Paper 26.3 + NanoLimbo 1.14.0 all work with webcraft 26.3,
       and the gateway name rewrite works. Paper 26.3 enables the whitelist by default → keep ENABLE_WHITELIST=FALSE.
-- [ ] Owner manual checklist (docs/CLIENT-LOCKDOWN-PLAN.md → Verification)
-- [ ] Owner supplies curated packs into client/packs/{shaderpacks,resourcepacks} (check licences)
+- [x] Owner manual check #1 (2026-12-03): loads into world; Pause→Disconnect correct. Feedback implemented:
+      no op for owner; Options "Online..." → replaced by "Skins..."; curated packs; skins.
+- [x] Curated packs from Modrinth CDN, sha1-pinned (client/packs.json): shaders Complementary Reimagined,
+      MakeUp Ultra Fast, Miniature (Photon dropped: fails in webcraft); resource packs Fast Better Grass, Better
+      Leaves, Default Dark Mode, Faithful 32x. Check with client/test/check_packs.py.
+- [x] Skins: Options → Skins… (per-browser PNG library, Wear uploads to gateway /skin, everyone loads /skins/<uuid>)
+- [x] Suite: 18/18 (incl. Modrinth download + tamper rejection, skin upload → client applies it)
+- [ ] Owner manual check #2: Skins screen (add PNG, Wear, Arms toggle, Default skin), shader/resource pack lists,
+      Options without "Online...". Run: cd client/test && .venv/bin/python stack.py → open /dev-login
+- [ ] PRODUCTION build: `client/build.sh` WITHOUT PACKS_DIR (uses client/packs.json); test builds use PACKS_DIR
 
 ## Phase 5: nginx + TLS
 - [ ] certbot DNS-01 cert for `play.<domain>` (commands in DEPLOY.md)
