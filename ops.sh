@@ -36,6 +36,27 @@ cmd_perms() {
   echo "done. Audit: join as a non-op, type '/' and Tab. Anything non-vanilla -> add its node here and re-run."
 }
 
+# Type the Discord secrets straight into .env (hidden input; never through chat, git or shell history).
+cmd_secrets() {
+  [[ -f .env ]] || die ".env missing: run ./ops.sh init first"
+  local key val
+  for key in DISCORD_CLIENT_SECRET DISCORD_BOT_TOKEN; do
+    read -rsp "$key (hidden, Enter keeps the current value): " val; echo
+    [[ -z "$val" ]] && continue
+    KEY="$key" VAL="$val" python3 - <<'PY'
+import os, re
+key, val = os.environ["KEY"], os.environ["VAL"].strip()
+lines = open(".env").read().splitlines()
+out = [f"{key}={val}" if re.match(rf"^{key}=", l) else l for l in lines]
+if not any(re.match(rf"^{key}=", l) for l in lines):
+    out.append(f"{key}={val}")
+open(".env", "w").write("\n".join(out) + "\n")
+PY
+    echo "  $key saved"
+  done
+  chmod 600 .env
+}
+
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
 cmd_build_polish() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
@@ -80,6 +101,7 @@ cmd_push_client() {
 usage() {
   cat <<'EOF'
 ./ops.sh init                     create secrets/ and .env (first time)
+./ops.sh secrets                  type the Discord client secret + bot token into .env (hidden)
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
@@ -95,6 +117,7 @@ EOF
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe) c="$1"; shift; "cmd_$c" "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
+  secrets) shift; cmd_secrets "$@" ;;
   push-client) shift; cmd_push_client "$@" ;;
   *) usage ;;
 esac
