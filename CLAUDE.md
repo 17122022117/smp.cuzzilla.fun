@@ -96,7 +96,7 @@ ops.sh               backup / wipe / admin helpers
   flags from reachable `Class.*Impl` natives. Gson reflection at startup (DetectedVersion) triggers this. build.py never re-applies
   patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
 - `stage_site.py` needs the official version JSON beside the jar, which Prism lacks. build.sh creates
-  `~/webcraft-build/mc-official/` (versions/26.3/26.3.jar → Prism jar, 26.3.json fetched from Mojang with sha1 check,
+  `~/webcraft-build/mc-official/` (versions/26.3/26.3.jar = hard link to Prism jar — NOT a symlink, stage_site resolves symlinks —, 26.3.json fetched from Mojang with sha1 check,
   libraries/assets symlinked to Prism) and builds from that.
 - `wgsl-translator` (Rust, WebGPU *shader pack* translator) is skipped: needs `rustup target add wasm32-unknown-unknown`
   and rustup isn't installed. Not needed unless we want shader packs.

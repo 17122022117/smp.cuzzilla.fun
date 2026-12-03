@@ -14,7 +14,10 @@ cd "$W"
 mkdir -p "$MC/versions/26.3"
 ln -sfn "$P/libraries" "$MC/libraries"
 ln -sfn "$P/assets" "$MC/assets"
-ln -sf "$P/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar" "$MC/versions/26.3/26.3.jar"
+# hard link, not symlink: stage_site resolves symlinks and then looks for the JSON beside the real file
+rm -f "$MC/versions/26.3/26.3.jar"
+ln "$P/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar" "$MC/versions/26.3/26.3.jar" 2>/dev/null \
+  || cp "$P/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar" "$MC/versions/26.3/26.3.jar"
 if [[ ! -s "$MC/versions/26.3/26.3.json" ]]; then
   python3 - "$MC/versions/26.3/26.3.json" <<'PY'
 import hashlib, json, sys, urllib.request
