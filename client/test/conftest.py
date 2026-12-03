@@ -52,6 +52,8 @@ class Game:
         self.console: list[str] = []
         self.screens: list[str] = []
         self.requests: list[str] = []
+        self.in_world = False
+        self.in_world_ever = False
         page.on("console", self._on_console)
         page.on("request", lambda r: self.requests.append(r.url))
 
@@ -61,6 +63,9 @@ class Game:
         m = SCREEN_RE.search(text)
         if m and (not self.screens or self.screens[-1] != m.group(1)):
             self.screens.append(m.group(1))
+        if " frame " in text and " screen=" in text:
+            self.in_world = " level=true player=true" in text
+            self.in_world_ever = self.in_world_ever or self.in_world
 
     def open(self, path="/game/"):
         self.page.goto(self.base + path)
@@ -73,6 +78,14 @@ class Game:
                 return
             self.page.wait_for_timeout(250)
         raise AssertionError(f"screen not reached; seen: {self.screens[-20:]}; last console: {self.console[-15:]}")
+
+    def wait_until(self, cond, what, timeout_ms=BOOT_TIMEOUT_MS):
+        deadline = time.time() + timeout_ms / 1000
+        while time.time() < deadline:
+            if cond():
+                return
+            self.page.wait_for_timeout(250)
+        raise AssertionError(f"timed out waiting for {what}; screens: {self.screens[-15:]}; console: {self.console[-10:]}")
 
     def wait_booted(self):
         # any rendered screen (the shell's frame log) means the engine is up

@@ -45,11 +45,11 @@ class Discord:
         data = {"grant_type": "authorization_code", "code": code, "redirect_uri": self.cfg.redirect_uri}
         auth = aiohttp.BasicAuth(self.cfg.discord_client_id, self.cfg.discord_client_secret)
         try:
-            async with self.http.post(f"{API}/oauth2/token", data=data, auth=auth) as r:
+            async with self.http.post(f"{self.cfg.discord_api_base}/oauth2/token", data=data, auth=auth) as r:
                 if r.status != 200:
                     raise DiscordError(f"token exchange failed: HTTP {r.status}")
                 token = (await r.json())["access_token"]
-            async with self.http.get(f"{API}/users/@me", headers={"Authorization": f"Bearer {token}"}) as r:
+            async with self.http.get(f"{self.cfg.discord_api_base}/users/@me", headers={"Authorization": f"Bearer {token}"}) as r:
                 if r.status != 200:
                     raise DiscordError(f"/users/@me failed: HTTP {r.status}")
                 me = await r.json()
@@ -58,7 +58,7 @@ class Discord:
         return DiscordUser(id=str(me["id"]), username=str(me.get("username") or ""))
 
     async def _fetch_member(self, user_id: str) -> bool:
-        url = f"{API}/guilds/{self.cfg.guild_id}/members/{user_id}"
+        url = f"{self.cfg.discord_api_base}/guilds/{self.cfg.guild_id}/members/{user_id}"
         try:
             async with self.http.get(url, headers={"Authorization": f"Bot {self.cfg.discord_bot_token}"}) as r:
                 if r.status == 404:

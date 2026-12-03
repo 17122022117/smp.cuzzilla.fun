@@ -38,6 +38,7 @@ class Config:
     member_cache_seconds: int = 300
     recheck_seconds: int = 300
     member_grace_seconds: int = 86400  # keep trusting a known member this long if Discord is down
+    discord_api_base: str = "https://discord.com/api/v10"  # overridable for local tests only
 
     @property
     def origin(self) -> str:
@@ -90,6 +91,7 @@ class Config:
             session_days=int(env("SESSION_DAYS", "30")),
             member_cache_seconds=int(env("MEMBER_CACHE_SECONDS", "300")),
             recheck_seconds=int(env("RECHECK_SECONDS", "300")),
+            discord_api_base=env("DISCORD_API_BASE", "https://discord.com/api/v10").rstrip("/"),
         )
         if not cfg.forward_host:
             cfg.forward_host = cfg.hostname

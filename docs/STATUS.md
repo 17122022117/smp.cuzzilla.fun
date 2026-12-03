@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-03 (client lockdown implemented, part A tests green)_
+_Last updated: 2026-12-03 (client lockdown implemented, 15/15 tests green)_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -66,8 +66,11 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] 6a. Playwright suite part A (no server): **10/10 passing** (`client/test`, run per UPSTREAM.md)
 - [x] 6b. CSP (nginx/smp-csp.conf, included in mc.conf; needs 'unsafe-eval' for TeaVM runtime)
 - [x] 7. Gateway redirects to plain /game/; client/UPSTREAM.md
-- [ ] 6c. Part B with a real local server (Velocity + Paper + gateway): Pause→Disconnect, kick, server restart
-      auto-retry, in-world Options/Shader/Resource screens, Social (P), death screen
+- [x] 6c. Part B with a real local stack (client/test/stack.py: discord stub → gateway → Velocity 4.3.2-SNAPSHOT
+      → Paper 26.3 #273 + NanoLimbo 1.14.0): join with forced name, Pause→Disconnect (no auto-reconnect),
+      Discord leave → kicked + can't rejoin, proxy down → auto-reconnect, Paper stop → limbo. **Full suite 15/15.**
+      Confirmed for production: Velocity 4.3.2-SNAPSHOT + Paper 26.3 + NanoLimbo 1.14.0 all work with webcraft 26.3,
+      and the gateway name rewrite works. Paper 26.3 enables the whitelist by default → keep ENABLE_WHITELIST=FALSE.
 - [ ] Owner manual checklist (docs/CLIENT-LOCKDOWN-PLAN.md → Verification)
 - [ ] Owner supplies curated packs into client/packs/{shaderpacks,resourcepacks} (check licences)
 

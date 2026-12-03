@@ -1,0 +1,190 @@
+"""Test-only local server stack mirroring production: discord stub → gateway → Velocity → Paper (+ NanoLimbo).
+
+Everything lives in client/test/stack/ (gitignored); jars are downloaded once and sha256-checked.
+"""
+import hashlib
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+SMP = HERE.parents[1]
+STACK = HERE / "stack"
+JAVA = "/usr/lib/jvm/java-25-openjdk/bin/java"
+JARS = {
+    "paper.jar": ("https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-26.3-273.jar",
+                  "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"),
+    "velocity.jar": ("https://fill-data.papermc.io/v1/objects/59c2e8941d008ab43e3974a02fd7f0ec69cb0d5fd1953ce3934faaecce84b7e1/velocity-4.3.2-SNAPSHOT-53.jar",
+                     "59c2e8941d008ab43e3974a02fd7f0ec69cb0d5fd1953ce3934faaecce84b7e1"),
+    "nanolimbo.jar": ("https://github.com/Nan1t/NanoLimbo/releases/download/v1.14.0/NanoLimbo.jar", None),
+}
+PLAYER_ID, PLAYER_NAME = "111111111111111111", "smptester"
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def fetch_jars() -> None:
+    d = STACK / "jars"
+    d.mkdir(parents=True, exist_ok=True)
+    for name, (url, sha) in JARS.items():
+        f = d / name
+        if f.is_file() and (sha is None or hashlib.sha256(f.read_bytes()).hexdigest() == sha):
+            continue
+        req = urllib.request.Request(url, headers={"User-Agent": "smp-test-harness/1.0"})
+        data = urllib.request.urlopen(req).read()
+        if sha and hashlib.sha256(data).hexdigest() != sha:
+            raise RuntimeError(f"checksum mismatch for {name}")
+        f.write_bytes(data)
+
+
+class Proc:
+    """A child process whose output is kept (and teed to a log file) so tests can wait for lines."""
+
+    def __init__(self, name, args, cwd, env=None, stdin=False):
+        self.name = name
+        self.lines: list[str] = []
+        self.log = open(STACK / f"{name}.log", "w")
+        env = dict(env or os.environ, PYTHONUNBUFFERED="1")
+        self.p = subprocess.Popen(args, cwd=cwd, env=env, text=True, bufsize=1,
+                                  stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        threading.Thread(target=self._pump, daemon=True).start()
+
+    def _pump(self):
+        for line in self.p.stdout:
+            self.lines.append(line.rstrip())
+            self.log.write(line)
+            self.log.flush()
+
+    def wait_for(self, needle, timeout=240, since=0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if any(needle in l for l in self.lines[since:]):
+                return
+            if self.p.poll() is not None:
+                raise RuntimeError(f"{self.name} exited; see {STACK / (self.name + '.log')}")
+            time.sleep(0.25)
+        raise TimeoutError(f"{self.name}: '{needle}' not seen in {timeout}s; see {STACK / (self.name + '.log')}")
+
+    def send(self, cmd):
+        self.p.stdin.write(cmd + "\n")
+        self.p.stdin.flush()
+
+    def stop(self, cmd=None, timeout=60):
+        if self.p.poll() is None:
+            if cmd:
+                try:
+                    self.send(cmd)
+                    self.p.wait(timeout)
+                except Exception:
+                    pass
+            if self.p.poll() is None:
+                self.p.terminate()
+                try:
+                    self.p.wait(15)
+                except subprocess.TimeoutExpired:
+                    self.p.kill()
+
+
+class Stack:
+    def __init__(self, site: Path):
+        self.site = site
+        self.ports = {k: free_port() for k in ("web", "gateway", "discord", "velocity", "paper", "limbo")}
+        self.secret = secrets.token_urlsafe(48)
+        self.forwarding = secrets.token_urlsafe(24)
+        self.base = f"http://127.0.0.1:{self.ports['web']}"
+        self.procs: dict[str, Proc] = {}
+        self.members = STACK / "members.txt"
+
+    # ---------------------------------------------------------------- config files
+    def write_configs(self):
+        p = self.ports
+        (STACK / "forwarding.secret").write_text(self.forwarding)
+        v = STACK / "velocity"
+        v.mkdir(parents=True, exist_ok=True)
+        toml = (SMP / "velocity" / "velocity.toml").read_text()
+        toml = (toml.replace('bind = "0.0.0.0:25565"', f'bind = "127.0.0.1:{p["velocity"]}"')
+                .replace('forwarding-secret-file = "/run/secrets/forwarding"', f'forwarding-secret-file = "{STACK / "forwarding.secret"}"')
+                .replace('smp = "smp:25565"', f'smp = "127.0.0.1:{p["paper"]}"')
+                .replace('limbo = "limbo:25565"', f'limbo = "127.0.0.1:{p["limbo"]}"'))
+        (v / "velocity.toml").write_text(toml)
+
+        s = STACK / "paper"
+        (s / "config").mkdir(parents=True, exist_ok=True)
+        (s / "eula.txt").write_text("eula=true\n")
+        (s / "server.properties").write_text("\n".join([
+            f"server-port={p['paper']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
+            "level-type=minecraft\\:flat", "generate-structures=false", "spawn-protection=0", "view-distance=4",
+            "simulation-distance=4", "motd=SMP test", "max-players=5", "white-list=false", "enforce-whitelist=false"]) + "\n")
+        glob = (SMP / "smp" / "config" / "config" / "paper-global.yml").read_text().replace("${CFG_FORWARDING_SECRET}", self.forwarding)
+        (s / "config" / "paper-global.yml").write_text(glob)
+        (s / "config" / "paper-world-defaults.yml").write_text((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
+        (s / "spigot.yml").write_text((SMP / "smp" / "config" / "spigot.yml").read_text())
+
+        l = STACK / "limbo"
+        l.mkdir(parents=True, exist_ok=True)
+        (l / "settings.yml").write_text((SMP / "limbo" / "settings.yml").read_text()
+                                        .replace("port: 25565", f"port: {p['limbo']}")
+                                        .replace('ip: "0.0.0.0"', 'ip: "127.0.0.1"')
+                                        .replace("'@/run/secrets/forwarding'", f"'@{STACK / 'forwarding.secret'}'")
+                                        .replace("transportType: NIO", "transportType: NIO"))
+        self.members.write_text(PLAYER_ID + "\n")
+
+    # ---------------------------------------------------------------- processes
+    def start_paper(self):
+        self.procs["paper"] = Proc("paper", [JAVA, "-Xms1G", "-Xmx3G", "-jar", str(STACK / "jars" / "paper.jar"), "--nogui"],
+                                   STACK / "paper", stdin=True)
+        self.procs["paper"].wait_for("Done (", timeout=600)
+
+    def start_velocity(self):
+        self.procs["velocity"] = Proc("velocity", [JAVA, "-Xmx512M", "-jar", str(STACK / "jars" / "velocity.jar")],
+                                      STACK / "velocity", stdin=True)
+        self.procs["velocity"].wait_for("Done (", timeout=120)
+
+    def start(self):
+        STACK.mkdir(exist_ok=True)
+        fetch_jars()
+        self.write_configs()
+        py = sys.executable
+        self.procs["discord"] = Proc("discord", [py, str(HERE / "discord_stub.py"), str(self.ports["discord"]), str(self.members)], HERE)
+        genv = dict(os.environ,
+                    PUBLIC_URL=self.base, DISCORD_CLIENT_ID="test", DISCORD_CLIENT_SECRET="test", DISCORD_BOT_TOKEN="test",
+                    GUILD_ID="1", SESSION_SECRET=self.secret, DB_PATH=str(STACK / "gateway.db"),
+                    BIND_HOST="127.0.0.1", BIND_PORT=str(self.ports["gateway"]),
+                    VELOCITY_HOST="127.0.0.1", VELOCITY_PORT=str(self.ports["velocity"]),
+                    DISCORD_API_BASE=f"http://127.0.0.1:{self.ports['discord']}", RECHECK_SECONDS="5", MEMBER_CACHE_SECONDS="1")
+        (STACK / "gateway.db").unlink(missing_ok=True)
+        gw_py = SMP / "gateway" / ".venv" / "bin" / "python"
+        self.procs["gateway"] = Proc("gateway", [str(gw_py), "-m", "smpgate.app"], SMP / "gateway", env=genv)
+        self.procs["limbo"] = Proc("limbo", [JAVA, "-Xmx256M", "-jar", str(STACK / "jars" / "nanolimbo.jar")], STACK / "limbo")
+        self.start_paper()
+        self.start_velocity()
+        self.procs["web"] = Proc("web", [py, str(HERE / "devserver.py"), str(self.site), str(self.ports["web"]),
+                                         "--gateway", f"http://127.0.0.1:{self.ports['gateway']}"], HERE)
+        self.procs["gateway"].wait_for("Running on", timeout=30)
+        time.sleep(1)
+        # register the test player exactly like a Discord login would
+        sys.path.insert(0, str(SMP / "gateway"))
+        from smpgate.db import DB
+        DB(str(STACK / "gateway.db")).login(PLAYER_ID, PLAYER_NAME)
+
+    def cookie(self, uid=PLAYER_ID):
+        sys.path.insert(0, str(SMP / "gateway"))
+        from smpgate import sessions
+        return {"name": "smp_session", "value": sessions.sign(self.secret, "session", {"uid": uid}),
+                "domain": "127.0.0.1", "path": "/", "httpOnly": True, "secure": False, "sameSite": "Lax"}
+
+    def stop(self):
+        for name, cmd in (("velocity", "end"), ("paper", "stop"), ("limbo", None), ("web", None), ("gateway", None), ("discord", None)):
+            if name in self.procs:
+                self.procs[name].stop(cmd)
