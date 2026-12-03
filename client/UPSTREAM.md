@@ -22,8 +22,8 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
 4. Run `PACKS_DIR=~/smp/client/test/packs client/build.sh`.
    - Anchor failure: open the named file at the new commit, find the equivalent code, update the anchor (and the
      replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
-   - `ShaderPackScreen` / `ShaderPacks` / `WebMain` / `WebPacks` / `WebProfile` / `WebMods` / `index.html` and
-     `Gui` are the files we touch.
+   - Files we touch: `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,
+     `WebRemoteSkins`, `index.html`, and the Mojang-class patches `Gui` and `OptionsScreen`.
 5. Run the lockdown suite: `cd client/test && .venv/bin/python -m pytest -v`. All must pass.
    Then add tests for anything new upstream added (new globals → `GONE_GLOBALS`, new screens → `SmpLock.isEscape`
    and `FORBIDDEN`, new URL params are already stripped).
