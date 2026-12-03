@@ -102,6 +102,8 @@ class Stack:
         self.site = site
         self.manual = manual
         self.ports = {k: free_port() for k in ("web", "gateway", "discord", "velocity", "paper", "limbo")}
+        if manual:
+            self.ports["web"] = int(os.environ.get("SMP_WEB_PORT", "8770"))  # stable URL for manual testing
         self.secret = secrets.token_urlsafe(48)
         self.forwarding = secrets.token_urlsafe(24)
         self.base = f"http://127.0.0.1:{self.ports['web']}"
@@ -205,8 +207,8 @@ if __name__ == "__main__":
     s = Stack(site, manual=True)
     try:
         s.start()
-        print(f"\nSMP test stack is up. Open: {s.base}/dev-login   (player: {PLAYER_NAME})")
-        print("Paper console: type commands here (e.g. 'op smptester', 'kick smptester bye'). Ctrl+C to stop.\n")
+        print(f"\nSMP test stack is up. Open: {s.base}/dev-login   (player: {PLAYER_NAME})", flush=True)
+        print("Paper console: type commands here (e.g. 'kick smptester bye'). Ctrl+C to stop.\n", flush=True)
         while True:
             line = sys.stdin.readline()
             if not line:
