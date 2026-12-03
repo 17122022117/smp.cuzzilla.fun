@@ -90,6 +90,25 @@ EDITS = [
      f"\tprivate void switchTab(final int tab) {{\n\t\tif ({SMP}.ENABLED && tab != TAB_INSTALLED) {{\n\t\t\treturn;\n\t\t}}\n"),
     (SHADER_SCREEN, "\tprivate void removeSelected() {\n",
      f"\tprivate void removeSelected() {{\n\t\tif ({SMP}.ENABLED) {{\n\t\t\treturn;\n\t\t}}\n"),
+    # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,
+    #     which would rename the tab to "Minecraft 26.3". Vendored LWJGL can't see SmpLock, so the sink just does nothing.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     '\t@JSBody(params = {"title"}, script = "document.title = title;")\n\tpublic static native void setDocumentTitle(String title);\n',
+     '\t// SmpLock: the page keeps its own title (smp.cuzzilla.fun)\n'
+     '\t@JSBody(params = {"title"}, script = "")\n\tpublic static native void setDocumentTitle(String title);\n'),
+    # --- splash: webcraft hides the page splash on the first game frame, which is when vanilla's red Mojang loading
+    #     overlay takes over. Keep the smp.cuzzilla.fun splash up until the first resource reload is done and that
+    #     overlay has faded (~1 s), with a longer safety timeout for slow machines.
+    ("target_teavm_263/wasm-gc/minecraft-web-shell.js",
+     '\t\t\tT.mark("firstFrame");\n\t\t\thideSplash();\n',
+     '\t\t\tT.mark("firstFrame"); // SmpLock: splash stays until the loading overlay is gone (below)\n'),
+    ("target_teavm_263/wasm-gc/minecraft-web-shell.js",
+     '\t\t\tT.mark("resourcesLoaded");\n\t\t\tT.emit("reloaded");\n',
+     '\t\t\tT.mark("resourcesLoaded");\n\t\t\tT.emit("reloaded");\n'
+     '\t\t\tsetTimeout(hideSplash, 1100); // SmpLock: after vanilla LoadingOverlay\'s 1 s fade-out\n'),
+    ("target_teavm_263/wasm-gc/minecraft-web-shell.js",
+     "\t\tsplashTimer = setTimeout(hideSplash, 20000);\n",
+     "\t\tsplashTimer = setTimeout(hideSplash, 90000); // SmpLock: was 20 s; the splash now also covers the resource load\n"),
     # --- skins: every player's skin comes from our own /skins (offline UUIDs are v3: don't skip them)
     (REMOTE_SKINS, "if (url.isEmpty() && id.version() != 4) {",
      f"if (url.isEmpty() && id.version() != 4 && !{SMP}.ENABLED) {{"),
@@ -118,6 +137,18 @@ INDEX_EDITS = [
      "\t\t\twindow.__minecraftEnsureModrinth = function () { return Promise.resolve(false); };\n"),
     ("once", "var modScripts = hasSavedJavaMods ? window.__minecraftEnsureJvmMods() : Promise.resolve(true);",
      "var modScripts = Promise.resolve(true); // SmpLock"),
+    # --- smp.cuzzilla.fun branding (docs/BRANDING.md): page identity, splash wordmark, brand CSS (client/smp-brand.css)
+    ("once", '<html lang="en" style="width:100%;height:100%;background:#ef323d;">',
+     '<html lang="en" style="width:100%;height:100%;background:#050607;">'),
+    ("once", "\t<title>webcraft</title>\n", "\t<title>SMP.CUZZILLA.FUN</title>\n"),
+    ("once", '\t<meta name="theme-color" content="#ef323d" />\n', '\t<meta name="theme-color" content="#050607" />\n'),
+    ("once", '\t<meta name="description" content="webcraft — Minecraft: Java Edition 26.3 in your browser." />\n',
+     '\t<meta name="description" content="smp.cuzzilla.fun: a two-week Minecraft season, played in the browser. Built on webcraft." />\n'),
+    ("once", '\t<link rel="stylesheet" href="minecraft-web.css" />\n',
+     '\t<link rel="stylesheet" href="minecraft-web.css" />\n\t<style>/*smp.cuzzilla.fun brand*/\n@@BRAND@@\n\t</style>\n'),
+    ("once", 'aria-label="Loading webcraft"', 'aria-label="Loading smp.cuzzilla.fun"'),
+    ("once", '\t\t<img id="logo" src="boot-logo.png" alt="Mojang Studios" />\n',
+     '\t\t<div id="logo" class="smp-wordmark" role="img" aria-label="smp.cuzzilla.fun"><i>SMP.</i>CUZZILLA<span>.FUN</span></div>\n'),
     # no updater
     ("between", '\t\t\t\t\t\tloadScriptsOrdered(["minecraft-web-updater.js"]).then(function () {\n', "\t\t\t\t\t\t}).catch(function () {});\n",
      "\t\t\t\t\t\t// SmpLock: no updater\n"),
@@ -178,10 +209,13 @@ def apply_index_edits(root: Path) -> None:
     guard = (HERE / "smp-guard.js").read_text(encoding="utf-8")
     if "</script" in guard.lower():
         fail("smp-guard.js must not contain a closing script tag")
+    brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
+    if "</style" in brand.lower():
+        fail("smp-brand.css must not contain a closing style tag")
     for kind, *args in INDEX_EDITS:
         if kind == "once":
             anchor, new = args
-            text = replace_once(text, anchor, new.replace("@@GUARD@@", guard.rstrip()), INDEX)
+            text = replace_once(text, anchor, new.replace("@@GUARD@@", guard.rstrip()).replace("@@BRAND@@", brand.rstrip()), INDEX)
         else:
             start, end, new = args
             if text.count(start) != 1:

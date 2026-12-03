@@ -31,6 +31,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         PolishCommands commands = new PolishCommands(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
+        addServerLinks();
         Bukkit.getOnlinePlayers().forEach(stats::refresh);
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) milestones.update(p);
@@ -45,6 +46,20 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (store != null) store.save();
+    }
+
+    /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
+    private void addServerLinks() {
+        for (var entry : publicConfig().getMapList("server-links")) {
+            String label = String.valueOf(entry.get("label"));
+            java.net.URI url = java.net.URI.create(String.valueOf(entry.get("url")));
+            if (!"https".equals(url.getScheme()) || url.getHost() == null) {
+                getLogger().warning("server link refused (https only): " + url);
+                continue;
+            }
+            getServer().getServerLinks().addLink(net.kyori.adventure.text.Component.text(label, Brand.GLOW), url);
+            getLogger().info("server link: " + label + " -> " + url);
+        }
     }
 
     /**

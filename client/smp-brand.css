@@ -1,0 +1,29 @@
+/* smp.cuzzilla.fun loading splash (smp overlay, not upstream). Inlined into index.html by client/apply_smp.py after
+   minecraft-web.css, so it overrides webcraft's Mojang-red boot screen. Tokens: docs/BRANDING.md. Fonts: brand/fonts,
+   copied next to the page by client/post_stage.py (CSP font-src 'self'). */
+@font-face { font-family: "Anton"; src: url("brand/anton.woff2") format("woff2"); font-display: block; }
+@font-face { font-family: "JetBrains Mono"; src: url("brand/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+:root { --mojang-red: #050607; --smp-glow: #8fd19e; --smp-doom: #4f7a52; --smp-iron: #9aa3a8; }
+html, body, #game_frame { background: #050607; }
+#boot {
+	background:
+		radial-gradient(ellipse 40% 50% at 50% 0%, rgba(143, 209, 158, .12), transparent 70%),
+		radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, .7) 100%),
+		#050607;
+}
+#logo.smp-wordmark {
+	width: auto; height: auto; mix-blend-mode: normal; white-space: nowrap;
+	font: 400 clamp(30px, 7.5vw, 96px)/1 "Anton", Impact, "Arial Narrow", sans-serif; letter-spacing: .12em;
+	background: linear-gradient(100deg, #5d666b 0%, #dfe5e8 35%, #8fd19e 50%, #dfe5e8 65%, #5d666b 100%);
+	background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+	animation: smp-shine 7s ease-in-out infinite; filter: drop-shadow(0 0 22px rgba(143, 209, 158, .18));
+}
+#logo.smp-wordmark i { font-style: normal; }
+#logo.smp-wordmark span { opacity: .55; }
+@keyframes smp-shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+#bar { border: 1px solid var(--smp-doom); padding: 2px; height: 10px; box-shadow: 0 0 24px rgba(143, 209, 158, .12); }
+#fill { background: var(--smp-glow); box-shadow: 0 0 12px rgba(143, 209, 158, .6); }
+#stage, #joining { font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; letter-spacing: .3em; text-transform: uppercase; font-size: 11px; color: var(--smp-iron); }
+#joining { color: var(--smp-glow); font-size: 12px; }
+#boot.failed #stage { color: #e9ecef; letter-spacing: .08em; text-transform: none; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { #logo.smp-wordmark { animation: none; } }

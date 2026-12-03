@@ -10,9 +10,9 @@ This file is public: no player names, inside jokes or dates here (those live in 
 |---|---|---|
 | Teaser site | `teaser/` → https://smp.cuzzilla.fun (Cloudflare Worker) | live |
 | GitHub repo | README.md | live (deliberately low-key) |
-| Login / auth | gateway login page, error + kick pages | planned |
-| Client | page title, favicon, loading splash, SmpScreen, a "smp.cuzzilla.fun on GitHub" button | planned |
-| Server | MOTD, limbo screen, tab list, chat, join/leave/death messages | planned (brainstorm with owner) |
+| Login / auth | gateway login + error pages (`brand/gate.css`, strict CSP, self-hosted fonts) | built |
+| Client | page title, favicon, loading splash (`client/smp-brand.css`), SmpScreen wordmark; GitHub link via pause → Server Links… | built |
+| Server | TAB tab list, chat + flair, /stats, milestone lines (smp-polish); MOTD | built (limbo text open) |
 
 ## Visual language (from the teaser)
 - Mood: cinematic announcement. Black void, drifting smoke and dust, a single cold light, slow camera moves.
@@ -23,7 +23,10 @@ This file is public: no player names, inside jokes or dates here (those live in 
 
 ## Rules
 - Reuse the same tokens on every surface (teaser, login page, client splash) so it reads as one product.
-- The client's only external link is the GitHub repo (exact URL, `noopener`), covered by client/test lockdown tests.
+- The client UI's only external link is the GitHub repo: a vanilla server link sent by smp-polish (pause → Server Links…),
+  opened through vanilla's confirm screen with `noopener,noreferrer`. Covered by client/test/test_polish.py. (Links players paste
+  in chat still work through the same confirm screen, as the lockdown plan allows.)
+- Shared assets live in `brand/` (fonts, favicon, gateway CSS); the teaser keeps its own copies.
 - Server features must stay vanilla-feeling: polish (tab, chat, small stats), not gameplay changes.
 
 ## Server polish (decided 2026-12-03, details in DECISIONS.md)

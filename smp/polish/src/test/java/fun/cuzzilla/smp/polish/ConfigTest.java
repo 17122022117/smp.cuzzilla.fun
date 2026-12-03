@@ -48,5 +48,9 @@ class ConfigTest {
         for (String id : c.getConfigurationSection("firsts").getKeys(false)) assertTrue(c.isList("lines.first-" + id), "first-" + id);
         assertTrue(c.isList("lines.first-death"));
         assertEquals(Set.of("tab", "placeholderapi"), Set.copyOf(c.getStringList("hide-commands")));
+        // the client's only external link (docs/BRANDING.md): exactly the public repo
+        var links = c.getMapList("server-links");
+        assertEquals(1, links.size());
+        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(0).get("url"));
     }
 }

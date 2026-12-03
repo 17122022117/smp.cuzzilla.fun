@@ -1,0 +1,49 @@
+"""smp.cuzzilla.fun branding of the game page (no game server needed). docs/BRANDING.md."""
+from pathlib import Path
+
+BRAND = Path(__file__).resolve().parents[2] / "brand"
+
+
+def test_page_is_branded_not_webcraft_or_mojang(game, server):
+    game.open()
+    game.wait_booted()
+    assert game.page.title() == "SMP.CUZZILLA.FUN"
+    assert game.js("document.querySelector('meta[name=theme-color]').content") == "#050607"
+    assert game.js("document.getElementById('logo').textContent") == "SMP.CUZZILLA.FUN"
+    assert game.js("document.getElementById('boot').getAttribute('aria-label')") == "Loading smp.cuzzilla.fun"
+    assert not [u for u in game.requests if "boot-logo" in u], "Mojang boot logo still requested"
+    assert game.page.request.get(f"{server}/game/boot-logo.png").status == 404
+
+
+def test_favicon_and_fonts_are_ours_and_self_hosted(game, server):
+    fav = game.page.request.get(f"{server}/game/favicon.png")
+    assert fav.status == 200 and fav.body() == (BRAND / "favicon.png").read_bytes()
+    for font in ("anton.woff2", "jetbrains-mono.woff2"):
+        r = game.page.request.get(f"{server}/game/brand/{font}")
+        assert r.status == 200 and r.body() == (BRAND / "fonts" / font).read_bytes(), font
+    game.open()
+    game.wait_booted()
+    game.js("document.fonts.ready.then(() => true)")
+    assert game.js("document.fonts.check('40px Anton')"), "Anton did not load (CSP font-src or path)"
+    external_fonts = [u for u in game.requests if "fonts.g" in u]
+    assert not external_fonts, external_fonts
+
+
+SPLASH_PROBE = """
+new MutationObserver(function (_, obs) {
+  var b = document.getElementById('boot');
+  if (b && b.classList.contains('gone')) { console.log('[smptest] splash gone'); obs.disconnect(); }
+}).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+"""
+
+
+def test_splash_covers_the_mojang_loading_overlay(game):
+    """Webcraft hid its splash on the first frame, revealing vanilla's red Mojang loading overlay. Ours waits it out."""
+    game.page.add_init_script(SPLASH_PROBE)
+    game.open()
+    game.wait_until(lambda: "[smptest] splash gone" in game.console, "the splash to hide", 180000)
+    before = game.console[:game.console.index("[smptest] splash gone")]
+    status = [c for c in before if " frame " in c and " overlay=" in c]
+    assert status, "no frame status before the splash hid"
+    assert any("overlay=LoadingOverlay" in c for c in status), "test didn't observe the loading overlay at all"
+    assert "overlay=LoadingOverlay" not in status[-1], f"splash hid while the Mojang overlay was still up: {status[-1]}"

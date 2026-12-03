@@ -24,6 +24,12 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
    - Files we touch: `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,
      `WebRemoteSkins`, `index.html`, and the Mojang-class patches `Gui` and `OptionsScreen`.
+   - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
+     inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
+     its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and
+     `post_stage.py` (favicon, `brand/` fonts, no `boot-logo.png`). Tests: `client/test/test_branding.py`.
+   - The pause menu must keep showing server links ("Server Links…"): that is how the GitHub link reaches players
+     (smp-polish `server-links`; test: `test_polish.py::test_github_repo_is_the_one_link_via_pause_server_links`).
 5. Run the lockdown suite: `cd client/test && .venv/bin/python -m pytest -v`. All must pass.
    Then add tests for anything new upstream added (new globals → `GONE_GLOBALS`, new screens → `SmpLock.isEscape`
    and `FORBIDDEN`, new URL params are already stripped).

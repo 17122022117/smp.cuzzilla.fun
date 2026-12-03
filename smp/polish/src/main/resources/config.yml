@@ -5,6 +5,12 @@
 # Plugin commands that players must not see (set to the smppolish.admin permission at startup).
 hide-commands: [tab, placeholderapi]
 
+# Links in the pause menu ("Server Links…", vanilla). The client opens them only after its own confirm screen.
+# This is the one external link the smp.cuzzilla.fun client offers (docs/BRANDING.md). https only.
+server-links:
+  - label: "smp.cuzzilla.fun on GitHub"
+    url: "https://github.com/17122022117/smp.cuzzilla.fun"
+
 season:
   start: ""            # e.g. 2027-01-01T00:00:00+04:00 (private). Empty = PRE-SEASON.
   length-days: 14

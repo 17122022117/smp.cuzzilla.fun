@@ -119,6 +119,43 @@ def test_tab_placeholders_resolve(stack):
             time.sleep(0.25)
 
 
+def test_github_repo_is_the_one_link_via_pause_server_links(player, stack):
+    """Pause → Server Links… → the repo → vanilla confirm → new tab (window.open stubbed: no network)."""
+    paper = stack.procs["paper"]
+    assert any("server link: smp.cuzzilla.fun on GitHub -> https://github.com/17122022117/smp.cuzzilla.fun" in l for l in paper.lines)
+    g = player
+    g.js("() => { window.__opened = []; window.open = (u, t, f) => { const w = { opener: 'game' };"
+         " window.__opened.push([u, t, f]); window.__win = w; return w; }; }")
+    g.page.keyboard.press("Escape")
+    g.wait_screen(lambda s: s == "PauseScreen", 15000)
+    n = len(g.screens)
+    # pause menu: Back, Advancements, Statistics, Server Links…, Options, World Options, Disconnect (Shift+Tab from the end)
+    for _ in range(4):
+        g.page.keyboard.press("Shift+Tab")
+        g.page.wait_for_timeout(150)
+    g.page.keyboard.press("Enter")
+    g.wait_until(lambda: len(g.screens) > n and g.screens[-1] not in ("PauseScreen", "-"), "the server links dialog", 15000)
+    g.page.wait_for_timeout(500)
+    g.page.keyboard.press("Tab")          # first link in the dialog
+    g.page.keyboard.press("Enter")
+    g.wait_screen(lambda s: s == "ConfirmLinkScreen", 15000)
+    g.page.wait_for_timeout(500)
+    g.page.keyboard.press("Enter")        # "Open" has the initial focus (Tab would move to "Copy to Clipboard")
+    g.wait_until(lambda: g.js("window.__opened.length") > 0, "window.open", 10000)
+    opened = g.js("window.__opened")
+    assert [o[:2] for o in opened] == [["https://github.com/17122022117/smp.cuzzilla.fun", "_blank"]], opened
+    # the new tab must not get a handle on the game tab: either opened with noopener, or opener nulled right after
+    # (webcraft's SDL path does the latter; nginx's Referrer-Policy same-origin keeps the referrer in either case)
+    assert "noopener" in (opened[0][2] or "") or g.js("window.__win.opener") is None, opened
+    g.page.keyboard.press("Escape")
+    g.page.wait_for_timeout(500)
+    for _ in range(3):
+        if g.screens[-1] == "-":
+            break
+        g.page.keyboard.press("Escape")
+        g.page.wait_for_timeout(500)
+
+
 def test_first_death_and_death_milestone_broadcast(player, stack):
     # runs last: it leaves the player on the death screen
     n = len(player.console)

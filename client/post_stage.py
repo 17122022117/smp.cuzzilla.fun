@@ -4,6 +4,7 @@
 * Delete code we never want reachable (mod translator/bridge, Modrinth client, updater), all compressed variants,
   so even a console call can't load them from our server.
 * Pin wasm-profiles.json to vanilla only.
+* Brand the page (docs/BRANDING.md): smp.cuzzilla.fun favicon, self-hosted fonts in site/brand/, no Mojang boot logo.
 * Write site/smp-packs/manifest.json: pinned Modrinth packs (client/packs.json) + local zips (client/packs/).
 
 Usage: post_stage.py <site dir> <packs dir> [packs.json]
@@ -19,7 +20,9 @@ REMOVE_PREFIXES = (
     "minecraft-web-jvm-bridge.js",
     "minecraft-web-modrinth.js",
     "minecraft-web-updater.js",
+    "boot-logo.png",  # the splash shows the smp.cuzzilla.fun wordmark instead (client/smp-brand.css)
 )
+BRAND = Path(__file__).resolve().parents[1] / "brand"
 VANILLA_PROFILES = {"profiles": [{"id": "vanilla", "name": "vanilla", "clientWasm": "wasm-gc/classes263.wasm"}]}
 
 
@@ -36,6 +39,12 @@ def main() -> None:
     for f in site.glob("wasm-profiles.json*"):
         f.unlink()
     (site / "wasm-profiles.json").write_text(json.dumps(VANILLA_PROFILES) + "\n")
+    for f in site.glob("favicon.png*"):  # drop any precompressed variants of the jar-drawn grass icon
+        f.unlink()
+    shutil.copyfile(BRAND / "favicon.png", site / "favicon.png")
+    (site / "brand").mkdir(exist_ok=True)
+    for font in ("anton.woff2", "jetbrains-mono.woff2"):
+        shutil.copyfile(BRAND / "fonts" / font, site / "brand" / font)
     print(f"post_stage: removed {len(removed)} files: {', '.join(sorted(removed)) or '-'}")
 
     out = site / "smp-packs"

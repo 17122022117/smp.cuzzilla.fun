@@ -1,26 +1,27 @@
 # Status
 
 ## NEXT SESSION: start here
-Last session (2 = 2026-12-03 afternoon) ended on an owner break. Session 2 summary:
-- Project renamed **smp.cuzzilla.fun** (never bare "cuzzilla.fun": apex/www/mc. are the owner's DDNS for other servers).
-  Discord server gets the same name. Game host is now `play.smp.cuzzilla.fun:8443` (CNAME → apex DDNS, grey cloud).
-- Public repo https://github.com/17122022117/smp.cuzzilla.fun (history on noreply email; low-key teaser README).
-- Teaser **LIVE** on https://smp.cuzzilla.fun (Cloudflare Worker, `teaser/`). The owner approved the live deployment. Reveals run
-  by themselves (next: 2026-12-06 21:00 +04). Private data in gitignored `teaser/private/` (NOTES.md = every owner instruction).
-- Compose: `SMP_VERSION`, `smp/plugins/` mount, persistent `./data/smp`; client test stack made deterministic (18/18).
-Nothing of the game stack is deployed yet. Remaining, in order:
-1. **Server polish brainstorm with the owner** (tab list/TAB plugin, chat format, death count, playtime, inside jokes;
-   ideas in docs/BRANDING.md). Bring concrete options for the owner to react to.
-2. Phase 8 branding: login page + client (title/splash, GitHub button + lockdown tests), same look as the teaser.
-3. Owner prerequisites (docs/SETUP.md): SSH to homelab, router TCP 8443, Cloudflare API token + `play.smp` record,
+Session 3 (2026-12-03 evening) summary:
+- **Server polish built** (decisions: DECISIONS.md § Server polish): TAB 6.2.1 + PlaceholderAPI (pinned) + our plugin
+  `smp/polish` (chat `[SMP] ✦flair✦ name » msg` + hover card, /flair, /stats, achievement-style milestone lines, season
+  firsts, daily title 21:00 +04, DAY n/14). Season start + any future inside jokes ONLY in gitignored `smp/private/polish.yml`.
+- **Login + error pages branded** (`brand/` shared fonts/favicon/CSS, strict CSP, gateway image builds from repo root).
+- **Client branded**: title stays SMP.CUZZILLA.FUN, wordmark splash that also covers vanilla's Mojang loading overlay,
+  favicon, self-hosted fonts, SmpScreen wordmark; GitHub link = vanilla server link (pause → Server Links…).
+- Tests: client 28/28, gateway 48/48, smp-polish 13/13 (+ MiniMessage check), teaser 9/9.
+Remaining, in order:
+1. Owner prerequisites (docs/SETUP.md): SSH to homelab, router TCP 8443, Cloudflare API token + `play.smp` record,
    Discord app (redirect `https://play.smp.cuzzilla.fun:8443/callback`) + bot + guild ID.
-4. Production client build (`client/build.sh` without PACKS_DIR) → deploy per docs/DEPLOY.md → verify.
-5. Launch switch: the smp.cuzzilla.fun Worker becomes the entry page → play.smp.cuzzilla.fun:8443 (after the countdown).
-Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`
-(build + 9 leak tests + wrangler; wrangler is logged in on this PC). Never print the reveal order to the owner.
-Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login (Claude starts it in the background).
+2. Production client build (`client/build.sh` without PACKS_DIR) → deploy per docs/DEPLOY.md (+ `./ops.sh build-polish`,
+   copy `smp/private/` to the homelab, `./ops.sh perms`, command audit) → verify. First real `docker compose build` of the
+   gateway (context is now the repo root; no Docker on the dev PC to try it).
+3. Optional: inside-joke overrides for milestone lines; NanoLimbo waiting-room text in the brand voice.
+4. Launch switch: the smp.cuzzilla.fun Worker becomes the entry page → play.smp.cuzzilla.fun:8443 (after the countdown).
+Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
+Never print the reveal order to the owner. Manual game test stack: `cd client/test && .venv/bin/python stack.py` →
+http://127.0.0.1:8770/dev-login (Claude starts it in the background). Plugin build: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`.
 
-_Last updated: 2026-12-03 end of session 2_
+_Last updated: 2026-12-03 end of session 3_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -124,8 +125,9 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] Owner approved the live site
 
 ## Phase 8: Branding (planned, see docs/BRANDING.md)
-- [ ] Login/auth page + error/kick pages in the smp.cuzzilla.fun look
-- [ ] Client: title/favicon/loading splash, SmpScreen branding, GitHub button (only allowed external link) + lockdown tests
+- [x] Login/auth page + error pages in the smp.cuzzilla.fun look (`brand/`, gateway tests/test_pages.py)
+- [x] Client: title/favicon/loading splash, SmpScreen wordmark, GitHub link via pause → Server Links (smp-polish) +
+  client/test/test_branding.py + test_polish GitHub-link test
 - [x] Server polish brainstorm with owner (decisions: docs/DECISIONS.md § Server polish)
 - [x] smp-polish plugin (`smp/polish/`, Java 25/Gradle, 13 JUnit tests incl. MiniMessage check of every line): chat prefix+flair+hover, /flair, /stats, milestones,
   daily title, day counter, `%smppolish_*%` placeholders, hides /tab + /papi. Verified in the browser client (screenshots).

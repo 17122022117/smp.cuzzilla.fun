@@ -192,6 +192,10 @@ class Stack:
         self.procs["paper"] = Proc("paper", [JAVA, "-Xms1G", "-Xmx3G", "-jar", str(STACK / "jars" / "paper.jar"), "--nogui"],
                                    STACK / "paper", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private)), stdin=True)
         self.procs["paper"].wait_for("Done (", timeout=600)
+        # the persistent test world keeps its own difficulty (server.properties isn't re-applied): force peaceful and
+        # clear leftover mobs, or a slime kills the test player mid-test
+        self.procs["paper"].send("difficulty peaceful")
+        self.procs["paper"].send("kill @e[type=!player]")
 
     def start_velocity(self):
         self.procs["velocity"] = Proc("velocity", [JAVA, "-Xmx512M", "-jar", str(STACK / "jars" / "velocity.jar")],

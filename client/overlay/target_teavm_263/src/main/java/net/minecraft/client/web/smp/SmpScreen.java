@@ -22,6 +22,11 @@ public final class SmpScreen extends Screen {
 	private static final int GREY = -6250336;
 	private static final int RED = -43691;
 	private static final int[] BACKOFF_SECONDS = {3, 10, 20, 30, 60};
+	/** smp.cuzzilla.fun wordmark in the brand colours (docs/BRANDING.md): SMP. glow, CUZZILLA text, .FUN iron. */
+	private static final Component WORDMARK = Component.empty()
+		.append(Component.literal("SMP.").withColor(0x8FD19E))
+		.append(Component.literal("CUZZILLA").withColor(0xE9ECEF))
+		.append(Component.literal(".FUN").withColor(0x9AA3A8));
 	private static int failures;
 
 	private final Component status;
@@ -30,7 +35,7 @@ public final class SmpScreen extends Screen {
 	private int countdownTicks;
 
 	private SmpScreen(final Component status, final boolean error, final boolean auto, final int delaySeconds) {
-		super(Component.literal("SMP"));
+		super(Component.literal("smp.cuzzilla.fun"));
 		this.status = status;
 		this.error = error;
 		this.auto = auto;
@@ -39,7 +44,7 @@ public final class SmpScreen extends Screen {
 
 	/** First boot (no quick-play) or anything odd before ever joining: connect right away. */
 	static SmpScreen connecting() {
-		return new SmpScreen(Component.literal("Connecting to the SMP…"), false, true, 0);
+		return new SmpScreen(Component.literal("Connecting to smp.cuzzilla.fun…"), false, true, 0);
 	}
 
 	/** Couldn't reach / was dropped before joining (server restarting, network): retry with backoff. */
@@ -70,7 +75,7 @@ public final class SmpScreen extends Screen {
 	private void connectNow() {
 		this.auto = false; // coming back here (e.g. Cancel on the connect screen) must not loop
 		String address = SmpLock.serverAddress();
-		ServerData data = new ServerData("SMP", address, ServerData.Type.OTHER);
+		ServerData data = new ServerData("smp.cuzzilla.fun", address, ServerData.Type.OTHER);
 		ConnectScreen.startConnecting(this, this.minecraft, ServerAddress.parseString(address), data, false, null);
 	}
 
@@ -90,9 +95,13 @@ public final class SmpScreen extends Screen {
 	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 		super.extractRenderState(graphics, mouseX, mouseY, a);
 		int cx = this.width / 2;
-		int y = this.height / 2 - 60;
-		graphics.centeredText(this.font, this.title, cx, y, -1);
-		y += 20;
+		int y = this.height / 2 - 64;
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(cx, y);
+		graphics.pose().scale(2.0F, 2.0F);
+		graphics.centeredText(this.font, WORDMARK, 0, 0, -1);
+		graphics.pose().popMatrix();
+		y += 28;
 		List<FormattedCharSequence> lines = this.font.split(this.status, Math.min(this.width - 40, 320));
 		for (int i = 0; i < Math.min(lines.size(), 5); i++) {
 			graphics.centeredText(this.font, lines.get(i), cx, y, this.error ? RED : GREY);
