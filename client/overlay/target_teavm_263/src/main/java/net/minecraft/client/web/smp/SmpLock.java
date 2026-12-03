@@ -57,13 +57,25 @@ public final class SmpLock {
 	private SmpLock() {
 	}
 
+	private static boolean early;
+
+	/** Very start of WebMain.boot, before Minecraft scans pack folders: purge injected content, sync curated packs. */
+	public static void early() {
+		if (early) {
+			return;
+		}
+		early = true;
+		purge();
+		SmpPacks.sync();
+	}
+
 	public static void install() {
 		if (installed) {
 			return;
 		}
 		installed = true;
+		early();
 		Gui.webScreenFilter = SmpLock::filter;
-		purge();
 	}
 
 	/** Pack screens and shaders only; no file inputs, no mods, no worlds, no Modrinth. Replaces WebPacks.install(). */

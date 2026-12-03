@@ -17,6 +17,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SMP = "net.minecraft.client.web.smp.SmpLock"
+SHADERS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPacks.java"
+SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackScreen.java"
 
 # (file relative to repo, anchor, replacement). Replacement must contain the marker "SmpLock" so re-runs are detectable.
 EDITS = [
@@ -53,6 +55,61 @@ EDITS = [
     ("target_teavm_263/src/main/java/net/minecraft/client/web/mods/WebMods.java",
      "\t\tinstalled = true;\n\t\tbootedProfile = readBootedProfile();\n",
      f"\t\tinstalled = true;\n\t\tif ({SMP}.ENABLED) {{\n\t\t\treturn;\n\t\t}}\n\t\tbootedProfile = readBootedProfile();\n"),
+    # --- curated packs + storage purge, before `new Minecraft(...)` scans /resourcepacks
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tFile optionsFile = new File(\"/options.txt\");\n",
+     f"\t\t\t{SMP}.early();\n\t\t\tFile optionsFile = new File(\"/options.txt\");\n"),
+    # --- shader packs: no file input, no imports by any route, only curated packs selectable
+    (SHADERS, "\t\tinstallFileInput(ShaderPacks::accept);\n",
+     f"\t\tif (!{SMP}.ENABLED) {{\n\t\t\tinstallFileInput(ShaderPacks::accept);\n\t\t}}\n"),
+    (SHADERS, "\tpublic static String accept(final String filename, final byte[] bytes) {\n",
+     f"\tpublic static String accept(final String filename, final byte[] bytes) {{\n\t\tif ({SMP}.ENABLED) {{\n"
+     "\t\t\treturn \"shader packs are provided by the server\";\n\t\t}\n"),
+    (SHADERS, "\tpublic static void select(final String name) {\n",
+     f"\tpublic static void select(final String name) {{\n\t\tif ({SMP}.ENABLED && name != null"
+     " && !net.minecraft.client.web.smp.SmpPacks.isShaderAllowed(name)) {\n\t\t\treturn;\n\t\t}\n"),
+    # --- shader screen: installed tab only; no Browse Modrinth / Add / Remove / multi-select
+    (SHADER_SCREEN, "\t\t\"Open Browse Modrinth above to install shaders, or drop a .zip\";",
+     "\t\t\"No shader packs are available yet\"; // SmpLock"),
+    (SHADER_SCREEN, "\t\tif (this.activeTab == TAB_INSTALLED) {\n\t\t\tthis.initInstalledTab();\n",
+     f"\t\tif ({SMP}.ENABLED) {{\n\t\t\tthis.activeTab = TAB_INSTALLED;\n"
+     "\t\t\tthis.modrinthTabButton.visible = false;\n\t\t\tthis.modrinthTabButton.active = false;\n\t\t}\n"
+     "\t\tif (this.activeTab == TAB_INSTALLED) {\n\t\t\tthis.initInstalledTab();\n"),
+    (SHADER_SCREEN, "\t\tint total2 = 74 + 4 + 68 + 4 + 88 + 4 + 62;\n",
+     f"\t\tif ({SMP}.ENABLED) {{\n\t\t\tif (this.selectAllButton != null) {{\n\t\t\t\tthis.selectAllButton.visible = false;\n\t\t\t}}\n"
+     "\t\t\tif (this.clearSelectButton != null) {\n\t\t\t\tthis.clearSelectButton.visible = false;\n\t\t\t}\n\t\t}\n"
+     "\t\tint total2 = 74 + 4 + 68 + 4 + 88 + 4 + 62;\n"),
+    (SHADER_SCREEN, "\t\tthis.addRenderableWidget(\n\t\t\tButton.builder(Component.literal(\"Add Pack...\"),",
+     f"\t\tif (!{SMP}.ENABLED) this.addRenderableWidget(\n\t\t\tButton.builder(Component.literal(\"Add Pack...\"),"),
+    (SHADER_SCREEN, "\t\tthis.updateSelectionState();\n\t}\n\n\tprivate void initModrinthTab() {\n",
+     f"\t\tif ({SMP}.ENABLED && this.removeButton != null) {{\n\t\t\tthis.removeButton.visible = false;\n\t\t}}\n"
+     "\t\tthis.updateSelectionState();\n\t}\n\n\tprivate void initModrinthTab() {\n"),
+    (SHADER_SCREEN, "\tprivate void switchTab(final int tab) {\n",
+     f"\tprivate void switchTab(final int tab) {{\n\t\tif ({SMP}.ENABLED && tab != TAB_INSTALLED) {{\n\t\t\treturn;\n\t\t}}\n"),
+    (SHADER_SCREEN, "\tprivate void removeSelected() {\n",
+     f"\tprivate void removeSelected() {{\n\t\tif ({SMP}.ENABLED) {{\n\t\t\treturn;\n\t\t}}\n"),
+]
+
+INDEX = "target_teavm_263/wasm-gc/index.html"
+# index.html: (kind, args...). "between" replaces from start-marker through end-marker (both must be unique).
+INDEX_EDITS = [
+    # guard first: inlined from client/smp-guard.js (see apply_index_edits)
+    ("once", '\t<link rel="icon" href="favicon.png" />\n\t<script>\n',
+     '\t<link rel="icon" href="favicon.png" />\n\t<script>/*SmpLock guard*/\n@@GUARD@@\n\t</script>\n\t<script>\n'),
+    # no upstream update feed / download links
+    ("once", '\t<meta name="webcraft-update-feed" content="https://raw.githubusercontent.com/chiikabu/webcraft/main/webcraft-version.json" />\n', ""),
+    ("once", '\t<meta name="webcraft-download-url" content="https://github.com/chiikabu/webcraft/releases/latest" />\n', ""),
+    ("once", '\t<meta name="webcraft-offline-url" content="https://github.com/chiikabu/webcraft/releases/latest/download/webcraft-26.3.html" />\n', ""),
+    # mod translator / Modrinth loaders become inert no-ops
+    ("between", "\t\t\tvar jvmModsPromise = null;\n", "\t\t\t\treturn modrinthPromise;\n\t\t\t};\n",
+     "\t\t\t// SmpLock: mods and Modrinth are not part of this client\n"
+     "\t\t\twindow.__minecraftEnsureJvmMods = function () { return Promise.resolve(false); };\n"
+     "\t\t\twindow.__minecraftEnsureModrinth = function () { return Promise.resolve(false); };\n"),
+    ("once", "var modScripts = hasSavedJavaMods ? window.__minecraftEnsureJvmMods() : Promise.resolve(true);",
+     "var modScripts = Promise.resolve(true); // SmpLock"),
+    # no updater
+    ("between", '\t\t\t\t\t\tloadScriptsOrdered(["minecraft-web-updater.js"]).then(function () {\n', "\t\t\t\t\t\t}).catch(function () {});\n",
+     "\t\t\t\t\t\t// SmpLock: no updater\n"),
 ]
 
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
@@ -98,6 +155,29 @@ def apply_text_edits(root: Path) -> None:
     print(f"apply_smp: {len(EDITS)} source edits applied")
 
 
+def apply_index_edits(root: Path) -> None:
+    p = root / INDEX
+    text = p.read_text(encoding="utf-8")
+    guard = (HERE / "smp-guard.js").read_text(encoding="utf-8")
+    if "</script" in guard.lower():
+        fail("smp-guard.js must not contain a closing script tag")
+    for kind, *args in INDEX_EDITS:
+        if kind == "once":
+            anchor, new = args
+            text = replace_once(text, anchor, new.replace("@@GUARD@@", guard.rstrip()), INDEX)
+        else:
+            start, end, new = args
+            if text.count(start) != 1:
+                fail(f"start marker found {text.count(start)}x in {INDEX}:\n{start}")
+            i = text.index(start)
+            j = text.find(end, i)
+            if j < 0:
+                fail(f"end marker not found after start in {INDEX}:\n{end}")
+            text = text[:i] + new + text[j + len(end):]
+    p.write_text(text, encoding="utf-8")
+    print(f"apply_smp: {len(INDEX_EDITS)} index.html edits applied")
+
+
 def apply_patch_edits(root: Path) -> None:
     sys.path.insert(0, str(root / "scripts"))
     from source_edits import apply_edits, make_edits  # webcraft's own tooling
@@ -138,6 +218,7 @@ def main() -> None:
         fail("tree already has SMP edits; client/build.sh resets to clean upstream first")
     copy_overlay(root)
     apply_text_edits(root)
+    apply_index_edits(root)
     apply_patch_edits(root)
 
 

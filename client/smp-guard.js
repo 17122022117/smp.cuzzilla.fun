@@ -1,0 +1,61 @@
+// SMP lockdown page guard (smp overlay, not upstream). Inlined by client/apply_smp.py as the FIRST script in
+// index.html, so it runs before any webcraft code reads the URL, localStorage or attaches drop handlers.
+(function () {
+	"use strict";
+	// 1. No URL parameters, ever: ?modprofile, ?wipe, ?updateurl, ?server, ?world, /play/<x>, /r/<x>, perf/debug
+	//    flags... all gone before anything reads location.search. Built-in optimisations can't be switched off.
+	try {
+		var path = location.pathname.replace(/(?:play|r)\/[^\/?#]*\/?$/, "");
+		if (location.search || location.hash || path !== location.pathname) {
+			history.replaceState(null, "", path);
+		}
+	} catch (e) {}
+
+	// 2. The only server: our own origin's /connect. Frozen so nothing can repoint it.
+	try {
+		var server = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/connect";
+		Object.defineProperty(window, "__minecraftWebServer", { value: server, writable: false, configurable: false, enumerable: true });
+	} catch (e) {}
+
+	// 3. Storage keys for features we removed: drop them before index.html reads them (mod profiles, mods, updater).
+	try {
+		var ls = window.localStorage, drop = [];
+		for (var i = 0; i < ls.length; i++) {
+			var k = ls.key(i);
+			if (k === "minecraft.modprofile.selected" || k === "minecraft.webmods.hasJavaMods"
+				|| k === "minecraft.modbuilder.url" || k === "minecraft_web:modrinth.installed"
+				|| k.indexOf("eagler.mod.") === 0 || k.indexOf("webcraft.updater.") === 0) {
+				drop.push(k);
+			}
+		}
+		for (var j = 0; j < drop.length; j++) { ls.removeItem(drop[j]); }
+	} catch (e) {}
+
+	// 4. Dropping files on the page does nothing (no mods, packs, worlds; and the browser won't open the file).
+	function block(e) {
+		e.preventDefault();
+		e.stopImmediatePropagation();
+		if (e.dataTransfer) {
+			try { e.dataTransfer.dropEffect = "none"; } catch (x) {}
+		}
+	}
+	["dragenter", "dragover", "dragleave", "drop"].forEach(function (type) {
+		window.addEventListener(type, block, true);
+	});
+
+	// 5. Hidden file pickers: if any <input type=file> ever appears, it is removed. (None should exist.)
+	try {
+		new MutationObserver(function (records) {
+			for (var r = 0; r < records.length; r++) {
+				var added = records[r].addedNodes;
+				for (var n = 0; n < added.length; n++) {
+					var node = added[n];
+					if (node && node.tagName === "INPUT" && String(node.type).toLowerCase() === "file") {
+						node.remove();
+						console.warn("[smp] removed a file input");
+					}
+				}
+			}
+		}).observe(document.documentElement, { childList: true, subtree: true });
+	} catch (e) {}
+})();

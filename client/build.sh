@@ -69,4 +69,4 @@ python3 "$HERE/apply_smp.py" "$W"
 python build.py all "${ARGS[@]}"
 
 # 5. post-stage: remove shipped code we don't want reachable, add curated packs
-python3 "$HERE/post_stage.py" "$W/site" "$HERE/packs"
+python3 "$HERE/post_stage.py" "$W/site" "${PACKS_DIR:-$HERE/packs}"   # PACKS_DIR: test packs
