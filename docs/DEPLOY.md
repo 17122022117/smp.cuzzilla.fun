@@ -6,6 +6,11 @@ Order matters: bring each layer up and test it before adding the next, so a fail
 - `docs/SETUP.md` done (Discord app/bot, Cloudflare DNS + token, router forwards 8443).
 - Homelab: Docker + compose plugin, nginx, python3, rsync. Repo cloned/copied to e.g. `/opt/smp`.
 
+## 0b. Root setup in one go (Arch homelab)
+`ssh -t hosani@<homelab> 'sudo bash ~/smp/deploy/homelab-root.sh'` does steps 1 and 3 below plus the docker group,
+the compose plugin, `/var/www/mc/game`, ufw 8443 and a narrow sudoers rule (nginx -t / reload). Repo lives in `~/smp`
+(`/home` has the space; `/` is small).
+
 ## 1. TLS cert (DNS-01, no inbound ports needed)
 ```sh
 sudo apt install certbot python3-certbot-dns-cloudflare     # or your distro's equivalent
