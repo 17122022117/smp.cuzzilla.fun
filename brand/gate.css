@@ -1,0 +1,73 @@
+/* smp.cuzzilla.fun gateway pages (login, errors). Same tokens as the teaser (docs/BRANDING.md). No inline CSS/JS anywhere. */
+@font-face { font-family: "Anton"; src: url("/brand/fonts/anton.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/brand/fonts/jetbrains-mono.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
+:root {
+  --void: #050607; --iron: #9aa3a8; --iron-dim: #5d666b; --doom: #4f7a52; --glow: #8fd19e; --text: #e9ecef;
+  --ember: #c8a24a; --blood: #c0504d; --discord: #5865f2;
+  --title: "Anton", Impact, "Arial Narrow", sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px 72px;
+  background: var(--void); color: var(--text); font: 14px/1.6 var(--mono); -webkit-font-smoothing: antialiased;
+  overflow-x: hidden; position: relative;
+}
+/* atmosphere: one cold light from above, two slow fog banks, a vignette */
+body::before, body::after { content: ""; position: fixed; inset: -20%; pointer-events: none; z-index: 0; }
+body::before {
+  background:
+    radial-gradient(ellipse 38% 46% at 50% 8%, rgba(143, 209, 158, .13), transparent 70%),
+    radial-gradient(ellipse 60% 30% at 20% 80%, rgba(154, 163, 168, .07), transparent 70%),
+    radial-gradient(ellipse 55% 28% at 80% 70%, rgba(154, 163, 168, .06), transparent 70%);
+  animation: fog 26s ease-in-out infinite alternate;
+}
+body::after { inset: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(0, 0, 0, .75) 100%); }
+@keyframes fog { from { transform: translate3d(-3%, 0, 0) scale(1); } to { transform: translate3d(3%, -2%, 0) scale(1.08); } }
+
+main { position: relative; z-index: 1; width: 100%; max-width: 560px; text-align: center; animation: rise 1.4s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+
+.chair { display: block; width: 74px; height: auto; margin: 0 auto 18px; opacity: .55; }
+.kicker { margin: 0 0 14px; font-size: 11px; letter-spacing: .45em; text-transform: uppercase; color: var(--glow); }
+.kicker.warn { color: var(--ember); }
+.kicker.bad { color: var(--blood); }
+.kicker::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 12px 1px 0; border-radius: 50%;
+  background: currentColor; box-shadow: 0 0 10px currentColor; animation: blink 1.6s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+
+.wordmark { margin: 0; font: 400 clamp(32px, 9vw, 64px)/1 var(--title); letter-spacing: .12em; text-transform: uppercase;
+  background: linear-gradient(100deg, #5d666b 0%, #dfe5e8 35%, var(--glow) 50%, #dfe5e8 65%, #5d666b 100%);
+  background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shine 7s ease-in-out infinite; filter: drop-shadow(0 0 22px rgba(143, 209, 158, .18)); overflow-wrap: anywhere; }
+.wordmark i { font-style: normal; }
+.wordmark span { opacity: .55; }
+@keyframes shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+
+h1.title { margin: 6px 0 0; font: 400 clamp(26px, 6.4vw, 44px)/1.08 var(--title); letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
+.lead { margin: 18px auto 28px; max-width: 420px; color: var(--iron); }
+.lead b { color: var(--text); font-weight: 700; }
+
+.btn { position: relative; display: inline-flex; align-items: center; gap: 12px; padding: 15px 26px; min-height: 48px;
+  font: 700 13px/1 var(--mono); letter-spacing: .3em; text-transform: uppercase; text-decoration: none; color: var(--text);
+  background: rgba(79, 122, 82, .14); border: 1px solid var(--doom); border-radius: 2px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(143, 209, 158, .06), 0 0 28px rgba(143, 209, 158, .12); transition: background .25s, box-shadow .25s, border-color .25s; }
+.btn::before { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(143, 209, 158, .22), transparent); animation: sweep 3.2s ease-in-out infinite; }
+@keyframes sweep { 60%, 100% { transform: translateX(100%); } }
+.btn:hover, .btn:focus-visible { background: rgba(79, 122, 82, .3); border-color: var(--glow); box-shadow: 0 0 36px rgba(143, 209, 158, .28); outline: none; }
+.btn svg { width: 22px; height: 22px; flex: none; fill: currentColor; }
+.btn.discord svg { color: #8b94f8; }
+.alt { display: block; margin-top: 16px; font-size: 12px; letter-spacing: .12em; color: var(--iron-dim); }
+.alt a { color: var(--iron); }
+.note { margin: 30px 0 0; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--iron-dim); }
+
+footer { position: absolute; left: 0; right: 0; bottom: 18px; z-index: 1; text-align: center; font-size: 11px; letter-spacing: .25em; text-transform: uppercase; color: var(--iron-dim); }
+footer a { color: var(--iron); text-decoration: none; border-bottom: 1px solid var(--iron-dim); }
+footer a:hover { color: var(--glow); border-color: var(--glow); }
+
+@media (max-width: 440px) { .note { letter-spacing: .1em; } .btn { letter-spacing: .22em; padding: 15px 20px; } }
+@media (prefers-reduced-motion: reduce) {
+  body::before, main, .kicker::before, .wordmark, .btn::before { animation: none; }
+}

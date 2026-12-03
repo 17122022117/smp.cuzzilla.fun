@@ -8,7 +8,9 @@ secrets:
 
 services:
   gateway:
-    build: ./gateway
+    build:
+      context: .                       # repo root: the image also takes brand/ (fonts, page CSS)
+      dockerfile: gateway/Dockerfile
     restart: unless-stopped
     env_file: .env
     environment:

@@ -5,6 +5,7 @@ import asyncio
 import html
 import logging
 import secrets
+from pathlib import Path
 
 import aiohttp
 from aiohttp import web
@@ -42,24 +43,80 @@ def _cookie_kwargs(cfg: Config) -> dict:
     return {"httponly": True, "secure": cfg.secure_cookies, "samesite": "Lax", "path": "/"}
 
 
-def page(title: str, body: str, status: int = 200) -> web.Response:
+REPO_URL = "https://github.com/17122022117/smp.cuzzilla.fun"
+WORDMARK = '<p class="wordmark" aria-label="smp.cuzzilla.fun"><i>SMP.</i>CUZZILLA<span>.FUN</span></p>'
+# a lone chair, the teaser's motif (stroke-only, no inline style attributes: CSP style-src 'self')
+CHAIR = ('<svg class="chair" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="#4f7a52" stroke-width="3" '
+         'stroke-linecap="round"><path d="M18 6v38M46 6v38M14 28h8M42 28h8M20 44l24 14M44 44L20 58"/></g>'
+         '<rect x="19" y="9" width="26" height="14" fill="#2d4430"/></svg>')
+DISCORD_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3'
+                'a19.7 19.7 0 0 0-4.9 1.5C.6 9 0 13.5.3 17.9a19.9 19.9 0 0 0 6 3.1l1.3-2.1a12.9 12.9 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 '
+                '12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3.1c.5-5.1-.8-9.5-3.8-13.5ZM8.7 15.2c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 '
+                '2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm6.6 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 '
+                '2.4Z"/></svg>')
+PAGE_CSP = ("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; "
+            "base-uri 'none'; frame-ancestors 'none'")
+
+
+def discord_button(label: str = "Enter with Discord") -> str:
+    return f'<a class="btn discord" href="/login">{DISCORD_ICON}<span>{html.escape(label)}</span></a>'
+
+
+def page(title: str, body: str, status: int = 200, kicker: str = "Incoming transmission", tone: str = "") -> web.Response:
+    """Every gateway page: the smp.cuzzilla.fun frame (brand/gate.css). `body` is trusted HTML built here, never user input."""
+    tone_cls = f" {tone}" if tone else ""
     doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(title)}</title>
-<style>
-:root{{color-scheme:dark light;--bg:#0f1115;--fg:#e8e8ea;--muted:#9aa0a6;--card:#181b21;--accent:#5865f2}}
-@media (prefers-color-scheme:light){{:root{{--bg:#f4f5f7;--fg:#111;--muted:#555;--card:#fff}}}}
-body{{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);
-font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:16px;box-sizing:border-box}}
-main{{background:var(--card);border-radius:14px;padding:32px;max-width:420px;width:100%;text-align:center;
-box-shadow:0 4px 24px rgba(0,0,0,.2)}}
-h1{{font-size:1.4rem;margin:0 0 8px}} p{{color:var(--muted);margin:8px 0 20px}}
-a.btn{{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;padding:12px 22px;
-border-radius:10px;font-weight:600}} a.btn:hover{{filter:brightness(1.1)}}
-small{{display:block;margin-top:18px;color:var(--muted)}} small a{{color:inherit}}
-</style></head><body><main>{body}</main></body></html>"""
+<title>{html.escape(title)} · smp.cuzzilla.fun</title>
+<meta name="theme-color" content="#050607"><meta name="robots" content="noindex">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="/brand/favicon.png" type="image/png">
+<link rel="stylesheet" href="/brand/gate.css">
+</head><body><main>
+{CHAIR}
+<p class="kicker{tone_cls}">{html.escape(kicker)}</p>
+{body}
+</main>
+<footer><a href="{REPO_URL}" rel="noopener noreferrer" target="_blank">smp.cuzzilla.fun on GitHub</a></footer>
+</body></html>"""
     return web.Response(text=doc, content_type="text/html", status=status,
-                        headers={"Cache-Control": "no-store"})
+                        headers={"Cache-Control": "no-store", "Content-Security-Policy": PAGE_CSP,
+                                 "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin"})
+
+
+def message(title: str, text: str, actions: str = "", status: int = 200, kicker: str = "Signal lost", tone: str = "warn") -> web.Response:
+    body = f'<h1 class="title">{html.escape(title)}</h1><p class="lead">{text}</p>{actions}'
+    return page(title, body, status, kicker, tone)
+
+
+# ---------------------------------------------------------------- brand assets (allowlist, no directory serving)
+
+def _brand_dir() -> Path:
+    here = Path(__file__).resolve().parent
+    for d in (here.parent / "brand", here.parents[1] / "brand"):  # /app/brand in the image, <repo>/brand locally
+        if d.is_dir():
+            return d
+    return here.parent / "brand"
+
+
+BRAND_FILES = {
+    "gate.css": "text/css",
+    "favicon.svg": "image/svg+xml",
+    "favicon.png": "image/png",
+    "fonts/anton.woff2": "font/woff2",
+    "fonts/jetbrains-mono.woff2": "font/woff2",
+}
+
+
+async def brand_asset(request: web.Request) -> web.StreamResponse:
+    name = request.match_info["name"]
+    ctype = BRAND_FILES.get(name)
+    if ctype is None:
+        raise web.HTTPNotFound()
+    f = request.app["brand_dir"] / name
+    if not f.is_file():
+        raise web.HTTPNotFound()
+    return web.Response(body=f.read_bytes(), content_type=ctype,
+                        headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
 
 
 # ---------------------------------------------------------------- routes
@@ -68,24 +125,30 @@ async def index(request: web.Request) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
     player = current_player(request)
     if player is None:
-        return page("SMP", """<h1>SMP</h1><p>Log in with the Discord account that's in the server.
-            The game loads right in your browser.</p><a class="btn" href="/login">Login with Discord</a>
-            <small>Works in Chrome, Edge, Brave and Safari. Not Firefox.</small>""")
+        return page("Enter", WORDMARK + """<p class="lead">Sign in with the Discord account that's in the
+            <b>smp.cuzzilla.fun</b> server. The game runs right here in your browser.</p>""" + discord_button()
+            + '<p class="note">Chrome · Edge · Brave · Safari. Not Firefox.</p>')
     if player.banned:
-        return page("Banned", "<h1>You're banned</h1><p>Talk to the server owner.</p>", 403)
+        return banned_page()
     try:
         member = await request.app["discord"].is_member(player.discord_id)
     except DiscordError:
-        return page("Try again", "<h1>Discord isn't answering</h1><p>Try again in a minute.</p>", 503)
+        return message("Discord isn't answering", "We couldn't reach Discord to check your membership. Try again in a minute.",
+                       discord_button("Try again"), 503)
     if not member:
         return not_member_page()
     raise web.HTTPFound(game_url(cfg))
 
 
 def not_member_page() -> web.Response:
-    return page("Not in the server", """<h1>You're not in the Discord server</h1>
-        <p>Only members of the Discord server can play. Join it, then try again.</p>
-        <a class="btn" href="/login">Try again</a><small><a href="/logout">Use a different account</a></small>""", 403)
+    return message("Not in the Discord", "Only members of the <b>smp.cuzzilla.fun</b> Discord server can play. Join it, then try again.",
+                   discord_button("Try again") + '<a class="alt" href="/logout">Use a different Discord account</a>',
+                   403, "Access denied", "bad")
+
+
+def banned_page() -> web.Response:
+    return message("You will not return", "You're banned from <b>smp.cuzzilla.fun</b>. Talk to the server owner.",
+                   '<a class="alt" href="/logout">Use a different Discord account</a>', 403, "Access revoked", "bad")
 
 
 async def login(request: web.Request) -> web.StreamResponse:
@@ -102,22 +165,22 @@ async def callback(request: web.Request) -> web.StreamResponse:
     q = request.query
     st = sessions.verify(cfg.session_secret, "state", request.cookies.get(STATE_COOKIE), 600)
     if not st or not q.get("state") or not secrets.compare_digest(st["s"], q["state"]):
-        return page("Login expired", '<h1>Login expired</h1><p>Please try again.</p><a class="btn" href="/login">Login with Discord</a>', 400)
+        return message("Login expired", "That login took too long or came from another tab. Start again.", discord_button("Try again"), 400)
     if "error" in q or "code" not in q:
-        return page("Login cancelled", '<h1>Login cancelled</h1><a class="btn" href="/login">Try again</a>', 400)
+        return message("Login cancelled", "Discord didn't confirm the login.", discord_button("Try again"), 400)
     discord: Discord = request.app["discord"]
     try:
         user = await discord.exchange_code(q["code"])
         member = await discord.is_member(user.id, force=True)
     except DiscordError as e:
         log.warning("login failed: %s", e)
-        return page("Try again", '<h1>Discord login failed</h1><p>Try again in a minute.</p><a class="btn" href="/login">Retry</a>', 502)
+        return message("Discord login failed", "Discord didn't answer properly. Try again in a minute.", discord_button("Try again"), 502)
     if not member:
         log.info("rejected non-member %s (%s)", user.username, user.id)
         return not_member_page()
     player = request.app["db"].login(user.id, user.username)
     if player.banned:
-        return page("Banned", "<h1>You're banned</h1><p>Talk to the server owner.</p>", 403)
+        return banned_page()
     log.info("login: %s -> %s", user.username, player.mc_name)
     resp = web.HTTPFound(game_url(cfg))
     resp.set_cookie(SESSION_COOKIE, sessions.sign(cfg.session_secret, "session", {"uid": user.id}),
@@ -175,6 +238,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["cfg"] = cfg
     app["db"] = db or DB(cfg.db_path)
     app["conns"] = {}
+    app["brand_dir"] = _brand_dir()
 
     async def startup(app: web.Application) -> None:
         if discord is None:
@@ -201,6 +265,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/healthz", healthz)
+    app.router.add_get("/brand/{name:.+}", brand_asset)
     from . import skins
     skins.setup(app)
     return app

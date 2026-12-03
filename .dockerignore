@@ -1,0 +1,6 @@
+# Only the gateway image is built from this repo, with the repo root as context: send it just what it copies.
+*
+!gateway/requirements.txt
+!gateway/smpgate/
+!brand/
+**/__pycache__

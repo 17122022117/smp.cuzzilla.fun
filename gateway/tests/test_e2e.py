@@ -90,7 +90,7 @@ def ls(name):
 def test_login_flow_and_auth(tmp_path):
     async def fn(client, vel, discord, db, vport):
         r = await client.get("/", allow_redirects=False)
-        assert r.status == 200 and "Login with Discord" in await r.text()
+        assert r.status == 200 and "Enter with Discord" in await r.text()
 
         r = await client.get("/login", allow_redirects=False)
         assert r.status == 302
