@@ -1,0 +1,78 @@
+# smp — 2-week browser Minecraft SMP
+
+Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
+The full original plan is in `docs/PLAN.md`.
+
+## Goal
+The friends ("the boys") are lazy. They open one link, click "Login with Discord" once, and the real
+Minecraft Java 26.3 client loads in the browser and auto-joins the SMP. They install nothing, type no server IP and remember no password.
+Whitelist = membership in the owner's Discord server. Runs on the owner's homelab.
+
+## Hard constraints (do not re-litigate)
+- **ISP blocks inbound 80/443.** Other ports CAN be forwarded (not CGNAT). The site runs on **8443**.
+- **ISP is hostile to VPNs**, so no WireGuard/VPS tunnels and no Cloudflare Tunnel.
+- **Cloudflare proxy is never in the game path.** `play.<domain>` is DNS-only (grey cloud). Only `mc.<domain>`
+  is orange-clouded, and only for a Redirect Rule (302 → `https://play.<domain>:8443/`).
+- TLS = Let's Encrypt via **DNS-01** (certbot-dns-cloudflare), cert lives on the homelab.
+- Server is **offline mode**, so identity is enforced by our gateway (forced username per Discord ID).
+- **Paper** (not Fabric): weak homelab CPU, built-in anti-xray. Keep gameplay as vanilla as possible.
+- Players must see **only vanilla commands** in tab-complete (no bukkit/paper/velocity/plugin commands).
+- Everyone owns Java Edition. The whole site, client files included, must stay behind the Discord login.
+  Never make the webcraft build publicly downloadable.
+- Deployment: Docker Compose on the homelab. Host nginx does TLS.
+
+## Architecture
+```
+browser ─(mc.<domain> → CF 302 once)→ https://play.<domain>:8443  (host nginx, LE cert, direct)
+   /            -> gateway (login page, Discord OAuth)
+   /game/*      -> static webcraft build, protected by auth_request -> gateway /_auth
+   /connect     -> gateway WS bridge ──PROXY v2/TCP──> velocity:25577 (docker net only)
+                                                        ├─ smp   (Paper 26.3, modern forwarding)
+                                                        └─ limbo (NanoLimbo, fallback/waiting room)
+```
+- Client: https://github.com/chiikabu/webcraft, **pinned at `50c8314331a05b6f7ce1e79a11aff38137f4b0ec`**
+  (v26.3.1, 2026-11-30). It is a young, single-author project, so do not bump it casually. It ships an
+  auto-updater (`minecraft-web-updater.js`), which must be disabled or neutered in our build so it stays pinned.
+- The client auto-joins via `/game/?server=wss://play.<domain>:8443/connect` (quick-play).
+  `wss://` with a port has been verified to work (see DECISIONS.md). Avoid `/socket/` in the WS path,
+  because the client treats that as a vex relay.
+- webcraft speaks raw Minecraft-over-WebSocket to our bridge. No vex relay is used.
+- Gateway rewrites the Login Start packet: name = bound name, UUID = offline UUID. Usernames are generated
+  from the Discord username (sanitised, collision suffix) and locked to the Discord ID.
+
+## Layout (planned)
+```
+CLAUDE.md            this file
+docs/STATUS.md       phase checklist, kept current
+docs/DECISIONS.md    decision log with reasons
+docs/SETUP.md        manual steps only the owner can do (Discord app, CF, router, SSH)
+docs/PLAN.md         original approved plan
+docker-compose.yml   velocity, smp, limbo, gateway (+ optional cloudflare-ddns)
+.env.example         secrets template (real .env is gitignored)
+velocity/            velocity.toml, LuckPerms config
+smp/config/          server.properties, paper-*.yml, spigot.yml
+limbo/               NanoLimbo settings.yml
+gateway/             Python 3.12 aiohttp app + WS bridge + tests
+nginx/mc.conf        host nginx site (listen 8443 ssl)
+ops.sh               backup / wipe / admin helpers
+```
+
+## Gateway notes
+- Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
+  `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`.
+- Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
+  then `.venv/bin/python -m pytest`.
+- webcraft connection quirk: the first connect to a URL speaks Eaglercraft ("Accept: MOTD" text or binary
+  0x01 0x02 …). The bridge closes it and webcraft retries in raw mode (cached per page load).
+- The gateway trusts `X-Real-IP`, so its port must only be published on 127.0.0.1 (nginx is the only client).
+
+## Homelab
+- SSH: _TBD (owner will provide)_
+- OS / Docker / CPU / RAM / nginx layout: _TBD_
+- Domain: _TBD_. Home IP static?: _TBD_
+
+## Conventions
+- Never commit secrets (`.env`, tokens, forwarding secret). Keep `.env.example` in sync.
+- Update `docs/STATUS.md` whenever a step is completed or blocked. Add to `docs/DECISIONS.md` when a
+  choice is made.
+- Commit only when the owner asks.

@@ -1,0 +1,46 @@
+# Decisions
+
+## Client: webcraft (pinned @ 50c8314)
+- The only project running the **real** Java client (26.3) in a browser: WasmGC + WebGPU/WebGL2.
+  Eaglercraft is stuck on 1.8/1.12. PrismarineJS-based clients are reimplementations with worse parity.
+- Risk: the repo was created 2026-11-18, has ~25 stars, one author and is AI-assisted. Mitigation: pin the commit,
+  disable the auto-updater, test everyone's browser before day 1.
+- Chromium and Safari only. **No Firefox.**
+- Source checks that informed the design:
+  - `?server=` param → quick-play auto-join (`wasm-gc/minecraft-web-shell.js` ~l.110, `WebMain.java` ~l.357).
+  - `wss://` URLs **with a port** work end to end. The shell regex allows `:port`. The ServerAddress patch keeps
+    ws/wss URIs whole (no host:port split). ServerNameResolver skips DNS for them.
+    `WebSocketChannel.uriFor` passes any `://` string unchanged to `new WebSocket()`.
+    The old Eaglercraft "must be 443" experience came from hosting/proxy setups, not from the protocol.
+  - `EaglerWsSession` falls back to raw TCP-over-WebSocket, so a plain WS↔TCP bridge works. No vex relay.
+  - Built-in Sodium-style optimisations are on by default. No Sodium jar (it would run through the
+    in-browser JVM translator, likely slower).
+- Legal: the build contains Mojang code. Everyone owns Java Edition, and the site stays behind the Discord login.
+
+## Auth: web login + gateway, not limbo auth
+- Discord OAuth on the website before the game loads; the session cookie is sent on the same-origin WS upgrade.
+- Gateway enforces the username by rewriting Login Start, so spoofing a friend's name is impossible.
+- Limbo is kept only as a waiting room/fallback when the SMP restarts.
+- Usernames: generated automatically from the Discord username (owner's choice), locked per Discord ID.
+
+## Server: Paper, not Fabric
+- The homelab CPU is weak. Paper has async chunk loading, cheaper ticking and built-in anti-xray (owner wants it).
+- Vanilla parity restored via Paper `unsupported-settings` (duping, headless pistons, block-break exploits).
+- Paper has 26.3 builds (checked against the fill.papermc.io API on 2026-12-03).
+
+## Networking: port 8443 + Cloudflare redirect
+- The ISP blocks inbound 80/443 but allows other forwarded ports.
+- The ISP is hostile to VPNs, so the WireGuard/VPS relay was rejected as unreliable.
+- `play.<domain>:8443` is direct (grey cloud). `mc.<domain>` is orange-clouded only for a 302 Redirect Rule.
+- Let's Encrypt via DNS-01, so blocked 80/443 don't matter. The cert is on the homelab, not Cloudflare.
+- Known limit: friends on networks that block outbound 8443 (school/work) can't connect.
+
+## Commands: vanilla-only autocomplete
+- Velocity `announce-proxy-commands=false` + LuckPerms negating `velocity.command.*`.
+- Paper `spigot.yml commands.send-namespaced: false` + LuckPerms negating `bukkit.command.*`
+  (except help) and `paper.command.*`.
+- SkinsRestorer is off by default, since `/skin` would be a non-vanilla command.
+
+## Deployment: Docker Compose
+- itzg/mc-proxy (Velocity), itzg/minecraft-server (Paper), NanoLimbo on temurin, gateway image.
+- Host nginx (already installed) handles TLS on 8443.

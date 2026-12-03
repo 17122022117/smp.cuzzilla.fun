@@ -1,0 +1,96 @@
+"""Configuration from environment variables."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _req(name: str) -> str:
+    v = os.environ.get(name, "").strip()
+    if not v:
+        raise ConfigError(f"{name} is required")
+    return v
+
+
+@dataclass
+class Config:
+    public_url: str            # https://play.example.com:8443  (no trailing slash)
+    discord_client_id: str
+    discord_client_secret: str
+    discord_bot_token: str
+    guild_id: str
+    required_role_id: str | None
+    session_secret: str
+    velocity_host: str = "velocity"
+    velocity_port: int = 25577
+    proxy_protocol: bool = True
+    forward_host: str = ""      # address put in the rewritten handshake; defaults to public hostname
+    db_path: str = "/data/gateway.db"
+    bind_host: str = "0.0.0.0"
+    bind_port: int = 8080
+    game_path: str = "/game/"
+    session_days: int = 30
+    member_cache_seconds: int = 300
+    recheck_seconds: int = 300
+    member_grace_seconds: int = 86400  # keep trusting a known member this long if Discord is down
+
+    @property
+    def origin(self) -> str:
+        u = urlsplit(self.public_url)
+        return f"{u.scheme}://{u.netloc}"
+
+    @property
+    def hostname(self) -> str:
+        return urlsplit(self.public_url).hostname or ""
+
+    @property
+    def ws_url(self) -> str:
+        u = urlsplit(self.public_url)
+        scheme = "wss" if u.scheme == "https" else "ws"
+        return f"{scheme}://{u.netloc}/connect"
+
+    @property
+    def redirect_uri(self) -> str:
+        return self.public_url + "/callback"
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.public_url.startswith("https://")
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        public_url = _req("PUBLIC_URL").rstrip("/")
+        if not public_url.startswith(("https://", "http://")):
+            raise ConfigError("PUBLIC_URL must start with https://")
+        secret = _req("SESSION_SECRET")
+        if len(secret) < 32:
+            raise ConfigError("SESSION_SECRET must be at least 32 characters")
+        env = os.environ.get
+        cfg = cls(
+            public_url=public_url,
+            discord_client_id=_req("DISCORD_CLIENT_ID"),
+            discord_client_secret=_req("DISCORD_CLIENT_SECRET"),
+            discord_bot_token=_req("DISCORD_BOT_TOKEN"),
+            guild_id=_req("GUILD_ID"),
+            required_role_id=(env("REQUIRED_ROLE_ID") or "").strip() or None,
+            session_secret=secret,
+            velocity_host=env("VELOCITY_HOST", "velocity"),
+            velocity_port=int(env("VELOCITY_PORT", "25577")),
+            proxy_protocol=env("PROXY_PROTOCOL", "true").lower() in ("1", "true", "yes"),
+            forward_host=env("FORWARD_HOST", ""),
+            db_path=env("DB_PATH", "/data/gateway.db"),
+            bind_host=env("BIND_HOST", "0.0.0.0"),
+            bind_port=int(env("BIND_PORT", "8080")),
+            game_path=env("GAME_PATH", "/game/"),
+            session_days=int(env("SESSION_DAYS", "30")),
+            member_cache_seconds=int(env("MEMBER_CACHE_SECONDS", "300")),
+            recheck_seconds=int(env("RECHECK_SECONDS", "300")),
+        )
+        if not cfg.forward_host:
+            cfg.forward_host = cfg.hostname
+        return cfg

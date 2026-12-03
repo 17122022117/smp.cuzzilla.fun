@@ -1,0 +1,30 @@
+# Owner setup checklist
+
+Steps only you can do. Paste results/IDs into the session (never paste secrets into git-tracked files).
+
+## 1. Homelab access
+- Give Claude an SSH target (`user@host`). Key-based auth is recommended.
+- Info needed: OS, whether Docker + compose plugin are installed, CPU model, RAM, where the nginx sites live.
+
+## 2. Router
+- Forward **TCP 8443** → homelab IP. Nothing else needs to be forwarded.
+- Test from your phone on **mobile data** (not Wi-Fi) once a test page is up.
+
+## 3. Cloudflare
+- DNS: `play.<domain>` A record → your home IP, **proxy OFF (grey cloud)**.
+- DNS: `mc.<domain>` A record → any IP (e.g. `192.0.2.1`), **proxy ON (orange)**. It only serves a redirect.
+- Rules → Redirect Rules: if hostname equals `mc.<domain>` → static redirect to `https://play.<domain>:8443/`, 302.
+- My Profile → API Tokens → Create token → "Edit zone DNS" template, limited to your zone. Used by certbot
+  (and DDNS if your IP is dynamic).
+
+## 4. Discord
+1. https://discord.com/developers/applications → New Application.
+2. OAuth2 → add redirect `https://play.<domain>:8443/callback`. Copy the **Client ID** and **Client Secret**.
+3. Bot → Reset Token → copy the **Bot Token**. No privileged intents needed.
+4. OAuth2 → URL Generator → scope `bot`, no permissions → open the URL → add it to your server.
+5. Discord settings → Advanced → Developer Mode on → right-click your server → Copy **Server ID**.
+6. Optional: create a role (e.g. "SMP") and copy its ID if only that role should be able to join.
+
+## 5. This PC (client build)
+- Install the official Minecraft Launcher, launch **26.3** once, then close it.
+- Claude will handle the JDK 17 + 25 install and the build.

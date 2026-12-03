@@ -1,0 +1,88 @@
+"""Discord OAuth2 + guild membership checks (bot token)."""
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+import aiohttp
+
+from .config import Config
+
+API = "https://discord.com/api/v10"
+log = logging.getLogger("smpgate.discord")
+
+
+class DiscordError(Exception):
+    """Discord is unreachable or returned something unexpected."""
+
+
+@dataclass
+class DiscordUser:
+    id: str
+    username: str
+
+
+class Discord:
+    def __init__(self, cfg: Config, http: aiohttp.ClientSession):
+        self.cfg = cfg
+        self.http = http
+        self._cache: dict[str, tuple[bool, float]] = {}
+
+    def authorize_url(self, state: str) -> str:
+        q = urlencode({
+            "client_id": self.cfg.discord_client_id,
+            "response_type": "code",
+            "redirect_uri": self.cfg.redirect_uri,
+            "scope": "identify",
+            "state": state,
+            "prompt": "none",
+        })
+        return f"https://discord.com/oauth2/authorize?{q}"
+
+    async def exchange_code(self, code: str) -> DiscordUser:
+        data = {"grant_type": "authorization_code", "code": code, "redirect_uri": self.cfg.redirect_uri}
+        auth = aiohttp.BasicAuth(self.cfg.discord_client_id, self.cfg.discord_client_secret)
+        try:
+            async with self.http.post(f"{API}/oauth2/token", data=data, auth=auth) as r:
+                if r.status != 200:
+                    raise DiscordError(f"token exchange failed: HTTP {r.status}")
+                token = (await r.json())["access_token"]
+            async with self.http.get(f"{API}/users/@me", headers={"Authorization": f"Bearer {token}"}) as r:
+                if r.status != 200:
+                    raise DiscordError(f"/users/@me failed: HTTP {r.status}")
+                me = await r.json()
+        except (aiohttp.ClientError, KeyError, ValueError) as e:
+            raise DiscordError(str(e)) from e
+        return DiscordUser(id=str(me["id"]), username=str(me.get("username") or ""))
+
+    async def _fetch_member(self, user_id: str) -> bool:
+        url = f"{API}/guilds/{self.cfg.guild_id}/members/{user_id}"
+        try:
+            async with self.http.get(url, headers={"Authorization": f"Bot {self.cfg.discord_bot_token}"}) as r:
+                if r.status == 404:
+                    return False
+                if r.status != 200:
+                    raise DiscordError(f"member lookup failed: HTTP {r.status}")
+                member = await r.json()
+        except (aiohttp.ClientError, ValueError) as e:
+            raise DiscordError(str(e)) from e
+        if self.cfg.required_role_id:
+            return self.cfg.required_role_id in (member.get("roles") or [])
+        return True
+
+    async def is_member(self, user_id: str, force: bool = False) -> bool:
+        now = time.monotonic()
+        cached = self._cache.get(user_id)
+        if cached and not force and now - cached[1] < self.cfg.member_cache_seconds:
+            return cached[0]
+        try:
+            ok = await self._fetch_member(user_id)
+        except DiscordError as e:
+            if cached and cached[0] and now - cached[1] < self.cfg.member_grace_seconds:
+                log.warning("Discord check failed for %s, using cached membership: %s", user_id, e)
+                return True
+            raise
+        self._cache[user_id] = (ok, now)
+        return ok

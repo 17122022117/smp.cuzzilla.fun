@@ -1,0 +1,232 @@
+"""End-to-end: real aiohttp app, fake Discord, fake Velocity TCP server."""
+import asyncio
+
+import aiohttp
+from yarl import URL
+from aiohttp.test_utils import TestClient, TestServer
+
+from smpgate import mcproto, sessions
+from smpgate.app import SESSION_COOKIE, create_app
+from smpgate.config import Config
+from smpgate.db import DB
+from smpgate.discord import DiscordUser
+
+SECRET = "s" * 40
+ORIGIN = "https://play.test:8443"
+
+
+class FakeDiscord:
+    def __init__(self):
+        self.members = {"111", "222"}
+        self.users = {"code-ok": DiscordUser("111", "Steve.Builder"), "code-outsider": DiscordUser("999", "rando")}
+
+    def authorize_url(self, state):
+        return f"https://discord.example/authorize?state={state}"
+
+    async def exchange_code(self, code):
+        return self.users[code]
+
+    async def is_member(self, uid, force=False):
+        return uid in self.members
+
+
+class FakeVelocity:
+    def __init__(self):
+        self.received = bytearray()
+        self.got_data = asyncio.Event()
+        self.writers = []
+
+    async def handle(self, reader, writer):
+        self.writers.append(writer)
+        writer.write(b"hello-from-velocity")
+        await writer.drain()
+        while data := await reader.read(65536):
+            self.received += data
+            self.got_data.set()
+        writer.close()
+
+
+def make_cfg(tmp_path, vport):
+    return Config(public_url=ORIGIN, discord_client_id="cid", discord_client_secret="sec",
+                  discord_bot_token="bot", guild_id="g", required_role_id=None, session_secret=SECRET,
+                  velocity_host="127.0.0.1", velocity_port=vport, forward_host="play.test",
+                  db_path=str(tmp_path / "g.db"), recheck_seconds=1)
+
+
+def session_header(uid):
+    return {"Cookie": f"{SESSION_COOKIE}={sessions.sign(SECRET, 'session', {'uid': uid})}", "Origin": ORIGIN}
+
+
+async def with_stack(tmp_path, fn):
+    vel = FakeVelocity()
+    server = await asyncio.start_server(vel.handle, "127.0.0.1", 0)
+    vport = server.sockets[0].getsockname()[1]
+    discord = FakeDiscord()
+    db = DB(str(tmp_path / "g.db"))
+    app = create_app(make_cfg(tmp_path, vport), discord=discord, db=db)
+    client = TestClient(TestServer(app))
+    await client.start_server()
+    try:
+        await fn(client, vel, discord, db, vport)
+    finally:
+        await client.close()
+        server.close()
+
+
+def run(tmp_path, fn):
+    asyncio.run(with_stack(tmp_path, fn))
+
+
+def hs(intent=2):
+    return mcproto.frame(mcproto.build_handshake(775, "wss://play.test:8443/connect", 25565, intent))
+
+
+def ls(name):
+    return mcproto.frame(b"\x00" + mcproto.write_string(name) + b"\x22" * 16)
+
+
+# ---------------------------------------------------------------- tests
+
+def test_login_flow_and_auth(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        r = await client.get("/", allow_redirects=False)
+        assert r.status == 200 and "Login with Discord" in await r.text()
+
+        r = await client.get("/login", allow_redirects=False)
+        assert r.status == 302
+        state = r.headers["Location"].split("state=")[1]
+        state_cookie = r.cookies["smp_oauth_state"].value
+
+        # wrong state -> rejected
+        r = await client.get("/callback?code=code-ok&state=nope", allow_redirects=False,
+                             headers={"Cookie": f"smp_oauth_state={state_cookie}"})
+        assert r.status == 400
+
+        # outsider -> rejected, no record
+        r = await client.get(f"/callback?code=code-outsider&state={state}", allow_redirects=False,
+                             headers={"Cookie": f"smp_oauth_state={state_cookie}"})
+        assert r.status == 403 and db.get("999") is None
+
+        r = await client.get(f"/callback?code=code-ok&state={state}", allow_redirects=False,
+                             headers={"Cookie": f"smp_oauth_state={state_cookie}"})
+        assert r.status == 302
+        loc = URL(r.headers["Location"])
+        assert loc.path == "/game/" and loc.query["server"] == "wss://play.test:8443/connect"
+        cookie = r.cookies[SESSION_COOKIE]
+        assert cookie["httponly"] and cookie["secure"] and cookie["samesite"] == "Lax"
+        assert db.get("111").mc_name == "steve_builder"
+
+        hdr = {"Cookie": f"{SESSION_COOKIE}={cookie.value}"}
+        r = await client.get("/_auth", headers=hdr)
+        assert r.status == 204 and r.headers["X-SMP-Player"] == "steve_builder"
+        assert (await client.get("/_auth")).status == 401
+        r = await client.get("/", headers=hdr, allow_redirects=False)
+        assert r.status == 302 and r.headers["Location"].startswith("/game/")
+
+        discord.members.discard("111")
+        assert (await client.get("/_auth", headers=hdr)).status == 401
+    run(tmp_path, fn)
+
+
+def test_connect_requires_auth_and_origin(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        db.login("999", "outsider")
+        for headers, status in [
+            ({"Origin": ORIGIN}, 401),
+            ({**session_header("111"), "Origin": "https://evil.example"}, 403),
+            (session_header("999"), 403),
+        ]:
+            try:
+                await client.ws_connect("/connect", headers=headers)
+                raise AssertionError("should have failed")
+            except aiohttp.WSServerHandshakeError as e:
+                assert e.status == status
+    run(tmp_path, fn)
+
+
+def test_bridge_probe_then_raw_with_forced_name(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+
+        # 1) Eaglercraft probes are closed without touching Velocity
+        for probe in ("text", b"\x01\x02\x00\x01\x00\x03"):
+            ws = await client.ws_connect("/connect", headers=session_header("111"))
+            if probe == "text":
+                await ws.send_str("Accept: MOTD")
+            else:
+                await ws.send_bytes(probe)
+            msg = await ws.receive(timeout=5)
+            assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
+            await ws.close()
+        assert not vel.writers
+
+        # 2) raw mode, packets split oddly across frames, client claims to be "Notch"
+        ws = await client.ws_connect("/connect", headers=session_header("111"))
+        data = hs() + ls("Notch") + b"after-login"
+        for chunk in (data[:3], data[3:20], data[20:]):
+            await ws.send_bytes(chunk)
+        msg = await ws.receive(timeout=5)
+        assert msg.type == aiohttp.WSMsgType.BINARY and msg.data == b"hello-from-velocity"
+
+        expected_tail = (mcproto.frame(mcproto.build_handshake(775, "play.test", vport, 2))
+                         + mcproto.frame(mcproto.build_login_start("steve")) + b"after-login")
+        for _ in range(50):
+            if vel.received.endswith(b"after-login"):
+                break
+            await asyncio.sleep(0.05)
+        got = bytes(vel.received)
+        assert got.startswith(mcproto.PROXY_V2_SIG)
+        hdr_len = 16 + int.from_bytes(got[14:16], "big")
+        assert got[hdr_len:] == expected_tail
+        assert b"Notch" not in got
+        await ws.close()
+    run(tmp_path, fn)
+
+
+def test_status_ping_passthrough(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        ws = await client.ws_connect("/connect", headers=session_header("111"))
+        await ws.send_bytes(hs(intent=1) + mcproto.frame(b"\x00"))
+        assert (await ws.receive(timeout=5)).data == b"hello-from-velocity"
+        await asyncio.wait_for(vel.got_data.wait(), 5)
+        await asyncio.sleep(0.1)
+        assert bytes(vel.received).endswith(mcproto.frame(b"\x00"))
+        await ws.close()
+    run(tmp_path, fn)
+
+
+def test_revocation_kicks_leaver(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        ws = await client.ws_connect("/connect", headers=session_header("111"))
+        await ws.send_bytes(hs() + ls("steve"))
+        assert (await ws.receive(timeout=5)).data == b"hello-from-velocity"
+        discord.members.discard("111")
+        msg = await ws.receive(timeout=5)  # recheck_seconds=1
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
+    run(tmp_path, fn)
+
+
+def test_banned_player_kicked(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("222", "alex")
+        ws = await client.ws_connect("/connect", headers=session_header("222"))
+        await ws.send_bytes(hs() + ls("alex"))
+        assert (await ws.receive(timeout=5)).data == b"hello-from-velocity"
+        db.set_banned("222", True)
+        msg = await ws.receive(timeout=5)
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
+    run(tmp_path, fn)
+
+
+def test_velocity_down(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        client.app["cfg"].velocity_port = 1  # nothing listens there
+        ws = await client.ws_connect("/connect", headers=session_header("111"))
+        await ws.send_bytes(hs() + ls("steve"))
+        msg = await ws.receive(timeout=15)
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
+    run(tmp_path, fn)

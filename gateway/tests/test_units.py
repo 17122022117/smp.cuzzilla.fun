@@ -1,0 +1,177 @@
+import struct
+import time
+
+import pytest
+
+from smpgate import mcproto, names, sessions
+from smpgate.db import DB
+
+
+# ---------------------------------------------------------------- mcproto
+
+@pytest.mark.parametrize("v", [0, 1, 127, 128, 255, 25565, 2097151, 2147483647, -1])
+def test_varint_roundtrip(v):
+    enc = mcproto.write_varint(v)
+    assert mcproto.read_varint(enc, 0) == (v, len(enc))
+
+
+def test_varint_incomplete_and_too_long():
+    with pytest.raises(mcproto.Incomplete):
+        mcproto.read_varint(b"\x80\x80", 0)
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.read_varint(b"\x80\x80\x80\x80\x80\x01", 0)
+
+
+def test_offline_uuid_matches_java():
+    # Well-known offline-mode UUID for "Notch"
+    assert mcproto.uuid_str(mcproto.offline_uuid("Notch")) == "b50ad385-829d-3141-a216-7e7d7539ba7f"
+
+
+def handshake(addr="wss://play.test:8443/connect", port=25565, intent=2, proto=775):
+    return mcproto.frame(mcproto.build_handshake(proto, addr, port, intent))
+
+
+def login_start(name="Notch", uuid=b"\x11" * 16):
+    return mcproto.frame(b"\x00" + mcproto.write_string(name) + uuid)
+
+
+def test_rewriter_login_forces_name():
+    rw = mcproto.LoginRewriter("player1", "play.test", 25577)
+    out = rw.feed(handshake() + login_start("Notch") + b"\xAA\xBB")
+    assert rw.done and rw.intent == 2 and rw.client_name == "Notch"
+    body, p = mcproto.read_frame(out, 0)
+    assert mcproto.parse_handshake(body) == (775, "play.test", 25577, 2)
+    body, p2 = mcproto.read_frame(out, p)
+    name, uuid = mcproto.parse_login_start(body)
+    assert name == "player1" and uuid == mcproto.offline_uuid("player1")
+    assert out[p2:] == b"\xAA\xBB"
+    assert rw.feed(b"more") == b"more"
+
+
+def test_rewriter_byte_by_byte():
+    data = handshake() + login_start("evil") + b"tail"
+    rw = mcproto.LoginRewriter("good_guy", "h", 1)
+    out = b"".join(rw.feed(data[i:i + 1]) for i in range(len(data)))
+    ref = mcproto.LoginRewriter("good_guy", "h", 1).feed(data)
+    assert out == ref and rw.done
+
+
+def test_rewriter_status_passthrough():
+    rw = mcproto.LoginRewriter("x" * 3, "play.test", 25577)
+    ping = mcproto.frame(b"\x00")
+    out = rw.feed(handshake(intent=1) + ping)
+    assert rw.done and rw.intent == 1
+    body, p = mcproto.read_frame(out, 0)
+    assert mcproto.parse_handshake(body)[3] == 1
+    assert out[p:] == ping
+
+
+def test_rewriter_transfer_intent_is_rewritten():
+    rw = mcproto.LoginRewriter("player1", "h", 1)
+    out = rw.feed(handshake(intent=3) + login_start("Notch"))
+    body, p = mcproto.read_frame(out, 0)
+    body, _ = mcproto.read_frame(out, p)
+    assert mcproto.parse_login_start(body)[0] == "player1"
+
+
+@pytest.mark.parametrize("bad", [
+    mcproto.frame(b"\x05abc"),                                    # not a handshake
+    handshake(intent=7),                                           # bad intent
+    mcproto.frame(mcproto.build_handshake(1, "a", 1, 2) + b"x"),   # trailing bytes
+    b"\xFE\x01\xFA",                                               # legacy ping
+])
+def test_rewriter_rejects_garbage(bad):
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.LoginRewriter("p", "h", 1).feed(bad)
+
+
+def test_rewriter_rejects_unknown_login_layout():
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.LoginRewriter("p", "h", 1).feed(handshake() + mcproto.frame(b"\x00" + mcproto.write_string("Notch")))
+
+
+def test_rewriter_rejects_oversized_preamble():
+    rw = mcproto.LoginRewriter("p", "h", 1)
+    rw.feed(handshake())
+    with pytest.raises(mcproto.ProtocolError):
+        rw.feed(mcproto.write_varint(5000))
+
+
+def test_probe_detection():
+    assert mcproto.is_handshake_start(handshake())
+    assert mcproto.is_handshake_start(handshake() + login_start())
+    assert mcproto.is_handshake_start(handshake()[:4])          # split frame
+    assert not mcproto.is_handshake_start(b"\x01\x02\x00\x01\x00\x03")  # eagler client version
+    assert not mcproto.is_handshake_start(b"")
+
+
+def test_proxy_v2_header():
+    h = mcproto.proxy_v2_header("203.0.113.7", 5555, "10.0.0.2", 25577)
+    assert h.startswith(mcproto.PROXY_V2_SIG) and h[12] == 0x21 and h[13] == 0x11
+    assert struct.unpack(">H", h[14:16])[0] == 12
+    assert h[16:20] == bytes([203, 0, 113, 7]) and struct.unpack(">HH", h[24:28]) == (5555, 25577)
+    h6 = mcproto.proxy_v2_header("2001:db8::1", 1, "127.0.0.1", 2)
+    assert h6[13] == 0x21 and struct.unpack(">H", h6[14:16])[0] == 36
+
+
+# ---------------------------------------------------------------- names
+
+@pytest.mark.parametrize("given,expected", [
+    ("cuzzilla.daspinna", "cuzzilla_daspinn"),
+    ("Steve", "steve"),
+    ("a", "a__"),
+    ("..", "player"),
+    ("x__y", "x_y"),
+    ("élan", "lan"),
+    ("averyveryverylongusername", "averyveryverylon"),
+])
+def test_sanitize(given, expected):
+    out = names.sanitize(given)
+    assert out == expected and names.is_valid(out)
+
+
+def test_allocate_collisions():
+    taken = {"bob", "bob2"}
+    assert names.allocate("bob", taken.__contains__) == "bob3"
+    taken = {"abcdefghijklmnop"}
+    assert names.allocate("abcdefghijklmnopq", taken.__contains__) == "abcdefghijklmno2"
+
+
+# ---------------------------------------------------------------- sessions
+
+def test_sessions_roundtrip_and_tamper():
+    s = "k" * 32
+    t = sessions.sign(s, "session", {"uid": "1"})
+    assert sessions.verify(s, "session", t, 60)["uid"] == "1"
+    assert sessions.verify(s, "state", t, 60) is None           # wrong purpose
+    assert sessions.verify("x" * 32, "session", t, 60) is None  # wrong key
+    raw, mac = t.split(".")
+    assert sessions.verify(s, "session", raw[:-2] + "AA." + mac, 60) is None
+    assert sessions.verify(s, "session", None, 60) is None
+    assert sessions.verify(s, "session", "garbage", 60) is None
+
+
+def test_sessions_expiry(monkeypatch):
+    s = "k" * 32
+    t = sessions.sign(s, "session", {"uid": "1"})
+    monkeypatch.setattr(time, "time", lambda: 10**12)
+    assert sessions.verify(s, "session", t, 60) is None
+
+
+# ---------------------------------------------------------------- db
+
+def test_db_login_locks_name(tmp_path):
+    db = DB(str(tmp_path / "g.db"))
+    a = db.login("1", "Steve")
+    b = db.login("2", "steve")
+    assert a.mc_name == "steve" and b.mc_name == "steve2"
+    again = db.login("1", "renamed_on_discord")
+    assert again.mc_name == "steve"                    # locked
+    db.rename("1", "Alex")
+    assert db.find("alex").discord_id == "1"
+    with pytest.raises(ValueError):
+        db.rename("2", "ALEX")                          # case-insensitive clash
+    with pytest.raises(ValueError):
+        db.rename("2", "no spaces")
+    db.set_banned("2", True)
+    assert db.get("2").banned
