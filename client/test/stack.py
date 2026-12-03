@@ -97,8 +97,9 @@ class Proc:
 
 
 class Stack:
-    def __init__(self, site: Path):
+    def __init__(self, site: Path, manual: bool = False):
         self.site = site
+        self.manual = manual
         self.ports = {k: free_port() for k in ("web", "gateway", "discord", "velocity", "paper", "limbo")}
         self.secret = secrets.token_urlsafe(48)
         self.forwarding = secrets.token_urlsafe(24)
@@ -169,8 +170,9 @@ class Stack:
         self.procs["limbo"] = Proc("limbo", [JAVA, "-Xmx256M", "-jar", str(STACK / "jars" / "nanolimbo.jar")], STACK / "limbo")
         self.start_paper()
         self.start_velocity()
+        wenv = dict(os.environ, SMP_DEV_COOKIE=self.cookie()["value"]) if self.manual else None
         self.procs["web"] = Proc("web", [py, str(HERE / "devserver.py"), str(self.site), str(self.ports["web"]),
-                                         "--gateway", f"http://127.0.0.1:{self.ports['gateway']}"], HERE)
+                                         "--gateway", f"http://127.0.0.1:{self.ports['gateway']}"], HERE, env=wenv)
         self.procs["gateway"].wait_for("Running on", timeout=30)
         time.sleep(1)
         # register the test player exactly like a Discord login would
@@ -188,3 +190,23 @@ class Stack:
         for name, cmd in (("velocity", "end"), ("paper", "stop"), ("limbo", None), ("web", None), ("gateway", None), ("discord", None)):
             if name in self.procs:
                 self.procs[name].stop(cmd)
+
+
+if __name__ == "__main__":
+    # Manual testing: python stack.py  → open the printed /dev-login URL in Chromium. Ctrl+C stops everything.
+    site = Path(os.environ.get("SMP_SITE", str(Path.home() / "webcraft-build" / "site")))
+    s = Stack(site, manual=True)
+    try:
+        s.start()
+        print(f"\nSMP test stack is up. Open: {s.base}/dev-login   (player: {PLAYER_NAME})")
+        print("Paper console: type commands here (e.g. 'op smptester', 'kick smptester bye'). Ctrl+C to stop.\n")
+        while True:
+            line = sys.stdin.readline()
+            if not line:
+                time.sleep(3600)
+            elif line.strip():
+                s.procs["paper"].send(line.strip())
+    except KeyboardInterrupt:
+        pass
+    finally:
+        s.stop()
