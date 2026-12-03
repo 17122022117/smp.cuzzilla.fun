@@ -80,8 +80,8 @@ ops.sh               backup / wipe / admin helpers
   `~/.local/share/PrismLauncher` has the same `libraries/` + `assets/` layout; client jar is
   `libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar` (sha1 matches webcraft's manifest).
 - Quirk: webcraft's manifest wants plain `org/lwjgl/lwjgl-freetype/3.4.3/lwjgl-freetype-3.4.3.jar`, but Mojang's
-  26.3 json (and Prism) ship `3.4.3-mojang-2.15.0`. Fixed by placing the Maven Central 3.4.3 jar
-  (sha1 d2b12961d44f92860fb1ab501f9c69b7a2975236, verified) into Prism's libraries dir at that path.
+  26.3 json ships `3.4.3-mojang-2.15.0`. fetch_libs.py adds the Maven Central 3.4.3 jar (sha1 d2b129…236).
+  (An earlier copy was also placed in Prism's libraries dir; harmless, no longer used.)
 - Deps installed: jdk17-openjdk, jdk25-openjdk, binaryen, python-pillow, python-brotli, nodejs, npm (TeaVM build needs npm).
 - Build: **`client/build.sh`** (wraps build.py with the Prism paths, applies `client/fix_teavm.py`,
   republishes TeaVM when the fix is new, then `build.py all`). Log: `~/webcraft-build/build.log`.
@@ -97,7 +97,9 @@ ops.sh               backup / wipe / admin helpers
   patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
 - `stage_site.py` needs the official version JSON beside the jar, which Prism lacks. build.sh creates
   `~/webcraft-build/mc-official/` (versions/26.3/26.3.jar = hard link to Prism jar — NOT a symlink, stage_site resolves symlinks —, 26.3.json fetched from Mojang with sha1 check,
-  libraries/assets symlinked to Prism) and builds from that.
+  assets symlinked to Prism) and builds from that. `libraries/` is a REAL dir filled by `client/fetch_libs.py`
+  from the official JSON (Linux rules, sha1-verified from libraries.minecraft.net) + Maven lwjgl-freetype 3.4.3,
+  because the shader bake loads every official library incl. natives and Prism swaps some (e.g. jtracy natives).
 - `wgsl-translator` (Rust, WebGPU *shader pack* translator) is skipped: needs `rustup target add wasm32-unknown-unknown`
   and rustup isn't installed. Not needed unless we want shader packs.
   Then `./ops.sh push-client <site> <user@homelab>`.

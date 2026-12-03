@@ -10,9 +10,8 @@ MC="$W/mc-official"   # official-launcher-style view over Prism's files (stage_s
 ARGS=(--minecraft-dir "$MC" --jdk17 "$JDK17" --jdk25 "$JDK25" --no-relays)
 cd "$W"
 
-# 0. official layout: versions/26.3/{26.3.jar,26.3.json} + libraries/assets symlinked to Prism
+# 0. official layout: versions/26.3/{26.3.jar,26.3.json}, real libraries/ from Mojang, assets symlinked to Prism
 mkdir -p "$MC/versions/26.3"
-ln -sfn "$P/libraries" "$MC/libraries"
 ln -sfn "$P/assets" "$MC/assets"
 # hard link, not symlink: stage_site resolves symlinks and then looks for the JSON beside the real file
 rm -f "$MC/versions/26.3/26.3.jar"
@@ -30,6 +29,8 @@ open(sys.argv[1], "wb").write(data)
 print("fetched official 26.3.json (sha1 ok)")
 PY
 fi
+# real libraries/ exactly per the official JSON (Prism swaps some natives); sha1-verified from Mojang
+python3 "$HERE/fetch_libs.py" "$MC" "$MC/versions/26.3/26.3.json"
 
 # 1. stock patched TeaVM (skipped by build.py if already built)
 python build.py compiler "${ARGS[@]}"
