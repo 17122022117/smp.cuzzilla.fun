@@ -134,7 +134,10 @@ PATCH_EDITS = [
          "      this.screen = screen;\n      if (this.screen != null) {\n         this.screen.added();\n"),
     ]),    ("net/minecraft/client/gui/screens/options/OptionsScreen", [
         ("      subHeader.addChild(this.createOnlineButton());\n",
-         "      subHeader.addChild(net.minecraft.client.web.smp.SmpSkins.optionsButton(this)); // SmpLock: Skins... replaces Online...\n"),
+         "      subHeader.addChild(webOnlineButtonOverride != null ? webOnlineButtonOverride.apply(this) : this.createOnlineButton()); // SmpLock\n"),
+        ("   @Override\n   protected void init() {\n",
+         "   public static java.util.function.Function<Screen, net.minecraft.client.gui.layouts.LayoutElement> webOnlineButtonOverride; // SmpLock\n\n"
+         "   @Override\n   protected void init() {\n"),
     ]),
 ]
 
