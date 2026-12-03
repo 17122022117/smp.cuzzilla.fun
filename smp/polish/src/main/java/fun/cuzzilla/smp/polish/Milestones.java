@@ -80,8 +80,17 @@ final class Milestones implements Listener {
 
     /** Daily title: runs every minute, fires once the configured time has passed since the last snapshot. */
     void dailyTick() {
-        if (!inSeason()) return; // first in-season tick takes the baseline snapshot
         Store s = plugin.store();
+        if (!inSeason()) {
+            // pre-season (test phase): keep no daily state, so the first in-season tick takes a fresh baseline
+            if (s.dailyAt != 0 || !s.dailyDeaths.isEmpty() || !s.dailyPlaytime.isEmpty()) {
+                s.dailyAt = 0;
+                s.dailyDeaths.clear();
+                s.dailyPlaytime.clear();
+                s.save();
+            }
+            return;
+        }
         Instant now = Instant.now();
         if (s.dailyAt != 0) {
             Instant due = Daily.nextAt(Instant.ofEpochMilli(s.dailyAt), plugin.settings().dailyAt(), plugin.settings().zone());

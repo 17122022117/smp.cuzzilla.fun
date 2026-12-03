@@ -224,4 +224,6 @@ body[data-view="stage"] .foot, body[data-view="stage"] .brand { display: none; }
   box-shadow: 0 0 40px rgba(143,209,158,.06); }
 .signal .kicker { margin: 0 0 10px; color: var(--glow); }
 .signal-line { margin: 0 0 10px; font-family: var(--title); font-size: clamp(18px, 3.6vw, 26px); letter-spacing: .08em; color: var(--text); }
+/* a link, not a <button>: inline-block so overflow:hidden clips the sweep; no underline */
+.signal .btn { display: inline-block; text-decoration: none; }
 .signal-sub { margin: 0 0 16px; font-size: 12px; line-height: 1.7; letter-spacing: .04em; color: var(--iron); }
