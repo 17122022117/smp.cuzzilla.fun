@@ -1,7 +1,9 @@
 # smp — 2-week browser Minecraft SMP
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
-Active work: client lockdown, see `docs/CLIENT-LOCKDOWN-PLAN.md` (approved 2026-12-03).
+Active work: client lockdown, see `docs/CLIENT-LOCKDOWN-PLAN.md` (approved 2026-12-03) and `client/UPSTREAM.md`
+(how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
+(build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
 The full original plan is in `docs/PLAN.md`.
 
 ## Goal

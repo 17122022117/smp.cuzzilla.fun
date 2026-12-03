@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-03 (client built)_
+_Last updated: 2026-12-03 (client lockdown implemented, part A tests green)_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -57,13 +57,19 @@ _Last updated: 2026-12-03 (client built)_
 ## Phase 4b: Client lockdown (plan: docs/CLIENT-LOCKDOWN-PLAN.md), IN PROGRESS
 Owner decisions: client-side lockdown only (no anticheat); curated shader/resource packs only; mod system OFF
 (real perf mods can't run in webcraft's translator; built-in optimisations are the "performance mods").
-- [ ] 1. build.sh restructure (pin reset, apply_smp.py, post-stage)
-- [ ] 2. Screen gate (Gui.webScreenFilter) + SmpScreen
-- [ ] 3. Mods off, profile/relays/worker/debug hooks off
-- [ ] 4. smp-guard.js (query kill, fixed server, drop guard), updater removal, post-stage deletions
-- [ ] 5. Curated packs (SmpPacks)
-- [ ] 6. Dev stack + Playwright lockdown suite, CSP
-- [ ] 7. Docs, UPSTREAM.md, gateway redirect → /game/
+- [x] 1. build.sh restructure: pin reset (`WEBCRAFT_COMMIT`), apply_smp.py, post_stage.py
+- [x] 2. Screen gate (Gui.webScreenFilter → SmpLock.filter) + SmpScreen (Reconnect/Options, auto-retry backoff)
+- [x] 3. Mods off; profile/relays/LAN/skins off; integrated-server worker off; debug globals off
+- [x] 4. smp-guard.js (URL params stripped, server frozen to own origin, LS purge, drop block, file-input killer),
+      updater + upstream links removed, translator/Modrinth/updater files deleted from site
+- [x] 5. Curated packs: SmpPacks.sync at boot (purge non-manifest, install from site/smp-packs), shader gating
+- [x] 6a. Playwright suite part A (no server): **10/10 passing** (`client/test`, run per UPSTREAM.md)
+- [x] 6b. CSP (nginx/smp-csp.conf, included in mc.conf; needs 'unsafe-eval' for TeaVM runtime)
+- [x] 7. Gateway redirects to plain /game/; client/UPSTREAM.md
+- [ ] 6c. Part B with a real local server (Velocity + Paper + gateway): Pause→Disconnect, kick, server restart
+      auto-retry, in-world Options/Shader/Resource screens, Social (P), death screen
+- [ ] Owner manual checklist (docs/CLIENT-LOCKDOWN-PLAN.md → Verification)
+- [ ] Owner supplies curated packs into client/packs/{shaderpacks,resourcepacks} (check licences)
 
 ## Phase 5: nginx + TLS
 - [ ] certbot DNS-01 cert for `play.<domain>` (commands in DEPLOY.md)

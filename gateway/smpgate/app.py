@@ -5,7 +5,6 @@ import asyncio
 import html
 import logging
 import secrets
-from urllib.parse import quote
 
 import aiohttp
 from aiohttp import web
@@ -34,8 +33,9 @@ def current_player(request: web.Request) -> Player | None:
 
 
 def game_url(cfg: Config) -> str:
-    # noupdate=1: stop webcraft's update check (GitHub fetch + "new version" popup); we pin the build.
-    return f"{cfg.game_path}?server={quote(cfg.ws_url, safe='')}&noupdate=1"
+    # The locked-down client ignores all URL parameters and always joins wss://<own origin>/connect
+    # (client/smp-guard.js), so no ?server= / ?noupdate= is needed.
+    return cfg.game_path
 
 
 def _cookie_kwargs(cfg: Config) -> dict:

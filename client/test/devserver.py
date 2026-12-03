@@ -18,16 +18,17 @@ from aiohttp import web
 SMP = Path(__file__).resolve().parents[2]
 
 
-def load_csp() -> str | None:
+def load_csp(port: int) -> str | None:
     f = SMP / "nginx" / "smp-csp.conf"
     if not f.is_file():
         return None
     m = re.search(r'add_header\s+Content-Security-Policy\s+"([^"]+)"', f.read_text())
-    return m.group(1) if m else None
+    # production: wss://$host:8443 ; here: plain ws on the dev port
+    return m.group(1).replace("wss://$host:8443", f"ws://127.0.0.1:{port}") if m else None
 
 
-def make_app(site: Path, gateway: str | None) -> web.Application:
-    csp = load_csp()
+def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
+    csp = load_csp(port)
 
     @web.middleware
     async def headers(request, handler):
@@ -82,7 +83,7 @@ def make_app(site: Path, gateway: str | None) -> web.Application:
 def main() -> None:
     site, port = Path(sys.argv[1]), int(sys.argv[2])
     gateway = sys.argv[sys.argv.index("--gateway") + 1] if "--gateway" in sys.argv else None
-    web.run_app(make_app(site, gateway), host="127.0.0.1", port=port, access_log=None, print=None)
+    web.run_app(make_app(site, gateway, port), host="127.0.0.1", port=port, access_log=None, print=None)
 
 
 if __name__ == "__main__":

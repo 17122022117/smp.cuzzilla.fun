@@ -1,0 +1,36 @@
+# Updating webcraft (upstream) under the SMP lockdown
+
+Our client is **upstream webcraft at a pinned commit + our layer**, applied fresh on every build by `client/build.sh`:
+
+| Layer | Files | How it's applied |
+|---|---|---|
+| TeaVM compiler fixes | `client/fix_teavm.py` | anchored text edits in `build/teavm/source`, then the compiler is republished |
+| New SMP code | `client/overlay/**` (SmpLock, SmpScreen, SmpPacks) | copied verbatim into the tree |
+| Hooks in webcraft code | `EDITS` / `INDEX_EDITS` in `client/apply_smp.py` (+ `client/smp-guard.js`, inlined) | anchored replace, each anchor must match **exactly once** |
+| Hook in a Mojang class (Gui.setScreen) | `PATCH_EDITS` in `client/apply_smp.py` | regenerates `patches/port263/.../Gui.json` and its manifest sha256 with webcraft's own `scripts/source_edits.py` |
+| Shipped-file cleanup + curated packs | `client/post_stage.py` | runs on `site/` after the build |
+
+Nothing is a pre-patched copy of webcraft, so an upstream change can only break us in one way: **an anchor no longer
+matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_teavm: anchor not found`).
+
+## Bumping to a newer upstream commit
+1. Read what changed upstream: `cd ~/webcraft-build && git fetch origin && git log --oneline <old>..origin/main`.
+   Look especially for new features that add screens, URL parameters, globals, file inputs or network access.
+2. Set `WEBCRAFT_COMMIT` in `client/build.sh` to the new commit.
+3. If upstream changed `patches/manifest.json` → `compiler`, the TeaVM compiler is rebuilt; `fix_teavm.py` may need
+   new anchors (or may no longer be needed: check whether upstream fixed the annotations/reflection crash).
+4. Run `PACKS_DIR=~/smp/client/test/packs client/build.sh`.
+   - Anchor failure: open the named file at the new commit, find the equivalent code, update the anchor (and the
+     replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
+   - `ShaderPackScreen` / `ShaderPacks` / `WebMain` / `WebPacks` / `WebProfile` / `WebMods` / `index.html` and
+     `Gui` are the files we touch.
+5. Run the lockdown suite: `cd client/test && .venv/bin/python -m pytest -v`. All must pass.
+   Then add tests for anything new upstream added (new globals → `GONE_GLOBALS`, new screens → `SmpLock.isEscape`
+   and `FORBIDDEN`, new URL params are already stripped).
+6. Do the manual checklist in `docs/CLIENT-LOCKDOWN-PLAN.md` (Verification → Manual checklist).
+7. Rebuild without `PACKS_DIR` (real curated packs) and deploy: `./ops.sh push-client ~/webcraft-build/site <user@homelab>`.
+
+## Checking a new screen against the gate
+`SmpLock.filter` allowlists screens while not in a world and blocklists escape screens in-world. A new upstream
+screen that is only reachable from a blocked screen is unreachable. A new screen reachable in-world (pause menu,
+options) is allowed unless added to `isEscape`. Decide per screen.

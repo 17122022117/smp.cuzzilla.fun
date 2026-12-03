@@ -41,7 +41,9 @@ IDB_KEYS_JS = """() => new Promise((res, rej) => {
   rq.onerror = () => rej(rq.error);
   rq.onsuccess = () => { const db = rq.result;
     const os = db.transaction('files', 'readonly').objectStore('files');
-    const g = os.getAllKeys(); g.onsuccess = () => { db.close(); res(g.result.map(k => String(k).split('\\u0001').join('|'))); };
+    const g = os.getAllKeys(); g.onsuccess = () => { db.close();
+      // piece keys are "\\u0001<path>\\u0001<n>": report the path
+      res([...new Set(g.result.map(k => { k = String(k); return k[0] === '\\u0001' ? k.split('\\u0001')[1] : k; }))]); };
     g.onerror = () => rej(g.error); };
 })"""
 
@@ -203,3 +205,26 @@ def test_shader_selection_only_curated(game):
     game.js(f"() => window.__shaderPack && window.__shaderPack('{CURATED_SHADER}')")
     game.page.wait_for_timeout(500)
     assert game.js(sel) == CURATED_SHADER, "positive control: a curated pack must be selectable"
+
+
+# ---------------------------------------------------------------- Content-Security-Policy (nginx/smp-csp.conf)
+
+def test_csp_blocks_external_connections(game):
+    game.open()
+    game.wait_booted()
+    csp = game.page.request.get(game.base + "/game/").headers.get("content-security-policy", "")
+    assert "connect-src" in csp, "devserver did not apply nginx/smp-csp.conf"
+    for url in ("https://api.modrinth.com/v2/tag/category", "https://raw.githubusercontent.com/chiikabu/webcraft/main/webcraft-version.json"):
+        result = game.js("(u) => fetch(u).then(() => 'reached', () => 'blocked')", url)
+        assert result == "blocked", url
+    assert game.js("() => { try { new WebSocket('wss://evil.example/x'); return 'opened'; } catch (e) { return 'blocked'; } }") in ("blocked", "opened")
+    game.page.wait_for_timeout(1000)
+    assert any("Content Security Policy" in c and "evil.example" in c for c in game.console), "external WebSocket not refused"
+
+
+def test_csp_does_not_break_the_game(game):
+    game.open()
+    game.wait_screen(lambda s: s == "SmpScreen")
+    game.page.wait_for_timeout(5000)
+    violations = [c for c in game.console if "Content Security Policy" in c]
+    assert not violations, f"CSP blocked something the game needs: {violations[:5]}"

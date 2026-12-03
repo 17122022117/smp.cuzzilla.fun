@@ -110,8 +110,7 @@ def test_login_flow_and_auth(tmp_path):
         r = await client.get(f"/callback?code=code-ok&state={state}", allow_redirects=False,
                              headers={"Cookie": f"smp_oauth_state={state_cookie}"})
         assert r.status == 302
-        loc = URL(r.headers["Location"])
-        assert loc.path == "/game/" and loc.query["server"] == "wss://play.test:8443/connect" and loc.query["noupdate"] == "1"
+        assert r.headers["Location"] == "/game/"
         cookie = r.cookies[SESSION_COOKIE]
         assert cookie["httponly"] and cookie["secure"] and cookie["samesite"] == "Lax"
         assert db.get("111").mc_name == "steve_builder"
