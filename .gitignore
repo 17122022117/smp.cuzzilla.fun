@@ -8,3 +8,9 @@ __pycache__/
 .venv/
 secrets/
 client/logs/
+# teaser site: player list, schedule and media are private (never public)
+teaser/private/
+teaser/dist-assets/
+teaser/src/schedule.gen.js
+teaser/.wrangler/
+node_modules/

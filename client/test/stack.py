@@ -2,6 +2,7 @@
 
 Everything lives in client/test/stack/ (gitignored); jars are downloaded once and sha256-checked.
 """
+import shutil
 import hashlib
 import json
 import os
@@ -129,7 +130,7 @@ class Stack:
         (s / "server.properties").write_text("\n".join([
             f"server-port={p['paper']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
             "level-type=minecraft\\:flat", "generate-structures=false", "spawn-protection=0", "view-distance=4",
-            "simulation-distance=4", "motd=SMP test", "max-players=5", "white-list=false", "enforce-whitelist=false"]) + "\n")
+            "simulation-distance=4", "difficulty=peaceful", "motd=SMP test", "max-players=5", "white-list=false", "enforce-whitelist=false"]) + "\n")
         glob = (SMP / "smp" / "config" / "config" / "paper-global.yml").read_text().replace("${CFG_FORWARDING_SECRET}", self.forwarding)
         (s / "config" / "paper-global.yml").write_text(glob)
         (s / "config" / "paper-world-defaults.yml").write_text((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
@@ -143,6 +144,11 @@ class Stack:
                                         .replace("'@/run/secrets/forwarding'", f"'@{STACK / 'forwarding.secret'}'")
                                         .replace("transportType: NIO", "transportType: NIO"))
         self.members.write_text(PLAYER_ID + "\n")
+        # Fresh player state every run: a player who died/fell in an earlier (manual) session would otherwise
+        # spawn into DeathScreen and break screen-flow tests. The world itself is kept (faster boot).
+        players = s / "world" / "players"
+        if players.exists():
+            shutil.rmtree(players)
 
     # ---------------------------------------------------------------- processes
     def start_paper(self):

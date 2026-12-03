@@ -1,21 +1,17 @@
 # Status
 
 ## NEXT SESSION: start here
-Done so far: gateway (Discord auth + bridge + skins), server stack files, client build pipeline, client lockdown,
-curated packs, skins, 18/18 automated tests, two owner manual test passes. Nothing is deployed yet.
-Remaining, in order:
-1. Owner prerequisites (docs/SETUP.md): SSH access to the homelab, domain, router forward TCP 8443,
-   Cloudflare API token + DNS records + Redirect Rule, Discord app + bot + guild ID.
-2. Production client build: `client/build.sh` (NO PACKS_DIR → real curated packs from client/packs.json).
-3. Deploy per docs/DEPLOY.md: certbot DNS-01 → `./ops.sh init` + .env → `docker compose up -d --build` →
-   nginx/mc.conf + nginx/smp-csp.conf → `./ops.sh push-client` → first join → `./ops.sh perms` → `./ops.sh pregen`.
-4. Verify on the homelab (DEPLOY.md troubleshooting map): command audit, anti-xray, cert renew dry-run,
-   each friend's browser (Chromium/Safari only).
-Manual test stack any time: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login
-(run it from a normal terminal, not via the prompt's `!`).
+Session 2 (2026-12-03 afternoon) = **cuzzilla.fun branding + public repo + teaser site** (plan: Phase 7 below).
+Done before: gateway, server stack files, client build, lockdown, packs, skins, 18/18 tests, two owner test passes.
+Nothing of the game stack is deployed yet. Remaining, in order:
+1. Phase 7 items still open (teaser site deploy needs the owner to run `! npx wrangler login` once).
+2. Owner prerequisites (docs/SETUP.md): SSH to the homelab, router forward TCP 8443, Cloudflare API token + DNS
+   records + Redirect Rule, Discord app + bot + guild ID. Domain is now known: **cuzzilla.fun**.
+3. Phase 8 branding (auth page, client, server polish — server polish needs a brainstorm with the owner first).
+4. Production client build (`client/build.sh` without PACKS_DIR) → deploy per docs/DEPLOY.md → verify.
+Manual test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login (Claude starts it in the background).
 
-
-_Last updated: 2026-12-03 end of day (client lockdown + skins + curated packs done, owner-tested)_
+_Last updated: 2026-12-03 session 2_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -104,6 +100,20 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 ## Phase 6: Verification (see PLAN.md § Verification)
 - [ ] All 9 checks pass
 - [ ] Every friend has tested in their own browser (Chromium/Safari, no Firefox)
+
+## Phase 7: cuzzilla.fun teaser + public repo (session 2, IN PROGRESS)
+- [x] Teaser media downloaded into gitignored teaser/private/ (Discord links expired 2026-12-04 ~03:00 +04)
+- [x] Test stack deterministic (peaceful, player state reset per run)
+- [x] docker-compose: SMP_VERSION variable, smp/plugins/ mount, persistent ./data/smp documented; MOTD cuzzilla.fun
+- [ ] Public GitHub repo github.com/17122022117/cuzzilla.fun (noreply history, teaser README)
+- [ ] Teaser Worker (teaser/): API + gated media + Doomsday-style page + tests
+- [ ] Deploy to https://cuzzilla.fun (owner: `! npx wrangler login`)
+
+## Phase 8: Branding (planned, see docs/BRANDING.md)
+- [ ] Login/auth page + error/kick pages in the cuzzilla.fun look
+- [ ] Client: title/favicon/loading splash, SmpScreen branding, GitHub button (only allowed external link) + lockdown tests
+- [ ] Server polish brainstorm with owner → TAB plugin, chat format, playtime/death count, MOTD/limbo text
+- [ ] Launch switch: cuzzilla.fun Worker → launch page pointing to play.cuzzilla.fun:8443
 
 ## Blockers / notes
 - Waiting on owner for Phase 1 items.

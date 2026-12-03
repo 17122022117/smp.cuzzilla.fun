@@ -72,3 +72,19 @@
   Ultra Fast 9.6b, Miniature 2.19 load with 0 errors. **Photon v1.4 removed**: GLSL ES compile errors (uint/int
   arithmetic in composite19/final) + undecodable custom textures in webcraft's WebGL2 translator. Re-test on webcraft
   updates. All 4 resource packs download + verify fine.
+
+## Branding + teaser (2026-12-03, session 2)
+- Server brand = **cuzzilla.fun** (owner's domain). Every surface gets branded (docs/BRANDING.md).
+- Teaser site runs as a **Cloudflare Worker** on the cuzzilla.fun apex: free, port 443 (the homelab can't serve 443),
+  live before the homelab exists. Not the game path, so the "no Cloudflare proxy in the game path" rule still holds.
+- Teaser reveals must be unleakable: the schedule and the player data are compiled into the Worker (server-side only),
+  `/api/state` returns only entries whose reveal time has passed (Cloudflare's clock), media sits under random names
+  and the Worker returns 404 for unrevealed media. The public repo contains only the mechanism, never the data
+  (`teaser/private/` is gitignored). Rejected GitHub Pages: static hosting can't hide future reveals.
+- Earlier reveals stay viewable in an archive row (people who miss a week can catch up).
+- Teaser media is self-hosted (downloaded once) because the original links (Discord CDN especially) expire.
+- Repo goes public as github.com/17122022117/cuzzilla.fun; history rewritten to the GitHub noreply email first.
+- Plugins: "vanilla" stays the spirit, but plugins will be added on request (first: a TAB plugin). `./data/smp` is the
+  persistent bind mount (world + plugins + configs survive updates); `smp/plugins/` holds custom jars; the version is
+  `SMP_VERSION` because launch may happen on a newer release than 26.3.
+- Test stack: peaceful + fresh player state per run (a dead test player broke a screen-flow test).

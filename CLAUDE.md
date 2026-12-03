@@ -1,10 +1,17 @@
-# smp — 2-week browser Minecraft SMP
+# cuzzilla.fun — 2-week browser Minecraft SMP
+
+**Brand: cuzzilla.fun** (owner's domain). Everything (client, auth/login, server, site) must feel purpose-built for
+cuzzilla.fun — see `docs/BRANDING.md`. Public repo: https://github.com/17122022117/cuzzilla.fun (README = low-key teaser;
+never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
 Active work: client lockdown, see `docs/CLIENT-LOCKDOWN-PLAN.md` (approved 2026-12-03) and `client/UPSTREAM.md`
 (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
 (build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
 The full original plan is in `docs/PLAN.md`.
+Teaser site (live on https://cuzzilla.fun, Cloudflare Worker): `teaser/` — see `teaser/README.md`. **Player list, reveal
+schedule and media live only in gitignored `teaser/private/` (NOTES.md has every owner instruction). Never commit them,
+never mention players/inside jokes in tracked files — the repo is public.**
 
 ## Goal
 The friends ("the boys") are lazy. They open one link, click "Login with Discord" once, and the real
@@ -118,10 +125,15 @@ ops.sh               backup / wipe / admin helpers
 ## Homelab
 - SSH: _TBD (owner will provide)_
 - OS / Docker / CPU / RAM / nginx layout: _TBD_
-- Domain: _TBD_. Home IP static?: _TBD_
+- Domain: **cuzzilla.fun** (Cloudflare DNS). Game: `play.cuzzilla.fun:8443` (grey), `mc.cuzzilla.fun` 302; apex = teaser Worker.
+  Home IP static?: _TBD_
 
 ## Conventions
 - Never commit secrets (`.env`, tokens, forwarding secret). Keep `.env.example` in sync.
 - Update `docs/STATUS.md` whenever a step is completed or blocked. Add to `docs/DECISIONS.md` when a
   choice is made.
-- Commit only when the owner asks.
+- Commit (and push) at every checkpoint, and keep CLAUDE.md + docs/STATUS.md current, in case a session is cut off.
+- Repo is PUBLIC: commits use the GitHub noreply email (repo-local git config); no secrets, no private teaser data.
+- Plugins will be added over time (owner's friends will ask). `./data/smp` is the persistent server dir; custom jars
+  go in `smp/plugins/`, Modrinth ones in `MODRINTH_PROJECTS`; every plugin's commands get hidden via `ops.sh perms`.
+- Game version is a variable (`SMP_VERSION`): by launch we may be past 26.3 (Paper + webcraft + Velocity all update).
