@@ -32,12 +32,27 @@ firsts:
 # MiniMessage lines. Placeholders: <player> (name with hover card), <n>, <players>, <time>.
 # Lookup order: key-N@player, key@player, key-N, key  (e.g. deaths-10@someone beats deaths-10 beats deaths).
 lines:
-  deaths: ["<player> has died <n> times."]
-  playtime: ["<player> has played for <n> hours."]
-  first-death: ["<player> is the first to die this season."]
-  first-nether: ["<player> is the first to enter the Nether."]
-  first-end: ["<player> is the first to reach the End."]
-  first-diamonds: ["<player> found the season's first diamonds."]
-  first-dragon: ["<player> killed the dragon."]
-  daily-deaths: ["Today's most dead: <players> (<n>)."]
-  daily-playtime: ["Most active today: <players> (<time>)."]
+  # deaths (milestones.deaths)
+  deaths: ["<player> <#c0504d>has died <n> times."]
+  deaths-5: ["<player> <#c0504d>has died 5 times.</#c0504d> <gray>Warming up."]
+  deaths-10: ["<player> <#c0504d>has died 10 times.</#c0504d> <gray>Double digits."]
+  deaths-25: ["<player> <#c0504d>has died 25 times.</#c0504d> <gray>A regular at the respawn screen."]
+  deaths-50: ["<player> <#c0504d>has died 50 times.</#c0504d> <gray>Persistence is a virtue."]
+  deaths-100: ["<player> <#c0504d>has died 100 times.</#c0504d> <gray>Legendary."]
+  # playtime in hours (milestones.playtime-hours)
+  playtime: ["<player> <#8fd19e>has played for <n> hours."]
+  playtime-1: ["<player> <#8fd19e>has played their first hour."]
+  playtime-10: ["<player> <#8fd19e>has played for 10 hours.</#8fd19e> <gray>Settling in."]
+  playtime-24: ["<player> <#8fd19e>has played for a full day.</#8fd19e> <gray>24 hours in this world."]
+  playtime-48: ["<player> <#8fd19e>has played for 48 hours.</#8fd19e> <gray>Two days of their life."]
+  playtime-72: ["<player> <#8fd19e>has played for 72 hours.</#8fd19e> <gray>No longer a visitor."]
+  playtime-100: ["<player> <#8fd19e>has played for 100 hours.</#8fd19e> <gray>Part of the furniture."]
+  # season firsts
+  first-death: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>is the first to die this season."]
+  first-nether: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>is the first to enter the Nether."]
+  first-end: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>is the first to reach the End."]
+  first-diamonds: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>found the season's first diamonds."]
+  first-dragon: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>killed the Ender Dragon."]
+  # daily title (daily.at)
+  daily-deaths: ["<#c8a24a>TODAY</#c8a24a> <gray>Most deaths:</gray> <players> <#c0504d>(<n>)"]
+  daily-playtime: ["<#c8a24a>TODAY</#c8a24a> <gray>Most active:</gray> <players> <#8fd19e>(<time>)"]

@@ -111,3 +111,7 @@
   milestones or flair rules we want. The public repo holds the code plus neutral default lines; real jokes and the season start
   go in gitignored `smp/private/`.
 - Players get exactly two new commands, `/flair` and `/stats`. TAB's and PlaceholderAPI's commands are hidden via `ops.sh perms`.
+- Announcement lines (owner, 2026-12-03): generic achievement-style lines for now, as the public defaults in smp-polish's
+  bundled config.yml (one per death/playtime step, season firsts, daily title). Inside jokes may override them later in
+  `smp/private/polish.yml`. The config is always read from the jar, so new defaults ship with a new jar; the private file
+  is the only override. The owner confirmed the season start (private file only).

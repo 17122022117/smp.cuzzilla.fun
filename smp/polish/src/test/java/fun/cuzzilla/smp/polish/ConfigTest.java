@@ -1,0 +1,52 @@
+package fun.cuzzilla.smp.polish;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The bundled config: every announcement line is valid MiniMessage and every placeholder it uses gets filled. */
+class ConfigTest {
+    static YamlConfiguration config() throws Exception {
+        try (var in = new InputStreamReader(ConfigTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8)) {
+            return YamlConfiguration.loadConfiguration(in);
+        }
+    }
+
+    @Test void everyLineParsesStrictlyAndLeavesNoRawTags() throws Exception {
+        var lines = config().getConfigurationSection("lines");
+        assertNotNull(lines);
+        TagResolver values = TagResolver.resolver(Placeholder.component("player", Component.text("PLAYER")),
+                Placeholder.unparsed("n", "7"), Placeholder.unparsed("players", "A and B"), Placeholder.unparsed("time", "3h05m"));
+        int n = 0;
+        for (String key : lines.getKeys(false)) {
+            for (String line : lines.getStringList(key)) {
+                n++;
+                // unknown or misspelt tags stay in the output as literal "<...>" text, so this catches typos
+                String plain = PlainTextComponentSerializer.plainText().serialize(MiniMessage.miniMessage().deserialize(line, values));
+                assertFalse(plain.contains("<") || plain.contains(">"), key + " leaves a raw tag: " + plain);
+                if (key.startsWith("daily-")) assertTrue(plain.contains("A and B"), key + ": " + plain);
+                else assertTrue(plain.contains("PLAYER"), key + ": " + plain);
+            }
+        }
+        assertTrue(n >= 20, "expected the full default line set, got " + n);
+    }
+
+    @Test void milestoneStepsHaveDedicatedLinesAndKnownFirsts() throws Exception {
+        var c = config();
+        for (long d : c.getLongList("milestones.deaths")) assertTrue(c.isList("lines.deaths-" + d), "deaths-" + d);
+        for (long h : c.getLongList("milestones.playtime-hours")) assertTrue(c.isList("lines.playtime-" + h), "playtime-" + h);
+        for (String id : c.getConfigurationSection("firsts").getKeys(false)) assertTrue(c.isList("lines.first-" + id), "first-" + id);
+        assertTrue(c.isList("lines.first-death"));
+        assertEquals(Set.of("tab", "placeholderapi"), Set.copyOf(c.getStringList("hide-commands")));
+    }
+}

@@ -21,8 +21,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onEnable() {
-        saveDefaultConfig();
         reload();
+        getDataFolder().mkdirs(); // holds data.yml only (config is read from the jar)
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
         chat = new ChatFormat(this);
         milestones = new Milestones(this);
@@ -53,7 +53,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
      */
     @EventHandler
     void onServerLoad(ServerLoadEvent e) {
-        for (String name : getConfig().getStringList("hide-commands")) {
+        for (String name : publicConfig().getStringList("hide-commands")) {
             Command c = Bukkit.getCommandMap().getCommand(name);
             if (c == null) continue;
             c.setPermission("smppolish.admin");
@@ -61,9 +61,20 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }
     }
 
+    /**
+     * The bundled config.yml, read straight from the jar (never copied to the plugin folder, so updated defaults always
+     * arrive with a new jar). Overrides go in the private file only.
+     */
+    org.bukkit.configuration.file.YamlConfiguration publicConfig() {
+        try (var in = new java.io.InputStreamReader(getResource("config.yml"), java.nio.charset.StandardCharsets.UTF_8)) {
+            return org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(in);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     void reload() {
-        reloadConfig();
-        settings = Settings.load(getConfig(), getLogger());
+        settings = Settings.load(publicConfig(), getLogger());
     }
 
     Settings settings() { return settings; }
