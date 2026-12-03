@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Fix a TeaVM crash in webcraft builds: "Field index must be >= 0" in ClassIntrinsic.generateGetDeclaredAnnotations.
 
-The getDeclaredAnnotationsImpl intrinsic reads the Class struct's "annotations" field, but that field is only
-created when Class.getDeclaredAnnotations is marked used. If only the Impl is reachable, codegen crashes.
-This makes the requirement check also honour getDeclaredAnnotationsImpl. Idempotent.
-
-Usage: fix_teavm.py <webcraft-build>/build/teavm/source
+The getDeclaredAnnotationsImpl intrinsic reads the Class struct's "annotations" field, which TeaVM only creates
+when Class.getDeclaredAnnotations is marked used. In our build the call is emitted without that being the case.
+  1. ClassMetadataRequirements also honours getDeclaredAnnotationsImpl.
+  2. ClassIntrinsic: if the field still doesn't exist, return an empty Annotation[] instead of crashing
+     (same result webcraft's minimal-metadata mode gives anyway).
+Idempotent. Usage: fix_teavm.py <webcraft-build>/build/teavm/source
 """
 import sys
 from pathlib import Path
 
-MARK = "// smp fix: the getDeclaredAnnotationsImpl intrinsic"
-OLD = '''        var getAnnotations = dependencyInfo.getMethod(new MethodReference(Class.class, "getDeclaredAnnotations",
+FIXES = [
+    ("core/src/main/java/org/teavm/model/analysis/ClassMetadataRequirements.java",
+     "// smp fix: the getDeclaredAnnotationsImpl intrinsic",
+     '''        var getAnnotations = dependencyInfo.getMethod(new MethodReference(Class.class, "getDeclaredAnnotations",
                 Annotation[].class));
-        if (getAnnotations != null && getAnnotations.isUsed()) {'''
-NEW = '''        var getAnnotations = dependencyInfo.getMethod(new MethodReference(Class.class, "getDeclaredAnnotations",
+        if (getAnnotations != null && getAnnotations.isUsed()) {''',
+     '''        var getAnnotations = dependencyInfo.getMethod(new MethodReference(Class.class, "getDeclaredAnnotations",
                 Annotation[].class));
         // smp fix: the getDeclaredAnnotationsImpl intrinsic reads the class "annotations" field, so the field
         // must exist whenever the Impl is reachable, even if getDeclaredAnnotations itself is not marked used.
@@ -25,14 +28,29 @@ NEW = '''        var getAnnotations = dependencyInfo.getMethod(new MethodReferen
                 getAnnotations = impl;
             }
         }
-        if (getAnnotations != null && getAnnotations.isUsed()) {'''
+        if (getAnnotations != null && getAnnotations.isUsed()) {'''),
+    ("core/src/main/java/org/teavm/backend/wasm/intrinsics/gc/ClassIntrinsic.java",
+     "// smp fix: no class annotations field",
+     '''        var util = new WasmGCGenerationUtil(context.classInfoProvider());
+        return util.allocateArray(ValueType.parse(Annotation.class), a -> {
+            var block = new WasmBlock(false);''',
+     '''        var util = new WasmGCGenerationUtil(context.classInfoProvider());
+        if (context.classInfoProvider().getClassAnnotationsOffset() < 0) {
+            // smp fix: no class annotations field was generated -> behave as "no annotations"
+            return util.allocateArray(ValueType.parse(Annotation.class), a -> new WasmArrayNewFixed(a));
+        }
+        return util.allocateArray(ValueType.parse(Annotation.class), a -> {
+            var block = new WasmBlock(false);'''),
+]
 
-f = Path(sys.argv[1]) / "core/src/main/java/org/teavm/model/analysis/ClassMetadataRequirements.java"
-s = f.read_text()
-if MARK in s:
-    print("already applied")
-elif s.count(OLD) == 1:
-    f.write_text(s.replace(OLD, NEW))
-    print("applied")
-else:
-    sys.exit("anchor not found; TeaVM source changed, re-check the fix")
+root = Path(sys.argv[1])
+for rel, mark, old, new in FIXES:
+    f = root / rel
+    s = f.read_text()
+    if mark in s:
+        print("already applied:", rel)
+    elif s.count(old) == 1:
+        f.write_text(s.replace(old, new))
+        print("applied:", rel)
+    else:
+        sys.exit("anchor not found in %s; TeaVM source changed, re-check the fix" % rel)

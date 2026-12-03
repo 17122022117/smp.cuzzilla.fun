@@ -88,7 +88,7 @@ ops.sh               backup / wipe / admin helpers
 - TeaVM bug we hit: `Field index must be >= 0` in `ClassIntrinsic.generateGetDeclaredAnnotations` during
   `:target_teavm_263:generateWasmGC`. Cause: the Class "annotations" struct field is only created when
   `Class.getDeclaredAnnotations` is marked used, but the `getDeclaredAnnotationsImpl` intrinsic was reachable
-  anyway. `client/fix_teavm.py` makes ClassMetadataRequirements honour the Impl too. build.py never re-applies
+  anyway. `client/fix_teavm.py` (1) makes ClassMetadataRequirements honour the Impl too — NOT sufficient alone — and (2) makes the ClassIntrinsic return an empty Annotation[] when the field is absent. build.py never re-applies
   patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
   Then `./ops.sh push-client <site> <user@homelab>`.
 
