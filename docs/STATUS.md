@@ -9,7 +9,7 @@ Session 3 (2026-12-03 evening) summary:
 - **Client branded**: title stays SMP.CUZZILLA.FUN, wordmark splash that also covers vanilla's Mojang loading overlay,
   favicon, self-hosted fonts, SmpScreen wordmark; GitHub link = vanilla server link (pause → Server Links…).
 - Tests: client 28/28, gateway 48/48, smp-polish 13/13 (+ MiniMessage check), teaser 9/9.
-**Deployed 2026-12-03 (session 3)** on the homelab (`ssh homelab` = hosani@192.168.0.248, key ~/.ssh/smp_homelab):
+**Deployed 2026-12-03 (session 3)** on the homelab (`ssh homelab`; specifics in gitignored docs/HOMELAB.local.md):
 repo `~/smp` (git pull to update), data + backups on `/mnt/smp.cuzzilla.fun/{data,backups}` (SMP_DATA_DIR/SMP_BACKUP_DIR),
 client in `/var/www/mc/game` (production build, real packs), nginx site `/etc/nginx/sites-enabled/smp` (:8443, LE cert,
 auto-renew), ufw 8443 open, router forwards 8443. All 5 services up/healthy; `./ops.sh perms` done. Login page live at

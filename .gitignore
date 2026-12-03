@@ -20,3 +20,6 @@ smp/private/
 smp/polish/build/
 smp/polish/.gradle/
 smp/plugins/*.jar
+
+# homelab specifics (LAN address, user, other services on the box): local only, never public
+docs/HOMELAB.local.md

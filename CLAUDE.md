@@ -125,8 +125,10 @@ ops.sh               backup / wipe / admin helpers
 - port263 (Mojang) classes can't reference webcraft classes (compiled first) → use static hook fields set at boot.
 
 ## Homelab
-- SSH: _TBD (owner will provide)_
-- OS / Docker / CPU / RAM / nginx layout: _TBD_
+- Specifics (SSH alias `homelab`, LAN address, user, other services on the box) are in **gitignored `docs/HOMELAB.local.md`**:
+  this repo is public, so never write them into tracked files. Claude has no sudo; root steps go into `deploy/homelab-root.sh`.
+- World + backups on the big SSD (`/mnt/smp.cuzzilla.fun/{data,backups}` via SMP_DATA_DIR/SMP_BACKUP_DIR); `/` is small.
+- Phase: `./ops.sh phase test` (creative testworld, live now) / `./ops.sh phase season` (survival `world`).
 - Domain: cuzzilla.fun zone on Cloudflare DNS, but the project only uses `smp.cuzzilla.fun` + `*.smp.cuzzilla.fun`. Apex `cuzzilla.fun`, `www` and `mc.` are the owner's EXISTING DDNS/other-server
   records: never touch them. `smp.cuzzilla.fun` = teaser Worker now, friends' entry link at launch (replaces the planned
   mc. redirect). Game: `play.smp.cuzzilla.fun:8443` (grey cloud).
