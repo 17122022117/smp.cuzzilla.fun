@@ -75,10 +75,20 @@ ops.sh               backup / wipe / admin helpers
 - Limbo has no auto-return; players refresh the page. Possible improvement: a Velocity reconnect plugin.
 
 ## Client build
-- Source checkout: `~/webcraft-build` (pinned commit, outside this repo).
-- Needs: JDK 17 + 25 (pacman `jdk17-openjdk jdk25-openjdk`), python-pillow, python-brotli, binaryen (wasm-opt),
-  official launcher with 26.3 launched once (`~/.minecraft/versions/26.3/26.3.jar`).
-- Build: `python build.py all --jdk17 /usr/lib/jvm/java-17-openjdk --jdk25 /usr/lib/jvm/java-25-openjdk --no-relays`
+- Source checkout: `~/webcraft-build` (pinned commit, outside this repo). Log: `~/webcraft-build/build.log`.
+- Game files come from **Prism Launcher** (owner's preference), not the official launcher:
+  `~/.local/share/PrismLauncher` has the same `libraries/` + `assets/` layout; client jar is
+  `libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar` (sha1 matches webcraft's manifest).
+- Quirk: webcraft's manifest wants plain `org/lwjgl/lwjgl-freetype/3.4.3/lwjgl-freetype-3.4.3.jar`, but Mojang's
+  26.3 json (and Prism) ship `3.4.3-mojang-2.15.0`. Fixed by placing the Maven Central 3.4.3 jar
+  (sha1 d2b12961d44f92860fb1ab501f9c69b7a2975236, verified) into Prism's libraries dir at that path.
+- Deps installed: jdk17-openjdk, jdk25-openjdk, binaryen, python-pillow, python-brotli.
+- Build:
+  ```
+  P=~/.local/share/PrismLauncher
+  python build.py all --minecraft-dir $P --jar $P/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar \
+    --jdk17 /usr/lib/jvm/java-17-openjdk --jdk25 /usr/lib/jvm/java-25-openjdk --no-relays
+  ```
   → staged site → `./ops.sh push-client <site> <user@homelab>`.
 
 ## Homelab
