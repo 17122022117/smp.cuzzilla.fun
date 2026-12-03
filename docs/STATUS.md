@@ -4,7 +4,8 @@
 Session 2 (2026-12-03 afternoon) = **cuzzilla.fun branding + public repo + teaser site** (plan: Phase 7 below).
 Done before: gateway, server stack files, client build, lockdown, packs, skins, 18/18 tests, two owner test passes.
 Nothing of the game stack is deployed yet. Remaining, in order:
-1. Phase 7 items still open (teaser site deploy needs the owner to run `! npx wrangler login` once).
+1. Teaser deploy: owner runs `! cd ~/smp/teaser && npx wrangler login`, then Claude runs `npm run deploy` and verifies live.
+   Preview locally: `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock). Re-run `npm run build` after editing private/.
 2. Owner prerequisites (docs/SETUP.md): SSH to the homelab, router forward TCP 8443, Cloudflare API token + DNS
    records + Redirect Rule, Discord app + bot + guild ID. Domain is now known: **cuzzilla.fun**.
 3. Phase 8 branding (auth page, client, server polish — server polish needs a brainstorm with the owner first).
@@ -105,9 +106,12 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] Teaser media downloaded into gitignored teaser/private/ (Discord links expired 2026-12-04 ~03:00 +04)
 - [x] Test stack deterministic (peaceful, player state reset per run)
 - [x] docker-compose: SMP_VERSION variable, smp/plugins/ mount, persistent ./data/smp documented; MOTD cuzzilla.fun
-- [ ] Public GitHub repo github.com/17122022117/cuzzilla.fun (noreply history, teaser README)
-- [ ] Teaser Worker (teaser/): API + gated media + Doomsday-style page + tests
-- [ ] Deploy to https://cuzzilla.fun (owner: `! npx wrangler login`)
+- [x] Public GitHub repo https://github.com/17122022117/cuzzilla.fun (history rewritten to noreply, teaser README, topics)
+- [x] Teaser Worker (teaser/): API + gated media + Doomsday-style page; 9/9 leak tests (`cd teaser && npm test`);
+      visually checked desktop + phone (gate, sequence, act, hub, archive, egg, NOT-return card, overlay); OG image
+      Schedule FROZEN in teaser/private/schedule.json (owner reveal 2026-12-03 15:00 +04, 17 random reveals 21:00 +04, Dec 6 → Feb 5)
+- [ ] Deploy to https://cuzzilla.fun — BLOCKED on owner: `! cd ~/smp/teaser && npx wrangler login`, then `npm run deploy`.
+      Custom domains cuzzilla.fun + www need no existing conflicting DNS records on the apex/www.
 
 ## Phase 8: Branding (planned, see docs/BRANDING.md)
 - [ ] Login/auth page + error/kick pages in the cuzzilla.fun look
