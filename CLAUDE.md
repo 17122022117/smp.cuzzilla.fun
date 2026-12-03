@@ -82,14 +82,15 @@ ops.sh               backup / wipe / admin helpers
 - Quirk: webcraft's manifest wants plain `org/lwjgl/lwjgl-freetype/3.4.3/lwjgl-freetype-3.4.3.jar`, but Mojang's
   26.3 json (and Prism) ship `3.4.3-mojang-2.15.0`. Fixed by placing the Maven Central 3.4.3 jar
   (sha1 d2b12961d44f92860fb1ab501f9c69b7a2975236, verified) into Prism's libraries dir at that path.
-- Deps installed: jdk17-openjdk, jdk25-openjdk, binaryen, python-pillow, python-brotli.
-- Build:
-  ```
-  P=~/.local/share/PrismLauncher
-  python build.py all --minecraft-dir $P --jar $P/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar \
-    --jdk17 /usr/lib/jvm/java-17-openjdk --jdk25 /usr/lib/jvm/java-25-openjdk --no-relays
-  ```
-  → staged site → `./ops.sh push-client <site> <user@homelab>`.
+- Deps installed: jdk17-openjdk, jdk25-openjdk, binaryen, python-pillow, python-brotli, nodejs, npm (TeaVM build needs npm).
+- Build: **`client/build.sh`** (wraps build.py with the Prism paths, applies `client/fix_teavm.py`,
+  republishes TeaVM when the fix is new, then `build.py all`). Log: `~/webcraft-build/build.log`.
+- TeaVM bug we hit: `Field index must be >= 0` in `ClassIntrinsic.generateGetDeclaredAnnotations` during
+  `:target_teavm_263:generateWasmGC`. Cause: the Class "annotations" struct field is only created when
+  `Class.getDeclaredAnnotations` is marked used, but the `getDeclaredAnnotationsImpl` intrinsic was reachable
+  anyway. `client/fix_teavm.py` makes ClassMetadataRequirements honour the Impl too. build.py never re-applies
+  patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
+  Then `./ops.sh push-client <site> <user@homelab>`.
 
 ## Homelab
 - SSH: _TBD (owner will provide)_

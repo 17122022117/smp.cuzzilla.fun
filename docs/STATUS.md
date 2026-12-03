@@ -46,7 +46,9 @@ _Last updated: 2026-12-03 (server stack written)_
 - [x] Disable the update checker (gateway adds `&noupdate=1`)
 - [x] Source cloned at `~/webcraft-build` @ 50c8314
 - [x] JDKs/deps installed; 26.3 via Prism launched once; missing lwjgl-freetype 3.4.3 supplied
-- [ ] Full build running (`~/webcraft-build/build.log`)
+- [x] Fixed missing npm (nodejs/npm installed)
+- [x] Fixed TeaVM annotations crash (`client/fix_teavm.py`)
+- [ ] Full build via `client/build.sh` running (`~/webcraft-build/build.log`)
 - [ ] Deploy `site/` to homelab `/var/www/mc/game/`
 
 ## Phase 5: nginx + TLS
