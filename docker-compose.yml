@@ -52,7 +52,7 @@ services:
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"              # Velocity does identity (via our gateway) and forwards it
       ENFORCE_SECURE_PROFILE: "FALSE"
-      MOTD: "cuzzilla.fun"
+      MOTD: "smp.cuzzilla.fun"
       DIFFICULTY: ${SMP_DIFFICULTY:-normal}
       MAX_PLAYERS: "20"
       VIEW_DISTANCE: "10"

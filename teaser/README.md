@@ -1,4 +1,4 @@
-# teaser: cuzzilla.fun
+# teaser: smp.cuzzilla.fun
 
 The "coming soon" site on https://smp.cuzzilla.fun. It's a Cloudflare Worker serving a static page plus a tiny API.
 

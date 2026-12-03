@@ -31,7 +31,7 @@
 ## Networking: port 8443 + Cloudflare redirect
 - The ISP blocks inbound 80/443 but allows other forwarded ports.
 - The ISP is hostile to VPNs, so the WireGuard/VPS relay was rejected as unreliable.
-- `play.<domain>:8443` is direct (grey cloud). `mc.<domain>` is orange-clouded only for a 302 Redirect Rule.
+- `play.smp.cuzzilla.fun:8443` is direct (grey cloud). (Superseded 2026-12-03: the entry link is the `smp.cuzzilla.fun` Worker, not an `mc.` Redirect Rule.)
 - Let's Encrypt via DNS-01, so blocked 80/443 don't matter. The cert is on the homelab, not Cloudflare.
 - Known limit: friends on networks that block outbound 8443 (school/work) can't connect.
 
@@ -74,7 +74,9 @@
   updates. All 4 resource packs download + verify fine.
 
 ## Branding + teaser (2026-12-03, session 2)
-- Server brand = **cuzzilla.fun** (owner's domain). Every surface gets branded (docs/BRANDING.md).
+- Project name = **smp.cuzzilla.fun** (renamed from bare "cuzzilla.fun" the same day: the owner's other servers use the
+  bare domain). Discord server, repo, site, client, server: all "smp.cuzzilla.fun". Game host `play.smp.cuzzilla.fun:8443`.
+  Every surface gets branded (docs/BRANDING.md).
 - Teaser site runs as a **Cloudflare Worker** on **smp.cuzzilla.fun** (apex/www/mc. are the owner's DDNS for other
   servers, so they're off limits). It is also the friends' entry link at launch, replacing the planned mc. Redirect Rule. Free, port 443 (the homelab can't serve 443),
   live before the homelab exists. Not the game path, so the "no Cloudflare proxy in the game path" rule still holds.
@@ -84,7 +86,7 @@
   (`teaser/private/` is gitignored). Rejected GitHub Pages: static hosting can't hide future reveals.
 - Earlier reveals stay viewable in an archive row (people who miss a week can catch up).
 - Teaser media is self-hosted (downloaded once) because the original links (Discord CDN especially) expire.
-- Repo goes public as github.com/17122022117/cuzzilla.fun; history rewritten to the GitHub noreply email first.
+- Repo goes public as github.com/17122022117/cuzzilla.fun (renamed to **smp.cuzzilla.fun** the same day); history rewritten to the GitHub noreply email first.
 - Plugins: "vanilla" stays the spirit, but plugins will be added on request (first: a TAB plugin). `./data/smp` is the
   persistent bind mount (world + plugins + configs survive updates); `smp/plugins/` holds custom jars; the version is
   `SMP_VERSION` because launch may happen on a newer release than 26.3.

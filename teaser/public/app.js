@@ -1,4 +1,4 @@
-// cuzzilla.fun teaser. Everything the page knows comes from /api/state, which only ever contains
+// smp.cuzzilla.fun teaser. Everything the page knows comes from /api/state, which only ever contains
 // what has already been revealed. There is nothing to find in here. Nice try though.
 "use strict";
 
@@ -196,7 +196,7 @@ function headline(card, el) {
   el.append("WILL ");
   if (card.notReturn) { const em = document.createElement("em"); em.textContent = "NOT"; el.append(em, " "); }
   el.append("RETURN IN ");
-  const b = document.createElement("b"); b.textContent = "CUZZILLA.FUN"; el.append(b);
+  const b = document.createElement("b"); b.textContent = "SMP.CUZZILLA.FUN"; el.append(b);
 }
 
 function renderHub() {
@@ -291,7 +291,7 @@ async function play(c) {
       await card(line, 2500, tok);
     }
     boom(1.2);
-    const wm = document.createElement("div"); wm.className = "card wordmark"; wm.innerHTML = "CUZZILLA<span>.FUN</span>";
+    const wm = document.createElement("div"); wm.className = "card wordmark"; wm.innerHTML = "<i>SMP.</i>CUZZILLA<span>.FUN</span>";
     await card(wm, 3400, tok);
 
     const names = c.title.toLowerCase() === c.name.toLowerCase() ? c.nicknames : [c.name, ...c.nicknames];

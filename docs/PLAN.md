@@ -1,5 +1,9 @@
 # 2-week browser SMP — webcraft + Discord-gated Velocity stack
 
+> **Historical (approved 2026-12-02).** Since then: the project is named **smp.cuzzilla.fun**; the game host is
+> `play.smp.cuzzilla.fun:8443`; the friends' entry link is the `smp.cuzzilla.fun` Worker (no `mc.` Redirect Rule).
+> Current truth lives in CLAUDE.md / DECISIONS.md / STATUS.md.
+
 ## Context
 A 2-week SMP for friends who won't install anything. Target: open the domain → "Login with Discord" once → the real Java 26.3 client loads in the browser and auto-joins the SMP. Whitelist = membership in the user's Discord server. The server runs in offline mode, so name spoofing must be stopped at our own gateway. Everything is self-hosted on the homelab with our own Let's Encrypt cert.
 

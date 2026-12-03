@@ -12,7 +12,7 @@ sudo apt install certbot python3-certbot-dns-cloudflare     # or your distro's e
 sudo install -m 600 /dev/null /root/.cloudflare.ini
 echo "dns_cloudflare_api_token = <TOKEN>" | sudo tee /root/.cloudflare.ini
 sudo certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.cloudflare.ini \
-     --dns-cloudflare-propagation-seconds 30 -d play.<domain>
+     --dns-cloudflare-propagation-seconds 30 -d play.smp.cuzzilla.fun
 sudo certbot renew --dry-run
 ```
 Add a deploy hook so nginx picks up renewals: `--deploy-hook "systemctl reload nginx"`, or put the same reload in `/etc/letsencrypt/renewal-hooks/deploy/`.
@@ -21,20 +21,20 @@ Add a deploy hook so nginx picks up renewals: `--deploy-hook "systemctl reload n
 ```sh
 cd /opt/smp
 ./ops.sh init                 # secrets/forwarding.secret + .env with generated secrets
-$EDITOR .env                  # PUBLIC_URL=https://play.<domain>:8443, DISCORD_*, GUILD_ID, SMP_MEMORY
+$EDITOR .env                  # PUBLIC_URL=https://play.smp.cuzzilla.fun:8443, DISCORD_*, GUILD_ID, SMP_MEMORY
 docker compose up -d --build
 ./ops.sh logs                 # watch for errors; first Paper start downloads + generates the world
 ```
 Check: `docker compose ps` shows everything healthy, and `curl -s 127.0.0.1:8765/healthz` returns `ok`.
 
 ## 3. nginx
-Edit `nginx/mc.conf` (replace `play.example.com`), install it, then run `sudo nginx -t && sudo systemctl reload nginx`.
-Check from **mobile data**: `https://play.<domain>:8443` shows the login page with a valid cert.
+Edit `nginx/mc.conf` (replace `play.smp.cuzzilla.fun`), install it, then run `sudo nginx -t && sudo systemctl reload nginx`.
+Check from **mobile data**: `https://play.smp.cuzzilla.fun:8443` shows the login page with a valid cert.
 
 ## 4. Client
 On the build PC: build webcraft at the pinned commit (see CLAUDE.md), then:
 `./ops.sh push-client <webcraft>/site <user@homelab>`. The target dir `/var/www/mc/game` must exist and be writable.
-Check: `curl -sI -b 'smp_session=…' https://play.<domain>:8443/game/wasm-gc/classes263.wasm` gives
+Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wasm-gc/classes263.wasm` gives
 `Content-Type: application/wasm`. Without the cookie the same request returns a 302 to `/`.
 
 ## 5. First join + hardening
@@ -42,7 +42,7 @@ Check: `curl -sI -b 'smp_session=…' https://play.<domain>:8443/game/wasm-gc/cl
 2. Put your own gateway-assigned name (`./ops.sh players list`) in `SMP_OPS`, then run `docker compose up -d smp`.
 3. Run `./ops.sh perms`, then do the command audit with a non-op account (`/` + Tab shows only vanilla commands).
 4. Run `./ops.sh pregen 5000`. It takes a while on a weak CPU, so do it days before launch.
-5. Point the smp.cuzzilla.fun Worker's launch page at `https://play.cuzzilla.fun:8443/` and test it (no mc. Redirect Rule).
+5. Point the smp.cuzzilla.fun Worker's launch page at `https://play.smp.cuzzilla.fun:8443/` and test it (no mc. Redirect Rule).
 
 ## Troubleshooting map (most likely first)
 | Symptom | Likely cause | Fix |
@@ -55,7 +55,7 @@ Check: `curl -sI -b 'smp_session=…' https://play.<domain>:8443/game/wasm-gc/cl
 | Browser: endless "Connecting" then fail | WS not reaching gateway | browser devtools → Network → WS `/connect` status: 401=cookie, 403=origin/member, 502=gateway down |
 | Gateway log: closes right after connect, client retries forever | Eagler probe/raw fallback not happening | check webcraft console; the probe close is expected exactly once per page load |
 | Game page 401 loop | cookie not sent on `/game/` | cookie is `Secure`, so the site must be https; check `PUBLIC_URL` matches the URL in the browser exactly (incl. `:8443`) |
-| Discord "Invalid redirect_uri" | redirect not registered exactly | Discord app → OAuth2 → Redirects must be `https://play.<domain>:8443/callback` |
+| Discord "Invalid redirect_uri" | redirect not registered exactly | Discord app → OAuth2 → Redirects must be `https://play.smp.cuzzilla.fun:8443/callback` |
 | Non-member admitted / member rejected | bot not in guild, wrong GUILD_ID, or REQUIRED_ROLE_ID | gateway log shows HTTP status from Discord |
 | Slow first load | 250 MB engine | make sure `.gz` siblings exist in the web root (`gzip_static`); consider brotli_static |
 | Limbo crashes on start | NanoLimbo can't read secret / settings | `docker compose logs limbo`; the secret file must be readable (ops.sh sets 644) |

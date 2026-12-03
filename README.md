@@ -1,6 +1,6 @@
 <div align="center">
 
-# CUZZILLA<sub>.FUN</sub>
+# SMP.CUZZILLA<sub>.FUN</sub>
 
 **A two-week Minecraft season. Coming soon.**
 
@@ -69,7 +69,7 @@ _Updated as the project goes._
 gateway/   Discord auth + WebSocket bridge (Python)
 client/    build pipeline + overlay patches on top of upstream webcraft, Playwright tests
 smp/       Paper config        velocity/  proxy config        limbo/  waiting room
-nginx/     TLS site + CSP      teaser/    cuzzilla.fun site (Cloudflare Worker)
+nginx/     TLS site + CSP      teaser/    smp.cuzzilla.fun site (Cloudflare Worker)
 docs/      plan, decisions, status
 ```
 

@@ -1,4 +1,4 @@
-# cuzzilla.fun teaser. Deploy: npm run deploy (builds from private/, runs tests, then wrangler deploy).
+# smp.cuzzilla.fun teaser. Deploy: npm run deploy (builds from private/, runs tests, then wrangler deploy).
 name = "cuzzilla-teaser"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"

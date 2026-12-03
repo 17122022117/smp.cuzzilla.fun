@@ -11,16 +11,18 @@ Steps only you can do. Paste results/IDs into the session (never paste secrets i
 - Test from your phone on **mobile data** (not Wi-Fi) once a test page is up.
 
 ## 3. Cloudflare
-- DNS: `play.<domain>` A record → your home IP, **proxy OFF (grey cloud)**.
+- DNS: `play.smp.cuzzilla.fun` **CNAME → `cuzzilla.fun`** (follows your existing DDNS), **proxy OFF (grey cloud)**.
+  Don't touch the apex, `www` or `mc.`: they are your other servers. `smp.cuzzilla.fun` is created by wrangler (teaser Worker).
+  Note: Cloudflare's free certificate doesn't cover 2-level names like `play.smp.`, which is fine: it's grey-cloud with our own Let's Encrypt cert.
 - SUPERSEDED (2026-12-03): `mc.cuzzilla.fun` is the owner's existing record; the entry link is the smp.cuzzilla.fun Worker.
 - (old) DNS: `mc.<domain>` A record → any IP (e.g. `192.0.2.1`), **proxy ON (orange)**. It only serves a redirect.
-- Rules → Redirect Rules: if hostname equals `mc.<domain>` → static redirect to `https://play.<domain>:8443/`, 302.
+- (old) Rules → Redirect Rules: if hostname equals `mc.<domain>` → static redirect to `https://play.smp.cuzzilla.fun:8443/`, 302.
 - My Profile → API Tokens → Create token → "Edit zone DNS" template, limited to your zone. Used by certbot
   (and DDNS if your IP is dynamic).
 
 ## 4. Discord
 1. https://discord.com/developers/applications → New Application.
-2. OAuth2 → add redirect `https://play.<domain>:8443/callback`. Copy the **Client ID** and **Client Secret**.
+2. OAuth2 → add redirect `https://play.smp.cuzzilla.fun:8443/callback`. Copy the **Client ID** and **Client Secret**.
 3. Bot → Reset Token → copy the **Bot Token**. No privileged intents needed.
 4. OAuth2 → URL Generator → scope `bot`, no permissions → open the URL → add it to your server.
 5. Discord settings → Advanced → Developer Mode on → right-click your server → Copy **Server ID**.

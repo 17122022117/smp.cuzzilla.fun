@@ -1,6 +1,8 @@
-# Branding: cuzzilla.fun
+# Branding: smp.cuzzilla.fun
 
 Every surface should feel like it was built for this one server, not like a generic Minecraft host.
+The name is always **smp.cuzzilla.fun**, never bare "cuzzilla.fun" (that domain hosts the owner's other servers).
+The Discord server carries the same name.
 This file is public: no player names, inside jokes or dates here (those live in gitignored `teaser/private/`).
 
 ## Surfaces
@@ -9,14 +11,14 @@ This file is public: no player names, inside jokes or dates here (those live in 
 | Teaser site | `teaser/` → https://smp.cuzzilla.fun (Cloudflare Worker) | live |
 | GitHub repo | README.md | live (deliberately low-key) |
 | Login / auth | gateway login page, error + kick pages | planned |
-| Client | page title, favicon, loading splash, SmpScreen, a "cuzzilla.fun on GitHub" button | planned |
+| Client | page title, favicon, loading splash, SmpScreen, a "smp.cuzzilla.fun on GitHub" button | planned |
 | Server | MOTD, limbo screen, tab list, chat, join/leave/death messages | planned (brainstorm with owner) |
 
 ## Visual language (from the teaser)
 - Mood: cinematic announcement. Black void, drifting smoke and dust, a single cold light, slow camera moves.
 - Colour tokens: void `#050607`, iron `#9aa3a8`, doom green `#4f7a52` → glow `#8fd19e`, text `#e9ecef`, ember accent `#c8a24a`.
 - Type: heavy condensed caps for titles (Google Font: "Anton"/"Oswald"), small mono for timers/terminal text ("JetBrains Mono").
-- Wordmark: `CUZZILLA.FUN` all caps, wide letter-spacing; `.fun` slightly dimmer.
+- Wordmark: `SMP.CUZZILLA.FUN` all caps, wide letter-spacing; `SMP.` in the glow green, `.FUN` slightly dimmer.
 - Original assets only: no third-party film logos, fonts, music or sound effects; sounds are synthesized with WebAudio.
 
 ## Rules

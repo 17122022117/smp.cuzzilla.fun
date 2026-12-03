@@ -1,7 +1,8 @@
-# cuzzilla.fun — 2-week browser Minecraft SMP
+# smp.cuzzilla.fun — 2-week browser Minecraft SMP
 
-**Brand: cuzzilla.fun** (owner's domain). Everything (client, auth/login, server, site) must feel purpose-built for
-cuzzilla.fun — see `docs/BRANDING.md`. Public repo: https://github.com/17122022117/cuzzilla.fun (README = low-key teaser;
+**Name/brand: smp.cuzzilla.fun** — always the full name, NEVER bare "cuzzilla.fun" (the owner uses that domain for other
+servers). The Discord server is also called smp.cuzzilla.fun. Everything (client, auth/login, server, site) must feel
+purpose-built for smp.cuzzilla.fun — see `docs/BRANDING.md`. Public repo: https://github.com/17122022117/smp.cuzzilla.fun (README = low-key teaser;
 never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
@@ -21,8 +22,8 @@ Whitelist = membership in the owner's Discord server. Runs on the owner's homela
 ## Hard constraints (do not re-litigate)
 - **ISP blocks inbound 80/443.** Other ports CAN be forwarded (not CGNAT). The site runs on **8443**.
 - **ISP is hostile to VPNs**, so no WireGuard/VPS tunnels and no Cloudflare Tunnel.
-- **Cloudflare proxy is never in the game path.** `play.<domain>` is DNS-only (grey cloud). Only `smp.cuzzilla.fun`
-  (teaser/launch Worker) is on Cloudflare, and it only links/redirects to `https://play.cuzzilla.fun:8443/`.
+- **Cloudflare proxy is never in the game path.** `play.smp.cuzzilla.fun` is DNS-only (grey cloud). Only `smp.cuzzilla.fun`
+  (teaser/launch Worker) is on Cloudflare, and it only links/redirects to `https://play.smp.cuzzilla.fun:8443/`.
 - TLS = Let's Encrypt via **DNS-01** (certbot-dns-cloudflare), cert lives on the homelab.
 - Server is **offline mode**, so identity is enforced by our gateway (forced username per Discord ID).
 - **Paper** (not Fabric): weak homelab CPU, built-in anti-xray. Keep gameplay as vanilla as possible.
@@ -33,7 +34,7 @@ Whitelist = membership in the owner's Discord server. Runs on the owner's homela
 
 ## Architecture
 ```
-browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.<domain>:8443  (host nginx, LE cert, direct)
+browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzilla.fun:8443  (host nginx, LE cert, direct)
    /            -> gateway (login page, Discord OAuth)
    /game/*      -> static webcraft build, protected by auth_request -> gateway /_auth
    /connect     -> gateway WS bridge ──PROXY v2/TCP──> velocity:25577 (docker net only)
@@ -43,7 +44,7 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.<domain>:
 - Client: https://github.com/chiikabu/webcraft, **pinned at `50c8314331a05b6f7ce1e79a11aff38137f4b0ec`**
   (v26.3.1, 2026-11-30). It is a young, single-author project, so do not bump it casually. It ships an
   update checker (`minecraft-web-updater.js`). It only shows a "new version" popup and never replaces files; the gateway's redirect adds `&noupdate=1` to disable it.
-- The client auto-joins via `/game/?server=wss://play.<domain>:8443/connect` (quick-play).
+- The client auto-joins via `/game/?server=wss://play.smp.cuzzilla.fun:8443/connect` (quick-play).
   `wss://` with a port has been verified to work (see DECISIONS.md). Avoid `/socket/` in the WS path,
   because the client treats that as a vex relay.
 - webcraft speaks raw Minecraft-over-WebSocket to our bridge. No vex relay is used.
@@ -125,9 +126,9 @@ ops.sh               backup / wipe / admin helpers
 ## Homelab
 - SSH: _TBD (owner will provide)_
 - OS / Docker / CPU / RAM / nginx layout: _TBD_
-- Domain: **cuzzilla.fun** (Cloudflare DNS). Apex `cuzzilla.fun`, `www` and `mc.` are the owner's EXISTING DDNS/other-server
+- Domain: cuzzilla.fun zone on Cloudflare DNS, but the project only uses `smp.cuzzilla.fun` + `*.smp.cuzzilla.fun`. Apex `cuzzilla.fun`, `www` and `mc.` are the owner's EXISTING DDNS/other-server
   records: never touch them. `smp.cuzzilla.fun` = teaser Worker now, friends' entry link at launch (replaces the planned
-  mc. redirect). Game: `play.cuzzilla.fun:8443` (grey cloud).
+  mc. redirect). Game: `play.smp.cuzzilla.fun:8443` (grey cloud).
   Home IP static?: _TBD_
 
 ## Conventions

@@ -21,7 +21,7 @@ const fixture = {
   ],
 };
 const fakeAssets = { fetch: async (req) => new Response("bytes:" + new URL(req.url).pathname, { headers: { "Content-Type": "video/mp4" } }) };
-const get = (path, data, now, env = { ASSETS: fakeAssets }) => handle(new Request("https://cuzzilla.fun" + path), env, data, now);
+const get = (path, data, now, env = { ASSETS: fakeAssets }) => handle(new Request("https://smp.cuzzilla.fun" + path), env, data, now);
 
 test("state only contains revealed entries", async () => {
   const before = await (await get("/api/state", fixture, T("2026-12-05T00:00:00Z"))).text();
@@ -69,10 +69,10 @@ test("path tricks on /m/ never reach the asset store", async () => {
 test("finale flips at the target, www redirects, only GET/HEAD", async () => {
   assert.equal(stateAt(fixture, T("2027-02-07T19:59:59Z")).finale, false);
   assert.equal(stateAt(fixture, T("2027-02-07T20:00:00Z")).finale, true);
-  const r = await handle(new Request("https://www.cuzzilla.fun/x?y=1"), { ASSETS: fakeAssets }, fixture, 0);
+  const r = await handle(new Request("https://www.smp.cuzzilla.fun/x?y=1"), { ASSETS: fakeAssets }, fixture, 0);
   assert.equal(r.status, 301);
-  assert.equal(r.headers.get("location"), "https://cuzzilla.fun/x?y=1");
-  const post = await handle(new Request("https://cuzzilla.fun/api/state", { method: "POST" }), { ASSETS: fakeAssets }, fixture, 0);
+  assert.equal(r.headers.get("location"), "https://smp.cuzzilla.fun/x?y=1");
+  const post = await handle(new Request("https://smp.cuzzilla.fun/api/state", { method: "POST" }), { ASSETS: fakeAssets }, fixture, 0);
   assert.equal(post.status, 405);
 });
 
@@ -104,6 +104,7 @@ test("real build: public files mention no player at all", { skip: !haveReal && "
   const files = [...walk(join(ROOT, "public")), ...walk(join(ROOT, "dist-assets")).filter((p) => !p.includes("/m/")), join(ROOT, "src", "core.js"), join(ROOT, "src", "worker.js"), join(ROOT, "wrangler.toml"), join(ROOT, "build.mjs")];
   for (const f of files) {
     const text = readFileSync(f, "utf8");
+    if (text.includes("\u0000")) continue; // binary (images): random bytes can spell short names
     for (const s of all) assert.doesNotMatch(text, re(s), `${f} mentions a player string`);
   }
 });

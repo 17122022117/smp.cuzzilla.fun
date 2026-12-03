@@ -19,7 +19,7 @@ def _req(name: str) -> str:
 
 @dataclass
 class Config:
-    public_url: str            # https://play.example.com:8443  (no trailing slash)
+    public_url: str            # https://play.smp.cuzzilla.fun:8443  (no trailing slash)
     discord_client_id: str
     discord_client_secret: str
     discord_bot_token: str
