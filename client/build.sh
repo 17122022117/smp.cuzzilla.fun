@@ -12,7 +12,10 @@ cd "$W"
 
 # 0. official layout: versions/26.3/{26.3.jar,26.3.json}, real libraries/ from Mojang, assets symlinked to Prism
 mkdir -p "$MC/versions/26.3"
-ln -sfn "$P/assets" "$MC/assets"
+# assets/ must be a REAL dir: stage_site resolves it and takes libraries/ from its parent.
+[[ -L "$MC/assets" ]] && rm "$MC/assets"
+mkdir -p "$MC/assets"
+for d in indexes objects; do ln -sfn "$P/assets/$d" "$MC/assets/$d"; done
 # hard link, not symlink: stage_site resolves symlinks and then looks for the JSON beside the real file
 rm -f "$MC/versions/26.3/26.3.jar"
 ln "$P/libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar" "$MC/versions/26.3/26.3.jar" 2>/dev/null \

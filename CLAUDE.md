@@ -97,7 +97,7 @@ ops.sh               backup / wipe / admin helpers
   patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
 - `stage_site.py` needs the official version JSON beside the jar, which Prism lacks. build.sh creates
   `~/webcraft-build/mc-official/` (versions/26.3/26.3.jar = hard link to Prism jar — NOT a symlink, stage_site resolves symlinks —, 26.3.json fetched from Mojang with sha1 check,
-  assets symlinked to Prism) and builds from that. `libraries/` is a REAL dir filled by `client/fetch_libs.py`
+  assets/ a real dir with indexes+objects symlinked to Prism — stage_site resolves assets/ and takes libraries/ from its parent) and builds from that. `libraries/` is a REAL dir filled by `client/fetch_libs.py`
   from the official JSON (Linux rules, sha1-verified from libraries.minecraft.net) + Maven lwjgl-freetype 3.4.3,
   because the shader bake loads every official library incl. natives and Prism swaps some (e.g. jtracy natives).
 - `wgsl-translator` (Rust, WebGPU *shader pack* translator) is skipped: needs `rustup target add wasm32-unknown-unknown`
