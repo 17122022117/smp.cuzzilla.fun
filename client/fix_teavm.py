@@ -6,6 +6,8 @@ when Class.getDeclaredAnnotations is marked used. In our build the call is emitt
   1. ClassMetadataRequirements also honours getDeclaredAnnotationsImpl.
   2. ClassIntrinsic: if the field still doesn't exist, return an empty Annotation[] instead of crashing
      (same result webcraft's minimal-metadata mode gives anyway).
+  3. General version of (1): derive hasGetFields/hasGetMethods/hasGetAnnotations/hasGetInterfaces/hasNewInstance
+     from reachable Class.*Impl natives (fixes the same crash in WasmGCReflectionIntrinsics.initReflectionMethods).
 Idempotent. Usage: fix_teavm.py <webcraft-build>/build/teavm/source
 """
 import sys
@@ -41,6 +43,48 @@ FIXES = [
         }
         return util.allocateArray(ValueType.parse(Annotation.class), a -> {
             var block = new WasmBlock(false);'''),
+    ("core/src/main/java/org/teavm/model/analysis/ClassMetadataRequirements.java",
+     "// smp fix: reflection natives",
+     '''                requirements.computeIfAbsent(decodeType(className), k -> new ClassInfo()).classInit = true;
+            }
+        }
+    }''',
+     '''                requirements.computeIfAbsent(decodeType(className), k -> new ClassInfo()).classInit = true;
+            }
+        }
+
+        // smp fix: reflection natives. webcraft's patched TClass reaches its *Impl natives through more paths than
+        // the public methods checked above (e.g. getDeclaredConstructors -> getDeclaredMethodsImpl), and those
+        // natives read Class struct fields that only exist when the matching flag is set. Derive flags from them.
+        for (var ref : dependencyInfo.getReachableMethods()) {
+            if (!ref.getClassName().equals("java.lang.Class")) {
+                continue;
+            }
+            var dep = dependencyInfo.getMethod(ref);
+            if (dep == null || !dep.isUsed()) {
+                continue;
+            }
+            switch (ref.getName()) {
+                case "getDeclaredFieldsImpl":
+                    hasGetFields = true;
+                    break;
+                case "getDeclaredMethodsImpl":
+                    hasGetMethods = true;
+                    break;
+                case "getDeclaredAnnotationsImpl":
+                    hasGetAnnotations = true;
+                    break;
+                case "getInterfacesImpl":
+                    hasGetInterfaces = true;
+                    break;
+                case "newInstanceImpl":
+                    hasNewInstance = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+    }'''),
 ]
 
 root = Path(sys.argv[1])

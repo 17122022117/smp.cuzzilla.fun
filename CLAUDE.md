@@ -88,7 +88,12 @@ ops.sh               backup / wipe / admin helpers
 - TeaVM bug we hit: `Field index must be >= 0` in `ClassIntrinsic.generateGetDeclaredAnnotations` during
   `:target_teavm_263:generateWasmGC`. Cause: the Class "annotations" struct field is only created when
   `Class.getDeclaredAnnotations` is marked used, but the `getDeclaredAnnotationsImpl` intrinsic was reachable
-  anyway. `client/fix_teavm.py` (1) makes ClassMetadataRequirements honour the Impl too — NOT sufficient alone — and (2) makes the ClassIntrinsic return an empty Annotation[] when the field is absent. build.py never re-applies
+  anyway. `client/fix_teavm.py` (1) makes ClassMetadataRequirements honour the Impl too — NOT sufficient alone — and (2) makes the ClassIntrinsic return an empty Annotation[] when the field is absent.
+  Root cause (found after a 2nd crash in `WasmGCReflectionIntrinsics.initReflectionMethods`): TeaVM's
+  ClassMetadataRequirements keys flags off public methods (getDeclaredFields/Methods/Annotations), but
+  webcraft's patched TClass reaches the `*Impl` natives via other paths (e.g. getDeclaredConstructors →
+  getDeclaredMethodsImpl; the patch checks a nonexistent getDeclaredConstructorsImpl). Fix (3) derives the
+  flags from reachable `Class.*Impl` natives. Gson reflection at startup (DetectedVersion) triggers this. build.py never re-applies
   patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
   Then `./ops.sh push-client <site> <user@homelab>`.
 
