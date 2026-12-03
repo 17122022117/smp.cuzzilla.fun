@@ -56,6 +56,14 @@ services:
       ENFORCE_SECURE_PROFILE: "FALSE"
       MOTD: "smp.cuzzilla.fun"
       DIFFICULTY: ${SMP_DIFFICULTY:-normal}
+      # World + mode. Set by `./ops.sh phase test|season` in .env: the pre-season test phase is a separate flat creative
+      # world ("testworld"), so nothing from testing carries into the season world ("world").
+      LEVEL: ${SMP_LEVEL:-world}
+      LEVEL_TYPE: ${SMP_LEVEL_TYPE:-minecraft:normal}
+      MODE: ${SMP_MODE:-survival}
+      FORCE_GAMEMODE: ${SMP_FORCE_GAMEMODE:-false}
+      GENERATE_STRUCTURES: ${SMP_GENERATE_STRUCTURES:-true}
+      ALLOW_NETHER: ${SMP_ALLOW_NETHER:-true}
       MAX_PLAYERS: "20"
       VIEW_DISTANCE: "10"
       SIMULATION_DISTANCE: "6"

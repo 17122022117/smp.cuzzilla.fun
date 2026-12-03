@@ -32,6 +32,11 @@ final class Milestones implements Listener {
         this.plugin = plugin;
     }
 
+    /** Before the season starts (e.g. the creative test phase) nothing is announced and no season first is claimed. */
+    private boolean inSeason() {
+        return plugin.settings().season().day(Instant.now()) > 0;
+    }
+
     @EventHandler(priority = EventPriority.MONITOR)
     void onJoin(PlayerJoinEvent e) {
         plugin.stats().refresh(e.getPlayer()); // baseline: nothing earned while offline gets announced
@@ -55,7 +60,7 @@ final class Milestones implements Listener {
     void update(Player p) {
         Stats.Snap before = plugin.stats().refresh(p);
         Stats.Snap now = plugin.stats().get(p.getUniqueId());
-        if (before == null) return;
+        if (before == null || !inSeason()) return; // the cache still refreshes (tab list, /stats)
         if (now.deaths() > before.deaths()) {
             first("death", p);
             for (long n : Steps.crossed(before.deaths(), now.deaths(), plugin.settings().deathSteps()))
@@ -67,7 +72,7 @@ final class Milestones implements Listener {
     }
 
     private void first(String id, Player p) {
-        if (plugin.store().firsts.containsKey(id)) return;
+        if (!inSeason() || plugin.store().firsts.containsKey(id)) return;
         plugin.store().firsts.put(id, p.getName());
         plugin.store().save();
         announce("first-" + id, null, p);
@@ -75,6 +80,7 @@ final class Milestones implements Listener {
 
     /** Daily title: runs every minute, fires once the configured time has passed since the last snapshot. */
     void dailyTick() {
+        if (!inSeason()) return; // first in-season tick takes the baseline snapshot
         Store s = plugin.store();
         Instant now = Instant.now();
         if (s.dailyAt != 0) {
