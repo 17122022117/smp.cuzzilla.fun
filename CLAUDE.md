@@ -1,7 +1,8 @@
 # smp.cuzzilla.fun — 2-week browser Minecraft SMP
 
 **Name/brand: smp.cuzzilla.fun** — always the full name, NEVER bare "cuzzilla.fun" (the owner uses that domain for other
-servers). The Discord server is also called smp.cuzzilla.fun. Everything (client, auth/login, server, site) must feel
+servers). The Discord server is NOT ours: it's a friend's existing server with its own name (shown on the login page via
+`GUILD_NAME` in the homelab .env, kept out of git). Everything (client, auth/login, server, site) must feel
 purpose-built for smp.cuzzilla.fun — see `docs/BRANDING.md`. Public repo: https://github.com/17122022117/smp.cuzzilla.fun (README = low-key teaser;
 never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 

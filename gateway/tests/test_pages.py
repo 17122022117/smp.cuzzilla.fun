@@ -74,3 +74,18 @@ def test_css_only_references_self_hosted_fonts():
     css = (Path(__file__).resolve().parents[2] / "brand" / "gate.css").read_text()
     urls = re.findall(r'url\("?([^")]+)"?\)', css)
     assert urls and all(u.startswith("/brand/") for u in urls), urls
+
+
+def test_discord_server_name_comes_from_config(tmp_path):
+    """The Discord server is a friend's server with its own name (GUILD_NAME), never 'smp.cuzzilla.fun'."""
+    from smpgate.app import guild_label
+    from test_e2e import make_cfg
+    cfg = make_cfg(tmp_path, 1)
+    assert guild_label(cfg) == "the Discord server"
+    cfg.guild_name = "Some <Server>"
+    assert guild_label(cfg) == "the <b>Some &lt;Server&gt;</b> Discord server"
+
+    async def fn(client, *_):
+        t = await (await client.get("/")).text()
+        assert "smp.cuzzilla.fun</b> server" not in t and "the Discord server" in t
+    run(tmp_path, fn)

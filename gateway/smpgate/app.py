@@ -58,6 +58,13 @@ PAGE_CSP = ("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'sel
             "base-uri 'none'; frame-ancestors 'none'")
 
 
+def guild_label(cfg: Config) -> str:
+    """'the <b>NAME</b> Discord server' (GUILD_NAME), or just 'the Discord server'. The Discord server is a friend's
+    server with its own name: it is NOT called smp.cuzzilla.fun."""
+    name = (cfg.guild_name or "").strip()
+    return f"the <b>{html.escape(name)}</b> Discord server" if name else "the Discord server"
+
+
 def discord_button(label: str = "Enter with Discord") -> str:
     return f'<a class="btn discord" href="/login">{DISCORD_ICON}<span>{html.escape(label)}</span></a>'
 
@@ -125,8 +132,8 @@ async def index(request: web.Request) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
     player = current_player(request)
     if player is None:
-        return page("Enter", WORDMARK + """<p class="lead">Sign in with the Discord account that's in the
-            <b>smp.cuzzilla.fun</b> server. The game runs right here in your browser.</p>""" + discord_button()
+        return page("Enter", WORDMARK + f"""<p class="lead">Sign in with the Discord account that's in
+            {guild_label(cfg)}. The game runs right here in your browser.</p>""" + discord_button()
             + '<p class="note">Chrome · Edge · Brave · Safari. Not Firefox.</p>')
     if player.banned:
         return banned_page()
@@ -136,12 +143,12 @@ async def index(request: web.Request) -> web.StreamResponse:
         return message("Discord isn't answering", "We couldn't reach Discord to check your membership. Try again in a minute.",
                        discord_button("Try again"), 503)
     if not member:
-        return not_member_page()
+        return not_member_page(cfg)
     raise web.HTTPFound(game_url(cfg))
 
 
-def not_member_page() -> web.Response:
-    return message("Not in the Discord", "Only members of the <b>smp.cuzzilla.fun</b> Discord server can play. Join it, then try again.",
+def not_member_page(cfg: Config) -> web.Response:
+    return message("Not in the Discord", f"Only members of {guild_label(cfg)} can play. Join it, then try again.",
                    discord_button("Try again") + '<a class="alt" href="/logout">Use a different Discord account</a>',
                    403, "Access denied", "bad")
 
@@ -177,7 +184,7 @@ async def callback(request: web.Request) -> web.StreamResponse:
         return message("Discord login failed", "Discord didn't answer properly. Try again in a minute.", discord_button("Try again"), 502)
     if not member:
         log.info("rejected non-member %s (%s)", user.username, user.id)
-        return not_member_page()
+        return not_member_page(cfg)
     player = request.app["db"].login(user.id, user.username)
     if player.banned:
         return banned_page()

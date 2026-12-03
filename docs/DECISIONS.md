@@ -75,7 +75,8 @@
 
 ## Branding + teaser (2026-12-03, session 2)
 - Project name = **smp.cuzzilla.fun** (renamed from bare "cuzzilla.fun" the same day: the owner's other servers use the
-  bare domain). Discord server, repo, site, client, server: all "smp.cuzzilla.fun". Game host `play.smp.cuzzilla.fun:8443`.
+  bare domain). Repo, site, client, server: all "smp.cuzzilla.fun". (Correction 2026-12-03: the Discord server is a
+  friend's existing server with its own name, not smp.cuzzilla.fun; its name is `GUILD_NAME` in the homelab .env.) Game host `play.smp.cuzzilla.fun:8443`.
   Every surface gets branded (docs/BRANDING.md).
 - Teaser site runs as a **Cloudflare Worker** on **smp.cuzzilla.fun** (apex/www/mc. are the owner's DDNS for other
   servers, so they're off limits). It is also the friends' entry link at launch, replacing the planned mc. Redirect Rule. Free, port 443 (the homelab can't serve 443),

@@ -2,7 +2,8 @@
 
 Every surface should feel like it was built for this one server, not like a generic Minecraft host.
 The name is always **smp.cuzzilla.fun**, never bare "cuzzilla.fun" (that domain hosts the owner's other servers).
-The Discord server carries the same name.
+The Discord server is a friend's existing server with its own name: not branded, never called smp.cuzzilla.fun. Pages
+name it via `GUILD_NAME` (homelab .env only).
 This file is public: no player names, inside jokes or dates here (those live in gitignored `teaser/private/`).
 
 ## Surfaces
