@@ -1,0 +1,7 @@
+# smp.cuzzilla.fun: everyone is equal, no rank prefixes. Row = name  ☠ deaths  ⏱ playtime  (ping on the right).
+_DEFAULT_:
+  tabprefix: ""
+  tagprefix: ""
+  customtabname: "&#e9ecef%player%"
+  tabsuffix: "  &#c0504d☠ %smppolish_deaths%  &#8fd19e⏱ %smppolish_playtime%"
+  tagsuffix: ""

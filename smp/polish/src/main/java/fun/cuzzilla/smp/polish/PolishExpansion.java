@@ -1,0 +1,37 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.Fmt;
+import me.clip.placeholderapi.expansion.PlaceholderExpansion;
+import org.bukkit.OfflinePlayer;
+
+import java.time.Instant;
+
+/** %smppolish_deaths%, %smppolish_playtime%, %smppolish_flair%, %smppolish_day% for TAB. Reads caches only. */
+final class PolishExpansion extends PlaceholderExpansion {
+    private final SmpPolish plugin;
+
+    PolishExpansion(SmpPolish plugin) {
+        this.plugin = plugin;
+    }
+
+    @Override public String getIdentifier() { return "smppolish"; }
+    @Override public String getAuthor() { return "smp.cuzzilla.fun"; }
+    @Override public String getVersion() { return plugin.getPluginMeta().getVersion(); }
+    @Override public boolean persist() { return true; }
+
+    @Override
+    public String onRequest(OfflinePlayer p, String params) {
+        if (params.equals("day")) return plugin.settings().season().label(Instant.now());
+        if (p == null) return "";
+        Stats.Snap s = plugin.stats().get(p.getUniqueId());
+        return switch (params) {
+            case "deaths" -> Long.toString(s.deaths());
+            case "playtime" -> Fmt.playtime(s.playTicks());
+            case "flair" -> {
+                String f = plugin.store().flairs.get(p.getUniqueId());
+                yield f == null ? "" : "✦" + f + "✦";
+            }
+            default -> null;
+        };
+    }
+}

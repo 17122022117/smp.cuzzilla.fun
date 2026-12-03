@@ -1,0 +1,116 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.Daily;
+import fun.cuzzilla.smp.polish.core.Fmt;
+import fun.cuzzilla.smp.polish.core.Steps;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerAdvancementDoneEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+
+/** Milestone broadcasts: death/playtime steps, season firsts, the daily title. Main thread only. */
+final class Milestones implements Listener {
+    private final SmpPolish plugin;
+
+    Milestones(SmpPolish plugin) {
+        this.plugin = plugin;
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onJoin(PlayerJoinEvent e) {
+        plugin.stats().refresh(e.getPlayer()); // baseline: nothing earned while offline gets announced
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onDeath(PlayerDeathEvent e) {
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) update(p); }); // stat is bumped after the event
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onAdvancement(PlayerAdvancementDoneEvent e) {
+        String key = e.getAdvancement().getKey().toString();
+        plugin.settings().firsts().forEach((id, adv) -> {
+            if (adv.equals(key)) first(id, e.getPlayer());
+        });
+    }
+
+    /** Refresh one player's stats and announce whatever they just crossed. Called every few seconds + after deaths. */
+    void update(Player p) {
+        Stats.Snap before = plugin.stats().refresh(p);
+        Stats.Snap now = plugin.stats().get(p.getUniqueId());
+        if (before == null) return;
+        if (now.deaths() > before.deaths()) {
+            first("death", p);
+            for (long n : Steps.crossed(before.deaths(), now.deaths(), plugin.settings().deathSteps()))
+                announce("deaths", n, p, Placeholder.unparsed("n", Long.toString(n)));
+        }
+        long hb = Fmt.hours(before.playTicks()), hn = Fmt.hours(now.playTicks());
+        for (long h : Steps.crossed(hb, hn, plugin.settings().playtimeHourSteps()))
+            announce("playtime", h, p, Placeholder.unparsed("n", Long.toString(h)));
+    }
+
+    private void first(String id, Player p) {
+        if (plugin.store().firsts.containsKey(id)) return;
+        plugin.store().firsts.put(id, p.getName());
+        plugin.store().save();
+        announce("first-" + id, null, p);
+    }
+
+    /** Daily title: runs every minute, fires once the configured time has passed since the last snapshot. */
+    void dailyTick() {
+        Store s = plugin.store();
+        Instant now = Instant.now();
+        if (s.dailyAt != 0) {
+            Instant due = Daily.nextAt(Instant.ofEpochMilli(s.dailyAt), plugin.settings().dailyAt(), plugin.settings().zone());
+            if (now.isBefore(due)) return;
+        }
+        Map<UUID, Long> deaths = new HashMap<>(), play = new HashMap<>();
+        Map<UUID, String> names = new HashMap<>();
+        for (OfflinePlayer p : Bukkit.getOfflinePlayers()) {
+            Stats.Snap snap = Stats.read(p);
+            deaths.put(p.getUniqueId(), snap.deaths());
+            play.put(p.getUniqueId(), snap.playTicks());
+            names.put(p.getUniqueId(), p.getName() == null ? "?" : p.getName());
+        }
+        if (s.dailyAt != 0) {
+            Function<List<UUID>, String> who = ids -> Fmt.join(ids.stream().map(names::get).sorted().toList());
+            Daily.top(s.dailyDeaths, deaths).ifPresent(l -> announce("daily-deaths", null, null,
+                    Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("n", Long.toString(l.delta()))));
+            Daily.top(s.dailyPlaytime, play).ifPresent(l -> announce("daily-playtime", null, null,
+                    Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("time", Fmt.playtime(l.delta()))));
+        }
+        s.dailyDeaths.clear();
+        s.dailyDeaths.putAll(deaths);
+        s.dailyPlaytime.clear();
+        s.dailyPlaytime.putAll(play);
+        s.dailyAt = now.toEpochMilli();
+        s.save();
+    }
+
+    /** Broadcast a line (MiniMessage; values are inserted unparsed so names can't inject formatting). */
+    void announce(String key, Long step, Player p, TagResolver... extra) {
+        plugin.settings().lines().pick(key, step, p == null ? null : p.getName()).ifPresent(line -> {
+            TagResolver r = TagResolver.resolver(TagResolver.resolver(extra),
+                    p == null ? TagResolver.empty() : Placeholder.component("player", plugin.chat().name(p)));
+            Component msg = MiniMessage.miniMessage().deserialize(line, r).colorIfAbsent(Brand.TEXT);
+            Bukkit.broadcast(Brand.tag().append(Component.space()).append(msg));
+        });
+    }
+}

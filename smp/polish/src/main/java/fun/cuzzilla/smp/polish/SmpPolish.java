@@ -1,0 +1,73 @@
+package fun.cuzzilla.smp.polish;
+
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import org.bukkit.Bukkit;
+import org.bukkit.command.Command;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
+
+/** smp.cuzzilla.fun server polish: branded chat + flair, /stats, milestone broadcasts, TAB placeholders. */
+public final class SmpPolish extends JavaPlugin implements Listener {
+    private volatile Settings settings;
+    private Store store;
+    private final Stats stats = new Stats();
+    private ChatFormat chat;
+    private Milestones milestones;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        reload();
+        store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
+        chat = new ChatFormat(this);
+        milestones = new Milestones(this);
+        getServer().getPluginManager().registerEvents(chat, this);
+        getServer().getPluginManager().registerEvents(milestones, this);
+        getServer().getPluginManager().registerEvents(this, this);
+        PolishCommands commands = new PolishCommands(this);
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
+        Bukkit.getOnlinePlayers().forEach(stats::refresh);
+        Bukkit.getScheduler().runTaskTimer(this, () -> {
+            for (Player p : Bukkit.getOnlinePlayers()) milestones.update(p);
+        }, 100, 100);
+        Bukkit.getScheduler().runTaskTimer(this, milestones::dailyTick, 200, 1200);
+        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            new PolishExpansion(this).register();
+            getLogger().info("PlaceholderAPI placeholders registered (%smppolish_*%)");
+        }
+    }
+
+    @Override
+    public void onDisable() {
+        if (store != null) store.save();
+    }
+
+    /**
+     * TAB and PlaceholderAPI declare /tab and /papi without a command permission, so every player would see them.
+     * Giving the command objects our admin permission removes them from players' command trees and blocks execution.
+     */
+    @EventHandler
+    void onServerLoad(ServerLoadEvent e) {
+        for (String name : getConfig().getStringList("hide-commands")) {
+            Command c = Bukkit.getCommandMap().getCommand(name);
+            if (c == null) continue;
+            c.setPermission("smppolish.admin");
+            getLogger().info("hid /" + name + " from players");
+        }
+    }
+
+    void reload() {
+        reloadConfig();
+        settings = Settings.load(getConfig(), getLogger());
+    }
+
+    Settings settings() { return settings; }
+    Store store() { return store; }
+    Stats stats() { return stats; }
+    ChatFormat chat() { return chat; }
+}

@@ -29,11 +29,20 @@ cmd_perms() {
     bukkit.command.version bukkit.command.plugins bukkit.command.reload bukkit.command.timings
     bukkit.command.tps bukkit.command.paper bukkit.command.paper.callback paper.command.callback
     bukkit.command.mspt bukkit.command.restart bukkit.command.spark spark
-    luckperms.* chunky.*
+    luckperms.* chunky.* tab.* placeholderapi.* smppolish.admin
   )
   for n in "${nodes[@]}"; do rcon "lp group default permission set $n false"; done
   rcon "lp group default permission set bukkit.command.help true"
   echo "done. Audit: join as a non-op, type '/' and Tab. Anything non-vanilla -> add its node here and re-run."
+}
+
+# Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
+cmd_build_polish() {
+  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
+    eclipse-temurin:25-jdk ./gradlew -q test jar
+  cp smp/polish/build/libs/smp-polish.jar smp/plugins/smp-polish.jar
+  [[ -f smp/private/polish.yml ]] || echo "note: smp/private/polish.yml missing (copy it from the build PC; public defaults are used meanwhile)"
+  echo "built smp/plugins/smp-polish.jar. Restart the smp to load it: docker compose restart smp"
 }
 
 cmd_pregen() {
@@ -71,6 +80,7 @@ cmd_push_client() {
 usage() {
   cat <<'EOF'
 ./ops.sh init                     create secrets/ and .env (first time)
+./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
@@ -84,6 +94,7 @@ EOF
 
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe) c="$1"; shift; "cmd_$c" "$@" ;;
+  build-polish) shift; cmd_build_polish "$@" ;;
   push-client) shift; cmd_push_client "$@" ;;
   *) usage ;;
 esac

@@ -1,0 +1,148 @@
+package fun.cuzzilla.smp.polish;
+
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import fun.cuzzilla.smp.polish.core.FlairRules;
+import fun.cuzzilla.smp.polish.core.Fmt;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
+
+/** /flair, /stats (every player) and /smppolish (console/admin only, invisible to players). */
+final class PolishCommands {
+    private final SmpPolish plugin;
+    private final Map<UUID, Long> lastFlair = new ConcurrentHashMap<>();
+
+    PolishCommands(SmpPolish plugin) {
+        this.plugin = plugin;
+    }
+
+    void register(Commands r) {
+        r.register(flair(), "Set your chat flair: /flair <text> or /flair clear");
+        r.register(stats(), "Deaths and playtime: /stats [player]");
+        r.register(admin(), "smp.cuzzilla.fun polish admin (console)");
+    }
+
+    private static void say(CommandSender to, String text) {
+        to.sendMessage(Brand.tag().append(Component.text(" " + text, Brand.IRON)));
+    }
+
+    // ------------------------------------------------------------------ /flair
+    private LiteralCommandNode<CommandSourceStack> flair() {
+        return Commands.literal("flair")
+                .requires(s -> s.getSender().hasPermission("smppolish.flair") && s.getExecutor() instanceof Player)
+                .executes(c -> {
+                    Player p = (Player) c.getSource().getExecutor();
+                    String f = plugin.store().flairs.get(p.getUniqueId());
+                    say(p, f == null ? "No flair yet. /flair <text> to set one." : "Your flair: ✦" + f + "✦  (/flair clear to remove)");
+                    return SINGLE_SUCCESS;
+                })
+                .then(Commands.argument("text", StringArgumentType.greedyString())
+                        .executes(this::setFlair))
+                .build();
+    }
+
+    private int setFlair(CommandContext<CommandSourceStack> c) {
+        Player p = (Player) c.getSource().getExecutor();
+        String text = StringArgumentType.getString(c, "text");
+        long now = System.currentTimeMillis();
+        long wait = lastFlair.getOrDefault(p.getUniqueId(), 0L) + plugin.settings().flairCooldownSeconds() * 1000L - now;
+        if (wait > 0) {
+            say(p, "Slow down, try again in " + (wait / 1000 + 1) + "s.");
+            return 0;
+        }
+        if (text.strip().equalsIgnoreCase("clear")) {
+            plugin.store().flairs.remove(p.getUniqueId());
+            plugin.store().save();
+            say(p, "Flair removed.");
+            return SINGLE_SUCCESS;
+        }
+        FlairRules.Result r = plugin.settings().flair().validate(text);
+        if (!r.ok()) {
+            say(p, r.error());
+            return 0;
+        }
+        plugin.store().flairs.put(p.getUniqueId(), r.value());
+        plugin.store().save();
+        lastFlair.put(p.getUniqueId(), now);
+        plugin.getLogger().info(p.getName() + " set flair: " + r.value());
+        p.sendMessage(Component.text("Looks like: ", Brand.IRON).append(plugin.chat().line(p, Component.text("hello"))));
+        return SINGLE_SUCCESS;
+    }
+
+    // ------------------------------------------------------------------ /stats
+    private LiteralCommandNode<CommandSourceStack> stats() {
+        return Commands.literal("stats")
+                .requires(s -> s.getSender().hasPermission("smppolish.stats"))
+                .executes(c -> {
+                    if (!(c.getSource().getExecutor() instanceof Player p)) {
+                        say(c.getSource().getSender(), "Usage: stats <player>");
+                        return 0;
+                    }
+                    return showStats(c.getSource().getSender(), p);
+                })
+                .then(Commands.argument("player", StringArgumentType.word())
+                        .suggests((c, b) -> {
+                            Bukkit.getOnlinePlayers().forEach(p -> b.suggest(p.getName()));
+                            return b.buildFuture();
+                        })
+                        .executes(c -> {
+                            String name = StringArgumentType.getString(c, "player");
+                            OfflinePlayer t = Bukkit.getPlayerExact(name);
+                            if (t == null) t = Bukkit.getOfflinePlayerIfCached(name);
+                            if (t == null || !(t.isOnline() || t.hasPlayedBefore())) {
+                                say(c.getSource().getSender(), "Nobody called " + name + " has played here.");
+                                return 0;
+                            }
+                            return showStats(c.getSource().getSender(), t);
+                        }))
+                .build();
+    }
+
+    private int showStats(CommandSender to, OfflinePlayer t) {
+        Stats.Snap s = Stats.read(t);
+        String flair = plugin.store().flairs.get(t.getUniqueId());
+        int day = plugin.settings().season().day(Instant.ofEpochMilli(s.firstPlayed()));
+        Component name = t instanceof Player p ? plugin.chat().name(p) : Component.text(String.valueOf(t.getName()), Brand.TEXT);
+        Component line = Brand.tag().append(Component.space());
+        if (flair != null) line = line.append(Component.text("✦" + flair + "✦ ", Brand.EMBER));
+        to.sendMessage(line.append(name)
+                .append(Component.text("  ☠ " + s.deaths(), Brand.BLOOD))
+                .append(Component.text("  ⏱ " + Fmt.playtime(s.playTicks()), Brand.GLOW))
+                .append(Component.text(day > 0 ? "  · joined day " + day : "", Brand.IRON)));
+        return SINGLE_SUCCESS;
+    }
+
+    // ------------------------------------------------------------------ /smppolish (console)
+    private LiteralCommandNode<CommandSourceStack> admin() {
+        return Commands.literal("smppolish")
+                .requires(s -> s.getSender().hasPermission("smppolish.admin"))
+                .then(Commands.literal("reload").executes(c -> {
+                    plugin.reload();
+                    say(c.getSource().getSender(), "reloaded.");
+                    return SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("flair").then(Commands.literal("clear")
+                        .then(Commands.argument("player", StringArgumentType.word()).executes(c -> {
+                            String name = StringArgumentType.getString(c, "player");
+                            OfflinePlayer t = Bukkit.getOfflinePlayerIfCached(name);
+                            boolean removed = t != null && plugin.store().flairs.remove(t.getUniqueId()) != null;
+                            if (removed) plugin.store().save();
+                            say(c.getSource().getSender(), removed ? "cleared " + name + "'s flair." : name + " has no flair.");
+                            return SINGLE_SUCCESS;
+                        }))))
+                .build();
+    }
+}

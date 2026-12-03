@@ -64,6 +64,8 @@ services:
       MODRINTH_PROJECTS: |
         luckperms
         chunky
+        tab-was-taken:HlsRTW5F
+        placeholderapi:pIvQcXW8
       RCON_PASSWORD: ${RCON_PASSWORD}
       # Paper configs in ./smp/config get ${CFG_*} placeholders replaced
       REPLACE_ENV_VARIABLES: "TRUE"
@@ -74,7 +76,8 @@ services:
       # It survives image updates, version bumps and plugin changes. Back it up before either.
       - ./data/smp:/data
       - ./smp/config:/config:ro         # synced into /data (paper-global.yml etc.)
-      - ./smp/plugins:/plugins:ro       # custom/pinned plugin jars, synced into /data/plugins
+      - ./smp/plugins:/plugins:ro       # custom/pinned plugin jars + TAB/ configs, synced into /data/plugins
+      - ./smp/private:/private:ro       # gitignored: polish.yml (season start, inside-joke lines, flair blocklist)
 
   limbo:
     build: ./limbo

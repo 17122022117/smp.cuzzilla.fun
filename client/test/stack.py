@@ -25,7 +25,27 @@ JARS = {
     "velocity.jar": ("https://fill-data.papermc.io/v1/objects/59c2e8941d008ab43e3974a02fd7f0ec69cb0d5fd1953ce3934faaecce84b7e1/velocity-4.3.2-SNAPSHOT-53.jar",
                      "59c2e8941d008ab43e3974a02fd7f0ec69cb0d5fd1953ce3934faaecce84b7e1"),
     "nanolimbo.jar": ("https://github.com/Nan1t/NanoLimbo/releases/download/v1.14.0/NanoLimbo.jar", None),
+    # server polish plugins: same pinned versions as MODRINTH_PROJECTS in docker-compose.yml
+    "TAB.jar": ("https://cdn.modrinth.com/data/gG7VFbG0/versions/HlsRTW5F/TAB%20v6.2.1.jar",
+                "0b6a21af6fd3b113c05821daaed00ff92234a84ca94b29b3aec0ef1bd313b8a9"),
+    "PlaceholderAPI.jar": ("https://cdn.modrinth.com/data/lKEzGugV/versions/pIvQcXW8/PlaceholderAPI-2.12.3.jar",
+                           "fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437"),
 }
+POLISH = SMP / "smp" / "polish"
+JAVA_HOME = str(Path(JAVA).parents[1])
+# Test-only stand-in for the private smp/private/polish.yml (the real one holds inside jokes and is never read by tests).
+TEST_PRIVATE = """\
+season:
+  start: "{start}"
+lines:
+  deaths-1: ["TESTMILESTONE <player> died <n>"]
+  first-death: ["TESTFIRST <player> died first"]
+milestones:
+  deaths: [1, 5]
+flair:
+  cooldown-seconds: 0
+  blocklist: [badword]
+"""
 PLAYER_ID, PLAYER_NAME = "111111111111111111", "smptester"
 
 
@@ -47,6 +67,12 @@ def fetch_jars() -> None:
         if sha and hashlib.sha256(data).hexdigest() != sha:
             raise RuntimeError(f"checksum mismatch for {name}")
         f.write_bytes(data)
+
+
+def build_polish() -> Path:
+    """Build smp-polish (Gradle is incremental, so this is ~1 s when nothing changed)."""
+    subprocess.run([str(POLISH / "gradlew"), "-q", "jar"], cwd=POLISH, check=True, env=dict(os.environ, JAVA_HOME=JAVA_HOME))
+    return POLISH / "build" / "libs" / "smp-polish.jar"
 
 
 class Proc:
@@ -149,11 +175,22 @@ class Stack:
         players = s / "world" / "players"
         if players.exists():
             shutil.rmtree(players)
+        # plugins: TAB + PlaceholderAPI (pinned jars), smp-polish (fresh build), our TAB configs, fresh polish state
+        plugins = s / "plugins"
+        plugins.mkdir(exist_ok=True)
+        for jar in ("TAB.jar", "PlaceholderAPI.jar"):
+            shutil.copy(STACK / "jars" / jar, plugins / jar)
+        shutil.copy(build_polish(), plugins / "smp-polish.jar")
+        shutil.copytree(SMP / "smp" / "plugins" / "TAB", plugins / "TAB", dirs_exist_ok=True)
+        shutil.rmtree(plugins / "SmpPolish", ignore_errors=True)
+        start = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 2 * 86400 - 60))  # → DAY 3 / 14
+        self.private = STACK / "polish-private.yml"
+        self.private.write_text(TEST_PRIVATE.format(start=start))
 
     # ---------------------------------------------------------------- processes
     def start_paper(self):
         self.procs["paper"] = Proc("paper", [JAVA, "-Xms1G", "-Xmx3G", "-jar", str(STACK / "jars" / "paper.jar"), "--nogui"],
-                                   STACK / "paper", stdin=True)
+                                   STACK / "paper", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private)), stdin=True)
         self.procs["paper"].wait_for("Done (", timeout=600)
 
     def start_velocity(self):

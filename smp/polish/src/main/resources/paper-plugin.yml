@@ -1,0 +1,16 @@
+name: SmpPolish
+version: '${version}'
+main: fun.cuzzilla.smp.polish.SmpPolish
+api-version: '26.3'
+description: smp.cuzzilla.fun server polish (chat, /flair, /stats, milestones, TAB placeholders)
+website: https://github.com/17122022117/smp.cuzzilla.fun
+dependencies:
+  server:
+    PlaceholderAPI:
+      load: BEFORE
+      required: false
+      join-classpath: true
+permissions:
+  smppolish.flair: { default: true, description: "/flair" }
+  smppolish.stats: { default: true, description: "/stats" }
+  smppolish.admin: { default: op, description: "/smppolish (console only in practice: nobody is op)" }

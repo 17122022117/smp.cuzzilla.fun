@@ -127,8 +127,11 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [ ] Login/auth page + error/kick pages in the smp.cuzzilla.fun look
 - [ ] Client: title/favicon/loading splash, SmpScreen branding, GitHub button (only allowed external link) + lockdown tests
 - [x] Server polish brainstorm with owner (decisions: docs/DECISIONS.md § Server polish)
-- [ ] smp-polish plugin (`smp/polish/`): chat prefix+flair+hover, /flair, /stats, milestones, daily title, day counter, PAPI placeholders
-- [ ] TAB + PlaceholderAPI wired in compose + test stack, configs in `smp/config`, perms hidden, e2e tests in client/test
+- [x] smp-polish plugin (`smp/polish/`, Java 25/Gradle, 11 JUnit tests): chat prefix+flair+hover, /flair, /stats, milestones,
+  daily title, day counter, `%smppolish_*%` placeholders, hides /tab + /papi. Verified in the browser client (screenshots).
+- [x] TAB 6.2.1 + PlaceholderAPI 2.12.3 pinned in compose + test stack; TAB config in `smp/plugins/TAB/`; e2e `client/test/test_polish.py`
+- [ ] Owner: inside-joke milestone lines (+ any per-player ones) → gitignored `smp/private/polish.yml`; confirm season start
+- [ ] Homelab: `./ops.sh build-polish`, copy `smp/private/` over, restart smp, `./ops.sh perms`, command audit
 - [ ] Launch switch: smp.cuzzilla.fun Worker → launch page pointing to play.smp.cuzzilla.fun:8443
 
 ## Blockers / notes

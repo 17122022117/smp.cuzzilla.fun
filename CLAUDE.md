@@ -138,5 +138,9 @@ ops.sh               backup / wipe / admin helpers
 - Commit (and push) at every checkpoint, and keep CLAUDE.md + docs/STATUS.md current, in case a session is cut off.
 - Repo is PUBLIC: commits use the GitHub noreply email (repo-local git config); no secrets, no private teaser data.
 - Plugins will be added over time (owner's friends will ask). `./data/smp` is the persistent server dir; custom jars
-  go in `smp/plugins/`, Modrinth ones in `MODRINTH_PROJECTS`; every plugin's commands get hidden via `ops.sh perms`.
+  go in `smp/plugins/`, Modrinth ones in `MODRINTH_PROJECTS`; every plugin's commands get hidden via `ops.sh perms`
+  (commands declared without a permission: smp-polish `hide-commands`). See smp/plugins/README.md.
+- smp-polish (`smp/polish/`, our Paper plugin: chat/flair/stats/milestones). Build: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`
+  (homelab: `./ops.sh build-polish`). Inside jokes + season start ONLY in gitignored `smp/private/polish.yml`.
+  e2e: `client/test/test_polish.py` (uses a test-only private config from stack.py, never the real one).
 - Game version is a variable (`SMP_VERSION`): by launch we may be past 26.3 (Paper + webcraft + Velocity all update).

@@ -1,0 +1,43 @@
+# smp-polish public defaults. Real inside-joke lines, the season start and extra blocked words go in the
+# PRIVATE file ($SMP_POLISH_PRIVATE, default /private/polish.yml; repo: smp/private/polish.yml, gitignored).
+# Any key below can be overridden there; under `lines:` a private key replaces the public one.
+
+# Plugin commands that players must not see (set to the smppolish.admin permission at startup).
+hide-commands: [tab, placeholderapi]
+
+season:
+  start: ""            # e.g. 2027-01-01T00:00:00+04:00 (private). Empty = PRE-SEASON.
+  length-days: 14
+
+flair:
+  max-length: 16
+  cooldown-seconds: 60
+  blocklist: []        # private file adds the real list (merged with this one)
+
+milestones:
+  deaths: [5, 10, 25, 50, 100]
+  playtime-hours: [1, 10, 24, 48, 72, 100]
+
+daily:
+  at: "21:00"
+  zone: "+04:00"
+
+# season firsts: id -> advancement key. "death" is built in (first death of the season).
+firsts:
+  nether: minecraft:story/enter_the_nether
+  end: minecraft:story/enter_the_end
+  diamonds: minecraft:story/mine_diamond
+  dragon: minecraft:end/kill_dragon
+
+# MiniMessage lines. Placeholders: <player> (name with hover card), <n>, <players>, <time>.
+# Lookup order: key-N@player, key@player, key-N, key  (e.g. deaths-10@someone beats deaths-10 beats deaths).
+lines:
+  deaths: ["<player> has died <n> times."]
+  playtime: ["<player> has played for <n> hours."]
+  first-death: ["<player> is the first to die this season."]
+  first-nether: ["<player> is the first to enter the Nether."]
+  first-end: ["<player> is the first to reach the End."]
+  first-diamonds: ["<player> found the season's first diamonds."]
+  first-dragon: ["<player> killed the dragon."]
+  daily-deaths: ["Today's most dead: <players> (<n>)."]
+  daily-playtime: ["Most active today: <players> (<time>)."]
