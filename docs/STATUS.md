@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-03 (server stack written)_
+_Last updated: 2026-12-03 (client built)_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -48,7 +48,10 @@ _Last updated: 2026-12-03 (server stack written)_
 - [x] JDKs/deps installed; 26.3 via Prism launched once; missing lwjgl-freetype 3.4.3 supplied
 - [x] Fixed missing npm (nodejs/npm installed)
 - [x] Fixed TeaVM annotations crash (`client/fix_teavm.py`)
-- [ ] Full build via `client/build.sh` running (`~/webcraft-build/build.log`)
+- [x] **Client built** (2026-12-03): `~/webcraft-build/site`, 530 MB on disk (472 MB is lazily-loaded
+      sounds/languages in objects/), engine 34.9 MB → 6.8–7.3 MB compressed (.br/.zst/.gz siblings shipped)
+- [ ] Local smoke test: `python scripts/serve_minecraft_web.py --web site --port 8262` → http://127.0.0.1:8262
+- [ ] Optional: WebGPU shaders need `naga` (build said "no WebGPU shaders"; WebGL2 is the default and works)
 - [ ] Deploy `site/` to homelab `/var/www/mc/game/`
 
 ## Phase 5: nginx + TLS
