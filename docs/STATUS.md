@@ -9,14 +9,20 @@ Session 3 (2026-12-03 evening) summary:
 - **Client branded**: title stays SMP.CUZZILLA.FUN, wordmark splash that also covers vanilla's Mojang loading overlay,
   favicon, self-hosted fonts, SmpScreen wordmark; GitHub link = vanilla server link (pause → Server Links…).
 - Tests: client 28/28, gateway 48/48, smp-polish 13/13 (+ MiniMessage check), teaser 9/9.
+**Deployed 2026-12-03 (session 3)** on the homelab (`ssh homelab` = hosani@192.168.0.248, key ~/.ssh/smp_homelab):
+repo `~/smp` (git pull to update), data + backups on `/mnt/smp.cuzzilla.fun/{data,backups}` (SMP_DATA_DIR/SMP_BACKUP_DIR),
+client in `/var/www/mc/game` (production build, real packs), nginx site `/etc/nginx/sites-enabled/smp` (:8443, LE cert,
+auto-renew), ufw 8443 open, router forwards 8443. All 5 services up/healthy; `./ops.sh perms` done. Login page live at
+https://play.smp.cuzzilla.fun:8443 (verified via public DNS). Root steps: `deploy/homelab-root.sh` (owner ran it).
 Remaining, in order:
-1. Owner prerequisites (docs/SETUP.md): SSH to homelab, router TCP 8443, Cloudflare API token + `play.smp` record,
-   Discord app (redirect `https://play.smp.cuzzilla.fun:8443/callback`) + bot + guild ID.
-2. Production client build (`client/build.sh` without PACKS_DIR) → deploy per docs/DEPLOY.md (+ `./ops.sh build-polish`,
-   copy `smp/private/` to the homelab, `./ops.sh perms`, command audit) → verify. First real `docker compose build` of the
-   gateway (context is now the repo root; no Docker on the dev PC to try it).
-3. Optional: inside-joke overrides for milestone lines; NanoLimbo waiting-room text in the brand voice.
-4. Launch switch: the smp.cuzzilla.fun Worker becomes the entry page → play.smp.cuzzilla.fun:8443 (after the countdown).
+1. **Blocked on the Discord server owner adding the bot** (OAuth2 → URL Generator → scope `bot`, no permissions).
+   Until then nobody can log in (membership check needs the bot in the guild).
+2. Then: first real login + join from a browser (owner), command audit as non-op, test from mobile data, mspt check
+   with a few players (N5105 is weak: watch `/mspt` via `./ops.sh console`).
+3. Decide the season world (seed?) then `./ops.sh pregen 5000` days before launch (slow on the N5105).
+4. Optional: inside-joke overrides for milestone lines; NanoLimbo waiting-room text in the brand voice.
+5. Launch switch: the smp.cuzzilla.fun Worker becomes the entry page → play.smp.cuzzilla.fun:8443 (after the countdown).
+Root fs on the homelab has ~8.6 GB free (Docker images live there); `docker image rm eclipse-temurin:25-jdk` frees 0.4 GB.
 Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
 Never print the reveal order to the owner. Manual game test stack: `cd client/test && .venv/bin/python stack.py` →
 http://127.0.0.1:8770/dev-login (Claude starts it in the background). Plugin build: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`.
