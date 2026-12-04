@@ -214,7 +214,8 @@ cmd_push_client() {
   [[ -f "$site/index.html" ]] || die "$site has no index.html (did the build/stage step run?)"
   [[ -f "$site/wasm-profiles.json" ]] || \
     echo '{"profiles":[{"id":"vanilla","name":"vanilla","clientWasm":"wasm-gc/classes263.wasm"}]}' > "$site/wasm-profiles.json"
-  rsync -av --delete --info=progress2 "$site/" "$target:$dest/"
+  # nginx (another user) must read it, whatever the local build dir modes are
+  rsync -av --delete --chmod=D755,F644 --info=progress2 "$site/" "$target:$dest/"
 }
 
 usage() {
