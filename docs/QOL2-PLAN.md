@@ -96,6 +96,14 @@ every package below is independent, ends with tests + commit + push + STATUS tic
   `feature-seeds.generate-random: true` (structures/features no longer follow the world seed), set a random secret
   `SMP_SEED` (private .env only), check Paper's option for the hashed seed sent to clients and enable it if it exists;
   document in DECISIONS. Verify: /seed denied for a player (command-tree test), config present.
+- Research (2026-12-05, Paper 26.3 #273 generated configs): world config `feature-seeds.generate-random-seeds-for-all`
+  (default false) randomises feature/decorator seeds; Spigot `world-settings.default.seed-village/desert/igloo/jungle/
+  swamp/monument/shipwreck/ocean/outpost/endcity/...` set the structure placement salts. Crackers (SeedCrackerX)
+  recover the 48-bit STRUCTURE seed from structure positions, then use the hashed seed from the login packet to
+  finish; with random secret structure + feature seeds there's nothing to recover. Paper has no "hide hashed seed"
+  option. spigot.yml is in the PUBLIC repo → the secret salts must come from the private .env through the existing
+  `CFG_*` placeholder replacement (`seed-village: ${CFG_SEED_VILLAGE}` …), generated once by an ops.sh command.
+  Set before the season world is generated (changing them later moves future structures only).
 
 ## Package G: anti-lag + anti-nuisance (two sessions)
 - Paper config tuning for the season world (`smp/config/config/paper-world-defaults.yml`): item/xp merge, per-chunk
