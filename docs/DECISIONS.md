@@ -95,7 +95,7 @@
 
 ## Server polish (2026-12-03, session 3 brainstorm with the owner)
 - **Tab list = "cinematic"**: TAB (NEZNAMY, Modrinth, pinned) shows a wordmark header plus a brand line, each row shows
-  `name ☠ deaths ⏱ playtime ping`, and the footer reads `DAY n / 14 · online · your ping`. The day counts real days from the
+  `name ☠ deaths ⏱ playtime ping`, and the footer reads `DAY n / 30 · online · your ping`. The day counts real days from the
   season start, which lives in the private config.
 - **Stats**: deaths and playtime appear in the tab list, as deaths under name tags (TAB belowname), and through `/stats [player]`.
   Source is the vanilla statistics (DEATHS, PLAY_ONE_MINUTE), so nothing new is tracked.
@@ -135,7 +135,7 @@
   POSTs to bot:8090/event (shared secret); batched, markdown escaped, allowed_mentions none. Discord → game: bot →
   RCON `smppolish discord "<name>" <msg>` → `discord.chat-line` with unparsed values; the name is the author's bound
   MC name (gateway DB), else their Discord display name.
-- Day recap at the 21:00 daily title (season only): `DAY n / 14` + the daily title lines.
+- Day recap at the 21:00 daily title (season only): `DAY n / 30` + the daily title lines.
 - Not wanted: join/leave/death/advancement posts, signal lost/restored, /online.
 - Channel ID lives only in the homelab .env (DISCORD_BRIDGE_CHANNEL_ID): friend's server, public repo.
 

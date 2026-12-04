@@ -8,7 +8,7 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 **Live features**
 - Login: Discord OAuth + server membership → forced MC name; branded login/error pages; client lockdown, curated packs, skins.
 - Server polish (smp-polish): `[SMP] ✦flair✦ name » msg` + hover card, /flair, /stats, milestones, season firsts,
-  21:00 daily title, `DAY n / 14`. Silent before the season start (private file).
+  21:00 daily title, `DAY n / 30` (30-day season since S5; start + length in the private file). Silent before the season start.
 - Test plot lockdown (TestGuard, testworld only): no mobs, banned lag items, per-chunk entity caps, creative items
   sanitised, redstone throttle; `smp/config/testworld/paper-world.yml`. DECISIONS.md § Pre-season test phase.
 - Discord bot (`bot/`): online + teasing status, cryptic transmission posts (no names) in #general, #general ⇄ game chat

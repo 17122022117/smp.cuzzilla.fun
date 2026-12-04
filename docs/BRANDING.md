@@ -31,7 +31,7 @@ This file is public: no player names, inside jokes or dates here (those live in 
 - Server features must stay vanilla-feeling: polish (tab, chat, small stats), not gameplay changes.
 
 ## Server polish (decided 2026-12-03, details in DECISIONS.md)
-- Tab list (TAB): wordmark header + brand line; rows `name ☠ deaths ⏱ playtime ping`; footer `DAY n / 14 · online · ping`.
+- Tab list (TAB): wordmark header + brand line; rows `name ☠ deaths ⏱ playtime ping`; footer `DAY n / 30 · online · ping`.
 - Deaths under name tags; `/stats [player]` in chat.
 - Chat: `[SMP] ✦flair✦ name » msg`, with a hover card (flair, deaths, playtime, first-join day). Players pick flair with `/flair`.
 - Milestone broadcasts (deaths, playtime, season firsts, daily title at 21:00 +04): the lines are inside jokes, kept in gitignored `smp/private/`.
