@@ -29,22 +29,22 @@ every package below is independent, ends with tests + commit + push + STATUS tic
 - [x] Warp message reword. (Grave cap: Package A.)
 
 ## Package A: small gameplay changes (one session)
-- [ ] **Grave cap 3** (`Graves.java`, config `graves.max-per-player: 3`): on the 3rd grave a warning line; a 4th death
+- [x] **Grave cap 3** (`Graves.java`, config `graves.max-per-player: 3`): on the 3rd grave a warning line; a 4th death
   expires the oldest immediately (reuse the expiry path: chunk load, drop once, remove, save) + message with coords.
   Tests: 4 deaths → oldest dropped exactly once (ledger), 3 remain, messages branded.
-- [ ] **Twerking crops** (`Twerk.java`): each sneak-down in a QoL world (≤4 counted per second per player) has a 15%
+- [x] **Twerking crops** (`Twerk.java`): each sneak-down in a QoL world (≤4 counted per second per player) has a 15%
   chance to apply one bone-meal step (`Block#applyBoneMeal`) to one random growable within 3 blocks (crops, saplings,
   stems, berries; not grass/flowers spreading). Config `twerk.chance/radius/max-per-second`. Hint the first time a player
   sneaks next to crops. Tests: seeded chance via test hook, rate limit (spam 40 sneaks/s → ≤4/s counted), radius, no
   effect outside QoL worlds, mutation.
-- [ ] **No "Too Expensive!" cap** (anvil): `PrepareAnvilEvent` → `AnvilView#setMaximumRepairCost(huge)`. Risk to verify
-  in the real client: the client shows "Too Expensive!" at cost ≥ 40 and may refuse the click; if so, report a capped
-  cost (39) to the client while charging the real cost server-side (take-result handler). Tests: 45-level combine
+- [x] **No "Too Expensive!" cap** (anvil): `PrepareAnvilEvent` → `AnvilView#setMaximumRepairCost(huge)`. Risk to verify
+  in the real client: RESOLVED, the browser client takes 40+ results fine once the server allows it; the real cost is
+  also shown in the action bar (the client may label it "Too Expensive!"). Tests: 45-level combine
   succeeds and charges 45 levels in the browser client; can't take with too few levels.
-- [ ] **Mending + Infinity on a bow** (anvil only, as vanilla books): `PrepareAnvilEvent` result keeps both when the
+- [x] **Mending + Infinity on a bow** (anvil only, as vanilla books): `PrepareAnvilEvent` result keeps both when the
   base/addition hold them; cost = vanilla-like. Tests: book+bow both orders, enchanting table unchanged, other
   exclusive pairs (e.g. Sharpness+Smite) still blocked.
-- [ ] **Fishing like 1.15**: treasure anywhere (no open-water rule) at vanilla rates incl. Luck of the Sea.
+- [x] **Fishing like 1.15**: treasure anywhere (no open-water rule) at vanilla rates incl. Luck of the Sea.
   `PlayerFishEvent(CAUGHT_FISH)`: if `!hook.isInOpenWater()`, re-roll the catch category with vanilla weights
   (fish/junk/treasure from the fishing loot tables with luck) and replace the caught item. Pure `core/FishingRoll`
   (category weights by luck level, statistical test). e2e: 1×1 water hole, many catches via test hook → treasure share

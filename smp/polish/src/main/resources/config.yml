@@ -158,6 +158,10 @@ anvil:
   no-cap: true
   mending-infinity: true
 
+# Fishing like 1.15: treasure (books, saddles, name tags...) also bites outside open water, at vanilla's odds.
+fishing:
+  treasure-anywhere: true
+
 # Sneak + mine: the whole ore vein (pickaxe that can harvest it; never ancient debris) or the whole natural tree
 # (axe; logs must touch natural leaves, so log builds are safe). Each block counts as mined by hand: tool wear,
 # Fortune/Silk Touch, XP. Hunger: exhaustion-per-block per extra block (vanilla mining = 0.005; 4 = one hunger point).

@@ -26,6 +26,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Afk afk;
     private Graves graves;
     private Warps warps;
+    private Fishing fishing;
 
     @Override
     public void onEnable() {
@@ -44,6 +45,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Crops(this), this);
         getServer().getPluginManager().registerEvents(new Twerk(this), this);
         getServer().getPluginManager().registerEvents(new Anvil(this), this);
+        fishing = new Fishing(this);
+        getServer().getPluginManager().registerEvents(fishing, this);
         getServer().getPluginManager().registerEvents(new Veinminer(this), this);
         getServer().getPluginManager().registerEvents(new Sorting(this), this);
         graves = new Graves(this);
@@ -164,4 +167,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     TestHooks testHooks() { return testHooks; }
     Afk afk() { return afk; }
     Warps warps() { return warps; }
+    Fishing fishing() { return fishing; }
 }

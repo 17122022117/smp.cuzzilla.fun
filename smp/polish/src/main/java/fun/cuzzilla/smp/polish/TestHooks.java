@@ -60,6 +60,7 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test reset &lt;id&gt; &lt;name&gt;                           a feature forgets its state (test isolation)
  * smppolish test tree  &lt;id&gt; &lt;player&gt;                         the command names the server sends that player
  * smppolish test suggest &lt;id&gt; &lt;player&gt; &lt;text&gt;                tab completions for text ("|" = trailing space)
+ * smppolish test fish  &lt;id&gt; &lt;player&gt; &lt;n&gt; &lt;luck&gt;              n rolls through the non-open-water path
  * smppolish test msg   &lt;id&gt; &lt;player&gt; &lt;key&gt;                   send a message key (brand checker smoke test)
  * </pre>
  */
@@ -271,6 +272,14 @@ final class TestHooks implements org.bukkit.event.Listener {
                             List<String> sugg = src.tabComplete(p, text);
                             return answer(c, Map.of("suggestions", sugg == null ? List.of() : sugg));
                         })))))
+                .then(Commands.literal("fish").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .then(Commands.argument("n", IntegerArgumentType.integer(1, 100_000))
+                                .then(Commands.argument("luck", IntegerArgumentType.integer(0, 100)).executes(c -> {
+                                    Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                                    if (p == null) return answer(c, Map.of("error", "no such player"));
+                                    return answer(c, plugin.fishing().simulate(p, IntegerArgumentType.getInteger(c, "n"),
+                                            IntegerArgumentType.getInteger(c, "luck")));
+                                }))))))
                 .then(Commands.literal("msg").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .then(Commands.argument("key", StringArgumentType.word()).executes(c -> {
                             Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));

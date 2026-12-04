@@ -20,7 +20,9 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 Each session: take the next unchecked package, finish it fully (unit + e2e + exploit/ledger + brand + hint + mutation
 check), update this list, commit, push, deploy (restarts: exact allowed forms; nginx = owner).
 - [x] 0. Docs + quick fixes (plan, GitHub About, README header, warp delete message)
-- [ ] A. Grave cap 3 · twerking crops · no anvil "Too Expensive!" · Mending+Infinity bow · fishing treasure anywhere
+- [x] A. Grave cap 3 · twerking crops · no anvil "Too Expensive!" · Mending+Infinity bow · fishing treasure anywhere
+      (tests: graves 13/13, `qol/test_twerk.py` 6/6, `test_anvil.py` 4/4 real anvil GUI, `test_fishing.py` 3/3 incl. a
+      real catch + vanilla odds within 4σ; each mutation-checked)
 - [ ] B. /vault (9 slots, anywhere, not in combat)
 - [ ] C. /trade <player> (anywhere, shared GUI, ready + countdown)
 - [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
