@@ -124,6 +124,25 @@ def test_tab_and_papi_commands_are_invisible_to_players(player, stack):
     assert not ran, ran
 
 
+def test_help_index_and_proxy_commands_for_players(player):
+    """/help shows our short index (smp/config/help.yml), not Bukkit's plugin list; Velocity's /server and /velocity are
+    console-only (smp-return denies velocity.command.* to players)."""
+    n = len(player.console)
+    chat(player, "/help")
+    saw(player, "Commands you have:", n)
+    player.page.wait_for_timeout(800)
+    lines = chat_lines(player, n)
+    assert any(l.startswith("/stats") for l in lines), lines
+    assert not any("Bukkit:" in l or "/version" in l or "/plugins" in l for l in lines), lines
+    n = len(player.console)
+    for cmd in ("/server", "/server limbo", "/velocity version"):
+        chat(player, cmd)
+    player.page.wait_for_timeout(1500)
+    lines = chat_lines(player, n)
+    assert sum("Unknown or incomplete command" in l for l in lines) == 3, lines
+    assert not any("Available servers" in l or "Velocity" in l or "SIGNAL LOST" in l for l in lines), lines
+
+
 def test_tab_placeholders_resolve(stack):
     """What TAB shows in the tab list / under name tags, resolved through PlaceholderAPI exactly as TAB does."""
     paper = stack.procs["paper"]

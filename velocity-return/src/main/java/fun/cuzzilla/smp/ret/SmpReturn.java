@@ -2,8 +2,11 @@ package fun.cuzzilla.smp.ret;
 
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.permission.PermissionFunction;
+import com.velocitypowered.api.permission.Tristate;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -25,7 +28,8 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * smp.cuzzilla.fun: when the smp goes down, Velocity fails players over to the limbo (NanoLimbo). This brings them
  * back by themselves as soon as the smp answers again, with "signal lost / restored" titles in the brand voice.
- * Registers no commands (players must only see vanilla commands).
+ * Registers no commands (players must only see vanilla commands), and denies players Velocity's own commands: without a
+ * permissions plugin Velocity lets everyone run /server (lists the servers, jumps to the limbo) and /velocity (version).
  */
 @Plugin(id = "smp-return", name = "smp-return", version = "1.0.0",
         description = "smp.cuzzilla.fun: return players from the waiting room when the server is back",
@@ -58,6 +62,13 @@ public final class SmpReturn {
         }
         proxy.getScheduler().buildTask(this, this::tick).repeat(TICK_MS, TimeUnit.MILLISECONDS).schedule();
         log.info("smp-return: watching '{}', returning players from '{}'", smpName, limboName);
+    }
+
+    @Subscribe
+    public void onPermissionsSetup(PermissionsSetupEvent e) {
+        if (!(e.getSubject() instanceof Player)) return; // the console keeps everything
+        PermissionFunction base = e.getProvider().createFunction(e.getSubject());
+        e.setProvider(subject -> perm -> ReturnState.deniedToPlayers(perm) ? Tristate.FALSE : base.getPermissionValue(perm));
     }
 
     @Subscribe

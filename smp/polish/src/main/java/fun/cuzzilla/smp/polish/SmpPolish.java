@@ -67,8 +67,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     }
 
     /**
-     * TAB and PlaceholderAPI declare /tab and /papi without a command permission, so every player would see them.
-     * Giving the command objects our admin permission removes them from players' command trees and blocks execution.
+     * TAB, PlaceholderAPI and LuckPerms declare /tab, /papi and /lp without a command permission, so every player would
+     * see them (config: hide-commands). Giving the command objects our admin permission removes them from players'
+     * command trees and blocks execution. Console/RCON keep every permission, so ops.sh still works.
      */
     @EventHandler
     void onServerLoad(ServerLoadEvent e) {

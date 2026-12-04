@@ -172,6 +172,7 @@ class Stack:
         (s / "config" / "paper-global.yml").write_text(glob)
         (s / "config" / "paper-world-defaults.yml").write_text((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
         (s / "spigot.yml").write_text((SMP / "smp" / "config" / "spigot.yml").read_text())
+        (s / "help.yml").write_text((SMP / "smp" / "config" / "help.yml").read_text())
 
         l = STACK / "limbo"
         l.mkdir(parents=True, exist_ok=True)

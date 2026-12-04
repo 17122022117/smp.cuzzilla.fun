@@ -1,0 +1,21 @@
+# /help for players. Bukkit's default index lists plugins and commands players can't run (/version, /plugins, /mspt,
+# ...), so a "Default" index topic replaces it with what players actually have. ignore-plugins also drops the per-command
+# topics of admin plugins (/help lp etc.). Copied to /data/help.yml by the container (COPY_CONFIG_DEST=/data).
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "smp.cuzzilla.fun: vanilla survival. Commands you have:"
+    commands:
+      - /flair
+      - /stats
+      - /msg
+      - /me
+      - /teammsg
+      - /trigger
+ignore-plugins:
+  - Chunky
+  - LuckPerms
+  - TAB
+  - PlaceholderAPI
+  - spark

@@ -25,4 +25,9 @@ final class ReturnState {
     static String dots(long tick) {
         return ".".repeat((int) (tick % 4));
     }
+
+    /** Velocity's own commands (/server, /velocity, /glist, /send) are console-only on this proxy. */
+    static boolean deniedToPlayers(String perm) {
+        return perm.startsWith("velocity.command.");
+    }
 }

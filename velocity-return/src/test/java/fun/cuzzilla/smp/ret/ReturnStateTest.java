@@ -26,4 +26,10 @@ class ReturnStateTest {
         assertEquals("...", ReturnState.dots(3));
         assertEquals("", ReturnState.dots(4));
     }
+
+    @Test void playersLoseVelocityCommandsOnly() {
+        assertTrue(ReturnState.deniedToPlayers("velocity.command.server"));
+        assertTrue(ReturnState.deniedToPlayers("velocity.command.info"));
+        assertFalse(ReturnState.deniedToPlayers("some.other.permission"));
+    }
 }

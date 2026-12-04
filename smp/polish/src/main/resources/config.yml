@@ -2,8 +2,10 @@
 # PRIVATE file ($SMP_POLISH_PRIVATE, default /private/polish.yml; repo: smp/private/polish.yml, gitignored).
 # Any key below can be overridden there; under `lines:` a private key replaces the public one.
 
-# Plugin commands that players must not see (set to the smppolish.admin permission at startup).
-hide-commands: [tab, placeholderapi]
+# Plugin commands that players must not see (set to the smppolish.admin permission at startup; aliases go with them).
+# luckperms: its root command (/lp, /perm, ...) has no permission and tells anyone the version.
+# icanhasbukkit: a separate /version alias that stays in the command tree even with bukkit.command.version denied.
+hide-commands: [tab, placeholderapi, luckperms, icanhasbukkit]
 
 # Links in the pause menu ("Server Links…", vanilla). The client opens them only after its own confirm screen.
 # This is the one external link the smp.cuzzilla.fun client offers (docs/BRANDING.md). https only.

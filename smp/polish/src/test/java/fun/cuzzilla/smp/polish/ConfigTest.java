@@ -47,7 +47,7 @@ class ConfigTest {
         for (long h : c.getLongList("milestones.playtime-hours")) assertTrue(c.isList("lines.playtime-" + h), "playtime-" + h);
         for (String id : c.getConfigurationSection("firsts").getKeys(false)) assertTrue(c.isList("lines.first-" + id), "first-" + id);
         assertTrue(c.isList("lines.first-death"));
-        assertEquals(Set.of("tab", "placeholderapi"), Set.copyOf(c.getStringList("hide-commands")));
+        assertEquals(Set.of("tab", "placeholderapi", "luckperms", "icanhasbukkit"), Set.copyOf(c.getStringList("hide-commands")));
         // the client's only external link (docs/BRANDING.md): exactly the public repo
         var links = c.getMapList("server-links");
         assertEquals(1, links.size());

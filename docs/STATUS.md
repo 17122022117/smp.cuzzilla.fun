@@ -19,8 +19,9 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 **Next, in order**
 1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch
    `./ops.sh logs gateway smp bot`.
-2. Command audit as a non-op player (`/` + Tab: only vanilla + /flair /stats), `/mspt` via `./ops.sh console` with a
-   few players on (N5105 is weak; lower view/simulation distance if needed).
+2. `/mspt` via `./ops.sh console` with a few players on (N5105 is weak; lower view/simulation distance if needed).
+   Command audit done (S5): non-op tree = vanilla + /flair /stats; /lp, /help plugin list, /server, /velocity were leaking
+   and are fixed (hide-commands, smp/config/help.yml, smp-return denies velocity.command.*).
 3. Confirm the first live transmission post (next reveal ~2026-12-06 21:00 +04): `./ops.sh logs bot`.
 4. ~2 months out, season: `./ops.sh wipe` (old `world`), optional SMP_SEED, `./ops.sh phase season`, decide on test-phase
    flairs, `./ops.sh pregen 5000` days before launch. Remove the teaser's SIGNAL TEST panel; launch switch: the Worker
@@ -41,10 +42,11 @@ Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http:/
 **Session log (short)**
 - S1-2 (2026-12-02/03): plan, gateway, stack, client build + lockdown, teaser live, public repo.
 - S3 (2026-12-03): branding, smp-polish, homelab deploy, test phase.
+- S5 (2026-12-04): season length 30 days (private file); command audit + fixes (/lp, /help, Velocity /server).
 - S4 (2026-12-04): Discord creds fixed (`./ops.sh discord`), first real login; fixes: /var/www/mc/game perms, Paper
   configs nested too deep (COPY_CONFIG_DEST=/data). Then TestGuard, Discord bot, flair in the bridge, smp-return.
 
-_Last updated: 2026-12-04 session 4_
+_Last updated: 2026-12-04 session 5_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)
@@ -82,7 +84,7 @@ _Last updated: 2026-12-04 session 4_
 - [x] nginx/mc.conf (8443, auth_request on /game/, gzip_static, WS /connect)
 - [x] docs/DEPLOY.md runbook + troubleshooting map
 - [x] First real `docker compose up` on homelab
-- [ ] Command audit as non-op; extend `ops.sh perms` node list as needed
+- [x] Command audit as non-op (S5, local stack with prod's plugin jars + `ops.sh perms`; regression test in test_polish)
 - [ ] Chunky pre-generation (season world, days before launch)
 
 ## Phase 4: Client ✅
@@ -161,4 +163,4 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [ ] Launch switch: smp.cuzzilla.fun Worker → launch page pointing to play.smp.cuzzilla.fun:8443
 
 ## Blockers / notes
-- Nothing blocked. Open: friends' browser tests + command audit (Next steps 1-2), launch switch (Phase 5).
+- Nothing blocked. Open: friends' browser tests + /mspt under load (Next steps 1-2), launch switch (Phase 5).
