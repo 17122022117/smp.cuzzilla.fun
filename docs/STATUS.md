@@ -22,7 +22,7 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
       `qolworld` per run, 3 browser players, console test hooks (smp-polish `TestHooks`, SMP_POLISH_TEST=1 only;
       a prod-mode test proves they're absent), scenario builder, test clock, item ledger, brand checker (Messenger
       SMPMSG log), driver (aim from the eyes, mine, sneak, use, exact GUI slot clicks), JaCoCo ≥90% gate on core/.
-- [ ] 2. Features, tests first, each with its hint (each: unit + e2e + exploit cases + mutation check):
+- [x] 2. Features, tests first, each with its hint (each: unit + e2e + exploit cases + mutation check):
   - [x] crops (`Crops.java`, `core/CropRules`; `qol/test_crops.py` 12/12; mutation-checked)
   - [x] AFK + sleep (`Afk.java`, `core/AfkTracker`, `core/SleepMath`; `qol/test_afk_sleep.py` 10/10 incl. real beds:
         with 1 of 3 AFK at 100%, 1 awake sleeper doesn't skip, 2 do; mutation-checked)
@@ -37,8 +37,14 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
         tab-complete, Discord, /help), guess limit, unsafe landings, relog cooldown, riding/pearl/nether, max 3, and the
         full player command tree = vanilla + /flair /stats /warp with prod's LuckPerms negations; mutation-checked)
   - [x] welcome line (once, chat), /help preamble, map link in the pause menu (owner OK'd keeping both links)
-  - [ ] map (squaremap, nginx /map/, compose port): written, not yet tested
-- [ ] 3. Welcome line + /help preamble; docs; leak scan; push; owner restarts the homelab
+  - [x] map (squaremap 1.4.4 pinned; `qol/test_map.py` 4/4: served + branded title, NO player names anywhere (found +
+        fixed: squaremap lists online players even with the tracker off → smp-polish hides everyone on join, nginx
+        stubs players.json), /squaremap hidden (found + fixed: cloud commands bypass hide-commands → removed from the
+        tree in PlayerCommandSendEvent); nginx part checked on the homelab: DEPLOY.md § 6; mutation-checked)
+  - [x] performance (`qol/test_zy_perf.py`): found + fixed a 64-block vein = ~100 ms tick even on this PC → vein breaks
+        now spread over ticks with a 2 ms/tick budget; double-chest sort < 3 ms
+- [ ] 3. Deploy: pull + build on the homelab, owner restarts, `./ops.sh perms` (new squaremap.* node), nginx reload
+      (root: owner), DEPLOY.md § 6 checks. Full regression last run: 100/100 (+ perf 2/2, map 4/4).
 
 **Next, in order**
 1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch

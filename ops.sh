@@ -35,7 +35,7 @@ cmd_perms() {
     bukkit.command.version bukkit.command.plugins bukkit.command.reload bukkit.command.timings
     bukkit.command.tps bukkit.command.paper bukkit.command.paper.callback paper.command.callback
     bukkit.command.mspt bukkit.command.restart bukkit.command.spark spark
-    luckperms.* chunky.* tab.* placeholderapi.* smppolish.admin
+    luckperms.* chunky.* tab.* placeholderapi.* squaremap.* smppolish.admin
   )
   for n in "${nodes[@]}"; do rcon "lp group default permission set $n false"; done
   rcon "lp group default permission set bukkit.command.help true"
@@ -218,6 +218,12 @@ cmd_pregen() {
   echo "pre-generation started (radius $radius). Progress: ./ops.sh console -> 'chunky progress'"
 }
 
+# Web map: render what exists (after pregen, before launch). squaremap also renders new chunks in the background.
+cmd_map_render() {
+  rcon "squaremap fullrender world" "squaremap fullrender world_nether" "squaremap fullrender world_the_end"
+  echo "full map render started (slow on the N5105; it runs in the background). Progress shows in ./ops.sh logs smp"
+}
+
 cmd_players() { docker compose exec gateway python -m smpgate.cli "$@"; }
 
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
@@ -254,6 +260,7 @@ usage() {
 ./ops.sh build-return             build the smp-return Velocity plugin into velocity-plugins/
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
+./ops.sh map-render               full web-map render of all three dimensions (after pregen)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
 ./ops.sh backup                   take a backup now
 ./ops.sh logs [service...]        follow logs
@@ -265,6 +272,7 @@ EOF
 
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe) c="$1"; shift; "cmd_$c" "$@" ;;
+  map-render) shift; cmd_map_render "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

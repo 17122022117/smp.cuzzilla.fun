@@ -86,12 +86,14 @@ final class Sorting implements Listener {
         Long prev = last.get(p.getUniqueId());
         if (prev != null && now - prev < MIN_GAP_MS) return;
         last.put(p.getUniqueId(), now);
+        long t0 = System.nanoTime();
         if (sort(clicked, area)) {
             p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 1.6f);
             Map<String, Object> l = new LinkedHashMap<>();
             l.put("player", p.getName());
             l.put("inventory", what);
             l.put("slots", area.size());
+            l.put("ms", (System.nanoTime() - t0) / 1e6);
             lastSort = l;
             plugin.testHooks().log("SMPSORT", l);
         }

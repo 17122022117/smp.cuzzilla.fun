@@ -49,8 +49,17 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
 1. Log in through the browser. You join the SMP.
 2. Put your own gateway-assigned name (`./ops.sh players list`) in `SMP_OPS`, then run `docker compose up -d smp`.
 3. Run `./ops.sh perms`, then do the command audit with a non-op account (`/` + Tab shows only vanilla commands).
-4. Run `./ops.sh pregen 5000`. It takes a while on a weak CPU, so do it days before launch.
+4. Run `./ops.sh pregen 5000`. It takes a while on a weak CPU, so do it days before launch. Then
+   `./ops.sh map-render` (web map of everything generated; also slow, runs in the background).
 5. Point the smp.cuzzilla.fun Worker's launch page at `https://play.smp.cuzzilla.fun:8443/` and test it (no mc. Redirect Rule).
+
+## 6. Web map (/map/) and season QoL checks
+- nginx: `sudo nginx -t && sudo systemctl reload nginx` after updating `nginx/mc.conf` (the /map/ locations).
+- Without a session: `curl -sI https://play.smp.cuzzilla.fun:8443/map/` and `.../map/tiles/players.json` → 302 to `/`.
+- With a session cookie: `/map/` → 200 with the CSP header; `/map/tiles/players.json` → `{"players":[],"max":0}`.
+- The squaremap port is local only: `ss -ltn | grep 8124` shows `127.0.0.1:8124`.
+- `/mspt` via `./ops.sh console` with players on and someone veinmining: our work is capped at 2 ms per tick
+  (`veinminer.tick-budget-ms`); a sudden jump means look at `./ops.sh logs smp`.
 
 ## Troubleshooting map (most likely first)
 | Symptom | Likely cause | Fix |

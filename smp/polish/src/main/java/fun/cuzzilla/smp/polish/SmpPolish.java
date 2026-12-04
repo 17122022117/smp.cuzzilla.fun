@@ -71,6 +71,18 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (store != null) store.save();
     }
 
+    /**
+     * Web map privacy (owner: players never on the map): squaremap still lists online players (name, dimension) for
+     * its sidebar even with the tracker off, so every player is marked hidden there on join. nginx also answers
+     * /map/tiles/players.json with an empty list (defence in depth).
+     */
+    @EventHandler
+    void onJoinHideFromMap(org.bukkit.event.player.PlayerJoinEvent e) {
+        if (!settings().on("map.hide-players") || !getServer().getPluginManager().isPluginEnabled("squaremap")) return;
+        String name = e.getPlayer().getName();
+        Bukkit.getScheduler().runTask(this, () -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "squaremap hide " + name));
+    }
+
     /** Season welcome: the first time a player is in a QoL world, one chat line naming what exists (owner rule). */
     @EventHandler
     void onJoinWelcome(org.bukkit.event.player.PlayerJoinEvent e) {
@@ -107,6 +119,20 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             c.setPermission("smppolish.admin");
             getLogger().info("hid /" + name + " from players");
         }
+    }
+
+    /**
+     * Some plugins register commands through their own frameworks (squaremap: cloud), out of reach of the Bukkit
+     * command map above. Removing the names from the tree each player receives hides them for every framework;
+     * running them stays denied by permissions (ops.sh perms).
+     */
+    @EventHandler(priority = org.bukkit.event.EventPriority.HIGHEST)
+    void onCommandTree(org.bukkit.event.player.PlayerCommandSendEvent e) {
+        var hidden = new java.util.HashSet<>(publicConfig().getStringList("hide-commands"));
+        e.getCommands().removeIf(c -> {
+            int i = c.indexOf(':');
+            return hidden.contains(c) || (i >= 0 && hidden.contains(c.substring(i + 1)));
+        });
     }
 
     /**

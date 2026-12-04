@@ -38,6 +38,9 @@ PALETTE = {"#8fd19e", "#4f7a52", "#9aa3a8", "#e9ecef", "#c8a24a", "#c0504d"}
 QOL_JARS = {
     "LuckPerms.jar": ("https://cdn.modrinth.com/data/Vebnzrzj/versions/b0mk8uS6/LuckPerms-Bukkit-5.5.71.jar",
                       "49cecb66fa1fd22a133039a490e9c1e5095a238e7cd66eb9d2a16fe6c897550d"),
+    # the web map, same pinned build as MODRINTH_PROJECTS (squaremap:YqUtyFYN)
+    "squaremap.jar": ("https://cdn.modrinth.com/data/PFb7ZqK6/versions/YqUtyFYN/squaremap-paper-mc26.3-1.4.4.jar",
+                      "a7cd30acfb3898ad26fce4f23fcd1e301f4b172e5bd5f96bec01e99cece03e53"),
 }
 
 
@@ -58,6 +61,7 @@ class QolStack(stack_mod.Stack):
     """stack.Stack with a fresh survival world, three players and the test hooks on."""
 
     def write_configs(self):
+        self.ports.setdefault("map", stack_mod.free_port())
         super().write_configs()
         paper = stack_mod.STACK / "paper"
         props = (paper / "server.properties").read_text()
@@ -70,6 +74,16 @@ class QolStack(stack_mod.Stack):
         stack_mod.fetch_jars()
         plugins = paper / "plugins"
         shutil.rmtree(plugins / "LuckPerms", ignore_errors=True)
+        shutil.rmtree(plugins / "squaremap", ignore_errors=True)
+        ours = SMP / "smp" / "plugins" / "squaremap"
+        if ours.is_dir():
+            shutil.copytree(ours, plugins / "squaremap")
+            cfg = plugins / "squaremap" / "config.yml"
+            # test port instead of the container's 8080
+            text = cfg.read_text().replace("port: 8080", f"port: {self.ports['map']}")
+            for name in ("world_the_end", "world_nether", "world"):   # production world names → the test world's
+                text = text.replace(f"\n    {name}:", f"\n    {name.replace('world', WORLD, 1)}:")
+            cfg.write_text(text)
         for jar in QOL_JARS:
             shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
         # merged as YAML (appending a second top-level key would silently replace the first one)
@@ -122,6 +136,7 @@ class QolStack(stack_mod.Stack):
         for jar in QOL_JARS:
             (plugins / jar).unlink(missing_ok=True)
         shutil.rmtree(plugins / "LuckPerms", ignore_errors=True)
+        shutil.rmtree(plugins / "squaremap", ignore_errors=True)
 
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")

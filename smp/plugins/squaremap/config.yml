@@ -1,0 +1,66 @@
+# smp.cuzzilla.fun web map (squaremap 1.4.4). Served at https://play.smp.cuzzilla.fun:8443/map/ behind the Discord login
+# (nginx/mc.conf). Players are never shown (owner decision: bases can hide; the map still shows what's built).
+# Synced into /data/plugins/squaremap by itzg (only when this file is newer). Keys from squaremap's generated config.
+config-version: 3
+settings:
+    language-file: lang-en.yml
+    debug-mode: false
+    update-checker: false            # no outbound calls from the server
+    web-address: https://play.smp.cuzzilla.fun:8443/map/
+    web-directory:
+        path: web
+        auto-update: true
+    image-quality:
+        compress-images:
+            enabled: false
+            value: 0.0
+    internal-webserver:
+        enabled: true
+        bind: 0.0.0.0                # inside the container; docker publishes it on 127.0.0.1 only (MAP_PORT)
+        port: 8080
+        flush-json-immediately: false
+    ui:
+        coordinates:
+            enabled: true
+        link:
+            enabled: true
+        sidebar:
+            pinned: unpinned
+    commands:
+        main-command-label: squaremap
+        main-command-aliases: []     # no /map alias: /map would show up for nobody anyway, keep the tree clean
+    render-progress-logging:
+        enabled: true
+        interval-seconds: 10
+world-settings:
+    default:
+        map:
+            enabled: true
+            display-name: '{world}'
+            iterate-up: false
+            biomes:
+                enabled: true
+                blend-biomes: 3
+            render:
+                background:
+                    enabled: true
+                    interval-seconds: 15
+                    max-chunks-per-interval: 512   # the N5105 is weak: render slowly in the background
+        player-tracker:
+            enabled: false
+    world:
+        map:
+            display-name: overworld
+            order: 0
+    world_nether:
+        map:
+            display-name: nether
+            order: 1
+            iterate-up: true                       # draw from bedrock up: the nether roof is not what you see
+    world_the_end:
+        map:
+            display-name: the end
+            order: 2
+    testworld:
+        map:
+            enabled: false                         # the pre-season test plot isn't mapped

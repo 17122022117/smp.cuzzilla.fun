@@ -1,0 +1,11 @@
+# smp.cuzzilla.fun: only the map page's visible words; everything else falls back to squaremap's English defaults.
+ui:
+    page-title: smp.cuzzilla.fun map · {world}
+    coordinates: '{x}, {z}'
+    sidebar:
+        player-list: players
+        world-list: dimensions
+    layers:
+        player-tracker: players
+        world-spawn: spawn
+        world-border: world border

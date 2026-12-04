@@ -5,7 +5,8 @@
 # Plugin commands that players must not see (set to the smppolish.admin permission at startup; aliases go with them).
 # luckperms: its root command (/lp, /perm, ...) has no permission and tells anyone the version.
 # icanhasbukkit: a separate /version alias that stays in the command tree even with bukkit.command.version denied.
-hide-commands: [tab, placeholderapi, luckperms, icanhasbukkit]
+# squaremap: the web map's admin command (renders, hides players).
+hide-commands: [tab, placeholderapi, luckperms, icanhasbukkit, squaremap]
 
 # Links in the pause menu ("Server Links…", vanilla). The client opens them only after its own confirm screen.
 # The only links the smp.cuzzilla.fun client offers (docs/BRANDING.md): our map and the public repo. https only.
@@ -154,6 +155,7 @@ veinminer:
   trees: true
   max-blocks: 64
   exhaustion-per-block: 0.005
+  tick-budget-ms: 2         # veinmining work per server tick (≥1 block); a 64-block vein in one tick stalled ~100 ms
 
 # Right-click an EMPTY slot (empty cursor) to sort that inventory: chests, barrels, shulker boxes, your ender chest,
 # or the 27 main slots of your own inventory. Identical items merge; nothing else changes.
@@ -179,6 +181,10 @@ warps:
     max: 5
     window-minutes: 10
   hint-distance: 256        # first time this far from spawn: the /warp hint
+
+# Web map (squaremap): every player is hidden from it on join (it would otherwise list who is online and where).
+map:
+  hide-players: true
 
 # AFK: no real input (looking around, chat, clicks, sneaking...) for this long. Passive movement doesn't count.
 # AFK players get a quiet "zzz" in the tab list and don't count for sleeping.

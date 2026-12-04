@@ -90,46 +90,66 @@ final class Veinminer implements Listener {
         int max = Math.max(1, plugin.settings().merged().getInt("veinminer.max-blocks"));
         var res = Vein.find(origin, pos -> typeAt(w, pos), pos -> canopy(w, pos, g.get()), max);
         if (res.isEmpty() || res.get().blocks().size() <= 1) {
-            record(p, g.get(), 1, 1, "single");
+            record(p, g.get(), 1, 1, "single", 0);
             return;
         }
         List<Vein.P> rest = res.get().blocks().subList(1, res.get().blocks().size());
         Material toolType = tool.getType();
         Location at = b.getLocation().add(0.5, 0.5, 0.5);
-        // the first block breaks normally now; the rest next tick (their types were captured in the plan)
-        Bukkit.getScheduler().runTask(plugin, () -> breakRest(p, w, g.get(), rest, toolType, at));
+        // the first block breaks normally now; the rest from the next tick on (their types were captured in the plan)
+        breakRest(p, w, g.get(), rest, toolType, at);
     }
 
+    /**
+     * Breaks the rest of the vein over several ticks, veinminer.tick-budget-ms of work per tick (a full 64-block vein
+     * in one tick stalled the server ~100 ms even on a fast PC: qol/test_zy_perf.py). Every block re-checks tool,
+     * food and world.
+     */
     private void breakRest(Player p, World w, Vein.Group g, List<Vein.P> rest, Material toolType, Location at) {
-        if (!p.isOnline() || p.getWorld() != w) return;
         float extra = Vein.extraExhaustion((float) plugin.settings().merged().getDouble("veinminer.exhaustion-per-block"), VANILLA_EXHAUSTION);
-        int broken = 1;
-        String stop = "done";
-        busy = true;
-        gather = at;
-        xpPool = 0;
-        try {
-            for (Vein.P pos : rest) {
-                ItemStack tool = p.getInventory().getItemInMainHand();
-                if (tool.getType() != toolType) { stop = "tool-changed"; break; }
-                if (!toolCanTakeAnother(tool)) { stop = "tool-durability"; break; }
-                if (p.getFoodLevel() <= 0) { stop = "hunger"; break; }
-                Block b = w.getBlockAt(pos.x(), pos.y(), pos.z());
-                if (!g.equals(Vein.group(b.getType().getKey().getKey()).orElse(null))) continue; // changed meanwhile
-                if (p.breakBlock(b)) {
-                    broken++;
-                    if (extra > 0) p.setExhaustion(p.getExhaustion() + extra);
+        // time budget per tick (always at least one block): a slow CPU simply does fewer per tick
+        long budgetNs = (long) (Math.max(0.2, plugin.settings().merged().getDouble("veinminer.tick-budget-ms")) * 1_000_000L);
+        int[] next = {0}, broken = {1}, xp = {0};
+        long[] maxBatchNs = {0};
+        String[] stop = {"done"};
+        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            boolean finished = false;
+            if (!p.isOnline() || p.getWorld() != w) { stop[0] = "left"; finished = true; }
+            long t0 = System.nanoTime();
+            busy = true;
+            gather = at;
+            xpPool = 0;
+            try {
+                for (int n = 0; !finished && (n == 0 || System.nanoTime() - t0 < budgetNs); n++) {
+                    if (next[0] >= rest.size()) { finished = true; break; }
+                    ItemStack tool = p.getInventory().getItemInMainHand();
+                    if (tool.getType() != toolType) { stop[0] = "tool-changed"; finished = true; break; }
+                    if (!toolCanTakeAnother(tool)) { stop[0] = "tool-durability"; finished = true; break; }
+                    if (p.getFoodLevel() <= 0) { stop[0] = "hunger"; finished = true; break; }
+                    Vein.P pos = rest.get(next[0]++);
+                    Block b = w.getBlockAt(pos.x(), pos.y(), pos.z());
+                    if (!g.equals(Vein.group(b.getType().getKey().getKey()).orElse(null))) continue; // changed meanwhile
+                    if (p.breakBlock(b)) {
+                        broken[0]++;
+                        if (extra > 0) p.setExhaustion(p.getExhaustion() + extra);
+                    }
                 }
+            } finally {
+                busy = false;
+                gather = null;
+                xp[0] += xpPool;
+                maxBatchNs[0] = Math.max(maxBatchNs[0], System.nanoTime() - t0);
             }
-        } finally {
-            busy = false;
-            gather = null;
-        }
-        if (xpPool > 0) {
-            int xp = xpPool;
-            w.spawn(at, ExperienceOrb.class, o -> o.setExperience(xp));
-        }
-        record(p, g, rest.size() + 1, broken, stop);
+            if (next[0] >= rest.size()) finished = true;
+            if (finished) {
+                task.cancel();
+                if (xp[0] > 0) {
+                    int total = xp[0];
+                    w.spawn(at, ExperienceOrb.class, o -> o.setExperience(total));
+                }
+                record(p, g, rest.size() + 1, broken[0], stop[0], maxBatchNs[0] / 1e6);
+            }
+        }, 1, 1);
     }
 
     /** Item data components, not the material default: 26.x items can carry their own max damage. */
@@ -147,7 +167,7 @@ final class Veinminer implements Listener {
         for (Item it : e.getItems()) it.teleport(gather);
     }
 
-    private void record(Player p, Vein.Group g, int planned, int broken, String stop) {
+    private void record(Player p, Vein.Group g, int planned, int broken, String stop, double maxBatchMs) {
         Map<String, Object> l = new LinkedHashMap<>();
         l.put("player", p.getName());
         l.put("kind", g.kind().name());
@@ -155,6 +175,7 @@ final class Veinminer implements Listener {
         l.put("planned", planned);
         l.put("broken", broken);
         l.put("stop", stop);
+        l.put("maxBatchMs", maxBatchMs);
         last = l;
         plugin.testHooks().log("SMPVEIN", l);
     }

@@ -194,3 +194,9 @@
   warping dismounts and discards in-flight ender pearls. Hint the first time a player is 256+ blocks from spawn.
 - Discovery: one-time welcome chat line on the first join in a season world; /help preamble names every feature;
   pause → Server Links has the map (owner, 2026-12-05: keep both links; feature docs in the public repo are fine).
+- Map privacy: squaremap's tracker off is not enough (players.json still lists online players for the sidebar), so
+  smp-polish runs `squaremap hide <player>` on every join and nginx answers /map/tiles/players.json with an empty list.
+  Commands registered through other frameworks (squaremap/cloud) are removed from the player command tree in
+  PlayerCommandSendEvent (hide-commands names); permissions still deny running them (ops.sh perms: squaremap.*).
+- Veinminer performance: breaking happens over several ticks with a 2 ms/tick budget (≥1 block per tick); one tick
+  for 64 blocks measured ~100 ms even on the dev PC.
