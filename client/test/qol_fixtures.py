@@ -51,15 +51,20 @@ class QolStack(stack_mod.Stack):
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
         self.members.write_text("\n".join(uid for uid, _ in PLAYERS) + "\n")
-        extra = QOL_PRIVATE_EXTRA.format(world=WORLD)
+        # merged as YAML (appending a second top-level key would silently replace the first one)
+        cfg = yaml.safe_load(self.private.read_text()) or {}
+        cfg.update(yaml.safe_load(QOL_PRIVATE_EXTRA.format(world=WORLD)))
         # Mutation checks: QOL_MUTATE="crops.enabled=false,crops.trample-protection=false" switches features off, and
         # the tests that guard them must then FAIL (proves the tests can see the feature). See docs/QOL-PLAN.md.
         import os
         for kv in filter(None, os.environ.get("QOL_MUTATE", "").split(",")):
             path, val = kv.split("=", 1)
             *parents, leaf = path.split(".")
-            extra += "".join(f"{'  ' * i}{p}:\n" for i, p in enumerate(parents)) + f"{'  ' * len(parents)}{leaf}: {val}\n"
-        self.private.write_text(self.private.read_text() + extra)
+            node = cfg
+            for part in parents:
+                node = node.setdefault(part, {})
+            node[leaf] = yaml.safe_load(val)
+        self.private.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
 
     def start_paper(self):
         # same as Stack.start_paper, plus SMP_POLISH_TEST=1

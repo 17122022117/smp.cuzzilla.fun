@@ -16,11 +16,11 @@ final class Hints {
     }
 
     /** Shows the hint if this player hasn't had it yet; true when it was shown now. */
-    boolean offer(Player p, String id) {
+    boolean offer(Player p, String id, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... values) {
         if (!plugin.settings().hintsEnabled() || plugin.settings().hintsOff().contains(id)) return false;
         if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
         plugin.store().save();
-        return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR);
+        return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
     }
 
     boolean seen(Player p, String id) {

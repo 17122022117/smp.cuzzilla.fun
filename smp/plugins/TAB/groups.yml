@@ -3,5 +3,5 @@ _DEFAULT_:
   tabprefix: ""
   tagprefix: ""
   customtabname: "&#e9ecef%player%"
-  tabsuffix: "  &#c0504d☠ %smppolish_deaths%  &#8fd19e⏱ %smppolish_playtime%"
+  tabsuffix: "  &#c0504d☠ %smppolish_deaths%  &#8fd19e⏱ %smppolish_playtime%%smppolish_afk%"
   tagsuffix: ""

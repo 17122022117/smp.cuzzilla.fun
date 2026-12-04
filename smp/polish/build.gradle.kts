@@ -45,3 +45,6 @@ tasks.jacocoTestCoverageVerification {
 tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }
 tasks.processResources { filesMatching("paper-plugin.yml") { expand("version" to project.version) } }
 tasks.jar { archiveFileName = "smp-polish.jar" }
+
+// name every deprecated API use (26.x renames things often; we want to see it at build time)
+tasks.withType<JavaCompile>().configureEach { options.compilerArgs.add("-Xlint:deprecation") }

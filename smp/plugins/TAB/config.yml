@@ -195,6 +195,7 @@ placeholder-refresh-intervals:
   "%server_unique_joins%": 5000
   "%player_health%": 200
   "%player_ping%": 1000
+  "%smppolish_afk%": 1000
   "%smppolish_deaths%": 1000
   "%smppolish_playtime%": 5000
   "%smppolish_day%": 10000

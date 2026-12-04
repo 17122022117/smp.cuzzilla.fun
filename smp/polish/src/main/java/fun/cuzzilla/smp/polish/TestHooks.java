@@ -54,6 +54,7 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test container &lt;id&gt; &lt;world&gt; x y z                container slots (type, amount, damage, components)
  * smppolish test inv   &lt;id&gt; &lt;player&gt;                         inventory slots (type, amount, damage, components)
  * smppolish test player &lt;id&gt; &lt;player&gt;                        position, food, exhaustion, xp, sneaking, open GUI
+ * smppolish test world &lt;id&gt; &lt;world&gt;                          time of day, full time, players
  * smppolish test msg   &lt;id&gt; &lt;player&gt; &lt;key&gt;                   send a message key (brand checker smoke test)
  * </pre>
  */
@@ -178,6 +179,13 @@ final class TestHooks {
                             out.put("openTitle", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                                     .serialize(p.getOpenInventory().title()));
                             return answer(c, out);
+                        }))))
+                .then(Commands.literal("world").then(id().then(Commands.argument("world", StringArgumentType.word())
+                        .executes(c -> {
+                            World w = Bukkit.getWorld(StringArgumentType.getString(c, "world"));
+                            if (w == null) return answer(c, Map.of("error", "no such world"));
+                            return answer(c, Map.of("time", w.getTime(), "fullTime", w.getFullTime(),
+                                    "players", w.getPlayers().size()));
                         }))))
                 .then(Commands.literal("msg").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .then(Commands.argument("key", StringArgumentType.word()).executes(c -> {

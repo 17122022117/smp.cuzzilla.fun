@@ -142,11 +142,24 @@ crops:
   enabled: true
   trample-protection: true
 
+# AFK: no real input (looking around, chat, clicks, sneaking...) for this long. Passive movement doesn't count.
+# AFK players get a quiet "zzz" in the tab list and don't count for sleeping.
+afk:
+  enabled: true
+  minutes: 5
+
+# This % of the NON-AFK players in a world sleeping skips the night (at least 1). The plugin sets each QoL world's
+# players_sleeping_percentage game rule so vanilla needs exactly that number.
+sleep:
+  enabled: true
+  percent: 30
+
 # Player-facing messages (Messenger). MiniMessage with BRAND colour tags only: <glow> <iron> <ember> <blood> <doom>
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>/help shows what this place can do.</iron>"
+  hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

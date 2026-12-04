@@ -25,6 +25,8 @@ final class PolishExpansion extends PlaceholderExpansion {
         if (p == null) return "";
         Stats.Snap s = plugin.stats().get(p.getUniqueId());
         return switch (params) {
+            case "afk" -> p instanceof org.bukkit.entity.Player pl && plugin.afk() != null && plugin.afk().isAfk(pl)
+                    ? "  &#9aa3a8&ozzz" : "";
             case "deaths" -> Long.toString(s.deaths());
             case "playtime" -> Fmt.playtime(s.playTicks());
             case "flair" -> {

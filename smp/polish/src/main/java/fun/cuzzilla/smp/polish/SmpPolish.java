@@ -23,6 +23,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final Messenger messenger = new Messenger(this);
     private final Hints hints = new Hints(this);
     private TestHooks testHooks = new TestHooks(this, false);
+    private Afk afk;
 
     @Override
     public void onEnable() {
@@ -38,6 +39,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(milestones, this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Crops(this), this);
+        afk = new Afk(this);
+        getServer().getPluginManager().registerEvents(afk, this);
         PolishCommands commands = new PolishCommands(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
@@ -112,4 +115,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Messenger messenger() { return messenger; }
     Hints hints() { return hints; }
     TestHooks testHooks() { return testHooks; }
+    Afk afk() { return afk; }
 }

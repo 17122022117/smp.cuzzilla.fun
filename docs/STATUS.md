@@ -24,7 +24,9 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
       SMPMSG log), driver (aim from the eyes, mine, sneak, use, exact GUI slot clicks), JaCoCo ≥90% gate on core/.
 - [ ] 2. Features, tests first, each with its hint (each: unit + e2e + exploit cases + mutation check):
   - [x] crops (`Crops.java`, `core/CropRules`; `qol/test_crops.py` 12/12; mutation-checked)
-  - [ ] AFK/sleep → veinminer → sorting → graves → warps → map
+  - [x] AFK + sleep (`Afk.java`, `core/AfkTracker`, `core/SleepMath`; `qol/test_afk_sleep.py` 10/10 incl. real beds:
+        with 1 of 3 AFK at 100%, 1 awake sleeper doesn't skip, 2 do; mutation-checked)
+  - [ ] veinminer → sorting → graves → warps → map
 - [ ] 3. Welcome line + /help preamble; docs; leak scan; push; owner restarts the homelab
 
 **Next, in order**

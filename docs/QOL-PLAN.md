@@ -38,8 +38,10 @@ The owner wants quality-of-life for the 30-day season. Decisions from the brains
    brand voice.
 5. **AFK**: no movement, chat or interaction for 5 min → AFK. Shows a `zzz` tag in the tab list (new placeholder
    `%smppolish_afk%`, used in the TAB config) and `player.setSleepingIgnored(true)`, so AFK players don't count for sleep.
-6. **Sleep**: gamerule `players_sleeping_percentage 30` (26.x name), set by `ops.sh phase season`. AFK players are
-   ignored (point 5).
+6. **Sleep**: 30% of the non-AFK players. DONE differently than first planned: vanilla's `setSleepingIgnored` only fakes
+   AFK players as sleepers (they still count in "needed"), so smp-polish sets each QoL world's
+   `players_sleeping_percentage` every second to the value that makes vanilla need exactly ceil(30% of non-AFK), min 1
+   (`core/SleepMath`). No ops.sh step needed.
 7. **Crops**: right-click a fully grown crop (wheat, carrots, potatoes, beetroot, nether wart, cocoa) → drops +
    automatic replant (one seed is used up). **Trample protection**: farmland can't be turned into dirt by players or
    mobs jumping on it (cancel the PHYSICAL interaction / EntityInteractEvent on FARMLAND).
@@ -160,6 +162,7 @@ Harness upgrades in `client/test/stack.py` + a new `qol_fixtures.py`:
 ### Mutation checks (proof the tests can fail)
 Every feature's e2e tests are rerun once with the feature switched off through the test-only private config
 (`QOL_MUTATE="crops.enabled=false" .venv/bin/python -m pytest -q qol/test_crops.py`); the tests guarding it must fail.
+AFK off → 9/10 fail (the pass is the sleep hint); sleep off → all 3 sleep tests fail.
 Crops (2026-12-04): harvest off → 9/12 fail (the 3 passing are trample + "must not harvest"); trample off → both
 trample tests fail.
 
