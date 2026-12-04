@@ -122,3 +122,10 @@
   without getting an SMP experience early. Separate world from the season's `world`. `./ops.sh phase test|season`.
 - smp-polish announces nothing before the season start (no milestones, firsts or daily title in the test world).
 - The teaser advertises it ("SIGNAL TEST") without mentioning dates or what the countdown means.
+- Test plot lockdown (owner, 2026-12-04): redstone allowed but throttled; no mobs at all; explosives/crystals/anchors,
+  command/structure blocks, xp bottles, thrown eggs banned; per-chunk entity caps; creative-menu items rebuilt with
+  vanilla cosmetic data only. Implemented as `TestGuard` in smp-polish, active ONLY in the worlds under
+  `test-guard.worlds` (testworld), plus `smp/config/testworld/paper-world.yml` (Alternate Current, armor stands don't
+  tick, lower collision/fluid limits). The season world gets neither. Verified on a local Paper 26.3: mobs/TNT/crystals
+  /displays blocked, armor stands/minecarts/boats capped at 8 and items at 64 per chunk, a 128-piston observer-clock
+  machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.

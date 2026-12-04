@@ -32,6 +32,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         PolishCommands commands = new PolishCommands(this);
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
+        TestGuard.start(this);
         Bukkit.getOnlinePlayers().forEach(stats::refresh);
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) milestones.update(p);

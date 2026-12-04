@@ -11,6 +11,67 @@ server-links:
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
+# Pre-season creative test plot lockdown (TestGuard). Only acts in these worlds; the season world is untouched.
+test-guard:
+  enabled: true
+  worlds: [testworld]
+  # Mobs are blocked outright (every living entity except players and armor stands), so spawn eggs etc. are listed
+  # here only so they vanish from the creative menu instead of failing silently. "*" = wildcard on one side.
+  banned-items:
+    - "*_spawn_egg"
+    - spawner
+    - trial_spawner
+    - tnt
+    - tnt_minecart
+    - end_crystal
+    - respawn_anchor
+    - fire_charge
+    - wither_skeleton_skull
+    - experience_bottle
+    - egg
+    - blue_egg
+    - brown_egg
+    - turtle_egg
+    - sniffer_egg
+    - frogspawn
+    - cod_bucket
+    - salmon_bucket
+    - pufferfish_bucket
+    - tropical_fish_bucket
+    - axolotl_bucket
+    - tadpole_bucket
+    - "command_block*"
+    - chain_command_block
+    - repeating_command_block
+    - structure_block
+    - structure_void
+    - jigsaw
+    - test_block
+    - test_instance_block
+  # Max entities of each group per chunk (0 = none at all). Groups: TestGuard.group().
+  entity-caps:
+    armor_stand: 8
+    minecart: 8
+    boat: 8
+    item_frame: 32
+    painting: 16
+    falling_block: 32
+    item: 64
+    projectile: 32
+    experience_orb: 16
+    tnt: 0
+    end_crystal: 0
+    display: 0
+  # Per-chunk redstone throttle. Points: 1 per redstone change, 4 + blocks moved per piston move, 3 per dispense.
+  # A piston door is ~50 points, a small clock ~100/s; lag machines run in the thousands.
+  redstone:
+    score-per-second: 600   # over this ...
+    sustain-seconds: 3      # ... this many seconds in a row = paused
+    burst: 3000             # or over this in a single second
+    pause-seconds: 30       # first pause; each further pause doubles ...
+    max-pause-seconds: 600  # ... up to this
+    forgive-seconds: 600    # quiet this long after a pause = back to the first pause length
+
 season:
   start: ""            # e.g. 2027-01-01T00:00:00+04:00 (private). Empty = PRE-SEASON.
   length-days: 14

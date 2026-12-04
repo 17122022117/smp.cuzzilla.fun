@@ -1,0 +1,32 @@
+# Paper per-world overrides for the pre-season creative test plot ONLY (world folder "testworld").
+# The season world ("world") never reads this file. Lag-proofing that stays out of the way of normal building;
+# the rest (item/entity bans, entity caps, redstone throttle) is the test guard in smp-polish (docs/DECISIONS.md).
+# Same sync caveat as config/paper-global.yml: once Paper has rewritten data/smp/testworld/paper-world.yml,
+# edit that copy (or delete it and restart to re-sync from here).
+misc:
+  # Rewritten redstone wire: same results for normal builds, a fraction of the block updates.
+  redstone-implementation: ALTERNATE_CURRENT
+chunks:
+  # Projectiles/orbs saved per chunk (dispenser spam doesn't pile up across restarts).
+  entity-per-chunk-save-limit:
+    arrow: 16
+    ender_pearl: 8
+    experience_orb: 16
+    fireball: 8
+    small_fireball: 8
+    snowball: 16
+collisions:
+  max-entity-collisions: 2
+entities:
+  armor-stands:
+    # Decorative only here (no mobs, no gravity games): skip ticking them entirely.
+    tick: false
+    do-collision-entity-lookups: false
+  spawning:
+    creative-arrow-despawn-rate: 20
+environment:
+  max-fluid-ticks: 8192
+  max-block-ticks: 16384
+  optimize-explosions: true
+tick-rates:
+  grass-spread: 4

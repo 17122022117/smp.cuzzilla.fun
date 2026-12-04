@@ -53,4 +53,17 @@ class ConfigTest {
         assertEquals(1, links.size());
         assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(0).get("url"));
     }
+
+    @Test void testGuardBannedItemsAreRealItems() throws Exception {
+        var g = config().getConfigurationSection("test-guard");
+        assertNotNull(g);
+        assertTrue(g.getStringList("worlds").contains("testworld"));
+        assertFalse(g.getStringList("worlds").contains("world"), "the season world must never be guarded");
+        for (String p : g.getStringList("banned-items")) {
+            if (p.contains("*")) continue;
+            assertNotNull(org.bukkit.Material.getMaterial(p.toUpperCase(java.util.Locale.ROOT)), "unknown item " + p);
+        }
+        for (String k : java.util.List.of("score-per-second", "burst", "sustain-seconds", "pause-seconds", "max-pause-seconds", "forgive-seconds"))
+            assertTrue(g.getInt("redstone." + k) > 0, k);
+    }
 }

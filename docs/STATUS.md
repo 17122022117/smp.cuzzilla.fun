@@ -1,6 +1,11 @@
 # Status
 
 ## NEXT SESSION: start here
+Session 4b (2026-12-04): **test plot lockdown** (owner felt the creative plot was easy to lag out). `TestGuard` in
+smp-polish (testworld only): no mobs, banned lag/grief items, per-chunk entity caps, creative items sanitised, per-chunk
+redstone throttle (pause 30s, doubling to 10 min). Plus `smp/config/testworld/paper-world.yml`. Tunables: smp-polish
+config.yml `test-guard:`. Unit tests 21 (GuardTest 7). Details + verification: DECISIONS.md § Pre-season test phase.
+
 Session 4 (2026-12-04): the Discord credentials changed. New `./ops.sh discord` (homelab) re-asks every Discord value
 (secrets hidden), checks them with the Discord API (token, token↔client ID, client secret, redirect registered, bot in the
 server, role) and recreates the gateway. `secrets` is an alias. Owner ran it; real Discord OAuth login WORKS.
