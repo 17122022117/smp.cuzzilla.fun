@@ -1,6 +1,6 @@
 """The harness tests itself first: every tool the QoL feature tests rely on must demonstrably work.
 
-If one of these fails, a feature test that "passes" proves nothing, so this file runs first (alphabetical: test_a…).
+If one of these fails, a feature test that "passes" proves nothing, so this file runs first (test_aa_ sorts first).
 """
 import pytest
 

@@ -13,4 +13,5 @@ dependencies:
 permissions:
   smppolish.flair: { default: true, description: "/flair" }
   smppolish.stats: { default: true, description: "/stats" }
+  smppolish.warp: { default: true, description: "/warp (secret warps)" }
   smppolish.admin: { default: op, description: "/smppolish (console only in practice: nobody is op)" }

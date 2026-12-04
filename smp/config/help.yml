@@ -5,10 +5,12 @@ index-topics:
   Default:
     shortText: smp.cuzzilla.fun
     permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
-    preamble: "smp.cuzzilla.fun: vanilla survival. Commands you have:"
+    # Bukkit shows this above the command list: the non-command features are advertised here (owner rule).
+    preamble: "smp.cuzzilla.fun: vanilla survival, plus: graves keep your things (10 min yours, 30 min total) · sneak while mining takes the whole vein or tree · right-click grown crops to replant · right-click an empty slot sorts · 30% of the awake can skip the night · map: pause menu → Server Links. Commands you have:"
     commands:
       - /flair
       - /stats
+      - /warp
       - /msg
       - /me
       - /teammsg

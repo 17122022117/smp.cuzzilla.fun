@@ -24,10 +24,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final Hints hints = new Hints(this);
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
+    private Graves graves;
+    private Warps warps;
 
     @Override
     public void onEnable() {
         testHooks = new TestHooks(this, TestHooks.fromEnv());
+        if (testHooks.active()) getServer().getPluginManager().registerEvents(testHooks, this);
         reload();
         getDataFolder().mkdirs(); // holds data.yml only (config is read from the jar)
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
@@ -41,6 +44,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Crops(this), this);
         getServer().getPluginManager().registerEvents(new Veinminer(this), this);
         getServer().getPluginManager().registerEvents(new Sorting(this), this);
+        graves = new Graves(this);
+        getServer().getPluginManager().registerEvents(graves, this);
+        warps = new Warps(this);
+        getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
         getServer().getPluginManager().registerEvents(afk, this);
         PolishCommands commands = new PolishCommands(this);
@@ -60,7 +67,17 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (graves != null) graves.shutdown();
         if (store != null) store.save();
+    }
+
+    /** Season welcome: the first time a player is in a QoL world, one chat line naming what exists (owner rule). */
+    @EventHandler
+    void onJoinWelcome(org.bukkit.event.player.PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (p.isOnline() && settings().qol(p.getWorld())) hints.offerChat(p, "welcome", "welcome");
+        }, 40);
     }
 
     /** Pause menu → "Server Links…" (vanilla dialog). https only; anything else in the config is refused loudly. */
@@ -118,4 +135,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Hints hints() { return hints; }
     TestHooks testHooks() { return testHooks; }
     Afk afk() { return afk; }
+    Warps warps() { return warps; }
 }

@@ -30,7 +30,14 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
         hand-mining cost/yield; mutation-checked). Full QoL suite so far: 47/47 in one run.
   - [x] sorting (`Sorting.java`, `core/Sorter` property-tested; gesture = right-click an empty slot with an empty
         cursor, verified in the real client; `qol/test_sorting.py` 12/12 incl. 2nd viewer + hopper ledger; mutation-checked)
-  - [ ] graves → warps → map
+  - [x] graves + death coordinates (`Graves.java`, `core/GraveRules`; `qol/test_graves.py` 12/12: two looters, put-in
+        attempts, TNT/creeper/piston/fluids, unloaded-chunk expiry, void + lava deaths, keep_inventory/totem, restart;
+        mutation-checked incl. `graves.indestructible`)
+  - [x] secret warps (`Warps.java`, `core/WarpCodes`, `core/Throttle`; `qol/test_warps.py` 9/9: leaks (other chat,
+        tab-complete, Discord, /help), guess limit, unsafe landings, relog cooldown, riding/pearl/nether, max 3, and the
+        full player command tree = vanilla + /flair /stats /warp with prod's LuckPerms negations; mutation-checked)
+  - [x] welcome line (once, chat), /help preamble, map link in the pause menu (owner OK'd keeping both links)
+  - [ ] map (squaremap, nginx /map/, compose port): written, not yet tested
 - [ ] 3. Welcome line + /help preamble; docs; leak scan; push; owner restarts the homelab
 
 **Next, in order**

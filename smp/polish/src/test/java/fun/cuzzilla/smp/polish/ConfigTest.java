@@ -48,10 +48,11 @@ class ConfigTest {
         for (String id : c.getConfigurationSection("firsts").getKeys(false)) assertTrue(c.isList("lines.first-" + id), "first-" + id);
         assertTrue(c.isList("lines.first-death"));
         assertEquals(Set.of("tab", "placeholderapi", "luckperms", "icanhasbukkit"), Set.copyOf(c.getStringList("hide-commands")));
-        // the client's only external link (docs/BRANDING.md): exactly the public repo
+        // the client's only links (docs/BRANDING.md): our own map, then the public repo
         var links = c.getMapList("server-links");
-        assertEquals(1, links.size());
-        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(0).get("url"));
+        assertEquals(2, links.size());
+        assertEquals("https://play.smp.cuzzilla.fun:8443/map/", links.get(0).get("url"));
+        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(1).get("url"));
     }
 
     @Test void testGuardBannedItemsAreRealItems() throws Exception {

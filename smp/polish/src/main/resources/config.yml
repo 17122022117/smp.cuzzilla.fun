@@ -8,8 +8,10 @@
 hide-commands: [tab, placeholderapi, luckperms, icanhasbukkit]
 
 # Links in the pause menu ("Server Links…", vanilla). The client opens them only after its own confirm screen.
-# This is the one external link the smp.cuzzilla.fun client offers (docs/BRANDING.md). https only.
+# The only links the smp.cuzzilla.fun client offers (docs/BRANDING.md): our map and the public repo. https only.
 server-links:
+  - label: "smp.cuzzilla.fun map"
+    url: "https://play.smp.cuzzilla.fun:8443/map/"
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
@@ -158,6 +160,26 @@ veinminer:
 sorting:
   enabled: true
 
+# Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
+# 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
+# drop. keep_inventory on = no graves.
+graves:
+  enabled: true
+  owner-only-minutes: 10
+  lifetime-minutes: 30
+  indestructible: true   # keep on; exists so the tests can prove they'd notice a breakable grave
+
+# Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
+# /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
+warps:
+  enabled: true
+  max-per-player: 3
+  cooldown-seconds: 300
+  wrong-codes:
+    max: 5
+    window-minutes: 10
+  hint-distance: 256        # first time this far from spawn: the /warp hint
+
 # AFK: no real input (looking around, chat, clicks, sneaking...) for this long. Passive movement doesn't count.
 # AFK players get a quiet "zzz" in the tab list and don't count for sleeping.
 afk:
@@ -174,10 +196,34 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>/help shows what this place can do.</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · the map is in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
+  death-grave: "<glow>▚</glow> <text>you died at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron> <text>· your things wait in a grave there</text>"
+  death-nograve: "<glow>▚</glow> <text>you died at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron>"
+  hint-graves: "<glow>▚</glow> <text>graves: only you can open yours for <protect> min, anyone until <life> min, then it breaks open</text>"
+  grave-locked: "<blood>▚</blood> <text><owner>'s grave</text> <iron>· protected for <time> more</iron>"
+  grave-break: "<iron>▚ graves can't be broken · right-click to open</iron>"
+  grave-title: "<doom>✝</doom> <text><owner></text>"
+  grave-opened: "<ember>▚</ember> <text><who> opened your grave</text>"
+  grave-expired: "<ember>▚</ember> <text>your grave at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron> <text>broke open</text>"
+  warp-usage: "<glow>▚</glow> <text>/warp set [label]</text> <iron>gives this spot a secret code ·</iron> <text>/warp code</text> <iron>goes there ·</iron> <text>/warp list</text>"
+  warp-off: "<iron>▚ warps don't work here</iron>"
+  warp-set: "<glow>▚</glow> <text>signal marked:</text> <ember><code></ember> <iron><label>· only you can see it, share it with people you trust</iron>"
+  warp-set-unsafe: "<blood>▚</blood> <text>stand somewhere safe to mark it</text>"
+  warp-full: "<blood>▚</blood> <text>you already hold <max> codes</text> <iron>· /warp delete one first</iron>"
+  warp-list-head: "<glow>▚</glow> <text>your codes (<n>/<max>):</text>"
+  warp-list-line: "<ember><code></ember> <text><label></text><iron><x> <y> <z> (<world>)</iron>"
+  warp-list-empty: "<glow>▚</glow> <text>no codes yet</text> <iron>· /warp set marks the spot you stand on</iron>"
+  warp-deleted: "<glow>▚</glow> <text>code</text> <ember><code></ember> <text>is gone</text>"
+  warp-not-yours: "<blood>▚</blood> <text>that's not one of your codes</text>"
+  warp-unknown: "<blood>▚</blood> <text>no signal at that code</text>"
+  warp-too-many: "<blood>▚</blood> <text>too many wrong codes</text> <iron>· try again in <time></iron>"
+  warp-cooldown: "<iron>▚ the signal is recharging · <time> left</iron>"
+  warp-blocked: "<blood>▚</blood> <text>that landing spot is blocked or unsafe</text> <iron>· its owner should mark it again</iron>"
+  warp-done: "<glow>▚</glow> <text>signal locked</text> <iron>· <code></iron>"
+  hint-warps: "<glow>▚</glow> <text>far from home? /warp set gives this spot a secret code you can share</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

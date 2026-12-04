@@ -57,10 +57,13 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test world &lt;id&gt; &lt;world&gt;                          time of day, full time, players
  * smppolish test food  &lt;id&gt; &lt;player&gt; &lt;0-20&gt;                  set food, full health, saturation + exhaustion 0
  * smppolish test count &lt;id&gt; &lt;world&gt; x1 y1 z1 x2 y2 z2 &lt;match&gt; count blocks: key, *suffix, prefix*, *
+ * smppolish test reset &lt;id&gt; &lt;name&gt;                           a feature forgets its state (test isolation)
+ * smppolish test tree  &lt;id&gt; &lt;player&gt;                         the command names the server sends that player
+ * smppolish test suggest &lt;id&gt; &lt;player&gt; &lt;text&gt;                tab completions for text ("|" = trailing space)
  * smppolish test msg   &lt;id&gt; &lt;player&gt; &lt;key&gt;                   send a message key (brand checker smoke test)
  * </pre>
  */
-final class TestHooks {
+final class TestHooks implements org.bukkit.event.Listener {
     static final String ENV = "SMP_POLISH_TEST";
     private static final int MAX_LEDGER_VOLUME = 256 * 256 * 256;
 
@@ -68,7 +71,18 @@ final class TestHooks {
     private final boolean active;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private final Map<String, Function<String, Object>> states = new ConcurrentHashMap<>();
-    private final List<Supplier<List<ItemStack>>> ledgerExtras = new ArrayList<>();
+    /** An item a feature holds outside the world, with where it belongs (the ledger counts it if that's in the box). */
+    record Held(String world, int x, int y, int z, ItemStack item) {}
+
+    private final List<Supplier<List<Held>>> ledgerExtras = new ArrayList<>();
+    private final Map<String, Runnable> resets = new ConcurrentHashMap<>();
+    private final Map<String, java.util.Set<String>> lastTree = new ConcurrentHashMap<>();
+
+    /** Records the command names sent to each player (what '/' + Tab can show), for the `tree` hook. */
+    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    void onCommandsSent(org.bukkit.event.player.PlayerCommandSendEvent e) {
+        if (active) lastTree.put(e.getPlayer().getName(), new java.util.TreeSet<>(e.getCommands()));
+    }
 
     TestHooks(SmpPolish plugin, boolean active) {
         this.plugin = plugin;
@@ -93,8 +107,13 @@ final class TestHooks {
         states.put(name, provider);
     }
 
+    /** A feature's "forget everything" for test isolation: {@code smppolish test reset <id> <name>}. */
+    void reset(String name, Runnable r) {
+        resets.put(name, r);
+    }
+
     /** Items a feature holds outside the world (e.g. graves), counted by the ledger. */
-    void ledgerExtra(Supplier<List<ItemStack>> items) {
+    void ledgerExtra(Supplier<List<Held>> items) {
         ledgerExtras.add(items);
     }
 
@@ -177,6 +196,7 @@ final class TestHooks {
                             out.put("level", p.getLevel()); out.put("exp", p.getExp()); out.put("totalExp", p.getTotalExperience());
                             out.put("sneaking", p.isSneaking()); out.put("gamemode", p.getGameMode().name());
                             out.put("dead", p.isDead()); out.put("sleepingIgnored", p.isSleepingIgnored());
+                            out.put("vehicle", p.isInsideVehicle() ? p.getVehicle().getType().getKey().getKey() : null);
                             out.put("open", p.getOpenInventory().getTopInventory().getType().name());
                             out.put("openTitle", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                                     .serialize(p.getOpenInventory().title()));
@@ -220,6 +240,37 @@ final class TestHooks {
                             }
                             return answer(c, Map.of("counts", counts, "total", counts.values().stream().mapToInt(Integer::intValue).sum()));
                         }), null), null)))))
+                .then(Commands.literal("reset").then(id().then(Commands.argument("name", StringArgumentType.word())
+                        .executes(c -> {
+                            Runnable r = resets.get(StringArgumentType.getString(c, "name"));
+                            if (r == null) return answer(c, Map.of("error", "no reset " + StringArgumentType.getString(c, "name")));
+                            r.run();
+                            return answer(c, Map.of("reset", true));
+                        }))))
+                .then(Commands.literal("tree").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .executes(c -> {
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            lastTree.remove(p.getName());
+                            p.updateCommands(); // fires PlayerCommandSendEvent (on a later tick) with what the client gets
+                            String id = StringArgumentType.getString(c, "id");
+                            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                                var t = lastTree.get(p.getName());
+                                plugin.getLogger().info("SMPTEST " + id + " " + gson.toJson(
+                                        t == null ? Map.of("error", "no command tree captured") : Map.of("commands", t)));
+                            }, 10);
+                            return SINGLE_SUCCESS;
+                        }))))
+                .then(Commands.literal("suggest").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .then(Commands.argument("text", StringArgumentType.greedyString()).executes(c -> {
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            // "|" stands for a trailing space (console input is trimmed)
+                            String text = StringArgumentType.getString(c, "text").replace("|", " ");
+                            var src = p.getServer().getCommandMap();
+                            List<String> sugg = src.tabComplete(p, text);
+                            return answer(c, Map.of("suggestions", sugg == null ? List.of() : sugg));
+                        })))))
                 .then(Commands.literal("msg").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .then(Commands.argument("key", StringArgumentType.word()).executes(c -> {
                             Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
@@ -291,7 +342,10 @@ final class TestHooks {
             if (box.contains(e.getLocation().toVector())) count(ground, e.getItemStack());
         sources.put("ground", ground);
         Map<String, Long> extras = new TreeMap<>();
-        for (Supplier<List<ItemStack>> s : ledgerExtras) for (ItemStack it : s.get()) count(extras, it);
+        for (Supplier<List<Held>> s : ledgerExtras)
+            for (Held h : s.get())
+                if (h.world().equals(w.getName()) && h.x() >= x1 && h.x() <= x2 && h.y() >= y1 && h.y() <= y2 && h.z() >= z1 && h.z() <= z2)
+                    count(extras, h.item());
         sources.put("extras", extras);
 
         Map<String, Long> total = new TreeMap<>();

@@ -33,6 +33,21 @@ GROUND = -60
 # Brand palette (docs/BRANDING.md, smp-polish Brand.java) + the Discord blurple used by the bridge line.
 PALETTE = {"#8fd19e", "#4f7a52", "#9aa3a8", "#e9ecef", "#c8a24a", "#c0504d"}
 
+# Production hides Bukkit commands with LuckPerms (`ops.sh perms`); the QoL stack mirrors that for the command-tree
+# test. Same version as production, sha256-pinned. Removed again on stop (the other suites share the plugins dir).
+QOL_JARS = {
+    "LuckPerms.jar": ("https://cdn.modrinth.com/data/Vebnzrzj/versions/b0mk8uS6/LuckPerms-Bukkit-5.5.71.jar",
+                      "49cecb66fa1fd22a133039a490e9c1e5095a238e7cd66eb9d2a16fe6c897550d"),
+}
+
+
+def ops_perm_nodes() -> list[str]:
+    """The node list `./ops.sh perms` negates for the default group (read from ops.sh, so they never drift)."""
+    src = (SMP / "ops.sh").read_text()
+    block = re.search(r"cmd_perms\(\) \{\n  local nodes=\((.*?)\)", src, re.S).group(1)
+    return block.split()
+
+
 QOL_PRIVATE_EXTRA = """\
 qol:
   worlds: [{world}, {world}_nether, {world}_the_end]
@@ -51,6 +66,12 @@ class QolStack(stack_mod.Stack):
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
         self.members.write_text("\n".join(uid for uid, _ in PLAYERS) + "\n")
+        stack_mod.JARS.update(QOL_JARS)
+        stack_mod.fetch_jars()
+        plugins = paper / "plugins"
+        shutil.rmtree(plugins / "LuckPerms", ignore_errors=True)
+        for jar in QOL_JARS:
+            shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
         # merged as YAML (appending a second top-level key would silently replace the first one)
         cfg = yaml.safe_load(self.private.read_text()) or {}
         cfg.update(yaml.safe_load(QOL_PRIVATE_EXTRA.format(world=WORLD)))
@@ -90,7 +111,17 @@ class QolStack(stack_mod.Stack):
                     "gamerule advance_weather false", "time set 1000", "weather clear", "kill @e[type=!player]"):
             con.run(cmd)
         con.test("echo")  # proves the hooks are on before any test starts
+        for node in ops_perm_nodes():               # exactly what ./ops.sh perms does in production
+            con.run(f"lp group default permission set {node} false")
+        con.run("lp group default permission set bukkit.command.help true", expect=r"bukkit.command.help")
         self.console = con
+
+    def stop(self):
+        super().stop()
+        plugins = stack_mod.STACK / "paper" / "plugins"
+        for jar in QOL_JARS:
+            (plugins / jar).unlink(missing_ok=True)
+        shutil.rmtree(plugins / "LuckPerms", ignore_errors=True)
 
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
@@ -366,6 +397,13 @@ class Driver:
         self.page.mouse.up(button="right")
         self.page.wait_for_timeout(400)
 
+    def walk(self, key="w", ms=600):
+        self.grab()
+        self.page.keyboard.down(key)
+        self.page.wait_for_timeout(ms)
+        self.page.keyboard.up(key)
+        self.page.wait_for_timeout(200)
+
     def jump(self, times=1):
         for _ in range(times):
             self.page.keyboard.press("Space")
@@ -428,7 +466,9 @@ class Driver:
         """A click in a GUI screen (the game has released the mouse there, so moving it is safe)."""
         self._pos = xy
         if shift:
+            # the client samples key state per frame (software rendering = slow frames): hold Shift across frames
             self.page.keyboard.down("Shift")
+            self.page.wait_for_timeout(300)
         self.page.mouse.move(*xy)
         self.page.wait_for_timeout(80)
         if double:
@@ -436,6 +476,7 @@ class Driver:
         else:
             self.page.mouse.click(*xy, button=button)
         if shift:
+            self.page.wait_for_timeout(300)
             self.page.keyboard.up("Shift")
         self.page.wait_for_timeout(350)
 
@@ -464,16 +505,45 @@ class QolEnv:
             return self._drivers[name]
         from conftest import Game
         uid = next(u for u, n in PLAYERS if n == name)
-        ctx = self.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
-        ctx.add_cookies([self.stack.cookie(uid)])
-        self._contexts.append(ctx)
-        g = Game(ctx.new_page(), self.stack.base)
-        g.open()
-        g.wait_until(lambda: g.in_world, f"{name} being in the world")
+        # software-rendered clients sometimes stall while booting next to two others: one retry in a fresh context
+        for attempt in (1, 2):
+            ctx = self.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+            ctx.add_cookies([self.stack.cookie(uid)])
+            g = Game(ctx.new_page(), self.stack.base)
+            g.open()
+            try:
+                g.wait_until(lambda: g.in_world, f"{name} being in the world")
+                self._contexts.append(ctx)
+                break
+            except AssertionError:
+                ctx.close()
+                if attempt == 2:
+                    raise
         g.page.wait_for_timeout(2500)
         d = Driver(g, name, self.con)
         self._drivers[name] = d
         return d
+
+    def restart_server(self, timeout=180):
+        """Stop and start Paper with the same world (persistence tests). Browser players fall back to the limbo and
+        smp-return brings them back, like in production. Waits until every booted player is back."""
+        self.stack.procs["paper"].stop("stop", timeout=90)
+        self.stack.start_paper()
+        self.con = Console(self.stack.procs["paper"])
+        self.stack.console = self.con
+        self.scene.con = self.con
+        for d in self._drivers.values():
+            d.con = self.con
+        self.con.test("echo")
+        deadline = time.time() + timeout
+        while True:
+            m = self.con.run("list", expect=r"There are (\d+) of a max")
+            if int(m.group(1)) >= len(self._drivers):
+                break
+            if time.time() > deadline:
+                raise AssertionError("players didn't come back after the restart")
+            time.sleep(2)
+        time.sleep(2)
 
     def ledger(self, box: Box) -> Ledger:
         return Ledger(self.con, box)

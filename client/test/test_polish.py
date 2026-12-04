@@ -157,9 +157,11 @@ def test_tab_placeholders_resolve(stack):
             time.sleep(0.25)
 
 
-def test_github_repo_is_the_one_link_via_pause_server_links(player, stack):
-    """Pause → Server Links… → the repo → vanilla confirm → new tab (window.open stubbed: no network)."""
+def test_server_links_are_the_map_then_the_repo(player, stack):
+    """Pause → Server Links… → the first link (the map) → vanilla confirm → new tab (window.open stubbed: no network).
+    The two links (map, then GitHub repo) are the client's only links (docs/BRANDING.md)."""
     paper = stack.procs["paper"]
+    assert any("server link: smp.cuzzilla.fun map -> https://play.smp.cuzzilla.fun:8443/map/" in l for l in paper.lines)
     assert any("server link: smp.cuzzilla.fun on GitHub -> https://github.com/17122022117/smp.cuzzilla.fun" in l for l in paper.lines)
     g = player
     g.js("() => { window.__opened = []; window.open = (u, t, f) => { const w = { opener: 'game' };"
@@ -181,7 +183,7 @@ def test_github_repo_is_the_one_link_via_pause_server_links(player, stack):
     g.page.keyboard.press("Enter")        # "Open" has the initial focus (Tab would move to "Copy to Clipboard")
     g.wait_until(lambda: g.js("window.__opened.length") > 0, "window.open", 10000)
     opened = g.js("window.__opened")
-    assert [o[:2] for o in opened] == [["https://github.com/17122022117/smp.cuzzilla.fun", "_blank"]], opened
+    assert [o[:2] for o in opened] == [["https://play.smp.cuzzilla.fun:8443/map/", "_blank"]], opened
     # the new tab must not get a handle on the game tab: either opened with noopener, or opener nulled right after
     # (webcraft's SDL path does the latter; nginx's Referrer-Policy same-origin keeps the referrer in either case)
     assert "noopener" in (opened[0][2] or "") or g.js("window.__win.opener") is None, opened

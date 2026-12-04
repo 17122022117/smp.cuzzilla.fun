@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
 
-/** /flair, /stats (every player) and /smppolish (console/admin only, invisible to players). */
+/** /flair, /stats, /warp (every player; /warp lives in Warps) and /smppolish (console/admin only, invisible to players). */
 final class PolishCommands {
     private final SmpPolish plugin;
     private final Map<UUID, Long> lastFlair = new ConcurrentHashMap<>();
@@ -32,6 +32,7 @@ final class PolishCommands {
     void register(Commands r) {
         r.register(flair(), "Set your chat flair: /flair <text> or /flair clear");
         r.register(stats(), "Deaths and playtime: /stats [player]");
+        r.register(plugin.warps().node(), "Secret warps: /warp set [label] · /warp <code> · /warp list · /warp delete <code>");
         r.register(admin(), "smp.cuzzilla.fun polish admin (console)");
     }
 

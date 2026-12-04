@@ -165,6 +165,8 @@ Every feature's e2e tests are rerun once with the feature switched off through t
 AFK off → 9/10 fail (the pass is the sleep hint); sleep off → all 3 sleep tests fail.
 Veinminer off → 10/14 fail (passing: 3 wrong-tool + log-build, which assert "nothing extra"); trees off → tree test fails.
 Sorting off → 10/12 fail (passing: cursor-click and furnace, which assert "no sort").
+Graves off → 10/12 fail (passing: no-grave cases + brand); `graves.indestructible=false` → the survival test fails.
+Warps off → 8/9 fail (passing: the command tree, /warp stays registered).
 Crops (2026-12-04): harvest off → 9/12 fail (the 3 passing are trample + "must not harvest"); trample off → both
 trample tests fail.
 

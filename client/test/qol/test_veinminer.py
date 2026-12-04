@@ -227,6 +227,8 @@ def test_a_natural_tree_falls_and_its_leaves_stay(qol, miner):
     qol.scene.tp(miner.name, STAND[0] + 0.5, GROUND, STAND[2] + 0.5)   # load the chunk: features need it
     time.sleep(1)
     qol.con.run(f"place feature minecraft:oak {base[0]} {base[1]} {base[2]}", expect=r"(?i)placed|feature")
+    # short oaks grow leaves low enough to block the view of the trunk base: clear those (the canopy stays natural)
+    qol.con.run(f"fill {X - 3} {GROUND} {Z - 1} {X + 3} {GROUND + 1} {Z + 5} air replace oak_leaves")
     logs = qol.con.count(TREE_BOX, "oak_log")
     leaves = qol.con.count(TREE_BOX, "oak_leaves")
     assert logs >= 4 and leaves > 10, (logs, leaves)

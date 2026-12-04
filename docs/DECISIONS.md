@@ -182,3 +182,15 @@
   clients). Sorts real block containers (chest, double chest, barrel, shulker box) and your own ender chest, or the 27
   main slots of your inventory (hotbar/armour/offhand untouched). Items merge only when ItemStack#isSimilar. Plugin GUIs
   (graves) are never sortable. 250 ms rate limit.
+- Graves implementation: items live in plugins/SmpPolish/graves.yml (base64 item bytes, written atomically before the
+  drops are cleared), the grave block is the owner's head (no container: hoppers can't drain it). One shared GUI per
+  grave; only taking out is allowed. XP = what vanilla would drop, given to whoever opens it first. Placement: death
+  spot, else up to 6 up, else rings around; void deaths use the last safe ground spot; liquid only if nothing dry is
+  near. >54 stacks or no spot → vanilla drops (never lose items). Expiry loads the chunk and drops exactly once.
+  Death coordinates are sent on respawn (chat), with a one-time hint explaining the rules.
+- Warps implementation: codes are 6 chars from a 31-char alphabet without look-alikes (887M), shown "abc-def"; only the
+  owner sees their codes (delete suggests own codes; /warp <code> never suggests). Cooldown 5 min persisted in
+  warps.yml (relog/restart proof); 5 wrong codes per 10 min; unsafe landings refused without using the cooldown;
+  warping dismounts and discards in-flight ender pearls. Hint the first time a player is 256+ blocks from spawn.
+- Discovery: one-time welcome chat line on the first join in a season world; /help preamble names every feature;
+  pause → Server Links has the map (owner, 2026-12-05: keep both links; feature docs in the public repo are fine).

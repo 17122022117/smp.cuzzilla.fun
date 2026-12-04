@@ -12,7 +12,7 @@ This file is public: no player names, inside jokes or dates here (those live in 
 | Teaser site | `teaser/` → https://smp.cuzzilla.fun (Cloudflare Worker) | live |
 | GitHub repo | README.md | live (deliberately low-key) |
 | Login / auth | gateway login + error pages (`brand/gate.css`, strict CSP, self-hosted fonts) | built |
-| Client | page title, favicon, loading splash (`client/smp-brand.css`), SmpScreen wordmark; GitHub link via pause → Server Links… | built |
+| Client | page title, favicon, loading splash (`client/smp-brand.css`), SmpScreen wordmark; map + GitHub links via pause → Server Links… | built |
 | Server | TAB tab list, chat + flair, /stats, milestone lines (smp-polish); MOTD | built (limbo text open) |
 
 ## Visual language (from the teaser)
@@ -24,7 +24,8 @@ This file is public: no player names, inside jokes or dates here (those live in 
 
 ## Rules
 - Reuse the same tokens on every surface (teaser, login page, client splash) so it reads as one product.
-- The client UI's only external link is the GitHub repo: a vanilla server link sent by smp-polish (pause → Server Links…),
+- The client UI's only links are our web map (/map/, behind the same Discord login) and the GitHub repo: vanilla server
+  links sent by smp-polish (pause → Server Links…),
   opened through vanilla's confirm screen with `noopener,noreferrer`. Covered by client/test/test_polish.py. (Links players paste
   in chat still work through the same confirm screen, as the lockdown plan allows.)
 - Shared assets live in `brand/` (fonts, favicon, gateway CSS); the teaser keeps its own copies.

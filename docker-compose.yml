@@ -47,6 +47,8 @@ services:
     stop_grace_period: 2m
     tty: true
     stdin_open: true
+    ports:
+      - "127.0.0.1:${MAP_PORT:-8124}:8080"   # squaremap web map; only nginx (/map/, Discord-gated) talks to it
     environment:
       EULA: "TRUE"
       TYPE: PAPER
@@ -77,6 +79,7 @@ services:
         chunky
         tab-was-taken:HlsRTW5F
         placeholderapi:pIvQcXW8
+        squaremap:YqUtyFYN
       RCON_PASSWORD: ${RCON_PASSWORD}
       # Paper configs in ./smp/config get ${CFG_*} placeholders replaced
       REPLACE_ENV_VARIABLES: "TRUE"

@@ -23,6 +23,14 @@ final class Hints {
         return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
     }
 
+    /** Same once-ever rule, but a chat line with its own message key (the season welcome). */
+    boolean offerChat(Player p, String id, String key, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... values) {
+        if (!plugin.settings().hintsEnabled() || plugin.settings().hintsOff().contains(id)) return false;
+        if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
+        plugin.store().save();
+        return plugin.messenger().send(p, key, Messenger.Channel.CHAT, values);
+    }
+
     boolean seen(Player p, String id) {
         var s = plugin.store().hints.get(p.getUniqueId());
         return s != null && s.contains(id);
