@@ -117,6 +117,12 @@
   `smp/private/polish.yml`. The config is always read from the jar, so new defaults ship with a new jar; the private file
   is the only override. The owner confirmed the season start (private file only).
 
+## Limbo auto-return (2026-12-04, owner)
+- Own Velocity plugin `smp-return` (no third-party jar, brand voice): players in the limbo go back to the smp by
+  themselves when it answers 2 pings in a row; "▚ SIGNAL LOST ▚" title on arrival in the limbo, "reconnecting..." action
+  bar while waiting, "▚ SIGNAL RESTORED ▚" on return. Verified in the e2e stack (test_server_flows: Paper stop → limbo →
+  Paper start → back on the smp without a page refresh, ~25 s incl. Paper boot).
+
 ## Discord bot (2026-12-04, owner)
 - Branding first: the bot is part of smp.cuzzilla.fun. `bot/` (discord.py) is the only live Discord connection; the
   gateway keeps using the same token for REST membership checks only.

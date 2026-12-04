@@ -92,7 +92,10 @@ ops.sh               backup / wipe / admin helpers
 - itzg syncs ./smp/config → /data (needs `COPY_CONFIG_DEST=/data`; the default /data/config silently nested our files so
   Paper never saw them, found 2026-12-04) only when the source is newer: after Paper rewrites its configs, edit data/smp/ directly.
 - The webcraft engine is ~250 MB raw (classes263.wasm 140 MB + server worker 109 MB); serve precompressed .gz/.br.
-- Limbo has no auto-return; players refresh the page. Possible improvement: a Velocity reconnect plugin.
+- Limbo auto-return: our Velocity plugin `velocity-return/` (smp-return) pings the smp every 3 s while anyone is in the
+  limbo; after 2 good pings it sends them back (staggered, 15 s retry). Titles "SIGNAL LOST" / "SIGNAL RESTORED".
+  Build: `./ops.sh build-return` (homelab) or `cd velocity-return && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`.
+  Velocity 4.3 API needs Java 25. No commands registered.
 
 ## Client build
 - Source checkout: `~/webcraft-build` (pinned commit, outside this repo). Log: `~/webcraft-build/build.log`.

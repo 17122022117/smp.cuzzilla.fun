@@ -203,6 +203,15 @@ cmd_build_polish() {
   echo "built smp/plugins/smp-polish.jar. Restart the smp to load it: docker compose restart smp"
 }
 
+# smp-return (Velocity plugin: players in the limbo go back to the smp by themselves once it's up again)
+cmd_build_return() {
+  docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/velocity-return:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
+    eclipse-temurin:25-jdk ./gradlew -q test jar
+  mkdir -p velocity-plugins
+  cp velocity-return/build/libs/smp-return.jar velocity-plugins/smp-return.jar
+  echo "built velocity-plugins/smp-return.jar. Restart the proxy to load it (kicks everyone): docker compose restart velocity"
+}
+
 cmd_pregen() {
   local radius="${1:-5000}"
   rcon "chunky world world" "chunky center 0 0" "chunky radius $radius" "chunky start"
@@ -242,6 +251,7 @@ usage() {
 ./ops.sh phase test|season        switch between the creative test world and the season world
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
+./ops.sh build-return             build the smp-return Velocity plugin into velocity-plugins/
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
@@ -256,6 +266,7 @@ EOF
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe) c="$1"; shift; "cmd_$c" "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
+  build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;
   phase) shift; cmd_phase "$@" ;;
   push-client) shift; cmd_push_client "$@" ;;

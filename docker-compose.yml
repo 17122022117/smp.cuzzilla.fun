@@ -36,6 +36,7 @@ services:
     volumes:
       - ${SMP_DATA_DIR:-./data}/velocity:/server
       - ./velocity:/config:ro           # velocity.toml synced into /server
+      - ./velocity-plugins:/plugins:ro  # smp-return.jar (./ops.sh build-return), copied into /server/plugins
     depends_on:
       - smp
       - limbo

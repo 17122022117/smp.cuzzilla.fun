@@ -97,8 +97,14 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
         # Velocity fails over to NanoLimbo: still "in a world" (the limbo), or on SmpScreen; never a vanilla menu
         assert_no_forbidden(player)
         assert player.in_world or "SmpScreen" in player.screens[mark:]
+        assert any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines), "failed over to limbo"
     finally:
+        since = len(stack.procs["velocity"].lines)
         stack.start_paper()
+    # smp-return pulls the player back by itself once the smp answers pings again (no page refresh)
+    stack.procs["velocity"].wait_for("smp-return: smptester is back on smp", timeout=60, since=since)
+    player.wait_until(lambda: player.in_world, "back in the world", 30000)
+    assert_no_forbidden(player)
 
 
 def test_uploaded_skin_is_loaded_by_the_client(player, stack):

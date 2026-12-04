@@ -69,6 +69,13 @@ def fetch_jars() -> None:
         f.write_bytes(data)
 
 
+def build_return() -> Path:
+    """Build the smp-return Velocity plugin (velocity-return/)."""
+    src = SMP / "velocity-return"
+    subprocess.run([str(src / "gradlew"), "-q", "jar"], cwd=src, check=True, env=dict(os.environ, JAVA_HOME=JAVA_HOME))
+    return src / "build" / "libs" / "smp-return.jar"
+
+
 def build_polish() -> Path:
     """Build smp-polish (Gradle is incremental, so this is ~1 s when nothing changed)."""
     subprocess.run([str(POLISH / "gradlew"), "-q", "jar"], cwd=POLISH, check=True, env=dict(os.environ, JAVA_HOME=JAVA_HOME))
@@ -145,6 +152,8 @@ class Stack:
         (STACK / "forwarding.secret").write_text(self.forwarding)
         v = STACK / "velocity"
         v.mkdir(parents=True, exist_ok=True)
+        (v / "plugins").mkdir(exist_ok=True)
+        shutil.copy(build_return(), v / "plugins" / "smp-return.jar")
         toml = (SMP / "velocity" / "velocity.toml").read_text()
         toml = (toml.replace('bind = "0.0.0.0:25565"', f'bind = "127.0.0.1:{p["velocity"]}"')
                 .replace('forwarding-secret-file = "/run/secrets/forwarding"', f'forwarding-secret-file = "{STACK / "forwarding.secret"}"')

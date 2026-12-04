@@ -1,6 +1,9 @@
 # Status
 
 ## NEXT SESSION: start here
+Session 4d (2026-12-04): **limbo auto-return** (`velocity-return/`, smp-return Velocity plugin; DECISIONS.md). Deploy:
+`./ops.sh build-return` + `docker compose up -d velocity` (recreate for the new /plugins mount; kicks everyone).
+
 Session 4c (2026-12-04): **Discord bot** (`bot/`, plan + decisions in DECISIONS.md § Discord bot): online status,
 cryptic transmission posts, #general ⇄ game chat bridge, 21:00 day recap. smp-polish: DiscordRelay + console
 `smppolish discord`. Tests: bot 12, smp-polish 24, e2e test_polish 8/8 (incl. bridge both ways). Owner steps for the
