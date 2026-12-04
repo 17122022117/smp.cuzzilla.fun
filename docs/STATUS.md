@@ -3,7 +3,11 @@
 ## NEXT SESSION: start here
 Session 4 (2026-12-04): the Discord credentials changed. New `./ops.sh discord` (homelab) re-asks every Discord value
 (secrets hidden), checks them with the Discord API (token, token↔client ID, client secret, redirect registered, bot in the
-server, role) and recreates the gateway. `secrets` is an alias. Next: owner runs it, then the first real login (list below).
+server, role) and recreates the gateway. `secrets` is an alias. Owner ran it; real Discord OAuth login WORKS.
+First-login fixes: (1) /var/www/mc/game was 700 → nginx 403; chmod 755 + push-client now rsyncs --chmod=D755,F644.
+(2) Paper never got ANY of our configs (itzg copies /config → /data/config by default, nesting ours one level too deep):
+no Velocity forwarding ("did not send a forwarding request"), no anti-xray, no spigot.yml. Fixed: COPY_CONFIG_DEST=/data,
+Paper-written copies moved to data/smp/config-bak-20261204/ (deletable), smp recreated; forwarding + anti-xray verified.
 
 Session 3 (2026-12-03) ended waiting on the Discord server's owner (a friend) to add the bot.
 
