@@ -200,3 +200,18 @@
   PlayerCommandSendEvent (hide-commands names); permissions still deny running them (ops.sh perms: squaremap.*).
 - Veinminer performance: breaking happens over several ticks with a 2 ms/tick budget (≥1 block per tick); one tick
   for 64 blocks measured ~100 ms even on the dev PC.
+
+## Season QoL batch 2 (2026-12-05, owner; plan: docs/QOL2-PLAN.md)
+- Grave cap: none before; now max 3 per player (warning at the 3rd; a 4th death breaks open the oldest at once).
+- Phantoms: vanilla (only players who slept are reset). Owner chose not to change it.
+- Warps: anyone with a code can use it; only its owner can delete it (message reworded).
+- New: twerking crops (15% per sneak, ≤4/s, radius 3, one bone-meal step), /vault (9 slots, forever, anywhere, not in
+  combat), /trade <player> (anywhere), /image <url> [auto|w h] (consumes maps + item frames, hangs on the wall, any
+  https image, logged + deletable), no anvil "Too Expensive!" cap, Mending + Infinity on bows, fishing treasure without
+  the open-water rule (like 1.15).
+- Client: forced V-Sync; sprint off Ctrl (Ctrl+W can't be blocked by a page); leave-page warning; fullscreen keyboard lock.
+- Seed: structure/feature seeds randomised, secret seed, hashed seed hidden if Paper allows.
+- Season end: read-only "museum" + world download behind the login.
+- Anti-lag/nuisance (owner meant lag abuse, not player-vs-player griefing): Paper tuning, farm limits, SeasonGuard
+  (loose redstone throttle, entity caps, TNT/wither limits, chat/sign/book limits), lag watchdog → Discord, dynamic
+  view distance. No claims.

@@ -1,6 +1,6 @@
 <div align="center">
 
-# SMP.CUZZILLA<sub>.FUN</sub>
+# SMP.CUZZILLA.FUN
 
 **A month-long Minecraft season. Coming soon.**
 

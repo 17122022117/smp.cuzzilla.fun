@@ -16,7 +16,21 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 - Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
 - Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
 
-**NOW: season QoL build (plan: docs/QOL-PLAN.md, decisions: DECISIONS.md § Season QoL)**
+**NOW: season QoL batch 2 (plan + package details: docs/QOL2-PLAN.md; owner decisions: DECISIONS.md § Season QoL batch 2)**
+Each session: take the next unchecked package, finish it fully (unit + e2e + exploit/ledger + brand + hint + mutation
+check), update this list, commit, push, deploy (restarts: exact allowed forms; nginx = owner).
+- [x] 0. Docs + quick fixes (plan, GitHub About, README header, warp delete message)
+- [ ] A. Grave cap 3 · twerking crops · no anvil "Too Expensive!" · Mending+Infinity bow · fishing treasure anywhere
+- [ ] B. /vault (9 slots, anywhere, not in combat)
+- [ ] C. /trade <player> (anywhere, shared GUI, ready + countdown)
+- [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
+- [ ] F. Seed protection (Paper feature-seeds random, secret seed, hashed seed)
+- [ ] D. /image <url> [auto | w h] (consumes maps + frames, hangs on the wall; SSRF-safe fetch) (2 sessions)
+- [ ] G. Anti-lag + anti-nuisance: Paper tuning, farm limits, SeasonGuard, lag watchdog, dynamic view distance (2 sessions)
+- [ ] H. Season end: museum mode (read-only) + world download (must land before day 30 ends)
+
+**Done: season QoL batch 1 (docs/QOL-PLAN.md)**
+
 - [x] 0. Discovery rule recorded (DECISIONS, CLAUDE.md)
 - [x] 1. Test harness (`client/test/qol_fixtures.py`, suite `client/test/qol/`, self-tests 10/10): fresh survival
       `qolworld` per run, 3 browser players, console test hooks (smp-polish `TestHooks`, SMP_POLISH_TEST=1 only;

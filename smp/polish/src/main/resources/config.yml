@@ -223,7 +223,7 @@ messages:
   warp-list-line: "<ember><code></ember> <text><label></text><iron><x> <y> <z> (<world>)</iron>"
   warp-list-empty: "<glow>▚</glow> <text>no codes yet</text> <iron>· /warp set marks the spot you stand on</iron>"
   warp-deleted: "<glow>▚</glow> <text>code</text> <ember><code></ember> <text>is gone</text>"
-  warp-not-yours: "<blood>▚</blood> <text>that's not one of your codes</text>"
+  warp-not-yours: "<blood>▚</blood> <text>only the owner of a code can delete it</text>"
   warp-unknown: "<blood>▚</blood> <text>no signal at that code</text>"
   warp-too-many: "<blood>▚</blood> <text>too many wrong codes</text> <iron>· try again in <time></iron>"
   warp-cooldown: "<iron>▚ the signal is recharging · <time> left</iron>"
