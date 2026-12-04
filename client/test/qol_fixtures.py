@@ -560,6 +560,30 @@ class QolEnv:
             time.sleep(2)
         time.sleep(2)
 
+    def override(self, settings: dict):
+        """Context manager: merge {"a.b": value} into the test private config, `smppolish reload`, restore after."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def cm():
+            priv = self.stack.private
+            original = priv.read_text()
+            cfg = yaml.safe_load(original) or {}
+            for path, value in settings.items():
+                *parents, leaf = path.split(".")
+                node = cfg
+                for part in parents:
+                    node = node.setdefault(part, {})
+                node[leaf] = value
+            priv.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
+            self.con.run("smppolish reload", expect="reloaded")
+            try:
+                yield
+            finally:
+                priv.write_text(original)
+                self.con.run("smppolish reload", expect="reloaded")
+        return cm()
+
     def ledger(self, box: Box) -> Ledger:
         return Ledger(self.con, box)
 
