@@ -135,6 +135,9 @@ def test_help_index_and_proxy_commands_for_players(player):
     assert any(l.startswith("/stats") for l in lines), lines
     assert not any("Bukkit:" in l or "/version" in l or "/plugins" in l for l in lines), lines
     n = len(player.console)
+    chat(player, "/help Features")
+    saw(player, "graves keep your things", n)
+    n = len(player.console)
     for cmd in ("/server", "/server limbo", "/velocity version"):
         chat(player, cmd)
     player.page.wait_for_timeout(1500)

@@ -111,6 +111,7 @@ final class Veinminer implements Listener {
         long budgetNs = (long) (Math.max(0.2, plugin.settings().merged().getDouble("veinminer.tick-budget-ms")) * 1_000_000L);
         int[] next = {0}, broken = {1}, xp = {0};
         long[] maxBatchNs = {0};
+        List<Long> batches = new java.util.ArrayList<>();
         String[] stop = {"done"};
         Bukkit.getScheduler().runTaskTimer(plugin, task -> {
             boolean finished = false;
@@ -138,7 +139,9 @@ final class Veinminer implements Listener {
                 busy = false;
                 gather = null;
                 xp[0] += xpPool;
-                maxBatchNs[0] = Math.max(maxBatchNs[0], System.nanoTime() - t0);
+                long took = System.nanoTime() - t0;
+                maxBatchNs[0] = Math.max(maxBatchNs[0], took);
+                batches.add(took);
             }
             if (next[0] >= rest.size()) finished = true;
             if (finished) {
@@ -147,7 +150,12 @@ final class Veinminer implements Listener {
                     int total = xp[0];
                     w.spawn(at, ExperienceOrb.class, o -> o.setExperience(total));
                 }
+                List<Long> sorted = batches.stream().sorted().toList();
+                double median = sorted.isEmpty() ? 0 : sorted.get(sorted.size() / 2) / 1e6;
                 record(p, g, rest.size() + 1, broken[0], stop[0], maxBatchNs[0] / 1e6);
+                last = new LinkedHashMap<>(last);
+                last.put("medianBatchMs", median);
+                last.put("batches", batches.size());
             }
         }, 1, 1);
     }

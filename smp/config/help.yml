@@ -5,9 +5,10 @@ index-topics:
   Default:
     shortText: smp.cuzzilla.fun
     permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
-    # Bukkit shows this above the command list: the non-command features are advertised here (owner rule).
-    preamble: "smp.cuzzilla.fun: vanilla survival, plus: graves keep your things (10 min yours, 30 min total) · sneak while mining takes the whole vein or tree · right-click grown crops to replant · sneaking next to crops helps them grow · anvils have no "too expensive" cap and bows take Mending + Infinity · treasure bites in any water · right-click an empty slot sorts · 30% of the awake can skip the night · map: pause menu → Server Links. Commands you have:"
+    # short, so the commands stay on page 1; the features have their own topic (owner rule: advertise every feature)
+    preamble: "smp.cuzzilla.fun: vanilla survival plus a few extras (see Features). Commands you have:"
     commands:
+      - Features
       - /flair
       - /stats
       - /warp
@@ -15,6 +16,21 @@ index-topics:
       - /me
       - /teammsg
       - /trigger
+general-topics:
+  Features:
+    shortText: what works here beyond vanilla
+    permission: bukkit.command.help
+    fullText: |
+      graves keep your things: 10 min only yours, 30 min total, max 3
+      sneak while mining takes the whole ore vein or tree
+      right-click grown crops to harvest + replant; farmland can't be trampled
+      sneaking next to crops helps them grow
+      right-click an empty slot sorts that inventory
+      30% of the awake players can skip the night
+      anvils have no too-expensive cap; bows take Mending + Infinity
+      treasure bites in any water
+      /warp set gives a spot a secret code to share
+      map: pause menu, Server Links
 ignore-plugins:
   - Chunky
   - LuckPerms
