@@ -1,61 +1,48 @@
 # Status
 
 ## NEXT SESSION: start here
-Session 4d (2026-12-04): **limbo auto-return** (`velocity-return/`, smp-return Velocity plugin; DECISIONS.md). Deploy:
-`./ops.sh build-return` + `docker compose up -d velocity` (recreate for the new /plugins mount; kicks everyone).
+**Where we are (2026-12-04, end of session 4):** everything is deployed on the homelab and the pre-season creative
+test phase is live. Real Discord login works (owner). Running: gateway, Velocity (+ smp-return), Paper 26.3 testworld
+(+ smp-polish with TestGuard, TAB, PlaceholderAPI, LuckPerms, Chunky), NanoLimbo, backups, the Discord bot.
 
-Session 4c (2026-12-04): **Discord bot** (`bot/`, plan + decisions in DECISIONS.md § Discord bot): online status,
-cryptic transmission posts, #general ⇄ game chat bridge, 21:00 day recap. smp-polish: DiscordRelay + console
-`smppolish discord`. Tests: bot 12, smp-polish 24, e2e test_polish 8/8 (incl. bridge both ways). Owner steps for the
-live bot: Message Content intent, bot allowed in the channel, `./ops.sh discord` (channel ID), `docker compose up -d --build bot smp`.
-
-Session 4b (2026-12-04): **test plot lockdown** (owner felt the creative plot was easy to lag out). `TestGuard` in
-smp-polish (testworld only): no mobs, banned lag/grief items, per-chunk entity caps, creative items sanitised, per-chunk
-redstone throttle (pause 30s, doubling to 10 min). Plus `smp/config/testworld/paper-world.yml`. Tunables: smp-polish
-config.yml `test-guard:`. Unit tests 21 (GuardTest 7). Details + verification: DECISIONS.md § Pre-season test phase.
-
-Session 4 (2026-12-04): the Discord credentials changed. New `./ops.sh discord` (homelab) re-asks every Discord value
-(secrets hidden), checks them with the Discord API (token, token↔client ID, client secret, redirect registered, bot in the
-server, role) and recreates the gateway. `secrets` is an alias. Owner ran it; real Discord OAuth login WORKS.
-First-login fixes: (1) /var/www/mc/game was 700 → nginx 403; chmod 755 + push-client now rsyncs --chmod=D755,F644.
-(2) Paper never got ANY of our configs (itzg copies /config → /data/config by default, nesting ours one level too deep):
-no Velocity forwarding ("did not send a forwarding request"), no anti-xray, no spigot.yml. Fixed: COPY_CONFIG_DEST=/data,
-Paper-written copies moved to data/smp/config-bak-20261204/ (deletable), smp recreated; forwarding + anti-xray verified.
-
-Session 3 (2026-12-03) ended waiting on the Discord server's owner (a friend) to add the bot.
-
-**Built + deployed this session**
-- Server polish: TAB 6.2.1 + PlaceholderAPI (pinned) + our plugin `smp/polish` (chat `[SMP] ✦flair✦ name » msg` + hover
-  card, /flair, /stats, achievement-style milestone lines, season firsts, daily title 21:00 +04, `DAY n / 14`). Silent and
-  stateless before the season start (private file). Inside jokes (optional, later) only in gitignored `smp/private/polish.yml`.
-- Branding: login + error pages (`brand/`, strict CSP), client splash/title/favicon/SmpScreen, GitHub link as a vanilla
-  server link (pause → Server Links…). Discord server name on the pages comes from `GUILD_NAME` (homelab .env only).
-- Homelab deploy (details: gitignored `docs/HOMELAB.local.md`, alias `ssh homelab`): repo `~/smp`, data + backups on
-  `/mnt/smp.cuzzilla.fun`, production client in `/var/www/mc/game`, nginx :8443 + LE cert (auto-renew), ufw, router 8443.
-  Root steps: `deploy/homelab-root.sh` (owner ran it). `./ops.sh perms` done.
-- **Pre-season test phase live** (`./ops.sh phase test`): flat creative `testworld`, 512 border, no TNT/mobs/fire.
-  Teaser hub has a "SIGNAL TEST" panel → play.smp.cuzzilla.fun:8443 (remove at launch).
-- README refreshed with real token stats from the session logs. Tests: client 28, gateway 49, smp-polish 13, teaser 9.
+**Live features**
+- Login: Discord OAuth + server membership → forced MC name; branded login/error pages; client lockdown, curated packs, skins.
+- Server polish (smp-polish): `[SMP] ✦flair✦ name » msg` + hover card, /flair, /stats, milestones, season firsts,
+  21:00 daily title, `DAY n / 14`. Silent before the season start (private file).
+- Test plot lockdown (TestGuard, testworld only): no mobs, banned lag items, per-chunk entity caps, creative items
+  sanitised, redstone throttle; `smp/config/testworld/paper-world.yml`. DECISIONS.md § Pre-season test phase.
+- Discord bot (`bot/`): online + teasing status, cryptic transmission posts (no names) in #general, #general ⇄ game chat
+  bridge with flair, 21:00 day recap (season). DECISIONS.md § Discord bot.
+- Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
+- Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
 
 **Next, in order**
-1. When the bot is in the Discord server: owner logs in at https://play.smp.cuzzilla.fun:8443 (ideally once on mobile
-   data). Check `docker compose logs gateway smp` on the homelab for problems. Then command audit as a non-op player
-   (`/` + Tab: only vanilla + /flair /stats), and `/mspt` via `./ops.sh console` with a few players (N5105 is weak).
-2. Fix whatever the first real logins show (real Discord OAuth + bot membership check + outside network are untested).
-3. ~2 months out: regenerate for the season: `./ops.sh wipe` (old random `world`), optional SMP_SEED,
-   `./ops.sh phase season`, decide whether to clear test-phase flairs, `./ops.sh pregen 5000` days before launch.
-   Remove the teaser's SIGNAL TEST panel; launch switch: the Worker becomes the entry page → play.smp.cuzzilla.fun:8443.
-4. Optional: inside-joke overrides for milestone lines; NanoLimbo waiting-room text in the brand voice.
+1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch
+   `./ops.sh logs gateway smp bot`.
+2. Command audit as a non-op player (`/` + Tab: only vanilla + /flair /stats), `/mspt` via `./ops.sh console` with a
+   few players on (N5105 is weak; lower view/simulation distance if needed).
+3. Confirm the first live transmission post (next reveal ~2026-12-06 21:00 +04): `./ops.sh logs bot`.
+4. ~2 months out, season: `./ops.sh wipe` (old `world`), optional SMP_SEED, `./ops.sh phase season`, decide on test-phase
+   flairs, `./ops.sh pregen 5000` days before launch. Remove the teaser's SIGNAL TEST panel; launch switch: the Worker
+   becomes the entry page → play.smp.cuzzilla.fun:8443. Season start is set in the private polish file.
+5. Optional: inside-joke milestone lines (`smp/private/polish.yml`); NanoLimbo waiting-room text in the brand voice.
 
 **Gotchas**
-- `~/webcraft-build/site` is currently the PRODUCTION build (real packs). The client tests need the test-pack build:
-  `PACKS_DIR=~/smp/client/test/packs client/build.sh` before `pytest`.
+- `~/webcraft-build/site` is currently the PRODUCTION build (real packs). The client lockdown tests need the test-pack
+  build: `PACKS_DIR=~/smp/client/test/packs client/build.sh` before `pytest` (test_polish/test_server_flows run either way).
 - 26.x gamerules are snake_case (`advance_time`, `spawn_mobs`, …). `rcon()` in ops.sh sends one command per argument.
+- Restarting `smp` kicks everyone for ~30 s; restarting `velocity` kicks everyone. Check `rcon-cli list` first.
 - The homelab's `/` has ~8 GB free (Docker images). Claude has no sudo there except `nginx -t` / reload.
-- Never write the homelab's LAN address/user/other services, player data, the season date or the Discord server's name
-  into tracked files (public repo). Run `cd teaser && npm test` (repo-wide leak scan) before pushing.
+- Never write the homelab's LAN address/user/other services, player data, the season date, the Discord server's name or
+  the bridge channel ID into tracked files (public repo). Run `cd teaser && npm test` (repo-wide leak scan) before pushing.
 Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
 Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login.
+
+**Session log (short)**
+- S1-2 (2026-12-02/03): plan, gateway, stack, client build + lockdown, teaser live, public repo.
+- S3 (2026-12-03): branding, smp-polish, homelab deploy, test phase.
+- S4 (2026-12-04): Discord creds fixed (`./ops.sh discord`), first real login; fixes: /var/www/mc/game perms, Paper
+  configs nested too deep (COPY_CONFIG_DEST=/data). Then TestGuard, Discord bot, flair in the bridge, smp-return.
 
 _Last updated: 2026-12-04 session 4_
 
@@ -64,15 +51,15 @@ _Last updated: 2026-12-04 session 4_
 - [x] Architecture + network design around the ISP blocking 80/443
 - [x] Project directory created
 
-## Phase 1: Owner prerequisites (see SETUP.md), blocked on owner
-- [ ] SSH access to the homelab + Docker/CPU/RAM/nginx info
-- [ ] Domain name chosen (`play.` + `mc.` subdomains), static or dynamic IP known
-- [ ] Router: forward TCP 8443 → homelab; confirm reachable from mobile data
-- [ ] Cloudflare API token (Zone.DNS:Edit, single zone)
-- [ ] Discord application + bot invited to the server; client ID/secret, bot token, guild ID
-- [ ] Official launcher installed on this PC, 26.3 launched once
+## Phase 1: Owner prerequisites (see SETUP.md) ✅
+- [x] SSH access to the homelab + Docker/CPU/RAM/nginx info
+- [x] Domain: smp.cuzzilla.fun + play.smp.cuzzilla.fun; dynamic home IP, DNS kept current by the owner's own script on the homelab
+- [x] Router: forward TCP 8443 → homelab (mobile-data check: Next step 1)
+- [x] Cloudflare API token (Zone.DNS:Edit, single zone)
+- [x] Discord application + bot invited to the server; client ID/secret, bot token, guild ID
+- [x] 26.3 game files on this PC (Prism Launcher instead of the official launcher)
 
-## Phase 2: Gateway (`gateway/`) ✅ code done, not yet run against real Discord/Velocity
+## Phase 2: Gateway (`gateway/`) ✅
 - [x] Discord OAuth login + membership check (bot token, optional role) + signed cookie sessions
 - [x] Username sanitiser + SQLite binding (locked, case-insensitive unique) + admin CLI (`python -m smpgate.cli`)
 - [x] `/_auth` for nginx auth_request (204 + `X-SMP-Player`, else 401)
@@ -80,11 +67,11 @@ _Last updated: 2026-12-04 session 4_
       Login Start name/UUID rewrite, PROXY v2 header
 - [x] Periodic revocation (leavers/banned are kicked within RECHECK_SECONDS)
 - [x] pytest: 41 tests incl. end-to-end with fake Discord + fake Velocity (`cd gateway && .venv/bin/python -m pytest`)
-- [ ] Verify the Login Start layout against a real 26.3 client (assumed unchanged since 1.20.2: String name + UUID;
+- [x] Verify the Login Start layout against a real 26.3 client (assumed unchanged since 1.20.2: String name + UUID;
       the gateway fails closed with "unexpected login start layout" if it differs)
-- [ ] Docker image build (no Docker on the dev PC; build on homelab)
+- [x] Docker image build (on the homelab)
 
-## Phase 3: Server stack ✅ files written, not yet run (no Docker on dev PC)
+## Phase 3: Server stack ✅
 - [x] docker-compose.yml: gateway (127.0.0.1:8765), velocity (itzg/mc-proxy), smp (itzg Paper 26.3),
       limbo (NanoLimbo v1.14.0 image), backup (itzg/mc-backup every 6h, 5-day prune)
 - [x] Forwarding secret via compose secret `secrets/forwarding.secret` → Velocity file, Paper `CFG_FORWARDING_SECRET_FILE`, NanoLimbo `@file`
@@ -94,12 +81,12 @@ _Last updated: 2026-12-04 session 4_
 - [x] ops.sh: init, perms (LuckPerms negations), pregen, players, backup, logs, console, wipe, push-client
 - [x] nginx/mc.conf (8443, auth_request on /game/, gzip_static, WS /connect)
 - [x] docs/DEPLOY.md runbook + troubleshooting map
-- [ ] First real `docker compose up` on homelab
+- [x] First real `docker compose up` on homelab
 - [ ] Command audit as non-op; extend `ops.sh perms` node list as needed
-- [ ] Chunky pre-generation
+- [ ] Chunky pre-generation (season world, days before launch)
 
-## Phase 4: Client
-- [ ] Build webcraft @ 50c8314 on this PC (JDK 17 + 25)
+## Phase 4: Client ✅
+- [x] Build webcraft @ 50c8314 on this PC (JDK 17 + 25)
 - [x] Disable the update checker (gateway adds `&noupdate=1`)
 - [x] Source cloned at `~/webcraft-build` @ 50c8314
 - [x] JDKs/deps installed; 26.3 via Prism launched once; missing lwjgl-freetype 3.4.3 supplied
@@ -107,11 +94,11 @@ _Last updated: 2026-12-04 session 4_
 - [x] Fixed TeaVM annotations crash (`client/fix_teavm.py`)
 - [x] **Client built** (2026-12-03): `~/webcraft-build/site`, 530 MB on disk (472 MB is lazily-loaded
       sounds/languages in objects/), engine 34.9 MB → 6.8–7.3 MB compressed (.br/.zst/.gz siblings shipped)
-- [ ] Local smoke test: `python scripts/serve_minecraft_web.py --web site --port 8262` → http://127.0.0.1:8262
+- [x] Local smoke test (superseded by the Playwright suite in client/test)
 - [ ] Optional: WebGPU shaders need `naga` (build said "no WebGPU shaders"; WebGL2 is the default and works)
-- [ ] Deploy `site/` to homelab `/var/www/mc/game/`
+- [x] Deploy `site/` to homelab `/var/www/mc/game/`
 
-## Phase 4b: Client lockdown (plan: docs/CLIENT-LOCKDOWN-PLAN.md), IN PROGRESS
+## Phase 4b: Client lockdown (plan: docs/CLIENT-LOCKDOWN-PLAN.md) ✅
 Owner decisions: client-side lockdown only (no anticheat); curated shader/resource packs only; mod system OFF
 (real perf mods can't run in webcraft's translator; built-in optimisations are the "performance mods").
 - [x] 1. build.sh restructure: pin reset (`WEBCRAFT_COMMIT`), apply_smp.py, post_stage.py
@@ -136,11 +123,11 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] Skins: Options → Skins… (per-browser PNG library, Wear uploads to gateway /skin, everyone loads /skins/<uuid>)
 - [x] Suite: 18/18 (incl. Modrinth download + tamper rejection, skin upload → client applies it)
 - [x] Owner manual check #2 (2026-12-03): skin added + worn, shader pack and resource pack tested, all fine.
-- [ ] PRODUCTION build: `client/build.sh` WITHOUT PACKS_DIR (uses client/packs.json); test builds use PACKS_DIR
+- [x] PRODUCTION build: `client/build.sh` WITHOUT PACKS_DIR (uses client/packs.json); test builds use PACKS_DIR
 
-## Phase 5: nginx + TLS
-- [ ] certbot DNS-01 cert for `play.smp.cuzzilla.fun` (commands in DEPLOY.md)
-- [ ] install nginx/mc.conf (written)
+## Phase 5: nginx + TLS (launch switch open)
+- [x] certbot DNS-01 cert for `play.smp.cuzzilla.fun` (auto-renew)
+- [x] install nginx/mc.conf
 - [ ] Launch: smp.cuzzilla.fun Worker sends players to `https://play.smp.cuzzilla.fun:8443/` (replaces the mc. Redirect Rule; mc. is the owner's)
 
 ## Phase 6: Verification (see PLAN.md § Verification)
@@ -160,7 +147,7 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] Renamed everything to smp.cuzzilla.fun (site, OG image, README, docs, MOTD, env/nginx templates, GitHub repo)
 - [x] Owner approved the live site
 
-## Phase 8: Branding (planned, see docs/BRANDING.md)
+## Phase 8: Branding (see docs/BRANDING.md)
 - [x] Login/auth page + error pages in the smp.cuzzilla.fun look (`brand/`, gateway tests/test_pages.py)
 - [x] Client: title/favicon/loading splash, SmpScreen wordmark, GitHub link via pause → Server Links (smp-polish) +
   client/test/test_branding.py + test_polish GitHub-link test
@@ -170,8 +157,8 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] TAB 6.2.1 + PlaceholderAPI 2.12.3 pinned in compose + test stack; TAB config in `smp/plugins/TAB/`; e2e `client/test/test_polish.py`
 - [x] Generic achievement-style lines as defaults (owner); season start confirmed, set in the private file
 - [ ] Optional later: inside-joke overrides in gitignored `smp/private/polish.yml`
-- [ ] Homelab: `./ops.sh build-polish`, copy `smp/private/` over, restart smp, `./ops.sh perms`, command audit
+- [x] Homelab: `./ops.sh build-polish`, `smp/private/` copied, `./ops.sh perms` (command audit: Next step 2)
 - [ ] Launch switch: smp.cuzzilla.fun Worker → launch page pointing to play.smp.cuzzilla.fun:8443
 
 ## Blockers / notes
-- Waiting on owner for Phase 1 items.
+- Nothing blocked. Open: friends' browser tests + command audit (Next steps 1-2), launch switch (Phase 5).

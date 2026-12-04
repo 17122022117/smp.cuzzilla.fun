@@ -143,7 +143,7 @@ ops.sh               backup / wipe / admin helpers
 - Domain: cuzzilla.fun zone on Cloudflare DNS, but the project only uses `smp.cuzzilla.fun` + `*.smp.cuzzilla.fun`. Apex `cuzzilla.fun`, `www` and `mc.` are the owner's EXISTING DDNS/other-server
   records: never touch them. `smp.cuzzilla.fun` = teaser Worker now, friends' entry link at launch (replaces the planned
   mc. redirect). Game: `play.smp.cuzzilla.fun:8443` (grey cloud).
-  Home IP static?: _TBD_
+  Home IP: dynamic; the owner's own script on the homelab keeps the DNS record current (nothing to do here).
 
 ## Conventions
 - Never commit secrets (`.env`, tokens, forwarding secret). Keep `.env.example` in sync.
