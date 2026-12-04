@@ -43,6 +43,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(new Crops(this), this);
         getServer().getPluginManager().registerEvents(new Twerk(this), this);
+        getServer().getPluginManager().registerEvents(new Anvil(this), this);
         getServer().getPluginManager().registerEvents(new Veinminer(this), this);
         getServer().getPluginManager().registerEvents(new Sorting(this), this);
         graves = new Graves(this);

@@ -477,6 +477,22 @@ class Driver:
             raise ValueError(slot)
         return ((left + sx + 8) * GUI_SCALE, (top + sy + 8) * GUI_SCALE)
 
+    @staticmethod
+    def screen_xy(px, py, w=176, h=166) -> tuple[float, float]:
+        """Screen centre of the slot whose top-left is (px, py) in a w×h vanilla container screen."""
+        gw, gh = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        left, top = (gw - w) // 2, (gh - h) // 2
+        return ((left + px + 8) * GUI_SCALE, (top + py + 8) * GUI_SCALE)
+
+    ANVIL_SLOTS = {0: (27, 47), 1: (76, 47), 2: (134, 47)}          # first, second, result
+
+    def anvil_xy(self, slot: int) -> tuple[float, float]:
+        """0/1 = inputs, 2 = result; 3.. = player main (3+i, i=0..26), then hotbar (30+i)."""
+        if slot in self.ANVIL_SLOTS:
+            return self.screen_xy(*self.ANVIL_SLOTS[slot])
+        i = slot - 3
+        return self.screen_xy(8 + (i % 9) * 18, 84 + (i // 9) * 18) if i < 27 else self.screen_xy(8 + (i - 27) * 18, 142)
+
     def click(self, xy, button="left", shift=False, double=False):
         """A click in a GUI screen (the game has released the mouse there, so moving it is safe)."""
         self._pos = xy

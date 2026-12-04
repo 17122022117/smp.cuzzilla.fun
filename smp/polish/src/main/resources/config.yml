@@ -153,6 +153,11 @@ twerk:
   radius: 3
   max-per-second: 4
 
+# Anvil: no 40-level "Too Expensive!" cap (the real cost shows in the action bar), and Mending + Infinity on bows.
+anvil:
+  no-cap: true
+  mending-infinity: true
+
 # Sneak + mine: the whole ore vein (pickaxe that can harvest it; never ancient debris) or the whole natural tree
 # (axe; logs must touch natural leaves, so log builds are safe). Each block counts as mined by hand: tool wear,
 # Fortune/Silk Touch, XP. Hunger: exhaustion-per-block per extra block (vanilla mining = 0.005; 4 = one hunger point).
@@ -242,6 +247,7 @@ messages:
   warp-done: "<glow>▚</glow> <text>signal locked</text> <iron>· <code></iron>"
   hint-warps: "<glow>▚</glow> <text>far from home? /warp set gives this spot a secret code you can share</text>"
   hint-twerk: "<glow>▚</glow> <text>crops grow a little faster if you sneak next to them</text> <iron>· yes, really</iron>"
+  anvil-cost: "<ember>▚</ember> <text>costs <cost> levels</text> <iron>· no \"too expensive\" here, it works</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
