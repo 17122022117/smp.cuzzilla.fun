@@ -49,7 +49,7 @@ setenv() { KEY="$1" VAL="$2" python3 - <<'PY'
 import os, re
 key, val = os.environ["KEY"], os.environ["VAL"]
 s = open(".env").read()
-s = re.sub(rf"(?m)^{key}=.*$", f"{key}={val}", s) if re.search(rf"(?m)^{key}=", s) else s + f"{key}={val}\n"
+s = re.sub(rf"(?m)^{key}=.*$", lambda m: f"{key}={val}", s) if re.search(rf"(?m)^{key}=", s) else s + f"{key}={val}\n"
 open(".env", "w").write(s)
 PY
 }
@@ -81,25 +81,99 @@ cmd_phase() {
   echo "phase: $phase"
 }
 
-# Type the Discord secrets straight into .env (hidden input; never through chat, git or shell history).
-cmd_secrets() {
-  [[ -f .env ]] || die ".env missing: run ./ops.sh init first"
-  local key val
-  for key in DISCORD_CLIENT_SECRET DISCORD_BOT_TOKEN; do
-    read -rsp "$key (hidden, Enter keeps the current value): " val; echo
-    [[ -z "$val" ]] && continue
-    KEY="$key" VAL="$val" python3 - <<'PY'
-import os, re
-key, val = os.environ["KEY"], os.environ["VAL"].strip()
-lines = open(".env").read().splitlines()
-out = [f"{key}={val}" if re.match(rf"^{key}=", l) else l for l in lines]
-if not any(re.match(rf"^{key}=", l) for l in lines):
-    out.append(f"{key}={val}")
-open(".env", "w").write("\n".join(out) + "\n")
-PY
-    echo "  $key saved"
+# Discord setup: re-enter every Discord value (secrets hidden; never through chat, git or shell history),
+# check them against Discord, then recreate the gateway so it picks them up.
+ask() {  # ask KEY "label" req|opt [hidden]
+  local key="$1" label="$2" kind="$3" hidden="${4:-}" cur shown val
+  cur="$(envval "$key")"
+  if [[ -n "$hidden" ]]; then shown="${cur:+set, hidden}"; else shown="$cur"; fi
+  while true; do
+    if [[ -n "$hidden" ]]; then read -rsp "  $label [${shown:-empty}]: " val; echo
+    else read -rp "  $label [${shown:-empty}]: " val; fi
+    val="$(printf '%s' "$val" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    if [[ "$val" == "-" && "$kind" == opt ]]; then setenv "$key" ""; return; fi
+    if [[ -n "$val" ]]; then setenv "$key" "$val"; return; fi
+    [[ -n "$cur" || "$kind" == opt ]] && return
+    echo "    required"
   done
+}
+discord_check() { python3 - <<'PY'
+import base64, json, urllib.error, urllib.parse, urllib.request
+env = {}
+for line in open(".env"):
+    if "=" in line and not line.lstrip().startswith("#"):
+        k, v = line.rstrip("\n").split("=", 1); env[k.strip()] = v.strip()
+API = "https://discord.com/api/v10"
+UA = "DiscordBot (https://github.com/17122022117/smp.cuzzilla.fun, 1)"
+cid, secret, token = env.get("DISCORD_CLIENT_ID", ""), env.get("DISCORD_CLIENT_SECRET", ""), env.get("DISCORD_BOT_TOKEN", "")
+gid, role = env.get("GUILD_ID", ""), env.get("REQUIRED_ROLE_ID", "")
+redirect = env.get("PUBLIC_URL", "").rstrip("/") + "/callback"
+invite = f"https://discord.com/oauth2/authorize?client_id={cid}&scope=bot&permissions=0"
+fails = 0
+def call(path, auth, data=None):
+    req = urllib.request.Request(API + path, data=data, headers={"Authorization": auth, "User-Agent": UA})
+    if data: req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r: return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        try: body = json.load(e)
+        except Exception: body = {}
+        return e.code, body
+    except Exception as e:
+        return 0, {"error": str(e)}
+def ok(msg): print(f"  ✓ {msg}")
+def bad(msg, hint):
+    global fails; fails += 1; print(f"  ✗ {msg}\n      -> {hint}")
+bot = f"Bot {token}"
+print("\nChecking with Discord:")
+st, me = call("/users/@me", bot)
+bot_ok = st == 200
+if bot_ok: ok(f"bot token works (bot: {me.get('username')})")
+else: bad(f"bot token rejected (HTTP {st})", "Developer Portal -> your app -> Bot -> Reset Token, then run this again")
+if st == 200:
+    st, app = call("/oauth2/applications/@me", bot)
+    if st == 200 and app.get("id") == cid: ok(f"token belongs to the app with client ID {cid}")
+    elif st == 200: bad(f"token belongs to app {app.get('id')}, not client ID {cid}", "client ID and bot token must come from the same app")
+    if st == 200:
+        if redirect in (app.get("redirect_uris") or []): ok(f"redirect registered: {redirect}")
+        else: bad(f"redirect not registered: {redirect}", "Developer Portal -> OAuth2 -> Redirects -> add it exactly, then Save")
+basic = base64.b64encode(f"{cid}:{secret}".encode()).decode()
+st, _ = call("/oauth2/token", f"Basic {basic}", urllib.parse.urlencode({"grant_type": "client_credentials", "scope": "identify"}).encode())
+if st == 200: ok("client secret matches the client ID")
+else: bad(f"client ID/secret rejected (HTTP {st})", "Developer Portal -> OAuth2 -> Reset Secret, copy Client ID + Secret again")
+st, g = call(f"/guilds/{gid}", bot) if bot_ok else (0, {})
+if not bot_ok: print("  - server check skipped (fix the bot token first)")
+elif st == 200: ok(f"bot is in the server \"{g.get('name')}\" (GUILD_NAME on the login page: \"{env.get('GUILD_NAME', '')}\")")
+else: bad(f"bot can't see server {gid} (HTTP {st})", f"wrong server ID, or the bot isn't in it yet. Invite: {invite}")
+if role and st == 200:
+    st, roles = call(f"/guilds/{gid}/roles", bot)
+    if st == 200 and any(r.get("id") == role for r in roles): ok(f"required role exists: {next(r['name'] for r in roles if r['id'] == role)}")
+    else: bad(f"role {role} not found in the server", "right-click the role (Developer Mode) -> Copy Role ID, or '-' to clear it")
+print()
+raise SystemExit(1 if fails else 0)
+PY
+}
+cmd_discord() {
+  [[ -f .env ]] || die ".env missing: run ./ops.sh init first"
+  echo "Discord setup for $(envval PUBLIC_URL). Enter keeps the current value, '-' clears an optional one."
+  ask DISCORD_CLIENT_ID     "Client ID (OAuth2 page)" req
+  ask DISCORD_CLIENT_SECRET "Client secret (OAuth2 page)" req hidden
+  ask DISCORD_BOT_TOKEN     "Bot token (Bot page)" req hidden
+  ask GUILD_ID              "Server ID (right-click server -> Copy Server ID)" req
+  ask GUILD_NAME            "Server name for the login page (optional)" opt
+  ask REQUIRED_ROLE_ID      "Role ID needed to play (optional, empty = any member)" opt
   chmod 600 .env
+  if ! discord_check; then
+    read -rp "Some checks failed. Restart the gateway with these values anyway? [y/N] " ok
+    [[ "$ok" == [yY]* ]] || { echo "saved to .env, gateway NOT restarted. Fix the above and run ./ops.sh discord again."; return 1; }
+  fi
+  docker compose up -d gateway
+  local h=""
+  for _ in $(seq 1 30); do
+    h="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(docker compose ps -q gateway)")"
+    [[ "$h" == healthy ]] && break; sleep 2
+  done
+  echo "gateway: ${h:-unknown}. Log in at $(envval PUBLIC_URL)/  (logs: ./ops.sh logs gateway)"
 }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
@@ -147,7 +221,7 @@ usage() {
   cat <<'EOF'
 ./ops.sh init                     create secrets/ and .env (first time)
 ./ops.sh phase test|season        switch between the creative test world and the season world
-./ops.sh secrets                  type the Discord client secret + bot token into .env (hidden)
+./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
@@ -163,7 +237,7 @@ EOF
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe) c="$1"; shift; "cmd_$c" "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
-  secrets) shift; cmd_secrets "$@" ;;
+  discord|secrets) shift; cmd_discord "$@" ;;
   phase) shift; cmd_phase "$@" ;;
   push-client) shift; cmd_push_client "$@" ;;
   *) usage ;;

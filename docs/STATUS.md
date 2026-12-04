@@ -1,8 +1,11 @@
 # Status
 
 ## NEXT SESSION: start here
-Session 3 (2026-12-03) ended waiting on the Discord server's owner (a friend) to add the bot. Nothing is in progress;
-no background jobs; homelab stack up and healthy (test phase).
+Session 4 (2026-12-04): the Discord credentials changed. New `./ops.sh discord` (homelab) re-asks every Discord value
+(secrets hidden), checks them with the Discord API (token, token↔client ID, client secret, redirect registered, bot in the
+server, role) and recreates the gateway. `secrets` is an alias. Next: owner runs it, then the first real login (list below).
+
+Session 3 (2026-12-03) ended waiting on the Discord server's owner (a friend) to add the bot.
 
 **Built + deployed this session**
 - Server polish: TAB 6.2.1 + PlaceholderAPI (pinned) + our plugin `smp/polish` (chat `[SMP] ✦flair✦ name » msg` + hover
@@ -37,7 +40,7 @@ no background jobs; homelab stack up and healthy (test phase).
 Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
 Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login.
 
-_Last updated: 2026-12-03 end of session 3_
+_Last updated: 2026-12-04 session 4_
 
 ## Phase 0: Planning ✅
 - [x] Viability research (webcraft chosen, see DECISIONS.md)

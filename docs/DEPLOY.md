@@ -28,7 +28,8 @@ Add a deploy hook so nginx picks up renewals: `--deploy-hook "systemctl reload n
 ```sh
 cd /opt/smp
 ./ops.sh init                 # secrets/forwarding.secret + .env with generated secrets
-$EDITOR .env                  # PUBLIC_URL=https://play.smp.cuzzilla.fun:8443, DISCORD_*, GUILD_ID, SMP_MEMORY
+$EDITOR .env                  # PUBLIC_URL, SMP_MEMORY, ...
+./ops.sh discord              # all DISCORD_* / GUILD_* values (hidden secrets), checked with Discord
 docker compose up -d --build
 ./ops.sh logs                 # watch for errors; first Paper start downloads + generates the world
 ```
