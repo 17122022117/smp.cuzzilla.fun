@@ -100,5 +100,6 @@ def test_hint_once_and_branded(qol, farm):
     with qol.override({"twerk.chance": 0.0}):
         sneaks(farm, 4, gap_ms=600)
     msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == farm.name]
-    assert [m["key"] for m in msgs] == ["hint-twerk"], msgs
+    msgs = [m for m in msgs if m["key"] == "hint-twerk"]      # other one-time hints may arrive meanwhile
+    assert len(msgs) == 1, msgs
     qol.brand.assert_ok(msgs)

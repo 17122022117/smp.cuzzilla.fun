@@ -86,7 +86,7 @@ def test_set_use_list_delete_and_cooldown(qol, ps):
     mark = qol.con.mark
     owner.chat("/warp list")
     time.sleep(1)
-    lines = msgs(qol, mark, OWNER)
+    lines = [m for m in msgs(qol, mark, OWNER) if m["key"].startswith("warp-")]   # other hints may arrive meanwhile
     assert [m["key"] for m in lines] == ["warp-list-head", "warp-list-line"] and code in lines[1]["plain"] and "base" in lines[1]["plain"], lines
     mark = qol.con.mark
     visitor.chat(f"/warp delete {code}")

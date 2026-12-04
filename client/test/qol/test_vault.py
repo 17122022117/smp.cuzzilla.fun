@@ -41,8 +41,7 @@ def vault_types(qol, name):
 
 
 def open_vault(qol, p):
-    p.chat("/vault")
-    time.sleep(0.6)
+    p.open_screen(lambda: p.chat("/vault"))
     st = qol.con.player(p.name)
     assert st["open"] == "CHEST" and "vault" in st["openTitle"], st
 
@@ -57,14 +56,15 @@ def test_store_close_reopen_and_it_stays(qol, vp):
     led = qol.ledger(AREA)
     before = led.totals()
     open_vault(qol, vp)
-    vp.click(vp.container_slot_xy(1, HOTBAR0), shift=True)
-    vp.click(vp.container_slot_xy(1, HOTBAR0 + 1), shift=True)
+    vp.move(vp.container_slot_xy(1, HOTBAR0), vp.container_slot_xy(1, 0))
+    vp.move(vp.container_slot_xy(1, HOTBAR0 + 1), vp.container_slot_xy(1, 1))
     time.sleep(0.4)
     vp.close_screen()
     assert sorted(vault_types(qol, OWNER)) == ["diamond", "shulker_box"]
     led.assert_conserved(before)                             # emeralds inside the shulker counted too
     open_vault(qol, vp)
-    vp.click(vp.container_slot_xy(1, 0), shift=True)         # take the first one back out
+    vp.move(vp.container_slot_xy(1, 0), vp.container_slot_xy(1, HOTBAR0 + 5))   # one back out
+    time.sleep(0.4)
     vp.close_screen()
     assert len(vault_types(qol, OWNER)) == 1
     led.assert_conserved(before)
@@ -73,7 +73,9 @@ def test_store_close_reopen_and_it_stays(qol, vp):
 def test_the_vault_survives_death_and_a_restart(qol, vp):
     qol.con.run(f"item replace entity {OWNER} hotbar.0 with gold_ingot 7")
     open_vault(qol, vp)
-    vp.click(vp.container_slot_xy(1, HOTBAR0), shift=True)
+    vp.move(vp.container_slot_xy(1, HOTBAR0), vp.container_slot_xy(1, 0))
+    time.sleep(0.4)
+    assert vault_types(qol, OWNER) == ["gold_ingot"]
     vp.close_screen()
     qol.con.run("gamerule immediate_respawn true")
     try:
@@ -92,7 +94,8 @@ def test_disconnect_and_death_with_the_vault_open_never_dupe(qol, vp):
     led = qol.ledger(AREA)
     before = led.totals()
     open_vault(qol, vp)
-    vp.click(vp.container_slot_xy(1, HOTBAR0), shift=True)
+    vp.move(vp.container_slot_xy(1, HOTBAR0), vp.container_slot_xy(1, 0))
+    time.sleep(0.3)
     qol.con.run(f"kick {OWNER} test")                         # straight after the move
     vp.page.reload()
     vp.g.in_world = False
@@ -103,6 +106,8 @@ def test_disconnect_and_death_with_the_vault_open_never_dupe(qol, vp):
     qol.con.run(f"tp {OWNER} {X + 0.5} {GROUND} {Z + 0.5}")
     open_vault(qol, vp)
     vp.click(vp.container_slot_xy(1, 0))                      # pick the iron up onto the cursor
+    time.sleep(0.4)
+    assert (qol.con.inv(OWNER)["cursor"] or {}).get("type") == "iron_ingot"
     qol.con.run("gamerule immediate_respawn true")
     try:
         qol.con.run(f"kill {OWNER}")
@@ -121,8 +126,8 @@ def test_open_close_spam_keeps_every_item(qol, vp):
     for i in range(6):
         vp.chat("/vault")
         time.sleep(0.3)
-        vp.click(vp.container_slot_xy(1, HOTBAR0 + (i % 2)), shift=True)
-        vp.click(vp.container_slot_xy(1, i % 2), shift=True)
+        vp.move(vp.container_slot_xy(1, HOTBAR0 + (i % 2)), vp.container_slot_xy(1, i % 2))
+        vp.move(vp.container_slot_xy(1, i % 2), vp.container_slot_xy(1, HOTBAR0 + (i % 2)))
         vp.page.keyboard.press("Escape")
         time.sleep(0.2)
     led.assert_conserved(before)
@@ -147,7 +152,9 @@ def test_combat_lock_and_a_fight_closes_the_vault(qol, vp):
 def test_each_player_only_ever_sees_their_own_vault(qol, vp):
     qol.con.run(f"item replace entity {OWNER} hotbar.0 with nether_star 1")
     open_vault(qol, vp)
-    vp.click(vp.container_slot_xy(1, HOTBAR0), shift=True)
+    vp.move(vp.container_slot_xy(1, HOTBAR0), vp.container_slot_xy(1, 0))
+    time.sleep(0.4)
+    assert vault_types(qol, OWNER) == ["nether_star"]
     vp.close_screen()
     other = qol.player(OTHER)
     open_vault(qol, other)

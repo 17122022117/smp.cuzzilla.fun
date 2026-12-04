@@ -100,7 +100,8 @@ def test_without_sneaking_only_one_block_and_the_hint_shows_once(qol, miner):
         assert qol.con.count(AREA, "*iron_ore") == 12
         qol.scene.clear_area(X, Z + 5, r=10, h=16)
     msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == miner.name]
-    assert [m["key"] for m in msgs] == ["hint-veinminer"], msgs
+    msgs = [m for m in msgs if m["key"] == "hint-veinminer"]      # other one-time hints may arrive meanwhile
+    assert len(msgs) == 1, msgs
     qol.brand.assert_ok(msgs)
 
 

@@ -477,6 +477,35 @@ class Driver:
             raise ValueError(slot)
         return ((left + sx + 8) * GUI_SCALE, (top + sy + 8) * GUI_SCALE)
 
+    def open_screen(self, action, name="ContainerScreen", timeout=10):
+        """Run `action` (e.g. a chat command or use()) and wait until the CLIENT shows a new `name` screen: an older
+        entry of the same name (a screen from before) doesn't count."""
+        n = len(self.g.screens)
+        action()
+        deadline = time.time() + timeout
+        while not any(sc == name for sc in self.g.screens[n:]):
+            if time.time() > deadline:
+                raise AssertionError(f"{self.name}: no new {name} after the action; screens {self.g.screens[-6:]}")
+            self.page.wait_for_timeout(100)
+        self.page.wait_for_timeout(300)
+
+    def move(self, src_xy, dst_xy):
+        """Pick up from one slot and put down in another with two plain clicks (more dependable under load than a
+        shift-click, whose modifier the slow software-rendered client can miss right after a screen opens)."""
+        self.click(src_xy)
+        self.click(dst_xy)
+
+    def click_until(self, xy, done, tries=3, **kw):
+        """A setup click that must land (slow frames under load can swallow one): click, check `done()`, retry."""
+        for _ in range(tries):
+            self.click(xy, **kw)
+            # many clicks toggle (pick up / put down): only retry once this one surely didn't land
+            for _ in range(15):
+                if done():
+                    return
+                self.page.wait_for_timeout(100)
+        raise AssertionError(f"{self.name}: click at {xy} had no effect after {tries} tries")
+
     @staticmethod
     def screen_xy(px, py, w=176, h=166) -> tuple[float, float]:
         """Screen centre of the slot whose top-left is (px, py) in a w×h vanilla container screen."""
@@ -496,23 +525,44 @@ class Driver:
     def click(self, xy, button="left", shift=False, double=False):
         """A click in a GUI screen. Waits until the game has released the mouse (pointer lock): right after a screen
         opens the lock can linger for a frame or two, and a click then goes to the game, not the GUI."""
-        for _ in range(40):
-            if not self.locked():
+        # the server may have opened the screen before the (slow, software-rendered) client shows it: wait for the
+        # client's own screen, or the click lands in the world
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            cur = self.g.screens[-1] if self.g.screens else "-"
+            if cur not in ("-", "ChatScreen"):
                 break
+            self.page.wait_for_timeout(50)
+        stable = 0
+        for i in range(60):                       # released AND still released 100 ms later
+            stable = stable + 1 if not self.locked() else 0
+            if stable >= 2:
+                break
+            if i == 10:
+                # a GUI is open but the page still holds pointer lock (seen after reopening a screen from chat in
+                # headless Chromium): a click would land outside the window (slot -999). Release it like a user would
+                # by moving the mouse out of the lock. Tracked as a client check in docs/QOL2-PLAN.md § E.
+                self.g.js("() => document.exitPointerLock && document.exitPointerLock()")
             self.page.wait_for_timeout(50)
         self._pos = xy
         if shift:
             # the client samples key state per frame (software rendering = slow frames): hold Shift across frames
             self.page.keyboard.down("Shift")
-            self.page.wait_for_timeout(300)
+            self.page.wait_for_timeout(600)
+        # after the game had the mouse locked, its cursor only follows absolute moves again once it sees a few:
+        # move, nudge, move back (else the click can land at the old/centre position, outside the GUI: slot -999)
         self.page.mouse.move(*xy)
-        self.page.wait_for_timeout(80)
+        self.page.wait_for_timeout(100)
+        self.page.mouse.move(xy[0] + 2, xy[1] + 1)
+        self.page.wait_for_timeout(60)
+        self.page.mouse.move(*xy)
+        self.page.wait_for_timeout(100)
         if double:
             self.page.mouse.dblclick(*xy, button=button)
         else:
             self.page.mouse.click(*xy, button=button)
         if shift:
-            self.page.wait_for_timeout(300)
+            self.page.wait_for_timeout(600)
             self.page.keyboard.up("Shift")
         self.page.wait_for_timeout(350)
 

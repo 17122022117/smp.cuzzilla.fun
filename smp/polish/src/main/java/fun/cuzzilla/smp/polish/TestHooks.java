@@ -80,6 +80,15 @@ final class TestHooks implements org.bukkit.event.Listener {
     private final Map<String, Runnable> resets = new ConcurrentHashMap<>();
     private final Map<String, java.util.Set<String>> lastTree = new ConcurrentHashMap<>();
 
+    /** Every inventory click the server receives (test mode): tells "the click never arrived" from "it arrived". */
+    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    void onAnyClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+        if (!active) return;
+        log("SMPCLICK", Map.of("player", e.getWhoClicked().getName(), "raw", e.getRawSlot(), "click", e.getClick().name(),
+                "action", e.getAction().name(), "cancelled", e.isCancelled(),
+                "top", e.getView().getTopInventory().getType().name()));
+    }
+
     /** Records the command names sent to each player (what '/' + Tab can show), for the `tree` hook. */
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
     void onCommandsSent(org.bukkit.event.player.PlayerCommandSendEvent e) {

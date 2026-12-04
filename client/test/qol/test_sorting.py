@@ -251,6 +251,6 @@ def test_hint_once_on_the_first_container_opened(qol, sorter):
         qol.scene.set(*C, "chest")
         open_container(sorter)
         sorter.close_screen()
-    msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == sorter.name]
-    assert [m["key"] for m in msgs] == ["hint-sorting"], msgs
+    msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == sorter.name and m["key"] == "hint-sorting"]
+    assert len(msgs) == 1, qol.con.logs("SMPMSG", mark)
     qol.brand.assert_ok(msgs)

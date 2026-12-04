@@ -86,6 +86,10 @@ every package below is independent, ends with tests + commit + push + STATUS tic
 - [ ] **V-Sync forced**: the client supports it (`FramePacer`: vsync → requestAnimationFrame). Force `enableVsync=true`
   and max-fps "unlimited" on boot (SmpLock/overlay) and replace the toggle with a locked one, so input/stutter is
   consistent. Verify in the Playwright suite (option stays on after a reload).
+- [ ] **Check by hand: pointer lock after reopening a screen.** The e2e harness saw the page keep pointer lock while a
+  container screen opened from chat (clicks then land outside the window, server slot -999); the driver now calls
+  exitPointerLock. In a real Chrome/Safari: close a chest with Esc, type /vault, try clicking items at once. If it's
+  real, release the lock in the client whenever a screen opens (SmpLock screen hook).
 - [ ] **Browser shortcuts**: default sprint key off Ctrl (Ctrl+W/T/N close/open tabs and can't be blocked) → R (or
   toggle-sprint), keep double-tap W; `beforeunload` "Leave smp.cuzzilla.fun?" while in-game (smp-guard.js); in
   fullscreen request `navigator.keyboard.lock()` (Chromium) so Ctrl+W etc. reach the game. Tests in client/test.

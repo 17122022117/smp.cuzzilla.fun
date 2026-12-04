@@ -191,7 +191,8 @@ def test_hint_shows_once_on_first_hand_harvest_and_is_branded(qol, farmer):
         farmer.attack_hold(400)  # breaking a grown crop by hand (the slow vanilla way)
         assert qol.con.block(*pos)["type"] == "air"
     msgs = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == farmer.name]
-    assert [m["key"] for m in msgs] == ["hint-crops"], msgs
+    msgs = [m for m in msgs if m["key"] == "hint-crops"]      # other one-time hints may arrive meanwhile
+    assert len(msgs) == 1, msgs
     assert msgs[0]["channel"] == "ACTIONBAR"
     qol.brand.assert_ok(msgs)
 

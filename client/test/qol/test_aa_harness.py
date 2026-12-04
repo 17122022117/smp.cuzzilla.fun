@@ -67,7 +67,8 @@ def test_messenger_and_brand_checker(qol):
     mark, n = qol.con.mark, len(p.g.console)
     assert qol.con.test("msg", p.name, "welcome")["sent"] is True
     msgs = qol.con.logs("SMPMSG", mark)
-    assert [m["key"] for m in msgs] == ["welcome"], msgs
+    msgs = [m for m in msgs if m["key"] == "welcome"]      # other one-time hints may arrive meanwhile
+    assert len(msgs) == 1, msgs
     qol.brand.assert_ok(msgs)
     p.g.wait_until(lambda: any("[SMP] ▚ signal acquired." in l for l in chat_lines(p.g, n)), "the welcome line in chat", 15000)
     # a missing key is reported, never sent as raw text
