@@ -164,6 +164,7 @@ Every feature's e2e tests are rerun once with the feature switched off through t
 (`QOL_MUTATE="crops.enabled=false" .venv/bin/python -m pytest -q qol/test_crops.py`); the tests guarding it must fail.
 AFK off → 9/10 fail (the pass is the sleep hint); sleep off → all 3 sleep tests fail.
 Veinminer off → 10/14 fail (passing: 3 wrong-tool + log-build, which assert "nothing extra"); trees off → tree test fails.
+Sorting off → 10/12 fail (passing: cursor-click and furnace, which assert "no sort").
 Crops (2026-12-04): harvest off → 9/12 fail (the 3 passing are trample + "must not harvest"); trample off → both
 trample tests fail.
 

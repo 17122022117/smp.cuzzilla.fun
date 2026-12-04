@@ -178,3 +178,7 @@
   difference. Trees = logs/stems touching natural canopy (non-persistent leaves; wart blocks/shroomlight), so log
   builds are safe. Known limit: a log build touching a natural tree of the same wood counts as part of that tree
   (capped at 64). Drops + XP gather at the first block. Stops 1 point before the tool breaks and at 0 food.
+- Sorting gesture: right-click an EMPTY slot with an EMPTY cursor (a vanilla no-op; middle-click isn't sent by survival
+  clients). Sorts real block containers (chest, double chest, barrel, shulker box) and your own ender chest, or the 27
+  main slots of your inventory (hotbar/armour/offhand untouched). Items merge only when ItemStack#isSimilar. Plugin GUIs
+  (graves) are never sortable. 250 ms rate limit.

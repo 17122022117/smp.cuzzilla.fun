@@ -153,6 +153,11 @@ veinminer:
   max-blocks: 64
   exhaustion-per-block: 0.005
 
+# Right-click an EMPTY slot (empty cursor) to sort that inventory: chests, barrels, shulker boxes, your ender chest,
+# or the 27 main slots of your own inventory. Identical items merge; nothing else changes.
+sorting:
+  enabled: true
+
 # AFK: no real input (looking around, chat, clicks, sneaking...) for this long. Passive movement doesn't count.
 # AFK players get a quiet "zzz" in the tab list and don't count for sleeping.
 afk:
@@ -172,6 +177,7 @@ messages:
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>/help shows what this place can do.</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
+  hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

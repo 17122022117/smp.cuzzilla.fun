@@ -28,7 +28,9 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
         with 1 of 3 AFK at 100%, 1 awake sleeper doesn't skip, 2 do; mutation-checked)
   - [x] veinminer (`Veinminer.java`, `core/Vein`; `qol/test_veinminer.py` 14/14; every block via Player#breakBlock =
         hand-mining cost/yield; mutation-checked). Full QoL suite so far: 47/47 in one run.
-  - [ ] sorting → graves → warps → map
+  - [x] sorting (`Sorting.java`, `core/Sorter` property-tested; gesture = right-click an empty slot with an empty
+        cursor, verified in the real client; `qol/test_sorting.py` 12/12 incl. 2nd viewer + hopper ledger; mutation-checked)
+  - [ ] graves → warps → map
 - [ ] 3. Welcome line + /help preamble; docs; leak scan; push; owner restarts the homelab
 
 **Next, in order**

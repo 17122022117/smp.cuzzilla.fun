@@ -383,6 +383,11 @@ class Driver:
         self.page.keyboard.press("Enter")
         self.page.wait_for_timeout(500)
 
+    def close_any_screen(self):
+        """Teardown helper: a failed test may leave a GUI open, which would break the next test's setup."""
+        if self.con.player(self.name)["open"] != "CRAFTING":
+            self.close_screen()
+
     def close_screen(self):
         self.page.keyboard.press("Escape")
         self.page.wait_for_timeout(400)
