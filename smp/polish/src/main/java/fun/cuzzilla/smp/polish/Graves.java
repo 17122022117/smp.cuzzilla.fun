@@ -109,6 +109,7 @@ final class Graves implements Listener {
     private final Map<UUID, GraveHolder> open = new HashMap<>();
     private final Map<UUID, Location> lastSafe = new ConcurrentHashMap<>();
     private final Map<UUID, Map.Entry<String, Location>> pendingDeathLine = new ConcurrentHashMap<>();
+    private final Map<UUID, List<Map.Entry<String, Location>>> pendingNotes = new ConcurrentHashMap<>();
 
     Graves(SmpPolish plugin) {
         this.plugin = plugin;
@@ -210,6 +211,7 @@ final class Graves implements Listener {
         e.getDrops().clear();
         e.setDroppedExp(0);
         pendingDeathLine.put(p.getUniqueId(), deathLine("death-grave", new Location(w, s.x(), s.y(), s.z())));
+        pendingNotes.put(p.getUniqueId(), enforceCap(g));
         Map<String, Object> l = new LinkedHashMap<>();
         l.put("event", "created");
         l.put("owner", p.getName());
@@ -243,6 +245,10 @@ final class Graves implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!p.isOnline()) return;
             plugin.messenger().send(p, line.getKey(), Messenger.Channel.CHAT, coords(line.getValue()));
+            for (var note : pendingNotes.getOrDefault(p.getUniqueId(), List.of()))
+                plugin.messenger().send(p, note.getKey(), Messenger.Channel.CHAT, coords(note.getValue()),
+                        Placeholder.unparsed("max", Integer.toString(plugin.settings().merged().getInt("graves.max-per-player"))));
+            pendingNotes.remove(p.getUniqueId());
             if (line.getKey().equals("death-grave"))
                 plugin.hints().offer(p, "graves", TagResolver.resolver(
                         Placeholder.unparsed("protect", Long.toString(protectMs() / 60_000)),
@@ -444,28 +450,51 @@ final class Graves implements Listener {
 
     // ------------------------------------------------------------------ expiry (once a second)
     private void tick() {
-        for (Grave g : new ArrayList<>(graves.values())) {
-            if (state(g) != GraveRules.State.EXPIRED) continue;
-            World w = Bukkit.getWorld(g.world);
-            if (w == null) continue;
-            w.getChunkAt(g.x >> 4, g.z >> 4); // loads it if nobody is near: the items must still drop, exactly once
-            GraveHolder h = open.get(g.id);
-            if (h != null) {
-                for (var v : new ArrayList<>(h.inv.getViewers())) v.closeInventory();
-                g.items = new ArrayList<>(java.util.Arrays.asList(h.inv.getContents()));
-                open.remove(g.id);
-            }
-            Location at = new Location(w, g.x + 0.5, g.y + 0.5, g.z + 0.5);
-            List<ItemStack> drop = g.items;
-            int xp = g.xp;
-            g.items = new ArrayList<>();
-            g.xp = 0;
-            remove(g, "expired"); // saved before anything hits the ground
-            for (ItemStack it : drop) if (!isEmpty(it)) w.dropItemNaturally(at, it);
-            if (xp > 0) w.spawn(at, ExperienceOrb.class, o -> o.setExperience(xp));
-            Player o = Bukkit.getPlayer(g.owner);
-            if (o != null) plugin.messenger().send(o, "grave-expired", Messenger.Channel.CHAT, coords(at));
+        for (Grave g : new ArrayList<>(graves.values()))
+            if (state(g) == GraveRules.State.EXPIRED) breakOpen(g, "expired");
+    }
+
+    /** Drops everything at the grave and removes it: on expiry, and for the oldest grave over the cap. Exactly once. */
+    private void breakOpen(Grave g, String why) {
+        World w = Bukkit.getWorld(g.world);
+        if (w == null || !graves.containsKey(g.id)) return;
+        w.getChunkAt(g.x >> 4, g.z >> 4); // loads it if nobody is near: the items must still drop, exactly once
+        GraveHolder h = open.get(g.id);
+        if (h != null) {
+            for (var v : new ArrayList<>(h.inv.getViewers())) v.closeInventory();
+            g.items = new ArrayList<>(java.util.Arrays.asList(h.inv.getContents()));
+            open.remove(g.id);
         }
+        Location at = new Location(w, g.x + 0.5, g.y + 0.5, g.z + 0.5);
+        List<ItemStack> drop = g.items;
+        int xp = g.xp;
+        g.items = new ArrayList<>();
+        g.xp = 0;
+        remove(g, why); // saved before anything hits the ground
+        for (ItemStack it : drop) if (!isEmpty(it)) w.dropItemNaturally(at, it);
+        if (xp > 0) w.spawn(at, ExperienceOrb.class, o -> o.setExperience(xp));
+        Player o = Bukkit.getPlayer(g.owner);
+        if (o != null && why.equals("expired")) plugin.messenger().send(o, "grave-expired", Messenger.Channel.CHAT, coords(at));
+    }
+
+    /** Owner rule: at most graves.max-per-player; a new one over the cap breaks open the oldest. */
+    private List<Map.Entry<String, Location>> enforceCap(Grave newest) {
+        int max = Math.max(1, plugin.settings().merged().getInt("graves.max-per-player"));
+        List<Grave> mine = graves.values().stream().filter(x -> x.owner.equals(newest.owner))
+                .sorted(java.util.Comparator.comparingLong((Grave x) -> x.created)).toList();
+        List<Map.Entry<String, Location>> notes = new ArrayList<>();
+        int over = mine.size() - max;
+        for (int i = 0; i < over; i++) {                 // the owner is dead right now: told on respawn
+            Grave old = mine.get(i);
+            World ow = Bukkit.getWorld(old.world);
+            breakOpen(old, "cap");
+            if (ow != null) notes.add(Map.entry("grave-cap-broke", new Location(ow, old.x, old.y, old.z)));
+        }
+        if (mine.size() - Math.max(0, over) == max) {
+            World w = Bukkit.getWorld(newest.world);
+            if (w != null) notes.add(Map.entry("grave-cap-warn", new Location(w, newest.x, newest.y, newest.z)));
+        }
+        return notes;
     }
 
     // ------------------------------------------------------------------ storage

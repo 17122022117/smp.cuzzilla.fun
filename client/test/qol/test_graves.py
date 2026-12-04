@@ -342,3 +342,27 @@ def test_a_restart_keeps_the_grave_and_its_items(qol, players):
 
 def test_every_grave_message_is_branded(qol):
     qol.brand.assert_ok([m for m in qol.con.logs("SMPMSG") if m["key"].startswith(("grave", "death", "hint-graves"))])
+
+
+def test_a_fourth_grave_breaks_open_the_oldest_exactly_once(qol, players):
+    spots = [(X - 6 + 4 * i, GROUND, Z + 6) for i in range(4)]
+    led = qol.ledger(AREA)
+    keys = []
+    for i, spot in enumerate(spots):
+        qol.con.run(f"give {VICTIM} diamond {i + 1}")
+        time.sleep(0.3)
+        before = led.totals() if i == 3 else None
+        g, mark = die_at(qol, spot)
+        assert g is not None, i
+        time.sleep(1.5)                                 # respawn lines arrive a few ticks later
+        keys.append([m["key"] for m in qol.con.logs("SMPMSG", mark) if m["to"] == VICTIM])
+    mine = [g for g in graves(qol) if g["owner"] == VICTIM]
+    assert sorted((g["x"], g["z"]) for g in mine) == sorted((s[0], s[2]) for s in spots[1:]), mine
+    assert qol.con.block(*spots[0])["type"] == "air"
+    assert "grave-cap-warn" in keys[2] and "grave-cap-warn" in keys[3] and "grave-cap-broke" in keys[3], keys
+    assert "grave-cap-broke" not in keys[2]
+    # the 4th death moved 4 diamonds into a grave, the oldest grave's 1 diamond went to the ground: nothing appeared
+    led.assert_conserved(before)
+    box0 = Box(spots[0][0] - 2, GROUND - 2, spots[0][2] - 2, spots[0][0] + 2, GROUND + 3, spots[0][2] + 2)
+    assert qol.ledger(box0).snapshot()["sources"]["ground"].get("diamond") == 1
+    qol.brand.assert_ok([m for m in qol.con.logs("SMPMSG") if m["key"].startswith("grave-cap")])

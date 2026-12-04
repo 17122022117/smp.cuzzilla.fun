@@ -170,6 +170,7 @@ graves:
   owner-only-minutes: 10
   lifetime-minutes: 30
   indestructible: true   # keep on; exists so the tests can prove they'd notice a breakable grave
+  max-per-player: 3      # owner: a new grave over this breaks open the player's oldest one at once
 
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
@@ -212,6 +213,8 @@ messages:
   grave-locked: "<blood>▚</blood> <text><owner>'s grave</text> <iron>· protected for <time> more</iron>"
   grave-break: "<iron>▚ graves can't be broken · right-click to open</iron>"
   grave-title: "<doom>✝</doom> <text><owner></text>"
+  grave-cap-warn: "<ember>▚</ember> <text>you now have <max> graves, the limit</text> <iron>· one more death breaks open the oldest</iron>"
+  grave-cap-broke: "<blood>▚</blood> <text>too many graves: the oldest broke open at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron>"
   grave-opened: "<ember>▚</ember> <text><who> opened your grave</text>"
   grave-expired: "<ember>▚</ember> <text>your grave at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron> <text>broke open</text>"
   warp-usage: "<glow>▚</glow> <text>/warp set [label]</text> <iron>gives this spot a secret code ·</iron> <text>/warp code</text> <iron>goes there ·</iron> <text>/warp list</text>"
