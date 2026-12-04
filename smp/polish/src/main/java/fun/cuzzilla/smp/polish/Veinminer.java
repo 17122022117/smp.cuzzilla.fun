@@ -1,0 +1,178 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.Vein;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Tag;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.data.type.Leaves;
+import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.inventory.ItemStack;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Veinminer (DECISIONS.md § Season QoL): sneak + mine an ore with a pickaxe that can harvest it, or a log of a
+ * natural tree with an axe → the connected vein/tree goes too (max veinminer.max-blocks, nearest first).
+ * <p>
+ * Every extra block is broken through {@link Player#breakBlock}, i.e. exactly as if the player mined it: tool wear
+ * (Unbreaking applies), Fortune/Silk Touch drops, XP, statistics and vanilla's 0.005 exhaustion per block. On top of
+ * that, veinminer.exhaustion-per-block (owner: "cost hunger as if mined normally") adds the difference to vanilla's
+ * value. It stops before the tool would break and when food reaches 0. Drops and XP gather at the first block.
+ */
+final class Veinminer implements Listener {
+    static final float VANILLA_EXHAUSTION = 0.005f;
+
+    private final SmpPolish plugin;
+    private boolean busy;               // breaking a vein right now (main thread only): our own breaks don't chain
+    private Location gather;
+    private int xpPool;
+    private volatile Map<String, Object> last = Map.of();
+
+    Veinminer(SmpPolish plugin) {
+        this.plugin = plugin;
+        plugin.testHooks().state("vein-last", a -> last);
+    }
+
+    private boolean on() {
+        return plugin.settings().on("veinminer.enabled");
+    }
+
+    private static boolean pickaxe(ItemStack it) { return it != null && Tag.ITEMS_PICKAXES.isTagged(it.getType()); }
+
+    private static boolean axe(ItemStack it) { return it != null && Tag.ITEMS_AXES.isTagged(it.getType()); }
+
+    /** The vein group this player could veinmine at b with this tool, if any (sneaking aside). */
+    private Optional<Vein.Group> eligible(Player p, Block b, ItemStack tool) {
+        if (!on() || !plugin.settings().qol(b.getWorld())) return Optional.empty();
+        if (p.getGameMode() != GameMode.SURVIVAL && p.getGameMode() != GameMode.ADVENTURE) return Optional.empty();
+        Optional<Vein.Group> g = Vein.group(b.getType().getKey().getKey());
+        if (g.isEmpty()) return g;
+        boolean ok = switch (g.get().kind()) {
+            case ORE -> plugin.settings().on("veinminer.ores") && pickaxe(tool) && b.isPreferredTool(tool);
+            case TREE -> plugin.settings().on("veinminer.trees") && axe(tool);
+        };
+        return ok ? g : Optional.empty();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onBreak(BlockBreakEvent e) {
+        if (busy) {
+            // one of our own breaks: collect its XP into one orb at the first block
+            xpPool += e.getExpToDrop();
+            e.setExpToDrop(0);
+            return;
+        }
+        Player p = e.getPlayer();
+        Block b = e.getBlock();
+        ItemStack tool = p.getInventory().getItemInMainHand();
+        Optional<Vein.Group> g = eligible(p, b, tool);
+        if (g.isEmpty()) return;
+        if (!p.isSneaking()) {
+            plugin.hints().offer(p, "veinminer");
+            return;
+        }
+        World w = b.getWorld();
+        Vein.P origin = new Vein.P(b.getX(), b.getY(), b.getZ());
+        int max = Math.max(1, plugin.settings().merged().getInt("veinminer.max-blocks"));
+        var res = Vein.find(origin, pos -> typeAt(w, pos), pos -> canopy(w, pos, g.get()), max);
+        if (res.isEmpty() || res.get().blocks().size() <= 1) {
+            record(p, g.get(), 1, 1, "single");
+            return;
+        }
+        List<Vein.P> rest = res.get().blocks().subList(1, res.get().blocks().size());
+        Material toolType = tool.getType();
+        Location at = b.getLocation().add(0.5, 0.5, 0.5);
+        // the first block breaks normally now; the rest next tick (their types were captured in the plan)
+        Bukkit.getScheduler().runTask(plugin, () -> breakRest(p, w, g.get(), rest, toolType, at));
+    }
+
+    private void breakRest(Player p, World w, Vein.Group g, List<Vein.P> rest, Material toolType, Location at) {
+        if (!p.isOnline() || p.getWorld() != w) return;
+        float extra = Vein.extraExhaustion((float) plugin.settings().merged().getDouble("veinminer.exhaustion-per-block"), VANILLA_EXHAUSTION);
+        int broken = 1;
+        String stop = "done";
+        busy = true;
+        gather = at;
+        xpPool = 0;
+        try {
+            for (Vein.P pos : rest) {
+                ItemStack tool = p.getInventory().getItemInMainHand();
+                if (tool.getType() != toolType) { stop = "tool-changed"; break; }
+                if (!toolCanTakeAnother(tool)) { stop = "tool-durability"; break; }
+                if (p.getFoodLevel() <= 0) { stop = "hunger"; break; }
+                Block b = w.getBlockAt(pos.x(), pos.y(), pos.z());
+                if (!g.equals(Vein.group(b.getType().getKey().getKey()).orElse(null))) continue; // changed meanwhile
+                if (p.breakBlock(b)) {
+                    broken++;
+                    if (extra > 0) p.setExhaustion(p.getExhaustion() + extra);
+                }
+            }
+        } finally {
+            busy = false;
+            gather = null;
+        }
+        if (xpPool > 0) {
+            int xp = xpPool;
+            w.spawn(at, ExperienceOrb.class, o -> o.setExperience(xp));
+        }
+        record(p, g, rest.size() + 1, broken, stop);
+    }
+
+    /** Item data components, not the material default: 26.x items can carry their own max damage. */
+    static boolean toolCanTakeAnother(ItemStack tool) {
+        if (tool.hasData(io.papermc.paper.datacomponent.DataComponentTypes.UNBREAKABLE)) return true;
+        Integer max = tool.getData(io.papermc.paper.datacomponent.DataComponentTypes.MAX_DAMAGE);
+        Integer dmg = tool.getData(io.papermc.paper.datacomponent.DataComponentTypes.DAMAGE);
+        return Vein.toolCanTakeAnother(max == null ? 0 : max, dmg == null ? 0 : dmg);
+    }
+
+    /** Drops of our own breaks gather at the first block (so a tree's logs don't rain over the forest). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onDrops(BlockDropItemEvent e) {
+        if (!busy || gather == null) return;
+        for (Item it : e.getItems()) it.teleport(gather);
+    }
+
+    private void record(Player p, Vein.Group g, int planned, int broken, String stop) {
+        Map<String, Object> l = new LinkedHashMap<>();
+        l.put("player", p.getName());
+        l.put("kind", g.kind().name());
+        l.put("group", g.id());
+        l.put("planned", planned);
+        l.put("broken", broken);
+        l.put("stop", stop);
+        last = l;
+        plugin.testHooks().log("SMPVEIN", l);
+    }
+
+    /** Material key, or null for blocks we must not touch or look at (unloaded chunk, outside world/border). */
+    private static String typeAt(World w, Vein.P p) {
+        if (p.y() < w.getMinHeight() || p.y() >= w.getMaxHeight()) return null;
+        if (!w.isChunkLoaded(p.x() >> 4, p.z() >> 4)) return null;
+        if (!w.getWorldBorder().isInside(new Location(w, p.x() + 0.5, p.y(), p.z() + 0.5))) return null;
+        return w.getBlockAt(p.x(), p.y(), p.z()).getType().getKey().getKey();
+    }
+
+    /** Natural canopy: leaves that will decay (not placed by a player), or nether wart blocks/shroomlight for stems. */
+    private static boolean canopy(World w, Vein.P p, Vein.Group g) {
+        if (typeAt(w, p) == null) return false;
+        Block b = w.getBlockAt(p.x(), p.y(), p.z());
+        if (g.id().endsWith("_stem"))
+            return b.getType() == Material.NETHER_WART_BLOCK || b.getType() == Material.WARPED_WART_BLOCK || b.getType() == Material.SHROOMLIGHT;
+        return b.getBlockData() instanceof Leaves l && !l.isPersistent();
+    }
+}

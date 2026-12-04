@@ -158,6 +158,12 @@ class Console:
     def player(self, player) -> dict:
         return self.test("player", player)
 
+    def food(self, player, level: int) -> dict:
+        return self.test("food", player, level)
+
+    def count(self, box: "Box", match: str) -> int:
+        return self.test("count", *box.args(), match)["total"]
+
     def clock(self, seconds: int) -> dict:
         return self.test("clock", int(seconds))
 
@@ -258,7 +264,9 @@ class Scene:
         self.con.run(f"setblock {x} {y} {z} {block}")
 
     def clear_area(self, x, z, r=8, h=24):
-        """Air above the ground in a square, ground restored, items and non-players removed."""
+        """Air above the ground in a square, ground restored, items and non-players removed. The chunks are
+        force-loaded first: setblock/fill/place silently do nothing in unloaded chunks (no player nearby)."""
+        self.con.run(f"forceload add {x - r - 16} {z - r - 16} {x + r + 16} {z + r + 16}", expect=r"(?i)chunk|force")
         self.fill(x - r, GROUND, z - r, x + r, GROUND + h, z + r, "air")
         self.fill(x - r, GROUND - 1, z - r, x + r, GROUND - 1, z + r, "grass_block")
         self.con.run(f"kill @e[type=!player,x={x - r},y={GROUND - 2},z={z - r},dx={2 * r},dy={h + 4},dz={2 * r}]")
@@ -323,6 +331,8 @@ class Driver:
         self.page.wait_for_timeout(500)
 
     def sneak(self, down: bool):
+        if down:
+            self.grab()  # keys pressed before the game has focus are lost
         (self.page.keyboard.down if down else self.page.keyboard.up)("Shift")
         self.page.wait_for_timeout(250)
 
@@ -332,6 +342,22 @@ class Driver:
         self.page.wait_for_timeout(ms)
         self.page.mouse.up(button="left")
         self.page.wait_for_timeout(300)
+
+    def mine_until_gone(self, block, world=None, timeout=8.0) -> float:
+        """Hold attack until `block` (x, y, z) is air, then release at once: a fixed hold either stops too early or
+        keeps mining whatever is behind. Returns the seconds it took."""
+        self.grab()
+        t0 = time.time()
+        self.page.mouse.down(button="left")
+        try:
+            while time.time() - t0 < timeout:
+                if self.con.block(*block)["type"].endswith("air"):
+                    return time.time() - t0
+                time.sleep(0.03)
+            raise AssertionError(f"{self.name}: {block} still there after {timeout}s of mining")
+        finally:
+            self.page.mouse.up(button="left")
+            self.page.wait_for_timeout(150)
 
     def use(self):
         self.grab()

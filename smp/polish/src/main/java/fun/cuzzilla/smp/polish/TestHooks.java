@@ -55,6 +55,8 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test inv   &lt;id&gt; &lt;player&gt;                         inventory slots (type, amount, damage, components)
  * smppolish test player &lt;id&gt; &lt;player&gt;                        position, food, exhaustion, xp, sneaking, open GUI
  * smppolish test world &lt;id&gt; &lt;world&gt;                          time of day, full time, players
+ * smppolish test food  &lt;id&gt; &lt;player&gt; &lt;0-20&gt;                  set food, full health, saturation + exhaustion 0
+ * smppolish test count &lt;id&gt; &lt;world&gt; x1 y1 z1 x2 y2 z2 &lt;match&gt; count blocks: key, *suffix, prefix*, *
  * smppolish test msg   &lt;id&gt; &lt;player&gt; &lt;key&gt;                   send a message key (brand checker smoke test)
  * </pre>
  */
@@ -187,6 +189,37 @@ final class TestHooks {
                             return answer(c, Map.of("time", w.getTime(), "fullTime", w.getFullTime(),
                                     "players", w.getPlayers().size()));
                         }))))
+                .then(Commands.literal("food").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .then(Commands.argument("level", IntegerArgumentType.integer(0, 20)).executes(c -> {
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            // full health too: healing (natural regeneration) costs exhaustion and would skew hunger tests
+                            var maxHp = p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);
+                            if (maxHp != null) p.setHealth(maxHp.getValue());
+                            p.setFoodLevel(IntegerArgumentType.getInteger(c, "level"));
+                            p.setSaturation(0f);
+                            p.setExhaustion(0f);
+                            return answer(c, Map.of("food", p.getFoodLevel()));
+                        })))))
+                .then(Commands.literal("count").then(id().then(Commands.argument("world", StringArgumentType.word())
+                        .then(xyz("1", xyz("2", Commands.argument("match", StringArgumentType.greedyString()).executes(c -> {
+                            World w = Bukkit.getWorld(StringArgumentType.getString(c, "world"));
+                            if (w == null) return answer(c, Map.of("error", "no such world"));
+                            String match = StringArgumentType.getString(c, "match");
+                            int x1 = Math.min(i(c, "x1"), i(c, "x2")), x2 = Math.max(i(c, "x1"), i(c, "x2"));
+                            int y1 = Math.min(i(c, "y1"), i(c, "y2")), y2 = Math.max(i(c, "y1"), i(c, "y2"));
+                            int z1 = Math.min(i(c, "z1"), i(c, "z2")), z2 = Math.max(i(c, "z1"), i(c, "z2"));
+                            Map<String, Integer> counts = new TreeMap<>();
+                            for (int x = x1; x <= x2; x++) for (int y = y1; y <= y2; y++) for (int z = z1; z <= z2; z++) {
+                                String k = w.getBlockAt(x, y, z).getType().getKey().getKey();
+                                // match: a key, "*suffix", "prefix*" or "*" for everything but air
+                                boolean hit = match.equals("*") ? !k.endsWith("air")
+                                        : match.startsWith("*") ? k.endsWith(match.substring(1))
+                                        : match.endsWith("*") ? k.startsWith(match.substring(0, match.length() - 1)) : k.equals(match);
+                                if (hit) counts.merge(k, 1, Integer::sum);
+                            }
+                            return answer(c, Map.of("counts", counts, "total", counts.values().stream().mapToInt(Integer::intValue).sum()));
+                        }), null), null)))))
                 .then(Commands.literal("msg").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .then(Commands.argument("key", StringArgumentType.word()).executes(c -> {
                             Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));

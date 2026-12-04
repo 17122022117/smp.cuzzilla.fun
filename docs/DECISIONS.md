@@ -173,3 +173,8 @@
   number of sleepers needed and show up as "sleeping" in the vanilla counter. AFK = no real input for 5 min; passive
   movement (water, pistons, vehicles) is not input, so AFK pools don't work.
 - Testing: QoL tests are mutation-checked (each feature switched off → its tests must fail), see QOL-PLAN.md.
+- Veinminer implementation: each extra block goes through Player#breakBlock (exactly hand mining: tool wear with
+  Unbreaking, Fortune/Silk Touch, XP, stats, vanilla 0.005 exhaustion); config exhaustion-per-block adds the
+  difference. Trees = logs/stems touching natural canopy (non-persistent leaves; wart blocks/shroomlight), so log
+  builds are safe. Known limit: a log build touching a natural tree of the same wood counts as part of that tree
+  (capped at 64). Drops + XP gather at the first block. Stops 1 point before the tool breaks and at 0 food.

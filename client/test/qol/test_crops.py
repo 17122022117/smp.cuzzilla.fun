@@ -58,6 +58,7 @@ def totals_of(entries):
 def farmer(qol):
     p = qol.player("smptester")
     qol.scene.clear_inv(p.name)
+    qol.con.food(p.name, 20)   # full food + health: healing would add exhaustion during hunger checks
     p.sneak(False)
     return p
 
@@ -144,7 +145,9 @@ def test_fortune_hoe_and_hunger_parity(qol, farmer):
 def farmland_row(qol):
     s = qol.scene
     s.clear_area(X, Z)
-    s.fill(X - 1, GROUND - 1, Z + 2, X + 1, GROUND - 1, Z + 4, "farmland")
+    # hydrated (moisture 7 + water within 4): dry farmland turns to dirt on random ticks, which isn't trampling
+    s.fill(X - 1, GROUND - 1, Z + 2, X + 1, GROUND - 1, Z + 4, "farmland[moisture=7]")
+    s.set(X + 3, GROUND - 1, Z + 3, "water")
     s.set(X, GROUND, Z + 3, "wheat[age=2]")
 
 

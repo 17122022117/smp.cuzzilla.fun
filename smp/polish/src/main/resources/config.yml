@@ -142,6 +142,17 @@ crops:
   enabled: true
   trample-protection: true
 
+# Sneak + mine: the whole ore vein (pickaxe that can harvest it; never ancient debris) or the whole natural tree
+# (axe; logs must touch natural leaves, so log builds are safe). Each block counts as mined by hand: tool wear,
+# Fortune/Silk Touch, XP. Hunger: exhaustion-per-block per extra block (vanilla mining = 0.005; 4 = one hunger point).
+# Stops before the tool breaks and at 0 food.
+veinminer:
+  enabled: true
+  ores: true
+  trees: true
+  max-blocks: 64
+  exhaustion-per-block: 0.005
+
 # AFK: no real input (looking around, chat, clicks, sneaking...) for this long. Passive movement doesn't count.
 # AFK players get a quiet "zzz" in the tab list and don't count for sleeping.
 afk:
@@ -160,6 +171,7 @@ sleep:
 messages:
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>/help shows what this place can do.</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
+  hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
