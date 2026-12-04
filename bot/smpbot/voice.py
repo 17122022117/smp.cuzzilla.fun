@@ -58,6 +58,7 @@ def escape_md(s: str) -> str:
     return out
 
 
-def chat_line(name: str, msg: str) -> str:
-    """Game chat as posted in Discord."""
-    return f"**{escape_md(name)}** » {escape_md(msg)}"
+def chat_line(name: str, msg: str, flair: str | None = None) -> str:
+    """Game chat as posted in Discord (same order as in game: ✦flair✦ name » msg)."""
+    pre = f"✦{escape_md(flair)}✦ " if flair and flair.strip() else ""
+    return f"{pre}**{escape_md(name)}** » {escape_md(msg)}"

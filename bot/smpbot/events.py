@@ -64,8 +64,9 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
             kind = d["type"]
             if kind == "chat":
                 name, msg = str(d["name"])[:32], str(d["msg"])[:512]
+                flair = str(d["flair"])[:32] if d.get("flair") else None
                 if msg.strip():
-                    outbox.add(voice.chat_line(name, msg))
+                    outbox.add(voice.chat_line(name, msg, flair))
             elif kind == "daily":
                 lines = [str(l)[:300] for l in (d.get("lines") or [])][:10]
                 asyncio.create_task(post(voice.recap(int(d["day"]), int(d["length"]), lines)))

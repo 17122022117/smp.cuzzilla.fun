@@ -62,6 +62,8 @@ def test_chat_line_escapes_markdown_and_mentions():
     assert "@everyone" not in s and "<@123>" not in s
     assert "\\*\\*bold\\*\\*" in s and "cool\\_guy" in s and "\\[x\\]\\(" in s
     assert voice.chat_line("a", "- list").endswith("\\- list")
+    assert voice.chat_line("hosani", "hi", "the_menace @here") == "✦the\\_menace @​here✦ **hosani** » hi"
+    assert voice.chat_line("hosani", "hi", "  ") == "**hosani** » hi"
     assert voice.chat_line("a", "-# small").endswith("\\-\\# small")
 
 
@@ -100,6 +102,7 @@ def test_event_endpoint_auth_and_payloads():
             assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": "wrong"})).status == 403
             h = {"X-SMP-Secret": SECRET}
             assert (await c.post("/event", json=chat, headers=h)).status == 204
+            assert (await c.post("/event", json={**chat, "msg": "yo", "flair": "the menace"}, headers=h)).status == 204
             assert (await c.post("/event", json={"type": "nope"}, headers=h)).status == 400
             assert (await c.post("/event", data="{bad", headers=h)).status == 400
             assert (await c.post("/event", json={"type": "daily", "day": 2, "length": 14, "lines": ["x"]}, headers=h)).status == 204
@@ -107,7 +110,7 @@ def test_event_endpoint_auth_and_payloads():
             await asyncio.sleep(0)
             await ob.flush()
     run(go())
-    assert sent == ["**hosani** » hi @​everyone"]
+    assert sent == ["**hosani** » hi @\u200beveryone\n✦the menace✦ **hosani** » yo"]
     assert posted and posted[0].startswith("▚ **DAY 2 / 14** ▚")
 
 

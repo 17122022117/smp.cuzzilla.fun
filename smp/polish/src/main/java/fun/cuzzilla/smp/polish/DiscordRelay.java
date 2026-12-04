@@ -33,6 +33,7 @@ final class DiscordRelay implements Listener {
     static final int MAX_IN_FLIGHT = 16;
     private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
 
+    private final SmpPolish plugin;
     private final Logger log;
     private final URI endpoint;
     private final String secret;
@@ -42,6 +43,7 @@ final class DiscordRelay implements Listener {
     private final AtomicLong lastWarn = new AtomicLong();
 
     DiscordRelay(SmpPolish plugin) {
+        this.plugin = plugin;
         this.log = plugin.getLogger();
         String url = System.getenv().getOrDefault("SMP_BOT_URL", "").trim();
         String sec = System.getenv().getOrDefault("SMP_BOT_SECRET", "").trim();
@@ -59,7 +61,7 @@ final class DiscordRelay implements Listener {
     void onChat(AsyncChatEvent e) {
         if (!enabled()) return;
         String msg = PLAIN.serialize(e.message()).strip();
-        if (!msg.isEmpty()) post(chatPayload(e.getPlayer().getName(), msg));
+        if (!msg.isEmpty()) post(chatPayload(e.getPlayer().getName(), plugin.store().flairs.get(e.getPlayer().getUniqueId()), msg));
     }
 
     /** End-of-day recap (season only; called from the daily title tick). */
@@ -67,10 +69,12 @@ final class DiscordRelay implements Listener {
         if (enabled()) post(dailyPayload(day, length, lines.stream().map(PLAIN::serialize).toList()));
     }
 
-    static String chatPayload(String name, String msg) {
+    /** flair may be null (none set). */
+    static String chatPayload(String name, String flair, String msg) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "chat");
         o.addProperty("name", name);
+        if (flair != null && !flair.isBlank()) o.addProperty("flair", flair);
         o.addProperty("msg", msg);
         return o.toString();
     }

@@ -65,7 +65,14 @@ def test_discord_bridge_both_ways(player, stack):
     deadline = time.time() + 10
     while time.time() < deadline and not any(e.get("msg") == "bridge check <red>x" for e in stack.bot_events):
         time.sleep(0.2)
-    assert {"type": "chat", "name": "smptester", "msg": "bridge check <red>x"} in stack.bot_events
+    assert {"type": "chat", "name": "smptester", "msg": "bridge check <red>x"} in stack.bot_events  # no flair set
+    chat(player, "/flair bridged")
+    chat(player, "flair check")
+    deadline = time.time() + 10
+    while time.time() < deadline and not any(e.get("msg") == "flair check" for e in stack.bot_events):
+        time.sleep(0.2)
+    assert {"type": "chat", "name": "smptester", "flair": "bridged", "msg": "flair check"} in stack.bot_events
+    chat(player, "/flair clear")
     n = len(player.console)
     stack.procs["paper"].send('smppolish discord "disco guy" <bold>hey</bold> @everyone')
     saw(player, "[SMP] [D] disco guy » <bold>hey</bold> @everyone", n)
