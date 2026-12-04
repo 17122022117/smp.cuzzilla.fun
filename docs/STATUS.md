@@ -43,8 +43,11 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
         tree in PlayerCommandSendEvent); nginx part checked on the homelab: DEPLOY.md § 6; mutation-checked)
   - [x] performance (`qol/test_zy_perf.py`): found + fixed a 64-block vein = ~100 ms tick even on this PC → vein breaks
         now spread over ticks with a 2 ms/tick budget; double-chest sort < 3 ms
-- [ ] 3. Deploy: pull + build on the homelab, owner restarts, `./ops.sh perms` (new squaremap.* node), nginx reload
-      (root: owner), DEPLOY.md § 6 checks. Full regression last run: 100/100 (+ perf 2/2, map 4/4).
+- [x] 3. Deployed 2026-12-05: smp-polish + squaremap live, `./ops.sh perms` re-run (squaremap.*), nginx /map/ installed.
+      Live checks: /map/, /map/tiles/players.json, favicon → 302 to login without a session (players.json first
+      answered 200: nginx `return` runs before auth_request; fixed with a named location); map port 127.0.0.1 only;
+      squaremap players list empty; test-phase worlds unmapped (worlds: []), title branded; no test hooks in prod.
+      QoL features only act in the season worlds, so the test plot is unchanged until `./ops.sh phase season`.
 
 **Next, in order**
 1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch
@@ -53,7 +56,7 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
    Command audit done (S5): non-op tree = vanilla + /flair /stats; /lp, /help plugin list, /server, /velocity were leaking
    and are fixed (hide-commands, smp/config/help.yml, smp-return denies velocity.command.*).
 3. Confirm the first live transmission post (next reveal ~2026-12-06 21:00 +04): `./ops.sh logs bot`.
-4. ~2 months out, season: `./ops.sh wipe` (old `world`), optional SMP_SEED, `./ops.sh phase season`, decide on test-phase
+4. ~2 months out, season: `./ops.sh wipe` (old `world`), optional SMP_SEED, `./ops.sh phase season`, `./ops.sh map-render` after pregen, decide on test-phase
    flairs, `./ops.sh pregen 5000` days before launch. Remove the teaser's SIGNAL TEST panel; launch switch: the Worker
    becomes the entry page → play.smp.cuzzilla.fun:8443. Season start is set in the private polish file.
 5. Optional: inside-joke milestone lines (`smp/private/polish.yml`); NanoLimbo waiting-room text in the brand voice.
