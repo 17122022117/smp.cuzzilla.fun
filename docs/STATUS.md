@@ -31,6 +31,7 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
 - [x] C. /trade <player> (anywhere, shared GUI, ready + countdown): `Trade.java`, `core/TradeFlow` (property-tested:
       never executes twice or without a full quiet countdown), `qol/test_trade.py` 6/6 with two real players (full trade,
       change mid-countdown, close/kick/death return, read-only mirror, busy/expired/self, hint); mutation-checked.
+      B + C deployed 2026-12-05 (regression 130/131 before, the 1 = perf assertion made median-based).
 - [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
 - [ ] F. Seed protection (Paper feature-seeds random, secret seed, hashed seed)
 - [ ] D. /image <url> [auto | w h] (consumes maps + frames, hangs on the wall; SSRF-safe fetch) (2 sessions)
