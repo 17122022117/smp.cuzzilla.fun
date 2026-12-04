@@ -23,6 +23,8 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
 - [x] A. Grave cap 3 · twerking crops · no anvil "Too Expensive!" · Mending+Infinity bow · fishing treasure anywhere
       (tests: graves 13/13, `qol/test_twerk.py` 6/6, `test_anvil.py` 4/4 real anvil GUI, `test_fishing.py` 3/3 incl. a
       real catch + vanilla odds within 4σ; each mutation-checked)
+      Deployed 2026-12-05 (smp restart by Claude via the allowed rule). Full regression before: 114 + 2 fixed (help.yml
+      quote bug → /help Features topic; perf assertion now median-based).
 - [ ] B. /vault (9 slots, anywhere, not in combat)
 - [ ] C. /trade <player> (anywhere, shared GUI, ready + countdown)
 - [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
