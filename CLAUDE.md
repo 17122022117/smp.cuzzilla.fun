@@ -1,4 +1,4 @@
-# smp.cuzzilla.fun — 2-week browser Minecraft SMP
+# smp.cuzzilla.fun — 30-day browser Minecraft SMP
 
 **Name/brand: smp.cuzzilla.fun** — always the full name, NEVER bare "cuzzilla.fun" (the owner uses that domain for other
 servers). The Discord server is NOT ours: it's a friend's existing server with its own name (shown on the login page via
@@ -157,4 +157,6 @@ ops.sh               backup / wipe / admin helpers
 - smp-polish (`smp/polish/`, our Paper plugin: chat/flair/stats/milestones). Build: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`
   (homelab: `./ops.sh build-polish`). Inside jokes + season start ONLY in gitignored `smp/private/polish.yml`.
   e2e: `client/test/test_polish.py` (uses a test-only private config from stack.py, never the real one).
+- Every player-facing feature gets a light discovery path (owner rule, DECISIONS.md § Season QoL): one-time hint per
+  player in the brand voice + first-join welcome + /help (`smp/config/help.yml`). Never in their face, never repeated.
 - Game version is a variable (`SMP_VERSION`): by launch we may be past 26.3 (Paper + webcraft + Velocity all update).

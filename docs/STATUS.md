@@ -16,6 +16,12 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 - Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
 - Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
 
+**NOW: season QoL build (plan: docs/QOL-PLAN.md, decisions: DECISIONS.md § Season QoL)**
+- [x] 0. Discovery rule recorded (DECISIONS, CLAUDE.md)
+- [ ] 1. Test harness: season stack, 2-3 players, scenario builder, test clock, item ledger, brand checker, JaCoCo gate
+- [ ] 2. Features, tests first, each with its hint: crops → AFK/sleep → veinminer → sorting → graves → warps → map
+- [ ] 3. Welcome line + /help preamble; docs; leak scan; push; owner restarts the homelab
+
 **Next, in order**
 1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch
    `./ops.sh logs gateway smp bot`.

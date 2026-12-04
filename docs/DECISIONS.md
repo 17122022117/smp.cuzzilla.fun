@@ -151,3 +151,20 @@
   tick, lower collision/fluid limits). The season world gets neither. Verified on a local Paper 26.3: mobs/TNT/crystals
   /displays blocked, armor stands/minecarts/boats capped at 8 and items at 64 per chunk, a 128-piston observer-clock
   machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.
+
+## Season QoL (2026-12-04, owner)
+- Season length: 30 days (was 14). Length + start live only in the private polish file.
+- QoL is built into **smp-polish** (no third-party QoL jars): controlled by sneaking/clicks, so the player command tree
+  stays vanilla + our own (/flair, /stats, /warp). Third-party exception: squaremap (web map).
+- Lineup: veinminer (sneak; ores except ancient debris + whole trees; max 64; durability per block; hunger cost =
+  exhaustion of mining each block by hand, configurable), inventory/chest sorting (click gesture), graves (10 min
+  owner-only → public until 30 min → items drop), death coordinates, AFK tag (AFK players ignored for sleep), sleep at
+  30% (`players_sleeping_percentage`), right-click crop harvest + replant, farmland trample protection, secret warps
+  (server-generated codes shared by word of mouth; cooldown only, 5 min; max 3 per player), squaremap at /map/ behind
+  the Discord login with players hidden.
+- Not wanted: /home /spawn /tpa (secret warps instead), CoreProtect/admin safety net, keep_inventory.
+- Rigor: the test environment gets as much effort as the features (unit + e2e with real browser clients, multiple
+  players, test clock, item-count ledger for dupes, brand checker, per-feature exploit matrix). Plan: STATUS.md.
+- **Convention: every player-facing feature is advertised, lightly.** Players must learn that a feature exists without
+  it being shoved in their face: a one-time contextual hint per player (action bar, brand voice, never repeated), a
+  mention in the first-join welcome and in /help. Applies to all future features, not just this batch.

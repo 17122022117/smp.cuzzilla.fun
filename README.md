@@ -2,7 +2,7 @@
 
 # SMP.CUZZILLA<sub>.FUN</sub>
 
-**A two-week Minecraft season. Coming soon.**
+**A month-long Minecraft season. Coming soon.**
 
 [smp.cuzzilla.fun](https://smp.cuzzilla.fun) · no launcher · no IP · no password · no excuses
 
