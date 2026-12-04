@@ -82,7 +82,8 @@ ops.sh               backup / wipe / admin helpers
 ## Stack notes (non-obvious)
 - Velocity listens on 25565 inside docker (itzg/mc-proxy default), gateway VELOCITY_PORT=25565.
 - Velocity has no LuckPerms on purpose: announce-proxy-commands=false hides proxy commands; /server is harmless.
-- itzg syncs ./smp/config → /data only when the source is newer, so after Paper rewrites its configs, edit data/smp/ directly.
+- itzg syncs ./smp/config → /data (needs `COPY_CONFIG_DEST=/data`; the default /data/config silently nested our files so
+  Paper never saw them, found 2026-12-04) only when the source is newer: after Paper rewrites its configs, edit data/smp/ directly.
 - The webcraft engine is ~250 MB raw (classes263.wasm 140 MB + server worker 109 MB); serve precompressed .gz/.br.
 - Limbo has no auto-return; players refresh the page. Possible improvement: a Velocity reconnect plugin.
 
