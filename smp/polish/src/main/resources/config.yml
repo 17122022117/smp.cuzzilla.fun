@@ -189,6 +189,11 @@ graves:
   indestructible: true   # keep on; exists so the tests can prove they'd notice a breakable grave
   max-per-player: 3      # owner: a new grave over this breaks open the player's oldest one at once
 
+# /vault: 9 private slots per player, kept forever (not dropped on death). Not within combat-seconds of PvP damage.
+vault:
+  enabled: true
+  combat-seconds: 15
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -220,7 +225,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · the map is in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · the map is in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -252,6 +257,10 @@ messages:
   hint-warps: "<glow>▚</glow> <text>far from home? /warp set gives this spot a secret code you can share</text>"
   hint-twerk: "<glow>▚</glow> <text>crops grow a little faster if you sneak next to them</text> <iron>· yes, really</iron>"
   anvil-cost: "<ember>▚</ember> <text>costs <cost> levels</text> <iron>· no \"too expensive\" here, it works</iron>"
+  vault-title: "<doom>▣</doom> <text>vault</text>"
+  vault-off: "<iron>▚ the vault opens in the season worlds</iron>"
+  vault-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
+  hint-vault: "<glow>▚</glow> <text>/vault keeps 9 slots safe forever, even when you die</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

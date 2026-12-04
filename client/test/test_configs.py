@@ -14,7 +14,7 @@ def test_help_yml_parses_and_advertises_every_feature():
     for words in ("graves", "sneak while mining", "right-click grown crops", "empty slot sorts", "skip the night",
                   "sneaking next to crops", "too-expensive", "Mending + Infinity", "treasure", "map"):
         assert words in pre, words
-    assert {"/flair", "/stats", "/warp"} <= set(default["commands"])
+    assert {"/flair", "/stats", "/warp", "/vault"} <= set(default["commands"])
     assert default["permission"] == "bukkit.command.help"
 
 

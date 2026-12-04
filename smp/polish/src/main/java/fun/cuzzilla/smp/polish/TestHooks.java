@@ -72,7 +72,8 @@ final class TestHooks implements org.bukkit.event.Listener {
     private final boolean active;
     private final Gson gson = new GsonBuilder().disableHtmlEscaping().serializeNulls().create();
     private final Map<String, Function<String, Object>> states = new ConcurrentHashMap<>();
-    /** An item a feature holds outside the world, with where it belongs (the ledger counts it if that's in the box). */
+    /** An item a feature holds outside the world, with where it belongs (the ledger counts it if that's in the box;
+     *  world == null = not anywhere in the world, e.g. a vault: always counted, like the players' inventories). */
     record Held(String world, int x, int y, int z, ItemStack item) {}
 
     private final List<Supplier<List<Held>>> ledgerExtras = new ArrayList<>();
@@ -353,7 +354,7 @@ final class TestHooks implements org.bukkit.event.Listener {
         Map<String, Long> extras = new TreeMap<>();
         for (Supplier<List<Held>> s : ledgerExtras)
             for (Held h : s.get())
-                if (h.world().equals(w.getName()) && h.x() >= x1 && h.x() <= x2 && h.y() >= y1 && h.y() <= y2 && h.z() >= z1 && h.z() <= z2)
+                if (h.world() == null || h.world().equals(w.getName()) && h.x() >= x1 && h.x() <= x2 && h.y() >= y1 && h.y() <= y2 && h.z() >= z1 && h.z() <= z2)
                     count(extras, h.item());
         sources.put("extras", extras);
 

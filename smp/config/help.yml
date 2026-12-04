@@ -12,6 +12,7 @@ index-topics:
       - /flair
       - /stats
       - /warp
+      - /vault
       - /msg
       - /me
       - /teammsg
@@ -30,6 +31,7 @@ general-topics:
       anvils have no too-expensive cap; bows take Mending + Infinity
       treasure bites in any water
       /warp set gives a spot a secret code to share
+      /vault keeps 9 slots safe forever, even when you die
       map: pause menu, Server Links
 ignore-plugins:
   - Chunky

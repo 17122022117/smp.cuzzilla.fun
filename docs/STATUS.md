@@ -25,7 +25,9 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
       real catch + vanilla odds within 4σ; each mutation-checked)
       Deployed 2026-12-05 (smp restart by Claude via the allowed rule). Full regression before: 114 + 2 fixed (help.yml
       quote bug → /help Features topic; perf assertion now median-based).
-- [ ] B. /vault (9 slots, anywhere, not in combat)
+- [x] B. /vault (9 slots, anywhere, not in combat): `Vault.java`, `qol/test_vault.py` 7/7 (death, restart, kick and
+      death with the vault open, open/close spam, combat lock incl. closing on a hit, own vault only, hint; ledger
+      throughout; mutation-checked). Not deployed yet (deploy with C).
 - [ ] C. /trade <player> (anywhere, shared GUI, ready + countdown)
 - [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
 - [ ] F. Seed protection (Paper feature-seeds random, secret seed, hashed seed)

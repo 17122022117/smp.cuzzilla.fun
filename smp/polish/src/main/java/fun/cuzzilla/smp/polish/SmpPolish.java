@@ -27,6 +27,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Graves graves;
     private Warps warps;
     private Fishing fishing;
+    private Vault vault;
 
     @Override
     public void onEnable() {
@@ -51,6 +52,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Sorting(this), this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
+        vault = new Vault(this);
+        getServer().getPluginManager().registerEvents(vault, this);
         warps = new Warps(this);
         getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
@@ -73,6 +76,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (graves != null) graves.shutdown();
+        if (vault != null) vault.shutdown();
         if (store != null) store.save();
     }
 
@@ -168,4 +172,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Afk afk() { return afk; }
     Warps warps() { return warps; }
     Fishing fishing() { return fishing; }
+    Vault vault() { return vault; }
 }

@@ -222,5 +222,6 @@ def test_far_from_spawn_hint_once(qol, ps):
 
 
 def test_the_player_command_tree_is_vanilla_plus_ours(qol, ps):
+    ours = {"flair", "stats", "warp", "vault"}
     tree = set(qol.con.test("tree", VISITOR)["commands"])
-    assert tree == VANILLA | {"flair", "stats", "warp"}, sorted(tree ^ (VANILLA | {"flair", "stats", "warp"}))
+    assert tree == VANILLA | ours, sorted(tree ^ (VANILLA | ours))

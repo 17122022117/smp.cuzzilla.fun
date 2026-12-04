@@ -494,7 +494,12 @@ class Driver:
         return self.screen_xy(8 + (i % 9) * 18, 84 + (i // 9) * 18) if i < 27 else self.screen_xy(8 + (i - 27) * 18, 142)
 
     def click(self, xy, button="left", shift=False, double=False):
-        """A click in a GUI screen (the game has released the mouse there, so moving it is safe)."""
+        """A click in a GUI screen. Waits until the game has released the mouse (pointer lock): right after a screen
+        opens the lock can linger for a frame or two, and a click then goes to the game, not the GUI."""
+        for _ in range(40):
+            if not self.locked():
+                break
+            self.page.wait_for_timeout(50)
         self._pos = xy
         if shift:
             # the client samples key state per frame (software rendering = slow frames): hold Shift across frames

@@ -215,3 +215,6 @@
 - Anti-lag/nuisance (owner meant lag abuse, not player-vs-player griefing): Paper tuning, farm limits, SeasonGuard
   (loose redstone throttle, entity caps, TNT/wither limits, chat/sign/book limits), lag watchdog → Discord, dynamic
   view distance. No claims.
+- Vault implementation: vaults.yml (base64, atomic), one live 9-slot inventory per player, written back the tick after
+  every change, immediately on close (covers quit + death), and on shutdown. A PvP hit (dealt or taken, projectiles
+  too) closes an open vault and locks /vault for 15 s. Hint after the first death.
