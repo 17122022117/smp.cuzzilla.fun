@@ -117,6 +117,7 @@ class SmpBot(discord.Client):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("aiohttp.access").setLevel(logging.WARNING)  # healthcheck every 30s
     cfg = Config.from_env()
     SmpBot(cfg).run(cfg.bot_token, log_handler=None)
 
