@@ -127,7 +127,10 @@ final class PolishCommands {
 
     // ------------------------------------------------------------------ /smppolish (console)
     private LiteralCommandNode<CommandSourceStack> admin() {
-        return Commands.literal("smppolish")
+        var root = Commands.literal("smppolish");
+        // test hooks exist only with SMP_POLISH_TEST=1 (never in production); console only, see TestHooks
+        if (plugin.testHooks().active()) root.then(plugin.testHooks().node());
+        return root
                 .requires(s -> s.getSender().hasPermission("smppolish.admin"))
                 .then(Commands.literal("reload").executes(c -> {
                     plugin.reload();

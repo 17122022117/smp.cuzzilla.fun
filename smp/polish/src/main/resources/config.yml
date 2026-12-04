@@ -130,3 +130,16 @@ lines:
   # daily title (daily.at)
   daily-deaths: ["<#c8a24a>TODAY</#c8a24a> <gray>Most deaths:</gray> <players> <#c0504d>(<n>)"]
   daily-playtime: ["<#c8a24a>TODAY</#c8a24a> <gray>Most active:</gray> <players> <#8fd19e>(<time>)"]
+
+# ---------------------------------------------------------------- season QoL (docs/QOL-PLAN.md)
+# Player-facing messages (Messenger). MiniMessage with BRAND colour tags only: <glow> <iron> <ember> <blood> <doom>
+# <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
+# The private file can override any key.
+messages:
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>/help shows what this place can do.</iron>"
+
+# One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
+# Message key: hint-<id>. List ids under `off` to silence single hints.
+hints:
+  enabled: true
+  off: []

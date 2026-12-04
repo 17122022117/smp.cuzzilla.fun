@@ -1,5 +1,8 @@
 // smp-polish: the smp.cuzzilla.fun server polish plugin (chat, /flair, /stats, milestones, day counter).
-plugins { java }
+plugins {
+    java
+    jacoco
+}
 
 group = "fun.cuzzilla.smp"
 version = "1.0.0"
@@ -21,6 +24,24 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-tasks.test { useJUnitPlatform() }
+tasks.test {
+    useJUnitPlatform()
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+// Coverage gate (docs/QOL-PLAN.md): the pure decision logic in core/ must stay >= 90% line-covered.
+val coreOnly = { t: JacocoReportBase -> t.classDirectories.setFrom(files(t.classDirectories.files.map {
+    fileTree(it) { include("fun/cuzzilla/smp/polish/core/**") } })) }
+tasks.jacocoTestReport {
+    dependsOn(tasks.test)
+    reports { html.required = true; xml.required = true }
+    coreOnly(this)
+}
+tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.test)
+    coreOnly(this)
+    violationRules { rule { limit { counter = "LINE"; minimum = "0.90".toBigDecimal() } } }
+}
+tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }
 tasks.processResources { filesMatching("paper-plugin.yml") { expand("version" to project.version) } }
 tasks.jar { archiveFileName = "smp-polish.jar" }

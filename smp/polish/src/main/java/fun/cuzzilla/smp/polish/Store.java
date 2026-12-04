@@ -21,6 +21,7 @@ final class Store {
     final Map<UUID, Long> dailyDeaths = new HashMap<>();
     final Map<UUID, Long> dailyPlaytime = new HashMap<>();
     long dailyAt; // epoch millis of the snapshot (0 = none yet)
+    final Map<UUID, java.util.Set<String>> hints = new ConcurrentHashMap<>(); // one-time hints already shown
 
     Store(File file, Logger log) {
         this.file = file;
@@ -32,6 +33,7 @@ final class Store {
         readUuidMap(y.getConfigurationSection("daily.deaths"), dailyDeaths, ConfigurationSection::getLong);
         readUuidMap(y.getConfigurationSection("daily.playtime"), dailyPlaytime, ConfigurationSection::getLong);
         dailyAt = y.getLong("daily.at", 0);
+        readUuidMap(y.getConfigurationSection("hints"), hints, (sec, k) -> new java.util.HashSet<>(sec.getStringList(k)));
     }
 
     private static <V> void readUuidMap(ConfigurationSection s, Map<UUID, V> into,
@@ -49,6 +51,7 @@ final class Store {
         dailyDeaths.forEach((k, v) -> y.set("daily.deaths." + k, v));
         dailyPlaytime.forEach((k, v) -> y.set("daily.playtime." + k, v));
         y.set("daily.at", dailyAt);
+        hints.forEach((k, v) -> y.set("hints." + k, new java.util.ArrayList<>(new java.util.TreeSet<>(v))));
         try {
             y.save(file);
         } catch (IOException e) {

@@ -66,4 +66,48 @@ class ConfigTest {
         for (String k : java.util.List.of("score-per-second", "burst", "sustain-seconds", "pause-seconds", "max-pause-seconds", "forgive-seconds"))
             assertTrue(g.getInt("redstone." + k) > 0, k);
     }
+
+    /** QoL messages: strict MiniMessage, brand colour tags only (no hex, no named colours, no gradients). */
+    @Test void messagesUseOnlyBrandColours() throws Exception {
+        var msgs = config().getConfigurationSection("messages");
+        assertNotNull(msgs);
+        var forbidden = new java.util.HashSet<>(net.kyori.adventure.text.format.NamedTextColor.NAMES.keys());
+        forbidden.addAll(Set.of("color", "colour", "c", "gradient", "rainbow", "transition", "shadow"));
+        var tag = java.util.regex.Pattern.compile("</?([#a-zA-Z_0-9:-]+)");
+        for (String key : msgs.getKeys(false)) {
+            String tpl = msgs.getString(key);
+            assertNotNull(tpl, key);
+            var m = tag.matcher(tpl);
+            while (m.find()) {
+                String name = m.group(1).split(":")[0].toLowerCase(java.util.Locale.ROOT);
+                assertFalse(name.startsWith("#"), key + ": raw hex colour " + m.group());
+                assertFalse(forbidden.contains(name), key + ": non-brand colour tag " + m.group());
+            }
+            // every tag must resolve: brand tags + whatever placeholders the key declares in its <value> slots
+            Component c = MiniMessage.miniMessage().deserialize(tpl, TagResolver.resolver(Messenger.BRAND, anyValue()));
+            String plain = PlainTextComponentSerializer.plainText().serialize(c);
+            assertFalse(plain.contains("<") || plain.contains(">"), key + " leaves a raw tag: " + plain);
+            assertFalse(plain.isBlank(), key);
+        }
+    }
+
+    /** Resolves any unknown tag as a value placeholder, so templates can be checked without knowing their values. */
+    private static TagResolver anyValue() {
+        return new TagResolver() {
+            @Override public net.kyori.adventure.text.minimessage.tag.Tag resolve(String name,
+                    net.kyori.adventure.text.minimessage.tag.resolver.ArgumentQueue a, net.kyori.adventure.text.minimessage.Context ctx) {
+                return net.kyori.adventure.text.minimessage.tag.Tag.selfClosingInserting(Component.text("V"));
+            }
+            @Override public boolean has(String name) {
+                return !Set.of("b", "bold", "i", "italic", "em", "u", "underlined", "st", "strikethrough", "obf", "obfuscated",
+                        "reset", "newline", "br", "hover", "click", "key", "lang", "tr", "translate", "insert", "font")
+                        .contains(name) && !Messenger.BRAND.has(name);
+            }
+        };
+    }
+
+    @Test void hintsSectionDefaults() throws Exception {
+        assertTrue(config().getBoolean("hints.enabled"));
+        assertTrue(config().getStringList("hints.off").isEmpty());
+    }
 }

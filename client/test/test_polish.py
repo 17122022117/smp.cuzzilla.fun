@@ -200,3 +200,16 @@ def test_first_death_and_death_milestone_broadcast(player, stack):
     stack.procs["paper"].send("kill smptester")
     saw(player, "TESTFIRST smptester died first", n)
     saw(player, "TESTMILESTONE smptester died 1", n)
+
+
+def test_test_hooks_do_not_exist_without_the_env_var(stack):
+    """smp-polish's e2e hooks (TestHooks) are only built with SMP_POLISH_TEST=1; this stack runs like production."""
+    paper = stack.procs["paper"]
+    mark = len(paper.lines)
+    paper.send("smppolish test echo prodcheck")
+    deadline = time.time() + 10
+    # `smppolish` exists, so the console answers "Incorrect argument" (unknown subcommand) rather than "Unknown command"
+    while not any("Unknown or incomplete command" in l or "Incorrect argument for command" in l for l in paper.lines[mark:]):
+        assert time.time() < deadline, paper.lines[mark:]
+        time.sleep(0.2)
+    assert not any("SMPTEST" in l or "TEST HOOKS ACTIVE" in l for l in paper.lines), "test hooks active in a production-like stack"

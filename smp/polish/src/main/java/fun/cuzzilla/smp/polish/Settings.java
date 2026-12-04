@@ -26,7 +26,8 @@ import java.util.logging.Logger;
 public record Settings(
         Season season, FlairRules flair, int flairCooldownSeconds,
         List<Long> deathSteps, List<Long> playtimeHourSteps,
-        Map<String, String> firsts, LocalTime dailyAt, ZoneId zone, Lines lines) {
+        Map<String, String> firsts, LocalTime dailyAt, ZoneId zone, Lines lines,
+        Map<String, String> messages, boolean hintsEnabled, java.util.Set<String> hintsOff) {
 
     static Settings load(FileConfiguration pub, Logger log) {
         String path = System.getenv().getOrDefault("SMP_POLISH_PRIVATE", "/private/polish.yml");
@@ -59,9 +60,16 @@ public record Settings(
                 lines.put(k, l);
             }
         }
+        // messages (QoL, Messenger): private keys replace public ones, like lines
+        Map<String, String> messages = new HashMap<>();
+        for (ConfigurationSection s : new ConfigurationSection[]{pub.getConfigurationSection("messages"), own.getConfigurationSection("messages")}) {
+            if (s == null) continue;
+            for (String k : s.getKeys(false)) messages.put(k, s.getString(k));
+        }
         return new Settings(season, rules, priv.getInt("flair.cooldown-seconds", 60),
                 priv.getLongList("milestones.deaths"), priv.getLongList("milestones.playtime-hours"), firsts,
                 LocalTime.parse(priv.getString("daily.at", "21:00")), ZoneId.of(priv.getString("daily.zone", "+04:00")),
-                new Lines(lines, ThreadLocalRandom.current()));
+                new Lines(lines, ThreadLocalRandom.current()),
+                Map.copyOf(messages), priv.getBoolean("hints.enabled", true), java.util.Set.copyOf(priv.getStringList("hints.off")));
     }
 }

@@ -19,9 +19,14 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private ChatFormat chat;
     private Milestones milestones;
     private DiscordRelay relay;
+    private final fun.cuzzilla.smp.polish.core.Clock clock = fun.cuzzilla.smp.polish.core.Clock.system();
+    private final Messenger messenger = new Messenger(this);
+    private final Hints hints = new Hints(this);
+    private TestHooks testHooks = new TestHooks(this, false);
 
     @Override
     public void onEnable() {
+        testHooks = new TestHooks(this, TestHooks.fromEnv());
         reload();
         getDataFolder().mkdirs(); // holds data.yml only (config is read from the jar)
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
@@ -102,4 +107,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Stats stats() { return stats; }
     ChatFormat chat() { return chat; }
     DiscordRelay relay() { return relay; }
+    fun.cuzzilla.smp.polish.core.Clock clock() { return clock; }
+    Messenger messenger() { return messenger; }
+    Hints hints() { return hints; }
+    TestHooks testHooks() { return testHooks; }
 }

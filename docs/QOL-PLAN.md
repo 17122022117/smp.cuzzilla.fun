@@ -87,7 +87,8 @@ The owner wants quality-of-life for the 30-day season. Decisions from the brains
 - `smp/config/help.yml`: add `/warp` to the Default index.
 - `docker-compose.yml`: `squaremap` in MODRINTH_PROJECTS (pinned version id); expose its port only on the internal
   network. `nginx/mc.conf`: `location /map/` with auth_request + proxy. `ops.sh`: the sleep gamerule in `phase season`.
-- Docs: DECISIONS.md (new section "Season QoL"), STATUS.md, BRANDING.md (message tone), README feature list.
+- Docs: DECISIONS.md (new section "Season QoL"), STATUS.md, BRANDING.md (message tone). NOT the README: it stays a
+  low-key teaser and never lists server features (CLAUDE.md).
 - Tests: `client/test/stack.py` loads the new config; new e2e file `client/test/test_qol.py`.
 
 ## Test environment (built FIRST, as much effort as the features)
@@ -103,7 +104,10 @@ before the features, and each feature lands only with its tests (test-first per 
   leaves its world/height; codes never collide in 1e5 generations.
 - **JaCoCo coverage gate: ≥ 90% lines on `core/`**; the build fails below it.
 
-### Layer 2: in-server integration tests (MockBukkit, if it has a 26.3 build; else layer 3 covers it)
+### Layer 2: in-server integration tests: DROPPED (2026-12-04)
+MockBukkit v26.3 4.130.1 crashes at startup with every 26.3 paper-api build (its data lacks the `minecraft:world_clock`
+registry). These cases run on the real Paper server instead, through the test hooks (more faithful anyway).
+Retry when MockBukkit catches up.
 - Listener-level tests without a browser: events in → world/inventory state out (veinminer drops + tool damage +
   exhaustion, grave creation and protection, crop replant, trample cancel, warp cooldown persistence).
 
@@ -164,5 +168,5 @@ Harness upgrades in `client/test/stack.py` + a new `qol_fixtures.py`:
 0. Write down the discovery rule (DECISIONS.md, CLAUDE.md, memory).
 2. Features one at a time, tests first, each with its discovery hint: crops → AFK/sleep → veinminer → sorting →
    graves → warps → map, then the welcome line + /help preamble.
-3. Docs (DECISIONS, STATUS, BRANDING, README), leak scan (`cd teaser && npm test`), push. The owner restarts the
+3. Docs (DECISIONS, STATUS, BRANDING; never the README), leak scan (`cd teaser && npm test`), push. The owner restarts the
    homelab; then check logs, `/map/` logged in/out and `/mspt` live.

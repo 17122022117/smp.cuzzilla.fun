@@ -1,0 +1,442 @@
+"""Season-QoL test harness (docs/QOL-PLAN.md § Test environment).
+
+- QolStack: the normal local stack (stack.py) plus a fresh flat SURVIVAL world `qolworld` every run, three Discord
+  members/players, and smp-polish's test hooks switched on (SMP_POLISH_TEST=1, console-only, never in production).
+- Console: request/response over the Paper console. `con.test("ledger", ...)` sends `smppolish test ledger <id> ...`
+  and returns the JSON from the matching `SMPTEST <id> {...}` log line.
+- Scene: builds exact setups with vanilla commands (ore veins, trees, chests, farmland) and reads them back.
+- Ledger: item totals across players, containers, ground items and plugin-held items: the dupe detector.
+- Brand: every message smp-polish sends (SMPMSG log lines) must come from config.yml `messages:`, use only the
+  brand palette, carry the [SMP] tag in chat, and leave no raw MiniMessage tags.
+- Driver: real input in the browser client (aim via tp-facing, hold attack, sneak, use, inventory slot clicks).
+"""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+import stack as stack_mod
+
+SMP = stack_mod.SMP
+CONFIG = SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml"
+WORLD = "qolworld"
+PLAYERS = [("111111111111111111", "smptester"), ("222222222222222222", "smpalt"), ("333333333333333333", "smpthird")]
+# flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
+GROUND = -60
+# Brand palette (docs/BRANDING.md, smp-polish Brand.java) + the Discord blurple used by the bridge line.
+PALETTE = {"#8fd19e", "#4f7a52", "#9aa3a8", "#e9ecef", "#c8a24a", "#c0504d"}
+
+QOL_PRIVATE_EXTRA = """\
+qol:
+  worlds: [{world}, {world}_nether, {world}_the_end]
+"""
+
+
+class QolStack(stack_mod.Stack):
+    """stack.Stack with a fresh survival world, three players and the test hooks on."""
+
+    def write_configs(self):
+        super().write_configs()
+        paper = stack_mod.STACK / "paper"
+        props = (paper / "server.properties").read_text()
+        props = re.sub(r"(?m)^max-players=.*$", "max-players=8", props) + f"level-name={WORLD}\n"
+        (paper / "server.properties").write_text(props)
+        for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
+            shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
+        self.members.write_text("\n".join(uid for uid, _ in PLAYERS) + "\n")
+        self.private.write_text(self.private.read_text() + QOL_PRIVATE_EXTRA.format(world=WORLD))
+
+    def start_paper(self):
+        # same as Stack.start_paper, plus SMP_POLISH_TEST=1
+        import os
+        p = self.ports
+        self.procs["paper"] = stack_mod.Proc(
+            "paper", [stack_mod.JAVA, "-Xms1G", "-Xmx3G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
+            stack_mod.STACK / "paper",
+            env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private), SMP_POLISH_TEST="1",
+                     SMP_BOT_URL=f"http://127.0.0.1:{p['bot']}", SMP_BOT_SECRET=self.bot_secret),
+            stdin=True)
+        self.procs["paper"].wait_for("Done (", timeout=600)
+
+    def start(self):
+        super().start()
+        from smpgate.db import DB
+        db = DB(str(stack_mod.STACK / "gateway.db"))
+        for uid, name in PLAYERS[1:]:
+            db.login(uid, name)
+        con = Console(self.procs["paper"])
+        # a quiet, predictable survival world: no natural mobs, no day/night or weather drift, normal difficulty
+        for cmd in ("difficulty normal", "gamerule spawn_mobs false", "gamerule advance_time false",
+                    "gamerule advance_weather false", "time set 1000", "weather clear", "kill @e[type=!player]"):
+            con.run(cmd)
+        con.test("echo")  # proves the hooks are on before any test starts
+        self.console = con
+
+
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class HarnessError(AssertionError):
+    pass
+
+
+class Console:
+    """Paper console: plain commands, and test-hook requests matched by id."""
+
+    def __init__(self, proc: stack_mod.Proc):
+        self.proc = proc
+
+    @property
+    def mark(self) -> int:
+        return len(self.proc.lines)
+
+    def run(self, cmd: str, expect: str | None = None, timeout: float = 15) -> re.Match | None:
+        """Send a console command; with `expect` (regex), wait for a matching output line and return the match."""
+        since = self.mark
+        self.proc.send(cmd)
+        if expect is None:
+            return None
+        rx = re.compile(expect)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for line in self.proc.lines[since:]:
+                m = rx.search(ANSI.sub("", line))
+                if m:
+                    return m
+            time.sleep(0.1)
+        raise HarnessError(f"{cmd!r}: no line matching {expect!r} in {timeout}s; got: {self.proc.lines[since:][-10:]}")
+
+    def test(self, sub: str, *args, timeout: float = 20):
+        """smppolish test <sub> <id> <args...> → parsed JSON answer. Raises on an {"error": ...} answer."""
+        rid = uuid.uuid4().hex[:10]
+        line = f"smppolish test {sub} {rid} " + " ".join(str(a) for a in args)
+        m = self.run(line.strip(), expect=rf"SMPTEST {rid} (.*)$", timeout=timeout)
+        data = json.loads(m.group(1))
+        if isinstance(data, dict) and "error" in data:
+            raise HarnessError(f"{line}: {data['error']}")
+        return data
+
+    def logs(self, kind: str, since: int = 0) -> list[dict]:
+        """Every `<kind> {json}` line smp-polish logged since a mark (e.g. kind="SMPMSG")."""
+        out = []
+        for line in self.proc.lines[since:]:
+            i = line.find(f"[SmpPolish] {kind} ")
+            if i >= 0:
+                out.append(json.loads(line[i + len(f"[SmpPolish] {kind} "):]))
+        return out
+
+    # convenience queries
+    def block(self, x, y, z, world=WORLD) -> dict:
+        return self.test("block", world, x, y, z)
+
+    def container(self, x, y, z, world=WORLD) -> dict:
+        return self.test("container", world, x, y, z)
+
+    def inv(self, player) -> dict:
+        return self.test("inv", player)
+
+    def player(self, player) -> dict:
+        return self.test("player", player)
+
+    def clock(self, seconds: int) -> dict:
+        return self.test("clock", int(seconds))
+
+
+@dataclass(frozen=True)
+class Box:
+    x1: int
+    y1: int
+    z1: int
+    x2: int
+    y2: int
+    z2: int
+    world: str = WORLD
+
+    def args(self):
+        return [self.world, self.x1, self.y1, self.z1, self.x2, self.y2, self.z2]
+
+
+class Ledger:
+    """Item totals in a region (+ every online player + plugin-held items). Compare before/after to catch dupes."""
+
+    def __init__(self, con: Console, box: Box):
+        self.con, self.box = con, box
+
+    def snapshot(self) -> dict:
+        return self.con.test("ledger", *self.box.args())
+
+    def totals(self) -> dict[str, int]:
+        return self.snapshot()["total"]
+
+    @staticmethod
+    def diff(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+        keys = set(before) | set(after)
+        return {k: after.get(k, 0) - before.get(k, 0) for k in sorted(keys) if after.get(k, 0) != before.get(k, 0)}
+
+    def assert_conserved(self, before: dict[str, int], allowed: dict[str, int] | None = None, ignore=()):
+        """No item appeared or vanished, except the expected changes in `allowed` (item → delta)."""
+        d = {k: v for k, v in self.diff(before, self.totals()).items() if k not in ignore}
+        exp = {k: v for k, v in (allowed or {}).items() if v}
+        assert d == exp, f"item totals changed: {d} (expected {exp})"
+
+
+class Brand:
+    """Checks every SMPMSG smp-polish logged: known key, brand palette only, [SMP] tag in chat, no raw tags."""
+
+    def __init__(self, private_overrides: dict[str, str] | None = None):
+        cfg = yaml.safe_load(CONFIG.read_text())
+        self.messages = dict(cfg.get("messages") or {})
+        self.messages.update(private_overrides or {})
+
+    def check(self, msgs: list[dict]) -> list[str]:
+        problems = []
+        for m in msgs:
+            key = m.get("key")
+            if m.get("missing"):
+                problems.append(f"{key}: missing message key")
+                continue
+            if key not in self.messages:
+                problems.append(f"{key}: not a config.yml message")
+            plain, mm = m.get("plain", ""), m.get("mm", "")
+            if not plain.strip():
+                problems.append(f"{key}: empty")
+            if re.search(r"<[a-z#/][^>]*>", plain):
+                problems.append(f"{key}: raw tag in plain text: {plain!r}")
+            if m.get("channel") == "CHAT" and not plain.startswith("[SMP] "):
+                problems.append(f"{key}: chat line without the [SMP] tag: {plain!r}")
+            for colour in re.findall(r"<(#[0-9a-fA-F]{6})>", mm):
+                if colour.lower() not in PALETTE:
+                    problems.append(f"{key}: off-palette colour {colour}")
+            for named in re.findall(r"<(black|dark_\w+|gray|grey|blue|green|aqua|red|light_purple|yellow|white|gold)>", mm):
+                problems.append(f"{key}: named colour <{named}>")
+        return problems
+
+    def assert_ok(self, msgs: list[dict]):
+        problems = self.check(msgs)
+        assert not problems, "brand check failed:\n  " + "\n  ".join(problems)
+
+
+# chat text the vanilla server/Bukkit would show if one of our features leaked a default message
+FORBIDDEN_CHAT = ("You do not have permission", "An internal error occurred", "Exception", "null",
+                  "Unknown or incomplete command")
+
+
+def chat_lines(g, since=0) -> list[str]:
+    return [c.split("[CHAT] ", 1)[1] for c in g.console[since:] if "[CHAT] " in c]
+
+
+class Scene:
+    """Exact setups with vanilla commands in the QoL world (overworld = the stack's main world)."""
+
+    def __init__(self, con: Console):
+        self.con = con
+
+    def fill(self, x1, y1, z1, x2, y2, z2, block):
+        self.con.run(f"fill {x1} {y1} {z1} {x2} {y2} {z2} {block}")
+
+    def set(self, x, y, z, block):
+        self.con.run(f"setblock {x} {y} {z} {block}")
+
+    def clear_area(self, x, z, r=8, h=24):
+        """Air above the ground in a square, ground restored, items and non-players removed."""
+        self.fill(x - r, GROUND, z - r, x + r, GROUND + h, z + r, "air")
+        self.fill(x - r, GROUND - 1, z - r, x + r, GROUND - 1, z + r, "grass_block")
+        self.con.run(f"kill @e[type=!player,x={x - r},y={GROUND - 2},z={z - r},dx={2 * r},dy={h + 4},dz={2 * r}]")
+
+    def give(self, player, item, count=1):
+        """item may carry components, e.g. 'diamond_pickaxe[enchantments={fortune:3}]'."""
+        self.con.run(f"give {player} {item} {count}")
+        time.sleep(0.25)  # vanilla /give spawns a fake item entity for one tick (pickup animation); let it vanish
+
+    def clear_inv(self, player):
+        self.con.run(f"clear {player}")
+
+    def tp(self, player, x, y, z, facing=None):
+        f = f" facing {facing[0]} {facing[1]} {facing[2]}" if facing else ""
+        self.con.run(f"tp {player} {x} {y} {z}{f}")
+
+    def effect(self, player, effect, seconds=60, amp=0):
+        self.con.run(f"effect give {player} {effect} {seconds} {amp} true")
+
+
+# ---------------------------------------------------------------------------------------------- browser driver
+GUI_SCALE = 3      # vanilla auto GUI scale at the 1280x720 test viewport
+VIEW = (1280, 720)
+
+
+class Driver:
+    """Real player input in the browser client. Aiming is done server-side (tp ... facing) for precision."""
+
+    def __init__(self, game, name: str, con: Console):
+        self.g, self.name, self.con = game, name, con
+
+    @property
+    def page(self):
+        return self.g.page
+
+    def locked(self) -> bool:
+        return bool(self.g.js("() => !!document.pointerLockElement"))
+
+    def grab(self):
+        """Make the game capture the mouse (pointer lock) WITHOUT moving it: in pointer lock every mouse move turns
+        the camera, so in-world input never moves the mouse. A click is needed once, and again after a screen closed."""
+        if self.locked():
+            return
+        self.page.mouse.click(*self._pos)
+        self.page.wait_for_timeout(400)
+        if not self.locked():
+            raise AssertionError(f"{self.name}: the game didn't capture the mouse")
+
+    _pos = (VIEW[0] / 2, VIEW[1] / 2)
+
+    def aim(self, x, y, z, at, stand_y=None, sneaking=False):
+        """Stand at block (x, y, z) (feet) and look at the centre of block `at`. Yaw/pitch are computed from the EYES
+        (vanilla `tp ... facing` aims from the feet). Grab first: grabbing the mouse can turn the view."""
+        import math
+        self.grab()
+        fx, fy, fz = x + 0.5, (y if stand_y is None else stand_y), z + 0.5
+        eye = fy + (1.27 if sneaking else 1.62)
+        dx, dy, dz = at[0] + 0.5 - fx, at[1] + 0.5 - eye, at[2] + 0.5 - fz
+        yaw = -math.degrees(math.atan2(dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        self.con.run(f"tp {self.name} {fx} {fy} {fz} {yaw:.3f} {pitch:.3f}")
+        self.page.wait_for_timeout(500)
+
+    def sneak(self, down: bool):
+        (self.page.keyboard.down if down else self.page.keyboard.up)("Shift")
+        self.page.wait_for_timeout(250)
+
+    def attack_hold(self, ms: int):
+        self.grab()
+        self.page.mouse.down(button="left")
+        self.page.wait_for_timeout(ms)
+        self.page.mouse.up(button="left")
+        self.page.wait_for_timeout(300)
+
+    def use(self):
+        self.grab()
+        self.page.mouse.down(button="right")
+        self.page.wait_for_timeout(120)
+        self.page.mouse.up(button="right")
+        self.page.wait_for_timeout(400)
+
+    def jump(self, times=1):
+        for _ in range(times):
+            self.page.keyboard.press("Space")
+            self.page.wait_for_timeout(700)
+
+    def key(self, k):
+        self.page.keyboard.press(k)
+        self.page.wait_for_timeout(300)
+
+    def chat(self, text):
+        self.page.keyboard.press("t")
+        self.page.wait_for_timeout(600)
+        self.page.keyboard.type(text)
+        self.page.wait_for_timeout(200)
+        self.page.keyboard.press("Enter")
+        self.page.wait_for_timeout(500)
+
+    def close_screen(self):
+        self.page.keyboard.press("Escape")
+        self.page.wait_for_timeout(400)
+
+    # ---- inventory geometry (vanilla layout, GUI pixels → screen pixels)
+    @staticmethod
+    def container_slot_xy(rows: int, slot: int) -> tuple[float, float]:
+        """Screen centre of a slot in a chest-style screen with `rows` container rows.
+        Slots 0..rows*9-1 = container, then 27 player main slots, then 9 hotbar slots."""
+        w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        img_h = 114 + rows * 18
+        left, top = (w - 176) // 2, (h - img_h) // 2
+        if slot < rows * 9:
+            sx, sy = 8 + (slot % 9) * 18, 18 + (slot // 9) * 18
+        elif slot < rows * 9 + 27:
+            s = slot - rows * 9
+            sx, sy = 8 + (s % 9) * 18, rows * 18 + 31 + (s // 9) * 18
+        else:
+            s = slot - rows * 9 - 27
+            sx, sy = 8 + s * 18, rows * 18 + 89
+        return ((left + sx + 8) * GUI_SCALE, (top + sy + 8) * GUI_SCALE)
+
+    @staticmethod
+    def player_inv_slot_xy(slot: int) -> tuple[float, float]:
+        """Screen centre of a slot in the player's own inventory screen (E). Slots: 9..35 main, 0..8 hotbar."""
+        w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        left, top = (w - 176) // 2, (h - 166) // 2
+        if 9 <= slot <= 35:
+            s = slot - 9
+            sx, sy = 8 + (s % 9) * 18, 84 + (s // 9) * 18
+        elif 0 <= slot <= 8:
+            sx, sy = 8 + slot * 18, 142
+        else:
+            raise ValueError(slot)
+        return ((left + sx + 8) * GUI_SCALE, (top + sy + 8) * GUI_SCALE)
+
+    def click(self, xy, button="left", shift=False, double=False):
+        """A click in a GUI screen (the game has released the mouse there, so moving it is safe)."""
+        self._pos = xy
+        if shift:
+            self.page.keyboard.down("Shift")
+        self.page.mouse.move(*xy)
+        self.page.wait_for_timeout(80)
+        if double:
+            self.page.mouse.dblclick(*xy, button=button)
+        else:
+            self.page.mouse.click(*xy, button=button)
+        if shift:
+            self.page.keyboard.up("Shift")
+        self.page.wait_for_timeout(350)
+
+    def screenshot(self, name: str) -> Path:
+        out = stack_mod.STACK / "shots"
+        out.mkdir(exist_ok=True)
+        p = out / f"{name}.png"
+        self.page.screenshot(path=str(p))
+        return p
+
+
+class QolEnv:
+    """What a QoL test gets: the stack, console, scene builder, brand checker, and players booted on first use."""
+
+    def __init__(self, stack: QolStack, browser):
+        self.stack, self.browser = stack, browser
+        self.con = stack.console
+        self.scene = Scene(self.con)
+        self.brand = Brand()
+        self._drivers: dict[str, Driver] = {}
+        self._contexts = []
+
+    def player(self, name: str) -> Driver:
+        """A logged-in browser player, in the world (booted once per session)."""
+        if name in self._drivers:
+            return self._drivers[name]
+        from conftest import Game
+        uid = next(u for u, n in PLAYERS if n == name)
+        ctx = self.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+        ctx.add_cookies([self.stack.cookie(uid)])
+        self._contexts.append(ctx)
+        g = Game(ctx.new_page(), self.stack.base)
+        g.open()
+        g.wait_until(lambda: g.in_world, f"{name} being in the world")
+        g.page.wait_for_timeout(2500)
+        d = Driver(g, name, self.con)
+        self._drivers[name] = d
+        return d
+
+    def ledger(self, box: Box) -> Ledger:
+        return Ledger(self.con, box)
+
+    def close(self):
+        for c in self._contexts:
+            try:
+                c.close()
+            except Exception:
+                pass

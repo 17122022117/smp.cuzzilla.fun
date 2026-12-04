@@ -7,8 +7,8 @@ purpose-built for smp.cuzzilla.fun — see `docs/BRANDING.md`. Public repo: http
 never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
-Active work: client lockdown, see `docs/CLIENT-LOCKDOWN-PLAN.md` (approved 2026-12-03) and `client/UPSTREAM.md`
-(how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
+Active work: season QoL in smp-polish, see `docs/QOL-PLAN.md` (approved 2026-12-04; progress in STATUS.md).
+Client lockdown (done): `docs/CLIENT-LOCKDOWN-PLAN.md`, `client/UPSTREAM.md` (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
 (build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
 The full original plan is in `docs/PLAN.md`.
 Teaser site (live on https://smp.cuzzilla.fun, Cloudflare Worker): `teaser/` — see `teaser/README.md`. **Player list, reveal
@@ -88,7 +88,8 @@ ops.sh               backup / wipe / admin helpers
 
 ## Stack notes (non-obvious)
 - Velocity listens on 25565 inside docker (itzg/mc-proxy default), gateway VELOCITY_PORT=25565.
-- Velocity has no LuckPerms on purpose: announce-proxy-commands=false hides proxy commands; /server is harmless.
+- Velocity has no LuckPerms on purpose: announce-proxy-commands=false hides proxy commands, and smp-return denies
+  players every `velocity.command.*` (so /server, /velocity are unknown to them; audit 2026-12-04).
 - itzg syncs ./smp/config → /data (needs `COPY_CONFIG_DEST=/data`; the default /data/config silently nested our files so
   Paper never saw them, found 2026-12-04) only when the source is newer: after Paper rewrites its configs, edit data/smp/ directly.
 - The webcraft engine is ~250 MB raw (classes263.wasm 140 MB + server worker 109 MB); serve precompressed .gz/.br.
@@ -157,6 +158,9 @@ ops.sh               backup / wipe / admin helpers
 - smp-polish (`smp/polish/`, our Paper plugin: chat/flair/stats/milestones). Build: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`
   (homelab: `./ops.sh build-polish`). Inside jokes + season start ONLY in gitignored `smp/private/polish.yml`.
   e2e: `client/test/test_polish.py` (uses a test-only private config from stack.py, never the real one).
+  QoL e2e: `cd client/test && .venv/bin/python -m pytest -q qol` (harness: `qol_fixtures.py`; venv: requirements.txt).
+  Player-facing QoL text goes through `Messenger` (config.yml `messages:`, brand colour tags only) and one-time hints
+  through `Hints`; time through `plugin.clock()` (tests jump it). Test hooks (`TestHooks`) need SMP_POLISH_TEST=1.
 - Every player-facing feature gets a light discovery path (owner rule, DECISIONS.md § Season QoL): one-time hint per
   player in the brand voice + first-join welcome + /help (`smp/config/help.yml`). Never in their face, never repeated.
 - Game version is a variable (`SMP_VERSION`): by launch we may be past 26.3 (Paper + webcraft + Velocity all update).
