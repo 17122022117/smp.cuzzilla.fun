@@ -27,7 +27,18 @@ public record Settings(
         Season season, FlairRules flair, int flairCooldownSeconds,
         List<Long> deathSteps, List<Long> playtimeHourSteps,
         Map<String, String> firsts, LocalTime dailyAt, ZoneId zone, Lines lines,
-        Map<String, String> messages, boolean hintsEnabled, java.util.Set<String> hintsOff) {
+        Map<String, String> messages, boolean hintsEnabled, java.util.Set<String> hintsOff,
+        java.util.Set<String> qolWorlds, org.bukkit.configuration.Configuration merged) {
+
+    /** QoL features act only in these worlds (config `qol.worlds`: the season world + its nether/end). */
+    public boolean qol(org.bukkit.World w) {
+        return w != null && qolWorlds.contains(w.getName());
+    }
+
+    /** A feature switch from the merged config (public defaults + private overrides), e.g. "crops.enabled". */
+    public boolean on(String path) {
+        return merged.getBoolean(path); // NOT getBoolean(path, def): an explicit default skips the public defaults layer
+    }
 
     static Settings load(FileConfiguration pub, Logger log) {
         String path = System.getenv().getOrDefault("SMP_POLISH_PRIVATE", "/private/polish.yml");
@@ -70,6 +81,7 @@ public record Settings(
                 priv.getLongList("milestones.deaths"), priv.getLongList("milestones.playtime-hours"), firsts,
                 LocalTime.parse(priv.getString("daily.at", "21:00")), ZoneId.of(priv.getString("daily.zone", "+04:00")),
                 new Lines(lines, ThreadLocalRandom.current()),
-                Map.copyOf(messages), priv.getBoolean("hints.enabled", true), java.util.Set.copyOf(priv.getStringList("hints.off")));
+                Map.copyOf(messages), priv.getBoolean("hints.enabled", true), java.util.Set.copyOf(priv.getStringList("hints.off")),
+                java.util.Set.copyOf(priv.getStringList("qol.worlds")), priv);
     }
 }

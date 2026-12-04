@@ -132,11 +132,22 @@ lines:
   daily-playtime: ["<#c8a24a>TODAY</#c8a24a> <gray>Most active:</gray> <players> <#8fd19e>(<time>)"]
 
 # ---------------------------------------------------------------- season QoL (docs/QOL-PLAN.md)
+# Worlds where the season QoL features act (the season world and its dimensions; never the test plot).
+qol:
+  worlds: [world, world_nether, world_the_end]
+
+# Right-click a fully grown crop → drops minus one seed, replanted at age 0 (sneak + right-click stays vanilla).
+# Farmland can't be trampled by players or mobs.
+crops:
+  enabled: true
+  trample-protection: true
+
 # Player-facing messages (Messenger). MiniMessage with BRAND colour tags only: <glow> <iron> <ember> <blood> <doom>
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
   welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>/help shows what this place can do.</iron>"
+  hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
 # Message key: hint-<id>. List ids under `off` to silence single hints.

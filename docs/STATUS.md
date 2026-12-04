@@ -22,7 +22,9 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
       `qolworld` per run, 3 browser players, console test hooks (smp-polish `TestHooks`, SMP_POLISH_TEST=1 only;
       a prod-mode test proves they're absent), scenario builder, test clock, item ledger, brand checker (Messenger
       SMPMSG log), driver (aim from the eyes, mine, sneak, use, exact GUI slot clicks), JaCoCo ≥90% gate on core/.
-- [ ] 2. Features, tests first, each with its hint: crops → AFK/sleep → veinminer → sorting → graves → warps → map
+- [ ] 2. Features, tests first, each with its hint (each: unit + e2e + exploit cases + mutation check):
+  - [x] crops (`Crops.java`, `core/CropRules`; `qol/test_crops.py` 12/12; mutation-checked)
+  - [ ] AFK/sleep → veinminer → sorting → graves → warps → map
 - [ ] 3. Welcome line + /help preamble; docs; leak scan; push; owner restarts the homelab
 
 **Next, in order**

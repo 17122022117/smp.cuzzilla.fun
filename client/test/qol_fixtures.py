@@ -51,7 +51,15 @@ class QolStack(stack_mod.Stack):
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
         self.members.write_text("\n".join(uid for uid, _ in PLAYERS) + "\n")
-        self.private.write_text(self.private.read_text() + QOL_PRIVATE_EXTRA.format(world=WORLD))
+        extra = QOL_PRIVATE_EXTRA.format(world=WORLD)
+        # Mutation checks: QOL_MUTATE="crops.enabled=false,crops.trample-protection=false" switches features off, and
+        # the tests that guard them must then FAIL (proves the tests can see the feature). See docs/QOL-PLAN.md.
+        import os
+        for kv in filter(None, os.environ.get("QOL_MUTATE", "").split(",")):
+            path, val = kv.split("=", 1)
+            *parents, leaf = path.split(".")
+            extra += "".join(f"{'  ' * i}{p}:\n" for i, p in enumerate(parents)) + f"{'  ' * len(parents)}{leaf}: {val}\n"
+        self.private.write_text(self.private.read_text() + extra)
 
     def start_paper(self):
         # same as Stack.start_paper, plus SMP_POLISH_TEST=1
@@ -296,14 +304,14 @@ class Driver:
 
     _pos = (VIEW[0] / 2, VIEW[1] / 2)
 
-    def aim(self, x, y, z, at, stand_y=None, sneaking=False):
-        """Stand at block (x, y, z) (feet) and look at the centre of block `at`. Yaw/pitch are computed from the EYES
+    def aim(self, x, y, z, at, stand_y=None, sneaking=False, dy=0.5):
+        """Stand at block (x, y, z) (feet) and look at block `at` (dy = height inside it, 0.5 = centre). Yaw/pitch are computed from the EYES
         (vanilla `tp ... facing` aims from the feet). Grab first: grabbing the mouse can turn the view."""
         import math
         self.grab()
         fx, fy, fz = x + 0.5, (y if stand_y is None else stand_y), z + 0.5
         eye = fy + (1.27 if sneaking else 1.62)
-        dx, dy, dz = at[0] + 0.5 - fx, at[1] + 0.5 - eye, at[2] + 0.5 - fz
+        dx, dy, dz = at[0] + 0.5 - fx, at[1] + dy - eye, at[2] + 0.5 - fz
         yaw = -math.degrees(math.atan2(dx, dz))
         pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
         self.con.run(f"tp {self.name} {fx} {fy} {fz} {yaw:.3f} {pitch:.3f}")

@@ -157,6 +157,12 @@ Harness upgrades in `client/test/stack.py` + a new `qol_fixtures.py`:
   roof hidden; CSP header present; `/squaremap` hidden from players.
 - **Commands**: the non-op tree = vanilla + /flair /stats /warp (extends the existing audit test).
 
+### Mutation checks (proof the tests can fail)
+Every feature's e2e tests are rerun once with the feature switched off through the test-only private config
+(`QOL_MUTATE="crops.enabled=false" .venv/bin/python -m pytest -q qol/test_crops.py`); the tests guarding it must fail.
+Crops (2026-12-04): harvest off → 9/12 fail (the 3 passing are trample + "must not harvest"); trample off → both
+trample tests fail.
+
 ### Layer 4: performance + review
 - Timing checks on the stack: a 64-block vein and a full sort stay under a small per-event budget; graves/AFK checks
   don't tick per player per tick; `/mspt` with three bots active stays near baseline.
