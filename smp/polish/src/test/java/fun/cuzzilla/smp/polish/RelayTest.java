@@ -1,0 +1,38 @@
+package fun.cuzzilla.smp.polish;
+
+import com.google.gson.JsonParser;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Discord bridge, plugin side: payload JSON and the in-game line for Discord messages. */
+class RelayTest {
+    static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+
+    @Test void chatPayloadEscapes() {
+        String json = DiscordRelay.chatPayload("hosani", "he said \"hi\"\n\\ <red> ✦");
+        var o = JsonParser.parseString(json).getAsJsonObject();
+        assertEquals("chat", o.get("type").getAsString());
+        assertEquals("hosani", o.get("name").getAsString());
+        assertEquals("he said \"hi\"\n\\ <red> ✦", o.get("msg").getAsString());
+    }
+
+    @Test void dailyPayload() {
+        var o = JsonParser.parseString(DiscordRelay.dailyPayload(3, 14, List.of("a died 4 times", "b played 5h"))).getAsJsonObject();
+        assertEquals(3, o.get("day").getAsInt());
+        assertEquals(14, o.get("length").getAsInt());
+        assertEquals(2, o.getAsJsonArray("lines").size());
+    }
+
+    @Test void discordTextCannotInjectFormatting() throws Exception {
+        String line = ConfigTest.config().getString("discord.chat-line");
+        assertNotNull(line);
+        var c = DiscordRelay.render(line, "<bold>evil</bold>", "<red>hi</red> <click:run_command:'/op me'>x</click> @everyone");
+        String plain = PLAIN.serialize(c);
+        assertEquals("[SMP] [D] <bold>evil</bold> » <red>hi</red> <click:run_command:'/op me'>x</click> @everyone", plain);
+        assertFalse(c.toString().contains("RUN_COMMAND"), "no click event made it in");
+    }
+}

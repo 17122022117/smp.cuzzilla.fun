@@ -128,7 +128,7 @@ class Stack:
     def __init__(self, site: Path, manual: bool = False):
         self.site = site
         self.manual = manual
-        self.ports = {k: free_port() for k in ("web", "gateway", "discord", "velocity", "paper", "limbo")}
+        self.ports = {k: free_port() for k in ("web", "gateway", "discord", "velocity", "paper", "limbo", "bot")}
         if manual:
             self.ports["web"] = int(os.environ.get("SMP_WEB_PORT", "8770"))  # stable URL for manual testing
         self.secret = secrets.token_urlsafe(48)
@@ -136,6 +136,8 @@ class Stack:
         self.base = f"http://127.0.0.1:{self.ports['web']}"
         self.procs: dict[str, Proc] = {}
         self.members = STACK / "members.txt"
+        self.bot_secret = secrets.token_urlsafe(32)
+        self.bot_events: list[dict] = []  # what smp-polish posted to the (fake) Discord bot
 
     # ---------------------------------------------------------------- config files
     def write_configs(self):
@@ -190,7 +192,9 @@ class Stack:
     # ---------------------------------------------------------------- processes
     def start_paper(self):
         self.procs["paper"] = Proc("paper", [JAVA, "-Xms1G", "-Xmx3G", "-jar", str(STACK / "jars" / "paper.jar"), "--nogui"],
-                                   STACK / "paper", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private)), stdin=True)
+                                   STACK / "paper", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private),
+                                                                 SMP_BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",
+                                                                 SMP_BOT_SECRET=self.bot_secret), stdin=True)
         self.procs["paper"].wait_for("Done (", timeout=600)
         # the persistent test world keeps its own difficulty (server.properties isn't re-applied): force peaceful and
         # clear leftover mobs, or a slime kills the test player mid-test
@@ -206,6 +210,7 @@ class Stack:
         STACK.mkdir(exist_ok=True)
         fetch_jars()
         self.write_configs()
+        self.start_fake_bot()
         py = sys.executable
         self.procs["discord"] = Proc("discord", [py, str(HERE / "discord_stub.py"), str(self.ports["discord"]), str(self.members)], HERE)
         genv = dict(os.environ,
@@ -229,6 +234,27 @@ class Stack:
         sys.path.insert(0, str(SMP / "gateway"))
         from smpgate.db import DB
         DB(str(STACK / "gateway.db")).login(PLAYER_ID, PLAYER_NAME)
+
+    def start_fake_bot(self):
+        """Stands in for bot/'s /event endpoint: records smp-polish's posts (secret checked like the real one)."""
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        stack = self
+
+        class H(BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+                if self.path != "/event" or self.headers.get("X-SMP-Secret") != stack.bot_secret:
+                    self.send_response(403)
+                else:
+                    stack.bot_events.append(json.loads(body))
+                    self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        self.fake_bot = ThreadingHTTPServer(("127.0.0.1", self.ports["bot"]), H)
+        threading.Thread(target=self.fake_bot.serve_forever, daemon=True).start()
 
     def cookie(self, uid=PLAYER_ID):
         sys.path.insert(0, str(SMP / "gateway"))

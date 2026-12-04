@@ -21,7 +21,7 @@ cmd_init() {
   chmod 644 secrets/forwarding.secret
   if [[ ! -f .env ]]; then
     cp .env.example .env
-    sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(rand)|; s|^RCON_PASSWORD=.*|RCON_PASSWORD=$(rand)|" .env
+    sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(rand)|; s|^RCON_PASSWORD=.*|RCON_PASSWORD=$(rand)|; s|^BOT_EVENT_SECRET=.*|BOT_EVENT_SECRET=$(rand)|" .env
     chmod 600 .env
     echo "created .env: fill in PUBLIC_URL and the DISCORD_* / GUILD_ID values"
   fi
@@ -67,6 +67,7 @@ cmd_phase() {
     *) die "usage: ./ops.sh phase test|season" ;;
   esac
   docker compose up -d smp
+  [[ -n "$(envval DISCORD_BRIDGE_CHANNEL_ID)" ]] && docker compose up -d bot  # status line follows the phase
   echo "waiting for the smp to start..."
   for _ in $(seq 1 60); do docker compose logs --since 3m smp 2>/dev/null | grep -q "Done (" && break; sleep 5; done
   if [[ "$phase" == test ]]; then
@@ -108,7 +109,9 @@ UA = "DiscordBot (https://github.com/17122022117/smp.cuzzilla.fun, 1)"
 cid, secret, token = env.get("DISCORD_CLIENT_ID", ""), env.get("DISCORD_CLIENT_SECRET", ""), env.get("DISCORD_BOT_TOKEN", "")
 gid, role = env.get("GUILD_ID", ""), env.get("REQUIRED_ROLE_ID", "")
 redirect = env.get("PUBLIC_URL", "").rstrip("/") + "/callback"
-invite = f"https://discord.com/oauth2/authorize?client_id={cid}&scope=bot&permissions=0"
+chan = env.get("DISCORD_BRIDGE_CHANNEL_ID", "")
+# View Channel + Send Messages + Embed Links (the bot posts in the bridge channel)
+invite = f"https://discord.com/oauth2/authorize?client_id={cid}&scope=bot&permissions=19456"
 fails = 0
 def call(path, auth, data=None):
     req = urllib.request.Request(API + path, data=data, headers={"Authorization": auth, "User-Agent": UA})
@@ -137,6 +140,9 @@ if st == 200:
     if st == 200:
         if redirect in (app.get("redirect_uris") or []): ok(f"redirect registered: {redirect}")
         else: bad(f"redirect not registered: {redirect}", "Developer Portal -> OAuth2 -> Redirects -> add it exactly, then Save")
+        # bot/ reads #general for the chat bridge: GATEWAY_MESSAGE_CONTENT (1<<18) or _LIMITED (1<<19)
+        if (app.get("flags") or 0) & (1 << 18 | 1 << 19): ok("Message Content intent is on (chat bridge)")
+        else: bad("Message Content intent is off", "Developer Portal -> Bot -> Privileged Gateway Intents -> Message Content Intent -> Save")
 basic = base64.b64encode(f"{cid}:{secret}".encode()).decode()
 st, _ = call("/oauth2/token", f"Basic {basic}", urllib.parse.urlencode({"grant_type": "client_credentials", "scope": "identify"}).encode())
 if st == 200: ok("client secret matches the client ID")
@@ -149,6 +155,12 @@ if role and st == 200:
     st, roles = call(f"/guilds/{gid}/roles", bot)
     if st == 200 and any(r.get("id") == role for r in roles): ok(f"required role exists: {next(r['name'] for r in roles if r['id'] == role)}")
     else: bad(f"role {role} not found in the server", "right-click the role (Developer Mode) -> Copy Role ID, or '-' to clear it")
+if chan and bot_ok:
+    st, c = call(f"/channels/{chan}", bot)
+    if st == 200 and c.get("guild_id") == gid: ok(f"bot can see the bridge channel #{c.get('name')}")
+    elif st == 200: bad(f"channel {chan} is in another server", "copy the channel ID from the right server")
+    else: bad(f"bot can't see channel {chan} (HTTP {st})", f"the server owner must let the bot View + Send + Embed in that channel (or re-invite: {invite})")
+elif not chan: print("  - no DISCORD_BRIDGE_CHANNEL_ID: the bot (chat bridge, transmissions) can't start")
 print()
 raise SystemExit(1 if fails else 0)
 PY
@@ -162,6 +174,8 @@ cmd_discord() {
   ask GUILD_ID              "Server ID (right-click server -> Copy Server ID)" req
   ask GUILD_NAME            "Server name for the login page (optional)" opt
   ask REQUIRED_ROLE_ID      "Role ID needed to play (optional, empty = any member)" opt
+  ask DISCORD_BRIDGE_CHANNEL_ID "Bot channel ID: chat bridge + transmissions (right-click channel -> Copy Channel ID)" opt
+  [[ -n "$(envval BOT_EVENT_SECRET)" ]] || setenv BOT_EVENT_SECRET "$(rand)"
   chmod 600 .env
   if ! discord_check; then
     read -rp "Some checks failed. Restart the gateway with these values anyway? [y/N] " ok
@@ -174,6 +188,10 @@ cmd_discord() {
     [[ "$h" == healthy ]] && break; sleep 2
   done
   echo "gateway: ${h:-unknown}. Log in at $(envval PUBLIC_URL)/  (logs: ./ops.sh logs gateway)"
+  if [[ -n "$(envval DISCORD_BRIDGE_CHANNEL_ID)" ]]; then
+    docker compose up -d --build bot
+    echo "bot: (re)started (logs: ./ops.sh logs bot). If BOT_EVENT_SECRET was just created, also: docker compose up -d smp"
+  fi
 }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.

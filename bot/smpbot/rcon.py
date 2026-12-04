@@ -1,0 +1,64 @@
+"""Minimal async Source RCON client (one persistent connection, reconnects on failure)."""
+from __future__ import annotations
+
+import asyncio
+import struct
+
+
+class RconError(Exception):
+    pass
+
+
+def packet(req_id: int, kind: int, body: str) -> bytes:
+    data = struct.pack("<ii", req_id, kind) + body.encode("utf-8") + b"\x00\x00"
+    return struct.pack("<i", len(data)) + data
+
+
+class Rcon:
+    def __init__(self, host: str, port: int, password: str, timeout: float = 5.0):
+        self.host, self.port, self.password, self.timeout = host, port, password, timeout
+        self._r: asyncio.StreamReader | None = None
+        self._w: asyncio.StreamWriter | None = None
+        self._lock = asyncio.Lock()
+        self._id = 0
+
+    async def _read(self) -> tuple[int, int, str]:
+        n = struct.unpack("<i", await self._r.readexactly(4))[0]
+        if not 10 <= n <= 1 << 16:
+            raise RconError(f"bad packet length {n}")
+        data = await self._r.readexactly(n)
+        req_id, kind = struct.unpack("<ii", data[:8])
+        return req_id, kind, data[8:-2].decode("utf-8", "replace")
+
+    async def _connect(self) -> None:
+        self._r, self._w = await asyncio.wait_for(asyncio.open_connection(self.host, self.port), self.timeout)
+        self._w.write(packet(1, 3, self.password))
+        await self._w.drain()
+        req_id, _, _ = await asyncio.wait_for(self._read(), self.timeout)
+        if req_id == -1:
+            self.close()
+            raise RconError("RCON password rejected")
+
+    def close(self) -> None:
+        if self._w:
+            self._w.close()
+        self._r = self._w = None
+
+    async def command(self, cmd: str) -> str:
+        async with self._lock:
+            for attempt in (1, 2):
+                try:
+                    if self._w is None:
+                        await self._connect()
+                    self._id = self._id % 1_000_000 + 2
+                    self._w.write(packet(self._id, 2, cmd))
+                    await self._w.drain()
+                    _, _, body = await asyncio.wait_for(self._read(), self.timeout)
+                    return body
+                except RconError:
+                    raise
+                except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, struct.error) as e:
+                    self.close()
+                    if attempt == 2:
+                        raise RconError(f"RCON unavailable: {e!r}") from e
+        raise RconError("unreachable")

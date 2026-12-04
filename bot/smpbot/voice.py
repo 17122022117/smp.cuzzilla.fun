@@ -1,0 +1,63 @@
+"""Everything the bot says, in the smp.cuzzilla.fun voice (docs/BRANDING.md). Public lines only: never a player name
+before the site reveals it, never what the countdown is for."""
+from __future__ import annotations
+
+import math
+
+SITE = "smp.cuzzilla.fun"
+REDACTED = "█" * 10  # fixed length: says nothing about the name
+
+TRANSMISSION_LINES = [
+    "a familiar signal.",
+    "decoding complete.",
+    "someone answered.",
+    "the frequency is getting crowded.",
+    "origin confirmed.",
+    "you know this one.",
+]
+
+
+def transmission(n: int, url: str) -> str:
+    """Cryptic post for transmission n (1-based). No name, no mention: the site does the reveal."""
+    line = TRANSMISSION_LINES[(n - 1) % len(TRANSMISSION_LINES)]
+    return (f"▚▚ **TRANSMISSION {n:02d} RECEIVED** ▚▚\n"
+            f"`{REDACTED}` WILL RETURN IN {SITE.upper()}\n"
+            f"-# {line}\n{url}")
+
+
+def status_lines(state: dict | None, now_ms: int, test_phase: bool) -> list[str]:
+    """Custom status rotation. `state` is the public /api/state (None when the site was unreachable)."""
+    lines = ["▚ receiving transmissions", SITE]
+    if test_phase:
+        lines.append("▚ signal test in progress")
+    if state:
+        target = state.get("target")
+        if isinstance(target, (int, float)) and target > now_ms:
+            lines.insert(0, f"T-{math.ceil((target - now_ms) / 86_400_000)}")
+        elif state.get("finale"):
+            lines = ["▚ signal acquired", SITE]
+    return lines
+
+
+def recap(day: int, length: int, lines: list[str]) -> str:
+    """End-of-day post (season). `lines` are smp-polish's daily title lines as plain text."""
+    head = f"▚ **DAY {day} / {length}** ▚" if 0 < day <= length else f"▚ **DAY {day}** ▚"
+    body = "\n".join(f"› {escape_md(l)}" for l in lines if l.strip()) or "› a quiet day."
+    return f"{head}\n{body}\n-# {SITE}"
+
+
+_MD = set("\\*_~`|>[]()#")
+
+
+def escape_md(s: str) -> str:
+    """Escape Discord markdown and defuse mentions (allowed_mentions=none is the real guard; this keeps it readable)."""
+    out = "".join("\\" + c if c in _MD else c for c in s)
+    out = out.replace("@", "@​")
+    if out.startswith("-"):
+        out = "\\" + out
+    return out
+
+
+def chat_line(name: str, msg: str) -> str:
+    """Game chat as posted in Discord."""
+    return f"**{escape_md(name)}** » {escape_md(msg)}"

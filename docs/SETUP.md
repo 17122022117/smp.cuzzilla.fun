@@ -23,9 +23,12 @@ Steps only you can do. Paste results/IDs into the session (never paste secrets i
 ## 4. Discord
 1. https://discord.com/developers/applications → New Application.
 2. OAuth2 → add redirect `https://play.smp.cuzzilla.fun:8443/callback`. Copy the **Client ID** and **Client Secret**.
-3. Bot → Reset Token → copy the **Bot Token**. No privileged intents needed.
+3. Bot → Reset Token → copy the **Bot Token**. Privileged Gateway Intents → turn on **Message Content Intent** (the
+   `bot/` chat bridge reads #general; the login itself needs no intents).
    Then on the homelab: `cd ~/smp && ./ops.sh discord` asks for every value below (secrets hidden), checks them with Discord and restarts the gateway.
-4. OAuth2 → URL Generator → scope `bot`, no permissions → open the URL → add it to your server.
+4. Add the bot to the server with View Channel + Send Messages + Embed Links (`./ops.sh discord` prints the invite
+   URL, permissions=19456). If it's already in, the server owner can instead allow those in the bot channel.
+   Copy the bot channel's **Channel ID** (chat bridge + transmission posts); `./ops.sh discord` asks for it.
 5. Discord settings → Advanced → Developer Mode on → right-click your server → Copy **Server ID**.
 6. Optional: create a role (e.g. "SMP") and copy its ID if only that role should be able to join.
 

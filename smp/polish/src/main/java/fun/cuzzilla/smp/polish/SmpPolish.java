@@ -18,6 +18,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final Stats stats = new Stats();
     private ChatFormat chat;
     private Milestones milestones;
+    private DiscordRelay relay;
 
     @Override
     public void onEnable() {
@@ -26,6 +27,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());
         chat = new ChatFormat(this);
         milestones = new Milestones(this);
+        relay = new DiscordRelay(this);
+        getServer().getPluginManager().registerEvents(relay, this);
         getServer().getPluginManager().registerEvents(chat, this);
         getServer().getPluginManager().registerEvents(milestones, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -97,4 +100,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Store store() { return store; }
     Stats stats() { return stats; }
     ChatFormat chat() { return chat; }
+    DiscordRelay relay() { return relay; }
 }

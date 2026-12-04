@@ -81,6 +81,8 @@ services:
       REPLACE_ENV_VARIABLES: "TRUE"
       COPY_CONFIG_DEST: /data           # itzg default is /data/config, which nested our config/ one level too deep
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+      SMP_BOT_URL: http://bot:8090      # smp-polish -> Discord bot (chat bridge, day recap)
+      SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
     secrets: [forwarding]
     volumes:
       # $SMP_DATA_DIR/smp (default: data/smp in the repo) is the persistent server dir: world, plugins/ (+ their data), configs, stats.
@@ -89,6 +91,22 @@ services:
       - ./smp/config:/config:ro         # synced into /data (config/paper-global.yml, spigot.yml)
       - ./smp/plugins:/plugins:ro       # custom/pinned plugin jars + TAB/ configs, synced into /data/plugins
       - ./smp/private:/private:ro       # gitignored: polish.yml (season start, inside-joke lines, flair blocklist)
+
+  # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord
+  # connection (the gateway uses the same token for REST only). Talks to the smp over RCON; reads bound names
+  # from the gateway DB (WAL: needs the volume writable for the -shm file, opens the DB read-only).
+  bot:
+    build: ./bot
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RCON_HOST: smp
+      GATEWAY_DB: /gateway/gateway.db
+    volumes:
+      - bot-data:/data
+      - gateway-data:/gateway
+    depends_on:
+      - smp
 
   limbo:
     build: ./limbo
@@ -114,3 +132,4 @@ services:
 
 volumes:
   gateway-data:
+  bot-data:

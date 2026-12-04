@@ -79,6 +79,13 @@ ops.sh               backup / wipe / admin helpers
   0x01 0x02 …). The bridge closes it and webcraft retries in raw mode (cached per page load).
 - The gateway trusts `X-Real-IP`, so its port must only be published on 127.0.0.1 (nginx is the only client).
 
+## Discord bot (`bot/`)
+- `smpbot/`: `main.py` (discord.py client: presence, reveal loop, on_message → RCON), `events.py` (internal /event for
+  smp-polish + chat outbox), `voice.py` (every line the bot says), `text.py`, `reveals.py`, `rcon.py`, `names.py`.
+- Dev: `cd bot && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest`.
+- Runs as uid 10001 like the gateway: it reads the gateway's WAL SQLite (needs the -shm file writable, opens read-only).
+- Never put a player name in a transmission post or status; only /api/state (public) as the reveal source.
+
 ## Stack notes (non-obvious)
 - Velocity listens on 25565 inside docker (itzg/mc-proxy default), gateway VELOCITY_PORT=25565.
 - Velocity has no LuckPerms on purpose: announce-proxy-commands=false hides proxy commands; /server is harmless.

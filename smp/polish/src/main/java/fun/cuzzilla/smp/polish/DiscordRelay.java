@@ -1,0 +1,121 @@
+package fun.cuzzilla.smp.polish;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Logger;
+
+/**
+ * Discord bridge, server side. Game chat and the day recap go to the smp.cuzzilla.fun bot ({@code $SMP_BOT_URL/event},
+ * shared secret {@code $SMP_BOT_SECRET}); Discord messages come back through the console-only
+ * {@code /smppolish discord "<name>" <message>} (the bot sends it over RCON) and are shown with the {@code discord.chat-line}.
+ * Never blocks chat: posts are async, at most {@link #MAX_IN_FLIGHT} at once, and dropped while the bot is unreachable.
+ */
+final class DiscordRelay implements Listener {
+    static final int MAX_IN_FLIGHT = 16;
+    private static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
+
+    private final Logger log;
+    private final URI endpoint;
+    private final String secret;
+    private final String chatLine;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+    private final Semaphore inFlight = new Semaphore(MAX_IN_FLIGHT);
+    private final AtomicLong lastWarn = new AtomicLong();
+
+    DiscordRelay(SmpPolish plugin) {
+        this.log = plugin.getLogger();
+        String url = System.getenv().getOrDefault("SMP_BOT_URL", "").trim();
+        String sec = System.getenv().getOrDefault("SMP_BOT_SECRET", "").trim();
+        this.endpoint = url.isEmpty() || sec.isEmpty() ? null : URI.create(url.replaceAll("/+$", "") + "/event");
+        this.secret = sec;
+        this.chatLine = plugin.publicConfig().getString("discord.chat-line", "<name> » <msg>");
+        log.info(endpoint == null ? "discord relay: off (SMP_BOT_URL / SMP_BOT_SECRET not set)" : "discord relay: on -> " + endpoint);
+    }
+
+    boolean enabled() { return endpoint != null; }
+
+    // ---- game -> Discord ---------------------------------------------------------------------------------------
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onChat(AsyncChatEvent e) {
+        if (!enabled()) return;
+        String msg = PLAIN.serialize(e.message()).strip();
+        if (!msg.isEmpty()) post(chatPayload(e.getPlayer().getName(), msg));
+    }
+
+    /** End-of-day recap (season only; called from the daily title tick). */
+    void daily(int day, int length, List<Component> lines) {
+        if (enabled()) post(dailyPayload(day, length, lines.stream().map(PLAIN::serialize).toList()));
+    }
+
+    static String chatPayload(String name, String msg) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "chat");
+        o.addProperty("name", name);
+        o.addProperty("msg", msg);
+        return o.toString();
+    }
+
+    static String dailyPayload(int day, int length, List<String> lines) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "daily");
+        o.addProperty("day", day);
+        o.addProperty("length", length);
+        JsonArray a = new JsonArray();
+        lines.forEach(a::add);
+        o.add("lines", a);
+        return o.toString();
+    }
+
+    private void post(String json) {
+        if (!inFlight.tryAcquire()) { warn("discord relay: bot is slow, dropping a line"); return; }
+        HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
+                .POST(HttpRequest.BodyPublishers.ofString(json)).build();
+        http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
+            inFlight.release();
+            if (err != null) warn("discord relay: bot unreachable (" + err.getClass().getSimpleName() + ")");
+            else if (res.statusCode() != 204) warn("discord relay: bot answered HTTP " + res.statusCode());
+        });
+    }
+
+    private void warn(String msg) {
+        long now = System.currentTimeMillis(), last = lastWarn.get();
+        if (now - last > 60_000 && lastWarn.compareAndSet(last, now)) log.warning(msg + " (repeats muted for 1 min)");
+    }
+
+    // ---- Discord -> game ---------------------------------------------------------------------------------------
+
+    /** The in-game line for a Discord message. Values go in unparsed: Discord text can't inject MiniMessage tags. */
+    Component discordLine(String name, String msg) {
+        return render(chatLine, name, msg);
+    }
+
+    static Component render(String line, String name, String msg) {
+        TagResolver r = TagResolver.resolver(Placeholder.unparsed("name", name), Placeholder.unparsed("msg", msg));
+        return Brand.tag().append(Component.space()).append(MiniMessage.miniMessage().deserialize(line, r).colorIfAbsent(Brand.TEXT));
+    }
+
+    void showFromDiscord(String name, String msg) {
+        Bukkit.broadcast(discordLine(name, msg));
+    }
+}

@@ -117,6 +117,22 @@
   `smp/private/polish.yml`. The config is always read from the jar, so new defaults ship with a new jar; the private file
   is the only override. The owner confirmed the season start (private file only).
 
+## Discord bot (2026-12-04, owner)
+- Branding first: the bot is part of smp.cuzzilla.fun. `bot/` (discord.py) is the only live Discord connection; the
+  gateway keeps using the same token for REST membership checks only.
+- Online with a rotating teasing custom status (`T-<days>` from the public /api/state target, "receiving
+  transmissions", "signal test in progress" in the test phase). Never says what the countdown is for.
+- Transmission posts in the bot channel (#general): cryptic, NO player name (redacted bar of fixed length), no
+  mention; the site does the reveal. Source = public /api/state, so no private teaser data on the homelab. First run
+  seeds silently; after downtime only the newest is posted.
+- Chat bridge both ways, plain bot messages (no webhooks), live in the test phase too. Game → Discord: smp-polish
+  POSTs to bot:8090/event (shared secret); batched, markdown escaped, allowed_mentions none. Discord → game: bot →
+  RCON `smppolish discord "<name>" <msg>` → `discord.chat-line` with unparsed values; the name is the author's bound
+  MC name (gateway DB), else their Discord display name.
+- Day recap at the 21:00 daily title (season only): `DAY n / 14` + the daily title lines.
+- Not wanted: join/leave/death/advancement posts, signal lost/restored, /online.
+- Channel ID lives only in the homelab .env (DISCORD_BRIDGE_CHANNEL_ID): friend's server, public repo.
+
 ## Pre-season test phase (2026-12-03, owner)
 - Until the season, the server is a flat creative test plot (`testworld`) so friends can check the browser client works
   without getting an SMP experience early. Separate world from the season's `world`. `./ops.sh phase test|season`.

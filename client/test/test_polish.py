@@ -59,6 +59,18 @@ def test_chat_line_has_brand_prefix(player):
     saw(player, "[SMP] smptester » hello from the test", n)
 
 
+def test_discord_bridge_both_ways(player, stack):
+    """Game chat reaches the bot's /event endpoint; the bot's RCON relay command shows a branded, literal line."""
+    chat(player, "bridge check <red>x")
+    deadline = time.time() + 10
+    while time.time() < deadline and not any(e.get("msg") == "bridge check <red>x" for e in stack.bot_events):
+        time.sleep(0.2)
+    assert {"type": "chat", "name": "smptester", "msg": "bridge check <red>x"} in stack.bot_events
+    n = len(player.console)
+    stack.procs["paper"].send('smppolish discord "disco guy" <bold>hey</bold> @everyone')
+    saw(player, "[SMP] [D] disco guy » <bold>hey</bold> @everyone", n)
+
+
 def test_flair_is_validated_and_shows_in_chat(player):
     n = len(player.console)
     chat(player, "/flair Admin")

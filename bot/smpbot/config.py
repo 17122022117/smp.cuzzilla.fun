@@ -1,0 +1,56 @@
+"""Bot configuration from environment variables (homelab .env; nothing here is committed)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+
+class ConfigError(Exception):
+    pass
+
+
+def _req(name: str) -> str:
+    v = os.environ.get(name, "").strip()
+    if not v:
+        raise ConfigError(f"{name} is required")
+    return v
+
+
+@dataclass
+class Config:
+    bot_token: str
+    channel_id: int              # the bridged channel (#general); also where transmissions + recaps are posted
+    event_secret: str            # shared with smp-polish (SMP_BOT_SECRET)
+    rcon_password: str
+    rcon_host: str = "smp"
+    rcon_port: int = 25575
+    teaser_url: str = "https://smp.cuzzilla.fun"
+    gateway_db: str = "/gateway/gateway.db"
+    state_path: str = "/data/bot.json"
+    bind_host: str = "0.0.0.0"
+    bind_port: int = 8090
+    test_phase: bool = False     # SMP_LEVEL=testworld (set by ./ops.sh phase)
+
+    @classmethod
+    def from_env(cls) -> "Config":
+        env = os.environ.get
+        secret = _req("BOT_EVENT_SECRET")
+        if len(secret) < 32:
+            raise ConfigError("BOT_EVENT_SECRET must be at least 32 characters")
+        try:
+            channel = int(_req("DISCORD_BRIDGE_CHANNEL_ID"))
+        except ValueError as e:
+            raise ConfigError("DISCORD_BRIDGE_CHANNEL_ID must be a number") from e
+        return cls(
+            bot_token=_req("DISCORD_BOT_TOKEN"),
+            channel_id=channel,
+            event_secret=secret,
+            rcon_password=_req("RCON_PASSWORD"),
+            rcon_host=env("RCON_HOST", "smp"),
+            rcon_port=int(env("RCON_PORT", "25575")),
+            teaser_url=env("TEASER_URL", "https://smp.cuzzilla.fun").rstrip("/"),
+            gateway_db=env("GATEWAY_DB", "/gateway/gateway.db"),
+            state_path=env("BOT_STATE_PATH", "/data/bot.json"),
+            bind_port=int(env("BOT_PORT", "8090")),
+            test_phase=env("SMP_LEVEL", "world").strip() == "testworld",
+        )

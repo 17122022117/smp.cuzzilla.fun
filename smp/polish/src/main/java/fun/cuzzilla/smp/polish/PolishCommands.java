@@ -143,6 +143,19 @@ final class PolishCommands {
                             say(c.getSource().getSender(), removed ? "cleared " + name + "'s flair." : name + " has no flair.");
                             return SINGLE_SUCCESS;
                         }))))
+                // the Discord bot (RCON) relays #general here: smppolish discord "<name>" <message>
+                .then(Commands.literal("discord")
+                        .then(Commands.argument("name", StringArgumentType.string())
+                                .then(Commands.argument("message", StringArgumentType.greedyString()).executes(c -> {
+                                    String name = StringArgumentType.getString(c, "name").strip();
+                                    String msg = StringArgumentType.getString(c, "message").strip();
+                                    if (name.isEmpty() || msg.isEmpty() || name.length() > 32 || msg.length() > 256) {
+                                        say(c.getSource().getSender(), "refused: empty or too long.");
+                                        return 0;
+                                    }
+                                    plugin.relay().showFromDiscord(name, msg);
+                                    return SINGLE_SUCCESS;
+                                }))))
                 .build();
     }
 }

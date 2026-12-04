@@ -105,11 +105,16 @@ final class Milestones implements Listener {
             names.put(p.getUniqueId(), p.getName() == null ? "?" : p.getName());
         }
         if (s.dailyAt != 0) {
+            List<Component> recap = new java.util.ArrayList<>();
             Function<List<UUID>, String> who = ids -> Fmt.join(ids.stream().map(names::get).sorted().toList());
-            Daily.top(s.dailyDeaths, deaths).ifPresent(l -> announce("daily-deaths", null, null,
-                    Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("n", Long.toString(l.delta()))));
-            Daily.top(s.dailyPlaytime, play).ifPresent(l -> announce("daily-playtime", null, null,
-                    Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("time", Fmt.playtime(l.delta()))));
+            Daily.top(s.dailyDeaths, deaths).flatMap(l -> announce("daily-deaths", null, null,
+                    Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("n", Long.toString(l.delta()))))
+                    .ifPresent(recap::add);
+            Daily.top(s.dailyPlaytime, play).flatMap(l -> announce("daily-playtime", null, null,
+                    Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("time", Fmt.playtime(l.delta()))))
+                    .ifPresent(recap::add);
+            var season = plugin.settings().season();
+            plugin.relay().daily(season.day(now), season.lengthDays(), recap);
         }
         s.dailyDeaths.clear();
         s.dailyDeaths.putAll(deaths);
@@ -120,12 +125,13 @@ final class Milestones implements Listener {
     }
 
     /** Broadcast a line (MiniMessage; values are inserted unparsed so names can't inject formatting). */
-    void announce(String key, Long step, Player p, TagResolver... extra) {
-        plugin.settings().lines().pick(key, step, p == null ? null : p.getName()).ifPresent(line -> {
+    java.util.Optional<Component> announce(String key, Long step, Player p, TagResolver... extra) {
+        return plugin.settings().lines().pick(key, step, p == null ? null : p.getName()).map(line -> {
             TagResolver r = TagResolver.resolver(TagResolver.resolver(extra),
                     p == null ? TagResolver.empty() : Placeholder.component("player", plugin.chat().name(p)));
             Component msg = MiniMessage.miniMessage().deserialize(line, r).colorIfAbsent(Brand.TEXT);
             Bukkit.broadcast(Brand.tag().append(Component.space()).append(msg));
+            return msg;
         });
     }
 }

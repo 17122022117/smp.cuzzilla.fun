@@ -11,6 +11,11 @@ server-links:
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
+# Discord bridge (bot: bot/). Messages from the bridged Discord channel are shown with this line; <name> and <msg>
+# are inserted unparsed (no formatting injection). The [SMP] tag is added in front.
+discord:
+  chat-line: "<hover:show_text:'<gray>via Discord'><#5865f2>[D]</#5865f2></hover> <name> <#9aa3a8>»</#9aa3a8> <msg>"
+
 # Pre-season creative test plot lockdown (TestGuard). Only acts in these worlds; the season world is untouched.
 test-guard:
   enabled: true

@@ -1,6 +1,11 @@
 # Status
 
 ## NEXT SESSION: start here
+Session 4c (2026-12-04): **Discord bot** (`bot/`, plan + decisions in DECISIONS.md § Discord bot): online status,
+cryptic transmission posts, #general ⇄ game chat bridge, 21:00 day recap. smp-polish: DiscordRelay + console
+`smppolish discord`. Tests: bot 12, smp-polish 24, e2e test_polish 8/8 (incl. bridge both ways). Owner steps for the
+live bot: Message Content intent, bot allowed in the channel, `./ops.sh discord` (channel ID), `docker compose up -d --build bot smp`.
+
 Session 4b (2026-12-04): **test plot lockdown** (owner felt the creative plot was easy to lag out). `TestGuard` in
 smp-polish (testworld only): no mobs, banned lag/grief items, per-chunk entity caps, creative items sanitised, per-chunk
 redstone throttle (pause 30s, doubling to 10 min). Plus `smp/config/testworld/paper-world.yml`. Tunables: smp-polish

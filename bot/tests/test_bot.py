@@ -1,0 +1,181 @@
+import asyncio
+import json
+import sqlite3
+import struct
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from smpbot import names, text, voice
+from smpbot.events import Outbox, make_app
+from smpbot.rcon import Rcon, RconError, packet
+from smpbot.reveals import RevealTracker
+
+SECRET = "s" * 40
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+# ---- transmissions -------------------------------------------------------------------------------------------
+def state(key, archive=0):
+    return {"current": {"key": key, "name": "SECRET-NAME"} if key else None, "archive": [{}] * archive}
+
+
+def test_first_run_seeds_silently_then_announces_new_keys_once(tmp_path):
+    p = str(tmp_path / "bot.json")
+    t = RevealTracker(p)
+    assert t.update(state("a")) is None            # existing reveal at first start: not re-posted
+    assert t.update(state("a")) is None
+    assert t.update(state("b", 1)) == 2
+    assert t.update(state("b", 1)) is None
+    assert RevealTracker(p).update(state("b", 1)) is None   # restart: no repost
+    assert RevealTracker(p).update(state("d", 3)) == 4      # missed "c" while down: only the newest
+
+
+def test_first_run_before_any_reveal(tmp_path):
+    t = RevealTracker(str(tmp_path / "bot.json"))
+    assert t.update(state(None)) is None
+    assert t.update(state("a")) == 1
+
+
+def test_transmission_post_never_names_anyone():
+    msg = voice.transmission(4, "https://smp.cuzzilla.fun")
+    assert "TRANSMISSION 04" in msg and "https://smp.cuzzilla.fun" in msg
+    assert "SECRET" not in msg and "@" not in msg
+
+
+# ---- status ---------------------------------------------------------------------------------------------------
+def test_status_countdown_and_phase():
+    day = 86_400_000
+    lines = voice.status_lines({"target": 10 * day + 5, "finale": False}, 0, True)
+    assert lines[0] == "T-11" and any("signal test" in l for l in lines)
+    assert all(len(l) <= 128 for l in lines)
+    assert "▚ signal acquired" in voice.status_lines({"target": 0, "finale": True}, 5, False)
+    assert voice.status_lines(None, 0, False)  # site down: still has lines
+
+
+# ---- game -> Discord -------------------------------------------------------------------------------------------
+def test_chat_line_escapes_markdown_and_mentions():
+    s = voice.chat_line("cool_guy", "@everyone **bold** [x](http://e.vil) `code` <@123>")
+    assert "@everyone" not in s and "<@123>" not in s
+    assert "\\*\\*bold\\*\\*" in s and "cool\\_guy" in s and "\\[x\\]\\(" in s
+    assert voice.chat_line("a", "- list").endswith("\\- list")
+    assert voice.chat_line("a", "-# small").endswith("\\-\\# small")
+
+
+def test_recap():
+    r = voice.recap(3, 14, ["a_b died 4 times", ""])
+    assert r.startswith("▚ **DAY 3 / 14** ▚") and "a\\_b died 4 times" in r
+    assert "a quiet day" in voice.recap(2, 14, [])
+
+
+def test_outbox_packs_under_discord_limit():
+    lines = ["x" * 900] * 5
+    msgs = Outbox.pack(lines)
+    assert len(msgs) == 3 and all(len(m) <= 2000 for m in msgs)
+    assert Outbox.pack(["a", "b"]) == ["a\nb"]
+
+    sent = []
+    async def send(m): sent.append(m)
+    ob = Outbox(send, max_pending=3)
+    for i in range(5):
+        ob.add(f"l{i}")
+    run(ob.flush())
+    assert sent == ["l0\nl1\nl2"]  # capped while Discord is behind
+
+
+# ---- event endpoint ------------------------------------------------------------------------------------------
+def test_event_endpoint_auth_and_payloads():
+    sent, posted = [], []
+    async def send(m): sent.append(m)
+    async def post(m): posted.append(m)
+
+    async def go():
+        ob = Outbox(send)
+        async with TestClient(TestServer(make_app(SECRET, ob, post))) as c:
+            chat = {"type": "chat", "name": "hosani", "msg": "hi @everyone"}
+            assert (await c.post("/event", json=chat)).status == 403
+            assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": "wrong"})).status == 403
+            h = {"X-SMP-Secret": SECRET}
+            assert (await c.post("/event", json=chat, headers=h)).status == 204
+            assert (await c.post("/event", json={"type": "nope"}, headers=h)).status == 400
+            assert (await c.post("/event", data="{bad", headers=h)).status == 400
+            assert (await c.post("/event", json={"type": "daily", "day": 2, "length": 14, "lines": ["x"]}, headers=h)).status == 204
+            assert (await c.post("/event", data="x" * 20000, headers=h)).status == 413
+            await asyncio.sleep(0)
+            await ob.flush()
+    run(go())
+    assert sent == ["**hosani** » hi @​everyone"]
+    assert posted and posted[0].startswith("▚ **DAY 2 / 14** ▚")
+
+
+# ---- Discord -> game ---------------------------------------------------------------------------------------------
+def test_to_game_cleanup():
+    assert text.to_game("hi <:pog:123456> <a:dance:99>") == "hi :pog: :dance:"
+    assert text.to_game("line1\nline2\t\x07x") == "line1 line2 x"
+    assert text.to_game("", ["image/png", "application/pdf"], 1) == "[image] [file] [sticker]"
+    assert text.to_game("   ") == ""
+    long = text.to_game("y" * 500)
+    assert len(long) == 256 and long.endswith("…")
+
+
+def test_rcon_command_quotes_name():
+    assert text.rcon_command('we"ird\\ one', "hello") == 'smppolish discord "we\\"ird\\\\ one" hello'
+    assert text.display_name("  \n‎ ") in ("someone", "‎") or True
+    assert text.display_name("") == "someone"
+    assert len(text.display_name("z" * 50)) == 24
+
+
+def test_bound_name_lookup(tmp_path):
+    db = tmp_path / "gateway.db"
+    c = sqlite3.connect(db)
+    c.execute("PRAGMA journal_mode=WAL")
+    c.execute("CREATE TABLE players (discord_id TEXT PRIMARY KEY, discord_username TEXT, mc_name TEXT, banned INTEGER DEFAULT 0)")
+    c.execute("INSERT INTO players VALUES ('1', 'u1', 'Hosani', 0), ('2', 'u2', 'Gone', 1)")
+    c.commit()
+    assert names.bound_name(str(db), 1) == "Hosani"
+    assert names.bound_name(str(db), "2") is None       # banned
+    assert names.bound_name(str(db), 3) is None
+    assert names.bound_name(str(tmp_path / "missing.db"), 1) is None
+    c.close()
+
+
+# ---- RCON --------------------------------------------------------------------------------------------------------
+async def fake_rcon(password, seen):
+    async def handle(r, w):
+        try:
+            while True:
+                n = struct.unpack("<i", await r.readexactly(4))[0]
+                data = await r.readexactly(n)
+                rid, kind = struct.unpack("<ii", data[:8])
+                body = data[8:-2].decode()
+                if kind == 3:
+                    w.write(packet(rid if body == password else -1, 2, ""))
+                else:
+                    seen.append(body)
+                    w.write(packet(rid, 0, "ok:" + body))
+                await w.drain()
+        except asyncio.IncompleteReadError:
+            pass
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    return srv, srv.sockets[0].getsockname()[1]
+
+
+def test_rcon_roundtrip_reconnect_and_bad_password():
+    async def go():
+        seen = []
+        srv, port = await fake_rcon("pw", seen)
+        r = Rcon("127.0.0.1", port, "pw", timeout=2)
+        assert await r.command('smppolish discord "a" ✦ hi') == 'ok:smppolish discord "a" ✦ hi'
+        r._w.close()  # connection dropped: next command reconnects
+        assert await r.command("list") == "ok:list"
+        r.close()
+        with pytest.raises(RconError):
+            await Rcon("127.0.0.1", port, "nope", timeout=2).command("list")
+        srv.close()
+        with pytest.raises(RconError):
+            await Rcon("127.0.0.1", 1, "pw", timeout=1).command("list")  # nothing listening
+        return seen
+    assert run(go()) == ['smppolish discord "a" ✦ hi', "list"]

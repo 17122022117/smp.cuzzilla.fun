@@ -59,6 +59,9 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
 | Gateway log: `unexpected login start layout` | 26.3 changed the Login Start packet | capture bytes, update `parse_login_start` in `gateway/smpgate/mcproto.py` |
 | Velocity log: PROXY / haproxy decode errors | something connects without the PROXY header (e.g. a healthcheck) | `HEALTH_USE_PROXY` is set; check what else connects |
 | Paper: "If you wish to use IP forwarding, please enable it in your BungeeCord config" / forwarding errors | secret mismatch or paper-global not applied | `docker compose exec smp cat /data/config/paper-global.yml`; the secret must match `secrets/forwarding.secret` |
+| Bot log: `PrivilegedIntentsRequired` | Message Content intent off | Developer Portal → Bot → Message Content Intent; `docker compose restart bot` |
+| Bot online but no game chat in Discord | smp started before BOT_EVENT_SECRET existed | `docker compose up -d smp` (smp log: `discord relay: on`) |
+| Discord messages don't reach the game | RCON (bot log `not relayed`) or bot can't read the channel | `./ops.sh discord` checks channel access + intent |
 | Edits to `smp/config/*` ignored | itzg only syncs files newer than the copy in data/ | edit `data/smp/...` directly, or delete that file and restart |
 | Browser: endless "Connecting" then fail | WS not reaching gateway | browser devtools → Network → WS `/connect` status: 401=cookie, 403=origin/member, 502=gateway down |
 | Gateway log: closes right after connect, client retries forever | Eagler probe/raw fallback not happening | check webcraft console; the probe close is expected exactly once per page load |

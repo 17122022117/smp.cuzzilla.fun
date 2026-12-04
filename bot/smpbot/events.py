@@ -1,0 +1,84 @@
+"""Internal HTTP endpoint for smp-polish (docker network only) + the outbox that batches game chat for Discord."""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+from typing import Awaitable, Callable
+
+from aiohttp import web
+
+from . import voice
+
+log = logging.getLogger("smpbot.events")
+MAX_DISCORD = 2000
+
+
+class Outbox:
+    """Collects chat lines and sends them in as few Discord messages as possible (Discord: 5 msgs / 5 s / channel)."""
+
+    def __init__(self, send: Callable[[str], Awaitable[None]], max_pending: int = 200):
+        self.send = send
+        self.pending: list[str] = []
+        self.max_pending = max_pending
+
+    def add(self, line: str) -> None:
+        if len(self.pending) >= self.max_pending:
+            return  # Discord is down or way behind: drop rather than flood later
+        self.pending.append(line[: MAX_DISCORD - 1])
+
+    @staticmethod
+    def pack(lines: list[str]) -> list[str]:
+        msgs, cur = [], ""
+        for l in lines:
+            if cur and len(cur) + 1 + len(l) > MAX_DISCORD:
+                msgs.append(cur)
+                cur = l
+            else:
+                cur = f"{cur}\n{l}" if cur else l
+        if cur:
+            msgs.append(cur)
+        return msgs
+
+    async def flush(self) -> None:
+        lines, self.pending = self.pending, []
+        for m in self.pack(lines):
+            try:
+                await self.send(m)
+            except Exception as e:  # noqa: BLE001 - keep the loop alive whatever Discord does
+                log.warning("Discord send failed: %r", e)
+
+    async def run(self, interval: float = 1.0) -> None:
+        while True:
+            await asyncio.sleep(interval)
+            if self.pending:
+                await self.flush()
+
+
+def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]) -> web.Application:
+    async def event(req: web.Request) -> web.Response:
+        if not hmac.compare_digest(req.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
+            return web.Response(status=403)
+        try:
+            d = await req.json()
+            kind = d["type"]
+            if kind == "chat":
+                name, msg = str(d["name"])[:32], str(d["msg"])[:512]
+                if msg.strip():
+                    outbox.add(voice.chat_line(name, msg))
+            elif kind == "daily":
+                lines = [str(l)[:300] for l in (d.get("lines") or [])][:10]
+                asyncio.create_task(post(voice.recap(int(d["day"]), int(d["length"]), lines)))
+            else:
+                return web.Response(status=400)
+        except (ValueError, KeyError, TypeError):
+            return web.Response(status=400)
+        return web.Response(status=204)
+
+    async def healthz(_: web.Request) -> web.Response:
+        return web.Response(text="ok")
+
+    app = web.Application(client_max_size=16 * 1024)
+    app.router.add_post("/event", event)
+    app.router.add_get("/healthz", healthz)
+    return app
