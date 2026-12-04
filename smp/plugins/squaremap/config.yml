@@ -64,3 +64,9 @@ world-settings:
     testworld:
         map:
             enabled: false                         # the pre-season test plot isn't mapped
+    testworld_nether:
+        map:
+            enabled: false
+    testworld_the_end:
+        map:
+            enabled: false

@@ -55,7 +55,8 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
 
 ## 6. Web map (/map/) and season QoL checks
 - nginx: `sudo nginx -t && sudo systemctl reload nginx` after updating `nginx/mc.conf` (the /map/ locations).
-- Without a session: `curl -sI https://play.smp.cuzzilla.fun:8443/map/` and `.../map/tiles/players.json` → 302 to `/`.
+- Without a session: `curl -sI https://play.smp.cuzzilla.fun:8443/map/` and `.../map/tiles/players.json` → 302 to `/`
+  (players.json once answered 200 without a login: `return` runs before `auth_request`; now a named location).
 - With a session cookie: `/map/` → 200 with the CSP header; `/map/tiles/players.json` → `{"players":[],"max":0}`.
 - The squaremap port is local only: `ss -ltn | grep 8124` shows `127.0.0.1:8124`.
 - `/mspt` via `./ops.sh console` with players on and someone veinmining: our work is capped at 2 ms per tick

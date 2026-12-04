@@ -28,7 +28,8 @@ def test_config_keeps_players_off_the_map():
     for world in ("world", "world_nether", "world_the_end"):
         assert w.get(world, {}).get("player-tracker", {}).get("enabled", False) is False, world
     assert w["world_nether"]["map"]["iterate-up"] is True
-    assert w["testworld"]["map"]["enabled"] is False
+    for test_plot in ("testworld", "testworld_nether", "testworld_the_end"):   # pre-season plot: never mapped
+        assert w[test_plot]["map"]["enabled"] is False, test_plot
     assert s["update-checker"] is False and s["commands"]["main-command-aliases"] == []
     assert s["internal-webserver"]["port"] == 8080 and s["web-address"] == "https://play.smp.cuzzilla.fun:8443/map/"
 
