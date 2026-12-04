@@ -13,6 +13,7 @@ index-topics:
       - /stats
       - /warp
       - /vault
+      - /trade
       - /msg
       - /me
       - /teammsg
@@ -32,6 +33,7 @@ general-topics:
       treasure bites in any water
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
+      /trade name swaps items safely, both have to confirm
       map: pause menu, Server Links
 ignore-plugins:
   - Chunky

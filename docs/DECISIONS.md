@@ -218,3 +218,7 @@
 - Vault implementation: vaults.yml (base64, atomic), one live 9-slot inventory per player, written back the tick after
   every change, immediately on close (covers quit + death), and on shutdown. A PvP hit (dealt or taken, projectiles
   too) closes an open vault and locks /vault for 15 s. Hint after the first death.
+- Trade implementation: per-player 6-row screen (own 4×4 offer left, partner's mirrored read-only right, ready
+  buttons, countdown). Shift-click fills only your own offer. Swap: both offers are taken out of the screens before
+  anything is handed over; leftovers drop at the receiver's feet. Cancel (close/quit/death/world change) returns each
+  offer exactly once; a player dying mid-trade gets their offer added to the death drops (→ grave).

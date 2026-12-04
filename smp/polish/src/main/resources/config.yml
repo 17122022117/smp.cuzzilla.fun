@@ -194,6 +194,12 @@ vault:
   enabled: true
   combat-seconds: 15
 
+# /trade <player>: request (clickable accept/deny), shared screen, both ready → countdown → swap.
+trade:
+  enabled: true
+  request-seconds: 60
+  countdown-seconds: 3
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -225,7 +231,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · the map is in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · the map is in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -261,6 +267,19 @@ messages:
   vault-off: "<iron>▚ the vault opens in the season worlds</iron>"
   vault-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
   hint-vault: "<glow>▚</glow> <text>/vault keeps 9 slots safe forever, even when you die</text>"
+  trade-usage: "<glow>▚</glow> <text>/trade name</text> <iron>asks someone to trade, from anywhere</iron>"
+  trade-off: "<iron>▚ trading works in the season worlds</iron>"
+  trade-offline: "<blood>▚</blood> <text><name> isn't here</text>"
+  trade-self: "<iron>▚ trading with yourself? no</iron>"
+  trade-busy: "<iron>▚ one of you is already trading</iron>"
+  trade-request-sent: "<glow>▚</glow> <text>asked <name> to trade</text> <iron>· they have <seconds> s to accept</iron>"
+  trade-request: "<glow>▚</glow> <text><name> wants to trade</text> <click:run_command:'/trade accept <name>'><glow>[accept]</glow></click> <click:run_command:'/trade deny <name>'><iron>[deny]</iron></click> <iron>· <seconds> s</iron>"
+  trade-no-request: "<iron>▚ no open trade request from <name></iron>"
+  trade-denied: "<iron>▚ <name> said no to the trade</iron>"
+  trade-title: "<doom>⇄</doom> <text><name></text>"
+  trade-cancelled: "<iron>▚ trade cancelled (<name>) · your items are back</iron>"
+  trade-done: "<glow>▚</glow> <text>traded with <name></text>"
+  hint-trade: "<glow>▚</glow> <text>/trade <name> swaps items safely, both have to confirm</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

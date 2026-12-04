@@ -27,8 +27,10 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
       quote bug → /help Features topic; perf assertion now median-based).
 - [x] B. /vault (9 slots, anywhere, not in combat): `Vault.java`, `qol/test_vault.py` 7/7 (death, restart, kick and
       death with the vault open, open/close spam, combat lock incl. closing on a hit, own vault only, hint; ledger
-      throughout; mutation-checked). Not deployed yet (deploy with C).
-- [ ] C. /trade <player> (anywhere, shared GUI, ready + countdown)
+      throughout; mutation-checked).
+- [x] C. /trade <player> (anywhere, shared GUI, ready + countdown): `Trade.java`, `core/TradeFlow` (property-tested:
+      never executes twice or without a full quiet countdown), `qol/test_trade.py` 6/6 with two real players (full trade,
+      change mid-countdown, close/kick/death return, read-only mirror, busy/expired/self, hint); mutation-checked.
 - [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
 - [ ] F. Seed protection (Paper feature-seeds random, secret seed, hashed seed)
 - [ ] D. /image <url> [auto | w h] (consumes maps + frames, hangs on the wall; SSRF-safe fetch) (2 sessions)

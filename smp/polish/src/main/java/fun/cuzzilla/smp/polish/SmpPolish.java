@@ -28,6 +28,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Warps warps;
     private Fishing fishing;
     private Vault vault;
+    private Trade trade;
 
     @Override
     public void onEnable() {
@@ -54,6 +55,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(graves, this);
         vault = new Vault(this);
         getServer().getPluginManager().registerEvents(vault, this);
+        trade = new Trade(this);
+        getServer().getPluginManager().registerEvents(trade, this);
         warps = new Warps(this);
         getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
@@ -173,4 +176,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Warps warps() { return warps; }
     Fishing fishing() { return fishing; }
     Vault vault() { return vault; }
+    Trade trade() { return trade; }
 }
