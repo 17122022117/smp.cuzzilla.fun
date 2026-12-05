@@ -10,7 +10,9 @@ import aiohttp
 import discord
 from aiohttp import web
 
-from . import names, text, voice
+from discord import app_commands
+
+from . import commands, names, text, voice
 from .config import Config
 from .events import Outbox, make_app
 from .rcon import Rcon, RconError
@@ -29,6 +31,9 @@ class SmpBot(discord.Client):
         super().__init__(intents=intents, allowed_mentions=NONE, status=discord.Status.online)
         self.cfg = cfg
         self.rcon = Rcon(cfg.rcon_host, cfg.rcon_port, cfg.rcon_password)
+        self.museum_rcon = Rcon("museum", cfg.rcon_port, cfg.rcon_password)   # the Season 0 server
+        self.tree = app_commands.CommandTree(self)
+        self._commands()
         self.reveals = RevealTracker(cfg.state_path)
         self.outbox = Outbox(lambda m: self.post(m, suppress_embeds=True))
         self.site_state: dict | None = None
@@ -42,6 +47,54 @@ class SmpBot(discord.Client):
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         for coro in (self.outbox.run(), self.reveal_loop(), self.presence_loop()):
             self.loop.create_task(coro)
+        try:                                     # slash commands: register them in our guild (instant, not global)
+            if self.cfg.guild_id:
+                guild = discord.Object(id=self.cfg.guild_id)
+                self.tree.copy_global_to(guild=guild)
+                await self.tree.sync(guild=guild)
+            else:
+                await self.tree.sync()
+        except discord.DiscordException as e:
+            log.warning("slash commands not registered: %s", e)
+
+    # ---- slash commands (commands.py: replies only the asker sees) ---------------------------------------------
+    def _commands(self) -> None:
+        async def rcon_list(r) -> str | None:
+            try:
+                return await r.command("list")
+            except RconError:
+                return None
+
+        async def summary() -> dict | None:
+            if not self.http_session or not self.cfg.event_secret:
+                return None
+            try:
+                async with self.http_session.get("http://gateway:8080/internal/summary",
+                                                 headers={"X-SMP-Secret": self.cfg.event_secret}) as r:
+                    return await r.json() if r.status == 200 else None
+            except (aiohttp.ClientError, ValueError, asyncio.TimeoutError):
+                return None
+
+        @self.tree.command(name="online", description="who's on smp.cuzzilla.fun right now")
+        async def online(inter: discord.Interaction):
+            await inter.response.defer(ephemeral=True)
+            await inter.followup.send(commands.online_text(await rcon_list(self.rcon), await rcon_list(self.museum_rcon)),
+                                      ephemeral=True, allowed_mentions=NONE)
+
+        @self.tree.command(name="season", description="which day of the season it is")
+        async def season(inter: discord.Interaction):
+            await inter.response.defer(ephemeral=True)
+            await inter.followup.send(commands.season_text(await summary()), ephemeral=True, allowed_mentions=NONE)
+
+        @self.tree.command(name="stats", description="playtime, deaths and more (yours or someone's)")
+        @app_commands.describe(player="a player's in-game name (leave empty for the most played)")
+        async def stats(inter: discord.Interaction, player: str | None = None):
+            await inter.response.defer(ephemeral=True)
+            await inter.followup.send(commands.stats_text(await summary(), player), ephemeral=True, allowed_mentions=NONE)
+
+        @self.tree.command(name="map", description="links: the map, season 0, stats")
+        async def map_(inter: discord.Interaction):
+            await inter.response.send_message(commands.map_text(), ephemeral=True, suppress_embeds=True)
 
     async def close(self) -> None:
         self.rcon.close()

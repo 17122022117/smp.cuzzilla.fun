@@ -312,6 +312,11 @@ def test_stats_snapshots_and_page(tmp_path):
         assert t.index("&lt;b&gt;evil") < t.index(">2. steve") or "1. &lt;b&gt;evil" in t   # 600 min ranks first
         r = await client.get("/stats?s=0", headers=session_header("111"))
         assert "aren't in yet" in await r.text()
+        # the bot's slash commands read the same snapshots: secret only, never through nginx
+        assert (await client.get("/internal/summary")).status == 403
+        assert (await client.get("/internal/summary", headers={**h, "X-Real-IP": "1.2.3.4"})).status == 404
+        summary = await (await client.get("/internal/summary", headers=h)).json()
+        assert summary["smp"]["day"] == 3 and summary["museum"] is None
         # persisted: a restart keeps the page
         from smpgate import stats as sp
         app2 = {"cfg": cfg}

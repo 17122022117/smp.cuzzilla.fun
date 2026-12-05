@@ -80,6 +80,16 @@ async def handle_post(request: web.Request) -> web.Response:
     return web.Response(status=204)
 
 
+async def handle_summary(request: web.Request) -> web.Response:
+    """The bot's slash commands (/season, /stats): the newest snapshots. Docker network only, same secret."""
+    cfg = request.app["cfg"]
+    if request.headers.get("X-Real-IP") is not None:
+        return web.Response(status=404)
+    if not cfg.voice_secret or not hmac.compare_digest(request.headers.get("X-SMP-Secret", "").encode(), cfg.voice_secret.encode()):
+        return web.Response(status=403)
+    return web.json_response({s: request.app["stats"].get(s) for s in SERVERS})
+
+
 def _fmt(key: str, v) -> str:
     if key == "playMinutes":
         h, m = divmod(int(v), 60)

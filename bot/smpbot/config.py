@@ -31,6 +31,7 @@ class Config:
     bind_port: int = 8090
     test_phase: bool = False     # SMP_LEVEL=testworld (set by ./ops.sh phase)
     owner_id: int | None = None  # DISCORD_OWNER_ID: gets smp-polish owner notes (lag, anti-nuisance) by DM
+    guild_id: int | None = None  # GUILD_ID: slash commands registered there (instant)
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -55,4 +56,5 @@ class Config:
             bind_port=int(env("BOT_PORT", "8090")),
             test_phase=env("SMP_LEVEL", "world").strip() == "testworld",
             owner_id=int(env("DISCORD_OWNER_ID", "").strip()) if env("DISCORD_OWNER_ID", "").strip().isdigit() else None,
+            guild_id=int(env("GUILD_ID", "").strip()) if env("GUILD_ID", "").strip().isdigit() else None,
         )

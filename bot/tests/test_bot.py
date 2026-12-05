@@ -204,3 +204,26 @@ def test_rcon_roundtrip_reconnect_and_bad_password():
             await Rcon("127.0.0.1", 1, "pw", timeout=1).command("list")  # nothing listening
         return seen
     assert run(go()) == ['smppolish discord "a" ✦ hi', "list"]
+
+
+# ---- slash commands (pure formatting) -----------------------------------------------------------------------------
+def test_slash_command_texts():
+    from smpbot import commands as c
+    assert c.names_from_list("There are 2 of a max of 20 players online: bob, Alice") == ["bob", "Alice"]
+    assert c.names_from_list("There are 0 of a max of 20 players online:") == []
+    assert c.names_from_list(None) is None and c.names_from_list("garbage") is None
+    t = c.online_text("There are 2 of a max of 20 players online: bob, Alice", "There are 1 of a max of 20 players online: kai")
+    assert t == "**2** on the smp: Alice, bob\n1 in season 0: kai"
+    assert c.online_text(None, None) == "the smp isn't answering right now"
+    assert c.online_text("There are 0 of a max of 20 players online:", "") == "nobody on the smp right now"
+    assert "hasn't started" in c.season_text({"smp": {"day": 0, "length": 30}})
+    assert c.season_text({"smp": {"day": 4, "length": 30}}).startswith("day **4** of 30")
+    assert "is over" in c.season_text({"smp": {"day": 31, "length": 30}})
+    assert c.season_text(None) == "no season numbers yet"
+    snap = {"smp": {"day": 2, "length": 30, "players": [
+        {"name": "Bob", "playMinutes": 130, "deaths": 3, "mobKills": 9, "travelKm": 2.5, "diamonds": 1},
+        {"name": "kai", "playMinutes": 40}]}}
+    assert c.stats_text(snap, "bob").startswith("**Bob** · 2 h 10 played · 3 deaths")
+    assert c.stats_text(snap, "nobody") == "no stats for nobody (yet)"
+    assert c.stats_text(snap, None).startswith("most played:\n1. Bob · 2 h 10\n2. kai · 40 min")
+    assert "/season0/" in c.map_text() and "/map/" in c.map_text()

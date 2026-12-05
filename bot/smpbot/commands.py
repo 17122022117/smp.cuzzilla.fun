@@ -1,0 +1,71 @@
+"""Slash commands (owner, 2026-12-05): /online, /season, /stats [player], /map. Replies are only shown to whoever
+asked (ephemeral), so the channel stays clean. Data: RCON `list` on the smp and the Season 0 museum, and the
+gateway's newest stats snapshots (GET /internal/summary, docker network, shared secret). Formatting is pure (tested)."""
+from __future__ import annotations
+
+import re
+
+SITE = "https://play.smp.cuzzilla.fun:8443"
+NONE_ON = "nobody"
+
+
+def names_from_list(out: str | None) -> list[str] | None:
+    """`There are 2 of a max of 20 players online: a, b` -> ["a", "b"]; None when the server didn't answer."""
+    if not out:
+        return None
+    out = re.sub(r"§.", "", out)
+    m = re.search(r"players online:\s*(.*)$", out.strip(), re.S)
+    if m is None:
+        return None
+    return [n.strip() for n in m.group(1).split(",") if n.strip()]
+
+
+def online_text(smp_out: str | None, museum_out: str | None) -> str:
+    smp, museum = names_from_list(smp_out), names_from_list(museum_out)
+    if smp is None:
+        first = "the smp isn't answering right now"
+    elif smp:
+        first = f"**{len(smp)}** on the smp: " + ", ".join(sorted(smp, key=str.lower))
+    else:
+        first = "nobody on the smp right now"
+    lines = [first]
+    if museum:
+        lines.append(f"{len(museum)} in season 0: " + ", ".join(sorted(museum, key=str.lower)))
+    return "\n".join(lines)
+
+
+def season_text(summary: dict | None) -> str:
+    snap = (summary or {}).get("smp")
+    if not snap:
+        return "no season numbers yet"
+    day, length = snap.get("day", 0), snap.get("length", 0)
+    if day <= 0:
+        return "the season hasn't started yet · last year's world is open: " + SITE + "/season0/"
+    if day > length:
+        return f"the season is over ({length} days) · final numbers: {SITE}/stats"
+    return f"day **{day}** of {length} · {SITE}/stats"
+
+
+def _fmt_minutes(m: int) -> str:
+    h, mm = divmod(int(m), 60)
+    return f"{h} h {mm:02d}" if h else f"{mm} min"
+
+
+def stats_text(summary: dict | None, name: str | None) -> str:
+    snap = (summary or {}).get("smp")
+    if not snap or not snap.get("players"):
+        return f"no stats yet · {SITE}/stats"
+    if not name:
+        top = sorted(snap["players"], key=lambda p: -p.get("playMinutes", 0))[:5]
+        rows = [f"{i}. {p['name']} · {_fmt_minutes(p.get('playMinutes', 0))}" for i, p in enumerate(top, 1)]
+        return "most played:\n" + "\n".join(rows) + f"\nall of it: {SITE}/stats"
+    p = next((p for p in snap["players"] if p["name"].lower() == name.lower()), None)
+    if p is None:
+        return f"no stats for {name} (yet)"
+    return (f"**{p['name']}** · {_fmt_minutes(p.get('playMinutes', 0))} played · {p.get('deaths', 0)} deaths · "
+            f"{p.get('mobKills', 0)} mobs · {p.get('travelKm', 0):.1f} km · {p.get('diamonds', 0)} diamonds")
+
+
+def map_text() -> str:
+    return (f"map: {SITE}/map/\nseason 0 (last year's world): {SITE}/season0/ · its map: {SITE}/season0-map/\n"
+            f"stats: {SITE}/stats")
