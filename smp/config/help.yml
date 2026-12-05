@@ -14,6 +14,7 @@ index-topics:
       - /warp
       - /vault
       - /trade
+      - /image
       - /msg
       - /me
       - /teammsg
@@ -34,6 +35,7 @@ general-topics:
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
       /trade name swaps items safely, both have to confirm
+      /image link hangs a picture on a wall (maps + item frames)
       map: pause menu, Server Links
 ignore-plugins:
   - Chunky

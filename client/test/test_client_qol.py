@@ -1,0 +1,84 @@
+"""Package E (docs/QOL2-PLAN.md): client QoL that needs no server — forced V-Sync, sprint off Ctrl (once), no
+leave-page prompt outside the world, the fullscreen keyboard lock (the last two are upstream webcraft features, guarded
+here against upstream bumps). In-world parts live in test_server_flows.py."""
+import pytest
+
+from conftest import Game
+
+OPTIONS_KEY = "mc:/options.txt"   # webcraft keeps small files in localStorage as "mc:<path>"
+
+
+def options(g: Game, timeout_ms=30000) -> dict:
+    """/options.txt as a dict, once the game has saved it."""
+    text = None
+
+    def saved():
+        nonlocal text
+        text = g.js("(k) => localStorage.getItem(k)", OPTIONS_KEY)
+        return bool(text)
+    g.wait_until(saved, "options.txt saved", timeout_ms)
+    return dict(l.split(":", 1) for l in text.splitlines() if ":" in l)
+
+
+def boot(ctx, base) -> Game:
+    g = Game(ctx.new_page(), base).open()
+    g.wait_booted()
+    g.page.wait_for_timeout(5000)
+    return g
+
+
+def test_fresh_browser_gets_vsync_and_sprint_on_r(shared_context):
+    ctx, base = shared_context
+    g = boot(ctx, base)
+    o = options(g)
+    assert o.get("enableVsync") == "true", o.get("enableVsync")
+    assert o.get("key_key.sprint") == "key.keyboard.r", o.get("key_key.sprint")
+    assert int(o.get("maxFps", "120")) >= 60
+    assert g.js("() => localStorage.getItem('smp.sprint-moved')") == "1"
+
+
+def test_vsync_comes_back_but_a_chosen_sprint_key_is_respected(shared_context):
+    ctx, base = shared_context
+    g1 = boot(ctx, base)
+    o = options(g1)
+    o.update({"enableVsync": "false", "maxFps": "30", "key_key.sprint": "key.keyboard.left.control"})
+    text = "".join(f"{k}:{v}\n" for k, v in o.items())
+    g1.page.close()   # first, so the running game can't write its own copy back over ours
+    probe = ctx.new_page()
+    probe.goto(base + "/")   # same origin, no game: just write the file
+    probe.evaluate("([k, t]) => localStorage.setItem(k, t)", [OPTIONS_KEY, text])
+    probe.close()
+
+    g2 = boot(ctx, base)
+    g2.wait_until(lambda: options(g2).get("enableVsync") == "true", "V-Sync back on", 20000)
+    o2 = options(g2)
+    assert int(o2.get("maxFps")) >= 60, o2.get("maxFps")
+    assert o2.get("key_key.sprint") == "key.keyboard.left.control", "a player's own sprint key was overwritten"
+
+
+def test_no_leave_warning_outside_the_world(game):
+    game.open()
+    game.wait_booted()
+    game.page.mouse.click(640, 360)   # sticky user activation, or browsers never prompt anyway
+    game.page.wait_for_timeout(500)
+    game.page.reload()
+    game.wait_booted()
+    assert "beforeunload" not in game.dialogs, game.dialogs
+
+
+def test_fullscreen_asks_for_the_keyboard_lock(game):
+    game.open()
+    game.wait_booted()
+    if not game.js("() => !!(navigator.keyboard && navigator.keyboard.lock)"):
+        pytest.skip("this browser has no Keyboard Lock API")
+    # spy on the API (the lock state itself can't be read): fullscreen must lock, leaving it must unlock
+    game.js("""() => { const kb = navigator.keyboard, lock = kb.lock.bind(kb), unlock = kb.unlock.bind(kb);
+        window.__kb = [];
+        kb.lock = (k) => { window.__kb.push('lock'); return lock(k); };
+        kb.unlock = () => { window.__kb.push('unlock'); return unlock(); };
+        document.addEventListener('mousedown', () => document.documentElement.requestFullscreen(), {once: true}); }""")
+    game.page.mouse.click(10, 10)
+    game.wait_until(lambda: game.js("() => !!document.fullscreenElement"), "fullscreen", 10000)
+    game.wait_until(lambda: "lock" in game.js("() => window.__kb"), "a keyboard lock request", 10000)
+    game.js("() => document.exitFullscreen()")
+    game.wait_until(lambda: game.js("() => window.__kb.at(-1)") == "unlock", "keyboard unlock", 10000)

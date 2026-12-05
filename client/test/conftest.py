@@ -54,7 +54,9 @@ class Game:
         self.requests: list[str] = []
         self.in_world = False
         self.in_world_ever = False
+        self.dialogs: list[str] = []
         page.on("console", self._on_console)
+        page.on("dialog", self._on_dialog)
         page.on("request", lambda r: self.requests.append(r.url))
 
     def _on_console(self, msg):
@@ -66,6 +68,11 @@ class Game:
         if " frame " in text and " screen=" in text:
             self.in_world = " level=true player=true" in text
             self.in_world_ever = self.in_world_ever or self.in_world
+
+    def _on_dialog(self, dialog):
+        # record every dialog; let a leave-page (beforeunload) prompt through so reloads/navigations still work
+        self.dialogs.append(dialog.type)
+        dialog.accept() if dialog.type == "beforeunload" else dialog.dismiss()
 
     def open(self, path="/game/"):
         self.page.goto(self.base + path)

@@ -16,4 +16,5 @@ permissions:
   smppolish.warp: { default: true, description: "/warp (secret warps)" }
   smppolish.vault: { default: true, description: "/vault (9 private slots)" }
   smppolish.trade: { default: true, description: "/trade <player>" }
+  smppolish.image: { default: true, description: "/image <url> [auto | w h]" }
   smppolish.admin: { default: op, description: "/smppolish (console only in practice: nobody is op)" }

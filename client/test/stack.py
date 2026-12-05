@@ -2,6 +2,7 @@
 
 Everything lives in client/test/stack/ (gitignored); jars are downloaded once and sha256-checked.
 """
+import re
 import shutil
 import hashlib
 import json
@@ -81,6 +82,18 @@ def build_polish() -> Path:
     subprocess.run([str(POLISH / "gradlew"), "-q", "jar"], cwd=POLISH, check=True, env=dict(os.environ, JAVA_HOME=JAVA_HOME))
     return POLISH / "build" / "libs" / "smp-polish.jar"
 
+
+
+def fill_cfg_defaults(text: str) -> str:
+    """Replace ${CFG_X} like the itzg image does, with docker-compose.yml's fallback (`CFG_X: ${CFG_X:-default}`):
+    the secret seed salts are only in the production .env."""
+    compose = (SMP / "docker-compose.yml").read_text()
+    defaults = dict(re.findall(r"(?m)^\s+(CFG_\w+): \$\{\1:-([^}]*)\}", compose))
+    def sub(m):
+        if m.group(1) not in defaults:
+            raise KeyError(f"{m.group(1)} has no docker-compose default")
+        return defaults[m.group(1)]
+    return re.sub(r"\$\{(CFG_SEED_\w+)\}", sub, text)
 
 class Proc:
     """A child process whose output is kept (and teed to a log file) so tests can wait for lines."""
@@ -171,7 +184,7 @@ class Stack:
         glob = (SMP / "smp" / "config" / "config" / "paper-global.yml").read_text().replace("${CFG_FORWARDING_SECRET}", self.forwarding)
         (s / "config" / "paper-global.yml").write_text(glob)
         (s / "config" / "paper-world-defaults.yml").write_text((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
-        (s / "spigot.yml").write_text((SMP / "smp" / "config" / "spigot.yml").read_text())
+        (s / "spigot.yml").write_text(fill_cfg_defaults((SMP / "smp" / "config" / "spigot.yml").read_text()))
         (s / "help.yml").write_text((SMP / "smp" / "config" / "help.yml").read_text())
 
         l = STACK / "limbo"

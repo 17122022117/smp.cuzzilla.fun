@@ -1,0 +1,328 @@
+"""/image <url> [auto | w h] with a real browser player and a local image server.
+
+The plugin only allows plain http to 127.0.0.1 in test mode (SMP_POLISH_TEST=1); production is https:443 to public
+addresses only (unit-tested in ImageCoreTest: URL rules, private/special IPs incl. IPv6/NAT64/6to4).
+Exploit focus: resources are taken exactly once and only when the picture is hung; nothing is taken on any refusal;
+items gone while it downloads → nothing placed; no overlap with existing frames; redirects to private hosts refused;
+header-size cap before decoding; the picture survives a restart; the console can blank any picture.
+"""
+import http.server
+import struct
+import threading
+import time
+import zlib
+
+import pytest
+
+from qol_fixtures import GROUND, WORLD
+
+X, Z = 560, 0
+ME = "smptester"
+WALL_Z = Z + 3
+TOP = GROUND + 3            # looked-at block = top-left of the picture
+SPOT_Z = WALL_Z - 1         # frames hang in front of the wall (north side)
+
+
+def png(w, h, pixel):
+    """A minimal RGBA PNG; pixel(x, y) -> (r, g, b, a)."""
+    raw = b"".join(b"\x00" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def huge_header_png(w, h):
+    """Claims w×h in the header but carries no real pixel data: the size check must run before any decoding."""
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + chunk(b"IEND", b""))
+
+
+FILES = {
+    "/red.png": png(64, 64, lambda x, y: (255, 0, 0, 255)),
+    "/wide.png": png(256, 128, lambda x, y: (x, y * 2, 128, 255)),
+    "/huge.png": huge_header_png(5000, 5000),
+    "/text.txt": b"hello, not a picture",
+    "/noise.bin": bytes(range(256)) * 400,                       # ~100 KB: over a lowered max-bytes
+}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/redirect-ok":
+            self.send_response(302)
+            self.send_header("Location", "/red.png")
+            self.end_headers()
+            return
+        if path == "/redirect-private":
+            self.send_response(302)
+            self.send_header("Location", "https://10.0.0.1/red.png")
+            self.end_headers()
+            return
+        if path == "/slow.png":
+            time.sleep(2.5)
+            path = "/red.png"
+        body = FILES.get(path)
+        if body is None:
+            self.send_response(404)
+            self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture(scope="module")
+def site():
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+
+
+@pytest.fixture
+def me(qol):
+    p = qol.player(ME)
+    p.close_any_screen()
+    qol.scene.clear_area(X, Z, r=8)
+    qol.scene.fill(X - 6, GROUND, WALL_Z, X + 6, GROUND + 6, WALL_Z, "stone")
+    qol.scene.clear_inv(ME)
+    qol.con.run(f"gamemode survival {ME}")
+    qol.con.test("reset", "images")
+    with qol.override({"image.cooldown-seconds": 0}):
+        p.aim(X, GROUND, Z, at=(X, TOP, WALL_Z))
+        yield p
+
+
+def give(qol, maps, frames, glow=0):
+    if maps:
+        qol.scene.give(ME, "map", maps)
+    if frames:
+        qol.scene.give(ME, "item_frame", frames)
+    if glow:
+        qol.scene.give(ME, "glow_item_frame", glow)
+
+
+def held(qol):
+    out = {}
+    for v in qol.con.inv(ME)["slots"].values():
+        out[v["type"]] = out.get(v["type"], 0) + v["amount"]
+    return out
+
+
+def frames(qol):
+    return qol.con.test("state", "image-frames", f"{WORLD} {X - 8} {GROUND - 1} {Z - 8} {X + 8} {GROUND + 8} {Z + 8}")["frames"]
+
+
+def placed_since(qol, mark, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        got = [l for l in qol.con.logs("SMPIMAGE", mark) if l.get("event") == "placed"]
+        if got:
+            return got[-1]
+        time.sleep(0.3)
+    return None
+
+
+def msg_keys(qol, mark):
+    return [m["key"] for m in qol.con.logs("SMPMSG", mark) if m["to"] == ME and m["key"].startswith("image")]
+
+
+def wait_key(qol, mark, key, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if key in msg_keys(qol, mark):
+            return
+        time.sleep(0.3)
+    raise AssertionError(f"no {key}; got {msg_keys(qol, mark)}")
+
+
+def test_a_2x2_picture_hangs_top_left_and_costs_exactly_4_maps_and_4_frames(qol, me, site):
+    give(qol, 5, 5)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 2 2")
+    ev = placed_since(qol, mark)
+    assert ev and ev["cols"] == 2 and ev["rows"] == 2, msg_keys(qol, mark)
+    assert held(qol) == {"map": 1, "item_frame": 1}, held(qol)
+    fs = frames(qol)
+    assert len(fs) == 4, fs
+    # NORTH face: the viewer's right is west (-x); rows go down from the looked-at block
+    want = {(X, TOP), (X - 1, TOP), (X, TOP - 1), (X - 1, TOP - 1)}
+    assert {(f["x"], f["y"]) for f in fs} == want, fs
+    assert all(f["z"] == SPOT_Z and f["facing"] == "NORTH" and f["item"] == "filled_map" for f in fs), fs
+    assert sorted(f["map"] for f in fs) == sorted(ev["maps"])
+    red = qol.con.test("state", "image-color", "255 0 0")["index"]
+    for mid in ev["maps"]:
+        m = qol.con.test("state", "image-map", mid)
+        assert m["renderer"] and m["top"] == red and m["topCount"] > 128 * 128 * 0.6, m
+    qol.brand.assert_ok([m for m in qol.con.logs("SMPMSG", mark) if m["key"].startswith("image")])
+    images = qol.con.test("state", "images")["images"]
+    assert images[-1]["url"] == f"{site}/red.png" and images[-1]["size"] == "2x2" and images[-1]["player"] == ME
+
+
+def test_auto_matches_the_aspect_and_glow_frames_count(qol, me, site):
+    give(qol, 8, 5, glow=3)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/wide.png auto")
+    ev = placed_since(qol, mark)
+    assert ev and (ev["cols"], ev["rows"]) == (4, 2), (ev, msg_keys(qol, mark))
+    assert held(qol) == {}, held(qol)
+    fs = frames(qol)
+    assert len(fs) == 8 and sum(f["glow"] for f in fs) == 3, fs
+    # the gradient runs left → right: tiles differ
+    tops = {qol.con.test("state", "image-map", m)["top"] for m in ev["maps"]}
+    assert len(tops) > 1
+
+
+def test_a_redirect_to_a_picture_is_followed(qol, me, site):
+    give(qol, 1, 1)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/redirect-ok 1 1")
+    assert placed_since(qol, mark), msg_keys(qol, mark)
+
+
+@pytest.mark.parametrize("url,key", [
+    ("{site}/text.txt", "image-not-image"),
+    ("{site}/huge.png", "image-too-big"),
+    ("{site}/missing.png", "image-fetch-failed"),
+    ("{site}/redirect-private", "image-blocked-host"),
+    ("https://192.168.1.1/a.png", "image-blocked-host"),
+    ("https://127.0.0.1/a.png", "image-blocked-host"),
+    ("https://localhost/a.png", "image-blocked-host"),
+    ("http://example.com/a.png", "image-https-only"),
+    ("https://example.com:8443/a.png", "image-blocked-host"),
+    ("notalink", "image-bad-url"),
+])
+def test_refusals_take_nothing(qol, me, site, url, key):
+    give(qol, 4, 4)
+    before = held(qol)
+    mark = qol.con.mark
+    me.chat(f"/image {url.format(site=site)} 2 2")
+    wait_key(qol, mark, key)
+    time.sleep(0.5)
+    assert held(qol) == before and frames(qol) == []
+    assert not [l for l in qol.con.logs("SMPIMAGE", mark) if l.get("event") == "placed"]
+
+
+def test_too_many_bytes_is_refused(qol, me, site):
+    give(qol, 1, 1)
+    with qol.override({"image.max-bytes": 50000, "image.cooldown-seconds": 0}):
+        mark = qol.con.mark
+        me.chat(f"/image {site}/noise.bin 1 1")
+        wait_key(qol, mark, "image-too-big")
+    assert held(qol) == {"map": 1, "item_frame": 1}
+
+
+def test_wrong_usage_no_wall_missing_items_and_no_room(qol, me, site):
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 5 5")
+    wait_key(qol, mark, "image-usage")
+    me.chat(f"/image {site}/red.png 2 2")                     # nothing in the inventory
+    wait_key(qol, mark, "image-need")
+    give(qol, 4, 3)                                           # one frame short
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 2 2")
+    wait_key(qol, mark, "image-need")
+    give(qol, 0, 1)
+    qol.scene.set(X - 1, TOP - 1, SPOT_Z, "stone")            # something in front of one tile
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 2 2")
+    wait_key(qol, mark, "image-blocked")
+    qol.scene.set(X - 1, TOP - 1, SPOT_Z, "air")
+    me.aim(X, GROUND, Z, at=(X, GROUND + 30, Z - 2))          # the sky
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 2 2")
+    wait_key(qol, mark, "image-no-wall")
+    assert held(qol) == {"map": 4, "item_frame": 4} and frames(qol) == []
+
+
+def test_no_picture_over_an_existing_one(qol, me, site):
+    give(qol, 2, 2)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 1 1")
+    assert placed_since(qol, mark)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 1 1")                     # same wall spot
+    wait_key(qol, mark, "image-blocked")
+    assert held(qol) == {"map": 1, "item_frame": 1} and len(frames(qol)) == 1
+
+
+def test_items_gone_while_downloading_places_nothing(qol, me, site):
+    give(qol, 1, 1)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/slow.png 1 1")
+    wait_key(qol, mark, "image-working")
+    qol.scene.clear_inv(ME)                                   # dropped/stashed meanwhile
+    wait_key(qol, mark, "image-need", timeout=15)
+    assert frames(qol) == [] and held(qol) == {}
+    assert not [l for l in qol.con.logs("SMPIMAGE", mark) if l.get("event") == "placed"]
+
+
+def test_one_at_a_time_and_a_cooldown(qol, me, site):
+    give(qol, 2, 2)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/slow.png 1 1")
+    wait_key(qol, mark, "image-working")
+    me.chat(f"/image {site}/red.png 1 1")
+    wait_key(qol, mark, "image-busy")
+    assert placed_since(qol, mark)
+    with qol.override({"image.cooldown-seconds": 30}):
+        qol.con.test("reset", "images")
+        me.aim(X - 3, GROUND, Z, at=(X - 3, TOP, WALL_Z))
+        mark = qol.con.mark
+        me.chat(f"/image {site}/red.png 1 1")
+        assert placed_since(qol, mark)
+        mark = qol.con.mark
+        me.chat(f"/image {site}/red.png 1 1")
+        wait_key(qol, mark, "image-cooldown")
+
+
+def test_console_delete_blanks_it_and_it_survives_a_restart(qol, me, site):
+    give(qol, 2, 2)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/red.png 2 1")
+    ev = placed_since(qol, mark)
+    assert ev
+    red = qol.con.test("state", "image-color", "255 0 0")["index"]
+    qol.restart_server()
+    for mid in ev["maps"]:
+        m = qol.con.test("state", "image-map", mid)
+        assert m["top"] == red, m
+    deadline = time.time() + 20                               # the renderer comes back when the map loads again
+    while not all(qol.con.test("state", "image-map", mid)["renderer"] for mid in ev["maps"]):
+        assert time.time() < deadline, "renderer not re-attached after the restart"
+        time.sleep(1)
+    qol.con.run("smppolish image list", expect=rf"#{ev['n']} .*{ME} 2x1")
+    qol.con.run(f"smppolish image delete {ev['n']}", expect=r"blanked \(2 maps\)")
+    for mid in ev["maps"]:
+        m = qol.con.test("state", "image-map", mid)
+        assert m["distinct"] == 1 and m["top"] == 0, m
+    assert qol.con.test("state", "images")["images"][-1]["deleted"] is True
+
+
+def test_off_outside_the_season_worlds_and_hint_on_the_first_map(qol, me, site):
+    qol.con.test("hints", ME)
+    mark = qol.con.mark
+    qol.con.run(f"summon item {X}.5 {GROUND} {Z}.5 {{Item:{{id:\"minecraft:map\",count:1}}}}")
+    qol.con.run(f"summon item {X}.5 {GROUND} {Z}.5 {{Item:{{id:\"minecraft:item_frame\",count:1}}}}")
+    deadline = time.time() + 10
+    while not [m for m in qol.con.logs("SMPMSG", mark) if m["key"] == "hint-image" and m["to"] == ME]:
+        assert time.time() < deadline, "no hint-image"
+        time.sleep(0.3)
+    time.sleep(1)
+    hints = [m for m in qol.con.logs("SMPMSG", mark) if m["key"] == "hint-image" and m["to"] == ME]
+    assert len(hints) == 1, "hint repeated"
+    qol.brand.assert_ok(hints)
+    with qol.override({"qol.worlds": ["somewhere_else"]}):
+        mark = qol.con.mark
+        me.chat(f"/image {site}/red.png 1 1")
+        wait_key(qol, mark, "image-off")

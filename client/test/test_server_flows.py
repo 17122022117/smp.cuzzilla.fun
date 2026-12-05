@@ -135,3 +135,29 @@ def test_uploaded_skin_is_loaded_by_the_client(player, stack):
 def stack_dir():
     from pathlib import Path
     return Path(__file__).resolve().parents[2] / "gateway"
+
+
+# ---------------------------------------------------------------- Package E (in the world)
+def test_leaving_the_page_in_the_world_asks_first(player):
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.page.wait_for_timeout(1500)
+    player.page.mouse.click(640, 360)   # user activation (also grabs the mouse)
+    player.page.wait_for_timeout(500)
+    player.page.reload()
+    player.wait_until(lambda: "beforeunload" in player.dialogs, "the leave-page prompt", 10000)
+
+
+def test_a_late_pointer_lock_is_dropped_while_a_screen_is_open(player):
+    """A lock the browser grants after a screen opened (the e2e harness hit this: GUI clicks then land at slot -999)."""
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.page.wait_for_timeout(1500)
+    player.page.keyboard.press("t")      # chat screen: the game is out of relative mode
+    player.wait_screen(lambda s: s == "ChatScreen", 15000)
+    player.js("""() => { const c = document.querySelector('canvas');
+        document.addEventListener('mousedown', () => c.requestPointerLock(), {once: true}); }""")
+    player.page.mouse.click(640, 200)
+    player.page.wait_for_timeout(1500)
+    assert player.js("() => document.pointerLockElement") is None, "pointer stayed locked over an open screen"
+    player.page.keyboard.press("Escape")

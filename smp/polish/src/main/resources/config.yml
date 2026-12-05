@@ -200,6 +200,17 @@ trade:
   request-seconds: 60
   countdown-seconds: 3
 
+# /image <url> [auto | <w> <h>]: a picture on a wall of maps (max max-size × max-size). Costs w×h empty maps + w×h item
+# frames. https on 443 to public addresses only (SSRF-safe, see ImageMaps); logged in images.yml.
+image:
+  enabled: true
+  max-size: 4
+  cooldown-seconds: 30
+  max-bytes: 5000000
+  max-pixels: 16777216   # 4096 × 4096, checked from the header before decoding
+  timeout-seconds: 10
+  max-redirects: 3
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -231,7 +242,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · the map is in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · the map is in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -280,6 +291,22 @@ messages:
   trade-cancelled: "<iron>▚ trade cancelled (<name>) · your items are back</iron>"
   trade-done: "<glow>▚</glow> <text>traded with <name></text>"
   hint-trade: "<glow>▚</glow> <text>/trade <name> swaps items safely, both have to confirm</text>"
+  image-usage: "<glow>▚</glow> <text>/image link</text> <iron>· or /image link w h (up to 4×4) · look at a wall · costs one empty map + one item frame per tile</iron>"
+  image-off: "<iron>▚ pictures work in the season worlds</iron>"
+  image-bad-url: "<blood>▚</blood> <text>that doesn't look like a link</text>"
+  image-https-only: "<blood>▚</blood> <text>only https:// links</text>"
+  image-blocked-host: "<blood>▚</blood> <text>that address isn't allowed</text>"
+  image-cooldown: "<iron>▚ one picture at a time · <seconds> s</iron>"
+  image-busy: "<iron>▚ a picture is already on its way, try again in a moment</iron>"
+  image-no-wall: "<iron>▚ look at a wall first (the block you look at becomes the top-left corner)</iron>"
+  image-blocked: "<blood>▚</blood> <text>no room for <size> there</text> <iron>· needs a flat wall, nothing in front of it</iron>"
+  image-need: "<blood>▚</blood> <text>needs <n> empty maps + <n> item frames</text>"
+  image-working: "<glow>▚</glow> <iron>fetching the picture...</iron>"
+  image-too-big: "<blood>▚</blood> <text>that picture is too big</text> <iron>· max 5 MB, 4096×4096</iron>"
+  image-not-image: "<blood>▚</blood> <text>that link isn't a picture</text> <iron>· png, jpg, gif or bmp</iron>"
+  image-fetch-failed: "<blood>▚</blood> <text>couldn't get that picture</text>"
+  image-done: "<glow>▚</glow> <text>picture hung</text> <iron>· <size></iron>"
+  hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.

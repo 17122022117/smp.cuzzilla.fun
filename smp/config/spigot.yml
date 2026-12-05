@@ -2,3 +2,29 @@
 commands:
   # Hide "minecraft:", "bukkit:", "paper:" ... duplicates from tab-complete.
   send-namespaced: false
+
+# Structure placement salts (docs/DECISIONS.md: seed protection). Secret: filled from the PRIVATE .env (./ops.sh seeds)
+# through ${CFG_*} replacement; docker-compose.yml falls back to the vanilla values when unset (dev/test stacks).
+# Mineshafts and strongholds follow the world seed, which is secret too (SMP_SEED).
+world-settings:
+  default:
+    seed-village: ${CFG_SEED_VILLAGE}
+    seed-desert: ${CFG_SEED_DESERT}
+    seed-igloo: ${CFG_SEED_IGLOO}
+    seed-jungle: ${CFG_SEED_JUNGLE}
+    seed-swamp: ${CFG_SEED_SWAMP}
+    seed-monument: ${CFG_SEED_MONUMENT}
+    seed-shipwreck: ${CFG_SEED_SHIPWRECK}
+    seed-ocean: ${CFG_SEED_OCEAN}
+    seed-outpost: ${CFG_SEED_OUTPOST}
+    seed-endcity: ${CFG_SEED_ENDCITY}
+    seed-nether: ${CFG_SEED_NETHER}
+    seed-mansion: ${CFG_SEED_MANSION}
+    seed-fossil: ${CFG_SEED_FOSSIL}
+    seed-portal: ${CFG_SEED_PORTAL}
+    seed-ancientcity: ${CFG_SEED_ANCIENTCITY}
+    seed-trailruins: ${CFG_SEED_TRAILRUINS}
+    seed-trialchambers: ${CFG_SEED_TRIALCHAMBERS}
+    seed-abandonedcamp: ${CFG_SEED_ABANDONEDCAMP}
+    seed-buriedtreasure: ${CFG_SEED_BURIEDTREASURE}
+    seed-slime: ${CFG_SEED_SLIME}

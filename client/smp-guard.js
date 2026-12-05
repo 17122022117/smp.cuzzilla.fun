@@ -61,4 +61,7 @@
 			}
 		}).observe(document.documentElement, { childList: true, subtree: true });
 	} catch (e) {}
+
+	// (Leave-page prompt while in a world and the fullscreen keyboard lock are upstream webcraft features;
+	//  client/test/test_client_qol.py + test_server_flows.py keep them from silently disappearing.)
 })();

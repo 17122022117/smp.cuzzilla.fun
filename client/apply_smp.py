@@ -96,6 +96,17 @@ EDITS = [
      '\t@JSBody(params = {"title"}, script = "document.title = title;")\n\tpublic static native void setDocumentTitle(String title);\n',
      '\t// SmpLock: the page keeps its own title (smp.cuzzilla.fun)\n'
      '\t@JSBody(params = {"title"}, script = "")\n\tpublic static native void setDocumentTitle(String title);\n'),
+    # --- a pointer lock the browser grants AFTER the game left relative mode (a screen opened while the request was
+    #     pending) is dropped at once; otherwise GUI clicks land outside the window (server slot -999).
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\tif (pointerLocked && !wasLocked) {\n\t\t\tskipLockedMoves = 1;\n",
+     "\t\tif (pointerLocked && !relativeMode) { // SmpLock: late grant after a screen opened\n"
+     "\t\t\texitPointerLock();\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (pointerLocked && !wasLocked) {\n\t\t\tskipLockedMoves = 1;\n"),
+    # --- V-Sync always on (SmpLock.enforceOptions also keeps the option itself on)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\t: FRAME_PACER.nextDelayMs(minecraft.options.enableVsync().get(),\n",
+     f"\t\t\t: FRAME_PACER.nextDelayMs({SMP}.ENABLED || minecraft.options.enableVsync().get(),\n"),
     # --- splash: webcraft hides the page splash on the first game frame, which is when vanilla's red Mojang loading
     #     overlay takes over. Keep the smp.cuzzilla.fun splash up until the first resource reload is done and that
     #     overlay has faded (~1 s), with a longer safety timeout for slow machines.
@@ -143,7 +154,7 @@ INDEX_EDITS = [
     ("once", "\t<title>webcraft</title>\n", "\t<title>SMP.CUZZILLA.FUN</title>\n"),
     ("once", '\t<meta name="theme-color" content="#ef323d" />\n', '\t<meta name="theme-color" content="#050607" />\n'),
     ("once", '\t<meta name="description" content="webcraft — Minecraft: Java Edition 26.3 in your browser." />\n',
-     '\t<meta name="description" content="smp.cuzzilla.fun: a two-week Minecraft season, played in the browser. Built on webcraft." />\n'),
+     '\t<meta name="description" content="smp.cuzzilla.fun: a month-long Minecraft season, played in the browser. Built on webcraft." />\n'),
     ("once", '\t<link rel="stylesheet" href="minecraft-web.css" />\n',
      '\t<link rel="stylesheet" href="minecraft-web.css" />\n\t<style>/*smp.cuzzilla.fun brand*/\n@@BRAND@@\n\t</style>\n'),
     ("once", 'aria-label="Loading webcraft"', 'aria-label="Loading smp.cuzzilla.fun"'),

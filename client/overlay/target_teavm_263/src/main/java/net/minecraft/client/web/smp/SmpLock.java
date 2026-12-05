@@ -99,6 +99,13 @@ public final class SmpLock {
 	public static Screen filter(final Screen screen) {
 		Minecraft mc = Minecraft.getInstance();
 		boolean inWorld = mc != null && mc.level != null;
+		if (mc != null && mc.options != null) {
+			enforceOptions(mc);
+		}
+		if (screen != null && inWorld) {
+			// a pointer lock granted late (after this screen opened) would swallow GUI clicks; drop it now
+			releasePointerLock();
+		}
 		if (screen == null) {
 			if (inWorld) {
 				wasInWorld = true;
@@ -176,6 +183,52 @@ public final class SmpLock {
 		String dir = String.valueOf(p.packDir()).replace('\\', '/');
 		return dir.endsWith("/resourcepacks") || dir.equals("resourcepacks") || dir.endsWith("/resourcepacks/");
 	}
+
+	// ------------------------------------------------------------------ client options (QOL2 package E)
+
+	/**
+	 * Run on every screen change (cheap):
+	 * <ul>
+	 *   <li>V-Sync always on and the frame limit never below 60, so every player gets the same smooth frame pacing
+	 *       (WebMain's pacer also ignores the option, see apply_smp.py); a player who switches it off in Video Settings
+	 *       gets it back on the next screen change.</li>
+	 *   <li>Sprint moves off Ctrl once (Ctrl+W/T/N close/open browser tabs and a page can't block them): default R.
+	 *       Done once per browser (localStorage marker), so a player may still bind it back.</li>
+	 * </ul>
+	 */
+	static void enforceOptions(final Minecraft mc) {
+		boolean dirty = false;
+		if (!mc.options.enableVsync().get()) {
+			mc.options.enableVsync().set(true);
+			dirty = true;
+		}
+		if (mc.options.framerateLimit().get() < 60) {
+			mc.options.framerateLimit().set(net.minecraft.client.Options.UNLIMITED_FRAMERATE_CUTOFF);
+			dirty = true;
+		}
+		if (!sprintMoved()) {
+			if (mc.options.keySprint.isDefault()) {
+				mc.options.keySprint.setKey(com.mojang.blaze3d.platform.InputConstants.getKey(SPRINT_KEY));
+				net.minecraft.client.KeyMapping.resetMapping();
+				dirty = true;
+			}
+			markSprintMoved();
+		}
+		if (dirty) {
+			mc.options.save();
+		}
+	}
+
+	static final String SPRINT_KEY = "key.keyboard.r";
+
+	@JSBody(script = "try { return window.localStorage.getItem('smp.sprint-moved') === '1'; } catch (e) { return true; }")
+	private static native boolean sprintMoved();
+
+	@JSBody(script = "try { window.localStorage.setItem('smp.sprint-moved', '1'); } catch (e) {}")
+	private static native void markSprintMoved();
+
+	@JSBody(script = "try { if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); } } catch (e) {}")
+	private static native void releasePointerLock();
 
 	// ------------------------------------------------------------------ storage purge
 

@@ -53,6 +53,32 @@ s = re.sub(rf"(?m)^{key}=.*$", lambda m: f"{key}={val}", s) if re.search(rf"(?m)
 open(".env", "w").write(s)
 PY
 }
+# Seed protection (DECISIONS: seed protection): a secret world seed + secret structure salts, private .env only.
+# Fills only the empty ones (so it's safe to re-run). They shape terrain/structures only when chunks are first
+# generated: set them BEFORE the season world exists (./ops.sh wipe if it was generated without them).
+SEED_SALTS="VILLAGE DESERT IGLOO JUNGLE SWAMP MONUMENT SHIPWRECK OCEAN OUTPOST ENDCITY NETHER MANSION FOSSIL PORTAL ANCIENTCITY TRAILRUINS TRIALCHAMBERS ABANDONEDCAMP BURIEDTREASURE SLIME"
+cmd_seeds() {
+  local k n=0
+  if [[ -z "$(envval SMP_SEED)" ]]; then
+    setenv SMP_SEED "$(python3 -c 'import secrets;print(secrets.randbits(64) - 2**63)')"; n=$((n+1))
+  fi
+  for k in $SEED_SALTS; do
+    if [[ -z "$(envval "CFG_SEED_$k")" ]]; then
+      setenv "CFG_SEED_$k" "$(python3 -c 'import secrets;print(secrets.randbelow(2**31 - 1) + 1)')"; n=$((n+1))
+    fi
+  done
+  echo "secret seeds: $n new value(s) written to .env (never commit/share them)"
+  if [[ -f "$DATA/smp/world/level.dat" ]]; then
+    echo "NOTE: a season world already exists ($DATA/smp/world). Chunks generated before now keep the old"
+    echo "      structures/seed. If nobody has played it yet: ./ops.sh wipe, then ./ops.sh phase season."
+  fi
+}
+seeds_set() {
+  local k
+  [[ -n "$(envval SMP_SEED)" ]] || return 1
+  for k in $SEED_SALTS; do [[ -n "$(envval "CFG_SEED_$k")" ]] || return 1; done
+}
+
 cmd_phase() {
   local phase="${1:-}"
   case "$phase" in
@@ -61,6 +87,7 @@ cmd_phase() {
       setenv SMP_FORCE_GAMEMODE true; setenv SMP_DIFFICULTY peaceful; setenv SMP_GENERATE_STRUCTURES false
       setenv SMP_ALLOW_NETHER false ;;
     season)
+      seeds_set || die "the season world needs its secret seeds first: ./ops.sh seeds"
       setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE survival
       setenv SMP_FORCE_GAMEMODE false; setenv SMP_DIFFICULTY normal; setenv SMP_GENERATE_STRUCTURES true
       setenv SMP_ALLOW_NETHER true ;;
@@ -255,6 +282,7 @@ usage() {
   cat <<'EOF'
 ./ops.sh init                     create secrets/ and .env (first time)
 ./ops.sh phase test|season        switch between the creative test world and the season world
+./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
 ./ops.sh build-return             build the smp-return Velocity plugin into velocity-plugins/
@@ -271,7 +299,7 @@ EOF
 }
 
 case "${1:-}" in
-  init|perms|pregen|players|backup|logs|console|wipe) c="$1"; shift; "cmd_$c" "$@" ;;
+  init|perms|pregen|players|backup|logs|console|wipe|seeds) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;

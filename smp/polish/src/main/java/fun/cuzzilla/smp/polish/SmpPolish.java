@@ -29,6 +29,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Fishing fishing;
     private Vault vault;
     private Trade trade;
+    private ImageMaps images;
 
     @Override
     public void onEnable() {
@@ -57,6 +58,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(vault, this);
         trade = new Trade(this);
         getServer().getPluginManager().registerEvents(trade, this);
+        images = new ImageMaps(this);
+        getServer().getPluginManager().registerEvents(images, this);
         warps = new Warps(this);
         getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
@@ -80,6 +83,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     public void onDisable() {
         if (graves != null) graves.shutdown();
         if (vault != null) vault.shutdown();
+        if (images != null) images.shutdown();
         if (store != null) store.save();
     }
 
@@ -177,4 +181,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Fishing fishing() { return fishing; }
     Vault vault() { return vault; }
     Trade trade() { return trade; }
+    ImageMaps images() { return images; }
 }

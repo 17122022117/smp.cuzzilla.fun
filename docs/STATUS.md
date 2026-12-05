@@ -32,9 +32,20 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
       never executes twice or without a full quiet countdown), `qol/test_trade.py` 6/6 with two real players (full trade,
       change mid-countdown, close/kick/death return, read-only mirror, busy/expired/self, hint); mutation-checked.
       B + C deployed 2026-12-05 (regression 130/131 before, the 1 = perf assertion made median-based).
-- [ ] E. Client: forced V-Sync · sprint off Ctrl · leave-page warning · fullscreen keyboard lock (client rebuild)
-- [ ] F. Seed protection (Paper feature-seeds random, secret seed, hashed seed)
-- [ ] D. /image <url> [auto | w h] (consumes maps + frames, hangs on the wall; SSRF-safe fetch) (2 sessions)
+- [x] E. Client: V-Sync forced (pacer + option reset on every screen change), sprint Ctrl → R once per browser,
+      late pointer-lock grant dropped (real race, SDLBrowser edit + SmpLock). Leave-page prompt + fullscreen keyboard
+      lock turned out to be upstream features already: kept, now guarded by tests. `test_client_qol.py` 4/4 (options
+      tests failed on the old build) + 2 in-world tests in `test_server_flows.py` (12/12 together).
+- [x] F. Seed protection: `./ops.sh seeds` (secret SMP_SEED + 20 structure salts → private .env, fills only empty),
+      spigot.yml `${CFG_SEED_*}` (compose passes them, vanilla fallback for dev/test), Paper random feature seeds,
+      `phase season` refuses without them. `test_configs.py` (wiring + ops.sh run on a scratch .env, guard
+      mutation-checked). **Owner: the 2026-12-03 `world` predates the salts → `./ops.sh wipe` before `phase season`.**
+- [x] D. /image <url> [auto | w h]: `ImageMaps.java` + core ImageSafety/ImageFit/Dither/HttpLite (`ImageCoreTest`
+      12 tests: URL rules, private/special IPv4/IPv6 incl. mapped/NAT64/6to4/Teredo, dithering, HTTP parsing + caps).
+      Pinned-address fetch (DNS once, every address public, TLS host check), redirects re-checked, 5 MB / 4096² (header
+      checked before decoding) / 10 s caps, 1 per player + 2 total at once, 30 s cooldown; pays only when hung.
+      `qol/test_image.py` 20/20 (2×2 + auto 4×2 + glow frames, refusals take nothing, items gone mid-download,
+      overlap, busy/cooldown, restart, console delete, hint, off-world); mutation: 20/20 fail with image off.
 - [ ] G. Anti-lag + anti-nuisance: Paper tuning, farm limits, SeasonGuard, lag watchdog, dynamic view distance (2 sessions)
 - [ ] H. Season end: museum mode (read-only) + world download (must land before day 30 ends)
 

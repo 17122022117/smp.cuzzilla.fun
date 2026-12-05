@@ -52,3 +52,8 @@ anticheat:
       - basalt
       - blackstone
       - soul_sand
+# Seed protection: every feature/decorator (trees, ores, dungeons, geodes...) gets its own random seed instead of one
+# derived from the world seed, so nothing placed in the world can be traced back to it. Paper writes the generated
+# seeds into each world's own paper-world.yml (data dir, not this repo).
+feature-seeds:
+  generate-random-seeds-for-all: true
