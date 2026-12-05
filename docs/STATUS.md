@@ -16,6 +16,15 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 - Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
 - Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
 
+**Done 2026-12-05 (owner picked 1 + 3):**
+- Web map fixed: squaremap on 26.x keys worlds by dimension; the season map would have stayed OFF after the phase
+  switch (it had saved the test plot's enabled:false under minecraft:*). Config keyed by dimension; `./ops.sh
+  map-sync` (also run by `phase`) maps the season world, never the test plot, drops old test tiles. Tests: config,
+  a real map-sync run for both phases, map e2e 4/4. Live: test plot unmapped (as intended).
+- Backup restore drill: `./ops.sh restore-test` passes (newest world backup boots, plugin data intact). It found that
+  the gateway DB (name bindings + skins) was in NO backup: the gateway now backs itself up every 6 h (SQLite online
+  backup, keep 20, skins mirrored) into $SMP_BACKUP_DIR-gateway; the drill checks it (integrity ok). DEPLOY.md § 7.
+
 **NEXT (owner, 2026-12-05; not started): launch day runs itself.** The owner wants everything on launch day to happen
 AUTOMATICALLY (no manual commands): at the season start (time from the private config), wipe the pre-seed world (keep
 Season 0's separate server untouched), switch to the season phase with the secret seeds, pre-generate (Chunky) and render

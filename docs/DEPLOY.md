@@ -62,6 +62,18 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
 - `/mspt` via `./ops.sh console` with players on and someone veinmining: our work is capped at 2 ms per tick
   (`veinminer.tick-budget-ms`); a sudden jump means look at `./ops.sh logs smp`.
 
+## 7. Backups and restoring
+- World + server data: the `backup` container, every 6 h, `$SMP_BACKUP_DIR/world-*.tar.gz` (pruned after 5 days).
+- Name bindings + skins: the gateway backs itself up every 6 h (SQLite online backup) into `$SMP_BACKUP_DIR-gateway/`
+  (newest 20 + a skins mirror). First time on a box: `./ops.sh gateway-backup-dir`.
+- Season 0 isn't backed up on purpose: rebuild it from the import with `./ops.sh season0-upgrade` + `season0-install`.
+- Drill (touches nothing live): `./ops.sh restore-test [file]` boots the newest (or given) world backup in a
+  throwaway Paper with no network, checks smp-polish's data files and the newest gateway backup. Expect ~10 log lines
+  about unreachable Mojang/Paper hosts: that's the missing network, not damage.
+- Real restore: `docker compose stop smp`, move `$SMP_DATA_DIR/smp` aside, `tar xzf <backup> -C $SMP_DATA_DIR/smp`,
+  `docker compose up -d smp`. Gateway: stop it, copy a `gateway-*.db` over the volume's `gateway.db` (delete its
+  `-wal`/`-shm`), start it.
+
 ## Troubleshooting map (most likely first)
 | Symptom | Likely cause | Fix |
 |---|---|---|
