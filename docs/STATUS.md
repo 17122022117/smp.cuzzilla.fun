@@ -82,6 +82,11 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       speed caps; Season 0 animated picture back (2 frames); mutation (`image.animated: false`) → both fail.
       Full regression 188/189 (the 1 = the animation-observation window too short under load: widened, passes).
       Deployed 2026-12-05 (smp + museum restarted, nobody online; Season 0 restored its 2×1 animated picture).
+- [x] Season 0 multi-map ImageFrame pictures fixed (owner, 2026-12-05: two 3×3 pictures at warp aufadun showed
+      garbage): ImageFrame keeps ONE PNG PER MAP (often > 128²), the importer treated 0.png as the whole picture and
+      blew the top-left tile up across every map. Now each map's own PNG → scaled to 128²; marker
+      `season0/imageframe-tiles-v2` re-imports every still picture once (repairs the live bins). e2e: 2×1 picture with
+      a stale bin → both tiles right; mutation (old importer) → fails. `qol/test_season0.py` 9/9.
 - [~] V. Proximity voice chat: DEPLOYED 2026-12-05 on the SMP (client pushed, smp recreated with SMP_VOICE_URL,
       gateway rebuilt, nginx /voice synced; positions flowing, /voice 401 without login, /internal 404 from outside).
       Season 0 voice on too (museum recreated with SMP_VOICE_URL). Left: owner's live test with a second person.

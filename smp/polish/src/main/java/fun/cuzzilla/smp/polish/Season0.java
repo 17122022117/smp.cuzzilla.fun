@@ -159,10 +159,11 @@ final class Season0 implements Listener {
     // ------------------------------------------------------------------ last year's ImageFrame pictures
     /**
      * The old server drew some maps with the ImageFrame plugin (pictures from links); without it those maps are blank.
-     * Its data (meta/imageframe/data/<n>/data.json + PNGs) names each picture's map ids and size: every tile is cut from
-     * the source image scaled to w×h maps (or taken as is when it's already a 128² frame; animations keep frame one)
-     * and stored under the SAME map id with our /image renderer; animated ones keep all their frames (same caps as /image
-     * GIFs). Once per map (skipped when pixels exist).
+     * Its data (meta/imageframe/data/<n>/data.json + PNGs) names each picture's map ids and size. Every map has its OWN
+     * PNG: that map's tile, often bigger than 128² (ImageFrame kept the source resolution), so it's scaled to 128² and
+     * stored under the SAME map id with our /image renderer; animated ones keep all their frames (same caps as /image
+     * GIFs). Once per map (skipped when pixels exist). The first import (before 2026-12-05) blew up the top-left tile
+     * across whole multi-map pictures; the TILES_V2 marker re-imports every still picture once to repair that.
      * season0.imageframe-skip: picture indices to leave out.
      */
     private void importImageFrame() {
@@ -170,14 +171,14 @@ final class Season0 implements Listener {
         File[] dirs = root.listFiles(File::isDirectory);
         if (dirs == null || !plugin.settings().on("season0.imageframe")) return;
         java.util.Set<Integer> skip = new java.util.HashSet<>(cfg().getIntegerList("imageframe-skip"));
+        File v2 = new File(root.getParentFile(), TILES_V2);
+        boolean redo = !v2.exists();
         int done = 0;
         for (File d : dirs) {
             try {
                 var j = com.google.gson.JsonParser.parseString(Files.readString(new File(d, "data.json").toPath())).getAsJsonObject();
                 if (skip.contains(j.get("index").getAsInt())) continue;
-                int w = j.get("width").getAsInt(), h = j.get("height").getAsInt();
                 var maps = j.getAsJsonArray("mapdata");
-                java.awt.image.BufferedImage whole = null;
                 for (int k = 0; k < maps.size(); k++) {
                     var m = maps.get(k).getAsJsonObject();
                     int id = m.get("mapid").getAsInt();
@@ -201,17 +202,11 @@ final class Season0 implements Listener {
                             continue;
                         }
                     }
-                    if (plugin.images().hasPixels(id)) continue;
+                    if (!redo && plugin.images().hasPixels(id)) continue;
                     String file = m.has("image") ? m.get("image").getAsString() : m.getAsJsonArray("images").get(0).getAsString();
                     java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new File(d, file));
                     if (src == null) continue;
-                    java.awt.image.BufferedImage tile;
-                    if (src.getWidth() == 128 && src.getHeight() == 128) tile = src;
-                    else {
-                        if (whole == null) whole = scaled(src, w * 128, h * 128);
-                        tile = whole.getSubimage((k % w) * 128, (k / w) * 128, 128, 128);
-                    }
-                    plugin.images().importTile(id, tile);
+                    plugin.images().importTile(id, src.getWidth() == 128 && src.getHeight() == 128 ? src : scaled(src, 128, 128));
                     done++;
                 }
             } catch (Exception e) {
@@ -219,7 +214,17 @@ final class Season0 implements Listener {
             }
         }
         if (done > 0) plugin.getLogger().info("season0: restored " + done + " ImageFrame map tiles");
+        if (redo) {
+            try {
+                Files.writeString(v2.toPath(), "each ImageFrame map imported from its own tile PNG\n");
+            } catch (java.io.IOException e) {
+                plugin.getLogger().log(Level.WARNING, "season0: can't write " + v2, e);
+            }
+        }
     }
+
+    /** Marker in the season0 meta dir: still pictures were (re)imported tile by tile. */
+    static final String TILES_V2 = "imageframe-tiles-v2";
 
     private static java.awt.image.BufferedImage scaled(java.awt.image.BufferedImage src, int w, int h) {
         java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);

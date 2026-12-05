@@ -170,6 +170,22 @@ class QolStack(stack_mod.Stack):
         (anim / "data.json").write_text(json.dumps({"type": "imageframe:url_animated", "index": 1, "name": "blink",
                                                     "width": 1, "height": 1, "mapdata": [{"mapid": 10, "markers": {},
                                                     "images": ["0.png", "0.png", "1.png", "1.png"]}]}))
+        # a 2×1 one (maps 11 + 12): ImageFrame keeps one PNG PER MAP, each bigger than 128² (green | blue, 256² each);
+        # map 12 already has (wrong) pixels from the first import, which the one-time tiles-v2 re-import must replace
+        def png256(rgb):
+            row = b"\x00" + bytes(rgb + (255,)) * 256
+            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 6, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(row * 256)) + chunk(b"IEND", b""))
+        wide = meta / "imageframe" / "data" / "2"
+        wide.mkdir(parents=True)
+        (wide / "0.png").write_bytes(png256((0, 255, 0)))
+        (wide / "1.png").write_bytes(png256((0, 0, 255)))
+        (wide / "data.json").write_text(json.dumps({"type": "imageframe:url_static", "index": 2, "name": "wide",
+                                                    "width": 2, "height": 1, "mapdata": [
+                                                        {"mapid": 11, "image": "0.png", "markers": {}},
+                                                        {"mapid": 12, "image": "1.png", "markers": {}}]}))
+        (plugins / "SmpPolish" / "images").mkdir(parents=True)
+        (plugins / "SmpPolish" / "images" / "12.bin").write_bytes(bytes(128 * 128))
         self.museum_private = stack_mod.STACK / "museum-polish.yml"
         shutil.copy(SMP / "museum" / "polish.yml", self.museum_private)
 

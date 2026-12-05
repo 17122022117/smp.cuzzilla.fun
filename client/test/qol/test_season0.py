@@ -116,6 +116,15 @@ def test_last_years_imageframe_pictures_are_back_on_their_map_ids(museum, visito
     assert m["top"] == red and m["topCount"] > 128 * 128 * 0.6, m
 
 
+def test_multi_map_pictures_use_each_maps_own_tile(museum, visitor):
+    # ImageFrame stores one PNG per map (bigger than 128²): map 11 = the green tile, map 12 = the blue one (its stale
+    # pixels from the first import replaced), not the top-left tile blown up across both
+    for mapid, rgb in ((11, "0 255 0"), (12, "0 0 255")):
+        want = museum.test("state", "image-color", rgb)["index"]
+        m = museum.test("state", "image-map", mapid)
+        assert m["top"] == want and m["topCount"] > 128 * 128 * 0.6, (mapid, m)
+
+
 def test_last_years_animated_pictures_keep_their_frames(museum, visitor):
     a = museum.test("state", "image-anim", 10)
     assert a["frames"] == 2 and a["distinctFrames"] == 2 and a["delays"] == [100, 100], a
