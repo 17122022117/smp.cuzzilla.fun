@@ -78,7 +78,7 @@ public final class SmpLock {
 		Gui.webScreenFilter = SmpLock::filter;
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)
-		OptionsScreen.webOnlineButtonOverride = SmpSkins::optionsButton;
+		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "Skins & Voice..." hub
 	}
 
 	/** Pack screens and shaders only; no file inputs, no mods, no worlds, no Modrinth. Replaces WebPacks.install(). */

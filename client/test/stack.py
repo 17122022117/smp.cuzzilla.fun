@@ -241,7 +241,8 @@ class Stack:
                     GUILD_ID="1", SESSION_SECRET=self.secret, DB_PATH=str(STACK / "gateway.db"),
                     BIND_HOST="127.0.0.1", BIND_PORT=str(self.ports["gateway"]),
                     VELOCITY_HOST="127.0.0.1", VELOCITY_PORT=str(self.ports["velocity"]),
-                    DISCORD_API_BASE=f"http://127.0.0.1:{self.ports['discord']}", RECHECK_SECONDS="5", MEMBER_CACHE_SECONDS="1")
+                    DISCORD_API_BASE=f"http://127.0.0.1:{self.ports['discord']}", RECHECK_SECONDS="5", MEMBER_CACHE_SECONDS="1",
+                    BOT_EVENT_SECRET=self.bot_secret)                     # also the voice-positions secret
         (STACK / "gateway.db").unlink(missing_ok=True)
         gw_py = SMP / "gateway" / ".venv" / "bin" / "python"
         self.procs["gateway"] = Proc("gateway", [str(gw_py), "-m", "smpgate.app"], SMP / "gateway", env=genv)

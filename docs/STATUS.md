@@ -34,8 +34,16 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       stale after 3 s, spectators heard only by spectators; Relay: frame/codec/size checks, 75 frames/s cap, 12
       listeners, muted/deafened/off honoured, one socket per player), `/voice` + `/internal/voice/positions`
       (secret, refused through nginx), `tests/test_voice.py` 5 tests incl. real WebSockets; smp-polish
-      `VoicePositions` (5 Hz, smp + museum). Next: the browser client (capture/Opus/playback, icons, Voice screen).
-- [ ] (V, client) over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
+      `VoicePositions` (5 Hz, smp + museum). Client done: client/smp-voice.js (inlined after the page guard): getUserMedia
+      (echo/noise/gain) → ScriptProcessor (no blob worklet: CSP) → Opus via WebCodecs (µ-law 16 kHz fallback) → /voice;
+      playback per speaker: jitter buffer (80 ms) → HRTF panner at the speaker's head (linear, full ≤ 8, silent at 48)
+      → per-player volume; talk modes ptt (V) / voice activation (threshold + 350 ms hangover) / always on; M mute,
+      N deafen (rebindable); icons over heads on an overlay canvas projected from SmpVoice.java's per-frame camera pose
+      (talking = pulsing speaker, muted = struck mic, deafened = struck headset, off/no-mic = grey; idle = none);
+      own badge; one-time hint. Options → "Skins & Voice..." → Voice... (SmpVoiceScreen: on/off, mode, keys, volumes,
+      activation level + live meter). `qol/test_voice.py` 5/5 with two real browsers + fake mics (Opus in use):
+      near hears + talking icon over A's head, 120 blocks / other dimension silent, PTT only while held, mute/deafen
+      + icons, off icon; mutations: positions off → 3 fail, relay range 1000 → far test fails. over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
       gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
       Options → Voice... (push-to-talk / activation / always on)
 

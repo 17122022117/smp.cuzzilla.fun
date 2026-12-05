@@ -103,6 +103,11 @@ EDITS = [
      "\t\tif (pointerLocked && !relativeMode) { // SmpLock: late grant after a screen opened\n"
      "\t\t\texitPointerLock();\n\t\t\treturn;\n\t\t}\n"
      "\t\tif (pointerLocked && !wasLocked) {\n\t\t\tskipLockedMoves = 1;\n"),
+    # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",
+     "\t\t\tminecraft.runFrame();\n\t\t\tnet.minecraft.client.web.smp.SmpVoice.frame(); // SmpLock: voice pose\n"
+     "\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();"),
     # --- V-Sync always on (SmpLock.enforceOptions also keeps the option itself on)
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\t: FRAME_PACER.nextDelayMs(minecraft.options.enableVsync().get(),\n",
@@ -218,8 +223,10 @@ def apply_index_edits(root: Path) -> None:
     p = root / INDEX
     text = p.read_text(encoding="utf-8")
     guard = (HERE / "smp-guard.js").read_text(encoding="utf-8")
-    if "</script" in guard.lower():
-        fail("smp-guard.js must not contain a closing script tag")
+    voice = (HERE / "smp-voice.js").read_text(encoding="utf-8")   # proximity voice (after the guard, same block)
+    if "</script" in (guard + voice).lower():
+        fail("smp-guard.js / smp-voice.js must not contain a closing script tag")
+    guard = guard.rstrip() + "\n" + voice
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

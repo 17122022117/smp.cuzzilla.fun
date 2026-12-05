@@ -180,7 +180,8 @@ class QolStack(stack_mod.Stack):
             "paper", [stack_mod.JAVA, "-Xms1G", "-Xmx3G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "paper",
             env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private), SMP_POLISH_TEST="1",
-                     SMP_BOT_URL=f"http://127.0.0.1:{p['bot']}", SMP_BOT_SECRET=self.bot_secret),
+                     SMP_BOT_URL=f"http://127.0.0.1:{p['bot']}", SMP_BOT_SECRET=self.bot_secret,
+                     SMP_VOICE_URL=f"http://127.0.0.1:{p['gateway']}/internal/voice/positions"),
             stdin=True)
         self.procs["paper"].wait_for("Done (", timeout=600)
 

@@ -107,6 +107,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/game/", game_index)
     app.router.add_get("/connect", connect)
     app.router.add_get("/connect/season0", connect)          # like nginx: the Season 0 page's client
+    app.router.add_get("/voice", connect)                    # like nginx: proximity voice WebSocket
     app.router.add_static("/game/", site, show_index=False)
     app.router.add_get("/season0/", game_index)              # like nginx: same files as /game/
     app.router.add_static("/season0/", site, show_index=False)
