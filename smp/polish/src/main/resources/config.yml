@@ -217,6 +217,7 @@ image:
   animated-max-size: 2   # at most 2×2 maps
   min-frame-ms: 100      # at most 10 frames a second (faster frames are merged)
   max-frames: 64         # longer GIFs are thinned evenly (same loop length)
+  animated-max-pixels: 262144   # 512 × 512 canvas (and every frame): headers checked before any pixel is decoded
 
 # Anti-lag / anti-nuisance in the season worlds (SeasonGuard). Loose: normal farms/builds never hit it. Refusals tell
 # the player (action bar) and the owner (log + Discord DM, once per kind+chunk per note-cooldown-seconds).
@@ -383,6 +384,7 @@ messages:
   image-fetch-failed: "<blood>▚</blood> <text>couldn't get that picture</text>"
   image-done: "<glow>▚</glow> <text>picture hung</text> <iron>· <size></iron>"
   image-anim-too-big: "<blood>▚</blood> <text>moving pictures go up to 2×2</text> <iron>· /image link 2 2, or auto</iron>"
+  image-anim-pixels: "<blood>▚</blood> <text>that moving picture is too big</text> <iron>· up to 512×512 pixels, 500 frames</iron>"
   guard-farm-full: "<ember>▚</ember> <text>this chunk has enough animals</text> <iron>· max <cap>, spread the farm out</iron>"
   guard-chunk-full: "<ember>▚</ember> <text>this chunk is full of <what>s</text>"
   guard-wither: "<ember>▚</ember> <text>one wither at a time</text>"

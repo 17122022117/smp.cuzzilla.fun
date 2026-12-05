@@ -293,3 +293,10 @@
 - Launch day (docs/LAUNCH-PLAN.md): fully automatic (owner). The launch announcement on Discord pings @everyone
   (owner, 2026-12-05); every other bot post keeps all mentions off, and the ping is added by the bot, never taken
   from message text. Needs the bot role's "Mention @everyone" permission in that channel (Discord setting).
+- Security pass (2026-12-05, before players): fixed an animated-GIF memory bomb (headers of EVERY frame checked
+  before any pixel is decoded; moving-picture canvas ≤ 512², ≤ 500 frames; only the kept frames are copied), capped
+  voice talk-state changes at 10/s per client (each is relayed to everyone near), and the voice socket now requires
+  current Discord membership like /connect. Reviewed and fine: WebSocket auth/origin, internal positions endpoint
+  (secret + refused via nginx), owner/launch/load-test bypasses (owner ID only; bot IDs can't collide with Discord
+  snowflakes; windows expire), /image DNS pinning + redirect checks, @everyone only from the secret event, gated
+  pages (/season0/, /season0-map/, /download/).

@@ -74,7 +74,20 @@ FILES = {
     "/anim.gif": gif([[0] * 64 * 64, [1] * 64 * 64], 64, 64, delay_cs=20),           # red, blue: 200 ms each
     "/wideanim.gif": gif([[0] * 128 * 32, [2] * 128 * 32], 128, 32, delay_cs=20),     # 4:1, two frames
     "/fastanim.gif": gif([[0] * 32 * 32, [1] * 32 * 32, [2] * 32 * 32, [3] * 32 * 32], 32, 32, delay_cs=1),
+    "/biganim.gif": gif([[0] * 600 * 600, [1] * 600 * 600], 600, 600),                # canvas over the moving-picture cap
 }
+
+
+def bomb_gif():
+    """A 64×64 GIF whose second frame CLAIMS 5000×5000 with almost no data: must be refused from its header."""
+    first = gif([[0] * 64 * 64], 64, 64)[:-1]                     # header + one real frame, no trailer
+    tiny = gif([[1] * 4], 2, 2)
+    data = tiny[44 + 8 + 10:-1]                                     # a 2×2 frame's LZW data (min code size + blocks)
+    gce = b"\x21\xf9\x04\x04" + struct.pack("<H", 20) + b"\x00\x00"
+    return first + gce + b"\x2c" + struct.pack("<HHHH", 0, 0, 5000, 5000) + b"\x00" + data + b"\x3b"
+
+
+FILES["/bomb.gif"] = bomb_gif()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -386,6 +399,16 @@ def test_an_animated_gif_moves_on_the_wall_and_survives_a_restart(qol, me, site)
         raise AssertionError("a deleted picture still animates")
     except AssertionError as e:
         assert "no animation" in str(e), e
+
+
+@pytest.mark.parametrize("path", ["/bomb.gif", "/biganim.gif"])
+def test_oversized_moving_pictures_are_refused_before_decoding(qol, me, site, path):
+    give(qol, 1, 1)
+    mark = qol.con.mark
+    me.chat(f"/image {site}{path} 1 1")
+    wait_key(qol, mark, "image-anim-pixels")
+    assert held(qol) == {"map": 1, "item_frame": 1} and frames(qol) == []
+    assert not [l for l in qol.con.proc.lines[mark:] if "OutOfMemory" in l]
 
 
 def test_animated_pictures_are_capped_in_size_and_speed(qol, me, site):

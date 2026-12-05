@@ -148,3 +148,38 @@ def test_voice_end_to_end_only_near_players_and_only_with_the_secret(tmp_path):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+def test_state_spam_is_capped():
+    from smpgate.voice import MAX_STATES_PER_SEC, Peer
+    relay = Relay(clock=lambda: 5.0)
+
+    async def go():
+        a, b = Peer("a", FakeWS()), Peer("b", FakeWS())
+        for p in (a, b):
+            await relay.add(p)
+        relay.index.update([pos("a", 0), pos("b", 5)], 5.0)
+        for i in range(200):
+            await relay.set_state("a", "talking" if i % 2 == 0 else "idle")
+        assert len(b.ws.text) <= MAX_STATES_PER_SEC, len(b.ws.text)
+    asyncio.run(go())
+
+
+def test_voice_needs_current_discord_membership(tmp_path):
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        discord = FakeDiscord()
+        app = create_app(cfg, discord=discord)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            app["db"].login("111", "alice")
+            discord.members.discard("111")                        # left the Discord server, cookie still valid
+            try:
+                await client.ws_connect("/voice", headers=session_header("111"))
+                raise AssertionError("a former member must not get a voice socket")
+            except aiohttp.WSServerHandshakeError as e:
+                assert e.status == 403
+        finally:
+            await client.close()
+    asyncio.run(go())

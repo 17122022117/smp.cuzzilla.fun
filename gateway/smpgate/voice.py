@@ -31,6 +31,7 @@ STALE = 3.0             # seconds without a position update = not in the world (
 MAX_PAYLOAD = 1200      # bytes per audio frame (Opus 20 ms ~60-120 B; µ-law 20 ms at 16 kHz = 320 B)
 MAX_FRAMES_PER_SEC = 75  # 50 expected (20 ms frames) + slack
 MAX_LISTENERS = 12
+MAX_STATES_PER_SEC = 10  # talk-state changes a client may send (each one is relayed to everyone near)
 STATES = {"talking", "idle", "muted", "deafened", "nomic", "off"}
 CODECS = {1, 2}         # 1 = Opus 48 kHz mono, 2 = µ-law 16 kHz mono
 
@@ -105,6 +106,14 @@ class Peer:
     ws: web.WebSocketResponse
     state: str = "off"
     window: list = field(default_factory=list)   # timestamps of recent frames (rate limit)
+    state_window: list = field(default_factory=list)
+
+    def allow_state(self, now: float) -> bool:
+        self.state_window = [t for t in self.state_window if now - t < 1.0]
+        if len(self.state_window) >= MAX_STATES_PER_SEC:
+            return False
+        self.state_window.append(now)
+        return True
 
     def allow(self, now: float) -> bool:
         self.window = [t for t in self.window if now - t < 1.0]
@@ -159,7 +168,7 @@ class Relay:
 
     async def set_state(self, speaker: str, state: str) -> None:
         peer = self.peers.get(speaker)
-        if peer is None or state not in STATES or state == peer.state:
+        if peer is None or state not in STATES or state == peer.state or not peer.allow_state(self.clock()):
             return
         peer.state = state
         msg = json.dumps({"t": "state", "name": speaker, "s": state})
@@ -202,6 +211,12 @@ async def handle_voice(request: web.Request) -> web.StreamResponse:
         return web.Response(status=401, text="not logged in")
     if player.banned:
         return web.Response(status=403, text="banned")
+    from .discord import DiscordError
+    try:                                         # same rule as /connect: only current members of the Discord server
+        if not await app["discord"].is_member(player.discord_id):
+            return web.Response(status=403, text="not in the Discord server")
+    except DiscordError:
+        return web.Response(status=503, text="Discord unavailable, try again")
     ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4096)
     await ws.prepare(request)
     relay: Relay = app["voice"]

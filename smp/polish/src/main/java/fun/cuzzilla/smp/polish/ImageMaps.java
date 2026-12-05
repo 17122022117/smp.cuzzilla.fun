@@ -545,7 +545,9 @@ final class ImageMaps implements Listener {
     private Decoded gifFrames(ImageReader r, long maxPixels) throws IOException, ImageSafety.Refused {
         int n = r.getNumImages(true);
         if (n <= 1) return null;
-        if (n > 1000) throw new ImageSafety.Refused("image-too-big");
+        if (n > 500) throw new ImageSafety.Refused("image-too-big");
+        // moving pictures show at most 256² per map grid: their canvas is capped far below a still's
+        long animMax = Math.min(maxPixels, plugin.settings().merged().getLong("image.animated-max-pixels"));
         int sw = r.getWidth(0), sh = r.getHeight(0);
         javax.imageio.metadata.IIOMetadata sm = r.getStreamMetadata();
         if (sm != null) {
@@ -555,36 +557,44 @@ final class ImageMaps implements Listener {
                 sh = Math.max(sh, attrInt(lsd, "logicalScreenHeight", sh));
             }
         }
-        if ((long) sw * sh > maxPixels) throw new ImageSafety.Refused("image-too-big");
-        int[] centis = new int[n];
-        List<BufferedImage> frames = new ArrayList<>();
+        if ((long) sw * sh > animMax) throw new ImageSafety.Refused("image-anim-pixels");
+        // pass 1, headers only (no pixel is decoded): every frame's box, delay and disposal; refuse oversized frames
+        int[] centis = new int[n], fx = new int[n], fy = new int[n];
+        String[] disposal = new String[n];
+        for (int i = 0; i < n; i++) {
+            long fw = r.getWidth(i), fh = r.getHeight(i);
+            if (fw <= 0 || fh <= 0 || fw * fh > animMax) throw new ImageSafety.Refused("image-anim-pixels");
+            org.w3c.dom.Node root = r.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0");
+            org.w3c.dom.Node desc = child(root, "ImageDescriptor"), gce = child(root, "GraphicControlExtension");
+            fx[i] = desc == null ? 0 : attrInt(desc, "imageLeftPosition", 0);
+            fy[i] = desc == null ? 0 : attrInt(desc, "imageTopPosition", 0);
+            disposal[i] = gce == null ? "none" : gce.getAttributes().getNamedItem("disposalMethod").getNodeValue();
+            centis[i] = gce == null ? 10 : attrInt(gce, "delayTime", 10);
+        }
+        int minMs = Math.max(20, plugin.settings().merged().getInt("image.min-frame-ms"));
+        Anim.Thinned fast = Anim.atLeast(Anim.delays(centis, 20), minMs);
+        Anim.Thinned thin = Anim.thin(fast.delays(), Math.max(2, plugin.settings().merged().getInt("image.max-frames")));
+        if (thin.keep().length < 2) return null;
+        java.util.Set<Integer> keep = new java.util.HashSet<>();
+        for (int k : thin.keep()) keep.add(fast.keep()[k]);
+        // pass 2: composite in order; only the kept frames are copied (memory: canvas + ≤ max-frames small copies)
+        List<BufferedImage> kept = new ArrayList<>();
         BufferedImage canvas = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
         for (int i = 0; i < n; i++) {
             BufferedImage fr = r.read(i);
-            org.w3c.dom.Node root = r.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0");
-            org.w3c.dom.Node desc = child(root, "ImageDescriptor"), gce = child(root, "GraphicControlExtension");
-            int x = desc == null ? 0 : attrInt(desc, "imageLeftPosition", 0), y = desc == null ? 0 : attrInt(desc, "imageTopPosition", 0);
-            String disposal = gce == null ? "none" : gce.getAttributes().getNamedItem("disposalMethod").getNodeValue();
-            centis[i] = gce == null ? 10 : attrInt(gce, "delayTime", 10);
-            BufferedImage before = "restoreToPrevious".equals(disposal) ? copy(canvas) : null;
+            BufferedImage before = "restoreToPrevious".equals(disposal[i]) ? copy(canvas) : null;
             Graphics2D g = canvas.createGraphics();
-            g.drawImage(fr, x, y, null);
+            g.drawImage(fr, fx[i], fy[i], null);
             g.dispose();
-            frames.add(copy(canvas));
-            if ("restoreToBackgroundColor".equals(disposal)) {
+            if (keep.contains(i)) kept.add(copy(canvas));
+            if ("restoreToBackgroundColor".equals(disposal[i])) {
                 Graphics2D c = canvas.createGraphics();
                 c.setComposite(java.awt.AlphaComposite.Clear);
-                c.fillRect(x, y, fr.getWidth(), fr.getHeight());
+                c.fillRect(fx[i], fy[i], fr.getWidth(), fr.getHeight());
                 c.dispose();
             } else if (before != null) canvas = before;
         }
-        int minMs = Math.max(20, plugin.settings().merged().getInt("image.min-frame-ms"));
-        int[] delays = Anim.delays(centis, 20);
-        Anim.Thinned fast = Anim.atLeast(delays, minMs);
-        Anim.Thinned thin = Anim.thin(fast.delays(), Math.max(2, plugin.settings().merged().getInt("image.max-frames")));
-        List<BufferedImage> kept = new ArrayList<>();
-        for (int k : thin.keep()) kept.add(frames.get(fast.keep()[k]));
-        return kept.size() > 1 ? new Decoded(kept, thin.delays()) : null;
+        return new Decoded(kept, thin.delays());
     }
 
     private static org.w3c.dom.Node child(org.w3c.dom.Node n, String name) {
