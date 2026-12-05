@@ -34,11 +34,18 @@ def fighters(qol, arena):
     """Two real browsers on /kitpvp/ (the same client files as /game/; the page guard connects to /connect/kitpvp)."""
     out, ctxs = {}, []
     for uid, name in KITPVP_PLAYERS:
-        ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
-        ctx.add_cookies([qol.stack.cookie(uid)])
-        g = Game(ctx.new_page(), qol.stack.base)
-        g.open("/kitpvp/")
-        g.wait_until(lambda: g.in_world, f"{name} in the arena", 240000)
+        for attempt in (1, 2):          # software-rendered clients sometimes stall while booting next to others
+            ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+            ctx.add_cookies([qol.stack.cookie(uid)])
+            g = Game(ctx.new_page(), qol.stack.base)
+            g.open("/kitpvp/")
+            try:
+                g.wait_until(lambda: g.in_world, f"{name} in the arena", 240000)
+                break
+            except AssertionError:
+                ctx.close()
+                if attempt == 2:
+                    raise
         g.page.wait_for_timeout(2500)
         out[name] = Driver(g, name, arena)
         ctxs.append(ctx)
@@ -60,10 +67,34 @@ def spawn(arena):
     return x, y, z
 
 
+_CLEAR = {}
+
+
+def clear_strip(arena):
+    """A flat, empty 4-block strip well outside the safe zone (the map has dunes, cacti and trees): feet + head air
+    and solid ground under each block. Found once, from the spawn outwards along +x then -x / +z / -z."""
+    if "spot" in _CLEAR:
+        return _CLEAR["spot"]
+    sx, sy, sz = spawn(arena)
+    r = state(arena)["radius"]
+    y = int(sy)
+
+    def ok(x, z):
+        return (arena.block(x, y, z, world=WORLD)["type"] == "air" and arena.block(x, y + 1, z, world=WORLD)["type"] == "air"
+                and arena.block(x, y - 1, z, world=WORLD)["type"] not in ("air", "cactus", "water", "lava"))
+    for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        for d in range(int(r) + 8, int(r) + 40):
+            x0, z0 = int(sx) + dx * d, int(sz) + dz * d
+            if all(ok(x0 + dx * i, z0 + dz * i) for i in range(4)):
+                _CLEAR["spot"] = (x0 + 0.5, float(y), z0 + 0.5, dx, dz)
+                return _CLEAR["spot"]
+    raise AssertionError("no clear strip on the map")
+
+
 def outside(arena, dx=0.0):
-    """A spot in the arena well outside the safe zone (on the ground: the y of the spawn floor works on this map)."""
-    x, y, z = spawn(arena)
-    return x + state(arena)["radius"] + 12 + dx, y, z
+    """A clear spot outside the safe zone; dx = blocks further along the strip (max 3)."""
+    x, y, z, ux, uz = clear_strip(arena)
+    return x + ux * dx, y, z + uz * dx
 
 
 def put(arena, name, at, face=None):
@@ -81,7 +112,9 @@ def kill(arena, victim, by):
 
 def give_kit(arena, d, slot=0):
     """Right-click the compass, click a kit in the menu (real client input)."""
+    d.grab()                                              # keys before the game has focus are lost
     d.page.keyboard.press("1")
+    d.page.wait_for_timeout(200)
     d.open_screen(d.use)
     d.click(Driver.container_slot_xy(1, slot))
     wait_for(lambda: me(arena, d.name)["kit"] != "", f"{d.name} got a kit", 10)
@@ -109,8 +142,10 @@ def test_spawn_gives_the_compass_and_a_kit_is_needed_to_leave(arena, fighters):
     x, y, z = spawn(arena)
     edge = state(arena)["radius"] - 1.5
     put(arena, FIGHTER, (x + edge, y, z), face=(x + edge + 10, y, z))
+    since = arena.mark
     d.walk("w", 1500)
     assert me(arena, FIGHTER)["safe"], "walked out without a kit"
+    assert any(m["key"] == "kitpvp-need-kit" for m in arena.logs("SMPMSG", since))
 
 
 def test_the_kit_menu_gives_the_kit(arena, fighters):
@@ -140,9 +175,13 @@ def test_no_fighting_in_the_safe_zone(arena, fighters):
 def test_a_real_hit_then_a_kill_counts(arena, fighters):
     d = fighters[FIGHTER]
     ox, oy, oz = outside(arena)
-    put(arena, RIVAL, (ox + 2, oy, oz))
-    d.aim(int(ox) - 0, int(oy), int(oz), at=(int(ox) + 2, int(oy), int(oz)), stand_y=oy, dy=1.0)
+    rx, ry, rz = outside(arena, 2)
+    put(arena, RIVAL, (rx, ry, rz))
+    import math
+    d.aim(math.floor(ox), int(oy), math.floor(oz), at=(math.floor(rx), int(ry), math.floor(rz)), stand_y=oy, dy=1.2)
+    time.sleep(0.5)
     before = arena.player(RIVAL)["health"]
+    d.screenshot("kitpvp-melee")
     d.attack_hold(200)
     wait_for(lambda: arena.player(RIVAL)["health"] < before, "the swing hurt the rival", 5)
     since = arena.mark
@@ -183,7 +222,10 @@ def test_falling_after_a_hit_is_the_hitters_kill(arena, fighters):
     give_kit(arena, fighters[FIGHTER], 2)                # tank
     put(arena, FIGHTER, outside(arena))
     put(arena, RIVAL, outside(arena, 2))
+    time.sleep(3)                                        # vanilla's 3 s of invulnerability after a respawn
+    before = arena.player(FIGHTER)["health"]
     arena.run(f"damage {FIGHTER} 1 minecraft:player_attack by {RIVAL}")
+    wait_for(lambda: arena.player(FIGHTER)["health"] < before, "the hit landed", 5)
     kills = me(arena, RIVAL)["kills"]
     arena.run(f"damage {FIGHTER} 1000 minecraft:fall")
     wait_for(lambda: not arena.player(FIGHTER)["dead"], "respawned", 10)
@@ -202,6 +244,12 @@ def test_smp_commands_are_gone_and_spawn_resets_the_kit(arena, fighters):
     assert me(arena, RIVAL)["safe"]
 
 
+def test_no_mobs_from_the_old_map(arena, fighters):
+    m = arena.run("execute if entity @e[type=!player,type=!item_frame,type=!armor_stand,type=!painting]",
+                  expect=r"Test (passed|failed)")
+    assert m.group(1) == "failed", "a mob from the map is still there"
+
+
 def test_the_map_is_void_outside_and_frozen(arena, fighters):
     assert not arena.block(-943, 3, -99, world=WORLD)["type"].endswith("air"), "the arena's floor"
     for x, z in ((-1300, -90), (-600, -90), (-940, 300)):
@@ -216,16 +264,25 @@ def test_stats_reach_the_page(qol, arena, fighters):
     assert snap["server"] == "kitpvp"
     rows = {p["name"]: p for p in snap["players"]}
     assert rows[FIGHTER]["kills"] >= 5 and rows[FIGHTER]["bestStreak"] == 5 and rows[RIVAL]["bounties"] == 1
-    page = fighters[FIGHTER].g.page.context.new_page()
-    deadline = time.time() + 120                          # the export posts every minute
-    while True:
-        page.goto(qol.stack.base + "/stats?s=kitpvp")
-        if FIGHTER in page.content():
-            break
-        assert time.time() < deadline, "kitpvp numbers never reached /stats"
-        time.sleep(5)
-    assert "best streak" in page.content()
-    page.close()
+    import urllib.request
+    import stack as stack_mod
+    f = stack_mod.STACK / "stats-kitpvp.json"           # what the gateway keeps for /stats (posted every minute)
+    deadline = time.time() + 100
+    def fresh():                                         # this run's numbers (an earlier run's file can linger)
+        try:
+            rows = {p["name"]: p for p in json.loads(f.read_text())["players"]}
+        except (OSError, ValueError, KeyError):
+            return False
+        return rows.get(FIGHTER, {}).get("kills", 0) >= 5 and rows.get(RIVAL, {}).get("bounties", 0) == 1
+    while not fresh():
+        assert time.time() < deadline, "kitpvp numbers never reached the gateway"
+        time.sleep(3)
+    req = urllib.request.Request(f"http://127.0.0.1:{qol.stack.ports['gateway']}/stats?s=kitpvp",
+                                 headers={"Cookie": f"smp_session={qol.stack.cookie(KITPVP_PLAYERS[0][0])['value']}"})
+    page = urllib.request.urlopen(req, timeout=10).read().decode()
+    import re
+    (stack_mod.STACK / "shots" / "kitpvp-stats.html").write_text(page)
+    assert "best streak" in page and FIGHTER in page and '<li class="me">' in page
 
 
 def test_logging_out_mid_fight_is_a_death(arena, fighters):

@@ -57,6 +57,7 @@ import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -124,6 +125,7 @@ final class KitPvp implements Listener {
     private final Map<String, Kit> kits = new LinkedHashMap<>();
     private final Map<UUID, String> kitOf = new ConcurrentHashMap<>();
     private final Map<UUID, BukkitTask> spawnTimers = new HashMap<>();
+    private final Map<UUID, Location> spawnFrom = new HashMap<>();     // where /spawn was typed (a nudge doesn't cancel)
     private final Map<UUID, Long> lastNag = new HashMap<>();
     private final Map<Integer, List<KitSpec.Item>> rewardItems = new HashMap<>();
     private final Map<Integer, List<KitSpec.Effect>> rewardEffects = new HashMap<>();
@@ -138,7 +140,7 @@ final class KitPvp implements Listener {
         this.plugin = plugin;
         this.menuKey = new NamespacedKey(plugin, "kit-menu");
         if (!active()) return;
-        ConfigurationSection s = cfg().getConfigurationSection("streaks");
+        ConfigurationSection s = section("kitpvp.streaks");
         streaks = new Streaks(s.getIntegerList("announce"), s.getInt("every"), s.getInt("bounty-start"),
                 cfg().getLong("combat-tag-seconds") * 1000L);
         loadKits();
@@ -175,13 +177,24 @@ final class KitPvp implements Listener {
         return plugin.settings().merged().getConfigurationSection("kitpvp");
     }
 
+    /**
+     * A whole section (kits, rewards): the private file's own if it has one, else the public default. Bukkit's
+     * getConfigurationSection on a path only the defaults have returns a NEW EMPTY section, not the default's keys.
+     */
+    private ConfigurationSection section(String path) {
+        var m = plugin.settings().merged();
+        ConfigurationSection s = m.getConfigurationSection(path);
+        if ((s == null || s.getKeys(false).isEmpty()) && m.getDefaults() != null) s = m.getDefaults().getConfigurationSection(path);
+        return s;
+    }
+
     private static String fmt(Location l) {
         return l == null ? "?" : String.format(Locale.ROOT, "%.1f %.1f %.1f", l.getX(), l.getY(), l.getZ());
     }
 
     // ------------------------------------------------------------------ setup
     private void loadKits() {
-        ConfigurationSection ks = cfg().getConfigurationSection("kits");
+        ConfigurationSection ks = section("kitpvp.kits");
         if (ks == null) return;
         for (String id : ks.getKeys(false)) {
             ConfigurationSection k = ks.getConfigurationSection(id);
@@ -194,7 +207,7 @@ final class KitPvp implements Listener {
                 plugin.getLogger().warning("kitpvp: kit " + id + " skipped: " + e.getMessage());
             }
         }
-        ConfigurationSection rw = cfg().getConfigurationSection("streaks.rewards");
+        ConfigurationSection rw = section("kitpvp.streaks.rewards");
         if (rw != null) for (String n : rw.getKeys(false)) {
             try {
                 rewardItems.put(Integer.parseInt(n), KitSpec.items(rw.getStringList(n + ".items")));
@@ -218,7 +231,7 @@ final class KitPvp implements Listener {
     private Location readSpot() {
         World w = Bukkit.getWorlds().get(0);
         YamlConfiguration own = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), SPOT_FILE));
-        String s = own.getString("spawn", cfg().getString("spawn", ""));
+        String s = own.getString("spawn", cfg().getString("spawn"));
         if (s != null && !s.isBlank()) {
             String[] p = s.trim().split("\\s+");
             try {
@@ -247,6 +260,8 @@ final class KitPvp implements Listener {
         w.setGameRule(GameRules.IMMEDIATE_RESPAWN, true);
         w.setGameRule(GameRules.KEEP_INVENTORY, false);
         w.setGameRule(GameRules.RESPAWN_RADIUS, 0);
+        w.setGameRule(GameRules.SHOW_ADVANCEMENT_MESSAGES, false);   // "Suit Up" on every kit pick is noise
+        for (Chunk c : w.getLoadedChunks()) clearMobs(c);
         if (w.getEnvironment() == World.Environment.NORMAL) {
             w.setTime(cfg().getLong("time"));
             w.setStorm(false);
@@ -264,6 +279,21 @@ final class KitPvp implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     void onUnload(ChunkUnloadEvent e) {
         if (active()) e.setSaveChunk(false);
+    }
+
+    /**
+     * Mobs saved in the old map (a 2016 slime wanders the arena) would fight the players, and items left lying around
+     * (raw chicken, feathers) are clutter nobody can pick up: only decoration (frames, stands, paintings) stays.
+     */
+    @EventHandler
+    void onChunkLoad(ChunkLoadEvent e) {
+        if (active()) clearMobs(e.getChunk());
+    }
+
+    private void clearMobs(Chunk c) {
+        for (Entity en : c.getEntities())
+            if (en instanceof org.bukkit.entity.Mob || en instanceof org.bukkit.entity.Item || en instanceof org.bukkit.entity.ExperienceOrb)
+                en.remove();
     }
 
     void shutdown() {
@@ -350,7 +380,7 @@ final class KitPvp implements Listener {
     }
 
     private ItemStack menuItem() {
-        Material m = Material.matchMaterial(cfg().getString("menu-item", "compass"));
+        Material m = Material.matchMaterial(java.util.Objects.toString(cfg().getString("menu-item"), "compass"));
         ItemStack it = new ItemStack(m == null ? Material.COMPASS : m);
         ItemMeta meta = it.getItemMeta();
         meta.displayName(Component.text("kits", Brand.GLOW).decoration(TextDecoration.ITALIC, false)
@@ -384,7 +414,7 @@ final class KitPvp implements Listener {
         reset(p, true);
         p.showTitle(Title.title(Component.text("KITPVP", Brand.GLOW), Component.text("pick a kit · walk out · fight", Brand.IRON),
                 Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(2), Duration.ofMillis(800))));
-        plugin.messenger().send(p, "kitpvp-welcome", Messenger.Channel.CHAT, Placeholder.unparsed("credit", cfg().getString("credit", "")));
+        plugin.messenger().send(p, "kitpvp-welcome", Messenger.Channel.CHAT, Placeholder.unparsed("credit", java.util.Objects.toString(cfg().getString("credit"), "")));
     }
 
     /** Logging out mid-fight is a death, and the last hitter gets the kill. */
@@ -403,7 +433,8 @@ final class KitPvp implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     void onMove(PlayerMoveEvent e) {
-        if (!active() || !e.hasChangedBlock() || exempt(e.getPlayer())) return;
+        // position, not block: the zone's edge runs through the middle of blocks
+        if (!active() || !e.hasChangedPosition() || exempt(e.getPlayer())) return;
         Player p = e.getPlayer();
         boolean was = inZone(e.getFrom()), now = inZone(e.getTo());
         if (was && !now && !kitOf.containsKey(p.getUniqueId())) {
@@ -413,8 +444,8 @@ final class KitPvp implements Listener {
             e.setCancelled(true);
             nag(p, "kitpvp-no-hiding");
         }
-        BukkitTask t = spawnTimers.get(p.getUniqueId());
-        if (t != null && e.getFrom().distanceSquared(e.getTo()) > 0.01 && e.getTo().getBlock() != e.getFrom().getBlock()) {
+        Location from = spawnFrom.get(p.getUniqueId());
+        if (from != null && (!from.getWorld().equals(e.getTo().getWorld()) || from.distanceSquared(e.getTo()) > 1.5 * 1.5)) {
             cancelSpawnTimer(p);
             nag(p, "kitpvp-spawn-cancel");
         }
@@ -790,9 +821,11 @@ final class KitPvp implements Listener {
             left[0]--;
         }, 0, 20);
         spawnTimers.put(p.getUniqueId(), task[0]);
+        spawnFrom.put(p.getUniqueId(), p.getLocation());
     }
 
     private void cancelSpawnTimer(Player p) {
+        spawnFrom.remove(p.getUniqueId());
         BukkitTask t = spawnTimers.remove(p.getUniqueId());
         if (t != null) t.cancel();
     }
