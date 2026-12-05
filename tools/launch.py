@@ -96,6 +96,8 @@ def season_start(repo: Path) -> float:
 def until(seconds: float) -> str:
     seconds = max(0, int(seconds))
     h, m = divmod(seconds // 60, 60)
+    if h >= 48:
+        return f"{h // 24} d {h % 24} h"
     return f"{h} h {m:02d} min" if h else f"{m} min"
 
 
