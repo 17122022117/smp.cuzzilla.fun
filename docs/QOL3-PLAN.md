@@ -135,7 +135,9 @@ Still to do:
 After voice chat: `/image` accepts animated GIFs (like the old server's ImageFrame): decode every frame (ImageIO GIF
 reader, frame delays, disposal), per-frame dithered tiles, a renderer that switches frames on a shared clock (only
 sends changed maps; frame/size caps so it can't lag: e.g. ≤ 4×4 maps, ≤ 64 frames, ≥ 50 ms per frame), persisted
-like static pictures. The Season 0 import then keeps the old animations instead of frame one.
+like static pictures. Season 0 needs this too (owner, 2026-12-05: last year's animated GIF maps currently show only
+their first frame): the ImageFrame import then restores every frame (url_animated pictures: per-map frame lists in
+meta/imageframe/data/<n>/data.json, frame PNGs already 128²) instead of frame one.
 
 ## Order
 M first (import + prepare done), then V.

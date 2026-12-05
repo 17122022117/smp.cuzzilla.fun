@@ -23,12 +23,13 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       (client pushed, smp restarted, `./ops.sh season0-install`: 76 landmarks, 56 ImageFrame tiles restored, Velocity
       restarted, nginx synced by Claude via smp-nginx-sync, gateway rebuilt by Claude (new allow rule):
       /connect/season0 answers like /connect (403 bad origin, 401 no login). Web map rendered (overworld 737 regions,
-      nether 32, end 4). Left: owner's live visit at /season0/; museum restart (squaremap names apply) + nether
-      re-render (`squaremap fullrender minecraft:the_nether`, iterate-up wasn't applied in the first render).
+      nether 32, end 4). Owner visited it live: works. Museum restarted by Claude (new allow rule) so
+      the squaremap names apply; nether re-rendered with iterate-up.
       Found: squaremap 1.4.4 on 26.x names worlds by dimension key (minecraft:overworld): the SMP's own squaremap
       config sections (world, testworld...) are ignored on the live server (the test plot IS mapped; display names
       are the defaults). Fix with the review session.
-- [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later")
+- [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later"), for /image AND Season 0 (last year's animated
+      maps show only frame one until then)
 - [ ] V. Proximity voice chat over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
       gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
       Options → Voice... (push-to-talk / activation / always on)
