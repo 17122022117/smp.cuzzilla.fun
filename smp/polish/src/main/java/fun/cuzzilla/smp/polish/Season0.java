@@ -1,0 +1,289 @@
+package fun.cuzzilla.smp.polish;
+
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import fun.cuzzilla.smp.polish.core.Landmarks;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.GameMode;
+import org.bukkit.GameRules;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.TextDisplay;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerPortalEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.persistence.PersistentDataType;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.logging.Level;
+
+import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
+
+/**
+ * "Season 0" (owner, batch 3): last year's world, open forever as a museum, on its OWN small server (the compose
+ * service "museum"), never inside the SMP: the owner didn't want an escape hatch where people play. Players reach it
+ * from the site ("Season 0" next to Play); the gateway routes that connection to the museum server.
+ * <p>
+ * Active only when {@code season0.server: true} (the museum server's private config). Then every world on this server
+ * is last year's: everyone (but ops) is a spectator, nothing is saved (auto-save off: chunk conversions and wandering
+ * mobs never write back), missing chunks stay empty (bukkit.yml points the worlds at this plugin's void generator),
+ * time and weather stand still, landmarks (the old Essentials warps) float as labels and {@code /go <place>} jumps
+ * there. Meta in plugins/SmpPolish/season0/: warps/*.yml, usercache.json, logs.txt, spawn.txt.
+ */
+final class Season0 implements Listener {
+    static final String LABEL_TAG = "smp-season0-label";
+
+    /** A void generator: chunks that exist on disk load as they are; missing ones are empty air. */
+    static final class Void extends ChunkGenerator {
+        @Override public boolean shouldGenerateNoise() { return false; }
+        @Override public boolean shouldGenerateSurface() { return false; }
+        @Override public boolean shouldGenerateCaves() { return false; }
+        @Override public boolean shouldGenerateDecorations() { return false; }
+        @Override public boolean shouldGenerateMobs() { return false; }
+        @Override public boolean shouldGenerateStructures() { return false; }
+        @Override public boolean shouldGenerateBedrock() { return false; }
+    }
+
+    private final SmpPolish plugin;
+    private final NamespacedKey labelKey;
+    private List<Landmarks.Landmark> landmarks = List.of();
+    private Map<String, String> owners = Map.of();      // uuid → old player name
+    private String dates = "";
+    private double[] oldSpawn;                          // spawn.txt "x y z" (the old level.dat spawn)
+
+    Season0(SmpPolish plugin) {
+        this.plugin = plugin;
+        this.labelKey = new NamespacedKey(plugin, "label");
+        if (!active()) return;
+        loadMeta();
+        Bukkit.getScheduler().runTask(plugin, () -> Bukkit.getWorlds().forEach(this::setUp));
+        plugin.testHooks().state("season0", a -> {
+            List<Map<String, Object>> ws = new ArrayList<>();
+            for (World w : Bukkit.getWorlds()) ws.add(Map.of("name", w.getName(), "env", w.getEnvironment().name(),
+                    "autosave", w.isAutoSave()));
+            return Map.of("worlds", ws, "landmarks", landmarks.stream().map(Landmarks.Landmark::label).toList(), "dates", dates);
+        });
+    }
+
+    /** The museum server mode (config season0.server); the SMP itself never runs this. */
+    boolean active() {
+        return plugin.settings().on("season0.server");
+    }
+
+    private ConfigurationSection cfg() {
+        return plugin.settings().merged().getConfigurationSection("season0");
+    }
+
+    // ------------------------------------------------------------------ meta
+    private File metaDir() {
+        return new File(plugin.getDataFolder(), "season0");
+    }
+
+    private void loadMeta() {
+        Map<String, String> names = new HashMap<>();
+        File cache = new File(metaDir(), "usercache.json");
+        if (cache.isFile()) {
+            try {
+                for (var e : com.google.gson.JsonParser.parseString(Files.readString(cache.toPath())).getAsJsonArray()) {
+                    var o = e.getAsJsonObject();
+                    names.put(o.get("uuid").getAsString(), o.get("name").getAsString());
+                }
+            } catch (Exception e) {
+                plugin.getLogger().log(Level.WARNING, "season0: could not read usercache.json", e);
+            }
+        }
+        owners = names;
+        List<Landmarks.Warp> ws = new ArrayList<>();
+        File[] files = new File(metaDir(), "warps").listFiles((d, n) -> n.endsWith(".yml"));
+        if (files != null)
+            for (File f : files) {
+                YamlConfiguration y = YamlConfiguration.loadConfiguration(f);
+                ws.add(new Landmarks.Warp(y.getString("name", f.getName().replace(".yml", "")), y.getString("world-name", "world"),
+                        y.getDouble("x"), y.getDouble("y"), y.getDouble("z"), (float) y.getDouble("yaw"),
+                        (float) y.getDouble("pitch"), y.getString("lastowner", "")));
+            }
+        landmarks = Landmarks.group(ws, cfg().getDouble("merge-radius"));
+        File sp = new File(metaDir(), "spawn.txt");
+        if (sp.isFile()) {
+            try {
+                String[] p = Files.readString(sp.toPath()).strip().split("\\s+");
+                oldSpawn = new double[] {Double.parseDouble(p[0]), Double.parseDouble(p[1]), Double.parseDouble(p[2])};
+            } catch (Exception e) {
+                plugin.getLogger().warning("season0: bad spawn.txt");
+            }
+        }
+        File logs = new File(metaDir(), "logs.txt");
+        if (logs.isFile()) {
+            try {
+                List<String> days = Files.readAllLines(logs.toPath()).stream()
+                        .filter(l -> l.matches("\\d{4}-\\d{2}-\\d{2}-.*")).map(l -> l.substring(0, 10)).sorted().toList();
+                if (!days.isEmpty())
+                    dates = pretty(days.get(0)) + " – " + pretty(days.get(days.size() - 1)) + " " + days.get(0).substring(0, 4);
+            } catch (IOException ignored) {
+                // no dates then
+            }
+        }
+        plugin.getLogger().info("season0: museum server, " + landmarks.size() + " landmarks from " + ws.size() + " warps");
+    }
+
+    private static String pretty(String ymd) {
+        String[] m = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"};
+        return Integer.parseInt(ymd.substring(8, 10)) + " " + m[Integer.parseInt(ymd.substring(5, 7)) - 1];
+    }
+
+    // ------------------------------------------------------------------ worlds
+    @EventHandler
+    void onWorldLoad(WorldLoadEvent e) {
+        if (active()) setUp(e.getWorld());
+    }
+
+    private void setUp(World w) {
+        w.setAutoSave(false);
+        w.setGameRule(GameRules.ADVANCE_TIME, false);
+        w.setGameRule(GameRules.ADVANCE_WEATHER, false);
+        w.setGameRule(GameRules.SPAWN_MOBS, false);
+        w.setGameRule(GameRules.MOB_GRIEFING, false);
+        w.setGameRule(GameRules.RANDOM_TICK_SPEED, 0);
+        w.setGameRule(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
+        if (w.getEnvironment() == World.Environment.NORMAL) {
+            w.setTime(cfg().getLong("time"));
+            w.setStorm(false);
+            w.setThundering(false);
+        }
+        for (Chunk c : w.getLoadedChunks()) labels(c);
+    }
+
+    /** Old world name ("world", "world_nether", "world_the_end") → this server's world. */
+    private World worldFor(String oldName) {
+        World.Environment env = oldName.endsWith("_nether") ? World.Environment.NETHER
+                : oldName.endsWith("_the_end") ? World.Environment.THE_END : World.Environment.NORMAL;
+        for (World w : Bukkit.getWorlds()) if (w.getEnvironment() == env) return w;
+        return Bukkit.getWorlds().get(0);
+    }
+
+    private Location at(Landmarks.Warp w) {
+        return new Location(worldFor(w.world()), w.x(), w.y(), w.z(), w.yaw(), w.pitch());
+    }
+
+    Location spawn() {
+        World main = Bukkit.getWorlds().get(0);
+        if (oldSpawn != null) return new Location(main, oldSpawn[0] + 0.5, oldSpawn[1] + 1, oldSpawn[2] + 0.5);
+        return main.getSpawnLocation().add(0.5, 1, 0.5);
+    }
+
+    // ------------------------------------------------------------------ labels
+    @EventHandler
+    void onChunk(ChunkLoadEvent e) {
+        if (active()) labels(e.getChunk());
+    }
+
+    private void labels(Chunk c) {
+        if (!plugin.settings().on("season0.labels")) return;
+        for (Landmarks.Landmark l : landmarks) {
+            Location loc = at(l.at());
+            if (!loc.getWorld().equals(c.getWorld()) || loc.getBlockX() >> 4 != c.getX() || loc.getBlockZ() >> 4 != c.getZ()) continue;
+            boolean has = false;
+            for (Entity e : c.getEntities())
+                if (e.getScoreboardTags().contains(LABEL_TAG) && l.label().equals(e.getPersistentDataContainer().get(labelKey, PersistentDataType.STRING)))
+                    has = true;
+            if (has) continue;
+            String owner = owners.getOrDefault(l.at().owner(), "");
+            Component text = plugin.messenger().render(owner.isEmpty() ? "season0-label" : "season0-label-by", Messenger.Channel.ACTIONBAR,
+                    Placeholder.unparsed("name", l.label()), Placeholder.unparsed("owner", owner));
+            c.getWorld().spawn(loc.clone().add(0, cfg().getDouble("label-height"), 0), TextDisplay.class, d -> {
+                d.setPersistent(false);
+                d.addScoreboardTag(LABEL_TAG);
+                d.getPersistentDataContainer().set(labelKey, PersistentDataType.STRING, l.label());
+                d.text(text == null ? Component.text(l.label()) : text);
+                d.setBillboard(Display.Billboard.CENTER);
+                d.setShadowed(true);
+                d.setViewRange((float) (cfg().getDouble("label-range") / 64.0));
+                d.setBackgroundColor(org.bukkit.Color.fromARGB(96, 5, 6, 7));
+            });
+        }
+    }
+
+    // ------------------------------------------------------------------ visitors
+    private boolean exempt(Player p) {
+        return p.hasPermission("smppolish.admin");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onJoin(PlayerJoinEvent e) {
+        if (!active()) return;
+        Player p = e.getPlayer();
+        if (!exempt(p)) p.setGameMode(GameMode.SPECTATOR);
+        if (!p.hasPlayedBefore()) p.teleport(spawn());
+        p.showTitle(Title.title(Component.text("SEASON 0", Brand.GLOW), Component.text(dates.isEmpty() ? "last year" : dates, Brand.IRON),
+                Title.Times.times(Duration.ofMillis(400), Duration.ofSeconds(3), Duration.ofSeconds(1))));
+        plugin.messenger().send(p, "season0-welcome", Messenger.Channel.CHAT);
+    }
+
+    /** Spectator, always: nothing here is playable. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onMode(PlayerGameModeChangeEvent e) {
+        if (active() && e.getNewGameMode() != GameMode.SPECTATOR && !exempt(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onPortal(PlayerPortalEvent e) {
+        if (active() && !exempt(e.getPlayer())) e.setCancelled(true);   // /go changes dimension instead
+    }
+
+    /** /go [place]: the old spawn, or any landmark (tab lists them). Only on the museum server. */
+    LiteralCommandNode<CommandSourceStack> node() {
+        return Commands.literal("go")
+                .requires(s -> active() && s.getExecutor() instanceof Player)
+                .executes(c -> go((Player) c.getSource().getExecutor(), null))
+                .then(Commands.argument("place", StringArgumentType.word())
+                        .suggests((c, b) -> {
+                            String r = b.getRemainingLowerCase();
+                            for (var l : landmarks) if (l.label().toLowerCase(Locale.ROOT).startsWith(r)) b.suggest(l.label());
+                            return b.buildFuture();
+                        })
+                        .executes(c -> go((Player) c.getSource().getExecutor(), StringArgumentType.getString(c, "place"))))
+                .build();
+    }
+
+    private int go(Player p, String place) {
+        Location dest;
+        if (place == null) dest = spawn();
+        else {
+            Landmarks.Landmark l = Landmarks.find(landmarks, place);
+            if (l == null) {
+                plugin.messenger().send(p, "season0-unknown", Messenger.Channel.CHAT, Placeholder.unparsed("name", place));
+                return 0;
+            }
+            dest = at(l.at());
+        }
+        p.teleport(dest);
+        plugin.testHooks().log("SMPSEASON0", Map.of("event", "go", "player", p.getName(), "to", place == null ? "spawn" : place));
+        return SINGLE_SUCCESS;
+    }
+}

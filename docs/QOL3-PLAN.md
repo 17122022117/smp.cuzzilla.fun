@@ -85,63 +85,56 @@ it's ordinary HTTPS. It needs no new ports, no STUN/TURN, and exposes no peer IP
 - **Perf:** relay CPU at 10 simulated talkers; client frame time with voice on.
 - **Mutation:** voice range gating off → tests fail.
 
-## Package M: "Season 0" museum world (about 2 sessions)
-1. **Import (owner sudo, one command):** a new `deploy/import-old-smp.sh` copies (never moves or modifies)
-   `<old server>/world{,_nether,_the_end}` + `plugins/Essentials/warps/` into
-   `$SMP_DATA_DIR/smp/season0{,_nether,_the_end}` + `season0-warps/`, owned by the SMP user. Read-only originals.
-2. **Upgrade once, offline:**
-   - `./ops.sh season0-upgrade` runs a throwaway Paper 26.3 container with `--forceUpgrade` on the copy, so 1.21.11
-     chunks don't get converted live while players fly around.
-   - Back up the copy first (it's ~3 GB; the big disk has space).
-3. **Load it in smp-polish (`Season0.java`):**
-   - `WorldCreator` for the three dimensions at startup, with:
-     - **a void generator** (missing chunks stay empty: the old world never grows new 26.3 terrain);
-     - no mobs, no ticking, no weather, time frozen at a nice hour;
-     - `keepSpawnInMemory` off, its own lower view distance.
-   - Excluded from `qol.worlds`, the season guard and the archive of the new season.
-4. **Visiting:** `/museum` (player command, discovery hint + /help + welcome mention).
-   - The player is sent to the old spawn in **spectator**. Their spot, gamemode and health are saved and restored by
-     `/museum leave` (or `/museum` again), also after a relog or restart.
-   - Not within 15 s of taking damage or PvP (no escaping fights or falls); not from the creative test world.
-   - Inventories untouched (spectators can't use them).
-   - Entering shows a title card "SEASON 0" with the old season's dates (from the old `level.dat`/logs).
-5. **Automatic landmarks:**
-   - Every Essentials warp from the old server (`warps/*.yml`: name, world, x/y/z, yaw/pitch) becomes:
-     - a `TextDisplay` label floating at the spot (brand colours, visible within ~96 blocks);
-     - a `/museum <warp>` destination with tab completion;
-     - a marker on the web map (squaremap markers API).
-   - Optional, owner's choice later: old Essentials homes as "<name>'s home" labels.
-6. **Old maps on walls:**
-   - Map ids are global per server, so old map items would show the new season's maps.
-   - At import, old `data/map_<id>.dat` pixels are converted into our ImageMaps pixel store under new ids, with a
-     remap table.
-   - `Season0` swaps each item frame's map item to the remapped id when its chunk loads (`EntitiesLoadEvent`).
-   - Images from the old ImageFrame plugin are converted the same way, if its data is readable.
-7. **Web map:**
-   - Add `season0*` to squaremap's world list with a one-time full render (never re-rendered; the world doesn't
-     change). Player tracker off as now.
-   - The map page then shows "season 0" next to the current world.
-8. **Download:** `./ops.sh archive` gets an option to also zip `season0` (forever accessible, like this season's world
-   after it ends).
+## Package M: "Season 0" museum (separate server + web map) (about 2 sessions)
+Owner (2026-12-05, after a first in-SMP version): Season 0 must be SEPARATE from the SMP (a /museum command where
+people play is an escape hatch from fights). So: its own small server + the web map; nothing in the SMP.
 
-### Tests
-- **Unit:** warp file parsing; map remap table; saved/restored visitor state.
-- **e2e (QoL stack with a small fixture "old world" made by a 1.21.11-format generator, or a copy of a few regions):**
-  - `/museum` puts the player in spectator at the old spawn and `/museum leave` restores spot, gamemode and health
-    exactly, also across a restart.
-  - Refused within 15 s of damage.
-  - Warp labels exist and `/museum <warp>` teleports there.
-  - No new chunks are generated beyond the old ones (void).
-  - A remapped old map shows its old pixels.
-  - The command tree is vanilla + ours + /museum.
-- **Mutation:** the spectator switch off → tests fail.
+Done so far:
+- [x] `deploy/import-old-smp.sh` (owner ran it): read-only copy → `$SMP_DATA_DIR/season0-import/{world,world_nether,
+      world_the_end,meta/{warps,usercache.json,imageframe,logs.txt}}` (3.1 GB).
+- [x] `./ops.sh season0-upgrade`: Paper 26 has NO --forceUpgrade ("not yet implemented"); a throwaway Paper (same jar,
+      no network) starts once on a copy and migrates the legacy layout → `$DATA/season0-upgrade/season0/` = a standalone
+      26.x world (level.dat + dimensions/minecraft/{overworld 737 regions, the_nether 32, the_end}). Chunks convert on
+      first load (DataConverter). Old spawn 160 68 -176; season dates 21 feb – (last log) 2026; 128 old maps.
+- [x] `core/Landmarks` (+ tests): 86 warps → landmarks (same base name + within 64 blocks merge; any warp name works).
+- [x] `Season0.java` museum-server mode (`season0.server: true` only there): all worlds auto-save off + frozen
+      (time, weather, mobs, random ticks, fire), everyone but ops spectator (mode changes refused), portals off,
+      labels (TextDisplay, non-persistent, spawned on chunk load, "name / set by <old player>"), `/go [place]`
+      (spawn or landmark, tab list), SEASON 0 title + dates on join. `getDefaultWorldGenerator` = void (bukkit.yml
+      `worlds.season0*.generator: SmpPolish`) so missing chunks stay air.
+- Learned: on a normal server Paper 26 keeps extra worlds as dimensions of the main level (it MOVED ./season0 into
+  <level>/dimensions/minecraft/season0) → another reason for a separate server where season0 IS the main level.
+
+To do:
+- [ ] compose service `museum`: itzg/minecraft-server (same Paper version), `$SMP_DATA_DIR/museum` with level
+      `season0` copied from season0-upgrade (cp -a; the prepared copy stays pristine), ~1.5 GB, online-mode off +
+      Velocity modern forwarding (same secret), view-distance 8, no RCON exposure, smp-polish with a private config
+      (`season0.server: true`, `qol.worlds: []`, hints off, no SMP_BOT_URL), bukkit.yml void generator for season0,
+      season0_nether, season0_the_end, meta copied into plugins/SmpPolish/season0 (+ spawn.txt from level.dat),
+      `./ops.sh season0-install` does all that. Optional: stop when idle (later).
+- [ ] Velocity: server `museum`, forced host e.g. `season0.internal` → ["museum"] (no fallback to the smp; smp-return
+      must not pull museum visitors into the smp: check its limbo logic).
+- [ ] Gateway: `GET /season0` (logged-in) sets a short-lived destination cookie and redirects to /game/; the
+      /connect bridge rewrites the Handshake server address to the forced host when the cookie says season0
+      (Play clears it). Login/landing page: "Season 0" button next to Play (brand). Tests in gateway/tests.
+- [ ] squaremap on the museum server (one-time full render, never re-rendered), published on 127.0.0.1 only,
+      nginx `/season0/map/` behind auth_request; landmarks as markers; link from the site + the SMP's map page.
+- [ ] Old maps on walls: the museum server's own map storage = the old world's data/minecraft/maps (128 maps; check
+      they render as-is since season0 is the main level there); ImageFrame pictures → convert into ImageMaps pixel files
+      if they're blank.
+- [ ] `./ops.sh archive season0` (standalone zip of the prepared copy, excluding paper-world.yml).
+- [ ] Discovery: SMP welcome line + /help Features + site button mention Season 0 (on the site, not a command).
+- [ ] Tests: a second e2e stack variant (museum server alone behind the same gateway/Velocity, fixture = gitignored
+      slice of the real world in client/test/stack/fixtures/season0, fetched from the homelab): join via /season0 →
+      spectator at the old spawn, mode change refused, /go + labels, void beyond old chunks, nothing saved after a
+      restart, Play goes back to the SMP; mutation (`season0.server: false`).
 
 ## Order
-M first (smaller; the owner's sudo copy can happen any time; the upgrade runs while V is built), then V.
+M first (import + prepare done), then V.
 H (season-end museum) stays as built; Season 0 reuses its read-only ideas but is spectator-only.
 
 ## Owner steps (to list in STATUS)
-- `! ssh -t homelab 'sudo bash ~/smp/deploy/import-old-smp.sh'` (copy the old world; read-only originals).
+- [x] import-old-smp.sh (done 2026-12-05).
 - Nothing for voice (no ports, no .env values).
 
 ## Verification (end to end)

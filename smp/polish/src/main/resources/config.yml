@@ -262,6 +262,16 @@ museum:
   mode: auto
   adventure: true     # everyone (but ops) in adventure; the read-only rules below apply either way
 
+# Season 0: last year's world as a spectator-only museum on its OWN server (compose service "museum"; Season0.java).
+# server: true only in that server's private config; the SMP never runs it. Landmarks from plugins/SmpPolish/season0/.
+season0:
+  server: false
+  labels: true
+  label-height: 2.5
+  label-range: 96        # blocks
+  merge-radius: 64       # warps with the same base name this close become one landmark
+  time: 6000             # frozen at noon
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -365,6 +375,10 @@ messages:
   guard-text: "<iron>▚ that's too much text</iron>"
   museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the world download is on the site.</iron>"
   museum-closed: "<iron>▚ the season is over, the world is a museum now</iron>"
+  season0-unknown: "<iron>▚ no landmark called <name> · tab shows them</iron>"
+  season0-welcome: "<glow>▚</glow> <text>season 0: last year's world.</text> <iron>fly around, nothing here changes · /go + a place name jumps there (tab lists them) · /go = spawn</iron>"
+  season0-label: "<glow><name></glow>"
+  season0-label-by: "<glow><name></glow><newline><iron>set by <owner></iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 

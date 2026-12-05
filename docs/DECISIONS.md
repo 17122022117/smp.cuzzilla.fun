@@ -279,3 +279,6 @@
   world on the current server (void generator: never grows new terrain) + the web map. Landmarks come automatically
   from the old Essentials warps (86). Copy is made by the owner with sudo (deploy/import-old-smp.sh); the source is
   never modified.
+- Season 0 is SEPARATE (owner, 2026-12-05): its own small Paper server ("museum"), reached from the site, never a
+  command in the SMP (a museum command where people play would be a way out of fights). Everyone a spectator there,
+  `/go <place>` between landmarks, nothing saved. Plus the old world on the web map.

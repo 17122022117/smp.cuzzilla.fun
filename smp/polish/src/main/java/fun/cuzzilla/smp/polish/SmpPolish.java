@@ -28,6 +28,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private SeasonGuard seasonGuard;
     private LagWatch lagWatch;
     private Museum museum;
+    private Season0 season0;
     private Warps warps;
     private Fishing fishing;
     private Vault vault;
@@ -75,6 +76,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);
         museum = new Museum(this);
+        season0 = new Season0(this);
+        getServer().getPluginManager().registerEvents(season0, this);
         getServer().getPluginManager().registerEvents(museum, this);
         Bukkit.getOnlinePlayers().forEach(stats::refresh);
         Bukkit.getScheduler().runTaskTimer(this, () -> {
@@ -193,4 +196,11 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Trade trade() { return trade; }
     ImageMaps images() { return images; }
     Museum museum() { return museum; }
+    Season0 season0() { return season0; }
+
+    /** The Season 0 museum server's bukkit.yml points its worlds here ("generator: SmpPolish"): void, never new terrain. */
+    @Override
+    public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String worldName, String id) {
+        return new Season0.Void();
+    }
 }
