@@ -140,3 +140,54 @@ def test_nothing_is_written_back_across_a_restart(qol, museum, visitor):
     museum = qol.stack.museum
     museum.run("forceload add 160 -176", expect=r"(?i)chunk|force")
     assert museum.block(160, 120, -176, world="season0")["type"].endswith("air"), "the museum saved a change"
+
+
+# ---------------------------------------------------------------- newest tab wins (smp-return PreLogin)
+# Velocity's kick-existing-players only works in online mode; smp-return replaces the old session instead, so a
+# player in the SMP who opens Season 0 from Server Links (or refreshes) isn't refused with "already connected".
+
+def _tab(qol, path):
+    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+    ctx.add_cookies([qol.stack.cookie(MUSEUM_PLAYER[0])])
+    g = Game(ctx.new_page(), qol.stack.base)
+    g.open(path)
+    return ctx, g
+
+
+def _velocity_since(qol, mark):
+    return qol.stack.procs["velocity"].lines[mark:]
+
+
+def test_newest_tab_wins_smp_then_season0_then_back(qol, museum, visitor):
+    visitor.page.context.close()                    # the module's museum tab: start from nobody online
+    time.sleep(2)
+    vel = qol.stack.procs["velocity"]
+    smp_ctx, smp = _tab(qol, "/game/")
+    smp.wait_until(lambda: smp.in_world, "in the smp", 240000)
+    assert qol.con.player(NAME)["world"], "the smp has the player"      # raises when they're not online
+    mark = len(vel.lines)
+    s0_ctx, s0 = _tab(qol, "/season0/")             # Server Links → season 0 (a new tab, same login)
+    s0.wait_until(lambda: s0.in_world, "the new tab in season 0", 240000)
+    assert where(museum)["gamemode"] == "SPECTATOR"
+    smp.wait_until(lambda: not smp.in_world and "SmpScreen" in smp.screens[-3:], "the old smp tab replaced", 30000)
+    lines = _velocity_since(qol, mark)
+    assert any(f"{NAME} replaced by a new tab (-> season 0)" in l for l in lines), lines[-20:]
+    assert not any("already connected" in l for l in lines), lines[-20:]
+    n = len(smp.screens)
+    s0.page.wait_for_timeout(8000)                  # the kicked tab waits for its player: no ping-pong
+    assert s0.in_world and "ConnectScreen" not in smp.screens[n:], smp.screens[n:]
+    assert int(museum.run("list", expect=r"There are (\d+) of a max").group(1)) == 1
+    smp_ctx.close()
+
+    mark = len(vel.lines)                           # and back: the smp in a new tab replaces the museum tab
+    back_ctx, back = _tab(qol, "/game/")
+    back.wait_until(lambda: back.in_world, "the new tab in the smp", 240000)
+    s0.wait_until(lambda: not s0.in_world and "SmpScreen" in s0.screens[-3:], "the old museum tab replaced", 30000)
+    assert any(f"{NAME} replaced by a new tab (-> smp)" in l for l in _velocity_since(qol, mark))
+    s0_ctx.close()
+
+    mark = len(vel.lines)                           # refresh straight away: rejoins, no "already connected"
+    back.open("/game/")
+    back.wait_until(lambda: back.in_world, "back in the smp after a refresh", 240000)
+    assert not any("already connected" in l for l in _velocity_since(qol, mark))
+    back_ctx.close()

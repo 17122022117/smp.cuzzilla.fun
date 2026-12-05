@@ -26,6 +26,25 @@ final class ReturnState {
         return ".".repeat((int) (tick % 4));
     }
 
+    /**
+     * Newest tab wins: the disconnect text for the OLD session when the same player connects again. Two lines (title,
+     * detail). {@code toMuseum}: the new tab goes to Season 0; {@code fromSmp}: the old session was on the smp.
+     */
+    static String[] replacedLines(boolean toMuseum, boolean fromSmp) {
+        String title = toMuseum ? "season 0 opened in another tab" : "the smp opened in another tab";
+        return new String[] {title, fromSmp ? "this one's done · your smp spot is saved" : "this one's done"};
+    }
+
+    /** The handshake host the gateway uses for /connect/season0 (any case, port or trailing dot ignored). */
+    static boolean isMuseumHost(String host, String museumHost) {
+        if (host == null || museumHost == null || museumHost.isEmpty()) return false;
+        String h = host.strip().toLowerCase(java.util.Locale.ROOT);
+        int colon = h.lastIndexOf(':');
+        if (colon > 0 && h.indexOf(':') == colon) h = h.substring(0, colon);
+        while (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        return h.equals(museumHost.toLowerCase(java.util.Locale.ROOT));
+    }
+
     /** Velocity's own commands (/server, /velocity, /glist, /send) are console-only on this proxy. */
     static boolean deniedToPlayers(String perm) {
         return perm.startsWith("velocity.command.");

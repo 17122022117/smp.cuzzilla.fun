@@ -15,8 +15,8 @@ player-info-forwarding-mode = "modern"
 forwarding-secret-file = "/run/secrets/forwarding"
 
 announce-forge = false
-# A reconnect (browser refresh) replaces a stale session instead of "already connected".
-# Safe because names are locked to Discord accounts by the gateway.
+# NOTE: Velocity only honours this in ONLINE mode, so here it does nothing. Our smp-return plugin does the replacing
+# (newest tab wins: Season 0 opened from the smp, a refresh). Kept on in case the proxy ever runs online.
 kick-existing-players = true
 ping-passthrough = "DISABLED"
 sample-players-in-ping = false

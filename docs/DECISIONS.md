@@ -300,3 +300,14 @@
   (secret + refused via nginx), owner/launch/load-test bypasses (owner ID only; bot IDs can't collide with Discord
   snowflakes; windows expire), /image DNS pinning + redirect checks, @everyone only from the secret event, gated
   pages (/season0/, /season0-map/, /download/).
+
+## Newest tab wins (2026-12-05, owner)
+- A player in the SMP who opened Season 0 from Server Links got "You are already connected to this proxy!" (SMP and
+  museum share one Velocity, same name). `kick-existing-players` would fix that, but Velocity applies it only in
+  online mode, and we're offline. So a refresh before the old session timed out was refused too.
+- Owner picked **newest tab wins** over running both at once (two ~250 MB clients, and an AFK SMP character mobs can
+  reach) and over a friendlier refusal (still a dead end). smp-return's PreLoginEvent disconnects the old session with
+  a line naming where the new tab went ("season 0 opened in another tab · your smp spot is saved") and holds the login
+  until Velocity lets go of the name (≤ 3 s). Same name = same person, because the gateway locks names to Discord IDs.
+- The client doesn't ping-pong: a kick while in the world shows the stopped screen and waits for the player
+  (SmpLock). Only a drop before reaching the world auto-retries.

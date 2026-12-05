@@ -1,7 +1,9 @@
 package fun.cuzzilla.smp.ret;
 
 import com.google.inject.Inject;
+import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -30,6 +33,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * back by themselves as soon as the smp answers again, with "signal lost / restored" titles in the brand voice.
  * Registers no commands (players must only see vanilla commands), and denies players Velocity's own commands: without a
  * permissions plugin Velocity lets everyone run /server (lists the servers, jumps to the limbo) and /velocity (version).
+ * Newest tab wins: a second connection with the same name (Season 0 opened from the smp's Server Links, a refresh)
+ * replaces the old session; Velocity's kick-existing-players only works in online mode, and we are offline.
  */
 @Plugin(id = "smp-return", name = "smp-return", version = "1.0.0",
         description = "smp.cuzzilla.fun: return players from the waiting room when the server is back",
@@ -44,6 +49,8 @@ public final class SmpReturn {
     private final Logger log;
     private final String smpName = System.getenv().getOrDefault("SMP_RETURN_TARGET", "smp");
     private final String limboName = System.getenv().getOrDefault("SMP_RETURN_LIMBO", "limbo");
+    private final String museumHost = System.getenv().getOrDefault("SMP_RETURN_MUSEUM_HOST", "season0.museum");
+    static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
     private final Map<UUID, Long> lastFail = new ConcurrentHashMap<>();
     private final AtomicLong tick = new AtomicLong();
@@ -69,6 +76,34 @@ public final class SmpReturn {
         if (!(e.getSubject() instanceof Player)) return; // the console keeps everything
         PermissionFunction base = e.getProvider().createFunction(e.getSubject());
         e.setProvider(subject -> perm -> ReturnState.deniedToPlayers(perm) ? Tristate.FALSE : base.getPermissionValue(perm));
+    }
+
+    /**
+     * Newest tab wins. Velocity refuses a name that's already online ("already connected to this proxy"), so the old
+     * session is disconnected first (with a line saying where the new tab went) and the login waits until Velocity
+     * has let go of the name. Names are locked to one Discord account by the gateway, so same name = same person.
+     */
+    @Subscribe
+    public EventTask onPreLogin(PreLoginEvent e) {
+        String name = e.getUsername();
+        Optional<Player> old = proxy.getPlayer(name);
+        if (old.isEmpty()) return null;
+        boolean toMuseum = ReturnState.isMuseumHost(
+                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost);
+        boolean fromSmp = old.get().getCurrentServer().map(s -> s.getServerInfo().getName().equals(smpName)).orElse(false);
+        String[] lines = ReturnState.replacedLines(toMuseum, fromSmp);
+        old.get().disconnect(Component.text("▚ ", GLOW).append(Component.text(lines[0], TEXT))
+                .append(Component.newline()).append(Component.text(lines[1], IRON)));
+        log.info("smp-return: {} replaced by a new tab (-> {})", name, toMuseum ? "season 0" : smpName);
+        CompletableFuture<Void> gone = new CompletableFuture<>();
+        long deadline = System.currentTimeMillis() + REPLACE_WAIT_MS;
+        Runnable[] check = new Runnable[1];
+        check[0] = () -> {
+            if (proxy.getPlayer(name).isEmpty() || System.currentTimeMillis() >= deadline) gone.complete(null);
+            else proxy.getScheduler().buildTask(this, check[0]).delay(REPLACE_POLL_MS, TimeUnit.MILLISECONDS).schedule();
+        };
+        check[0].run();
+        return EventTask.resumeWhenComplete(gone);
     }
 
     @Subscribe

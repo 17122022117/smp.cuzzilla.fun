@@ -102,7 +102,8 @@ ops.sh               backup / wipe / admin helpers
 - Limbo auto-return: our Velocity plugin `velocity-return/` (smp-return) pings the smp every 3 s while anyone is in the
   limbo; after 2 good pings it sends them back (staggered, 15 s retry). Titles "SIGNAL LOST" / "SIGNAL RESTORED".
   Build: `./ops.sh build-return` (homelab) or `cd velocity-return && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`.
-  Velocity 4.3 API needs Java 25. No commands registered.
+  Velocity 4.3 API needs Java 25. No commands registered. Also does "newest tab wins" (PreLoginEvent kicks the old
+  session with the same name): Velocity's kick-existing-players is online-mode only.
 
 ## Client build
 - Source checkout: `~/webcraft-build` (pinned commit, outside this repo). Log: `~/webcraft-build/build.log`.

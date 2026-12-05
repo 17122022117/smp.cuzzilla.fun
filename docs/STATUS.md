@@ -82,6 +82,11 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       speed caps; Season 0 animated picture back (2 frames); mutation (`image.animated: false`) → both fail.
       Full regression 188/189 (the 1 = the animation-observation window too short under load: widened, passes).
       Deployed 2026-12-05 (smp + museum restarted, nobody online; Season 0 restored its 2×1 animated picture).
+- [x] Newest tab wins (owner, 2026-12-05): opening Season 0 from the SMP's Server Links (or a refresh) said "already
+      connected to this proxy" (kick-existing-players is online-mode only). smp-return PreLoginEvent now replaces the
+      old session with a brand line ("season 0 opened in another tab · your smp spot is saved") and waits for the name
+      to free up. Unit (ReturnStateTest) + e2e `test_newest_tab_wins_smp_then_season0_then_back` (SMP → Season 0 →
+      SMP → refresh, no ping-pong); mutation (subscriber off) → fails, new tab stuck retrying. DECISIONS.md.
 - [x] Season 0 multi-map ImageFrame pictures fixed (owner, 2026-12-05: two 3×3 pictures at warp aufadun showed
       garbage): ImageFrame keeps ONE PNG PER MAP (often > 128²), the importer treated 0.png as the whole picture and
       blew the top-left tile up across every map. Now each map's own PNG → scaled to 128²; marker

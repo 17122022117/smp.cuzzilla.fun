@@ -32,4 +32,20 @@ class ReturnStateTest {
         assertTrue(ReturnState.deniedToPlayers("velocity.command.info"));
         assertFalse(ReturnState.deniedToPlayers("some.other.permission"));
     }
+
+    @Test void replacedMessageNamesWhereTheNewTabWent() {
+        assertEquals("season 0 opened in another tab", ReturnState.replacedLines(true, true)[0]);
+        assertTrue(ReturnState.replacedLines(true, true)[1].contains("smp spot is saved"));
+        assertEquals("the smp opened in another tab", ReturnState.replacedLines(false, true)[0]);
+        assertEquals("this one's done", ReturnState.replacedLines(true, false)[1], "museum to museum: nothing to save");
+    }
+
+    @Test void museumHostMatching() {
+        assertTrue(ReturnState.isMuseumHost("season0.museum", "season0.museum"));
+        assertTrue(ReturnState.isMuseumHost("Season0.Museum.", "season0.museum"));
+        assertTrue(ReturnState.isMuseumHost("season0.museum:25565", "season0.museum"));
+        assertFalse(ReturnState.isMuseumHost("play.smp.cuzzilla.fun", "season0.museum"));
+        assertFalse(ReturnState.isMuseumHost("season0.museum.evil", "season0.museum"));
+        assertFalse(ReturnState.isMuseumHost(null, "season0.museum"));
+    }
 }
