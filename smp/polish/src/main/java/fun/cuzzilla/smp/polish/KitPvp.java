@@ -602,6 +602,32 @@ final class KitPvp implements Listener {
         return null;
     }
 
+    /**
+     * No shooting out of the safe zone (owner, 2026-12-05): arrows from spawn already did no damage (onHit), but a
+     * wind charge's burst pushes people without a damage event, so ledge kills from safety were possible. Bows and
+     * crossbows keep their arrow/charge; thrown items (wind charges, tridents, snowballs, pearls) aren't used up.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onShoot(org.bukkit.event.entity.EntityShootBowEvent e) {
+        if (active() && e.getEntity() instanceof Player p && !exempt(p) && inZone(p.getLocation())) {
+            e.setCancelled(true);
+            e.setConsumeItem(false);
+            p.updateInventory();
+            nag(p, "kitpvp-safe");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onThrow(com.destroystokyo.paper.event.player.PlayerLaunchProjectileEvent e) {
+        Player p = e.getPlayer();
+        if (active() && !exempt(p) && inZone(p.getLocation())) {
+            e.setShouldConsume(false);
+            e.setCancelled(true);
+            p.updateInventory();
+            nag(p, "kitpvp-safe");
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onHit(EntityDamageByEntityEvent e) {
         if (!active()) return;

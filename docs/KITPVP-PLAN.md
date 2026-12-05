@@ -44,6 +44,10 @@ Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
       level.dat spawn -942.5 4 -98.5 was under it), radius 9 (`kitpvp-spot.yml` in the data dir; survives restarts and
       `kitpvp-install --force`). The spot is the exact centre of the arena box.
 
+- [x] No shooting out of the safe zone (owner, 2026-12-05): bows/crossbows and thrown projectiles (wind charges,
+      tridents, snowballs, pearls) are refused in spawn, nothing used up. Arrows from spawn already did no damage, but a
+      wind charge's burst pushes without a hit: ledge kills from safety. e2e 13/13.
+
 ## Open
 - nothing; ideas below.
 

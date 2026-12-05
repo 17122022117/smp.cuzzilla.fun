@@ -244,6 +244,52 @@ def test_smp_commands_are_gone_and_spawn_resets_the_kit(arena, fighters):
     assert me(arena, RIVAL)["safe"]
 
 
+def count(arena, name, item):
+    return sum(v["amount"] for v in arena.inv(name)["slots"].values() if v["type"] == item)
+
+
+def projectiles(arena, kind):
+    return arena.run(f"execute if entity @e[type={kind}]", expect=r"Test (passed|failed)").group(1) == "passed"
+
+
+def test_no_shooting_out_of_the_safe_zone(arena, fighters):
+    """Owner (2026-12-05): a bow fired from spawn, or a wind charge (its burst pushes without a hit), from safety."""
+    x, y, z = spawn(arena)
+    # the rival (no kit after /spawn): archer; full draw + release, real input
+    give_kit(arena, fighters[RIVAL], 1)
+    put(arena, RIVAL, (x, y, z), face=(x + 10, y + 2, z))
+    r = fighters[RIVAL]
+    r.grab()
+    r.page.keyboard.press("1")
+    arena.run("kill @e[type=arrow]")
+    since = arena.mark
+    r.page.mouse.down(button="right")
+    r.page.wait_for_timeout(1300)
+    r.page.mouse.up(button="right")
+    time.sleep(0.8)
+    assert not projectiles(arena, "arrow"), "an arrow left the safe zone"
+    assert any(m["key"] == "kitpvp-safe" and m["to"] == RIVAL for m in arena.logs("SMPMSG", since))
+    # the fighter (no kit since the fall): mace, throw a wind charge
+    give_kit(arena, fighters[FIGHTER], 4)
+    put(arena, FIGHTER, (x, y, z), face=(x + 10, y + 1, z))
+    f = fighters[FIGHTER]
+    held = count(arena, FIGHTER, "wind_charge")
+    assert held == 8
+    slot = next(int(k) for k, v in arena.inv(FIGHTER)["slots"].items() if v["type"] == "wind_charge")
+    f.grab()
+    f.page.keyboard.press(str(slot + 1))
+    f.page.wait_for_timeout(200)
+    f.use()
+    time.sleep(0.8)
+    assert not projectiles(arena, "wind_charge"), "a wind charge left the safe zone"
+    assert count(arena, FIGHTER, "wind_charge") == held, "the blocked throw used one up"
+    # outside it works
+    put(arena, FIGHTER, outside(arena), face=(outside(arena, 3)[0], y + 1, outside(arena, 3)[2]))
+    f.use()
+    wait_for(lambda: count(arena, FIGHTER, "wind_charge") == held - 1, "a wind charge thrown outside", 5)
+    arena.run("kill @e[type=wind_charge]")                # still flying: not a mob for the next test
+
+
 def test_no_mobs_from_the_old_map(arena, fighters):
     m = arena.run("execute if entity @e[type=!player,type=!item_frame,type=!armor_stand,type=!painting]",
                   expect=r"Test (passed|failed)")
