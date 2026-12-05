@@ -1,13 +1,20 @@
 # Status
 
 ## NEXT SESSION: start here
-**Where we are (2026-12-05, end of session 5):** everything below is built, tested and LIVE on the homelab; the
+**Where we are (2026-12-05, end of session 6):** everything below is built, tested and LIVE on the homelab; the
 pre-season creative test phase is still on. Nothing is half-done or uncommitted. The launch runs itself (cron), and
 the watchdog DMs the owner if anything breaks.
 
+**Session 6 (owner testing round, all live):** Season 0 multi-map ImageFrame pictures fixed; newest tab wins (SMP ↔
+Season 0 / refresh no longer "already connected"); season difficulty hard; no unverified-chat toast; no V-Sync
+button; clouds no longer freeze on WebGL. Details in the batch 3 section below.
+
 **Open (owner):** (1) live launch rehearsal (temporary start time; closes the test plot for a few hours and wipes
 test-phase data, as launch would); (2) voice test with a friend; (3) the bot role's "Mention @everyone" permission
-in the bot channel (launch ping). **Idea list, not started:** version freshness check ~1 week before launch
+in the bot channel (launch ping); (4) clouds on a real GPU: turn them on and look up. Headless SwiftShader draws the
+cloud pass but shows nothing (the sun is untextured there too). If clouds don't appear for the owner either, hide the
+Clouds + Cloud Distance options on WebGL (VideoSettingsScreen patch + keep them off in SmpLock.enforceOptions);
+(5) see a live SMP → Season 0 tab swap once (velocity log line "replaced by a new tab"). **Idea list, not started:** version freshness check ~1 week before launch
 (Paper / webcraft / Velocity).
 
 **Shipped this session (2026-12-05):** batch 2 E-H (client options, secret seeds, /image, anti-lag/anti-nuisance, season
