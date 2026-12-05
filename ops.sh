@@ -418,8 +418,23 @@ PY
   docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
   local errors; errors="$(grep -ciE "\] ERROR|Exception" "$work/restore.log" || true)"
   grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image)" "$work/restore.log" | cut -c1-140 | head -6
+  local gw; gw="$(ls -t "${BACKUPS%/}-gateway"/gateway-*.db 2>/dev/null | head -1)"
+  if [[ -n "$gw" ]]; then
+    python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('  ok  gateway backup', sys.argv[1].rsplit('/',1)[1], c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from players').fetchone()[0], 'player(s)')" "$gw" \
+      || die "gateway backup damaged: $gw"
+  else
+    echo "  !!  no gateway backup yet (name bindings + skins): ./ops.sh gateway-backup-dir, rebuild the gateway"
+  fi
   echo "restore drill: $(basename "$file") boots ($lvl), plugin data intact, $errors error/exception line(s) in the log"
   echo "(scratch copy left in $work for a look; delete it when done)"
+}
+
+# The gateway backs itself up (smpgate/backup.py) into $SMP_BACKUP_DIR-gateway, as its container user (uid 10001).
+cmd_gateway_backup_dir() {
+  local d="${BACKUPS%/}-gateway"
+  mkdir -p "$d"
+  docker run --rm -v "$d:/d" eclipse-temurin:25-jre chown 10001:10001 /d   # docker can, no sudo needed
+  echo "gateway backups: $d (owned by the gateway's uid 10001)"
 }
 
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
@@ -497,6 +512,7 @@ case "${1:-}" in
   map-render) shift; cmd_map_render "$@" ;;
   map-sync) shift; cmd_map_sync "$@" ;;
   restore-test) shift; cmd_restore_test "$@" ;;
+  gateway-backup-dir) shift; cmd_gateway_backup_dir "$@" ;;
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;

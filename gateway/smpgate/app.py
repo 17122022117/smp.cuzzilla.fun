@@ -11,6 +11,7 @@ import aiohttp
 from aiohttp import web
 
 from . import sessions
+from .backup import backup_loop
 from .bridge import handle_connect
 from .voice import Relay, handle_positions, handle_voice
 from .config import Config
@@ -256,9 +257,11 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
         else:
             app["discord"] = discord
         app["revoker"] = asyncio.create_task(revocation_loop(app))
+        app["backup"] = asyncio.create_task(backup_loop(app))
 
     async def cleanup(app: web.Application) -> None:
         app["revoker"].cancel()
+        app["backup"].cancel()
         for conns in list(app["conns"].values()):
             for c in list(conns):
                 await c.kill("gateway shutting down")

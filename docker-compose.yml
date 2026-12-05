@@ -17,10 +17,12 @@ services:
       VELOCITY_HOST: velocity
       VELOCITY_PORT: "25565"
       DB_PATH: /data/gateway.db
+      BACKUP_DIR: /backups               # self-backup of the name bindings + skins (smpgate/backup.py), every 6 h
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8765}:8080"
     volumes:
       - gateway-data:/data
+      - ${SMP_BACKUP_DIR:-./backups}-gateway:/backups   # own dir: the world backups' 5-day prune must not eat it
     depends_on:
       - velocity
 

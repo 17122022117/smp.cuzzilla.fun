@@ -175,3 +175,28 @@ def test_db_login_locks_name(tmp_path):
         db.rename("2", "no spaces")
     db.set_banned("2", True)
     assert db.get("2").banned
+
+
+# ---------------------------------------------------------------- self-backup (found by the restore drill)
+def test_gateway_backup_is_consistent_rotates_and_mirrors_skins(tmp_path):
+    from smpgate.backup import backup_once
+    from smpgate.db import DB
+    import sqlite3
+    db_path = tmp_path / "data" / "gateway.db"
+    db_path.parent.mkdir()
+    db = DB(str(db_path))
+    db.login("111", "steve")
+    skins = db_path.parent / "skins"
+    skins.mkdir()
+    (skins / "111.png").write_bytes(b"png")
+    out = tmp_path / "backups"
+    paths = [backup_once(db.conn, str(db_path), str(out), keep=3, now=1_700_000_000 + i) for i in range(5)]
+    kept = sorted(p.name for p in out.glob("gateway-*.db"))
+    assert kept == sorted(p.name for p in paths[-3:]), kept               # newest 3
+    restored = sqlite3.connect(paths[-1])
+    assert restored.execute("SELECT mc_name FROM players WHERE discord_id='111'").fetchone() == ("steve",)
+    assert (out / "gateway-skins" / "111.png").read_bytes() == b"png"
+    (skins / "111.png").unlink()                                          # a skin reset reaches the mirror
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=1_800_000_000)
+    assert not (out / "gateway-skins" / "111.png").exists()
+    assert not list(out.glob("*.tmp"))
