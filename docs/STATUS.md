@@ -21,9 +21,10 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
 - [~] M. Season 0 museum, SEPARATE server: built, tested (`qol/test_season0.py` 7/7, mutation-checked; regression
       180/181, the 1 = perf max-batch spike with two servers on one CPU, passes alone 2/2) and DEPLOYED 2026-12-05
       (client pushed, smp restarted, `./ops.sh season0-install`: 76 landmarks, 56 ImageFrame tiles restored, Velocity
-      restarted, nginx synced by Claude via smp-nginx-sync). Waiting on: gateway rebuild (owner:
-      `docker compose up -d --build gateway`) for /connect/season0; then a live visit test; museum restart after the
-      map render to apply the squaremap display names.
+      restarted, nginx synced by Claude via smp-nginx-sync, gateway rebuilt by Claude (new allow rule):
+      /connect/season0 answers like /connect (403 bad origin, 401 no login). Web map rendered (overworld 737 regions,
+      nether 32, end 4). Left: owner's live visit at /season0/; museum restart (squaremap names apply) + nether
+      re-render (`squaremap fullrender minecraft:the_nether`, iterate-up wasn't applied in the first render).
       Found: squaremap 1.4.4 on 26.x names worlds by dimension key (minecraft:overworld): the SMP's own squaremap
       config sections (world, testworld...) are ignored on the live server (the test plot IS mapped; display names
       are the defaults). Fix with the review session.
