@@ -276,6 +276,12 @@ season0:
   imageframe: true       # restore last year's ImageFrame pictures onto their old map ids
   imageframe-skip: []    # picture indices (meta/imageframe/data/<n>) to leave out
 
+# Proximity voice (VoicePositions.java): positions for the gateway's relay (SMP_VOICE_URL; no URL = off).
+voice:
+  enabled: true
+  position-ticks: 4      # 5 updates a second
+  server: smp            # prefix for world names (the Season 0 server sends "museum")
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:

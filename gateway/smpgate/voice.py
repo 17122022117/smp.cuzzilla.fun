@@ -1,0 +1,244 @@
+"""Proximity voice relay (docs/QOL3-PLAN.md package V).
+
+The owner's ISP is strict about voice traffic, so there's no UDP/WebRTC: each logged-in member opens one WebSocket on
+the existing TLS site (/voice) and sends Opus (or µ-law) frames; the gateway forwards each frame ONLY to players near the
+speaker in the same world. Positions come from smp-polish (POST /internal/voice/positions, 5 Hz, shared secret), so the
+range is enforced here: a modified client can't listen in from across the map, and nobody learns anyone's IP.
+
+Wire format (binary frames; text frames are JSON control messages):
+  client → gateway  audio:  0x01 codec(1) seq(2, big endian) payload(≤ MAX_PAYLOAD)
+  gateway → client  audio:  0x01 name_len(1) name(utf-8) codec(1) seq(2) payload
+  client → gateway  {"t": "state", "s": "talking"|"idle"|"muted"|"deafened"|"nomic"|"off"}
+  gateway → client  {"t": "hello", "you": name, "range": R}, {"t": "state", "name": ..., "s": ...}
+"""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import logging
+import math
+import time
+from dataclasses import dataclass, field
+
+from aiohttp import WSMsgType, web
+
+log = logging.getLogger("smpgate.voice")
+
+RANGE = 48.0            # blocks: heard within this ...
+HYSTERESIS = 4.0        # ... and kept until RANGE + this (no flapping at the edge)
+STALE = 3.0             # seconds without a position update = not in the world (left, limbo, loading)
+MAX_PAYLOAD = 1200      # bytes per audio frame (Opus 20 ms ~60-120 B; µ-law 20 ms at 16 kHz = 320 B)
+MAX_FRAMES_PER_SEC = 75  # 50 expected (20 ms frames) + slack
+MAX_LISTENERS = 12
+STATES = {"talking", "idle", "muted", "deafened", "nomic", "off"}
+CODECS = {1, 2}         # 1 = Opus 48 kHz mono, 2 = µ-law 16 kHz mono
+
+
+@dataclass
+class Pos:
+    world: str
+    x: float
+    y: float
+    z: float
+    mode: str
+    at: float
+
+
+class RangeIndex:
+    """Who hears whom. Pure (no I/O): fed positions, asked for listeners. Pairs inside the range stay "near" until
+    they're more than RANGE + HYSTERESIS apart. Spectators hear everyone near them but only other spectators hear them
+    (a spectator can't whisper to someone who can't see them)."""
+
+    def __init__(self, rng: float = RANGE, hysteresis: float = HYSTERESIS, stale: float = STALE):
+        self.rng, self.hyst, self.stale = rng, hysteresis, stale
+        self.pos: dict[str, Pos] = {}
+        self.near: set[frozenset] = set()
+
+    def update(self, players: list[dict], now: float) -> None:
+        for p in players:
+            try:
+                name = str(p["name"])
+                self.pos[name] = Pos(str(p["world"]), float(p["x"]), float(p["y"]), float(p["z"]),
+                                     str(p.get("mode", "SURVIVAL")).upper(), now)
+            except (KeyError, TypeError, ValueError):
+                continue
+
+    def fresh(self, name: str, now: float) -> Pos | None:
+        p = self.pos.get(name)
+        return p if p is not None and now - p.at <= self.stale else None
+
+    def _close(self, a: str, b: str, now: float) -> bool:
+        pa, pb = self.fresh(a, now), self.fresh(b, now)
+        if pa is None or pb is None or pa.world != pb.world:
+            self.near.discard(frozenset((a, b)))
+            return False
+        d = math.dist((pa.x, pa.y, pa.z), (pb.x, pb.y, pb.z))
+        key = frozenset((a, b))
+        limit = self.rng + (self.hyst if key in self.near else 0.0)
+        if d <= limit:
+            self.near.add(key)
+            return True
+        self.near.discard(key)
+        return False
+
+    def listeners(self, speaker: str, candidates, now: float) -> list[str]:
+        """Who should get the speaker's audio right now, nearest first, capped."""
+        ps = self.fresh(speaker, now)
+        if ps is None:
+            return []
+        out = []
+        for c in candidates:
+            if c == speaker or not self._close(speaker, c, now):
+                continue
+            pc = self.pos[c]
+            if ps.mode == "SPECTATOR" and pc.mode != "SPECTATOR":
+                continue
+            out.append((math.dist((ps.x, ps.y, ps.z), (pc.x, pc.y, pc.z)), c))
+        out.sort()
+        return [c for _, c in out[:MAX_LISTENERS]]
+
+
+@dataclass
+class Peer:
+    name: str
+    ws: web.WebSocketResponse
+    state: str = "off"
+    window: list = field(default_factory=list)   # timestamps of recent frames (rate limit)
+
+    def allow(self, now: float) -> bool:
+        self.window = [t for t in self.window if now - t < 1.0]
+        if len(self.window) >= MAX_FRAMES_PER_SEC:
+            return False
+        self.window.append(now)
+        return True
+
+
+class Relay:
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.index = RangeIndex()
+        self.peers: dict[str, Peer] = {}
+
+    async def add(self, peer: Peer) -> None:
+        old = self.peers.get(peer.name)
+        self.peers[peer.name] = peer
+        if old is not None and not old.ws.closed:
+            await old.ws.close(code=4000, message=b"voice opened elsewhere")
+
+    def remove(self, peer: Peer) -> None:
+        if self.peers.get(peer.name) is peer:
+            del self.peers[peer.name]
+
+    def audio_out(self, speaker: str, data: bytes) -> tuple[list[str], bytes] | None:
+        """Validate a client audio frame; return (listeners, frame to send) or None to drop it."""
+        if len(data) < 4 or data[0] != 0x01 or data[1] not in CODECS or len(data) - 4 > MAX_PAYLOAD:
+            return None
+        peer = self.peers.get(speaker)
+        now = self.clock()
+        if peer is None or peer.state in ("muted", "off", "nomic") or not peer.allow(now):
+            return None
+        targets = [n for n in self.index.listeners(speaker, self.peers.keys(), now)
+                   if self.peers[n].state != "deafened"]
+        name = speaker.encode("utf-8")[:255]
+        return targets, b"\x01" + bytes([len(name)]) + name + data[1:]
+
+    async def send_audio(self, speaker: str, data: bytes) -> int:
+        out = self.audio_out(speaker, data)
+        if out is None:
+            return 0
+        targets, frame = out
+        for n in targets:
+            p = self.peers.get(n)
+            if p is not None and not p.ws.closed:
+                try:
+                    await p.ws.send_bytes(frame)
+                except ConnectionError:
+                    pass
+        return len(targets)
+
+    async def set_state(self, speaker: str, state: str) -> None:
+        peer = self.peers.get(speaker)
+        if peer is None or state not in STATES or state == peer.state:
+            return
+        peer.state = state
+        msg = json.dumps({"t": "state", "name": speaker, "s": state})
+        now = self.clock()
+        # everyone who hears them + spectators who see them, each once
+        for n in dict.fromkeys(self.index.listeners(speaker, self.peers.keys(), now) + self._hearers_of(speaker, now)):
+            p = self.peers.get(n)
+            if p is not None and not p.ws.closed:
+                try:
+                    await p.ws.send_str(msg)
+                except ConnectionError:
+                    pass
+
+    async def set_state_gone(self, peer: Peer) -> None:
+        """A closed voice socket shows as "off" to everyone who was near."""
+        msg = json.dumps({"t": "state", "name": peer.name, "s": "off"})
+        for n in self.index.listeners(peer.name, self.peers.keys(), self.clock()):
+            p = self.peers.get(n)
+            if p is not None and not p.ws.closed:
+                try:
+                    await p.ws.send_str(msg)
+                except ConnectionError:
+                    pass
+
+    def _hearers_of(self, speaker: str, now: float) -> list[str]:
+        """Spectators near a non-spectator see their state too (they hear them)."""
+        return [n for n in self.peers if n != speaker and speaker in self.index.listeners(n, [speaker], now)]
+
+
+# ---------------------------------------------------------------- aiohttp handlers
+
+async def handle_voice(request: web.Request) -> web.StreamResponse:
+    from .app import current_player  # avoid an import cycle
+    app = request.app
+    cfg = app["cfg"]
+    if request.headers.get("Origin") != cfg.origin:
+        return web.Response(status=403, text="bad origin")
+    player = current_player(request)
+    if player is None:
+        return web.Response(status=401, text="not logged in")
+    if player.banned:
+        return web.Response(status=403, text="banned")
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=4096)
+    await ws.prepare(request)
+    relay: Relay = app["voice"]
+    peer = Peer(player.mc_name, ws)
+    await relay.add(peer)
+    await ws.send_str(json.dumps({"t": "hello", "you": player.mc_name, "range": RANGE}))
+    try:
+        async for msg in ws:
+            if msg.type == WSMsgType.BINARY:
+                await relay.send_audio(peer.name, msg.data)
+            elif msg.type == WSMsgType.TEXT:
+                try:
+                    d = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and d.get("t") == "state":
+                    await relay.set_state(peer.name, str(d.get("s", "")))
+    finally:
+        relay.remove(peer)
+        await relay.set_state_gone(peer)
+    return ws
+
+
+async def handle_positions(request: web.Request) -> web.Response:
+    """smp-polish → gateway, over the docker network only (nginx always adds X-Real-IP: those requests are refused)."""
+    cfg = request.app["cfg"]
+    if request.headers.get("X-Real-IP") is not None:
+        return web.Response(status=404)
+    secret = cfg.voice_secret
+    if not secret or not hmac.compare_digest(request.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
+        return web.Response(status=403)
+    try:
+        d = await request.json()
+        players = d["players"]
+        if not isinstance(players, list) or len(players) > 200:
+            return web.Response(status=400)
+    except (ValueError, KeyError, TypeError):
+        return web.Response(status=400)
+    request.app["voice"].index.update(players, request.app["voice"].clock())
+    return web.Response(status=204)

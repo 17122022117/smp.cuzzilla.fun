@@ -30,7 +30,12 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       are the defaults). Fix with the review session.
 - [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later"), for /image AND Season 0 (last year's animated
       maps show only frame one until then)
-- [ ] V. Proximity voice chat over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
+- [~] V. Proximity voice chat. Server side done: gateway `voice.py` (RangeIndex: same world, 48 blocks + 4 hysteresis,
+      stale after 3 s, spectators heard only by spectators; Relay: frame/codec/size checks, 75 frames/s cap, 12
+      listeners, muted/deafened/off honoured, one socket per player), `/voice` + `/internal/voice/positions`
+      (secret, refused through nginx), `tests/test_voice.py` 5 tests incl. real WebSockets; smp-polish
+      `VoicePositions` (5 Hz, smp + museum). Next: the browser client (capture/Opus/playback, icons, Voice screen).
+- [ ] (V, client) over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
       gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
       Options → Voice... (push-to-talk / activation / always on)
 

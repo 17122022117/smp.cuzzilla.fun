@@ -31,6 +31,7 @@ class Config:
     proxy_protocol: bool = True
     forward_host: str = ""      # address put in the rewritten handshake; defaults to public hostname
     museum_host: str = "season0.museum"   # handshake address for /connect/season0: Velocity forced host -> museum
+    voice_secret: str = ""     # smp-polish -> /internal/voice/positions (BOT_EVENT_SECRET); empty = voice positions off
     db_path: str = "/data/gateway.db"
     bind_host: str = "0.0.0.0"
     bind_port: int = 8080
@@ -87,6 +88,7 @@ class Config:
             proxy_protocol=env("PROXY_PROTOCOL", "true").lower() in ("1", "true", "yes"),
             forward_host=env("FORWARD_HOST", ""),
             museum_host=env("MUSEUM_HOST", "season0.museum"),
+            voice_secret=env("BOT_EVENT_SECRET", ""),
             db_path=env("DB_PATH", "/data/gateway.db"),
             bind_host=env("BIND_HOST", "0.0.0.0"),
             bind_port=int(env("BIND_PORT", "8080")),

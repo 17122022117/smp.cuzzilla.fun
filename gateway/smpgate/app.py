@@ -12,6 +12,7 @@ from aiohttp import web
 
 from . import sessions
 from .bridge import handle_connect
+from .voice import Relay, handle_positions, handle_voice
 from .config import Config
 from .db import DB, Player
 from .discord import Discord, DiscordError
@@ -245,6 +246,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["cfg"] = cfg
     app["db"] = db or DB(cfg.db_path)
     app["conns"] = {}
+    app["voice"] = Relay()
     app["brand_dir"] = _brand_dir()
 
     async def startup(app: web.Application) -> None:
@@ -272,6 +274,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
+    app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
+    app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/brand/{name:.+}", brand_asset)
     from . import skins

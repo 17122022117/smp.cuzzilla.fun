@@ -1,0 +1,150 @@
+"""Proximity voice relay (smpgate/voice.py): range rules (pure) and the real WebSocket path."""
+import asyncio
+import json
+
+import aiohttp
+from aiohttp.test_utils import TestClient, TestServer
+
+from smpgate.app import create_app
+from smpgate.voice import MAX_FRAMES_PER_SEC, MAX_PAYLOAD, RANGE, RangeIndex, Relay
+from test_e2e import ORIGIN, FakeDiscord, make_cfg, session_header
+
+VSECRET = "v" * 40
+
+
+def pos(name, x, z=0.0, world="world", mode="SURVIVAL", y=64.0):
+    return {"name": name, "world": world, "x": x, "y": y, "z": z, "mode": mode}
+
+
+# ---------------------------------------------------------------- range rules (pure)
+def test_range_world_hysteresis_and_staleness():
+    r = RangeIndex()
+    r.update([pos("a", 0), pos("b", 40), pos("c", 100), pos("d", 10, world="world_nether")], now=0)
+    assert r.listeners("a", ["a", "b", "c", "d"], 0) == ["b"]          # c too far, d other world, never yourself
+    r.update([pos("b", RANGE + 2)], now=1)                               # just outside, but was near: kept
+    assert r.listeners("a", ["b"], 1) == ["b"]
+    r.update([pos("b", RANGE + 5)], now=2)                               # past the hysteresis: dropped
+    assert r.listeners("a", ["b"], 2) == []
+    r.update([pos("b", RANGE + 2)], now=3)                               # coming back needs the real range
+    assert r.listeners("a", ["b"], 3) == []
+    assert r.listeners("a", ["b"], 10) == []                             # a's position is stale: nobody
+
+
+def test_spectators_hear_but_only_spectators_hear_them():
+    r = RangeIndex()
+    r.update([pos("spec", 0, mode="spectator"), pos("p", 5), pos("spec2", 3, mode="SPECTATOR")], now=0)
+    assert r.listeners("p", ["spec", "spec2"], 0) == ["spec2", "spec"]  # nearest first
+    assert r.listeners("spec", ["p", "spec2"], 0) == ["spec2"]
+
+
+def test_bad_position_rows_are_ignored():
+    r = RangeIndex()
+    r.update([{"name": "x"}, {"name": "y", "world": "w", "x": "nope", "y": 0, "z": 0}, pos("ok", 1)], now=0)
+    assert set(r.pos) == {"ok"}
+
+
+class FakeWS:
+    closed = False
+
+    def __init__(self):
+        self.bytes, self.text = [], []
+
+    async def send_bytes(self, b):
+        self.bytes.append(b)
+
+    async def send_str(self, s):
+        self.text.append(s)
+
+    async def close(self, **_):
+        self.closed = True
+
+
+def frame(payload=b"\x11" * 60, codec=1, seq=7):
+    return b"\x01" + bytes([codec]) + seq.to_bytes(2, "big") + payload
+
+
+def test_relay_validates_states_limits_and_caps():
+    from smpgate.voice import Peer
+    t = [0.0]
+    relay = Relay(clock=lambda: t[0])
+
+    async def go():
+        a, b, c = (Peer(n, FakeWS()) for n in "abc")
+        for p in (a, b, c):
+            await relay.add(p)
+        relay.index.update([pos("a", 0), pos("b", 5), pos("c", 200)], 0)
+        await relay.set_state("a", "talking")
+        assert await relay.send_audio("a", frame()) == 1               # only b
+        assert b.ws.bytes[-1] == b"\x01\x01a" + frame()[1:]             # speaker's name added, codec/seq kept
+        assert [json.loads(m) for m in b.ws.text] == [{"t": "state", "name": "a", "s": "talking"}]   # once
+        assert not c.ws.text, "far players don't even see the state"
+        for bad in (b"", b"\x02\x01\x00\x00x", frame(codec=9), frame(payload=b"x" * (MAX_PAYLOAD + 1))):
+            assert await relay.send_audio("a", bad) == 0
+        await relay.set_state("b", "deafened")
+        assert await relay.send_audio("a", frame()) == 0                # a deafened listener gets nothing
+        await relay.set_state("b", "idle")
+        await relay.set_state("a", "muted")
+        assert await relay.send_audio("a", frame()) == 0                # muted speakers send nothing
+        await relay.set_state("a", "talking")
+        await relay.set_state("a", "bogus")
+        assert relay.peers["a"].state == "talking"
+        t[0] = 0.5
+        sent = sum([await relay.send_audio("a", frame()) for _ in range(MAX_FRAMES_PER_SEC + 20)])
+        assert sent <= MAX_FRAMES_PER_SEC                               # flood capped
+        a2 = Peer("a", FakeWS())
+        await relay.add(a2)                                             # a second tab replaces the first
+        assert a.ws.closed and relay.peers["a"] is a2
+        relay.remove(a)                                                 # the old socket's cleanup can't remove the new one
+        assert relay.peers["a"] is a2
+    asyncio.run(go())
+
+
+# ---------------------------------------------------------------- the real WebSocket path
+def test_voice_end_to_end_only_near_players_and_only_with_the_secret(tmp_path):
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret = VSECRET
+        discord = FakeDiscord()
+        discord.members |= {"111", "222", "333"}
+        app = create_app(cfg, discord=discord)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            db = app["db"]
+            for uid, name in (("111", "alice"), ("222", "bob"), ("333", "carol")):
+                db.login(uid, name)
+            # positions: only with the secret, never through nginx (X-Real-IP present)
+            body = {"players": [pos("alice", 0), pos("bob", 10), pos("carol", 300)]}
+            assert (await client.post("/internal/voice/positions", json=body)).status == 403
+            assert (await client.post("/internal/voice/positions", json=body,
+                                      headers={"X-SMP-Secret": VSECRET, "X-Real-IP": "1.2.3.4"})).status == 404
+            assert (await client.post("/internal/voice/positions", json={"players": "x"},
+                                      headers={"X-SMP-Secret": VSECRET})).status == 400
+            assert (await client.post("/internal/voice/positions", json=body,
+                                      headers={"X-SMP-Secret": VSECRET})).status == 204
+            try:
+                await client.ws_connect("/voice", headers={"Origin": ORIGIN})
+                raise AssertionError("no login must fail")
+            except aiohttp.WSServerHandshakeError as e:
+                assert e.status == 401
+            wa = await client.ws_connect("/voice", headers=session_header("111"))
+            wb = await client.ws_connect("/voice", headers=session_header("222"))
+            wc = await client.ws_connect("/voice", headers=session_header("333"))
+            for w, me in ((wa, "alice"), (wb, "bob"), (wc, "carol")):
+                hello = json.loads((await w.receive(timeout=5)).data)
+                assert hello == {"t": "hello", "you": me, "range": RANGE}      # identity from the session
+            await wa.send_str(json.dumps({"t": "state", "s": "talking"}))
+            assert json.loads((await wb.receive(timeout=5)).data)["s"] == "talking"
+            await wa.send_bytes(frame(b"hi" * 30))
+            got = await wb.receive(timeout=5)
+            assert got.type == aiohttp.WSMsgType.BINARY and got.data == b"\x01\x05alice" + frame(b"hi" * 30)[1:]
+            try:
+                await wc.receive(timeout=0.5)
+                raise AssertionError("carol is 300 blocks away and must hear nothing")
+            except asyncio.TimeoutError:
+                pass
+            for w in (wa, wb, wc):
+                await w.close()
+        finally:
+            await client.close()
+    asyncio.run(go())

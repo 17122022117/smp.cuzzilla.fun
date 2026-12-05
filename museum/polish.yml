@@ -6,3 +6,5 @@ qol:
   worlds: []
 hints:
   enabled: false
+voice:
+  server: museum

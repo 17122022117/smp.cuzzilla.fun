@@ -1,0 +1,83 @@
+package fun.cuzzilla.smp.polish;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.Player;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * Proximity voice (docs/QOL3-PLAN.md V): every few ticks, tell the gateway's voice relay where everyone is (name, world,
+ * x/y/z, gamemode) so it forwards voice only to players near each other. Internal docker network only
+ * (SMP_VOICE_URL, shared secret SMP_BOT_SECRET). Never blocks the main thread: one request in flight, a slow gateway
+ * just means skipped updates. Dead players aren't sent (no voice from the death screen).
+ */
+final class VoicePositions {
+    private final SmpPolish plugin;
+    private final URI endpoint;
+    private final String secret;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
+    private final AtomicBoolean busy = new AtomicBoolean();
+    private final AtomicLong lastWarn = new AtomicLong();
+    volatile long sent;   // test hook
+
+    VoicePositions(SmpPolish plugin) {
+        this.plugin = plugin;
+        String url = System.getenv().getOrDefault("SMP_VOICE_URL", "").trim();
+        String sec = System.getenv().getOrDefault("SMP_BOT_SECRET", "").trim();
+        this.endpoint = url.isEmpty() || sec.isEmpty() ? null : URI.create(url);
+        this.secret = sec;
+        plugin.getLogger().info(endpoint == null ? "voice positions: off (SMP_VOICE_URL / SMP_BOT_SECRET not set)"
+                : "voice positions: on -> " + endpoint);
+        if (endpoint == null) return;
+        long every = Math.max(1, plugin.settings().merged().getLong("voice.position-ticks"));
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, every, every);
+        plugin.testHooks().state("voice-positions", a -> java.util.Map.of("sent", sent));
+    }
+
+    static String payload(Iterable<? extends Player> players, String server) {
+        JsonArray arr = new JsonArray();
+        for (Player p : players) {
+            if (p.isDead()) continue;
+            Location l = p.getLocation();
+            JsonObject o = new JsonObject();
+            o.addProperty("name", p.getName());
+            o.addProperty("world", server + ":" + l.getWorld().getName());
+            o.addProperty("x", Math.round(l.getX() * 10) / 10.0);
+            o.addProperty("y", Math.round(l.getY() * 10) / 10.0);
+            o.addProperty("z", Math.round(l.getZ() * 10) / 10.0);
+            o.addProperty("mode", p.getGameMode().name());
+            arr.add(o);
+        }
+        JsonObject root = new JsonObject();
+        root.add("players", arr);
+        return root.toString();
+    }
+
+    private void tick() {
+        if (!plugin.settings().on("voice.enabled") || !busy.compareAndSet(false, true)) return;
+        String body = payload(Bukkit.getOnlinePlayers(), plugin.settings().merged().getString("voice.server", "smp"));
+        HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(2))
+                .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
+            busy.set(false);
+            if (err == null && res.statusCode() == 204) {
+                sent++;
+                return;
+            }
+            long now = System.currentTimeMillis(), last = lastWarn.get();
+            if (now - last > 60_000 && lastWarn.compareAndSet(last, now))
+                plugin.getLogger().warning("voice positions: gateway " + (err != null ? "unreachable (" + err.getClass().getSimpleName() + ")"
+                        : "answered HTTP " + res.statusCode()) + " (repeats muted for 1 min)");
+        });
+    }
+}
