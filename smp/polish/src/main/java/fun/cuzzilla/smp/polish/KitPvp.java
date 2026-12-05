@@ -411,7 +411,7 @@ final class KitPvp implements Listener {
             p.kick(Component.text("the kitpvp arena isn't set up yet", Brand.IRON));
             return;
         }
-        reset(p, true);
+        reset(p, true);                                          // always spawn: never left outside the border
         p.showTitle(Title.title(Component.text("KITPVP", Brand.GLOW), Component.text("pick a kit · walk out · fight", Brand.IRON),
                 Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(2), Duration.ofMillis(800))));
         plugin.messenger().send(p, "kitpvp-welcome", Messenger.Channel.CHAT, Placeholder.unparsed("credit", java.util.Objects.toString(cfg().getString("credit"), "")));
@@ -436,6 +436,15 @@ final class KitPvp implements Listener {
         // position, not block: the zone's edge runs through the middle of blocks
         if (!active() || !e.hasChangedPosition() || exempt(e.getPlayer())) return;
         Player p = e.getPlayer();
+        double ceiling = cfg().getDouble("ceiling-y");
+        if (ceiling > 0 && e.getTo().getY() > ceiling && e.getTo().getY() > e.getFrom().getY()) {
+            Location back = e.getFrom().clone();
+            back.setY(Math.min(back.getY(), ceiling));
+            e.setTo(back);                                       // keep looking around, just not any higher
+            p.setVelocity(p.getVelocity().setY(Math.min(0, p.getVelocity().getY())));
+            nag(p, "kitpvp-ceiling");
+            return;
+        }
         boolean was = inZone(e.getFrom()), now = inZone(e.getTo());
         if (was && !now && !kitOf.containsKey(p.getUniqueId())) {
             e.setCancelled(true);

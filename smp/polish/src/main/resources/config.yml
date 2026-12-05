@@ -296,7 +296,9 @@ kitpvp:
   server: false
   spawn: ""                # "x y z [yaw]"; empty = the map's own world spawn
   safe-radius: 10          # blocks around the spawn: no fighting, a kit is needed to walk out, no walking back in
-  border-margin: 4         # world border = the arena box + this much on every side
+  border-margin: 0         # world border = the arena box + this much on every side (0: right on the outer wall; with
+                           # any margin, wind charges get people over the wall into the strip behind it)
+  ceiling-y: 40            # nobody goes higher (feet), so wind charges can't park people above the arena; 0 = off
   time: 6000               # frozen at noon
   combat-tag-seconds: 15   # hit by a player this recently: logging out = a death, a fall = their kill, no /spawn
   spawn-seconds: 3         # /spawn: stand still this long
@@ -487,6 +489,7 @@ messages:
   kitpvp-kit-locked: "<iron>you're the <kit> until you die · /spawn resets it</iron>"
   kitpvp-kit: "<glow><kit></glow> <iron>· walk out of spawn when you're ready</iron>"
   kitpvp-safe: "<iron>safe zone · no fighting in spawn</iron>"
+  kitpvp-ceiling: "<iron>that's as high as the arena goes</iron>"
   kitpvp-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
   kitpvp-killed-by: "<blood>killed by <killer></blood> <iron>· pick a kit and go again</iron>"
   kitpvp-died: "<blood>dead</blood> <iron>· pick a kit and go again</iron>"

@@ -127,7 +127,7 @@ def test_the_page_lands_on_the_arena_not_the_smp(qol, arena, fighters):
     assert int(m.group(1)) == 2
     s = state(arena)
     assert s["installed"] and not s["autosave"], "frozen map"
-    assert 170 < s["border"] < 200, "world border around the 173-block arena"
+    assert s["border"] == 173, "world border right on the 173-block arena's outer wall (no strip behind it)"
     assert set(s["kits"]) >= {"warrior", "archer", "tank", "axe", "mace", "spear"}
     p = arena.player(FIGHTER)
     assert p["gamemode"] == "ADVENTURE" and p["world"] == WORLD
@@ -288,6 +288,24 @@ def test_no_shooting_out_of_the_safe_zone(arena, fighters):
     f.use()
     wait_for(lambda: count(arena, FIGHTER, "wind_charge") == held - 1, "a wind charge thrown outside", 5)
     arena.run("kill @e[type=wind_charge]")                # still flying: not a mob for the next test
+
+
+def test_nobody_gets_over_the_wall_or_above_the_ceiling(arena, fighters):
+    """Owner (2026-12-05): wind charges got him over the 37-block outer wall into a strip behind it."""
+    assert state(arena)["border"] == 173
+    # behind the west wall (x -1026) is outside the border now: vanilla pushes nobody there, so check the math
+    x1, z1, x2, z2 = (int(v) for v in "-1026 -176 -854 -4".split())
+    assert (x1 + x2 + 1) / 2 - 173 / 2 == x1 and (x1 + x2 + 1) / 2 + 173 / 2 == x2 + 1
+    # the ceiling: levitation (like a chain of wind charges) stops at ceiling-y
+    ox, oy, oz = outside(arena)
+    put(arena, FIGHTER, (ox, 36, oz))
+    since = arena.mark
+    arena.run(f"effect give {FIGHTER} minecraft:levitation 4 30 true")
+    time.sleep(3.5)
+    arena.run(f"effect clear {FIGHTER}")
+    assert arena.player(FIGHTER)["y"] <= 40.5, "went above the ceiling"
+    assert any(m["key"] == "kitpvp-ceiling" for m in arena.logs("SMPMSG", since))
+    put(arena, FIGHTER, spawn(arena))
 
 
 def test_no_mobs_from_the_old_map(arena, fighters):
