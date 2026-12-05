@@ -67,7 +67,10 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
         await ws.close(code=1000, message=b"raw")
         return ws
 
-    rewriter = mcproto.LoginRewriter(player.mc_name, cfg.forward_host, cfg.velocity_port)
+    # /connect/season0 (the site's /season0/ page): last year's world on its own server. The handshake address is the
+    # only routing signal Velocity sees (forced host); everything else (login, identity) is identical to the SMP.
+    host = cfg.museum_host if request.path.rstrip("/").endswith("/season0") else cfg.forward_host
+    rewriter = mcproto.LoginRewriter(player.mc_name, host, cfg.velocity_port)
     try:
         out = rewriter.feed(first.data)
     except mcproto.ProtocolError as e:

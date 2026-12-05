@@ -276,7 +276,46 @@ cmd_season0_upgrade() {
   echo stop | docker attach --no-stdin=false "$name" >/dev/null 2>&1 || docker exec "$name" sh -c 'kill -TERM 1'
   docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
   grep -E "Done \(|ERROR" "$work/upgrade.log" | tail -5
+  python3 tools/season0_void.py "$work/season0" || die "could not set the void generators"
   echo "prepared: $work/season0 ($(du -sh "$work/season0" | cut -f1))"
+}
+
+# Season 0: set up the museum server's data dir from the prepared copy (season0-upgrade): the world, the landmark
+# meta for smp-polish, the old spawn; then start it and render its web map once. --force replaces the world copy.
+cmd_season0_install() {
+  local prep="$DATA/season0-upgrade/season0" meta="$DATA/season0-import/meta" dst="$DATA/museum"
+  [[ -f "$prep/level.dat" ]] || die "run ./ops.sh season0-upgrade first"
+  mkdir -p "$dst"
+  if [[ -d "$dst/season0" && "${1:-}" != --force ]]; then
+    echo "world copy exists ($dst/season0), kept (--force replaces it)"
+  else
+    docker compose stop museum >/dev/null 2>&1 || true
+    rm -rf "$dst/season0"; cp -a "$prep" "$dst/season0"
+    find "$dst/season0" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
+    python3 tools/season0_void.py "$dst/season0" >/dev/null
+    echo "world copied: $(du -sh "$dst/season0" | cut -f1)"
+  fi
+  local m="$dst/plugins/SmpPolish/season0"; mkdir -p "$m"
+  rm -rf "$m/warps"; [[ -d "$meta/warps" ]] && cp -a "$meta/warps" "$m/warps"
+  local f; for f in usercache.json logs.txt; do [[ -f "$meta/$f" ]] && cp "$meta/$f" "$m/$f"; done
+  rm -rf "$m/imageframe"; [[ -d "$meta/imageframe/data" ]] && { mkdir -p "$m/imageframe"; cp -a "$meta/imageframe/data" "$m/imageframe/data"; }
+  python3 - "$prep/level.dat" "$m/spawn.txt" <<'PY'
+import gzip, struct, sys
+d = gzip.open(sys.argv[1]).read()
+i = d.find(b"\x0b\x00\x03pos")             # 26.x level.dat: spawn: {pos: [I; x, y, z]}
+x, y, z = struct.unpack(">iii", d[i + 10:i + 22])
+open(sys.argv[2], "w").write(f"{x} {y} {z}\n")
+print(f"old spawn: {x} {y} {z}")
+PY
+  echo "landmarks: $(ls "$m/warps" 2>/dev/null | wc -l) warps"
+  docker compose up -d museum
+  echo "waiting for the museum server..."
+  local t=0
+  until docker compose logs --since 10m museum 2>/dev/null | grep -q "Done ("; do (( t++ > 120 )) && die "museum didn't start (./ops.sh logs museum)"; sleep 5; done
+  docker compose exec -T museum rcon-cli "squaremap fullrender season0" "squaremap fullrender season0_nether" \
+    "squaremap fullrender season0_the_end" || true
+  echo "season0 museum up. Web map renders in the background (./ops.sh logs museum). Velocity needs a restart once to"
+  echo "learn the new server: docker compose up -d velocity"
 }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
@@ -320,12 +359,18 @@ cmd_console() { docker compose exec smp rcon-cli; }
 # Season end: zip the season world (all dimensions) for the friends, served behind the Discord login at
 # /download/<name> (nginx/mc.conf). Saves are paused while zipping so the copy is consistent.
 cmd_archive() {
-  local dest="${1:-/var/www/mc/download}" name="smp.cuzzilla.fun-season-1.zip"
+  local what="season1"; [[ "${1:-}" == season0 ]] && { what=season0; shift; }
+  local dest="${1:-/var/www/mc/download}" name="smp.cuzzilla.fun-$what.zip"
   mkdir -p "$dest" || die "can't write $dest"
-  rcon "save-all flush" "save-off"
-  trap 'rcon "save-on" >/dev/null' EXIT
-  python3 tools/archive_world.py "$DATA/smp" "$dest/$name.tmp" world || die "archive failed"
-  rcon "save-on"; trap - EXIT
+  if [[ "$what" == season0 ]]; then
+    # last year's world as a standalone world (the prepared copy never changes: no save pause needed)
+    python3 tools/archive_world.py "$DATA/season0-upgrade" "$dest/$name.tmp" season0 || die "archive failed"
+  else
+    rcon "save-all flush" "save-off"
+    trap 'rcon "save-on" >/dev/null' EXIT
+    python3 tools/archive_world.py "$DATA/smp" "$dest/$name.tmp" world || die "archive failed"
+    rcon "save-on"; trap - EXIT
+  fi
   mv "$dest/$name.tmp" "$dest/$name"; chmod a+r "$dest/$name"
   echo "archive: $dest/$name ($(du -h "$dest/$name" | cut -f1)); link: https://play.smp.cuzzilla.fun:8443/download/$name"
 }
@@ -353,9 +398,10 @@ usage() {
   cat <<'EOF'
 ./ops.sh init                     create secrets/ and .env (first time)
 ./ops.sh phase test|season|museum switch between the creative test world, the season world and the read-only museum
-./ops.sh archive [dest]           zip the season world for download (default /var/www/mc/download)
+./ops.sh archive [season0] [dest] zip the season world (or last year's) for download (default /var/www/mc/download)
 ./ops.sh owner                    set your Discord user ID for lag/anti-nuisance DMs, rebuild the bot
-./ops.sh season0-upgrade          upgrade the imported old world offline (Season 0 museum)
+./ops.sh season0-upgrade          prepare the imported old world on a copy (Season 0 museum)
+./ops.sh season0-install [--force] set up + start the Season 0 museum server, render its map
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -376,6 +422,7 @@ case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe|seeds|archive|owner) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
+  season0-install) shift; cmd_season0_install "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

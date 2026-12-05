@@ -95,6 +95,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (graves != null) graves.shutdown();
         if (vault != null) vault.shutdown();
         if (images != null) images.shutdown();
+        if (season0 != null) season0.shutdown();
         if (store != null) store.save();
     }
 
@@ -198,9 +199,4 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Museum museum() { return museum; }
     Season0 season0() { return season0; }
 
-    /** The Season 0 museum server's bukkit.yml points its worlds here ("generator: SmpPolish"): void, never new terrain. */
-    @Override
-    public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String worldName, String id) {
-        return new Season0.Void();
-    }
 }

@@ -34,7 +34,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     @web.middleware
     async def headers(request, handler):
         resp = await handler(request)
-        if csp and request.path.startswith("/game/") and not isinstance(resp, web.WebSocketResponse):
+        if csp and request.path.startswith(("/game/", "/season0/")) and not isinstance(resp, web.WebSocketResponse):
             resp.headers["Content-Security-Policy"] = csp
         return resp
 
@@ -60,7 +60,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
         hdrs = {k: v for k, v in request.headers.items() if k.lower() in ("cookie", "origin")}
         hdrs["X-Real-IP"] = request.remote or "127.0.0.1"
         async with aiohttp.ClientSession() as s:
-            async with s.ws_connect(gateway.replace("http", "ws", 1) + "/connect", headers=hdrs) as ws_up:
+            async with s.ws_connect(gateway.replace("http", "ws", 1) + request.path, headers=hdrs) as ws_up:
                 async def up():
                     async for m in ws_server:
                         if m.type == aiohttp.WSMsgType.BINARY:
@@ -106,7 +106,10 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/", root)
     app.router.add_get("/game/", game_index)
     app.router.add_get("/connect", connect)
+    app.router.add_get("/connect/season0", connect)          # like nginx: the Season 0 page's client
     app.router.add_static("/game/", site, show_index=False)
+    app.router.add_get("/season0/", game_index)              # like nginx: same files as /game/
+    app.router.add_static("/season0/", site, show_index=False)
     return app
 
 

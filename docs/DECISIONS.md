@@ -282,3 +282,11 @@
 - Season 0 is SEPARATE (owner, 2026-12-05): its own small Paper server ("museum"), reached from the site, never a
   command in the SMP (a museum command where people play would be a way out of fights). Everyone a spectator there,
   `/go <place>` between landmarks, nothing saved. Plus the old world on the web map.
+- Season 0 routing: the site page /season0/ (same client files) connects to /connect/season0; the gateway's only
+  change is the handshake host ("season0.museum"), which Velocity maps to the museum server (forced host). Same
+  login, same forced names. No cookies (they'd leak into SMP tabs).
+- Season 0 never writes: auto-save off + chunk unloads not saved + every chunk dropped unsaved on shutdown (Paper
+  saves all worlds on stop otherwise). Missing chunks are void via the world's own generator settings (an empty flat
+  generator, tools/season0_void.py), not a plugin generator.
+- Old ImageFrame pictures are restored onto their original map ids (owner can skip any by index).
+- Animated GIF maps for /image: wanted, after voice chat.

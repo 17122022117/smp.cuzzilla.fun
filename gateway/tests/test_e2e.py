@@ -229,3 +229,29 @@ def test_velocity_down(tmp_path):
         msg = await ws.receive(timeout=15)
         assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
     run(tmp_path, fn)
+
+
+def test_season0_route_sends_the_museum_host_same_identity(tmp_path):
+    """/connect/season0 (the site's /season0/ page) differs from /connect ONLY in the handshake address (Velocity's
+    forced host for the museum server); the login name is still forced, auth + origin still required."""
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        try:
+            await client.ws_connect("/connect/season0", headers={"Origin": ORIGIN})
+            raise AssertionError("no login must fail")
+        except aiohttp.WSServerHandshakeError as e:
+            assert e.status == 401
+        ws = await client.ws_connect("/connect/season0", headers=session_header("111"))
+        await ws.send_bytes(hs() + ls("Notch") + b"after-login")
+        msg = await ws.receive(timeout=5)
+        assert msg.type == aiohttp.WSMsgType.BINARY
+        for _ in range(50):
+            if vel.received.endswith(b"after-login"):
+                break
+            await asyncio.sleep(0.05)
+        got = bytes(vel.received)
+        hdr_len = 16 + int.from_bytes(got[14:16], "big")
+        assert got[hdr_len:] == (mcproto.frame(mcproto.build_handshake(775, "season0.museum", vport, 2))
+                                 + mcproto.frame(mcproto.build_login_start("steve")) + b"after-login")
+        await ws.close()
+    run(tmp_path, fn)

@@ -36,7 +36,7 @@ general-topics:
       /vault keeps 9 slots safe forever, even when you die
       /trade name swaps items safely, both have to confirm
       /image link hangs a picture on a wall (maps + item frames)
-      map: pause menu, Server Links
+      map + season 0 (last year's world, to walk around in): pause menu, Server Links
 ignore-plugins:
   - Chunky
   - LuckPerms

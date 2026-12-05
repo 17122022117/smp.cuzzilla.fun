@@ -105,29 +105,37 @@ Done so far:
 - Learned: on a normal server Paper 26 keeps extra worlds as dimensions of the main level (it MOVED ./season0 into
   <level>/dimensions/minecraft/season0) → another reason for a separate server where season0 IS the main level.
 
-To do:
-- [ ] compose service `museum`: itzg/minecraft-server (same Paper version), `$SMP_DATA_DIR/museum` with level
-      `season0` copied from season0-upgrade (cp -a; the prepared copy stays pristine), ~1.5 GB, online-mode off +
-      Velocity modern forwarding (same secret), view-distance 8, no RCON exposure, smp-polish with a private config
-      (`season0.server: true`, `qol.worlds: []`, hints off, no SMP_BOT_URL), bukkit.yml void generator for season0,
-      season0_nether, season0_the_end, meta copied into plugins/SmpPolish/season0 (+ spawn.txt from level.dat),
-      `./ops.sh season0-install` does all that. Optional: stop when idle (later).
-- [ ] Velocity: server `museum`, forced host e.g. `season0.internal` → ["museum"] (no fallback to the smp; smp-return
-      must not pull museum visitors into the smp: check its limbo logic).
-- [ ] Gateway: `GET /season0` (logged-in) sets a short-lived destination cookie and redirects to /game/; the
-      /connect bridge rewrites the Handshake server address to the forced host when the cookie says season0
-      (Play clears it). Login/landing page: "Season 0" button next to Play (brand). Tests in gateway/tests.
-- [ ] squaremap on the museum server (one-time full render, never re-rendered), published on 127.0.0.1 only,
-      nginx `/season0/map/` behind auth_request; landmarks as markers; link from the site + the SMP's map page.
-- [ ] Old maps on walls: the museum server's own map storage = the old world's data/minecraft/maps (128 maps; check
-      they render as-is since season0 is the main level there); ImageFrame pictures → convert into ImageMaps pixel files
-      if they're blank.
-- [ ] `./ops.sh archive season0` (standalone zip of the prepared copy, excluding paper-world.yml).
-- [ ] Discovery: SMP welcome line + /help Features + site button mention Season 0 (on the site, not a command).
-- [ ] Tests: a second e2e stack variant (museum server alone behind the same gateway/Velocity, fixture = gitignored
-      slice of the real world in client/test/stack/fixtures/season0, fetched from the homelab): join via /season0 →
-      spectator at the old spawn, mode change refused, /go + labels, void beyond old chunks, nothing saved after a
-      restart, Play goes back to the SMP; mutation (`season0.server: false`).
+Done (session 2):
+- [x] compose service `museum` (itzg Paper, LEVEL season0, spectator forced, peaceful, 1.5 GB, squaremap on
+      127.0.0.1:8125) + `museum/` (paper-global forwarding, polish.yml museum mode, squaremap config). `./ops.sh
+      season0-install [--force]` copies the prepared world + meta (warps, usercache, logs, spawn.txt, ImageFrame data),
+      starts it, renders the map once.
+- [x] Void: Paper only takes a plugin generator for the default world at load STARTUP (smp-polish is POSTWORLD), so
+      instead `tools/season0_void.py` rewrites every dimension's world_gen_settings.dat to an empty flat generator
+      (no layers, the_void, no structures): missing chunks are air at the engine level.
+- [x] Nothing written back: auto-save off is NOT enough (unloads and the shutdown save still write): chunk unloads
+      are marked no-save and Season0.shutdown() unloads every chunk unsaved before Paper's final save (tested).
+- [x] Routing: client page `/season0/` (same files; smp-guard picks `/connect/season0`), gateway `/connect/season0`
+      → handshake host `season0.museum`, Velocity forced host → museum. nginx `/season0/`, `/connect/season0`,
+      `/season0-map/` (all behind auth_request). SMP server links: map, season 0, repo; welcome + /help mention it.
+- [x] SMP commands hidden + refused on the museum; `/go` only there.
+- [x] Last year's ImageFrame pictures (15, some animated → first frame) restored onto their old map ids with the
+      /image renderer (`season0.imageframe`, `imageframe-skip` to leave pictures out).
+- [x] Tests: gateway route test; `qol/test_season0.py` 7/7 with a second Paper in the e2e stack (real browser on
+      /season0/: lands on the museum not the SMP, spectator at the old spawn, mode change refused, /go + labels +
+      nether, SMP commands gone, void beyond old chunks, ImageFrame picture back, nothing saved across a restart);
+      mutation (museum mode off) → 6/7 fail.
+
+Still to do:
+- [ ] Deploy: client push, homelab pull + build-polish, `./ops.sh season0-install`, `docker compose up -d velocity`,
+      owner re-runs deploy/homelab-root.sh (nginx /season0/ + /connect/season0 + /season0-map/).
+- [ ] `./ops.sh archive season0` download link announced (optional).
+
+## Later (owner, 2026-12-05): animated GIF image maps
+After voice chat: `/image` accepts animated GIFs (like the old server's ImageFrame): decode every frame (ImageIO GIF
+reader, frame delays, disposal), per-frame dithered tiles, a renderer that switches frames on a shared clock (only
+sends changed maps; frame/size caps so it can't lag: e.g. ≤ 4×4 maps, ≤ 64 frames, ≥ 50 ms per frame), persisted
+like static pictures. The Season 0 import then keeps the old animations instead of frame one.
 
 ## Order
 M first (import + prepare done), then V.

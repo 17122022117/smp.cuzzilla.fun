@@ -1,0 +1,63 @@
+# Season 0 web map (squaremap on the museum server). Served at https://play.smp.cuzzilla.fun:8443/season0-map/ behind
+# the Discord login (nginx/mc.conf). Last year's world never changes: rendered once (./ops.sh season0-install),
+# no background rendering. Players never shown. Derived from smp/plugins/squaremap/config.yml.
+config-version: 3
+settings:
+    language-file: lang-en.yml
+    debug-mode: false
+    update-checker: false            # no outbound calls from the server
+    web-address: https://play.smp.cuzzilla.fun:8443/season0-map/
+    web-directory:
+        path: web
+        auto-update: true
+    image-quality:
+        compress-images:
+            enabled: false
+            value: 0.0
+    internal-webserver:
+        enabled: true
+        bind: 0.0.0.0                # inside the container; docker publishes it on 127.0.0.1 only (MUSEUM_MAP_PORT)
+        port: 8080
+        flush-json-immediately: false
+    ui:
+        coordinates:
+            enabled: true
+        link:
+            enabled: true
+        sidebar:
+            pinned: unpinned
+    commands:
+        main-command-label: squaremap
+        main-command-aliases: []     # no /map alias: /map would show up for nobody anyway, keep the tree clean
+    render-progress-logging:
+        enabled: true
+        interval-seconds: 10
+world-settings:
+    default:
+        map:
+            enabled: true
+            display-name: '{world}'
+            iterate-up: false
+            biomes:
+                enabled: true
+                blend-biomes: 3
+            render:
+                background:
+                    enabled: false                 # nothing changes: one full render, no background work
+                    interval-seconds: 15
+                    max-chunks-per-interval: 512
+        player-tracker:
+            enabled: false
+    season0:
+        map:
+            display-name: overworld
+            order: 0
+    season0_nether:
+        map:
+            display-name: nether
+            order: 1
+            iterate-up: true
+    season0_the_end:
+        map:
+            display-name: the end
+            order: 2

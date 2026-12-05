@@ -160,7 +160,7 @@ def test_tab_placeholders_resolve(stack):
             time.sleep(0.25)
 
 
-def test_server_links_are_the_map_then_the_repo(player, stack):
+def test_server_links_are_the_map_season0_then_the_repo(player, stack):
     """Pause → Server Links… → the first link (the map) → vanilla confirm → new tab (window.open stubbed: no network).
     The two links (map, then GitHub repo) are the client's only links (docs/BRANDING.md)."""
     paper = stack.procs["paper"]

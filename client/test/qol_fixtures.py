@@ -28,6 +28,14 @@ SMP = stack_mod.SMP
 CONFIG = SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml"
 WORLD = "qolworld"
 PLAYERS = [("111111111111111111", "smptester"), ("222222222222222222", "smpalt"), ("333333333333333333", "smpthird")]
+# Season 0 museum server (docs/QOL3-PLAN.md M): runs only when the gitignored fixture exists (a slice of the real old
+# world around its spawn, from the homelab's prepared copy). Its own visitor, so nobody is on two servers at once.
+SEASON0_FIXTURE = stack_mod.STACK / "fixtures" / "season0"
+MUSEUM_PLAYER = ("444444444444444444", "smpmuseum")
+SEASON0_OWNER = ("aaaaaaaa-0000-3000-8000-000000000001", "oldfriend")
+# name, old world, x, y, z: inside the fixture's regions (overworld r.-1..0 / r.-1..0, nether r.0.0)
+SEASON0_WARPS = [("spawnhall", "world", 160.5, 70, -170.5), ("farm", "world", 300.5, 80, -300.5),
+                 ("farm_2", "world", 310.5, 80, -300.5), ("netherhub", "world_nether", 20.5, 70, 20.5)]
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60
 # Brand palette (docs/BRANDING.md, smp-polish Brand.java) + the Discord blurple used by the bridge line.
@@ -69,7 +77,8 @@ class QolStack(stack_mod.Stack):
         (paper / "server.properties").write_text(props)
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
-        self.members.write_text("\n".join(uid for uid, _ in PLAYERS) + "\n")
+        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER]) + "\n")
+        self.write_museum()
         stack_mod.JARS.update(QOL_JARS)
         stack_mod.fetch_jars()
         plugins = paper / "plugins"
@@ -101,7 +110,69 @@ class QolStack(stack_mod.Stack):
             node[leaf] = yaml.safe_load(val)
         self.private.write_text(yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True))
 
+    def write_museum(self):
+        """The Season 0 museum server, laid out like ./ops.sh season0-install does in production."""
+        self.ports.setdefault("museum", stack_mod.free_port())
+        v = stack_mod.STACK / "velocity" / "velocity.toml"
+        v.write_text(v.read_text().replace('museum = "museum:25565"', f'museum = "127.0.0.1:{self.ports["museum"]}"'))
+        m = stack_mod.STACK / "museum"
+        shutil.rmtree(m, ignore_errors=True)
+        if not SEASON0_FIXTURE.is_dir():
+            return
+        (m / "config").mkdir(parents=True)
+        (m / "eula.txt").write_text("eula=true\n")
+        (m / "server.properties").write_text("\n".join([
+            f"server-port={self.ports['museum']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
+            "level-name=season0", "gamemode=spectator", "force-gamemode=true", "difficulty=peaceful",
+            "generate-structures=false", "spawn-monsters=false", "view-distance=4", "simulation-distance=4",
+            "spawn-protection=0", "motd=season 0 test", "max-players=5", "white-list=false",
+            "enforce-whitelist=false"]) + "\n")
+        glob = (SMP / "museum" / "config" / "config" / "paper-global.yml").read_text()
+        (m / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
+        shutil.copytree(SEASON0_FIXTURE, m / "season0")
+        import subprocess, sys
+        subprocess.run([sys.executable, str(SMP / "tools" / "season0_void.py"), str(m / "season0")], check=True,
+                       capture_output=True)                 # like ./ops.sh season0-upgrade: missing chunks = void
+        plugins = m / "plugins"
+        plugins.mkdir()
+        shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        meta = plugins / "SmpPolish" / "season0"
+        (meta / "warps").mkdir(parents=True)
+        for name, world, x, y, z in SEASON0_WARPS:
+            (meta / "warps" / f"{name}.yml").write_text(
+                f"world-name: {world}\nx: {x}\ny: {y}\nz: {z}\nyaw: 90.0\npitch: 10.0\nname: {name}\n"
+                f"lastowner: {SEASON0_OWNER[0]}\n")
+        (meta / "usercache.json").write_text(json.dumps([{"uuid": SEASON0_OWNER[0], "name": SEASON0_OWNER[1]}]))
+        (meta / "spawn.txt").write_text("160 68 -176\n")
+        (meta / "logs.txt").write_text("2026-02-21-1.log.gz\n2026-03-07-2.log.gz\nlatest.log\n")
+        # one of last year's ImageFrame pictures (1×1 on map id 9): a solid red 256² source image
+        import struct, zlib
+        raw = b"".join(b"\x00" + b"\xff\x00\x00\xff" * 256 for _ in range(256))
+        def chunk(t, d):
+            return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+        pic = meta / "imageframe" / "data" / "0"
+        pic.mkdir(parents=True)
+        (pic / "0.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 6, 0, 0, 0))
+                                    + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+        (pic / "data.json").write_text(json.dumps({"type": "imageframe:url_static", "index": 0, "name": "red",
+                                                   "width": 1, "height": 1, "mapdata": [{"mapid": 9, "image": "0.png", "markers": {}}]}))
+        self.museum_private = stack_mod.STACK / "museum-polish.yml"
+        shutil.copy(SMP / "museum" / "polish.yml", self.museum_private)
+
+    def start_museum(self):
+        import os
+        if not SEASON0_FIXTURE.is_dir():
+            return
+        self.procs["museum"] = stack_mod.Proc(
+            "museum", [stack_mod.JAVA, "-Xms512M", "-Xmx1536M", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
+            stack_mod.STACK / "museum", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.museum_private), SMP_POLISH_TEST="1"),
+            stdin=True)
+        self.procs["museum"].wait_for("Done (", timeout=600)
+
     def start_paper(self):
+        museum = self.procs.get("museum")
+        if museum is None or museum.p.poll() is not None:   # an SMP restart (restart_server) leaves the museum running
+            self.start_museum()
         # same as Stack.start_paper, plus SMP_POLISH_TEST=1
         import os
         p = self.ports
@@ -117,8 +188,9 @@ class QolStack(stack_mod.Stack):
         super().start()
         from smpgate.db import DB
         db = DB(str(stack_mod.STACK / "gateway.db"))
-        for uid, name in PLAYERS[1:]:
+        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER]:
             db.login(uid, name)
+        self.museum = Console(self.procs["museum"]) if "museum" in self.procs else None
         con = Console(self.procs["paper"])
         # a quiet, predictable survival world: no natural mobs, no day/night or weather drift, normal difficulty
         for cmd in ("difficulty normal", "gamerule spawn_mobs false", "gamerule advance_time false",

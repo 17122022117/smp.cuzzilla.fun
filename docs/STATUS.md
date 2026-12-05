@@ -18,10 +18,10 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 
 **NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
 Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
-- [ ] M. Season 0 museum, SEPARATE server (owner: no /museum where people play): import ✓ (owner), prepare ✓
-      (`./ops.sh season0-upgrade`: Paper 26 migrates the layout; no --forceUpgrade exists), core Landmarks ✓,
-      Season0.java museum-server mode ✓ (not deployed). Next: compose service `museum` + install, Velocity forced host,
-      gateway /season0 route + site button, squaremap /season0/map/, tests (see QOL3-PLAN M "To do").
+- [ ] M. Season 0 museum, SEPARATE server: built + tested (museum compose service, /season0/ page → gateway
+      /connect/season0 → Velocity forced host, void dims, never saved, labels, /go, ImageFrame pictures, web map
+      config; `qol/test_season0.py` 7/7, mutation-checked). Next: deploy (owner: root script for nginx).
+- [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later")
 - [ ] V. Proximity voice chat over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
       gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
       Options → Voice... (push-to-talk / activation / always on)

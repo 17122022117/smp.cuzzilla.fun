@@ -40,6 +40,7 @@ services:
     depends_on:
       - smp
       - limbo
+      - museum
 
   smp:
     image: itzg/minecraft-server:latest
@@ -117,6 +118,51 @@ services:
       - ./smp/config:/config:ro         # synced into /data (config/paper-global.yml, spigot.yml)
       - ./smp/plugins:/plugins:ro       # custom/pinned plugin jars + TAB/ configs, synced into /data/plugins
       - ./smp/private:/private:ro       # gitignored: polish.yml (season start, inside-joke lines, flair blocklist)
+
+  # Season 0 museum: last year's world, spectators only, its own small server (museum/README.md). Players reach it
+  # from the site's /season0/ page; Velocity's forced host "season0.museum" routes them here. Never part of the SMP.
+  museum:
+    image: itzg/minecraft-server:latest
+    restart: unless-stopped
+    stop_grace_period: 1m
+    tty: true
+    stdin_open: true
+    ports:
+      - "127.0.0.1:${MUSEUM_MAP_PORT:-8125}:8080"   # Season 0 web map; only nginx (/season0-map/, Discord-gated)
+    environment:
+      EULA: "TRUE"
+      TYPE: PAPER
+      VERSION: ${SMP_VERSION:-26.3}
+      MEMORY: ${MUSEUM_MEMORY:-1536M}
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "FALSE"
+      MOTD: "smp.cuzzilla.fun season 0"
+      LEVEL: season0
+      MODE: spectator
+      FORCE_GAMEMODE: "true"
+      DIFFICULTY: peaceful
+      GENERATE_STRUCTURES: "false"
+      SPAWN_MONSTERS: "false"
+      MAX_PLAYERS: "20"
+      VIEW_DISTANCE: "8"
+      SIMULATION_DISTANCE: "4"
+      SPAWN_PROTECTION: "0"
+      ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
+      OPS: ${SMP_OPS:-}
+      MODRINTH_PROJECTS: |
+        squaremap:YqUtyFYN
+      RCON_PASSWORD: ${RCON_PASSWORD}
+      REPLACE_ENV_VARIABLES: "TRUE"
+      COPY_CONFIG_DEST: /data
+      CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+      SMP_POLISH_PRIVATE: /private/polish.yml
+    secrets: [forwarding]
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/museum:/data
+      - ./museum/config:/config:ro                       # config/paper-global.yml (Velocity forwarding)
+      - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./museum/plugins/squaremap:/plugins/squaremap:ro
+      - ./museum/polish.yml:/private/polish.yml:ro       # season0.server: true (museum mode)
 
   # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord
   # connection (the gateway uses the same token for REST only). Talks to the smp over RCON; reads bound names

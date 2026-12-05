@@ -24,12 +24,14 @@ import org.bukkit.entity.TextDisplay;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.WorldLoadEvent;
-import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.io.File;
@@ -52,23 +54,12 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * <p>
  * Active only when {@code season0.server: true} (the museum server's private config). Then every world on this server
  * is last year's: everyone (but ops) is a spectator, nothing is saved (auto-save off: chunk conversions and wandering
- * mobs never write back), missing chunks stay empty (bukkit.yml points the worlds at this plugin's void generator),
+ * mobs never write back), missing chunks stay empty (tools/season0_void.py set every dimension to an empty flat generator),
  * time and weather stand still, landmarks (the old Essentials warps) float as labels and {@code /go <place>} jumps
  * there. Meta in plugins/SmpPolish/season0/: warps/*.yml, usercache.json, logs.txt, spawn.txt.
  */
 final class Season0 implements Listener {
     static final String LABEL_TAG = "smp-season0-label";
-
-    /** A void generator: chunks that exist on disk load as they are; missing ones are empty air. */
-    static final class Void extends ChunkGenerator {
-        @Override public boolean shouldGenerateNoise() { return false; }
-        @Override public boolean shouldGenerateSurface() { return false; }
-        @Override public boolean shouldGenerateCaves() { return false; }
-        @Override public boolean shouldGenerateDecorations() { return false; }
-        @Override public boolean shouldGenerateMobs() { return false; }
-        @Override public boolean shouldGenerateStructures() { return false; }
-        @Override public boolean shouldGenerateBedrock() { return false; }
-    }
 
     private final SmpPolish plugin;
     private final NamespacedKey labelKey;
@@ -82,7 +73,10 @@ final class Season0 implements Listener {
         this.labelKey = new NamespacedKey(plugin, "label");
         if (!active()) return;
         loadMeta();
-        Bukkit.getScheduler().runTask(plugin, () -> Bukkit.getWorlds().forEach(this::setUp));
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            Bukkit.getWorlds().forEach(this::setUp);
+            importImageFrame();
+        });
         plugin.testHooks().state("season0", a -> {
             List<Map<String, Object>> ws = new ArrayList<>();
             for (World w : Bukkit.getWorlds()) ws.add(Map.of("name", w.getName(), "env", w.getEnvironment().name(),
@@ -157,6 +151,58 @@ final class Season0 implements Listener {
         return Integer.parseInt(ymd.substring(8, 10)) + " " + m[Integer.parseInt(ymd.substring(5, 7)) - 1];
     }
 
+    // ------------------------------------------------------------------ last year's ImageFrame pictures
+    /**
+     * The old server drew some maps with the ImageFrame plugin (pictures from links); without it those maps are blank.
+     * Its data (meta/imageframe/data/<n>/data.json + PNGs) names each picture's map ids and size: every tile is cut from
+     * the source image scaled to w×h maps (or taken as is when it's already a 128² frame; animations keep frame one)
+     * and stored under the SAME map id with our /image renderer. Once per map (skipped when pixels exist).
+     * season0.imageframe-skip: picture indices to leave out.
+     */
+    private void importImageFrame() {
+        File root = new File(metaDir(), "imageframe/data");
+        File[] dirs = root.listFiles(File::isDirectory);
+        if (dirs == null || !plugin.settings().on("season0.imageframe")) return;
+        java.util.Set<Integer> skip = new java.util.HashSet<>(cfg().getIntegerList("imageframe-skip"));
+        int done = 0;
+        for (File d : dirs) {
+            try {
+                var j = com.google.gson.JsonParser.parseString(Files.readString(new File(d, "data.json").toPath())).getAsJsonObject();
+                if (skip.contains(j.get("index").getAsInt())) continue;
+                int w = j.get("width").getAsInt(), h = j.get("height").getAsInt();
+                var maps = j.getAsJsonArray("mapdata");
+                java.awt.image.BufferedImage whole = null;
+                for (int k = 0; k < maps.size(); k++) {
+                    var m = maps.get(k).getAsJsonObject();
+                    int id = m.get("mapid").getAsInt();
+                    if (plugin.images().hasPixels(id)) continue;
+                    String file = m.has("image") ? m.get("image").getAsString() : m.getAsJsonArray("images").get(0).getAsString();
+                    java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new File(d, file));
+                    if (src == null) continue;
+                    java.awt.image.BufferedImage tile;
+                    if (src.getWidth() == 128 && src.getHeight() == 128) tile = src;
+                    else {
+                        if (whole == null) whole = scaled(src, w * 128, h * 128);
+                        tile = whole.getSubimage((k % w) * 128, (k / w) * 128, 128, 128);
+                    }
+                    plugin.images().importTile(id, tile);
+                    done++;
+                }
+            } catch (Exception e) {
+                plugin.getLogger().log(Level.WARNING, "season0: ImageFrame picture " + d.getName() + " skipped", e);
+            }
+        }
+        if (done > 0) plugin.getLogger().info("season0: restored " + done + " ImageFrame map tiles");
+    }
+
+    private static java.awt.image.BufferedImage scaled(java.awt.image.BufferedImage src, int w, int h) {
+        java.awt.image.BufferedImage out = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var g = out.createGraphics();
+        g.drawImage(src.getScaledInstance(w, h, java.awt.Image.SCALE_AREA_AVERAGING), 0, 0, null);
+        g.dispose();
+        return out;
+    }
+
     // ------------------------------------------------------------------ worlds
     @EventHandler
     void onWorldLoad(WorldLoadEvent e) {
@@ -195,6 +241,25 @@ final class Season0 implements Listener {
         World main = Bukkit.getWorlds().get(0);
         if (oldSpawn != null) return new Location(main, oldSpawn[0] + 0.5, oldSpawn[1] + 1, oldSpawn[2] + 0.5);
         return main.getSpawnLocation().add(0.5, 1, 0.5);
+    }
+
+    // ------------------------------------------------------------------ never written back
+    /** Auto-save off isn't enough: unloading chunks still saves them, so they're dropped instead. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onUnload(ChunkUnloadEvent e) {
+        if (active()) e.setSaveChunk(false);
+    }
+
+    /**
+     * Paper saves every world on shutdown even with auto-save off; plugins are disabled before that save, so every
+     * loaded chunk is unloaded here WITHOUT saving first, leaving nothing to write.
+     */
+    void shutdown() {
+        if (!active()) return;
+        int n = 0;
+        for (World w : Bukkit.getWorlds())
+            for (Chunk c : w.getLoadedChunks()) if (c.unload(false)) n++;
+        plugin.getLogger().info("season0: dropped " + n + " chunks unsaved on shutdown");
     }
 
     // ------------------------------------------------------------------ labels
@@ -254,6 +319,24 @@ final class Season0 implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onPortal(PlayerPortalEvent e) {
         if (active() && !exempt(e.getPlayer())) e.setCancelled(true);   // /go changes dimension instead
+    }
+
+    /** The SMP's player commands mean nothing here: only /go (and vanilla chat commands) are left. */
+    private static final java.util.Set<String> SMP_ONLY = java.util.Set.of("flair", "stats", "warp", "vault", "trade", "image");
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    void onCommandTree(PlayerCommandSendEvent e) {
+        if (active() && !exempt(e.getPlayer())) e.getCommands().removeIf(c -> SMP_ONLY.contains(c.toLowerCase(Locale.ROOT)));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    void onCommand(PlayerCommandPreprocessEvent e) {
+        if (!active() || exempt(e.getPlayer())) return;
+        String cmd = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
+        if (SMP_ONLY.contains(cmd)) {
+            e.setCancelled(true);
+            plugin.messenger().send(e.getPlayer(), "season0-not-here", Messenger.Channel.CHAT);
+        }
     }
 
     /** /go [place]: the old spawn, or any landmark (tab lists them). Only on the museum server. */

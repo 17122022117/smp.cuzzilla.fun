@@ -548,6 +548,21 @@ final class ImageMaps implements Listener {
             p.getWorld().dropItem(p.getLocation(), left, (Item i) -> i.setOwner(p.getUniqueId()));
     }
 
+    /**
+     * Season 0: store a ready 128×128 picture under an EXISTING map id (last year's ImageFrame pictures keep their old
+     * ids on the museum server). Dithered like /image; the renderer attaches now or when the map loads.
+     */
+    void importTile(int mapId, BufferedImage tile) {
+        int[] argb = tile.getRGB(0, 0, PX, PX, null, 0, PX);
+        store(mapId, Dither.toPalette(argb, PX, PX, palette()));
+        @SuppressWarnings("deprecation") MapView v = Bukkit.getMap(mapId);
+        if (v != null) attach(v);
+    }
+
+    boolean hasPixels(int mapId) {
+        return pixels.containsKey(mapId);
+    }
+
     // ------------------------------------------------------------------ pixels + renderer
     static final class Pixels extends MapRenderer {
         volatile byte[] px;

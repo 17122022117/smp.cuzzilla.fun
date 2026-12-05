@@ -25,9 +25,12 @@ enable-player-address-logging = true
 [servers]
 smp = "smp:25565"
 limbo = "limbo:25565"
+museum = "museum:25565"   # Season 0: last year's world, spectators only (docs/QOL3-PLAN.md M)
 try = ["smp", "limbo"]
 
 [forced-hosts]
+# The gateway puts this address in the handshake for /connect/season0 (the site's /season0/ page) only.
+"season0.museum" = ["museum"]
 
 [advanced]
 compression-threshold = 256

@@ -271,6 +271,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/logout", logout)
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/connect", handle_connect)
+    app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/brand/{name:.+}", brand_asset)
     from . import skins

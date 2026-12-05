@@ -1,0 +1,8 @@
+# smp-polish private config for the Season 0 museum server (public on purpose: nothing secret here).
+# Museum mode on; every SMP feature that keys on the season worlds is off because there are none here.
+season0:
+  server: true
+qol:
+  worlds: []
+hints:
+  enabled: false

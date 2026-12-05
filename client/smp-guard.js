@@ -13,7 +13,9 @@
 
 	// 2. The only server: our own origin's /connect. Frozen so nothing can repoint it.
 	try {
-		var server = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/connect";
+		// the /season0/ page is the same client pointed at last year's world (its own server; the gateway routes it)
+		var season0 = location.pathname.indexOf("/season0/") === 0;
+		var server = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + (season0 ? "/connect/season0" : "/connect");
 		Object.defineProperty(window, "__minecraftWebServer", { value: server, writable: false, configurable: false, enumerable: true });
 	} catch (e) {}
 
