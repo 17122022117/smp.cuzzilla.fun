@@ -25,6 +25,18 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
   the gateway DB (name bindings + skins) was in NO backup: the gateway now backs itself up every 6 h (SQLite online
   backup, keep 20, skins mirrored) into $SMP_BACKUP_DIR-gateway; the drill checks it (integrity ok). DEPLOY.md § 7.
 
+**Done 2026-12-05 (owner picked 1-4):**
+- Health watchdog: user cron every 5 min (`./ops.sh watchdog-show` / -schedule / -unschedule): services, site pages,
+  smp RCON, TLS days, world + gateway backups, disk; owner DM straight via Discord's API (works with the bot down);
+  alerts after 2 failed checks, one "recovered", reminders every 6 h. Tests 4; live: 16/16 ok, test DM delivered.
+- Security pass: animated-GIF memory bomb fixed (every frame's header checked before decoding, 512² canvas, 500
+  frames, only kept frames copied; e2e with a crafted 5000×5000-frame GIF), voice state spam capped (10/s), voice needs
+  Discord membership. Other surfaces reviewed (DECISIONS).
+- Stats page `/stats` (members only): this season + season 0 leaderboards (playtime, deaths, mobs, players, distance,
+  diamonds, fish, trades), firsts, your rows highlighted; smp-polish StatsExport → gateway /internal/stats; Season 0
+  names from last year's usercache. Pause-menu link + welcome/help. Live: Season 0 shows 14 players.
+- Discord slash commands /online /season /stats [player] /map (only the asker sees replies); registered in the guild.
+
 **Load test 2026-12-05 (homelab, real path):** 5 headless browser bots via the real login (time-boxed bot accounts,
 `./ops.sh loadtest-start/stop`), 10 min on the creative test plot: walking, jumping, building, chat, 2 talking nonstop
 on voice (~30k Opus frames each), teleports to fresh chunks every 3 min. Tick time median 2.5 ms (5 s averages,
