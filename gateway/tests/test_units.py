@@ -200,3 +200,34 @@ def test_gateway_backup_is_consistent_rotates_and_mirrors_skins(tmp_path):
     backup_once(db.conn, str(db_path), str(out), keep=3, now=1_800_000_000)
     assert not (out / "gateway-skins" / "111.png").exists()
     assert not list(out.glob("*.tmp"))
+
+
+def test_loadtest_bots_are_members_only_inside_their_window_and_never_asked_of_discord():
+    import asyncio
+    import time
+    from types import SimpleNamespace
+    from smpgate.discord import Discord, DiscordError
+
+    cfg = SimpleNamespace(loadtest_until=0.0, member_cache_seconds=60, member_grace_seconds=600, required_role_id=None)
+    d = Discord.__new__(Discord)
+    d.cfg, d._cache = cfg, {}
+    asked = []
+
+    async def fetch(uid):
+        asked.append(uid)
+        raise DiscordError("offline")
+    d._fetch_member = fetch
+
+    async def go():
+        assert await d.is_member("loadtest-1") is False                 # no window: outsider
+        cfg.loadtest_until = time.time() + 600
+        assert await d.is_member("loadtest-1") is True
+        cfg.loadtest_until = time.time() - 1
+        assert await d.is_member("loadtest-1", force=True) is False     # expired
+        try:
+            await d.is_member("111")                                    # real IDs still go to Discord
+            raise AssertionError("expected the Discord lookup")
+        except DiscordError:
+            pass
+    asyncio.run(go())
+    assert asked == ["111"], "bot accounts must never be looked up on Discord"

@@ -368,6 +368,21 @@ cmd_launch_unschedule() {
   echo "launch schedule removed"
 }
 
+# Load test (client/test/loadtest.py): bot accounts count as members only inside a time window.
+cmd_loadtest_start() {
+  local n="${1:?how many bots}" min="${2:?minutes}"
+  setenv LOADTEST_UNTIL "$(( $(date +%s) + (min + 15) * 60 ))"      # + 15 min to join and wind down
+  docker compose up -d gateway >/dev/null 2>&1
+  sleep 4
+  docker compose exec -T gateway python -m smpgate.cli loadtest "$n"
+}
+cmd_loadtest_stop() {
+  setenv LOADTEST_UNTIL ""
+  docker compose up -d gateway >/dev/null 2>&1
+  sleep 4
+  docker compose exec -T gateway python -m smpgate.cli loadtest-clean
+}
+
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
 cmd_build_polish() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
@@ -520,6 +535,7 @@ usage() {
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
 ./ops.sh launch-plan              automatic launch day: dry run (times, checks, what's next); changes nothing
 ./ops.sh launch-schedule          run the launch automatically (cron, every 5 min); launch-unschedule / launch-status
+./ops.sh loadtest-start N MIN     load test: N bot accounts for MIN minutes (prints their cookies); loadtest-stop
 ./ops.sh map-sync                 web map on/off for the current phase (test plot never mapped)
 ./ops.sh map-render               full web-map render of all three dimensions (after pregen)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
@@ -539,6 +555,8 @@ case "${1:-}" in
   restore-test) shift; cmd_restore_test "$@" ;;
   setenv) shift; setenv "$1" "${2:-}" ;;
   launch-plan) shift; cmd_launch_plan ;;
+  loadtest-start) shift; cmd_loadtest_start "$@" ;;
+  loadtest-stop) shift; cmd_loadtest_stop ;;
   launch-status) shift; cmd_launch_status ;;
   launch-tick) shift; cmd_launch_tick ;;
   launch-schedule) shift; cmd_launch_schedule ;;

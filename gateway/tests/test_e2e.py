@@ -284,3 +284,4 @@ def test_launch_gate_shuts_the_smp_but_not_season0_or_the_owner(tmp_path):
         r = await client.get("/", headers=session_header("111"), allow_redirects=False)
         assert r.status == 302
     run(tmp_path, fn)
+

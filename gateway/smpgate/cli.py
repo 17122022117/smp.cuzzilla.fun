@@ -5,6 +5,9 @@
   ban <who> / unban <who>   block or allow a player (kicked within RECHECK_SECONDS)
   forget <who>              delete the record (they get a fresh name on next login)
   skin-reset <who>          remove a player's uploaded skin
+  loadtest <n>              create n bot accounts (loadbot1..n) and print their session cookies (one per line);
+                            they only count as members while LOADTEST_UNTIL (in .env) is in the future
+  loadtest-clean            delete every bot account
 
 <who> = Discord user ID or current MC name.
 """
@@ -30,6 +33,25 @@ def main(argv: list[str]) -> int:
             last = time.strftime("%Y-%m-%d %H:%M", time.localtime(p.last_login))
             print(f"{p.mc_name:<17}{p.discord_username:<26}{p.discord_id:<21}{last:<17}{'yes' if p.banned else ''}")
         print(f"{len(players)} player(s)")
+        return 0
+    if cmd == "loadtest" and len(args) == 1 and args[0].isdigit() and 1 <= int(args[0]) <= 20:
+        from . import sessions
+        secret = os.environ.get("SESSION_SECRET", "")
+        if len(secret) < 32:
+            print("SESSION_SECRET missing")
+            return 1
+        for i in range(1, int(args[0]) + 1):
+            uid = f"loadtest-{i}"
+            p = db.get(uid) or db.login(uid, f"loadbot{i}")
+            print(f"{p.mc_name} {sessions.sign(secret, 'session', {'uid': uid})}")
+        return 0
+    if cmd == "loadtest-clean":
+        n = 0
+        for p in db.all():
+            if p.discord_id.startswith("loadtest-"):
+                db.delete(p.discord_id)
+                n += 1
+        print(f"removed {n} bot account(s)")
         return 0
     if cmd in ("rename", "ban", "unban", "forget", "skin-reset"):
         need = 2 if cmd == "rename" else 1

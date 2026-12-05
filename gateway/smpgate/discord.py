@@ -73,6 +73,9 @@ class Discord:
         return True
 
     async def is_member(self, user_id: str, force: bool = False) -> bool:
+        # load test bots (cli `loadtest`): members only inside the LOADTEST_UNTIL window, never asked of Discord
+        if user_id.startswith("loadtest-"):
+            return self.cfg.loadtest_until > time.time()
         now = time.monotonic()
         cached = self._cache.get(user_id)
         if cached and not force and now - cached[1] < self.cfg.member_cache_seconds:
