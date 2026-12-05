@@ -9,7 +9,7 @@ the watchdog DMs the owner if anything breaks.
 Season 0 / refresh no longer "already connected"); season difficulty hard; no unverified-chat toast; no V-Sync
 button; clouds no longer freeze on WebGL. Details in the batch 3 section below.
 
-**Session 7 (2026-12-05, built + tested locally, NOT deployed yet):** (a) vanilla clouds under a shader pack: at
+**Session 7 (2026-12-05, LIVE):** (a) vanilla clouds under a shader pack: at
 Season 0 267.6 190.9 -2830.0 (warp portal, just under the cloud layer) with MakeUp + fast clouds the vanilla clouds
 were a flat grey plane flickering over the screen, on top of the pack's own clouds, with an fps drop. Reproduced in
 the owner's own Chromium on the live museum (98-100 % grey in 5/6 frames). Cause: 26.3 clouds are a vertex-less
@@ -19,8 +19,8 @@ frame's clouds read OFF while a pack is active on WebGL (saved option untouched;
 `qol/test_clouds.py` (needs the real curated packs + the Season 0 fixture's r.-1..1/r.-7..-5 regions, now copied
 locally). Without a pack, WebGL draws no vanilla clouds at all (F3 `fancy-clouds B: 0`): still open, see (4) below.
 (b) Server Links: new "season 0 map" (`/season0-map/`) after "season 0" (ConfigTest + test_polish).
-Deploy: `./ops.sh push-client ~/webcraft-build/site homelab`, then on the homelab `./ops.sh build-polish` + restart smp
-and museum. Known test flake: `qol/test_client_options.py` right before `qol/test_season0.py` (same test account
+Deployed 2026-12-05 (client pushed, smp-polish rebuilt, smp + museum restarted, nobody online); rechecked in the
+owner's Chromium on the live museum at the spot: 0 % grey in 6/6 frames, pack clouds still there. Known test flake: `qol/test_client_options.py` right before `qol/test_season0.py` (same test account
 `smpmuseum` joins the SMP; test_season0 line 59 reads the SMP log tail) fails test_the_page_lands...; alone it passes.
 
 **Open (owner):** (1) live launch rehearsal (temporary start time; closes the test plot for a few hours and wipes
