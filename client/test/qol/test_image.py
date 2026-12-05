@@ -367,11 +367,14 @@ def test_an_animated_gif_moves_on_the_wall_and_survives_a_restart(qol, me, site)
     assert a["frames"] == 2 and a["distinctFrames"] == 2 and a["delays"] == [200, 200], a
     red, blue = (qol.con.test("state", "image-color", c)["index"] for c in ("255 0 0", "0 0 255"))
     assert qol.con.test("state", "image-map", mid)["top"] == red              # still copy = frame one
-    shown = set()                                                             # the player looks at it: the frames change
-    deadline = time.time() + 6
+    # the player looks at it: the frames change. Vanilla sends item-frame maps every 10 ticks per viewer, so under a
+    # loaded server the renderer runs ~2×/s at best: give it time
+    me.aim(X, GROUND, Z, at=(X, TOP, WALL_Z))
+    shown = set()
+    deadline = time.time() + 15
     while time.time() < deadline and len(shown) < 2:
         shown.add(qol.con.test("state", "image-anim", mid)["shown"])
-        time.sleep(0.07)
+        time.sleep(0.2)
     assert shown >= {0, 1}, shown
     qol.restart_server()
     a = qol.con.test("state", "image-anim", mid)
