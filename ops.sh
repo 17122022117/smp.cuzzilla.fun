@@ -7,7 +7,7 @@ die() { echo "error: $*" >&2; exit 1; }
 rcon() { local c; for c in "$@"; do docker compose exec -T smp rcon-cli "$c"; done; }  # one command per arg
 rand() { python3 -c 'import secrets;print(secrets.token_urlsafe(48))'; }
 # where the world + backups live (.env: SMP_DATA_DIR / SMP_BACKUP_DIR; default inside the repo)
-envval() { [[ -f .env ]] && sed -n "s/^$1=//p" .env | tail -1; }
+envval() { [[ -f .env ]] && sed -n "s/^$1=//p" .env | tail -1; return 0; }
 paths() { DATA="$(envval SMP_DATA_DIR)"; DATA="${DATA:-./data}"; BACKUPS="$(envval SMP_BACKUP_DIR)"; BACKUPS="${BACKUPS:-./backups}"; }
 paths
 
