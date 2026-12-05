@@ -16,7 +16,17 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 - Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
 - Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
 
-**NOW: season QoL batch 2 (plan + package details: docs/QOL2-PLAN.md; owner decisions: DECISIONS.md § Season QoL batch 2)**
+**NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
+Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
+- [ ] M. Season 0 museum: `deploy/import-old-smp.sh` (owner, sudo: copies /mnt/cuzzillamc/paper read-only into
+      $SMP_DATA_DIR/season0-import) → `./ops.sh season0-upgrade` (offline --forceUpgrade) → `Season0.java`
+      (void-generator worlds, /museum spectator visits with saved+restored state, 86 Essentials warps as labels +
+      /museum <warp>, old maps remapped) → squaremap render + archive option
+- [ ] V. Proximity voice chat over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
+      gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
+      Options → Voice... (push-to-talk / activation / always on)
+
+**Done: season QoL batch 2 (plan + package details: docs/QOL2-PLAN.md; owner decisions: DECISIONS.md § Season QoL batch 2)**
 Each session: take the next unchecked package, finish it fully (unit + e2e + exploit/ledger + brand + hint + mutation
 check), update this list, commit, push, deploy (restarts: exact allowed forms; nginx = owner).
 - [x] 0. Docs + quick fixes (plan, GitHub About, README header, warp delete message)

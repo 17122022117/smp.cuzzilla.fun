@@ -266,3 +266,16 @@
   chat and /warp stay. One announcement (in game + the Discord recap channel), then a one-time chat hint per player.
   `./ops.sh archive` zips the season world (save-off while zipping; no lock file, no paper-world.yml with the
   feature seeds) to /var/www/mc/download/ (root script makes the folder), nginx `/download/` behind the login.
+
+## Batch 3 (2026-12-05, owner; plan: docs/QOL3-PLAN.md)
+- Trade re-confirmation and the /image materials check already existed (owner asked): any offer change un-readies both
+  sides; /image checks maps + frames before fetching and again before hanging, takes them only when hung.
+- Voice chat: the owner's ISP is strict about voice traffic → no UDP/WebRTC. Voice runs over a WebSocket on the
+  existing TLS site (wss :8443 /voice), relayed by the gateway with server-side range gating (positions from
+  smp-polish), so it looks like HTTPS, needs no ports and leaks no IPs. Client-heavy: Opus via WebCodecs, HRTF
+  panning, status icons over heads (talking/muted/deafened/off, DonutSMP-style), Options → Voice... with the talk
+  mode the player picks (push-to-talk default / voice activation / always on).
+- Season 0 (last year's server, /mnt/cuzzillamc): open forever, not playable: visitors are spectators. Visitable
+  world on the current server (void generator: never grows new terrain) + the web map. Landmarks come automatically
+  from the old Essentials warps (86). Copy is made by the owner with sudo (deploy/import-old-smp.sh); the source is
+  never modified.

@@ -7,7 +7,8 @@ purpose-built for smp.cuzzilla.fun — see `docs/BRANDING.md`. Public repo: http
 never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
-Active work: season QoL batch 2, see `docs/QOL2-PLAN.md` (approved 2026-12-05; checklist in STATUS.md). Batch 1: `docs/QOL-PLAN.md` (done, live).
+Active work: batch 3, see `docs/QOL3-PLAN.md` (Season 0 museum + proximity voice chat; approved 2026-12-05; checklist in STATUS.md).
+Done + live: batch 1 `docs/QOL-PLAN.md`, batch 2 `docs/QOL2-PLAN.md`.
 Client lockdown (done): `docs/CLIENT-LOCKDOWN-PLAN.md`, `client/UPSTREAM.md` (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
 (build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
 The full original plan is in `docs/PLAN.md`.
