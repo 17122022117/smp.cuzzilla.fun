@@ -142,6 +142,11 @@ ops.sh               backup / wipe / admin helpers
 - Packs: client/packs.json pins Modrinth files (sha1); SmpPacks downloads from cdn.modrinth.com (the only external
   origin in the CSP). Don't self-host zips unless the licence allows redistribution.
 - port263 (Mojang) classes can't reference webcraft classes (compiled first) → use static hook fields set at boot.
+- Debugging the client in the owner's real setup: Playwright `launch_persistent_context` with `/usr/bin/chromium` on a
+  COPY of the needed profile files (Local State, Default/{Preferences,Cookies,Local Storage}, the play.smp IndexedDB)
+  in the scratchpad, against the live site; delete the copy afterwards. `ctx.add_init_script` can hook WebGL calls.
+  Test options presets need `version:5023` + `graphicsPreset:"custom"` + localStorage `minecraft_web:defaults=3`,
+  or the client re-applies its defaults. Probe globals (`__minecraftChurn` etc.) are stripped by the lockdown.
 
 ## Homelab
 - Specifics (SSH alias `homelab`, LAN address, user, other services on the box) are in **gitignored `docs/HOMELAB.local.md`**:

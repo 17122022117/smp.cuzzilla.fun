@@ -1,15 +1,16 @@
 # Status
 
 ## NEXT SESSION: start here
-**Where we are (2026-12-05, end of session 6):** everything below is built, tested and LIVE on the homelab; the
-pre-season creative test phase is still on. Nothing is half-done or uncommitted. The launch runs itself (cron), and
+**Where we are (2026-12-05, end of session 7):** everything below is built, tested and LIVE on the homelab; the
+pre-season creative test phase is still on. Nothing is half-done or uncommitted. Session 7 = clouds (shader packs +
+plain WebGL) and the Season 0 map server link, summary right below. The launch runs itself (cron), and
 the watchdog DMs the owner if anything breaks.
 
 **Session 6 (owner testing round, all live):** Season 0 multi-map ImageFrame pictures fixed; newest tab wins (SMP ↔
 Season 0 / refresh no longer "already connected"); season difficulty hard; no unverified-chat toast; no V-Sync
 button; clouds no longer freeze on WebGL. Details in the batch 3 section below.
 
-**Session 7 (2026-12-05, LIVE):** (a) vanilla clouds under a shader pack: at
+**Session 7 (2026-12-05, all LIVE):** (a) vanilla clouds under a shader pack: at
 Season 0 267.6 190.9 -2830.0 (warp portal, just under the cloud layer) with MakeUp + fast clouds the vanilla clouds
 were a flat grey plane flickering over the screen, on top of the pack's own clouds, with an fps drop. Reproduced in
 the owner's own Chromium on the live museum (98-100 % grey in 5/6 frames). Cause: 26.3 clouds are a vertex-less

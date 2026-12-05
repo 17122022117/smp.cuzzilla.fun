@@ -41,14 +41,16 @@ Discord #general ◄──► bot ◄──► the server (chat bridge)        b
 - **Identity is enforced server-side.** The gateway rewrites the login packet with the name bound to your Discord ID,
   so nobody can log in as someone else, even with a modified client.
 - **A locked-down client.** It goes straight into the server: no singleplayer, no server list, no mods. You get settings,
-  skins and a curated set of shader and resource packs. The only link the client offers is this repo.
+  skins and a curated set of shader and resource packs. Its only links go to our own pages (maps, Season 0, stats) and
+  this repo.
 - **Vanilla gameplay, custom polish.** A small Paper plugin of our own (`smp/polish`) plus TAB handle the presentation
   side of the server. Gameplay stays vanilla, and players see no plugin commands beyond the ones meant for them.
 - **Never stuck in the waiting room.** If the server restarts, players drop into a limbo ("SIGNAL LOST") and a small
   Velocity plugin of ours (`velocity-return/`) pulls them back the moment it's up again ("SIGNAL RESTORED"). No refresh.
   Open the game in a second tab and the newest one wins, with a line in the old tab saying where you went.
 - **Last year's world, kept forever.** Season 0 runs on its own small Paper server, one click from the site: frozen,
-  spectator-only, with its landmarks labelled and last year's pictures restored onto their maps (animated ones too).
+  spectator-only, with its landmarks labelled, its own web map, and last year's pictures restored onto their maps
+  (animated ones too).
   Nothing in it is ever saved back.
 - **Voice without a third party.** Proximity voice goes through our own gateway, with positions from the server.
   No Discord call, no extra app.
@@ -66,7 +68,9 @@ Discord #general ◄──► bot ◄──► the server (chat bridge)        b
 - **Tested in a real browser.** Around 420 automated tests. A Playwright suite boots the full stack (fake Discord → gateway →
   Velocity → two Paper servers + plugins) and drives the actual game client: lockdown, reconnects, kicks, the waiting-room
   return, tab swaps, the chat bridge, the hidden commands, voice, the GitHub link in the pause menu, and the loading
-  screen. Bugs found in the browser client itself (clouds froze the picture on WebGL) get patched at build time.
+  screen. Bugs found in the browser client itself get patched at build time: on WebGL, clouds first froze the picture,
+  then drew as one grey tile (a sampler state left on the emulated buffer texture made every read 0), and shader packs
+  got raw vanilla clouds on top of their own.
 
 ## Stack
 
@@ -89,11 +93,11 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | ~2.1 million |
-| Tokens read (the context is re-read every step) | ~730 million, 99% of it from cache |
+| Tokens written (code, tests, docs, commands) | ~2.2 million |
+| Tokens read (the context is re-read every step) | ~755 million, 99% of it from cache |
 | …of which research subagents | ~80k written, ~20M read |
-| Model responses | ~2,100 |
-| Lines in the repo | ~11.4k Python · ~11.1k Java · ~1.1k JavaScript · ~0.8k Bash · ~0.4k CSS |
+| Model responses | ~2,300 |
+| Lines in the repo | ~11.6k Python · ~11.2k Java · ~1.1k JavaScript · ~0.8k Bash · ~0.4k CSS |
 
 _Updated as the project goes._
 
