@@ -49,9 +49,14 @@ if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
   ufw allow 8443/tcp comment "smp.cuzzilla.fun (nginx)" >/dev/null && echo "ufw: allowed 8443/tcp"
 fi
 
-step "6/6 let $USER_NAME (Claude) test + reload nginx without a password, nothing else"
+step "6/6 let $USER_NAME (Claude) test, reload and sync the repo's nginx config without a password, nothing else"
+# smp-nginx-sync: root-owned copy (the repo can't change the helper itself); copies only nginx/mc.conf +
+# nginx/smp-csp.conf, tests, reloads, rolls back on a failed test (deploy/smp-nginx-sync.sh).
+sed "s|@@REPO@@|$REPO|" "$REPO/deploy/smp-nginx-sync.sh" > /usr/local/sbin/smp-nginx-sync
+chown root:root /usr/local/sbin/smp-nginx-sync
+chmod 755 /usr/local/sbin/smp-nginx-sync
 cat > /etc/sudoers.d/smp-nginx <<SUDO
-$USER_NAME ALL=(root) NOPASSWD: /usr/bin/nginx -t, /usr/bin/systemctl reload nginx
+$USER_NAME ALL=(root) NOPASSWD: /usr/bin/nginx -t, /usr/bin/systemctl reload nginx, /usr/local/sbin/smp-nginx-sync ""
 SUDO
 chmod 440 /etc/sudoers.d/smp-nginx
 visudo -cf /etc/sudoers.d/smp-nginx >/dev/null
