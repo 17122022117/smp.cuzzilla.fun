@@ -383,6 +383,19 @@ cmd_loadtest_stop() {
   docker compose exec -T gateway python -m smpgate.cli loadtest-clean
 }
 
+# Health watchdog (tools/watchdog.py): cron every 5 min, owner DM on breakage + recovery (Discord API directly).
+WD_TAG="# smp.cuzzilla.fun watchdog"
+cmd_watchdog() { python3 tools/watchdog.py check; }
+cmd_watchdog_show() { python3 tools/watchdog.py show; }
+cmd_watchdog_schedule() {
+  python3 tools/watchdog.py show
+  local line="*/5 * * * * cd $(pwd) && ./ops.sh watchdog >> $DATA/watchdog/cron.log 2>&1 $WD_TAG"
+  mkdir -p "$DATA/watchdog"
+  { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; echo "$line"; } | crontab -
+  echo "watchdog scheduled (every 5 minutes; ./ops.sh watchdog-unschedule to stop)"
+}
+cmd_watchdog_unschedule() { { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; } | crontab -; echo "watchdog unscheduled"; }
+
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
 cmd_build_polish() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
@@ -536,6 +549,7 @@ usage() {
 ./ops.sh launch-plan              automatic launch day: dry run (times, checks, what's next); changes nothing
 ./ops.sh launch-schedule          run the launch automatically (cron, every 5 min); launch-unschedule / launch-status
 ./ops.sh loadtest-start N MIN     load test: N bot accounts for MIN minutes (prints their cookies); loadtest-stop
+./ops.sh watchdog-show            health checks now (no DMs); watchdog-schedule / -unschedule (cron, owner DMs)
 ./ops.sh map-sync                 web map on/off for the current phase (test plot never mapped)
 ./ops.sh map-render               full web-map render of all three dimensions (after pregen)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
@@ -555,6 +569,10 @@ case "${1:-}" in
   restore-test) shift; cmd_restore_test "$@" ;;
   setenv) shift; setenv "$1" "${2:-}" ;;
   launch-plan) shift; cmd_launch_plan ;;
+  watchdog) shift; cmd_watchdog ;;
+  watchdog-show) shift; cmd_watchdog_show ;;
+  watchdog-schedule) shift; cmd_watchdog_schedule ;;
+  watchdog-unschedule) shift; cmd_watchdog_unschedule ;;
   loadtest-start) shift; cmd_loadtest_start "$@" ;;
   loadtest-stop) shift; cmd_loadtest_stop ;;
   launch-status) shift; cmd_launch_status ;;
