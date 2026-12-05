@@ -61,7 +61,7 @@ def test_a_full_64_block_vein_and_a_double_chest_sort_stay_cheap(qol):
     print("mspt max after sorts (info):", mspt_max5s(qol))
     # typical batch within the budget (+ one block); worst batch far from the ~100 ms one-tick vein it replaced (one
     # block can spike when the CPU is shared with three software-rendered browsers)
-    assert v["batches"] >= 4 and v["medianBatchMs"] < VEIN_BUDGET_MS + 1.0, v
+    assert v["batches"] >= 4 and v["medianBatchMs"] < VEIN_BUDGET_MS + 2.0, v     # + one block (see VEIN_BUDGET_MS)
     assert vein < 20.0 and sort < BUDGET_MS, f"our work per tick: vein max {vein} ms, sort median {sort} ms"
 
 

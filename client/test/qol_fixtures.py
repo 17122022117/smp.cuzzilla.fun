@@ -204,6 +204,8 @@ class QolStack(stack_mod.Stack):
         self.console = con
 
     def stop(self):
+        if "museum" in self.procs:                  # Stack.stop only knows its own processes: a leaked museum held
+            self.procs["museum"].stop("stop", timeout=60)   # memory and the next stack's world lock
         super().stop()
         plugins = stack_mod.STACK / "paper" / "plugins"
         for jar in QOL_JARS:

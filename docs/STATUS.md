@@ -43,7 +43,12 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       own badge; one-time hint. Options → "Skins & Voice..." → Voice... (SmpVoiceScreen: on/off, mode, keys, volumes,
       activation level + live meter). `qol/test_voice.py` 5/5 with two real browsers + fake mics (Opus in use):
       near hears + talking icon over A's head, 120 blocks / other dimension silent, PTT only while held, mute/deafen
-      + icons, off icon; mutations: positions off → 3 fail, relay range 1000 → far test fails. over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
+      + icons, off icon; mutations: positions off → 3 fail, relay range 1000 → far test fails.
+      Discovery: welcome line + /help Features ("hold V to talk") + the client's one-time hint. Full regression 185/186
+      → the 1 (second wither) was the test: an unverified middle skull and the first wither attacking the second T
+      (now NoAI + mob_griefing off, every skull verified); QoL modules up to guard 59/59 in order. Also fixed: the test
+      stack never stopped the museum (leaked ~20 servers, a world-lock clash and the load flakiness) and left a stale
+      gateway WAL ("disk I/O error"). over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
       gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
       Options → Voice... (push-to-talk / activation / always on)
 

@@ -70,8 +70,11 @@ def test_a_near_player_hears_and_sees_the_talking_icon(qol, pair):
     ic = a_icon()
     # B looks straight at A: the icon sits near the horizontal centre, above the middle (over the head)
     assert abs(ic["x"] - 640) < 160 and ic["y"] < 360, ic
-    speaker = [s for s in dbg(pb)["speakers"] if s["name"] == A][0]
-    assert speaker["level"] > 0.001, "decoded audio isn't silence"
+    # Chromium's fake microphone beeps (silence in between): some decoded frame must carry the tone
+    def loud():
+        sp = [s for s in dbg(pb)["speakers"] if s["name"] == A]
+        return sp and sp[0]["level"] > 0.001
+    wait(loud, "decoded audio isn't silence", timeout=6)
 
 
 def test_far_away_or_another_world_hears_nothing(qol, pair):

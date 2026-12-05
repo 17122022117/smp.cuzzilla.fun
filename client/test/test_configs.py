@@ -12,7 +12,7 @@ def test_help_yml_parses_and_advertises_every_feature():
     pre = d["general-topics"]["Features"]["fullText"]
     assert "Features" in default["commands"] and len(default["preamble"]) < 100, "keep the index on one page"
     for words in ("graves", "sneak while mining", "right-click grown crops", "empty slot sorts", "skip the night",
-                  "sneaking next to crops", "too-expensive", "Mending + Infinity", "treasure", "/image", "map"):
+                  "sneaking next to crops", "too-expensive", "Mending + Infinity", "treasure", "/image", "voice chat", "map"):
         assert words in pre, words
     assert {"/flair", "/stats", "/warp", "/vault", "/trade", "/image"} <= set(default["commands"])
     assert default["permission"] == "bukkit.command.help"

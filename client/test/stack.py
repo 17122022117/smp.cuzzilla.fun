@@ -243,7 +243,8 @@ class Stack:
                     VELOCITY_HOST="127.0.0.1", VELOCITY_PORT=str(self.ports["velocity"]),
                     DISCORD_API_BASE=f"http://127.0.0.1:{self.ports['discord']}", RECHECK_SECONDS="5", MEMBER_CACHE_SECONDS="1",
                     BOT_EVENT_SECRET=self.bot_secret)                     # also the voice-positions secret
-        (STACK / "gateway.db").unlink(missing_ok=True)
+        for suffix in ("", "-wal", "-shm"):      # a leftover WAL from the previous stack corrupts a fresh DB ("disk I/O error")
+            (STACK / f"gateway.db{suffix}").unlink(missing_ok=True)
         gw_py = SMP / "gateway" / ".venv" / "bin" / "python"
         self.procs["gateway"] = Proc("gateway", [str(gw_py), "-m", "smpgate.app"], SMP / "gateway", env=genv)
         self.procs["limbo"] = Proc("limbo", [JAVA, "-Xmx256M", "-jar", str(STACK / "jars" / "nanolimbo.jar")], STACK / "limbo")

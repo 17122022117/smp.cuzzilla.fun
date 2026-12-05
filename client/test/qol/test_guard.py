@@ -124,6 +124,7 @@ def test_a_runaway_clock_is_paused_but_a_slow_one_is_not(qol, me):
 def test_one_living_wither_per_player(qol, me):
     before = qol.con.run("difficulty", expect=r"The difficulty is (\w+)").group(1).lower()
     qol.con.run("difficulty easy")
+    qol.con.run("gamerule mob_griefing false")         # a wither's skulls must not blow up the second T
     qol.con.run(f"gamemode creative {ME}")
     try:
         qol.scene.give(ME, "wither_skeleton_skull", 6)
@@ -133,15 +134,25 @@ def test_one_living_wither_per_player(qol, me):
             qol.scene.set(x, GROUND, Z + 10, "soul_sand")
             qol.scene.fill(x - 1, GROUND + 1, Z + 10, x + 1, GROUND + 1, Z + 10, "soul_sand")
             for sx in (x - 1, x + 1, x):                           # the middle skull last completes it
-                me.aim(sx, GROUND + 3, Z + 7, at=(sx, GROUND + 1, Z + 10), stand_y=GROUND + 3, dy=0.95)
-                me.use()
-                time.sleep(0.4)
+                for _ in range(3):                                 # under load a click can miss: check, retry
+                    mark = qol.con.mark
+                    me.aim(sx, GROUND + 3, Z + 7, at=(sx, GROUND + 1, Z + 10), stand_y=GROUND + 3, dy=0.95)
+                    me.use()
+                    time.sleep(0.5)
+                    if sx != x:
+                        placed = "skull" in qol.con.block(sx, GROUND + 2, Z + 10)["type"]
+                    else:                                          # completed: the T vanishes (wither) or is refused
+                        placed = (qol.con.block(x, GROUND, Z + 10)["type"] != "soul_sand"
+                                  or notes(qol, mark, "wither"))
+                    if placed:
+                        break
 
         qol.scene.fill(X, GROUND + 2, Z + 7, X + 12, GROUND + 2, Z + 7, "glass")     # a ledge to stand on
         mark = qol.con.mark
         build(X + 3)
         time.sleep(1)
         assert count(qol, f"@e[type=wither,{CHUNK}]") == 1, qol.con.logs("SMPGUARD", mark)
+        qol.con.run(f"data merge entity @e[type=wither,limit=1,{CHUNK}] {{NoAI:1b}}")   # stays put, attacks nothing
         build(X + 9)
         wait_note(qol, mark, "wither")
         time.sleep(1)
@@ -150,6 +161,7 @@ def test_one_living_wither_per_player(qol, me):
     finally:
         qol.con.run("kill @e[type=wither]")
         qol.con.run(f"difficulty {before}")             # peaceful would refill hunger and break later tests
+        qol.con.run("gamerule mob_griefing true")
         qol.con.run(f"gamemode survival {ME}")
 
 
