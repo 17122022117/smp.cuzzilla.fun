@@ -61,8 +61,9 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
       E–H deployed 2026-12-05 by Claude: client pushed (push-client), smp recreated (`up -d smp`), secret seeds
       generated on the homelab (spigot.yml shows the secret salts), Paper tuning live, perms re-run, 0 errors.
       Regression before: 155/156 → the 1 (veinminer starving) was the wither test leaving the world on peaceful;
-      fixed, guard + veinminer 21/21. **Owner still: bot rebuild (`docker compose up -d --build bot`), root script,
-      `./ops.sh wipe` before `./ops.sh phase season`.**
+      fixed, guard + veinminer 21/21. Bot rebuilt (Claude, allow rule), owner ID set via `./ops.sh owner`, test DM
+      sent OK; root script re-run by the owner (/var/www/mc/download + nginx /download/ live, 302 to login without a
+      session). **Owner still: `./ops.sh wipe` before `./ops.sh phase season`.**
 
 **Done: season QoL batch 1 (docs/QOL-PLAN.md)**
 
