@@ -30,7 +30,10 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       are the defaults). Fix with the review session.
 - [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later"), for /image AND Season 0 (last year's animated
       maps show only frame one until then)
-- [~] V. Proximity voice chat. Server side done: gateway `voice.py` (RangeIndex: same world, 48 blocks + 4 hysteresis,
+- [~] V. Proximity voice chat: DEPLOYED 2026-12-05 on the SMP (client pushed, smp recreated with SMP_VOICE_URL,
+      gateway rebuilt, nginx /voice synced; positions flowing, /voice 401 without login, /internal 404 from outside).
+      Left: owner's live test with a second person; Season 0 voice needs `docker compose up -d museum` (new env).
+      Server side: gateway `voice.py` (RangeIndex: same world, 48 blocks + 4 hysteresis,
       stale after 3 s, spectators heard only by spectators; Relay: frame/codec/size checks, 75 frames/s cap, 12
       listeners, muted/deafened/off honoured, one socket per player), `/voice` + `/internal/voice/positions`
       (secret, refused through nginx), `tests/test_voice.py` 5 tests incl. real WebSockets; smp-polish
