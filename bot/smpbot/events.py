@@ -76,7 +76,10 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 # launch day (tools/launch.py): a public line in the bot channel
                 note = str(d["text"]).strip()[:500]
                 if note:
-                    asyncio.create_task(post("▚ **smp.cuzzilla.fun** · " + note))
+                    if d.get("everyone") is True:          # launch only: the ping is added here, never from the text
+                        asyncio.create_task(post("@everyone ▚ **smp.cuzzilla.fun** · " + note, everyone=True))
+                    else:
+                        asyncio.create_task(post("▚ **smp.cuzzilla.fun** · " + note))
             elif kind == "admin":
                 note = str(d["text"])[:500]
                 log.info("owner note: %s", note)

@@ -92,7 +92,7 @@ def test_outbox_packs_under_discord_limit():
 def test_event_endpoint_auth_and_payloads():
     sent, posted = [], []
     async def send(m): sent.append(m)
-    async def post(m): posted.append(m)
+    async def post(m, everyone=False): posted.append(m if not everyone else ("EVERYONE", m))
 
     async def go():
         ob = Outbox(send)
@@ -109,14 +109,16 @@ def test_event_endpoint_auth_and_payloads():
             assert (await c.post("/event", json={"type": "admin", "text": "redstone paused"}, headers=h)).status == 204
             assert (await c.post("/event", json={"type": "admin"}, headers=h)).status == 400
             assert (await c.post("/event", json={"type": "announce", "text": "the season is open @everyone"}, headers=h)).status == 204
+            assert (await c.post("/event", json={"type": "announce", "text": "go go go", "everyone": True}, headers=h)).status == 204
             assert (await c.post("/event", data="x" * 20000, headers=h)).status == 413
             await asyncio.sleep(0)
             await ob.flush()
     run(go())
     assert sent == ["**hosani** » hi @\u200beveryone\n✦the menace✦ **hosani** » yo"]
     assert posted and posted[0].startswith("▚ **DAY 2 / 14** ▚")
-    assert len(posted) == 2, "owner notes never go to the public channel (only the daily recap + the announcement)"
-    assert posted[1].startswith("▚ **smp.cuzzilla.fun** · the season is open")
+    assert len(posted) == 3, "owner notes never go to the public channel (only the daily recap + the announcements)"
+    assert posted[1].startswith("▚ **smp.cuzzilla.fun** · the season is open")     # a plain announce never pings
+    assert posted[2] == ("EVERYONE", "@everyone ▚ **smp.cuzzilla.fun** · go go go")
 
 
 def test_owner_notes_go_to_notify_only():

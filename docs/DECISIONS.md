@@ -290,3 +290,6 @@
   generator, tools/season0_void.py), not a plugin generator.
 - Old ImageFrame pictures are restored onto their original map ids (owner can skip any by index).
 - Animated GIF maps for /image: wanted, after voice chat.
+- Launch day (docs/LAUNCH-PLAN.md): fully automatic (owner). The launch announcement on Discord pings @everyone
+  (owner, 2026-12-05); every other bot post keeps all mentions off, and the ping is added by the bot, never taken
+  from message text. Needs the bot role's "Mention @everyone" permission in that channel (Discord setting).

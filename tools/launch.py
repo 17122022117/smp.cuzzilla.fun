@@ -77,8 +77,8 @@ class Ctx:
         self.say("owner: " + text)
         self.bot_event({"type": "admin", "text": "launch: " + text})
 
-    def public(self, text: str) -> None:
-        self.bot_event({"type": "announce", "text": text})
+    def public(self, text: str, everyone: bool = False) -> None:
+        self.bot_event({"type": "announce", "text": text, "everyone": everyone})
 
 
 # ---------------------------------------------------------------- the season start (private, re-read every tick)
@@ -193,7 +193,7 @@ def step_open(c: Ctx, t0: float) -> None:
 def step_announce(c: Ctx, t0: float) -> None:
     c.rcon('title @a title {"text":"SEASON 1","color":"#8fd19e"}')
     c.rcon('title @a subtitle {"text":"smp.cuzzilla.fun is open","color":"#e9ecef"}')
-    c.public("the season is open. come in.")
+    c.public("the season is open. come in.", everyone=True)   # owner: launch may ping @everyone
     c.owner("the season is open (gate lifted, smp healthy)")
 
 

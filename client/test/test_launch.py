@@ -157,6 +157,8 @@ def test_opening_lifts_the_gate_and_announces(w):
     j = w.joined()
     assert w.env["SMP_OPENS_AT"] == "" and any("title @a title" in c for c in j)
     assert any('"announce"' in c for c in j) and any("season is open" in c for c in j)
+    pings = [c for c in j if '"everyone": true' in c]
+    assert len(pings) == 1 and "season is open" in pings[0], "only the launch announcement pings @everyone"
     w.clock = T0 + 2 * HOUR
     assert w.tick() == "finished"
 

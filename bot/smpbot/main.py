@@ -55,10 +55,13 @@ class SmpBot(discord.Client):
     async def channel(self) -> discord.abc.Messageable:
         return self.get_channel(self.cfg.channel_id) or await self.fetch_channel(self.cfg.channel_id)
 
-    async def post(self, content: str, suppress_embeds: bool = False) -> None:
+    async def post(self, content: str, suppress_embeds: bool = False, everyone: bool = False) -> None:
+        """Mentions are off everywhere; only the launch announcement may ping @everyone (owner, 2026-12-05). Discord
+        still needs the bot role's "Mention @everyone" permission in the channel, or it posts without the ping."""
         await self.wait_until_ready()
         ch = await self.channel()
-        await ch.send(content, allowed_mentions=NONE, suppress_embeds=suppress_embeds)
+        mentions = discord.AllowedMentions(everyone=True, users=False, roles=False) if everyone else NONE
+        await ch.send(content, allowed_mentions=mentions, suppress_embeds=suppress_embeds)
 
     async def notify_owner(self, content: str) -> None:
         """Owner notes go to the owner's DMs only (never the public channel); without DISCORD_OWNER_ID: log only."""
