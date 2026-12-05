@@ -146,3 +146,23 @@ def test_voice_off_shows_the_off_icon_and_sends_nothing(qol, pair):
     assert dbg(pa)["sent"] == n
     wait(lambda: any(i["name"] == A and i["state"] == "off" for i in dbg(pb)["icons"]), f"off icon: {dbg(pb)['icons']}")
     setv(pa, "on", "true")
+
+
+def test_per_player_volume_only_changes_that_speaker_for_me(qol, pair):
+    pa, pb = pair
+    setv(pa, "mode", "always")
+    wait(lambda: recv_from(pb, A) > 10, "near first")
+    assert A in json.loads(pb.g.js("() => window.__smpVoice.get('nearby')")), "A in B's people-nearby list"
+
+    def gain():
+        sp = [s for s in dbg(pb)["speakers"] if s["name"] == A]
+        return sp[0]["gain"] if sp else None
+    wait(lambda: gain() == 1, f"default volume: {dbg(pb)['speakers']}")
+    pb.g.js("() => window.__smpVoice.set('vol:smptester', '0')")          # B mutes A, for B only
+    wait(lambda: gain() == 0, f"A muted for B: {dbg(pb)['speakers']}")
+    assert float(pb.g.js("() => window.__smpVoice.get('vol:smptester')")) == 0
+    assert dbg(pa)["state"] == "talking", "A still talks (only B's playback changed)"
+    pb.g.js("() => window.__smpVoice.set('vol:smptester', '1')")
+    wait(lambda: gain() == 1, "back to normal")
+    pb.g.js("() => window.__smpVoice.set('vol:bad name!', '0')")          # names are checked
+    assert "bad name!" not in pb.g.js("() => window.__smpVoice.get('vols')")

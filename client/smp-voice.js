@@ -388,9 +388,28 @@
 
 	window.__smpVoice = {
 		pose: onPose,
-		get: function (k) { return k === "rebind" ? rebind : (typeof S[k] === "object" ? JSON.stringify(S[k]) : S[k]); },
+		get: function (k) {
+			if (k === "rebind") { return rebind; }
+			if (k === "nearby") {                                       // players near me, nearest first (per-player volume)
+				if (!pose) { return "[]"; }
+				var list = pose.p.map(function (q) { return [Math.hypot(q[1] - pose.x, q[2] - pose.y, q[3] - pose.z), q[0]]; });
+				list.sort(function (a, b) { return a[0] - b[0]; });
+				return JSON.stringify(list.filter(function (x) { return x[0] <= RANGE + 16; }).map(function (x) { return x[1]; }));
+			}
+			if (k.indexOf("vol:") === 0) { var n = k.slice(4); return S.vols && S.vols[n] !== undefined ? S.vols[n] : 1; }
+			return typeof S[k] === "object" ? JSON.stringify(S[k]) : S[k];
+		},
 		set: function (k, v) {
 			if (k === "rebind") { rebind = v || ""; return; }
+			if (k.indexOf("vol:") === 0) {                              // one person's volume, only for me (0 = muted)
+				var name = k.slice(4);
+				if (!/^[A-Za-z0-9_]{1,16}$/.test(name)) { return; }
+				S.vols = S.vols || {};
+				var x = Math.max(0, Math.min(2, parseFloat(v) || 0));
+				if (x === 1) { delete S.vols[name]; } else { S.vols[name] = x; }
+				save();
+				return;
+			}
 			if (!Object.prototype.hasOwnProperty.call(DEFAULTS, k)) { return; }
 			var d = DEFAULTS[k];
 			S[k] = typeof d === "number" ? Math.max(0, Math.min(2, parseFloat(v) || 0)) : typeof d === "boolean" ? v === "true" : String(v);
@@ -405,7 +424,10 @@
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, codec: codec, ws: !!(ws && ws.readyState === 1),
 				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons,
-				speakers: Object.keys(speakers).map(function (n) { return { name: n, state: speakers[n].state, level: speakers[n].level }; }) });
+				speakers: Object.keys(speakers).map(function (n) {
+					return { name: n, state: speakers[n].state, level: speakers[n].level,
+						gain: speakers[n].gain ? speakers[n].gain.gain.value : null };
+				}) });
 		}
 	};
 })();

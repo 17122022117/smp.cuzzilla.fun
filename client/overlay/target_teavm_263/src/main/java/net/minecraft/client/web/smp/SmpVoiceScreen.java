@@ -59,6 +59,97 @@ public final class SmpVoiceScreen extends Screen {
 		}
 	}
 
+	/** Per-player volume (only for you): everyone near you, nearest first, a 0-200% slider each (0 = muted). */
+	public static final class People extends Screen {
+		private static final int ROWS = 6;
+		private final Screen parent;
+		private int page;
+
+		public People(final Screen parent) {
+			super(Component.literal("People nearby"));
+			this.parent = parent;
+		}
+
+		private static java.util.List<String> nearby() {
+			java.util.List<String> out = new java.util.ArrayList<>();
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"([A-Za-z0-9_]{1,16})\"").matcher(SmpVoice.get("nearby"));
+			while (m.find()) {
+				out.add(m.group(1));
+			}
+			return out;
+		}
+
+		private final class Vol extends AbstractSliderButton {
+			private final String name;
+
+			Vol(final int x, final int y, final String name, final double v) {
+				super(x, y, 200, 20, Component.empty(), v / 2.0);
+				this.name = name;
+				this.updateMessage();
+			}
+
+			@Override
+			protected void updateMessage() {
+				int pct = (int) Math.round(this.value * 200);
+				this.setMessage(Component.literal(this.name + ": " + (pct == 0 ? "muted" : pct + "%")));
+			}
+
+			@Override
+			protected void applyValue() {
+				SmpVoice.set("vol:" + this.name, Double.toString(this.value * 2.0));
+			}
+		}
+
+		@Override
+		protected void init() {
+			java.util.List<String> names = nearby();
+			int pages = Math.max(1, (names.size() + ROWS - 1) / ROWS);
+			this.page = Math.min(this.page, pages - 1);
+			int x = this.width / 2 - 100, y = 40;
+			for (int i = this.page * ROWS; i < Math.min(names.size(), (this.page + 1) * ROWS); i++) {
+				double v;
+				try {
+					v = Double.parseDouble(SmpVoice.get("vol:" + names.get(i)));
+				} catch (NumberFormatException e) {
+					v = 1.0;
+				}
+				this.addRenderableWidget(new Vol(x, y, names.get(i), v));
+				y += 24;
+			}
+			if (pages > 1) {
+				this.addRenderableWidget(Button.builder(Component.literal("<"), b -> {
+					this.page = (this.page + pages - 1) % pages;
+					this.rebuildWidgets();
+				}).bounds(x - 24, 40, 20, 20).build());
+				this.addRenderableWidget(Button.builder(Component.literal(">"), b -> {
+					this.page = (this.page + 1) % pages;
+					this.rebuildWidgets();
+				}).bounds(x + 204, 40, 20, 20).build());
+			}
+			this.addRenderableWidget(Button.builder(Component.literal("Refresh"), b -> this.rebuildWidgets())
+				.bounds(this.width / 2 - 100, this.height - 52, 98, 20).build());
+			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
+				.bounds(this.width / 2 + 2, this.height - 52, 98, 20).build());
+		}
+
+		@Override
+		public void onClose() {
+			this.minecraft.gui.setScreen(this.parent);
+		}
+
+		@Override
+		public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
+			super.extractRenderState(graphics, mouseX, mouseY, a);
+			graphics.centeredText(this.font, this.title, this.width / 2, 15, -1);
+			if (nearby().isEmpty()) {
+				graphics.centeredText(this.font, Component.literal("Nobody within voice range right now."), this.width / 2, 60, GREY);
+			} else {
+				graphics.centeredText(this.font, Component.literal("Only you hear the change. 0 mutes someone just for you."),
+					this.width / 2, this.height - 70, GREY);
+			}
+		}
+	}
+
 	private static String modeLabel(final String m) {
 		return switch (m) {
 			case "vad" -> "Voice activation";
@@ -138,6 +229,8 @@ public final class SmpVoiceScreen extends Screen {
 		this.addRenderableWidget(new Slider(r, y, "voiceVol", "Voice volume", 2.0, this.num("voiceVol", 1.0)));
 		y += 24;
 		this.addRenderableWidget(new Slider(l, y, "threshold", "Activation level", 0.2, this.num("threshold", 0.02)));
+		this.addRenderableWidget(Button.builder(Component.literal("People nearby..."),
+			b -> this.minecraft.gui.setScreen(new People(this))).bounds(r, y, 150, 20).build());
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - 100, this.height - 28, 200, 20).build());
 	}
