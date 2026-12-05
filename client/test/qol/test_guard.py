@@ -122,6 +122,7 @@ def test_a_runaway_clock_is_paused_but_a_slow_one_is_not(qol, me):
 
 
 def test_one_living_wither_per_player(qol, me):
+    before = qol.con.run("difficulty", expect=r"The difficulty is (\w+)").group(1).lower()
     qol.con.run("difficulty easy")
     qol.con.run(f"gamemode creative {ME}")
     try:
@@ -148,7 +149,7 @@ def test_one_living_wither_per_player(qol, me):
         assert "guard-wither" in keys(qol, mark)
     finally:
         qol.con.run("kill @e[type=wither]")
-        qol.con.run("difficulty peaceful")
+        qol.con.run(f"difficulty {before}")             # peaceful would refill hunger and break later tests
         qol.con.run(f"gamemode survival {ME}")
 
 

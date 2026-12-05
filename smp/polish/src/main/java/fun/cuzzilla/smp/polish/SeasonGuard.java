@@ -227,7 +227,7 @@ final class SeasonGuard implements Listener {
         for (var en : skullPlacer.entrySet()) {
             Block b = Block_at(at.getWorld(), en.getKey());
             long t = skullTime.getOrDefault(en.getKey(), 0L);
-            if (b.getLocation().distanceSquared(at) <= 16 && now - t < 10_000 && t > bestT) {
+            if (b.getLocation().distanceSquared(at) <= 16 && now - t < 30_000 && t > bestT) {
                 bestT = t;
                 best = en.getValue();
             }
