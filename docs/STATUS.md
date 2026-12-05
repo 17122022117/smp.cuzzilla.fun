@@ -1,9 +1,16 @@
 # Status
 
 ## NEXT SESSION: start here
-**Session 8 (2026-12-05): KitPvP arena, BUILT, TESTED + LIVE.** docs/KITPVP-PLAN.md (spawn + safe zone set by the owner
-in-game; nothing open). Owner now allows client pushes without asking. Owner picks: map ~/simplekitpvp.zip (Simple KitPvP by
-iHasTechno), vanilla combat, streaks + bounties, always open.
+**Session 8 (2026-12-05, all LIVE): KitPvP arena.** Its own Paper server (`kitpvp/`, docs/KITPVP-PLAN.md has
+everything): owner's map (Simple KitPvP by iHasTechno) installed by `./ops.sh kitpvp-install`, Server Link "kitpvp
+arena", kits + safe zone + streaks + bounties, /stats tab "kitpvp". Owner set the spawn + radius in-game. Fixed after
+owner testing: no shooting/throwing out of the safe zone (wind charges pushed people from safety), border right on the
+outer wall + ceiling y 40 (wind charges got over the wall). Owner now allows client pushes and any kitpvp rcon-cli
+without asking (memory). Full regression: 218 passed, 3 load flakes (pass alone); kitpvp e2e 14/14.
+**Open from session 8:** owner to decide whether people may stand on the arena's wall tops (y 37, under the ceiling;
+an archer perch); `ceiling-y: 36` (feet below the wall top) would keep them off. The smp + museum still run the
+previous smp-polish build until their next restart (only kitpvp code changed since; nothing to do). Known flake: under the heavier 3-Paper suite,
+`test_clouds` (cloud patches 8 < 10) and `test_veinminer` sneak can fail; both pass alone.
 
 **Where we are (2026-12-05, end of session 7):** everything below is built, tested and LIVE on the homelab; the
 pre-season creative test phase is still on. Nothing is half-done or uncommitted. Session 7 = clouds (shader packs +
