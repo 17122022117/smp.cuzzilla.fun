@@ -113,3 +113,22 @@ def test_map_sync_maps_the_season_world_but_never_the_test_plot(tmp_path):
         assert all(ws[k]["map"]["enabled"] is want for k in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"))
         assert "testworld" not in ws and ws["minecraft:the_nether"]["map"]["iterate-up"] is True
     assert not (live / "web" / "tiles" / "minecraft_overworld").exists(), "the test plot's tiles must go at the season"
+
+
+def test_season_phase_is_hard(tmp_path):
+    """./ops.sh phase season with a fake docker: .env gets hard, and the running world is set to hard too."""
+    import shutil
+    import subprocess
+    shutil.copy(SMP / "ops.sh", tmp_path / "ops.sh")
+    shutil.copy(SMP / ".env.example", tmp_path / ".env")
+    subprocess.run(["bash", "ops.sh", "seeds"], cwd=tmp_path, capture_output=True, text=True, check=True)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "docker").write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\ncase "$*" in *" logs "*) echo "Done (1.0s)!";; esac\n')
+    (bin_ / "docker").chmod(0o755)
+    log = tmp_path / "docker.log"
+    env = dict(__import__("os").environ, PATH=f"{bin_}:{__import__('os').environ['PATH']}", DOCKER_LOG=str(log))
+    r = subprocess.run(["bash", "ops.sh", "phase", "season"], cwd=tmp_path, capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "SMP_DIFFICULTY=hard" in (tmp_path / ".env").read_text().splitlines()
+    assert "rcon-cli difficulty hard" in log.read_text(), log.read_text()

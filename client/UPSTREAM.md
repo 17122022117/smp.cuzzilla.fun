@@ -23,7 +23,10 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
    - Anchor failure: open the named file at the new commit, find the equivalent code, update the anchor (and the
      replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
    - Files we touch: `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,
-     `WebRemoteSkins`, `index.html`, and the Mojang-class patches `Gui` and `OptionsScreen`.
+     `WebRemoteSkins`, `GlApi` (clouds on WebGL: an `(ArrayBufferView) null` cast threw "ArrayBufferView is not
+     defined" and froze every frame; check whether upstream fixed it), `index.html`, and the Mojang-class patches
+     `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync
+     button; it's forced on).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

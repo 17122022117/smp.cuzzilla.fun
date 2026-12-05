@@ -82,6 +82,18 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       speed caps; Season 0 animated picture back (2 frames); mutation (`image.animated: false`) → both fail.
       Full regression 188/189 (the 1 = the animation-observation window too short under load: widened, passes).
       Deployed 2026-12-05 (smp + museum restarted, nobody online; Season 0 restored its 2×1 animated picture).
+- [x] Owner test feedback (2026-12-05):
+      - Season on **hard**: `./ops.sh phase season` sets SMP_DIFFICULTY=hard and runs `difficulty hard` (the launch
+        runs it). test_configs `test_season_phase_is_hard`.
+      - Client: no "Chat messages can't be verified" toast (ClientPacketListener patch), no V-Sync button (forced on;
+        VideoSettingsScreen patch).
+      - Clouds froze the picture on WebGL (sound + clicks kept going): webcraft's texture-buffer emulation (GlApi) had
+        an `(ArrayBufferView) null` cast that compiles to a JS check against a global that doesn't exist; the throw
+        left a render pass open and every later frame failed. Cast removed; clouds start off on WebGL for a fresh
+        browser (upstream default) but a player's choice now sticks (upstream reset it every boot).
+      - e2e `qol/test_client_options.py`: no toast at join (screenshots), clouds on keep frames coming + setting kept,
+        built tree has all three patches. Regression: qol 170/170 + the other suites 45/45 run separately (one combined
+        run had 11 load flakes in voice/warps/perf; those passed alone and in the qol rerun).
 - [x] Newest tab wins (owner, 2026-12-05): opening Season 0 from the SMP's Server Links (or a refresh) said "already
       connected to this proxy" (kick-existing-players is online-mode only). smp-return PreLoginEvent now replaces the
       old session with a brand line ("season 0 opened in another tab · your smp spot is saved") and waits for the name

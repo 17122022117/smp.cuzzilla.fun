@@ -24,6 +24,20 @@ SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderp
 
 # (file relative to repo, anchor, replacement). Replacement must contain the marker "SmpLock" so re-runs are detectable.
 EDITS = [
+    # --- clouds on WebGL: the texture-buffer emulation's one explicit `(ArrayBufferView) null` cast compiles to a JS
+    #     instanceof check against a global `ArrayBufferView`, which browsers don't have ("ArrayBufferView is not
+    #     defined"). Clouds are the only texture-buffer user: turning them on threw mid-frame, the render pass stayed
+    #     open and every later frame failed (picture frozen, sound + clicks still working). A plain null is enough
+    #     (one texImage2D overload), like every other call. Upstream works around it by forcing clouds off at EVERY
+    #     boot on WebGL; with the fix only a fresh browser starts with them off (cost), and turning them on sticks.
+    ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
+     "\t\t\t\t\tgl.texImage2D(3553, 0, 33329, width, height, 0, 36244, 5120, (org.teavm.jso.typedarrays.ArrayBufferView) null);\n",
+     "\t\t\t\t\tgl.texImage2D(3553, 0, 33329, width, height, 0, 36244, 5120, null); // SmpLock: no JS cast check (clouds)\n"),
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\t\tif (!com.mojang.blaze3d.webgpu.WebGpuBackend.live()) {\n"
+     "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);\n\t\t\t}\n",
+     "\t\t\tif (firstRun && !com.mojang.blaze3d.webgpu.WebGpuBackend.live()) { // SmpLock: off by default on WebGL (cost),\n"
+     "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF); // but a player's choice now sticks\n\t\t\t}\n"),
     # --- boot: install the lock before any webcraft feature installs itself
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tWebProfile.install();\n\t\t\tWebRelayAuth.restore();\n\t\t\tWebPacks.install();\n",
@@ -185,6 +199,15 @@ PATCH_EDITS = [
         ("   @Override\n   protected void init() {\n",
          "   public static java.util.function.Function<Screen, net.minecraft.client.gui.layouts.LayoutElement> webOnlineButtonOverride; // SmpLock\n\n"
          "   @Override\n   protected void init() {\n"),
+    ]),
+    # offline-mode server: the "Chat messages can't be verified" toast means nothing to players
+    ("net/minecraft/client/multiplayer/ClientPacketListener", [
+        ("      if (this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) {\n",
+         "      if (false && this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) { // SmpLock: no unverified-chat toast\n"),
+    ]),
+    # V-Sync is forced on (SmpLock.enforceOptions), so its button is gone
+    ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [
+        ("         options.enableVsync(),\n", ""),
     ]),
 ]
 

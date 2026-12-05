@@ -44,7 +44,7 @@ cmd_perms() {
 
 # Pre-season test phase vs the real season. Rewrites the world/mode keys in .env and recreates the smp container.
 #   test:   flat creative world "testworld" (peaceful, no structures, no Nether, frozen day, no mobs, small border)
-#   season: survival world "world" (normal difficulty). Generate it fresh: ./ops.sh wipe first if one exists.
+#   season: survival world "world" (hard difficulty). Generate it fresh: ./ops.sh wipe first if one exists.
 setenv() { KEY="$1" VAL="$2" python3 - <<'PY'
 import os, re
 key, val = os.environ["KEY"], os.environ["VAL"]
@@ -118,7 +118,7 @@ cmd_phase() {
       seeds_set || die "the season world needs its secret seeds first: ./ops.sh seeds"
       setenv SMP_MUSEUM ""
       setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE survival
-      setenv SMP_FORCE_GAMEMODE false; setenv SMP_DIFFICULTY normal; setenv SMP_GENERATE_STRUCTURES true
+      setenv SMP_FORCE_GAMEMODE false; setenv SMP_DIFFICULTY hard; setenv SMP_GENERATE_STRUCTURES true
       setenv SMP_ALLOW_NETHER true ;;
     museum)
       # season over: the season world, read-only for everyone (smp-polish Museum); then ./ops.sh archive
@@ -138,6 +138,8 @@ cmd_phase() {
          "gamerule fire_spread_radius_around_player 0" "gamerule tnt_explodes false" \
          "worldborder center 0 0" "worldborder set 512"
   fi
+  # the season is hard (owner, 2026-12-05); difficulty also lives in the level data, so set it on an existing world too
+  [[ "$phase" == season ]] && rcon "difficulty hard"
   cmd_map_sync
   echo "phase: $phase"
 }

@@ -311,3 +311,11 @@
   until Velocity lets go of the name (≤ 3 s). Same name = same person, because the gateway locks names to Discord IDs.
 - The client doesn't ping-pong: a kick while in the world shows the stopped screen and waits for the player
   (SmpLock). Only a drop before reaching the world auto-retries.
+
+## Owner test feedback (2026-12-05, owner)
+- The season is **hard** difficulty (`./ops.sh phase season`; the test plot stays peaceful).
+- The "Chat messages can't be verified" toast is removed in the client: the server is offline mode on purpose
+  (identity comes from the gateway), so the warning only confuses players.
+- V-Sync is forced, so its button is removed rather than shown as a toggle that springs back.
+- Clouds: fixed the WebGL bug (see STATUS) instead of hiding the option. Fresh browsers on WebGL still start with
+  clouds off (upstream's cost default); turning them on now sticks.
