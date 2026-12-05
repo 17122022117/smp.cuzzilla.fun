@@ -420,7 +420,7 @@ PY
   grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image)" "$work/restore.log" | cut -c1-140 | head -6
   local gw; gw="$(ls -t "${BACKUPS%/}-gateway"/gateway-*.db 2>/dev/null | head -1)"
   if [[ -n "$gw" ]]; then
-    python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print('  ok  gateway backup', sys.argv[1].rsplit('/',1)[1], c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from players').fetchone()[0], 'player(s)')" "$gw" \
+    python3 -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro&immutable=1', uri=True); print('  ok  gateway backup', sys.argv[1].rsplit('/',1)[1], c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from players').fetchone()[0], 'player(s)')" "$gw" \
       || die "gateway backup damaged: $gw"
   else
     echo "  !!  no gateway backup yet (name bindings + skins): ./ops.sh gateway-backup-dir, rebuild the gateway"
