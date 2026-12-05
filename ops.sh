@@ -244,13 +244,15 @@ cmd_owner() {
   else echo "bot rebuilt; owner notes off (server log only)."; fi
 }
 
-# Season 0 museum (docs/QOL3-PLAN.md M): upgrade the imported old world (deploy/import-old-smp.sh) to the current
-# Minecraft version OFFLINE, in a throwaway Paper (same jar as the smp, no ports), so players never wait for live chunk
-# conversion. Works on a copy: season0-import/ stays as the untouched backup. Result: $DATA/season0-upgrade/season0.
+# Season 0 museum (docs/QOL3-PLAN.md M): prepare the imported old world (deploy/import-old-smp.sh) for the current
+# Minecraft version in a throwaway Paper (same jar as the smp, no network): it starts once on a COPY so Paper migrates
+# the folder layout and level data, then stops. Chunks themselves convert on first load (Paper 26 has no
+# --forceUpgrade). season0-import/ stays as the untouched backup. Result: $DATA/season0-upgrade/season0.
 cmd_season0_upgrade() {
-  local src="$DATA/season0-import" work="$DATA/season0-upgrade" jar
+  local src="$DATA/season0-import" work="$DATA/season0-upgrade" jar name=smp-season0-upgrade
   [[ -f "$src/world/level.dat" ]] || die "no import at $src: the owner runs deploy/import-old-smp.sh first"
   jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  docker rm -f "$name" >/dev/null 2>&1 || true
   rm -rf "$work"; mkdir -p "$work"
   echo "copying the import (keeps it as the backup)..."
   cp -a "$src/world" "$work/season0"
@@ -261,13 +263,20 @@ cmd_season0_upgrade() {
   echo "eula=true" > "$work/eula.txt"
   printf '%s\n' level-name=season0 online-mode=false server-port=25599 server-ip=127.0.0.1 generate-structures=false \
     view-distance=2 simulation-distance=2 spawn-protection=0 enable-rcon=false max-players=1 > "$work/server.properties"
-  echo "upgrading (every chunk; can take a while)... log: $work/upgrade.log"
+  echo "starting a throwaway Paper on the copy... log: $work/upgrade.log"
   : > "$work/upgrade.log"
-  ( until grep -q "Done (" "$work/upgrade.log" 2>/dev/null; do sleep 5; done; echo stop ) | \
-    docker run --rm -i --name smp-season0-upgrade --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
-      eclipse-temurin:25-jre java -Xms2G -Xmx4G -jar paper.jar --forceUpgrade --nogui >> "$work/upgrade.log" 2>&1
-  grep -E "Upgrading|Done \(|ERROR" "$work/upgrade.log" | tail -5
-  echo "season0 upgraded: $work/season0 (next: Claude moves it into the smp dir with the Season0 feature)"
+  docker run -d -i --name "$name" --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
+    eclipse-temurin:25-jre sh -c 'exec java -Xms2G -Xmx4G -jar paper.jar --nogui >> upgrade.log 2>&1' >/dev/null
+  local t=0
+  until grep -q "Done (" "$work/upgrade.log"; do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" == true ]] || { tail -5 "$work/upgrade.log"; docker rm -f "$name" >/dev/null; die "the throwaway Paper stopped early"; }
+    (( t++ > 360 )) && { docker rm -f "$name" >/dev/null; die "no Done after 30 min"; }
+    sleep 5
+  done
+  echo stop | docker attach --no-stdin=false "$name" >/dev/null 2>&1 || docker exec "$name" sh -c 'kill -TERM 1'
+  docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
+  grep -E "Done \(|ERROR" "$work/upgrade.log" | tail -5
+  echo "prepared: $work/season0 ($(du -sh "$work/season0" | cut -f1))"
 }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
