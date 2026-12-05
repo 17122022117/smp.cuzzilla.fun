@@ -48,13 +48,14 @@ class ConfigTest {
         for (String id : c.getConfigurationSection("firsts").getKeys(false)) assertTrue(c.isList("lines.first-" + id), "first-" + id);
         assertTrue(c.isList("lines.first-death"));
         assertEquals(Set.of("tab", "placeholderapi", "luckperms", "icanhasbukkit", "squaremap"), Set.copyOf(c.getStringList("hide-commands")));
-        // the client's only links (docs/BRANDING.md): our own map, Season 0 (last year's world, its own server), the repo
+        // the client's only links (docs/BRANDING.md): our own map, Season 0 (last year's world, its own server) + its map, stats, the repo
         var links = c.getMapList("server-links");
-        assertEquals(4, links.size());
+        assertEquals(5, links.size());
         assertEquals("https://play.smp.cuzzilla.fun:8443/map/", links.get(0).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0/", links.get(1).get("url"));
-        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(2).get("url"));
-        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(3).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/season0-map/", links.get(2).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(3).get("url"));
+        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(4).get("url"));
     }
 
     @Test void testGuardBannedItemsAreRealItems() throws Exception {

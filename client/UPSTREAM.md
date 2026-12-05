@@ -26,7 +26,8 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      `WebRemoteSkins`, `GlApi` (clouds on WebGL: an `(ArrayBufferView) null` cast threw "ArrayBufferView is not
      defined" and froze every frame; check whether upstream fixed it), `index.html`, and the Mojang-class patches
      `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync
-     button; it's forced on).
+     button; it's forced on). `GameRenderer` (`webCloudFilter`, set by overlay `SmpClouds`: no raw vanilla clouds
+     under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and

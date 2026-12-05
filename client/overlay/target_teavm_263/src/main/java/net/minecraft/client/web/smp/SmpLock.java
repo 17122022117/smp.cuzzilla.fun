@@ -76,6 +76,7 @@ public final class SmpLock {
 		installed = true;
 		early();
 		Gui.webScreenFilter = SmpLock::filter;
+		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)
 		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "Skins & Voice..." hub

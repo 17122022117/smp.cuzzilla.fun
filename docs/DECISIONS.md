@@ -319,3 +319,11 @@
 - V-Sync is forced, so its button is removed rather than shown as a toggle that springs back.
 - Clouds: fixed the WebGL bug (see STATUS) instead of hiding the option. Fresh browsers on WebGL still start with
   clouds off (upstream's cost default); turning them on now sticks.
+
+## Clouds under shader packs (2026-12-05, owner report)
+- While a shader pack is active on WebGL, vanilla clouds are not drawn (the frame's copy of the option reads OFF; the
+  saved option stays, so turning the pack off brings them back). The pack draws its own clouds. Routing the
+  vertex-less 26.3 cloud pipeline through the pack's gbuffers_clouds would be the "real" fix, but that's deep in
+  upstream's runtime; packs hide or restyle vanilla clouds anyway. Revisit if upstream routes them (UPSTREAM.md).
+- Server Links gain "season 0 map" (the museum's web map), next to "season 0".
+

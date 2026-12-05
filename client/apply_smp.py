@@ -209,6 +209,18 @@ PATCH_EDITS = [
     ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [
         ("         options.enableVsync(),\n", ""),
     ]),
+    # --- clouds under a shader pack (WebGL): 26.3 clouds are a vertex-less pipeline, so webcraft's WebGL shader
+    #     runtime can't route them through the pack's gbuffers_clouds (which packs use to hide or restyle them) and
+    #     lets vanilla draw them raw into the pack's buffers: a flat grey, flickering cloud plane on top of the pack's
+    #     own clouds, plus the cost (owner, Season 0, MakeUp + fast clouds). The frame's copy of the option reads
+    #     OFF while a pack is active; the player's saved setting is untouched (SmpClouds).
+    ("net/minecraft/client/renderer/GameRenderer", [
+        ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
+         "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
+         "   public static java.util.function.@Nullable UnaryOperator<net.minecraft.client.CloudStatus> webCloudFilter; // SmpLock\n"),
+        ("      optionsState.cloudStatus = options.getCloudStatus();\n",
+         "      optionsState.cloudStatus = webCloudFilter != null ? webCloudFilter.apply(options.getCloudStatus()) : options.getCloudStatus(); // SmpLock\n"),
+    ]),
 ]
 
 

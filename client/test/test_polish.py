@@ -165,6 +165,7 @@ def test_server_links_are_the_map_season0_then_the_repo(player, stack):
     The two links (map, then GitHub repo) are the client's only links (docs/BRANDING.md)."""
     paper = stack.procs["paper"]
     assert any("server link: smp.cuzzilla.fun map -> https://play.smp.cuzzilla.fun:8443/map/" in l for l in paper.lines)
+    assert any("server link: season 0 map -> https://play.smp.cuzzilla.fun:8443/season0-map/" in l for l in paper.lines)
     assert any("server link: smp.cuzzilla.fun on GitHub -> https://github.com/17122022117/smp.cuzzilla.fun" in l for l in paper.lines)
     g = player
     g.js("() => { window.__opened = []; window.open = (u, t, f) => { const w = { opener: 'game' };"
