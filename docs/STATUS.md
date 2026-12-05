@@ -1,9 +1,19 @@
 # Status
 
 ## NEXT SESSION: start here
-**Where we are (2026-12-04, end of session 4):** everything is deployed on the homelab and the pre-season creative
-test phase is live. Real Discord login works (owner). Running: gateway, Velocity (+ smp-return), Paper 26.3 testworld
-(+ smp-polish with TestGuard, TAB, PlaceholderAPI, LuckPerms, Chunky), NanoLimbo, backups, the Discord bot.
+**Where we are (2026-12-05, end of session 5):** everything below is built, tested and LIVE on the homelab; the
+pre-season creative test phase is still on. Nothing is half-done or uncommitted. The launch runs itself (cron), and
+the watchdog DMs the owner if anything breaks.
+
+**Open (owner):** (1) live launch rehearsal (temporary start time; closes the test plot for a few hours and wipes
+test-phase data, as launch would); (2) voice test with a friend; (3) the bot role's "Mention @everyone" permission
+in the bot channel (launch ping). **Idea list, not started:** version freshness check ~1 week before launch
+(Paper / webcraft / Velocity).
+
+**Shipped this session (2026-12-05):** batch 2 E-H (client options, secret seeds, /image, anti-lag/anti-nuisance, season
+end museum mode), batch 3 (Season 0 museum server + web map, proximity voice chat with icons + per-player volume),
+animated GIF maps (/image + Season 0), automatic launch day, web map fix, backup restore drill + gateway self-backup,
+load test, health watchdog, security pass, stats page, Discord slash commands. Details in the sections below.
 
 **Live features**
 - Login: Discord OAuth + server membership → forced MC name; branded login/error pages; client lockdown, curated packs, skins.
@@ -52,7 +62,7 @@ and opens at T0 (health check, gate lifted, title + Discord post, owner DM). The
 config every tick. If the date moves: update the private season.start AND the teaser schedule, redeploy the teaser.
 Check any time: `./ops.sh launch-plan` (dry run) / `launch-status`; stop: `./ops.sh launch-unschedule`.
 
-**NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
+**Done: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
 Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
 - [~] M. Season 0 museum, SEPARATE server: built, tested (`qol/test_season0.py` 7/7, mutation-checked; regression
       180/181, the 1 = perf max-batch spike with two servers on one CPU, passes alone 2/2) and DEPLOYED 2026-12-05
