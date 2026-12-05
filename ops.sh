@@ -378,6 +378,48 @@ cmd_map_render() {
 
 cmd_players() { docker compose exec gateway python -m smpgate.cli "$@"; }
 
+# Backup restore drill: unpack a backup (default: the newest) into a scratch dir, boot it in a throwaway Paper
+# (same jar, no network), and check the worlds load and smp-polish's data files are intact. Touches nothing live.
+cmd_restore_test() {
+  local file="${1:-$(ls -t "$BACKUPS"/*.tar.gz 2>/dev/null | head -1)}" work="$DATA/restore-test" name=smp-restore-test jar
+  [[ -f "$file" ]] || die "no backup found in $BACKUPS"
+  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  rm -rf "$work"; mkdir -p "$work"
+  echo "restoring $(basename "$file") ($(du -h "$file" | cut -f1)) into $work"
+  tar xzf "$file" -C "$work"
+  local lvl; lvl="$(sed -n 's/^level-name=//p' "$work/server.properties" 2>/dev/null)"; lvl="${lvl:-world}"
+  [[ -f "$work/$lvl/level.dat" ]] || die "backup has no $lvl/level.dat"
+  cp "$jar" "$work/paper.jar"
+  sed -i 's/^enable-rcon=.*/enable-rcon=false/; s/^server-port=.*/server-port=25598/' "$work/server.properties"
+  python3 - "$work/plugins/SmpPolish" <<'PY' || die "plugin data damaged"
+import sys, yaml, pathlib
+d = pathlib.Path(sys.argv[1])
+for f in sorted(d.glob("*.yml")):
+    yaml.safe_load(f.read_text())          # raises on a truncated/damaged file
+    print(f"  ok  {f.name} ({f.stat().st_size} B)")
+imgs = list((d / "images").glob("*.bin")) if (d / "images").is_dir() else []
+bad = [p.name for p in imgs if p.stat().st_size != 128 * 128]
+if bad: sys.exit(f"damaged image maps: {bad}")
+print(f"  ok  {len(imgs)} image map(s)")
+PY
+  : > "$work/restore.log"
+  docker run -d -i --name "$name" --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
+    eclipse-temurin:25-jre sh -c 'exec java -Xms1G -Xmx3G -jar paper.jar --nogui >> restore.log 2>&1' >/dev/null
+  local t=0
+  until grep -q "Done (" "$work/restore.log"; do
+    [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" == true ]] || { tail -5 "$work/restore.log"; docker rm -f "$name" >/dev/null; die "the restored server didn't start"; }
+    (( t++ > 120 )) && { docker rm -f "$name" >/dev/null; die "no Done after 10 min"; }
+    sleep 5
+  done
+  echo stop | docker attach --no-stdin=false "$name" >/dev/null 2>&1 || docker exec "$name" sh -c 'kill -TERM 1'
+  docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
+  local errors; errors="$(grep -ciE "\] ERROR|Exception" "$work/restore.log" || true)"
+  grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image)" "$work/restore.log" | cut -c1-140 | head -6
+  echo "restore drill: $(basename "$file") boots ($lvl), plugin data intact, $errors error/exception line(s) in the log"
+  echo "(scratch copy left in $work for a look; delete it when done)"
+}
+
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
 cmd_logs() { docker compose logs -f --tail=100 "${@:-gateway velocity smp limbo}"; }
@@ -440,6 +482,7 @@ usage() {
 ./ops.sh map-render               full web-map render of all three dimensions (after pregen)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
 ./ops.sh backup                   take a backup now
+./ops.sh restore-test [file]      restore drill: boot the newest (or given) backup in a throwaway server
 ./ops.sh logs [service...]        follow logs
 ./ops.sh console                  RCON console on the smp
 ./ops.sh wipe                     delete the world (asks first)
@@ -451,6 +494,7 @@ case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe|seeds|archive|owner) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
   map-sync) shift; cmd_map_sync "$@" ;;
+  restore-test) shift; cmd_restore_test "$@" ;;
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
