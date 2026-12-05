@@ -25,12 +25,12 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
   the gateway DB (name bindings + skins) was in NO backup: the gateway now backs itself up every 6 h (SQLite online
   backup, keep 20, skins mirrored) into $SMP_BACKUP_DIR-gateway; the drill checks it (integrity ok). DEPLOY.md § 7.
 
-**NEXT (owner, 2026-12-05; not started): launch day runs itself.** The owner wants everything on launch day to happen
-AUTOMATICALLY (no manual commands): at the season start (time from the private config), wipe the pre-seed world (keep
-Season 0's separate server untouched), switch to the season phase with the secret seeds, pre-generate (Chunky) and render
-the web map ahead of time where possible, flip the map from the test plot to the season world, announce in game +
-Discord, verify (join test, error-free logs), and alert the owner on any failure with a safe fallback. Design it as a
-scheduled, idempotent, dry-runnable job (e.g. `./ops.sh launch --dry-run`) with its own tests, then a rehearsal.
+**Launch day runs itself (owner, 2026-12-05): built, tested, deployed, SCHEDULED** (docs/LAUNCH-PLAN.md).
+User cron on the homelab runs `./ops.sh launch-tick` every 5 min; tools/launch.py prepares at T0 − 24 h (test plot
+closes, gate up, backup, test data archived + wiped, season world wiped + regenerated with the secret seeds, pregen)
+and opens at T0 (health check, gate lifted, title + Discord post, owner DM). The start is re-read from the private
+config every tick. If the date moves: update the private season.start AND the teaser schedule, redeploy the teaser.
+Check any time: `./ops.sh launch-plan` (dry run) / `launch-status`; stop: `./ops.sh launch-unschedule`.
 
 **NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
 Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.

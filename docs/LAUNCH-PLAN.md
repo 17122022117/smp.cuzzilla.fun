@@ -49,4 +49,6 @@ the open step can't verify health, the gate stays shut and the owner is told (no
 - [x] teaser: time-based redirect at the countdown target + tests
 - [x] rehearsal with a fake clock + fake docker side (client/test/test_launch.py, 8 tests: early, once/in order, wipe
       scope, preflight, retry, date shift, open, unhealthy server)
-- [ ] deploy: gateway + bot rebuilt, teaser deployed, `launch-plan` on the homelab, `launch-schedule`
+- [x] deploy (2026-12-05): gateway + bot rebuilt, teaser deployed (inert until its target; live site unchanged),
+      `launch-plan` on the homelab clean (prepare in ~63 d, seeds ok, backup fresh, disk ok), the real owner-DM path
+      tested (rehearsal DM), `launch-schedule` installed (user cron, every 5 min).
