@@ -140,7 +140,11 @@ class QolStack(stack_mod.Stack):
             (meta / "warps" / f"{name}.yml").write_text(
                 f"world-name: {world}\nx: {x}\ny: {y}\nz: {z}\nyaw: 90.0\npitch: 10.0\nname: {name}\n"
                 f"lastowner: {SEASON0_OWNER[0]}\n")
-        (meta / "usercache.json").write_text(json.dumps([{"uuid": SEASON0_OWNER[0], "name": SEASON0_OWNER[1]}]))
+        names = [{"uuid": SEASON0_OWNER[0], "name": SEASON0_OWNER[1]}]
+        real = stack_mod.STACK / "fixtures" / "season0-usercache.json"     # last year's real names (private, local)
+        if real.exists():
+            names += json.loads(real.read_text())
+        (meta / "usercache.json").write_text(json.dumps(names))
         (meta / "spawn.txt").write_text("160 68 -176\n")
         (meta / "logs.txt").write_text("2026-02-21-1.log.gz\n2026-03-07-2.log.gz\nlatest.log\n")
         # one of last year's ImageFrame pictures (1×1 on map id 9): a solid red 256² source image
@@ -175,7 +179,9 @@ class QolStack(stack_mod.Stack):
             return
         self.procs["museum"] = stack_mod.Proc(
             "museum", [stack_mod.JAVA, "-Xms512M", "-Xmx1536M", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
-            stack_mod.STACK / "museum", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.museum_private), SMP_POLISH_TEST="1"),
+            stack_mod.STACK / "museum", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.museum_private), SMP_POLISH_TEST="1",
+                                                 SMP_BOT_SECRET=self.bot_secret,
+                                                 SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
         self.procs["museum"].wait_for("Done (", timeout=600)
 
@@ -191,7 +197,8 @@ class QolStack(stack_mod.Stack):
             stack_mod.STACK / "paper",
             env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.private), SMP_POLISH_TEST="1",
                      SMP_BOT_URL=f"http://127.0.0.1:{p['bot']}", SMP_BOT_SECRET=self.bot_secret,
-                     SMP_VOICE_URL=f"http://127.0.0.1:{p['gateway']}/internal/voice/positions"),
+                     SMP_VOICE_URL=f"http://127.0.0.1:{p['gateway']}/internal/voice/positions",
+                     SMP_STATS_URL=f"http://127.0.0.1:{p['gateway']}/internal/stats"),
             stdin=True)
         self.procs["paper"].wait_for("Done (", timeout=600)
 

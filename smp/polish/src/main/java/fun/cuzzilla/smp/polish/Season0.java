@@ -85,6 +85,11 @@ final class Season0 implements Listener {
         });
     }
 
+    /** Last year's name for a player (the old server's usercache): the museum's own cache never saw them. */
+    String oldName(java.util.UUID id) {
+        return owners.get(id.toString());
+    }
+
     /** The museum server mode (config season0.server); the SMP itself never runs this. */
     boolean active() {
         return plugin.settings().on("season0.server");

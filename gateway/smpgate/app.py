@@ -12,6 +12,7 @@ import aiohttp
 from aiohttp import web
 
 from . import sessions
+from . import stats as stats_page
 from .backup import backup_loop
 from .bridge import handle_connect
 from .voice import Relay, handle_positions, handle_voice
@@ -167,6 +168,21 @@ def opening_page(cfg: Config) -> web.Response:
                    '<a class="btn" href="/season0/">Visit season 0</a>', 200, "Opening soon", "")
 
 
+async def stats(request: web.Request) -> web.StreamResponse:
+    """/stats: leaderboards for this season + season 0 (members only, like the game)."""
+    cfg: Config = request.app["cfg"]
+    player = current_player(request)
+    if player is None or player.banned:
+        raise web.HTTPFound("/")
+    try:
+        if not await request.app["discord"].is_member(player.discord_id):
+            return not_member_page(cfg)
+    except DiscordError:
+        return message("Discord isn't answering", "Try again in a minute.", "", 503)
+    which = "museum" if request.query.get("s") == "0" else "smp"
+    return page("Stats", stats_page.render(request.app, player.mc_name, which), 200, "The numbers")
+
+
 def not_member_page(cfg: Config) -> web.Response:
     return message("Not in the Discord", f"Only members of {guild_label(cfg)} can play. Join it, then try again.",
                    discord_button("Try again") + '<a class="alt" href="/logout">Use a different Discord account</a>',
@@ -266,6 +282,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["db"] = db or DB(cfg.db_path)
     app["conns"] = {}
     app["voice"] = Relay()
+    stats_page.load(app)
     app["brand_dir"] = _brand_dir()
 
     async def startup(app: web.Application) -> None:
@@ -297,6 +314,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
+    app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)
+    app.router.add_get("/stats", stats)
     app.router.add_get("/healthz", healthz)
     app.router.add_get("/brand/{name:.+}", brand_asset)
     from . import skins

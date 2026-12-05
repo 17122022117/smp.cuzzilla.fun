@@ -37,7 +37,7 @@ general-topics:
       /trade name swaps items safely, both have to confirm
       /image link hangs a picture on a wall (maps + item frames; GIFs move)
       voice chat: hold V to talk to players near you (Options, Skins & Voice)
-      map + season 0 (last year's world, to walk around in): pause menu, Server Links
+      map, stats + season 0 (last year's world, to walk around in): pause menu, Server Links
 ignore-plugins:
   - Chunky
   - LuckPerms

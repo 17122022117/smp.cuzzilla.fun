@@ -112,6 +112,7 @@ services:
       SMP_MUSEUM: ${SMP_MUSEUM:-}         # season end: on = read-only museum (./ops.sh phase museum); empty = auto
       SMP_BOT_URL: http://bot:8090      # smp-polish -> Discord bot (chat bridge, day recap)
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # proximity voice positions (docker network only)
+      SMP_STATS_URL: http://gateway:8080/internal/stats              # stats page snapshots (docker network only)
       SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
     secrets: [forwarding]
     volumes:
@@ -160,6 +161,7 @@ services:
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       SMP_POLISH_PRIVATE: /private/polish.yml
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # Season 0 visitors can talk too
+      SMP_STATS_URL: http://gateway:8080/internal/stats              # Season 0 numbers for the stats page
       SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
     secrets: [forwarding]
     volumes:

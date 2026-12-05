@@ -285,3 +285,37 @@ def test_launch_gate_shuts_the_smp_but_not_season0_or_the_owner(tmp_path):
         assert r.status == 302
     run(tmp_path, fn)
 
+
+
+def test_stats_snapshots_and_page(tmp_path):
+    """smp-polish → /internal/stats (secret, never via nginx) → /stats for members: leaderboards, escaping, own row."""
+    async def fn(client, vel, discord, db, vport):
+        cfg = client.server.app["cfg"]
+        cfg.voice_secret = "v" * 40
+        db.login("111", "steve")
+        snap = {"server": "smp", "day": 3, "length": 30, "firsts": {"death": "bob"},
+                "players": [{"name": "steve", "playMinutes": 125, "deaths": 2, "travelKm": 3.25},
+                            {"name": "<b>evil</b>", "playMinutes": 600, "deaths": "lots"}]}
+        h = {"X-SMP-Secret": cfg.voice_secret}
+        assert (await client.post("/internal/stats", json=snap)).status == 403
+        assert (await client.post("/internal/stats", json=snap, headers={**h, "X-Real-IP": "1.2.3.4"})).status == 404
+        assert (await client.post("/internal/stats", json={"server": "nope", "players": []}, headers=h)).status == 400
+        assert (await client.post("/internal/stats", json=snap, headers=h)).status == 204
+        r = await client.get("/stats", allow_redirects=False)
+        assert r.status == 302, "members only"
+        r = await client.get("/stats", headers=session_header("111"))
+        t = await r.text()
+        assert r.status == 200 and "Day <b>3</b> of 30" in t and "first death" in t
+        assert "2 h 05" in t and "3.2 km" in t                          # formatted
+        assert '<li class="me"><span class="n">' in t and "steve" in t  # own row highlighted
+        assert "<b>evil</b>" not in t and "&lt;b&gt;evil&lt;/b&gt;" in t, "names are escaped"
+        assert t.index("&lt;b&gt;evil") < t.index(">2. steve") or "1. &lt;b&gt;evil" in t   # 600 min ranks first
+        r = await client.get("/stats?s=0", headers=session_header("111"))
+        assert "aren't in yet" in await r.text()
+        # persisted: a restart keeps the page
+        from smpgate import stats as sp
+        app2 = {"cfg": cfg}
+        sp.load(app2)
+        assert app2["stats"]["smp"]["players"][0]["name"] == "steve"
+        assert app2["stats"]["smp"]["players"][1]["deaths"] == 0, "bad numbers cleaned"
+    run(tmp_path, fn)

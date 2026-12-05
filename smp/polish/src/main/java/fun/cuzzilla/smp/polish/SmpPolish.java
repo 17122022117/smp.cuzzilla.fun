@@ -78,6 +78,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         museum = new Museum(this);
         season0 = new Season0(this);
         new VoicePositions(this);
+        new StatsExport(this);
         getServer().getPluginManager().registerEvents(season0, this);
         getServer().getPluginManager().registerEvents(museum, this);
         Bukkit.getOnlinePlayers().forEach(stats::refresh);

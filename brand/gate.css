@@ -67,6 +67,27 @@ footer { position: absolute; left: 0; right: 0; bottom: 18px; z-index: 1; text-a
 footer a { color: var(--iron); text-decoration: none; border-bottom: 1px solid var(--iron-dim); }
 footer a:hover { color: var(--glow); border-color: var(--glow); }
 
+/* /stats (gateway stats.py): wider card, leaderboards in a grid */
+main:has(.stats) { max-width: 980px; }
+.stats { margin-top: 8px; }
+.stats .title { margin-bottom: 6px; }
+.stats .tabs { display: flex; gap: 10px; justify-content: center; margin: 4px 0 6px; }
+.stats .tabs a { font-size: 11px; letter-spacing: .3em; text-transform: uppercase; color: var(--iron); text-decoration: none;
+  padding: 6px 12px; border: 1px solid rgba(93, 102, 107, .4); border-radius: 2px; }
+.stats .tabs a.on, .stats .tabs a:hover { color: var(--glow); border-color: var(--doom); }
+.stats .lead a { color: var(--glow); }
+.stats .board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; text-align: left; }
+.stats .board { border: 1px solid rgba(79, 122, 82, .35); background: rgba(5, 6, 7, .6); padding: 10px 12px; text-align: left; }
+.stats .board.firsts { max-width: 440px; margin: 0 auto; }
+.stats .board h3 { margin: 0 0 6px; font-size: 11px; font-weight: 400; letter-spacing: .3em; text-transform: uppercase; color: var(--iron); }
+.stats ol { margin: 0; padding: 0; list-style: none; }
+.stats li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 2px 0; border-bottom: 1px dashed rgba(93, 102, 107, .25); }
+.stats li:last-child { border-bottom: 0; }
+.stats li .n { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats li .v { color: var(--iron); white-space: nowrap; }
+.stats li.me .n, .stats li.me .v { color: var(--glow); }
+.stats li.empty .n { color: var(--iron-dim); }
+
 @media (max-width: 440px) { .note { letter-spacing: .1em; } .btn { letter-spacing: .22em; padding: 15px 20px; } }
 @media (prefers-reduced-motion: reduce) {
   body::before, main, .kicker::before, .wordmark, .btn::before { animation: none; }

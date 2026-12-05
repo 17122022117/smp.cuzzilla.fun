@@ -15,6 +15,8 @@ server-links:
     url: "https://play.smp.cuzzilla.fun:8443/map/"
   - label: "season 0 (last year's world)"
     url: "https://play.smp.cuzzilla.fun:8443/season0/"
+  - label: "stats (leaderboards)"
+    url: "https://play.smp.cuzzilla.fun:8443/stats"
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
@@ -282,6 +284,12 @@ season0:
   imageframe: true       # restore last year's ImageFrame pictures onto their old map ids
   imageframe-skip: []    # picture indices (meta/imageframe/data/<n>) to leave out
 
+# Stats page (StatsExport.java → the gateway's /stats; SMP_STATS_URL, no URL = off)
+stats:
+  enabled: true
+  minutes: 1             # the SMP
+  museum-minutes: 60     # Season 0 never changes
+
 # Proximity voice (VoicePositions.java): positions for the gateway's relay (SMP_VOICE_URL; no URL = off).
 voice:
   enabled: true
@@ -319,7 +327,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · hold V to talk to people near you · the map + last year's world (season 0) are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · hold V to talk to people near you · the map, stats + last year's world (season 0) are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"

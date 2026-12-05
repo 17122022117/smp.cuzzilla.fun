@@ -1,0 +1,127 @@
+"""Stats page (owner, 2026-12-05): /stats for logged-in members. smp-polish posts snapshots of everyone's vanilla
+statistics to /internal/stats (the SMP every minute, the Season 0 museum hourly; docker network only, shared secret,
+refused through nginx); the gateway keeps the newest per server (memory + a file next to the DB, so a restart doesn't
+blank the page) and renders leaderboards server-side. Every value is escaped: names come from the game.
+"""
+from __future__ import annotations
+
+import hmac
+import html
+import json
+import logging
+from pathlib import Path
+
+from aiohttp import web
+
+log = logging.getLogger("smpgate.stats")
+SERVERS = ("smp", "museum")
+NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon")
+BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
+          ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades")]
+FIRSTS = {"death": "first death", "nether": "first in the nether", "end": "first in the end", "diamond": "first diamond",
+          "dragon": "dragon slayer"}
+
+
+def _file(app, server: str) -> Path:
+    return Path(app["cfg"].db_path).resolve().parent / f"stats-{server}.json"
+
+
+def load(app) -> None:
+    app["stats"] = {}
+    for s in SERVERS:
+        try:
+            app["stats"][s] = json.loads(_file(app, s).read_text())
+        except (OSError, ValueError):
+            pass
+
+
+def clean(d: dict) -> dict | None:
+    """Keep only what the page shows, with sane types and sizes; None when it isn't a snapshot."""
+    if not isinstance(d, dict) or d.get("server") not in SERVERS or not isinstance(d.get("players"), list):
+        return None
+    if len(d["players"]) > 300:
+        return None
+    players = []
+    for p in d["players"]:
+        if not isinstance(p, dict) or not isinstance(p.get("name"), str):
+            continue
+        row = {"name": p["name"][:16]}
+        for k in NUMBERS:
+            v = p.get(k, 0)
+            row[k] = v if isinstance(v, (int, float)) and 0 <= v < 1e12 else 0
+        players.append(row)
+    firsts = {str(k)[:32]: str(v)[:16] for k, v in (d.get("firsts") or {}).items()} if isinstance(d.get("firsts"), dict) else {}
+    day = d.get("day") if isinstance(d.get("day"), int) else 0
+    length = d.get("length") if isinstance(d.get("length"), int) else 0
+    return {"server": d["server"], "at": str(d.get("at", ""))[:40], "day": day, "length": length,
+            "firsts": dict(list(firsts.items())[:20]), "players": players}
+
+
+async def handle_post(request: web.Request) -> web.Response:
+    cfg = request.app["cfg"]
+    if request.headers.get("X-Real-IP") is not None:
+        return web.Response(status=404)
+    if not cfg.voice_secret or not hmac.compare_digest(request.headers.get("X-SMP-Secret", "").encode(), cfg.voice_secret.encode()):
+        return web.Response(status=403)
+    try:
+        snap = clean(await request.json())
+    except ValueError:
+        snap = None
+    if snap is None:
+        return web.Response(status=400)
+    request.app["stats"][snap["server"]] = snap
+    try:
+        f = _file(request.app, snap["server"])
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(snap))
+        tmp.replace(f)
+    except OSError as e:
+        log.warning("stats: could not persist: %s", e)
+    return web.Response(status=204)
+
+
+def _fmt(key: str, v) -> str:
+    if key == "playMinutes":
+        h, m = divmod(int(v), 60)
+        return f"{h} h {m:02d}" if h else f"{m} min"
+    if key == "travelKm":
+        return f"{v:.1f} km"
+    return f"{int(v):,}".replace(",", " ")
+
+
+def boards(snap: dict, me: str) -> str:
+    out = ['<div class="board-grid">']
+    for key, label in BOARDS:
+        rows = sorted((p for p in snap["players"] if p[key] > 0), key=lambda p: -p[key])[:10]
+        out.append(f'<section class="board"><h3>{html.escape(label)}</h3><ol>')
+        if not rows:
+            out.append('<li class="empty"><span class="n">nobody yet</span></li>')
+        for i, p in enumerate(rows, 1):
+            cls = ' class="me"' if p["name"].lower() == me.lower() else ""
+            out.append(f'<li{cls}><span class="n">{i}. {html.escape(p["name"])}</span>'
+                       f'<span class="v">{html.escape(_fmt(key, p[key]))}</span></li>')
+        out.append("</ol></section>")
+    out.append("</div>")
+    return "".join(out)
+
+
+def render(app, me: str, which: str) -> str:
+    stats = app.get("stats", {})
+    tabs = ('<nav class="tabs">'
+            f'<a href="/stats"{" class=on" if which == "smp" else ""}>this season</a>'
+            f'<a href="/stats?s=0"{" class=on" if which == "museum" else ""}>season 0</a></nav>')
+    snap = stats.get(which)
+    if which == "smp":
+        if snap is None or snap["day"] <= 0:
+            body = '<p class="lead">The season hasn\'t started yet. Last year\'s numbers are under <b>season 0</b>.</p>'
+        else:
+            day = f'<p class="lead">Day <b>{snap["day"]}</b> of {snap["length"]}.</p>' if snap["day"] <= snap["length"] \
+                else '<p class="lead">The season is over. These are the final numbers.</p>'
+            firsts = "".join(f'<li><span class="n">{html.escape(FIRSTS.get(k, k.replace("-", " ")))}</span>'
+                             f'<span class="v">{html.escape(v)}</span></li>' for k, v in snap["firsts"].items())
+            body = day + (f'<section class="board firsts"><h3>season firsts</h3><ol>{firsts}</ol></section>' if firsts else "") \
+                + boards(snap, me)
+    else:
+        body = boards(snap, me) if snap else '<p class="lead">Season 0\'s numbers aren\'t in yet.</p>'
+        body = '<p class="lead">Last year, as it ended. Walk through it any time: <a href="/season0/">season 0</a>.</p>' + body
+    return f'<div class="stats"><h1 class="title">Stats</h1>{tabs}{body}</div>'
