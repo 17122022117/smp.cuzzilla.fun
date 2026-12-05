@@ -25,6 +25,14 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
   the gateway DB (name bindings + skins) was in NO backup: the gateway now backs itself up every 6 h (SQLite online
   backup, keep 20, skins mirrored) into $SMP_BACKUP_DIR-gateway; the drill checks it (integrity ok). DEPLOY.md § 7.
 
+**Load test 2026-12-05 (homelab, real path):** 5 headless browser bots via the real login (time-boxed bot accounts,
+`./ops.sh loadtest-start/stop`), 10 min on the creative test plot: walking, jumping, building, chat, 2 talking nonstop
+on voice (~30k Opus frames each), teleports to fresh chunks every 3 min. Tick time median 2.5 ms (5 s averages,
+worst 9.5; 50 = full speed); smp CPU median 10% of one core; gateway (incl. the voice relay) 5%; velocity 2%. Single
+slow ticks only at joins / teleports to new chunks (40-60 ms) and once 348 ms (a pause ~40 s after a teleport,
+likely GC or a chunk save). Verdict: lots of headroom for the friends; the season's pre-generated world removes the
+chunk-generation spikes. Report: client/test/loadtest.py --help. Per-player voice volume shipped too (People nearby).
+
 **Launch day runs itself (owner, 2026-12-05): built, tested, deployed, SCHEDULED** (docs/LAUNCH-PLAN.md).
 User cron on the homelab runs `./ops.sh launch-tick` every 5 min; tools/launch.py prepares at T0 − 24 h (test plot
 closes, gate up, backup, test data archived + wiped, season world wiped + regenerated with the secret seeds, pregen)
