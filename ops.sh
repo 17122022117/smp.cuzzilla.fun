@@ -244,6 +244,32 @@ cmd_owner() {
   else echo "bot rebuilt; owner notes off (server log only)."; fi
 }
 
+# Season 0 museum (docs/QOL3-PLAN.md M): upgrade the imported old world (deploy/import-old-smp.sh) to the current
+# Minecraft version OFFLINE, in a throwaway Paper (same jar as the smp, no ports), so players never wait for live chunk
+# conversion. Works on a copy: season0-import/ stays as the untouched backup. Result: $DATA/season0-upgrade/season0.
+cmd_season0_upgrade() {
+  local src="$DATA/season0-import" work="$DATA/season0-upgrade" jar
+  [[ -f "$src/world/level.dat" ]] || die "no import at $src: the owner runs deploy/import-old-smp.sh first"
+  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  rm -rf "$work"; mkdir -p "$work"
+  echo "copying the import (keeps it as the backup)..."
+  cp -a "$src/world" "$work/season0"
+  [[ -d "$src/world_nether" ]] && cp -a "$src/world_nether" "$work/season0_nether"
+  [[ -d "$src/world_the_end" ]] && cp -a "$src/world_the_end" "$work/season0_the_end"
+  cp "$jar" "$work/paper.jar"
+  for d in libraries cache versions; do [[ -d "$DATA/smp/$d" ]] && cp -a "$DATA/smp/$d" "$work/"; done
+  echo "eula=true" > "$work/eula.txt"
+  printf '%s\n' level-name=season0 online-mode=false server-port=25599 server-ip=127.0.0.1 generate-structures=false \
+    view-distance=2 simulation-distance=2 spawn-protection=0 enable-rcon=false max-players=1 > "$work/server.properties"
+  echo "upgrading (every chunk; can take a while)... log: $work/upgrade.log"
+  : > "$work/upgrade.log"
+  ( until grep -q "Done (" "$work/upgrade.log" 2>/dev/null; do sleep 5; done; echo stop ) | \
+    docker run --rm -i --name smp-season0-upgrade --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
+      eclipse-temurin:25-jre java -Xms2G -Xmx4G -jar paper.jar --forceUpgrade --nogui >> "$work/upgrade.log" 2>&1
+  grep -E "Upgrading|Done \(|ERROR" "$work/upgrade.log" | tail -5
+  echo "season0 upgraded: $work/season0 (next: Claude moves it into the smp dir with the Season0 feature)"
+}
+
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
 cmd_build_polish() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
@@ -320,6 +346,7 @@ usage() {
 ./ops.sh phase test|season|museum switch between the creative test world, the season world and the read-only museum
 ./ops.sh archive [dest]           zip the season world for download (default /var/www/mc/download)
 ./ops.sh owner                    set your Discord user ID for lag/anti-nuisance DMs, rebuild the bot
+./ops.sh season0-upgrade          upgrade the imported old world offline (Season 0 museum)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -339,6 +366,7 @@ EOF
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe|seeds|archive|owner) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
+  season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;
