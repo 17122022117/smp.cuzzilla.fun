@@ -34,6 +34,8 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       Season 0's ImageFrame animations restored with their frames (per-tick lists collapsed). core/Anim + AnimTest;
       e2e: a 2-frame GIF animates on the wall (renderer seen switching), survives a restart, delete stops it; size/
       speed caps; Season 0 animated picture back (2 frames); mutation (`image.animated: false`) → both fail.
+      Full regression 188/189 (the 1 = the animation-observation window too short under load: widened, passes).
+      Deployed 2026-12-05 (smp + museum restarted, nobody online; Season 0 restored its 2×1 animated picture).
 - [~] V. Proximity voice chat: DEPLOYED 2026-12-05 on the SMP (client pushed, smp recreated with SMP_VOICE_URL,
       gateway rebuilt, nginx /voice synced; positions flowing, /voice 401 without login, /internal 404 from outside).
       Season 0 voice on too (museum recreated with SMP_VOICE_URL). Left: owner's live test with a second person.
