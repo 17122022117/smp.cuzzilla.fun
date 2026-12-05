@@ -35,10 +35,14 @@ Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
       gate, stats tab, backup), smp-return (destination), test_configs (wiring), e2e `qol/test_kitpvp.py` (third Paper
       with the converted map, two real browsers; fixture `client/test/stack/fixtures/kitpvp`, gitignored).
 
+- [x] Deployed 2026-12-05: build-polish + build-return, `./ops.sh kitpvp-install` (132 chunks converted), gateway
+      rebuild, Velocity restart, nginx sync, smp + museum restarted (new Server Link), client pushed. Watchdog 18/18.
+      Live check (owner's Chromium copy): /kitpvp/ → arena, compass, sidebar; spawn is inside the map's spawn hall.
+      Full regression: 218 passed, 3 failed under load (clouds, veinminer: pass alone; kitpvp stats wait fixed → 12/12).
+
 ## Open
-- [ ] Deploy: client push (owner OK), homelab pull + build-polish + build-return, copy the zip, `./ops.sh
-      kitpvp-install <zip>`, gateway rebuild, `docker compose up -d velocity`, nginx sync. Then a live look in the
-      owner's Chromium; owner confirms the spawn + safe-zone radius (or moves them: `/kitpvp setspawn`, `/kitpvp radius`).
+- [ ] Owner: confirm the spawn + safe-zone radius (default: level.dat spawn -942.5 4 -98.5, radius 10, a guess); fix
+      in-game with `/kitpvp setspawn` (stand at the centre) and `/kitpvp radius <blocks>`.
 
 ## Later ideas (not built)
 1v1 duels (`/duel`, own pit), rotating "kit of the day", Discord kill feed + `/kitpvp` slash leaderboard, King of the
