@@ -72,6 +72,11 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
             elif kind == "daily":
                 lines = [str(l)[:300] for l in (d.get("lines") or [])][:10]
                 asyncio.create_task(post(voice.recap(int(d["day"]), int(d["length"]), lines)))
+            elif kind == "announce":
+                # launch day (tools/launch.py): a public line in the bot channel
+                note = str(d["text"]).strip()[:500]
+                if note:
+                    asyncio.create_task(post("▚ **smp.cuzzilla.fun** · " + note))
             elif kind == "admin":
                 note = str(d["text"])[:500]
                 log.info("owner note: %s", note)

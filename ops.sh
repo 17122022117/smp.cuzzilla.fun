@@ -346,6 +346,28 @@ PY
   echo "learn the new server: docker compose up -d velocity"
 }
 
+# Automatic launch day (docs/LAUNCH-PLAN.md, tools/launch.py): cron runs launch-tick every 5 minutes.
+CRON_TAG="# smp.cuzzilla.fun launch"
+cmd_launch_plan() { python3 tools/launch.py plan; }
+cmd_launch_status() { python3 tools/launch.py status; tail -20 "$DATA/launch/launch.log" 2>/dev/null || true; }
+cmd_launch_tick() {
+  mkdir -p "$DATA/launch"
+  local out; out="$(python3 tools/launch.py tick 2>&1)"; echo "$out"
+  [[ "$out" == "launch: waiting" ]] || echo "$out" >> "$DATA/launch/launch.log"   # two months of "waiting" aren't news
+  [[ "$out" == *"launch: finished"* ]] && cmd_launch_unschedule
+  return 0
+}
+cmd_launch_schedule() {
+  python3 tools/launch.py plan
+  local line="*/5 * * * * cd $(pwd) && ./ops.sh launch-tick >/dev/null 2>&1 $CRON_TAG"
+  { crontab -l 2>/dev/null | grep -vF "$CRON_TAG"; echo "$line"; } | crontab -
+  echo "scheduled: every 5 minutes (crontab -l to see it; ./ops.sh launch-unschedule to stop)"
+}
+cmd_launch_unschedule() {
+  { crontab -l 2>/dev/null | grep -vF "$CRON_TAG"; } | crontab -
+  echo "launch schedule removed"
+}
+
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
 cmd_build_polish() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/smp/polish:/src" -w /src -e GRADLE_USER_HOME=/src/.gradle \
@@ -372,7 +394,8 @@ cmd_pregen() {
 
 # Web map: render what exists (after pregen, before launch). squaremap also renders new chunks in the background.
 cmd_map_render() {
-  rcon "squaremap fullrender world" "squaremap fullrender world_nether" "squaremap fullrender world_the_end"
+  # squaremap on 26.x names worlds by dimension key
+  rcon "squaremap fullrender minecraft:overworld" "squaremap fullrender minecraft:the_nether" "squaremap fullrender minecraft:the_end"
   echo "full map render started (slow on the N5105; it runs in the background). Progress shows in ./ops.sh logs smp"
 }
 
@@ -495,6 +518,8 @@ usage() {
 ./ops.sh build-return             build the smp-return Velocity plugin into velocity-plugins/
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
+./ops.sh launch-plan              automatic launch day: dry run (times, checks, what's next); changes nothing
+./ops.sh launch-schedule          run the launch automatically (cron, every 5 min); launch-unschedule / launch-status
 ./ops.sh map-sync                 web map on/off for the current phase (test plot never mapped)
 ./ops.sh map-render               full web-map render of all three dimensions (after pregen)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
@@ -512,6 +537,12 @@ case "${1:-}" in
   map-render) shift; cmd_map_render "$@" ;;
   map-sync) shift; cmd_map_sync "$@" ;;
   restore-test) shift; cmd_restore_test "$@" ;;
+  setenv) shift; setenv "$1" "${2:-}" ;;
+  launch-plan) shift; cmd_launch_plan ;;
+  launch-status) shift; cmd_launch_status ;;
+  launch-tick) shift; cmd_launch_tick ;;
+  launch-schedule) shift; cmd_launch_schedule ;;
+  launch-unschedule) shift; cmd_launch_unschedule ;;                     # (tools/launch.py)
   gateway-backup-dir) shift; cmd_gateway_backup_dir "$@" ;;
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;

@@ -47,6 +47,9 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
         return web.Response(status=401, text="not logged in")
     if player.banned:
         return web.Response(status=403, text="banned")
+    from .app import gate_shut
+    if not request.path.rstrip("/").endswith("/season0") and gate_shut(cfg, player.discord_id):
+        return web.Response(status=403, text="the season isn't open yet")
     try:
         if not await app["discord"].is_member(player.discord_id):
             return web.Response(status=403, text="not in the Discord server")

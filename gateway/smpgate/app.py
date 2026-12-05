@@ -5,6 +5,7 @@ import asyncio
 import html
 import logging
 import secrets
+import time
 from pathlib import Path
 
 import aiohttp
@@ -146,7 +147,24 @@ async def index(request: web.Request) -> web.StreamResponse:
                        discord_button("Try again"), 503)
     if not member:
         return not_member_page(cfg)
+    if gate_shut(cfg, player.discord_id):
+        return opening_page(cfg)
     raise web.HTTPFound(game_url(cfg))
+
+
+def gate_shut(cfg: Config, discord_id: str) -> bool:
+    """Launch preparation (tools/launch.py): the SMP stays shut until the launch job lifts the gate (never by the clock
+    alone: a moved date must not open it early). The owner always gets in."""
+    return bool(cfg.opens_at) and not (cfg.owner_id and discord_id == cfg.owner_id)
+
+
+def opening_page(cfg: Config) -> web.Response:
+    left = max(0, int(cfg.opens_at - time.time()))
+    h, m = divmod(left // 60, 60)
+    when = f"in {h} h {m:02d} min" if left >= 60 else "any minute now"
+    return message("The season is almost here",
+                   f"The world is being made. <b>smp.cuzzilla.fun</b> opens {when}. Until then, last year's world is open.",
+                   '<a class="btn" href="/season0/">Visit season 0</a>', 200, "Opening soon", "")
 
 
 def not_member_page(cfg: Config) -> web.Response:

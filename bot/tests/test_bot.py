@@ -108,13 +108,15 @@ def test_event_endpoint_auth_and_payloads():
             assert (await c.post("/event", json={"type": "daily", "day": 2, "length": 14, "lines": ["x"]}, headers=h)).status == 204
             assert (await c.post("/event", json={"type": "admin", "text": "redstone paused"}, headers=h)).status == 204
             assert (await c.post("/event", json={"type": "admin"}, headers=h)).status == 400
+            assert (await c.post("/event", json={"type": "announce", "text": "the season is open @everyone"}, headers=h)).status == 204
             assert (await c.post("/event", data="x" * 20000, headers=h)).status == 413
             await asyncio.sleep(0)
             await ob.flush()
     run(go())
     assert sent == ["**hosani** » hi @\u200beveryone\n✦the menace✦ **hosani** » yo"]
     assert posted and posted[0].startswith("▚ **DAY 2 / 14** ▚")
-    assert len(posted) == 1, "owner notes never go to the public channel"
+    assert len(posted) == 2, "owner notes never go to the public channel (only the daily recap + the announcement)"
+    assert posted[1].startswith("▚ **smp.cuzzilla.fun** · the season is open")
 
 
 def test_owner_notes_go_to_notify_only():

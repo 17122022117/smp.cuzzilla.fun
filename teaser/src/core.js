@@ -23,6 +23,8 @@ function withHeaders(res, extra = {}) {
 }
 
 /** Public state at time `now` (ms). Only revealed cards are included. */
+export const GAME_URL = "https://play.smp.cuzzilla.fun:8443/";
+
 export function stateAt(data, now) {
   const revealed = data.entries.filter((e) => Date.parse(e.revealAt) <= now);
   const upcoming = data.entries.filter((e) => Date.parse(e.revealAt) > now);
@@ -68,6 +70,11 @@ export async function handle(request, env, data, now = Date.now()) {
     const res = await env.ASSETS.fetch(new Request(new URL("/m/" + name, url), request));
     if (!res.ok && res.status !== 206 && res.status !== 304) return notFound();
     return withHeaders(res, { "Cache-Control": "public, max-age=31536000, immutable" });
+  }
+  // launch: from the countdown target on, the front page sends people to the game (login first). Cloudflare's clock,
+  // deployed beforehand: launch day needs no deploy. API + revealed media keep working.
+  if (now >= Date.parse(data.target) && (url.pathname === "/" || url.pathname === "/index.html")) {
+    return withHeaders(Response.redirect(GAME_URL, 302), { "Cache-Control": "no-store" });
   }
   const res = await env.ASSETS.fetch(request);
   return withHeaders(res, res.headers.get("Content-Type")?.startsWith("text/html")

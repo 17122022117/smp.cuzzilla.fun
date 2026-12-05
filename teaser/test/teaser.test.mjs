@@ -151,3 +151,16 @@ test("real build: no tracked file in the (public) repo mentions an unrevealed pl
     for (const s of hidden) assert.doesNotMatch(text, re(s), `${f} mentions an unrevealed player`);
   }
 });
+
+test("at the target the front page sends people to the game; before it, the teaser", async () => {
+  const before = await get("/", fixture, T("2027-02-07T19:59:59Z"));
+  assert.equal(before.status, 200);
+  for (const path of ["/", "/index.html"]) {
+    const r = await get(path, fixture, T("2027-02-07T20:00:00Z"));
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get("Location"), "https://play.smp.cuzzilla.fun:8443/");
+    assert.equal(r.headers.get("Cache-Control"), "no-store");
+  }
+  const api = await get("/api/state", fixture, T("2027-02-08T00:00:00Z"));
+  assert.equal(api.status, 200, "the API keeps working after launch");
+});

@@ -255,3 +255,32 @@ def test_season0_route_sends_the_museum_host_same_identity(tmp_path):
                                  + mcproto.frame(mcproto.build_login_start("steve")) + b"after-login")
         await ws.close()
     run(tmp_path, fn)
+
+
+def test_launch_gate_shuts_the_smp_but_not_season0_or_the_owner(tmp_path):
+    """tools/launch.py sets SMP_OPENS_AT while the season world is being made: members see the opening page and the
+    SMP refuses them; Season 0 stays open; the owner gets in. Never opened by the clock alone."""
+    async def fn(client, vel, discord, db, vport):
+        cfg = client.server.app["cfg"]
+        cfg.opens_at = 1.0                                       # long past: still shut (only the launch job opens it)
+        cfg.owner_id = "222"
+        discord.members |= {"222"}
+        db.login("111", "steve")
+        db.login("222", "owner")
+        r = await client.get("/", headers=session_header("111"), allow_redirects=False)
+        assert r.status == 200 and "almost here" in await r.text() and "/season0/" in await r.text()
+        try:
+            await client.ws_connect("/connect", headers=session_header("111"))
+            raise AssertionError("the SMP must be shut")
+        except aiohttp.WSServerHandshakeError as e:
+            assert e.status == 403
+        ws = await client.ws_connect("/connect/season0", headers=session_header("111"))   # Season 0 stays open
+        await ws.close()
+        r = await client.get("/", headers=session_header("222"), allow_redirects=False)  # the owner goes straight in
+        assert r.status == 302 and r.headers["Location"].startswith("/game/")
+        ws = await client.ws_connect("/connect", headers=session_header("222"))
+        await ws.close()
+        cfg.opens_at = 0.0                                       # gate lifted
+        r = await client.get("/", headers=session_header("111"), allow_redirects=False)
+        assert r.status == 302
+    run(tmp_path, fn)
