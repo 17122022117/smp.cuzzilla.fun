@@ -29,8 +29,10 @@ browser ──► login page (Discord OAuth) ──► real Java client (WasmGC,
                                               │ Minecraft protocol over a WebSocket
                                               ▼
                               gateway bridge ──► Velocity ──► Paper (the world) + smp-polish
-                                                │       └──► limbo (waiting room)
-                                                └ smp-return: back from the waiting room by itself
+                                    │           │       ├──► Paper (Season 0: last year's world, read-only)
+                                    │           │       └──► limbo (waiting room)
+                                    │           └ smp-return: back from the waiting room by itself, newest tab wins
+                                    └ voice relay (proximity voice, positions from the server)
 
 Discord #general ◄──► bot ◄──► the server (chat bridge)        bot ◄── smp.cuzzilla.fun (transmissions)
 ```
@@ -44,6 +46,12 @@ Discord #general ◄──► bot ◄──► the server (chat bridge)        b
   side of the server. Gameplay stays vanilla, and players see no plugin commands beyond the ones meant for them.
 - **Never stuck in the waiting room.** If the server restarts, players drop into a limbo ("SIGNAL LOST") and a small
   Velocity plugin of ours (`velocity-return/`) pulls them back the moment it's up again ("SIGNAL RESTORED"). No refresh.
+  Open the game in a second tab and the newest one wins, with a line in the old tab saying where you went.
+- **Last year's world, kept forever.** Season 0 runs on its own small Paper server, one click from the site: frozen,
+  spectator-only, with its landmarks labelled and last year's pictures restored onto their maps (animated ones too).
+  Nothing in it is ever saved back.
+- **Voice without a third party.** Proximity voice goes through our own gateway, with positions from the server.
+  No Discord call, no extra app.
 - **A bot that's part of the show.** It's online with a status that counts down, posts each new transmission from
   the site to the Discord without giving anything away, and bridges the Discord chat and the game chat both ways
   (flairs included, pings defused, formatting can't be injected in either direction).
@@ -51,11 +59,14 @@ Discord #general ◄──► bot ◄──► the server (chat bridge)        b
   caps entities per chunk, cleans hand-made items from modified clients, and freezes redstone that runs too fast.
 - **One look everywhere.** The teaser site, the login and error pages, the loading screen and the in-game screens share
   one set of tokens, self-hosted fonts and a strict CSP (`brand/`).
+- **Runs itself.** Launch day is scheduled and fully automatic (backup, wipe, fresh world, pre-generation, open, announce),
+  and a watchdog DMs the owner when something breaks. Scheduled backups come with a tested restore drill.
 - **Self-hosted** on a homelab, on an ISP that blocks ports 80 and 443 (which explains the non-standard port), with TLS
   via Let's Encrypt DNS-01. The teaser runs on a Cloudflare Worker, so its reveal schedule can't be read from the source.
-- **Tested in a real browser.** Around 125 automated tests. A Playwright suite boots the full stack (fake Discord → gateway →
-  Velocity → Paper + plugins) and drives the actual game client: lockdown, reconnects, kicks, the waiting-room return,
-  the chat bridge, the hidden commands, the GitHub link in the pause menu, and the loading screen.
+- **Tested in a real browser.** Around 420 automated tests. A Playwright suite boots the full stack (fake Discord → gateway →
+  Velocity → two Paper servers + plugins) and drives the actual game client: lockdown, reconnects, kicks, the waiting-room
+  return, tab swaps, the chat bridge, the hidden commands, voice, the GitHub link in the pause menu, and the loading
+  screen. Bugs found in the browser client itself (clouds froze the picture on WebGL) get patched at build time.
 
 ## Stack
 
@@ -63,8 +74,8 @@ Discord #general ◄──► bot ◄──► the server (chat bridge)        b
 |---|---|
 | Client | [webcraft](https://github.com/chiikabu/webcraft) (Minecraft Java 26.3 → WasmGC via TeaVM), with our overlay patches applied at build time |
 | Gateway | Python 3.12, aiohttp: Discord OAuth, sessions, WebSocket↔TCP bridge, PROXY protocol v2, skins API, branded pages |
-| Server | Paper, Velocity (modern forwarding), NanoLimbo, TAB + PlaceholderAPI, **smp-polish** (Java 25, Paper API, Gradle, JUnit) |
-| Proxy plugin | **smp-return** (Java 25, Velocity API): automatic return from the waiting room |
+| Server | Paper ×2 (the season + Season 0), Velocity (modern forwarding), NanoLimbo, TAB + PlaceholderAPI, squaremap, **smp-polish** (Java 25, Paper API, Gradle, JUnit) |
+| Proxy plugin | **smp-return** (Java 25, Velocity API): automatic return from the waiting room, newest tab wins |
 | Bot | Python 3.12, discord.py, aiohttp: status, transmission posts, chat bridge (RCON into the server) |
 | Infra | Docker Compose, nginx, Let's Encrypt (DNS-01), ufw, Cloudflare (DNS + Workers for the teaser site) |
 | Tests | pytest, Playwright (Chromium), JUnit, `node --test`, with the whole stack spun up locally |
@@ -78,11 +89,11 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | ~920k |
-| Tokens read (the context is re-read every step) | ~230 million, 99% of it from cache |
+| Tokens written (code, tests, docs, commands) | ~2.1 million |
+| Tokens read (the context is re-read every step) | ~730 million, 99% of it from cache |
 | …of which research subagents | ~80k written, ~20M read |
-| Model responses | ~990 |
-| Lines in the repo | ~4.3k Python · ~2.9k Java · ~0.9k JavaScript · ~0.7k Bash · ~0.3k CSS |
+| Model responses | ~2,100 |
+| Lines in the repo | ~11.4k Python · ~11.1k Java · ~1.1k JavaScript · ~0.8k Bash · ~0.4k CSS |
 
 _Updated as the project goes._
 
@@ -94,6 +105,7 @@ client/    build pipeline + overlay patches on top of upstream webcraft, Playwri
 smp/       Paper config, plugins/ (TAB config), polish/ (our Paper plugin)
 bot/       Discord bot (Python)                            velocity-return/  our Velocity plugin
 velocity/  proxy config        limbo/  waiting room        nginx/  TLS site + CSP
+museum/    the Season 0 server's config                     tools/  launch day, watchdog, world tools
 brand/     shared fonts, favicon, page CSS                  teaser/ smp.cuzzilla.fun (Cloudflare Worker)
 deploy/    one-time homelab root setup                      ops.sh  day-to-day operations
 docs/      plan, decisions, status, deploy runbook
@@ -102,7 +114,7 @@ docs/      plan, decisions, status, deploy runbook
 ## Credits & legal
 
 - Client engine: [chiikabu/webcraft](https://github.com/chiikabu/webcraft) (Apache-2.0). We pin a commit and patch on top of it.
-- Server plugins: [TAB](https://github.com/NEZNAMY/TAB) by NEZNAMY, [PlaceholderAPI](https://github.com/PlaceholderAPI/PlaceholderAPI) by HelpChat.
+- Server plugins: [TAB](https://github.com/NEZNAMY/TAB) by NEZNAMY, [PlaceholderAPI](https://github.com/PlaceholderAPI/PlaceholderAPI) by HelpChat, [squaremap](https://github.com/jpenilla/squaremap) by jpenilla.
 - Bot: [discord.py](https://github.com/Rapptz/discord.py) (MIT).
 - Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (licences in `brand/fonts/`).
 - The game client is only served behind a Discord login, to people who own Minecraft: Java Edition. This repo ships no game files: the client is built locally from your own copy of the game.
