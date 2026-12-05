@@ -16,6 +16,13 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 - Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
 - Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
 
+**NEXT (owner, 2026-12-05; not started): launch day runs itself.** The owner wants everything on launch day to happen
+AUTOMATICALLY (no manual commands): at the season start (time from the private config), wipe the pre-seed world (keep
+Season 0's separate server untouched), switch to the season phase with the secret seeds, pre-generate (Chunky) and render
+the web map ahead of time where possible, flip the map from the test plot to the season world, announce in game +
+Discord, verify (join test, error-free logs), and alert the owner on any failure with a safe fallback. Design it as a
+scheduled, idempotent, dry-runnable job (e.g. `./ops.sh launch --dry-run`) with its own tests, then a rehearsal.
+
 **NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
 Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
 - [~] M. Season 0 museum, SEPARATE server: built, tested (`qol/test_season0.py` 7/7, mutation-checked; regression
