@@ -391,6 +391,8 @@ cmd_restore_test() {
   local lvl; lvl="$(sed -n 's/^level-name=//p' "$work/server.properties" 2>/dev/null)"; lvl="${lvl:-world}"
   [[ -f "$work/$lvl/level.dat" ]] || die "backup has no $lvl/level.dat"
   cp "$jar" "$work/paper.jar"
+  # the server binary's own downloads aren't world data (not in backups): borrow them, the drill has no network
+  local d; for d in cache versions libraries; do rm -rf "$work/$d"; [[ -d "$DATA/smp/$d" ]] && cp -a "$DATA/smp/$d" "$work/"; done
   sed -i 's/^enable-rcon=.*/enable-rcon=false/; s/^server-port=.*/server-port=25598/' "$work/server.properties"
   python3 - "$work/plugins/SmpPolish" <<'PY' || die "plugin data damaged"
 import sys, yaml, pathlib
