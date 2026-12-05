@@ -18,9 +18,15 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 
 **NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
 Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
-- [ ] M. Season 0 museum, SEPARATE server: built + tested (museum compose service, /season0/ page → gateway
-      /connect/season0 → Velocity forced host, void dims, never saved, labels, /go, ImageFrame pictures, web map
-      config; `qol/test_season0.py` 7/7, mutation-checked). Next: deploy (owner: root script for nginx).
+- [~] M. Season 0 museum, SEPARATE server: built, tested (`qol/test_season0.py` 7/7, mutation-checked; regression
+      180/181, the 1 = perf max-batch spike with two servers on one CPU, passes alone 2/2) and DEPLOYED 2026-12-05
+      (client pushed, smp restarted, `./ops.sh season0-install`: 76 landmarks, 56 ImageFrame tiles restored, Velocity
+      restarted, nginx synced by Claude via smp-nginx-sync). Waiting on: gateway rebuild (owner:
+      `docker compose up -d --build gateway`) for /connect/season0; then a live visit test; museum restart after the
+      map render to apply the squaremap display names.
+      Found: squaremap 1.4.4 on 26.x names worlds by dimension key (minecraft:overworld): the SMP's own squaremap
+      config sections (world, testworld...) are ignored on the live server (the test plot IS mapped; display names
+      are the defaults). Fix with the review session.
 - [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later")
 - [ ] V. Proximity voice chat over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
       gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),

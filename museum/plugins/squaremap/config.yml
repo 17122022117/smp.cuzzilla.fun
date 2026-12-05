@@ -48,16 +48,16 @@ world-settings:
                     max-chunks-per-interval: 512
         player-tracker:
             enabled: false
-    season0:
+    'minecraft:overworld':          # squaremap 1.4.4 on 26.x names worlds by dimension key
         map:
             display-name: overworld
             order: 0
-    season0_nether:
+    'minecraft:the_nether':
         map:
             display-name: nether
             order: 1
             iterate-up: true
-    season0_the_end:
+    'minecraft:the_end':
         map:
             display-name: the end
             order: 2
