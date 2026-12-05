@@ -211,6 +211,57 @@ image:
   timeout-seconds: 10
   max-redirects: 3
 
+# Anti-lag / anti-nuisance in the season worlds (SeasonGuard). Loose: normal farms/builds never hit it. Refusals tell
+# the player (action bar) and the owner (log + Discord DM, once per kind+chunk per note-cooldown-seconds).
+season-guard:
+  enabled: true
+  animals-per-chunk: 32      # breeding/eggs refused at this many animals in the chunk
+  villagers-per-chunk: 24
+  withers-per-player: 1      # living withers one player may have built
+  note-cooldown-seconds: 600
+  # per-chunk caps (0 = no cap). Groups: TestGuard.group()
+  entity-caps:
+    item: 400
+    experience_orb: 200
+    boat: 24
+    minecart: 32
+    armor_stand: 48
+    falling_block: 128
+    tnt: 48
+    projectile: 128
+  # runaway machines only: ~10× what a busy farm chunk does (points: 1 per redstone change, 4 + blocks per piston move,
+  # 3 per dispense)
+  redstone:
+    score-per-second: 1500
+    sustain-seconds: 10
+    burst: 8000
+    pause-seconds: 30
+    max-pause-seconds: 600
+    forgive-seconds: 600
+  chat: { messages: 6, per-seconds: 4 }
+  commands: { commands: 12, per-seconds: 4 }
+  sign-max-chars: 90
+  book: { max-pages: 50, max-chars-per-page: 1024, max-chars: 25600 }
+
+# Lag watchdog + dynamic view distance (season worlds). Tick time = average ms per tick (50 = full speed).
+lag-watch:
+  enabled: true
+  sample-seconds: 5
+  alert-ms: 40               # owner note when over this for alert-seconds (then at most every alert-cooldown-seconds)
+  alert-seconds: 30
+  alert-cooldown-seconds: 900
+  lower-ms: 45               # view distance -1 per lower-seconds over this ...
+  lower-seconds: 20
+  min-view: 6                # ... never below this
+  raise-ms: 30               # +1 per raise-seconds under this, back to the server's view distance
+  raise-seconds: 120
+
+# Season end: "museum" mode (read-only world). auto = on once the season is over (day > season length);
+# on / off force it. The env var SMP_MUSEUM (./ops.sh phase museum) overrides this.
+museum:
+  mode: auto
+  adventure: true     # everyone (but ops) in adventure; the read-only rules below apply either way
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -306,6 +357,14 @@ messages:
   image-not-image: "<blood>▚</blood> <text>that link isn't a picture</text> <iron>· png, jpg, gif or bmp</iron>"
   image-fetch-failed: "<blood>▚</blood> <text>couldn't get that picture</text>"
   image-done: "<glow>▚</glow> <text>picture hung</text> <iron>· <size></iron>"
+  guard-farm-full: "<ember>▚</ember> <text>this chunk has enough animals</text> <iron>· max <cap>, spread the farm out</iron>"
+  guard-chunk-full: "<ember>▚</ember> <text>this chunk is full of <what>s</text>"
+  guard-wither: "<ember>▚</ember> <text>one wither at a time</text>"
+  guard-redstone: "<ember>▚</ember> <text>redstone around <x>, <z> ran far too fast and was paused</text> <iron>· <seconds> s, longer if it happens again</iron>"
+  guard-chat: "<iron>▚ slow down a little</iron>"
+  guard-text: "<iron>▚ that's too much text</iron>"
+  museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the world download is on the site.</iron>"
+  museum-closed: "<iron>▚ the season is over, the world is a museum now</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 

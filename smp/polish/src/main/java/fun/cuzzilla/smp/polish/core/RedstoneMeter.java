@@ -19,7 +19,7 @@ public final class RedstoneMeter<K> {
     public record Trip<K>(K chunk, long until, int seconds, int score) {}
 
     private static final class State {
-        int score, hot, trips;
+        int score, last, hot, trips;
         long pausedUntil, lastTripEnd;
     }
 
@@ -46,6 +46,7 @@ public final class RedstoneMeter<K> {
             State s = e.getValue();
             int score = s.score;
             s.score = 0;
+            s.last = score;
             if (s.pausedUntil > now) continue; // events are cancelled while paused; don't stack pauses
             if (s.trips > 0 && now - s.lastTripEnd >= limits.forgiveSeconds()) s.trips = 0;
             s.hot = score > limits.perSecond() ? s.hot + 1 : 0;
@@ -64,4 +65,10 @@ public final class RedstoneMeter<K> {
     }
 
     public int tracked() { return chunks.size(); }
+
+    /** Points the chunk scored in the last closed window (0 if unknown). */
+    public int lastScore(K chunk) {
+        State s = chunks.get(chunk);
+        return s == null ? 0 : s.last;
+    }
 }

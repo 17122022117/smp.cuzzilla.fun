@@ -246,3 +246,23 @@
   pay nothing. Formats: png/jpeg/gif/bmp (JDK ImageIO; no webp). Console: `smppolish image list [n]`,
   `smppolish image delete <n>` (blanks every map of picture n, keeps the ids). Test mode alone allows plain
   http://127.0.0.1 (the e2e image server).
+- Anti-lag (package G): Paper/Spigot tuning in the public partial configs: Alternate Current redstone (fewer dust
+  updates; rare contraptions relying on vanilla's update order can differ), optimize-explosions, per-chunk save limits
+  for arrows/xp/pearls/fireballs/snowballs, hopper move event off (nothing of ours listens), item/xp merge radius
+  2.0/3.0. SeasonGuard (season worlds, loose: about 10× a busy farm chunk): breeding/eggs refused at 32 animals or
+  24 villagers per chunk; per-chunk caps on items 400, xp 200, boats 24, minecarts 32, armor stands 48, falling
+  blocks 128, primed TNT 48, projectiles 128; redstone meter 1500 points/s for 10 s (or 8000 in one second) pauses a
+  chunk 30 s, doubling to 10 min; one living wither per player (builder = whoever placed the skulls); chat 6 per 4 s,
+  commands 12 per 4 s (ops exempt); signs ≤ 90 chars/line; books ≤ 50 pages, 1024 chars/page, 25 600 total. Every
+  refusal: action-bar line to the player, owner note (log + Discord DM through the bot's new "admin" event; only if
+  DISCORD_OWNER_ID is set, never in the public channel), once per kind+chunk per 10 min.
+- Lag watch: average tick time every 5 s; > 40 ms for 30 s → owner note naming the busiest chunk (entities, block
+  entities, redstone points), at most every 15 min; > 45 ms for 20 s → season worlds' view distance −1 (min 6), back
+  +1 per 2 quiet minutes (< 30 ms) up to the server's setting.
+- Season end (package H): Museum.java. `museum.mode: auto` (on once day > season length), SMP_MUSEUM env
+  (`./ops.sh phase museum`) overrides. Everyone but ops in adventure; no block/entity/container changes, drops,
+  pickups, buckets, damage (except /kill, void, border), hunger, explosions (block lists cleared + tnt_explodes,
+  mob_griefing, spawn_mobs, phantoms off, fire spread 0); containers open read-only; /trade /image /vault refused;
+  chat and /warp stay. One announcement (in game + the Discord recap channel), then a one-time chat hint per player.
+  `./ops.sh archive` zips the season world (save-off while zipping; no lock file, no paper-world.yml with the
+  feature seeds) to /var/www/mc/download/ (root script makes the folder), nginx `/download/` behind the login.

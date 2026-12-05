@@ -8,6 +8,10 @@ commands:
 # Mineshafts and strongholds follow the world seed, which is secret too (SMP_SEED).
 world-settings:
   default:
+    # anti-lag: dropped items / xp orbs close together merge into one entity (vanilla: 0.5 / off)
+    merge-radius:
+      item: 2.0
+      exp: 3.0
     seed-village: ${CFG_SEED_VILLAGE}
     seed-desert: ${CFG_SEED_DESERT}
     seed-igloo: ${CFG_SEED_IGLOO}

@@ -106,6 +106,7 @@ services:
       CFG_SEED_ABANDONEDCAMP: ${CFG_SEED_ABANDONEDCAMP:-91231127}
       CFG_SEED_BURIEDTREASURE: ${CFG_SEED_BURIEDTREASURE:-10387320}
       CFG_SEED_SLIME: ${CFG_SEED_SLIME:-987234911}
+      SMP_MUSEUM: ${SMP_MUSEUM:-}         # season end: on = read-only museum (./ops.sh phase museum); empty = auto
       SMP_BOT_URL: http://bot:8090      # smp-polish -> Discord bot (chat bridge, day recap)
       SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
     secrets: [forwarding]

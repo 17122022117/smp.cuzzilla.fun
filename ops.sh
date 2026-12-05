@@ -83,15 +83,20 @@ cmd_phase() {
   local phase="${1:-}"
   case "$phase" in
     test)
+      setenv SMP_MUSEUM ""
       setenv SMP_LEVEL testworld; setenv SMP_LEVEL_TYPE minecraft:flat; setenv SMP_MODE creative
       setenv SMP_FORCE_GAMEMODE true; setenv SMP_DIFFICULTY peaceful; setenv SMP_GENERATE_STRUCTURES false
       setenv SMP_ALLOW_NETHER false ;;
     season)
       seeds_set || die "the season world needs its secret seeds first: ./ops.sh seeds"
+      setenv SMP_MUSEUM ""
       setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE survival
       setenv SMP_FORCE_GAMEMODE false; setenv SMP_DIFFICULTY normal; setenv SMP_GENERATE_STRUCTURES true
       setenv SMP_ALLOW_NETHER true ;;
-    *) die "usage: ./ops.sh phase test|season" ;;
+    museum)
+      # season over: the season world, read-only for everyone (smp-polish Museum); then ./ops.sh archive
+      setenv SMP_MUSEUM on; setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE adventure ;;
+    *) die "usage: ./ops.sh phase test|season|museum" ;;
   esac
   docker compose up -d smp
   [[ -n "$(envval DISCORD_BRIDGE_CHANNEL_ID)" ]] && docker compose up -d bot  # status line follows the phase
@@ -259,6 +264,19 @@ cmd_logs() { docker compose logs -f --tail=100 "${@:-gateway velocity smp limbo}
 
 cmd_console() { docker compose exec smp rcon-cli; }
 
+# Season end: zip the season world (all dimensions) for the friends, served behind the Discord login at
+# /download/<name> (nginx/mc.conf). Saves are paused while zipping so the copy is consistent.
+cmd_archive() {
+  local dest="${1:-/var/www/mc/download}" name="smp.cuzzilla.fun-season-1.zip"
+  mkdir -p "$dest" || die "can't write $dest"
+  rcon "save-all flush" "save-off"
+  trap 'rcon "save-on" >/dev/null' EXIT
+  python3 tools/archive_world.py "$DATA/smp" "$dest/$name.tmp" world || die "archive failed"
+  rcon "save-on"; trap - EXIT
+  mv "$dest/$name.tmp" "$dest/$name"; chmod a+r "$dest/$name"
+  echo "archive: $dest/$name ($(du -h "$dest/$name" | cut -f1)); link: https://play.smp.cuzzilla.fun:8443/download/$name"
+}
+
 cmd_wipe() {
   read -rp "Delete the world and all player data (backups are kept)? Type 'wipe': " ok
   [[ "$ok" == "wipe" ]] || die "aborted"
@@ -281,7 +299,8 @@ cmd_push_client() {
 usage() {
   cat <<'EOF'
 ./ops.sh init                     create secrets/ and .env (first time)
-./ops.sh phase test|season        switch between the creative test world and the season world
+./ops.sh phase test|season|museum switch between the creative test world, the season world and the read-only museum
+./ops.sh archive [dest]           zip the season world for download (default /var/www/mc/download)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -299,7 +318,7 @@ EOF
 }
 
 case "${1:-}" in
-  init|perms|pregen|players|backup|logs|console|wipe|seeds) c="$1"; shift; "cmd_$c" "$@" ;;
+  init|perms|pregen|players|backup|logs|console|wipe|seeds|archive) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;

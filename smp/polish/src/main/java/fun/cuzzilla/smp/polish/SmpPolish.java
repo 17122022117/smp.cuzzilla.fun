@@ -25,6 +25,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
     private Graves graves;
+    private SeasonGuard seasonGuard;
+    private LagWatch lagWatch;
+    private Museum museum;
     private Warps warps;
     private Fishing fishing;
     private Vault vault;
@@ -68,6 +71,11 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
         TestGuard.start(this);
+        seasonGuard = new SeasonGuard(this);
+        getServer().getPluginManager().registerEvents(seasonGuard, this);
+        lagWatch = new LagWatch(this, seasonGuard);
+        museum = new Museum(this);
+        getServer().getPluginManager().registerEvents(museum, this);
         Bukkit.getOnlinePlayers().forEach(stats::refresh);
         Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (Player p : Bukkit.getOnlinePlayers()) milestones.update(p);
@@ -165,6 +173,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     void reload() {
         settings = Settings.load(publicConfig(), getLogger());
+        if (seasonGuard != null) seasonGuard.reload();
+        if (lagWatch != null) lagWatch.reload();
     }
 
     Settings settings() { return settings; }
@@ -182,4 +192,5 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Vault vault() { return vault; }
     Trade trade() { return trade; }
     ImageMaps images() { return images; }
+    Museum museum() { return museum; }
 }

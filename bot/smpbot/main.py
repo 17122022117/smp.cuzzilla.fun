@@ -37,7 +37,7 @@ class SmpBot(discord.Client):
     async def setup_hook(self) -> None:
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
                                                   headers={"User-Agent": "smp.cuzzilla.fun-bot"})
-        runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post))
+        runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         for coro in (self.outbox.run(), self.reveal_loop(), self.presence_loop()):
@@ -59,6 +59,17 @@ class SmpBot(discord.Client):
         await self.wait_until_ready()
         ch = await self.channel()
         await ch.send(content, allowed_mentions=NONE, suppress_embeds=suppress_embeds)
+
+    async def notify_owner(self, content: str) -> None:
+        """Owner notes go to the owner's DMs only (never the public channel); without DISCORD_OWNER_ID: log only."""
+        if self.cfg.owner_id is None:
+            return
+        try:
+            await self.wait_until_ready()
+            user = self.get_user(self.cfg.owner_id) or await self.fetch_user(self.cfg.owner_id)
+            await user.send(content[:1900], allowed_mentions=NONE)
+        except discord.DiscordException as e:
+            log.warning("owner DM failed: %s", e)
 
     # ---- #general -> game ------------------------------------------------------------------------------------
     async def on_message(self, m: discord.Message) -> None:

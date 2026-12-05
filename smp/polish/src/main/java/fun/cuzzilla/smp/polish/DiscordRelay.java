@@ -69,6 +69,18 @@ final class DiscordRelay implements Listener {
         if (enabled()) post(dailyPayload(day, length, lines.stream().map(PLAIN::serialize).toList()));
     }
 
+    /** A note for the owner (Discord DM via the bot; season guard, lag watch). Main thread or async. */
+    void admin(String text) {
+        if (enabled()) post(adminPayload(text));
+    }
+
+    static String adminPayload(String text) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "admin");
+        o.addProperty("text", text);
+        return o.toString();
+    }
+
     /** flair may be null (none set). */
     static String chatPayload(String name, String flair, String msg) {
         JsonObject o = new JsonObject();

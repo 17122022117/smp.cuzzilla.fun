@@ -55,7 +55,9 @@ class Outbox:
                 await self.flush()
 
 
-def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]) -> web.Application:
+def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]],
+             notify: Callable[[str], Awaitable[None]] | None = None) -> web.Application:
+    """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel."""
     async def event(req: web.Request) -> web.Response:
         if not hmac.compare_digest(req.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
             return web.Response(status=403)
@@ -70,6 +72,11 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
             elif kind == "daily":
                 lines = [str(l)[:300] for l in (d.get("lines") or [])][:10]
                 asyncio.create_task(post(voice.recap(int(d["day"]), int(d["length"]), lines)))
+            elif kind == "admin":
+                note = str(d["text"])[:500]
+                log.info("owner note: %s", note)
+                if notify is not None and note.strip():
+                    asyncio.create_task(notify("▚ smp.cuzzilla.fun: " + note))
             else:
                 return web.Response(status=400)
         except (ValueError, KeyError, TypeError):

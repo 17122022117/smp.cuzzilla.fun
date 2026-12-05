@@ -29,7 +29,7 @@ def test_seed_protection_is_wired_and_secret():
     import re
     import subprocess
     spigot = (SMP / "smp" / "config" / "spigot.yml").read_text()
-    salts = yaml.safe_load(spigot)["world-settings"]["default"]
+    salts = {k: v for k, v in yaml.safe_load(spigot)["world-settings"]["default"].items() if k.startswith("seed-")}
     compose = (SMP / "docker-compose.yml").read_text()
     example = (SMP / ".env.example").read_text()
     ops = (SMP / "ops.sh").read_text()
@@ -71,3 +71,25 @@ def test_ops_seeds_fills_only_empty_values_and_guards_the_season(tmp_path):
     (tmp_path / ".env").write_text(first.replace(f"CFG_SEED_VILLAGE={vals['CFG_SEED_VILLAGE']}", "CFG_SEED_VILLAGE="))
     out = subprocess.run(["bash", "ops.sh", "phase", "season"], cwd=tmp_path, capture_output=True, text=True)
     assert out.returncode != 0 and "ops.sh seeds" in (out.stdout + out.stderr)
+
+
+def test_anti_lag_tuning_is_present():
+    paper = yaml.safe_load((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
+    assert paper["misc"]["redstone-implementation"] == "ALTERNATE_CURRENT"
+    assert paper["environment"]["optimize-explosions"] is True
+    assert paper["chunks"]["entity-per-chunk-save-limit"]["arrow"] > 0
+    spigot = yaml.safe_load((SMP / "smp" / "config" / "spigot.yml").read_text())
+    assert spigot["world-settings"]["default"]["merge-radius"]["item"] >= 1
+    polish = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
+    assert polish["season-guard"]["enabled"] and polish["lag-watch"]["enabled"]
+    # the season guard must stay far looser than the creative test plot's
+    assert polish["season-guard"]["redstone"]["score-per-second"] > polish["test-guard"]["redstone"]["score-per-second"]
+
+
+def test_world_download_is_behind_the_login():
+    conf = (SMP / "nginx" / "mc.conf").read_text()
+    block = conf.split("location /download/ {", 1)[1].split("\n    }", 1)[0]
+    assert "auth_request /_auth;" in block and "autoindex off;" in block
+    assert "/var/www/mc/download" in (SMP / "deploy" / "homelab-root.sh").read_text()
+    ops = (SMP / "ops.sh").read_text()
+    assert "cmd_archive()" in ops and "save-off" in ops and "museum)" in ops

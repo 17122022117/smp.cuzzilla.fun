@@ -46,8 +46,18 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
       checked before decoding) / 10 s caps, 1 per player + 2 total at once, 30 s cooldown; pays only when hung.
       `qol/test_image.py` 20/20 (2×2 + auto 4×2 + glow frames, refusals take nothing, items gone mid-download,
       overlap, busy/cooldown, restart, console delete, hint, off-world); mutation: 20/20 fail with image off.
-- [ ] G. Anti-lag + anti-nuisance: Paper tuning, farm limits, SeasonGuard, lag watchdog, dynamic view distance (2 sessions)
-- [ ] H. Season end: museum mode (read-only) + world download (must land before day 30 ends)
+- [x] G. Anti-lag + anti-nuisance: Paper/Spigot tuning (Alternate Current, optimize-explosions, save limits, merge
+      radius, hopper move event off), `SeasonGuard.java` (farm limits, entity caps, loose redstone throttle, one wither
+      per player, chat/command/sign/book caps, owner notes → bot "admin" event → Discord DM if DISCORD_OWNER_ID),
+      `LagWatch.java` + core LagPolicy (alert + dynamic view distance). `GuardCoreTest`, bot tests,
+      `qol/test_guard.py` 7/7 (breeding, cap, runaway vs slow clock, second wither, chat flood, 60-page book via the
+      real book screen, lag feed → view 4→2→4 + note); mutation: guard off → 6 fail, lag-watch off → 1 fails.
+- [x] H. Season end: `Museum.java` (auto after the last day / SMP_MUSEUM=on via `./ops.sh phase museum`): adventure,
+      nothing changes, containers read-only, /trade /image /vault closed, chat + warps stay; `./ops.sh archive` →
+      tools/archive_world.py → /var/www/mc/download (root script) behind nginx `/download/` + auth. `qol/test_museum.py`
+      6/6 (in survival: break/place, chest read-only, drop/pickup/bucket, armor stand/fall/TNT, adventure+chat+closed
+      commands, archive contents); mutation (SMP_MUSEUM=off) caught.
+      **Owner: re-run deploy/homelab-root.sh (download dir + nginx /download/); optional DISCORD_OWNER_ID in .env.**
 
 **Done: season QoL batch 1 (docs/QOL-PLAN.md)**
 

@@ -57,3 +57,22 @@ anticheat:
 # seeds into each world's own paper-world.yml (data dir, not this repo).
 feature-seeds:
   generate-random-seeds-for-all: true
+# Anti-lag (docs/QOL2-PLAN.md package G; DECISIONS: anti-lag). Vanilla gameplay, cheaper ticks:
+chunks:
+  # projectiles/xp saved per chunk (a chunk full of arrows from a skeleton farm can't grow without limit)
+  entity-per-chunk-save-limit:
+    arrow: 64
+    experience_orb: 64
+    snowball: 16
+    ender_pearl: 16
+    fireball: 16
+    small_fireball: 16
+environment:
+  optimize-explosions: true      # same result, cached exposure maths (TNT/creeper/wither lag)
+hopper:
+  cooldown-when-full: true
+  disable-move-event: true       # no plugin of ours listens to InventoryMoveItemEvent; saves work on every hopper move
+misc:
+  # Alternate Current: same signal strengths, far fewer block updates for redstone dust (a few contraptions that rely
+  # on vanilla's random update order can behave differently)
+  redstone-implementation: ALTERNATE_CURRENT

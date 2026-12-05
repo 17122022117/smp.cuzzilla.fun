@@ -23,6 +23,7 @@ install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 /mnt/smp.cuzzilla.fun
 step "3b/6 web root for the game client (filled later by ./ops.sh push-client, as $USER_NAME)"
 install -d -m 755 /var/www/mc
 install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 /var/www/mc/game
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 /var/www/mc/download   # ./ops.sh archive (season end)
 
 step "4/6 TLS certificate for $DOMAIN (Let's Encrypt, DNS-01 via Cloudflare: no inbound port needed)"
 if [[ ! -s /root/.cloudflare.ini ]]; then
