@@ -23,7 +23,8 @@ never unbound the unit's sampler object, so a LINEAR sampler left by an earlier 
 incomplete: every texelFetch read 0 and all ~25k faces collapsed onto the bottom face of the camera's cell. Fix:
 GlCommandEncoder patch (`glBindSampler(unit, 0)` after glTexBuffer). Now a real cloud field, fast and fancy, even in
 headless SwiftShader (that's why it "showed nothing" before). Test: `test_vanilla_clouds_are_a_cloud_field_not_one_tile`
-(cloud patches in the sky: bug frames 2-4, fixed 18-22, threshold 10). This closes open item (4).
+(cloud patches in the sky: bug frames 2-4, fixed 18-22, threshold 10). This closes open item (4). Deployed 2026-12-05
+(client push only); live check in the owner's Chromium, pack off, fast clouds: a real cloud field, 240 fps.
 (b) Server Links: new "season 0 map" (`/season0-map/`) after "season 0" (ConfigTest + test_polish).
 Deployed 2026-12-05 (client pushed, smp-polish rebuilt, smp + museum restarted, nobody online); rechecked in the
 owner's Chromium on the live museum at the spot: 0 % grey in 6/6 frames, pack clouds still there. Known test flake: `qol/test_client_options.py` right before `qol/test_season0.py` (same test account
