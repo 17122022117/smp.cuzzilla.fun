@@ -2,13 +2,14 @@
 # Copy last year's server (the "Season 0" museum, docs/QOL3-PLAN.md package M) into the smp data dir. The owner runs
 # it once; the old files belong to another Linux user, hence sudo.
 #   ssh -t <user>@<homelab> 'sudo bash ~/smp/deploy/import-old-smp.sh'
-# READ-ONLY on the source: it only reads /mnt/cuzzillamc/paper and writes a separate copy owned by the smp user.
+# READ-ONLY on the source: it only reads the old server dir (asked; path in docs/HOMELAB.local.md) and writes a separate copy owned by the smp user.
 # Idempotent: re-running refreshes the copy (rsync), nothing in the source changes.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }
 USER_NAME="${SUDO_USER:?run with sudo from your normal user}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-SRC="${OLD_SMP:-/mnt/cuzzillamc/paper}"
+SRC="${OLD_SMP:-}"
+[[ -n "$SRC" ]] || read -rp "Old server folder (the one with world/, plugins/): " SRC
 DATA="$(sed -n 's/^SMP_DATA_DIR=//p' "$REPO/.env" 2>/dev/null | tail -1)"
 DATA="${DATA:-$REPO/data}"
 case "$DATA" in /*) ;; *) DATA="$REPO/${DATA#./}" ;; esac

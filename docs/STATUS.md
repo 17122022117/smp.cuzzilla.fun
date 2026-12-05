@@ -18,7 +18,7 @@ test phase is live. Real Discord login works (owner). Running: gateway, Velocity
 
 **NOW: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
 Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
-- [ ] M. Season 0 museum: `deploy/import-old-smp.sh` (owner, sudo: copies /mnt/cuzzillamc/paper read-only into
+- [ ] M. Season 0 museum: `deploy/import-old-smp.sh` (owner, sudo: copies the old server dir (path: docs/HOMELAB.local.md) read-only into
       $SMP_DATA_DIR/season0-import) → `./ops.sh season0-upgrade` (offline --forceUpgrade) → `Season0.java`
       (void-generator worlds, /museum spectator visits with saved+restored state, 86 Essentials warps as labels +
       /museum <warp>, old maps remapped) → squaremap render + archive option

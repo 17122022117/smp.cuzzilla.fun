@@ -5,7 +5,7 @@ Batch 2 (QoL packages 0, A–H) is done and live. The owner asked two questions 
 re-confirmation and the /image materials check already exist and are tested) and requested two new features:
 1. **Proximity voice chat**: client-heavy, looks good (status icons over heads like DonutSMP: talking / muted /
    deafened / no voice), with settings in the in-game options. The owner's ISP is strict about voice traffic.
-2. **Old SMP showcase**: last year's server (`/mnt/cuzzillamc/paper`, MC 1.21.11, ~3 GB, 737 overworld regions +
+2. **Old SMP showcase**: last year's server (old server dir on the homelab, path in docs/HOMELAB.local.md; MC 1.21.11, ~3 GB, 737 overworld regions +
    nether + end, Essentials warps) as a forever-open, non-playable (spectator) world with automatic landmarks, plus
    a web map. Its files belong to another Linux user, so copying them needs one sudo step from the owner.
 
@@ -87,7 +87,7 @@ it's ordinary HTTPS. It needs no new ports, no STUN/TURN, and exposes no peer IP
 
 ## Package M: "Season 0" museum world (about 2 sessions)
 1. **Import (owner sudo, one command):** a new `deploy/import-old-smp.sh` copies (never moves or modifies)
-   `/mnt/cuzzillamc/paper/world{,_nether,_the_end}` + `plugins/Essentials/warps/` into
+   `<old server>/world{,_nether,_the_end}` + `plugins/Essentials/warps/` into
    `$SMP_DATA_DIR/smp/season0{,_nether,_the_end}` + `season0-warps/`, owned by the SMP user. Read-only originals.
 2. **Upgrade once, offline:**
    - `./ops.sh season0-upgrade` runs a throwaway Paper 26.3 container with `--forceUpgrade` on the copy, so 1.21.11

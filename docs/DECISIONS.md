@@ -275,7 +275,7 @@
   smp-polish), so it looks like HTTPS, needs no ports and leaks no IPs. Client-heavy: Opus via WebCodecs, HRTF
   panning, status icons over heads (talking/muted/deafened/off, DonutSMP-style), Options → Voice... with the talk
   mode the player picks (push-to-talk default / voice activation / always on).
-- Season 0 (last year's server, /mnt/cuzzillamc): open forever, not playable: visitors are spectators. Visitable
+- Season 0 (last year's server, a separate dir on the homelab): open forever, not playable: visitors are spectators. Visitable
   world on the current server (void generator: never grows new terrain) + the web map. Landmarks come automatically
   from the old Essentials warps (86). Copy is made by the owner with sudo (deploy/import-old-smp.sh); the source is
   never modified.
