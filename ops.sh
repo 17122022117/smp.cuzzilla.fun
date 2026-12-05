@@ -240,7 +240,8 @@ cmd_owner() {
   done
   chmod 600 .env
   docker compose up -d --build bot
-  echo "bot rebuilt; owner notes ${v:+go to user $v by DM}${v:-off (server log only)}. The bot must share a server with you."
+  if [[ -n "$v" ]]; then echo "bot rebuilt; owner notes go to user $v by DM (the bot must share a server with you)."
+  else echo "bot rebuilt; owner notes off (server log only)."; fi
 }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
