@@ -93,3 +93,23 @@ def test_world_download_is_behind_the_login():
     assert "/var/www/mc/download" in (SMP / "deploy" / "homelab-root.sh").read_text()
     ops = (SMP / "ops.sh").read_text()
     assert "cmd_archive()" in ops and "save-off" in ops and "museum)" in ops
+
+
+def test_map_sync_maps_the_season_world_but_never_the_test_plot(tmp_path):
+    """./ops.sh map-sync on a scratch data dir: squaremap keys worlds by dimension on 26.x, so the phase decides."""
+    import shutil
+    import subprocess
+    shutil.copy(SMP / "ops.sh", tmp_path / "ops.sh")
+    live = tmp_path / "data" / "smp" / "plugins" / "squaremap"
+    (live / "web" / "tiles" / "minecraft_overworld").mkdir(parents=True)
+    cfg = yaml.safe_load((SMP / "smp" / "plugins" / "squaremap" / "config.yml").read_text())
+    cfg["world-settings"]["testworld"] = {"map": {"enabled": False}}       # what squaremap leaves behind
+    (live / "config.yml").write_text(yaml.safe_dump(cfg))
+    for level, want in (("testworld", False), ("world", True)):
+        (tmp_path / ".env").write_text(f"SMP_DATA_DIR={tmp_path / 'data'}\nSMP_LEVEL={level}\n")
+        r = subprocess.run(["bash", "ops.sh", "map-sync"], cwd=tmp_path, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        ws = yaml.safe_load((live / "config.yml").read_text())["world-settings"]
+        assert all(ws[k]["map"]["enabled"] is want for k in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"))
+        assert "testworld" not in ws and ws["minecraft:the_nether"]["map"]["iterate-up"] is True
+    assert not (live / "web" / "tiles" / "minecraft_overworld").exists(), "the test plot's tiles must go at the season"

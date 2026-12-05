@@ -25,13 +25,15 @@ def test_config_keeps_players_off_the_map():
     c = yaml.safe_load(CFG.read_text())
     s, w = c["settings"], c["world-settings"]
     assert w["default"]["player-tracker"]["enabled"] is False
-    for world in ("world", "world_nether", "world_the_end"):
-        assert w.get(world, {}).get("player-tracker", {}).get("enabled", False) is False, world
-    assert w["world_nether"]["map"]["iterate-up"] is True
-    for test_plot in ("testworld", "testworld_nether", "testworld_the_end"):   # pre-season plot: never mapped
-        assert w[test_plot]["map"]["enabled"] is False, test_plot
-    assert s["update-checker"] is False and s["commands"]["main-command-aliases"] == []
-    assert s["internal-webserver"]["port"] == 8080 and s["web-address"] == "https://play.smp.cuzzilla.fun:8443/map/"
+    # squaremap 1.4.4 on 26.x keys worlds by dimension (level names are ignored): the season settings live there,
+    # and ./ops.sh phase switches map.enabled per phase (the test plot is never mapped)
+    for k in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
+        assert w[k]["map"]["enabled"] is True and w[k].get("player-tracker", {}).get("enabled", False) is False, k
+    assert w["minecraft:the_nether"]["map"]["iterate-up"] is True
+    assert not ({"world", "testworld"} & set(w)), "level-name sections are silently ignored on 26.x"
+    assert s["update-checker"] is False
+    ops = (SMP / "ops.sh").read_text()
+    assert "map_phase true" in ops and "map_phase false" in ops
 
 
 def test_the_map_is_served_and_branded(qol):

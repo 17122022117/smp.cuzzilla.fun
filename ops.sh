@@ -79,6 +79,33 @@ seeds_set() {
   for k in $SEED_SALTS; do [[ -n "$(envval "CFG_SEED_$k")" ]] || return 1; done
 }
 
+# Web map per phase (squaremap names worlds by dimension key: test plot and season world are both minecraft:overworld):
+# the test plot is never mapped, the season world is. Edits the live config (Paper/squaremap rewrite it, so a source
+# change alone doesn't stick), reloads squaremap; going to the season also drops the test plot's old tiles.
+map_phase() {
+  local on="$1" cfg="$DATA/smp/plugins/squaremap/config.yml"
+  [[ -f "$cfg" ]] || { echo "map: no live squaremap config yet (first start); skipped"; return 0; }
+  CFG="$cfg" ON="$on" python3 - <<'PY'
+import os, yaml
+p, on = os.environ["CFG"], os.environ["ON"] == "true"
+c = yaml.safe_load(open(p)) or {}
+ws = c.setdefault("world-settings", {})
+for k in ("minecraft:overworld", "minecraft:the_nether", "minecraft:the_end"):
+    ws.setdefault(k, {}).setdefault("map", {})["enabled"] = on
+for legacy in ("world", "world_nether", "world_the_end", "testworld", "testworld_nether", "testworld_the_end"):
+    ws.pop(legacy, None)                      # level names mean nothing on 26.x; keep the file honest
+open(p, "w").write(yaml.safe_dump(c, sort_keys=False))
+print("map: " + ("season world mapped" if on else "test plot not mapped"))
+PY
+  if [[ "$on" == true ]]; then rm -rf "$DATA/smp/plugins/squaremap/web/tiles"/minecraft_*; fi
+  rcon "squaremap reload" >/dev/null 2>&1 || true
+}
+
+# Apply the map setting for the current phase (after deploying a changed squaremap config, or any time).
+cmd_map_sync() {
+  if [[ "$(envval SMP_LEVEL)" == world ]]; then map_phase true; else map_phase false; fi
+}
+
 cmd_phase() {
   local phase="${1:-}"
   case "$phase" in
@@ -111,6 +138,7 @@ cmd_phase() {
          "gamerule fire_spread_radius_around_player 0" "gamerule tnt_explodes false" \
          "worldborder center 0 0" "worldborder set 512"
   fi
+  cmd_map_sync
   echo "phase: $phase"
 }
 
@@ -408,6 +436,7 @@ usage() {
 ./ops.sh build-return             build the smp-return Velocity plugin into velocity-plugins/
 ./ops.sh perms                    hide non-vanilla commands (run once the smp is up)
 ./ops.sh pregen [radius]          pre-generate the overworld with Chunky (default 5000)
+./ops.sh map-sync                 web map on/off for the current phase (test plot never mapped)
 ./ops.sh map-render               full web-map render of all three dimensions (after pregen)
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
 ./ops.sh backup                   take a backup now
@@ -421,6 +450,7 @@ EOF
 case "${1:-}" in
   init|perms|pregen|players|backup|logs|console|wipe|seeds|archive|owner) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
+  map-sync) shift; cmd_map_sync "$@" ;;
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;

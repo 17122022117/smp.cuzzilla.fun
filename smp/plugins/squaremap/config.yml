@@ -48,25 +48,22 @@ world-settings:
                     max-chunks-per-interval: 512   # the N5105 is weak: render slowly in the background
         player-tracker:
             enabled: false
-    world:
+    # squaremap 1.4.4 on 26.x names worlds by DIMENSION KEY (both the test plot and the season world are
+    # minecraft:overworld), so "is it mapped" can't be keyed by level name: ./ops.sh phase test|season switches
+    # map.enabled in the live copy (test plot: never mapped; season: mapped) and reloads squaremap.
+    'minecraft:overworld':
         map:
+            enabled: true
             display-name: overworld
             order: 0
-    world_nether:
+    'minecraft:the_nether':
         map:
+            enabled: true
             display-name: nether
             order: 1
             iterate-up: true                       # draw from bedrock up: the nether roof is not what you see
-    world_the_end:
+    'minecraft:the_end':
         map:
+            enabled: true
             display-name: the end
             order: 2
-    testworld:
-        map:
-            enabled: false                         # the pre-season test plot isn't mapped
-    testworld_nether:
-        map:
-            enabled: false
-    testworld_the_end:
-        map:
-            enabled: false

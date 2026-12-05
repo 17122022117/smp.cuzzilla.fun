@@ -90,8 +90,6 @@ class QolStack(stack_mod.Stack):
             cfg = plugins / "squaremap" / "config.yml"
             # test port instead of the container's 8080
             text = cfg.read_text().replace("port: 8080", f"port: {self.ports['map']}")
-            for name in ("world_the_end", "world_nether", "world"):   # production world names → the test world's
-                text = text.replace(f"\n    {name}:", f"\n    {name.replace('world', WORLD, 1)}:")
             cfg.write_text(text)
         for jar in QOL_JARS:
             shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
