@@ -327,3 +327,21 @@
   upstream's runtime; packs hide or restyle vanilla clouds anyway. Revisit if upstream routes them (UPSTREAM.md).
 - Server Links gain "season 0 map" (the museum's web map), next to "season 0".
 
+## KitPvP arena (2026-12-05, owner; docs/KITPVP-PLAN.md)
+- A fun side thing next to the SMP (good now, while there's no season yet): a KitPvP arena on a custom map, on its OWN
+  server (compose `kitpvp`), reached like Season 0 (Server Links → `/kitpvp/` → `/connect/kitpvp` → Velocity forced
+  host `kitpvp.arena`). Same login, same forced names, newest tab wins.
+- Map: the owner's pick, "Simple KitPvP" by iHasTechno (1.10-era world + schematic; the readme allows changes with
+  credit → credit in the welcome line, map files never committed). Upgraded once by a throwaway Paper; generators void
+  BEFORE any arena chunk loads; the arena box force-loaded once so every chunk is converted and saved; world border =
+  box + 4. Nothing outside the map can ever generate, and nothing is saved while people play.
+- Vanilla 26.3 combat (owner): no 1.8 combat plugin. Fits "as vanilla as possible" and the browser client's input lag.
+- Extras (owner picked one): kill streaks + bounties. Not now: duels, kit of the day, Discord kill feed.
+- Always open, also after launch (owner), with no combat-tag block on the SMP side: leaving an SMP fight through Server
+  Links stays possible, exactly as with Season 0. Inside the arena, logging out mid-fight is a death (last hitter gets
+  the kill), and walking back into the safe zone with a kit is refused (/spawn takes 3 still seconds and resets the kit).
+- Kit-pvp numbers are the plugin's own (kitpvp-stats.json), not vanilla statistics: the world is frozen and restarts
+  clean. The gateway's self-backup copies the stats snapshots, the arena's only off-server copy.
+- The kitpvp service is not in Velocity's depends_on on purpose: started before `./ops.sh kitpvp-install`, itzg would
+  generate a fresh world. Without kitpvp-arena.txt the plugin kicks players ("isn't set up yet").
+

@@ -164,8 +164,9 @@ def opening_page(cfg: Config) -> web.Response:
     h, m = divmod(left // 60, 60)
     when = f"in {h} h {m:02d} min" if left >= 60 else "any minute now"
     return message("The season is almost here",
-                   f"The world is being made. <b>smp.cuzzilla.fun</b> opens {when}. Until then, last year's world is open.",
-                   '<a class="btn" href="/season0/">Visit season 0</a>', 200, "Opening soon", "")
+                   f"The world is being made. <b>smp.cuzzilla.fun</b> opens {when}. Until then, last year's world and the "
+                   "kitpvp arena are open.",
+                   '<a class="btn" href="/season0/">Visit season 0</a> <a class="btn" href="/kitpvp/">KitPvP arena</a>', 200, "Opening soon", "")
 
 
 async def stats(request: web.Request) -> web.StreamResponse:
@@ -179,7 +180,7 @@ async def stats(request: web.Request) -> web.StreamResponse:
             return not_member_page(cfg)
     except DiscordError:
         return message("Discord isn't answering", "Try again in a minute.", "", 503)
-    which = "museum" if request.query.get("s") == "0" else "smp"
+    which = {"0": "museum", "kitpvp": "kitpvp"}.get(request.query.get("s", ""), "smp")
     return page("Stats", stats_page.render(request.app, player.mc_name, which), 200, "The numbers")
 
 
@@ -312,6 +313,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
+    app.router.add_get("/connect/kitpvp", handle_connect)    # KitPvP arena server (bridge picks the host)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)

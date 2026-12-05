@@ -1,6 +1,10 @@
 # Status
 
 ## NEXT SESSION: start here
+**Session 8 (2026-12-05): KitPvP arena, BUILT + TESTED, NOT DEPLOYED YET.** docs/KITPVP-PLAN.md has the checklist
+and the deploy steps (client push needs the owner's OK). Owner picks: map ~/simplekitpvp.zip (Simple KitPvP by
+iHasTechno), vanilla combat, streaks + bounties, always open.
+
 **Where we are (2026-12-05, end of session 7):** everything below is built, tested and LIVE on the homelab; the
 pre-season creative test phase is still on. Nothing is half-done or uncommitted. Session 7 = clouds (shader packs +
 plain WebGL) and the Season 0 map server link, summary right below. The launch runs itself (cron), and

@@ -19,7 +19,7 @@ class Box:
         self.backups.mkdir()
         Path(str(self.backups) + "-gateway").mkdir()
         self.clock = 1_900_000_000.0
-        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/season0/": 302, "/map/": 302}, 60.0, 500 * 2**30
+        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms = True, []
         self.backup()
 

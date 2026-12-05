@@ -29,6 +29,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private LagWatch lagWatch;
     private Museum museum;
     private Season0 season0;
+    private KitPvp kitpvp;
     private Warps warps;
     private Fishing fishing;
     private Vault vault;
@@ -77,9 +78,11 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         lagWatch = new LagWatch(this, seasonGuard);
         museum = new Museum(this);
         season0 = new Season0(this);
+        kitpvp = new KitPvp(this);
         new VoicePositions(this);
         new StatsExport(this);
         getServer().getPluginManager().registerEvents(season0, this);
+        getServer().getPluginManager().registerEvents(kitpvp, this);
         getServer().getPluginManager().registerEvents(museum, this);
         Bukkit.getOnlinePlayers().forEach(stats::refresh);
         Bukkit.getScheduler().runTaskTimer(this, () -> {
@@ -98,6 +101,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (vault != null) vault.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
+        if (kitpvp != null) kitpvp.shutdown();
         if (store != null) store.save();
     }
 
@@ -200,5 +204,6 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ImageMaps images() { return images; }
     Museum museum() { return museum; }
     Season0 season0() { return season0; }
+    KitPvp kitpvp() { return kitpvp; }
 
 }

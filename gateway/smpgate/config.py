@@ -31,6 +31,7 @@ class Config:
     proxy_protocol: bool = True
     forward_host: str = ""      # address put in the rewritten handshake; defaults to public hostname
     museum_host: str = "season0.museum"   # handshake address for /connect/season0: Velocity forced host -> museum
+    kitpvp_host: str = "kitpvp.arena"     # handshake address for /connect/kitpvp: Velocity forced host -> kitpvp
     voice_secret: str = ""     # smp-polish -> /internal/voice/positions (BOT_EVENT_SECRET); empty = voice positions off
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
@@ -94,6 +95,7 @@ class Config:
             proxy_protocol=env("PROXY_PROTOCOL", "true").lower() in ("1", "true", "yes"),
             forward_host=env("FORWARD_HOST", ""),
             museum_host=env("MUSEUM_HOST", "season0.museum"),
+            kitpvp_host=env("KITPVP_HOST", "kitpvp.arena"),
             voice_secret=env("BOT_EVENT_SECRET", ""),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),

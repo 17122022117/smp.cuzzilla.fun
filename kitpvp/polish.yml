@@ -1,0 +1,8 @@
+# smp-polish private config for the KitPvP arena server (public on purpose: nothing secret here).
+# Arena mode on; every SMP feature that keys on the season worlds is off because there are none here.
+kitpvp:
+  server: true
+qol:
+  worlds: []
+voice:
+  server: kitpvp

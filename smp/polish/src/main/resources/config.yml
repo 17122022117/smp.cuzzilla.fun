@@ -17,6 +17,8 @@ server-links:
     url: "https://play.smp.cuzzilla.fun:8443/season0/"
   - label: "season 0 map"
     url: "https://play.smp.cuzzilla.fun:8443/season0-map/"
+  - label: "kitpvp arena"
+    url: "https://play.smp.cuzzilla.fun:8443/kitpvp/"
   - label: "stats (leaderboards)"
     url: "https://play.smp.cuzzilla.fun:8443/stats"
   - label: "smp.cuzzilla.fun on GitHub"
@@ -286,17 +288,88 @@ season0:
   imageframe: true       # restore last year's ImageFrame pictures onto their old map ids
   imageframe-skip: []    # picture indices (meta/imageframe/data/<n>) to leave out
 
+# KitPvP arena (docs/KITPVP-PLAN.md): a custom map on its OWN server (compose service "kitpvp"; KitPvp.java).
+# server: true only in that server's private config (kitpvp/polish.yml); the SMP never runs it. The arena box comes from
+# plugins/SmpPolish/kitpvp-arena.txt (./ops.sh kitpvp-install); ops can move the spawn in-game: /kitpvp setspawn,
+# /kitpvp radius <blocks> (saved in kitpvp-spot.yml, beats the values here).
+kitpvp:
+  server: false
+  spawn: ""                # "x y z [yaw]"; empty = the map's own world spawn
+  safe-radius: 10          # blocks around the spawn: no fighting, a kit is needed to walk out, no walking back in
+  border-margin: 4         # world border = the arena box + this much on every side
+  time: 6000               # frozen at noon
+  combat-tag-seconds: 15   # hit by a player this recently: logging out = a death, a fall = their kill, no /spawn
+  spawn-seconds: 3         # /spawn: stand still this long
+  kill-regen-seconds: 4    # Regeneration II for the killer
+  sidebar: true
+  menu-item: compass
+  credit: "arena: Simple KitPvP by iHasTechno"
+  streaks:
+    announce: [3, 5, 10, 15]   # streak lengths everyone hears about; past the last one, every `every` kills
+    every: 5
+    bounty-start: 5            # this many kills in a row: a bounty (they glow); ending the streak claims it; 0 = off
+    rewards:                   # streak length -> extra items/effects for the killer
+      "3": {items: [golden_apple], effects: []}
+      "5": {items: [], effects: ["speed 0 30"]}
+      "10": {items: ["golden_apple 2"], effects: ["strength 0 15"]}
+  # Kits (core/KitSpec): items "material [count] [enchantment:level ...]", effects "type amplifier [seconds]" (no seconds =
+  # until death). Everything is unbreakable. A shield goes in the off hand.
+  kits:
+    warrior:
+      name: warrior
+      icon: iron_sword
+      about: "iron sword + iron armour · the all-rounder"
+      armor: [iron_helmet, iron_chestplate, iron_leggings, iron_boots]
+      items: ["iron_sword sharpness:1", golden_apple]
+      effects: []
+    archer:
+      name: archer
+      icon: bow
+      about: "power bow, light armour, quick feet"
+      armor: [leather_helmet, chainmail_chestplate, leather_leggings, leather_boots]
+      items: ["bow power:2 infinity:1", stone_sword, arrow, golden_apple]
+      effects: ["speed 0"]
+    tank:
+      name: tank
+      icon: diamond_chestplate
+      about: "diamond armour, stone sword, slow"
+      armor: [diamond_helmet, diamond_chestplate, diamond_leggings, diamond_boots]
+      items: [stone_sword, golden_apple]
+      effects: ["slowness 0"]
+    axe:
+      name: axe
+      icon: iron_axe
+      about: "iron axe + shield · breaks shields"
+      armor: [chainmail_helmet, iron_chestplate, chainmail_leggings, iron_boots]
+      items: [iron_axe, shield, golden_apple]
+      effects: []
+    mace:
+      name: mace
+      icon: mace
+      about: "mace + wind charges · fall on them"
+      armor: [chainmail_helmet, chainmail_chestplate, chainmail_leggings, "iron_boots feather_falling:4"]
+      items: [mace, "wind_charge 8", golden_apple]
+      effects: []
+    spear:
+      name: spear
+      icon: iron_spear
+      about: "iron spear · reach + charge attacks"
+      armor: [iron_helmet, chainmail_chestplate, iron_leggings, chainmail_boots]
+      items: [iron_spear, golden_apple]
+      effects: ["speed 0"]
+
 # Stats page (StatsExport.java → the gateway's /stats; SMP_STATS_URL, no URL = off)
 stats:
   enabled: true
   minutes: 1             # the SMP
   museum-minutes: 60     # Season 0 never changes
+  kitpvp-minutes: 1      # the arena's own numbers (kills, streaks, bounties)
 
 # Proximity voice (VoicePositions.java): positions for the gateway's relay (SMP_VOICE_URL; no URL = off).
 voice:
   enabled: true
   position-ticks: 4      # 5 updates a second
-  server: smp            # prefix for world names (the Season 0 server sends "museum")
+  server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
@@ -329,7 +402,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · hold V to talk to people near you · the map, stats + last year's world (season 0) are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · hold V to talk to people near you · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -408,6 +481,27 @@ messages:
   season0-not-here: "<iron>▚ that's an smp thing · here it's just looking around (/go)</iron>"
   season0-label: "<glow><name></glow>"
   season0-label-by: "<glow><name></glow><newline><iron>set by <owner></iron>"
+  kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
+  kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
+  kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"
+  kitpvp-kit-locked: "<iron>you're the <kit> until you die · /spawn resets it</iron>"
+  kitpvp-kit: "<glow><kit></glow> <iron>· walk out of spawn when you're ready</iron>"
+  kitpvp-safe: "<iron>safe zone · no fighting in spawn</iron>"
+  kitpvp-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
+  kitpvp-killed-by: "<blood>killed by <killer></blood> <iron>· pick a kit and go again</iron>"
+  kitpvp-died: "<blood>dead</blood> <iron>· pick a kit and go again</iron>"
+  kitpvp-reward: "<glow>streak <n></glow> <iron>· bonus earned (golden apples / effects)</iron>"
+  kitpvp-streak: "<glow><player></glow> <text>is on a <n> kill streak</text>"
+  kitpvp-bounty-up: "<blood>BOUNTY</blood> <text>on <player></text> <iron>· <n> kills in a row · they glow now · end it to claim it</iron>"
+  kitpvp-bounty-claimed: "<blood>BOUNTY</blood> <glow><killer></glow> <text>ended <player>'s <n> kill streak</text>"
+  kitpvp-bounty-lost: "<blood>BOUNTY</blood> <text><player>'s <n> kill streak ended on its own</text> <iron>· nobody claims it</iron>"
+  kitpvp-combat-log: "<iron><player> logged out mid-fight · counts as a death</iron>"
+  kitpvp-spawn-wait: "<iron>back to spawn in <n> · stand still</iron>"
+  kitpvp-spawn-cancel: "<ember>spawn cancelled</ember> <iron>· you moved or got hit</iron>"
+  kitpvp-spawn-fight: "<ember>not mid-fight</ember> <iron>· /spawn works once nobody's hit you for a bit</iron>"
+  kitpvp-not-here: "<iron>▚ that's an smp thing · here it's /kit and /spawn</iron>"
+  hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
+  hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 

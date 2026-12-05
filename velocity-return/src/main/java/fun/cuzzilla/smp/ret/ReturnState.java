@@ -28,15 +28,23 @@ final class ReturnState {
 
     /**
      * Newest tab wins: the disconnect text for the OLD session when the same player connects again. Two lines (title,
-     * detail). {@code toMuseum}: the new tab goes to Season 0; {@code fromSmp}: the old session was on the smp.
+     * detail). {@code to}: where the new tab goes ("season 0", "kitpvp"; null = the smp, see {@link #destination});
+     * {@code fromSmp}: the old session was on the smp.
      */
-    static String[] replacedLines(boolean toMuseum, boolean fromSmp) {
-        String title = toMuseum ? "season 0 opened in another tab" : "the smp opened in another tab";
+    static String[] replacedLines(String to, boolean fromSmp) {
+        String title = (to == null ? "the smp" : to) + " opened in another tab";
         return new String[] {title, fromSmp ? "this one's done · your smp spot is saved" : "this one's done"};
     }
 
-    /** The handshake host the gateway uses for /connect/season0 (any case, port or trailing dot ignored). */
-    static boolean isMuseumHost(String host, String museumHost) {
+    /** Where a handshake host leads: "season 0" (/connect/season0), "kitpvp" (/connect/kitpvp), or null (the smp). */
+    static String destination(String host, String museumHost, String kitpvpHost) {
+        if (isHost(host, museumHost)) return "season 0";
+        if (isHost(host, kitpvpHost)) return "kitpvp";
+        return null;
+    }
+
+    /** The handshake host the gateway uses for a side server (any case, port or trailing dot ignored). */
+    static boolean isHost(String host, String museumHost) {
         if (host == null || museumHost == null || museumHost.isEmpty()) return false;
         String h = host.strip().toLowerCase(java.util.Locale.ROOT);
         int colon = h.lastIndexOf(':');

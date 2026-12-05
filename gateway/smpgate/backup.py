@@ -3,7 +3,8 @@ Discord ↔ Minecraft name binding (+ bans, uploaded skins next to it): losing i
 
 Every BACKUP_HOURS, SQLite's online backup API writes a consistent copy (safe while the gateway writes; copying the
 file under WAL is not) to BACKUP_DIR/gateway-<UTC stamp>.db, keeping the newest BACKUP_KEEP; skins are mirrored to
-BACKUP_DIR/gateway-skins/. No BACKUP_DIR = off (dev/tests).
+BACKUP_DIR/gateway-skins/, and the newest stats snapshots (stats-*.json: the only off-server copy of the kitpvp arena's
+kills/streaks, whose server keeps nothing else worth a world backup) to BACKUP_DIR/gateway-stats/. No BACKUP_DIR = off.
 """
 from __future__ import annotations
 
@@ -43,6 +44,12 @@ def backup_once(conn: sqlite3.Connection, db_path: str, dest_dir: str, keep: int
         for m in mirror.glob("*.png"):          # a skin reset/removed live goes from the mirror too
             if m.name not in live:
                 m.unlink()
+    snaps = sorted(Path(db_path).resolve().parent.glob("stats-*.json"))
+    if snaps:
+        sdir = dest / "gateway-stats"
+        sdir.mkdir(exist_ok=True)
+        for p in snaps:
+            shutil.copy2(p, sdir / p.name)
     return target
 
 

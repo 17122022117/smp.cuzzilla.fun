@@ -1,0 +1,7 @@
+# Partial Paper global config for the KitPvP arena: identity comes from Velocity (modern forwarding, same secret
+# as the smp; ${CFG_*} filled by the itzg image from the Docker secret).
+proxies:
+  velocity:
+    enabled: true
+    online-mode: false
+    secret: '${CFG_FORWARDING_SECRET}'

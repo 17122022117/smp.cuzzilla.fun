@@ -2,6 +2,7 @@
 import asyncio
 
 import aiohttp
+import pytest
 from yarl import URL
 from aiohttp.test_utils import TestClient, TestServer
 
@@ -231,17 +232,19 @@ def test_velocity_down(tmp_path):
     run(tmp_path, fn)
 
 
-def test_season0_route_sends_the_museum_host_same_identity(tmp_path):
-    """/connect/season0 (the site's /season0/ page) differs from /connect ONLY in the handshake address (Velocity's
-    forced host for the museum server); the login name is still forced, auth + origin still required."""
+@pytest.mark.parametrize("path,host", [("/connect/season0", "season0.museum"), ("/connect/kitpvp", "kitpvp.arena")])
+def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
+    """/connect/season0 and /connect/kitpvp (the site's /season0/ and /kitpvp/ pages) differ from /connect ONLY in the
+    handshake address (Velocity's forced host for that server); the login name is still forced, auth + origin still
+    required."""
     async def fn(client, vel, discord, db, vport):
         db.login("111", "steve")
         try:
-            await client.ws_connect("/connect/season0", headers={"Origin": ORIGIN})
+            await client.ws_connect(path, headers={"Origin": ORIGIN})
             raise AssertionError("no login must fail")
         except aiohttp.WSServerHandshakeError as e:
             assert e.status == 401
-        ws = await client.ws_connect("/connect/season0", headers=session_header("111"))
+        ws = await client.ws_connect(path, headers=session_header("111"))
         await ws.send_bytes(hs() + ls("Notch") + b"after-login")
         msg = await ws.receive(timeout=5)
         assert msg.type == aiohttp.WSMsgType.BINARY
@@ -251,7 +254,7 @@ def test_season0_route_sends_the_museum_host_same_identity(tmp_path):
             await asyncio.sleep(0.05)
         got = bytes(vel.received)
         hdr_len = 16 + int.from_bytes(got[14:16], "big")
-        assert got[hdr_len:] == (mcproto.frame(mcproto.build_handshake(775, "season0.museum", vport, 2))
+        assert got[hdr_len:] == (mcproto.frame(mcproto.build_handshake(775, host, vport, 2))
                                  + mcproto.frame(mcproto.build_login_start("steve")) + b"after-login")
         await ws.close()
     run(tmp_path, fn)
@@ -268,13 +271,15 @@ def test_launch_gate_shuts_the_smp_but_not_season0_or_the_owner(tmp_path):
         db.login("111", "steve")
         db.login("222", "owner")
         r = await client.get("/", headers=session_header("111"), allow_redirects=False)
-        assert r.status == 200 and "almost here" in await r.text() and "/season0/" in await r.text()
+        assert r.status == 200 and "almost here" in await r.text() and "/season0/" in await r.text() and "/kitpvp/" in await r.text()
         try:
             await client.ws_connect("/connect", headers=session_header("111"))
             raise AssertionError("the SMP must be shut")
         except aiohttp.WSServerHandshakeError as e:
             assert e.status == 403
         ws = await client.ws_connect("/connect/season0", headers=session_header("111"))   # Season 0 stays open
+        await ws.close()
+        ws = await client.ws_connect("/connect/kitpvp", headers=session_header("111"))    # so does the kitpvp arena
         await ws.close()
         r = await client.get("/", headers=session_header("222"), allow_redirects=False)  # the owner goes straight in
         assert r.status == 302 and r.headers["Location"].startswith("/game/")
@@ -323,4 +328,29 @@ def test_stats_snapshots_and_page(tmp_path):
         sp.load(app2)
         assert app2["stats"]["smp"]["players"][0]["name"] == "steve"
         assert app2["stats"]["smp"]["players"][1]["deaths"] == 0, "bad numbers cleaned"
+    run(tmp_path, fn)
+
+
+def test_kitpvp_stats_tab(tmp_path):
+    """The arena's own numbers (KitPvp → StatsExport): kills, K/D only from 10 kills, best streak, bounties."""
+    async def fn(client, vel, discord, db, vport):
+        cfg = client.server.app["cfg"]
+        cfg.voice_secret = "v" * 40
+        db.login("111", "steve")
+        h = {"X-SMP-Secret": cfg.voice_secret}
+        r = await client.get("/stats?s=kitpvp", headers=session_header("111"))
+        t = await r.text()
+        assert r.status == 200 and "No fights yet" in t and 'href="/kitpvp/"' in t
+        snap = {"server": "kitpvp", "players": [
+            {"name": "steve", "kills": 12, "deaths": 4, "bestStreak": 6, "bounties": 1, "kit": "archer"},
+            {"name": "lucky", "kills": 3, "deaths": 0, "bestStreak": 3, "bounties": 0}]}
+        assert (await client.post("/internal/stats", json=snap, headers=h)).status == 204
+        t = await (await client.get("/stats?s=kitpvp", headers=session_header("111"))).text()
+        for label in ("kills", "K/D (10+ kills)", "best streak", "bounties claimed"):
+            assert f"<h3>{label}</h3>" in t, label
+        assert "3.00" in t, "steve's K/D"
+        kd = t[t.index("K/D (10+ kills)"):t.index("best streak")]
+        assert "lucky" not in kd, "3 kills: no K/D yet"
+        assert "playtime" not in t, "SMP boards stay on the SMP tab"
+        assert 'class=on>kitpvp' in t
     run(tmp_path, fn)

@@ -189,6 +189,7 @@ def test_gateway_backup_is_consistent_rotates_and_mirrors_skins(tmp_path):
     skins = db_path.parent / "skins"
     skins.mkdir()
     (skins / "111.png").write_bytes(b"png")
+    (db_path.parent / "stats-kitpvp.json").write_text('{"server": "kitpvp"}')   # the arena's only off-server copy
     out = tmp_path / "backups"
     paths = [backup_once(db.conn, str(db_path), str(out), keep=3, now=1_700_000_000 + i) for i in range(5)]
     kept = sorted(p.name for p in out.glob("gateway-*.db"))
@@ -196,6 +197,7 @@ def test_gateway_backup_is_consistent_rotates_and_mirrors_skins(tmp_path):
     restored = sqlite3.connect(paths[-1])
     assert restored.execute("SELECT mc_name FROM players WHERE discord_id='111'").fetchone() == ("steve",)
     assert (out / "gateway-skins" / "111.png").read_bytes() == b"png"
+    assert (out / "gateway-stats" / "stats-kitpvp.json").read_text() == '{"server": "kitpvp"}'
     (skins / "111.png").unlink()                                          # a skin reset reaches the mirror
     backup_once(db.conn, str(db_path), str(out), keep=3, now=1_800_000_000)
     assert not (out / "gateway-skins" / "111.png").exists()

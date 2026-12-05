@@ -274,40 +274,88 @@ cmd_owner() {
   else echo "bot rebuilt; owner notes off (server log only)."; fi
 }
 
-# Season 0 museum (docs/QOL3-PLAN.md M): prepare the imported old world (deploy/import-old-smp.sh) for the current
-# Minecraft version in a throwaway Paper (same jar as the smp, no network): it starts once on a COPY so Paper migrates
-# the folder layout and level data, then stops. Chunks themselves convert on first load (Paper 26 has no
-# --forceUpgrade). season0-import/ stays as the untouched backup. Result: $DATA/season0-upgrade/season0.
-cmd_season0_upgrade() {
-  local src="$DATA/season0-import" work="$DATA/season0-upgrade" jar name=smp-season0-upgrade
-  [[ -f "$src/world/level.dat" ]] || die "no import at $src: the owner runs deploy/import-old-smp.sh first"
+# Throwaway Paper (same jar as the smp, no network) on a work dir that already holds the world folder <level>: it starts
+# once so Paper migrates the folder layout and level data, runs the given console commands (a "sleep N" entry waits),
+# then stops and saves. Paper 26 has no --forceUpgrade: chunks convert when loaded (a forceload converts them for good).
+throwaway_paper() {
+  local work="$1" level="$2" name="smp-upgrade-$2" jar c; shift 2
   jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
   docker rm -f "$name" >/dev/null 2>&1 || true
-  rm -rf "$work"; mkdir -p "$work"
-  echo "copying the import (keeps it as the backup)..."
-  cp -a "$src/world" "$work/season0"
-  [[ -d "$src/world_nether" ]] && cp -a "$src/world_nether" "$work/season0_nether"
-  [[ -d "$src/world_the_end" ]] && cp -a "$src/world_the_end" "$work/season0_the_end"
   cp "$jar" "$work/paper.jar"
-  for d in libraries cache versions; do [[ -d "$DATA/smp/$d" ]] && cp -a "$DATA/smp/$d" "$work/"; done
+  for c in libraries cache versions; do [[ -d "$DATA/smp/$c" ]] && cp -a "$DATA/smp/$c" "$work/"; done
   echo "eula=true" > "$work/eula.txt"
-  printf '%s\n' level-name=season0 online-mode=false server-port=25599 server-ip=127.0.0.1 generate-structures=false \
+  printf '%s\n' "level-name=$level" online-mode=false server-port=25599 server-ip=127.0.0.1 generate-structures=false \
     view-distance=2 simulation-distance=2 spawn-protection=0 enable-rcon=false max-players=1 > "$work/server.properties"
   echo "starting a throwaway Paper on the copy... log: $work/upgrade.log"
-  : > "$work/upgrade.log"
-  docker run -d -i --name "$name" --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
-    eclipse-temurin:25-jre sh -c 'exec java -Xms2G -Xmx4G -jar paper.jar --nogui >> upgrade.log 2>&1' >/dev/null
+  : > "$work/upgrade.log"; : > "$work/console.in"
+  docker run -d --name "$name" --network none --user "$(id -u):$(id -g)" -v "$work:/srv" -w /srv \
+    eclipse-temurin:25-jre sh -c 'tail -f console.in | java -Xms2G -Xmx4G -jar paper.jar --nogui >> upgrade.log 2>&1' >/dev/null
   local t=0
   until grep -q "Done (" "$work/upgrade.log"; do
     [[ "$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null)" == true ]] || { tail -5 "$work/upgrade.log"; docker rm -f "$name" >/dev/null; die "the throwaway Paper stopped early"; }
     (( t++ > 360 )) && { docker rm -f "$name" >/dev/null; die "no Done after 30 min"; }
     sleep 5
   done
-  echo stop | docker attach --no-stdin=false "$name" >/dev/null 2>&1 || docker exec "$name" sh -c 'kill -TERM 1'
-  docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
+  for c in "$@"; do
+    if [[ "$c" == sleep\ * ]]; then sleep "${c#sleep }"; else echo "$c" >> "$work/console.in"; sleep 1; fi
+  done
+  echo stop >> "$work/console.in"
+  t=0; until grep -q "All RegionFile I/O tasks to complete" "$work/upgrade.log" || (( t++ > 60 )); do sleep 2; done
+  sleep 5; docker rm -f "$name" >/dev/null 2>&1 || true
+  rm -f "$work/console.in" "$work/paper.jar"
   grep -E "Done \(|ERROR" "$work/upgrade.log" | tail -5
+}
+
+# Season 0 museum (docs/QOL3-PLAN.md M): prepare the imported old world (deploy/import-old-smp.sh) for the current
+# Minecraft version on a COPY (throwaway_paper). season0-import/ stays as the untouched backup.
+# Result: $DATA/season0-upgrade/season0.
+cmd_season0_upgrade() {
+  local src="$DATA/season0-import" work="$DATA/season0-upgrade"
+  [[ -f "$src/world/level.dat" ]] || die "no import at $src: the owner runs deploy/import-old-smp.sh first"
+  rm -rf "$work"; mkdir -p "$work"
+  echo "copying the import (keeps it as the backup)..."
+  cp -a "$src/world" "$work/season0"
+  [[ -d "$src/world_nether" ]] && cp -a "$src/world_nether" "$work/season0_nether"
+  [[ -d "$src/world_the_end" ]] && cp -a "$src/world_the_end" "$work/season0_the_end"
+  throwaway_paper "$work" season0
   python3 tools/season0_void.py "$work/season0" || die "could not set the void generators"
   echo "prepared: $work/season0 ($(du -sh "$work/season0" | cut -f1))"
+}
+
+# KitPvP arena (docs/KITPVP-PLAN.md): the owner's map zip (a world folder, any old version) → $DATA/kitpvp/kitpvp.
+# Unzipped untouched into kitpvp-import/, upgraded on a copy: void generators FIRST (nothing outside the map can ever
+# generate), then the throwaway Paper force-loads the arena so every chunk is converted once and saved. The arena box
+# comes from the map's schematic offsets (KITPVP_BOX="x1 z1 x2 z2" overrides). --force replaces an installed world.
+cmd_kitpvp_install() {
+  local zip="${1:-}" imp="$DATA/kitpvp-import" work="$DATA/kitpvp-upgrade" dst="$DATA/kitpvp" box
+  [[ "$zip" == --force ]] && zip=""
+  if [[ -n "$zip" ]]; then
+    [[ -f "$zip" ]] || die "no such zip: $zip"
+    rm -rf "$imp"; mkdir -p "$imp"; python3 -I -m zipfile -e "$zip" "$imp" || die "could not unzip $zip"
+  fi
+  local lvl; lvl="$(find "$imp" -maxdepth 3 -name level.dat -printf '%h\n' 2>/dev/null | head -1)"
+  [[ -n "$lvl" ]] || die "no world in $imp: ./ops.sh kitpvp-install <map.zip>"
+  if [[ -f "$dst/kitpvp/level.dat" && " $* " != *" --force "* ]]; then
+    echo "arena installed ($dst/kitpvp), kept (--force replaces it)"
+  else
+    box="${KITPVP_BOX:-$(python3 -I tools/kitpvp_box.py "$imp")}" || die "no arena box (set KITPVP_BOX=\"x1 z1 x2 z2\")"
+    echo "arena box: $box"
+    rm -rf "$work"; mkdir -p "$work"; cp -a "$lvl" "$work/kitpvp"
+    find "$work/kitpvp" \( -name session.lock -o -name uid.dat \) -delete
+    throwaway_paper "$work" kitpvp                       # migrate the folder layout (old worlds: legacy region/)
+    python3 tools/season0_void.py "$work/kitpvp" || die "could not set the void generators"
+    throwaway_paper "$work" kitpvp "forceload add $box" "sleep 30" "save-all flush" "sleep 5" "forceload remove all"
+    grep -q "to be force loaded" "$work/upgrade.log" || die "the arena wasn't loaded (box: $box)"
+    docker compose stop kitpvp >/dev/null 2>&1 || true
+    mkdir -p "$dst"; rm -rf "$dst/kitpvp"; cp -a "$work/kitpvp" "$dst/kitpvp"
+    find "$dst/kitpvp" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
+    mkdir -p "$dst/plugins/SmpPolish"; echo "$box" > "$dst/plugins/SmpPolish/kitpvp-arena.txt"   # the plugin's go-ahead
+    echo "arena installed: $(du -sh "$dst/kitpvp" | cut -f1)"
+  fi
+  docker compose up -d kitpvp
+  local t=0
+  until docker compose logs --since 10m kitpvp 2>/dev/null | grep -q "Done ("; do (( t++ > 120 )) && die "kitpvp didn't start (./ops.sh logs kitpvp)"; sleep 5; done
+  echo "kitpvp up. Velocity needs a restart once to learn the new server: docker compose up -d velocity"
 }
 
 # Season 0: set up the museum server's data dir from the prepared copy (season0-upgrade): the world, the landmark
@@ -542,6 +590,7 @@ usage() {
 ./ops.sh owner                    set your Discord user ID for lag/anti-nuisance DMs, rebuild the bot
 ./ops.sh season0-upgrade          prepare the imported old world on a copy (Season 0 museum)
 ./ops.sh season0-install [--force] set up + start the Season 0 museum server, render its map
+./ops.sh kitpvp-install [map.zip] [--force]  upgrade the arena map (void outside it, nothing new generates) + start kitpvp
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -584,6 +633,7 @@ case "${1:-}" in
   gateway-backup-dir) shift; cmd_gateway_backup_dir "$@" ;;
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;
+  kitpvp-install) shift; cmd_kitpvp_install "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

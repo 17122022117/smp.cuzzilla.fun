@@ -132,3 +132,30 @@ def test_season_phase_is_hard(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "SMP_DIFFICULTY=hard" in (tmp_path / ".env").read_text().splitlines()
     assert "rcon-cli difficulty hard" in log.read_text(), log.read_text()
+
+
+# ---------------------------------------------------------------- KitPvP arena (docs/KITPVP-PLAN.md)
+def test_kitpvp_server_is_wired_like_season0_and_never_generates():
+    import re
+    compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    k = compose["services"]["kitpvp"]
+    env = k["environment"]
+    assert env["LEVEL"] == "kitpvp" and env["MODE"] == "adventure" and env["FORCE_GAMEMODE"] == "true"
+    assert env["ONLINE_MODE"] == "FALSE" and env["SPAWN_MONSTERS"] == "false"
+    assert "ports" not in k, "only Velocity talks to it"
+    assert "kitpvp" not in compose["services"]["velocity"].get("depends_on", []), \
+        "starting it before ./ops.sh kitpvp-install would generate a fresh world"
+    assert any("kitpvp/polish.yml:/private/polish.yml" in v for v in k["volumes"])
+    assert yaml.safe_load((SMP / "kitpvp" / "polish.yml").read_text())["kitpvp"]["server"] is True
+    toml = (SMP / "velocity" / "velocity.toml").read_text()
+    assert 'kitpvp = "kitpvp:25565"' in toml and '"kitpvp.arena" = ["kitpvp"]' in toml
+    assert re.search(r'try = \[[^\]]*\]', toml).group(0) == 'try = ["smp", "limbo"]', "nobody lands in the arena by default"
+    nginx = (SMP / "nginx" / "mc.conf").read_text()
+    for loc in ("location /kitpvp/ {", "location = /connect/kitpvp {"):
+        assert loc in nginx, loc
+    page = nginx[nginx.index("location /kitpvp/ {"):]
+    assert page.index("auth_request /_auth;") < page.index("}"), "the arena page is behind the login like /game/"
+    ops = (SMP / "ops.sh").read_text()
+    assert "cmd_kitpvp_install()" in ops and "season0_void.py \"$work/kitpvp\"" in ops
+    assert ops.index('season0_void.py "$work/kitpvp"') < ops.index('"forceload add $box"'), \
+        "void generators BEFORE the arena chunks are loaded"

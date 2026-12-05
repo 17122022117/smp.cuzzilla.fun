@@ -34,18 +34,25 @@ class ReturnStateTest {
     }
 
     @Test void replacedMessageNamesWhereTheNewTabWent() {
-        assertEquals("season 0 opened in another tab", ReturnState.replacedLines(true, true)[0]);
-        assertTrue(ReturnState.replacedLines(true, true)[1].contains("smp spot is saved"));
-        assertEquals("the smp opened in another tab", ReturnState.replacedLines(false, true)[0]);
-        assertEquals("this one's done", ReturnState.replacedLines(true, false)[1], "museum to museum: nothing to save");
+        assertEquals("season 0 opened in another tab", ReturnState.replacedLines("season 0", true)[0]);
+        assertTrue(ReturnState.replacedLines("season 0", true)[1].contains("smp spot is saved"));
+        assertEquals("the smp opened in another tab", ReturnState.replacedLines(null, true)[0]);
+        assertEquals("this one's done", ReturnState.replacedLines("season 0", false)[1], "museum to museum: nothing to save");
     }
 
     @Test void museumHostMatching() {
-        assertTrue(ReturnState.isMuseumHost("season0.museum", "season0.museum"));
-        assertTrue(ReturnState.isMuseumHost("Season0.Museum.", "season0.museum"));
-        assertTrue(ReturnState.isMuseumHost("season0.museum:25565", "season0.museum"));
-        assertFalse(ReturnState.isMuseumHost("play.smp.cuzzilla.fun", "season0.museum"));
-        assertFalse(ReturnState.isMuseumHost("season0.museum.evil", "season0.museum"));
-        assertFalse(ReturnState.isMuseumHost(null, "season0.museum"));
+        assertTrue(ReturnState.isHost("season0.museum", "season0.museum"));
+        assertTrue(ReturnState.isHost("Season0.Museum.", "season0.museum"));
+        assertTrue(ReturnState.isHost("season0.museum:25565", "season0.museum"));
+        assertFalse(ReturnState.isHost("play.smp.cuzzilla.fun", "season0.museum"));
+        assertFalse(ReturnState.isHost("season0.museum.evil", "season0.museum"));
+        assertFalse(ReturnState.isHost(null, "season0.museum"));
+    }
+
+    @Test void destinationNamesTheSideServer() {
+        assertEquals("season 0", ReturnState.destination("season0.museum", "season0.museum", "kitpvp.arena"));
+        assertEquals("kitpvp", ReturnState.destination("KitPvP.Arena:25565", "season0.museum", "kitpvp.arena"));
+        assertNull(ReturnState.destination("play.smp.cuzzilla.fun", "season0.museum", "kitpvp.arena"));
+        assertEquals("kitpvp opened in another tab", ReturnState.replacedLines("kitpvp", true)[0]);
     }
 }

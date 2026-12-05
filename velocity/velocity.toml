@@ -26,11 +26,14 @@ enable-player-address-logging = true
 smp = "smp:25565"
 limbo = "limbo:25565"
 museum = "museum:25565"   # Season 0: last year's world, spectators only (docs/QOL3-PLAN.md M)
+kitpvp = "kitpvp:25565"   # KitPvP arena, its own small server (docs/KITPVP-PLAN.md)
 try = ["smp", "limbo"]
 
 [forced-hosts]
 # The gateway puts this address in the handshake for /connect/season0 (the site's /season0/ page) only.
 "season0.museum" = ["museum"]
+# ... and "kitpvp.arena" for /connect/kitpvp (the site's /kitpvp/ page).
+"kitpvp.arena" = ["kitpvp"]
 
 [advanced]
 compression-threshold = 256

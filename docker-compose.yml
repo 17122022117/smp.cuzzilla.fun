@@ -171,6 +171,52 @@ services:
       - ./museum/plugins/squaremap:/plugins/squaremap:ro
       - ./museum/polish.yml:/private/polish.yml:ro       # season0.server: true (museum mode)
 
+  # KitPvP arena: a custom map (docs/KITPVP-PLAN.md, kitpvp/README.md), its own small server, adventure mode, nothing
+  # saved. Players reach it from the site's /kitpvp/ page (Server Links); Velocity's forced host "kitpvp.arena" routes
+  # them here. Never part of the SMP.
+  kitpvp:
+    image: itzg/minecraft-server:latest
+    restart: unless-stopped
+    stop_grace_period: 1m
+    tty: true
+    stdin_open: true
+    environment:
+      EULA: "TRUE"
+      TYPE: PAPER
+      VERSION: ${SMP_VERSION:-26.3}
+      MEMORY: ${KITPVP_MEMORY:-1024M}
+      USE_AIKAR_FLAGS: "true"
+      ONLINE_MODE: "FALSE"
+      MOTD: "smp.cuzzilla.fun kitpvp"
+      LEVEL: kitpvp
+      MODE: adventure
+      FORCE_GAMEMODE: "true"
+      DIFFICULTY: normal
+      GENERATE_STRUCTURES: "false"
+      SPAWN_MONSTERS: "false"
+      SPAWN_ANIMALS: "false"
+      PVP: "true"
+      MAX_PLAYERS: "20"
+      VIEW_DISTANCE: "6"
+      SIMULATION_DISTANCE: "4"
+      SPAWN_PROTECTION: "0"
+      ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
+      OPS: ${SMP_OPS:-}
+      RCON_PASSWORD: ${RCON_PASSWORD}
+      REPLACE_ENV_VARIABLES: "TRUE"
+      COPY_CONFIG_DEST: /data
+      CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
+      SMP_POLISH_PRIVATE: /private/polish.yml
+      SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # arena voice (positions keyed by world)
+      SMP_STATS_URL: http://gateway:8080/internal/stats              # kitpvp leaderboards on /stats
+      SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
+    secrets: [forwarding]
+    volumes:
+      - ${SMP_DATA_DIR:-./data}/kitpvp:/data
+      - ./kitpvp/config:/config:ro                       # config/paper-global.yml (Velocity forwarding)
+      - ./smp/plugins/smp-polish.jar:/plugins/smp-polish.jar:ro
+      - ./kitpvp/polish.yml:/private/polish.yml:ro       # kitpvp.server: true (arena mode)
+
   # Discord bot: online status, transmission posts, #general <-> game chat, day recap. The only live Discord
   # connection (the gateway uses the same token for REST only). Talks to the smp over RCON; reads bound names
   # from the gateway DB (WAL: needs the volume writable for the -shm file, opens the DB read-only).

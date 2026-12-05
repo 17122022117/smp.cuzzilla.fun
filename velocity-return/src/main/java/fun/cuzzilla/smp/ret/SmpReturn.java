@@ -50,6 +50,7 @@ public final class SmpReturn {
     private final String smpName = System.getenv().getOrDefault("SMP_RETURN_TARGET", "smp");
     private final String limboName = System.getenv().getOrDefault("SMP_RETURN_LIMBO", "limbo");
     private final String museumHost = System.getenv().getOrDefault("SMP_RETURN_MUSEUM_HOST", "season0.museum");
+    private final String kitpvpHost = System.getenv().getOrDefault("SMP_RETURN_KITPVP_HOST", "kitpvp.arena");
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
     private final Map<UUID, Long> lastFail = new ConcurrentHashMap<>();
@@ -88,13 +89,13 @@ public final class SmpReturn {
         String name = e.getUsername();
         Optional<Player> old = proxy.getPlayer(name);
         if (old.isEmpty()) return null;
-        boolean toMuseum = ReturnState.isMuseumHost(
-                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost);
+        String to = ReturnState.destination(
+                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost);
         boolean fromSmp = old.get().getCurrentServer().map(s -> s.getServerInfo().getName().equals(smpName)).orElse(false);
-        String[] lines = ReturnState.replacedLines(toMuseum, fromSmp);
+        String[] lines = ReturnState.replacedLines(to, fromSmp);
         old.get().disconnect(Component.text("▚ ", GLOW).append(Component.text(lines[0], TEXT))
                 .append(Component.newline()).append(Component.text(lines[1], IRON)));
-        log.info("smp-return: {} replaced by a new tab (-> {})", name, toMuseum ? "season 0" : smpName);
+        log.info("smp-return: {} replaced by a new tab (-> {})", name, to == null ? smpName : to);
         CompletableFuture<Void> gone = new CompletableFuture<>();
         long deadline = System.currentTimeMillis() + REPLACE_WAIT_MS;
         Runnable[] check = new Runnable[1];

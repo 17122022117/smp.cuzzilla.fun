@@ -3,7 +3,7 @@
 when something breaks and when it recovers. DMs go straight to Discord's API with the bot token from .env, so a
 crashed bot container can still be reported.
 
-Checks: every compose service running; the site (login page, /season0/ and /map/ gated); the smp answering RCON;
+Checks: every compose service running; the site (login page, /season0/, /kitpvp/ and /map/ gated); the smp answering RCON;
 TLS certificate days left; newest world + gateway backups; free disk space (data disk and /).
 No flapping: a check must fail twice in a row (10 min) before it alerts (a planned restart stays quiet); one
 "recovered" message; a reminder every 6 h while it stays broken. State: $SMP_DATA_DIR/watchdog/state.json.
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
-SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum"]
+SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp"]
 HOST = "play.smp.cuzzilla.fun"
 FAILS_BEFORE_ALERT = 2
 REMIND_EVERY = 6 * 3600
@@ -55,7 +55,7 @@ def checks(c: Ctx) -> dict[str, str | None]:
     for s in SERVICES:
         st = states.get(s, "missing")
         out[f"service:{s}"] = None if st.startswith("running") else f"{s} is {st}"
-    for path, want in (("/", 200), ("/season0/", 302), ("/map/", 302)):
+    for path, want in (("/", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302)):
         got = c.http(path)
         out[f"site:{path}"] = None if got == want else f"{path} answered {got} (expected {want})"
     rc, lst = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "list"])

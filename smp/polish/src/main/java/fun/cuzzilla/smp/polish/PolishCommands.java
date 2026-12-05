@@ -35,6 +35,9 @@ final class PolishCommands {
         r.register(plugin.trade().node(), "Trade items with someone: /trade <player>");
         r.register(plugin.vault().node(), "Your vault: 9 slots kept forever, even when you die");
         r.register(plugin.season0().node(), "Season 0 museum server only: /go [place] jumps to the old spawn or a landmark");
+        r.register(plugin.kitpvp().kitNode(), "KitPvP arena only: pick a kit");
+        r.register(plugin.kitpvp().spawnNode(), "KitPvP arena only: back to spawn (resets your kit)");
+        r.register(plugin.kitpvp().adminNode(), "KitPvP arena admin: setspawn | radius <blocks>");
         r.register(plugin.images().node(), "Hang a picture: /image <url> [auto | <w> <h>] (needs maps + item frames)");
         r.register(plugin.warps().node(), "Secret warps: /warp set [label] · /warp <code> · /warp list · /warp delete <code>");
         r.register(admin(), "smp.cuzzilla.fun polish admin (console)");

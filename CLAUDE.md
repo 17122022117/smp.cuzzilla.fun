@@ -8,7 +8,8 @@ never list planned server features there). What the teaser countdown means is in
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
 Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". Done + live: batch 1 `docs/QOL-PLAN.md`, batch 2
-`docs/QOL2-PLAN.md`, batch 3 `docs/QOL3-PLAN.md` (Season 0 museum server `museum/`, proximity voice), launch automation
+`docs/QOL2-PLAN.md`, batch 3 `docs/QOL3-PLAN.md` (Season 0 museum server `museum/`, proximity voice), KitPvP arena
+`docs/KITPVP-PLAN.md` (own server `kitpvp/`, `./ops.sh kitpvp-install`), launch automation
 `docs/LAUNCH-PLAN.md` (user cron: `./ops.sh launch-plan|launch-status|launch-unschedule`), health watchdog
 (`./ops.sh watchdog-show`), backups + restore drill (DEPLOY.md § 7), stats page (/stats), bot slash commands.
 Tests: `client/test` (QoL e2e `qol/`, `test_launch.py`, `test_watchdog.py`, `test_configs.py`), `gateway/tests`,
@@ -45,8 +46,10 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
    /            -> gateway (login page, Discord OAuth)
    /game/*      -> static webcraft build, protected by auth_request -> gateway /_auth
    /connect     -> gateway WS bridge ──PROXY v2/TCP──> velocity:25577 (docker net only)
-                                                        ├─ smp   (Paper 26.3, modern forwarding)
-                                                        └─ limbo (NanoLimbo, fallback/waiting room)
+                                                        ├─ smp    (Paper 26.3, modern forwarding)
+                                                        ├─ limbo  (NanoLimbo, fallback/waiting room)
+                                                        ├─ museum (Season 0, forced host season0.museum)
+                                                        └─ kitpvp (arena, forced host kitpvp.arena)
 ```
 - Client: https://github.com/chiikabu/webcraft, **pinned at `50c8314331a05b6f7ce1e79a11aff38137f4b0ec`**
   (v26.3.1, 2026-11-30). It is a young, single-author project, so do not bump it casually. It ships an

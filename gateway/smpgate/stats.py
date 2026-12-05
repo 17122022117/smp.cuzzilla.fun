@@ -1,5 +1,6 @@
 """Stats page (owner, 2026-12-05): /stats for logged-in members. smp-polish posts snapshots of everyone's vanilla
-statistics to /internal/stats (the SMP every minute, the Season 0 museum hourly; docker network only, shared secret,
+statistics to /internal/stats (the SMP every minute, the Season 0 museum hourly, the kitpvp arena's own kill/streak
+numbers every minute; docker network only, shared secret,
 refused through nginx); the gateway keeps the newest per server (memory + a file next to the DB, so a restart doesn't
 blank the page) and renders leaderboards server-side. Every value is escaped: names come from the game.
 """
@@ -14,10 +15,15 @@ from pathlib import Path
 from aiohttp import web
 
 log = logging.getLogger("smpgate.stats")
-SERVERS = ("smp", "museum")
-NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon")
+SERVERS = ("smp", "museum", "kitpvp")
+NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon",
+           "kills", "bestStreak", "bounties")
 BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
           ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades")]
+# the arena (kitpvp/): "kd" is worked out here, and only for people with KD_MIN_KILLS kills (one lucky kill isn't a K/D)
+KITPVP_BOARDS = [("kills", "kills"), ("kd", "K/D (10+ kills)"), ("bestStreak", "best streak"), ("bounties", "bounties claimed"),
+                 ("deaths", "deaths")]
+KD_MIN_KILLS = 10
 FIRSTS = {"death": "first death", "nether": "first in the nether", "end": "first in the end", "diamond": "first diamond",
           "dragon": "dragon slayer"}
 
@@ -49,6 +55,8 @@ def clean(d: dict) -> dict | None:
         for k in NUMBERS:
             v = p.get(k, 0)
             row[k] = v if isinstance(v, (int, float)) and 0 <= v < 1e12 else 0
+        if isinstance(p.get("kit"), str):
+            row["kit"] = p["kit"][:16]
         players.append(row)
     firsts = {str(k)[:32]: str(v)[:16] for k, v in (d.get("firsts") or {}).items()} if isinstance(d.get("firsts"), dict) else {}
     day = d.get("day") if isinstance(d.get("day"), int) else 0
@@ -96,13 +104,18 @@ def _fmt(key: str, v) -> str:
         return f"{h} h {m:02d}" if h else f"{m} min"
     if key == "travelKm":
         return f"{v:.1f} km"
+    if key == "kd":
+        return f"{v:.2f}"
     return f"{int(v):,}".replace(",", " ")
 
 
-def boards(snap: dict, me: str) -> str:
+def boards(snap: dict, me: str, which=None) -> str:
     out = ['<div class="board-grid">']
-    for key, label in BOARDS:
-        rows = sorted((p for p in snap["players"] if p[key] > 0), key=lambda p: -p[key])[:10]
+    players = snap["players"]
+    if snap.get("server") == "kitpvp":
+        players = [dict(p, kd=(p["kills"] / max(1, p["deaths"]) if p["kills"] >= KD_MIN_KILLS else 0)) for p in players]
+    for key, label in (KITPVP_BOARDS if snap.get("server") == "kitpvp" else BOARDS):
+        rows = sorted((p for p in players if p[key] > 0), key=lambda p: -p[key])[:10]
         out.append(f'<section class="board"><h3>{html.escape(label)}</h3><ol>')
         if not rows:
             out.append('<li class="empty"><span class="n">nobody yet</span></li>')
@@ -119,7 +132,8 @@ def render(app, me: str, which: str) -> str:
     stats = app.get("stats", {})
     tabs = ('<nav class="tabs">'
             f'<a href="/stats"{" class=on" if which == "smp" else ""}>this season</a>'
-            f'<a href="/stats?s=0"{" class=on" if which == "museum" else ""}>season 0</a></nav>')
+            f'<a href="/stats?s=0"{" class=on" if which == "museum" else ""}>season 0</a>'
+            f'<a href="/stats?s=kitpvp"{" class=on" if which == "kitpvp" else ""}>kitpvp</a></nav>')
     snap = stats.get(which)
     if which == "smp":
         if snap is None or snap["day"] <= 0:
@@ -131,6 +145,9 @@ def render(app, me: str, which: str) -> str:
                              f'<span class="v">{html.escape(v)}</span></li>' for k, v in snap["firsts"].items())
             body = day + (f'<section class="board firsts"><h3>season firsts</h3><ol>{firsts}</ol></section>' if firsts else "") \
                 + boards(snap, me)
+    elif which == "kitpvp":
+        body = '<p class="lead">The arena, all time. Pause menu → Server Links → <a href="/kitpvp/">kitpvp arena</a>.</p>' \
+            + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
     else:
         body = boards(snap, me) if snap else '<p class="lead">Season 0\'s numbers aren\'t in yet.</p>'
         body = '<p class="lead">Last year, as it ended. Walk through it any time: <a href="/season0/">season 0</a>.</p>' + body

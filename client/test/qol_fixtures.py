@@ -36,6 +36,11 @@ SEASON0_OWNER = ("aaaaaaaa-0000-3000-8000-000000000001", "oldfriend")
 # name, old world, x, y, z: inside the fixture's regions (overworld r.-1..0 / r.-1..0, nether r.0.0)
 SEASON0_WARPS = [("spawnhall", "world", 160.5, 70, -170.5), ("farm", "world", 300.5, 80, -300.5),
                  ("farm_2", "world", 310.5, 80, -300.5), ("netherhub", "world_nether", 20.5, 70, 20.5)]
+# KitPvP arena server (docs/KITPVP-PLAN.md): runs only when the gitignored fixture exists (the owner's map, converted
+# once like ./ops.sh kitpvp-install does). Two fighters of its own.
+KITPVP_FIXTURE = stack_mod.STACK / "fixtures" / "kitpvp"
+KITPVP_PLAYERS = [("555555555555555555", "smpfighter"), ("666666666666666666", "smprival")]
+KITPVP_BOX = "-1026 -176 -854 -4"
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60
 # Brand palette (docs/BRANDING.md, smp-polish Brand.java) + the Discord blurple used by the bridge line.
@@ -77,8 +82,9 @@ class QolStack(stack_mod.Stack):
         (paper / "server.properties").write_text(props)
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
-        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER]) + "\n")
+        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER] + KITPVP_PLAYERS) + "\n")
         self.write_museum()
+        self.write_kitpvp()
         stack_mod.JARS.update(QOL_JARS)
         stack_mod.fetch_jars()
         plugins = paper / "plugins"
@@ -189,6 +195,45 @@ class QolStack(stack_mod.Stack):
         self.museum_private = stack_mod.STACK / "museum-polish.yml"
         shutil.copy(SMP / "museum" / "polish.yml", self.museum_private)
 
+    def write_kitpvp(self):
+        """The KitPvP arena server, laid out like ./ops.sh kitpvp-install leaves it in production."""
+        self.ports.setdefault("kitpvp", stack_mod.free_port())
+        v = stack_mod.STACK / "velocity" / "velocity.toml"
+        v.write_text(v.read_text().replace('kitpvp = "kitpvp:25565"', f'kitpvp = "127.0.0.1:{self.ports["kitpvp"]}"'))
+        k = stack_mod.STACK / "kitpvp"
+        shutil.rmtree(k, ignore_errors=True)
+        if not KITPVP_FIXTURE.is_dir():
+            return
+        (k / "config").mkdir(parents=True)
+        (k / "eula.txt").write_text("eula=true\n")
+        (k / "server.properties").write_text("\n".join([
+            f"server-port={self.ports['kitpvp']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
+            "level-name=kitpvp", "gamemode=adventure", "force-gamemode=true", "difficulty=normal", "pvp=true",
+            "generate-structures=false", "spawn-monsters=false", "spawn-animals=false", "view-distance=4",
+            "simulation-distance=4", "spawn-protection=0", "motd=kitpvp test", "max-players=5", "white-list=false",
+            "enforce-whitelist=false"]) + "\n")
+        glob = (SMP / "kitpvp" / "config" / "config" / "paper-global.yml").read_text()
+        (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
+        shutil.copytree(KITPVP_FIXTURE, k / "kitpvp")
+        plugins = k / "plugins"
+        (plugins / "SmpPolish").mkdir(parents=True)
+        shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        (plugins / "SmpPolish" / "kitpvp-arena.txt").write_text(KITPVP_BOX + "\n")
+        self.kitpvp_private = stack_mod.STACK / "kitpvp-polish.yml"
+        shutil.copy(SMP / "kitpvp" / "polish.yml", self.kitpvp_private)
+
+    def start_kitpvp(self):
+        import os
+        if not KITPVP_FIXTURE.is_dir():
+            return
+        self.procs["kitpvp"] = stack_mod.Proc(
+            "kitpvp", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
+            stack_mod.STACK / "kitpvp", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.kitpvp_private), SMP_POLISH_TEST="1",
+                                                 SMP_BOT_SECRET=self.bot_secret,
+                                                 SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
+            stdin=True)
+        self.procs["kitpvp"].wait_for("Done (", timeout=600)
+
     def start_museum(self):
         import os
         if not SEASON0_FIXTURE.is_dir():
@@ -205,6 +250,9 @@ class QolStack(stack_mod.Stack):
         museum = self.procs.get("museum")
         if museum is None or museum.p.poll() is not None:   # an SMP restart (restart_server) leaves the museum running
             self.start_museum()
+        kit = self.procs.get("kitpvp")
+        if kit is None or kit.p.poll() is not None:          # ... and the arena
+            self.start_kitpvp()
         # same as Stack.start_paper, plus SMP_POLISH_TEST=1
         import os
         p = self.ports
@@ -222,9 +270,10 @@ class QolStack(stack_mod.Stack):
         super().start()
         from smpgate.db import DB
         db = DB(str(stack_mod.STACK / "gateway.db"))
-        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER]:
+        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER] + KITPVP_PLAYERS:
             db.login(uid, name)
         self.museum = Console(self.procs["museum"]) if "museum" in self.procs else None
+        self.kitpvp = Console(self.procs["kitpvp"]) if "kitpvp" in self.procs else None
         con = Console(self.procs["paper"])
         # a quiet, predictable survival world: no natural mobs, no day/night or weather drift, normal difficulty
         for cmd in ("difficulty normal", "gamerule spawn_mobs false", "gamerule advance_time false",
@@ -237,8 +286,9 @@ class QolStack(stack_mod.Stack):
         self.console = con
 
     def stop(self):
-        if "museum" in self.procs:                  # Stack.stop only knows its own processes: a leaked museum held
-            self.procs["museum"].stop("stop", timeout=60)   # memory and the next stack's world lock
+        for side in ("museum", "kitpvp"):           # Stack.stop only knows its own processes: a leaked side server held
+            if side in self.procs:                  # memory and the next stack's world lock
+                self.procs[side].stop("stop", timeout=60)
         super().stop()
         plugins = stack_mod.STACK / "paper" / "plugins"
         for jar in QOL_JARS:

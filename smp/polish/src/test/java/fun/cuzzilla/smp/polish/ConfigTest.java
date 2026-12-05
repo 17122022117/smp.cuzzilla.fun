@@ -48,14 +48,48 @@ class ConfigTest {
         for (String id : c.getConfigurationSection("firsts").getKeys(false)) assertTrue(c.isList("lines.first-" + id), "first-" + id);
         assertTrue(c.isList("lines.first-death"));
         assertEquals(Set.of("tab", "placeholderapi", "luckperms", "icanhasbukkit", "squaremap"), Set.copyOf(c.getStringList("hide-commands")));
-        // the client's only links (docs/BRANDING.md): our own map, Season 0 (last year's world, its own server) + its map, stats, the repo
+        // the client's only links (docs/BRANDING.md): our own map, Season 0 (last year's world, its own server) + its map,
+        // the kitpvp arena (its own server), stats, the repo
         var links = c.getMapList("server-links");
-        assertEquals(5, links.size());
+        assertEquals(6, links.size());
         assertEquals("https://play.smp.cuzzilla.fun:8443/map/", links.get(0).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0/", links.get(1).get("url"));
         assertEquals("https://play.smp.cuzzilla.fun:8443/season0-map/", links.get(2).get("url"));
-        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(3).get("url"));
-        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(4).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/kitpvp/", links.get(3).get("url"));
+        assertEquals("https://play.smp.cuzzilla.fun:8443/stats", links.get(4).get("url"));
+        assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(5).get("url"));
+    }
+
+    /** Every kit and streak reward names real 26.x items, enchantments and effects (a typo would silently drop it). */
+    @Test void kitpvpKitsAreRealItems() throws Exception {
+        var k = config().getConfigurationSection("kitpvp");
+        assertNotNull(k);
+        assertFalse(k.getBoolean("server"), "arena mode only in kitpvp/polish.yml");
+        var kits = k.getConfigurationSection("kits");
+        assertTrue(kits.getKeys(false).size() >= 4);
+        java.util.List<fun.cuzzilla.smp.polish.core.KitSpec.Item> items = new java.util.ArrayList<>();
+        java.util.List<fun.cuzzilla.smp.polish.core.KitSpec.Effect> effects = new java.util.ArrayList<>();
+        for (String id : kits.getKeys(false)) {
+            var kit = kits.getConfigurationSection(id);
+            assertNotNull(org.bukkit.Material.matchMaterial(kit.getString("icon")), id + " icon");
+            assertEquals(4, kit.getStringList("armor").size(), id + ": a full armour set");
+            items.addAll(fun.cuzzilla.smp.polish.core.KitSpec.items(kit.getStringList("armor")));
+            items.addAll(fun.cuzzilla.smp.polish.core.KitSpec.items(kit.getStringList("items")));
+            effects.addAll(fun.cuzzilla.smp.polish.core.KitSpec.effects(kit.getStringList("effects")));
+        }
+        var rw = k.getConfigurationSection("streaks.rewards");
+        for (String n : rw.getKeys(false)) {
+            items.addAll(fun.cuzzilla.smp.polish.core.KitSpec.items(rw.getStringList(n + ".items")));
+            effects.addAll(fun.cuzzilla.smp.polish.core.KitSpec.effects(rw.getStringList(n + ".effects")));
+        }
+        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection");
+        for (var it : items) {
+            var m = org.bukkit.Material.matchMaterial(it.material());
+            assertNotNull(m, it.material());
+            for (String e : it.enchants().keySet()) assertTrue(enchants.contains(e), "unknown/unchecked enchantment " + e);
+        }
+        var known = Set.of("speed", "slowness", "strength", "regeneration", "resistance", "jump_boost");
+        for (var e : effects) assertTrue(known.contains(e.type()), "unknown/unchecked effect " + e.type());
     }
 
     @Test void testGuardBannedItemsAreRealItems() throws Exception {

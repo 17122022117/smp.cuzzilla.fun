@@ -33,6 +33,13 @@ def client_ip(request: web.Request) -> str:
     return ip.strip()
 
 
+def side_host(cfg, path: str) -> str | None:
+    """The handshake host of a side server (/connect/season0, /connect/kitpvp), or None for the SMP itself. Side
+    servers stay open while the launch gate keeps the SMP shut."""
+    tail = path.rstrip("/").rsplit("/", 1)[-1]
+    return {"season0": cfg.museum_host, "kitpvp": cfg.kitpvp_host}.get(tail)
+
+
 async def handle_connect(request: web.Request) -> web.StreamResponse:
     from .app import current_player  # avoid an import cycle
 
@@ -48,7 +55,8 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
     if player.banned:
         return web.Response(status=403, text="banned")
     from .app import gate_shut
-    if not request.path.rstrip("/").endswith("/season0") and gate_shut(cfg, player.discord_id):
+    side = side_host(cfg, request.path)
+    if side is None and gate_shut(cfg, player.discord_id):
         return web.Response(status=403, text="the season isn't open yet")
     try:
         if not await app["discord"].is_member(player.discord_id):
@@ -70,9 +78,9 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
         await ws.close(code=1000, message=b"raw")
         return ws
 
-    # /connect/season0 (the site's /season0/ page): last year's world on its own server. The handshake address is the
-    # only routing signal Velocity sees (forced host); everything else (login, identity) is identical to the SMP.
-    host = cfg.museum_host if request.path.rstrip("/").endswith("/season0") else cfg.forward_host
+    # /connect/season0 and /connect/kitpvp (the site's /season0/ and /kitpvp/ pages): side servers next to the SMP. The
+    # handshake address is the only routing signal Velocity sees (forced host); login and identity are identical.
+    host = side or cfg.forward_host
     rewriter = mcproto.LoginRewriter(player.mc_name, host, cfg.velocity_port)
     try:
         out = rewriter.feed(first.data)
