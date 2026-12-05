@@ -17,7 +17,13 @@ pipeline; webcraft's WebGL pack runtime (`ShaderPackRuntime` "let vanilla draw i
 pack's gbuffers_clouds, so they're drawn raw. Fix: GameRenderer patch `webCloudFilter` + overlay `SmpClouds`: the
 frame's clouds read OFF while a pack is active on WebGL (saved option untouched; WebGPU runtime untouched). Test:
 `qol/test_clouds.py` (needs the real curated packs + the Season 0 fixture's r.-1..1/r.-7..-5 regions, now copied
-locally). Without a pack, WebGL draws no vanilla clouds at all (F3 `fancy-clouds B: 0`): still open, see (4) below.
+locally). (c) Vanilla clouds without a pack (owner recording): ONE grey 12x12 tile above the player that followed them, fps
+dropping close to it. The cloud faces are a texture buffer that WebGL emulates with an integer 2D texture; binding it
+never unbound the unit's sampler object, so a LINEAR sampler left by an earlier draw made the integer texture
+incomplete: every texelFetch read 0 and all ~25k faces collapsed onto the bottom face of the camera's cell. Fix:
+GlCommandEncoder patch (`glBindSampler(unit, 0)` after glTexBuffer). Now a real cloud field, fast and fancy, even in
+headless SwiftShader (that's why it "showed nothing" before). Test: `test_vanilla_clouds_are_a_cloud_field_not_one_tile`
+(cloud patches in the sky: bug frames 2-4, fixed 18-22, threshold 10). This closes open item (4).
 (b) Server Links: new "season 0 map" (`/season0-map/`) after "season 0" (ConfigTest + test_polish).
 Deployed 2026-12-05 (client pushed, smp-polish rebuilt, smp + museum restarted, nobody online); rechecked in the
 owner's Chromium on the live museum at the spot: 0 % grey in 6/6 frames, pack clouds still there. Known test flake: `qol/test_client_options.py` right before `qol/test_season0.py` (same test account
@@ -25,9 +31,7 @@ owner's Chromium on the live museum at the spot: 0 % grey in 6/6 frames, pack cl
 
 **Open (owner):** (1) live launch rehearsal (temporary start time; closes the test plot for a few hours and wipes
 test-phase data, as launch would); (2) voice test with a friend; (3) the bot role's "Mention @everyone" permission
-in the bot channel (launch ping); (4) clouds on a real GPU: turn them on and look up. Headless SwiftShader draws the
-cloud pass but shows nothing (the sun is untextured there too). If clouds don't appear for the owner either, hide the
-Clouds + Cloud Distance options on WebGL (VideoSettingsScreen patch + keep them off in SmpLock.enforceOptions);
+in the bot channel (launch ping); (4) done (session 7: vanilla clouds fixed on WebGL);
 (5) see a live SMP → Season 0 tab swap once (velocity log line "replaced by a new tab"). **Idea list, not started:** version freshness check ~1 week before launch
 (Paper / webcraft / Velocity).
 

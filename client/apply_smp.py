@@ -214,6 +214,16 @@ PATCH_EDITS = [
     #     lets vanilla draw them raw into the pack's buffers: a flat grey, flickering cloud plane on top of the pack's
     #     own clouds, plus the cost (owner, Season 0, MakeUp + fast clouds). The frame's copy of the option reads
     #     OFF while a pack is active; the player's saved setting is untouched (SmpClouds).
+    # --- vanilla clouds on WebGL: the cloud faces live in a texture buffer, which WebGL emulates with an INTEGER 2D
+    #     texture (GlApi). Binding it never unbinds the unit's sampler object (desktop GL ignores samplers on buffer
+    #     textures), so a LINEAR sampler left by an earlier draw makes the integer texture incomplete: every texelFetch
+    #     reads 0, all ~25k faces collapse onto the bottom face of the camera's cell = one grey tile above the player
+    #     that follows them, drawn thousands of times (fps drop close to it). Owner recording, 2026-12-05.
+    ("com/mojang/renderpearl/backend/opengl/GlCommandEncoder", [
+        ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
+         "                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n"
+         "                  GlApi.glBindSampler(utb.samplerIndex(), 0); // SmpLock: no sampler object on the emulated integer texture\n"),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"

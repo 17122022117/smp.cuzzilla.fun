@@ -69,7 +69,66 @@ def test_no_raw_vanilla_cloud_plane_under_a_shader_pack(qol):
         ctx.close()
 
 
+def cloud_blobs(path) -> int:
+    """Separate low-saturation (cloud) patches in the upper two thirds, on a coarse grid. Real vanilla clouds are many
+    patches; the WebGL bug (every face read as cell 0,0) was ONE grey tile above the player."""
+    im = Image.open(path).convert("RGB")
+    w, h = im.size
+    W, H = 96, 36
+    px = list(im.crop((0, 0, w, h * 2 // 3)).resize((W, H)).get_flattened_data())
+    mask = [max(c) - min(c) < 24 and min(c) > 120 for c in px]
+    seen, blobs = [False] * len(mask), 0
+    for i, m in enumerate(mask):
+        if not m or seen[i]:
+            continue
+        blobs += 1
+        stack = [i]
+        seen[i] = True
+        while stack:
+            j = stack.pop()
+            x, y = j % W, j // W
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                k = ny * W + nx
+                if 0 <= nx < W and 0 <= ny < H and mask[k] and not seen[k]:
+                    seen[k] = True
+                    stack.append(k)
+    return blobs
+
+
+@pytest.mark.parametrize("clouds", ["fast", "true"])
+def test_vanilla_clouds_are_a_cloud_field_not_one_tile(qol, clouds):
+    """Owner recording (2026-12-05, no pack): one grey tile above the player that moved with them, fps dropping close
+    to it. The cloud faces' integer texture read 0 everywhere (a sampler object left on its unit); GlCommandEncoder
+    patch in client/apply_smp.py."""
+    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+    ctx.add_cookies([qol.stack.cookie(MUSEUM_PLAYER[0])])
+    pre = ctx.new_page()
+    pre.goto(qol.stack.base + "/")
+    pre.evaluate("(c) => { localStorage.setItem('mc:/options.txt', `version:5023\\ngraphicsPreset:\"custom\"\\nrenderClouds:\"${c}\"\\n`);"
+                 " localStorage.setItem('minecraft_web:defaults', '3'); }", clouds)
+    pre.close()
+    g = Game(ctx.new_page(), qol.stack.base)
+    try:
+        g.open("/season0/")
+        g.wait_until(lambda: g.in_world, "the visitor in season 0", 240000)
+        qol.stack.museum.run("time set noon")
+        qol.stack.museum.run(f"execute in minecraft:overworld run tp {MUSEUM_PLAYER[1]} 160.5 150 -175.5 0 -35", expect="Teleported")
+        g.page.wait_for_timeout(8000)
+        shots = stack_mod.STACK / "shots"
+        shots.mkdir(exist_ok=True)
+        p = shots / f"clouds-vanilla-{clouds}.png"
+        g.page.screenshot(path=str(p))
+        n = cloud_blobs(p)
+        assert n >= 10, f"{n} cloud patch(es) in the sky: not a cloud field (see {p}; the bug scored 2-4, real clouds 18-22)"
+    finally:
+        qol.stack.museum.run(f"execute in minecraft:overworld run tp {MUSEUM_PLAYER[1]} 160.5 120 -175.5", expect="Teleported")
+        g.page.wait_for_timeout(1500)
+        ctx.close()
+
+
 def test_built_tree_has_the_cloud_filter():
     from conftest import SITE
     gr = (SITE.parent / "port263/java/net/minecraft/client/renderer/GameRenderer.java").read_text()
     assert "webCloudFilter.apply(options.getCloudStatus())" in gr
+    enc = (SITE.parent / "port263/java/com/mojang/renderpearl/backend/opengl/GlCommandEncoder.java").read_text()
+    assert "GlApi.glBindSampler(utb.samplerIndex(), 0);" in enc
