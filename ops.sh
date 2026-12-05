@@ -207,6 +207,7 @@ cmd_discord() {
   ask GUILD_NAME            "Server name for the login page (optional)" opt
   ask REQUIRED_ROLE_ID      "Role ID needed to play (optional, empty = any member)" opt
   ask DISCORD_BRIDGE_CHANNEL_ID "Bot channel ID: chat bridge + transmissions (right-click channel -> Copy Channel ID)" opt
+  ask DISCORD_OWNER_ID      "Your own user ID: lag/anti-nuisance notes by DM (right-click yourself -> Copy User ID) (optional)" opt
   [[ -n "$(envval BOT_EVENT_SECRET)" ]] || setenv BOT_EVENT_SECRET "$(rand)"
   chmod 600 .env
   if ! discord_check; then
@@ -224,6 +225,22 @@ cmd_discord() {
     docker compose up -d --build bot
     echo "bot: (re)started (logs: ./ops.sh logs bot). If BOT_EVENT_SECRET was just created, also: docker compose up -d smp"
   fi
+}
+
+# Owner notes (season guard, lag watch) by Discord DM: ask for the owner's user ID only, then rebuild the bot.
+cmd_owner() {
+  [[ -f .env ]] || die ".env missing: run ./ops.sh init first"
+  echo "Discord: Settings -> Advanced -> Developer Mode on, then right-click yourself -> Copy User ID."
+  echo "Enter keeps the current value, '-' clears it (notes then only go to the server log)."
+  while true; do
+    ask DISCORD_OWNER_ID "Your Discord user ID" opt
+    local v; v="$(envval DISCORD_OWNER_ID)"
+    [[ -z "$v" || "$v" =~ ^[0-9]{15,21}$ ]] && break
+    echo "    that's not a user ID (15-21 digits)"; setenv DISCORD_OWNER_ID ""
+  done
+  chmod 600 .env
+  docker compose up -d --build bot
+  echo "bot rebuilt; owner notes ${v:+go to user $v by DM}${v:-off (server log only)}. The bot must share a server with you."
 }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
@@ -301,6 +318,7 @@ usage() {
 ./ops.sh init                     create secrets/ and .env (first time)
 ./ops.sh phase test|season|museum switch between the creative test world, the season world and the read-only museum
 ./ops.sh archive [dest]           zip the season world for download (default /var/www/mc/download)
+./ops.sh owner                    set your Discord user ID for lag/anti-nuisance DMs, rebuild the bot
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -318,7 +336,7 @@ EOF
 }
 
 case "${1:-}" in
-  init|perms|pregen|players|backup|logs|console|wipe|seeds|archive) c="$1"; shift; "cmd_$c" "$@" ;;
+  init|perms|pregen|players|backup|logs|console|wipe|seeds|archive|owner) c="$1"; shift; "cmd_$c" "$@" ;;
   map-render) shift; cmd_map_render "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
