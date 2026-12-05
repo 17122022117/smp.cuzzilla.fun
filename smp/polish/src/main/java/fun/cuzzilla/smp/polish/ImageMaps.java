@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import fun.cuzzilla.smp.polish.core.Anim;
 import fun.cuzzilla.smp.polish.core.Dither;
 import fun.cuzzilla.smp.polish.core.HttpLite;
 import fun.cuzzilla.smp.polish.core.ImageFit;
@@ -102,6 +103,29 @@ final class ImageMaps implements Listener {
     });
     private final Map<Integer, byte[]> pixels = new ConcurrentHashMap<>();
     private final Map<Integer, Pixels> renderers = new ConcurrentHashMap<>();
+    private final Map<Integer, Animation> animations = new ConcurrentHashMap<>();
+
+    /** An animated map: one 128² palette frame per step, shown for its delay (ms), looping. */
+    record Animation(byte[][] frames, int[] delays) {
+        byte[] write() {
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(4 + 4 * delays.length + frames.length * PX * PX);
+            b.putInt(frames.length);
+            for (int d : delays) b.putInt(d);
+            for (byte[] f : frames) b.put(f);
+            return b.array();
+        }
+
+        static Animation read(byte[] data) {
+            java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(data);
+            int n = b.getInt();
+            if (n < 1 || n > 1024 || data.length != 4 + 4 * n + n * PX * PX) throw new IllegalArgumentException("bad .anim");
+            int[] d = new int[n];
+            for (int i = 0; i < n; i++) d[i] = b.getInt();
+            byte[][] f = new byte[n][PX * PX];
+            for (byte[] fr : f) b.get(fr);
+            return new Animation(f, d);
+        }
+    }
     private final Map<UUID, Long> lastUse = new ConcurrentHashMap<>();
     private final Set<UUID> inFlight = ConcurrentHashMap.newKeySet();
     private final YamlConfiguration log;
@@ -120,6 +144,18 @@ final class ImageMaps implements Listener {
                     byte[] b = Files.readAllBytes(f.toPath());
                     if (b.length == PX * PX) pixels.put(Integer.parseInt(f.getName().replace(".bin", "")), b);
                 } catch (IOException | NumberFormatException e) {
+                    plugin.getLogger().log(Level.WARNING, "image: could not read " + f, e);
+                }
+            }
+        File[] anims = dir.listFiles((d, n) -> n.endsWith(".anim"));
+        if (anims != null)
+            for (File f : anims) {
+                try {
+                    Animation a = Animation.read(Files.readAllBytes(f.toPath()));
+                    int id = Integer.parseInt(f.getName().replace(".anim", ""));
+                    animations.put(id, a);
+                    pixels.putIfAbsent(id, a.frames[0]);
+                } catch (IOException | RuntimeException e) {
                     plugin.getLogger().log(Level.WARNING, "image: could not read " + f, e);
                 }
             }
@@ -152,6 +188,16 @@ final class ImageMaps implements Listener {
             int top = hist.entrySet().stream().max(Map.Entry.comparingByValue()).get().getKey();
             return Map.of("distinct", hist.size(), "top", top, "topCount", hist.get(top), "first", px[0] & 0xff,
                     "renderer", renderers.containsKey(id));
+        });
+        plugin.testHooks().state("image-anim", a -> {      // "<mapId>": frames, delays, the frame shown now
+            int id = Integer.parseInt(a == null ? "-1" : a.strip());
+            Animation an = animations.get(id);
+            if (an == null) return Map.of("error", "no animation for map " + id);
+            Pixels pr = renderers.get(id);
+            java.util.Set<Integer> distinct = new java.util.HashSet<>();
+            for (byte[] f : an.frames()) distinct.add(java.util.Arrays.hashCode(f));
+            return Map.of("frames", an.frames().length, "delays", an.delays(), "distinctFrames", distinct.size(),
+                    "shown", pr == null ? -1 : pr.lastFrame, "renderer", pr != null);
         });
         plugin.testHooks().state("image-color", a -> {   // the palette index a colour maps to: "r g b"
             String[] p = a == null ? new String[0] : a.strip().split("\\s+");
@@ -345,10 +391,10 @@ final class ImageMaps implements Listener {
             try {
                 r = prepare(target, req, max, pal);
             } catch (ImageSafety.Refused e) {
-                r = new Result(null, 0, 0, e.key);
+                r = new Result(null, null, 0, 0, e.key);
             } catch (Throwable e) {
                 plugin.getLogger().log(Level.INFO, "image: fetch failed for " + req.url() + ": " + e);
-                r = new Result(null, 0, 0, "image-fetch-failed");
+                r = new Result(null, null, 0, 0, "image-fetch-failed");
             }
             Result done = r;
             Bukkit.getScheduler().runTask(plugin, () -> finish(who, req, w, done));
@@ -356,19 +402,43 @@ final class ImageMaps implements Listener {
         return SINGLE_SUCCESS;
     }
 
-    record Result(byte[][] tiles, int cols, int rows, String error) {}
+    /** frames[f][tile]: one frame for a still picture; delays null then. */
+    record Result(byte[][][] frames, int[] delays, int cols, int rows, String error) {
+        byte[][] tiles() {
+            return frames == null ? null : frames[0];
+        }
+    }
+
+    /** A decoded picture: one frame (still) or several with delays in ms (animated GIF). */
+    record Decoded(List<BufferedImage> frames, int[] delays) {
+        BufferedImage first() {
+            return frames.get(0);
+        }
+    }
 
     // ------------------------------------------------------------------ off the main thread
     private Result prepare(ImageSafety.Target t, ImageFit.Request req, int max, int[] pal) throws Exception {
         byte[] body = fetch(t, plugin.settings().merged().getInt("image.max-redirects"));
-        BufferedImage img = decode(body);
+        Decoded dec = decode(body);
+        BufferedImage img = dec.first();
+        boolean animated = dec.frames().size() > 1;
+        int limit = animated ? Math.min(max, Math.max(1, plugin.settings().merged().getInt("image.animated-max-size"))) : max;
         int cols = req.w(), rows = req.h();
         if (req.auto()) {
-            int[] g = ImageFit.auto(img.getWidth(), img.getHeight(), max);
+            int[] g = ImageFit.auto(img.getWidth(), img.getHeight(), limit);
             cols = g[0];
             rows = g[1];
+        } else if (animated && (cols > limit || rows > limit)) {
+            throw new ImageSafety.Refused("image-anim-too-big");
         }
         int[] crop = ImageFit.cover(img.getWidth(), img.getHeight(), cols, rows);
+        byte[][][] frames = new byte[dec.frames().size()][][];
+        for (int f = 0; f < frames.length; f++) frames[f] = tiles(dec.frames().get(f), crop, cols, rows, pal);
+        return new Result(frames, animated ? dec.delays() : null, cols, rows, null);
+    }
+
+    /** One picture → its w×h tiles (cropped to fill, area-averaged, dithered as one image, cut into 128²). */
+    private static byte[][] tiles(BufferedImage img, int[] crop, int cols, int rows, int[] pal) {
         BufferedImage part = img.getSubimage(crop[0], crop[1], crop[2], crop[3]);
         int W = cols * PX, H = rows * PX;
         Image scaled = part.getScaledInstance(W, H, Image.SCALE_AREA_AVERAGING);
@@ -383,7 +453,7 @@ final class ImageMaps implements Listener {
             for (int i = 0; i < cols; i++)
                 for (int y = 0; y < PX; y++)
                     System.arraycopy(all, (j * PX + y) * W + i * PX, tiles[j * cols + i], y * PX, PX);
-        return new Result(tiles, cols, rows, null);
+        return tiles;
     }
 
     private byte[] fetch(ImageSafety.Target t, int redirectsLeft) throws Exception {
@@ -441,25 +511,102 @@ final class ImageMaps implements Listener {
         return res.body();
     }
 
-    private BufferedImage decode(byte[] body) throws Exception {
+    private Decoded decode(byte[] body) throws Exception {
         long maxPixels = plugin.settings().merged().getLong("image.max-pixels");
         try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(body))) {
             Iterator<ImageReader> it = in == null ? null : ImageIO.getImageReaders(in);
             if (it == null || !it.hasNext()) throw new ImageSafety.Refused("image-not-image");
             ImageReader r = it.next();
             try {
-                r.setInput(in, true, true);
+                r.setInput(in, false, false);
                 long w = r.getWidth(0), h = r.getHeight(0);   // header only: no decompression bomb
                 if (w <= 0 || h <= 0 || w * h > maxPixels) throw new ImageSafety.Refused("image-too-big");
+                boolean gif = "gif".equalsIgnoreCase(r.getFormatName());
+                if (gif && plugin.settings().on("image.animated")) {
+                    Decoded d = gifFrames(r, maxPixels);
+                    if (d != null) return d;
+                }
                 BufferedImage img = r.read(0);
                 if (img == null) throw new ImageSafety.Refused("image-not-image");
-                return img;
+                return new Decoded(List.of(img), null);
             } catch (IOException e) {
                 throw new ImageSafety.Refused("image-not-image");
             } finally {
                 r.dispose();
             }
         }
+    }
+
+    /**
+     * Every frame of an animated GIF, composited onto the logical screen with the GIF disposal rules (none/keep,
+     * restore to background, restore to previous); null for a single-frame GIF. Caps: image.max-frames (thinned
+     * evenly, same loop length) and image.min-frame-ms (faster frames are merged), so a picture can't flood players.
+     */
+    private Decoded gifFrames(ImageReader r, long maxPixels) throws IOException, ImageSafety.Refused {
+        int n = r.getNumImages(true);
+        if (n <= 1) return null;
+        if (n > 1000) throw new ImageSafety.Refused("image-too-big");
+        int sw = r.getWidth(0), sh = r.getHeight(0);
+        javax.imageio.metadata.IIOMetadata sm = r.getStreamMetadata();
+        if (sm != null) {
+            org.w3c.dom.Node lsd = child(sm.getAsTree("javax_imageio_gif_stream_1.0"), "LogicalScreenDescriptor");
+            if (lsd != null) {
+                sw = Math.max(sw, attrInt(lsd, "logicalScreenWidth", sw));
+                sh = Math.max(sh, attrInt(lsd, "logicalScreenHeight", sh));
+            }
+        }
+        if ((long) sw * sh > maxPixels) throw new ImageSafety.Refused("image-too-big");
+        int[] centis = new int[n];
+        List<BufferedImage> frames = new ArrayList<>();
+        BufferedImage canvas = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i < n; i++) {
+            BufferedImage fr = r.read(i);
+            org.w3c.dom.Node root = r.getImageMetadata(i).getAsTree("javax_imageio_gif_image_1.0");
+            org.w3c.dom.Node desc = child(root, "ImageDescriptor"), gce = child(root, "GraphicControlExtension");
+            int x = desc == null ? 0 : attrInt(desc, "imageLeftPosition", 0), y = desc == null ? 0 : attrInt(desc, "imageTopPosition", 0);
+            String disposal = gce == null ? "none" : gce.getAttributes().getNamedItem("disposalMethod").getNodeValue();
+            centis[i] = gce == null ? 10 : attrInt(gce, "delayTime", 10);
+            BufferedImage before = "restoreToPrevious".equals(disposal) ? copy(canvas) : null;
+            Graphics2D g = canvas.createGraphics();
+            g.drawImage(fr, x, y, null);
+            g.dispose();
+            frames.add(copy(canvas));
+            if ("restoreToBackgroundColor".equals(disposal)) {
+                Graphics2D c = canvas.createGraphics();
+                c.setComposite(java.awt.AlphaComposite.Clear);
+                c.fillRect(x, y, fr.getWidth(), fr.getHeight());
+                c.dispose();
+            } else if (before != null) canvas = before;
+        }
+        int minMs = Math.max(20, plugin.settings().merged().getInt("image.min-frame-ms"));
+        int[] delays = Anim.delays(centis, 20);
+        Anim.Thinned fast = Anim.atLeast(delays, minMs);
+        Anim.Thinned thin = Anim.thin(fast.delays(), Math.max(2, plugin.settings().merged().getInt("image.max-frames")));
+        List<BufferedImage> kept = new ArrayList<>();
+        for (int k : thin.keep()) kept.add(frames.get(fast.keep()[k]));
+        return kept.size() > 1 ? new Decoded(kept, thin.delays()) : null;
+    }
+
+    private static org.w3c.dom.Node child(org.w3c.dom.Node n, String name) {
+        for (org.w3c.dom.Node c = n.getFirstChild(); c != null; c = c.getNextSibling()) if (name.equals(c.getNodeName())) return c;
+        return null;
+    }
+
+    private static int attrInt(org.w3c.dom.Node n, String attr, int def) {
+        org.w3c.dom.Node a = n.getAttributes().getNamedItem(attr);
+        try {
+            return a == null ? def : Integer.parseInt(a.getNodeValue());
+        } catch (NumberFormatException e) {
+            return def;
+        }
+    }
+
+    private static BufferedImage copy(BufferedImage src) {
+        BufferedImage c = new BufferedImage(src.getWidth(), src.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = c.createGraphics();
+        g.drawImage(src, 0, 0, null);
+        g.dispose();
+        return c;
     }
 
     // ------------------------------------------------------------------ back on the main thread
@@ -504,7 +651,12 @@ final class ImageMaps implements Listener {
             view.setUnlimitedTracking(false);
             view.setLocked(true);
             int id = view.getId();
-            store(id, r.tiles()[i]);
+            if (r.delays() == null) store(id, r.tiles()[i]);
+            else {
+                byte[][] perMap = new byte[r.frames().length][];
+                for (int f = 0; f < perMap.length; f++) perMap[f] = r.frames()[f][i];
+                storeAnimation(id, new Animation(perMap, r.delays()));
+            }
             attach(view);
             ids.add(id);
             ItemStack map = new ItemStack(Material.FILLED_MAP);
@@ -528,7 +680,7 @@ final class ImageMaps implements Listener {
         p.playSound(p.getLocation(), Sound.ENTITY_ITEM_FRAME_ADD_ITEM, 0.8f, 1.0f);
         say(p, "image-done", Placeholder.unparsed("size", r.cols() + "×" + r.rows()));
         plugin.testHooks().log("SMPIMAGE", Map.of("event", "placed", "player", p.getName(), "n", no, "maps", ids,
-                "cols", r.cols(), "rows", r.rows()));
+                "cols", r.cols(), "rows", r.rows(), "frames", r.frames().length));
     }
 
     private static void take(PlayerInventory inv, Material m, int n) {
@@ -559,6 +711,20 @@ final class ImageMaps implements Listener {
         if (v != null) attach(v);
     }
 
+    /** Season 0: an animated picture (last year's ImageFrame GIFs) under an existing map id. */
+    void importAnimation(int mapId, List<BufferedImage> frames, int[] delays) {
+        byte[][] px = new byte[frames.size()][];
+        for (int i = 0; i < px.length; i++)
+            px[i] = Dither.toPalette(frames.get(i).getRGB(0, 0, PX, PX, null, 0, PX), PX, PX, palette());
+        storeAnimation(mapId, new Animation(px, delays));
+        @SuppressWarnings("deprecation") MapView v = Bukkit.getMap(mapId);
+        if (v != null) attach(v);
+    }
+
+    boolean hasAnimation(int mapId) {
+        return animations.containsKey(mapId);
+    }
+
     boolean hasPixels(int mapId) {
         return pixels.containsKey(mapId);
     }
@@ -566,18 +732,31 @@ final class ImageMaps implements Listener {
     // ------------------------------------------------------------------ pixels + renderer
     static final class Pixels extends MapRenderer {
         volatile byte[] px;
+        volatile Animation anim;        // null = a still picture
         volatile boolean drawn;
+        volatile int lastFrame = -1;
 
-        Pixels(byte[] px) {
+        Pixels(byte[] px, Animation anim) {
             super(false);
             this.px = px;
+            this.anim = anim;
         }
 
         @Override
         @SuppressWarnings("deprecation")
         public void render(MapView view, MapCanvas canvas, Player player) {
-            if (drawn) return;
-            byte[] p = px;
+            Animation a = anim;
+            byte[] p;
+            if (a != null) {
+                // the wall clock, so every tile of a picture (and every viewer) shows the same frame
+                int f = Anim.frameAt(a.delays(), System.currentTimeMillis());
+                if (f == lastFrame && drawn) return;
+                lastFrame = f;
+                p = a.frames()[f];
+            } else {
+                if (drawn) return;
+                p = px;
+            }
             for (int y = 0; y < PX; y++)
                 for (int x = 0; x < PX; x++) canvas.setPixel(x, y, p[y * PX + x]);
             drawn = true;
@@ -588,7 +767,7 @@ final class ImageMaps implements Listener {
         byte[] px = pixels.get(view.getId());
         if (px == null) return;
         for (MapRenderer r : new ArrayList<>(view.getRenderers())) view.removeRenderer(r);
-        Pixels pr = new Pixels(px);
+        Pixels pr = new Pixels(px, animations.get(view.getId()));
         renderers.put(view.getId(), pr);
         view.addRenderer(pr);
     }
@@ -596,6 +775,27 @@ final class ImageMaps implements Listener {
     @EventHandler
     void onMapLoad(MapInitializeEvent e) {
         if (pixels.containsKey(e.getMap().getId())) attach(e.getMap());
+    }
+
+    private void storeAnimation(int id, Animation a) {
+        store(id, a.frames()[0]);                       // the first frame doubles as the still copy (delete, list, hooks)
+        animations.put(id, a);
+        Pixels pr = renderers.get(id);
+        if (pr != null) {
+            pr.anim = a;
+            pr.drawn = false;
+        }
+        write(new File(dir, id + ".anim"), a.write(), id);
+    }
+
+    private void write(File target, byte[] data, int id) {
+        try {
+            File tmp = new File(target.getPath() + ".tmp");
+            Files.write(tmp.toPath(), data);
+            Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.WARNING, "image: could not save map " + id, e);
+        }
     }
 
     private void store(int id, byte[] px) {
@@ -687,7 +887,13 @@ final class ImageMaps implements Listener {
             src.getSender().sendMessage(Component.text("no image #" + no));
             return 0;
         }
-        for (int id : s.getIntegerList("maps")) store(id, new byte[PX * PX]);   // blank (transparent), map ids stay valid
+        for (int id : s.getIntegerList("maps")) {                                // blank (transparent), map ids stay valid
+            animations.remove(id);
+            Pixels pr = renderers.get(id);
+            if (pr != null) pr.anim = null;
+            new File(dir, id + ".anim").delete();
+            store(id, new byte[PX * PX]);
+        }
         s.set("deleted", true);
         saveLog();
         plugin.getLogger().info("image #" + no + " deleted by " + src.getSender().getName());

@@ -131,7 +131,7 @@ Still to do:
       owner re-runs deploy/homelab-root.sh (nginx /season0/ + /connect/season0 + /season0-map/).
 - [ ] `./ops.sh archive season0` download link announced (optional).
 
-## Later (owner, 2026-12-05): animated GIF image maps
+## Done (2026-12-05): animated GIF image maps (was "Later")
 After voice chat: `/image` accepts animated GIFs (like the old server's ImageFrame): decode every frame (ImageIO GIF
 reader, frame delays, disposal), per-frame dithered tiles, a renderer that switches frames on a shared clock (only
 sends changed maps; frame/size caps so it can't lag: e.g. ≤ 4×4 maps, ≤ 64 frames, ≥ 50 ms per frame), persisted

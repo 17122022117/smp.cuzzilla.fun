@@ -212,6 +212,11 @@ image:
   max-pixels: 16777216   # 4096 × 4096, checked from the header before decoding
   timeout-seconds: 10
   max-redirects: 3
+  # animated GIFs move (owner): smaller + slower than stills, since every frame change is resent to everyone watching
+  animated: true
+  animated-max-size: 2   # at most 2×2 maps
+  min-frame-ms: 100      # at most 10 frames a second (faster frames are merged)
+  max-frames: 64         # longer GIFs are thinned evenly (same loop length)
 
 # Anti-lag / anti-nuisance in the season worlds (SeasonGuard). Loose: normal farms/builds never hit it. Refusals tell
 # the player (action bar) and the owner (log + Discord DM, once per kind+chunk per note-cooldown-seconds).
@@ -374,9 +379,10 @@ messages:
   image-need: "<blood>▚</blood> <text>needs <n> empty maps + <n> item frames</text>"
   image-working: "<glow>▚</glow> <iron>fetching the picture...</iron>"
   image-too-big: "<blood>▚</blood> <text>that picture is too big</text> <iron>· max 5 MB, 4096×4096</iron>"
-  image-not-image: "<blood>▚</blood> <text>that link isn't a picture</text> <iron>· png, jpg, gif or bmp</iron>"
+  image-not-image: "<blood>▚</blood> <text>that link isn't a picture</text> <iron>· png, jpg, gif (animated ones move) or bmp</iron>"
   image-fetch-failed: "<blood>▚</blood> <text>couldn't get that picture</text>"
   image-done: "<glow>▚</glow> <text>picture hung</text> <iron>· <size></iron>"
+  image-anim-too-big: "<blood>▚</blood> <text>moving pictures go up to 2×2</text> <iron>· /image link 2 2, or auto</iron>"
   guard-farm-full: "<ember>▚</ember> <text>this chunk has enough animals</text> <iron>· max <cap>, spread the farm out</iron>"
   guard-chunk-full: "<ember>▚</ember> <text>this chunk is full of <what>s</text>"
   guard-wither: "<ember>▚</ember> <text>one wither at a time</text>"

@@ -35,7 +35,7 @@ general-topics:
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
       /trade name swaps items safely, both have to confirm
-      /image link hangs a picture on a wall (maps + item frames)
+      /image link hangs a picture on a wall (maps + item frames; GIFs move)
       voice chat: hold V to talk to players near you (Options, Skins & Voice)
       map + season 0 (last year's world, to walk around in): pause menu, Server Links
 ignore-plugins:

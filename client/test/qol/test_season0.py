@@ -116,6 +116,11 @@ def test_last_years_imageframe_pictures_are_back_on_their_map_ids(museum, visito
     assert m["top"] == red and m["topCount"] > 128 * 128 * 0.6, m
 
 
+def test_last_years_animated_pictures_keep_their_frames(museum, visitor):
+    a = museum.test("state", "image-anim", 10)
+    assert a["frames"] == 2 and a["distinctFrames"] == 2 and a["delays"] == [100, 100], a
+
+
 def test_nothing_is_written_back_across_a_restart(qol, museum, visitor):
     museum.run("execute in minecraft:overworld run setblock 160 120 -176 minecraft:gold_block")
     assert museum.block(160, 120, -176, world="season0")["type"] == "gold_block"

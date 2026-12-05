@@ -41,12 +41,39 @@ def huge_header_png(w, h):
             + chunk(b"IDAT", zlib.compress(b"\x00" * 64)) + chunk(b"IEND", b""))
 
 
+def gif(frames, w, h, delay_cs=20, disposal=1):
+    """A minimal animated GIF89a (looping) from palette-index frames. LZW with a clear code every two pixels keeps the
+    code size fixed at 3 bits: big files, trivially correct. Palette: red, blue, green, white."""
+    def lzw(pixels):
+        clear, eoi, bits, n = 4, 5, [], 0
+        def emit(c):
+            for i in range(3):
+                bits.append((c >> i) & 1)
+        for i, px in enumerate(pixels):
+            if i % 2 == 0:
+                emit(clear)
+            emit(px)
+        emit(eoi)
+        data = bytes(sum(bits[j + k] << k for k in range(8) if j + k < len(bits)) for j in range(0, len(bits), 8))
+        return b"".join(bytes([len(data[i:i + 255])]) + data[i:i + 255] for i in range(0, len(data), 255)) + b"\x00"
+    out = b"GIF89a" + struct.pack("<HH", w, h) + bytes([0x91, 0, 0])
+    out += bytes([255, 0, 0, 0, 0, 255, 0, 255, 0, 255, 255, 255])
+    out += b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00"
+    for f in frames:
+        out += b"\x21\xf9\x04" + bytes([disposal << 2]) + struct.pack("<H", delay_cs) + b"\x00\x00"
+        out += b"\x2c" + struct.pack("<HHHH", 0, 0, w, h) + b"\x00" + b"\x02" + lzw(f)
+    return out + b"\x3b"
+
+
 FILES = {
     "/red.png": png(64, 64, lambda x, y: (255, 0, 0, 255)),
     "/wide.png": png(256, 128, lambda x, y: (x, y * 2, 128, 255)),
     "/huge.png": huge_header_png(5000, 5000),
     "/text.txt": b"hello, not a picture",
     "/noise.bin": bytes(range(256)) * 400,                       # ~100 KB: over a lowered max-bytes
+    "/anim.gif": gif([[0] * 64 * 64, [1] * 64 * 64], 64, 64, delay_cs=20),           # red, blue: 200 ms each
+    "/wideanim.gif": gif([[0] * 128 * 32, [2] * 128 * 32], 128, 32, delay_cs=20),     # 4:1, two frames
+    "/fastanim.gif": gif([[0] * 32 * 32, [1] * 32 * 32, [2] * 32 * 32, [3] * 32 * 32], 32, 32, delay_cs=1),
 }
 
 
@@ -326,3 +353,50 @@ def test_off_outside_the_season_worlds_and_hint_on_the_first_map(qol, me, site):
         mark = qol.con.mark
         me.chat(f"/image {site}/red.png 1 1")
         wait_key(qol, mark, "image-off")
+
+
+# ---------------------------------------------------------------- animated GIFs (owner: like last year's maps)
+def test_an_animated_gif_moves_on_the_wall_and_survives_a_restart(qol, me, site):
+    give(qol, 1, 1)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/anim.gif 1 1")
+    ev = placed_since(qol, mark)
+    assert ev and ev["frames"] == 2, (ev, msg_keys(qol, mark))
+    mid = ev["maps"][0]
+    a = qol.con.test("state", "image-anim", mid)
+    assert a["frames"] == 2 and a["distinctFrames"] == 2 and a["delays"] == [200, 200], a
+    red, blue = (qol.con.test("state", "image-color", c)["index"] for c in ("255 0 0", "0 0 255"))
+    assert qol.con.test("state", "image-map", mid)["top"] == red              # still copy = frame one
+    shown = set()                                                             # the player looks at it: the frames change
+    deadline = time.time() + 6
+    while time.time() < deadline and len(shown) < 2:
+        shown.add(qol.con.test("state", "image-anim", mid)["shown"])
+        time.sleep(0.07)
+    assert shown >= {0, 1}, shown
+    qol.restart_server()
+    a = qol.con.test("state", "image-anim", mid)
+    assert a["frames"] == 2 and a["delays"] == [200, 200], "the animation didn't survive the restart"
+    images = qol.con.test("state", "images")["images"]
+    qol.con.run(f"smppolish image delete {images[-1]['n']}", expect=r"blanked")
+    try:
+        qol.con.test("state", "image-anim", mid)
+        raise AssertionError("a deleted picture still animates")
+    except AssertionError as e:
+        assert "no animation" in str(e), e
+
+
+def test_animated_pictures_are_capped_in_size_and_speed(qol, me, site):
+    give(qol, 9, 9)
+    mark = qol.con.mark
+    me.chat(f"/image {site}/anim.gif 3 3")
+    wait_key(qol, mark, "image-anim-too-big")
+    assert held(qol) == {"map": 9, "item_frame": 9} and frames(qol) == []
+    me.chat(f"/image {site}/wideanim.gif auto")                # 4:1 would be 4×1; moving pictures stop at 2 wide
+    ev = placed_since(qol, mark)
+    assert ev and ev["cols"] <= 2 and ev["rows"] <= 2 and ev["frames"] == 2, ev
+    me.aim(X - 4, GROUND, Z, at=(X - 4, TOP, WALL_Z))
+    mark = qol.con.mark
+    me.chat(f"/image {site}/fastanim.gif 1 1")                 # 4 frames at "1/100 s": slowed to ≥ 100 ms each
+    ev = placed_since(qol, mark)
+    a = qol.con.test("state", "image-anim", ev["maps"][0])
+    assert all(d >= 100 for d in a["delays"]) and a["frames"] >= 2, a

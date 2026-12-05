@@ -28,8 +28,12 @@ Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), co
       Found: squaremap 1.4.4 on 26.x names worlds by dimension key (minecraft:overworld): the SMP's own squaremap
       config sections (world, testworld...) are ignored on the live server (the test plot IS mapped; display names
       are the defaults). Fix with the review session.
-- [ ] Later (after V): animated GIF image maps (QOL3-PLAN "Later"), for /image AND Season 0 (last year's animated
-      maps show only frame one until then)
+- [x] Animated GIF image maps (owner): `/image` GIFs move (frames composited with the GIF disposal rules; caps:
+      2×2 maps, ≥ 100 ms per frame (faster ones merged), ≤ 64 frames (thinned, same loop length); `.anim` files per
+      map, the renderer picks the frame from the wall clock so tiles stay in sync and only redraws on a change);
+      Season 0's ImageFrame animations restored with their frames (per-tick lists collapsed). core/Anim + AnimTest;
+      e2e: a 2-frame GIF animates on the wall (renderer seen switching), survives a restart, delete stops it; size/
+      speed caps; Season 0 animated picture back (2 frames); mutation (`image.animated: false`) → both fail.
 - [~] V. Proximity voice chat: DEPLOYED 2026-12-05 on the SMP (client pushed, smp recreated with SMP_VOICE_URL,
       gateway rebuilt, nginx /voice synced; positions flowing, /voice 401 without login, /internal 404 from outside).
       Season 0 voice on too (museum recreated with SMP_VOICE_URL). Left: owner's live test with a second person.

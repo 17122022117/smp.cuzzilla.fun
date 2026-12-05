@@ -156,6 +156,18 @@ class QolStack(stack_mod.Stack):
                                     + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
         (pic / "data.json").write_text(json.dumps({"type": "imageframe:url_static", "index": 0, "name": "red",
                                                    "width": 1, "height": 1, "mapdata": [{"mapid": 9, "image": "0.png", "markers": {}}]}))
+        # an animated one (map id 10): per-tick image list, red twice then blue twice → 2 frames of 100 ms
+        def png128(rgb):
+            row = b"\x00" + bytes(rgb + (255,)) * 128
+            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 128, 128, 8, 6, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(row * 128)) + chunk(b"IEND", b""))
+        anim = meta / "imageframe" / "data" / "1"
+        anim.mkdir(parents=True)
+        (anim / "0.png").write_bytes(png128((255, 0, 0)))
+        (anim / "1.png").write_bytes(png128((0, 0, 255)))
+        (anim / "data.json").write_text(json.dumps({"type": "imageframe:url_animated", "index": 1, "name": "blink",
+                                                    "width": 1, "height": 1, "mapdata": [{"mapid": 10, "markers": {},
+                                                    "images": ["0.png", "0.png", "1.png", "1.png"]}]}))
         self.museum_private = stack_mod.STACK / "museum-polish.yml"
         shutil.copy(SMP / "museum" / "polish.yml", self.museum_private)
 

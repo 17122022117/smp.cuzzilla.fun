@@ -156,7 +156,8 @@ final class Season0 implements Listener {
      * The old server drew some maps with the ImageFrame plugin (pictures from links); without it those maps are blank.
      * Its data (meta/imageframe/data/<n>/data.json + PNGs) names each picture's map ids and size: every tile is cut from
      * the source image scaled to w×h maps (or taken as is when it's already a 128² frame; animations keep frame one)
-     * and stored under the SAME map id with our /image renderer. Once per map (skipped when pixels exist).
+     * and stored under the SAME map id with our /image renderer; animated ones keep all their frames (same caps as /image
+     * GIFs). Once per map (skipped when pixels exist).
      * season0.imageframe-skip: picture indices to leave out.
      */
     private void importImageFrame() {
@@ -175,6 +176,26 @@ final class Season0 implements Listener {
                 for (int k = 0; k < maps.size(); k++) {
                     var m = maps.get(k).getAsJsonObject();
                     int id = m.get("mapid").getAsInt();
+                    if (m.has("images") && m.getAsJsonArray("images").size() > 1) {      // an animated picture
+                        if (plugin.images().hasAnimation(id)) continue;
+                        List<String> perTick = new ArrayList<>();
+                        for (var e : m.getAsJsonArray("images")) perTick.add(e.getAsString());
+                        var seq = fun.cuzzilla.smp.polish.core.Anim.collapse(perTick, 50);     // one entry per tick
+                        var fast = fun.cuzzilla.smp.polish.core.Anim.atLeast(seq.delays(),
+                                Math.max(20, plugin.settings().merged().getInt("image.min-frame-ms")));
+                        var thin = fun.cuzzilla.smp.polish.core.Anim.thin(fast.delays(),
+                                Math.max(2, plugin.settings().merged().getInt("image.max-frames")));
+                        List<java.awt.image.BufferedImage> frames = new ArrayList<>();
+                        for (int t : thin.keep()) {
+                            java.awt.image.BufferedImage f = javax.imageio.ImageIO.read(new File(d, seq.images().get(fast.keep()[t])));
+                            if (f != null && f.getWidth() == 128 && f.getHeight() == 128) frames.add(f);
+                        }
+                        if (frames.size() == thin.keep().length && frames.size() > 1) {
+                            plugin.images().importAnimation(id, frames, thin.delays());
+                            done++;
+                            continue;
+                        }
+                    }
                     if (plugin.images().hasPixels(id)) continue;
                     String file = m.has("image") ? m.get("image").getAsString() : m.getAsJsonArray("images").get(0).getAsString();
                     java.awt.image.BufferedImage src = javax.imageio.ImageIO.read(new File(d, file));
