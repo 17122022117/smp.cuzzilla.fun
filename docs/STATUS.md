@@ -1,8 +1,8 @@
 # Status
 
 ## NEXT SESSION: start here
-**Session 8 (2026-12-05): KitPvP arena, BUILT, TESTED + LIVE.** docs/KITPVP-PLAN.md (open: owner confirms spawn +
-safe-zone radius in-game). Owner now allows client pushes without asking. Owner picks: map ~/simplekitpvp.zip (Simple KitPvP by
+**Session 8 (2026-12-05): KitPvP arena, BUILT, TESTED + LIVE.** docs/KITPVP-PLAN.md (spawn + safe zone set by the owner
+in-game; nothing open). Owner now allows client pushes without asking. Owner picks: map ~/simplekitpvp.zip (Simple KitPvP by
 iHasTechno), vanilla combat, streaks + bounties, always open.
 
 **Where we are (2026-12-05, end of session 7):** everything below is built, tested and LIVE on the homelab; the

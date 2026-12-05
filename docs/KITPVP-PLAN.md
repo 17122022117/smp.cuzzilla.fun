@@ -40,9 +40,12 @@ Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
       Live check (owner's Chromium copy): /kitpvp/ → arena, compass, sidebar; spawn is inside the map's spawn hall.
       Full regression: 218 passed, 3 failed under load (clouds, veinminer: pass alone; kitpvp stats wait fixed → 12/12).
 
+- [x] Owner set the spawn + safe zone in-game (2026-12-05): spawn -939.5 7 -89.5 on the elevated spawn platform (the
+      level.dat spawn -942.5 4 -98.5 was under it), radius 9 (`kitpvp-spot.yml` in the data dir; survives restarts and
+      `kitpvp-install --force`). The spot is the exact centre of the arena box.
+
 ## Open
-- [ ] Owner: confirm the spawn + safe-zone radius (default: level.dat spawn -942.5 4 -98.5, radius 10, a guess); fix
-      in-game with `/kitpvp setspawn` (stand at the centre) and `/kitpvp radius <blocks>`.
+- nothing; ideas below.
 
 ## Later ideas (not built)
 1v1 duels (`/duel`, own pit), rotating "kit of the day", Discord kill feed + `/kitpvp` slash leaderboard, King of the
