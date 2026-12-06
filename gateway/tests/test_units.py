@@ -364,3 +364,41 @@ def test_reserved_and_op_names_are_not_auto_assigned(tmp_path):
     assert db.login("3", "Other.Op").mc_name != "other_op"
     db.rename("2", "TheOwner")                         # the owner can still bind it on purpose
     assert db.get("2").mc_name == "TheOwner"
+
+
+# ---------------------------------------------------------------- mcproto edges (audit TEST)
+@pytest.mark.parametrize("buf,err", [
+    (b"\xff\xff\xff\xff\xff\x01", "varint too long"),
+    (mcproto.write_varint(5) + b"ab", None),                       # declared 5 bytes, only 2: wait for more (Incomplete)
+    (mcproto.write_varint(4) + b"\xff\xfe\xfd\xfc", "bad utf-8"),
+    (mcproto.write_varint(-1 & 0xFFFFFFFF), "string length out of range"),
+])
+def test_read_string_refuses_bad_input(buf, err):
+    with pytest.raises((mcproto.ProtocolError, mcproto.Incomplete)) as e:
+        mcproto.read_string(buf, 0, 16)
+    if err:
+        assert err in str(e.value)
+
+
+def test_read_string_counts_characters_not_bytes():
+    s, _ = mcproto.read_string(mcproto.write_string("é" * 16), 0, 16)      # 32 bytes, 16 chars: fine
+    assert s == "é" * 16
+    with pytest.raises(mcproto.ProtocolError, match="too long"):
+        mcproto.read_string(mcproto.write_string("x" * 17), 0, 16)
+
+
+@pytest.mark.parametrize("body", [
+    b"\x00",                                                         # handshake id only
+    b"\x00" + mcproto.write_varint(775),                             # no address
+    b"\x00" + mcproto.write_varint(775) + mcproto.write_string("h") + b"\x63",   # port cut in half
+    mcproto.build_handshake(775, "h", 25565, 2) + b"\x00",            # trailing byte
+    mcproto.build_handshake(775, "h", 25565, 9),                     # bad intent
+])
+def test_parse_handshake_refuses_truncated_or_odd_packets(body):
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.parse_handshake(body)
+
+
+def test_read_frame_refuses_a_huge_length():
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.read_frame(mcproto.write_varint(1 << 30) + b"x")
