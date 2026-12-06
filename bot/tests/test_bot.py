@@ -194,8 +194,6 @@ async def fake_rcon(password, seen):
                 body = data[8:-2].decode()
                 if kind == 3:
                     w.write(packet(rid if body == password else -1, 2, ""))
-                elif kind == 0:                     # like Minecraft: an unknown request is answered with its id
-                    w.write(packet(rid, 0, "Unknown request 0"))
                 else:
                     seen.append(body)
                     w.write(packet(rid, 0, "ok:" + body))
@@ -285,8 +283,9 @@ def test_rcon_never_resends_after_writing_and_reads_split_replies_whole():
                     body = data[8:-2].decode()
                     if kind == 3:
                         w.write(packet(rid, 2, ""))
-                    elif kind == 0:
-                        w.write(packet(rid, 0, "Unknown request 0"))
+                    elif kind == 0:                 # like Minecraft: an unknown packet type closes the connection
+                        w.close()
+                        return
                     elif body == "slow":
                         sent.append(body)
                         await asyncio.sleep(1.5)            # longer than the client's timeout

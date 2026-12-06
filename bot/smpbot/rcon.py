@@ -14,6 +14,9 @@ def packet(req_id: int, kind: int, body: str) -> bytes:
     return struct.pack("<i", len(data)) + data
 
 
+SPLIT = 4096   # Minecraft's RCON reply chunk size
+
+
 class Rcon:
     def __init__(self, host: str, port: int, password: str, timeout: float = 5.0):
         self.host, self.port, self.password, self.timeout = host, port, password, timeout
@@ -46,7 +49,7 @@ class Rcon:
 
     async def command(self, cmd: str) -> str:
         """Run one command. Only the connection is retried: once the command is written it is never sent again (a lag
-        spike longer than the timeout used to make a chat line show up twice). The reply is read up to a marker packet,
+        spike longer than the timeout used to make a chat line show up twice). A reply split into full 4096-byte packets is read whole,
         so a long (split) reply can't shift every later reply by one."""
         async with self._lock:
             for attempt in (1, 2):
@@ -69,17 +72,23 @@ class Rcon:
                 raise RconError(f"RCON reply lost (the command may have run): {e!r}") from e
 
     async def _exchange(self, cmd: str) -> str:
+        # Minecraft splits a long reply into 4096-byte packets with the command's id, and closes the connection on any
+        # packet type it doesn't know (so no end-marker packet): a full-size packet means "more may follow".
         self._id = self._id % 1_000_000 + 2
-        cid, marker = self._id, self._id + 1
-        self._id += 1
+        cid = self._id
         self._w.write(packet(cid, 2, cmd))
-        self._w.write(packet(marker, 0, ""))     # the server answers this after the whole reply to `cmd`
         await self._w.drain()
-        parts = []
+        parts: list[str] = []
         while True:
-            req_id, _, body = await self._read()
-            if req_id == marker:
+            if not parts:
+                req_id, _, body = await self._read()
+            else:
+                try:
+                    req_id, _, body = await asyncio.wait_for(self._read(), 0.3)
+                except asyncio.TimeoutError:
+                    return "".join(parts)
+            if req_id != cid:
+                continue                         # a stale reply from an earlier, timed-out exchange: skipped
+            parts.append(body)
+            if len(body.encode("utf-8")) < SPLIT:
                 return "".join(parts)
-            if req_id == cid:
-                parts.append(body)
-            # anything else is a stale reply from an earlier, timed-out exchange: skipped
