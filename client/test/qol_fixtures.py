@@ -221,6 +221,11 @@ class QolStack(stack_mod.Stack):
         (plugins / "SmpPolish" / "kitpvp-arena.txt").write_text(KITPVP_BOX + "\n")
         self.kitpvp_private = stack_mod.STACK / "kitpvp-polish.yml"
         shutil.copy(SMP / "kitpvp" / "polish.yml", self.kitpvp_private)
+        # the tests fight with the same two accounts again and again: no repeat-kill window here (production keeps it)
+        import yaml as _yaml
+        d = _yaml.safe_load(self.kitpvp_private.read_text()) or {}
+        d.setdefault("kitpvp", {}).setdefault("streaks", {})["repeat-kill-minutes"] = 0
+        self.kitpvp_private.write_text(_yaml.safe_dump(d, sort_keys=False, allow_unicode=True))
 
     def start_kitpvp(self):
         import os
@@ -229,7 +234,7 @@ class QolStack(stack_mod.Stack):
         self.procs["kitpvp"] = stack_mod.Proc(
             "kitpvp", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "kitpvp", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.kitpvp_private), SMP_POLISH_TEST="1",
-                                                 SMP_BOT_SECRET=self.bot_secret,
+                                                 SMP_BOT_SECRET=self.bot_secret + "-kitpvp",   # its own, like production
                                                  SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
         self.procs["kitpvp"].wait_for("Done (", timeout=600)
@@ -241,7 +246,7 @@ class QolStack(stack_mod.Stack):
         self.procs["museum"] = stack_mod.Proc(
             "museum", [stack_mod.JAVA, "-Xms512M", "-Xmx1536M", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "museum", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.museum_private), SMP_POLISH_TEST="1",
-                                                 SMP_BOT_SECRET=self.bot_secret,
+                                                 SMP_BOT_SECRET=self.bot_secret + "-museum",   # its own, like production
                                                  SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
         self.procs["museum"].wait_for("Done (", timeout=600)

@@ -142,7 +142,8 @@ final class KitPvp implements Listener {
         if (!active()) return;
         ConfigurationSection s = section("kitpvp.streaks");
         streaks = new Streaks(s.getIntegerList("announce"), s.getInt("every"), s.getInt("bounty-start"),
-                cfg().getLong("combat-tag-seconds") * 1000L);
+                cfg().getLong("combat-tag-seconds") * 1000L)
+                .repeatWindow(s.getLong("repeat-kill-minutes", 5) * 60_000L);
         loadKits();
         loadStats();
         box = readBox();

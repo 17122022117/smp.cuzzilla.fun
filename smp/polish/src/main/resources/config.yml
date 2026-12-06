@@ -315,6 +315,7 @@ kitpvp:
     announce: [3, 5, 10, 15]   # streak lengths everyone hears about; past the last one, every `every` kills
     every: 5
     bounty-start: 5            # this many kills in a row: a bounty (they glow); ending the streak claims it; 0 = off
+    repeat-kill-minutes: 5     # killing the same player again within this pays nothing (alt farming); 0 = off
     rewards:                   # streak length -> extra items/effects for the killer
       "3": {items: [golden_apple], effects: []}
       "5": {items: [], effects: ["speed 0 30"]}

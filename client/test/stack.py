@@ -242,7 +242,8 @@ class Stack:
                     BIND_HOST="127.0.0.1", BIND_PORT=str(self.ports["gateway"]),
                     VELOCITY_HOST="127.0.0.1", VELOCITY_PORT=str(self.ports["velocity"]),
                     DISCORD_API_BASE=f"http://127.0.0.1:{self.ports['discord']}", RECHECK_SECONDS="5", MEMBER_CACHE_SECONDS="1",
-                    BOT_EVENT_SECRET=self.bot_secret)                     # also the voice-positions secret
+                    BOT_EVENT_SECRET=self.bot_secret,                     # the smp's (also its voice/stats secret)
+                    MUSEUM_EVENT_SECRET=self.bot_secret + "-museum", KITPVP_EVENT_SECRET=self.bot_secret + "-kitpvp")
         for suffix in ("", "-wal", "-shm"):      # a leftover WAL from the previous stack corrupts a fresh DB ("disk I/O error")
             (STACK / f"gateway.db{suffix}").unlink(missing_ok=True)
         gw_py = SMP / "gateway" / ".venv" / "bin" / "python"

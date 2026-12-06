@@ -98,7 +98,14 @@ public final class Streaks {
     /**
      * A player died. {@code directKiller}: the player who landed the killing blow (null for falls, fire, logouts...).
      */
-    public static final long REPEAT_MS = 5 * 60_000L;
+    public static final long REPEAT_MS = 5 * 60_000L;     // default; kitpvp.streaks.repeat-kill-minutes
+    private long repeatMs = REPEAT_MS;
+
+    /** 0 = every kill counts (the e2e tests have only two accounts to fight with). */
+    public Streaks repeatWindow(long ms) {
+        this.repeatMs = Math.max(0, ms);
+        return this;
+    }
     private final java.util.Map<String, Long> lastPair = new java.util.HashMap<>();
 
         public Outcome death(UUID victim, UUID directKiller, long now) {
@@ -113,9 +120,9 @@ public final class Streaks {
         // farming the same victim (an alt, a friend) pays nothing: one credited kill per pair per REPEAT_MS
         String pair = killer + ">" + victim;
         Long prev = lastPair.get(pair);
-        if (prev != null && now - prev < REPEAT_MS) return new Outcome(victim, killer, get(killer).streak, false, false, 0, lost);
+        if (prev != null && now - prev < repeatMs) return new Outcome(victim, killer, get(killer).streak, false, false, 0, lost);
         lastPair.put(pair, now);
-        if (lastPair.size() > 4096) lastPair.values().removeIf(t -> now - t >= REPEAT_MS);
+        if (lastPair.size() > 4096) lastPair.values().removeIf(t -> now - t >= repeatMs);
         Record k = get(killer);
         boolean wasWanted = wanted(killer);
         k.kills++;
