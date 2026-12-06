@@ -137,8 +137,16 @@ class SmpBot(discord.Client):
         msg = text.to_game(m.clean_content, [a.content_type or "" for a in m.attachments], len(m.stickers))
         if not msg:
             return
-        who = await asyncio.to_thread(names.bound_name, self.cfg.gateway_db, m.author.id)
-        who = who or text.display_name(m.author.display_name)
+        found = await asyncio.to_thread(names.lookup, self.cfg.gateway_db, m.author.id)
+        if found and found[1]:
+            log.info("not relayed: banned player %s", found[0])   # banned means out of the game, chat included
+            return
+        if found:
+            who = found[0]
+        else:   # not a player: their Discord name, never passed off as a player's name
+            who = text.display_name(m.author.display_name)
+            if await asyncio.to_thread(names.is_player_name, self.cfg.gateway_db, who):
+                who = text.not_a_player(who)
         try:
             await self.rcon.command(text.rcon_command(who, msg))
         except RconError as e:

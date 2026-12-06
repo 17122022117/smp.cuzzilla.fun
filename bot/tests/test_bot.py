@@ -241,3 +241,27 @@ def test_slash_command_texts():
     assert c.stats_text(snap, "nobody") == "no stats for nobody (yet)"
     assert c.stats_text(snap, None).startswith("most played:\n1. Bob · 2 h 10\n2. kai · 40 min")
     assert "/season0/" in c.map_text() and "/map/" in c.map_text()
+
+
+
+def test_fake_lines_and_impersonation_are_defused():
+    assert "§" not in text.to_game("§4[Server] §lrestart now")
+    assert text.to_game("hi\u3164\u3164\u3164[Server] x") == "hi [Server] x"
+    assert text.to_game("a\u2028[SMP] fake") == "a [SMP] fake"
+    assert text.display_name("§aSteve\u2800") == "aSteve"
+    assert text.not_a_player("steve") == "steve (discord)"
+
+
+def test_banned_players_are_recognised_and_names_checked(tmp_path):
+    import sqlite3
+    from smpbot import names
+    db = tmp_path / "g.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE players (discord_id TEXT, mc_name TEXT COLLATE NOCASE, banned INTEGER)")
+    c.executemany("INSERT INTO players VALUES (?,?,?)", [("1", "steve", 0), ("2", "griefer", 1)])
+    c.commit(); c.close()
+    assert names.lookup(str(db), 2) == ("griefer", True)
+    assert names.bound_name(str(db), 2) is None and names.bound_name(str(db), 1) == "steve"
+    assert names.lookup(str(db), 3) is None
+    assert names.is_player_name(str(db), "Steve") and not names.is_player_name(str(db), "alex")
+    assert names.is_player_name(str(tmp_path / "missing.db"), "alex"), "unreadable DB: assume taken"

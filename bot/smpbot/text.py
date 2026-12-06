@@ -10,9 +10,19 @@ _CUSTOM_EMOJI = re.compile(r"<a?:(\w{1,32}):\d+>")
 _SPACES = re.compile(r"\s+")
 
 
+# blank-looking letters people use to pad fake lines, and the section sign (legacy colour codes)
+_INVISIBLE = set("\u3164\u115f\u1160\uffa0\u2800\u180e\u17b4\u17b5")
+
+
 def _clean(s: str) -> str:
-    s = "".join(" " if unicodedata.category(c).startswith("C") else c for c in s)
+    s = "".join(" " if unicodedata.category(c).startswith("C") or c in _INVISIBLE else c for c in s)
+    s = s.replace("§", "")
     return _SPACES.sub(" ", s).strip()
+
+
+def not_a_player(name: str) -> str:
+    """An unbound Discord user whose display name equals a player's name: marked so they can't pass as that player."""
+    return name[: MAX_NAME - 10] + " (discord)"
 
 
 def to_game(content: str, attachments: list[str] = (), stickers: int = 0) -> str:
