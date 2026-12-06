@@ -198,3 +198,58 @@ def test_ops_seeds_rotate_replaces_salts_but_keeps_the_world_seed(tmp_path):
     assert after["SMP_SEED"] == before["SMP_SEED"], "the world seed must not change"
     salts = [k for k in before if k.startswith("CFG_SEED_")]
     assert salts and all(after[k] != before[k] and after[k].isdigit() for k in salts)
+
+
+def _ops_scratch(tmp_path):
+    """ops.sh in a scratch dir with a fake `docker` that only logs its arguments."""
+    import shutil
+    shutil.copy(SMP / "ops.sh", tmp_path / "ops.sh")
+    shutil.copy(SMP / ".env.example", tmp_path / ".env")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "docker").write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n')
+    (bin_ / "docker").chmod(0o755)
+    import os
+    return {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "DOCKER_LOG": str(tmp_path / "docker.log")}
+
+
+def test_ops_restore_swaps_the_world_keeps_the_old_one_and_the_jars(tmp_path):
+    import subprocess
+    import tarfile
+    env = _ops_scratch(tmp_path)
+    live = tmp_path / "data" / "smp"
+    (live / "world").mkdir(parents=True)
+    (live / "world" / "level.dat").write_text("griefed")
+    (live / "plugins").mkdir()
+    (live / "plugins" / "SmpPolish.jar").write_text("jar")
+    (live / "paper-26.3.jar").write_text("paper")
+    src = tmp_path / "src"
+    (src / "world").mkdir(parents=True)
+    (src / "world" / "level.dat").write_text("good")
+    (src / "plugins").mkdir()
+    backup = tmp_path / "world-20270101-000000.tar.gz"
+    with tarfile.open(backup, "w:gz") as t:
+        t.add(src, arcname=".")
+    out = subprocess.run(["bash", "ops.sh", "restore", str(backup)], cwd=tmp_path, env=env, input="no\n",
+                         capture_output=True, text=True)
+    assert out.returncode != 0 and (live / "world" / "level.dat").read_text() == "griefed", "ran without a yes"
+    out = subprocess.run(["bash", "ops.sh", "restore", str(backup), "--yes"], cwd=tmp_path, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert (live / "world" / "level.dat").read_text() == "good"
+    assert (live / "plugins" / "SmpPolish.jar").read_text() == "jar" and (live / "paper-26.3.jar").is_file()
+    aside = list((tmp_path / "data").glob("smp.before-restore-*"))
+    assert len(aside) == 1 and (aside[0] / "world" / "level.dat").read_text() == "griefed"
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    assert calls.index("compose stop backup smp") < calls.index("compose up -d smp backup"), calls
+
+
+def test_ops_restore_refuses_a_damaged_backup(tmp_path):
+    import subprocess
+    env = _ops_scratch(tmp_path)
+    bad = tmp_path / "world-x.tar.gz"
+    bad.write_bytes(b"\x1f\x8b\x08\x00truncated")
+    out = subprocess.run(["bash", "ops.sh", "restore", str(bad), "--yes"], cwd=tmp_path, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode != 0 and "damaged" in out.stdout + out.stderr
+    assert not (tmp_path / "docker.log").exists(), "touched docker for a damaged backup"

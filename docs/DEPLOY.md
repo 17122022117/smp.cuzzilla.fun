@@ -76,9 +76,13 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
 - Drill (touches nothing live): `./ops.sh restore-test [file]` boots the newest (or given) world backup in a
   throwaway Paper with no network, checks smp-polish's data files and the newest gateway backup. Expect ~10 log lines
   about unreachable Mojang/Paper hosts: that's the missing network, not damage.
-- Real restore: `docker compose stop smp`, move `$SMP_DATA_DIR/smp` aside, `tar xzf <backup> -C $SMP_DATA_DIR/smp`,
-  `docker compose up -d smp`. Gateway: stop it, copy a `gateway-*.db` over the volume's `gateway.db` (delete its
-  `-wal`/`-shm`), start it.
+- Real restore of the smp: `./ops.sh restore <world-*.tar.gz>`. It checks the archive (gzip -t, level.dat), shows
+  who's online, asks, stops `backup` + `smp`, moves `$SMP_DATA_DIR/smp` aside to `smp.before-restore-<stamp>`, unpacks,
+  copies the server/plugin jars back from the old dir (backups leave out `*.jar`), starts both. Pick from
+  `$SMP_BACKUP_DIR` or the weekly copies in `$SMP_BACKUP_DIR-weekly`.
+- Real restore of the name bindings: `./ops.sh restore-gateway <gateway-*.db>` (integrity check, asks, stops the
+  gateway, keeps the old DB in the volume's `before-restore-<stamp>/`, drops `-wal`/`-shm`, copies the skins mirror
+  back, starts it). Everyone is disconnected while it runs.
 
 ## 8. Griefer runbook
 1. `./ops.sh players ban <name or discord id>`: banned at the gateway (no login, no game, no voice) and kicked from

@@ -587,6 +587,45 @@ cmd_gateway_backup_dir() {
 
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
+# Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).
+confirm() { [[ "${YES:-}" == 1 ]] && return 0; local a; read -r -p "$1 Type yes to go on: " a; [[ "$a" == yes ]] || die "aborted"; }
+cmd_restore() {
+  local file="${1:?usage: ./ops.sh restore <world-*.tar.gz> [--yes]}" list aside
+  [[ "${2:-}" == --yes ]] && YES=1
+  [[ -f "$file" ]] || die "no such backup: $file"
+  gzip -t "$file" || die "$file is damaged (gzip -t failed)"
+  list="$(tar tzf "$file")"
+  grep -q "level.dat$" <<<"$list" || die "$file has no level.dat"
+  echo "online now: $(docker compose exec -T smp rcon-cli list 2>/dev/null || echo 'smp not answering')"
+  confirm "This stops the smp and replaces $DATA/smp with $(basename "$file") (the current one is kept aside)."
+  docker compose stop backup smp
+  aside="$DATA/smp.before-restore-$(date +%Y%m%d-%H%M%S)"
+  mv "$DATA/smp" "$aside"
+  mkdir -p "$DATA/smp"
+  tar xzf "$file" -C "$DATA/smp"
+  # backups leave out *.jar (server + plugin binaries): take them from the replaced copy
+  local dst; dst="$(realpath "$DATA/smp")"
+  (cd "$aside" && find . -name '*.jar' -exec cp -n --parents {} "$dst/" \;)
+  docker compose up -d smp backup
+  echo "restored $(basename "$file"). The replaced server dir is in $aside: delete it once you're happy."
+}
+cmd_restore_gateway() {
+  local file="${1:?usage: ./ops.sh restore-gateway <gateway-*.db> [--yes]}" mirror="${BACKUPS%/}-gateway/gateway-skins"
+  [[ "${2:-}" == --yes ]] && YES=1
+  [[ -f "$file" ]] || die "no such backup: $file"
+  python3 -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro&immutable=1', uri=True); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; print(c.execute('select count(*) from players').fetchone()[0], 'player(s) in the backup')" "$file" \
+    || die "$file is damaged"
+  confirm "This stops the gateway (everyone is disconnected) and replaces the name bindings with $(basename "$file")."
+  docker compose stop gateway
+  local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
+  docker compose run --rm --no-deps -v "$(realpath "$file"):/restore.db:ro" -v "$(realpath -m "$mirror"):/mirror:ro" \
+    --entrypoint sh gateway -c "set -e; mkdir -p /data/before-restore-$stamp; cp -a /data/gateway.db* /data/before-restore-$stamp/ 2>/dev/null || true
+      cp /restore.db /data/gateway.db; rm -f /data/gateway.db-wal /data/gateway.db-shm
+      mkdir -p /data/skins; cp /mirror/*.png /data/skins/ 2>/dev/null || true"
+  docker compose up -d gateway
+  echo "gateway restored from $(basename "$file") (the replaced DB is in the volume under before-restore-$stamp/)"
+}
+
 cmd_logs() { docker compose logs -f --tail=100 "${@:-gateway velocity smp limbo}"; }
 
 cmd_console() { docker compose exec smp rcon-cli; }
@@ -653,6 +692,8 @@ usage() {
 ./ops.sh players <list|rename|ban|unban|forget> ...   gateway player admin
 ./ops.sh backup                   take a backup now
 ./ops.sh restore-test [file]      restore drill: boot the newest (or given) backup in a throwaway server
+./ops.sh restore <world-*.tar.gz> real restore of the smp (asks first; keeps the replaced dir aside)
+./ops.sh restore-gateway <gateway-*.db> real restore of the name bindings + skins (asks first)
 ./ops.sh logs [service...]        follow logs
 ./ops.sh console                  RCON console on the smp
 ./ops.sh wipe                     delete the world (asks first)
@@ -665,6 +706,8 @@ case "${1:-}" in
   map-render) shift; cmd_map_render "$@" ;;
   map-sync) shift; cmd_map_sync "$@" ;;
   restore-test) shift; cmd_restore_test "$@" ;;
+  restore) shift; cmd_restore "$@" ;;
+  restore-gateway) shift; cmd_restore_gateway "$@" ;;
   setenv) shift; setenv "$1" "${2:-}" ;;
   launch-plan) shift; cmd_launch_plan ;;
   watchdog) shift; cmd_watchdog ;;
