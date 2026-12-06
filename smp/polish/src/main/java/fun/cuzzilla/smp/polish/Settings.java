@@ -50,7 +50,15 @@ public record Settings(
         priv.setDefaults(pub);
 
         String start = priv.getString("season.start", "");
-        Instant startAt = start == null || start.isBlank() ? null : OffsetDateTime.parse(start).toInstant();
+        // a typo here used to throw in onEnable and switch the whole plugin off: log it loudly and run without a season
+        Instant startAt = null;
+        if (start != null && !start.isBlank()) {
+            try {
+                startAt = OffsetDateTime.parse(start).toInstant();
+            } catch (java.time.DateTimeException e) {
+                log.severe("season.start '" + start + "' isn't a date-time with an offset (2027-01-01T18:00:00+04:00): no season");
+            }
+        }
         Season season = new Season(startAt, priv.getInt("season.length-days", 14));
 
         List<String> block = new java.util.ArrayList<>(pub.getStringList("flair.blocklist"));
@@ -79,9 +87,19 @@ public record Settings(
         }
         return new Settings(season, rules, priv.getInt("flair.cooldown-seconds", 60),
                 priv.getLongList("milestones.deaths"), priv.getLongList("milestones.playtime-hours"), firsts,
-                LocalTime.parse(priv.getString("daily.at", "21:00")), ZoneId.of(priv.getString("daily.zone", "+04:00")),
+                safe(() -> LocalTime.parse(priv.getString("daily.at", "21:00")), LocalTime.of(21, 0), "daily.at", log),
+                safe(() -> ZoneId.of(priv.getString("daily.zone", "+04:00")), ZoneId.of("+04:00"), "daily.zone", log),
                 new Lines(lines, ThreadLocalRandom.current()),
                 Map.copyOf(messages), priv.getBoolean("hints.enabled", true), java.util.Set.copyOf(priv.getStringList("hints.off")),
                 java.util.Set.copyOf(priv.getStringList("qol.worlds")), priv);
+    }
+
+    private static <T> T safe(java.util.function.Supplier<T> parse, T fallback, String key, java.util.logging.Logger log) {
+        try {
+            return parse.get();
+        } catch (RuntimeException e) {
+            log.severe(key + " is invalid (" + e.getMessage() + "): using " + fallback);
+            return fallback;
+        }
     }
 }
