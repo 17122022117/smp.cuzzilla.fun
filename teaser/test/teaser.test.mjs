@@ -66,14 +66,50 @@ test("path tricks on /m/ never reach the asset store", async () => {
   assert.equal(reached, 0);
 });
 
-test("finale flips at the target, www redirects, only GET/HEAD", async () => {
+test("finale flips at the target, http goes to https, only GET/HEAD", async () => {
   assert.equal(stateAt(fixture, T("2030-10-07T00:59:59Z")).finale, false);
   assert.equal(stateAt(fixture, T("2030-10-07T01:00:00Z")).finale, true);
-  const r = await handle(new Request("https://www.smp.cuzzilla.fun/x?y=1"), { ASSETS: fakeAssets }, fixture, 0);
+  const r = await handle(new Request("http://smp.cuzzilla.fun/x?y=1"), { ASSETS: fakeAssets }, fixture, 0);
   assert.equal(r.status, 301);
   assert.equal(r.headers.get("location"), "https://smp.cuzzilla.fun/x?y=1");
   const post = await handle(new Request("https://smp.cuzzilla.fun/api/state", { method: "POST" }), { ASSETS: fakeAssets }, fixture, 0);
   assert.equal(post.status, 405);
+  assert.equal(post.headers.get("allow"), "GET, HEAD");
+  assert.match((await get("/", fixture, 0)).headers.get("strict-transport-security"), /max-age=31536000$/);
+});
+
+test("no other spelling of a media path reaches the asset store (no existence oracle)", async () => {
+  const now = T("2030-08-03T05:00:00Z");
+  let reached = 0;
+  const env = { ASSETS: { fetch: async (req) => { reached++; return new Response(null, { status: 307, headers: { Location: "/m/" + "b".repeat(32) + ".mp4" } }); } } };
+  for (const p of ["/%6d/" + "b".repeat(32) + ".mp4", "//m/" + "b".repeat(32) + ".mp4", "/m%2f" + "b".repeat(32) + ".mp4",
+                   "/x/" + "b".repeat(32) + ".mp4", "/%E0%A4%A"]) {
+    assert.equal((await get(p, fixture, now, env)).status, 404, p);
+  }
+  assert.equal(reached, 0);
+  assert.equal((await get("/whatever", fixture, now, env)).status, 404, "an asset redirect into /m/ is never passed on");
+});
+
+test("media answers Range requests (iOS needs 206)", async () => {
+  const now = T("2030-08-03T05:00:00Z");
+  const body = new Uint8Array(1000).map((_, i) => i % 251);
+  const env = { ASSETS: { fetch: async () => new Response(body, { headers: { "Content-Type": "video/mp4" } }) } };
+  const path = "https://smp.cuzzilla.fun/m/" + "a".repeat(32) + ".mp4";
+  const r = await handle(new Request(path, { headers: { Range: "bytes=0-1" } }), env, fixture, now);
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get("content-range"), "bytes 0-1/1000");
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [0, 1]);
+  const tail = await handle(new Request(path, { headers: { Range: "bytes=-10" } }), env, fixture, now);
+  assert.equal(tail.headers.get("content-range"), "bytes 990-999/1000");
+  const open = await handle(new Request(path, { headers: { Range: "bytes=995-" } }), env, fixture, now);
+  assert.equal((await open.arrayBuffer()).byteLength, 5);
+  const bad = await handle(new Request(path, { headers: { Range: "bytes=5000-" } }), env, fixture, now);
+  assert.equal(bad.status, 416);
+  const full = await handle(new Request(path), env, fixture, now);
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get("accept-ranges"), "bytes");
+  const hidden = await handle(new Request("https://smp.cuzzilla.fun/m/" + "b".repeat(32) + ".mp4", { headers: { Range: "bytes=0-1" } }), env, fixture, now);
+  assert.equal(hidden.status, 404, "a Range request doesn't open the gate");
 });
 
 test("every response carries the security headers", async () => {
