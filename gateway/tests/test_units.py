@@ -259,3 +259,41 @@ def test_loadtest_bots_are_members_only_inside_their_window_and_never_asked_of_d
             pass
     asyncio.run(go())
     assert asked == ["111"], "bot accounts must never be looked up on Discord"
+
+
+# ---------------------------------------------------------------- identity hardening (2026-12-06)
+def test_freed_names_are_never_reissued(tmp_path):
+    db = DB(str(tmp_path / "g.db"), reserved=frozenset())
+    db.login("1", "bob")
+    db.rename("1", "robert")
+    assert db.login("2", "bob").mc_name != "bob", "a renamed player's old name went to a newcomer"
+    db.login("3", "carl")
+    db.delete("3")
+    assert db.login("4", "carl").mc_name != "carl", "a forgotten player's name went to a newcomer"
+    db.rename("1", "bob")                             # but the player can take their own old name back
+    assert db.get("1").mc_name == "bob"
+
+
+def test_case_only_rename_is_refused(tmp_path):
+    db = DB(str(tmp_path / "g.db"), reserved=frozenset())
+    db.login("1", "bob")
+    with pytest.raises(ValueError, match="case-only"):
+        db.rename("1", "Bob")
+
+
+def test_forget_refuses_a_banned_player(tmp_path):
+    db = DB(str(tmp_path / "g.db"), reserved=frozenset())
+    db.login("1", "griefer")
+    db.set_banned("1", True)
+    with pytest.raises(ValueError, match="banned"):
+        db.delete("1")
+    assert db.get("1").banned
+
+
+def test_reserved_and_op_names_are_not_auto_assigned(tmp_path):
+    db = DB(str(tmp_path / "g.db"), reserved=names.reserved_from_env("TheOwner, other_op"))
+    assert db.login("1", "admin").mc_name != "admin"
+    assert db.login("2", "theowner").mc_name != "theowner", "an op name went to whoever logged in first"
+    assert db.login("3", "Other.Op").mc_name != "other_op"
+    db.rename("2", "TheOwner")                         # the owner can still bind it on purpose
+    assert db.get("2").mc_name == "TheOwner"

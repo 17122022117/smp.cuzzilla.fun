@@ -66,6 +66,8 @@ def main(argv: list[str]) -> int:
             if cmd == "rename":
                 db.rename(p.discord_id, args[1])
                 print(f"{p.mc_name} -> {args[1]} (takes effect on their next join)")
+                print("note: offline UUID changes with the name, so inventory, ender chest, advancements and stats stay"
+                      f" with {p.mc_name!r} (move world/playerdata/<uuid>.dat by hand if needed). The old name is retired.")
             elif cmd == "skin-reset":
                 from pathlib import Path
                 (Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent / "skins" / f"{p.discord_id}.png").unlink(missing_ok=True)
@@ -73,7 +75,7 @@ def main(argv: list[str]) -> int:
                 print(f"skin of {p.mc_name} removed")
             elif cmd == "forget":
                 db.delete(p.discord_id)
-                print(f"forgot {p.mc_name}")
+                print(f"forgot {p.mc_name} (the name stays retired: nobody else will get it)")
             else:
                 db.set_banned(p.discord_id, cmd == "ban")
                 print(f"{p.mc_name} {'banned' if cmd == 'ban' else 'unbanned'}")

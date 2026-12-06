@@ -78,7 +78,16 @@ async def upload(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "uuid": uuid_hex(player.mc_name)})
 
 
+def _logged_in(request: web.Request) -> bool:
+    from .app import current_player  # avoid an import cycle
+    p = current_player(request)
+    return p is not None and not p.banned
+
+
 async def index(request: web.Request) -> web.Response:
+    # who has a skin and when it changed is player data: only for logged-in players (the game sends the cookie)
+    if not _logged_in(request):
+        raise web.HTTPUnauthorized()
     data = {uuid_hex(name): updated for _, name, _, updated in request.app["db"].skins()}
     return web.json_response(data, headers={"Cache-Control": "no-store"})
 
@@ -92,6 +101,8 @@ async def get(request: web.Request) -> web.StreamResponse:
         raise web.HTTPNotFound()
     discord_id, model = found
     if ext == "json":
+        if not _logged_in(request):
+            raise web.HTTPUnauthorized()
         return web.json_response({"model": model}, headers={"Cache-Control": "no-cache"})
     path = skin_dir(request.app) / f"{discord_id}.png"
     if not path.is_file():

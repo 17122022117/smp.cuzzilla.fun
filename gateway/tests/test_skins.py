@@ -53,8 +53,11 @@ def test_upload_serve_and_reset(tmp_path):
 
         r = await client.get(f"/skins/{uid}.png")  # public, no cookie
         assert r.status == 200 and r.headers["Content-Type"] == "image/png" and (await r.read()) == png()
-        assert (await (await client.get(f"/skins/{uid}.json")).json()) == {"model": "slim"}
-        idx = await (await client.get("/skins/index.json")).json()
+        assert (await client.get(f"/skins/{uid}.json")).status == 401, "skin data is for logged-in players only"
+        assert (await client.get("/skins/index.json")).status == 401
+        me = session_header("111")
+        assert (await (await client.get(f"/skins/{uid}.json", headers=me)).json()) == {"model": "slim"}
+        idx = await (await client.get("/skins/index.json", headers=me)).json()
         assert list(idx) == [uid]
 
         # alex has no skin; junk ids 404
@@ -86,5 +89,5 @@ def test_upload_rejections(tmp_path):
         assert (await client.post("/skin", data=png(extra=70000), headers=session_header("111"))).status in (400, 413)
         hdr = dict(session_header("111"), **{"X-Skin-Model": "giant"})
         assert (await client.post("/skin", data=png(), headers=hdr)).status == 400
-        assert (await (await client.get("/skins/index.json")).json()) == {}
+        assert (await (await client.get("/skins/index.json", headers=session_header("111"))).json()) == {}
     run(tmp_path, fn)

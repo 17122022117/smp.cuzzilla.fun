@@ -6,6 +6,15 @@ from typing import Callable
 
 VALID = re.compile(r"^[A-Za-z0-9_]{3,16}$")
 
+# Never handed out automatically (the owner can still assign them with `players rename`): names that look official,
+# plus every name in SMP_OPS (ops are by name on an offline server, so whoever got that name would be op).
+RESERVED = frozenset({"server", "console", "admin", "administrator", "owner", "root", "system", "mod", "moderator",
+                      "staff", "smp", "rcon", "player", "velocity", "paper"})
+
+
+def reserved_from_env(ops: str) -> frozenset:
+    return RESERVED | {n.strip().lower() for n in re.split(r"[,\s]+", ops or "") if n.strip()}
+
 
 def sanitize(discord_username: str) -> str:
     """Best-effort valid MC name: lowercase, [a-z0-9_], 3..16 chars."""
