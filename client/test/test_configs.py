@@ -298,3 +298,22 @@ def test_side_servers_have_their_own_internal_secret():
     assert "SMP_BOT_URL" not in env["museum"] and "SMP_BOT_URL" not in env["kitpvp"]
     ex = (SMP / ".env.example").read_text()
     assert "MUSEUM_EVENT_SECRET=" in ex and "KITPVP_EVENT_SECRET=" in ex
+
+
+def test_nginx_hardening():
+    conf = (SMP / "nginx" / "mc.conf").read_text()
+    assert "ssl_reject_handshake on;" in conf and "default_server" in conf, "unknown host names must get nothing"
+    assert "server_tokens off;" in conf
+    assert "https://$host" not in conf, "redirects must not echo the Host header"
+    s0 = conf.split("location /season0-map/ {", 1)[1].split("\n    }", 1)[0]
+    assert "Content-Security-Policy" in s0 and "auth_request /_auth;" in s0 and "Referrer-Policy" in s0
+    assert "location = /season0-map/tiles/players.json {" in conf, "Season 0's map must not list players either"
+    for side in ("/season0/", "/kitpvp/"):
+        assert f"location {side}objects/ {{" in conf, f"{side} re-downloads the build every visit"
+    auth = conf.split("location = /_auth {", 1)[1].split("}", 1)[0]
+    assert "proxy_http_version 1.1;" in auth
+    # every location that sets its own headers repeats Referrer-Policy (add_header isn't inherited once a block has one)
+    for block in conf.split("location ")[1:]:
+        body = block.split("\n    }", 1)[0]
+        if "Strict-Transport-Security" in body:
+            assert "Referrer-Policy" in body, block.split("{", 1)[0]
