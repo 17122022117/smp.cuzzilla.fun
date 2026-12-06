@@ -163,6 +163,23 @@ def test_allocate_collisions():
     assert names.allocate("abcdefghijklmnopq", taken.__contains__) == "abcdefghijklmno2"
 
 
+@pytest.mark.parametrize("given,expected", [
+    ("bob", "bob"), ("Steve", "steve"), ("steve.builder", "steve_builder"), ("x__y", "x_y"),
+    ("bob.", "bob2"), ("_bob", "bob2"), ("bob_", "bob2"), (".bob.", "bob2"), ("a", "a__2"), ("..", "player2"),
+    ("averyveryverylongusername.", "averyveryverylo2"),
+])
+def test_allocate_lookalikes_never_get_the_plain_name(given, expected):
+    out = names.allocate(given, set().__contains__)
+    assert out == expected and names.is_valid(out)
+
+
+def test_lookalike_first_does_not_squat_the_real_name(tmp_path):
+    db = DB(str(tmp_path / "g.db"), reserved=frozenset())
+    assert db.login("1", "bob.").mc_name == "bob2"
+    assert db.login("2", "_bob").mc_name == "bob3"
+    assert db.login("3", "bob").mc_name == "bob", "a lookalike took the real player's name"
+
+
 # ---------------------------------------------------------------- sessions
 
 def test_sessions_roundtrip_and_tamper():

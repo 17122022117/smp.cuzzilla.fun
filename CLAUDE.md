@@ -59,7 +59,8 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
   because the client treats that as a vex relay.
 - webcraft speaks raw Minecraft-over-WebSocket to our bridge. No vex relay is used.
 - Gateway rewrites the Login Start packet: name = bound name, UUID = offline UUID. Usernames are generated
-  from the Discord username (sanitised, collision suffix) and locked to the Discord ID.
+  from the Discord username (sanitised, collision suffix; names that only match after trimming symbols off the ends
+  or padding, like "bob.", always get a suffix) and locked to the Discord ID.
 
 ## Layout (planned)
 ```

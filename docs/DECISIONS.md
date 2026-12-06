@@ -352,3 +352,9 @@
   start, plugin data included, which is not a place for substitution. test_configs enforces it.
 - Consequence: a changed secret or salt reaches /data only when its source file is re-synced (itzg copies newer files
   only): `touch` the source (`./ops.sh seeds --rotate` does this for spigot.yml), then `up -d` the server.
+
+## Name allocation for lookalike Discord names (2026-12-06)
+- A Discord name that only becomes a short valid name by trimming symbols off its ends or by padding ("bob.", "_bob",
+  "bob_", "x") always gets a numeric suffix, even when the plain name is free, so it can't take the name the plain
+  "bob" would get. Names cleaned in the middle ("steve.builder" → "steve_builder") keep the clean name (owner's choice:
+  no numbers for ordinary dotted names). Existing bindings are unchanged; the owner can still `players rename`.
