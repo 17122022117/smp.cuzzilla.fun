@@ -135,6 +135,9 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
             data = await reader.read(65536)
             if not data:
                 break
+            held = rewriter.server_spoke()  # first reply: client bytes held since the Login Start may flow now
+            if held:
+                writer.write(held)
             await ws.send_bytes(data)
 
     tasks = [asyncio.create_task(ws_to_tcp()), asyncio.create_task(tcp_to_ws())]

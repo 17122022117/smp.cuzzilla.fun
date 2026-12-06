@@ -37,19 +37,45 @@ def login_start(name="Notch", uuid=b"\x11" * 16):
 
 def test_rewriter_login_forces_name():
     rw = mcproto.LoginRewriter("player1", "play.test", 25577)
-    out = rw.feed(handshake() + login_start("Notch") + b"\xAA\xBB")
+    out = rw.feed(handshake() + login_start("Notch"))
     assert rw.done and rw.intent == 2 and rw.client_name == "Notch"
     body, p = mcproto.read_frame(out, 0)
     assert mcproto.parse_handshake(body) == (775, "play.test", 25577, 2)
     body, p2 = mcproto.read_frame(out, p)
     name, uuid = mcproto.parse_login_start(body)
     assert name == "player1" and uuid == mcproto.offline_uuid("player1")
-    assert out[p2:] == b"\xAA\xBB"
+    assert out[p2:] == b""
+    # held until Velocity answers, then everything flows untouched
+    assert rw.feed(b"early") == b""
+    assert rw.server_spoke() == b"early"
     assert rw.feed(b"more") == b"more"
+    assert rw.server_spoke() == b""
+
+
+def test_rewriter_refuses_bytes_after_login_start_in_same_buffer():
+    # one WS message carrying a second Login Start must never reach Velocity's initial login handler
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.LoginRewriter("p", "h", 1).feed(handshake() + login_start("x") + login_start("victim"))
+    with pytest.raises(mcproto.ProtocolError):
+        mcproto.LoginRewriter("p", "h", 1).feed(handshake() + login_start("x") + b"\x01")
+
+
+def test_rewriter_holds_a_second_login_start_until_the_server_spoke():
+    rw = mcproto.LoginRewriter("p", "h", 1)
+    rw.feed(handshake() + login_start("x"))
+    assert rw.feed(login_start("victim")) == b""        # a separate WS message: held, not forwarded
+    assert rw.server_spoke() == login_start("victim")  # only after Velocity left its initial handler
+
+
+def test_rewriter_hold_is_bounded():
+    rw = mcproto.LoginRewriter("p", "h", 1)
+    rw.feed(handshake() + login_start("x"))
+    with pytest.raises(mcproto.ProtocolError):
+        rw.feed(b"x" * (mcproto.MAX_PREAMBLE + 1))
 
 
 def test_rewriter_byte_by_byte():
-    data = handshake() + login_start("evil") + b"tail"
+    data = handshake() + login_start("evil")
     rw = mcproto.LoginRewriter("good_guy", "h", 1)
     out = b"".join(rw.feed(data[i:i + 1]) for i in range(len(data)))
     ref = mcproto.LoginRewriter("good_guy", "h", 1).feed(data)

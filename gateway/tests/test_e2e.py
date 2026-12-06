@@ -163,11 +163,12 @@ def test_bridge_probe_then_raw_with_forced_name(tmp_path):
 
         # 2) raw mode, packets split oddly across frames, client claims to be "Notch"
         ws = await client.ws_connect("/connect", headers=session_header("111"))
-        data = hs() + ls("Notch") + b"after-login"
+        data = hs() + ls("Notch")
         for chunk in (data[:3], data[3:20], data[20:]):
             await ws.send_bytes(chunk)
         msg = await ws.receive(timeout=5)
         assert msg.type == aiohttp.WSMsgType.BINARY and msg.data == b"hello-from-velocity"
+        await ws.send_bytes(b"after-login")
 
         expected_tail = (mcproto.frame(mcproto.build_handshake(775, "play.test", vport, 2))
                          + mcproto.frame(mcproto.build_login_start("steve")) + b"after-login")
@@ -181,6 +182,20 @@ def test_bridge_probe_then_raw_with_forced_name(tmp_path):
         assert got[hdr_len:] == expected_tail
         assert b"Notch" not in got
         await ws.close()
+    run(tmp_path, fn)
+
+
+def test_second_login_start_in_one_message_is_refused(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        db.login("222", "victim")
+        ws = await client.ws_connect("/connect", headers=session_header("111"))
+        await ws.send_bytes(hs() + ls("x") + ls("victim"))
+        msg = await ws.receive(timeout=5)
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
+        assert ws.close_code == 1008
+        await asyncio.sleep(0.1)
+        assert b"victim" not in bytes(vel.received)
     run(tmp_path, fn)
 
 
@@ -245,9 +260,10 @@ def test_side_server_route_sends_its_host_same_identity(tmp_path, path, host):
         except aiohttp.WSServerHandshakeError as e:
             assert e.status == 401
         ws = await client.ws_connect(path, headers=session_header("111"))
-        await ws.send_bytes(hs() + ls("Notch") + b"after-login")
+        await ws.send_bytes(hs() + ls("Notch"))
         msg = await ws.receive(timeout=5)
         assert msg.type == aiohttp.WSMsgType.BINARY
+        await ws.send_bytes(b"after-login")
         for _ in range(50):
             if vel.received.endswith(b"after-login"):
                 break

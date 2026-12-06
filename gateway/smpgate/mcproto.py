@@ -158,7 +158,10 @@ class LoginRewriter:
 
     * Handshake: address/port are replaced by fixed values (webcraft puts the whole wss:// URL there).
     * Status: passed through after the handshake.
-    * Login/transfer: Login Start name is forced to `bound_name`, UUID to its offline UUID.
+    * Login/transfer: Login Start name is forced to `bound_name`, UUID to its offline UUID. Nothing may follow the
+      Login Start in the same buffer, and later client bytes are held until `server_spoke()` (Velocity's first login
+      reply): a real client sends nothing in between, and a second Login Start must never reach Velocity's initial
+      login handler.
     """
 
     def __init__(self, bound_name: str, forward_host: str, forward_port: int):
@@ -166,17 +169,32 @@ class LoginRewriter:
         self.forward_host = forward_host
         self.forward_port = forward_port
         self.buf = b""
-        self.stage = "handshake"  # -> "login" -> "done"
+        self.stage = "handshake"  # -> "login" -> "hold" (login intent only) -> "done"
+        self.held = b""
         self.intent: int | None = None
         self.client_name: str | None = None
 
     @property
     def done(self) -> bool:
-        return self.stage == "done"
+        """The preamble (handshake + Login Start) has been seen and rewritten."""
+        return self.stage in ("hold", "done")
+
+    def server_spoke(self) -> bytes:
+        """Velocity sent its first bytes: stop holding. Returns the held client bytes to forward now."""
+        if self.stage != "hold":
+            return b""
+        self.stage = "done"
+        out, self.held = self.held, b""
+        return out
 
     def feed(self, data: bytes) -> bytes:
-        if self.done:
+        if self.stage == "done":
             return data
+        if self.stage == "hold":
+            self.held += data
+            if len(self.held) > MAX_PREAMBLE:
+                raise ProtocolError("client kept sending before the server answered")
+            return b""
         self.buf += data
         out = bytearray()
         while not self.done:
@@ -201,9 +219,11 @@ class LoginRewriter:
                 self.stage = "done" if intent == INTENT_STATUS else "login"
             else:
                 self.client_name, _ = parse_login_start(body)
+                if self.buf:
+                    raise ProtocolError("data after login start")
                 out += frame(build_login_start(self.bound_name))
-                self.stage = "done"
-        if self.done and self.buf:
+                self.stage = "hold"
+        if self.stage == "done" and self.buf:  # status: the rest is ping traffic, passed through
             out += self.buf
             self.buf = b""
         return bytes(out)
