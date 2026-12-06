@@ -473,10 +473,7 @@ final class Graves implements Listener {
             open.remove(g.id);
         }
         Location at = new Location(w, g.x + 0.5, g.y + 0.5, g.z + 0.5);
-        // a grave in lava or at the bottom of the world: its items would burn or fall out of the world: world spawn
-        Material here = at.getBlock().getType();
-        if (here == Material.LAVA || g.y <= w.getMinHeight() + 1 || at.clone().add(0, -1, 0).getBlock().getType() == Material.LAVA)
-            at = w.getSpawnLocation().add(0.5, 0.5, 0.5);
+        // where it is, even in lava (owner, 2026-12-07: reaching your grave in time is on you)
         List<ItemStack> drop = g.items;
         int xp = g.xp;
         g.items = new ArrayList<>();

@@ -359,3 +359,8 @@
   "bob_", "x") always gets a numeric suffix, even when the plain name is free, so it can't take the name the plain
   "bob" would get. Names cleaned in the middle ("steve.builder" → "steve_builder") keep the clean name (owner's choice:
   no numbers for ordinary dotted names). Existing bindings are unchanged; the owner can still `players rename`.
+
+## Graves in lava or the void (owner, 2026-12-07)
+- A grave that expires where it is (lava included) drops its items right there: getting to your grave in time is on
+  you. The only fallback is for placement: dying in the void with no remembered safe spot puts the grave at that
+  dimension's spawn (it would otherwise float at the bottom of the world, out of reach).
