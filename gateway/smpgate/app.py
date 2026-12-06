@@ -87,7 +87,7 @@ DISCORD_ICON = ('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.3 4.4A
                 '12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a19.8 19.8 0 0 0 6-3.1c.5-5.1-.8-9.5-3.8-13.5ZM8.7 15.2c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 '
                 '2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 2.4Zm6.6 0c-1.2 0-2.1-1.1-2.1-2.4s.9-2.4 2.1-2.4 2.2 1.1 2.1 2.4c0 1.3-.9 2.4-2.1 '
                 '2.4Z"/></svg>')
-PAGE_CSP = ("default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'none'; "
+PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; "
             "base-uri 'none'; frame-ancestors 'none'")
 
 
@@ -111,6 +111,7 @@ def page(title: str, body: str, status: int = 200, kicker: str = "Incoming trans
 <meta name="theme-color" content="#050607"><meta name="robots" content="noindex">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="/brand/favicon.png" type="image/png">
 <link rel="stylesheet" href="/brand/gate.css">
+<script src="/brand/check.js" defer></script>
 </head><body><main>
 {CHAIR}
 <p class="kicker{tone_cls}">{html.escape(kicker)}</p>
@@ -140,6 +141,7 @@ def _brand_dir() -> Path:
 
 BRAND_FILES = {
     "gate.css": "text/css",
+    "check.js": "text/javascript",
     "favicon.svg": "image/svg+xml",
     "favicon.png": "image/png",
     "fonts/anton.woff2": "font/woff2",
@@ -351,6 +353,27 @@ async def revocation_round(app: web.Application) -> None:
                     log.exception("could not close a connection of %s", name)
 
 
+def members_file(cfg) -> Path:
+    return Path(cfg.db_path).resolve().parent / "members.json"
+
+
+def save_members(app: web.Application) -> None:
+    d = app["discord"]
+    if not hasattr(d, "dump"):
+        return
+    import json
+    import os
+    p = members_file(app["cfg"])
+    tmp = p.with_suffix(".tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump(d.dump(), f)
+        tmp.replace(p)
+    except OSError as e:
+        log.warning("membership cache not saved: %s", e)
+
+
 async def revocation_loop(app: web.Application) -> None:
     cfg: Config = app["cfg"]
     while True:
@@ -361,6 +384,7 @@ async def revocation_loop(app: web.Application) -> None:
             log.exception("revocation round failed")
             continue
         app["revoker_state"]["ok_at"] = time.monotonic()
+        save_members(app)
 
 
 def start_revoker(app: web.Application) -> None:
@@ -397,6 +421,12 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
             app["discord"] = Discord(cfg, app["http"])
         else:
             app["discord"] = discord
+        try:                                     # members seen before the restart keep their grace period
+            import json
+            n = app["discord"].load(json.loads(members_file(cfg).read_text())) if hasattr(app["discord"], "load") else 0
+            log.info("membership cache: %d member(s) restored", n)
+        except (OSError, ValueError):
+            pass
         start_revoker(app)
         app["backup"] = asyncio.create_task(backup_loop(app))
 

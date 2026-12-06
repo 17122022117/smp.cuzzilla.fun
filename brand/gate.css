@@ -92,3 +92,6 @@ main:has(.stats) { max-width: 980px; }
 @media (prefers-reduced-motion: reduce) {
   body::before, main, .kicker::before, .wordmark, .btn::before { animation: none; }
 }
+
+/* check.js: shown only when this browser can't run the game */
+.browser-warn { color: #e0b15a; border-left: 3px solid #e0b15a; padding-left: 12px; }

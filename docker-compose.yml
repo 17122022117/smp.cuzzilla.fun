@@ -9,6 +9,13 @@ secrets:
 # Pins (owner, 2026-12-06): images by digest, Paper/Velocity builds and Modrinth versions are exactly what ran live
 # when pinned; never float. `python3 tools/versions.py` lists newer upstream releases + changelogs to review.
 # Secrets a service never reads are blanked for it (env_file hands every service the whole .env).
+# Container logs hold IP addresses: capped (3 x 10 MB per container), never kept forever.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-no-world-secrets: &no-world-secrets
   SMP_SEED: ""
   CFG_SEED_VILLAGE: ""
@@ -38,6 +45,7 @@ services:
       context: .                       # repo root: the image also takes brand/ (fonts, page CSS)
       dockerfile: gateway/Dockerfile
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       <<: *no-world-secrets
@@ -57,6 +65,7 @@ services:
   velocity:
     image: itzg/mc-proxy:latest@sha256:8e49050326bd8d588830cfd7fd0b9a92e3993259f93261d926266ec2ba4adde0
     restart: unless-stopped
+    logging: *logging
     environment:
       TYPE: VELOCITY
       VELOCITY_VERSION: ${VELOCITY_VERSION:-4.3.2-SNAPSHOT}
@@ -76,6 +85,7 @@ services:
   smp:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
+    logging: *logging
     stop_grace_period: 2m
     tty: true
     stdin_open: true
@@ -161,6 +171,7 @@ services:
   museum:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
+    logging: *logging
     stop_grace_period: 1m
     tty: true
     stdin_open: true
@@ -213,6 +224,7 @@ services:
   kitpvp:
     image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
+    logging: *logging
     stop_grace_period: 1m
     tty: true
     stdin_open: true
@@ -262,6 +274,7 @@ services:
   bot:
     build: ./bot
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       <<: *no-world-secrets
@@ -280,6 +293,7 @@ services:
   limbo:
     build: ./limbo
     restart: unless-stopped
+    logging: *logging
     secrets: [forwarding]
     volumes:
       - ./limbo/settings.yml:/limbo/settings.yml:ro
@@ -287,6 +301,7 @@ services:
   backup:
     image: itzg/mc-backup:latest@sha256:a5a96293373e8b45de0279fee3e1c64faa01f07fc6963d2dd9ce27168da62ce2
     restart: unless-stopped
+    logging: *logging
     environment:
       RCON_HOST: smp
       RCON_PASSWORD: ${RCON_PASSWORD}

@@ -141,3 +141,32 @@ def test_a_member_still_in_membership_screening_is_not_in(tmp_path):
     async def fn(d):
         assert await d.is_member("5", force=True) is False
     asyncio.run(with_discord(tmp_path, handler, fn))
+
+
+def test_the_membership_cache_survives_a_restart_during_an_outage(tmp_path):
+    """A gateway restart while Discord is down used to lock everyone out (the grace period needs a cached member)."""
+    import time as _t
+
+    async def up(request):
+        return web.json_response({"user": {"id": "5"}, "roles": []})
+
+    async def down(request):
+        return web.Response(status=502)
+
+    saved = {}
+
+    async def first(d):
+        assert await d.is_member("5", force=True)
+        saved.update(d.dump())
+
+    async def after_restart(d):
+        assert d.load(saved) == 1
+        assert await d.is_member("5", force=True), "a known member was locked out after the restart"
+        with pytest.raises(DiscordError):
+            await d.is_member("6", force=True)          # never seen: no grace
+    asyncio.run(with_discord(tmp_path, up, first))
+    asyncio.run(with_discord(tmp_path, down, after_restart))
+    old = {"5": [True, _t.time() - 10 * 86400]}          # past the grace period: dropped
+    async def stale(d):
+        assert d.load(old) == 0
+    asyncio.run(with_discord(tmp_path, down, stale))

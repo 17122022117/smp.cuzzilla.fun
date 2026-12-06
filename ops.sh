@@ -483,6 +483,15 @@ cmd_watchdog_cron() {
   local log="$DATA/watchdog/cron.log"
   [[ -d "$DATA/watchdog" ]] || log="./watchdog-cron.local.log"
   python3 tools/watchdog.py check >> "$log" 2>&1
+  cmd_prune_logs >> "$log" 2>&1 || true
+}
+# Server logs name every player's IP (Paper, Velocity): kept 14 days (owner default, audit 2026-12-06), then deleted.
+cmd_prune_logs() {
+  local d
+  for d in smp museum kitpvp velocity; do
+    [[ -d "$DATA/$d/logs" ]] && find "$DATA/$d/logs" -maxdepth 1 -type f -name '*.log.gz' -mtime +14 -delete
+  done
+  return 0
 }
 cmd_watchdog_show() { python3 tools/watchdog.py show; }
 cmd_watchdog_schedule() {
@@ -758,6 +767,7 @@ case "${1:-}" in
   launch-plan) shift; cmd_launch_plan ;;
   watchdog) shift; cmd_watchdog ;;
   watchdog-cron) shift; cmd_watchdog_cron ;;
+  prune-logs) shift; cmd_prune_logs ;;
   restore-drill-cron) shift; cmd_restore_drill_cron ;;
   watchdog-show) shift; cmd_watchdog_show ;;
   watchdog-schedule) shift; cmd_watchdog_schedule ;;

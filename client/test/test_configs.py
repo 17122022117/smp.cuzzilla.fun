@@ -395,3 +395,23 @@ def test_ops_logs_defaults_to_the_core_services(tmp_path):
     env = _ops_env(tmp_path)
     subprocess.run(["bash", "ops.sh", "logs"], cwd=tmp_path, env=env, check=True, capture_output=True)
     assert (tmp_path / "docker.log").read_text().splitlines()[-1] == "compose logs -f --tail=100 gateway velocity smp limbo"
+
+
+def test_logs_with_ips_are_bounded(tmp_path):
+    import os
+    import subprocess
+    import time
+    d = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    for name, svc in d["services"].items():
+        opts = (svc.get("logging") or {}).get("options") or {}
+        assert opts.get("max-size") and opts.get("max-file"), f"{name}: unbounded container log"
+    env = _ops_env(tmp_path)
+    logs = tmp_path / "data" / "velocity" / "logs"
+    logs.mkdir(parents=True)
+    old, new, live = logs / "2026-11-01-1.log.gz", logs / "2026-12-05-1.log.gz", logs / "latest.log"
+    for f in (old, new, live):
+        f.write_text("x")
+    t = time.time() - 20 * 86400
+    os.utime(old, (t, t))
+    subprocess.run(["bash", "ops.sh", "prune-logs"], cwd=tmp_path, env=env, check=True)
+    assert not old.exists() and new.exists() and live.exists()

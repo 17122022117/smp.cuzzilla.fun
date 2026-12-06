@@ -107,3 +107,24 @@ class Discord:
             self._cache = {k: v for k, v in self._cache.items() if now - v[1] < self.cfg.member_grace_seconds}
         self._cache[user_id] = (ok, now)
         return ok
+
+    # ---- the cache survives a gateway restart (audit SYSTEM-9): without it, a restart during a Discord outage locked
+    # everyone out, since the grace period only covers members we had already seen
+    def dump(self) -> dict:
+        now_m, now_w = time.monotonic(), time.time()
+        return {uid: [ok, now_w - (now_m - at)] for uid, (ok, at) in self._cache.items()
+                if ok and now_m - at < self.cfg.member_grace_seconds and not uid.startswith("loadtest-")}
+
+    def load(self, d: dict) -> int:
+        now_m, now_w = time.monotonic(), time.time()
+        n = 0
+        for uid, v in (d or {}).items():
+            try:
+                ok, wall = bool(v[0]), float(v[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            age = now_w - wall
+            if ok and 0 <= age < self.cfg.member_grace_seconds and isinstance(uid, str) and uid.isdigit():
+                self._cache[uid] = (True, now_m - age)
+                n += 1
+        return n
