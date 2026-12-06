@@ -26,7 +26,8 @@ jobs:
         working-directory: client/test
         run: |
           python -m venv .venv && .venv/bin/pip install -q pytest==9.2.0 pyyaml==6.0.4
-          .venv/bin/python -m pytest -q --noconftest test_configs.py test_watchdog.py test_launch.py
+          export PATH="$PWD/.venv/bin:$PATH"     # ops.sh runs python3 + PyYAML like the homelab
+          python -m pytest -q --noconftest test_configs.py test_watchdog.py test_launch.py
   node:
     runs-on: ubuntu-24.04
     steps:
