@@ -52,12 +52,17 @@
 				var added = records[r].addedNodes;
 				for (var n = 0; n < added.length; n++) {
 					var node = added[n];
-					// the only allowed picker: our PNG skin picker (SmpSkins.pickPng), image/png only
-					var skinPicker = node && node.getAttribute && node.getAttribute("data-smp-skin") === "1"
-						&& String(node.accept) === ".png,image/png";
-					if (node && node.tagName === "INPUT" && String(node.type).toLowerCase() === "file" && !skinPicker) {
-						node.remove();
-						console.warn("[smp] removed a file input");
+					if (!node || node.nodeType !== 1) { continue; }
+					// the node itself and anything inside it (a wrapper element added at once hid its input before)
+					var inputs = node.tagName === "INPUT" ? [node] : node.querySelectorAll("input");
+					for (var k = 0; k < inputs.length; k++) {
+						var el = inputs[k];
+						if (String(el.type).toLowerCase() !== "file") { continue; }
+						// the only allowed picker: our PNG skin picker (SmpSkins.pickPng), image/png only, directly
+						// under <body> (a page element can't simply copy the marker attribute elsewhere)
+						var skinPicker = el.getAttribute("data-smp-skin") === "1" && String(el.accept) === ".png,image/png"
+							&& el.parentNode === document.body;
+						if (!skinPicker) { el.remove(); console.warn("[smp] removed a file input"); }
 					}
 				}
 			}

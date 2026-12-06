@@ -48,9 +48,19 @@ public final class SmpSkins {
 
 	/** "slim" or "classic" for a player, as uploaded. */
 	public static String model(final String rawUuid) {
-		String json = getText("/skins/" + rawUuid + ".json");
-		return json != null && json.contains("\"slim\"") ? "slim" : "classic";
+		// cached per player until the skin index changes (it was a synchronous request for every skin load)
+		String m = MODELS.get(rawUuid);
+		if (m == null) {
+			String json = getText("/skins/" + rawUuid + ".json");
+			m = json != null && json.contains("\"slim\"") ? "slim" : "classic";
+			if (json != null) {
+				MODELS.put(rawUuid, m);
+			}
+		}
+		return m;
 	}
+
+	private static final java.util.Map<String, String> MODELS = new java.util.HashMap<>();
 
 	/** Poll the skin index; when anyone's skin changed, drop cached skins so they reload. */
 	static void startPolling() {
@@ -59,6 +69,7 @@ public final class SmpSkins {
 				return;
 			}
 			if (lastIndex != null && !lastIndex.equals(text)) {
+				MODELS.clear();
 				WebRemoteSkins.clear();
 			}
 			lastIndex = text;

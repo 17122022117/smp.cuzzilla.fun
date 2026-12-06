@@ -63,6 +63,7 @@ public final class SmpSkinScreen extends Screen {
 
 		int by = this.height - 52;
 		boolean has = this.selected != null;
+		this.empty = SmpSkins.list().isEmpty();
 		Button add = Button.builder(Component.literal("Add PNG..."), b -> this.addSkin()).bounds(this.width / 2 - 154, by, 100, 20).build();
 		Button wear = Button.builder(Component.literal("Wear"), b -> this.wear()).bounds(this.width / 2 - 50, by, 100, 20).build();
 		String model = has ? skins.stream().filter(e -> e.file().equals(this.selected)).findFirst().map(SmpSkins.Entry::model).orElse("classic") : "classic";
@@ -79,7 +80,7 @@ public final class SmpSkinScreen extends Screen {
 		Button done = Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).bounds(this.width / 2 + 54, by + 24, 100, 20).build();
 		wear.active = has && !this.busy;
 		toggle.active = has;
-		remove.active = has;
+		remove.active = has && !this.busy;          // removing mid-upload made the upload callback crash
 		reset.active = !this.busy;
 		this.addRenderableWidget(add);
 		this.addRenderableWidget(wear);
@@ -88,6 +89,8 @@ public final class SmpSkinScreen extends Screen {
 		this.addRenderableWidget(reset);
 		this.addRenderableWidget(done);
 	}
+
+	private boolean empty;
 
 	private void addSkin() {
 		SmpSkins.pickPng((name, bytes) -> {
@@ -105,6 +108,7 @@ public final class SmpSkinScreen extends Screen {
 		}
 		String model = SmpSkins.list().stream().filter(e -> e.file().equals(this.selected)).findFirst()
 			.map(SmpSkins.Entry::model).orElse("classic");
+		final String chosen = this.selected;          // the selection may change before the upload answers
 		this.busy = true;
 		this.setStatus("Uploading…", false);
 		this.rebuildWidgets();
@@ -112,7 +116,7 @@ public final class SmpSkinScreen extends Screen {
 			this.busy = false;
 			if (code == 200) {
 				WebRemoteSkins.clear();
-				this.setStatus("You're now wearing " + this.selected.replace(".png", "") + ". Everyone sees it.", false);
+				this.setStatus("You're now wearing " + chosen.replace(".png", "") + ". Everyone sees it.", false);
 			} else {
 				this.setStatus("Upload failed" + (code == 0 ? " (offline?)" : " (" + code + ")") + ": " + errorOf(text), true);
 			}
@@ -159,7 +163,7 @@ public final class SmpSkinScreen extends Screen {
 	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 		super.extractRenderState(graphics, mouseX, mouseY, a);
 		graphics.centeredText(this.font, this.title, this.width / 2, 15, -1);
-		if (SmpSkins.list().isEmpty()) {
+		if (this.empty) {                             // decided at rebuild: not a storage read every frame
 			graphics.centeredText(this.font, Component.literal("No skins yet. Add a 64x64 skin PNG."), this.width / 2, 60, GREY);
 		}
 		if (!this.status.isEmpty()) {
