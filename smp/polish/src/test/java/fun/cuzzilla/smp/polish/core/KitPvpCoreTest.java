@@ -17,15 +17,27 @@ class KitPvpCoreTest {
 
     @Test void killsDeathsStreaksAndBest() {
         Streaks s = s();
-        for (int i = 0; i < 3; i++) s.death(B, A, 1000);
+        for (int i = 0; i < 3; i++) s.death(B, A, 1000 + i * Streaks.REPEAT_MS);
         assertEquals(3, s.get(A).kills);
         assertEquals(3, s.get(A).streak);
         assertEquals(3, s.get(B).deaths);
-        s.death(A, B, 2000);
+        s.death(A, B, 1000 + 3 * Streaks.REPEAT_MS);
         assertEquals(0, s.get(A).streak);
         assertEquals(3, s.get(A).best, "best survives the streak ending");
         assertEquals(1, s.get(A).deaths);
         assertEquals(1, s.get(B).kills);
+    }
+
+    @Test void farmingTheSameVictimPaysOnce() {
+        Streaks s = s();
+        for (int i = 0; i < 10; i++) s.death(B, A, 1000 + i * 10_000);          // an alt, killed again and again
+        assertEquals(1, s.get(A).kills, "only the first kill of that pair counts");
+        assertEquals(1, s.get(A).streak);
+        assertEquals(10, s.get(B).deaths, "the victim's deaths still count");
+        s.death(C, A, 50_000);                                                 // someone else: counts
+        assertEquals(2, s.get(A).streak);
+        s.death(B, A, 1000 + Streaks.REPEAT_MS);                               // the same pair, later: counts again
+        assertEquals(3, s.get(A).kills);
     }
 
     @Test void announcesAtTheListThenEveryFive() {
@@ -45,14 +57,14 @@ class KitPvpCoreTest {
     @Test void bountyGoesUpAtFiveGrowsAndIsClaimedOnce() {
         Streaks s = s();
         Streaks.Outcome o = null;
-        for (int i = 0; i < 5; i++) o = s.death(B, A, 0);
+        for (int i = 0; i < 5; i++) o = s.death(B, A, i * Streaks.REPEAT_MS);
         assertTrue(o.bountyUp(), "5th kill puts the bounty up");
         assertTrue(o.announce());
         assertEquals(5, s.bounty(A));
-        o = s.death(B, A, 0);
+        o = s.death(B, A, 5 * Streaks.REPEAT_MS);
         assertFalse(o.bountyUp(), "already wanted: not announced again");
         assertEquals(6, s.bounty(A));
-        o = s.death(A, C, 0);
+        o = s.death(A, C, 6 * Streaks.REPEAT_MS);
         assertEquals(6, o.bountyClaimed());
         assertEquals(6, o.victimStreakLost());
         assertEquals(1, s.get(C).bounties);
@@ -83,8 +95,8 @@ class KitPvpCoreTest {
 
     @Test void deathWithoutKillerStillCountsAndEndsTheStreak() {
         Streaks s = s();
-        for (int i = 0; i < 6; i++) s.death(B, A, 0);
-        Streaks.Outcome o = s.death(A, null, 0);
+        for (int i = 0; i < 6; i++) s.death(B, A, i * Streaks.REPEAT_MS);
+        Streaks.Outcome o = s.death(A, null, 6 * Streaks.REPEAT_MS);
         assertNull(o.killer());
         assertEquals(6, o.victimStreakLost());
         assertEquals(6, o.bountyClaimed(), "the bounty is lost (the plugin says it went unclaimed)");

@@ -98,7 +98,10 @@ public final class Streaks {
     /**
      * A player died. {@code directKiller}: the player who landed the killing blow (null for falls, fire, logouts...).
      */
-    public Outcome death(UUID victim, UUID directKiller, long now) {
+    public static final long REPEAT_MS = 5 * 60_000L;
+    private final java.util.Map<String, Long> lastPair = new java.util.HashMap<>();
+
+        public Outcome death(UUID victim, UUID directKiller, long now) {
         UUID killer = directKiller != null && !directKiller.equals(victim) ? directKiller : lastAttacker(victim, now);
         tags.remove(victim);
         Record v = get(victim);
@@ -107,6 +110,12 @@ public final class Streaks {
         v.deaths++;
         v.streak = 0;
         if (killer == null) return new Outcome(victim, null, 0, false, false, claimed, lost);   // claimed by nobody: lost
+        // farming the same victim (an alt, a friend) pays nothing: one credited kill per pair per REPEAT_MS
+        String pair = killer + ">" + victim;
+        Long prev = lastPair.get(pair);
+        if (prev != null && now - prev < REPEAT_MS) return new Outcome(victim, killer, get(killer).streak, false, false, 0, lost);
+        lastPair.put(pair, now);
+        if (lastPair.size() > 4096) lastPair.values().removeIf(t -> now - t >= REPEAT_MS);
         Record k = get(killer);
         boolean wasWanted = wanted(killer);
         k.kills++;

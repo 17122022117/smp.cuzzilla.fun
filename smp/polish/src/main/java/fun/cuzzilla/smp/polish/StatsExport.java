@@ -57,6 +57,9 @@ final class StatsExport {
         plugin.getLogger().info("stats export: on -> " + endpoint + " (every " + minutes + " min)");
     }
 
+    private record Cached(long seen, JsonObject row) {}
+    private final java.util.Map<java.util.UUID, Cached> offline = new java.util.HashMap<>();
+
     private static long sum(OfflinePlayer p, List<Statistic> stats) {
         long s = 0;
         for (Statistic st : stats) s += p.getStatistic(st);
@@ -88,6 +91,14 @@ final class StatsExport {
             String name = p.getName();
             if (name == null && plugin.season0().active()) name = plugin.season0().oldName(p.getUniqueId());
             if (name == null || name.startsWith("loadbot") || !p.hasPlayedBefore() && !p.isOnline()) continue;
+            // offline stats can't change: their row is reused (each read used to load + parse that player's stats file
+            // from disk, on the main thread, every minute, for everyone who ever joined)
+            long seen = p.getLastSeen();
+            Cached hit = offline.get(p.getUniqueId());
+            if (!p.isOnline() && hit != null && hit.seen() == seen && hit.row().get("name").getAsString().equals(name)) {
+                players.add(hit.row());
+                continue;
+            }
             try {
                 JsonObject o = new JsonObject();
                 o.addProperty("name", name);
@@ -101,6 +112,8 @@ final class StatsExport {
                 o.addProperty("trades", p.getStatistic(Statistic.TRADED_WITH_VILLAGER));
                 o.addProperty("dragon", p.getStatistic(Statistic.KILL_ENTITY, EntityType.ENDER_DRAGON));
                 players.add(o);
+                if (p.isOnline()) offline.remove(p.getUniqueId());
+                else offline.put(p.getUniqueId(), new Cached(seen, o));
             } catch (RuntimeException e) {
                 // a damaged stats file for one player must not drop the whole page
             }
