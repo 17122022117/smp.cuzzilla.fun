@@ -270,7 +270,8 @@ def test_everything_that_runs_is_pinned():
                 assert ":" in proj, f"{name}: Modrinth project {proj} has no version"
     vel = d["services"]["velocity"]["environment"]
     assert "latest" not in vel["VELOCITY_VERSION"] and "VELOCITY_BUILD_ID" in vel
-    assert re.search(r"ADD --checksum=sha256:[0-9a-f]{64}", (SMP / "limbo" / "Dockerfile").read_text())
+    limbo = (SMP / "limbo" / "Dockerfile").read_text()
+    assert re.search(r"NANOLIMBO_SHA256=[0-9a-f]{64}", limbo) and "sha256sum -c" in limbo
     for svc in ("gateway", "bot"):
         df = (SMP / svc / "Dockerfile").read_text()
         assert re.search(r"FROM python:\d+\.\d+\.\d+-slim", df) and "-c constraints.txt" in df, svc
