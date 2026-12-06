@@ -32,9 +32,12 @@ final class Milestones implements Listener {
         this.plugin = plugin;
     }
 
-    /** Before the season starts (e.g. the creative test phase) nothing is announced and no season first is claimed. */
+    /** Before the season starts (e.g. the creative test phase) and after it ended, nothing is announced and no season
+     *  first is claimed (it used to keep going after the last day: "DAY 31, 32…" to Discord every evening). */
     private boolean inSeason() {
-        return plugin.settings().season().day(Instant.now()) > 0;
+        var s = plugin.settings().season();
+        int day = s.day(Instant.now());
+        return day > 0 && day <= s.lengthDays();
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -81,7 +84,10 @@ final class Milestones implements Listener {
     /** Daily title: runs every minute, fires once the configured time has passed since the last snapshot. */
     void dailyTick() {
         Store s = plugin.store();
-        if (!inSeason()) {
+        var season0 = plugin.settings().season();
+        int today = season0.day(Instant.now());
+        if (today > season0.lengthDays() + 1) return;  // the final recap (for the last day) went out the day after the end
+        if (today <= 0) {
             // pre-season (test phase): keep no daily state, so the first in-season tick takes a fresh baseline
             if (s.dailyAt != 0 || !s.dailyDeaths.isEmpty() || !s.dailyPlaytime.isEmpty()) {
                 s.dailyAt = 0;
@@ -114,7 +120,7 @@ final class Milestones implements Listener {
                     Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("time", Fmt.playtime(l.delta()))))
                     .ifPresent(recap::add);
             var season = plugin.settings().season();
-            plugin.relay().daily(season.day(now), season.lengthDays(), recap);
+            plugin.relay().daily(Math.min(season.day(now), season.lengthDays()), season.lengthDays(), recap);
         }
         s.dailyDeaths.clear();
         s.dailyDeaths.putAll(deaths);

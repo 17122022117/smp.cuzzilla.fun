@@ -488,7 +488,7 @@ messages:
   guard-redstone: "<ember>▚</ember> <text>redstone around <x>, <z> ran far too fast and was paused</text> <iron>· <seconds> s, longer if it happens again</iron>"
   guard-chat: "<iron>▚ slow down a little</iron>"
   guard-text: "<iron>▚ that's too much text</iron>"
-  museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the world download is on the site.</iron>"
+  museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the site stays up: come back and look around in spectator, like season 0.</iron>"
   museum-closed: "<iron>▚ the season is over, the world is a museum now</iron>"
   season0-unknown: "<iron>▚ no landmark called <name> · tab shows them</iron>"
   season0-welcome: "<glow>▚</glow> <text>season 0: last year's world.</text> <iron>fly around, nothing here changes · /go + a place name jumps there (tab lists them) · /go = spawn</iron>"

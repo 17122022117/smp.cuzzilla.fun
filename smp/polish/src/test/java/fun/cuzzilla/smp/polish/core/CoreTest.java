@@ -56,6 +56,15 @@ class CoreTest {
         assertTrue(r.validate("operation x").ok());
     }
 
+    @Test void flairReservedWordsSeeThroughLeetLookalikesAndZalgo() {
+        FlairRules r = new FlairRules(16, List.of());
+        for (String bad : new String[]{"4dmin", "0wner", "m0d", "\u0430dmin", "s\u0336e\u0336r\u0336v\u0336e\u0336r\u0336",
+                "a\u0301\u0302\u0303b"})
+            assertFalse(r.validate(bad).ok(), bad);
+        assertTrue(r.validate("caf\u00e9 cr\u00e8me").ok(), "ordinary accents are fine");
+        assertTrue(r.validate("modern 4ever").ok());
+    }
+
     @Test void flairBlocklistSeesThroughLeetAndSpacing() {
         FlairRules r = new FlairRules(16, List.of("badword"));
         assertFalse(r.validate("b4d w0rd").ok());

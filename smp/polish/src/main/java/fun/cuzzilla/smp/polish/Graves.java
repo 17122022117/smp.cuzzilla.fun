@@ -180,7 +180,7 @@ final class Graves implements Listener {
     void onDeath(PlayerDeathEvent e) {
         Player p = e.getEntity();
         World w = p.getWorld();
-        if (!plugin.settings().qol(w)) return;
+        if (!plugin.settings().qol(w) || plugin.museum().here(w)) return;   // museum: nothing is placed, vanilla drops
         Location at = p.getLocation();
         if (!on() || e.getKeepInventory()) {
             pendingDeathLine.put(p.getUniqueId(), deathLine("death-nograve", at));
@@ -416,11 +416,13 @@ final class Graves implements Listener {
 
     private void remove(Grave g, String why) {
         graves.remove(g.id);
-        byBlock.remove(g.key());
+        // another grave may own this block now (this one's head was lost): never clear that one's key or head
+        boolean owner = g.id.equals(byBlock.get(g.key()));
+        if (owner) byBlock.remove(g.key());
         GraveHolder h = open.remove(g.id);
         if (h != null) for (var v : new ArrayList<>(h.inv.getViewers())) v.closeInventory();
         World w = Bukkit.getWorld(g.world);
-        if (w != null) {
+        if (w != null && owner) {
             Block b = w.getBlockAt(g.x, g.y, g.z);
             if (b.getType() == Material.PLAYER_HEAD || b.getType() == Material.PLAYER_WALL_HEAD) b.setType(Material.AIR, false);
         }

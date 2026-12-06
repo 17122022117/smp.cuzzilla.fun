@@ -246,8 +246,27 @@ final class SeasonGuard implements Listener {
             return w == null || !w.isValid() || w.isDead();
         });
         UUID builder = builderNear(e.getLocation());
-        if (builder == null) return;
         int max = cfg().getInt("withers-per-player");
+        if (builder == null) {
+            // skull from a dispenser (or placed long ago): the nearest player is the builder; nobody near = area cap
+            Player near = null;
+            double best = 16 * 16;
+            for (Player pl : e.getLocation().getWorld().getPlayers()) {
+                double d = pl.getLocation().distanceSquared(e.getLocation());
+                if (d <= best) { best = d; near = pl; }
+            }
+            if (near != null) builder = near.getUniqueId();
+            else {
+                long around = e.getLocation().getWorld().getNearbyEntitiesByType(org.bukkit.entity.Wither.class,
+                        e.getLocation(), 64).size();
+                if (max > 0 && around >= max) {
+                    e.setCancelled(true);
+                    note("wither", e.getLocation().getWorld(), e.getLocation().getBlockX(), e.getLocation().getBlockZ(),
+                            "wither with no builder nearby refused (one is already alive here)");
+                }
+                return;
+            }
+        }
         long alive = witherBuilder.values().stream().filter(builder::equals).count();
         Player p = Bukkit.getPlayer(builder);
         if (max > 0 && alive >= max) {

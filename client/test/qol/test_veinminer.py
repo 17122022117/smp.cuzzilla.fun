@@ -9,7 +9,7 @@ import time
 import pytest
 import yaml
 
-from qol_fixtures import GROUND, Box
+from qol_fixtures import GROUND, WORLD, Box
 
 X, Z = 120, 0
 STAND = (X, GROUND, Z)
@@ -253,3 +253,23 @@ def test_a_log_build_is_never_chopped_down(qol, miner):
     qol.scene.fill(X - 2, GROUND + 4, Z + 2, X + 2, GROUND + 4, Z + 2, "spruce_leaves[persistent=true]")
     mine(miner, at=(X, GROUND, Z + 2))
     assert qol.con.count(TREE_BOX, "spruce_log") == 19, "a log wall was veinmined"
+
+
+def test_a_tree_grown_against_a_log_wall_never_takes_the_wall(qol, miner):
+    """Audit DUPE-8: a griefer plants a sapling + bonemeal next to someone's log house; the tree's natural leaves used
+    to make the whole connected group "a tree". Player-placed logs are never part of a vein."""
+    give_tool(qol, miner, "diamond_axe")
+    base = (X, GROUND, Z + 2)
+    qol.scene.tp(miner.name, STAND[0] + 0.5, GROUND, STAND[2] + 0.5)
+    time.sleep(1)
+    qol.con.run(f"place feature minecraft:oak {base[0]} {base[1]} {base[2]}", expect=r"(?i)placed|feature")
+    qol.con.run(f"fill {X - 3} {GROUND} {Z - 1} {X + 3} {GROUND + 1} {Z + 5} air replace oak_leaves")
+    wall = Box(X + 1, GROUND, Z + 3, X + 3, GROUND + 2, Z + 3)        # touches the trunk diagonally
+    qol.scene.fill(wall.x1, wall.y1, wall.z1, wall.x2, wall.y2, wall.z2, "oak_log")
+    for x in range(wall.x1, wall.x2 + 1):
+        for y in range(wall.y1, wall.y2 + 1):
+            qol.con.test("state", "placed", f"{WORLD} {x} {y} {wall.z1}")
+    mine(miner, at=base)
+    time.sleep(0.5)
+    assert qol.con.count(wall, "oak_log") == 9, "the veinminer took a player's wall"
+    assert qol.con.count(Box(X, GROUND, Z + 2, X, GROUND + 8, Z + 2), "oak_log") == 0, "the tree itself didn't fall"

@@ -33,6 +33,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Warps warps;
     private Fishing fishing;
     private Vault vault;
+    private PlacedBlocks placed;
     private Trade trade;
     private ImageMaps images;
 
@@ -57,6 +58,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         fishing = new Fishing(this);
         getServer().getPluginManager().registerEvents(fishing, this);
         getServer().getPluginManager().registerEvents(new Veinminer(this), this);
+        placed = new PlacedBlocks(this);                       // after the veinminer: it reads a mark before it's cleared
+        getServer().getPluginManager().registerEvents(placed, this);
         getServer().getPluginManager().registerEvents(new Sorting(this), this);
         graves = new Graves(this);
         getServer().getPluginManager().registerEvents(graves, this);
@@ -201,6 +204,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Warps warps() { return warps; }
     Fishing fishing() { return fishing; }
     Vault vault() { return vault; }
+    PlacedBlocks placed() { return placed; }
     Trade trade() { return trade; }
     ImageMaps images() { return images; }
     Museum museum() { return museum; }

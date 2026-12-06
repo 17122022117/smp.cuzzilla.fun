@@ -120,7 +120,7 @@ EDITS = [
     # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",
-     "\t\t\tminecraft.runFrame();\n\t\t\tnet.minecraft.client.web.smp.SmpVoice.frame(); // SmpLock: voice pose\n"
+     "\t\t\tminecraft.runFrame();\n\t\t\tnet.minecraft.client.web.smp.SmpLock.frame(); // SmpLock: voice pose, packs\n"
      "\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();"),
     # --- V-Sync always on (SmpLock.enforceOptions also keeps the option itself on)
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",

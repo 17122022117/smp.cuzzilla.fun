@@ -37,7 +37,7 @@ public final class SmpVoice {
 		Camera cam = mc.gameRenderer.mainCamera();
 		Vec3 c = cam.position();
 		StringBuilder sb = new StringBuilder(160 + 48 * mc.level.players().size());
-		sb.append("{\"me\":\"").append(mc.player.getScoreboardName())
+		sb.append("{\"me\":\"").append(json(mc.player.getScoreboardName()))
 			.append("\",\"x\":").append(r(c.x)).append(",\"y\":").append(r(c.y)).append(",\"z\":").append(r(c.z))
 			.append(",\"yaw\":").append(r(cam.yRot())).append(",\"pitch\":").append(r(cam.xRot()))
 			.append(",\"fov\":").append(mc.options.fov().get())
@@ -54,7 +54,7 @@ public final class SmpVoice {
 				sb.append(',');
 			}
 			first = false;
-			sb.append("[\"").append(p.getScoreboardName()).append("\",").append(r(p.getX())).append(',')
+			sb.append("[\"").append(json(p.getScoreboardName())).append("\",").append(r(p.getX())).append(',')
 				.append(r(p.getY() + p.getBbHeight())).append(',').append(r(p.getZ())).append(']');
 		}
 		sb.append("]}");
@@ -93,5 +93,21 @@ public final class SmpVoice {
 	public static LayoutElement optionsButton(final Screen parent) {
 		return Button.builder(Component.literal("Skins & Voice..."),
 			b -> Minecraft.getInstance().gui.setScreen(new SmpVoiceScreen.Hub(parent))).width(150).build();
+	}
+
+	/** A name inside a JSON string: quotes, backslashes and control characters escaped (an NPC can be called anything). */
+	private static String json(final String s) {
+		StringBuilder b = new StringBuilder(s.length() + 8);
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (c == '"' || c == '\\') {
+				b.append('\\').append(c);
+			} else if (c < 0x20) {
+				b.append(String.format("\\u%04x", (int) c));
+			} else {
+				b.append(c);
+			}
+		}
+		return b.toString();
 	}
 }

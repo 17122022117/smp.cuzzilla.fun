@@ -37,22 +37,43 @@ public final class FlairRules {
         if (len > maxLength) return Result.no("Too long: " + len + "/" + maxLength + " characters.");
         if (!ALLOWED.matcher(v).matches()) return Result.no("Only letters, numbers, spaces and - _ . ' ! ? + * ~ # : ( ) /");
         if (v.codePoints().noneMatch(Character::isLetterOrDigit)) return Result.no("Needs at least one letter or number.");
-        for (String word : v.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
-            if (RESERVED.contains(word)) return Result.no("That flair is reserved.");
+        if (tooManyMarks(Normalizer.normalize(v, Normalizer.Form.NFD))) return Result.no("Too many accents stacked on one letter.");
+        for (String word : v.split("[\\s\\-_.'?*~#:()/]+")) {
+            // folded like the blocklist: 4dmin, 0wner, Cyrillic аdmin and s̶e̶r̶v̶e̶r̶ are all reserved words too
+            if (RESERVED.contains(squash(word))) return Result.no("That flair is reserved.");
         }
         String s = squash(v);
         for (String b : blocked) if (s.contains(b)) return Result.no("Not that one.");
         return Result.ok(v);
     }
 
-    /** Lowercase, undo common leetspeak, drop accents and everything that is not a letter/digit. */
+    /** More than 2 combining marks on one letter (zalgo text that draws over other chat lines). */
+    static boolean tooManyMarks(String s) {
+        int run = 0;
+        for (int i = 0; i < s.length(); ) {
+            int c = s.codePointAt(i);
+            run = Character.getType(c) == Character.NON_SPACING_MARK || Character.getType(c) == Character.ENCLOSING_MARK
+                    || Character.getType(c) == Character.COMBINING_SPACING_MARK ? run + 1 : 0;
+            if (run > 2) return true;
+            i += Character.charCount(c);
+        }
+        return false;
+    }
+
+    /** Lowercase, undo common leetspeak and Cyrillic/Greek look-alikes, drop accents and everything that is not a
+     *  letter/digit. */
     static String squash(String s) {
-        String n = Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        String n = Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD).replaceAll("\\p{M}+", "");
         StringBuilder b = new StringBuilder();
         n.codePoints().forEach(c -> {
             int m = switch (c) {
                 case '0' -> 'o'; case '1', '!' -> 'i'; case '3' -> 'e'; case '4', '@' -> 'a';
-                case '5', '$' -> 's'; case '7', '+' -> 't'; default -> c;
+                case '5', '$' -> 's'; case '7', '+' -> 't';
+                case 'а', 'α' -> 'a'; case 'е', 'ε' -> 'e'; case 'о', 'ο' -> 'o'; case 'р', 'ρ' -> 'p'; case 'с' -> 'c';
+                case 'х', 'χ' -> 'x'; case 'у' -> 'y'; case 'і', 'ι' -> 'i'; case 'ѕ' -> 's'; case 'ԁ' -> 'd';
+                case 'ո' -> 'n'; case 'ν' -> 'v'; case 'к', 'κ' -> 'k'; case 'м', 'μ' -> 'm'; case 'т', 'τ' -> 't';
+                case 'ԝ', 'ω' -> 'w'; case 'һ' -> 'h'; case 'ј' -> 'j'; case 'ӏ' -> 'l';
+                default -> c;
             };
             if (Character.isLetterOrDigit(m)) b.appendCodePoint(m);
         });

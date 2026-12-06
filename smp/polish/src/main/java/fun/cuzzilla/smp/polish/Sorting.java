@@ -60,9 +60,9 @@ final class Sorting implements Listener {
         return h instanceof org.bukkit.block.Container || h instanceof DoubleChest;
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     void onClick(InventoryClickEvent e) {
-        if (!(e.getWhoClicked() instanceof Player p) || !on(p)) return;
+        if (!(e.getWhoClicked() instanceof Player p) || !on(p) || plugin.museum().here(p.getWorld())) return;
         if (e.getClick() != ClickType.RIGHT) return;
         if (e.getCurrentItem() != null && !e.getCurrentItem().isEmpty()) return;
         if (!e.getCursor().isEmpty()) return;

@@ -81,6 +81,7 @@ final class Veinminer implements Listener {
         ItemStack tool = p.getInventory().getItemInMainHand();
         Optional<Vein.Group> g = eligible(p, b, tool);
         if (g.isEmpty()) return;
+        if (plugin.placed().placed(b.getWorld(), b.getX(), b.getY(), b.getZ())) return;   // a build, not a tree/vein
         if (!p.isSneaking()) {
             plugin.hints().offer(p, "veinminer");
             return;
@@ -189,15 +190,16 @@ final class Veinminer implements Listener {
     }
 
     /** Material key, or null for blocks we must not touch or look at (unloaded chunk, outside world/border). */
-    private static String typeAt(World w, Vein.P p) {
+    private String typeAt(World w, Vein.P p) {
         if (p.y() < w.getMinHeight() || p.y() >= w.getMaxHeight()) return null;
         if (!w.isChunkLoaded(p.x() >> 4, p.z() >> 4)) return null;
         if (!w.getWorldBorder().isInside(new Location(w, p.x() + 0.5, p.y(), p.z() + 0.5))) return null;
+        if (plugin.placed().placed(w, p.x(), p.y(), p.z())) return null;      // player-placed: never part of a vein
         return w.getBlockAt(p.x(), p.y(), p.z()).getType().getKey().getKey();
     }
 
     /** Natural canopy: leaves that will decay (not placed by a player), or nether wart blocks/shroomlight for stems. */
-    private static boolean canopy(World w, Vein.P p, Vein.Group g) {
+    private boolean canopy(World w, Vein.P p, Vein.Group g) {
         if (typeAt(w, p) == null) return false;
         Block b = w.getBlockAt(p.x(), p.y(), p.z());
         if (g.id().endsWith("_stem"))

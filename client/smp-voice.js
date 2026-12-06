@@ -60,7 +60,8 @@
 		if (ws || !wantSocket()) { return; }
 		try { ws = new WebSocket(wsUrl()); } catch (e) { ws = null; return; }
 		ws.binaryType = "arraybuffer";
-		ws.onopen = function () { backoff = 1000; sentState = ""; sendState(true); };
+		var me_ws = ws;
+		ws.onopen = function () { sentState = ""; sendState(true); setTimeout(function () { if (ws === me_ws) { backoff = 1000; } }, 10000); };
 		ws.onmessage = function (m) {
 			if (typeof m.data === "string") {
 				var d; try { d = JSON.parse(m.data); } catch (e) { return; }
@@ -68,13 +69,20 @@
 				else if (d.t === "state" && d.name) { spk(d.name).state = d.s; }
 			} else { onAudio(new Uint8Array(m.data)); }
 		};
-		ws.onclose = function () {
+		ws.onclose = function (ev) {
+			if (ws !== me_ws) { return; }                  // an old socket closing: not ours to act on
 			ws = null; me = null;
+			if (ev && ev.code === 4000) { return; }         // voice opened in another tab: that tab has it now
 			setTimeout(function () { if (wantSocket()) { connect(); } }, backoff);
 			backoff = Math.min(backoff * 2, 30000);
 		};
 	}
 	function disconnect() { if (ws) { try { ws.close(); } catch (e) {} ws = null; } }
+	function stopMic() {                                // voice off: let go of the microphone (the browser's mic icon goes away)
+		if (proc) { proc.onaudioprocess = null; try { proc.disconnect(); } catch (e) {} proc = null; }
+		if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+		if (micState === "ok") { micState = ""; }
+	}
 
 	// ---------------------------------------------------------------- audio graph
 	function audio() {
@@ -82,7 +90,11 @@
 			var AC = window.AudioContext || window.webkitAudioContext;
 			if (!AC) { return null; }
 			try { ctx = new AC({ sampleRate: 48000 }); } catch (e) { ctx = new AC(); }
-			master = ctx.createGain(); master.gain.value = S.voiceVol; master.connect(ctx.destination);
+			master = ctx.createGain(); master.gain.value = S.voiceVol;
+			// a limiter on everything received: nobody can blast the others' ears (any client can send any level)
+			var lim = ctx.createDynamicsCompressor();
+			lim.threshold.value = -6; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
+			master.connect(lim); lim.connect(ctx.destination);
 		}
 		if (ctx.state === "suspended") { ctx.resume().catch(function () {}); }
 		return ctx;
@@ -373,7 +385,7 @@
 	// ---------------------------------------------------------------- the game's per-frame pose
 	var wasIn = false;
 	function onPose(json) {
-		pose = json ? JSON.parse(json) : null;
+		try { pose = json ? JSON.parse(json) : null; } catch (e) { pose = null; }
 		if (pose && pose.screen) { pttDown = false; }
 		if (pose && !wasIn) {
 			wasIn = true;
@@ -415,7 +427,7 @@
 			S[k] = typeof d === "number" ? Math.max(0, Math.min(2, parseFloat(v) || 0)) : typeof d === "boolean" ? v === "true" : String(v);
 			save();
 			if (k === "micVol" && micGain) { micGain.gain.value = S.micVol; }
-			if (k === "on") { if (S.on) { connect(); } else { transmitting = false; sendState(true); } }
+			if (k === "on") { if (S.on) { connect(); } else { transmitting = false; sendState(true); stopMic(); } }
 			sendState();
 		},
 		level: function () { return level; },

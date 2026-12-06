@@ -51,7 +51,7 @@ final class Twerk implements Listener {
     void onSneak(PlayerToggleSneakEvent e) {
         if (!e.isSneaking()) return;
         Player p = e.getPlayer();
-        if (!plugin.settings().on("twerk.enabled") || !plugin.settings().qol(p.getWorld())) return;
+        if (!plugin.settings().on("twerk.enabled") || !plugin.settings().qol(p.getWorld()) || plugin.museum().here(p.getWorld())) return;
         if (p.getGameMode() == GameMode.SPECTATOR) return;
         int r = Math.max(1, plugin.settings().merged().getInt("twerk.radius"));
         Block c = p.getLocation().getBlock();

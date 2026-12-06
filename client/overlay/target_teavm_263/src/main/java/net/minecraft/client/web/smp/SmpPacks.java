@@ -22,7 +22,9 @@ import org.teavm.jso.typedarrays.Int8Array;
  * <ul>
  *   <li>every zip in /config/shaderpacks and /resourcepacks that is NOT in the manifest is deleted
  *       (undoes anything injected into IndexedDB);</li>
- *   <li>missing or changed curated zips are downloaded and their sha1 verified;</li>
+ *   <li>installed curated zips are re-hashed (a swapped file under a curated name is deleted);</li>
+ *   <li>missing ones download in the background (fetch, never a frozen page) and are installed by {@link #poll}
+ *       once their sha1 checks out; a failed download is retried on the next boot only;</li>
  *   <li>a shader selection naming a non-curated pack is reset to Off.</li>
  * </ul>
  * /downloads (server-pushed resource packs) is left alone.
@@ -68,7 +70,7 @@ public final class SmpPacks {
 				System.out.println("[smp] bad pack manifest: " + e);
 			}
 		}
-		Map<String, String> state = readState();
+		state = readState();
 		purge(SHADER_DIR, SHADERS);
 		purge(RESOURCE_DIR, RESOURCES);
 		install("shaderpacks", SHADER_DIR, SHADERS, state);
@@ -82,13 +84,19 @@ public final class SmpPacks {
 			return;
 		}
 		for (JsonElement e : list) {
-			JsonObject o = e.getAsJsonObject();
-			String file = o.get("file").getAsString();
-			String url = o.get("url").getAsString();
-			boolean urlOk = url.startsWith("https://cdn.modrinth.com/") || url.startsWith("smp-packs/");
-			if (urlOk && file.indexOf('/') < 0 && file.indexOf('\\') < 0 && file.toLowerCase().endsWith(".zip")) {
-				into.put(file, o.get("sha1").getAsString().toLowerCase());
-				URLS.put(file, url);
+			try {                   // one malformed entry must not drop the whole list (that would purge every pack)
+				JsonObject o = e.getAsJsonObject();
+				String file = o.get("file").getAsString();
+				String url = o.get("url").getAsString();
+				String sha1 = o.get("sha1").getAsString().toLowerCase();
+				boolean urlOk = url.startsWith("https://cdn.modrinth.com/") || url.startsWith("smp-packs/");
+				if (urlOk && sha1.matches("[0-9a-f]{40}") && file.indexOf('/') < 0 && file.indexOf('\\') < 0
+						&& file.toLowerCase().endsWith(".zip")) {
+					into.put(file, sha1);
+					URLS.put(file, url);
+				}
+			} catch (Throwable t) {
+				System.out.println("[smp] skipped a bad manifest entry: " + t);
 			}
 		}
 	}
@@ -110,28 +118,61 @@ public final class SmpPacks {
 		}
 	}
 
-	private static void install(final String kind, final String dir, final Map<String, String> wanted, final Map<String, String> state) {
+	/** A download in flight: written by {@link #poll} once the browser has it. */
+	private record Pending(String kind, String dir, String file, String sha1) {}
+	private static final Map<String, Pending> PENDING = new LinkedHashMap<>();
+	private static Map<String, String> state;
+
+	private static void install(final String kind, final String dir, final Map<String, String> wanted, final Map<String, String> st) {
 		for (Map.Entry<String, String> e : wanted.entrySet()) {
 			String path = dir + "/" + e.getKey();
 			String key = kind + "/" + e.getKey();
-			if (new File(path).isFile() && e.getValue().equals(state.get(key))) {
+			if (new File(path).isFile()) {
+				// never trust the state file alone (it's player-writable): the bytes must still be the curated ones
+				byte[] have = WebSaves.readFile(path);
+				if (have != null && sha1(have).equals(e.getValue())) {
+					st.put(key, e.getValue());
+					continue;
+				}
+				SmpLock.deleteTree(new File(path));
+				st.remove(key);
+				System.out.println("[smp] " + key + " didn't match its checksum: removed, downloading again");
+			}
+			PENDING.put(key, new Pending(kind, dir, e.getKey(), e.getValue()));
+			startFetch(key, URLS.get(e.getKey()));
+		}
+	}
+
+	private static String sha1(final byte[] data) {
+		return com.google.common.hash.Hashing.sha1().hashBytes(data).toString();
+	}
+
+	/** Every frame (SmpLock.frame): install the downloads that finished. Cheap when nothing is pending. */
+	static void poll() {
+		if (PENDING.isEmpty()) {
+			return;
+		}
+		for (String key : new java.util.ArrayList<>(PENDING.keySet())) {
+			int st = fetchState(key);            // 0 pending, 1 done, -1 failed
+			if (st == 0) {
 				continue;
 			}
-			Int8Array bytes = getBytes(URLS.get(e.getKey()));
+			Pending p = PENDING.remove(key);
+			Int8Array bytes = st == 1 ? takeFetched(key) : null;
 			if (bytes == null) {
-				System.out.println("[smp] could not download " + key);
+				System.out.println("[smp] could not download " + key + " (tried again next time the page loads)");
 				continue;
 			}
 			byte[] data = bytes.copyToJavaArray();
-			String sha1 = com.google.common.hash.Hashing.sha1().hashBytes(data).toString();
-			if (!sha1.equals(e.getValue())) {
+			if (!sha1(data).equals(p.sha1())) {
 				System.out.println("[smp] checksum mismatch for " + key + ", not installed");
 				continue;
 			}
 			try {
-				WebSaves.mkdirs(dir);
-				WebSaves.writeFile(path, data);
-				state.put(key, e.getValue());
+				WebSaves.mkdirs(p.dir());
+				WebSaves.writeFile(p.dir() + "/" + p.file(), data);
+				state.put(key, p.sha1());
+				writeState(state);
 				System.out.println("[smp] installed " + key);
 			} catch (Throwable t) {
 				System.out.println("[smp] could not store " + key + ": " + t);
@@ -187,13 +228,23 @@ public final class SmpPacks {
 		+ " return x.status === 200 ? x.responseText : null; } catch (e) { return null; }")
 	private static native String getText(String path);
 
-	@JSBody(params = "path", script = "try { var x = new XMLHttpRequest(); x.open('GET', path, false);"
-		+ " x.overrideMimeType('text/plain; charset=x-user-defined'); x.send();"
-		+ " if (x.status !== 200) { return null; }"
-		+ " var s = x.responseText, a = new Int8Array(s.length);"
-		+ " for (var i = 0; i < s.length; i++) { a[i] = s.charCodeAt(i) & 255; }"
-		+ " return a; } catch (e) { return null; }")
-	private static native Int8Array getBytes(String path);
+	// background downloads (no synchronous XHR for megabytes: the page froze at boot): fetch + a 2 min timeout
+	@JSBody(params = {"key", "url"}, script = "var m = window.__smpPackDl || (window.__smpPackDl = {});"
+		+ " var c = typeof AbortController === 'function' ? new AbortController() : null;"
+		+ " var t = setTimeout(function () { if (c) { c.abort(); } }, 120000);"
+		+ " m[key] = { s: 0, b: null };"
+		+ " fetch(url, c ? { signal: c.signal } : {}).then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); }"
+		+ "   return r.arrayBuffer(); })"
+		+ " .then(function (b) { clearTimeout(t); m[key] = { s: 1, b: new Int8Array(b) }; })"
+		+ " .catch(function () { clearTimeout(t); m[key] = { s: -1, b: null }; });")
+	private static native void startFetch(String key, String url);
+
+	@JSBody(params = "key", script = "var m = window.__smpPackDl; return m && m[key] ? m[key].s : -1;")
+	private static native int fetchState(String key);
+
+	@JSBody(params = "key", script = "var m = window.__smpPackDl; var e = m && m[key]; if (!e) { return null; }"
+		+ " delete m[key]; return e.b;")
+	private static native Int8Array takeFetched(String key);
 
 	@JSBody(params = {"k", "v"}, script = "try { window.localStorage.setItem(k, v); } catch (e) {}")
 	private static native void lsSet(String k, String v);

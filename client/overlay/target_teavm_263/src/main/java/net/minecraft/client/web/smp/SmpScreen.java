@@ -49,6 +49,12 @@ public final class SmpScreen extends Screen {
 
 	/** Couldn't reach / was dropped before joining (server restarting, network): retry with backoff. */
 	static SmpScreen failed(final Component why) {
+		// banned / not in the Discord / season not open / login ran out: say so and stop retrying (forever, before)
+		String reason = refusal(SmpLock.serverAddress());
+		if (reason != null) {
+			failures = 0;
+			return stopped(Component.literal(reason));
+		}
 		int delay = BACKOFF_SECONDS[Math.min(failures, BACKOFF_SECONDS.length - 1)];
 		failures++;
 		return new SmpScreen(why, true, true, delay);
@@ -113,4 +119,13 @@ public final class SmpScreen extends Screen {
 		}
 		graphics.text(this.font, "Powered by webcraft (github.com/chiikabu/webcraft)", 2, this.height - 10, GREY);
 	}
+
+	/** The gateway's reason when it would refuse this connection (null = transient: keep retrying). Small and rare
+	 *  (only after a failed connect), so a synchronous request is fine here. */
+	@org.teavm.jso.JSBody(params = "server", script = "try { var p = '/connect';"
+		+ " try { p = new URL(server).pathname; } catch (e) {}"
+		+ " var x = new XMLHttpRequest(); x.open('GET', '/connect-status?path=' + encodeURIComponent(p), false); x.send();"
+		+ " if (x.status !== 200) { return null; } var d = JSON.parse(x.responseText);"
+		+ " return d && d.ok === false && typeof d.reason === 'string' ? d.reason : null; } catch (e) { return null; }")
+	private static native String refusal(String server);
 }

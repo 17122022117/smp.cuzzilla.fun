@@ -83,7 +83,8 @@ final class Museum implements Listener {
         };
     }
 
-    private boolean here(World w) {
+    /** Museum mode applies in this world: QoL features that change the world (sorting, bonemeal, graves) stay off. */
+    boolean here(World w) {
         return active() && w != null && plugin.settings().qol(w);
     }
 
@@ -115,7 +116,7 @@ final class Museum implements Listener {
                 var s = plugin.settings().season();
                 plugin.relay().daily(s.lengthDays(), s.lengthDays(), List.of(
                         Component.text("the season is over. the world stays open as a museum: walk around, nothing changes."),
-                        Component.text("the world download is on the site, behind the login.")));
+                        Component.text("the site stays up: come back any time and look around in spectator, like season 0.")));
                 plugin.getLogger().info("museum: on");
             }
         }

@@ -69,6 +69,20 @@ public final class SmpLock {
 		SmpPacks.sync();
 	}
 
+	/** Every frame, after runFrame: never throws (a bad entity name or pack must not break the frame loop). */
+	public static void frame() {
+		try {
+			SmpVoice.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] voice frame: " + t);
+		}
+		try {
+			SmpPacks.poll();
+		} catch (Throwable t) {
+			System.out.println("[smp] packs: " + t);
+		}
+	}
+
 	public static void install() {
 		if (installed) {
 			return;
