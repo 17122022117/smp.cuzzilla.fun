@@ -22,6 +22,9 @@ class Box:
         self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms = True, []
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
+        self.env, self.mounted = {}, True
+        (self.data / "smp" / "world").mkdir(parents=True)
+        (self.data / "smp" / "world" / "level.dat").write_bytes(b"x")
         self.backup()
 
     def backup(self):
@@ -42,7 +45,7 @@ class Box:
             if argv[-1] == "list":
                 return (0, "There are 0 of a max of 20 players online:") if self.rcon_ok else (1, "refused")
             return 0, ""
-        return watchdog.Ctx(self.data, self.backups, {}, now=lambda: self.clock, run=run,
+        return watchdog.Ctx(self.data, self.backups, self.env, now=lambda: self.clock, run=run, is_mount=lambda p: self.mounted,
                             http=lambda p: self.site.get(p, 0), cert_days=lambda: self.cert,
                             disk_free=lambda p: self.free, send=self.send)
 
@@ -173,3 +176,37 @@ def test_healthz_failure_from_a_dead_revoker_alerts(box):
     box.site["/healthz"] = 503                       # gateway /healthz is 503 when the revocation loop is dead/stale
     box.tick()
     assert box.tick() == ["/healthz answered 503 (expected 200)"]
+
+
+def test_unmounted_data_disk_alerts(box):
+    box.env["SMP_DATA_MOUNT"] = str(box.data.parent)
+    box.backup()
+    assert box.tick() == []
+    box.mounted = False
+    box.tick()
+    assert any(m.startswith("the data disk is not mounted") for m in box.tick())
+
+
+def test_data_dir_outside_the_mount_alerts(box, tmp_path):
+    box.env["SMP_DATA_MOUNT"] = str(tmp_path / "elsewhere")
+    box.tick()
+    assert "the data or backup dir is not on" in " ".join(box.tick())
+
+
+def test_missing_world_alerts_and_custom_level_name_is_honoured(box):
+    (box.data / "smp" / "server.properties").write_text("motd=x\nlevel-name=season1\n")
+    box.tick()
+    assert any("the smp world is missing" in m and "season1/level.dat" in m for m in box.tick())
+
+
+def test_with_the_data_dir_gone_state_goes_to_the_repo_and_nothing_is_created(box, monkeypatch, tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.setattr(watchdog, "REPO", repo)
+    import shutil
+    shutil.rmtree(box.data)
+    box.tick()
+    msgs = box.tick()
+    assert any("the smp world is missing" in m for m in msgs), msgs
+    assert not box.data.exists(), "the watchdog recreated the data dir (would write onto / when unmounted)"
+    assert (repo / "watchdog-state.local.json").is_file()

@@ -448,10 +448,20 @@ cmd_loadtest_stop() {
 # Health watchdog (tools/watchdog.py): cron every 5 min, owner DM on breakage + recovery (Discord API directly).
 WD_TAG="# smp.cuzzilla.fun watchdog"
 cmd_watchdog() { python3 tools/watchdog.py check; }
+# cron entry point: logs into the data dir, or into the repo when the data disk is gone (a failed redirect would
+# stop cron from running the watchdog at all, exactly when it's needed)
+cmd_watchdog_cron() {
+  local log="$DATA/watchdog/cron.log"
+  [[ -d "$DATA/watchdog" ]] || log="./watchdog-cron.local.log"
+  python3 tools/watchdog.py check >> "$log" 2>&1
+}
 cmd_watchdog_show() { python3 tools/watchdog.py show; }
 cmd_watchdog_schedule() {
+  # remember which disk the data lives on, so the watchdog notices when it isn't mounted
+  local mnt; mnt="$(findmnt -T "$DATA" -no TARGET 2>/dev/null || true)"
+  if [[ -n "$mnt" && "$mnt" != "/" ]]; then setenv SMP_DATA_MOUNT "$mnt"; echo "data disk: $mnt"; fi
   python3 tools/watchdog.py show
-  local line="*/5 * * * * cd $(pwd) && ./ops.sh watchdog >> $DATA/watchdog/cron.log 2>&1 $WD_TAG"
+  local line="*/5 * * * * cd $(pwd) && ./ops.sh watchdog-cron $WD_TAG"
   mkdir -p "$DATA/watchdog"
   { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; echo "$line"; } | crontab -
   echo "watchdog scheduled (every 5 minutes; ./ops.sh watchdog-unschedule to stop)"
@@ -643,6 +653,7 @@ case "${1:-}" in
   setenv) shift; setenv "$1" "${2:-}" ;;
   launch-plan) shift; cmd_launch_plan ;;
   watchdog) shift; cmd_watchdog ;;
+  watchdog-cron) shift; cmd_watchdog_cron ;;
   watchdog-show) shift; cmd_watchdog_show ;;
   watchdog-schedule) shift; cmd_watchdog_schedule ;;
   watchdog-unschedule) shift; cmd_watchdog_unschedule ;;

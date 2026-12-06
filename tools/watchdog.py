@@ -4,7 +4,9 @@ when something breaks and when it recovers. DMs go straight to Discord's API wit
 crashed bot container can still be reported.
 
 Checks: every compose service running; the site (login page, /season0/, /kitpvp/ and /map/ gated); the smp answering RCON;
-TLS certificate days left; newest world + gateway backups; free disk space (data disk and /).
+TLS certificate days left; newest world + gateway backups; free disk space (data disk and /); the data disk mounted
+(SMP_DATA_MOUNT, set by watchdog-schedule) and the smp world's level.dat present. With the data dir gone, state lives in
+the repo (watchdog-state.local.json) so an unmounted disk is still reported.
 A check alerts after failing twice in a row (10 min; a planned restart stays quiet) or 3 times within the last hour
 (crash loops and flapping); a container that restarted by itself or reports "unhealthy" counts as a failure. One
 "recovered" message once it passes twice in a row; a reminder every 6 h while it stays broken. A DM only counts as
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import re
 import shutil
 import ssl
@@ -52,6 +55,7 @@ class Ctx:
     send: Callable[[str], bool] = None               # owner DM; True only when Discord accepted it
     sent: list = field(default_factory=list)
     restarts: dict = field(default_factory=dict)     # service -> RestartCount seen last run (updated by checks)
+    is_mount: Callable[[str], bool] = os.path.ismount
 
 
 INSPECT_FMT = ('{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} '
@@ -118,7 +122,24 @@ def check_disk(c: Ctx, out: dict) -> None:
         out[name] = None if free >= need else f"only {free} GB free on {path}"
 
 
-CHECKS = [check_services, check_site, check_rcon, check_cert, check_backups, check_disk]
+def check_mount(c: Ctx, out: dict) -> None:
+    mnt = c.env.get("SMP_DATA_MOUNT", "").strip()
+    if mnt:
+        under = all(str(p.resolve()).startswith(mnt.rstrip("/") + "/") for p in (c.data, c.backups))
+        out["disk:mount"] = (f"the data disk is not mounted at {mnt}" if not c.is_mount(mnt)
+                             else None if under else f"the data or backup dir is not on {mnt}")
+    level = "world"
+    try:
+        for line in (c.data / "smp" / "server.properties").read_text().splitlines():
+            if line.startswith("level-name="):
+                level = line.split("=", 1)[1].strip() or "world"
+    except OSError:
+        pass
+    out["smp:world"] = (None if (c.data / "smp" / level / "level.dat").is_file()
+                        else f"the smp world is missing ({c.data}/smp/{level}/level.dat)")
+
+
+CHECKS = [check_mount, check_services, check_site, check_rcon, check_cert, check_backups, check_disk]
 
 
 def checks(c: Ctx) -> dict[str, str | None]:
@@ -134,19 +155,27 @@ def checks(c: Ctx) -> dict[str, str | None]:
     return out
 
 
+def state_path(c: Ctx) -> Path:
+    # never create the data dir itself: when the disk is unmounted that would write onto / (and hide the problem)
+    return c.data / "watchdog" / "state.json" if c.data.is_dir() else REPO / "watchdog-state.local.json"
+
+
 def load(c: Ctx) -> dict:
     try:
-        return json.loads((c.data / "watchdog" / "state.json").read_text())
+        return json.loads(state_path(c).read_text())
     except (OSError, ValueError):
         return {}
 
 
 def save(c: Ctx, s: dict) -> None:
-    p = c.data / "watchdog" / "state.json"
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(s, indent=1))
-    tmp.replace(p)
+    p = state_path(c)
+    try:
+        p.parent.mkdir(exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(s, indent=1))
+        tmp.replace(p)
+    except OSError as e:
+        print("watchdog: could not save state:", e)
 
 
 def step(c: Ctx) -> list[str]:

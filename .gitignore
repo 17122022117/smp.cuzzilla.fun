@@ -34,3 +34,7 @@ docs/AUDIT.local.md
 *.secret
 *.pem
 *.key
+
+# watchdog fallbacks when the data disk is missing
+watchdog-state.local.json
+watchdog-cron.local.log
