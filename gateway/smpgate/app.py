@@ -296,6 +296,26 @@ async def logout(request: web.Request) -> web.StreamResponse:
     raise resp
 
 
+async def connect_status(request: web.Request) -> web.Response:
+    """The game client asks this after a failed connect (the WebSocket handshake can't carry a reason): a permanent
+    reason stops its endless retrying and is shown to the player; "ok" (incl. Discord down) means keep retrying."""
+    from .bridge import side_host
+    cfg: Config = request.app["cfg"]
+    player = current_player(request)
+    if player is None:
+        return web.json_response({"ok": False, "reason": "Your login ran out. Reload the page to log in again."})
+    if player.banned:
+        return web.json_response({"ok": False, "reason": "You're banned from smp.cuzzilla.fun."})
+    if side_host(cfg, request.query.get("path", "/connect")) is None and gate_shut(cfg, player.discord_id):
+        return web.json_response({"ok": False, "reason": "The season isn't open yet. Check smp.cuzzilla.fun for the countdown."})
+    try:
+        if not await request.app["discord"].is_member(player.discord_id):
+            return web.json_response({"ok": False, "reason": "You're not in the Discord server anymore."})
+    except DiscordError:
+        pass
+    return web.json_response({"ok": True})
+
+
 async def auth_check(request: web.Request) -> web.Response:
     """nginx auth_request target for the static game files."""
     player = current_player(request)
@@ -450,6 +470,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/logout", logout)
     app.router.add_post("/logout", logout)
     app.router.add_get("/_auth", auth_check)
+    app.router.add_get("/connect-status", connect_status)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
     app.router.add_get("/connect/kitpvp", handle_connect)    # KitPvP arena server (bridge picks the host)

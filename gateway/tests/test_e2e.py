@@ -506,3 +506,16 @@ def test_a_malformed_real_ip_header_doesnt_crash_the_bridge():
     assert client_ip(SimpleNamespace(headers={"X-Real-IP": "not-an-ip"}, remote="10.0.0.7")) == "10.0.0.7"
     assert client_ip(SimpleNamespace(headers={"X-Real-IP": " 1.2.3.4 "}, remote=None)) == "1.2.3.4"
     assert client_ip(SimpleNamespace(headers={}, remote=None)) == "127.0.0.1"
+
+
+def test_connect_status_explains_a_refusal(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        db.login("999", "leaver")
+        ask = lambda h, p="/connect": client.get(f"/connect-status?path={p}", headers=h)
+        assert await (await ask({})).json() == {"ok": False, "reason": "Your login ran out. Reload the page to log in again."}
+        assert (await (await ask(session_header("111"))).json())["ok"] is True
+        assert "not in the Discord" in (await (await ask(session_header("999"))).json())["reason"]
+        db.set_banned("111", True)
+        assert "banned" in (await (await ask(session_header("111"))).json())["reason"]
+    run(tmp_path, fn)
