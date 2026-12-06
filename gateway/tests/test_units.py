@@ -240,11 +240,61 @@ def test_gateway_backup_is_consistent_rotates_and_mirrors_skins(tmp_path):
     restored = sqlite3.connect(paths[-1])
     assert restored.execute("SELECT mc_name FROM players WHERE discord_id='111'").fetchone() == ("steve",)
     assert (out / "gateway-skins" / "111.png").read_bytes() == b"png"
-    assert (out / "gateway-stats" / "stats-kitpvp.json").read_text() == '{"server": "kitpvp"}'
+    assert (out / "gateway-stats" / "20231114" / "stats-kitpvp.json").read_text() == '{"server": "kitpvp"}'
     (skins / "111.png").unlink()                                          # a skin reset reaches the mirror
     backup_once(db.conn, str(db_path), str(out), keep=3, now=1_800_000_000)
     assert not (out / "gateway-skins" / "111.png").exists()
+    assert (out / "gateway-skins" / "removed" / "111.png").read_bytes() == b"png", "kept aside, not deleted"
     assert not list(out.glob("*.tmp"))
+    assert all(p.stat().st_mode & 0o077 == 0 for p in out.glob("gateway-*.db")), "Discord IDs world-readable"
+
+
+def _gw_db(tmp_path, n):
+    from smpgate.db import DB
+    db_path = tmp_path / "data" / "gateway.db"
+    db_path.parent.mkdir(exist_ok=True)
+    db = DB(str(db_path), reserved=frozenset())
+    for i in range(n):
+        db.login(str(100 + i), f"player{i:02d}x")
+    return db, db_path
+
+
+def test_gateway_backup_keeps_daily_copies_and_at_least_one(tmp_path):
+    from smpgate.backup import backup_once
+    db, db_path = _gw_db(tmp_path, 1)
+    out = tmp_path / "backups"
+    day = 86400
+    t0 = 1_900_000_000 - 1_900_000_000 % day            # midnight UTC
+    for d in range(20):                                   # 4 copies a day for 20 days
+        for h in (0, 6, 12, 18):
+            backup_once(db.conn, str(db_path), str(out), keep=3, now=t0 + d * day + h * 3600)
+    kept = sorted(p.name for p in out.glob("gateway-*.db"))
+    days = {n[8:16] for n in kept}
+    assert len(days) == 15 and len(kept) == 15 + 2, kept  # newest 3 (2 share today's) + one per day, 14 days back
+    backup_once(db.conn, str(db_path), str(out), keep=0, now=t0 + 30 * day)
+    assert list(out.glob("gateway-*.db")), "keep=0 must still keep a copy"
+
+
+def test_gateway_backup_after_a_big_player_drop_prunes_nothing(tmp_path):
+    from smpgate.backup import backup_once
+    db, db_path = _gw_db(tmp_path, 10)
+    out = tmp_path / "backups"
+    for i in range(3):
+        backup_once(db.conn, str(db_path), str(out), keep=3, now=1_900_000_000 + i * 3600)
+    db.conn.execute("DELETE FROM players WHERE discord_id != '100'")        # data loss
+    db.conn.commit()
+    for i in range(5):
+        backup_once(db.conn, str(db_path), str(out), keep=3, now=1_900_100_000 + i * 3600)
+    assert len(list(out.glob("gateway-*.db"))) == 8, "the good copies were rotated out after the loss"
+
+
+def test_gateway_backup_waits_when_the_newest_copy_is_recent(tmp_path):
+    from smpgate.backup import backup_once, seconds_until_due
+    db, db_path = _gw_db(tmp_path, 1)
+    out = tmp_path / "backups"
+    assert seconds_until_due(str(out), 6) == 0
+    backup_once(db.conn, str(db_path), str(out), keep=3)
+    assert 6 * 3600 - 60 < seconds_until_due(str(out), 6) <= 6 * 3600
 
 
 def test_loadtest_bots_are_members_only_inside_their_window_and_never_asked_of_discord():
