@@ -345,3 +345,10 @@
 - The kitpvp service is not in Velocity's depends_on on purpose: started before `./ops.sh kitpvp-install`, itzg would
   generate a fresh world. Without kitpvp-arena.txt the plugin kicks players ("isn't set up yet").
 
+
+## Config placeholders only at sync time (2026-12-06)
+- smp/museum/kitpvp set `REPLACE_ENV_IN_PLACE: "FALSE"` + `REPLACE_ENV_DURING_SYNC: "TRUE"`: `${CFG_*}` is filled only in
+  files copied from `/config` (paper-global.yml, spigot.yml). In-place mode rewrote every text file under /data on each
+  start, plugin data included, which is not a place for substitution. test_configs enforces it.
+- Consequence: a changed secret or salt reaches /data only when its source file is re-synced (itzg copies newer files
+  only): `touch` the source (`./ops.sh seeds --rotate` does this for spigot.yml), then `up -d` the server.

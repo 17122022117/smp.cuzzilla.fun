@@ -1,6 +1,11 @@
 # Status
 
 ## NEXT SESSION: start here
+**Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
+login framing in the gateway + smp-return newest-tab guard; Paper servers fill `${CFG_*}` only in configs synced from
+/config (never in place over /data); warp labels refuse `$ { }`; structure salts rotated (`./ops.sh seeds --rotate`).
+Next batches: gateway revocation robustness, then launch automation robustness.
+
 **Session 8 (2026-12-05, all LIVE): KitPvP arena.** Its own Paper server (`kitpvp/`, docs/KITPVP-PLAN.md has
 everything): owner's map (Simple KitPvP by iHasTechno) installed by `./ops.sh kitpvp-install`, Server Link "kitpvp
 arena", kits + safe zone + streaks + bounties, /stats tab "kitpvp". Owner set the spawn + radius in-game. Fixed after
