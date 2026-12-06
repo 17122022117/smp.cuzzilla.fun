@@ -45,20 +45,41 @@ class Rcon:
         self._r = self._w = None
 
     async def command(self, cmd: str) -> str:
+        """Run one command. Only the connection is retried: once the command is written it is never sent again (a lag
+        spike longer than the timeout used to make a chat line show up twice). The reply is read up to a marker packet,
+        so a long (split) reply can't shift every later reply by one."""
         async with self._lock:
             for attempt in (1, 2):
                 try:
-                    if self._w is None:
+                    # a connection the server already closed (restart) is replaced BEFORE anything is written
+                    if self._w is None or self._w.is_closing() or self._r.at_eof():
+                        self.close()
                         await self._connect()
-                    self._id = self._id % 1_000_000 + 2
-                    self._w.write(packet(self._id, 2, cmd))
-                    await self._w.drain()
-                    _, _, body = await asyncio.wait_for(self._read(), self.timeout)
-                    return body
+                    break
                 except RconError:
                     raise
                 except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, struct.error) as e:
                     self.close()
                     if attempt == 2:
                         raise RconError(f"RCON unavailable: {e!r}") from e
-        raise RconError("unreachable")
+            try:
+                return await asyncio.wait_for(self._exchange(cmd), self.timeout)
+            except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, struct.error) as e:
+                self.close()
+                raise RconError(f"RCON reply lost (the command may have run): {e!r}") from e
+
+    async def _exchange(self, cmd: str) -> str:
+        self._id = self._id % 1_000_000 + 2
+        cid, marker = self._id, self._id + 1
+        self._id += 1
+        self._w.write(packet(cid, 2, cmd))
+        self._w.write(packet(marker, 0, ""))     # the server answers this after the whole reply to `cmd`
+        await self._w.drain()
+        parts = []
+        while True:
+            req_id, _, body = await self._read()
+            if req_id == marker:
+                return "".join(parts)
+            if req_id == cid:
+                parts.append(body)
+            # anything else is a stale reply from an earlier, timed-out exchange: skipped

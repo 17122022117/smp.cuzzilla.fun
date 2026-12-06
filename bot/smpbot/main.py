@@ -45,8 +45,12 @@ class SmpBot(discord.Client):
         runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
+        self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
         for coro in (self.outbox.run(), self.reveal_loop(), self.presence_loop()):
-            self.loop.create_task(coro)
+            t = self.loop.create_task(coro)
+            t.add_done_callback(lambda t: t.cancelled() or not t.exception()
+                                or log.error("background task died: %r", t.exception()))
+            self.tasks.append(t)
         try:                                     # slash commands: register them in our guild (instant, not global)
             if self.cfg.guild_id:
                 guild = discord.Object(id=self.cfg.guild_id)
@@ -74,6 +78,18 @@ class SmpBot(discord.Client):
                     return await r.json() if r.status == 200 else None
             except (aiohttp.ClientError, ValueError, asyncio.TimeoutError):
                 return None
+
+        @self.tree.error
+        async def on_command_error(inter: discord.Interaction, error: app_commands.AppCommandError):
+            # never leave someone with an endless "thinking…": say something went wrong
+            log.warning("slash command failed: %r", error)
+            try:
+                if inter.response.is_done():
+                    await inter.followup.send("that didn't work, try again in a minute", ephemeral=True)
+                else:
+                    await inter.response.send_message("that didn't work, try again in a minute", ephemeral=True)
+            except discord.DiscordException:
+                pass
 
         @self.tree.command(name="online", description="who's on smp.cuzzilla.fun right now")
         async def online(inter: discord.Interaction):
@@ -148,7 +164,9 @@ class SmpBot(discord.Client):
             if await asyncio.to_thread(names.is_player_name, self.cfg.gateway_db, who):
                 who = text.not_a_player(who)
         try:
-            await self.rcon.command(text.rcon_command(who, msg))
+            reply = await self.rcon.command(text.rcon_command(who, msg))
+            if reply.strip():                    # the plugin only answers when it refused the line
+                log.info("game refused a relayed line from %s: %s", who, reply.strip()[:200])
         except RconError as e:
             log.info("not relayed to the game (%s): %s", e, who)
 
@@ -166,20 +184,25 @@ class SmpBot(discord.Client):
     async def reveal_loop(self) -> None:
         await self.wait_until_ready()
         while not self.is_closed():
-            state = await self.fetch_state()
             wait = 600.0
-            if state is not None:
-                self.site_state = state
-                n = self.reveals.update(state)
-                if n is not None:
-                    log.info("transmission %d revealed, announcing", n)
-                    try:
-                        await self.post(voice.transmission(n, self.cfg.teaser_url))
-                    except discord.HTTPException as e:
-                        log.warning("transmission post failed: %r", e)
-                nxt = state.get("nextRevealAt")
-                if isinstance(nxt, (int, float)):
-                    wait = min(wait, max(5.0, (nxt - time.time() * 1000) / 1000 + 10))
+            try:
+                state = await self.fetch_state()
+                if isinstance(state, dict):
+                    self.site_state = state
+                    n = self.reveals.update(state)
+                    if n is not None:
+                        log.info("transmission %d revealed, announcing", n)
+                        try:
+                            await self.post(voice.transmission(n, self.cfg.teaser_url))
+                            self.reveals.done()          # only now: a failed post is tried again next round
+                        except (discord.DiscordException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
+                            log.warning("transmission post failed, retrying later: %r", e)
+                            wait = 60.0
+                    nxt = state.get("nextRevealAt")
+                    if isinstance(nxt, (int, float)):
+                        wait = min(wait, max(5.0, (nxt - time.time() * 1000) / 1000 + 10))
+            except Exception:  # noqa: BLE001 - the loop must outlive any one bad round
+                log.exception("reveal loop round failed")
             await asyncio.sleep(wait + random.uniform(0, 5))
 
     # ---- presence --------------------------------------------------------------------------------------------
@@ -187,9 +210,12 @@ class SmpBot(discord.Client):
         await self.wait_until_ready()
         i = 0
         while not self.is_closed():
-            lines = voice.status_lines(self.site_state, int(time.time() * 1000), self.cfg.test_phase)
-            await self.change_presence(status=discord.Status.online, activity=discord.CustomActivity(name=lines[i % len(lines)]))
-            i += 1
+            try:
+                lines = voice.status_lines(self.site_state, int(time.time() * 1000), self.cfg.test_phase)
+                await self.change_presence(status=discord.Status.online, activity=discord.CustomActivity(name=lines[i % len(lines)]))
+                i += 1
+            except Exception:  # noqa: BLE001 - e.g. a reconnect in progress: try again next time
+                log.warning("presence update failed", exc_info=True)
             await asyncio.sleep(300)
 
 

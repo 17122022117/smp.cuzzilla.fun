@@ -23,7 +23,8 @@ class RevealTracker:
         os.replace(tmp, self.path)
 
     def update(self, state: dict) -> int | None:
-        """Feed a /api/state response. Returns the transmission number to announce, or None."""
+        """Feed a /api/state response. Returns the transmission number to announce, or None. Nothing is recorded until
+        done() is called after the post went out (a failed post is retried next round)."""
         cur = state.get("current") if isinstance(state, dict) else None
         key = cur.get("key") if isinstance(cur, dict) else None
         if not self.seeded:
@@ -32,6 +33,12 @@ class RevealTracker:
             return None
         if key is None or key == self.announced:
             return None
-        self.announced = key
-        self._save()
-        return 1 + len(state.get("archive") or [])
+        archive = state.get("archive")
+        self.pending = key
+        return 1 + (len(archive) if isinstance(archive, list) else 0)
+
+    def done(self) -> None:
+        """The announcement for the last update() went out: remember it."""
+        if getattr(self, "pending", None) is not None:
+            self.announced, self.pending = self.pending, None
+            self._save()

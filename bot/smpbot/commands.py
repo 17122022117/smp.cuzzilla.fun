@@ -25,12 +25,14 @@ def online_text(smp_out: str | None, museum_out: str | None) -> str:
     if smp is None:
         first = "the smp isn't answering right now"
     elif smp:
-        first = f"**{len(smp)}** on the smp: " + ", ".join(sorted(smp, key=str.lower))
+        from .voice import escape_md
+        first = f"**{len(smp)}** on the smp: " + ", ".join(escape_md(n) for n in sorted(smp, key=str.lower))
     else:
         first = "nobody on the smp right now"
     lines = [first]
     if museum:
-        lines.append(f"{len(museum)} in season 0: " + ", ".join(sorted(museum, key=str.lower)))
+        from .voice import escape_md
+        lines.append(f"{len(museum)} in season 0: " + ", ".join(escape_md(n) for n in sorted(museum, key=str.lower)))
     return "\n".join(lines)
 
 
@@ -57,12 +59,14 @@ def stats_text(summary: dict | None, name: str | None) -> str:
         return f"no stats yet · {SITE}/stats"
     if not name:
         top = sorted(snap["players"], key=lambda p: -p.get("playMinutes", 0))[:5]
-        rows = [f"{i}. {p['name']} · {_fmt_minutes(p.get('playMinutes', 0))}" for i, p in enumerate(top, 1)]
+        from .voice import escape_md
+        rows = [f"{i}. {escape_md(str(p['name']))} · {_fmt_minutes(p.get('playMinutes', 0))}" for i, p in enumerate(top, 1)]
         return "most played:\n" + "\n".join(rows) + f"\nall of it: {SITE}/stats"
-    p = next((p for p in snap["players"] if p["name"].lower() == name.lower()), None)
+    from .voice import escape_md
+    p = next((p for p in snap["players"] if isinstance(p, dict) and str(p.get("name", "")).lower() == name.lower()), None)
     if p is None:
-        return f"no stats for {name} (yet)"
-    return (f"**{p['name']}** · {_fmt_minutes(p.get('playMinutes', 0))} played · {p.get('deaths', 0)} deaths · "
+        return f"no stats for {escape_md(name[:32])} (yet)"
+    return (f"**{escape_md(str(p['name']))}** · {_fmt_minutes(p.get('playMinutes', 0))} played · {p.get('deaths', 0)} deaths · "
             f"{p.get('mobKills', 0)} mobs · {p.get('travelKm', 0):.1f} km · {p.get('diamonds', 0)} diamonds")
 
 

@@ -58,7 +58,16 @@ def escape_md(s: str) -> str:
     return out
 
 
+def _flat(s: str) -> str:
+    """One plain line: NFKC folds look-alike letters (math bold 𝐒 -> S), line/paragraph separators and format controls
+    (RLO, zero-width) go, so a chat message can't draw a fake second line under someone else's name."""
+    import unicodedata
+    s = unicodedata.normalize("NFKC", s or "")
+    return "".join(" " if unicodedata.category(c) in ("Zl", "Zp", "Cc", "Cf") else c for c in s)
+
+
 def chat_line(name: str, msg: str, flair: str | None = None) -> str:
     """Game chat as posted in Discord (same order as in game: ✦flair✦ name » msg)."""
+    name, msg, flair = _flat(name), _flat(msg), _flat(flair) if flair else flair
     pre = f"✦{escape_md(flair)}✦ " if flair and flair.strip() else ""
     return f"{pre}**{escape_md(name)}** » {escape_md(msg)}"

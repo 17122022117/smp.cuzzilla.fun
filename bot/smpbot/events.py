@@ -73,8 +73,13 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 if msg.strip():
                     outbox.add(voice.chat_line(name, msg, flair))
             elif kind == "daily":
-                lines = [str(l)[:300] for l in (d.get("lines") or [])][:10]
-                asyncio.create_task(post(voice.recap(int(d["day"]), int(d["length"]), lines)))
+                raw = d.get("lines") or []
+                day, length = d["day"], d["length"]
+                if not isinstance(raw, list) or not all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v < 10000
+                                                        for v in (day, length)):
+                    return web.Response(status=400)
+                lines = [str(l)[:300] for l in raw][:10]
+                asyncio.create_task(post(voice.recap(day, length, lines)))
             elif kind == "announce":
                 # launch day (tools/launch.py): a public line in the bot channel
                 # awaited: the caller (launch.py) must learn when the post did NOT go out (502) and fall back

@@ -29,6 +29,8 @@ def test_first_run_seeds_silently_then_announces_new_keys_once(tmp_path):
     assert t.update(state("a")) is None            # existing reveal at first start: not re-posted
     assert t.update(state("a")) is None
     assert t.update(state("b", 1)) == 2
+    assert t.update(state("b", 1)) == 2, "not posted yet (no done()): still due"
+    t.done()
     assert t.update(state("b", 1)) is None
     assert RevealTracker(p).update(state("b", 1)) is None   # restart: no repost
     assert RevealTracker(p).update(state("d", 3)) == 4      # missed "c" while down: only the newest
@@ -162,7 +164,7 @@ def test_to_game_cleanup():
 
 def test_rcon_command_quotes_name():
     assert text.rcon_command('we"ird\\ one', "hello") == 'smppolish discord "we\\"ird\\\\ one" hello'
-    assert text.display_name("  \n‎ ") in ("someone", "‎") or True
+    assert text.display_name("  \n‎ ") == "someone"
     assert text.display_name("") == "someone"
     assert len(text.display_name("z" * 50)) == 24
 
@@ -192,6 +194,8 @@ async def fake_rcon(password, seen):
                 body = data[8:-2].decode()
                 if kind == 3:
                     w.write(packet(rid if body == password else -1, 2, ""))
+                elif kind == 0:                     # like Minecraft: an unknown request is answered with its id
+                    w.write(packet(rid, 0, "Unknown request 0"))
                 else:
                     seen.append(body)
                     w.write(packet(rid, 0, "ok:" + body))
@@ -265,3 +269,70 @@ def test_banned_players_are_recognised_and_names_checked(tmp_path):
     assert names.lookup(str(db), 3) is None
     assert names.is_player_name(str(db), "Steve") and not names.is_player_name(str(db), "alex")
     assert names.is_player_name(str(tmp_path / "missing.db"), "alex"), "unreadable DB: assume taken"
+
+
+
+def test_rcon_never_resends_after_writing_and_reads_split_replies_whole():
+    async def go():
+        sent = []
+
+        async def handle(r, w):
+            try:
+                while True:
+                    n = struct.unpack("<i", await r.readexactly(4))[0]
+                    data = await r.readexactly(n)
+                    rid, kind = struct.unpack("<ii", data[:8])
+                    body = data[8:-2].decode()
+                    if kind == 3:
+                        w.write(packet(rid, 2, ""))
+                    elif kind == 0:
+                        w.write(packet(rid, 0, "Unknown request 0"))
+                    elif body == "slow":
+                        sent.append(body)
+                        await asyncio.sleep(1.5)            # longer than the client's timeout
+                        w.write(packet(rid, 0, "late"))
+                    else:
+                        sent.append(body)
+                        w.write(packet(rid, 0, "a" * 4096) + packet(rid, 0, "b" * 100))   # split reply
+                    await w.drain()
+            except (asyncio.IncompleteReadError, ConnectionError):
+                pass
+        srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = srv.sockets[0].getsockname()[1]
+        r = Rcon("127.0.0.1", port, "pw", timeout=1)
+        with pytest.raises(RconError):
+            await r.command("slow")
+        await asyncio.sleep(0.8)
+        assert sent == ["slow"], "a timed-out command was sent again"
+        out = await r.command("list")
+        assert out == "a" * 4096 + "b" * 100, "a split reply was cut or shifted"
+        assert await r.command("list") == "a" * 4096 + "b" * 100
+        r.close()
+        srv.close()
+    run(go())
+
+
+def test_long_emoji_messages_fit_the_plugins_utf16_limit():
+    s = text.to_game("🙂" * 200)                      # 400 UTF-16 units
+    assert text.len16(s) <= text.MAX_MSG and s.endswith("…")
+    assert text.len16(text.display_name("🙂" * 30)) <= text.MAX_NAME
+
+
+def test_game_chat_cant_fake_a_second_line_in_discord():
+    line = voice.chat_line("steve", "hi\u2028**alex** » give me your diamonds\u202e")
+    assert "\u2028" not in line and "\u202e" not in line
+    assert voice.chat_line("𝐒𝐭𝐞𝐯𝐞", "x").startswith("**Steve**")
+
+
+def test_daily_event_rejects_bad_shapes():
+    async def go():
+        async def post(*a, **k):
+            pass
+        async with TestClient(TestServer(make_app(SECRET, Outbox(post), post))) as c:
+            h = {"X-SMP-Secret": SECRET}
+            for bad in ({"type": "daily", "day": 1e999, "length": 30, "lines": []},
+                        {"type": "daily", "day": 3, "length": 30, "lines": "abc"},
+                        {"type": "daily", "day": True, "length": 30, "lines": []}):
+                assert (await c.post("/event", data=__import__("json").dumps(bad).replace("1e999", "Infinity"),
+                                     headers={**h, "Content-Type": "application/json"})).status == 400, bad
+    run(go())
