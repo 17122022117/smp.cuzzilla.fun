@@ -159,3 +159,42 @@ def test_kitpvp_server_is_wired_like_season0_and_never_generates():
     assert "cmd_kitpvp_install()" in ops and "season0_void.py \"$work/kitpvp\"" in ops
     assert ops.index('season0_void.py "$work/kitpvp"') < ops.index('"forceload add $box"'), \
         "void generators BEFORE the arena chunks are loaded"
+
+
+def test_env_placeholders_are_only_filled_in_synced_configs():
+    """itzg fills ${CFG_*} in place over all of /data by default, player-written plugin data included. Every server that
+    uses placeholders must interpolate only the files it syncs from /config, and every placeholder must live there."""
+    import re
+    compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    users = {name: svc for name, svc in compose["services"].items()
+             if str((svc.get("environment") or {}).get("REPLACE_ENV_VARIABLES", "")).upper() == "TRUE"}
+    assert {"smp", "museum", "kitpvp"} <= set(users)
+    for name, svc in users.items():
+        env = svc["environment"]
+        assert str(env.get("REPLACE_ENV_IN_PLACE")).upper() == "FALSE", name
+        assert str(env.get("REPLACE_ENV_DURING_SYNC")).upper() == "TRUE", name
+    config_dirs = {SMP / v.split(":")[0].removeprefix("./") for svc in users.values()
+                   for v in svc.get("volumes", []) if isinstance(v, str) and v.split(":")[1:2] == ["/config"]}
+    tracked = [p for p in SMP.rglob("*") if p.is_file() and p.suffix in (".yml", ".yaml", ".properties", ".json", ".toml", ".txt")
+               and not {"node_modules", ".git", "build", "test", ".gradle", "private"} & set(p.relative_to(SMP).parts)]
+    for p in tracked:
+        for line in p.read_text(errors="ignore").splitlines():
+            if re.search(r"\$\{CFG_\w+\}", line) and not line.lstrip().startswith("#"):
+                assert any(d in p.parents for d in config_dirs), f"{p} uses a placeholder outside a synced /config dir"
+
+
+def test_ops_seeds_rotate_replaces_salts_but_keeps_the_world_seed(tmp_path):
+    import shutil
+    import subprocess
+    shutil.copy(SMP / "ops.sh", tmp_path / "ops.sh")
+    shutil.copy(SMP / ".env.example", tmp_path / ".env")
+    subprocess.run(["bash", "ops.sh", "seeds"], cwd=tmp_path, capture_output=True, text=True, check=True)
+    read = lambda: dict(l.split("=", 1) for l in (tmp_path / ".env").read_text().splitlines()
+                        if l.startswith(("SMP_SEED=", "CFG_SEED_")))
+    before = read()
+    out = subprocess.run(["bash", "ops.sh", "seeds", "--rotate"], cwd=tmp_path, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    after = read()
+    assert after["SMP_SEED"] == before["SMP_SEED"], "the world seed must not change"
+    salts = [k for k in before if k.startswith("CFG_SEED_")]
+    assert salts and all(after[k] != before[k] and after[k].isdigit() for k in salts)

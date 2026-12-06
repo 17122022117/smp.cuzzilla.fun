@@ -421,6 +421,7 @@ messages:
   warp-usage: "<glow>▚</glow> <text>/warp set [label]</text> <iron>gives this spot a secret code ·</iron> <text>/warp code</text> <iron>goes there ·</iron> <text>/warp list</text>"
   warp-off: "<iron>▚ warps don't work here</iron>"
   warp-set: "<glow>▚</glow> <text>signal marked:</text> <ember><code></ember> <iron><label>· only you can see it, share it with people you trust</iron>"
+  warp-label-bad: "<blood>▚</blood> <text>that label won't stick</text> <iron>· leave out $ { }</iron>"
   warp-set-unsafe: "<blood>▚</blood> <text>stand somewhere safe to mark it</text>"
   warp-full: "<blood>▚</blood> <text>you already hold <max> codes</text> <iron>· /warp delete one first</iron>"
   warp-list-head: "<glow>▚</glow> <text>your codes (<n>/<max>):</text>"

@@ -58,7 +58,13 @@ PY
 # generated: set them BEFORE the season world exists (./ops.sh wipe if it was generated without them).
 SEED_SALTS="VILLAGE DESERT IGLOO JUNGLE SWAMP MONUMENT SHIPWRECK OCEAN OUTPOST ENDCITY NETHER MANSION FOSSIL PORTAL ANCIENTCITY TRAILRUINS TRIALCHAMBERS ABANDONEDCAMP BURIEDTREASURE SLIME"
 cmd_seeds() {
-  local k n=0
+  local k n=0 rotate=""
+  [[ "${1:-}" == "--rotate" ]] && rotate=1
+  if [[ -n "$rotate" ]]; then   # new structure salts (the world seed stays); spigot.yml is re-synced on the next start
+    for k in $SEED_SALTS; do setenv "CFG_SEED_$k" ""; done
+    [[ -f smp/config/spigot.yml ]] && touch smp/config/spigot.yml
+    echo "secret seeds: structure salts cleared for rotation"
+  fi
   if [[ -z "$(envval SMP_SEED)" ]]; then
     setenv SMP_SEED "$(python3 -c 'import secrets;print(secrets.randbits(64) - 2**63)')"; n=$((n+1))
   fi

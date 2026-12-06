@@ -58,4 +58,13 @@ class WarpCoreTest {
         assertEquals(0, t.blockedFor("a", 700_000, 5, 600_000));
         assertTrue(t.fail("a", 700_000, 5, 600_000));
     }
+
+    @Test void labelsRefusePlaceholderSyntax() {
+        assertTrue(WarpCodes.label("${CFG_FORWARDING_SECRET}").isEmpty());
+        assertTrue(WarpCodes.label("a$b").isEmpty());
+        assertTrue(WarpCodes.label("{x}").isEmpty());
+        assertEquals("base", WarpCodes.label("  ba\u0007se ").orElseThrow());
+        assertEquals(WarpCodes.LABEL_MAX, WarpCodes.label("x".repeat(50)).orElseThrow().length());
+        assertEquals("", WarpCodes.label("").orElseThrow());
+    }
 }

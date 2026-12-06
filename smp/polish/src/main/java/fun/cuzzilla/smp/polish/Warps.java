@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -136,8 +137,9 @@ final class Warps implements Listener {
         if (mine.size() >= max()) { say(p, "warp-full", v("max", max())); return 0; }
         Location l = p.getLocation();
         if (!safe(l)) { say(p, "warp-set-unsafe"); return 0; }
-        String label = rawLabel.replaceAll("\\p{Cntrl}", "").strip();
-        if (label.length() > 32) label = label.substring(0, 32);
+        Optional<String> clean = WarpCodes.label(rawLabel);
+        if (clean.isEmpty()) { say(p, "warp-label-bad"); return 0; }
+        String label = clean.get();
         String code = WarpCodes.generate(warps::containsKey);
         Warp w = new Warp(code, p.getUniqueId(), p.getName(), label, l.getWorld().getName(), l.getX(), l.getY(), l.getZ(),
                 l.getYaw(), l.getPitch(), plugin.clock().millis());

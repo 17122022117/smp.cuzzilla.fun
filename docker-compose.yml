@@ -84,8 +84,11 @@ services:
         placeholderapi:pIvQcXW8
         squaremap:YqUtyFYN
       RCON_PASSWORD: ${RCON_PASSWORD}
-      # Paper configs in ./smp/config get ${CFG_*} placeholders replaced
+      # Paper configs in ./smp/config get ${CFG_*} placeholders replaced, ONLY while they are synced from /config:
+      # never in place over /data (plugin data files there hold player-written text)
       REPLACE_ENV_VARIABLES: "TRUE"
+      REPLACE_ENV_IN_PLACE: "FALSE"
+      REPLACE_ENV_DURING_SYNC: "TRUE"
       COPY_CONFIG_DEST: /data           # itzg default is /data/config, which nested our config/ one level too deep
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       # secret structure salts for spigot.yml (./ops.sh seeds); vanilla values when unset
@@ -157,6 +160,8 @@ services:
         squaremap:YqUtyFYN
       RCON_PASSWORD: ${RCON_PASSWORD}
       REPLACE_ENV_VARIABLES: "TRUE"
+      REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
+      REPLACE_ENV_DURING_SYNC: "TRUE"
       COPY_CONFIG_DEST: /data
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       SMP_POLISH_PRIVATE: /private/polish.yml
@@ -204,6 +209,8 @@ services:
       OPS: ${SMP_OPS:-}
       RCON_PASSWORD: ${RCON_PASSWORD}
       REPLACE_ENV_VARIABLES: "TRUE"
+      REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
+      REPLACE_ENV_DURING_SYNC: "TRUE"
       COPY_CONFIG_DEST: /data
       CFG_FORWARDING_SECRET_FILE: /run/secrets/forwarding
       SMP_POLISH_PRIVATE: /private/polish.yml

@@ -18,6 +18,19 @@ public final class WarpCodes {
 
     private WarpCodes() {}
 
+    public static final int LABEL_MAX = 32;
+
+    /**
+     * A warp label as stored: control characters dropped, trimmed, at most {@link #LABEL_MAX} characters. Empty
+     * (refused) when it holds {@code $ { }}: labels land in a plain-text data file, and placeholder syntax has no
+     * business there.
+     */
+    public static Optional<String> label(String raw) {
+        String label = raw.replaceAll("\\p{Cntrl}", "").strip();
+        if (label.matches(".*[${}].*")) return Optional.empty();
+        return Optional.of(label.length() > LABEL_MAX ? label.substring(0, LABEL_MAX) : label);
+    }
+
     /** A new code not taken yet (tries a few times; with 887M codes a collision is already rare). */
     public static String generate(Predicate<String> taken) {
         return generate(taken, SECURE);
