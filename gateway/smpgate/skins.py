@@ -57,6 +57,12 @@ async def upload(request: web.Request) -> web.Response:
     player = current_player(request)
     if player is None or player.banned:
         return web.json_response({"error": "not logged in"}, status=401)
+    from .discord import DiscordError
+    try:                                         # same rule as everything else: current members only
+        if not await request.app["discord"].is_member(player.discord_id):
+            return web.json_response({"error": "not in the Discord server"}, status=403)
+    except DiscordError:
+        return web.json_response({"error": "Discord unavailable, try again"}, status=503)
     if request.method == "DELETE":
         (skin_dir(request.app) / f"{player.discord_id}.png").unlink(missing_ok=True)
         request.app["db"].set_skin(player.discord_id, None)

@@ -7,7 +7,10 @@ from yarl import URL
 from aiohttp.test_utils import TestClient, TestServer
 
 from smpgate import mcproto, sessions
-from smpgate.app import SESSION_COOKIE, create_app
+from smpgate.app import create_app
+
+SESSION_COOKIE = "__Host-smp_session"    # https: the __Host- names
+STATE_COOKIE = "__Host-smp_oauth_state"
 from smpgate.config import Config
 from smpgate.db import DB
 from smpgate.discord import DiscordUser
@@ -96,20 +99,31 @@ def test_login_flow_and_auth(tmp_path):
         r = await client.get("/login", allow_redirects=False)
         assert r.status == 302
         state = r.headers["Location"].split("state=")[1]
-        state_cookie = r.cookies["smp_oauth_state"].value
+        state_cookie = r.cookies[STATE_COOKIE].value
 
         # wrong state -> rejected
         r = await client.get("/callback?code=code-ok&state=nope", allow_redirects=False,
-                             headers={"Cookie": f"smp_oauth_state={state_cookie}"})
+                             headers={"Cookie": f"{STATE_COOKIE}={state_cookie}"})
         assert r.status == 400
 
         # outsider -> rejected, no record
         r = await client.get(f"/callback?code=code-outsider&state={state}", allow_redirects=False,
-                             headers={"Cookie": f"smp_oauth_state={state_cookie}"})
+                             headers={"Cookie": f"{STATE_COOKIE}={state_cookie}"})
         assert r.status == 403 and db.get("999") is None
 
+        # a state works once: the outsider's callback used it up
         r = await client.get(f"/callback?code=code-ok&state={state}", allow_redirects=False,
-                             headers={"Cookie": f"smp_oauth_state={state_cookie}"})
+                             headers={"Cookie": f"{STATE_COOKIE}={state_cookie}"})
+        assert r.status == 400, "a replayed state was accepted"
+        # a crafted non-ASCII state is a clean 400, not a crash
+        r = await client.get("/callback?code=code-ok&state=%C3%A9t%C3%A9", allow_redirects=False,
+                             headers={"Cookie": f"{STATE_COOKIE}={state_cookie}"})
+        assert r.status == 400
+        r = await client.get("/login", allow_redirects=False)
+        state = r.headers["Location"].split("state=")[1]
+        state_cookie = r.cookies[STATE_COOKIE].value
+        r = await client.get(f"/callback?code=code-ok&state={state}", allow_redirects=False,
+                             headers={"Cookie": f"{STATE_COOKIE}={state_cookie}"})
         assert r.status == 302
         assert r.headers["Location"] == "/game/"
         cookie = r.cookies[SESSION_COOKIE]
@@ -372,4 +386,33 @@ def test_kitpvp_stats_tab(tmp_path):
         assert "lucky" not in kd, "3 kills: no K/D yet"
         assert "playtime" not in t, "SMP boards stay on the SMP tab"
         assert 'class=on>kitpvp' in t
+    run(tmp_path, fn)
+
+
+
+def test_logout_needs_a_same_origin_post_and_sessions_can_be_ended_server_side(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        hdr = session_header("111")
+        assert (await client.get("/_auth", headers=hdr)).status == 204
+        r = await client.get("/logout", headers=hdr, allow_redirects=False)
+        assert r.status == 200 and 'method="post"' in await r.text(), "GET must not log out"
+        r = await client.post("/logout", headers={**hdr, "Origin": "https://evil.example"}, allow_redirects=False)
+        assert r.status == 403
+        r = await client.post("/logout", headers=hdr, allow_redirects=False)
+        assert r.status == 302
+        db.end_sessions("111")                                       # ./ops.sh players logout steve
+        assert (await client.get("/_auth", headers=hdr)).status == 401, "an ended session still works"
+        fresh = {"Cookie": f"{SESSION_COOKIE}={sessions.sign(SECRET, 'session', {'uid': '111', 'g': 1})}"}
+        assert (await client.get("/_auth", headers=fresh)).status == 204
+    run(tmp_path, fn)
+
+
+def test_login_attempts_are_rate_limited_per_ip(tmp_path):
+    async def fn(client, vel, discord, db, vport):
+        codes = [(await client.get("/login", allow_redirects=False, headers={"X-Real-IP": "9.9.9.9"})).status
+                 for _ in range(25)]
+        assert codes[:20] == [302] * 20 and codes[-1] == 429
+        r = await client.get("/login", allow_redirects=False, headers={"X-Real-IP": "8.8.8.8"})
+        assert r.status == 302, "another IP is not affected"
     run(tmp_path, fn)

@@ -5,6 +5,7 @@
   ban <who> / unban <who>   block or allow a player (kicked within RECHECK_SECONDS)
   forget <who>              delete the record (they get a fresh name on next login)
   skin-reset <who>          remove a player's uploaded skin
+  logout <who>              end every login session of a player (they click "Enter" again)
   loadtest <n>              create n bot accounts (loadbot1..n) and print their session cookies (one per line);
                             they only count as members while LOADTEST_UNTIL (in .env) is in the future
   loadtest-clean            delete every bot account
@@ -53,7 +54,7 @@ def main(argv: list[str]) -> int:
                 n += 1
         print(f"removed {n} bot account(s)")
         return 0
-    if cmd in ("rename", "ban", "unban", "forget", "skin-reset"):
+    if cmd in ("rename", "ban", "unban", "forget", "skin-reset", "logout"):
         need = 2 if cmd == "rename" else 1
         if len(args) != need:
             print(__doc__)
@@ -73,6 +74,9 @@ def main(argv: list[str]) -> int:
                 (Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent / "skins" / f"{p.discord_id}.png").unlink(missing_ok=True)
                 db.set_skin(p.discord_id, None)
                 print(f"skin of {p.mc_name} removed")
+            elif cmd == "logout":
+                db.end_sessions(p.discord_id)
+                print(f"every session of {p.mc_name} ended (they log in again with one click; open games are not kicked)")
             elif cmd == "forget":
                 db.delete(p.discord_id)
                 print(f"forgot {p.mc_name} (the name stays retired: nobody else will get it)")

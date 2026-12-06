@@ -132,3 +132,12 @@ def test_dead_revoker_restarts_and_healthz_reports_problems(tmp_path, monkeypatc
         await asyncio.sleep(0.01)
         assert app["revoker_state"]["task"] is last and runs["n"] == 2, "a shutdown cancel is not restarted"
     asyncio.run(go())
+
+
+def test_a_member_still_in_membership_screening_is_not_in(tmp_path):
+    async def handler(request):
+        return web.json_response({"user": {"id": "5"}, "roles": [], "pending": True})
+
+    async def fn(d):
+        assert await d.is_member("5", force=True) is False
+    asyncio.run(with_discord(tmp_path, handler, fn))

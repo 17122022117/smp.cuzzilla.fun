@@ -91,3 +91,11 @@ def test_upload_rejections(tmp_path):
         assert (await client.post("/skin", data=png(), headers=hdr)).status == 400
         assert (await (await client.get("/skins/index.json", headers=session_header("111"))).json()) == {}
     run(tmp_path, fn)
+
+
+def test_only_current_members_can_upload(tmp_path):
+    async def fn(client, db):
+        db.login("999", "leaver")                     # not in FakeDiscord.members
+        r = await client.post("/skin", data=png(), headers=session_header("999"))
+        assert r.status == 403 and not list((tmp_path / "skins").glob("*.png")) if (tmp_path / "skins").exists() else r.status == 403
+    run(tmp_path, fn)

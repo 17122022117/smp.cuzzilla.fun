@@ -28,6 +28,9 @@ CREATE TABLE IF NOT EXISTS retired_names (
 MIGRATIONS = [
     ("skin_model", "ALTER TABLE players ADD COLUMN skin_model TEXT"),
     ("skin_updated", "ALTER TABLE players ADD COLUMN skin_updated INTEGER"),
+    # bumped by `players logout`: every session issued before is dead (sessions are signed cookies, so this is the
+    # only server-side way to end them)
+    ("session_gen", "ALTER TABLE players ADD COLUMN session_gen INTEGER NOT NULL DEFAULT 0"),
 ]
 
 
@@ -46,7 +49,7 @@ class DB:
         self.reserved = reserved if reserved is not None else names.reserved_from_env(os.environ.get("SMP_OPS", ""))
         self.conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
         self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA busy_timeout=5000")
+        self.conn.execute("PRAGMA busy_timeout=1000")   # sync calls on the event loop: never stall it for long
         self.conn.executescript(SCHEMA)
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(players)")}
         for col, sql in MIGRATIONS:
@@ -163,3 +166,10 @@ class DB:
         """(discord_id, mc_name, model, updated) for players with a skin."""
         return list(self.conn.execute(
             "SELECT discord_id, mc_name, skin_model, skin_updated FROM players WHERE skin_model IS NOT NULL AND banned=0"))
+
+    def session_gen(self, discord_id: str) -> int:
+        row = self.conn.execute("SELECT session_gen FROM players WHERE discord_id=?", (discord_id,)).fetchone()
+        return int(row[0]) if row else 0
+
+    def end_sessions(self, discord_id: str) -> None:
+        self.conn.execute("UPDATE players SET session_gen = session_gen + 1 WHERE discord_id=?", (discord_id,))

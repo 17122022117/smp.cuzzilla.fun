@@ -55,7 +55,7 @@ def sampler(stop: threading.Event, out: list, every: float):
 
 def bot(browser, name, cookie, talk: bool, minutes: float, lan: str, results: dict, idx: int):
     ctx = browser.new_context(viewport={"width": 854, "height": 480}, ignore_https_errors=False)
-    ctx.add_cookies([{"name": "smp_session", "value": cookie, "domain": HOST, "path": "/", "secure": True,
+    ctx.add_cookies([{"name": "__Host-smp_session", "value": cookie, "domain": HOST, "path": "/", "secure": True,
                       "httpOnly": True, "sameSite": "Lax"}])
     page = ctx.new_page()
     log = {"name": name, "joined": None, "actions": 0, "chats": 0, "errors": 0, "voice_sent": 0}

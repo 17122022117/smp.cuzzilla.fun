@@ -22,19 +22,48 @@ from .discord import Discord, DiscordError
 
 log = logging.getLogger("smpgate")
 
-SESSION_COOKIE = "smp_session"
+SESSION_COOKIE = "smp_session"          # plain http (dev, tests)
 STATE_COOKIE = "smp_oauth_state"
+LOGIN_LIMIT = (20, 300)                 # /login + /callback per IP: 20 per 5 min (each callback costs a Discord call)
+
+
+def session_cookie(cfg) -> str:
+    # https: the __Host- prefix means only this exact host can set it (no cookie tossing from other cuzzilla.fun hosts)
+    return "__Host-" + SESSION_COOKIE if cfg.secure_cookies else SESSION_COOKIE
+
+
+def state_cookie(cfg) -> str:
+    return "__Host-" + STATE_COOKIE if cfg.secure_cookies else STATE_COOKIE
+
+
+def rate_limited(request: web.Request) -> bool:
+    from .bridge import client_ip
+    n, window = LOGIN_LIMIT
+    now = time.monotonic()
+    hits = request.app["login_hits"]
+    if len(hits) > 10000:
+        for k in [k for k, v in hits.items() if not v or now - v[-1] > window]:
+            del hits[k]
+    q = hits.setdefault(client_ip(request), [])
+    q[:] = [t for t in q if now - t < window]
+    if len(q) >= n:
+        return True
+    q.append(now)
+    return False
 
 
 # ---------------------------------------------------------------- helpers
 
 def current_player(request: web.Request) -> Player | None:
     cfg: Config = request.app["cfg"]
-    body = sessions.verify(cfg.session_secret, "session", request.cookies.get(SESSION_COOKIE),
+    body = sessions.verify(cfg.session_secret, "session", request.cookies.get(session_cookie(cfg)),
                            cfg.session_days * 86400)
     if not body or not isinstance(body.get("uid"), str):
         return None
-    return request.app["db"].get(body["uid"])
+    db = request.app["db"]
+    if body.get("g", 0) != db.session_gen(body["uid"]):      # ended with `players logout`
+        return None
+    return db.get(body["uid"])
 
 
 def game_url(cfg: Config) -> str:
@@ -195,11 +224,17 @@ def banned_page() -> web.Response:
                    '<a class="alt" href="/logout">Use a different Discord account</a>', 403, "Access revoked", "bad")
 
 
+def too_many() -> web.Response:
+    return message("Slow down", "Too many login attempts from here. Wait a few minutes and try again.", "", 429)
+
+
 async def login(request: web.Request) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
+    if rate_limited(request):
+        return too_many()
     state = secrets.token_urlsafe(24)
     resp = web.HTTPFound(request.app["discord"].authorize_url(state))
-    resp.set_cookie(STATE_COOKIE, sessions.sign(cfg.session_secret, "state", {"s": state}),
+    resp.set_cookie(state_cookie(cfg), sessions.sign(cfg.session_secret, "state", {"s": state}),
                     max_age=600, **_cookie_kwargs(cfg))
     raise resp
 
@@ -207,9 +242,20 @@ async def login(request: web.Request) -> web.StreamResponse:
 async def callback(request: web.Request) -> web.StreamResponse:
     cfg: Config = request.app["cfg"]
     q = request.query
-    st = sessions.verify(cfg.session_secret, "state", request.cookies.get(STATE_COOKIE), 600)
-    if not st or not q.get("state") or not secrets.compare_digest(st["s"], q["state"]):
+    if rate_limited(request):
+        return too_many()
+    st = sessions.verify(cfg.session_secret, "state", request.cookies.get(state_cookie(cfg)), 600)
+    # bytes: compare_digest raises on non-ASCII str (a crafted ?state= was a 500)
+    if (not st or not isinstance(st.get("s"), str) or not q.get("state")
+            or not secrets.compare_digest(st["s"].encode(), q["state"].encode())):
         return message("Login expired", "That login took too long or came from another tab. Start again.", discord_button("Try again"), 400)
+    used = request.app["used_states"]
+    now = time.monotonic()
+    for k in [k for k, t in used.items() if now - t > 700]:
+        del used[k]
+    if st["s"] in used:                          # a state works once (a replayed callback URL is refused)
+        return message("Login expired", "That login link was already used. Start again.", discord_button("Try again"), 400)
+    used[st["s"]] = now
     if "error" in q or "code" not in q:
         return message("Login cancelled", "Discord didn't confirm the login.", discord_button("Try again"), 400)
     discord: Discord = request.app["discord"]
@@ -227,15 +273,24 @@ async def callback(request: web.Request) -> web.StreamResponse:
         return banned_page()
     log.info("login: %s -> %s", user.username, player.mc_name)
     resp = web.HTTPFound(game_url(cfg))
-    resp.set_cookie(SESSION_COOKIE, sessions.sign(cfg.session_secret, "session", {"uid": user.id}),
+    resp.set_cookie(session_cookie(cfg), sessions.sign(cfg.session_secret, "session",
+                                                       {"uid": user.id, "g": request.app["db"].session_gen(user.id)}),
                     max_age=cfg.session_days * 86400, **_cookie_kwargs(cfg))
-    resp.del_cookie(STATE_COOKIE, path="/")
+    resp.del_cookie(state_cookie(cfg), path="/")
     raise resp
 
 
 async def logout(request: web.Request) -> web.StreamResponse:
+    """GET shows a button, POST (same origin only) logs out: a link or image on another site can't log anyone out."""
+    cfg: Config = request.app["cfg"]
+    if request.method != "POST":
+        return message("Switch account", "Log out here, then enter again with the other Discord account.",
+                       '<form method="post" action="/logout"><button class="btn" type="submit">Log out</button></form>',
+                       200, kicker="Signal", tone="")
+    if request.headers.get("Origin") != cfg.origin:
+        return web.Response(status=403, text="bad origin")
     resp = web.HTTPFound("/")
-    resp.del_cookie(SESSION_COOKIE, path="/")
+    resp.del_cookie(session_cookie(cfg), path="/")
     raise resp
 
 
@@ -328,6 +383,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["cfg"] = cfg
     app["db"] = db or DB(cfg.db_path)
     app["conns"] = {}
+    app["login_hits"] = {}    # ip -> recent /login + /callback times (rate limit)
+    app["used_states"] = {}   # OAuth states already used (single use), pruned after their 10 min life
     app["voice_conns"] = {}   # discord id -> voice sockets, revoked like game connections
     app["revoker_state"] = {"ok_at": time.monotonic(), "shutting_down": False, "task": None}  # mutated after start
     app["voice"] = Relay()
@@ -359,6 +416,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/login", login)
     app.router.add_get("/callback", callback)
     app.router.add_get("/logout", logout)
+    app.router.add_post("/logout", logout)
     app.router.add_get("/_auth", auth_check)
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)

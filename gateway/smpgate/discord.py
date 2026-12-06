@@ -79,6 +79,8 @@ class Discord:
             raise DiscordError(f"{type(e).__name__}: {e}") from e
         if not isinstance(member, dict):
             raise DiscordError("member lookup: unexpected reply")
+        if member.get("pending"):           # hasn't passed the server's membership screening yet: not in
+            return False
         if self.cfg.required_role_id:
             roles = member.get("roles") or []
             if not isinstance(roles, list):
@@ -101,5 +103,7 @@ class Discord:
                 log.warning("Discord check failed for %s, using cached membership: %s", user_id, e)
                 return True
             raise
+        if len(self._cache) > 5000:         # bounded: drop entries past their grace period
+            self._cache = {k: v for k, v in self._cache.items() if now - v[1] < self.cfg.member_grace_seconds}
         self._cache[user_id] = (ok, now)
         return ok
