@@ -35,10 +35,11 @@ async function discord(fetchFn, env, method, path, body) {
 }
 
 /** One run. Returns what it sent ("" when nothing). Throws when Discord can't be reached (shows in the CF logs). */
-export async function run(env, { fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now } = {}) {
+export async function run(env, { fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now,
+                                 log = console.log } = {}) {
   if (!env.DISCORD_BOT_TOKEN || !/^\d+$/.test(env.DISCORD_OWNER_ID || "")) throw new Error("secrets missing");
   const res = await probe(fetchFn, sleep);
-  console.log("probe", JSON.stringify(res));
+  log("probe", JSON.stringify(res));
   const dm = await discord(fetchFn, env, "POST", "/users/@me/channels", { recipient_id: env.DISCORD_OWNER_ID });
   const recent = await discord(fetchFn, env, "GET", `/channels/${dm.id}/messages?limit=50`);
   const last = recent.find((m) => typeof m.content === "string" && m.content.startsWith(TAG));

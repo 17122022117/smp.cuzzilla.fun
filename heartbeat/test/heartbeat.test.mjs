@@ -22,7 +22,7 @@ function world() {
     }
     throw new Error("unexpected " + url);
   };
-  w.tick = (mins = 5) => { w.clock += mins * 60_000; return run(env, { fetchFn: w.fetchFn, sleep: async () => {}, now: () => w.clock }); };
+  w.tick = (mins = 5) => { w.clock += mins * 60_000; return run(env, { fetchFn: w.fetchFn, sleep: async () => {}, now: () => w.clock, log: () => {} }); };
   return w;
 }
 
@@ -67,5 +67,5 @@ test("Discord down or secrets missing fails loudly", async () => {
   const w = world();
   w.discordUp = false;
   await assert.rejects(w.tick(), /discord/);
-  await assert.rejects(run({}, { fetchFn: w.fetchFn }), /secrets missing/);
+  await assert.rejects(run({}, { fetchFn: w.fetchFn, log: () => {} }), /secrets missing/);
 });
