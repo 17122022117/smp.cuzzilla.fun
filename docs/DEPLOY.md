@@ -74,6 +74,14 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
   `docker compose up -d smp`. Gateway: stop it, copy a `gateway-*.db` over the volume's `gateway.db` (delete its
   `-wal`/`-shm`), start it.
 
+## 8. Griefer runbook
+1. `./ops.sh players ban <name or discord id>`: banned at the gateway (no login, no game, no voice) and kicked from
+   smp, museum and kitpvp at once. The name stays bound to them; `players forget` refuses a banned player.
+2. In-game `/kick` and vanilla `/ban` also work now: an smp kick disconnects (only restarts park people in the
+   waiting room). Prefer step 1: a vanilla ban alone still lets them log in to the site.
+3. Damage: restore from the newest world backup (§ 7) if needed; `./ops.sh players skin-reset <name>` for a bad skin.
+4. Undo: `./ops.sh players unban <name>`.
+
 ## Troubleshooting map (most likely first)
 | Symptom | Likely cause | Fix |
 |---|---|---|

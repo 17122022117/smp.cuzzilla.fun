@@ -489,7 +489,17 @@ cmd_map_render() {
   echo "full map render started (slow on the N5105; it runs in the background). Progress shows in ./ops.sh logs smp"
 }
 
-cmd_players() { docker compose exec gateway python -m smpgate.cli "$@"; }
+cmd_players() {
+  if [[ "${1:-}" != ban ]]; then docker compose exec gateway python -m smpgate.cli "$@"; return; fi
+  # a ban takes effect now: kick them from every server (smp-return turns an smp kick into a disconnect)
+  local out rc=0 name s; out="$(docker compose exec -T gateway python -m smpgate.cli "$@")" || rc=$?; echo "$out"
+  name="${out%% banned*}"
+  if [[ $rc -eq 0 && "$name" =~ ^[A-Za-z0-9_]{3,16}$ ]]; then
+    for s in smp museum kitpvp; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
+    echo "kicked $name everywhere (voice and any leftover sockets close at the next gateway recheck)"
+  fi
+  return $rc
+}
 
 # Backup restore drill: unpack a backup (default: the newest) into a scratch dir, boot it in a throwaway Paper
 # (same jar, no network), and check the worlds load and smp-polish's data files are intact. Touches nothing live.
