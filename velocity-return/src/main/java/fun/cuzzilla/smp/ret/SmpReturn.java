@@ -53,6 +53,7 @@ public final class SmpReturn {
     private final String kitpvpHost = System.getenv().getOrDefault("SMP_RETURN_KITPVP_HOST", "kitpvp.arena");
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
+    private final ReturnState.SeenConnections seenLogins = new ReturnState.SeenConnections();
     private final Map<UUID, Long> lastFail = new ConcurrentHashMap<>();
     private final AtomicLong tick = new AtomicLong();
 
@@ -87,8 +88,14 @@ public final class SmpReturn {
     @Subscribe
     public EventTask onPreLogin(PreLoginEvent e) {
         String name = e.getUsername();
+        boolean first = seenLogins.first(e.getConnection());
         Optional<Player> old = proxy.getPlayer(name);
         if (old.isEmpty()) return null;
+        if (!ReturnState.mayReplace(e.getConnection().isActive(), first)) {
+            log.warn("smp-return: ignored a {} login for {} (not replacing the online session)",
+                    first ? "closed" : "repeated", name);
+            return null;
+        }
         String to = ReturnState.destination(
                 e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost);
         boolean fromSmp = old.get().getCurrentServer().map(s -> s.getServerInfo().getName().equals(smpName)).orElse(false);

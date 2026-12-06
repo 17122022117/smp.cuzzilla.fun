@@ -53,6 +53,23 @@ final class ReturnState {
         return h.equals(museumHost.toLowerCase(java.util.Locale.ROOT));
     }
 
+    /**
+     * Newest tab wins only for a real new tab: the incoming connection must still be open and this must be its first
+     * login attempt. A dead or repeated attempt never kicks the player who is online.
+     */
+    static boolean mayReplace(boolean connectionActive, boolean firstLoginOnConnection) {
+        return connectionActive && firstLoginOnConnection;
+    }
+
+    /** Remembers connections that already tried to log in (weak: forgotten when Velocity drops them). */
+    static final class SeenConnections {
+        private final java.util.Set<Object> seen =
+                java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+
+        /** True the first time a connection is offered, false on every later call. */
+        boolean first(Object connection) { return seen.add(connection); }
+    }
+
     /** Velocity's own commands (/server, /velocity, /glist, /send) are console-only on this proxy. */
     static boolean deniedToPlayers(String perm) {
         return perm.startsWith("velocity.command.");

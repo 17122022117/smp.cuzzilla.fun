@@ -55,4 +55,18 @@ class ReturnStateTest {
         assertNull(ReturnState.destination("play.smp.cuzzilla.fun", "season0.museum", "kitpvp.arena"));
         assertEquals("kitpvp opened in another tab", ReturnState.replacedLines("kitpvp", true)[0]);
     }
+
+    @Test void onlyALiveFirstLoginReplacesTheOnlineSession() {
+        assertTrue(ReturnState.mayReplace(true, true));
+        assertFalse(ReturnState.mayReplace(false, true), "closed connection");
+        assertFalse(ReturnState.mayReplace(true, false), "second login on the same connection");
+    }
+
+    @Test void seenConnectionsAnswersFirstOnlyOnce() {
+        ReturnState.SeenConnections seen = new ReturnState.SeenConnections();
+        Object a = new Object(), b = new Object();
+        assertTrue(seen.first(a));
+        assertFalse(seen.first(a));
+        assertTrue(seen.first(b));
+    }
 }
