@@ -9,8 +9,8 @@ jobs:
   python:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
       - name: gateway
         working-directory: gateway
@@ -26,24 +26,24 @@ jobs:
         working-directory: client/test
         run: |
           python -m venv .venv && .venv/bin/pip install -q pytest==9.2.0 pyyaml==6.0.4
-          .venv/bin/python -m pytest -q test_configs.py test_watchdog.py test_launch.py
+          .venv/bin/python -m pytest -q --noconftest test_configs.py test_watchdog.py test_launch.py
   node:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: "22" }
       - name: teaser
         working-directory: teaser
-        run: node --test test/
+        run: node --test test/*.test.mjs
       - name: heartbeat
         working-directory: heartbeat
-        run: node --test test/
+        run: node --test test/*.test.mjs
   java:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "25" }
       - name: smp-polish
         working-directory: smp/polish
