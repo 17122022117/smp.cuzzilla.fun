@@ -1,9 +1,9 @@
-FROM python:3.12-slim
+FROM python:3.12.16-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 # build context = repo root (docker-compose.yml), so the shared brand/ assets can be included
-COPY gateway/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY gateway/requirements.txt gateway/constraints.txt .
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 COPY gateway/smpgate ./smpgate
 COPY brand ./brand
 RUN useradd -r -u 10001 gateway && mkdir /data && chown gateway /data

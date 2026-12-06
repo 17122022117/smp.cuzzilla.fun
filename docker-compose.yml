@@ -6,6 +6,32 @@ secrets:
   forwarding:
     file: ./secrets/forwarding.secret   # created by ./ops.sh init
 
+# Pins (owner, 2026-12-06): images by digest, Paper/Velocity builds and Modrinth versions are exactly what ran live
+# when pinned; never float. `python3 tools/versions.py` lists newer upstream releases + changelogs to review.
+# Secrets a service never reads are blanked for it (env_file hands every service the whole .env).
+x-no-world-secrets: &no-world-secrets
+  SMP_SEED: ""
+  CFG_SEED_VILLAGE: ""
+  CFG_SEED_DESERT: ""
+  CFG_SEED_IGLOO: ""
+  CFG_SEED_JUNGLE: ""
+  CFG_SEED_SWAMP: ""
+  CFG_SEED_MONUMENT: ""
+  CFG_SEED_SHIPWRECK: ""
+  CFG_SEED_OCEAN: ""
+  CFG_SEED_OUTPOST: ""
+  CFG_SEED_ENDCITY: ""
+  CFG_SEED_NETHER: ""
+  CFG_SEED_MANSION: ""
+  CFG_SEED_FOSSIL: ""
+  CFG_SEED_PORTAL: ""
+  CFG_SEED_ANCIENTCITY: ""
+  CFG_SEED_TRAILRUINS: ""
+  CFG_SEED_TRIALCHAMBERS: ""
+  CFG_SEED_ABANDONEDCAMP: ""
+  CFG_SEED_BURIEDTREASURE: ""
+  CFG_SEED_SLIME: ""
+
 services:
   gateway:
     build:
@@ -14,6 +40,8 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      <<: *no-world-secrets
+      RCON_PASSWORD: ""
       VELOCITY_HOST: velocity
       VELOCITY_PORT: "25565"
       DB_PATH: /data/gateway.db
@@ -27,11 +55,12 @@ services:
       - velocity
 
   velocity:
-    image: itzg/mc-proxy:latest
+    image: itzg/mc-proxy:latest@sha256:8e49050326bd8d588830cfd7fd0b9a92e3993259f93261d926266ec2ba4adde0
     restart: unless-stopped
     environment:
       TYPE: VELOCITY
-      VELOCITY_VERSION: ${VELOCITY_VERSION:-latest}
+      VELOCITY_VERSION: ${VELOCITY_VERSION:-4.3.2-SNAPSHOT}
+      VELOCITY_BUILD_ID: ${VELOCITY_BUILD_ID:-53}
       MEMORY: 512m
       HEALTH_USE_PROXY: "true"          # haproxy-protocol is on
     secrets: [forwarding]
@@ -45,7 +74,7 @@ services:
       - museum
 
   smp:
-    image: itzg/minecraft-server:latest
+    image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     stop_grace_period: 2m
     tty: true
@@ -56,6 +85,7 @@ services:
       EULA: "TRUE"
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}       # bump when Paper/webcraft move to a newer release
+      PAPER_BUILD: ${PAPER_BUILD:-273}
       MEMORY: ${SMP_MEMORY:-6G}
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"              # Velocity does identity (via our gateway) and forwards it
@@ -78,8 +108,8 @@ services:
       OPS: ${SMP_OPS:-}
       SEED: ${SMP_SEED:-}
       MODRINTH_PROJECTS: |
-        luckperms
-        chunky
+        luckperms:b0mk8uS6
+        chunky:RBuKjN4k
         tab-was-taken:HlsRTW5F
         placeholderapi:pIvQcXW8
         squaremap:YqUtyFYN
@@ -129,7 +159,7 @@ services:
   # Season 0 museum: last year's world, spectators only, its own small server (museum/README.md). Players reach it
   # from the site's /season0/ page; Velocity's forced host "season0.museum" routes them here. Never part of the SMP.
   museum:
-    image: itzg/minecraft-server:latest
+    image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     stop_grace_period: 1m
     tty: true
@@ -140,6 +170,7 @@ services:
       EULA: "TRUE"
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
+      PAPER_BUILD: ${PAPER_BUILD:-273}
       MEMORY: ${MUSEUM_MEMORY:-1536M}
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"
@@ -180,7 +211,7 @@ services:
   # saved. Players reach it from the site's /kitpvp/ page (Server Links); Velocity's forced host "kitpvp.arena" routes
   # them here. Never part of the SMP.
   kitpvp:
-    image: itzg/minecraft-server:latest
+    image: itzg/minecraft-server:latest@sha256:d924139adbd5c112308600274584465e6f5f82e33c0f7029523047bb4ac7e0f4
     restart: unless-stopped
     stop_grace_period: 1m
     tty: true
@@ -189,6 +220,7 @@ services:
       EULA: "TRUE"
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
+      PAPER_BUILD: ${PAPER_BUILD:-273}
       MEMORY: ${KITPVP_MEMORY:-1024M}
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"
@@ -232,6 +264,9 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
+      <<: *no-world-secrets
+      SESSION_SECRET: ""
+      DISCORD_CLIENT_SECRET: ""
       RCON_HOST: smp
       GATEWAY_DB: /gateway/gateway.db
     volumes:
@@ -248,7 +283,7 @@ services:
       - ./limbo/settings.yml:/limbo/settings.yml:ro
 
   backup:
-    image: itzg/mc-backup:latest
+    image: itzg/mc-backup:latest@sha256:a5a96293373e8b45de0279fee3e1c64faa01f07fc6963d2dd9ce27168da62ce2
     restart: unless-stopped
     environment:
       RCON_HOST: smp

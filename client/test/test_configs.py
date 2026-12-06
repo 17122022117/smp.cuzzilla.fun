@@ -253,3 +253,35 @@ def test_ops_restore_refuses_a_damaged_backup(tmp_path):
                          capture_output=True, text=True)
     assert out.returncode != 0 and "damaged" in out.stdout + out.stderr
     assert not (tmp_path / "docker.log").exists(), "touched docker for a damaged backup"
+
+
+def test_everything_that_runs_is_pinned():
+    """Owner, 2026-12-06: nothing floats. Images by digest, Paper/Velocity builds, Modrinth versions, the limbo jar by
+    hash, Python deps by constraints file (tools/versions.py shows what's newer)."""
+    import re
+    d = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    for name, svc in d["services"].items():
+        if "image" in svc:
+            assert "@sha256:" in svc["image"], f"{name} image not pinned by digest"
+        env = svc.get("environment") or {}
+        if svc.get("image", "").startswith("itzg/minecraft-server"):
+            assert str(env.get("PAPER_BUILD", "")).startswith("${PAPER_BUILD:-"), f"{name}: no Paper build pin"
+            for proj in str(env.get("MODRINTH_PROJECTS", "")).split():
+                assert ":" in proj, f"{name}: Modrinth project {proj} has no version"
+    vel = d["services"]["velocity"]["environment"]
+    assert "latest" not in vel["VELOCITY_VERSION"] and "VELOCITY_BUILD_ID" in vel
+    assert re.search(r"ADD --checksum=sha256:[0-9a-f]{64}", (SMP / "limbo" / "Dockerfile").read_text())
+    for svc in ("gateway", "bot"):
+        df = (SMP / svc / "Dockerfile").read_text()
+        assert re.search(r"FROM python:\d+\.\d+\.\d+-slim", df) and "-c constraints.txt" in df, svc
+        assert all("==" in l for l in (SMP / svc / "constraints.txt").read_text().splitlines()
+                   if l.strip() and not l.startswith("#")), svc
+
+
+def test_services_dont_get_secrets_they_never_read():
+    d = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    gw, bot = d["services"]["gateway"]["environment"], d["services"]["bot"]["environment"]
+    for env in (gw, bot):
+        assert env["SMP_SEED"] == "" and all(env[f"CFG_SEED_{k}"] == "" for k in ("VILLAGE", "SLIME", "ANCIENTCITY"))
+    assert gw["RCON_PASSWORD"] == ""
+    assert bot["SESSION_SECRET"] == "" and bot["DISCORD_CLIENT_SECRET"] == ""
