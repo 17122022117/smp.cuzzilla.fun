@@ -1,0 +1,8 @@
+{
+  "name": "smp-cuzzilla-fun-heartbeat",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/"
+  }
+}

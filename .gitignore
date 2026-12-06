@@ -38,3 +38,4 @@ docs/AUDIT.local.md
 # watchdog fallbacks when the data disk is missing
 watchdog-state.local.json
 watchdog-cron.local.log
+heartbeat/.wrangler/

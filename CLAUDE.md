@@ -11,7 +11,7 @@ Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". Done + live: batch 
 `docs/QOL2-PLAN.md`, batch 3 `docs/QOL3-PLAN.md` (Season 0 museum server `museum/`, proximity voice), KitPvP arena
 `docs/KITPVP-PLAN.md` (own server `kitpvp/`, `./ops.sh kitpvp-install`), launch automation
 `docs/LAUNCH-PLAN.md` (user cron: `./ops.sh launch-plan|launch-status|launch-unschedule`), health watchdog
-(`./ops.sh watchdog-show`), backups + restore drill (DEPLOY.md § 7), stats page (/stats), bot slash commands.
+(`./ops.sh watchdog-show`) + outside heartbeat Worker (`heartbeat/`), backups + restore drill (DEPLOY.md § 7), stats page (/stats), bot slash commands.
 Tests: `client/test` (QoL e2e `qol/`, `test_launch.py`, `test_watchdog.py`, `test_configs.py`), `gateway/tests`,
 `bot/tests`, `smp/polish` (gradle check), `teaser` (npm test). Full regression ≈ 25 min:
 `.venv/bin/python -m pytest -q qol test_polish.py test_configs.py test_client_qol.py test_server_flows.py`.

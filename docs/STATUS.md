@@ -85,6 +85,9 @@ load test, health watchdog, security pass, stats page, Discord slash commands. D
   "recovered" after 2 good checks, reminders every 6 h, failed DMs retried, a crashing check reported; data disk
   mounted (SMP_DATA_MOUNT, recorded by watchdog-schedule) + world level.dat present; cron runs `ops.sh watchdog-cron`,
   which logs/keeps state in the repo when the data dir is gone. Tests 15.
+- External heartbeat (`heartbeat/`, separate Cloudflare Worker, cron every 5 min, no routes): probes
+  play.smp:8443/healthz from outside (3 tries over ~3 min) and DMs the owner when unreachable, every 6 h while down,
+  once on recovery; its last tagged DM is its only state. Deploy from the desktop: `heartbeat/deploy.sh`. Tests 5.
 - Security pass: animated-GIF memory bomb fixed (every frame's header checked before decoding, 512² canvas, 500
   frames, only kept frames copied; e2e with a crafted 5000×5000-frame GIF), voice state spam capped (10/s), voice needs
   Discord membership. Other surfaces reviewed (DECISIONS).
