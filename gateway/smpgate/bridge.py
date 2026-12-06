@@ -13,6 +13,9 @@ log = logging.getLogger("smpgate.bridge")
 
 FIRST_MESSAGE_TIMEOUT = 15
 CONNECT_TIMEOUT = 10
+PREAMBLE_TIMEOUT = 20       # handshake + Login Start must be through by then (no half-open slowloris sockets)
+MAX_PER_PLAYER = 4          # simultaneous /connect sockets per Discord account (a game + a status ping + slack)
+MAX_PER_IP = 12             # per address (a few friends behind one router)
 
 
 class Conn:
@@ -21,6 +24,7 @@ class Conn:
         self.writer: asyncio.StreamWriter | None = None
         self.name = name        # bound Minecraft name
         self.server = server    # "smp", "museum" or "kitpvp": whose voice positions may speak for this player
+        self.ip = ""
 
     async def kill(self, reason: str) -> None:
         log.info("closing connection: %s", reason)
@@ -30,9 +34,15 @@ class Conn:
 
 
 def client_ip(request: web.Request) -> str:
-    # nginx sets X-Real-IP. The gateway port is only reachable from nginx (published on 127.0.0.1).
-    ip = request.headers.get("X-Real-IP") or request.remote or "127.0.0.1"
-    return ip.strip()
+    # nginx sets X-Real-IP. The gateway port is only reachable from nginx (published on 127.0.0.1). Anything that
+    # isn't an IP address (never sent by nginx) falls back instead of crashing the PROXY header.
+    import ipaddress
+    for ip in (request.headers.get("X-Real-IP"), request.remote):
+        try:
+            return str(ipaddress.ip_address((ip or "").strip()))
+        except ValueError:
+            continue
+    return "127.0.0.1"
 
 
 def side_host(cfg, path: str) -> str | None:
@@ -70,6 +80,13 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
     except DiscordError:
         return web.Response(status=503, text="Discord unavailable, try again")
 
+    conns: dict[str, set[Conn]] = app["conns"]
+    ip = client_ip(request)
+    if len(conns.get(player.discord_id, ())) >= MAX_PER_PLAYER or \
+            sum(1 for cs in conns.values() for c in cs if getattr(c, "ip", None) == ip) >= MAX_PER_IP:
+        log.warning("%s (%s): too many connections", player.mc_name, ip)
+        return web.Response(status=429, text="too many connections")
+
     ws = web.WebSocketResponse(heartbeat=30, max_msg_size=8 * 1024 * 1024)
     await ws.prepare(request)
 
@@ -105,10 +122,16 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
 
     conn = Conn(ws, player.mc_name, server_of(request.path))
     conn.writer = writer
-    conns: dict[str, set[Conn]] = app["conns"]
+    conn.ip = ip
     conns.setdefault(player.discord_id, set()).add(conn)
-    ip = client_ip(request)
     logged_intent = False
+
+    def preamble_deadline() -> None:
+        if not rewriter.done:
+            log.warning("%s (%s): no login within %d s, closing", player.mc_name, ip, PREAMBLE_TIMEOUT)
+            writer.close()
+            asyncio.ensure_future(ws.close(code=1008, message=b"too slow"))
+    deadline = asyncio.get_running_loop().call_later(PREAMBLE_TIMEOUT, preamble_deadline)
 
     def log_intent() -> None:
         nonlocal logged_intent
@@ -156,6 +179,7 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
             elif exc is not None and not isinstance(exc, (ConnectionError, asyncio.CancelledError)):
                 log.warning("bridge error for %s: %r", player.mc_name, exc)
     finally:
+        deadline.cancel()
         for t in tasks:
             t.cancel()
         writer.close()

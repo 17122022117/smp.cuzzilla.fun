@@ -416,3 +416,50 @@ def test_login_attempts_are_rate_limited_per_ip(tmp_path):
         r = await client.get("/login", allow_redirects=False, headers={"X-Real-IP": "8.8.8.8"})
         assert r.status == 302, "another IP is not affected"
     run(tmp_path, fn)
+
+
+def test_connections_per_player_are_capped(tmp_path):
+    from smpgate.bridge import MAX_PER_PLAYER
+
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        socks = []
+        for _ in range(MAX_PER_PLAYER):
+            ws = await client.ws_connect("/connect", headers=session_header("111"))
+            await ws.send_bytes(hs(intent=1) + mcproto.frame(b"\x00"))
+            await ws.receive(timeout=5)
+            socks.append(ws)
+        try:
+            await client.ws_connect("/connect", headers=session_header("111"))
+            raise AssertionError("a 5th connection was accepted")
+        except aiohttp.WSServerHandshakeError as e:
+            assert e.status == 429
+        for ws in socks:
+            await ws.close()
+        await asyncio.sleep(0.2)
+        ws = await client.ws_connect("/connect", headers=session_header("111"))   # slots free again
+        await ws.close()
+    run(tmp_path, fn)
+
+
+def test_a_connection_that_never_logs_in_is_closed(tmp_path, monkeypatch):
+    from smpgate import bridge
+    monkeypatch.setattr(bridge, "PREAMBLE_TIMEOUT", 0.5)
+
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+        ws = await client.ws_connect("/connect", headers=session_header("111"))
+        await ws.send_bytes(hs())                          # handshake, then nothing (no Login Start)
+        msg = await ws.receive(timeout=5)
+        while msg.type == aiohttp.WSMsgType.BINARY:        # the fake Velocity greets every connection
+            msg = await ws.receive(timeout=5)
+        assert msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED) and ws.close_code == 1008
+    run(tmp_path, fn)
+
+
+def test_a_malformed_real_ip_header_doesnt_crash_the_bridge():
+    from types import SimpleNamespace
+    from smpgate.bridge import client_ip
+    assert client_ip(SimpleNamespace(headers={"X-Real-IP": "not-an-ip"}, remote="10.0.0.7")) == "10.0.0.7"
+    assert client_ip(SimpleNamespace(headers={"X-Real-IP": " 1.2.3.4 "}, remote=None)) == "1.2.3.4"
+    assert client_ip(SimpleNamespace(headers={}, remote=None)) == "127.0.0.1"
