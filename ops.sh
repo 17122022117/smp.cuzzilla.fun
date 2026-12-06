@@ -21,7 +21,7 @@ cmd_init() {
   chmod 644 secrets/forwarding.secret
   if [[ ! -f .env ]]; then
     cp .env.example .env
-    sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(rand)|; s|^RCON_PASSWORD=.*|RCON_PASSWORD=$(rand)|; s|^BOT_EVENT_SECRET=.*|BOT_EVENT_SECRET=$(rand)|" .env
+    sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(rand)|; s|^RCON_PASSWORD=.*|RCON_PASSWORD=$(rand)|; s|^BOT_EVENT_SECRET=.*|BOT_EVENT_SECRET=$(rand)|; s|^MUSEUM_EVENT_SECRET=.*|MUSEUM_EVENT_SECRET=$(rand)|; s|^KITPVP_EVENT_SECRET=.*|KITPVP_EVENT_SECRET=$(rand)|" .env
     chmod 600 .env
     echo "created .env: fill in PUBLIC_URL and the DISCORD_* / GUILD_ID values"
   fi
@@ -244,7 +244,7 @@ cmd_discord() {
   ask REQUIRED_ROLE_ID      "Role ID needed to play (optional, empty = any member)" opt
   ask DISCORD_BRIDGE_CHANNEL_ID "Bot channel ID: chat bridge + transmissions (right-click channel -> Copy Channel ID)" opt
   ask DISCORD_OWNER_ID      "Your own user ID: lag/anti-nuisance notes by DM (right-click yourself -> Copy User ID) (optional)" opt
-  [[ -n "$(envval BOT_EVENT_SECRET)" ]] || setenv BOT_EVENT_SECRET "$(rand)"
+  cmd_secrets >/dev/null
   chmod 600 .env
   if ! discord_check; then
     read -rp "Some checks failed. Restart the gateway with these values anyway? [y/N] " ok
@@ -587,6 +587,18 @@ cmd_gateway_backup_dir() {
 
 cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -5; }
 
+# Internal secrets (docker network only), one per sender: the smp's smp-polish + launch.py (BOT_EVENT_SECRET: bot events,
+# incl. announcements), Season 0's and the arena's smp-polish (their own voice positions + stats only). Generated here,
+# never typed or printed. Fills only the missing ones.
+cmd_secrets() {
+  local k n=0
+  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET; do
+    [[ -n "$(envval "$k")" ]] || { setenv "$k" "$(rand)"; echo "created $k"; n=$((n+1)); }
+  done
+  chmod 600 .env
+  echo "internal secrets: $n created (recreate the gateway, smp, museum and kitpvp to use new ones)"
+}
+
 # Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).
 confirm() { [[ "${YES:-}" == 1 ]] && return 0; local a; read -r -p "$1 Type yes to go on: " a; [[ "$a" == yes ]] || die "aborted"; }
 cmd_restore() {
@@ -693,6 +705,7 @@ usage() {
 ./ops.sh backup                   take a backup now
 ./ops.sh restore-test [file]      restore drill: boot the newest (or given) backup in a throwaway server
 ./ops.sh restore <world-*.tar.gz> real restore of the smp (asks first; keeps the replaced dir aside)
+./ops.sh secrets                  create missing internal secrets (bot events, Season 0, arena), never printed
 ./ops.sh restore-gateway <gateway-*.db> real restore of the name bindings + skins (asks first)
 ./ops.sh logs [service...]        follow logs
 ./ops.sh console                  RCON console on the smp
@@ -707,6 +720,7 @@ case "${1:-}" in
   map-sync) shift; cmd_map_sync "$@" ;;
   restore-test) shift; cmd_restore_test "$@" ;;
   restore) shift; cmd_restore "$@" ;;
+  secrets) shift; cmd_secrets ;;
   restore-gateway) shift; cmd_restore_gateway "$@" ;;
   setenv) shift; setenv "$1" "${2:-}" ;;
   launch-plan) shift; cmd_launch_plan ;;

@@ -286,11 +286,12 @@ async def handle_voice(request: web.Request) -> web.StreamResponse:
 
 async def handle_positions(request: web.Request) -> web.Response:
     """smp-polish → gateway, over the docker network only (nginx always adds X-Real-IP: those requests are refused)."""
+    from .config import internal_source
     cfg = request.app["cfg"]
     if request.headers.get("X-Real-IP") is not None:
         return web.Response(status=404)
-    secret = cfg.voice_secret
-    if not secret or not hmac.compare_digest(request.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
+    source = internal_source(cfg, request.headers.get("X-SMP-Secret", ""))
+    if source is None:
         return web.Response(status=403)
     try:
         d = await request.json()
@@ -299,5 +300,11 @@ async def handle_positions(request: web.Request) -> web.Response:
             return web.Response(status=400)
     except (ValueError, KeyError, TypeError):
         return web.Response(status=400)
-    request.app["voice"].index.update(players, request.app["voice"].clock())
+    # a server only speaks for players whose game connection goes to it; worlds are per server ("world" exists on all)
+    here = {c.name for cs in request.app["conns"].values() for c in cs if getattr(c, "server", "smp") == source}
+    mine = []
+    for p in players:
+        if isinstance(p, dict) and p.get("name") in here:
+            mine.append({**p, "world": f"{source}:{p.get('world')}"})
+    request.app["voice"].index.update(mine, request.app["voice"].clock())
     return web.Response(status=204)

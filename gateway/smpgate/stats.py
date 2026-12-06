@@ -66,10 +66,12 @@ def clean(d: dict) -> dict | None:
 
 
 async def handle_post(request: web.Request) -> web.Response:
+    from .config import internal_source
     cfg = request.app["cfg"]
     if request.headers.get("X-Real-IP") is not None:
         return web.Response(status=404)
-    if not cfg.voice_secret or not hmac.compare_digest(request.headers.get("X-SMP-Secret", "").encode(), cfg.voice_secret.encode()):
+    source = internal_source(cfg, request.headers.get("X-SMP-Secret", ""))
+    if source is None:
         return web.Response(status=403)
     try:
         snap = clean(await request.json())
@@ -77,6 +79,8 @@ async def handle_post(request: web.Request) -> web.Response:
         snap = None
     if snap is None:
         return web.Response(status=400)
+    if snap["server"] != source:                 # each server only posts its own numbers
+        return web.Response(status=403)
     request.app["stats"][snap["server"]] = snap
     try:
         f = _file(request.app, snap["server"])

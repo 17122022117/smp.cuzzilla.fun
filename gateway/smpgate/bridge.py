@@ -16,9 +16,11 @@ CONNECT_TIMEOUT = 10
 
 
 class Conn:
-    def __init__(self, ws: web.WebSocketResponse):
+    def __init__(self, ws: web.WebSocketResponse, name: str = "", server: str = "smp"):
         self.ws = ws
         self.writer: asyncio.StreamWriter | None = None
+        self.name = name        # bound Minecraft name
+        self.server = server    # "smp", "museum" or "kitpvp": whose voice positions may speak for this player
 
     async def kill(self, reason: str) -> None:
         log.info("closing connection: %s", reason)
@@ -38,6 +40,10 @@ def side_host(cfg, path: str) -> str | None:
     servers stay open while the launch gate keeps the SMP shut."""
     tail = path.rstrip("/").rsplit("/", 1)[-1]
     return {"season0": cfg.museum_host, "kitpvp": cfg.kitpvp_host}.get(tail)
+
+
+def server_of(path: str) -> str:
+    return {"season0": "museum", "kitpvp": "kitpvp"}.get(path.rstrip("/").rsplit("/", 1)[-1], "smp")
 
 
 async def handle_connect(request: web.Request) -> web.StreamResponse:
@@ -97,7 +103,7 @@ async def handle_connect(request: web.Request) -> web.StreamResponse:
         await ws.close(code=1011, message=b"server offline")
         return ws
 
-    conn = Conn(ws)
+    conn = Conn(ws, player.mc_name, server_of(request.path))
     conn.writer = writer
     conns: dict[str, set[Conn]] = app["conns"]
     conns.setdefault(player.discord_id, set()).add(conn)

@@ -286,3 +286,15 @@ def test_services_dont_get_secrets_they_never_read():
         assert env["SMP_SEED"] == "" and all(env[f"CFG_SEED_{k}"] == "" for k in ("VILLAGE", "SLIME", "ANCIENTCITY"))
     assert gw["RCON_PASSWORD"] == ""
     assert bot["SESSION_SECRET"] == "" and bot["DISCORD_CLIENT_SECRET"] == ""
+
+
+def test_side_servers_have_their_own_internal_secret():
+    """Only the smp's smp-polish (and launch.py) hold BOT_EVENT_SECRET (bot events, incl. @everyone announcements)."""
+    d = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    env = {n: d["services"][n]["environment"] for n in ("smp", "museum", "kitpvp")}
+    assert env["smp"]["SMP_BOT_SECRET"] == "${BOT_EVENT_SECRET:-}"
+    assert env["museum"]["SMP_BOT_SECRET"] == "${MUSEUM_EVENT_SECRET:-}"
+    assert env["kitpvp"]["SMP_BOT_SECRET"] == "${KITPVP_EVENT_SECRET:-}"
+    assert "SMP_BOT_URL" not in env["museum"] and "SMP_BOT_URL" not in env["kitpvp"]
+    ex = (SMP / ".env.example").read_text()
+    assert "MUSEUM_EVENT_SECRET=" in ex and "KITPVP_EVENT_SECRET=" in ex

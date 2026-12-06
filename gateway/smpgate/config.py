@@ -32,7 +32,9 @@ class Config:
     forward_host: str = ""      # address put in the rewritten handshake; defaults to public hostname
     museum_host: str = "season0.museum"   # handshake address for /connect/season0: Velocity forced host -> museum
     kitpvp_host: str = "kitpvp.arena"     # handshake address for /connect/kitpvp: Velocity forced host -> kitpvp
-    voice_secret: str = ""     # smp-polish -> /internal/voice/positions (BOT_EVENT_SECRET); empty = voice positions off
+    voice_secret: str = ""     # the smp's smp-polish -> /internal/* (BOT_EVENT_SECRET); empty = voice positions off
+    museum_secret: str = ""    # Season 0's smp-polish (MUSEUM_EVENT_SECRET): its own players' positions + its stats only
+    kitpvp_secret: str = ""    # the arena's smp-polish (KITPVP_EVENT_SECRET): same, for kitpvp
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
     owner_id: str = ""         # DISCORD_OWNER_ID: always allowed in (the owner checks the world before it opens)
@@ -97,6 +99,8 @@ class Config:
             museum_host=env("MUSEUM_HOST", "season0.museum"),
             kitpvp_host=env("KITPVP_HOST", "kitpvp.arena"),
             voice_secret=env("BOT_EVENT_SECRET", ""),
+            museum_secret=env("MUSEUM_EVENT_SECRET", ""),
+            kitpvp_secret=env("KITPVP_EVENT_SECRET", ""),
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),
             owner_id=env("DISCORD_OWNER_ID", "").strip(),
@@ -116,3 +120,15 @@ class Config:
         if not cfg.forward_host:
             cfg.forward_host = cfg.hostname
         return cfg
+
+
+def internal_source(cfg, header: str) -> str | None:
+    """Which server sent an /internal/* request ("smp", "museum", "kitpvp"), by its secret; None = refuse. Each server
+    has its own secret, so a compromised side server can only speak for itself (audit 2026-12-06)."""
+    import hmac
+    got = (header or "").encode()
+    for name, sec in (("smp", cfg.voice_secret), ("museum", getattr(cfg, "museum_secret", "")),
+                      ("kitpvp", getattr(cfg, "kitpvp_secret", ""))):
+        if sec and hmac.compare_digest(got, sec.encode()):
+            return name
+    return None

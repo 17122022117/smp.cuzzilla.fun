@@ -198,7 +198,7 @@ services:
       SMP_POLISH_PRIVATE: /private/polish.yml
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # Season 0 visitors can talk too
       SMP_STATS_URL: http://gateway:8080/internal/stats              # Season 0 numbers for the stats page
-      SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
+      SMP_BOT_SECRET: ${MUSEUM_EVENT_SECRET:-}       # its own: can't post bot events
     secrets: [forwarding]
     volumes:
       - ${SMP_DATA_DIR:-./data}/museum:/data
@@ -248,7 +248,7 @@ services:
       SMP_POLISH_PRIVATE: /private/polish.yml
       SMP_VOICE_URL: http://gateway:8080/internal/voice/positions   # arena voice (positions keyed by world)
       SMP_STATS_URL: http://gateway:8080/internal/stats              # kitpvp leaderboards on /stats
-      SMP_BOT_SECRET: ${BOT_EVENT_SECRET:-}
+      SMP_BOT_SECRET: ${KITPVP_EVENT_SECRET:-}       # its own: can't post bot events
     secrets: [forwarding]
     volumes:
       - ${SMP_DATA_DIR:-./data}/kitpvp:/data
@@ -267,6 +267,8 @@ services:
       <<: *no-world-secrets
       SESSION_SECRET: ""
       DISCORD_CLIENT_SECRET: ""
+      MUSEUM_EVENT_SECRET: ""
+      KITPVP_EVENT_SECRET: ""
       RCON_HOST: smp
       GATEWAY_DB: /gateway/gateway.db
     volumes:

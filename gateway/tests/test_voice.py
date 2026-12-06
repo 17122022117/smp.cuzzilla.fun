@@ -126,8 +126,10 @@ def test_voice_end_to_end_only_near_players_and_only_with_the_secret(tmp_path):
         await client.start_server()
         try:
             db = app["db"]
+            from smpgate.bridge import Conn
             for uid, name in (("111", "alice"), ("222", "bob"), ("333", "carol")):
                 db.login(uid, name)
+                app["conns"][uid] = {Conn(FakeWS(), name, "smp")}    # in the game on the smp
             # positions: only with the secret, never through nginx (X-Real-IP present)
             body = {"players": [pos("alice", 0), pos("bob", 10), pos("carol", 300)]}
             assert (await client.post("/internal/voice/positions", json=body)).status == 403
@@ -239,4 +241,36 @@ def test_a_stuck_listener_never_blocks_anyone_else():
         assert newest == 59, "after recovering it should get the newest audio, not stale backlog"
         for p in (a, stuck, b):
             relay.remove(p)
+    asyncio.run(go())
+
+
+
+def test_a_server_only_speaks_for_its_own_players_and_worlds_dont_mix(tmp_path):
+    """museum/kitpvp have their own secrets: positions for a player who is on another server are dropped, and the same
+    world name on two servers is two different places."""
+    from smpgate.bridge import Conn
+
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret, cfg.kitpvp_secret = VSECRET, "k" * 40
+        app = create_app(cfg, discord=FakeDiscord())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            app["conns"]["1"] = {Conn(FakeWS(), "alice", "smp")}
+            app["conns"]["2"] = {Conn(FakeWS(), "bob", "kitpvp")}
+            relay = app["voice"]
+            spoof = {"players": [pos("alice", 0), pos("bob", 1)]}             # kitpvp claims alice is next to bob
+            assert (await client.post("/internal/voice/positions", json=spoof,
+                                      headers={"X-SMP-Secret": "k" * 40})).status == 204
+            assert "alice" not in relay.index.pos, "the arena placed an smp player"
+            assert relay.index.pos["bob"].world == "kitpvp:world"
+            assert (await client.post("/internal/voice/positions", json={"players": [pos("alice", 0)]},
+                                      headers={"X-SMP-Secret": VSECRET})).status == 204
+            now = relay.clock()
+            assert relay.index.listeners("alice", ["bob"], now) == [], "same coordinates, different servers"
+            assert (await client.post("/internal/voice/positions", json=spoof,
+                                      headers={"X-SMP-Secret": "nope"})).status == 403
+        finally:
+            await client.close()
     asyncio.run(go())

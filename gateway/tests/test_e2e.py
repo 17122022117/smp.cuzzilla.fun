@@ -353,13 +353,16 @@ def test_kitpvp_stats_tab(tmp_path):
         cfg = client.server.app["cfg"]
         cfg.voice_secret = "v" * 40
         db.login("111", "steve")
-        h = {"X-SMP-Secret": cfg.voice_secret}
+        cfg.kitpvp_secret = "k" * 40
+        h = {"X-SMP-Secret": cfg.kitpvp_secret}
         r = await client.get("/stats?s=kitpvp", headers=session_header("111"))
         t = await r.text()
         assert r.status == 200 and "No fights yet" in t and 'href="/kitpvp/"' in t
         snap = {"server": "kitpvp", "players": [
             {"name": "steve", "kills": 12, "deaths": 4, "bestStreak": 6, "bounties": 1, "kit": "archer"},
             {"name": "lucky", "kills": 3, "deaths": 0, "bestStreak": 3, "bounties": 0}]}
+        assert (await client.post("/internal/stats", json=snap, headers={"X-SMP-Secret": cfg.voice_secret})).status == 403, \
+            "the smp's secret must not post the arena's numbers"
         assert (await client.post("/internal/stats", json=snap, headers=h)).status == 204
         t = await (await client.get("/stats?s=kitpvp", headers=session_header("111"))).text()
         for label in ("kills", "K/D (10+ kills)", "best streak", "bounties claimed"):
