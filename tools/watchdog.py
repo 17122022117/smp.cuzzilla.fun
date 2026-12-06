@@ -55,7 +55,7 @@ def checks(c: Ctx) -> dict[str, str | None]:
     for s in SERVICES:
         st = states.get(s, "missing")
         out[f"service:{s}"] = None if st.startswith("running") else f"{s} is {st}"
-    for path, want in (("/", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302)):
+    for path, want in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302)):
         got = c.http(path)
         out[f"site:{path}"] = None if got == want else f"{path} answered {got} (expected {want})"
     rc, lst = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "list"])

@@ -252,27 +252,73 @@ async def auth_check(request: web.Request) -> web.Response:
     return web.Response(status=204, headers={"X-SMP-Player": player.mc_name})
 
 
+def revoker_problem(app: web.Application, now: float | None = None) -> str | None:
+    """None when the revocation loop is alive and finished a round recently, else why not."""
+    task = app.get("revoker")
+    if task is None or task.done():
+        return "revoker dead"
+    now = time.monotonic() if now is None else now
+    if now - app["revoker_ok_at"] > 3 * app["cfg"].recheck_seconds + 60:
+        return "revoker stale"
+    return None
+
+
 async def healthz(request: web.Request) -> web.Response:
+    problem = revoker_problem(request.app)
+    if problem:
+        return web.Response(status=503, text=problem)
     return web.Response(text="ok")
 
 
 # ---------------------------------------------------------------- revocation
 
+async def revocation_round(app: web.Application) -> None:
+    """Kick every game and voice connection whose player is banned, gone from the DB or no longer a member."""
+    by_id: dict[str, set] = {pid: set(conns) for pid, conns in app["conns"].items()}
+    for pid, conns in app["voice_conns"].items():
+        by_id.setdefault(pid, set()).update(conns)
+    for pid, conns in by_id.items():
+        try:
+            player = app["db"].get(pid)
+            ok = player is not None and not player.banned and await app["discord"].is_member(pid, force=True)
+        except DiscordError:
+            continue  # don't kick people because Discord hiccuped
+        except Exception:
+            log.exception("revocation check failed for %s", pid)
+            continue
+        if not ok:
+            name = player.mc_name if player else pid
+            log.info("revoking %s: left Discord / banned / removed", name)
+            for c in list(conns):
+                try:
+                    await c.kill("access revoked")
+                except Exception:
+                    log.exception("could not close a connection of %s", name)
+
+
 async def revocation_loop(app: web.Application) -> None:
     cfg: Config = app["cfg"]
     while True:
         await asyncio.sleep(cfg.recheck_seconds)
-        for pid, conns in list(app["conns"].items()):
-            player = app["db"].get(pid)
-            try:
-                ok = player is not None and not player.banned and await app["discord"].is_member(pid, force=True)
-            except DiscordError:
-                continue  # don't kick people because Discord hiccuped
-            if not ok:
-                name = player.mc_name if player else pid
-                log.info("revoking %s: left Discord / banned / removed", name)
-                for c in list(conns):
-                    await c.kill("access revoked")
+        try:
+            await revocation_round(app)
+        except Exception:
+            log.exception("revocation round failed")
+            continue
+        app["revoker_ok_at"] = time.monotonic()
+
+
+def start_revoker(app: web.Application) -> None:
+    """Run the revocation loop; if it ever dies, log it and start it again (healthz reports a dead/stale one)."""
+    task = asyncio.create_task(revocation_loop(app))
+    app["revoker"] = task
+
+    def on_done(t: asyncio.Task) -> None:
+        if t.cancelled() or app.get("shutting_down"):
+            return
+        log.error("revocation loop died (%r); restarting it", t.exception())
+        start_revoker(app)
+    task.add_done_callback(on_done)
 
 
 # ---------------------------------------------------------------- factory
@@ -282,6 +328,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["cfg"] = cfg
     app["db"] = db or DB(cfg.db_path)
     app["conns"] = {}
+    app["voice_conns"] = {}   # discord id -> voice sockets, revoked like game connections
+    app["revoker_ok_at"] = time.monotonic()
     app["voice"] = Relay()
     stats_page.load(app)
     app["brand_dir"] = _brand_dir()
@@ -292,10 +340,11 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
             app["discord"] = Discord(cfg, app["http"])
         else:
             app["discord"] = discord
-        app["revoker"] = asyncio.create_task(revocation_loop(app))
+        start_revoker(app)
         app["backup"] = asyncio.create_task(backup_loop(app))
 
     async def cleanup(app: web.Application) -> None:
+        app["shutting_down"] = True
         app["revoker"].cancel()
         app["backup"].cancel()
         for conns in list(app["conns"].values()):

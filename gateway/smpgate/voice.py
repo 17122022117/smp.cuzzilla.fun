@@ -222,6 +222,10 @@ async def handle_voice(request: web.Request) -> web.StreamResponse:
     relay: Relay = app["voice"]
     peer = Peer(player.mc_name, ws)
     await relay.add(peer)
+    from .bridge import Conn
+    vconn = Conn(ws)
+    voice_conns = app["voice_conns"].setdefault(player.discord_id, set())
+    voice_conns.add(vconn)
     await ws.send_str(json.dumps({"t": "hello", "you": player.mc_name, "range": RANGE}))
     try:
         async for msg in ws:
@@ -235,6 +239,9 @@ async def handle_voice(request: web.Request) -> web.StreamResponse:
                 if isinstance(d, dict) and d.get("t") == "state":
                     await relay.set_state(peer.name, str(d.get("s", "")))
     finally:
+        voice_conns.discard(vconn)
+        if not voice_conns and app["voice_conns"].get(player.discord_id) is voice_conns:
+            del app["voice_conns"][player.discord_id]
         relay.remove(peer)
         await relay.set_state_gone(peer)
     return ws

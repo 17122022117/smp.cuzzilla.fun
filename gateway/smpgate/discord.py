@@ -49,12 +49,19 @@ class Discord:
                 if r.status != 200:
                     raise DiscordError(f"token exchange failed: HTTP {r.status}")
                 token = (await r.json())["access_token"]
+                if not isinstance(token, str):
+                    raise DiscordError("token exchange: unexpected reply")
             async with self.http.get(f"{self.cfg.discord_api_base}/users/@me", headers={"Authorization": f"Bearer {token}"}) as r:
                 if r.status != 200:
                     raise DiscordError(f"/users/@me failed: HTTP {r.status}")
                 me = await r.json()
-        except (aiohttp.ClientError, KeyError, ValueError) as e:
-            raise DiscordError(str(e)) from e
+            if not isinstance(me, dict) or "id" not in me:
+                raise DiscordError("/users/@me: unexpected reply")
+        except DiscordError:
+            raise
+        # aiohttp's total timeout raises the builtin TimeoutError, not a ClientError
+        except (aiohttp.ClientError, TimeoutError, KeyError, ValueError, TypeError) as e:
+            raise DiscordError(f"{type(e).__name__}: {e}") from e
         return DiscordUser(id=str(me["id"]), username=str(me.get("username") or ""))
 
     async def _fetch_member(self, user_id: str) -> bool:
@@ -66,10 +73,17 @@ class Discord:
                 if r.status != 200:
                     raise DiscordError(f"member lookup failed: HTTP {r.status}")
                 member = await r.json()
-        except (aiohttp.ClientError, ValueError) as e:
-            raise DiscordError(str(e)) from e
+        except DiscordError:
+            raise
+        except (aiohttp.ClientError, TimeoutError, ValueError, TypeError) as e:
+            raise DiscordError(f"{type(e).__name__}: {e}") from e
+        if not isinstance(member, dict):
+            raise DiscordError("member lookup: unexpected reply")
         if self.cfg.required_role_id:
-            return self.cfg.required_role_id in (member.get("roles") or [])
+            roles = member.get("roles") or []
+            if not isinstance(roles, list):
+                raise DiscordError("member lookup: unexpected roles")
+            return self.cfg.required_role_id in roles
         return True
 
     async def is_member(self, user_id: str, force: bool = False) -> bool:
