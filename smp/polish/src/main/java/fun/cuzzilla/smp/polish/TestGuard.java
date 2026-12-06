@@ -75,8 +75,8 @@ final class TestGuard implements Listener {
             DataComponentTypes.INSTRUMENT, DataComponentTypes.FIREWORKS, DataComponentTypes.FIREWORK_EXPLOSION,
             DataComponentTypes.BANNER_PATTERNS, DataComponentTypes.BASE_COLOR, DataComponentTypes.DYED_COLOR,
             DataComponentTypes.TRIM, DataComponentTypes.POT_DECORATIONS, DataComponentTypes.PAINTING_VARIANT,
-            DataComponentTypes.WRITABLE_BOOK_CONTENT, DataComponentTypes.WRITTEN_BOOK_CONTENT,
-            DataComponentTypes.MAP_ID, DataComponentTypes.LODESTONE_TRACKER, DataComponentTypes.BLOCK_DATA,
+            // no book contents / map ids: the creative menu never hands those out (a client can, with anything in them)
+            DataComponentTypes.LODESTONE_TRACKER, DataComponentTypes.BLOCK_DATA,
             DataComponentTypes.JUKEBOX_PLAYABLE, DataComponentTypes.WAXED);
     private static final int MAX_NAME = 50, MAX_FIREWORK_EFFECTS = 8, MAX_FLIGHT = 3;
 
@@ -158,9 +158,23 @@ final class TestGuard implements Listener {
                     Math.max(0, Math.min(fw.flightDuration(), MAX_FLIGHT))));
         }
         Component name = out.getData(DataComponentTypes.CUSTOM_NAME);
-        if (name != null && PlainTextComponentSerializer.plainText().serialize(name).length() > MAX_NAME)
-            out.unsetData(DataComponentTypes.CUSTOM_NAME);
+        if (name != null) {
+            // size the tree before serializing it (nested translations can blow up), then keep plain text only:
+            // no hover/click events, no translate/selector/score parts
+            String plain = nodes(name, 0, new int[]{0}) ? PlainTextComponentSerializer.plainText().serialize(name) : null;
+            if (plain == null || plain.length() > MAX_NAME) out.unsetData(DataComponentTypes.CUSTOM_NAME);
+            else out.setData(DataComponentTypes.CUSTOM_NAME, Component.text(plain));
+        }
         return out;
+    }
+
+    /** false when the component has more than 32 parts or nests deeper than 4 (anvil names are one plain part). */
+    private static boolean nodes(Component c, int depth, int[] count) {
+        if (depth > 4 || ++count[0] > 32) return false;
+        if (c instanceof net.kyori.adventure.text.TranslatableComponent t)
+            for (var a : t.arguments()) if (!nodes(a.asComponent(), depth + 1, count)) return false;
+        for (Component child : c.children()) if (!nodes(child, depth + 1, count)) return false;
+        return true;
     }
 
     private static void clampEnchants(ItemStack item, DataComponentType.Valued<ItemEnchantments> type) {
