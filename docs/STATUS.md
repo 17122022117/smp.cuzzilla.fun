@@ -13,8 +13,10 @@ restarts, browser check on the login page. nginx: unknown hosts refused, Season 
 resends, loops survive errors. Ops scripts: atomic .env, safe crontab edits, wipe backs up first. Teaser: no media
 existence oracle, Range/206, HSTS, page fixes (no spoilers, tap-to-play, finale link). Server config: lighter anti-xray,
 branding. Docs: machine specifics moved to gitignored CLAUDE.local.md, `tools/test-all.sh`, CI (GitHub Actions).
-**In progress:** smp-polish (data-file safety LIVE; combat tag + warp warm-up + End lock + trade fix written, e2e
-running), client rebuild (background pack downloads, voice limiter/lifecycle, refusal reasons) not built yet.
+Plugin side (all LIVE): combat tag, warp warm-up, End warps after the dragon, trade fix, player-built logs never
+vein-mined, season ends cleanly, wither and flair rules, arena repeat-kill rule, graves (expiring graves drop where they
+are). Client (LIVE): background pack downloads, voice limiter + socket fixes, refusal reasons, skin screen fixes.
+smp-return: no tab ping-pong, a down side server doesn't drop your smp session.
 **Later (owner):** review the new upstream webcraft commits since our pin and report which are worth taking.
 
 **Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
