@@ -460,6 +460,20 @@ final class KitPvp implements Listener {
         }
     }
 
+    /** Pearls and chorus fruit follow the same zone rules as walking (a pearl into the safe zone mid-fight = immunity). */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onTeleport(org.bukkit.event.player.PlayerTeleportEvent e) {
+        if (!active() || exempt(e.getPlayer()) || e.getTo() == null) return;
+        var cause = e.getCause();
+        if (cause != org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL
+                && cause != org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT) return;
+        Player p = e.getPlayer();
+        if (!inZone(e.getFrom()) && inZone(e.getTo()) && kitOf.containsKey(p.getUniqueId())) {
+            e.setCancelled(true);
+            nag(p, "kitpvp-no-hiding");
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     void onRespawn(PlayerRespawnEvent e) {
         if (!active()) return;
