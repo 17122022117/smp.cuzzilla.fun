@@ -46,6 +46,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         chat = new ChatFormat(this);
         milestones = new Milestones(this);
         relay = new DiscordRelay(this);
+        if (store.broken) relay.admin("data.yml: " + store.brokenNote);
         getServer().getPluginManager().registerEvents(relay, this);
         getServer().getPluginManager().registerEvents(chat, this);
         getServer().getPluginManager().registerEvents(milestones, this);

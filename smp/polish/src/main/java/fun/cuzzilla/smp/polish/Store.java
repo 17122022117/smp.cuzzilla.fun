@@ -27,7 +27,10 @@ final class Store {
     Store(File file, Logger log) {
         this.file = file;
         this.log = log;
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        SafeYaml.Loaded loaded = SafeYaml.load(file, log);
+        broken = loaded.broken();
+        brokenNote = loaded.note();
+        YamlConfiguration y = loaded.yaml();
         readUuidMap(y.getConfigurationSection("flairs"), flairs, ConfigurationSection::getString);
         ConfigurationSection f = y.getConfigurationSection("firsts");
         if (f != null) for (String k : f.getKeys(false)) firsts.put(k, f.getString(k));
@@ -46,7 +49,12 @@ final class Store {
         }
     }
 
+    /** data.yml couldn't be read: never saved over (flairs, firsts and the season-end flag would be lost or re-fire). */
+    boolean broken;
+    String brokenNote;
+
     void save() {
+        if (broken) return;
         YamlConfiguration y = new YamlConfiguration();
         flairs.forEach((k, v) -> y.set("flairs." + k, v));
         firsts.forEach((k, v) -> y.set("firsts." + k, v));
@@ -56,7 +64,7 @@ final class Store {
         y.set("museum.announced", museumAnnounced);
         hints.forEach((k, v) -> y.set("hints." + k, new java.util.ArrayList<>(new java.util.TreeSet<>(v))));
         try {
-            y.save(file);
+            SafeYaml.save(y, file);
         } catch (IOException e) {
             log.log(Level.WARNING, "could not save " + file, e);
         }

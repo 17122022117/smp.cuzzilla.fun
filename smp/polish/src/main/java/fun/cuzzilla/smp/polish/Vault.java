@@ -42,8 +42,12 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * vault isn't on you, so a death never drops it). Opens anywhere in the season worlds, but not within
  * vault.combat-seconds of PvP damage (dealt or taken), so it can't hide loot mid-fight.
  * <p>
- * Safety: one live inventory per player (opening twice shows the same one); every change is written back the next
- * tick, and on close (which also runs on disconnect and death) and on shutdown; the file is written atomically.
+ * Safety: one live inventory per player (opening twice shows the same one); every change is copied back the next tick
+ * and on close (which also runs on disconnect and death) and on shutdown. The file is written at most every
+ * SAVE_TICKS, off the main thread, only re-encoding the vaults that changed, and atomically (SafeYaml); after each write
+ * the owners' player data is saved too, so a crash can't leave items both in a vault and in an inventory. An entry
+ * that can't be read is kept in the file as it was (and that player's vault stays shut); a file that can't be read
+ * turns the vault off and is never saved over.
  */
 final class Vault implements Listener {
     static final int SIZE = 9;
@@ -60,6 +64,14 @@ final class Vault implements Listener {
     private final Map<UUID, ItemStack[]> stored = new ConcurrentHashMap<>();
     private final Map<UUID, VaultHolder> open = new HashMap<>();
     private final Map<UUID, Long> lastPvp = new ConcurrentHashMap<>();
+    static final long SAVE_TICKS = 40;
+    private final Map<UUID, List<String>> encoded = new HashMap<>();      // cached base64 per vault (main thread)
+    private final Map<String, List<String>> unreadable = new HashMap<>(); // raw entries we couldn't decode: kept as-is
+    private final java.util.Set<UUID> dirty = new java.util.HashSet<>();
+    private final java.util.concurrent.ExecutorService writer = java.util.concurrent.Executors.newSingleThreadExecutor(
+            r -> { Thread t = new Thread(r, "smppolish-vault-writer"); t.setDaemon(true); return t; });
+    private boolean saveQueued;
+    private boolean broken;
 
     Vault(SmpPolish plugin) {
         this.plugin = plugin;
@@ -104,7 +116,8 @@ final class Vault implements Listener {
     }
 
     private int openFor(Player p) {
-        if (!plugin.settings().on("vault.enabled") || !plugin.settings().qol(p.getWorld())) {
+        if (!plugin.settings().on("vault.enabled") || !plugin.settings().qol(p.getWorld()) || broken
+                || unreadable.containsKey(p.getUniqueId().toString())) {
             plugin.messenger().send(p, "vault-off", Messenger.Channel.CHAT);
             return 0;
         }
@@ -150,12 +163,12 @@ final class Vault implements Listener {
     }
 
     // ------------------------------------------------------------------ write-back
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onClick(InventoryClickEvent e) {
         if (holder(e.getView().getTopInventory()) instanceof VaultHolder h) Bukkit.getScheduler().runTask(plugin, () -> sync(h));
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onDrag(InventoryDragEvent e) {
         if (holder(e.getView().getTopInventory()) instanceof VaultHolder h) Bukkit.getScheduler().runTask(plugin, () -> sync(h));
     }
@@ -177,7 +190,11 @@ final class Vault implements Listener {
     private void sync(VaultHolder h) {
         if (open.get(h.owner) != h) return;
         stored.put(h.owner, Arrays.copyOf(h.inv.getContents(), SIZE));
-        save();
+        dirty.add(h.owner);
+        if (!saveQueued) {                       // clicks only mark the vault; one write per SAVE_TICKS at most
+            saveQueued = true;
+            Bukkit.getScheduler().runTaskLater(plugin, () -> { saveQueued = false; save(); }, SAVE_TICKS);
+        }
     }
 
     // ------------------------------------------------------------------ discovery
@@ -192,8 +209,13 @@ final class Vault implements Listener {
 
     // ------------------------------------------------------------------ storage
     private void load() {
-        if (!file.isFile()) return;
-        ConfigurationSection s = YamlConfiguration.loadConfiguration(file).getConfigurationSection("vaults");
+        SafeYaml.Loaded loaded = SafeYaml.load(file, plugin.getLogger());
+        if (loaded.broken()) {
+            broken = true;
+            plugin.relay().admin("vault is OFF: " + loaded.note());
+            return;
+        }
+        ConfigurationSection s = loaded.yaml().getConfigurationSection("vaults");
         if (s == null) return;
         for (String k : s.getKeys(false)) {
             try {
@@ -201,32 +223,68 @@ final class Vault implements Listener {
                 List<String> l = s.getStringList(k);
                 for (int i = 0; i < Math.min(SIZE, l.size()); i++)
                     if (!l.get(i).isEmpty()) items[i] = ItemStack.deserializeBytes(Base64.getDecoder().decode(l.get(i)));
-                stored.put(UUID.fromString(k), items);
+                UUID u = UUID.fromString(k);
+                stored.put(u, items);
+                encoded.put(u, new ArrayList<>(l));
             } catch (RuntimeException ex) {
-                plugin.getLogger().log(Level.SEVERE, "unreadable vault " + k + " in " + file + " (kept in the file)", ex);
+                unreadable.put(k, new ArrayList<>(s.getStringList(k)));
+                plugin.getLogger().log(Level.SEVERE, "unreadable vault " + k + " in " + file + " (kept in the file; that vault stays shut)", ex);
+                plugin.relay().admin("a vault in vaults.yml can't be read (" + k + "): kept as-is, that player's vault stays shut");
             }
         }
     }
 
+    private static List<String> encode(ItemStack[] items) {
+        List<String> l = new ArrayList<>();
+        for (ItemStack it : items) l.add(it == null || it.isEmpty() ? "" : Base64.getEncoder().encodeToString(it.serializeAsBytes()));
+        return l;
+    }
+
+    /** Re-encode the changed vaults (main thread), write the file off-thread, then save those owners' player data. */
     void save() {
+        save(false);
+    }
+
+    private void save(boolean now) {
+        if (broken) return;
+        for (UUID u : dirty) encoded.put(u, encode(stored.getOrDefault(u, new ItemStack[SIZE])));
+        for (UUID u : stored.keySet()) if (!encoded.containsKey(u)) encoded.put(u, encode(stored.get(u)));
+        encoded.keySet().retainAll(stored.keySet());
+        java.util.Set<UUID> owners = new java.util.HashSet<>(dirty);
+        dirty.clear();
         YamlConfiguration y = new YamlConfiguration();
-        for (var e : stored.entrySet()) {
-            List<String> l = new ArrayList<>();
-            for (ItemStack it : e.getValue()) l.add(it == null || it.isEmpty() ? "" : Base64.getEncoder().encodeToString(it.serializeAsBytes()));
-            y.set("vaults." + e.getKey(), l);
-        }
-        try {
-            File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-            y.save(tmp);
-            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException ex) {
-            plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
-        }
+        unreadable.forEach((k, v) -> y.set("vaults." + k, v));
+        encoded.forEach((k, v) -> y.set("vaults." + k, v));
+        Runnable write = () -> {
+            try {
+                SafeYaml.save(y, file);
+            } catch (IOException ex) {
+                plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
+                return;
+            }
+            if (now || !plugin.isEnabled()) return;
+            Bukkit.getScheduler().runTask(plugin, () -> {    // the vault file and the inventories now agree on disk
+                for (UUID u : owners) {
+                    Player p = Bukkit.getPlayer(u);
+                    if (p != null && p.isOnline()) p.saveData();
+                }
+            });
+        };
+        if (now) write.run();
+        else writer.execute(write);
     }
 
     void shutdown() {
-        for (VaultHolder h : new ArrayList<>(open.values())) stored.put(h.owner, Arrays.copyOf(h.inv.getContents(), SIZE));
-        save();
+        for (VaultHolder h : new ArrayList<>(open.values())) {
+            stored.put(h.owner, Arrays.copyOf(h.inv.getContents(), SIZE));
+            dirty.add(h.owner);
+        }
+        writer.shutdown();
+        try {
+            writer.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        save(true);
     }
 }

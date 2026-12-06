@@ -236,9 +236,18 @@ final class Warps implements Listener {
     }
 
     // ------------------------------------------------------------------ storage (cooldowns too: relog/restart proof)
+    private boolean broken;                                                  // file unreadable: never saved over
+    private final Map<String, Map<String, Object>> unreadable = new java.util.LinkedHashMap<>(); // kept as-is
+    private final Map<String, Long> offlineCooldowns = new java.util.HashMap<>();
+
     private void load() {
-        if (!file.isFile()) return;
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        SafeYaml.Loaded loaded = SafeYaml.load(file, plugin.getLogger());
+        if (loaded.broken()) {
+            broken = true;
+            plugin.relay().admin("warps: " + loaded.note());
+            return;
+        }
+        YamlConfiguration y = loaded.yaml();
         ConfigurationSection s = y.getConfigurationSection("warps");
         if (s != null) for (String code : s.getKeys(false)) {
             try {
@@ -247,17 +256,24 @@ final class Warps implements Listener {
                         c.getString("world"), c.getDouble("x"), c.getDouble("y"), c.getDouble("z"),
                         (float) c.getDouble("yaw"), (float) c.getDouble("pitch"), c.getLong("created")));
             } catch (RuntimeException ex) {
-                plugin.getLogger().log(Level.SEVERE, "unreadable warp " + code, ex);
+                ConfigurationSection raw = s.getConfigurationSection(code);
+                if (raw != null) unreadable.put(code, raw.getValues(true));
+                plugin.getLogger().log(Level.SEVERE, "unreadable warp " + code + " (kept in the file)", ex);
             }
         }
         ConfigurationSection cd = y.getConfigurationSection("last-warp");
         if (cd != null) for (String k : cd.getKeys(false)) {
-            try { throttle.success(UUID.fromString(k), cd.getLong(k)); } catch (IllegalArgumentException ignored) { }
+            try { throttle.success(UUID.fromString(k), cd.getLong(k)); offlineCooldowns.put(k, cd.getLong(k)); }
+            catch (IllegalArgumentException ignored) { }
         }
     }
 
     private void save() {
+        if (broken) return;
         YamlConfiguration y = new YamlConfiguration();
+        unreadable.forEach((k, v) -> v.forEach((path, val) -> {
+            if (!(val instanceof ConfigurationSection)) y.set("warps." + k + "." + path, val);
+        }));
         for (Warp w : warps.values()) {
             String p = "warps." + w.code();
             y.set(p + ".owner", w.owner().toString());
@@ -270,18 +286,12 @@ final class Warps implements Listener {
         }
         for (Player pl : Bukkit.getOnlinePlayers()) {
             Long last = throttle.lastSuccess(pl.getUniqueId());
-            if (last != null) y.set("last-warp." + pl.getUniqueId(), last);
+            if (last != null) offlineCooldowns.put(pl.getUniqueId().toString(), last);
         }
-        // keep offline players' cooldowns from the file too
-        if (file.isFile()) {
-            ConfigurationSection old = YamlConfiguration.loadConfiguration(file).getConfigurationSection("last-warp");
-            if (old != null) for (String k : old.getKeys(false)) if (!y.contains("last-warp." + k)) y.set("last-warp." + k, old.getLong(k));
-        }
+        // everyone's cooldowns (offline players' too), kept in memory: no re-reading the file on every save
+        offlineCooldowns.forEach((k, v) -> y.set("last-warp." + k, v));
         try {
-            File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-            y.save(tmp);
-            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            SafeYaml.save(y, file);
         } catch (IOException ex) {
             plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
         }

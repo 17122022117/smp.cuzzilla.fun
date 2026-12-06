@@ -103,6 +103,7 @@ final class Graves implements Listener {
 
     private final SmpPolish plugin;
     private final File file;
+    private final Map<String, Map<String, Object>> unreadable = new java.util.LinkedHashMap<>(); // raw entries kept as-is
     private final NamespacedKey pdcKey;
     private final Map<UUID, Grave> graves = new ConcurrentHashMap<>();
     private final Map<String, UUID> byBlock = new ConcurrentHashMap<>();
@@ -208,6 +209,7 @@ final class Graves implements Listener {
         graves.put(g.id, g);
         byBlock.put(g.key(), g.id);
         save(); // before the drops vanish: a crash right after must not lose them
+        Bukkit.getScheduler().runTask(plugin, () -> { if (p.isOnline()) p.saveData(); }); // ... nor dupe them
         e.getDrops().clear();
         e.setDroppedExp(0);
         pendingDeathLine.put(p.getUniqueId(), deathLine("death-grave", new Location(w, s.x(), s.y(), s.z())));
@@ -397,6 +399,8 @@ final class Graves implements Listener {
                 open.remove(h.id);
                 save();
             }
+            // what was taken is in the looter's inventory now: put that on disk too (a crash can't dupe it)
+            if (e.getPlayer() instanceof Player pl && pl.isOnline()) pl.saveData();
         });
     }
 
@@ -499,8 +503,13 @@ final class Graves implements Listener {
 
     // ------------------------------------------------------------------ storage
     private void load() {
-        if (!file.isFile()) return;
-        YamlConfiguration y = YamlConfiguration.loadConfiguration(file);
+        SafeYaml.Loaded loaded = SafeYaml.load(file, plugin.getLogger());
+        if (loaded.broken()) {      // graves keep working (new deaths must not drop items); the old file is copied aside
+            plugin.relay().admin("graves: " + loaded.note().replace("it won't be saved over until it's fixed and the server restarted",
+                    "new graves are saved again from now on, so restore old ones from that copy"));
+            return;
+        }
+        YamlConfiguration y = loaded.yaml();
         ConfigurationSection s = y.getConfigurationSection("graves");
         if (s == null) return;
         for (String k : s.getKeys(false)) {
@@ -515,6 +524,8 @@ final class Graves implements Listener {
                 graves.put(g.id, g);
                 byBlock.put(g.key(), g.id);
             } catch (RuntimeException ex) {
+                ConfigurationSection raw = s.getConfigurationSection(k);
+                if (raw != null) unreadable.put(k, raw.getValues(true));
                 plugin.getLogger().log(Level.SEVERE, "unreadable grave " + k + " in " + file + " (kept in the file)", ex);
             }
         }
@@ -523,6 +534,9 @@ final class Graves implements Listener {
 
     void save() {
         YamlConfiguration y = new YamlConfiguration();
+        unreadable.forEach((k, v) -> v.forEach((path, val) -> {
+            if (!(val instanceof ConfigurationSection)) y.set("graves." + k + "." + path, val);
+        }));
         for (Grave g : graves.values()) {
             String p = "graves." + g.id;
             y.set(p + ".owner", g.owner.toString());
@@ -537,10 +551,7 @@ final class Graves implements Listener {
             y.set(p + ".items", items);
         }
         try {
-            File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-            y.save(tmp);
-            java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            SafeYaml.save(y, file);
         } catch (IOException ex) {
             plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
         }
