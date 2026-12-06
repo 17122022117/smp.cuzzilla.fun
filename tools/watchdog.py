@@ -58,11 +58,14 @@ class Ctx:
     sent: list = field(default_factory=list)
     restarts: dict = field(default_factory=dict)     # service -> RestartCount seen last run (updated by checks)
     verified: dict = field(default_factory=dict)     # "name:size" -> True/False (gzip -t result, cached)
+    booting: set = field(default_factory=set)        # services started < STARTUP_GRACE ago (filled by check_services)
     is_mount: Callable[[str], bool] = os.path.ismount
 
 
 INSPECT_FMT = ('{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} '
-               '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}')
+               '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{.State.StartedAt}}')
+STARTUP_GRACE = 180     # a container (re)started on purpose this recently is booting, not broken (crashes still count:
+                        # they raise RestartCount)
 
 
 def check_services(c: Ctx, out: dict) -> None:
@@ -70,35 +73,54 @@ def check_services(c: Ctx, out: dict) -> None:
     if rc != 0:
         raise RuntimeError(f"docker compose ps failed: {ps.strip()[:120]}")
     states = dict(l.split(None, 1) for l in ps.splitlines() if " " in l)
+    c.booting.clear()
     health: dict[str, tuple[int, str]] = {}
     rc, ids = c.run(["docker", "compose", "ps", "-q"])
     if rc == 0 and ids.split():
         rc, ins = c.run(["docker", "inspect", "--format", INSPECT_FMT, *ids.split()])
         for line in ins.splitlines() if rc == 0 else []:
             parts = line.split()
-            if len(parts) == 3 and parts[1].isdigit():
+            if len(parts) >= 3 and parts[1].isdigit():
                 health[parts[0]] = (int(parts[1]), parts[2])
+            if len(parts) == 4:
+                try:
+                    started = dt.datetime.fromisoformat(parts[3][:26].rstrip("Z") + "+00:00").timestamp()
+                    if c.now() - started < STARTUP_GRACE:
+                        c.booting.add(parts[0])
+                except ValueError:
+                    pass
     for s in SERVICES:
         st = states.get(s, "missing")
         reason = None if st.startswith("running") else f"{s} is {st}"
+        crashed = False
         if s in health:
             count, hs = health[s]
             before = c.restarts.get(s)
-            if reason is None and hs == "unhealthy":
-                reason = f"{s} is unhealthy"
-            if reason is None and before is not None and count > before:
+            crashed = before is not None and count > before
+            if reason is None and crashed:
                 reason = f"{s} restarted by itself ({count - before}x since the last check: crash?)"
+            if reason is None and hs == "unhealthy" and s not in c.booting:
+                reason = f"{s} is unhealthy"
             c.restarts[s] = count
+        if s in c.booting and crashed:
+            c.booting.discard(s)                 # a crash restart gets no grace
         out[f"service:{s}"] = reason
 
 
 def check_site(c: Ctx, out: dict) -> None:
+    if "gateway" in c.booting:
+        for path in ("/", "/healthz", "/season0/", "/kitpvp/", "/map/"):
+            out[f"site:{path}"] = None
+        return
     for path, want in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302)):
         got = c.http(path)
         out[f"site:{path}"] = None if got == want else f"{path} answered {got} (expected {want})"
 
 
 def check_rcon(c: Ctx, out: dict) -> None:
+    if "smp" in c.booting:
+        out["smp:rcon"] = None
+        return
     rc, lst = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "list"])
     out["smp:rcon"] = None if rc == 0 and "players online" in lst else "the smp doesn't answer RCON"
 

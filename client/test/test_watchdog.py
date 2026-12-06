@@ -23,6 +23,7 @@ class Box:
         self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms = True, []
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
+        self.started = {}                                # service -> epoch seconds it (re)started
         self.env, self.mounted, self.bad_gzip, self.gzip_runs = {}, True, set(), 0
         (self.data / "smp" / "world").mkdir(parents=True)
         (self.data / "smp" / "world" / "level.dat").write_bytes(b"x")
@@ -47,7 +48,10 @@ class Box:
             if argv[:4] == ["docker", "compose", "ps", "-q"]:
                 return 0, "\n".join(f"id-{s}" for s in watchdog.SERVICES)
             if argv[:2] == ["docker", "inspect"]:
-                return 0, "\n".join(f"{s} {self.restarts.get(s, 0)} {self.health.get(s, 'none')}" for s in watchdog.SERVICES)
+                import datetime as dt
+                iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+                return 0, "\n".join(f"{s} {self.restarts.get(s, 0)} {self.health.get(s, 'none')} "
+                                     f"{iso(self.started.get(s, self.clock - 86400))}" for s in watchdog.SERVICES)
             if argv[:3] == ["docker", "compose", "ps"]:
                 return 0, "\n".join(f"{s} {'exited' if s in self.down else 'running'}" for s in watchdog.SERVICES)
             if argv[:2] == ["gzip", "-t"]:
@@ -268,3 +272,30 @@ def test_weekly_copy_survives_the_five_day_prune(box):
     box.backup("world-3.tar.gz")
     box.tick()
     assert sorted(p.name for p in weekly.glob("*.tar.gz")) == ["world-1.tar.gz", "world-3.tar.gz"]
+
+
+def test_planned_restarts_in_a_row_stay_quiet_but_a_crash_does_not(box):
+    for _ in range(2):                                  # two deploys 5 min apart, smp booting during both checks
+        box.started["smp"] = box.clock + 5 * 60 - 30
+        box.rcon_ok = False
+        box.backup()
+        assert box.tick() == [], "a planned restart (no RestartCount change) paged the owner"
+    box.rcon_ok = True
+    box.backup()
+    box.tick()
+    box.restarts["smp"] = 1                              # restarted by docker's policy: a crash
+    box.started["smp"] = box.clock + 5 * 60 - 30
+    box.rcon_ok = False
+    box.tick()
+    box.restarts["smp"] = 2
+    box.started["smp"] = box.clock + 5 * 60 - 30
+    assert any("smp restarted by itself" in m for m in box.tick()), box.dms
+
+
+def test_gateway_booting_keeps_the_site_checks_quiet(box):
+    for p in box.site:
+        box.site[p] = 0
+    box.started["gateway"] = box.clock + 5 * 60 - 20
+    box.tick()
+    box.started["gateway"] = box.clock + 5 * 60 - 20
+    assert box.tick() == []
