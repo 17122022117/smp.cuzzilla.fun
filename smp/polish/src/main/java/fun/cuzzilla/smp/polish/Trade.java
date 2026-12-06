@@ -71,6 +71,8 @@ final class Trade implements Listener {
     private final SmpPolish plugin;
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final Map<UUID, Request> requests = new ConcurrentHashMap<>(); // keyed by receiver
+    private static final long REQUEST_GAP_MS = 10_000;
+    private final Map<UUID, Long> lastRequest = new ConcurrentHashMap<>();
     private volatile Map<String, Object> last = Map.of();
 
     Trade(SmpPolish plugin) {
@@ -133,6 +135,10 @@ final class Trade implements Listener {
         if (sessions.containsKey(from.getUniqueId()) || sessions.containsKey(to.getUniqueId())) { say(from, "trade-busy", "name", to.getName()); return 0; }
         if (!on(to)) { say(from, "trade-off"); return 0; }
         if (inFight(from, from) || inFight(to, from)) return 0;
+        long now = plugin.clock().millis();
+        Long last = lastRequest.get(from.getUniqueId());
+        if (last != null && now - last < REQUEST_GAP_MS) { say(from, "trade-slow"); return 0; }   // no request spam
+        lastRequest.put(from.getUniqueId(), now);
         requests.put(to.getUniqueId(), new Request(from.getUniqueId(), to.getUniqueId(), plugin.clock().millis()));
         say(from, "trade-request-sent", "name", to.getName(), "seconds", requestMs() / 1000);
         say(to, "trade-request", "name", from.getName(), "seconds", requestMs() / 1000);

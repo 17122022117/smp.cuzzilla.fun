@@ -194,7 +194,8 @@ final class Graves implements Listener {
             return;
         }
         Location safe = lastSafe.get(p.getUniqueId());
-        GraveRules.Spot fallback = safe != null && safe.getWorld() == w ? new GraveRules.Spot(safe.getBlockX(), safe.getBlockY(), safe.getBlockZ()) : null;
+        if (safe == null || safe.getWorld() != w) safe = w.getSpawnLocation();   // never a grave floating in the void
+        GraveRules.Spot fallback = new GraveRules.Spot(safe.getBlockX(), safe.getBlockY(), safe.getBlockZ());
         Optional<GraveRules.Spot> spot = GraveRules.place(at.getBlockX(), at.getBlockY(), at.getBlockZ(), w.getMinHeight(),
                 w.getMaxHeight() - 1, s -> free(w, s), s -> liquid(w, s), fallback);
         if (spot.isEmpty()) {
@@ -472,6 +473,10 @@ final class Graves implements Listener {
             open.remove(g.id);
         }
         Location at = new Location(w, g.x + 0.5, g.y + 0.5, g.z + 0.5);
+        // a grave in lava or at the bottom of the world: its items would burn or fall out of the world: world spawn
+        Material here = at.getBlock().getType();
+        if (here == Material.LAVA || g.y <= w.getMinHeight() + 1 || at.clone().add(0, -1, 0).getBlock().getType() == Material.LAVA)
+            at = w.getSpawnLocation().add(0.5, 0.5, 0.5);
         List<ItemStack> drop = g.items;
         int xp = g.xp;
         g.items = new ArrayList<>();

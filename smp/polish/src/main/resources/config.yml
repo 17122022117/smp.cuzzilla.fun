@@ -457,6 +457,7 @@ messages:
   trade-offline: "<blood>▚</blood> <text><name> isn't here</text>"
   trade-self: "<iron>▚ trading with yourself? no</iron>"
   trade-busy: "<iron>▚ one of you is already trading</iron>"
+  trade-slow: "<iron>▚ one request every 10 s</iron>"
   trade-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
   trade-request-sent: "<glow>▚</glow> <text>asked <name> to trade</text> <iron>· they have <seconds> s to accept</iron>"
   trade-request: "<glow>▚</glow> <text><name> wants to trade</text> <click:run_command:'/trade accept <name>'><glow>[accept]</glow></click> <click:run_command:'/trade deny <name>'><iron>[deny]</iron></click> <iron>· <seconds> s</iron>"
