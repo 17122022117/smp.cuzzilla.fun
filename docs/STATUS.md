@@ -15,6 +15,7 @@ existence oracle, Range/206, HSTS, page fixes (no spoilers, tap-to-play, finale 
 branding. Docs: machine specifics moved to gitignored CLAUDE.local.md, `tools/test-all.sh`, CI (GitHub Actions).
 **In progress:** smp-polish (data-file safety LIVE; combat tag + warp warm-up + End lock + trade fix written, e2e
 running), client rebuild (background pack downloads, voice limiter/lifecycle, refusal reasons) not built yet.
+**Later (owner):** review the new upstream webcraft commits since our pin and report which are worth taking.
 
 **Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
 login framing in the gateway + smp-return newest-tab guard; Paper servers fill `${CFG_*}` only in configs synced from
