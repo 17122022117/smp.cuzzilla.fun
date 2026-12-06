@@ -22,6 +22,7 @@ ORIGIN = "https://play.test:8443"
 class FakeDiscord:
     def __init__(self):
         self.members = {"111", "222"}
+        self.cache, self.asked = {}, []
         self.users = {"code-ok": DiscordUser("111", "Steve.Builder"), "code-outsider": DiscordUser("999", "rando")}
 
     def authorize_url(self, state):
@@ -31,7 +32,11 @@ class FakeDiscord:
         return self.users[code]
 
     async def is_member(self, uid, force=False):
-        return uid in self.members
+        """Like the real client: answers from a cache unless forced (login and the revocation round force)."""
+        self.asked.append((uid, force))
+        if force or uid not in self.cache:
+            self.cache[uid] = uid in self.members
+        return self.cache[uid]
 
 
 class FakeVelocity:
@@ -138,8 +143,46 @@ def test_login_flow_and_auth(tmp_path):
         assert r.status == 302 and r.headers["Location"].startswith("/game/")
 
         discord.members.discard("111")
+        # the member check is cached (MEMBER_CACHE_SECONDS); the revocation round forces it. Cache expired:
+        discord.cache.clear()
         assert (await client.get("/_auth", headers=hdr)).status == 401
+        assert ("111", True) in discord.asked, "login must force a fresh membership check"
     run(tmp_path, fn)
+
+
+def test_auth_is_503_when_discord_is_down_and_a_ban_at_login_is_refused(tmp_path):
+    from smpgate.discord import DiscordError
+
+    async def fn(client, vel, discord, db, vport):
+        db.login("111", "steve")
+
+        async def down(uid, force=False):
+            raise DiscordError("down")
+        real = discord.is_member
+        discord.is_member = down
+        assert (await client.get("/_auth", headers=session_header("111"))).status == 503
+        discord.is_member = real
+        db.set_banned("111", True)
+        r = await client.get("/login", allow_redirects=False)
+        state = r.headers["Location"].split("state=")[1]
+        r = await client.get(f"/callback?code=code-ok&state={state}", allow_redirects=False,
+                             headers={"Cookie": f"{STATE_COOKIE}={r.cookies[STATE_COOKIE].value}"})
+        assert r.status == 403 and SESSION_COOKIE not in r.cookies, "a banned player got a session"
+    run(tmp_path, fn)
+
+
+def test_cli_moderation_commands(tmp_path, monkeypatch, capsys):
+    from smpgate import cli
+    from smpgate.db import DB
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "g.db"))
+    DB(str(tmp_path / "g.db")).login("111", "steve")
+    assert cli.main(["list"]) == 0 and "steve" in capsys.readouterr().out
+    assert cli.main(["ban", "steve"]) == 0 and "steve banned" in capsys.readouterr().out
+    assert cli.main(["forget", "steve"]) == 1, "forgetting a banned player would lift the ban"
+    assert cli.main(["unban", "steve"]) == 0
+    assert cli.main(["logout", "steve"]) == 0 and DB(str(tmp_path / "g.db")).session_gen("111") == 1
+    assert cli.main(["rename", "steve", "Steve"]) == 1, "case-only rename"
+    assert cli.main(["nope"]) == 2 and cli.main([]) == 0
 
 
 def test_connect_requires_auth_and_origin(tmp_path):

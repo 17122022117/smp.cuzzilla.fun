@@ -1,0 +1,53 @@
+# Fast suites on every push and pull request (the real-server e2e needs the game files and runs locally:
+# tools/test-all.sh --slow). Private data (teaser/private, smp/private) isn't in the repo: those tests skip or use
+# scratch copies.
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: gateway
+        working-directory: gateway
+        run: |
+          python -m venv .venv && .venv/bin/pip install -q -r requirements.txt -c constraints.txt -r requirements-dev.txt
+          .venv/bin/python -m pytest -q
+      - name: bot
+        working-directory: bot
+        run: |
+          python -m venv .venv && .venv/bin/pip install -q -r requirements.txt -c constraints.txt -r requirements-dev.txt
+          .venv/bin/python -m pytest -q
+      - name: ops tools (configs, watchdog, launch)
+        working-directory: client/test
+        run: |
+          python -m venv .venv && .venv/bin/pip install -q pytest==9.2.0 pyyaml==6.0.4
+          .venv/bin/python -m pytest -q test_configs.py test_watchdog.py test_launch.py
+  node:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - name: teaser
+        working-directory: teaser
+        run: node --test test/
+      - name: heartbeat
+        working-directory: heartbeat
+        run: node --test test/
+  java:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "25" }
+      - name: smp-polish
+        working-directory: smp/polish
+        run: ./gradlew -q check
+      - name: smp-return
+        working-directory: velocity-return
+        run: ./gradlew -q test

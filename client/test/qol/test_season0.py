@@ -56,7 +56,8 @@ def test_the_page_lands_on_the_museum_server_not_the_smp(qol, museum, visitor):
     assert visitor.js("() => window.__minecraftWebServer").endswith("/connect/season0")
     m = museum.run("list", expect=r"There are (\d+) of a max")
     assert int(m.group(1)) == 1
-    assert NAME not in qol.con.run("list", expect=r"There are \d+ of a max.*").group(0) + "".join(qol.con.proc.lines[-3:])
+    # who is on the smp right now (the account is shared with other tests, so its log lines prove nothing)
+    assert NAME not in qol.con.run("list", expect=r"There are \d+ of a max.*").group(0)
     s = museum.test("state", "season0")
     assert {w["name"] for w in s["worlds"]} >= {"season0"} and all(not w["autosave"] for w in s["worlds"]), s
     assert s["landmarks"] == ["farm", "netherhub", "spawnhall"] and s["dates"] == "21 feb – 7 mar 2026"
