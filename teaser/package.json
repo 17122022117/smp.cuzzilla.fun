@@ -9,6 +9,6 @@
     "deploy": "node build.mjs && node --test test/ && wrangler deploy"
   },
   "devDependencies": {
-    "wrangler": "4.164.0"
+    "wrangler": "4.171.0"
   }
 }
