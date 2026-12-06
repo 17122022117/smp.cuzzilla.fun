@@ -33,11 +33,11 @@ overlay/                 our new source files, copied verbatim
   target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpScreen.java  replaces TitleScreen etc.
   target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpPacks.java   curated shader/resource-pack sync
   target_teavm_263/wasm-gc/smp-guard.js                                       page-level guards (first script in index.html)
-packs/                   owner's curated packs: shaderpacks/*.zip, resourcepacks/*.zip, plus manifests (sha256)
+packs/                   owner's curated packs: shaderpacks/*.zip, resourcepacks/*.zip, plus manifests (sha1, pinned in client/packs.json)
 test/                    Playwright lockdown suite + local dev stack (see Verification)
 UPSTREAM.md              how to bump the pin and fix conflicting anchors
 ```
-Pin: `WEBCRAFT_COMMIT` in build.sh (currently 50c8314). build.sh does `git reset --hard <pin> && git clean -fdx -e build/`, keeping the build cache, so every build starts from clean upstream.
+Pin: `WEBCRAFT_COMMIT` in build.sh (currently 50c8314). build.sh does `git reset --hard <pin> && git clean -fd -e mc-official/ -e '*.log'`, keeping the build cache, so every build starts from clean upstream.
 
 ## Changes
 
@@ -99,7 +99,7 @@ Pin: `WEBCRAFT_COMMIT` in build.sh (currently 50c8314). build.sh does `git reset
 - **Fixed server:** set `window.__minecraftWebServer = "wss://" + location.host + "/connect"`, frozen with `Object.defineProperty`, `writable:false`.
 - **Files dropped on the page do nothing:** capture-phase `dragover`/`drop` listeners call `preventDefault` and `stopImmediatePropagation`. That also stops the browser opening the dropped file.
 - **Remove upstream links from `index.html`:** delete the updater meta tags (`:12-14`) and the updater loader (`:1022-1026`). Remove the shell drop overlay (`shell.js:448-530`).
-- **nginx extra layer:** add `Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; connect-src 'self' wss://<host>:8443 blob: data:; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'`.
+- **nginx extra layer:** a Content-Security-Policy on the game pages; the exact policy lives in `nginx/smp-csp.conf` (it needs `'unsafe-eval'` for TeaVM's runtime and allows `cdn.modrinth.com` for the curated packs).
   - This blocks Modrinth, GitHub and any external fetch or exfiltration even if some path survives.
   - The final policy is tuned against the console in testing.
 

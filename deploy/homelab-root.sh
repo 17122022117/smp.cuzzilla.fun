@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time ROOT setup of the homelab for smp.cuzzilla.fun (Arch Linux). The owner runs it; Claude has no sudo.
+# One-time ROOT setup of the homelab for smp.cuzzilla.fun. The owner runs it; Claude has no sudo.
 #   ssh -t <user>@<homelab> 'sudo bash ~/smp/deploy/homelab-root.sh'
 # Idempotent: safe to re-run (e.g. after updating nginx/mc.conf). Asks once for the Cloudflare API token
 # (input hidden, stored root-only in /root/.cloudflare.ini, never in the repo).

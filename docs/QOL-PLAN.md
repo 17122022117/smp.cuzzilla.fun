@@ -5,7 +5,7 @@ The owner wants quality-of-life for the month-long season. Decisions from the br
 - **Build it into smp-polish**, our own plugin, controlled by sneaking and clicks, so players still see only vanilla
   commands plus our own (/flair, /stats, and now /warp). No third-party QoL jars.
 - Constraints: browser client (server-side only; no client mods; no server resource packs because of the pack
-  lockdown), Paper 26.3 (e.g. CoreProtect and EssentialsX have no 26.3 build yet), weak N5105 CPU.
+  lockdown), Paper 26.3 (e.g. CoreProtect and EssentialsX have no 26.3 build yet), a weak homelab CPU.
 - Not chosen: teleports like /home, /spawn, /tpa (replaced by secret warps), admin safety net (CoreProtect).
 
 ## Features (all in `smp/polish/`, season world only unless noted; each one can be switched off in config.yml)

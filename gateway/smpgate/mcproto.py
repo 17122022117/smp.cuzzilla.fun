@@ -255,7 +255,7 @@ def is_handshake_start(data: bytes) -> bool:
 PROXY_V2_SIG = b"\r\n\r\n\x00\r\nQUIT\n"
 
 
-def proxy_v2_header(src_ip: str, src_port: int, dst_ip: str = "127.0.0.1", dst_port: int = 25577) -> bytes:
+def proxy_v2_header(src_ip: str, src_port: int, dst_ip: str = "127.0.0.1", dst_port: int = 25565) -> bytes:
     src = ipaddress.ip_address(src_ip)
     dst = ipaddress.ip_address(dst_ip)
     if src.version != dst.version:

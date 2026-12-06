@@ -22,10 +22,10 @@ from .db import DB
 
 
 def main(argv: list[str]) -> int:
-    db = DB(os.environ.get("DB_PATH", "/data/gateway.db"))
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__)
         return 0
+    db = DB(os.environ.get("DB_PATH", "/data/gateway.db"))
     cmd, args = argv[0], argv[1:]
     if cmd == "list":
         players = db.all()

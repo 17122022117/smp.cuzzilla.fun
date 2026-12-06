@@ -439,6 +439,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
                 await c.kill("gateway shutting down")
         if "http" in app:
             await app["http"].close()
+        save_members(app)
+        app["db"].close()
 
     app.on_startup.append(startup)
     app.on_cleanup.append(cleanup)

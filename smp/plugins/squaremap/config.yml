@@ -45,7 +45,7 @@ world-settings:
                 background:
                     enabled: true
                     interval-seconds: 15
-                    max-chunks-per-interval: 512   # the N5105 is weak: render slowly in the background
+                    max-chunks-per-interval: 512   # weak homelab CPU: render slowly in the background
         player-tracker:
             enabled: false
     # squaremap 1.4.4 on 26.x names worlds by DIMENSION KEY (both the test plot and the season world are

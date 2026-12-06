@@ -415,3 +415,10 @@ def test_logs_with_ips_are_bounded(tmp_path):
     os.utime(old, (t, t))
     subprocess.run(["bash", "ops.sh", "prune-logs"], cwd=tmp_path, env=env, check=True)
     assert not old.exists() and new.exists() and live.exists()
+
+
+def test_env_example_documents_every_compose_variable():
+    import re
+    used = {n for n in re.findall(r"\$\{([A-Z0-9_]+)", (SMP / "docker-compose.yml").read_text()) if not n.endswith("_")}  # ${CFG_*} in comments
+    documented = set(re.findall(r"(?m)^#?\s?([A-Z0-9_]+)=", (SMP / ".env.example").read_text()))
+    assert not sorted(used - documented), sorted(used - documented)

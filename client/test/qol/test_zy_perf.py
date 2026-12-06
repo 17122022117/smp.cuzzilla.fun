@@ -1,7 +1,7 @@
-"""Layer 4: the heavy QoL actions don't stall the server tick (the homelab N5105 is weak, so this PC needs lots of
+"""Layer 4: the heavy QoL actions don't stall the server tick (the homelab CPU is weak, so this PC needs lots of
 headroom). Our own code is timed inside the plugin (the longest veinminer batch per tick, each sort): /mspt on this
 PC is too noisy to judge (three software-rendered browsers share the CPU), so it's printed, not asserted. Budget:
-2 ms (+ one block) per tick for veinminer, 3 ms for a whole double-chest sort (≈6% of a tick; the N5105 is maybe 4x slower). Homelab: /mspt with players on."""
+2 ms (+ one block) per tick for veinminer, 3 ms for a whole double-chest sort (≈6% of a tick; the homelab is maybe 4x slower). Homelab: /mspt with players on."""
 import re
 import time
 

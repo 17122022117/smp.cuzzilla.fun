@@ -536,7 +536,7 @@ cmd_pregen() {
 cmd_map_render() {
   # squaremap on 26.x names worlds by dimension key
   rcon "squaremap fullrender minecraft:overworld" "squaremap fullrender minecraft:the_nether" "squaremap fullrender minecraft:the_end"
-  echo "full map render started (slow on the N5105; it runs in the background). Progress shows in ./ops.sh logs smp"
+  echo "full map render started (slow on a weak CPU; it runs in the background). Progress shows in ./ops.sh logs smp"
 }
 
 cmd_players() {

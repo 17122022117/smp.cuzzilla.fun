@@ -173,3 +173,6 @@ class DB:
 
     def end_sessions(self, discord_id: str) -> None:
         self.conn.execute("UPDATE players SET session_gen = session_gen + 1 WHERE discord_id=?", (discord_id,))
+
+    def close(self) -> None:
+        self.conn.close()

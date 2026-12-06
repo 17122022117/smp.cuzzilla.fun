@@ -265,7 +265,7 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
 **Next, in order**
 1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch
    `./ops.sh logs gateway smp bot`.
-2. `/mspt` via `./ops.sh console` with a few players on (N5105 is weak; lower view/simulation distance if needed).
+2. `/mspt` via `./ops.sh console` with a few players on (the homelab CPU is weak; lower view/simulation distance if needed).
    Command audit done (S5): non-op tree = vanilla + /flair /stats; /lp, /help plugin list, /server, /velocity were leaking
    and are fixed (hide-commands, smp/config/help.yml, smp-return denies velocity.command.*).
 3. Confirm the first live transmission post: `./ops.sh logs bot`.
@@ -279,7 +279,7 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
   build: `PACKS_DIR=~/smp/client/test/packs client/build.sh` before `pytest` (test_polish/test_server_flows run either way).
 - 26.x gamerules are snake_case (`advance_time`, `spawn_mobs`, …). `rcon()` in ops.sh sends one command per argument.
 - Restarting `smp` kicks everyone for ~30 s; restarting `velocity` kicks everyone. Check `rcon-cli list` first.
-- The homelab's `/` has ~8 GB free (Docker images). Claude has no sudo there except `nginx -t` / reload.
+- The homelab's `/` is small (Docker images live there): world + backups go on the data disk.
 - Never write the homelab's LAN address/user/other services, player data, the season date, the Discord server's name or
   the bridge channel ID into tracked files (public repo). Run `cd teaser && npm test` (leak scan of the current tree) before pushing.
 Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.

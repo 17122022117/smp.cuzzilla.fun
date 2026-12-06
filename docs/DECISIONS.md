@@ -36,7 +36,8 @@
 - Known limit: friends on networks that block outbound 8443 (school/work) can't connect.
 
 ## Commands: vanilla-only autocomplete
-- Velocity `announce-proxy-commands=false` + LuckPerms negating `velocity.command.*`.
+- Velocity `announce-proxy-commands=false` + smp-return denying players every `velocity.command.*` (Velocity runs no
+  LuckPerms).
 - Paper `spigot.yml commands.send-namespaced: false` + LuckPerms negating `bukkit.command.*`
   (except help) and `paper.command.*`.
 - SkinsRestorer is off by default, since `/skin` would be a non-vanilla command.

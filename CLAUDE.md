@@ -13,8 +13,7 @@ Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". Done + live: batch 
 `docs/LAUNCH-PLAN.md` (user cron: `./ops.sh launch-plan|launch-status|launch-unschedule`), health watchdog
 (`./ops.sh watchdog-show`) + outside heartbeat Worker (`heartbeat/`), backups + restore drill (DEPLOY.md § 7), stats page (/stats), bot slash commands.
 Tests: `client/test` (QoL e2e `qol/`, `test_launch.py`, `test_watchdog.py`, `test_configs.py`), `gateway/tests`,
-`bot/tests`, `smp/polish` (gradle check), `teaser` (npm test). Full regression ≈ 25 min:
-`.venv/bin/python -m pytest -q qol test_polish.py test_configs.py test_client_qol.py test_server_flows.py`.
+`bot/tests`, `smp/polish` (gradle check), `teaser` (npm test). Every suite: **`tools/test-all.sh`** (fast, ~1 min) / `tools/test-all.sh --slow` (+ real-server e2e, ≈ 25 min).
 Client lockdown (done): `docs/CLIENT-LOCKDOWN-PLAN.md`, `client/UPSTREAM.md` (how our layer sits on upstream webcraft). Lockdown tests: `cd client/test && .venv/bin/python -m pytest -v`
 (build with `PACKS_DIR=~/smp/client/test/packs client/build.sh` first).
 The full original plan is in `docs/PLAN.md`.
@@ -45,7 +44,7 @@ Whitelist = membership in the owner's Discord server. Runs on the owner's homela
 browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzilla.fun:8443  (host nginx, LE cert, direct)
    /            -> gateway (login page, Discord OAuth)
    /game/*      -> static webcraft build, protected by auth_request -> gateway /_auth
-   /connect     -> gateway WS bridge ──PROXY v2/TCP──> velocity:25577 (docker net only)
+   /connect     -> gateway WS bridge ──PROXY v2/TCP──> velocity:25565 (docker net only)
                                                         ├─ smp    (Paper 26.3, modern forwarding)
                                                         ├─ limbo  (NanoLimbo, fallback/waiting room)
                                                         ├─ museum (Season 0, forced host season0.museum)
@@ -62,27 +61,28 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
   from the Discord username (sanitised, collision suffix; names that only match after trimming symbols off the ends
   or padding, like "bob.", always get a suffix) and locked to the Discord ID.
 
-## Layout (planned)
+## Layout
 ```
-CLAUDE.md            this file
-docs/STATUS.md       phase checklist, kept current
-docs/DECISIONS.md    decision log with reasons
-docs/SETUP.md        manual steps only the owner can do (Discord app, CF, router, SSH)
-docs/PLAN.md         original approved plan
-docs/DEPLOY.md       deploy runbook + troubleshooting map (start here when deploying)
-docker-compose.yml   velocity, smp, limbo, gateway (+ optional cloudflare-ddns)
-.env.example         secrets template (real .env is gitignored)
-velocity/            velocity.toml, LuckPerms config
-smp/config/          server.properties, paper-*.yml, spigot.yml
-limbo/               NanoLimbo settings.yml + Dockerfile
-gateway/             Python 3.12 aiohttp app + WS bridge + tests
-nginx/mc.conf        host nginx site (listen 8443 ssl)
-ops.sh               backup / wipe / admin helpers
+CLAUDE.md            this file (+ gitignored CLAUDE.local.md: machine/ops specifics)
+docs/                STATUS (where we are), DECISIONS (why), DEPLOY (runbook), SETUP (owner-only steps), PLAN, *-PLAN
+docker-compose.yml   velocity, smp, limbo, museum, kitpvp, gateway, bot, backup
+.env.example         every setting + secret name (the real .env is gitignored)
+velocity/            velocity.toml            velocity-return/  our Velocity plugin (limbo return, newest tab wins)
+smp/                 config/ (Paper yml, help.yml), plugins/, polish/ (our Paper plugin smp-polish)
+museum/, kitpvp/     Season 0 and the arena (config + install helpers)
+limbo/               NanoLimbo settings.yml + Dockerfile (jar pinned by sha256)
+gateway/             Python aiohttp: login, WS bridge, voice relay, skins, stats, self-backup + tests
+bot/                 Discord bot (chat bridge, transmissions, slash commands) + tests
+client/              our layer on webcraft (overlay, guard, voice, packs) + test/ (e2e, lockdown, configs, watchdog)
+teaser/              smp.cuzzilla.fun Worker (private/ is gitignored)   heartbeat/  outside probe Worker
+tools/               launch.py, watchdog.py, versions.py, world tools   deploy/  root-only homelab steps
+nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh   every operator command
 ```
 
 ## Gateway notes
 - Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
-  `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`.
+  `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`,
+  `voice.py` (relay), `skins.py`, `stats.py`, `backup.py`.
 - Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
   then `.venv/bin/python -m pytest`.
 - webcraft connection quirk: the first connect to a URL speaks Eaglercraft ("Accept: MOTD" text or binary
@@ -91,7 +91,7 @@ ops.sh               backup / wipe / admin helpers
 
 ## Discord bot (`bot/`)
 - `smpbot/`: `main.py` (discord.py client: presence, reveal loop, on_message → RCON), `events.py` (internal /event for
-  smp-polish + chat outbox), `voice.py` (every line the bot says), `text.py`, `reveals.py`, `rcon.py`, `names.py`.
+  smp-polish + chat outbox), `voice.py` (every line the bot says), `text.py`, `reveals.py`, `rcon.py`, `names.py`, `commands.py` (slash commands), `config.py`.
 - Dev: `cd bot && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest`.
 - Runs as uid 10001 like the gateway: it reads the gateway's WAL SQLite (needs the -shm file writable, opens read-only).
 - Never put a player name in a transmission post or status; only /api/state (public) as the reveal source.
@@ -110,34 +110,8 @@ ops.sh               backup / wipe / admin helpers
   session with the same name): Velocity's kick-existing-players is online-mode only.
 
 ## Client build
-- Source checkout: `~/webcraft-build` (pinned commit, outside this repo). Log: `~/webcraft-build/build.log`.
-- Game files come from **Prism Launcher** (owner's preference), not the official launcher:
-  `~/.local/share/PrismLauncher` has the same `libraries/` + `assets/` layout; client jar is
-  `libraries/com/mojang/minecraft/26.3/minecraft-26.3-client.jar` (sha1 matches webcraft's manifest).
-- Quirk: webcraft's manifest wants plain `org/lwjgl/lwjgl-freetype/3.4.3/lwjgl-freetype-3.4.3.jar`, but Mojang's
-  26.3 json ships `3.4.3-mojang-2.15.0`. fetch_libs.py adds the Maven Central 3.4.3 jar (sha1 d2b129…236).
-  (An earlier copy was also placed in Prism's libraries dir; harmless, no longer used.)
-- Deps installed: jdk17-openjdk, jdk25-openjdk, binaryen, python-pillow, python-brotli, nodejs, npm (TeaVM build needs npm).
-- Build: **`client/build.sh`** (wraps build.py with the Prism paths, applies `client/fix_teavm.py`,
-  republishes TeaVM when the fix is new, then `build.py all`). Log: `~/webcraft-build/build.log`.
-- TeaVM bug we hit: `Field index must be >= 0` in `ClassIntrinsic.generateGetDeclaredAnnotations` during
-  `:target_teavm_263:generateWasmGC`. Cause: the Class "annotations" struct field is only created when
-  `Class.getDeclaredAnnotations` is marked used, but the `getDeclaredAnnotationsImpl` intrinsic was reachable
-  anyway. `client/fix_teavm.py` (1) makes ClassMetadataRequirements honour the Impl too — NOT sufficient alone — and (2) makes the ClassIntrinsic return an empty Annotation[] when the field is absent.
-  Root cause (found after a 2nd crash in `WasmGCReflectionIntrinsics.initReflectionMethods`): TeaVM's
-  ClassMetadataRequirements keys flags off public methods (getDeclaredFields/Methods/Annotations), but
-  webcraft's patched TClass reaches the `*Impl` natives via other paths (e.g. getDeclaredConstructors →
-  getDeclaredMethodsImpl; the patch checks a nonexistent getDeclaredConstructorsImpl). Fix (3) derives the
-  flags from reachable `Class.*Impl` natives. Gson reflection at startup (DetectedVersion) triggers this. build.py never re-applies
-  patches to an already-built compiler (stamp `build/teavm/built.txt`), hence the separate republish.
-- `stage_site.py` needs the official version JSON beside the jar, which Prism lacks. build.sh creates
-  `~/webcraft-build/mc-official/` (versions/26.3/26.3.jar = hard link to Prism jar — NOT a symlink, stage_site resolves symlinks —, 26.3.json fetched from Mojang with sha1 check,
-  assets/ a real dir with indexes+objects symlinked to Prism — stage_site resolves assets/ and takes libraries/ from its parent) and builds from that. `libraries/` is a REAL dir filled by `client/fetch_libs.py`
-  from the official JSON (Linux rules, sha1-verified from libraries.minecraft.net) + Maven lwjgl-freetype 3.4.3,
-  because the shader bake loads every official library incl. natives and Prism swaps some (e.g. jtracy natives).
-- `wgsl-translator` (Rust, WebGPU *shader pack* translator) is skipped: needs `rustup target add wasm32-unknown-unknown`
-  and rustup isn't installed. Not needed unless we want shader packs.
-  Then `./ops.sh push-client <site> <user@homelab>`.
+- `client/build.sh` builds the pinned webcraft (our layer and TeaVM fixes: `client/UPSTREAM.md`, `client/fix_teavm.py`),
+  then `./ops.sh push-client <site> <user@homelab>`. Build-machine paths, quirks and logs: **CLAUDE.local.md** (gitignored).
 
 ## Skins & packs (client)
 - Skins: overlay SmpSkins/SmpSkinScreen (Options → Skins…, replaces "Online…" via OptionsScreen.webOnlineButtonOverride);
@@ -146,22 +120,13 @@ ops.sh               backup / wipe / admin helpers
 - Packs: client/packs.json pins Modrinth files (sha1); SmpPacks downloads from cdn.modrinth.com (the only external
   origin in the CSP). Don't self-host zips unless the licence allows redistribution.
 - port263 (Mojang) classes can't reference webcraft classes (compiled first) → use static hook fields set at boot.
-- Debugging the client in the owner's real setup: Playwright `launch_persistent_context` with `/usr/bin/chromium` on a
-  COPY of the needed profile files (Local State, Default/{Preferences,Cookies,Local Storage}, the play.smp IndexedDB)
-  in the scratchpad, against the live site; delete the copy afterwards. `ctx.add_init_script` can hook WebGL calls.
-  Test options presets need `version:5023` + `graphicsPreset:"custom"` + localStorage `minecraft_web:defaults=3`,
-  or the client re-applies its defaults. Probe globals (`__minecraftChurn` etc.) are stripped by the lockdown.
+- Debugging the client in a real browser: see CLAUDE.local.md.
 
 ## Homelab
-- Specifics (SSH alias `homelab`, LAN address, user, other services on the box) are in **gitignored `docs/HOMELAB.local.md`**:
-  this repo is public, so never write them into tracked files. Claude has no sudo except `nginx -t`, the reload and `sudo -n /usr/local/sbin/smp-nginx-sync`
-  (copies the repo's nginx/mc.conf + smp-csp.conf live, rolls back on a failed test); other root steps go into `deploy/homelab-root.sh`.
-- World + backups on the big SSD (`/mnt/smp.cuzzilla.fun/{data,backups}` via SMP_DATA_DIR/SMP_BACKUP_DIR); `/` is small.
-- Phase: `./ops.sh phase test` (creative testworld, live now) / `./ops.sh phase season` (survival `world`).
-- Domain: cuzzilla.fun zone on Cloudflare DNS, but the project only uses `smp.cuzzilla.fun` + `*.smp.cuzzilla.fun`. Apex `cuzzilla.fun`, `www` and `mc.` are the owner's EXISTING DDNS/other-server
-  records: never touch them. `smp.cuzzilla.fun` = teaser Worker now, friends' entry link at launch (replaces the planned
-  mc. redirect). Game: `play.smp.cuzzilla.fun:8443` (grey cloud).
-  Home IP: dynamic; the owner's own script on the homelab keeps the DNS record current (nothing to do here).
+- Specifics (SSH alias, addresses, disks, sudo rules, other services, DNS records that aren't ours) are in gitignored
+  **`docs/HOMELAB.local.md`** and **`CLAUDE.local.md`**: this repo is public, never write them into tracked files.
+- Phase: `./ops.sh phase test` (creative testworld) / `./ops.sh phase season` (survival `world`).
+- The project only uses `smp.cuzzilla.fun` + `*.smp.cuzzilla.fun`: never touch other cuzzilla.fun records.
 
 ## Conventions
 - Never commit secrets (`.env`, tokens, forwarding secret). Keep `.env.example` in sync.
