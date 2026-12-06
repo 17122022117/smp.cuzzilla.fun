@@ -317,3 +317,81 @@ def test_nginx_hardening():
         body = block.split("\n    }", 1)[0]
         if "Strict-Transport-Security" in body:
             assert "Referrer-Policy" in body, block.split("{", 1)[0]
+
+
+def _ops_env(tmp_path, docker_fail=""):
+    """_ops_scratch + a fake crontab (file-backed) and a docker that can fail for commands containing docker_fail."""
+    env = _ops_scratch(tmp_path)
+    b = tmp_path / "bin"
+    (b / "docker").write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\n'
+                              'case "$*" in *"$DOCKER_FAIL"*) [ -n "$DOCKER_FAIL" ] && exit 1;; esac\nexit 0\n')
+    (b / "crontab").write_text('#!/bin/sh\nf="$CRONTAB_FILE"\n'
+                               'if [ "$1" = "-l" ]; then [ -n "$CRONTAB_BROKEN" ] && { echo "crontab: cannot connect" >&2; exit 2; }\n'
+                               '  [ -f "$f" ] || { echo "no crontab for test" >&2; exit 1; }; cat "$f"; exit 0; fi\n'
+                               'if [ "$1" = "-" ]; then cat > "$f"; exit 0; fi\nexit 3\n')
+    (b / "crontab").chmod(0o755)
+    env.update(DOCKER_FAIL=docker_fail, CRONTAB_FILE=str(tmp_path / "crontab.txt"))
+    return env
+
+
+def test_ops_wipe_backs_up_first_honours_quoted_paths_and_matches_launch(tmp_path):
+    import subprocess
+    env = _ops_env(tmp_path)
+    data = tmp_path / "real data"
+    for d in ("world", "world_nether", "world_the_end", "dimensions", "plugins"):
+        (data / "smp" / d).mkdir(parents=True)
+    with open(tmp_path / ".env", "a") as f:
+        f.write(f'SMP_DATA_DIR="{data}"\n')                  # quoted, as compose allows
+    out = subprocess.run(["bash", "ops.sh", "wipe"], cwd=tmp_path, env=env, input="wipe\n", capture_output=True, text=True)
+    assert out.returncode == 0, out.stdout + out.stderr
+    left = sorted(p.name for p in (data / "smp").iterdir())
+    assert left == ["plugins"], left
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    assert calls.index("compose exec -T backup backup now") < calls.index("compose stop smp")
+    import re
+    ops_list = re.search(r'^WORLD_DIRS="([^"]+)"', (SMP / "ops.sh").read_text(), re.M).group(1).split()
+    launch = (SMP / "tools" / "launch.py").read_text()
+    assert ops_list == list(eval(re.search(r"^WORLD_DIRS = (\(.*\))", launch, re.M).group(1))), "wipe lists differ"
+
+
+def test_ops_wipe_deletes_nothing_when_the_backup_fails(tmp_path):
+    import subprocess
+    env = _ops_env(tmp_path, docker_fail="backup now")
+    (tmp_path / "data" / "smp" / "world").mkdir(parents=True)
+    out = subprocess.run(["bash", "ops.sh", "wipe"], cwd=tmp_path, env=env, input="wipe\n", capture_output=True, text=True)
+    assert out.returncode != 0 and (tmp_path / "data" / "smp" / "world").is_dir()
+
+
+def test_ops_setenv_is_atomic_and_refuses_newlines(tmp_path):
+    import subprocess
+    env = _ops_env(tmp_path)
+    before = (tmp_path / ".env").read_text()
+    out = subprocess.run(["bash", "ops.sh", "setenv", "GUILD_NAME", "a\nRCON_PASSWORD=x"], cwd=tmp_path, env=env,
+                         capture_output=True, text=True)
+    assert out.returncode != 0 and (tmp_path / ".env").read_text() == before, "a newline injected a key"
+    subprocess.run(["bash", "ops.sh", "setenv", "GUILD_NAME", "the boys"], cwd=tmp_path, env=env, check=True)
+    assert "GUILD_NAME=the boys\n" in (tmp_path / ".env").read_text()
+    assert oct((tmp_path / ".env").stat().st_mode & 0o777) == "0o600" and not (tmp_path / ".env.tmp").exists()
+
+
+def test_ops_crontab_edits_never_wipe_and_survive_being_the_only_line(tmp_path):
+    import subprocess
+    env = _ops_env(tmp_path)
+    cron = tmp_path / "crontab.txt"
+    cron.write_text("0 1 * * * echo mine\n*/5 * * * * cd x && ./ops.sh watchdog-cron # smp.cuzzilla.fun watchdog\n")
+    out = subprocess.run(["bash", "ops.sh", "watchdog-unschedule"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert out.returncode == 0 and "unscheduled" in out.stdout and cron.read_text().strip() == "0 1 * * * echo mine"
+    cron.write_text("*/5 * * * * x # smp.cuzzilla.fun watchdog\n")        # our line is the only one
+    out = subprocess.run(["bash", "ops.sh", "watchdog-unschedule"], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert out.returncode == 0 and "unscheduled" in out.stdout
+    cron.write_text("0 1 * * * echo mine\n")
+    out = subprocess.run(["bash", "ops.sh", "watchdog-unschedule"], cwd=tmp_path, env={**env, "CRONTAB_BROKEN": "1"},
+                         capture_output=True, text=True)
+    assert out.returncode != 0 and cron.read_text() == "0 1 * * * echo mine\n", "a failing crontab -l wiped the crontab"
+
+
+def test_ops_logs_defaults_to_the_core_services(tmp_path):
+    import subprocess
+    env = _ops_env(tmp_path)
+    subprocess.run(["bash", "ops.sh", "logs"], cwd=tmp_path, env=env, check=True, capture_output=True)
+    assert (tmp_path / "docker.log").read_text().splitlines()[-1] == "compose logs -f --tail=100 gateway velocity smp limbo"

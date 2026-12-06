@@ -319,7 +319,10 @@ def read_env() -> dict:
         for line in p.read_text().splitlines():
             m = re.match(r"^([A-Z0-9_]+)=(.*)$", line)
             if m:
-                env[m.group(1)] = m.group(2)
+                v = m.group(2)
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":    # KEY="x" is valid for compose: x
+                    v = v[1:-1]
+                env[m.group(1)] = v
     return env
 
 

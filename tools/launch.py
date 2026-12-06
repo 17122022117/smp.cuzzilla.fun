@@ -186,8 +186,11 @@ def step_wipe_test_data(c: Ctx, t0: float) -> None:
     c.say(f"test-phase data archived to {arch}")
 
 
+WORLD_DIRS = ("world", "world_nether", "world_the_end", "dimensions")   # same list as ops.sh WORLD_DIRS
+
+
 def step_wipe_world(c: Ctx, t0: float) -> None:
-    for name in ("world", "world_nether", "world_the_end"):
+    for name in WORLD_DIRS:
         p = c.data / "smp" / name
         if p.exists():
             shutil.rmtree(p)
@@ -335,7 +338,10 @@ def read_env(repo: Path) -> dict:
         for line in p.read_text().splitlines():
             m = re.match(r"^([A-Z0-9_]+)=(.*)$", line)
             if m:
-                env[m.group(1)] = m.group(2)
+                v = m.group(2)
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":    # KEY="x" is valid for compose: x
+                    v = v[1:-1]
+                env[m.group(1)] = v
     return env
 
 

@@ -7,7 +7,9 @@ die() { echo "error: $*" >&2; exit 1; }
 rcon() { local c; for c in "$@"; do docker compose exec -T smp rcon-cli "$c"; done; }  # one command per arg
 rand() { python3 -c 'import secrets;print(secrets.token_urlsafe(48))'; }
 # where the world + backups live (.env: SMP_DATA_DIR / SMP_BACKUP_DIR; default inside the repo)
-envval() { [[ -f .env ]] && sed -n "s/^$1=//p" .env | tail -1; return 0; }
+# values may be quoted in .env (compose accepts KEY="x"): the quotes are not part of the value
+envval() { [[ -f .env ]] || return 0; local v; v="$(sed -n "s/^$1=//p" .env | tail -1)"
+  if [[ "$v" =~ ^\"(.*)\"$ || "$v" =~ ^\'(.*)\'$ ]]; then v="${BASH_REMATCH[1]}"; fi; printf '%s\n' "$v"; }
 paths() { DATA="$(envval SMP_DATA_DIR)"; DATA="${DATA:-./data}"; BACKUPS="$(envval SMP_BACKUP_DIR)"; BACKUPS="${BACKUPS:-./backups}"; }
 paths
 
@@ -21,13 +23,18 @@ cmd_init() {
   chmod 644 secrets/forwarding.secret
   if [[ ! -f .env ]]; then
     cp .env.example .env
-    sed -i "s|^SESSION_SECRET=.*|SESSION_SECRET=$(rand)|; s|^RCON_PASSWORD=.*|RCON_PASSWORD=$(rand)|; s|^BOT_EVENT_SECRET=.*|BOT_EVENT_SECRET=$(rand)|; s|^MUSEUM_EVENT_SECRET=.*|MUSEUM_EVENT_SECRET=$(rand)|; s|^KITPVP_EVENT_SECRET=.*|KITPVP_EVENT_SECRET=$(rand)|" .env
     chmod 600 .env
+    local k
+    for k in SESSION_SECRET RCON_PASSWORD; do setenv "$k" "$(rand)"; done
+    cmd_secrets >/dev/null
     echo "created .env: fill in PUBLIC_URL and the DISCORD_* / GUILD_ID values"
   fi
   paths
   mkdir -p "$DATA/smp" "$DATA/velocity" "$BACKUPS"
 }
+
+# "Done (" in a service's recent log? (no `| grep -q`: under pipefail its early exit makes the pipeline fail)
+logs_have() { local out; out="$(docker compose logs --since "$2" "$1" 2>/dev/null || true)"; [[ "$out" == *"$3"* ]]; }
 
 # Hide non-vanilla commands from regular players (Paper sends only permitted commands to the client).
 cmd_perms() {
@@ -46,11 +53,19 @@ cmd_perms() {
 #   test:   flat creative world "testworld" (peaceful, no structures, no Nether, frozen day, no mobs, small border)
 #   season: survival world "world" (hard difficulty). Generate it fresh: ./ops.sh wipe first if one exists.
 setenv() { KEY="$1" VAL="$2" python3 - <<'PY'
-import os, re
+import os, re, sys
 key, val = os.environ["KEY"], os.environ["VAL"]
+if not re.fullmatch(r"[A-Z0-9_]+", key) or "\n" in val or "\r" in val:
+    sys.exit("setenv: bad key or a newline in the value")
 s = open(".env").read()
 s = re.sub(rf"(?m)^{key}=.*$", lambda m: f"{key}={val}", s) if re.search(rf"(?m)^{key}=", s) else s + f"{key}={val}\n"
-open(".env", "w").write(s)
+# atomic: a full disk or a kill mid-write must never leave a half .env (every secret lives there)
+fd = os.open(".env.tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    f.write(s)
+    f.flush()
+    os.fsync(f.fileno())
+os.replace(".env.tmp", ".env")
 PY
 }
 # Seed protection (DECISIONS: seed protection): a secret world seed + secret structure salts, private .env only.
@@ -134,7 +149,7 @@ cmd_phase() {
   docker compose up -d smp
   [[ -n "$(envval DISCORD_BRIDGE_CHANNEL_ID)" ]] && docker compose up -d bot  # status line follows the phase
   echo "waiting for the smp to start..."
-  for _ in $(seq 1 60); do docker compose logs --since 3m smp 2>/dev/null | grep -q "Done (" && break; sleep 5; done
+  for _ in $(seq 1 60); do logs_have smp 3m "Done (" && break; sleep 5; done
   if [[ "$phase" == test ]]; then
     # the test plot: daytime, no weather/mobs/fire spread/TNT, 512x512 border (cheap for the CPU and the disk).
     # 26.x gamerule names (snake_case; the old camelCase ones are gone).
@@ -285,7 +300,7 @@ cmd_owner() {
 # then stops and saves. Paper 26 has no --forceUpgrade: chunks convert when loaded (a forceload converts them for good).
 throwaway_paper() {
   local work="$1" level="$2" name="smp-upgrade-$2" jar c; shift 2
-  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1 || true)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | sort -V | tail -1 || true)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
   docker rm -f "$name" >/dev/null 2>&1 || true
   cp "$jar" "$work/paper.jar"
   for c in libraries cache versions; do [[ -d "$DATA/smp/$c" ]] && cp -a "$DATA/smp/$c" "$work/"; done
@@ -360,7 +375,7 @@ cmd_kitpvp_install() {
   fi
   docker compose up -d kitpvp
   local t=0
-  until docker compose logs --since 10m kitpvp 2>/dev/null | grep -q "Done ("; do (( t++ > 120 )) && die "kitpvp didn't start (./ops.sh logs kitpvp)"; sleep 5; done
+  until logs_have kitpvp 10m "Done ("; do (( t++ > 120 )) && die "kitpvp didn't start (./ops.sh logs kitpvp)"; sleep 5; done
   echo "kitpvp up. Velocity needs a restart once to learn the new server: docker compose up -d velocity"
 }
 
@@ -395,7 +410,7 @@ PY
   docker compose up -d museum
   echo "waiting for the museum server..."
   local t=0
-  until docker compose logs --since 10m museum 2>/dev/null | grep -q "Done ("; do (( t++ > 120 )) && die "museum didn't start (./ops.sh logs museum)"; sleep 5; done
+  until logs_have museum 10m "Done ("; do (( t++ > 120 )) && die "museum didn't start (./ops.sh logs museum)"; sleep 5; done
   docker compose exec -T museum rcon-cli "squaremap fullrender season0" "squaremap fullrender season0_nether" \
     "squaremap fullrender season0_the_end" || true
   echo "season0 museum up. Web map renders in the background (./ops.sh logs museum). Velocity needs a restart once to"
@@ -421,18 +436,20 @@ cmd_launch_tick() {
 cmd_launch_schedule() {
   mkdir -p "$DATA/launch"
   python3 tools/launch.py plan
-  local line="*/5 * * * * cd $(pwd) && ./ops.sh launch-tick >>$DATA/launch/cron.log 2>&1 $CRON_TAG"
-  { crontab -l 2>/dev/null | grep -vF "$CRON_TAG"; echo "$line"; } | crontab -
+  local here; here="$(pwd)"; [[ "$here$DATA" != *[%\']* ]] || die "a path has a % or ' in it: cron can't use it"
+  local line="*/5 * * * * cd '$here' && ./ops.sh launch-tick >>'$DATA/launch/cron.log' 2>&1 $CRON_TAG"
+  local cur; cur="$(cron_without "$CRON_TAG")" || exit 1; cron_set "$cur"$'\n'"$line"
   echo "scheduled: every 5 minutes (crontab -l to see it; ./ops.sh launch-unschedule to stop)"
 }
 cmd_launch_unschedule() {
-  { crontab -l 2>/dev/null | grep -vF "$CRON_TAG"; } | crontab -
+  local cur; cur="$(cron_without "$CRON_TAG")" || exit 1; cron_set "$cur"
   echo "launch schedule removed"
 }
 
 # Load test (client/test/loadtest.py): bot accounts count as members only inside a time window.
 cmd_loadtest_start() {
   local n="${1:?how many bots}" min="${2:?minutes}"
+  [[ "$n" =~ ^[0-9]+$ && "$min" =~ ^[0-9]+$ ]] || die "numbers only: loadtest-start <bots> <minutes>"
   setenv LOADTEST_UNTIL "$(( $(date +%s) + (min + 15) * 60 ))"      # + 15 min to join and wind down
   docker compose up -d gateway >/dev/null 2>&1
   sleep 4
@@ -443,6 +460,18 @@ cmd_loadtest_stop() {
   docker compose up -d gateway >/dev/null 2>&1
   sleep 4
   docker compose exec -T gateway python -m smpgate.cli loadtest-clean
+}
+
+# The crontab minus our lines tagged $1. Fails (instead of wiping the user's crontab) when crontab -l itself fails.
+# Always capture it first (cron_set): in `cron_without | crontab -` a failure would install an EMPTY crontab.
+cron_set() { local new; new="$1"; printf '%s\n' "$new" | sed '/^$/d' | crontab -; }
+cron_without() {
+  local cur
+  if ! cur="$(crontab -l 2>&1)"; then
+    [[ "$cur" == *"no crontab"* ]] || die "crontab -l failed, not touching it: $cur"
+    cur=""
+  fi
+  printf '%s\n' "$cur" | grep -vF "$1" || true
 }
 
 # Health watchdog (tools/watchdog.py): cron every 5 min, owner DM on breakage + recovery (Discord API directly).
@@ -461,13 +490,14 @@ cmd_watchdog_schedule() {
   local mnt; mnt="$(findmnt -T "$DATA" -no TARGET 2>/dev/null || true)"
   if [[ -n "$mnt" && "$mnt" != "/" ]]; then setenv SMP_DATA_MOUNT "$mnt"; echo "data disk: $mnt"; fi
   python3 tools/watchdog.py show
-  local line="*/5 * * * * cd $(pwd) && ./ops.sh watchdog-cron $WD_TAG"
-  local drill="30 4 * * 1 cd $(pwd) && ./ops.sh restore-drill-cron $WD_TAG (restore drill)"
+  local here; here="$(pwd)"; [[ "$here" != *[%\']* ]] || die "the repo path has a % or ' in it: cron can't use it"
+  local line="*/5 * * * * cd '$here' && ./ops.sh watchdog-cron $WD_TAG"
+  local drill="30 4 * * 1 cd '$here' && ./ops.sh restore-drill-cron $WD_TAG (restore drill)"
   mkdir -p "$DATA/watchdog"
-  { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; echo "$line"; echo "$drill"; } | crontab -
+  local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"$'\n'"$line"$'\n'"$drill"
   echo "watchdog scheduled (every 5 minutes; restore drill Mondays 04:30; ./ops.sh watchdog-unschedule to stop)"
 }
-cmd_watchdog_unschedule() { { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; } | crontab -; echo "watchdog unscheduled"; }
+cmd_watchdog_unschedule() { local cur; cur="$(cron_without "$WD_TAG")" || exit 1; cron_set "$cur"; echo "watchdog unscheduled"; }
 
 # Build the smp-polish plugin in a throwaway JDK container (no Java needed on the homelab) into smp/plugins/.
 cmd_build_polish() {
@@ -517,7 +547,7 @@ cmd_players() {
 cmd_restore_test() {
   local file="${1:-$(ls -t "$BACKUPS"/*.tar.gz 2>/dev/null | head -1)}" work="$DATA/restore-test" name=smp-restore-test jar
   [[ -f "$file" ]] || die "no backup found in $BACKUPS"
-  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1 || true)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | sort -V | tail -1 || true)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
   docker rm -f "$name" >/dev/null 2>&1 || true
   rm -rf "$work"; mkdir -p "$work"
   echo "restoring $(basename "$file") ($(du -h "$file" | cut -f1)) into $work"
@@ -638,7 +668,7 @@ cmd_restore_gateway() {
   echo "gateway restored from $(basename "$file") (the replaced DB is in the volume under before-restore-$stamp/)"
 }
 
-cmd_logs() { docker compose logs -f --tail=100 "${@:-gateway velocity smp limbo}"; }
+cmd_logs() { if (($#)); then docker compose logs -f --tail=100 "$@"; else docker compose logs -f --tail=100 gateway velocity smp limbo; fi; }
 
 cmd_console() { docker compose exec smp rcon-cli; }
 
@@ -661,12 +691,14 @@ cmd_archive() {
   echo "archive: $dest/$name ($(du -h "$dest/$name" | cut -f1)); link: https://play.smp.cuzzilla.fun:8443/download/$name"
 }
 
+WORLD_DIRS="world world_nether world_the_end dimensions"   # same list as tools/launch.py WORLD_DIRS (test_configs)
 cmd_wipe() {
-  read -rp "Delete the world and all player data (backups are kept)? Type 'wipe': " ok
+  read -rp "Delete the world and all player data (a backup is taken first)? Type 'wipe': " ok
   [[ "$ok" == "wipe" ]] || die "aborted"
+  docker compose exec -T backup backup now || die "the backup before the wipe failed: nothing deleted"
   docker compose stop smp
-  rm -rf "$DATA/smp/world" "$DATA/smp/world_nether" "$DATA/smp/world_the_end" "$DATA/smp/dimensions"
-  echo "world deleted; 'docker compose up -d' creates a fresh one"
+  local d; for d in $WORLD_DIRS; do rm -rf "${DATA:?}/smp/$d"; done
+  echo "world deleted (smp-polish's vaults/graves/warps are kept); 'docker compose up -d smp' creates a fresh one"
 }
 
 # On the BUILD PC: upload a staged webcraft site to the homelab web root.
