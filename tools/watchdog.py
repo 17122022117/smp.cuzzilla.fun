@@ -4,7 +4,9 @@ when something breaks and when it recovers. DMs go straight to Discord's API wit
 crashed bot container can still be reported.
 
 Checks: every compose service running; the site (login page, /season0/, /kitpvp/ and /map/ gated); the smp answering RCON;
-TLS certificate days left; newest world + gateway backups; free disk space (data disk and /); the data disk mounted
+TLS certificate days left; newest world backup fresh, passing `gzip -t` (once per file) and not much smaller than
+the one before; gateway backups; the weekly restore drill's result (ops.sh restore-drill-cron); `check` also keeps a
+weekly copy of a verified world backup in $SMP_BACKUP_DIR-weekly (the backup container prunes after 5 days); free disk space (data disk and /); the data disk mounted
 (SMP_DATA_MOUNT, set by watchdog-schedule) and the smp world's level.dat present. With the data dir gone, state lives in
 the repo (watchdog-state.local.json) so an unmounted disk is still reported.
 A check alerts after failing twice in a row (10 min; a planned restart stays quiet) or 3 times within the last hour
@@ -55,6 +57,7 @@ class Ctx:
     send: Callable[[str], bool] = None               # owner DM; True only when Discord accepted it
     sent: list = field(default_factory=list)
     restarts: dict = field(default_factory=dict)     # service -> RestartCount seen last run (updated by checks)
+    verified: dict = field(default_factory=dict)     # "name:size" -> True/False (gzip -t result, cached)
     is_mount: Callable[[str], bool] = os.path.ismount
 
 
@@ -106,14 +109,79 @@ def check_cert(c: Ctx, out: dict) -> None:
                        else "TLS certificate unreadable" if days is None else f"TLS certificate expires in {days:.0f} days")
 
 
+SETTLE = 600            # a world backup younger than this may still be being written
+
+
+def settled_world_backups(c: Ctx) -> list[Path]:
+    now = c.now()
+    return sorted((p for p in c.backups.glob("world-*.tar.gz") if now - p.stat().st_mtime >= SETTLE),
+                  key=lambda p: p.stat().st_mtime)
+
+
+def verify(c: Ctx, p: Path) -> bool:
+    key = f"{p.name}:{p.stat().st_size}"
+    if key not in c.verified:
+        rc, _ = c.run(["gzip", "-t", str(p)])
+        c.verified[key] = rc == 0
+    return c.verified[key]
+
+
 def check_backups(c: Ctx, out: dict) -> None:
     now = c.now()
-    for name, pattern, max_age in (("backup:world", "world-*.tar.gz", 7 * 3600),):
-        newest = max((p.stat().st_mtime for p in c.backups.glob(pattern)), default=0)
-        out[name] = None if now - newest <= max_age else f"newest world backup is {(now - newest) / 3600:.0f} h old"
+    world = settled_world_backups(c)
+    newest = world[-1].stat().st_mtime if world else 0
+    reason = None if now - newest <= 7 * 3600 + SETTLE else f"newest world backup is {(now - newest) / 3600:.0f} h old"
+    if reason is None and not verify(c, world[-1]):
+        reason = f"newest world backup {world[-1].name} is damaged (gzip -t failed)"
+    if reason is None and len(world) >= 2 and world[-1].stat().st_size < 0.5 * world[-2].stat().st_size:
+        reason = (f"newest world backup is much smaller than the one before "
+                  f"({world[-1].stat().st_size // 2**20} vs {world[-2].stat().st_size // 2**20} MB): world damaged?")
+    out["backup:world"] = reason
     gw = Path(str(c.backups).rstrip("/") + "-gateway")
     newest = max((p.stat().st_mtime for p in gw.glob("gateway-*.db")), default=0)
     out["backup:gateway"] = None if now - newest <= 7 * 3600 else f"newest gateway backup is {(now - newest) / 3600:.0f} h old"
+
+
+DRILL_MAX_AGE = 8 * 86400
+
+
+def check_drill(c: Ctx, out: dict) -> None:
+    p = c.data / "watchdog" / "restore-drill.json"
+    try:
+        r = json.loads(p.read_text())
+    except OSError:
+        out["backup:drill"] = "no restore drill result yet (ops.sh restore-drill-cron, Mondays)"
+        return
+    if not r.get("ok"):
+        out["backup:drill"] = "the restore drill failed: " + " | ".join(r.get("last", []))[:200]
+    elif c.now() - r.get("at", 0) > DRILL_MAX_AGE:
+        out["backup:drill"] = f"the last restore drill is {(c.now() - r['at']) / 86400:.0f} days old"
+    else:
+        out["backup:drill"] = None
+
+
+WEEKLY_KEEP = 8
+
+
+def keep_weekly(c: Ctx) -> str | None:
+    """Link (or copy) the newest verified world backup into <backups>-weekly once a week; keeps the newest 8."""
+    weekly = Path(str(c.backups).rstrip("/") + "-weekly")
+    have = sorted(weekly.glob("world-*.tar.gz"), key=lambda p: p.stat().st_mtime)
+    world = settled_world_backups(c)
+    if not world or (have and world[-1].stat().st_mtime - have[-1].stat().st_mtime < 7 * 86400):
+        return None
+    src = world[-1]
+    if not verify(c, src):
+        return None
+    weekly.mkdir(exist_ok=True)
+    dst = weekly / src.name
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+    for old in sorted(weekly.glob("world-*.tar.gz"), key=lambda p: p.stat().st_mtime)[:-WEEKLY_KEEP]:
+        old.unlink(missing_ok=True)
+    return dst.name
 
 
 def check_disk(c: Ctx, out: dict) -> None:
@@ -139,7 +207,7 @@ def check_mount(c: Ctx, out: dict) -> None:
                         else f"the smp world is missing ({c.data}/smp/{level}/level.dat)")
 
 
-CHECKS = [check_mount, check_services, check_site, check_rcon, check_cert, check_backups, check_disk]
+CHECKS = [check_mount, check_services, check_site, check_rcon, check_cert, check_backups, check_drill, check_disk]
 
 
 def checks(c: Ctx) -> dict[str, str | None]:
@@ -183,6 +251,7 @@ def step(c: Ctx) -> list[str]:
     marked as alerted/recovered, so the same messages go out on the next run."""
     st = load(c)
     c.restarts = dict(st.get("_restarts", {}))
+    c.verified = dict(st.get("_verified", {}))
     now = c.now()
     msgs, on_sent = [], []
     for name, reason in checks(c).items():
@@ -207,6 +276,12 @@ def step(c: Ctx) -> list[str]:
                 on_sent.append(lambda cur=cur: cur.update(alerted=now))
         st[name] = cur
     st["_restarts"] = c.restarts
+    try:
+        if (kept := keep_weekly(c)):
+            print("weekly world backup kept:", kept)
+    except Exception as e:  # noqa: BLE001 - never let the tier stop the alerts
+        print("watchdog: weekly copy failed:", e)
+    st["_verified"] = dict(list(c.verified.items())[-40:])
     if msgs and c.send("smp.cuzzilla.fun watchdog\n" + "\n".join("• " + m for m in msgs)):
         for f in on_sent:
             f()
@@ -303,6 +378,7 @@ def main(argv: list[str]) -> int:
     c = real_ctx()
     if cmd == "show":
         c.restarts = dict(load(c).get("_restarts", {}))
+        c.verified = dict(load(c).get("_verified", {}))
         for name, reason in checks(c).items():
             print(f"{'ok ' if reason is None else '!! '} {name}" + (f"  {reason}" if reason else ""))
         return 0

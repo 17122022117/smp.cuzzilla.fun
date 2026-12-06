@@ -1,5 +1,6 @@
 """Health watchdog (tools/watchdog.py): fake homelab, fake clock. Alerts only after two failed checks in a row, one
 "recovered" message, reminders every 6 h, no DM while everything's fine."""
+import json
 import os
 import sys
 from pathlib import Path
@@ -22,15 +23,22 @@ class Box:
         self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms = True, []
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
-        self.env, self.mounted = {}, True
+        self.env, self.mounted, self.bad_gzip, self.gzip_runs = {}, True, set(), 0
         (self.data / "smp" / "world").mkdir(parents=True)
         (self.data / "smp" / "world" / "level.dat").write_bytes(b"x")
         self.backup()
+        self.drill()
 
-    def backup(self):
-        for p in (self.backups / "world-1.tar.gz", Path(str(self.backups) + "-gateway") / "gateway-1.db"):
-            p.write_bytes(b"x")
-            os.utime(p, (self.clock, self.clock))
+    def backup(self, name="world-1.tar.gz", size=1000):
+        t = self.clock - 15 * 60                         # settled (the watchdog ignores copies < 10 min old)
+        for p in (self.backups / name, Path(str(self.backups) + "-gateway") / "gateway-1.db"):
+            p.write_bytes(b"x" * size)
+            os.utime(p, (t, t))
+
+    def drill(self, ok=True, age=0):
+        (self.data / "watchdog").mkdir(exist_ok=True)
+        (self.data / "watchdog" / "restore-drill.json").write_text(
+            json.dumps({"at": self.clock - age, "ok": ok, "last": ["restore drill: boots"] if ok else ["no Done after 10 min"]}))
 
     def ctx(self):
         def run(argv):
@@ -42,6 +50,9 @@ class Box:
                 return 0, "\n".join(f"{s} {self.restarts.get(s, 0)} {self.health.get(s, 'none')}" for s in watchdog.SERVICES)
             if argv[:3] == ["docker", "compose", "ps"]:
                 return 0, "\n".join(f"{s} {'exited' if s in self.down else 'running'}" for s in watchdog.SERVICES)
+            if argv[:2] == ["gzip", "-t"]:
+                self.gzip_runs += 1
+                return (1, "unexpected end of file") if Path(argv[2]).name in self.bad_gzip else (0, "")
             if argv[-1] == "list":
                 return (0, "There are 0 of a max of 20 players online:") if self.rcon_ok else (1, "refused")
             return 0, ""
@@ -53,6 +64,9 @@ class Box:
         if self.dm_ok:
             self.dms.append(text)
         return self.dm_ok
+
+    def load_reason(self, name):
+        return watchdog.load(self.ctx()).get(name, {}).get("reason")
 
     def tick(self, minutes=5):
         self.clock += minutes * 60
@@ -210,3 +224,47 @@ def test_with_the_data_dir_gone_state_goes_to_the_repo_and_nothing_is_created(bo
     assert any("the smp world is missing" in m for m in msgs), msgs
     assert not box.data.exists(), "the watchdog recreated the data dir (would write onto / when unmounted)"
     assert (repo / "watchdog-state.local.json").is_file()
+
+
+def test_damaged_world_backup_alerts_and_is_tested_only_once(box):
+    box.bad_gzip.add("world-1.tar.gz")
+    box.tick()
+    assert any("world-1.tar.gz is damaged" in m for m in box.tick())
+    box.bad_gzip.clear()
+    box.backup("world-2.tar.gz")
+    n = box.gzip_runs
+    box.tick(); box.tick(); box.tick()
+    assert box.gzip_runs == n + 1, "gzip -t must run once per new file, not every 5 minutes"
+
+
+def test_a_much_smaller_world_backup_alerts(box):
+    box.backup("world-1.tar.gz", size=10_000)
+    box.clock += 6 * HOUR
+    box.backup("world-2.tar.gz", size=3_000)
+    box.drill()
+    box.tick(0)
+    assert any("much smaller than the one before" in m for m in box.tick())
+
+
+def test_failed_or_stale_restore_drill_alerts(box):
+    box.drill(ok=False)
+    box.tick()
+    assert any("restore drill failed: no Done after 10 min" in m for m in box.tick())
+    box.drill(ok=True, age=9 * 86400)
+    box.tick(); box.tick()
+    assert box.load_reason("backup:drill") == "the last restore drill is 9 days old"
+
+
+def test_weekly_copy_survives_the_five_day_prune(box):
+    weekly = Path(str(box.backups) + "-weekly")
+    box.tick()
+    assert [p.name for p in weekly.glob("*.tar.gz")] == ["world-1.tar.gz"]
+    box.backup("world-2.tar.gz")
+    box.tick()
+    assert len(list(weekly.glob("*.tar.gz"))) == 1, "one copy a week, not one per backup"
+    (box.backups / "world-1.tar.gz").unlink()                 # pruned by the backup container
+    assert (weekly / "world-1.tar.gz").stat().st_size == 1000
+    box.clock += 8 * 86400
+    box.backup("world-3.tar.gz")
+    box.tick()
+    assert sorted(p.name for p in weekly.glob("*.tar.gz")) == ["world-1.tar.gz", "world-3.tar.gz"]

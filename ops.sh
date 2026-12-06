@@ -285,7 +285,7 @@ cmd_owner() {
 # then stops and saves. Paper 26 has no --forceUpgrade: chunks convert when loaded (a forceload converts them for good).
 throwaway_paper() {
   local work="$1" level="$2" name="smp-upgrade-$2" jar c; shift 2
-  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1 || true)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
   docker rm -f "$name" >/dev/null 2>&1 || true
   cp "$jar" "$work/paper.jar"
   for c in libraries cache versions; do [[ -d "$DATA/smp/$c" ]] && cp -a "$DATA/smp/$c" "$work/"; done
@@ -462,9 +462,10 @@ cmd_watchdog_schedule() {
   if [[ -n "$mnt" && "$mnt" != "/" ]]; then setenv SMP_DATA_MOUNT "$mnt"; echo "data disk: $mnt"; fi
   python3 tools/watchdog.py show
   local line="*/5 * * * * cd $(pwd) && ./ops.sh watchdog-cron $WD_TAG"
+  local drill="30 4 * * 1 cd $(pwd) && ./ops.sh restore-drill-cron $WD_TAG (restore drill)"
   mkdir -p "$DATA/watchdog"
-  { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; echo "$line"; } | crontab -
-  echo "watchdog scheduled (every 5 minutes; ./ops.sh watchdog-unschedule to stop)"
+  { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; echo "$line"; echo "$drill"; } | crontab -
+  echo "watchdog scheduled (every 5 minutes; restore drill Mondays 04:30; ./ops.sh watchdog-unschedule to stop)"
 }
 cmd_watchdog_unschedule() { { crontab -l 2>/dev/null | grep -vF "$WD_TAG"; } | crontab -; echo "watchdog unscheduled"; }
 
@@ -516,7 +517,7 @@ cmd_players() {
 cmd_restore_test() {
   local file="${1:-$(ls -t "$BACKUPS"/*.tar.gz 2>/dev/null | head -1)}" work="$DATA/restore-test" name=smp-restore-test jar
   [[ -f "$file" ]] || die "no backup found in $BACKUPS"
-  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
+  jar="$(ls "$DATA"/smp/paper-*.jar 2>/dev/null | tail -1 || true)"; [[ -n "$jar" ]] || die "no paper jar in $DATA/smp"
   docker rm -f "$name" >/dev/null 2>&1 || true
   rm -rf "$work"; mkdir -p "$work"
   echo "restoring $(basename "$file") ($(du -h "$file" | cut -f1)) into $work"
@@ -551,7 +552,7 @@ PY
   docker wait "$name" >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true
   local errors; errors="$(grep -ciE "\] ERROR|Exception" "$work/restore.log" || true)"
   grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image)" "$work/restore.log" | cut -c1-140 | head -6
-  local gw; gw="$(ls -t "${BACKUPS%/}-gateway"/gateway-*.db 2>/dev/null | head -1)"
+  local gw; gw="$(ls -t "${BACKUPS%/}-gateway"/gateway-*.db 2>/dev/null | head -1 || true)"
   if [[ -n "$gw" ]]; then
     python3 -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro&immutable=1', uri=True); print('  ok  gateway backup', sys.argv[1].rsplit('/',1)[1], c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from players').fetchone()[0], 'player(s)')" "$gw" \
       || die "gateway backup damaged: $gw"
@@ -560,6 +561,20 @@ PY
   fi
   echo "restore drill: $(basename "$file") boots ($lvl), plugin data intact, $errors error/exception line(s) in the log"
   echo "(scratch copy left in $work for a look; delete it when done)"
+}
+# weekly from cron (watchdog-schedule): the result lands in $DATA/watchdog/restore-drill.json, the watchdog alerts
+# when it failed or is over 8 days old. The scratch copy is removed afterwards.
+cmd_restore_drill_cron() {
+  mkdir -p "$DATA/watchdog"
+  local log="$DATA/watchdog/restore-drill.log" rc=0
+  ( cmd_restore_test ) > "$log" 2>&1 || rc=$?
+  rm -rf "$DATA/restore-test"
+  RC="$rc" LOG="$log" OUT="$DATA/watchdog/restore-drill.json" python3 - <<'PY'
+import json, os, time
+lines = [l for l in open(os.environ["LOG"], errors="replace").read().splitlines() if l.strip()]
+json.dump({"at": time.time(), "ok": os.environ["RC"] == "0", "last": (lines[-2:] or ["(no output)"])},
+          open(os.environ["OUT"], "w"))
+PY
 }
 
 # The gateway backs itself up (smpgate/backup.py) into $SMP_BACKUP_DIR-gateway, as its container user (uid 10001).
@@ -654,6 +669,7 @@ case "${1:-}" in
   launch-plan) shift; cmd_launch_plan ;;
   watchdog) shift; cmd_watchdog ;;
   watchdog-cron) shift; cmd_watchdog_cron ;;
+  restore-drill-cron) shift; cmd_restore_drill_cron ;;
   watchdog-show) shift; cmd_watchdog_show ;;
   watchdog-schedule) shift; cmd_watchdog_schedule ;;
   watchdog-unschedule) shift; cmd_watchdog_unschedule ;;

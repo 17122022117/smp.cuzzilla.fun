@@ -84,7 +84,8 @@ load test, health watchdog, security pass, stats page, Discord slash commands. D
   alerts after 2 failed checks in a row or 3 within an hour (container self-restarts and "unhealthy" count), one
   "recovered" after 2 good checks, reminders every 6 h, failed DMs retried, a crashing check reported; data disk
   mounted (SMP_DATA_MOUNT, recorded by watchdog-schedule) + world level.dat present; cron runs `ops.sh watchdog-cron`,
-  which logs/keeps state in the repo when the data dir is gone. Tests 15.
+  which logs/keeps state in the repo when the data dir is gone; world backups gzip-tested once each + size-drop alert,
+  weekly copies (backups-weekly, 8 kept), weekly restore drill from cron with its result checked. Tests 19.
 - External heartbeat (`heartbeat/`, separate Cloudflare Worker, cron every 5 min, no routes): probes
   play.smp:8443/healthz from outside (3 tries over ~3 min) and DMs the owner when unreachable, every 6 h while down,
   once on recovery; its last tagged DM is its only state. Deploy from the desktop: `heartbeat/deploy.sh`. Tests 5.
