@@ -44,9 +44,9 @@ def make_all_afk(qol):
 
 
 def wake(p):
-    """A real input that doesn't move anything: toggle sneak."""
-    p.sneak(True)
-    p.sneak(False)
+    """A real input that doesn't move anything: switch hotbar slots (sneaking no longer counts: a macro can do it)."""
+    p.key("3")
+    p.key("1")
 
 
 def papi_afk(qol, name):
@@ -65,7 +65,7 @@ def test_idle_players_become_afk_and_the_tab_list_shows_it(qol, three):
     wait_afk(qol, {"smptester": False, "smpalt": True, "smpthird": True})
 
 
-@pytest.mark.parametrize("how", ["look", "chat", "hotbar", "sneak", "inventory"])
+@pytest.mark.parametrize("how", ["look", "chat", "hotbar", "inventory"])
 def test_each_real_input_clears_afk(qol, three, how):
     p = three[1]
     make_all_afk(qol)
@@ -78,14 +78,23 @@ def test_each_real_input_clears_afk(qol, three, how):
     elif how == "hotbar":
         p.key("3")
         p.key("1")
-    elif how == "sneak":
-        wake(p)
     elif how == "inventory":
         p.key("e")
         p.click(p.player_inv_slot_xy(20))
         p.click(p.player_inv_slot_xy(20))
         p.close_screen()
     wait_afk(qol, {"smpalt": False, "smpthird": True})
+
+
+def test_sneaking_alone_is_not_input(qol, three):
+    """Audit DUPE-13: a sneak (or autoclick) macro used to count as awake and raise the sleepers needed."""
+    p = three[1]
+    make_all_afk(qol)
+    for _ in range(3):
+        p.sneak(True)
+        p.sneak(False)
+    time.sleep(2)
+    assert "zzz" in papi_afk(qol, "smpalt"), "sneaking woke an AFK player"
 
 
 def test_being_pushed_is_not_input(qol, three):

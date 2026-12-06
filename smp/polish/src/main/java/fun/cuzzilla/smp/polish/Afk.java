@@ -85,18 +85,15 @@ final class Afk implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> input(p)); // chat is async; tracker state is touched on main
     }
 
+    // Not input (audit DUPE-13): right-click/swing/sneak, the things an autoclicker or a sneak macro does while AFK
+    // (a fish farm or twerk macro used to count as awake and raise the number of sleepers needed).
     @EventHandler(priority = EventPriority.MONITOR) void onCommand(PlayerCommandPreprocessEvent e) { input(e.getPlayer()); }
-    @EventHandler(priority = EventPriority.MONITOR) void onInteract(PlayerInteractEvent e) {
-        if (e.getAction() != org.bukkit.event.block.Action.PHYSICAL) input(e.getPlayer()); // stepping on plates isn't input
-    }
     @EventHandler(priority = EventPriority.MONITOR) void onClick(InventoryClickEvent e) {
         if (e.getWhoClicked() instanceof Player p) input(p);
     }
     @EventHandler(priority = EventPriority.MONITOR) void onBreak(BlockBreakEvent e) { input(e.getPlayer()); }
     @EventHandler(priority = EventPriority.MONITOR) void onPlace(BlockPlaceEvent e) { input(e.getPlayer()); }
-    @EventHandler(priority = EventPriority.MONITOR) void onSneak(PlayerToggleSneakEvent e) { input(e.getPlayer()); }
     @EventHandler(priority = EventPriority.MONITOR) void onHotbar(PlayerItemHeldEvent e) { input(e.getPlayer()); }
-    @EventHandler(priority = EventPriority.MONITOR) void onSwing(PlayerArmSwingEvent e) { input(e.getPlayer()); }
     @EventHandler(priority = EventPriority.MONITOR) void onJoin(PlayerJoinEvent e) { input(e.getPlayer()); }
 
     @EventHandler void onQuit(PlayerQuitEvent e) {
