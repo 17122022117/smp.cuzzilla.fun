@@ -93,7 +93,8 @@ def test_go_landmarks_labels_and_the_nether(museum, visitor):
 
 def test_smp_commands_are_gone_here(museum, visitor):
     tree = set(museum.test("tree", NAME)["commands"])
-    assert "go" in tree
+    vanilla = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
+    assert tree == vanilla | {"go"}, sorted(tree ^ (vanilla | {"go"}))   # no about/version/plugins/namespaced
     assert not tree & {"flair", "stats", "warp", "vault", "trade", "image"}, tree & {"flair", "stats", "warp", "vault", "trade", "image"}
     mark = museum.mark
     chat(visitor, "/vault")

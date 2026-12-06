@@ -1,0 +1,3 @@
+# Bukkit help: no plugin help topics on this side server (players see vanilla only; see CLAUDE.md hard constraints).
+ignore-plugins:
+  - All

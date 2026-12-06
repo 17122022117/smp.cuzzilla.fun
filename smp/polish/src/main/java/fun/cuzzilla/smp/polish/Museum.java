@@ -226,7 +226,7 @@ final class Museum implements Listener {
     void onCommand(PlayerCommandPreprocessEvent e) {
         Player p = e.getPlayer();
         if (!here(p.getWorld()) || exempt(p)) return;
-        String cmd = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
+        String cmd = fun.cuzzilla.smp.polish.core.CommandNames.base(e.getMessage());  // "/smppolish:vault" too
         if (BLOCKED_COMMANDS.contains(cmd)) {
             e.setCancelled(true);
             plugin.messenger().send(p, "museum-closed", Messenger.Channel.CHAT);

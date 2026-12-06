@@ -791,17 +791,19 @@ final class KitPvp implements Listener {
     // ------------------------------------------------------------------ commands
     /** The SMP's player commands mean nothing here: only /kit, /spawn (and vanilla chat commands) are left. */
     private static final Set<String> SMP_ONLY = Set.of("flair", "stats", "warp", "vault", "trade", "image", "go");
+    /** All a player sees here besides vanilla's chat commands. */
+    private static final Set<String> OWN_COMMANDS = Set.of("kit", "spawn");
 
     @EventHandler(priority = EventPriority.HIGHEST)
     void onCommandTree(PlayerCommandSendEvent e) {
         if (active() && !e.getPlayer().hasPermission("smppolish.admin"))
-            e.getCommands().removeIf(c -> SMP_ONLY.contains(c.toLowerCase(Locale.ROOT)));
+            e.getCommands().removeIf(c -> !fun.cuzzilla.smp.polish.core.CommandNames.sideServerShows(c, OWN_COMMANDS));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onCommand(PlayerCommandPreprocessEvent e) {
         if (!active() || e.getPlayer().hasPermission("smppolish.admin")) return;
-        String cmd = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
+        String cmd = fun.cuzzilla.smp.polish.core.CommandNames.base(e.getMessage());  // "/smppolish:vault" too
         if (SMP_ONLY.contains(cmd)) {
             e.setCancelled(true);
             plugin.messenger().send(e.getPlayer(), "kitpvp-not-here", Messenger.Channel.CHAT);

@@ -357,13 +357,14 @@ final class Season0 implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     void onCommandTree(PlayerCommandSendEvent e) {
-        if (active() && !exempt(e.getPlayer())) e.getCommands().removeIf(c -> SMP_ONLY.contains(c.toLowerCase(Locale.ROOT)));
+        if (active() && !exempt(e.getPlayer()))
+            e.getCommands().removeIf(c -> !fun.cuzzilla.smp.polish.core.CommandNames.sideServerShows(c, java.util.Set.of("go")));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onCommand(PlayerCommandPreprocessEvent e) {
         if (!active() || exempt(e.getPlayer())) return;
-        String cmd = e.getMessage().substring(1).split(" ", 2)[0].toLowerCase(Locale.ROOT);
+        String cmd = fun.cuzzilla.smp.polish.core.CommandNames.base(e.getMessage());  // "/smppolish:vault" too
         if (SMP_ONLY.contains(cmd)) {
             e.setCancelled(true);
             plugin.messenger().send(e.getPlayer(), "season0-not-here", Messenger.Channel.CHAT);

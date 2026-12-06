@@ -237,6 +237,12 @@ def test_smp_commands_are_gone_and_spawn_resets_the_kit(arena, fighters):
     since = arena.mark
     d.chat("/warp")
     assert any(m["key"] == "kitpvp-not-here" for m in arena.logs("SMPMSG", since))
+    since = arena.mark
+    d.chat("/smppolish:warp")                       # the namespaced form is blocked too
+    assert any(m["key"] == "kitpvp-not-here" for m in arena.logs("SMPMSG", since))
+    tree = set(arena.test("tree", RIVAL)["commands"])
+    vanilla = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
+    assert tree == vanilla | {"kit", "spawn"}, sorted(tree ^ (vanilla | {"kit", "spawn"}))
     assert me(arena, RIVAL)["kit"] == "archer"
     put(arena, RIVAL, outside(arena))
     d.chat("/spawn")
