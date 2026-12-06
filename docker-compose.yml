@@ -187,6 +187,7 @@ services:
       ONLINE_MODE: "FALSE"
       MOTD: "smp.cuzzilla.fun season 0"
       LEVEL: season0
+      ENFORCE_SECURE_PROFILE: "FALSE"
       MODE: spectator
       FORCE_GAMEMODE: "true"
       DIFFICULTY: peaceful
@@ -238,6 +239,7 @@ services:
       ONLINE_MODE: "FALSE"
       MOTD: "smp.cuzzilla.fun kitpvp"
       LEVEL: kitpvp
+      ENFORCE_SECURE_PROFILE: "FALSE"
       MODE: adventure
       FORCE_GAMEMODE: "true"
       DIFFICULTY: normal

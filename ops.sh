@@ -356,7 +356,9 @@ cmd_kitpvp_install() {
   fi
   local lvl; lvl="$(find "$imp" -maxdepth 3 -name level.dat -printf '%h\n' 2>/dev/null | head -1)"
   [[ -n "$lvl" ]] || die "no world in $imp: ./ops.sh kitpvp-install <map.zip>"
-  if [[ -f "$dst/kitpvp/level.dat" && " $* " != *" --force "* ]]; then
+  # installed = our marker (or the arena box file from before markers), not just any generated "kitpvp" world
+  if [[ -f "$dst/kitpvp/level.dat" && ( -f "$dst/kitpvp/.smp-arena" || -f "$dst/plugins/SmpPolish/kitpvp-arena.txt" ) \
+        && " $* " != *" --force "* ]]; then
     echo "arena installed ($dst/kitpvp), kept (--force replaces it)"
   else
     box="${KITPVP_BOX:-$(python3 -I tools/kitpvp_box.py "$imp")}" || die "no arena box (set KITPVP_BOX=\"x1 z1 x2 z2\")"
@@ -371,6 +373,7 @@ cmd_kitpvp_install() {
     mkdir -p "$dst"; rm -rf "$dst/kitpvp"; cp -a "$work/kitpvp" "$dst/kitpvp"
     find "$dst/kitpvp" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
     mkdir -p "$dst/plugins/SmpPolish"; echo "$box" > "$dst/plugins/SmpPolish/kitpvp-arena.txt"   # the plugin's go-ahead
+    touch "$dst/kitpvp/.smp-arena"
     echo "arena installed: $(du -sh "$dst/kitpvp" | cut -f1)"
   fi
   docker compose up -d kitpvp
@@ -385,13 +388,16 @@ cmd_season0_install() {
   local prep="$DATA/season0-upgrade/season0" meta="$DATA/season0-import/meta" dst="$DATA/museum"
   [[ -f "$prep/level.dat" ]] || die "run ./ops.sh season0-upgrade first"
   mkdir -p "$dst"
-  if [[ -d "$dst/season0" && "${1:-}" != --force ]]; then
+  # installed = our marker (or this install's plugin data from before markers): a plain `up -d` generates an ordinary
+  # "season0" world that must NOT count as installed
+  if [[ ( -f "$dst/season0/.smp-season0" || -d "$dst/plugins/SmpPolish/season0" ) && -d "$dst/season0" && "${1:-}" != --force ]]; then
     echo "world copy exists ($dst/season0), kept (--force replaces it)"
   else
     docker compose stop museum >/dev/null 2>&1 || true
     rm -rf "$dst/season0"; cp -a "$prep" "$dst/season0"
     find "$dst/season0" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
     python3 tools/season0_void.py "$dst/season0" >/dev/null
+    touch "$dst/season0/.smp-season0"
     echo "world copied: $(du -sh "$dst/season0" | cut -f1)"
   fi
   local m="$dst/plugins/SmpPolish/season0"; mkdir -p "$m"

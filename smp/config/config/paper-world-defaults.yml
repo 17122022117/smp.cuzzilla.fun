@@ -8,9 +8,9 @@ anticheat:
     update-radius: 2
     lava-obscures: false
     use-permission: false
+    # no `air` here: it makes chunks heavier to send and draw (browser clients on weak PCs)
     hidden-blocks:
       # overworld
-      - air
       - copper_ore
       - deepslate_copper_ore
       - raw_copper_block
@@ -64,7 +64,6 @@ chunks:
     arrow: 64
     experience_orb: 64
     snowball: 16
-    ender_pearl: 16
     fireball: 16
     small_fireball: 16
 environment:

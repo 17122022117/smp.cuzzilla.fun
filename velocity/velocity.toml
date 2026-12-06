@@ -3,7 +3,7 @@ config-version = "2.7"
 
 # Only reachable on the docker network; the gateway is the only client.
 bind = "0.0.0.0:25565"
-motd = "<green>SMP"
+motd = "<green>smp.cuzzilla.fun"
 show-max-players = 20
 
 # Identity is enforced by the Discord gateway (it rewrites the login name), not by Mojang.

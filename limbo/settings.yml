@@ -6,8 +6,8 @@ bind:
 maxPlayers: -1
 
 ping:
-  description: "<gray>SMP is restarting"
-  version: "SMP"
+  description: "<gray>smp.cuzzilla.fun is restarting"
+  version: "smp.cuzzilla.fun"
   protocol: -1
 
 dimension: THE_END
@@ -18,7 +18,7 @@ playerList:
 
 headerAndFooter:
   enable: true
-  header: "<white>SMP"
+  header: "<white>smp.cuzzilla.fun"
   footer: "<gray>Waiting room"
 
 gameMode: 3
@@ -26,15 +26,15 @@ secureProfile: false
 
 brandName:
   enable: true
-  content: "SMP limbo"
+  content: "smp.cuzzilla.fun waiting room"
 
 joinMessage:
   enable: true
-  text: "<yellow>The SMP is restarting. <white>Refresh the page in a minute to rejoin."
+  text: "<yellow>smp.cuzzilla.fun is restarting. <white>You'll be sent back by yourself."
 
 bossBar:
   enable: true
-  text: "<yellow>SMP restarting — refresh the page in a minute"
+  text: "<yellow>restarting · you'll be sent back by yourself"
   health: 1.0
   color: YELLOW
   division: SOLID
@@ -46,7 +46,7 @@ actionBar:
 title:
   enable: true
   title: "<yellow><b>Hang tight"
-  subtitle: "<white>SMP is restarting, refresh in a minute"
+  subtitle: "<white>back by yourself in a moment"
   fadeIn: 10
   stay: 200
   fadeOut: 10
