@@ -3,6 +3,7 @@ package fun.cuzzilla.smp.ret;
 import com.google.inject.Inject;
 import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.PostLoginEvent;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
 import com.velocitypowered.api.event.player.KickedFromServerEvent;
@@ -88,6 +89,14 @@ public final class SmpReturn {
      * session is disconnected first (with a line saying where the new tab went) and the login waits until Velocity
      * has let go of the name. Names are locked to one Discord account by the gateway, so same name = same person.
      */
+    private final java.util.Map<String, Long> joinedAt = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Subscribe
+    public void onPostLogin(PostLoginEvent e) {
+        joinedAt.put(e.getPlayer().getUsername().toLowerCase(java.util.Locale.ROOT), System.currentTimeMillis());
+        if (joinedAt.size() > 1000) joinedAt.values().removeIf(t -> System.currentTimeMillis() - t > 60_000);
+    }
+
     @Subscribe
     public EventTask onPreLogin(PreLoginEvent e) {
         String name = e.getUsername();
@@ -101,6 +110,32 @@ public final class SmpReturn {
         }
         String to = ReturnState.destination(
                 e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost);
+        if (ReturnState.tooSoon(joinedAt.get(name.toLowerCase(java.util.Locale.ROOT)), System.currentTimeMillis())) {
+            e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(
+                    "▚ already joining in another tab: close one, or wait a few seconds", TEXT)));
+            log.info("smp-return: {} joined seconds ago, newer tab refused", name);
+            return null;
+        }
+        // a side server that's down: refuse the new tab and keep the current session (it used to drop you from the smp)
+        String side = ReturnState.serverFor(to);
+        if (side != null) {
+            var target = proxy.getServer(side);
+            boolean up = false;
+            if (target.isPresent()) {
+                try {
+                    target.get().ping().get(2, TimeUnit.SECONDS);
+                    up = true;
+                } catch (Exception ignored) {
+                    // down or too slow: same thing for this purpose
+                }
+            }
+            if (!up) {
+                e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(
+                        "▚ " + to + " isn't up right now: try again in a minute (your other tab stays connected)", TEXT)));
+                log.info("smp-return: {} -> {} refused, it's down (old session kept)", name, to);
+                return null;
+            }
+        }
         boolean fromSmp = old.get().getCurrentServer().map(s -> s.getServerInfo().getName().equals(smpName)).orElse(false);
         String[] lines = ReturnState.replacedLines(to, fromSmp);
         old.get().disconnect(Component.text("▚ ", GLOW).append(Component.text(lines[0], TEXT))

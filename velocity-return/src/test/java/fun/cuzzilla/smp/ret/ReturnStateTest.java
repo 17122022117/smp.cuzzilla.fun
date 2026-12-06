@@ -80,4 +80,14 @@ class ReturnStateTest {
         assertFalse(ReturnState.keepsLimboRedirect("multiplayer.disconnect.banned.reason"));
         assertFalse(ReturnState.keepsLimboRedirect("griefing, bye"));
     }
+
+    @org.junit.jupiter.api.Test
+    void aFreshSessionIsNotReplacedAndSideServersMapToTheirNames() {
+        org.junit.jupiter.api.Assertions.assertTrue(ReturnState.tooSoon(1000L, 1000L + 9_999));
+        org.junit.jupiter.api.Assertions.assertFalse(ReturnState.tooSoon(1000L, 1000L + 10_000));
+        org.junit.jupiter.api.Assertions.assertFalse(ReturnState.tooSoon(null, 5));
+        org.junit.jupiter.api.Assertions.assertEquals("museum", ReturnState.serverFor("season 0"));
+        org.junit.jupiter.api.Assertions.assertEquals("kitpvp", ReturnState.serverFor("kitpvp"));
+        org.junit.jupiter.api.Assertions.assertNull(ReturnState.serverFor(null));
+    }
 }

@@ -37,6 +37,20 @@ final class ReturnState {
     }
 
     /** Where a handshake host leads: "season 0" (/connect/season0), "kitpvp" (/connect/kitpvp), or null (the smp). */
+    /** A session younger than this isn't replaced by a newer tab (two loading tabs used to kick each other in turn). */
+    static final long REPLACE_COOLDOWN_MS = 10_000;
+
+    static boolean tooSoon(Long joinedAt, long now) {
+        return joinedAt != null && now - joinedAt < REPLACE_COOLDOWN_MS;
+    }
+
+    /** The Velocity server name behind a destination label (null = the smp). */
+    static String serverFor(String destination) {
+        if ("season 0".equals(destination)) return "museum";
+        if ("kitpvp".equals(destination)) return "kitpvp";
+        return null;
+    }
+
     static String destination(String host, String museumHost, String kitpvpHost) {
         if (isHost(host, museumHost)) return "season 0";
         if (isHost(host, kitpvpHost)) return "kitpvp";
