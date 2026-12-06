@@ -1,6 +1,21 @@
 # Status
 
 ## NEXT SESSION: start here
+**Session 10 (2026-12-06): hardening pass continued (owner-approved plan, local file), all LIVE unless noted.**
+Names: Discord names that only match after trimming symbols get a suffix. Watchdog: hourly window, container health
+and self-restarts, mount/world checks, start-up grace, retries undelivered DMs; outside heartbeat Worker (`heartbeat/`).
+Backups: gateway copies kept daily for 14 days and never rotated out by restarts or a big player drop; world backups
+gzip-tested once, weekly copies, weekly restore drill from cron, `./ops.sh restore` / `restore-gateway`. Voice: one
+outbox per listener. Pins: every image/build/plugin/Python dep pinned to what runs (`tools/versions.py` shows newer
+ones); per-server internal secrets. Gateway: login hardening (single-use state, rate limit, `__Host-` cookies, POST
+logout, `players logout`), skins re-encoded, bridge caps + login deadline, `/connect-status`, membership cache survives
+restarts, browser check on the login page. nginx: unknown hosts refused, Season 0 map protected. Bot: RCON never
+resends, loops survive errors. Ops scripts: atomic .env, safe crontab edits, wipe backs up first. Teaser: no media
+existence oracle, Range/206, HSTS, page fixes (no spoilers, tap-to-play, finale link). Server config: lighter anti-xray,
+branding. Docs: machine specifics moved to gitignored CLAUDE.local.md, `tools/test-all.sh`, CI (GitHub Actions).
+**In progress:** smp-polish (data-file safety LIVE; combat tag + warp warm-up + End lock + trade fix written, e2e
+running), client rebuild (background pack downloads, voice limiter/lifecycle, refusal reasons) not built yet.
+
 **Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
 login framing in the gateway + smp-return newest-tab guard; Paper servers fill `${CFG_*}` only in configs synced from
 /config (never in place over /data); warp labels refuse `$ { }`; structure salts rotated (`./ops.sh seeds --rotate`).
