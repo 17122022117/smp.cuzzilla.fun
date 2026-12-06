@@ -61,7 +61,7 @@ load test, health watchdog, security pass, stats page, Discord slash commands. D
 **Live features**
 - Login: Discord OAuth + server membership → forced MC name; branded login/error pages; client lockdown, curated packs, skins.
 - Server polish (smp-polish): `[SMP] ✦flair✦ name » msg` + hover card, /flair, /stats, milestones, season firsts,
-  21:00 daily title, `DAY n / 30` (30-day season since S5; start + length in the private file). Silent before the season start.
+  21:00 daily title, `DAY n / <length>` (start + length in the private file). Silent before the season start.
 - Test plot lockdown (TestGuard, testworld only): no mobs, banned lag items, per-chunk entity caps, creative items
   sanitised, redstone throttle; `smp/config/testworld/paper-world.yml`. DECISIONS.md § Pre-season test phase.
 - Discord bot (`bot/`): online + teasing status, cryptic transmission posts (no names) in #general, #general ⇄ game chat
@@ -261,7 +261,7 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
 2. `/mspt` via `./ops.sh console` with a few players on (N5105 is weak; lower view/simulation distance if needed).
    Command audit done (S5): non-op tree = vanilla + /flair /stats; /lp, /help plugin list, /server, /velocity were leaking
    and are fixed (hide-commands, smp/config/help.yml, smp-return denies velocity.command.*).
-3. Confirm the first live transmission post (next reveal ~2026-12-06 21:00 +04): `./ops.sh logs bot`.
+3. Confirm the first live transmission post: `./ops.sh logs bot`.
 4. ~2 months out, season: `./ops.sh wipe` (old `world`), optional SMP_SEED, `./ops.sh phase season`, `./ops.sh map-render` after pregen, decide on test-phase
    flairs, `./ops.sh pregen 5000` days before launch. Remove the teaser's SIGNAL TEST panel; launch switch: the Worker
    becomes the entry page → play.smp.cuzzilla.fun:8443. Season start is set in the private polish file.
@@ -274,14 +274,14 @@ check), update this list, commit, push, deploy (restarts: exact allowed forms; n
 - Restarting `smp` kicks everyone for ~30 s; restarting `velocity` kicks everyone. Check `rcon-cli list` first.
 - The homelab's `/` has ~8 GB free (Docker images). Claude has no sudo there except `nginx -t` / reload.
 - Never write the homelab's LAN address/user/other services, player data, the season date, the Discord server's name or
-  the bridge channel ID into tracked files (public repo). Run `cd teaser && npm test` (repo-wide leak scan) before pushing.
+  the bridge channel ID into tracked files (public repo). Run `cd teaser && npm test` (leak scan of the current tree) before pushing.
 Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
 Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login.
 
 **Session log (short)**
 - S1-2 (2026-12-02/03): plan, gateway, stack, client build + lockdown, teaser live, public repo.
 - S3 (2026-12-03): branding, smp-polish, homelab deploy, test phase.
-- S5 (2026-12-04): season length 30 days (private file); command audit + fixes (/lp, /help, Velocity /server).
+- S5 (2026-12-04): season length set (private file); command audit + fixes (/lp, /help, Velocity /server).
 - S4 (2026-12-04): Discord creds fixed (`./ops.sh discord`), first real login; fixes: /var/www/mc/game perms, Paper
   configs nested too deep (COPY_CONFIG_DEST=/data). Then TestGuard, Discord bot, flair in the bridge, smp-return.
 
@@ -381,8 +381,8 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [x] docker-compose: SMP_VERSION variable, smp/plugins/ mount, persistent ./data/smp documented; MOTD smp.cuzzilla.fun
 - [x] Public GitHub repo https://github.com/17122022117/smp.cuzzilla.fun (history rewritten to noreply, teaser README, topics)
 - [x] Teaser Worker (teaser/): API + gated media + Doomsday-style page; 9/9 leak tests (`cd teaser && npm test`);
-      visually checked desktop + phone (gate, sequence, act, hub, archive, egg, NOT-return card, overlay); OG image
-      Schedule FROZEN in teaser/private/schedule.json (owner reveal 2026-12-03 15:00 +04, 17 random reveals 21:00 +04, Dec 6 → Feb 5)
+      visually checked desktop + phone; OG image
+      Schedule FROZEN in teaser/private/ (schedule.json; dates in timeline.json)
 - [x] **LIVE on https://smp.cuzzilla.fun** (2026-12-03). Verified live: only the owner reveal in /api/state, 27/27 media gated
       correctly, random /m/ guesses 404, CSP on. Redeploy: `cd teaser && npm run deploy` (wrangler logged in on this PC).
 - [x] Renamed everything to smp.cuzzilla.fun (site, OG image, README, docs, MOTD, env/nginx templates, GitHub repo)

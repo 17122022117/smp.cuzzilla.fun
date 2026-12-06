@@ -62,8 +62,8 @@ def test_chat_line_escapes_markdown_and_mentions():
     assert "@everyone" not in s and "<@123>" not in s
     assert "\\*\\*bold\\*\\*" in s and "cool\\_guy" in s and "\\[x\\]\\(" in s
     assert voice.chat_line("a", "- list").endswith("\\- list")
-    assert voice.chat_line("hosani", "hi", "the_menace @here") == "✦the\\_menace @​here✦ **hosani** » hi"
-    assert voice.chat_line("hosani", "hi", "  ") == "**hosani** » hi"
+    assert voice.chat_line("smptester", "hi", "the_menace @here") == "✦the\\_menace @​here✦ **smptester** » hi"
+    assert voice.chat_line("smptester", "hi", "  ") == "**smptester** » hi"
     assert voice.chat_line("a", "-# small").endswith("\\-\\# small")
 
 
@@ -97,7 +97,7 @@ def test_event_endpoint_auth_and_payloads():
     async def go():
         ob = Outbox(send)
         async with TestClient(TestServer(make_app(SECRET, ob, post))) as c:
-            chat = {"type": "chat", "name": "hosani", "msg": "hi @everyone"}
+            chat = {"type": "chat", "name": "smptester", "msg": "hi @everyone"}
             assert (await c.post("/event", json=chat)).status == 403
             assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": "wrong"})).status == 403
             h = {"X-SMP-Secret": SECRET}
@@ -114,7 +114,7 @@ def test_event_endpoint_auth_and_payloads():
             await asyncio.sleep(0)
             await ob.flush()
     run(go())
-    assert sent == ["**hosani** » hi @\u200beveryone\n✦the menace✦ **hosani** » yo"]
+    assert sent == ["**smptester** » hi @\u200beveryone\n✦the menace✦ **smptester** » yo"]
     assert posted and posted[0].startswith("▚ **DAY 2 / 14** ▚")
     assert len(posted) == 3, "owner notes never go to the public channel (only the daily recap + the announcements)"
     assert posted[1].startswith("▚ **smp.cuzzilla.fun** · the season is open")     # a plain announce never pings
@@ -172,9 +172,9 @@ def test_bound_name_lookup(tmp_path):
     c = sqlite3.connect(db)
     c.execute("PRAGMA journal_mode=WAL")
     c.execute("CREATE TABLE players (discord_id TEXT PRIMARY KEY, discord_username TEXT, mc_name TEXT, banned INTEGER DEFAULT 0)")
-    c.execute("INSERT INTO players VALUES ('1', 'u1', 'Hosani', 0), ('2', 'u2', 'Gone', 1)")
+    c.execute("INSERT INTO players VALUES ('1', 'u1', 'Smptester', 0), ('2', 'u2', 'Gone', 1)")
     c.commit()
-    assert names.bound_name(str(db), 1) == "Hosani"
+    assert names.bound_name(str(db), 1) == "Smptester"
     assert names.bound_name(str(db), "2") is None       # banned
     assert names.bound_name(str(db), 3) is None
     assert names.bound_name(str(tmp_path / "missing.db"), 1) is None

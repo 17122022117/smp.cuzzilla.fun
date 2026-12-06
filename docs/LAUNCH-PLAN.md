@@ -44,7 +44,7 @@ the open step can't verify health, the gate stays shut and the owner is told (no
 - `./ops.sh launch-plan`: dry run: the times, what would happen, all preflight checks (changes nothing).
 - `./ops.sh launch-schedule` / `launch-unschedule`: install/remove the cron line.
 - `./ops.sh launch-status`: state.json + the log tail.
-- Teaser: at/after its countdown target (= the season start, from the private build) the Worker's front page
+- Teaser: at/after its countdown target (from the private build) the Worker's front page
   redirects to the game. Deploy once beforehand from the build PC; if the date moves, update BOTH the private
   season.start (server) and the teaser schedule, then redeploy the teaser.
 

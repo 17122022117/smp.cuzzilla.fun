@@ -42,7 +42,7 @@ class World:
 
     def set_start(self, t0):
         iso = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t0))
-        (self.repo / "smp" / "private" / "polish.yml").write_text(f"season:\n  start: \"{iso}\"\n  length-days: 30\n")
+        (self.repo / "smp" / "private" / "polish.yml").write_text(f"season:\n  start: \"{iso}\"\n  length-days: 21\n")
 
     def fresh_backup(self):
         b = self.backups / "world-x.tar.gz"
@@ -138,7 +138,7 @@ def test_a_date_shift_keeps_the_gate_shut_and_moves_the_shown_time(w):
     w.clock = T0 - 10 * HOUR
     w.fresh_backup()
     assert w.tick() == "prepared"
-    w.set_start(T0 + 24 * HOUR)                 # the moon sighting moved it a day
+    w.set_start(T0 + 24 * HOUR)                 # the start moved by a day
     w.clock = T0 + 60                           # the OLD start: must not open
     assert w.tick() == "prepared"
     assert w.env["SMP_OPENS_AT"] == str(int(T0 + 24 * HOUR))

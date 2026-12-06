@@ -27,3 +27,10 @@ velocity-return/.gradle/
 # homelab specifics (LAN address, user, other services on the box): local only, never public
 docs/HOMELAB.local.md
 docs/AUDIT.local.md
+
+# never public, wherever they appear
+*.local.md
+.dev.vars
+*.secret
+*.pem
+*.key

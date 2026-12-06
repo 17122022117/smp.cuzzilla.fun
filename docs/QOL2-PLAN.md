@@ -122,8 +122,8 @@ every package below is independent, ends with tests + commit + push + STATUS tic
 - Tests: lag machines from the TestGuard suite in survival (must be paused), normal farms (must NOT be), caps,
   Discord events, perf.
 
-## Package H: season end (Ramadan over) (one session, before launch)
-- After day 30 (season length from the private file): "museum" mode: everyone in adventure, no damage, no block/
+## Package H: season end (one session, before launch)
+- After the last day (season length from the private file): "museum" mode: everyone in adventure, no damage, no block/
   container/entity changes, no pickups, chat stays; day recap posts a final summary. `./ops.sh phase museum`.
 - World download: `./ops.sh archive` zips the world (season dims) to `/var/www/mc/download/` served by nginx behind
   the Discord login (`/download/smp.cuzzilla.fun-season-1.zip`); announced in game + Discord.

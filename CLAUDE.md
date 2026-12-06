@@ -1,4 +1,4 @@
-# smp.cuzzilla.fun — 30-day browser Minecraft SMP
+# smp.cuzzilla.fun — month-long browser Minecraft SMP
 
 **Name/brand: smp.cuzzilla.fun** — always the full name, NEVER bare "cuzzilla.fun" (the owner uses that domain for other
 servers). The Discord server is NOT ours: it's a friend's existing server with its own name (shown on the login page via

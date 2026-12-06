@@ -1,7 +1,7 @@
 # SMP season QoL: features in smp-polish + squaremap
 
 ## Context
-The owner wants quality-of-life for the 30-day season. Decisions from the brainstorm (2026-12-04):
+The owner wants quality-of-life for the month-long season. Decisions from the brainstorm (2026-12-04):
 - **Build it into smp-polish**, our own plugin, controlled by sneaking and clicks, so players still see only vanilla
   commands plus our own (/flair, /stats, and now /warp). No third-party QoL jars.
 - Constraints: browser client (server-side only; no client mods; no server resource packs because of the pack

@@ -13,10 +13,10 @@ class RelayTest {
     static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
 
     @Test void chatPayloadEscapes() {
-        String json = DiscordRelay.chatPayload("hosani", "the menace", "he said \"hi\"\n\\ <red> ✦");
+        String json = DiscordRelay.chatPayload("smptester", "the menace", "he said \"hi\"\n\\ <red> ✦");
         var o = JsonParser.parseString(json).getAsJsonObject();
         assertEquals("chat", o.get("type").getAsString());
-        assertEquals("hosani", o.get("name").getAsString());
+        assertEquals("smptester", o.get("name").getAsString());
         assertEquals("the menace", o.get("flair").getAsString());
         assertFalse(JsonParser.parseString(DiscordRelay.chatPayload("a", null, "x")).getAsJsonObject().has("flair"));
         assertEquals("he said \"hi\"\n\\ <red> ✦", o.get("msg").getAsString());

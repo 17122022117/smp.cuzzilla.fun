@@ -13,27 +13,27 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const T = (iso) => Date.parse(iso);
 
 const fixture = {
-  target: "2027-02-08T00:00:00+04:00",
+  target: "2030-10-07T05:00:00+04:00",
   media: { ["a".repeat(32) + ".mp4"]: "alpha", ["b".repeat(32) + ".mp4"]: "bravo" },
   entries: [
-    { revealAt: "2026-12-03T12:00:00Z", card: { key: "k1", name: "alpha", title: "ALPHA", nicknames: ["first one"], act: { steps: [{ kind: "video", src: "/m/" + "a".repeat(32) + ".mp4" }], extras: [] } } },
-    { revealAt: "2026-12-10T17:00:00Z", card: { key: "k2", name: "bravo", title: "BRAVO", nicknames: ["secret nickname"], act: { steps: [{ kind: "video", src: "/m/" + "b".repeat(32) + ".mp4" }], extras: [] } } },
+    { revealAt: "2030-08-01T17:00:00Z", card: { key: "k1", name: "alpha", title: "ALPHA", nicknames: ["first one"], act: { steps: [{ kind: "video", src: "/m/" + "a".repeat(32) + ".mp4" }], extras: [] } } },
+    { revealAt: "2030-08-08T22:00:00Z", card: { key: "k2", name: "bravo", title: "BRAVO", nicknames: ["secret nickname"], act: { steps: [{ kind: "video", src: "/m/" + "b".repeat(32) + ".mp4" }], extras: [] } } },
   ],
 };
 const fakeAssets = { fetch: async (req) => new Response("bytes:" + new URL(req.url).pathname, { headers: { "Content-Type": "video/mp4" } }) };
 const get = (path, data, now, env = { ASSETS: fakeAssets }) => handle(new Request("https://smp.cuzzilla.fun" + path), env, data, now);
 
 test("state only contains revealed entries", async () => {
-  const before = await (await get("/api/state", fixture, T("2026-12-05T00:00:00Z"))).text();
+  const before = await (await get("/api/state", fixture, T("2030-08-03T05:00:00Z"))).text();
   assert.match(before, /ALPHA/);
   assert.doesNotMatch(before, /BRAVO|bravo|secret nickname/);
   const s = JSON.parse(before);
   assert.equal(s.current.name, "alpha");
   assert.equal(s.moreComing, true);
-  assert.equal(s.nextRevealAt, T("2026-12-10T17:00:00Z"));
+  assert.equal(s.nextRevealAt, T("2030-08-08T22:00:00Z"));
   assert.ok(!("upcoming" in s) && !("total" in s), "no count of hidden entries");
 
-  const after = JSON.parse(await (await get("/api/state", fixture, T("2026-12-10T17:00:00Z"))).text());
+  const after = JSON.parse(await (await get("/api/state", fixture, T("2030-08-08T22:00:00Z"))).text());
   assert.equal(after.current.name, "bravo");
   assert.deepEqual(after.archive.map((c) => c.name), ["alpha"]);
   assert.equal(after.moreComing, false);
@@ -41,7 +41,7 @@ test("state only contains revealed entries", async () => {
 });
 
 test("unrevealed media is indistinguishable from nonexistent media", async () => {
-  const now = T("2026-12-05T00:00:00Z");
+  const now = T("2030-08-03T05:00:00Z");
   const hidden = await get("/m/" + "b".repeat(32) + ".mp4", fixture, now);
   const missing = await get("/m/" + "c".repeat(32) + ".mp4", fixture, now);
   assert.equal(hidden.status, 404);
@@ -51,12 +51,12 @@ test("unrevealed media is indistinguishable from nonexistent media", async () =>
   const shown = await get("/m/" + "a".repeat(32) + ".mp4", fixture, now);
   assert.equal(shown.status, 200);
   assert.match(shown.headers.get("cache-control"), /immutable/);
-  const later = await get("/m/" + "b".repeat(32) + ".mp4", fixture, T("2026-12-10T17:00:01Z"));
+  const later = await get("/m/" + "b".repeat(32) + ".mp4", fixture, T("2030-08-08T22:00:01Z"));
   assert.equal(later.status, 200);
 });
 
 test("path tricks on /m/ never reach the asset store", async () => {
-  const now = T("2026-12-05T00:00:00Z");
+  const now = T("2030-08-03T05:00:00Z");
   let reached = 0;
   const env = { ASSETS: { fetch: async () => { reached++; return new Response("x"); } } };
   // (dot-segments like /m/../x are normalised by URL parsing before the Worker sees them, so they never hit /m/)
@@ -67,8 +67,8 @@ test("path tricks on /m/ never reach the asset store", async () => {
 });
 
 test("finale flips at the target, www redirects, only GET/HEAD", async () => {
-  assert.equal(stateAt(fixture, T("2027-02-07T19:59:59Z")).finale, false);
-  assert.equal(stateAt(fixture, T("2027-02-07T20:00:00Z")).finale, true);
+  assert.equal(stateAt(fixture, T("2030-10-07T00:59:59Z")).finale, false);
+  assert.equal(stateAt(fixture, T("2030-10-07T01:00:00Z")).finale, true);
   const r = await handle(new Request("https://www.smp.cuzzilla.fun/x?y=1"), { ASSETS: fakeAssets }, fixture, 0);
   assert.equal(r.status, 301);
   assert.equal(r.headers.get("location"), "https://smp.cuzzilla.fun/x?y=1");
@@ -78,7 +78,7 @@ test("finale flips at the target, www redirects, only GET/HEAD", async () => {
 
 test("every response carries the security headers", async () => {
   for (const p of ["/", "/api/state", "/m/nope"]) {
-    const r = await get(p, fixture, T("2026-12-05T00:00:00Z"));
+    const r = await get(p, fixture, T("2030-08-03T05:00:00Z"));
     assert.match(r.headers.get("content-security-policy") || "", /default-src 'self'/, p);
     assert.equal(r.headers.get("x-content-type-options"), "nosniff", p);
   }
@@ -153,14 +153,14 @@ test("real build: no tracked file in the (public) repo mentions an unrevealed pl
 });
 
 test("at the target the front page sends people to the game; before it, the teaser", async () => {
-  const before = await get("/", fixture, T("2027-02-07T19:59:59Z"));
+  const before = await get("/", fixture, T("2030-10-07T00:59:59Z"));
   assert.equal(before.status, 200);
   for (const path of ["/", "/index.html"]) {
-    const r = await get(path, fixture, T("2027-02-07T20:00:00Z"));
+    const r = await get(path, fixture, T("2030-10-07T01:00:00Z"));
     assert.equal(r.status, 302);
     assert.equal(r.headers.get("Location"), "https://play.smp.cuzzilla.fun:8443/");
     assert.equal(r.headers.get("Cache-Control"), "no-store");
   }
-  const api = await get("/api/state", fixture, T("2027-02-08T00:00:00Z"));
+  const api = await get("/api/state", fixture, T("2030-10-07T05:00:00Z"));
   assert.equal(api.status, 200, "the API keeps working after launch");
 });

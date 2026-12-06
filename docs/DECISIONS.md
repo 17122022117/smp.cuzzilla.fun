@@ -153,7 +153,7 @@
   machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.
 
 ## Season QoL (2026-12-04, owner)
-- Season length: 30 days (was 14). Length + start live only in the private polish file.
+- Season length: about a month (was 14 days). Length + start live only in the private polish file.
 - QoL is built into **smp-polish** (no third-party QoL jars): controlled by sneaking/clicks, so the player command tree
   stays vanilla + our own (/flair, /stats, /warp). Third-party exception: squaremap (web map).
 - Lineup: veinminer (sneak; ores except ancient debris + whole trees; max 64; durability per block; hunger cost =

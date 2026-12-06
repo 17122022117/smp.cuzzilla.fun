@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ClockTest {
     @Test void followsTheBaseAndMovesForwardOnly() {
-        Instant t0 = Instant.parse("2027-02-08T00:00:00Z");
+        Instant t0 = Instant.parse("2031-05-17T00:00:00Z");
         Clock c = new Clock(InstantSource.fixed(t0));
         assertEquals(t0, c.now());
         assertEquals(t0.toEpochMilli(), c.millis());

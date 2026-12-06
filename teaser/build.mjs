@@ -13,10 +13,13 @@ const OUT = join(HERE, "dist-assets");
 const GEN = join(HERE, "src", "schedule.gen.js");
 const MAX_ASSET = 24 * 1024 * 1024; // Workers static assets limit is 25 MiB per file
 
-export const TARGET = "2027-02-08T00:00:00+04:00";
-const FIRST_REVEAL = "2026-12-03T11:00:00Z"; // the owner's headline reveal = site launch
-const SLOTS_FROM = "2026-12-06T21:00:00+04:00"; // first random reveal
-const SLOTS_TO = "2027-02-05T21:00:00+04:00";   // last random reveal
+// Every date lives in private/ (public repo): private/timeline.json = { target, firstReveal, slotsFrom, slotsTo }.
+// The countdown target is timeline.target when that file exists (moving the date = edit it + rebuild + deploy),
+// else the target frozen in private/schedule.json.
+function timeline() {
+  const p = join(PRIV, "timeline.json");
+  return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : null;
+}
 
 function secret(name, make) {
   const p = join(PRIV, name);
@@ -25,6 +28,9 @@ function secret(name, make) {
 }
 
 function makeSchedule(players) {
+  const t = timeline();
+  if (!t) throw new Error("no private/timeline.json: { target, firstReveal, slotsFrom, slotsTo } (ISO dates)");
+  const { target: TARGET, firstReveal: FIRST_REVEAL, slotsFrom: SLOTS_FROM, slotsTo: SLOTS_TO } = t;
   const first = players.filter((p) => p.pinFirst).map((p) => p.id);
   const rest = players.filter((p) => !p.pinFirst).map((p) => p.id);
   for (let i = rest.length - 1; i > 0; i--) { // Fisher-Yates with crypto randomness
@@ -46,6 +52,8 @@ export function build({ quiet = false } = {}) {
   const schedPath = join(PRIV, "schedule.json");
   if (!existsSync(schedPath)) writeFileSync(schedPath, JSON.stringify(makeSchedule(players), null, 2) + "\n");
   const schedule = JSON.parse(readFileSync(schedPath, "utf8"));
+  const t = timeline();
+  if (t && t.target) schedule.target = t.target;
   const byId = new Map(players.map((p) => [p.id, p]));
   for (const e of schedule.entries) if (!byId.has(e.id)) throw new Error(`schedule has unknown player ${e.id}`);
   for (const p of players) if (!schedule.entries.some((e) => e.id === p.id)) throw new Error(`${p.id} missing from schedule (add it to private/schedule.json)`);
