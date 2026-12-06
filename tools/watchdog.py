@@ -347,16 +347,24 @@ def real_ctx() -> Ctx:
             return 124, "timeout"
 
     def http(path):
-        # through nginx on this box, with the real host name (real certificate check)
+        # through nginx on this box, with the real host name in TLS (SNI) and Host: nginx refuses any other name
+        import http.client
+        import socket
+
+        class Local(http.client.HTTPSConnection):
+            def connect(self):
+                raw = socket.create_connection(("127.0.0.1", 8443), timeout=10)
+                self.sock = self._context.wrap_socket(raw, server_hostname=HOST)
+
         ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-        opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ctx))
-        req = urllib.request.Request(f"https://127.0.0.1:8443{path}", headers={"Host": HOST})
         try:
-            return opener.open(req, timeout=10).status
-        except urllib.error.HTTPError as e:
-            return e.code
+            c = Local(HOST, 8443, context=ctx, timeout=10)
+            c.request("GET", path, headers={"Host": HOST})
+            status = c.getresponse().status
+            c.close()
+            return status
         except Exception:
             return 0
 
