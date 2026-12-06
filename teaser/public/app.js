@@ -90,7 +90,9 @@ function drone(on) {
     d.oscs.forEach((o) => o.stop(t + 2.6));
   }
 }
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 function shake() {
+  if (REDUCED) return;
   const s = $("#stage"); s.classList.remove("shake"); void s.offsetWidth; s.classList.add("shake");
 }
 
@@ -182,13 +184,20 @@ function renderCountdowns() {
     const mm = Math.floor(d / 60e3);
     nx.textContent = `next transmission in ${dd ? dd + "d " : ""}${String(hh).padStart(2, "0")}h ${String(mm).padStart(2, "0")}m`;
   }
-  if (!state.finale && now() >= state.target && !refreshing) refresh();
+  if (!state.finale && now() >= state.target && !refreshing && mayRefresh()) refresh();
+  const sig = $(".signal");                        // the test plot closes 24 h before the season: hide its box then
+  if (sig) sig.hidden = now() >= state.target - 24 * 3600e3;
 }
 
 // ---------------------------------------------------------------- views
 function show(id) {
+  const changed = document.body.dataset.view !== id;
   for (const v of ["gate", "stage", "hub", "finale"]) $("#" + v).hidden = v !== id;
   document.body.dataset.view = id;
+  if (changed) {                                   // keyboard/screen reader users land in the new view
+    const f = $("#" + id).querySelector("button:not([hidden]), a, h1");
+    if (f) { if (!f.matches("button, a")) f.tabIndex = -1; f.focus({ preventScroll: true }); }
+  }
 }
 
 function headline(card, el) {
@@ -199,11 +208,15 @@ function headline(card, el) {
   const b = document.createElement("b"); b.textContent = "SMP.CUZZILLA.FUN"; el.append(b);
 }
 
+// a reveal that arrived while the hub was open: the hub keeps showing the previous card until it's been played
+let unplayed = null;
 function renderHub() {
   const s = state;
   if (s.finale) { show("finale"); return; }
-  const c = s.current;
-  $("#txNo").textContent = `// transmission ${String(s.archive.length + 1).padStart(2, "0")}`;
+  const hold = unplayed && s.current.key === unplayed && s.archive.length > 0;
+  const c = hold ? s.archive[0] : s.current;
+  const archive = hold ? s.archive.slice(1) : s.archive;
+  $("#txNo").textContent = `// transmission ${String(archive.length + 1).padStart(2, "0")}`;
   $("#heroName").textContent = c.title;
   headline(c, $("#heroLine"));
   const aka = $("#heroAka"); aka.replaceChildren();
@@ -220,8 +233,8 @@ function renderHub() {
   ghosts.hidden = !s.moreComing;
 
   const row = $("#archive"); row.replaceChildren();
-  $("#archiveWrap").hidden = !s.archive.length;
-  for (const a of s.archive) {
+  $("#archiveWrap").hidden = !archive.length;
+  for (const a of archive) {
     const b = document.createElement("button");
     b.className = "archive-item"; b.type = "button"; b.title = `replay: ${a.title}`;
     const nm = document.createElement("span"); nm.className = "nm" + (a.notReturn ? " not" : ""); nm.textContent = a.title;
@@ -247,6 +260,7 @@ function renderEggs() {
   });
 }
 $("#lightbox").addEventListener("click", (e) => { e.currentTarget.hidden = true; });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#lightbox").hidden) $("#lightbox").hidden = true; });
 
 // ---------------------------------------------------------------- the sequence
 async function card(el, holdMs, tok, keep = false) {
@@ -263,7 +277,9 @@ function stopMedia() {
   $("#screen").replaceChildren(); $("#extrasL").replaceChildren(); $("#extrasR").replaceChildren();
 }
 
+let playing = null;
 async function play(c) {
+  playing = c;
   const tok = ++run;
   initAudio(); stopMedia();
   const stage = $("#stage");
@@ -313,7 +329,7 @@ async function play(c) {
 
     if (c.act && c.act.steps.length) await act(c, tok);
     drone(false);
-    store.set("seen", state.current.key);
+    played(c);
     renderHub();
   } catch (e) {
     if (!(e instanceof Cancelled)) { console.error(e); drone(false); renderHub(); }
@@ -328,7 +344,14 @@ function mediaEl(tag, src, opts = {}) {
   return m;
 }
 async function start(m) {
-  try { await m.play(); } catch { if (m.tagName === "VIDEO") m.controls = true; }
+  try { await m.play(); } catch {
+    // the browser refused (iOS blocks sound some seconds after the last tap): one tap continues, never a silent hang
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "btn small tap-play"; b.textContent = "▶ TAP TO PLAY";
+    b.onclick = () => { m.play().catch(() => {}); b.remove(); };
+    (m.closest("#screen") || $("#screen")).append(b);
+    b.focus({ preventScroll: true });
+  }
 }
 // resolves when the element ends, errors, or "next" is pressed; throws when the sequence is cancelled
 function until(m, tok, maxMs = Infinity) {
@@ -363,13 +386,14 @@ async function act(c, tok) {
       // the second video slowly takes over the first one
       const base = mediaEl("video", step.base, { loop: true, cls: "layer" });
       const top = mediaEl("video", step.top, { cls: "layer" });
-      top.style.opacity = "0"; top.volume = 0;
+      top.style.opacity = "0"; top.volume = 0; top.muted = true;   // iOS ignores .volume: muted does work
       scr.append(base, top);
       await start(base); await start(top);
       const t0 = performance.now(), fade = (step.fade || 8) * 1000;
       const iv = setInterval(() => {
         const k = Math.min(1, (performance.now() - t0) / fade);
         top.style.opacity = String(k); top.volume = k; base.volume = Math.max(0, 1 - k);
+        top.muted = k < 0.5; base.muted = k >= 0.5;
         if (k >= 1) { base.pause(); clearInterval(iv); }
       }, 80);
       try { await until(top, tok); } finally { clearInterval(iv); }
@@ -412,8 +436,11 @@ async function act(c, tok) {
 function stopMediaIn(el) { el.querySelectorAll("video, audio").forEach((m) => m.pause()); }
 
 $("#next").addEventListener("click", () => { if (nextPressed) nextPressed(); });
+function played(c) {
+  if (c && state.current && c.key === state.current.key) { store.set("seen", c.key); if (unplayed === c.key) unplayed = null; }
+}
 $("#skip").addEventListener("click", () => {
-  run++; stopMedia(); drone(false); store.set("seen", state.current.key); renderHub();
+  run++; stopMedia(); drone(false); played(playing); renderHub();
 });
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#stage").hidden) $("#skip").click(); });
 
@@ -427,12 +454,18 @@ async function refresh() {
     await loadState();
     if (state.finale && !wasFinale) { if ($("#stage").hidden) renderHub(); }
     else if (before && state.current.key !== before) {
-      if (!$("#hub").hidden) { renderHub(); $("#newTx").hidden = false; }
+      if (!$("#hub").hidden) { unplayed = state.current.key; renderHub(); $("#newTx").hidden = false; }
       else if (!$("#gate").hidden) setupGate();
     }
-  } catch { /* try again later */ }
+    fails = 0;
+  } catch { fails++; }
+  lastTry = now();
   refreshing = false;
   scheduleRefresh();
+}
+let fails = 0, lastTry = 0;
+function mayRefresh() {          // at the target: retry with backoff + jitter, not 4 times a second from every visitor
+  return now() - lastTry > Math.min(30000, 1000 * 2 ** fails) + Math.random() * 1500;
 }
 function scheduleRefresh() {
   clearTimeout(pending);

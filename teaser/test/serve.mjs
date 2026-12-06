@@ -34,7 +34,7 @@ export async function serve(port, data, nowFn = () => Date.now()) {
   const server = createServer(async (req, res) => {
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
-    const r = await handle(new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers }), env, data, nowFn());
+    const r = await handle(new Request(`https://${req.headers.host}${req.url}`, { method: req.method, headers }), env, data, nowFn());
     res.writeHead(r.status, Object.fromEntries(r.headers));
     res.end(req.method === "HEAD" ? undefined : Buffer.from(await r.arrayBuffer()));
   });

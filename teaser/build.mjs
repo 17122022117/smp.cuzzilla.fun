@@ -2,7 +2,7 @@
 //   dist-assets/        = public/* + m/<id>.<ext> media (served by the Worker, media gated by reveal time)
 //   src/schedule.gen.js = schedule + per-player data compiled into the Worker (never served to browsers)
 // The reveal order is generated ONCE with a CSPRNG and frozen in private/schedule.json.
-import { createHmac, randomBytes, randomInt } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, statSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,7 +68,9 @@ export function build({ quiet = false } = {}) {
     const src = join(PRIV, "media", "web", rel);
     const size = statSync(src).size;
     if (size > MAX_ASSET) throw new Error(`${rel} is ${size} bytes (> 24 MiB Worker asset limit)`);
-    const name = createHmac("sha256", salt).update(rel).digest("hex").slice(0, 32) + extname(rel);
+    // content in the id: a re-encoded clip gets a new URL (its old one is cached immutable for a year)
+    const sum = createHash("sha256").update(readFileSync(src)).digest("hex");
+    const name = createHmac("sha256", salt).update(rel + "\0" + sum).digest("hex").slice(0, 32) + extname(rel);
     copyFileSync(src, join(OUT, "m", name));
     media[name] = playerId;
     return "/m/" + name;

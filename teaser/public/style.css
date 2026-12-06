@@ -227,3 +227,7 @@ body[data-view="stage"] .foot, body[data-view="stage"] .brand { display: none; }
 /* a link, not a <button>: inline-block so overflow:hidden clips the sweep; no underline */
 .signal .btn { display: inline-block; text-decoration: none; }
 .signal-sub { margin: 0 0 16px; font-size: 12px; line-height: 1.7; letter-spacing: .04em; color: var(--iron); }
+
+/* a refused autoplay (iOS): one tap continues the sequence */
+.tap-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; }
+#finale .btn { display: inline-block; margin: 18px 0 6px; text-decoration: none; }
