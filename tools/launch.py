@@ -46,6 +46,7 @@ class Ctx:
     now: Callable[[], float] = time.time
     run: Callable[[list], tuple] = None          # argv -> (returncode, output)
     setenv: Callable[[str, str], None] = None
+    direct_dm: Callable[[str], bool] = None      # owner DM straight through the Discord API (when the bot is down)
     log: list = field(default_factory=list)
     prepare_hours: float = 24.0
     pregen_radius: int = 5000
@@ -65,20 +66,32 @@ class Ctx:
         return self.sh("docker", "compose", "exec", "-T", "smp", "rcon-cli", cmd)
 
     def bot_event(self, payload: dict) -> bool:
-        """POST an event to the bot (owner DM / public post). Never fatal: launch goes on if Discord is down."""
+        """POST an event to the bot (owner DM / public post). True only when the bot says it went out (the bot answers
+        502 when Discord refused it). Never fatal by itself."""
         code = ("import json,os,urllib.request;"
                 "r=urllib.request.Request('http://127.0.0.1:8090/event',data=os.environ['P'].encode(),"
                 "headers={'X-SMP-Secret':os.environ['BOT_EVENT_SECRET'],'Content-Type':'application/json'});"
-                "print(urllib.request.urlopen(r,timeout=10).status)")
-        rc, out = self.run(["docker", "compose", "exec", "-T", "-e", "P=" + json.dumps(payload), "bot", "python", "-c", code])
+                "print(urllib.request.urlopen(r,timeout=30).status)")
+        try:
+            rc, out = self.run(["docker", "compose", "exec", "-T", "-e", "P=" + json.dumps(payload), "bot", "python", "-c", code])
+        except Exception as e:                   # never let a notification break the launch itself
+            self.say(f"bot event failed: {e!r}")
+            return False
         return rc == 0
 
-    def owner(self, text: str) -> None:
+    def owner(self, text: str) -> bool:
         self.say("owner: " + text)
-        self.bot_event({"type": "admin", "text": "launch: " + text})
+        if self.bot_event({"type": "admin", "text": "launch: " + text}):
+            return True
+        ok = bool(self.direct_dm and self.direct_dm("▚ smp.cuzzilla.fun: launch: " + text + " (the bot didn't deliver this)"))
+        self.say("owner DM via the Discord API " + ("sent" if ok else "FAILED too: check launch.log"))
+        return ok
 
-    def public(self, text: str, everyone: bool = False) -> None:
-        self.bot_event({"type": "announce", "text": text, "everyone": everyone})
+    def public(self, text: str, everyone: bool = False) -> bool:
+        ok = self.bot_event({"type": "announce", "text": text, "everyone": everyone})
+        if not ok:
+            self.owner(f"the public post did not go out, post it yourself: {text}")
+        return ok
 
 
 # ---------------------------------------------------------------- the season start (private, re-read every tick)
@@ -88,9 +101,17 @@ def season_start(repo: Path) -> float:
         start = ((yaml.safe_load(p.read_text()) or {}).get("season") or {}).get("start")
     except OSError as e:
         raise StepError(f"no private config: {e}")
+    except (yaml.YAMLError, AttributeError) as e:
+        raise StepError(f"the private config doesn't parse: {e}")
     if not start:
         raise StepError("season.start is not set in the private config")
-    return dt.datetime.fromisoformat(str(start)).timestamp()
+    try:
+        when = start if isinstance(start, dt.datetime) else dt.datetime.fromisoformat(str(start))
+    except (TypeError, ValueError) as e:
+        raise StepError(f"season.start is not a date-time: {e}")
+    if when.tzinfo is None:
+        raise StepError("season.start has no time zone (write it like 2027-01-01T18:00:00+01:00)")
+    return when.timestamp()
 
 
 def until(seconds: float) -> str:
@@ -120,6 +141,9 @@ def step_preflight(c: Ctx, t0: float) -> None:
     if c.now() - newest > 7 * 3600:
         raise StepError("no world backup in the last 7 h (is the backup container running?)")
     c.sh("docker", "compose", "exec", "-T", "smp", "rcon-cli", "list")
+    # the bot carries the launch DMs and the announcement: it must answer before anything irreversible happens
+    c.sh("docker", "compose", "exec", "-T", "bot", "python", "-c",
+         "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8090/healthz',timeout=10)")
 
 
 def step_tell(c: Ctx, t0: float) -> None:
@@ -184,6 +208,14 @@ def step_health(c: Ctx, t0: float) -> None:
         raise StepError(f"the smp doesn't answer like it should: {out.strip()[:200]}")
 
 
+def step_pregen_check(c: Ctx, t0: float) -> None:
+    """T0: players get the CPU. An unfinished pregen is paused (harmless when it is done) and the owner is told."""
+    progress = c.rcon("chunky progress").strip()
+    c.rcon("chunky pause")
+    c.owner("pregen paused for the opening; run `chunky continue` at a quiet hour if it wasn't done. "
+            f"chunky said: {progress[:300]}")
+
+
 def step_open(c: Ctx, t0: float) -> None:
     c.setenv("SMP_OPENS_AT", "")
     c.env["SMP_OPENS_AT"] = ""
@@ -200,7 +232,7 @@ def step_announce(c: Ctx, t0: float) -> None:
 PREPARE = [("preflight", step_preflight), ("tell", step_tell), ("gate", step_gate), ("backup-stop", step_backup_stop),
            ("wipe-test-data", step_wipe_test_data), ("wipe-world", step_wipe_world), ("season-phase", step_season_phase),
            ("pregen", step_pregen)]
-OPEN = [("health", step_health), ("open", step_open), ("announce", step_announce)]
+OPEN = [("health", step_health), ("pregen-check", step_pregen_check), ("open", step_open), ("announce", step_announce)]
 
 
 # ---------------------------------------------------------------- state machine
@@ -234,7 +266,13 @@ def tick(c: Ctx) -> str:
         c.setenv("SMP_OPENS_AT", str(int(t0)))
         c.env["SMP_OPENS_AT"] = str(int(t0))
         c.sh("docker", "compose", "up", "-d", "gateway")
-        c.owner(f"the season start moved: opens in {until(t0 - now)} now")
+        try:                                           # smp-polish reads season.start once: day counter, recaps, museum
+            c.rcon("smppolish reload")
+            reloaded = "smp-polish reloaded"
+        except StepError as e:
+            reloaded = f"smp-polish reload FAILED ({e}): run `smppolish reload` in the console"
+        c.owner(f"the season start moved: opens in {until(t0 - now)} now; {reloaded}. "
+                "Redeploy the teaser so its countdown shows the new time.")
     if now < prep_at:
         save_state(c, s)
         return "waiting"
@@ -243,12 +281,16 @@ def tick(c: Ctx) -> str:
             save_state(c, s)
             return "prepared"
         for name, fn in steps:
+            fresh = load_state(c)                      # another tick may have finished it meanwhile (ops.sh also locks)
+            s["done"].update(fresh.get("done") or {})
             if name in s["done"]:
                 continue
             try:
                 c.say(f"step {name}")
                 fn(c, t0)
-            except StepError as e:
+            except Exception as e:                     # any failure, not only expected ones, is recorded and reported
+                if not isinstance(e, StepError):
+                    e = StepError(f"{type(e).__name__}: {e}")
                 n = s["failures"].get(name, 0) + 1
                 s["failures"][name] = n
                 save_state(c, s)
@@ -305,13 +347,34 @@ def real_ctx() -> Ctx:
     backups = backups if backups.is_absolute() else REPO / backups
 
     def run(argv):
-        p = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, timeout=1800)
+        try:
+            p = subprocess.run(argv, cwd=REPO, capture_output=True, text=True, timeout=1800)
+        except subprocess.TimeoutExpired as e:
+            return 124, f"timed out after {e.timeout:.0f} s"
         return p.returncode, p.stdout + p.stderr
 
     def setenv(key, value):
         subprocess.run([str(REPO / "ops.sh"), "setenv", key, value], cwd=REPO, check=True)
 
-    return Ctx(REPO, data, backups, env, run=run, setenv=setenv,
+    def direct_dm(text):
+        token, owner = env.get("DISCORD_BOT_TOKEN", ""), env.get("DISCORD_OWNER_ID", "").strip()
+        if not token or not owner.isdigit():
+            return False
+        import urllib.request
+        h = {"Authorization": f"Bot {token}", "Content-Type": "application/json", "User-Agent": "smp.cuzzilla.fun-launch"}
+        try:
+            r = urllib.request.urlopen(urllib.request.Request("https://discord.com/api/v10/users/@me/channels",
+                                       data=json.dumps({"recipient_id": owner}).encode(), headers=h), timeout=15)
+            ch = json.loads(r.read())["id"]
+            urllib.request.urlopen(urllib.request.Request(f"https://discord.com/api/v10/channels/{ch}/messages",
+                                   data=json.dumps({"content": text[:1900], "allowed_mentions": {"parse": []}}).encode(),
+                                   headers=h), timeout=15)
+            return True
+        except Exception as e:
+            print("launch: direct DM failed:", e, flush=True)
+            return False
+
+    return Ctx(REPO, data, backups, env, run=run, setenv=setenv, direct_dm=direct_dm,
                prepare_hours=float(env.get("LAUNCH_PREPARE_HOURS") or 24),
                pregen_radius=int(env.get("LAUNCH_PREGEN_RADIUS") or 5000))
 
@@ -330,6 +393,15 @@ def main(argv: list[str]) -> int:
             print("launch:", tick(c))
         except StepError as e:
             print("launch: not ready:", e)
+            st = load_state(c)
+            if st.get("not_ready") != str(e):          # once per distinct problem, not every 5 minutes
+                c.owner(f"the launch can't run: {e}")
+                st["not_ready"] = str(e)
+                save_state(c, st)
+            return 1
+        except Exception as e:                         # never die silently: log + tell the owner
+            print(f"launch: error: {type(e).__name__}: {e}")
+            c.owner(f"the launch tick crashed: {type(e).__name__}: {e}")
             return 1
         return 0
     print(__doc__)

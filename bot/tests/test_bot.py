@@ -121,6 +121,20 @@ def test_event_endpoint_auth_and_payloads():
     assert posted[2] == ("EVERYONE", "@everyone ▚ **smp.cuzzilla.fun** · go go go")
 
 
+def test_failed_announce_and_owner_note_answer_502():
+    async def send(m): pass
+    async def post(m, everyone=False): raise RuntimeError("discord down")
+    async def notify(m): return False
+
+    async def go():
+        async with TestClient(TestServer(make_app(SECRET, Outbox(send), post, notify))) as c:
+            h = {"X-SMP-Secret": SECRET}
+            assert (await c.post("/event", json={"type": "announce", "text": "open"}, headers=h)).status == 502
+            assert (await c.post("/event", json={"type": "announce", "text": "open", "everyone": True}, headers=h)).status == 502
+            assert (await c.post("/event", json={"type": "admin", "text": "launch: x"}, headers=h)).status == 502
+    run(go())
+
+
 def test_owner_notes_go_to_notify_only():
     noted = []
     async def send(m): pass

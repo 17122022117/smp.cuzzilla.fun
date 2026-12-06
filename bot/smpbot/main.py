@@ -116,16 +116,19 @@ class SmpBot(discord.Client):
         mentions = discord.AllowedMentions(everyone=True, users=False, roles=False) if everyone else NONE
         await ch.send(content, allowed_mentions=mentions, suppress_embeds=suppress_embeds)
 
-    async def notify_owner(self, content: str) -> None:
-        """Owner notes go to the owner's DMs only (never the public channel); without DISCORD_OWNER_ID: log only."""
+    async def notify_owner(self, content: str) -> bool | None:
+        """Owner notes go to the owner's DMs only (never the public channel); without DISCORD_OWNER_ID: log only (None).
+        False = the DM did not go out."""
         if self.cfg.owner_id is None:
-            return
+            return None
         try:
             await self.wait_until_ready()
             user = self.get_user(self.cfg.owner_id) or await self.fetch_user(self.cfg.owner_id)
             await user.send(content[:1900], allowed_mentions=NONE)
+            return True
         except discord.DiscordException as e:
             log.warning("owner DM failed: %s", e)
+            return False
 
     # ---- #general -> game ------------------------------------------------------------------------------------
     async def on_message(self, m: discord.Message) -> None:

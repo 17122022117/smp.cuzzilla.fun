@@ -2,8 +2,10 @@
 
 The owner wants launch day to need nobody. A user cron job on the homelab runs `./ops.sh launch-tick` every 5 minutes;
 `tools/launch.py` decides what's due from the season start in the PRIVATE config (`smp/private/polish.yml`
-`season.start`, re-read every tick, so a one-day shift for the moon sighting just works) and records finished steps in
-`$SMP_DATA_DIR/launch/state.json`, so every step runs once, in order, and a failed step is retried next tick.
+`season.start`, re-read every tick; a one-day shift after preparation moves the gate's shown time, reloads smp-polish
+and DMs the owner to redeploy the teaser) and records finished steps in `$SMP_DATA_DIR/launch/state.json`, so every
+step runs once, in order, and a failed step is retried next tick. Ticks never overlap (`flock` on
+`$DATA/launch/.lock`); every non-waiting tick and every crash goes to `launch.log`, cron output to `cron.log`.
 Tracked files never say when or why (public repo).
 
 Owner decisions: the test plot closes when preparation starts (pregen runs on the live server, joins gated);
@@ -22,14 +24,20 @@ smp.cuzzilla.fun switches from the teaser to the game by itself at launch (time-
    flairs kept) into `$SMP_DATA_DIR/launch/archive-<stamp>/`.
 6. Wipe the season world (`world`; Season 0 is its own server, the test plot `testworld` stays untouched).
 7. `./ops.sh phase season` (secret seeds, survival, map on).
-8. Pregen with Chunky (radius `launch.pregen-radius`, default 5000) → then render the web map once.
+8. Pregen with Chunky (radius `LAUNCH_PREGEN_RADIUS`, default 5000) for the `LAUNCH_PREPARE_HOURS` window (default 24).
+   The web map renders on its own as chunks appear (`./ops.sh map-render` forces a full render).
 **Open, T0:**
-9. Check the smp is healthy (rcon answers, no errors since start).
+9. Check the smp is healthy (rcon answers).
+   Then pause Chunky so players get the CPU (harmless when it finished); the owner gets its progress in a DM and runs
+   `chunky continue` at a quiet hour if needed.
 10. Lift the gate (clear `SMP_OPENS_AT`, gateway recreated).
 11. Announce (in-game title + Discord post); owner DM "live".
 After T0 + 1 h: the schedule removes itself from cron.
 
-Failure: any step that throws → owner DM with the step and the error, retried next tick (steps are idempotent). If
+Failure: any step that throws (any exception) → owner DM with the step and the error, retried next tick (steps are
+idempotent). When the bot can't deliver a DM, launch.py DMs the owner directly through the Discord API (bot token);
+a public post that fails is DMed to the owner to post by hand. A tick that can't run at all (broken private config)
+is DMed once per distinct problem. If
 the open step can't verify health, the gate stays shut and the owner is told (no half-open launch).
 
 ## Tools

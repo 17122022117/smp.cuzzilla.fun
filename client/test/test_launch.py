@@ -179,3 +179,106 @@ def test_plan_is_a_dry_run(w):
     lines = launch.plan(w.ctx())
     assert w.calls == [] and lines[0].startswith("prepare in 6 h")
     assert any("todo  pregen" in l for l in lines) and any("secret seeds" in l for l in lines)
+
+
+# ---------------------------------------------------------------- robustness (hardening pass 2026-12-06)
+def test_an_unexpected_exception_is_a_reported_failure_not_a_crash(w):
+    import subprocess
+    w.clock = T0 - 20 * HOUR
+    w.fresh_backup()
+    c = w.ctx()
+    c.env = w.env
+    inner = c.run
+
+    def run(argv):
+        if "phase" in argv:
+            raise subprocess.CalledProcessError(1, argv)
+        return inner(argv)
+    c.run = run
+    assert launch.tick(c) == "failed:season-phase"
+    assert any("season-phase" in " ".join(d) and "CalledProcessError" in " ".join(d) for d in w.owner_dms())
+
+
+@pytest.mark.parametrize("start", ["not a date", "2027-01-01T18:00:00", "[1, 2"])
+def test_a_broken_season_start_is_a_clear_error(w, start):
+    (w.repo / "smp" / "private" / "polish.yml").write_text(f"season:\n  start: {start}\n")
+    with pytest.raises(launch.StepError):
+        launch.season_start(w.repo)
+
+
+def test_preflight_needs_the_bot(w):
+    w.clock = T0 - 20 * HOUR
+    w.fresh_backup()
+    w.fail.add("8090/healthz")
+    assert w.tick() == "failed:preflight"
+    assert (w.data / "smp" / "world").exists(), "nothing irreversible without the bot"
+
+
+def test_bot_down_falls_back_to_a_direct_owner_dm(w):
+    dms = []
+    c = w.ctx()
+    c.direct_dm = lambda text: dms.append(text) or True
+    w.fail.add("8090/event")
+    assert c.owner("hello") is True and dms and "hello" in dms[0]
+    assert c.public("the season is open") is False
+    assert any("post it yourself" in d for d in dms), "a failed public post is reported to the owner"
+
+
+def test_date_shift_after_prepare_reloads_smp_polish_and_asks_for_the_teaser(w):
+    w.clock = T0 - 10 * HOUR
+    w.fresh_backup()
+    assert w.tick() == "prepared"
+    w.set_start(T0 + 24 * HOUR)
+    w.clock += 600
+    w.tick()
+    assert any("smppolish reload" in c for c in w.joined())
+    assert any("teaser" in " ".join(d) for d in w.owner_dms())
+
+
+def test_opening_pauses_an_unfinished_pregen_first(w):
+    w.clock = T0 - 2 * HOUR
+    w.fresh_backup()
+    w.tick()
+    w.clock = T0 + 10
+    assert w.tick() == "open"
+    j = w.joined()
+    pause = next(i for i, c in enumerate(j) if "chunky pause" in c)
+    gate = max(i for i, c in enumerate(j) if "setenv SMP_OPENS_AT " in c and c.endswith("SMP_OPENS_AT "))
+    assert pause < gate, "players must not arrive while pregen eats the CPU"
+
+
+def _ops_copy(tmp_path, python_stub):
+    """ops.sh in a scratch dir with a fake python3 on PATH (launch-tick only shells out to it)."""
+    import shutil
+    import stat
+    root = tmp_path / "ops"
+    (root / "bin").mkdir(parents=True)
+    shutil.copy(Path(launch.REPO) / "ops.sh", root / "ops.sh")
+    (root / ".env").write_text(f"SMP_DATA_DIR={root / 'data'}\n")
+    stub = root / "bin" / "python3"
+    stub.write_text("#!/bin/bash\n" + python_stub)
+    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
+    env = {**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}"}
+    return root, env
+
+
+def test_ops_launch_tick_logs_a_crashing_tick(tmp_path):
+    import subprocess
+    root, env = _ops_copy(tmp_path, 'echo "Traceback: boom"; exit 1\n')
+    out = subprocess.run(["bash", "ops.sh", "launch-tick"], cwd=root, env=env, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    log = (root / "data" / "launch" / "launch.log").read_text()
+    assert "Traceback: boom" in log and "exited 1" in log
+
+
+def test_ops_launch_tick_skips_while_another_tick_runs(tmp_path):
+    import subprocess
+    root, env = _ops_copy(tmp_path, 'echo "launch: prepared"\n')
+    (root / "data" / "launch").mkdir(parents=True)
+    holder = subprocess.Popen(["flock", str(root / "data" / "launch" / ".lock"), "sleep", "5"])
+    try:
+        time.sleep(0.3)
+        out = subprocess.run(["bash", "ops.sh", "launch-tick"], cwd=root, env=env, capture_output=True, text=True)
+        assert "busy" in out.stdout and out.returncode == 0
+    finally:
+        holder.kill()

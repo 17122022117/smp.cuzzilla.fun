@@ -55,6 +55,9 @@ class Outbox:
                 await self.flush()
 
 
+SEND_TIMEOUT = 20  # seconds; launch.py waits 30
+
+
 def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]],
              notify: Callable[[str], Awaitable[None]] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel."""
@@ -74,17 +77,28 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 asyncio.create_task(post(voice.recap(int(d["day"]), int(d["length"]), lines)))
             elif kind == "announce":
                 # launch day (tools/launch.py): a public line in the bot channel
+                # awaited: the caller (launch.py) must learn when the post did NOT go out (502) and fall back
                 note = str(d["text"]).strip()[:500]
                 if note:
-                    if d.get("everyone") is True:          # launch only: the ping is added here, never from the text
-                        asyncio.create_task(post("@everyone ▚ **smp.cuzzilla.fun** · " + note, everyone=True))
-                    else:
-                        asyncio.create_task(post("▚ **smp.cuzzilla.fun** · " + note))
+                    try:
+                        if d.get("everyone") is True:      # launch only: the ping is added here, never from the text
+                            await asyncio.wait_for(post("@everyone ▚ **smp.cuzzilla.fun** · " + note, everyone=True), SEND_TIMEOUT)
+                        else:
+                            await asyncio.wait_for(post("▚ **smp.cuzzilla.fun** · " + note), SEND_TIMEOUT)
+                    except Exception as e:
+                        log.warning("announce failed: %r", e)
+                        return web.Response(status=502)
             elif kind == "admin":
                 note = str(d["text"])[:500]
                 log.info("owner note: %s", note)
                 if notify is not None and note.strip():
-                    asyncio.create_task(notify("▚ smp.cuzzilla.fun: " + note))
+                    try:
+                        ok = await asyncio.wait_for(notify("▚ smp.cuzzilla.fun: " + note), SEND_TIMEOUT)
+                    except Exception as e:
+                        log.warning("owner note failed: %r", e)
+                        ok = False
+                    if ok is False:
+                        return web.Response(status=502)
             else:
                 return web.Response(status=400)
         except (ValueError, KeyError, TypeError):

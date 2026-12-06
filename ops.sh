@@ -408,14 +408,20 @@ cmd_launch_plan() { python3 tools/launch.py plan; }
 cmd_launch_status() { python3 tools/launch.py status; tail -20 "$DATA/launch/launch.log" 2>/dev/null || true; }
 cmd_launch_tick() {
   mkdir -p "$DATA/launch"
-  local out; out="$(python3 tools/launch.py tick 2>&1)"; echo "$out"
-  [[ "$out" == "launch: waiting" ]] || echo "$out" >> "$DATA/launch/launch.log"   # two months of "waiting" aren't news
-  [[ "$out" == *"launch: finished"* ]] && cmd_launch_unschedule
+  exec 9>"$DATA/launch/.lock"
+  flock -n 9 || { echo "launch: busy (the previous tick is still running)"; return 0; }   # a prepare tick can take >5 min
+  local out rc=0; out="$(python3 tools/launch.py tick 2>&1)" || rc=$?; echo "$out"
+  if [[ "$out" != "launch: waiting" || $rc -ne 0 ]]; then                  # two months of "waiting" aren't news
+    printf '%s\n' "$out" >> "$DATA/launch/launch.log"
+    [[ $rc -eq 0 ]] || echo "$(date -u '+%F %T') launch.py exited $rc" >> "$DATA/launch/launch.log"
+  fi
+  if [[ "$out" == *"launch: finished"* ]]; then cmd_launch_unschedule; fi
   return 0
 }
 cmd_launch_schedule() {
+  mkdir -p "$DATA/launch"
   python3 tools/launch.py plan
-  local line="*/5 * * * * cd $(pwd) && ./ops.sh launch-tick >/dev/null 2>&1 $CRON_TAG"
+  local line="*/5 * * * * cd $(pwd) && ./ops.sh launch-tick >>$DATA/launch/cron.log 2>&1 $CRON_TAG"
   { crontab -l 2>/dev/null | grep -vF "$CRON_TAG"; echo "$line"; } | crontab -
   echo "scheduled: every 5 minutes (crontab -l to see it; ./ops.sh launch-unschedule to stop)"
 }
