@@ -202,6 +202,11 @@ vault:
   enabled: true
   combat-seconds: 15
 
+# Combat tag (owner, 2026-12-06): /warp and /trade wait this long after PvP damage (dealt or taken), and a fight
+# starting cancels an open trade. No escaping a fight, no handing loot to a friend mid-fight.
+combat:
+  tag-seconds: 10
+
 # /trade <player>: request (clickable accept/deny), shared screen, both ready → countdown → swap.
 trade:
   enabled: true
@@ -379,6 +384,7 @@ warps:
   enabled: true
   max-per-player: 3
   cooldown-seconds: 300
+  warmup-seconds: 3         # stand still this long (moving or taking damage cancels): no escaping lava, the void or a fight
   wrong-codes:
     max: 5
     window-minutes: 10
@@ -433,6 +439,10 @@ messages:
   warp-too-many: "<blood>▚</blood> <text>too many wrong codes</text> <iron>· try again in <time></iron>"
   warp-cooldown: "<iron>▚ the signal is recharging · <time> left</iron>"
   warp-blocked: "<blood>▚</blood> <text>that landing spot is blocked or unsafe</text> <iron>· its owner should mark it again</iron>"
+  warp-warmup: "<iron>▚ locking the signal · stand still for <seconds> s</iron>"
+  warp-warmup-cancelled: "<blood>▚</blood> <text>signal lost</text> <iron>· you moved or got hurt</iron>"
+  warp-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
+  warp-end-locked: "<blood>▚</blood> <text>the end doesn't answer yet</text> <iron>· someone has to beat the dragon first</iron>"
   warp-done: "<glow>▚</glow> <text>signal locked</text> <iron>· <code></iron>"
   hint-warps: "<glow>▚</glow> <text>far from home? /warp set gives this spot a secret code you can share</text>"
   hint-twerk: "<glow>▚</glow> <text>crops grow a little faster if you sneak next to them</text> <iron>· yes, really</iron>"
@@ -446,6 +456,7 @@ messages:
   trade-offline: "<blood>▚</blood> <text><name> isn't here</text>"
   trade-self: "<iron>▚ trading with yourself? no</iron>"
   trade-busy: "<iron>▚ one of you is already trading</iron>"
+  trade-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
   trade-request-sent: "<glow>▚</glow> <text>asked <name> to trade</text> <iron>· they have <seconds> s to accept</iron>"
   trade-request: "<glow>▚</glow> <text><name> wants to trade</text> <click:run_command:'/trade accept <name>'><glow>[accept]</glow></click> <click:run_command:'/trade deny <name>'><iron>[deny]</iron></click> <iron>· <seconds> s</iron>"
   trade-no-request: "<iron>▚ no open trade request from <name></iron>"

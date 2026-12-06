@@ -132,11 +132,34 @@ final class Trade implements Listener {
         if (to.equals(from)) { say(from, "trade-self"); return 0; }
         if (sessions.containsKey(from.getUniqueId()) || sessions.containsKey(to.getUniqueId())) { say(from, "trade-busy", "name", to.getName()); return 0; }
         if (!on(to)) { say(from, "trade-off"); return 0; }
+        if (inFight(from, from) || inFight(to, from)) return 0;
         requests.put(to.getUniqueId(), new Request(from.getUniqueId(), to.getUniqueId(), plugin.clock().millis()));
         say(from, "trade-request-sent", "name", to.getName(), "seconds", requestMs() / 1000);
         say(to, "trade-request", "name", from.getName(), "seconds", requestMs() / 1000);
         plugin.testHooks().log("SMPTRADE", Map.of("event", "requested", "from", from.getName(), "to", to.getName()));
         return SINGLE_SUCCESS;
+    }
+
+    /** The combat tag (owner, 2026-12-06): no trading loot away mid-fight. Tells `tell` why. */
+    private boolean inFight(Player who, Player tell) {
+        long left = plugin.vault().tagLeft(who);
+        if (left <= 0) return false;
+        plugin.messenger().send(tell, "trade-combat", Messenger.Channel.CHAT,
+                Placeholder.unparsed("time", fun.cuzzilla.smp.polish.core.GraveRules.mmss(left)));
+        return true;
+    }
+
+    /** A fight starting cancels an open trade (each offer goes back to its owner). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onPvp(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player victim)) return;
+        Player attacker = e.getDamager() instanceof Player a ? a
+                : e.getDamager() instanceof org.bukkit.entity.Projectile pr && pr.getShooter() instanceof Player s ? s : null;
+        if (attacker == null || attacker.equals(victim)) return;
+        for (Player p : List.of(victim, attacker)) {
+            Session s = sessions.get(p.getUniqueId());
+            if (s != null) cancel(s, p.getName());
+        }
     }
 
     private Request pending(Player to, String fromName) {
@@ -163,6 +186,7 @@ final class Trade implements Listener {
         Player from = Bukkit.getPlayer(r.from());
         if (from == null || !on(from) || !on(to)) { say(to, "trade-offline", "name", fromName); return 0; }
         if (sessions.containsKey(from.getUniqueId()) || sessions.containsKey(to.getUniqueId())) { say(to, "trade-busy", "name", fromName); return 0; }
+        if (inFight(from, to) || inFight(to, to)) return 0;
         int ticks = Math.max(1, plugin.settings().merged().getInt("trade.countdown-seconds") * 20);
         Session s = new Session(from.getUniqueId(), to.getUniqueId(), ticks);
         s.sideA = screen(s, true, to.getName());
@@ -244,6 +268,9 @@ final class Trade implements Listener {
                 e.getClickedInventory().setItem(e.getSlot(), rest);
             }
         }
+        // reset NOW, not next tick: the countdown's last tick runs before next-tick tasks, so an offer swapped in at
+        // the last moment would otherwise execute before the partner ever saw it (audit DUPE-5)
+        if (!e.isCancelled() || e.getAction() == InventoryAction.MOVE_TO_OTHER_INVENTORY) s.flow.changed();
         Bukkit.getScheduler().runTask(plugin, () -> changed(s));
     }
 
@@ -270,6 +297,7 @@ final class Trade implements Listener {
         if (!(e.getView().getTopInventory().getHolder(false) instanceof Side sd)) return;
         int top = e.getView().getTopInventory().getSize();
         for (int raw : e.getRawSlots()) if (raw < top && !isOffer(raw)) { e.setCancelled(true); return; }
+        sd.s.flow.changed();                     // now, not next tick (see onClick)
         Bukkit.getScheduler().runTask(plugin, () -> changed(sd.s));
     }
 

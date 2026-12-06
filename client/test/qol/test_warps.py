@@ -225,3 +225,42 @@ def test_the_player_command_tree_is_vanilla_plus_ours(qol, ps):
     ours = {"flair", "stats", "warp", "vault", "trade", "image"}
     tree = set(qol.con.test("tree", VISITOR)["commands"])
     assert tree == VANILLA | ours, sorted(tree ^ (VANILLA | ours))
+
+
+def test_warmup_is_interrupted_by_damage_then_works_standing_still(qol, ps):
+    owner, visitor = ps[OWNER], ps[VISITOR]
+    code = set_warp(qol, owner, "warmup")
+    mark = qol.con.mark
+    visitor.chat(f"/warp {code}")
+    time.sleep(1.0)
+    assert any(m["key"] == "warp-warmup" for m in msgs(qol, mark, VISITOR)), msgs(qol, mark, VISITOR)
+    qol.con.run(f"damage {VISITOR} 1 minecraft:cactus")
+    time.sleep(3.0)
+    keys = [m["key"] for m in msgs(qol, mark, VISITOR)]
+    assert "warp-warmup-cancelled" in keys and "warp-done" not in keys, keys
+    w, x, y, z = pos(qol, VISITOR)
+    assert abs(x - (B[0] + 0.5)) < 1 and abs(z - (B[2] + 0.5)) < 1, "moved despite the interruption"
+    warp(qol, visitor, code, "warp-done")              # standing still: arrives (the interrupted try cost no cooldown)
+
+
+def test_no_warp_right_after_pvp(qol, ps):
+    owner, visitor = ps[OWNER], ps[VISITOR]
+    code = set_warp(qol, owner, "fight")
+    qol.con.run(f"damage {VISITOR} 1 minecraft:player_attack by {OTHER}")
+    time.sleep(0.5)
+    warp(qol, visitor, code, "warp-combat")
+    qol.con.clock(15)                                   # the 10 s tag is over
+    warp(qol, visitor, code, "warp-done")
+
+
+def test_the_end_answers_only_after_the_dragon(qol, ps):
+    owner, visitor = ps[OWNER], ps[VISITOR]
+    end = "minecraft:the_end"
+    qol.con.run(f"execute in {end} run forceload add 92 92 108 108")
+    qol.con.run(f"execute in {end} run fill 96 70 96 104 74 104 air")
+    qol.con.run(f"execute in {end} run fill 96 69 96 104 69 104 end_stone")
+    qol.con.run(f"execute in {end} run tp {OWNER} 100.5 70 100.5")
+    time.sleep(1.5)
+    code = set_warp(qol, owner, "end")
+    warp(qol, visitor, code, "warp-end-locked")
+    qol.con.run(f"tp {OWNER} {A[0] + 0.5} {A[1]} {A[2] + 0.5}")

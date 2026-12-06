@@ -23,7 +23,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 
 import java.io.File;
@@ -87,6 +89,11 @@ final class Warps implements Listener {
     private boolean on() { return plugin.settings().on("warps.enabled"); }
     private int max() { return Math.max(1, plugin.settings().merged().getInt("warps.max-per-player")); }
     private long cooldownMs() { return plugin.settings().merged().getLong("warps.cooldown-seconds") * 1000L; }
+    private long warmupTicks() { return Math.max(0, plugin.settings().merged().getLong("warps.warmup-seconds")) * 20L; }
+
+    /** A /warp in its warm-up: stand still, take no damage (owner, 2026-12-06: no escaping fights, lava or the void). */
+    private record Pending(Location from, int task) {}
+    private final Map<UUID, Pending> warming = new ConcurrentHashMap<>();
     private int maxWrong() { return Math.max(1, plugin.settings().merged().getInt("warps.wrong-codes.max")); }
     private long wrongWindowMs() { return plugin.settings().merged().getLong("warps.wrong-codes.window-minutes") * 60_000L; }
 
@@ -188,8 +195,75 @@ final class Warps implements Listener {
         World world = Bukkit.getWorld(w.world());
         Location to = world == null ? null : new Location(world, w.x(), w.y(), w.z(), w.yaw(), w.pitch());
         if (to == null || !plugin.settings().qol(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
+        long tag = plugin.vault().tagLeft(p);
+        if (tag > 0) { say(p, "warp-combat", v("time", GraveRules.mmss(tag))); return 0; }
+        if (world.getEnvironment() == World.Environment.THE_END && !dragonDead(world)) { say(p, "warp-end-locked"); return 0; }
+        // a pearl still in flight would pull the player back across the world (and cancel the warm-up): discarded
+        for (EnderPearl pearl : p.getWorld().getEntitiesByClass(EnderPearl.class))
+            if (p.equals(pearl.getShooter())) pearl.remove();
+        long ticks = warmupTicks();
+        cancelWarmup(p.getUniqueId());
+        if (ticks <= 0) return arrive(p, w, typed);
+        Location from = p.getLocation().clone();
+        int task = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Pending pd = warming.remove(p.getUniqueId());
+            if (pd != null && p.isOnline()) arrive(p, w, typed);
+        }, ticks).getTaskId();
+        warming.put(p.getUniqueId(), new Pending(from, task));
+        say(p, "warp-warmup", v("seconds", ticks / 20));
+        plugin.testHooks().log("SMPWARP", Map.of("event", "warming", "player", p.getName(), "code", w.code()));
+        return SINGLE_SUCCESS;
+    }
+
+    /** The End stays closed to warps until its dragon has died once (owner): no skipping the stronghold. */
+    private static boolean dragonDead(World end) {
+        var battle = end.getEnderDragonBattle();
+        return battle == null || battle.hasBeenPreviouslyKilled();
+    }
+
+    private void cancelWarmup(UUID u) {
+        Pending pd = warming.remove(u);
+        if (pd != null) Bukkit.getScheduler().cancelTask(pd.task());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onWarmupMove(PlayerMoveEvent e) {
+        Pending pd = warming.get(e.getPlayer().getUniqueId());
+        if (pd == null || e.getTo().getWorld() != pd.from().getWorld()) {
+            if (pd != null) interrupt(e.getPlayer());
+            return;
+        }
+        if (e.getTo().distanceSquared(pd.from()) > 0.25) interrupt(e.getPlayer());   // looking around is fine
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onWarmupDamage(EntityDamageEvent e) {
+        if (e.getEntity() instanceof Player p && warming.containsKey(p.getUniqueId())) interrupt(p);
+    }
+
+    @EventHandler
+    void onWarmupQuit(PlayerQuitEvent e) {
+        cancelWarmup(e.getPlayer().getUniqueId());
+    }
+
+    private void interrupt(Player p) {
+        if (!warming.containsKey(p.getUniqueId())) return;
+        cancelWarmup(p.getUniqueId());
+        say(p, "warp-warmup-cancelled");
+        plugin.testHooks().log("SMPWARP", Map.of("event", "interrupted", "player", p.getName()));
+    }
+
+    /** After the warm-up: everything is checked again (the spot, the cooldown, a fight that started meanwhile). */
+    private int arrive(Player p, Warp w, String typed) {
+        long now = plugin.clock().millis();
+        long left = throttle.cooldownLeft(p.getUniqueId(), now, cooldownMs());
+        if (left > 0) { say(p, "warp-cooldown", v("time", GraveRules.mmss(left))); return 0; }
+        World world = Bukkit.getWorld(w.world());
+        Location to = world == null ? null : new Location(world, w.x(), w.y(), w.z(), w.yaw(), w.pitch());
+        if (to == null || !plugin.settings().qol(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
+        long tag = plugin.vault().tagLeft(p);
+        if (tag > 0) { say(p, "warp-combat", v("time", GraveRules.mmss(tag))); return 0; }
         if (p.isInsideVehicle()) p.leaveVehicle();
-        // a pearl still in flight would pull the player back across the world: it's discarded
         for (EnderPearl pearl : p.getWorld().getEntitiesByClass(EnderPearl.class))
             if (p.equals(pearl.getShooter())) pearl.remove();
         throttle.success(p.getUniqueId(), now);

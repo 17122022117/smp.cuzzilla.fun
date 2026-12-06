@@ -141,9 +141,17 @@ final class Vault implements Listener {
     }
 
     long combatLeft(Player p) {
+        return pvpLeft(p, plugin.settings().merged().getLong("vault.combat-seconds") * 1000L);
+    }
+
+    /** The shared combat tag (owner, 2026-12-06): /warp and /trade wait combat.tag-seconds after PvP damage. */
+    long tagLeft(Player p) {
+        return pvpLeft(p, plugin.settings().merged().getLong("combat.tag-seconds") * 1000L);
+    }
+
+    private long pvpLeft(Player p, long window) {
         Long t = lastPvp.get(p.getUniqueId());
         if (t == null) return 0;
-        long window = plugin.settings().merged().getLong("vault.combat-seconds") * 1000L;
         return Math.max(0, t + window - plugin.clock().millis());
     }
 

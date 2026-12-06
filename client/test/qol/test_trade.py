@@ -191,3 +191,26 @@ def test_hint_when_two_players_stand_together(qol, two):
     time.sleep(6)
     got = [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == B and m["key"] == "hint-trade"]
     assert len(got) == 1 and A in got[0]["plain"], got
+
+
+
+def test_no_trading_mid_fight_and_a_fight_cancels_an_open_trade(qol, two):
+    pa, pb = two
+    qol.con.clock(30)
+    qol.con.run(f"damage {A} 1 minecraft:player_attack by {C}")
+    time.sleep(0.4)
+    mark = qol.con.mark
+    pa.chat(f"/trade {B}")
+    time.sleep(0.8)
+    assert any(m["key"] == "trade-combat" for m in qol.con.logs("SMPMSG", mark) if m["to"] == A), "traded mid-fight"
+    qol.con.clock(15)
+    start(qol, pa, pb)
+    qol.con.give(A, "diamond", 3) if hasattr(qol.con, "give") else qol.con.run(f"give {A} diamond 3")
+    time.sleep(0.4)
+    offer_from_hotbar(pa)
+    time.sleep(0.6)
+    qol.con.run(f"damage {B} 1 minecraft:player_attack by {C}")
+    time.sleep(1.0)
+    assert qol.con.player(A)["open"] != "CHEST" and qol.con.player(B)["open"] != "CHEST", "the trade stayed open"
+    assert ("diamond", 3) in inv_types(qol, A), "the offer didn't come back"
+    assert not done_since(qol, mark)
