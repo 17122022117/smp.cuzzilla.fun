@@ -81,7 +81,8 @@ load test, health watchdog, security pass, stats page, Discord slash commands. D
 **Done 2026-12-05 (owner picked 1-4):**
 - Health watchdog: user cron every 5 min (`./ops.sh watchdog-show` / -schedule / -unschedule): services, site pages,
   smp RCON, TLS days, world + gateway backups, disk; owner DM straight via Discord's API (works with the bot down);
-  alerts after 2 failed checks, one "recovered", reminders every 6 h. Tests 4; live: 16/16 ok, test DM delivered.
+  alerts after 2 failed checks in a row or 3 within an hour (container self-restarts and "unhealthy" count), one
+  "recovered" after 2 good checks, reminders every 6 h, failed DMs retried, a crashing check reported. Tests 11.
 - Security pass: animated-GIF memory bomb fixed (every frame's header checked before decoding, 512² canvas, 500
   frames, only kept frames copied; e2e with a crafted 5000×5000-frame GIF), voice state spam capped (10/s), voice needs
   Discord membership. Other surfaces reviewed (DECISIONS).

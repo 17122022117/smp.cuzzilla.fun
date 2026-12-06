@@ -5,8 +5,11 @@ crashed bot container can still be reported.
 
 Checks: every compose service running; the site (login page, /season0/, /kitpvp/ and /map/ gated); the smp answering RCON;
 TLS certificate days left; newest world + gateway backups; free disk space (data disk and /).
-No flapping: a check must fail twice in a row (10 min) before it alerts (a planned restart stays quiet); one
-"recovered" message; a reminder every 6 h while it stays broken. State: $SMP_DATA_DIR/watchdog/state.json.
+A check alerts after failing twice in a row (10 min; a planned restart stays quiet) or 3 times within the last hour
+(crash loops and flapping); a container that restarted by itself or reports "unhealthy" counts as a failure. One
+"recovered" message once it passes twice in a row; a reminder every 6 h while it stays broken. A DM only counts as
+sent when Discord accepted it (otherwise it's retried next run). A check that crashes is itself reported.
+State: $SMP_DATA_DIR/watchdog/state.json.
 
   watchdog.py check   run the checks, alert on changes
   watchdog.py show    run the checks, print them, change nothing (no DMs)
@@ -30,6 +33,9 @@ REPO = Path(__file__).resolve().parents[1]
 SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp"]
 HOST = "play.smp.cuzzilla.fun"
 FAILS_BEFORE_ALERT = 2
+WINDOW = 12                  # samples kept per check (1 h at the 5-min cron)
+WINDOW_FAILS = 3             # failures within the window that alert even when never two in a row
+OKS_BEFORE_RECOVERED = 2
 REMIND_EVERY = 6 * 3600
 
 
@@ -43,26 +49,60 @@ class Ctx:
     http: Callable[[str], int] = None                # path on the local site -> status (no redirects followed)
     cert_days: Callable[[], float] = None
     disk_free: Callable[[str], int] = None           # path -> free bytes
-    send: Callable[[str], bool] = None               # owner DM
+    send: Callable[[str], bool] = None               # owner DM; True only when Discord accepted it
     sent: list = field(default_factory=list)
+    restarts: dict = field(default_factory=dict)     # service -> RestartCount seen last run (updated by checks)
 
 
-def checks(c: Ctx) -> dict[str, str | None]:
-    """name -> None when fine, else a short reason."""
-    out: dict[str, str | None] = {}
+INSPECT_FMT = ('{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} '
+               '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}')
+
+
+def check_services(c: Ctx, out: dict) -> None:
     rc, ps = c.run(["docker", "compose", "ps", "--format", "{{.Service}} {{.State}}"])
-    states = dict(l.split(None, 1) for l in ps.splitlines() if " " in l) if rc == 0 else {}
+    if rc != 0:
+        raise RuntimeError(f"docker compose ps failed: {ps.strip()[:120]}")
+    states = dict(l.split(None, 1) for l in ps.splitlines() if " " in l)
+    health: dict[str, tuple[int, str]] = {}
+    rc, ids = c.run(["docker", "compose", "ps", "-q"])
+    if rc == 0 and ids.split():
+        rc, ins = c.run(["docker", "inspect", "--format", INSPECT_FMT, *ids.split()])
+        for line in ins.splitlines() if rc == 0 else []:
+            parts = line.split()
+            if len(parts) == 3 and parts[1].isdigit():
+                health[parts[0]] = (int(parts[1]), parts[2])
     for s in SERVICES:
         st = states.get(s, "missing")
-        out[f"service:{s}"] = None if st.startswith("running") else f"{s} is {st}"
+        reason = None if st.startswith("running") else f"{s} is {st}"
+        if s in health:
+            count, hs = health[s]
+            before = c.restarts.get(s)
+            if reason is None and hs == "unhealthy":
+                reason = f"{s} is unhealthy"
+            if reason is None and before is not None and count > before:
+                reason = f"{s} restarted by itself ({count - before}x since the last check: crash?)"
+            c.restarts[s] = count
+        out[f"service:{s}"] = reason
+
+
+def check_site(c: Ctx, out: dict) -> None:
     for path, want in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302)):
         got = c.http(path)
         out[f"site:{path}"] = None if got == want else f"{path} answered {got} (expected {want})"
+
+
+def check_rcon(c: Ctx, out: dict) -> None:
     rc, lst = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "list"])
     out["smp:rcon"] = None if rc == 0 and "players online" in lst else "the smp doesn't answer RCON"
+
+
+def check_cert(c: Ctx, out: dict) -> None:
     days = c.cert_days()
     out["tls:cert"] = (None if days is not None and days >= 14
                        else "TLS certificate unreadable" if days is None else f"TLS certificate expires in {days:.0f} days")
+
+
+def check_backups(c: Ctx, out: dict) -> None:
     now = c.now()
     for name, pattern, max_age in (("backup:world", "world-*.tar.gz", 7 * 3600),):
         newest = max((p.stat().st_mtime for p in c.backups.glob(pattern)), default=0)
@@ -70,9 +110,27 @@ def checks(c: Ctx) -> dict[str, str | None]:
     gw = Path(str(c.backups).rstrip("/") + "-gateway")
     newest = max((p.stat().st_mtime for p in gw.glob("gateway-*.db")), default=0)
     out["backup:gateway"] = None if now - newest <= 7 * 3600 else f"newest gateway backup is {(now - newest) / 3600:.0f} h old"
+
+
+def check_disk(c: Ctx, out: dict) -> None:
     for name, path, need in (("disk:data", str(c.data), 20), ("disk:root", "/", 2)):
         free = c.disk_free(path) // 2**30
         out[name] = None if free >= need else f"only {free} GB free on {path}"
+
+
+CHECKS = [check_services, check_site, check_rcon, check_cert, check_backups, check_disk]
+
+
+def checks(c: Ctx) -> dict[str, str | None]:
+    """name -> None when fine, else a short reason. A check that raises becomes its own failing entry."""
+    out: dict[str, str | None] = {}
+    for fn in CHECKS:
+        key = "check:" + fn.__name__.removeprefix("check_")
+        try:
+            fn(c, out)
+            out[key] = None
+        except Exception as e:  # noqa: BLE001 - one broken check must not hide the others
+            out[key] = f"the {key[6:]} check crashed: {type(e).__name__}: {str(e)[:120]}"
     return out
 
 
@@ -92,26 +150,38 @@ def save(c: Ctx, s: dict) -> None:
 
 
 def step(c: Ctx) -> list[str]:
-    """Run the checks once; returns the messages sent (also delivered through c.send)."""
+    """Run the checks once; returns the messages sent (also delivered through c.send). When the DM fails, nothing is
+    marked as alerted/recovered, so the same messages go out on the next run."""
     st = load(c)
+    c.restarts = dict(st.get("_restarts", {}))
     now = c.now()
-    msgs = []
+    msgs, on_sent = [], []
     for name, reason in checks(c).items():
         cur = st.get(name, {"fails": 0, "alerted": 0})
+        hist = (cur.get("hist", []) + [0 if reason is None else 1])[-WINDOW:]
+        cur["hist"] = hist
         if reason is None:
-            if cur.get("alerted"):
+            cur["fails"] = 0
+            cur["oks"] = cur.get("oks", 0) + 1
+            if cur.get("alerted") and cur["oks"] >= OKS_BEFORE_RECOVERED:
                 msgs.append(f"recovered: {name}")
-            cur = {"fails": 0, "alerted": 0}
+                on_sent.append(lambda cur=cur: cur.update(alerted=0, hist=[]))
         else:
             cur["fails"] = cur.get("fails", 0) + 1
+            cur["oks"] = 0
             cur["reason"] = reason
-            if cur["fails"] >= FAILS_BEFORE_ALERT and (not cur.get("alerted") or now - cur["alerted"] >= REMIND_EVERY):
-                msgs.append(("still broken: " if cur.get("alerted") else "") + reason)
-                cur["alerted"] = now
+            flapping = sum(hist) >= WINDOW_FAILS
+            if ((cur["fails"] >= FAILS_BEFORE_ALERT or flapping)
+                    and (not cur.get("alerted") or now - cur["alerted"] >= REMIND_EVERY)):
+                note = "" if cur["fails"] >= FAILS_BEFORE_ALERT else f" (failed {sum(hist)} of the last {len(hist)} checks)"
+                msgs.append(("still broken: " if cur.get("alerted") else "") + reason + note)
+                on_sent.append(lambda cur=cur: cur.update(alerted=now))
         st[name] = cur
+    st["_restarts"] = c.restarts
+    if msgs and c.send("smp.cuzzilla.fun watchdog\n" + "\n".join("• " + m for m in msgs)):
+        for f in on_sent:
+            f()
     save(c, st)
-    if msgs:
-        c.send("smp.cuzzilla.fun watchdog\n" + "\n".join("• " + m for m in msgs))
     return msgs
 
 
@@ -203,6 +273,7 @@ def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else "show"
     c = real_ctx()
     if cmd == "show":
+        c.restarts = dict(load(c).get("_restarts", {}))
         for name, reason in checks(c).items():
             print(f"{'ok ' if reason is None else '!! '} {name}" + (f"  {reason}" if reason else ""))
         return 0
