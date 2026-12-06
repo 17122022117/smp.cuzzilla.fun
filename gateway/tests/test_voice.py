@@ -59,6 +59,11 @@ class FakeWS:
         self.closed = True
 
 
+async def flush():
+    for _ in range(5):                     # let the per-listener writer tasks run
+        await asyncio.sleep(0)
+
+
 def frame(payload=b"\x11" * 60, codec=1, seq=7):
     return b"\x01" + bytes([codec]) + seq.to_bytes(2, "big") + payload
 
@@ -73,15 +78,25 @@ def test_relay_validates_states_limits_and_caps():
         for p in (a, b, c):
             await relay.add(p)
         relay.index.update([pos("a", 0), pos("b", 5), pos("c", 200)], 0)
+        for p in (b, c):
+            await relay.set_state(p.name, "idle")                       # the client says its state on connect
+        await relay.set_state("a", "talking")
+        await flush()
+        b.ws.text.clear()
+        await relay.set_state("a", "idle")
+        assert await relay.send_audio("a", frame()) == 0               # not showing as talking: not heard
         await relay.set_state("a", "talking")
         assert await relay.send_audio("a", frame()) == 1               # only b
+        await flush()
         assert b.ws.bytes[-1] == b"\x01\x01a" + frame()[1:]             # speaker's name added, codec/seq kept
-        assert [json.loads(m) for m in b.ws.text] == [{"t": "state", "name": "a", "s": "talking"}]   # once
+        assert [json.loads(m)["s"] for m in b.ws.text] == ["idle", "talking"]   # each change once
         assert not c.ws.text, "far players don't even see the state"
         for bad in (b"", b"\x02\x01\x00\x00x", frame(codec=9), frame(payload=b"x" * (MAX_PAYLOAD + 1))):
             assert await relay.send_audio("a", bad) == 0
         await relay.set_state("b", "deafened")
         assert await relay.send_audio("a", frame()) == 0                # a deafened listener gets nothing
+        await relay.set_state("b", "off")
+        assert await relay.send_audio("a", frame()) == 0                # voice off: can't listen hidden either
         await relay.set_state("b", "idle")
         await relay.set_state("a", "muted")
         assert await relay.send_audio("a", frame()) == 0                # muted speakers send nothing
@@ -133,6 +148,9 @@ def test_voice_end_to_end_only_near_players_and_only_with_the_secret(tmp_path):
             for w, me in ((wa, "alice"), (wb, "bob"), (wc, "carol")):
                 hello = json.loads((await w.receive(timeout=5)).data)
                 assert hello == {"t": "hello", "you": me, "range": RANGE}      # identity from the session
+            for w in (wb, wc):
+                await w.send_str(json.dumps({"t": "state", "s": "idle"}))
+            await asyncio.sleep(0.1)
             await wa.send_str(json.dumps({"t": "state", "s": "talking"}))
             assert json.loads((await wb.receive(timeout=5)).data)["s"] == "talking"
             await wa.send_bytes(frame(b"hi" * 30))
@@ -182,4 +200,43 @@ def test_voice_needs_current_discord_membership(tmp_path):
                 assert e.status == 403
         finally:
             await client.close()
+    asyncio.run(go())
+
+
+class StuckWS(FakeWS):
+    """A listener whose connection stopped reading: every send blocks."""
+    def __init__(self):
+        super().__init__()
+        self.gate = asyncio.Event()
+
+    async def send_bytes(self, b):
+        await self.gate.wait()
+        self.bytes.append(b)
+
+
+def test_a_stuck_listener_never_blocks_anyone_else():
+    from smpgate.voice import OUTBOX_AUDIO, Peer
+    t = [0.0]
+    relay = Relay(clock=lambda: t[0])
+
+    async def go():
+        a, stuck, b = Peer("a", FakeWS()), Peer("stuck", StuckWS()), Peer("b", FakeWS())
+        for p in (a, stuck, b):
+            await relay.add(p)
+        relay.index.update([pos("a", 0), pos("stuck", 2), pos("b", 4)], 0)
+        for p in (stuck, b):
+            await relay.set_state(p.name, "idle")
+        await relay.set_state("a", "talking")
+        for i in range(60):
+            t[0] = i * 0.02
+            await asyncio.wait_for(relay.send_audio("a", frame(seq=i)), 0.5)   # would hang with direct sends
+            await flush()
+        assert len(b.ws.bytes) == 60, "the healthy listener missed audio"
+        assert len(stuck.audio) <= OUTBOX_AUDIO and stuck.dropped > 0, "the stuck listener's queue grew unbounded"
+        stuck.ws.gate.set()
+        await flush()
+        newest = int.from_bytes(stuck.ws.bytes[-1][-62:-60], "big")
+        assert newest == 59, "after recovering it should get the newest audio, not stale backlog"
+        for p in (a, stuck, b):
+            relay.remove(p)
     asyncio.run(go())

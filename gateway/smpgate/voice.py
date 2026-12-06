@@ -14,6 +14,7 @@ Wire format (binary frames; text frames are JSON control messages):
 from __future__ import annotations
 
 import asyncio
+import collections
 import hmac
 import json
 import logging
@@ -34,6 +35,9 @@ MAX_LISTENERS = 12
 MAX_STATES_PER_SEC = 10  # talk-state changes a client may send (each one is relayed to everyone near)
 STATES = {"talking", "idle", "muted", "deafened", "nomic", "off"}
 CODECS = {1, 2}         # 1 = Opus 48 kHz mono, 2 = µ-law 16 kHz mono
+OUTBOX_AUDIO = 25       # frames queued per listener (~0.5 s at 50/s); a slow listener loses its own oldest audio
+OUTBOX_CONTROL = 64     # state messages queued per listener
+NO_LISTEN = {"off", "deafened"}   # listeners in these states get no audio (and "off" ones can't listen hidden)
 
 
 @dataclass
@@ -102,11 +106,49 @@ class RangeIndex:
 
 @dataclass
 class Peer:
+    """One voice socket. Everything sent to it goes through its own outbox + writer task, so a listener that stops
+    reading only ever delays (and then drops) its own audio, never anyone else's."""
     name: str
     ws: web.WebSocketResponse
     state: str = "off"
     window: list = field(default_factory=list)   # timestamps of recent frames (rate limit)
     state_window: list = field(default_factory=list)
+    audio: collections.deque = field(default_factory=lambda: collections.deque(maxlen=OUTBOX_AUDIO))
+    control: collections.deque = field(default_factory=lambda: collections.deque(maxlen=OUTBOX_CONTROL))
+    wake: asyncio.Event = field(default_factory=asyncio.Event)
+    writer: asyncio.Task | None = None
+    dropped: int = 0
+
+    def push_audio(self, frame: bytes) -> None:
+        if len(self.audio) == self.audio.maxlen:
+            self.dropped += 1                  # deque(maxlen) drops the oldest: latency stays bounded
+        self.audio.append(frame)
+        self.wake.set()
+
+    def push_control(self, msg: str) -> None:
+        self.control.append(msg)
+        self.wake.set()
+
+    async def run_writer(self) -> None:
+        try:
+            while not self.ws.closed:
+                await self.wake.wait()
+                self.wake.clear()
+                while (self.control or self.audio) and not self.ws.closed:
+                    if self.control:            # state changes first: icons must not lag behind audio
+                        await self.ws.send_str(self.control.popleft())
+                    else:
+                        await self.ws.send_bytes(self.audio.popleft())
+        except (ConnectionError, RuntimeError):
+            pass
+
+    def start(self) -> None:
+        if self.writer is None:
+            self.writer = asyncio.get_running_loop().create_task(self.run_writer())
+
+    def stop(self) -> None:
+        if self.writer is not None:
+            self.writer.cancel()
 
     def allow_state(self, now: float) -> bool:
         self.state_window = [t for t in self.state_window if now - t < 1.0]
@@ -132,10 +174,12 @@ class Relay:
     async def add(self, peer: Peer) -> None:
         old = self.peers.get(peer.name)
         self.peers[peer.name] = peer
+        peer.start()
         if old is not None and not old.ws.closed:
             await old.ws.close(code=4000, message=b"voice opened elsewhere")
 
     def remove(self, peer: Peer) -> None:
+        peer.stop()
         if self.peers.get(peer.name) is peer:
             del self.peers[peer.name]
 
@@ -145,10 +189,12 @@ class Relay:
             return None
         peer = self.peers.get(speaker)
         now = self.clock()
-        if peer is None or peer.state in ("muted", "off", "nomic") or not peer.allow(now):
+        # only a speaker who shows as talking is heard: no talking without the icon (the client sends "talking"
+        # before its first frame on the same socket, so nothing real is lost)
+        if peer is None or peer.state != "talking" or not peer.allow(now):
             return None
         targets = [n for n in self.index.listeners(speaker, self.peers.keys(), now)
-                   if self.peers[n].state != "deafened"]
+                   if self.peers[n].state not in NO_LISTEN]
         name = speaker.encode("utf-8")[:255]
         return targets, b"\x01" + bytes([len(name)]) + name + data[1:]
 
@@ -160,10 +206,7 @@ class Relay:
         for n in targets:
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
-                try:
-                    await p.ws.send_bytes(frame)
-                except ConnectionError:
-                    pass
+                p.push_audio(frame)             # never awaits a listener's socket
         return len(targets)
 
     async def set_state(self, speaker: str, state: str) -> None:
@@ -177,10 +220,7 @@ class Relay:
         for n in dict.fromkeys(self.index.listeners(speaker, self.peers.keys(), now) + self._hearers_of(speaker, now)):
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
-                try:
-                    await p.ws.send_str(msg)
-                except ConnectionError:
-                    pass
+                p.push_control(msg)
 
     async def set_state_gone(self, peer: Peer) -> None:
         """A closed voice socket shows as "off" to everyone who was near."""
@@ -188,10 +228,7 @@ class Relay:
         for n in self.index.listeners(peer.name, self.peers.keys(), self.clock()):
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
-                try:
-                    await p.ws.send_str(msg)
-                except ConnectionError:
-                    pass
+                p.push_control(msg)
 
     def _hearers_of(self, speaker: str, now: float) -> list[str]:
         """Spectators near a non-spectator see their state too (they hear them)."""
