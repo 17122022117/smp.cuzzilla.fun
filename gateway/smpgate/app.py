@@ -254,11 +254,11 @@ async def auth_check(request: web.Request) -> web.Response:
 
 def revoker_problem(app: web.Application, now: float | None = None) -> str | None:
     """None when the revocation loop is alive and finished a round recently, else why not."""
-    task = app.get("revoker")
+    task = app["revoker_state"]["task"]
     if task is None or task.done():
         return "revoker dead"
     now = time.monotonic() if now is None else now
-    if now - app["revoker_ok_at"] > 3 * app["cfg"].recheck_seconds + 60:
+    if now - app["revoker_state"]["ok_at"] > 3 * app["cfg"].recheck_seconds + 60:
         return "revoker stale"
     return None
 
@@ -305,16 +305,16 @@ async def revocation_loop(app: web.Application) -> None:
         except Exception:
             log.exception("revocation round failed")
             continue
-        app["revoker_ok_at"] = time.monotonic()
+        app["revoker_state"]["ok_at"] = time.monotonic()
 
 
 def start_revoker(app: web.Application) -> None:
     """Run the revocation loop; if it ever dies, log it and start it again (healthz reports a dead/stale one)."""
     task = asyncio.create_task(revocation_loop(app))
-    app["revoker"] = task
+    app["revoker_state"]["task"] = task
 
     def on_done(t: asyncio.Task) -> None:
-        if t.cancelled() or app.get("shutting_down"):
+        if t.cancelled() or app["revoker_state"]["shutting_down"]:
             return
         log.error("revocation loop died (%r); restarting it", t.exception())
         start_revoker(app)
@@ -329,7 +329,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["db"] = db or DB(cfg.db_path)
     app["conns"] = {}
     app["voice_conns"] = {}   # discord id -> voice sockets, revoked like game connections
-    app["revoker_ok_at"] = time.monotonic()
+    app["revoker_state"] = {"ok_at": time.monotonic(), "shutting_down": False, "task": None}  # mutated after start
     app["voice"] = Relay()
     stats_page.load(app)
     app["brand_dir"] = _brand_dir()
@@ -344,8 +344,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
         app["backup"] = asyncio.create_task(backup_loop(app))
 
     async def cleanup(app: web.Application) -> None:
-        app["shutting_down"] = True
-        app["revoker"].cancel()
+        app["revoker_state"]["shutting_down"] = True
+        app["revoker_state"]["task"].cancel()
         app["backup"].cancel()
         for conns in list(app["conns"].values()):
             for c in list(conns):

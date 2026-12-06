@@ -107,6 +107,58 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
     assert_no_forbidden(player)
 
 
+def test_an_smp_kick_disconnects_instead_of_the_waiting_room(player, stack):
+    """In-game /kick (and /ban) must really remove the player: before, Velocity parked them in limbo and smp-return
+    pulled them straight back (a banned player was retried every 15 s forever)."""
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    since = len(stack.procs["velocity"].lines)
+    stack.procs["paper"].send("kick smptester griefing test")
+    stack.procs["velocity"].wait_for("smp-return: smptester was kicked from the smp", timeout=30, since=since)
+    player.page.wait_for_timeout(8000)
+    assert not any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines[since:]), "parked in limbo"
+    assert not any("is back on smp" in l for l in stack.procs["velocity"].lines[since:]), "pulled back after a kick"
+
+
+def test_a_second_login_start_cannot_kick_someone_else(player, stack):
+    """Another member sends handshake + Login Start + a second Login Start naming the victim in ONE WebSocket message.
+    The gateway must refuse it, so Velocity/smp-return never see the victim's name from that connection."""
+    import asyncio
+    import sys
+    from pathlib import Path
+    import aiohttp
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "gateway"))
+    from smpgate import mcproto
+    from smpgate.db import DB
+    import stack as stack_mod
+
+    attacker = "222222222222222222"
+    DB(str(stack_mod.STACK / "gateway.db")).login(attacker, "mallory")
+    stack.members.write_text(stack_mod.PLAYER_ID + "\n" + attacker + "\n")
+    player.open()
+    player.wait_until(lambda: player.in_world, "the victim in the world")
+    since = len(stack.procs["velocity"].lines)
+    c = stack.cookie(attacker)
+
+    async def attack():
+        hs = mcproto.frame(mcproto.build_handshake(777, "x", 25565, 2))
+        ls = lambda n: mcproto.frame(b"\x00" + mcproto.write_string(n) + b"\x00" * 16)
+        async with aiohttp.ClientSession(cookies={c["name"]: c["value"]}) as http:
+            async with http.ws_connect(stack.base.replace("http", "ws") + "/connect", origin=stack.base) as ws:
+                await ws.send_bytes(hs + ls("x") + ls(stack_mod.PLAYER_NAME))
+                msg = await ws.receive(timeout=10)
+                return msg.type, msg.data if msg.type == aiohttp.WSMsgType.CLOSE else None
+    import concurrent.futures   # Playwright's sync API owns this thread's event loop
+    gw_since = len(stack.procs["gateway"].lines)
+    with concurrent.futures.ThreadPoolExecutor(1) as ex:
+        kind, _ = ex.submit(lambda: asyncio.run(attack())).result(timeout=30)
+    assert kind == aiohttp.WSMsgType.CLOSE, kind      # (the dev web proxy doesn't pass the close code through)
+    stack.procs["gateway"].wait_for("data after login start", timeout=10, since=gw_since)
+    player.page.wait_for_timeout(5000)
+    assert player.in_world, "the victim was kicked"
+    assert not any("replaced by a new tab" in l for l in stack.procs["velocity"].lines[since:])
+
+
 def test_uploaded_skin_is_loaded_by_the_client(player, stack):
     import struct
     import sys

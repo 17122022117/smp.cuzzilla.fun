@@ -5,6 +5,7 @@ import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PreLoginEvent;
 import com.velocitypowered.api.event.permission.PermissionsSetupEvent;
+import com.velocitypowered.api.event.player.KickedFromServerEvent;
 import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.permission.PermissionFunction;
@@ -14,6 +15,8 @@ import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.title.Title;
 import org.slf4j.Logger;
@@ -112,6 +115,24 @@ public final class SmpReturn {
         };
         check[0].run();
         return EventTask.resumeWhenComplete(gone);
+    }
+
+    /**
+     * Velocity sends anyone the smp kicks to the waiting room (try list), and smp-return then pulls them straight back:
+     * right for a restart, wrong for /kick and /ban (a banned player would be retried every 15 s forever). Only a
+     * shutdown/restart (or a reasonless drop) keeps the redirect; any other smp kick disconnects with its reason.
+     */
+    @Subscribe
+    public void onKicked(KickedFromServerEvent e) {
+        if (!e.getServer().getServerInfo().getName().equals(smpName)) return;
+        Optional<Component> reason = e.getServerKickReason();
+        String text = reason.map(c -> c instanceof TranslatableComponent t ? t.key()
+                : PlainTextComponentSerializer.plainText().serialize(c)).orElse(null);
+        if (ReturnState.keepsLimboRedirect(text)) return;
+        lastFail.remove(e.getPlayer().getUniqueId());
+        log.info("smp-return: {} was kicked from the smp ({}), disconnecting instead of the waiting room",
+                e.getPlayer().getUsername(), text);
+        e.setResult(KickedFromServerEvent.DisconnectPlayer.create(reason.orElse(Component.text("kicked"))));
     }
 
     @Subscribe

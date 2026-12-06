@@ -69,4 +69,15 @@ class ReturnStateTest {
         assertFalse(seen.first(a));
         assertTrue(seen.first(b));
     }
+
+    @Test void onlyShutdownsAndCrashesKeepTheWaitingRoom() {
+        assertTrue(ReturnState.keepsLimboRedirect(null), "no reason: crash");
+        assertTrue(ReturnState.keepsLimboRedirect("Server closed"));
+        assertTrue(ReturnState.keepsLimboRedirect("Server is restarting"));
+        assertTrue(ReturnState.keepsLimboRedirect("multiplayer.disconnect.server_shutdown"));
+        assertFalse(ReturnState.keepsLimboRedirect("multiplayer.disconnect.kicked"));
+        assertFalse(ReturnState.keepsLimboRedirect("You are banned from this server."));
+        assertFalse(ReturnState.keepsLimboRedirect("multiplayer.disconnect.banned.reason"));
+        assertFalse(ReturnState.keepsLimboRedirect("griefing, bye"));
+    }
 }

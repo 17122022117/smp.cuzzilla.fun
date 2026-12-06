@@ -121,14 +121,14 @@ def test_dead_revoker_restarts_and_healthz_reports_problems(tmp_path, monkeypatc
         app = app_mod.create_app(make_cfg(tmp_path, 1), discord=FakeDiscord())
         assert app_mod.revoker_problem(app) == "revoker dead"
         app_mod.start_revoker(app)
-        first = app["revoker"]
+        first = app["revoker_state"]["task"]
         await asyncio.sleep(0.05)
         assert first.done() and runs["n"] == 2, "a dead loop is restarted"
-        assert app["revoker"] is not first and app_mod.revoker_problem(app) is None
+        assert app["revoker_state"]["task"] is not first and app_mod.revoker_problem(app) is None
         assert app_mod.revoker_problem(app, now=time.monotonic() + 10_000) == "revoker stale"
-        app["shutting_down"] = True
-        last = app["revoker"]
+        app["revoker_state"]["shutting_down"] = True
+        last = app["revoker_state"]["task"]
         last.cancel()
         await asyncio.sleep(0.01)
-        assert app["revoker"] is last and runs["n"] == 2, "a shutdown cancel is not restarted"
+        assert app["revoker_state"]["task"] is last and runs["n"] == 2, "a shutdown cancel is not restarted"
     asyncio.run(go())

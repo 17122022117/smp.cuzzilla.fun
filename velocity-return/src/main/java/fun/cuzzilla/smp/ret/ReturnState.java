@@ -70,6 +70,18 @@ final class ReturnState {
         boolean first(Object connection) { return seen.add(connection); }
     }
 
+    /**
+     * A kick from the smp: true = keep Velocity's redirect to the waiting room (a shutdown/restart, or no reason at
+     * all, i.e. a crash), false = really disconnect with the smp's reason (/kick, /ban, anti-cheat). {@code reason} is
+     * the plain text, or the translation key for a translatable reason; null when there was none.
+     */
+    static boolean keepsLimboRedirect(String reason) {
+        if (reason == null || reason.isBlank()) return true;
+        String r = reason.toLowerCase(java.util.Locale.ROOT);
+        return r.contains("server closed") || r.contains("restarting") || r.contains("server_shutdown")
+                || r.contains("shutting down") || r.contains("server_restart");
+    }
+
     /** Velocity's own commands (/server, /velocity, /glist, /send) are console-only on this proxy. */
     static boolean deniedToPlayers(String perm) {
         return perm.startsWith("velocity.command.");
