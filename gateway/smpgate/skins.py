@@ -33,6 +33,28 @@ def validate_png(data: bytes) -> str | None:
     return None
 
 
+def clean_png(data: bytes) -> tuple[bytes | None, str | None]:
+    """Decode the upload and re-encode it: what's stored and served is a plain 64x64/64x32 RGBA PNG we wrote ourselves,
+    never the uploaded bytes (no polyglots, no extra chunks; decoding stops once the small image is filled, so a
+    zlib bomb in the data can't expand). (png, None) or (None, problem)."""
+    problem = validate_png(data)
+    if problem:
+        return None, problem
+    import io
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(data), formats=["PNG"]) as im:
+            if im.size not in ((64, 64), (64, 32)):
+                return None, f"skins must be 64x64 or 64x32 pixels (this one is {im.size[0]}x{im.size[1]})"
+            im.load()
+            rgba = im.convert("RGBA")
+    except Exception:  # noqa: BLE001 - any decode problem is the uploader's file
+        return None, "not a valid PNG image"
+    out = io.BytesIO()
+    rgba.save(out, "PNG")
+    return out.getvalue(), None
+
+
 def skin_dir(app) -> Path:
     d = Path(app["cfg"].db_path).resolve().parent / "skins"
     d.mkdir(parents=True, exist_ok=True)
@@ -72,8 +94,13 @@ async def upload(request: web.Request) -> web.Response:
         return web.json_response({"error": "model must be classic or slim"}, status=400)
     if request.content_length and request.content_length > MAX_BYTES:
         return web.json_response({"error": "too large (max 64 KB)"}, status=413)
-    data = await request.content.read(MAX_BYTES + 1)
-    problem = validate_png(data)
+    # read to the end: one read() can return a part of a chunked body (which was stored truncated)
+    body = bytearray()
+    async for chunk in request.content.iter_chunked(16384):
+        body += chunk
+        if len(body) > MAX_BYTES:
+            return web.json_response({"error": "too large (max 64 KB)"}, status=413)
+    data, problem = clean_png(bytes(body))
     if problem:
         return web.json_response({"error": problem}, status=400)
     path = skin_dir(request.app) / f"{player.discord_id}.png"

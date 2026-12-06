@@ -20,6 +20,21 @@ def png(w=64, h=64, extra=0) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + body + chunk(b"IEND", b"")
 
 
+def same_pixels(a: bytes, b: bytes) -> bool:
+    import io
+    from PIL import Image
+    with Image.open(io.BytesIO(a)) as x, Image.open(io.BytesIO(b)) as y:
+        return x.size == y.size and x.convert("RGBA").tobytes() == y.convert("RGBA").tobytes()
+
+
+def test_uploads_are_re_encoded_no_extra_chunks_or_trailing_payload():
+    evil = png(extra=200) + b"<html><script>alert(1)</script></html>"     # tEXt chunk + data after IEND
+    out, problem = skins.clean_png(evil)
+    assert problem is None and same_pixels(out, png())
+    assert b"tEXt" not in out and b"<script>" not in out and out.endswith(b"IEND\xaeB`\x82")
+    assert skins.clean_png(png()[:60])[1] == "not a valid PNG image"            # truncated
+
+
 def test_validate_png():
     assert skins.validate_png(png()) is None
     assert skins.validate_png(png(64, 32)) is None
@@ -52,7 +67,8 @@ def test_upload_serve_and_reset(tmp_path):
         assert r.status == 200 and (await r.json())["uuid"] == uid
 
         r = await client.get(f"/skins/{uid}.png")  # public, no cookie
-        assert r.status == 200 and r.headers["Content-Type"] == "image/png" and (await r.read()) == png()
+        served = await r.read()
+        assert r.status == 200 and r.headers["Content-Type"] == "image/png" and same_pixels(served, png())
         assert (await client.get(f"/skins/{uid}.json")).status == 401, "skin data is for logged-in players only"
         assert (await client.get("/skins/index.json")).status == 401
         me = session_header("111")
@@ -98,4 +114,20 @@ def test_only_current_members_can_upload(tmp_path):
         db.login("999", "leaver")                     # not in FakeDiscord.members
         r = await client.post("/skin", data=png(), headers=session_header("999"))
         assert r.status == 403 and not list((tmp_path / "skins").glob("*.png")) if (tmp_path / "skins").exists() else r.status == 403
+    run(tmp_path, fn)
+
+
+
+def test_a_chunked_upload_is_stored_whole(tmp_path):
+    async def fn(client, db):
+        db.login("111", "steve")
+        data = png()
+
+        async def gen():                               # no Content-Length: chunked transfer, in small pieces
+            for i in range(0, len(data), 7):
+                yield data[i:i + 7]
+        r = await client.post("/skin", data=gen(), headers=session_header("111"))
+        assert r.status == 200, await r.text()
+        uid = mcproto.offline_uuid("steve").hex()
+        assert same_pixels(await (await client.get(f"/skins/{uid}.png")).read(), data)
     run(tmp_path, fn)
