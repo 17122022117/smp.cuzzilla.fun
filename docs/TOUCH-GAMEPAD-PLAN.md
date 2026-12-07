@@ -14,6 +14,65 @@ and PC controllers.
       fps at default render distance, what the overlays do in the world, chat keyboard, voice mic prompt, F2/gallery.
       If iPhone can't run it: a clear "use a tablet or PC" message on the login page instead of a broken load.
 
+## Progress
+- [x] 2026-12-07 Phases 1 + 2 (first cut, built + tested, NOT deployed yet): `SmpGamepad.java` (+ `SmpKeys`,
+      `SDLBrowser.smpInput`), polled from `SmpLock.frame()`. One-time client chat line on first pad use, welcome +
+      /help mention. Test `client/test/qol/test_gamepad.py` 9/9 (×3 runs; one earlier run had the keyboard test walk
+      backwards once, flake), mutation-checked (no key release on unplug, broken LB: both caught).
+      Simplifications vs. the plan below: SmpInput isn't split out yet (touch will extract it from SmpGamepad); no
+      settings screen yet (sensitivity follows vanilla Mouse Sensitivity + Invert Mouse); rebind test not written.
+      Next: owner tries a real controller on the live site, then phase 3.
+
+## PC-only checklist (what assumes a keyboard, mouse or hover)
+Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible yet · ❓ not tried. "Touch" = today's upstream
+layer until phase 3 replaces it. Gamepad = SmpGamepad first cut. Gamepad players on PC still have a keyboard for typing.
+
+| # | Feature (PC input) | Touch | Gamepad | Plan |
+|---|---|---|---|---|
+| **Vanilla: world** | | | | |
+| 1 | Look around (mouse) | ⚠️ slow (2.5× boost pending) | ✅ right stick | phase 3 touch sensitivity slider; gamepad sensitivity/invert in settings |
+| 2 | Sprint (Ctrl / double-tap W) | ❓ | ✅ L-stick click | joystick pushed to the edge = sprint |
+| 3 | Sneak hold (Shift) | ⚠️ toggle in d-pad centre | ✅ B hold | sneak button with hold + toggle |
+| 4 | Break (hold left click) / attack | ⚠️ hold on screen | ✅ RT | hold anywhere on the right side |
+| 5 | Use / place (right click), eat, bow, shield (hold) | ⚠️ tap only? hold untested | ✅ LT (hold works) | tap = use, hold-use needs a USE button |
+| 6 | Pick block (middle click) | ❌ | ❌ | gamepad: R-stick click; touch: long-press menu? |
+| 7 | Drop item / stack (Q, Ctrl+Q) | ❓ "…" menu? | ⚠️ X = one item, no stack | hold X = whole stack; touch: long-press hotbar slot |
+| 8 | Swap offhand (F) | ❌ | ✅ d-pad right | touch button in the "…" menu |
+| 9 | Hotbar 1-9 / scroll | ✅ tap hotbar | ✅ LB/RB | — |
+| 10 | Swim up/down, creative fly (jump/sneak, double-tap jump) | ❓ | ❓ | test on the test plot (creative) |
+| 11 | Riding: boat, horse jump charge, dismount, elytra | ❓ | ❓ | test; horse jump = hold A/jump |
+| **Vanilla: screens** | | | | |
+| 12 | Item tooltips (mouse hover) | ❌ no hover | ✅ cursor hovers | touch: long-press shows the tooltip |
+| 13 | Click / shift-click / right-click split | ⚠️ tap = click only | ✅ A / X / Y | touch: double-tap = shift-click, long-press = right-click |
+| 14 | Drag-distribute stacks (hold + drag, left/right) | ❓ | ⚠️ A-drag only (no right-drag) | gamepad: Y-drag = right-drag |
+| 15 | Double-click collects a stack | ❓ | ⚠️ timing of two A taps | test |
+| 16 | Number keys swap a slot to hotbar, Q/F in inventory | ❌ | ❌ | gamepad: d-pad in screens; touch: drag onto the hotbar works anyway |
+| 17 | Scroll lists (options, packs, creative tabs, chat history) | ❓ | ✅ right stick | touch: two-finger drag |
+| 18 | Sliders (options) | ❓ | ✅ hold A + move | test |
+| 19 | Text fields: chat, signs, books, anvil rename, creative search | ❌ keyboard never opened (fix pending) | ✅ PC keyboard | iOS keyboard fix in this push; then sign/book/anvil test |
+| 20 | Chat: Tab-complete commands, ↑ history | ❌ | ✅ keyboard | touch: suggestion tap + history button (phase 3) |
+| 21 | Click links / hover cards in chat (flair hover card) | ❌ no hover | ⚠️ cursor in chat screen | touch: tap a name shows the card |
+| 22 | Player list (hold Tab) | ❌ | ✅ d-pad down | touch: button |
+| 23 | F1 hide HUD, F3 coordinates, F5 perspective, L advancements | ❌ | ⚠️ only F5 (d-pad up) | touch "…" menu: perspective, hide HUD, coords |
+| 24 | Pause, Esc/back | ✅ | ✅ Start / B | — |
+| **SMP features** | | | | |
+| 25 | Voice: hold V to talk, M mute, N deafen | ❌ no keys | ❌ no button mapped | touch: talk + mute buttons, start in voice-activated; gamepad: hold R-stick click to talk? |
+| 26 | Voice: People nearby screen (per-player volume) | ⚠️ via Options | ⚠️ via Options | shortcut button |
+| 27 | F2 screenshot → gallery post + caption | ❌ no F2 | ✅ d-pad left (caption needs keyboard) | touch button; caption via the keyboard fix |
+| 28 | Veinminer: sneak + mine at once | ⚠️ needs sneak toggle + hold | ✅ B + RT | — |
+| 29 | Twerk crops (rapid sneaks) | ⚠️ | ✅ tap B | — |
+| 30 | Sort: right-click an empty slot | ❌ | ✅ Y on empty slot | touch: long-press empty slot |
+| 31 | /warp /vault /trade /image (typing; /image needs a pasted URL) | ❌ until #19 | ✅ keyboard | paste works once the iOS keyboard opens |
+| 32 | Skin upload (file picker) | ❓ iOS Files/Photos | ✅ | test on iPhone |
+| 33 | Pause menu links: map, stats, gallery, season 0, kitpvp | ❓ (home-screen app opens Safari) | ✅ | test from the home-screen app |
+| 34 | KitPvP: kit menu, fast combat | ❓ | ❓ | test; touch combat will be weaker, accept |
+| 35 | Season 0 museum: spectator fly up/down, scroll = fly speed | ❓ | ⚠️ no scroll in world | gamepad: d-pad? touch: up/down buttons when flying |
+| **Platform (phones)** | | | | |
+| 36 | Fullscreen / browser bars | ⚠️ Add to Home Screen helps (owner: works, login carried over) | ✅ | "Add to Home Screen" tip + web app manifest |
+| 37 | Page zoom by double-tap / pinch | ❌ (fix pending) | — | touch-action + gesture block in this push |
+| 38 | Tutorial toasts ("use your mouse to turn") | ⚠️ wrong text | ⚠️ wrong text | hide vanilla tutorial on touch/pad |
+| 39 | Leave-page prompt, keyboard lock in fullscreen | ❓ | — | test |
+
 ## Phase 1: shared input core (Java overlay)
 New `client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpInput.java`, ticked once per client
 tick. The hook goes through `EDITS` in `client/apply_smp.py`, following the pattern of `SmpClouds.install()` and
@@ -68,6 +127,10 @@ tick. The hook goes through `EDITS` in `client/apply_smp.py`, following the patt
 - Mobile defaults on the first touch session: lower render distance, auto GUI scale. A web app manifest so iPhone can
   "Add to Home Screen" and run without browser bars (there's no Fullscreen API on iPhone).
 - Settings: button size and opacity, left-handed layout, look sensitivity.
+- Voice on touch: push-to-talk is "hold V", which phones don't have. Add a hold-to-talk button (+ mute) to the HUD,
+  and start touch players on voice-activated mode (smp-voice.js already has `vad` / `always`). Phase 0 device check:
+  mic prompt, AudioContext unlock, and whether iOS Safari has WebCodecs AudioEncoder/AudioDecoder (without the
+  decoder a phone can't hear Opus speakers: smp-voice.js drops codec-1 frames when AudioDecoder is missing).
 - Advertise it the same way as the gamepad. The login/teaser page says "works on phone, tablet and controller" only
   once Phase 0 + 3 pass on real devices.
 
