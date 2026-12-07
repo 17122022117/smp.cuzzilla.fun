@@ -1,6 +1,8 @@
 # Status
 
 ## NEXT SESSION: start here
+**Touch + gamepad controls (2026-12-07, IN PROGRESS):** plan + progress in docs/TOUCH-GAMEPAD-PLAN.md. Phase 0 desktop done (both upstream touch layers collide); waiting on the owner's real-device check; next: Phase 1 (SmpInput) + 2 (gamepad).
+
 **Session 10 (2026-12-06): hardening pass continued (owner-approved plan, local file), all LIVE unless noted.**
 Names: Discord names that only match after trimming symbols get a suffix. Watchdog: hourly window, container health
 and self-restarts, mount/world checks, start-up grace, retries undelivered DMs; outside heartbeat Worker (`heartbeat/`).
