@@ -73,6 +73,14 @@ layer until phase 3 replaces it. Gamepad = SmpGamepad first cut. Gamepad players
 | 38 | Tutorial toasts ("use your mouse to turn") | ⚠️ wrong text | ⚠️ wrong text | hide vanilla tutorial on touch/pad |
 | 39 | Leave-page prompt, keyboard lock in fullscreen | ❓ | — | test |
 
+- [x] 2026-12-07 owner feedback round (all LIVE): phones: no page zoom (iOS ignores user-scalable=no; touch-action +
+      gesture events), chat bar (the hidden field shown at the top while ChatScreen is open; keys stay in it),
+      keyboard button refocuses, links (iOS blocks window.open from the game loop: same-tab game pages, else a
+      "tap to open" button; upstream's 'noopener' always returned null), ghost clicks, 2.5x touch look, .FUN on iOS.
+      Controller: owner's DualSense works; power-cycle showed a stale duplicate pad (most recently active wins now);
+      console cursor (sticky slots, settle, d-pad slot jumps, pixel pointer); Controller page; talk/stack/pick block.
+      Tests: test_touch_page.py, qol/test_touch_chat.py, qol/test_gamepad.py (21 with voice).
+
 ## Phase 1: shared input core (Java overlay)
 New `client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpInput.java`, ticked once per client
 tick. The hook goes through `EDITS` in `client/apply_smp.py`, following the pattern of `SmpClouds.install()` and
