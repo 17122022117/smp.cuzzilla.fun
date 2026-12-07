@@ -63,8 +63,8 @@ class Ctx:
             raise StepError(f"{' '.join(argv)} -> exit {rc}: {out.strip()[-300:]}")
         return out
 
-    def rcon(self, cmd: str) -> str:
-        return self.sh("docker", "compose", "exec", "-T", "smp", "rcon-cli", cmd)
+    def rcon(self, cmd: str) -> str:              # without the colour codes rcon-cli passes through (they reached DMs)
+        return re.sub(r"\x1b\[[0-9;]*m", "", self.sh("docker", "compose", "exec", "-T", "smp", "rcon-cli", cmd))
 
     def bot_event(self, payload: dict) -> bool:
         """POST an event to the bot (owner DM / public post). True only when the bot says it went out (the bot answers

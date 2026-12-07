@@ -313,3 +313,9 @@ def test_ops_launch_tick_skips_while_another_tick_runs(tmp_path):
         assert "busy" in out.stdout and out.returncode == 0
     finally:
         holder.kill()
+
+
+def test_rcon_output_reaches_dms_without_colour_codes(w):
+    c = w.ctx()
+    c.run = lambda argv: (0, "\x1b[33m[Chunky] Task running\x1b[0m\n")
+    assert c.rcon("chunky progress") == "[Chunky] Task running\n"
