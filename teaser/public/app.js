@@ -190,11 +190,15 @@ function renderCountdowns() {
 }
 
 // ---------------------------------------------------------------- views
+let shownBefore = false;
 function show(id) {
+  const first = !shownBefore;
+  shownBefore = true;
   const changed = document.body.dataset.view !== id;
   for (const v of ["gate", "stage", "hub", "finale"]) $("#" + v).hidden = v !== id;
   document.body.dataset.view = id;
-  if (changed) {                                   // keyboard/screen reader users land in the new view
+  if (changed && !first) {                        // keyboard/screen reader users land in the new view (not on page load:
+                                                   // that drew a focus box on the heading until the first tap)
     const f = $("#" + id).querySelector("button:not([hidden]), a, h1");
     if (f) { if (!f.matches("button, a")) f.tabIndex = -1; f.focus({ preventScroll: true }); }
   }

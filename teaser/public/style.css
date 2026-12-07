@@ -46,7 +46,10 @@ button { font: inherit; color: inherit; }
   background: linear-gradient(100deg, #5d666b 0%, #dfe5e8 35%, var(--glow) 50%, #dfe5e8 65%, #5d666b 100%);
   background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: shine 7s ease-in-out infinite; filter: drop-shadow(0 0 22px rgba(143,209,158,.18)); }
-.wordmark span { opacity: .55; }
+/* a dim colour of its own, not opacity: WebKit paints nothing for a child that opens a layer inside background-clip:text
+   (iOS showed SMP.CUZZILLA without .FUN) */
+.wordmark span { color: rgba(223,229,232,.42); -webkit-text-fill-color: rgba(223,229,232,.42); }
+.wordmark:focus:not(:focus-visible), h1:focus:not(:focus-visible) { outline: none; }
 .wordmark i, .brand i { font-style: normal; }
 .brand i { color: var(--doom); }
 @keyframes shine { 0%,100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
@@ -229,5 +232,6 @@ body[data-view="stage"] .foot, body[data-view="stage"] .brand { display: none; }
 .signal-sub { margin: 0 0 16px; font-size: 12px; line-height: 1.7; letter-spacing: .04em; color: var(--iron); }
 
 /* a refused autoplay (iOS): one tap continues the sequence */
-.tap-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; }
+.tap-play { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5;
+  background: rgba(6,9,9,.88); border-color: var(--glow); color: #f1f4f5; box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 6px 24px rgba(0,0,0,.6); }
 #finale .btn { display: inline-block; margin: 18px 0 6px; text-decoration: none; }

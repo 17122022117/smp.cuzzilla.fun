@@ -200,3 +200,16 @@ test("at the target the front page sends people to the game; before it, the teas
   const api = await get("/api/state", fixture, T("2030-10-07T05:00:00Z"));
   assert.equal(api.status, 200, "the API keeps working after launch");
 });
+
+test("page: no focus box on load, the full wordmark paints on iOS, tap-to-play is readable over any frame", () => {
+  const pub = fileURLToPath(new URL("../public/", import.meta.url));
+  const css = readFileSync(join(pub, "style.css"), "utf8");
+  const js = readFileSync(join(pub, "app.js"), "utf8");
+  const rule = (sel) => (css.match(new RegExp(sel.replace(/[.*]/g, "\\$&") + "\\s*\\{([^}]*)\\}")) || [])[1] || "";
+  // WebKit drops a child that opens a layer (opacity, filter, transform) inside background-clip:text
+  assert.doesNotMatch(rule(".wordmark span"), /opacity|filter|transform/);
+  assert.match(rule(".wordmark span"), /-webkit-text-fill-color/);
+  const tap = rule(".tap-play");
+  assert.match(tap, /background:\s*rgba\(\s*\d+,\s*\d+,\s*\d+,\s*\.(8|9)\d*\)/, "tap-to-play needs a near-solid dark backing");
+  assert.match(js, /if \(changed && !first\)/, "the first view must not grab focus (focus box on the heading)");
+});
