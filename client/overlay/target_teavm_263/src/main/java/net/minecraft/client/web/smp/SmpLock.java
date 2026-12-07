@@ -155,6 +155,12 @@ public final class SmpLock {
 		if (!inWorld && !allowedOutOfWorld(screen)) {
 			return wasInWorld ? SmpScreen.stopped(Component.empty()) : SmpScreen.connecting();
 		}
+		if (screen instanceof net.minecraft.client.gui.screens.options.controls.ControlsScreen c
+			&& !(screen instanceof net.minecraft.client.gui.screens.options.controls.SmpControls)) {
+			// Options → Controls gets a "Controller..." entry (the controller page)
+			return new net.minecraft.client.gui.screens.options.controls.SmpControls(
+				net.minecraft.client.gui.screens.options.SmpOptionsAccess.parent(c), mc.options);
+		}
 		return screen;
 	}
 

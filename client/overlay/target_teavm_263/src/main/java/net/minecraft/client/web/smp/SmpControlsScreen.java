@@ -1,4 +1,4 @@
-// SMP: Options → Skins & Voice... → Controller...: every controller button, always findable (owner rule: features get a
+// SMP: Options → Controls... → Controller...: every controller button, always findable (owner rule: features get a
 // discovery path). Part of the smp overlay, not upstream. The mapping itself lives in SmpGamepad.
 
 package net.minecraft.client.web.smp;

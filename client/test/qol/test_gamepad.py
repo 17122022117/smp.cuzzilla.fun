@@ -282,7 +282,7 @@ def test_a_pad_switched_off_and_on_still_works(qol, pad):
 def by_tab(g, here, target):
     """Open `target` from screen `here` by trying each Tab position (focus order differs per screen)."""
     g.wait_screen(lambda s: s == here, 10000)
-    for k in range(0, 6):
+    for k in range(0, 12):
         for _ in range(k):
             g.page.keyboard.press("Tab")
             g.page.wait_for_timeout(120)
@@ -297,7 +297,7 @@ def by_tab(g, here, target):
 
 
 def test_the_controller_page_lists_the_buttons(qol, pad):
-    """Discovery (owner rule): Options → Skins & Voice → Controller is always there, pad or not."""
+    """Discovery (owner rule): Options → Controls → Controller is always there, pad or not."""
     g = pad.p.g
     g.page.keyboard.press("Escape")
     g.wait_screen(lambda s: s == "PauseScreen", 10000)
@@ -305,8 +305,20 @@ def test_the_controller_page_lists_the_buttons(qol, pad):
         g.page.keyboard.press("Shift+Tab")
         g.page.wait_for_timeout(150)
     g.page.keyboard.press("Enter")
-    by_tab(g, "OptionsScreen", "Hub")                       # the hub replaces "Online..."
-    by_tab(g, "Hub", "SmpControlsScreen")
+    by_tab(g, "OptionsScreen", "SmpControls")               # vanilla Controls, with our extra entry
+    # the Controls list is mostly toggles (Enter would change a setting): come from the end instead, where
+    # "Controller..." is the last entry before Done
+    for k in range(1, 4):
+        for _ in range(k):
+            g.page.keyboard.press("Shift+Tab")
+            g.page.wait_for_timeout(120)
+        g.page.keyboard.press("Enter")
+        g.page.wait_for_timeout(600)
+        if g.screens[-1] == "SmpControlsScreen":
+            break
+        if g.screens[-1] == "OptionsScreen":                  # that was Done
+            by_tab(g, "OptionsScreen", "SmpControls")
+    assert g.screens[-1] == "SmpControlsScreen", g.screens[-8:]
     pad.p.screenshot("controller-page")
     for _ in range(4):
         g.page.keyboard.press("Escape")

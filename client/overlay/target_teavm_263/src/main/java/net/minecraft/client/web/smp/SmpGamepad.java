@@ -75,7 +75,7 @@ public final class SmpGamepad {
 			String name = e.substring(1).replaceAll("\\s*\\(.*$", "").trim();   // "DualSense Wireless Controller"
 			net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(mc.gui.toastManager(), PAD_TOAST,
 				Component.literal(on ? "Controller connected" : "Controller disconnected"),
-				Component.literal(on ? (name.isEmpty() ? "" : name + " · ") + "buttons: Options › Skins & Voice › Controller"
+				Component.literal(on ? (name.isEmpty() ? "" : name + " · ") + "buttons: Options › Controls › Controller"
 					: name));
 		}
 	}
@@ -450,7 +450,7 @@ public final class SmpGamepad {
 			.append(Component.literal("Controller connected. ").withColor(0xffffff))
 			.append(Component.literal("Sticks move and look, RT/LT break and use, A jump, B sneak, Y inventory, "
 				+ "LB/RB hotbar, hold the right stick to talk, Start pause. In menus the left stick moves a cursor, "
-				+ "A clicks, B goes back. All buttons: Options → Skins & Voice → Controller.")
+				+ "A clicks, B goes back. All buttons: Options → Controls → Controller.")
 				.withColor(0xaaaaaa)));
 	}
 

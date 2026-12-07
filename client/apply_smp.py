@@ -150,6 +150,12 @@ EDITS = [
      "\t@JSBody(params = { \"url\" }, script = \"try { return !!window.open(url, '_blank', 'noopener,noreferrer'); }\"\n",
      "\t@JSBody(params = { \"url\" }, script = \"try { if (window.__smpOpen) { return !!window.__smpOpen(url); }\" // SmpLock\n"
      "\t\t+ \" return !!window.open(url, '_blank', 'noopener,noreferrer'); }\"\n"),
+    # --- links, second path: Server Links and chat links go through SDL_OpenURL → SDLBrowser.openWindow, not
+    #     WebMain.openUri (owner, iPhone: links still did nothing after the WebMain hook). Same opener.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t@JSBody(params = {\"url\"}, script = \"try { var w = window.open(url, '_blank');",
+     "\t@JSBody(params = {\"url\"}, script = \"try { if (window.__smpOpen) { return !!window.__smpOpen(url); }\" // SmpLock\n"
+     "\t\t+ \" var w = window.open(url, '_blank');"),
     # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",

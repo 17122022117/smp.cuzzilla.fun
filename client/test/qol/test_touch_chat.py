@@ -66,3 +66,32 @@ def test_the_keyboard_button_refocuses_a_field_focused_without_a_tap(qol, phone)
         return [n, document.activeElement === f]; }""")
     assert calls == [1, True], calls
     phone.page.keyboard.press("Escape")
+
+
+def test_a_server_link_on_a_phone_offers_the_open_button(qol, phone):
+    """The real path (owner: links did nothing on iPhone): Pause → Server Links → the map → Yes. On a touch screen the
+    page must offer its own "open" button (a real tap may open a tab; the game loop's window.open is lost)."""
+    phone.js("() => { window.__opened = 0; window.open = () => { window.__opened++; return {}; }; }")
+    phone.page.keyboard.press("Escape")
+    phone.wait_screen(lambda s: s == "PauseScreen", 10000)
+    n = len(phone.screens)
+    for _ in range(4):                                      # from the end: Disconnect, World Options, Options, Links
+        phone.page.keyboard.press("Shift+Tab")
+        phone.page.wait_for_timeout(150)
+    phone.page.keyboard.press("Enter")
+    phone.wait_until(lambda: len(phone.screens) > n and phone.screens[-1] not in ("PauseScreen", "-"), "server links", 10000)
+    phone.page.wait_for_timeout(500)
+    phone.page.keyboard.press("Tab")
+    phone.page.keyboard.press("Enter")
+    phone.wait_screen(lambda s: s == "ConfirmLinkScreen", 10000)
+    phone.page.wait_for_timeout(500)
+    phone.page.keyboard.press("Enter")                      # Yes
+    phone.wait_until(lambda: phone.js("() => !!document.querySelector('#smp-open a')"), "the open button", 5000)
+    href = phone.js("() => document.querySelector('#smp-open a').getAttribute('href')")
+    assert href == "https://play.smp.cuzzilla.fun:8443/map/", href
+    assert phone.js("() => window.__opened") == 0
+    for _ in range(3):
+        if phone.screens[-1] == "-":
+            break
+        phone.page.keyboard.press("Escape")
+        phone.page.wait_for_timeout(400)
