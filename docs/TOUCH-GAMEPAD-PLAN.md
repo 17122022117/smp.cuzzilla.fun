@@ -155,3 +155,17 @@ tick. The hook goes through `EDITS` in `client/apply_smp.py`, following the patt
   rule).
 - Real devices: the owner tests a controller in their Chromium, then iPhone, Android and iPad against the live site
   after the client push.
+
+## Future goal: Controlify spike (owner, 2026-12-07)
+Try replacing our gamepad half with Controlify (Fabric mod: slot-snapping cursor, on-screen keyboard, radial menus,
+controller glyphs). Time-boxed, on a LOCAL build only. Touch keeps our own layer either way (Controlify has no touch).
+Prerequisites / blockers:
+- webcraft bump past #11: at our pin (c892cb0) Fabric API cancels chat and commands. #8 onward is held back (breaks
+  e2e, client/UPSTREAM.md), so the bump comes first.
+- A curated-mods path like curated packs (pinned + sha-checked, no player-installed mods); the lockdown currently
+  strips the JVM translator files (post_stage.py) and WebMods.install returns early.
+- Controlify reads pads through SDL3 natives on desktop; in the browser it would need a GLFW gamepad fallback (webcraft
+  implements GLFW's gamepad API). Verify it has one before anything else.
+
+Check in the spike: pad detected via GLFW, load time + fps on a weak laptop, chat + the full e2e suite still pass,
+a Controlify version for our game version. Pass → Controlify replaces SmpGamepad; fail → keep SmpGamepad.
