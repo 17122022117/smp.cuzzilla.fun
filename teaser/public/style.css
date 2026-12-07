@@ -214,6 +214,13 @@ button { font: inherit; color: inherit; }
   .ghosts { gap: 14vw; }
   .ghosts .chair { width: 60px; }
 }
+/* phones: the full-page grain layer and the wordmark's moving shine repaint during every scroll; the brand scrolls
+   away with the page instead of sitting on top of the content */
+@media (pointer: coarse), (max-width: 760px) {
+  .grain { inset: 0; animation: none; }
+  .wordmark { animation: none; }
+  .brand { position: absolute; }
+}
 @media (prefers-reduced-motion: reduce) {
   .grain, .wordmark, .btn::before, .more-line { animation: none; }
   .chair-wrap { transition: opacity 1s; }

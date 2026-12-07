@@ -100,9 +100,18 @@ function shake() {
 function startFx() {
   const c = $("#fx"), g = c.getContext("2d");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let w, h, dpr, dust, smoke;
+  // phones: the canvas is a soft background, so 1x pixels and ~30 fps are plenty, and nothing is drawn while the
+  // page scrolls (that frame time belongs to the scroll)
+  const light = matchMedia("(pointer: coarse), (max-width: 760px)").matches;
+  let w, h, dpr, dust, smoke, puff, lastScroll = 0, lastDraw = 0;
+  addEventListener("scroll", () => { lastScroll = performance.now(); }, { passive: true });
+  // one pre-rendered smoke blob, drawn scaled: no new radial gradient per blob per frame
+  puff = document.createElement("canvas"); puff.width = puff.height = 128;
+  { const pg = puff.getContext("2d"), gr = pg.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, "rgba(120,140,130,1)"); gr.addColorStop(1, "rgba(120,140,130,0)");
+    pg.fillStyle = gr; pg.fillRect(0, 0, 128, 128); }
   const resize = () => {
-    dpr = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight;
+    dpr = light ? 1 : Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight;
     c.width = w * dpr; c.height = h * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const n = Math.round(Math.min(160, (w * h) / 9000));
     dust = Array.from({ length: n }, () => ({ x: Math.random() * w, y: Math.random() * h, r: Math.random() * 1.4 + 0.3,
@@ -112,14 +121,16 @@ function startFx() {
   };
   resize(); addEventListener("resize", resize);
   const frame = (t) => {
+    requestAnimationFrame(frame);
+    if (t - lastScroll < 250 || (light && t - lastDraw < 32)) return;
+    lastDraw = t;
     g.clearRect(0, 0, w, h);
     for (const s of smoke) {
       s.x += s.vx; if (s.x < -s.r) s.x = w + s.r; if (s.x > w + s.r) s.x = -s.r;
-      const gr = g.createRadialGradient(s.x, s.y, 0, s.x, s.y, s.r);
-      const a = 0.035 + 0.015 * Math.sin(t / 4000 + s.p);
-      gr.addColorStop(0, `rgba(120,140,130,${a})`); gr.addColorStop(1, "rgba(120,140,130,0)");
-      g.fillStyle = gr; g.fillRect(s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
+      g.globalAlpha = 0.035 + 0.015 * Math.sin(t / 4000 + s.p);
+      g.drawImage(puff, s.x - s.r, s.y - s.r, s.r * 2, s.r * 2);
     }
+    g.globalAlpha = 1;
     for (const d of dust) {
       if (!reduce) { d.x += d.vx + Math.sin(t / 3000 + d.p) * 0.05; d.y += d.vy; }
       if (d.y < -5) { d.y = h + 5; d.x = Math.random() * w; }
@@ -127,7 +138,6 @@ function startFx() {
       g.fillStyle = `rgba(210,230,215,${d.a * inBeam * (0.6 + 0.4 * Math.sin(t / 900 + d.p))})`;
       g.beginPath(); g.arc(d.x, d.y, d.r, 0, 6.283); g.fill();
     }
-    requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
