@@ -1,7 +1,7 @@
 # Status
 
 ## NEXT SESSION: start here
-**Touch + gamepad controls (2026-12-07, IN PROGRESS):** plan + progress in docs/TOUCH-GAMEPAD-PLAN.md. Phase 0 desktop done (both upstream touch layers collide); waiting on the owner's real-device check. Gamepad (phase 1+2 first cut) built + tested (test_gamepad 9/9, mutation-checked), not pushed yet; then phase 3 (touch).
+**Touch + gamepad controls (2026-12-07, IN PROGRESS):** plan + progress in docs/TOUCH-GAMEPAD-PLAN.md. Phase 0 desktop done (both upstream touch layers collide); waiting on the owner's real-device check. Gamepad (phase 1+2 first cut) + phone fixes (no page zoom, iOS chat keyboard, 2.5x touch look) LIVE 2026-12-07 (client pushed, smp-polish rebuilt + smp restarted for the welcome/help line); teaser scroll fix deployed. Owner's iPhone: the game loads + joins (home-screen app works, login carried over). Waiting on: owner tries a real controller + retries chat on the phone. PC-only checklist in the plan doc. Next: phase 3 (touch); optional Controlify spike (needs a webcraft bump: Fabric API breaks chat at our pin, fixed upstream #11).
 
 **Session 10 (2026-12-06): hardening pass continued (owner-approved plan, local file), all LIVE unless noted.**
 Names: Discord names that only match after trimming symbols get a suffix. Watchdog: hourly window, container health
