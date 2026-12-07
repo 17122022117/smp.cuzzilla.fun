@@ -67,8 +67,8 @@ Deployed 2026-12-05 (client pushed, smp-polish rebuilt, smp + museum restarted, 
 owner's Chromium on the live museum at the spot: 0 % grey in 6/6 frames, pack clouds still there. Known test flake: `qol/test_client_options.py` right before `qol/test_season0.py` (same test account
 `smpmuseum` joins the SMP; test_season0 line 59 reads the SMP log tail) fails test_the_page_lands...; alone it passes.
 
-**Open (owner):** (1) live launch rehearsal (temporary start time; closes the test plot for a few hours and wipes
-test-phase data, as launch would); (2) voice test with a friend; (3) the bot role's "Mention @everyone" permission
+**Open (owner):** (1) done 2026-12-07: live launch rehearsal (`LAUNCH_REHEARSAL=1`, temporary start): every step ran
+for real on the homelab, public posts went to the owner, then everything was put back (test plot, real start, state reset); (2) voice test with a friend; (3) the bot role's "Mention @everyone" permission
 in the bot channel (launch ping); (4) done (session 7: vanilla clouds fixed on WebGL);
 (5) see a live SMP → Season 0 tab swap once (velocity log line "replaced by a new tab"). **Idea list, not started:** version freshness check ~1 week before launch
 (Paper / webcraft / Velocity).
