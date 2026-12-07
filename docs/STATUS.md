@@ -7,7 +7,7 @@ Voice > Controller), talk on held right stick, X hold = stack, d-pad down = pick
 Phones (owner's iPhone): game loads + joins (home-screen app recommended); no page zoom, chat bar visible above the
 keyboard, links open (game pages same tab, "tap to open" otherwise), ghost clicks dropped, 2.5x touch look, .FUN in the
 splash + login wordmark. Teaser scroll fix deployed. Gateway rebuilt + smp restarted 2026-12-07 (nobody online).
-Next: phase 3 (our own touch controls, from the checklist). Future: Controlify spike.
+Later the same day (LIVE): input badges (icon beside every name in chat + tab, emoji in Discord), controller chat keyboard, iOS two-finger right click back, server links on phones, Controller page under Options > Controls, pad toasts. All servers + gateway + bot restarted with nobody online. Next: phase 3 (our own touch controls, from the checklist). Future: Controlify spike.
 
 **Session 10 (2026-12-06): hardening pass continued (owner-approved plan, local file), all LIVE unless noted.**
 Names: Discord names that only match after trimming symbols get a suffix. Watchdog: hourly window, container health

@@ -180,16 +180,30 @@ a Controlify version for our game version. Pass → Controlify replaces SmpGamep
 
 ## Input badges (owner, 2026-12-07): icon beside every name in chat + tab
 Owner picked custom pixel icons, for everyone (PC too). Discord bridge: real emoji (⌨️ 🎮 📱).
-- [ ] Icons: three 8x8 glyphs (keyboard, gamepad, phone) as a bitmap font provider on private-use chars
+- [x] Icons: three 8x8 glyphs (keyboard, gamepad, phone) as a bitmap font provider on private-use chars
       U+E100 (keyboard) / U+E101 (gamepad) / U+E102 (phone) in assets/minecraft/font/default.json (packs extend the
       vanilla provider list; vanilla's unifont is "no_pua", so nothing else uses them). Pack format 97 (26.3).
-- [ ] Always on, no download: the tiny zip is embedded in the client (generated Java constant at build time),
+- [x] Always on, no download: the tiny zip is embedded in the client (generated Java constant at build time),
       written to /resourcepacks/smp-icons.zip by SmpPacks before Minecraft scans packs, exempt from the curated
       clean-up, and put into options.txt resourcePacks before options load (back on every boot).
-- [ ] Client reports its input (last used, debounced ~5 s; kbm / pad / touch) to the gateway: POST /input with the
+- [x] Client reports its input (last used, debounced ~5 s; kbm / pad / touch) to the gateway: POST /input with the
       session cookie (identity from the login, nobody can set someone else's), rate limited.
-- [ ] Gateway keeps name → input (in memory, expires) and returns it in the /internal/voice/positions response
+- [x] Gateway keeps name → input (in memory, expires) and returns it in the /internal/voice/positions response
       (smp-polish already posts there several times a second).
-- [ ] smp-polish: %smppolish_input% for TAB, the icon before the name in ChatFormat + a hover line ("playing on
+- [x] smp-polish: %smppolish_input% for TAB, the icon before the name in ChatFormat + a hover line ("playing on
       a controller"), the input in the Discord relay payload; bot renders the emoji.
-- [ ] /help line; tests (gateway unit, polish unit, e2e: a pad player's chat line carries U+E101).
+- [x] /help line; tests (gateway unit, polish unit, e2e: a pad player's chat line carries U+E101).
+Done 2026-12-07, LIVE: all of the above (tests: gateway test_inputs, polish InputBadgesTest, bot chat line,
+client qol/test_input_badges.py e2e: keyboard icon, then controller icon in the chat line). Not yet: kitpvp/museum TAB
+configs (their own TAB setup, if any) don't show the icon; chat there does (smp-polish).
+
+## Also done 2026-12-07 (LIVE)
+- Controller on-screen keyboard in chat (owner: typing with only a controller): Back opens chat, d-pad/stick move,
+  A type, X space, B delete, Y shift, LB/RB move, Start send, Back close; only when the pad is used in chat.
+  Test: qol/test_gamepad.py::test_typing_in_chat_with_only_a_controller.
+- iOS two-finger touch = a real right mouse button (owner draws a bow that way): the ghost-click filter only drops
+  left clicks now (test_touch_page.py ghost test checks both).
+- Server links on phones: they go through SDL's openWindow, now hooked too (real-path test in qol/test_touch_chat.py).
+- Controller page moved to Options > Controls > Controller (SmpControls subclass swapped in by SmpLock.filter).
+- Controller connected/disconnected toasts; a power-cycled pad (stale duplicate entry) works.
+
