@@ -27,7 +27,6 @@ class Config:
     teaser_url: str = "https://smp.cuzzilla.fun"
     gateway_db: str = "/gateway/gateway.db"
     public_url: str = "https://play.smp.cuzzilla.fun:8443"   # PUBLIC_URL (same as the gateway): gallery links
-    gateway_url: str = "http://gateway:8080"                 # the gateway over the docker network (gallery pictures)
     state_path: str = "/data/bot.json"
     bind_host: str = "0.0.0.0"
     bind_port: int = 8090
@@ -55,7 +54,6 @@ class Config:
             teaser_url=env("TEASER_URL", "https://smp.cuzzilla.fun").rstrip("/"),
             gateway_db=env("GATEWAY_DB", "/gateway/gateway.db"),
             public_url=env("PUBLIC_URL", "https://play.smp.cuzzilla.fun:8443").rstrip("/"),
-            gateway_url=env("GATEWAY_URL", "http://gateway:8080").rstrip("/"),
             state_path=env("BOT_STATE_PATH", "/data/bot.json"),
             bind_port=int(env("BOT_PORT", "8090")),
             test_phase=env("SMP_LEVEL", "world").strip() == "testworld",

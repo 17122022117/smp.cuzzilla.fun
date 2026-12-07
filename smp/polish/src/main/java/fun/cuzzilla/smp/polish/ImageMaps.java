@@ -104,6 +104,12 @@ final class ImageMaps implements Listener {
     private final Map<Integer, byte[]> pixels = new ConcurrentHashMap<>();
     private final Map<Integer, Pixels> renderers = new ConcurrentHashMap<>();
     private final Map<Integer, Animation> animations = new ConcurrentHashMap<>();
+    // animated pictures on walls: vanilla resends an item frame's map only every 10 ticks (2 frames a second), so each
+    // frame change is pushed to the players near it ourselves, like last year's ImageFrame plugin did
+    static final double WATCH_RANGE = 48;
+    private final Map<UUID, Set<Integer>> watched = new java.util.HashMap<>();   // player -> animated maps near them
+    private final Map<Integer, Integer> pushedFrame = new java.util.HashMap<>();
+    private final Map<Integer, Integer> pushes = new ConcurrentHashMap<>();       // test hook: frame changes sent
 
     /** An animated map: one 128² palette frame per step, shown for its delay (ms), looping. */
     record Animation(byte[][] frames, int[] delays) {
@@ -164,6 +170,8 @@ final class ImageMaps implements Listener {
             @SuppressWarnings("deprecation") MapView v = Bukkit.getMap(id);
             if (v != null) attach(v);
         }
+        Bukkit.getScheduler().runTaskTimer(plugin, this::findWatched, 20, 20);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::pushFrames, 1, 1);
         plugin.testHooks().state("images", a -> {
             List<Map<String, Object>> out = new ArrayList<>();
             for (String k : keys()) {
@@ -197,7 +205,7 @@ final class ImageMaps implements Listener {
             java.util.Set<Integer> distinct = new java.util.HashSet<>();
             for (byte[] f : an.frames()) distinct.add(java.util.Arrays.hashCode(f));
             return Map.of("frames", an.frames().length, "delays", an.delays(), "distinctFrames", distinct.size(),
-                    "shown", pr == null ? -1 : pr.lastFrame, "renderer", pr != null);
+                    "shown", pr == null ? -1 : pr.lastFrame, "renderer", pr != null, "pushes", pushes.getOrDefault(id, 0));
         });
         plugin.testHooks().state("image-color", a -> {   // the palette index a colour maps to: "r g b"
             String[] p = a == null ? new String[0] : a.strip().split("\\s+");
@@ -770,6 +778,51 @@ final class ImageMaps implements Listener {
             for (int y = 0; y < PX; y++)
                 for (int x = 0; x < PX; x++) canvas.setPixel(x, y, p[y * PX + x]);
             drawn = true;
+        }
+    }
+
+    /** Once a second: which animated maps hang (in item frames) near each player. */
+    private void findWatched() {
+        watched.clear();
+        if (animations.isEmpty()) return;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Set<Integer> ids = new java.util.HashSet<>();
+            for (var e : p.getNearbyEntities(WATCH_RANGE, WATCH_RANGE, WATCH_RANGE)) {
+                if (!(e instanceof ItemFrame f) || f.getItem().getType() != Material.FILLED_MAP) continue;
+                if (f.getItem().getItemMeta() instanceof MapMeta m && m.hasMapView() && m.getMapView() != null) {
+                    int id = m.getMapView().getId();
+                    if (animations.containsKey(id)) ids.add(id);
+                }
+            }
+            if (!ids.isEmpty()) watched.put(p.getUniqueId(), ids);
+        }
+    }
+
+    /** Every tick: an animated map whose frame just changed is sent to the players watching it. */
+    @SuppressWarnings("deprecation")
+    private void pushFrames() {
+        if (watched.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        Set<Integer> changed = new java.util.HashSet<>();
+        for (Set<Integer> ids : watched.values())
+            for (int id : ids) {
+                Animation a = animations.get(id);
+                if (a == null || changed.contains(id)) continue;
+                int f = Anim.frameAt(a.delays(), now);
+                Integer before = pushedFrame.put(id, f);
+                if (before == null || before != f) changed.add(id);
+            }
+        if (changed.isEmpty()) return;
+        for (var w : watched.entrySet()) {
+            Player p = Bukkit.getPlayer(w.getKey());
+            if (p == null) continue;
+            for (int id : w.getValue()) {
+                if (!changed.contains(id)) continue;
+                MapView v = Bukkit.getMap(id);
+                if (v == null || !renderers.containsKey(id)) continue;
+                p.sendMap(v);
+                pushes.merge(id, 1, Integer::sum);
+            }
         }
     }
 

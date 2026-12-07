@@ -68,7 +68,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              gallery_delete: Callable[[str], Awaitable[None]] | None = None,
              public_url: str = "") -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
-    gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post, picture attached."""
+    gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
     async def event(req: web.Request) -> web.Response:
         if not hmac.compare_digest(req.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
             return web.Response(status=403)

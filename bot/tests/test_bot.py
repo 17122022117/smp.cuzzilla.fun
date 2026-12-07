@@ -176,9 +176,9 @@ def test_gallery_posts_a_plain_line_with_the_link_rebuilt_here_and_deletes_it():
     shot_id, line = posted[0]
     assert shot_id == "0123456789abcdef"
     assert line.startswith("📸 **steve** posted a screenshot in the gallery: “base \\*at\\* @​everyone”")
-    assert line.endswith("\n<https://play.example:8443/gallery/0123456789abcdef>") and "evil.example" not in line
+    assert line.endswith("\nhttps://play.example:8443/gallery/0123456789abcdef") and "evil.example" not in line
     assert deleted == ["4242"]
-    assert voice.gallery_line("alex", "", "https://x/gallery/1") == "📸 **alex** posted a screenshot in the gallery\n<https://x/gallery/1>"
+    assert voice.gallery_line("alex", "", "https://x/gallery/1") == "📸 **alex** posted a screenshot in the gallery\nhttps://x/gallery/1"
 
 
 # ---- Discord -> game ---------------------------------------------------------------------------------------------

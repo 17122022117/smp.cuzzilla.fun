@@ -178,10 +178,22 @@ def test_the_bot_posts_and_unposts(tmp_path):
         assert got[0] == {"type": "gallery", "id": sid, "name": "steve", "caption": "sunset",
                           "url": f"{ORIGIN}/gallery/{sid}"}
         assert db.shot(sid)["discord_message"] == "123456"
-        # the bot fetches the picture over the docker network with its secret; nobody else can
-        assert (await client.get(f"/internal/gallery/{sid}.jpg")).status == 403
-        r = await client.get(f"/internal/gallery/{sid}.jpg", headers={"X-SMP-Secret": BOT_SECRET})
+        # the #general embed comes from the link: Discord's fetcher gets a preview card + the picture, nothing more
+        discordbot = {"User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)"}
+        r = await client.get(f"/gallery/{sid}", headers=discordbot, allow_redirects=False)
+        card = await r.text()
+        assert r.status == 200 and 'property="og:title" content="steve posted a screenshot"' in card, card
+        assert f'property="og:image" content="{ORIGIN}/gallery/img/{sid}.jpg"' in card and "sunset" in card
+        assert "Delete" not in card and "/gallery?by=" not in card
+        r = await client.get(f"/gallery/img/{sid}.jpg", headers=discordbot)
         assert r.status == 200 and jpeg_size(await r.read()) == (320, 200)
+        assert (await client.get(f"/gallery/img/{sid}.thumb.jpg", headers=discordbot)).status == 401
+        assert (await client.get("/gallery", headers=discordbot, allow_redirects=False)).status == 302   # no grid
+        assert (await client.get("/gallery/0123456789abcdef", headers=discordbot)).status == 404
+        # anyone else still has to log in
+        assert (await client.get(f"/gallery/{sid}", allow_redirects=False)).status == 302
+        assert (await client.get(f"/gallery/img/{sid}.jpg")).status == 401
+        assert (await client.get(f"/internal/gallery/{sid}.jpg", headers={"X-SMP-Secret": BOT_SECRET})).status == 404
         await client.post(f"/gallery/{sid}/delete", headers=session_header("111"), allow_redirects=False)
         for _ in range(50):
             if len(got) == 2:

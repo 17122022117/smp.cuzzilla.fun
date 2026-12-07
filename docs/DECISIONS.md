@@ -370,10 +370,19 @@
   Esc = keep it). Nothing leaves the browser without pressing Post.
 - The gallery page (/gallery) is members-only, like the game; pictures are re-encoded JPEGs, never the uploaded file;
   no coordinates or game state are stored, only the caption. The window warns when F3 was open (coordinates visible).
-- The bot posts a plain message (not an embed) in its channel (#general): "X posted a screenshot in the gallery" with
-  the picture attached (the members-only link can't preview) and the link. Deleting a screenshot (poster or owner,
-  or `./ops.sh players gallery-delete <id>`) also deletes that post.
+- The bot posts a plain message in its channel (#general): "X posted a screenshot in the gallery" and the link. The
+  picture shows through Discord's own preview of that link, no attachment (owner, 2026-12-07): requests with
+  Discord's link-preview User-Agent get /gallery/<id> as a bare preview card and the picture without logging in.
+  The User-Agent can be faked, so a screenshot's real protection is its unguessable link (16 random hex digits,
+  posted only in the Discord); the grid of all screenshots stays members only. Deleting a screenshot (poster or
+  owner, or `./ops.sh players gallery-delete <id>`) also deletes that post.
+- Pause → Server Links has "screenshot gallery" (owner, 2026-12-07), between stats and GitHub.
 - Limits: one post per 20 s and 15 a day per player; 16 MB upload, 4096 px a side.
 - Discovery: one-time hint on the first trip to the Nether/End or after 45 min of play, the welcome line, /help.
 - Upstream F2 always saved a black picture on WebGL (the main target is invalidated right after present); our layer
   reads the frame at present time instead (SmpGallery + a hook in presentTexture). WebGPU keeps webcraft's own path.
+
+## Animated pictures play at their own speed (owner, 2026-12-07)
+- Vanilla resends a map in an item frame only every 10 ticks (2 frames a second), so moving pictures (/image GIFs and
+  last year's Season 0 ones) crawled. smp-polish now pushes every frame change to players within 48 blocks itself,
+  like last year's ImageFrame did. The caps stay: 2×2 maps, ≥ 100 ms a frame, 64 frames.

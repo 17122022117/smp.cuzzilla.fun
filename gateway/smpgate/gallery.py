@@ -7,7 +7,11 @@ GET  /gallery/<id>               one screenshot: picture, caption, who, when; de
 POST /gallery/<id>/delete        (form, same origin) poster or owner
 GET  /gallery/img/<id>.jpg       the picture  (members only, like every gallery page)
 GET  /gallery/img/<id>.thumb.jpg the grid thumbnail
-GET  /internal/gallery/<id>.jpg  the bot fetches the picture to attach it to its #general post (docker network only)
+
+Discord's link preview (owner, 2026-12-07: the #general post's embed comes from the link, no attachment): requests
+whose User-Agent says Discordbot get /gallery/<id> as a bare preview card (who, caption, picture) and the picture
+itself without logging in. That User-Agent can be faked, so what really keeps a screenshot private is its link: 16
+random hex digits, posted only in the Discord. The grid (every screenshot at once) stays members only.
 
 What's stored is never the uploaded file: the PNG is decoded (size checked from the header first) and re-encoded as
 JPEG we wrote ourselves, plus a thumbnail. No coordinates or any other game state are stored, only the caption.
@@ -38,6 +42,12 @@ MIN_GAP = 20                          # seconds between two posts of one player
 PER_DAY = 15
 SERVERS = ("smp", "season0", "kitpvp")
 SHOT_ID = re.compile(r"^[0-9a-f]{16}$")
+PREVIEW_AGENT = re.compile(r"\bDiscordbot\b")
+
+
+def link_preview(request: web.Request) -> bool:
+    """Discord fetching the #general post's link to build its embed."""
+    return bool(PREVIEW_AGENT.search(request.headers.get("User-Agent", "")))
 PAGE_SIZE = 48
 
 
@@ -249,14 +259,36 @@ async def grid(request: web.Request) -> web.StreamResponse:
     return page("Gallery", body, 200, "Screenshots")
 
 
+def preview_card(cfg, shot: dict) -> web.Response:
+    """Only what Discord's embed needs: title, caption, picture (all escaped)."""
+    title = html.escape(f"{shot['mc_name']} posted a screenshot")
+    desc = html.escape(shot["caption"] or "smp.cuzzilla.fun gallery")
+    img = f"{cfg.origin}/gallery/img/{shot['id']}.jpg"
+    doc = (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{title}</title>'
+           f'<meta name="robots" content="noindex">'
+           f'<meta property="og:site_name" content="smp.cuzzilla.fun gallery">'
+           f'<meta property="og:title" content="{title}"><meta property="og:description" content="{desc}">'
+           f'<meta property="og:image" content="{img}"><meta property="og:image:width" content="{shot["width"]}">'
+           f'<meta property="og:image:height" content="{shot["height"]}">'
+           f'<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7fe0c4">'
+           f'</head><body></body></html>')
+    return web.Response(text=doc, content_type="text/html",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
 async def one(request: web.Request) -> web.StreamResponse:
     from .app import page
+    shot_id = request.match_info["id"]
     player, refused = await member(request)
     if player is None:
+        if link_preview(request):
+            shot = request.app["db"].shot(shot_id) if SHOT_ID.match(shot_id) else None
+            if shot is None:
+                raise web.HTTPNotFound()
+            return preview_card(request.app["cfg"], shot)
         if refused is None:
             raise web.HTTPFound("/")
         return refused
-    shot_id = request.match_info["id"]
     shot = request.app["db"].shot(shot_id) if SHOT_ID.match(shot_id) else None
     if shot is None:
         raise web.HTTPNotFound()
@@ -305,23 +337,13 @@ def _file(request: web.Request, name: str) -> web.StreamResponse:
 
 
 async def image(request: web.Request) -> web.StreamResponse:
-    player, refused = await member(request)
-    if player is None:
-        raise web.HTTPUnauthorized() if refused is None else web.HTTPForbidden()
     shot_id, kind = request.match_info["id"], request.match_info["kind"]
+    player, refused = await member(request)
+    if player is None and not (link_preview(request) and kind == "jpg"):
+        raise web.HTTPUnauthorized() if refused is None else web.HTTPForbidden()
     if not SHOT_ID.match(shot_id) or request.app["db"].shot(shot_id) is None:   # banned players' shots: hidden
         raise web.HTTPNotFound()
     return _file(request, f"{shot_id}.{kind}")
-
-
-async def internal_image(request: web.Request) -> web.StreamResponse:
-    from .config import internal_source
-    if internal_source(request.app["cfg"], request.headers.get("X-SMP-Secret", "")) != "smp":   # the bot's secret
-        raise web.HTTPForbidden()
-    shot_id = request.match_info["id"]
-    if not SHOT_ID.match(shot_id):
-        raise web.HTTPNotFound()
-    return _file(request, f"{shot_id}.jpg")
 
 
 def setup(app: web.Application) -> None:
@@ -331,4 +353,3 @@ def setup(app: web.Application) -> None:
     app.router.add_get(r"/gallery/img/{id:[0-9a-f]{16}}.{kind:jpg|thumb\.jpg}", image)
     app.router.add_get(r"/gallery/{id:[0-9a-f]{16}}", one)
     app.router.add_post(r"/gallery/{id:[0-9a-f]{16}}/delete", delete)
-    app.router.add_get(r"/internal/gallery/{id:[0-9a-f]{16}}.jpg", internal_image)

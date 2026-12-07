@@ -135,25 +135,10 @@ class SmpBot(discord.Client):
         await ch.send(content, allowed_mentions=mentions, suppress_embeds=suppress_embeds)
 
     async def gallery_post(self, shot_id: str, content: str) -> str | None:
-        """#general: "X posted a screenshot in the gallery" with the picture attached (the gallery itself is members
-        only, so a link preview could never show it). Text only when the picture can't be fetched."""
+        """#general: "X posted a screenshot in the gallery" + the link; Discord's embed of the link shows the picture
+        (owner, 2026-12-07: no attachment)."""
         await self.wait_until_ready()
-        file = None
-        try:
-            async with self.http_session.get(f"{self.cfg.gateway_url}/internal/gallery/{shot_id}.jpg",
-                                             headers={"X-SMP-Secret": self.cfg.event_secret}) as r:
-                if r.status == 200:
-                    file = discord.File(io.BytesIO(await r.read()), filename=f"smp-{shot_id}.jpg")
-                else:
-                    log.warning("gallery picture %s: HTTP %s", shot_id, r.status)
-        except Exception as e:  # noqa: BLE001 - post the line anyway
-            log.warning("gallery picture %s: %r", shot_id, e)
         ch = await self.channel()
-        if file is not None:
-            try:
-                return str((await ch.send(content, file=file, allowed_mentions=NONE)).id)
-            except discord.Forbidden:            # no "Attach Files" in the channel: the line + link still go out
-                log.warning("gallery: no permission to attach files in the channel; posting the link only")
         return str((await ch.send(content, allowed_mentions=NONE)).id)
 
     async def gallery_delete(self, message_id: str) -> None:
