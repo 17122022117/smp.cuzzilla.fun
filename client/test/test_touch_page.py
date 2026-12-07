@@ -45,14 +45,15 @@ def booted(phone):
                      or False, "the touch layer", 240000)
 
 
-def test_a_blocked_link_offers_a_tap_to_open_button(phone):
+def test_a_link_on_a_phone_is_a_button_to_tap(phone):
     booted(phone)
-    shown = phone.js("""() => { window.open = () => null;               // what iOS does from the game loop
-        window.__smpOpen('https://play.smp.cuzzilla.fun:8443/map/');
+    shown = phone.js("""() => { window.__opened = 0; window.open = () => { window.__opened++; return {}; };
+        window.__smpOpen('https://play.smp.cuzzilla.fun:8443/map/');    // a phone doesn't even try window.open
         const box = document.getElementById('smp-open'), a = box && box.querySelector('a');
         return a ? [a.getAttribute('href'), a.target, a.rel, getComputedStyle(box).position] : null; }""")
     assert shown == ["https://play.smp.cuzzilla.fun:8443/map/", "_blank", "noopener noreferrer", "fixed"], shown
     assert phone.js("() => window.__smpOpen('javascript:alert(1)')") is False      # only http(s)
+    assert phone.js("() => window.__opened") == 0
 
 
 def test_game_pages_switch_in_the_same_tab_on_a_phone(phone, server):

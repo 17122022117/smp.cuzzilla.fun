@@ -337,3 +337,17 @@ def test_console_cursor_dpad_jumps_slots_and_the_stick_settles_on_one(qol, pad):
     c = pad.cursor()
     assert any(near(c, pad.p.player_inv_slot_xy(s)) for s in range(36)), c
     pad.tap(B)
+
+
+def test_connect_and_disconnect_show_a_toast(qol, pad):
+    g = pad.p.g
+    n = len(g.console)
+    g.js("() => window.__smpPadEv.push('+DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)')")
+    g.wait_until(lambda: g.js("() => window.__smpPadEv.length") == 0, "the event to be taken", 3000)
+    g.page.wait_for_timeout(1500)
+    pad.p.screenshot("controller-toast")
+    g.page.wait_for_timeout(1500)
+    pad.p.screenshot("controller-toast-3s")
+    g.js("() => window.__smpPadEv.push('-DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)')")
+    g.wait_until(lambda: g.js("() => window.__smpPadEv.length") == 0, "the event to be taken", 3000)
+    assert not [c for c in g.console[n:] if "pad toast" in c], g.console[n:]

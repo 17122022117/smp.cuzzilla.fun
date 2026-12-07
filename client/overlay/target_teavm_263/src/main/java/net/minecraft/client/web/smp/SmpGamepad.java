@@ -58,7 +58,49 @@ public final class SmpGamepad {
 	private static boolean talking;
 	static final long HOLD_MS = 400, LIST_MS = 250;
 
+	private static final net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId PAD_TOAST =
+		new net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId();
+
+	/** "Controller connected / disconnected" toasts, from the browser's own gamepad events (each time, owner). */
+	private static void toasts(Minecraft mc) {
+		String ev = events();
+		if (ev.isEmpty() || mc == null || mc.gui == null) {
+			return;
+		}
+		for (String e : ev.split("\n")) {
+			if (e.length() < 2) {
+				continue;
+			}
+			boolean on = e.charAt(0) == '+';
+			String name = e.substring(1).replaceAll("\\s*\\(.*$", "").trim();   // "DualSense Wireless Controller"
+			net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(mc.gui.toastManager(), PAD_TOAST,
+				Component.literal(on ? "Controller connected" : "Controller disconnected"),
+				Component.literal(on ? (name.isEmpty() ? "" : name + " · ") + "buttons: Options › Skins & Voice › Controller"
+					: name));
+		}
+	}
+
+	/** Pending connect (+name) / disconnect (-name) events, one per line; listeners installed on first call. */
+	@JSBody(script = ""
+		+ "var q = window.__smpPadEv;"
+		+ "if (!q) {"
+		+ "  q = window.__smpPadEv = [];"
+		+ "  window.addEventListener('gamepadconnected', function (e) {"
+		+ "    if (e.gamepad && e.gamepad.mapping === 'standard') q.push('+' + e.gamepad.id); });"
+		+ "  window.addEventListener('gamepaddisconnected', function (e) {"
+		+ "    if (e.gamepad && e.gamepad.mapping === 'standard') q.push('-' + e.gamepad.id); });"
+		+ "  return '';"
+		+ "}"
+		+ "if (!q.length) return '';"
+		+ "var out = q.join('\\n'); q.length = 0; return out;")
+	private static native String events();
+
 	public static void frame() {
+		try {
+			toasts(Minecraft.getInstance());
+		} catch (Throwable t) {
+			System.out.println("[smp] pad toast: " + t);
+		}
 		Float32Array pad = read();
 		long t = System.nanoTime();
 		double dt = lastNanos == 0 ? 0 : Math.min(0.1, (t - lastNanos) / 1e9);

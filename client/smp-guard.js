@@ -153,7 +153,7 @@
 			var a = document.createElement("a");
 			a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
 			a.className = "smp-open-go";
-			a.textContent = "tap to open";
+			a.textContent = "open";
 			var u = document.createElement("div");
 			u.className = "smp-open-url";
 			u.textContent = url.replace(/^https?:\/\//, "");
@@ -172,6 +172,13 @@
 			if (u.protocol !== "https:" && u.protocol !== "http:") { return false; }
 			if (coarse() && u.origin === location.origin && /^\/(game|kitpvp|season0)\//.test(u.pathname)) {
 				location.assign(u.href);
+				return true;
+			}
+			if (coarse()) {
+				// phones/tablets: window.open from the game loop is blocked or lost (and the home-screen app has no back
+				// button, so loading the page in place of the game would strand the player): a real tap on the
+				// button opens it reliably, as a tab or, in the home-screen app, in Safari's view with a Done button
+				prompt(u.href);
 				return true;
 			}
 			var w = null;
