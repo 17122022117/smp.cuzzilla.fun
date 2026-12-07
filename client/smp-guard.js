@@ -96,8 +96,109 @@
 		document.addEventListener("touchend", function (e) {
 			var t = e.target && e.target.closest ? e.target.closest(".tc-kb, .tc-t[aria-label='Chat']") : null;
 			var f = document.querySelector(".tc-field");
-			if (t && f) { f.value = ""; f.focus(); }
+			if (t && f) {
+				if (document.activeElement === f) { f.blur(); }   // focused earlier outside a tap = focused without a keyboard
+				f.value = "";
+				f.focus();
+			}
 		}, { capture: true, passive: true });
+	} catch (e) {}
+
+	// 8. While chat is open on a touch screen, the hidden field becomes a visible bar at the top of what's visible: tapping
+	//    a real text field always brings up the iOS keyboard, and the typed text shows above the keyboard instead of
+	//    under it (the game's own chat line is at the bottom, behind the keyboard).
+	try {
+		var syncBar = function () {
+			var f = document.querySelector(".tc-field"), T = window.MinecraftWeb;
+			if (!f || !T) { return; }
+			if (!f.smpBar) {
+				f.smpBar = true;
+				f.setAttribute("autocorrect", "off");      // upstream mirrors typing by length: replacements would garble it
+				f.setAttribute("spellcheck", "false");
+				f.setAttribute("enterkeyhint", "send");
+				f.setAttribute("placeholder", "tap here to type");
+				// keys typed in the field stay in it: the game's document handler would cancel Space/Backspace (no page
+				// scroll) and send letters a second time; the field's input handler already forwards the text to the game
+				["keydown", "keyup", "keypress"].forEach(function (t) {
+					f.addEventListener(t, function (e) { e.stopPropagation(); });
+				});
+			}
+			var on = T.screen === "ChatScreen";
+			f.classList.toggle("smp-chatbar", on);
+			if (on) {
+				var vv = window.visualViewport;
+				f.style.setProperty("top", ((vv ? vv.offsetTop : 0) + 8) + "px", "important");
+			} else {
+				f.style.removeProperty("top");
+			}
+		};
+		setInterval(syncBar, 150);
+		if (window.visualViewport) {
+			window.visualViewport.addEventListener("resize", syncBar);
+			window.visualViewport.addEventListener("scroll", syncBar);
+		}
+	} catch (e) {}
+
+	// 9. Opening links (Server Links, chat links). The game opens them from its loop, a moment after the tap: desktop
+	//    browsers allow that, iOS Safari blocks it silently (the game then only copies the URL). On a touch screen the
+	//    game's own pages (kitpvp, season 0, the game) switch in this tab: a second game tab would also blow a phone's
+	//    memory. Anything else that gets blocked shows a "tap to open" button: a real tap may open a tab.
+	try {
+		var coarse = function () { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } };
+		var prompt = function (url) {
+			var old = document.getElementById("smp-open");
+			if (old) { old.remove(); }
+			var box = document.createElement("div");
+			box.id = "smp-open";
+			var a = document.createElement("a");
+			a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+			a.className = "smp-open-go";
+			a.textContent = "tap to open";
+			var u = document.createElement("div");
+			u.className = "smp-open-url";
+			u.textContent = url.replace(/^https?:\/\//, "");
+			var x = document.createElement("button");
+			x.type = "button"; x.className = "smp-open-x"; x.setAttribute("aria-label", "Close"); x.textContent = "×";
+			var close = function () { box.remove(); };
+			a.addEventListener("click", function () { setTimeout(close, 0); });
+			x.addEventListener("click", close);
+			box.appendChild(u); box.appendChild(a); box.appendChild(x);
+			document.body.appendChild(box);
+			setTimeout(close, 20000);
+		};
+		Object.defineProperty(window, "__smpOpen", { configurable: false, writable: false, value: function (url) {
+			var u;
+			try { u = new URL(url, location.href); } catch (e) { return false; }
+			if (u.protocol !== "https:" && u.protocol !== "http:") { return false; }
+			if (coarse() && u.origin === location.origin && /^\/(game|kitpvp|season0)\//.test(u.pathname)) {
+				location.assign(u.href);
+				return true;
+			}
+			var w = null;
+			try { w = window.open(u.href, "_blank"); } catch (e) { w = null; }
+			if (w) {
+				try { w.opener = null; } catch (e) {}
+				return true;
+			}
+			prompt(u.href);
+			return true;
+		} });
+	} catch (e) {}
+
+	// 10. Ghost clicks (touch screens): iOS still sends a mouse click after a tap. The touch layer already clicked, so
+	//     the second one hit whatever button the first tap's screen put in the same spot. Real mouse events right
+	//     after a touch are dropped before the game sees them (a real mouse, e.g. an iPad trackpad, is unaffected).
+	try {
+		var lastTouch = -1e9;
+		var touched = function (e) { if (!e.pointerType || e.pointerType === "touch") { lastTouch = performance.now(); } };
+		["pointerdown", "pointerup", "touchstart", "touchend"].forEach(function (t) {
+			window.addEventListener(t, touched, { capture: true, passive: true });
+		});
+		["mousedown", "mouseup"].forEach(function (t) {
+			window.addEventListener(t, function (e) {
+				if (e.isTrusted && performance.now() - lastTouch < 800) { e.stopImmediatePropagation(); }
+			}, true);
+		});
 	} catch (e) {}
 
 	// (Leave-page prompt while in a world and the fullscreen keyboard lock are upstream webcraft features;

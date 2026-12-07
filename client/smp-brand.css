@@ -19,7 +19,9 @@ html, body, #game_frame { background: #050607; }
 	animation: smp-shine 7s ease-in-out infinite; filter: drop-shadow(0 0 22px rgba(143, 209, 158, .18));
 }
 #logo.smp-wordmark i { font-style: normal; }
-#logo.smp-wordmark span { opacity: .55; }
+/* a dim colour of its own, not opacity: WebKit paints nothing for a child that opens a layer inside background-clip:text
+   (iOS showed SMP.CUZZILLA without .FUN; same fix as the teaser) */
+#logo.smp-wordmark span { color: rgba(223, 229, 232, .42); -webkit-text-fill-color: rgba(223, 229, 232, .42); }
 @keyframes smp-shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
 #bar { border: 1px solid var(--smp-doom); padding: 2px; height: 10px; box-shadow: 0 0 24px rgba(143, 209, 158, .12); }
 #fill { background: var(--smp-glow); box-shadow: 0 0 12px rgba(143, 209, 158, .6); }
@@ -33,3 +35,19 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 /* the touch layer's hidden text field: iOS won't open the keyboard for a field 9999 px off-screen; keep it on-screen
    but invisible (16 px font: no auto-zoom on focus) */
 .tc-field { left: 0 !important; top: 0 !important; width: 2px !important; height: 2px !important; opacity: 0; font-size: 16px; }
+/* chat open on a touch screen: the field is a visible bar at the top (smp-guard.js section 8) */
+.tc-field.smp-chatbar { position: fixed !important; left: 50% !important; transform: translateX(-50%);
+  width: min(84vw, 680px) !important; height: 40px !important; opacity: 1; z-index: 3000; box-sizing: border-box;
+  padding: 0 12px; border: 2px solid #8fd19e; background: rgba(5, 7, 8, .82); color: #e9ecef;
+  font: 16px "JetBrains Mono", ui-monospace, Menlo, monospace; outline: none; border-radius: 0; -webkit-appearance: none; }
+.tc-field.smp-chatbar::placeholder { color: #9aa3a8; }
+/* a link the browser wouldn't open from the game loop (smp-guard.js section 9) */
+#smp-open { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 4000;
+  display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 10px 12px;
+  background: rgba(5, 7, 8, .92); border: 1px solid #4f7a52; border-left: 3px solid #8fd19e; color: #e9ecef;
+  font: 13px "JetBrains Mono", ui-monospace, Menlo, monospace; }
+#smp-open .smp-open-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #9aa3a8; min-width: 0; }
+#smp-open .smp-open-go { flex: none; padding: 10px 14px; border: 1px solid #8fd19e; color: #8fd19e; text-decoration: none;
+  letter-spacing: .2em; text-transform: uppercase; touch-action: manipulation; }
+#smp-open .smp-open-x { flex: none; width: 40px; height: 40px; border: 0; background: transparent; color: #9aa3a8; font-size: 22px;
+  touch-action: manipulation; }

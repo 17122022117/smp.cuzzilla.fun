@@ -42,7 +42,9 @@ main { position: relative; z-index: 1; width: 100%; max-width: 560px; text-align
   background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
   animation: shine 7s ease-in-out infinite; filter: drop-shadow(0 0 22px rgba(143, 209, 158, .18)); overflow-wrap: anywhere; }
 .wordmark i { font-style: normal; }
-.wordmark span { opacity: .55; }
+/* a dim colour of its own, not opacity: WebKit paints nothing for a child that opens a layer inside background-clip:text
+   (iOS showed SMP.CUZZILLA without .FUN; same fix as the teaser) */
+.wordmark span { color: rgba(223, 229, 232, .42); -webkit-text-fill-color: rgba(223, 229, 232, .42); }
 @keyframes shine { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
 
 h1.title { margin: 6px 0 0; font: 400 clamp(26px, 6.4vw, 44px)/1.08 var(--title); letter-spacing: .06em; text-transform: uppercase; color: var(--text); }

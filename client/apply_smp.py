@@ -143,6 +143,13 @@ EDITS = [
      "\t\t\tif (kind == 3) {\n\t\t\t\tif (relativeMode) { // SmpLock: touch look sensitivity\n"
      "\t\t\t\t\tx *= 2.5;\n\t\t\t\t\ty *= 2.5;\n\t\t\t\t}\n"
      "\t\t\t\tmouseX = clamp(mouseX + (float) x, cssWidth());\n"),
+    # --- links (smp-guard.js section 9): iOS blocks window.open from the game loop; our opener switches game pages in
+    #     the same tab on touch screens and offers a "tap to open" button when a tab is blocked. (Upstream's
+    #     'noopener' also made window.open return null, so it always copied the URL as if blocked.)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t@JSBody(params = { \"url\" }, script = \"try { return !!window.open(url, '_blank', 'noopener,noreferrer'); }\"\n",
+     "\t@JSBody(params = { \"url\" }, script = \"try { if (window.__smpOpen) { return !!window.__smpOpen(url); }\" // SmpLock\n"
+     "\t\t+ \" return !!window.open(url, '_blank', 'noopener,noreferrer'); }\"\n"),
     # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",

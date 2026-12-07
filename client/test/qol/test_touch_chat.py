@@ -1,0 +1,68 @@
+"""Chat on a touch screen (owner's iPhone, 2026-12-07): the iOS keyboard covered the game's chat line and the keyboard
+button was unreliable. While chat is open, the touch layer's text field is a visible bar at the top (smp-guard.js
+section 8): typing shows there, and Enter sends through the game.
+
+Its own touch-emulated browser for smpthird (only test_afk_sleep, which runs earlier, also uses that player: a new tab
+replaces the old session).
+"""
+import time
+
+import pytest
+
+from qol_fixtures import PLAYERS, VIEW, chat_lines
+
+NAME = "smpthird"
+
+
+@pytest.fixture
+def phone(qol):
+    from conftest import Game
+    uid = next(u for u, n in PLAYERS if n == NAME)
+    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, is_mobile=True, has_touch=True)
+    ctx.add_cookies([qol.stack.cookie(uid)])
+    g = Game(ctx.new_page(), qol.stack.base)
+    g.open()
+    g.wait_until(lambda: g.in_world, f"{NAME} in the world")
+    g.page.wait_for_timeout(2000)
+    g.page.touchscreen.tap(VIEW[0] / 2, VIEW[1] / 2)           # the touch layer shows on the first touch
+    g.wait_until(lambda: g.js("() => !!document.querySelector('.tc-field')"), "the touch layer", 10000)
+    yield g
+    ctx.close()
+
+
+def bar(g):
+    return g.js("""() => { const f = document.querySelector('.tc-field'), r = f.getBoundingClientRect();
+        return {on: f.classList.contains('smp-chatbar'), top: r.top, w: r.width, h: r.height,
+                opacity: getComputedStyle(f).opacity}; }""")
+
+
+def test_open_chat_shows_a_visible_bar_at_the_top_and_typing_there_sends(qol, phone):
+    assert not bar(phone)["on"]                              # nothing over the world while playing
+    phone.page.keyboard.press("t")
+    phone.wait_screen(lambda s: s == "ChatScreen", 8000)
+    phone.wait_until(lambda: bar(phone)["on"], "the chat bar", 3000)
+    b = bar(phone)
+    assert b["top"] < 60 and b["w"] > 200 and b["h"] >= 30 and float(b["opacity"]) == 1.0, b
+
+    n = len(phone.console)
+    msg = f"touchbar {int(time.time()) % 100000}"
+    phone.page.tap(".tc-field")                              # a tap on the bar itself focuses it
+    assert phone.js("() => document.activeElement === document.querySelector('.tc-field')")
+    phone.page.keyboard.type(msg)                            # into the field (input events → the game)
+    assert phone.js("() => document.querySelector('.tc-field').value") == msg
+    phone.page.keyboard.press("Enter")
+    phone.wait_until(lambda: any(msg in line for line in chat_lines(phone, n)), "the message in chat", 8000)
+    phone.wait_until(lambda: not bar(phone)["on"], "the bar to go away after sending", 3000)
+
+
+def test_the_keyboard_button_refocuses_a_field_focused_without_a_tap(qol, phone):
+    phone.page.keyboard.press("t")
+    phone.wait_screen(lambda s: s == "ChatScreen", 8000)
+    # upstream focuses on pointerup (no iOS keyboard): our touchend must blur + focus again, not no-op
+    calls = phone.js("""() => { const kb = document.querySelector('.tc-kb'), f = document.querySelector('.tc-field');
+        f.focus(); let n = 0; f.addEventListener('focus', () => n++, {once: true});
+        const t = new Touch({identifier: 2, target: kb, clientX: 5, clientY: 5});
+        kb.dispatchEvent(new TouchEvent('touchend', {bubbles: true, cancelable: true, changedTouches: [t], touches: []}));
+        return [n, document.activeElement === f]; }""")
+    assert calls == [1, True], calls
+    phone.page.keyboard.press("Escape")

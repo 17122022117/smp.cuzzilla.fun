@@ -37,3 +37,37 @@ def test_a_tap_on_the_keyboard_button_focuses_the_field_in_the_tap(phone):
         kb.dispatchEvent(new TouchEvent('touchend', {bubbles: true, cancelable: true, changedTouches: [t], touches: []}));
         return document.activeElement === f; }""")
     assert focused
+
+
+def booted(phone):
+    phone.open()
+    phone.wait_until(lambda: phone.js("() => !!document.querySelector('.tc-field')") or phone.page.touchscreen.tap(422, 200)
+                     or False, "the touch layer", 240000)
+
+
+def test_a_blocked_link_offers_a_tap_to_open_button(phone):
+    booted(phone)
+    shown = phone.js("""() => { window.open = () => null;               // what iOS does from the game loop
+        window.__smpOpen('https://play.smp.cuzzilla.fun:8443/map/');
+        const box = document.getElementById('smp-open'), a = box && box.querySelector('a');
+        return a ? [a.getAttribute('href'), a.target, a.rel, getComputedStyle(box).position] : null; }""")
+    assert shown == ["https://play.smp.cuzzilla.fun:8443/map/", "_blank", "noopener noreferrer", "fixed"], shown
+    assert phone.js("() => window.__smpOpen('javascript:alert(1)')") is False      # only http(s)
+
+
+def test_game_pages_switch_in_the_same_tab_on_a_phone(phone, server):
+    booted(phone)
+    phone.js("(u) => window.__smpOpen(u)", server + "/kitpvp/")
+    phone.page.wait_for_url("**/kitpvp/", timeout=10000)
+
+
+def test_a_ghost_mouse_click_right_after_a_tap_is_dropped(phone):
+    booted(phone)
+    phone.js("""() => { window.__md = 0; document.getElementById('game_frame')
+        .addEventListener('mousedown', () => window.__md++); }""")
+    phone.page.touchscreen.tap(600, 200)
+    phone.page.mouse.click(600, 200)                        # trusted mouse events right after the tap
+    assert phone.js("() => window.__md") == 0
+    phone.page.wait_for_timeout(1000)
+    phone.page.mouse.click(600, 200)                        # a real mouse later still works
+    assert phone.js("() => window.__md") == 1
