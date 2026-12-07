@@ -422,3 +422,32 @@ def test_env_example_documents_every_compose_variable():
     used = {n for n in re.findall(r"\$\{([A-Z0-9_]+)", (SMP / "docker-compose.yml").read_text()) if not n.endswith("_")}  # ${CFG_*} in comments
     documented = set(re.findall(r"(?m)^#?\s?([A-Z0-9_]+)=", (SMP / ".env.example").read_text()))
     assert not sorted(used - documented), sorted(used - documented)
+
+
+def test_gateway_backups_are_checked_inside_the_gateway_image(tmp_path):
+    """Gateway backups are 0600 and owned by the gateway's user, so the host's python can't open them (the weekly
+    restore drill failed that way): ops.sh checks them in the gateway image, the same user that wrote them."""
+    import os
+    import re
+    import shutil
+    import subprocess
+    ops = (SMP / "ops.sh").read_text()
+    assert not re.search(r"^\s*python3 -c \"import sqlite3", ops, re.M), "gateway backups checked by the host's python"
+    shutil.copy(SMP / "ops.sh", tmp_path / "ops.sh")
+    shutil.copy(SMP / ".env.example", tmp_path / ".env")
+    backup = tmp_path / "gateway-x.db"
+    backup.write_bytes(b"x")
+    backup.chmod(0)                                     # unreadable for this user, like the real copies for the host
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "docker").write_text('#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\ncase "$*" in *"/check.db"*) echo 3;; esac\n')
+    (bin_ / "docker").chmod(0o755)
+    log = tmp_path / "docker.log"
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", DOCKER_LOG=str(log))
+    r = subprocess.run(["bash", "ops.sh", "restore-gateway", str(backup)], cwd=tmp_path, capture_output=True,
+                       text=True, env=env, input="no\n")
+    assert "3 player(s) in the backup" in r.stdout, r.stdout + r.stderr
+    assert "aborted" in r.stdout + r.stderr, "nothing may happen without the yes"
+    calls = log.read_text()
+    assert f"run --rm --no-deps -T -v {backup}:/check.db:ro --entrypoint python gateway" in calls, calls
+    assert "stop gateway" not in calls

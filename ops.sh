@@ -599,13 +599,20 @@ PY
   grep -E "Done \(|Preparing level|SmpPolish\] (graves|vault|image)" "$work/restore.log" | cut -c1-140 | head -6
   local gw; gw="$(ls -t "${BACKUPS%/}-gateway"/gateway-*.db 2>/dev/null | head -1 || true)"
   if [[ -n "$gw" ]]; then
-    python3 -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro&immutable=1', uri=True); print('  ok  gateway backup', sys.argv[1].rsplit('/',1)[1], c.execute('pragma integrity_check').fetchone()[0], c.execute('select count(*) from players').fetchone()[0], 'player(s)')" "$gw" \
-      || die "gateway backup damaged: $gw"
+    local n; n="$(gw_db_check "$gw")" || die "gateway backup damaged: $gw"
+    echo "  ok  gateway backup $(basename "$gw") ok $n player(s)"
   else
     echo "  !!  no gateway backup yet (name bindings + skins): ./ops.sh gateway-backup-dir, rebuild the gateway"
   fi
   echo "restore drill: $(basename "$file") boots ($lvl), plugin data intact, $errors error/exception line(s) in the log"
   echo "(scratch copy left in $work for a look; delete it when done)"
+}
+# Check a gateway backup (integrity + player count) inside the gateway image: the copies belong to its user and are
+# 0600 (Discord IDs), so the host's python can't open them. Prints the player count.
+gw_db_check() {
+  local f; f="$(realpath "${1:?file}")"
+  docker compose run --rm --no-deps -T -v "$f:/check.db:ro" --entrypoint python gateway -c \
+    "import sqlite3; c=sqlite3.connect('file:/check.db?mode=ro&immutable=1', uri=True); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; print(c.execute('select count(*) from players').fetchone()[0])"
 }
 # weekly from cron (watchdog-schedule): the result lands in $DATA/watchdog/restore-drill.json, the watchdog alerts
 # when it failed or is over 8 days old. The scratch copy is removed afterwards.
@@ -670,8 +677,8 @@ cmd_restore_gateway() {
   local file="${1:?usage: ./ops.sh restore-gateway <gateway-*.db> [--yes]}" mirror="${BACKUPS%/}-gateway/gateway-skins"
   [[ "${2:-}" == --yes ]] && YES=1
   [[ -f "$file" ]] || die "no such backup: $file"
-  python3 -c "import sqlite3,sys; c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro&immutable=1', uri=True); assert c.execute('pragma integrity_check').fetchone()[0]=='ok'; print(c.execute('select count(*) from players').fetchone()[0], 'player(s) in the backup')" "$file" \
-    || die "$file is damaged"
+  local n; n="$(gw_db_check "$file")" || die "$file is damaged"
+  echo "$n player(s) in the backup"
   confirm "This stops the gateway (everyone is disconnected) and replaces the name bindings with $(basename "$file")."
   docker compose stop gateway
   local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
