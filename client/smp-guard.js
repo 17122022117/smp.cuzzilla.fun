@@ -117,10 +117,17 @@
 				f.setAttribute("spellcheck", "false");
 				f.setAttribute("enterkeyhint", "send");
 				f.setAttribute("placeholder", "tap here to type");
-				// keys typed in the field stay in it: the game's document handler would cancel Space/Backspace (no page
-				// scroll) and send letters a second time; the field's input handler already forwards the text to the game
+				// text-editing keys typed in the field stay in it: the game's document handler would cancel Space and
+				// Backspace (no page scroll) and send letters a second time; the field's input handler already forwards
+				// the text. Everything else (Escape, Tab = command completion, arrows = chat history) still reaches the
+				// game, or a hardware keyboard (iPad) couldn't close chat or complete a command. Enter is upstream's.
 				["keydown", "keyup", "keypress"].forEach(function (t) {
-					f.addEventListener(t, function (e) { e.stopPropagation(); });
+					f.addEventListener(t, function (e) {
+						var k = e.key || "";
+						if (k.length === 1 || k === "Backspace" || k === "Delete" || k === "Enter" || k === "Unidentified") {
+							e.stopPropagation();
+						}
+					});
 				});
 			}
 			var on = T.screen === "ChatScreen";

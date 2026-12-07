@@ -65,7 +65,11 @@ final class VoicePositions {
     private void inputs(String body) {
         try {
             JsonObject o = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
-            if (o.has("inputs") && o.get("inputs").isJsonObject()) plugin.inputs().update(o.getAsJsonObject("inputs"));
+            if (o.has("inputs") && o.get("inputs").isJsonObject()) {
+                plugin.inputs().update(o.getAsJsonObject("inputs"));
+                if (Bukkit.getPluginManager().getPlugin("TAB") == null)      // kitpvp, museum: vanilla tab list
+                    Bukkit.getScheduler().runTask(plugin, () -> plugin.inputs().applyListNames(Bukkit.getOnlinePlayers()));
+            }
         } catch (RuntimeException ignored) {
             // an odd answer only means no badges until the next one
         }

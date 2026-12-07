@@ -116,3 +116,15 @@ def test_a_tap_in_the_world_places_a_block(qol, phone):
     phone.page.touchscreen.tap(VIEW[0] / 2, VIEW[1] / 2 - 40)
     phone.page.wait_for_timeout(800)
     assert qol.con.block(x, GROUND, z + 2)["type"] == "stone", qol.con.block(x, GROUND, z + 2)
+
+
+def test_escape_in_the_chat_bar_still_closes_chat(qol, phone):
+    """Review fix: only text keys stay in the bar; Escape / Tab / arrows reach the game (iPad hardware keyboard)."""
+    phone.page.keyboard.press("t")
+    phone.wait_screen(lambda s: s == "ChatScreen", 8000)
+    phone.wait_until(lambda: bar(phone)["on"], "the chat bar", 3000)
+    phone.page.tap(".tc-field")
+    phone.page.keyboard.type("not sent")
+    n = len(phone.screens)
+    phone.page.keyboard.press("Escape")
+    phone.wait_until(lambda: "-" in phone.screens[n:], "chat to close", 5000)

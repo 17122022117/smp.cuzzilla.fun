@@ -53,6 +53,25 @@ final class InputBadges {
         };
     }
 
+    private final Map<java.util.UUID, String> listed = new ConcurrentHashMap<>();
+
+    /**
+     * Servers without TAB (kitpvp, the Season 0 museum) have vanilla tab lists: put the badge in the player-list name
+     * there (TAB does it with %smppolish_input% on the smp). Main thread; only touches a name when its mode changed.
+     */
+    void applyListNames(Iterable<? extends Player> online) {
+        java.util.Set<java.util.UUID> seen = new java.util.HashSet<>();
+        for (Player p : online) {
+            seen.add(p.getUniqueId());
+            String m = mode(p);
+            String key = m == null ? "" : m;
+            if (key.equals(listed.get(p.getUniqueId()))) continue;
+            listed.put(p.getUniqueId(), key);
+            p.playerListName(badge(p).append(Component.text(p.getName())));
+        }
+        listed.keySet().retainAll(seen);
+    }
+
     /** The badge as a chat component (grey icon + space), or empty when unknown. */
     Component badge(Player p) {
         String g = glyph(mode(p));

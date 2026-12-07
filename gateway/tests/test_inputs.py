@@ -47,6 +47,7 @@ def test_input_endpoint_and_positions_response(tmp_path):
                                       headers={**h, "Origin": "https://evil.example"})).status == 403
             assert (await client.post("/input", json={"mode": "jetpack"}, headers=h)).status == 400
             assert (await client.post("/input", data="x", headers=h)).status == 400
+            assert (await client.post("/input", json={"mode": "pad", "pad": "x" * 400}, headers=h)).status == 413
             # the badge is the session's own name: there is no way to name another player
             assert (await client.post("/input", json={"mode": "pad", "name": "bob"}, headers=h)).status == 204
             assert (await client.post("/input", json={"mode": "touch"}, headers=h)).status == 429   # too soon

@@ -48,6 +48,8 @@ async def handle_input(request: web.Request) -> web.Response:
     from .app import current_player  # avoid an import cycle
     if request.headers.get("Origin") != request.app["cfg"].origin:
         return web.Response(status=403, text="bad origin")
+    if request.content_length is None or request.content_length > 256:   # {"mode": "touch"} is ~20 bytes
+        return web.Response(status=413)
     player = current_player(request)
     if player is None:
         return web.Response(status=401, text="not logged in")

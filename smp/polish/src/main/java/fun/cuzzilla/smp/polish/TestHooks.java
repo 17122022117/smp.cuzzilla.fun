@@ -211,6 +211,8 @@ final class TestHooks implements org.bukkit.event.Listener {
                             out.put("open", p.getOpenInventory().getTopInventory().getType().name());
                             out.put("openTitle", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
                                     .serialize(p.getOpenInventory().title()));
+                            out.put("listName", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+                                    .serialize(p.playerListName()));
                             return answer(c, out);
                         }))))
                 .then(Commands.literal("world").then(id().then(Commands.argument("world", StringArgumentType.word())
