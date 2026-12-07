@@ -47,3 +47,11 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
 `SmpLock.filter` allowlists screens while not in a world and blocklists escape screens in-world. A new upstream
 screen that is only reachable from a blocked screen is unreachable. A new screen reachable in-world (pause menu,
 options) is allowed unless added to `isEscape`. Decide per screen.
+
+## Held back upstream commits
+- **19bc3ef (#8, "Open the pause menu on the first Esc…") and everything after it** (pinned at c892cb0, 2026-12-07).
+  It injects a synthetic Esc whenever the browser drops pointer lock while the game wants it. In our e2e suite that
+  broke warps set right after a dimension change, the kitpvp compass GUI, and the chest-sort perf test (mouse not
+  captured). #9–#12 (panorama, translation keys under non-en_us, Fabric chat, worldgen worker with mod data packs) sit
+  on top of it. Re-test when upstream changes that logic: bisect with `qol/test_warps.py`,
+  `qol/test_kitpvp.py::test_spawn_gives_the_compass_and_a_kit_is_needed_to_leave` and `qol/test_zy_perf.py`.
