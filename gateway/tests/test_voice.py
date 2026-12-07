@@ -138,7 +138,7 @@ def test_voice_end_to_end_only_near_players_and_only_with_the_secret(tmp_path):
             assert (await client.post("/internal/voice/positions", json={"players": "x"},
                                       headers={"X-SMP-Secret": VSECRET})).status == 400
             assert (await client.post("/internal/voice/positions", json=body,
-                                      headers={"X-SMP-Secret": VSECRET})).status == 204
+                                      headers={"X-SMP-Secret": VSECRET})).status == 200
             try:
                 await client.ws_connect("/voice", headers={"Origin": ORIGIN})
                 raise AssertionError("no login must fail")
@@ -262,11 +262,11 @@ def test_a_server_only_speaks_for_its_own_players_and_worlds_dont_mix(tmp_path):
             relay = app["voice"]
             spoof = {"players": [pos("alice", 0), pos("bob", 1)]}             # kitpvp claims alice is next to bob
             assert (await client.post("/internal/voice/positions", json=spoof,
-                                      headers={"X-SMP-Secret": "k" * 40})).status == 204
+                                      headers={"X-SMP-Secret": "k" * 40})).status == 200
             assert "alice" not in relay.index.pos, "the arena placed an smp player"
             assert relay.index.pos["bob"].world == "kitpvp:world"
             assert (await client.post("/internal/voice/positions", json={"players": [pos("alice", 0)]},
-                                      headers={"X-SMP-Secret": VSECRET})).status == 204
+                                      headers={"X-SMP-Secret": VSECRET})).status == 200
             now = relay.clock()
             assert relay.index.listeners("alice", ["bob"], now) == [], "same coordinates, different servers"
             assert (await client.post("/internal/voice/positions", json=spoof,

@@ -66,6 +66,13 @@ def test_chat_line_escapes_markdown_and_mentions():
     assert voice.chat_line("a", "- list").endswith("\\- list")
     assert voice.chat_line("smptester", "hi", "the_menace @here") == "✦the\\_menace @​here✦ **smptester** » hi"
     assert voice.chat_line("smptester", "hi", "  ") == "**smptester** » hi"
+
+
+def test_chat_line_shows_the_input_badge_as_an_emoji():
+    assert voice.chat_line("bob", "gg", None, "pad") == "🎮 **bob** » gg"
+    assert voice.chat_line("carol", "lol", "menace", "touch") == "✦menace✦ 📱 **carol** » lol"
+    assert voice.chat_line("alice", "hi", None, "kbm") == "⌨️ **alice** » hi"
+    assert voice.chat_line("eve", "hi", None, "<@123>") == "**eve** » hi"          # only known modes
     assert voice.chat_line("a", "-# small").endswith("\\-\\# small")
 
 

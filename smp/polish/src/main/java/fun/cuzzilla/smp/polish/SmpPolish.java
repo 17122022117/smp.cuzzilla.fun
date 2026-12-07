@@ -24,6 +24,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private final Hints hints = new Hints(this);
     private TestHooks testHooks = new TestHooks(this, false);
     private Afk afk;
+    private final InputBadges inputs = new InputBadges();
     private Graves graves;
     private SeasonGuard seasonGuard;
     private LagWatch lagWatch;
@@ -202,6 +203,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Hints hints() { return hints; }
     TestHooks testHooks() { return testHooks; }
     Afk afk() { return afk; }
+    InputBadges inputs() { return inputs; }
     Warps warps() { return warps; }
     Fishing fishing() { return fishing; }
     Vault vault() { return vault; }

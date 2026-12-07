@@ -64,11 +64,14 @@ def test_game_pages_switch_in_the_same_tab_on_a_phone(phone, server):
 
 def test_a_ghost_mouse_click_right_after_a_tap_is_dropped(phone):
     booted(phone)
-    phone.js("""() => { window.__md = 0; document.getElementById('game_frame')
-        .addEventListener('mousedown', () => window.__md++); }""")
+    # counted on the window AFTER our filter (registered later, same phase): a dropped event never gets here, whatever
+    # element is under the pointer (the boot splash can still cover the canvas this early)
+    phone.js("() => { window.__md = 0; window.addEventListener('mousedown', () => window.__md++, true); }")
     phone.page.touchscreen.tap(600, 200)
     phone.page.mouse.click(600, 200)                        # trusted mouse events right after the tap
     assert phone.js("() => window.__md") == 0
+    phone.page.mouse.click(600, 200, button="right")        # iOS: two fingers = a REAL right button (bow): kept
+    assert phone.js("() => window.__md") == 1
     phone.page.wait_for_timeout(1000)
     phone.page.mouse.click(600, 200)                        # a real mouse later still works
-    assert phone.js("() => window.__md") == 1
+    assert phone.js("() => window.__md") == 2

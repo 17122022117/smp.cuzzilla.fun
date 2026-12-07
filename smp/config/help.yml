@@ -39,6 +39,7 @@ general-topics:
       F2 takes a screenshot; post it to the gallery (members only, the Discord sees it)
       voice chat: hold V to talk to players near you (Options, Skins & Voice)
       controllers work: plug one in (Xbox, PlayStation...); every button: Options, Controls, Controller
+      the little icon before a name (chat, tab) shows how they play: keyboard, controller or phone
       map, stats, the screenshot gallery, season 0 (last year's world, to walk around in) + the kitpvp arena: pause menu, Server Links
 ignore-plugins:
   - Chunky

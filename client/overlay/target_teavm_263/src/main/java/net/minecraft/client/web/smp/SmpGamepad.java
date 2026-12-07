@@ -49,6 +49,11 @@ public final class SmpGamepad {
 	private static double cursorX = -1, cursorY = -1, scrollAcc;
 	private static boolean dragging, escPending;
 	private static boolean wasMoving;
+	// on-screen keyboard for chat (owner: typing with only a controller)
+	static final String[] OSK = {"1234567890", "qwertyuiop", "asdfghjkl/", "^zxcvbnm.?"};   // ^ = shift key
+	private static boolean oskMode, oskShift;
+	private static int oskRow = 1, oskCol, keyUp = -1;
+	private static double oskRepeat;
 	static final double SLOT_STICKY = 9, SLOT_SNAP = 14;   // GUI px from a slot centre: slow down / settle on it
 	private static int shiftClick;     // 0 idle, 1 Shift is down (click next frame), 2 clicked (release Shift)
 	private static boolean greeted;
@@ -115,6 +120,9 @@ public final class SmpGamepad {
 			now[i] = pad.get(4 + i) > 0.5f;
 		}
 		boolean active = anyInput(pad);
+		if (active) {
+			markPad();                                       // input badge (smp-guard.js section 11)
+		}
 		if (active && !greeted && mc.player != null) {     // not from a loading or connect screen: it'd never show
 			greet(mc);
 		}
@@ -258,6 +266,20 @@ public final class SmpGamepad {
 
 	// -------------------------------------------------------------------------------------------------- screens
 	private static void screen(Minecraft mc, Screen screen, Float32Array pad, double dt, boolean active) {
+		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+			if (screen != lastScreen) {
+				oskMode = false;
+				oskRow = 1;
+				oskCol = 0;
+			}
+			if (oskMode || active) {
+				chatKeyboard(pad, dt);
+				return;
+			}
+		} else if (oskMode) {
+			oskMode = false;
+			osk(false, 0, 0, false);
+		}
 		double w = canvasWidth(), h = canvasHeight();
 		if (screen != lastScreen || cursorX < 0) {
 			cursorX = w / 2;
@@ -343,7 +365,61 @@ public final class SmpGamepad {
 		}
 	}
 
+	private static void tapKey(int glfw) {               // key down now, up on the next frame (queued input)
+		org.lwjgl.sdl.SDLBrowser.smpInput(0, glfw, 1);
+		keyUp = glfw;
+	}
+
+	private static void chatKeyboard(Float32Array pad, double dt) {
+		if (keyUp >= 0) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, keyUp, 0);
+			keyUp = -1;
+		}
+		oskMode = true;
+		int dx = pressed(RIGHT) ? 1 : pressed(LEFT) ? -1 : 0, dy = pressed(DOWN) ? 1 : pressed(UP) ? -1 : 0;
+		double lx = dz(pad.get(0)), ly = dz(pad.get(1));          // the stick too, with key repeat
+		if (Math.abs(lx) > 0.6 || Math.abs(ly) > 0.6) {
+			oskRepeat -= dt;
+			if (oskRepeat <= 0) {
+				if (Math.abs(lx) > Math.abs(ly)) dx = lx > 0 ? 1 : -1;
+				else dy = ly > 0 ? 1 : -1;
+				oskRepeat = 0.18;
+			}
+		} else {
+			oskRepeat = 0;
+		}
+		oskRow = (oskRow + dy + OSK.length) % OSK.length;
+		oskCol = (oskCol + dx + 10) % 10;
+		if (pressed(A)) {
+			char c = OSK[oskRow].charAt(oskCol);
+			if (c == '^') {
+				oskShift = !oskShift;
+			} else {
+				char t = oskShift ? Character.toUpperCase(c) : c;
+				if (oskShift && c == '/') t = '!';
+				org.lwjgl.sdl.SDLBrowser.smpInput(4, t, 0);
+				oskShift = false;
+			}
+		}
+		if (pressed(Y)) oskShift = !oskShift;
+		if (pressed(X)) org.lwjgl.sdl.SDLBrowser.smpInput(4, ' ', 0);
+		if (pressed(B)) tapKey(259);                        // backspace
+		if (pressed(LB)) tapKey(263);                       // text cursor left
+		if (pressed(RB)) tapKey(262);                       // right
+		if (pressed(START)) tapKey(257);                    // send
+		if (pressed(BACK)) tapKey(256);                     // close chat (Back opened it)
+		osk(true, oskRow, oskCol, oskShift);
+	}
+
 	private static void endScreen() {
+		if (oskMode) {
+			oskMode = false;
+			osk(false, 0, 0, false);
+		}
+		if (keyUp >= 0) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, keyUp, 0);
+			keyUp = -1;
+		}
 		if (shiftClick != 0) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(0, 340, 0);
 			shiftClick = 0;
@@ -409,6 +485,43 @@ public final class SmpGamepad {
 	private static boolean released(int b) {
 		return !now[b] && prev[b];
 	}
+
+	/** The on-screen keyboard (a page overlay above the chat line): rows of OSK, the selected key lit. */
+	@JSBody(params = {"show", "row", "col", "shift"}, script = ""
+		+ "var el = document.getElementById('smp-osk');"
+		+ "if (!show) { if (el) el.style.display = 'none'; return; }"
+		+ "var rows = ['1234567890', 'qwertyuiop', 'asdfghjkl/', '^zxcvbnm.?'];"
+		+ "if (!el) {"
+		+ "  el = document.createElement('div'); el.id = 'smp-osk';"
+		+ "  el.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:2500;pointer-events:none;'"
+		+ "    + 'background:rgba(5,7,8,.9);border:1px solid #4f7a52;border-left:3px solid #8fd19e;padding:10px 12px;'"
+		+ "    + 'font:14px \"JetBrains Mono\",ui-monospace,Menlo,monospace;color:#e9ecef;';"
+		+ "  document.body.appendChild(el);"
+		+ "}"
+		+ "var key = el.__key || '';"
+		+ "var now = row + ':' + col + ':' + shift;"
+		+ "el.style.display = 'block';"
+		+ "if (key === now) return;"
+		+ "el.__key = now;"
+		+ "var h = '';"
+		+ "for (var r = 0; r < rows.length; r++) {"
+		+ "  h += '<div style=\"display:flex;gap:4px;margin:3px 0\">';"
+		+ "  for (var c = 0; c < 10; c++) {"
+		+ "    var ch = rows[r][c], label = ch === '^' ? '\u21e7' : (shift ? (ch === '/' ? '!' : ch.toUpperCase()) : ch);"
+		+ "    var on = r === row && c === col, lit = ch === '^' && shift;"
+		+ "    h += '<div style=\"width:30px;height:30px;display:flex;align-items:center;justify-content:center;'"
+		+ "      + (on ? 'background:#8fd19e;color:#050607;' : lit ? 'background:#4f7a52;' : 'background:rgba(255,255,255,.07);')"
+		+ "      + '\">' + label + '</div>';"
+		+ "  }"
+		+ "  h += '</div>';"
+		+ "}"
+		+ "h += '<div style=\"margin-top:6px;font-size:11px;color:#9aa3a8;letter-spacing:.04em\">'"
+		+ "  + 'A type \u00b7 X space \u00b7 B delete \u00b7 Y shift \u00b7 LB/RB move \u00b7 Start send \u00b7 Back close</div>';"
+		+ "el.innerHTML = h;")
+	private static native void osk(boolean show, int row, int col, boolean shift);
+
+	@JSBody(script = "if (window.__smpInputUsed) { window.__smpInputUsed('pad'); }")
+	private static native void markPad();
 
 	@JSBody(params = {"down"}, script = "if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(down); }")
 	private static native void ptt(boolean down);

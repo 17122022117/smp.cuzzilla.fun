@@ -492,6 +492,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     skins.setup(app)
     from . import gallery
     gallery.setup(app)
+    from . import inputs
+    inputs.setup(app)
     return app
 
 

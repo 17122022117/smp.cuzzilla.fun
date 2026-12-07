@@ -203,9 +203,38 @@
 		});
 		["mousedown", "mouseup"].forEach(function (t) {
 			window.addEventListener(t, function (e) {
-				if (e.isTrusted && performance.now() - lastTouch < 800) { e.stopImmediatePropagation(); }
+				// left button only: iOS's faked click after a tap is a left click, while a two-finger touch is a REAL
+				// right button (owner: holding two fingers draws a bow), which must reach the game
+				if (e.isTrusted && e.button === 0 && performance.now() - lastTouch < 800) { e.stopImmediatePropagation(); }
 			}, true);
 		});
+	} catch (e) {}
+
+	// 11. Input badges (owner, 2026-12-07): tell the gateway what this player plays with (keyboard + mouse, controller,
+	//     touch), for the icon beside their name in chat and tab. The last input used wins once it has held for 3 s;
+	//     at most one report per 5 s. Phone typing (the chat bar) and the mouse events a tap fakes don't count as PC.
+	try {
+		var cur = null, since = 0, sent = null, sentAt = -1e9, touchAt = -1e9;
+		var use = function (m) { if (m !== cur) { cur = m; since = performance.now(); } };
+		Object.defineProperty(window, "__smpInputUsed", { configurable: false, writable: false,
+			value: function (m) { if (m === "pad" || m === "kbm" || m === "touch") { use(m); } } });
+		window.addEventListener("pointerdown", function (e) {
+			if (e.pointerType === "touch" || e.pointerType === "pen") { touchAt = performance.now(); use("touch"); }
+			else if (e.pointerType === "mouse" && e.isTrusted && performance.now() - touchAt > 1500) { use("kbm"); }
+		}, { capture: true, passive: true });
+		window.addEventListener("keydown", function (e) {
+			if (!e.isTrusted || performance.now() - touchAt < 3000) { return; }
+			if (e.target && e.target.classList && e.target.classList.contains("tc-field")) { return; }
+			use("kbm");
+		}, { capture: true, passive: true });
+		setInterval(function () {
+			var now = performance.now();
+			if (!cur || cur === sent || now - since < 3000 || now - sentAt < 5000 || document.hidden) { return; }
+			sentAt = now;
+			var m = cur;
+			fetch("/input", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ mode: m }) }).then(function (r) { if (r.ok) { sent = m; } }, function () {});
+		}, 1000);
 	} catch (e) {}
 
 	// (Leave-page prompt while in a world and the fullscreen keyboard lock are upstream webcraft features;

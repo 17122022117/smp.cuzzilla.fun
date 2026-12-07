@@ -77,6 +77,68 @@ public final class SmpPacks {
 		install("resourcepacks", RESOURCE_DIR, RESOURCES, state);
 		writeState(state);
 		fixShaderSelection();
+		writeIcons();
+	}
+
+	// ---- the input-badge icons (client/icons, embedded at build time as SmpIconsPack): always present and on ----
+	static final String ICONS = "smp-icons.zip";
+	static final String ICONS_ID = "file/" + ICONS;
+
+	/** Write the embedded icon pack to /resourcepacks when it's missing or not ours (before Minecraft scans packs). */
+	static void writeIcons() {
+		try {
+			byte[] data = java.util.Base64.getDecoder().decode(SmpIconsPack.DATA);
+			String path = RESOURCE_DIR + "/" + ICONS;
+			byte[] have = WebSaves.readFile(path);
+			if (have == null || !sha1(have).equals(SmpIconsPack.SHA1)) {
+				WebSaves.writeFile(path, data);
+			}
+		} catch (Throwable t) {
+			System.out.println("[smp] icon pack: " + t);
+		}
+	}
+
+	/**
+	 * Put the icon pack into options.txt's resourcePacks (last = on top; it only adds private-use glyphs) before the
+	 * options are read, so it's on from the first frame without a resource reload, and back on every boot even if a
+	 * player switched it off.
+	 */
+	public static void enableIcons(final File optionsFile) {
+		try {
+			String text = net.minecraft.client.OptionsStorage.read(optionsFile);
+			if (text == null) {
+				return;
+			}
+			String[] lines = text.split("\n", -1);
+			boolean found = false;
+			for (int i = 0; i < lines.length; i++) {
+				if (!lines[i].startsWith("resourcePacks:")) {
+					continue;
+				}
+				found = true;
+				JsonArray arr;
+				try {
+					arr = JsonParser.parseString(lines[i].substring("resourcePacks:".length())).getAsJsonArray();
+				} catch (Throwable bad) {
+					arr = new JsonArray();
+					arr.add("vanilla");
+				}
+				for (JsonElement e : arr) {
+					if (ICONS_ID.equals(e.getAsString())) {
+						return;
+					}
+				}
+				arr.add(ICONS_ID);
+				lines[i] = "resourcePacks:" + arr;
+			}
+			String out = String.join("\n", lines);
+			if (!found) {
+				out = out + (out.endsWith("\n") || out.isEmpty() ? "" : "\n") + "resourcePacks:[\"vanilla\",\"" + ICONS_ID + "\"]\n";
+			}
+			net.minecraft.client.OptionsStorage.write(optionsFile, out);
+		} catch (Throwable t) {
+			System.out.println("[smp] icon pack option: " + t);
+		}
 	}
 
 	private static void read(final JsonArray list, final Map<String, String> into) {
@@ -111,7 +173,7 @@ public final class SmpPacks {
 			File f = new File(d, n);
 			// only zips (and any folders) are packs; keep shader option files (<pack>.zip.txt) and selected.txt
 			boolean pack = f.isDirectory() || n.toLowerCase().endsWith(".zip");
-			if (pack && !allowed.containsKey(n)) {
+			if (pack && !allowed.containsKey(n) && !(RESOURCE_DIR.equals(dir) && ICONS.equals(n))) {
 				SmpLock.deleteTree(f);
 				System.out.println("[smp] removed non-curated pack " + dir + "/" + n);
 			}

@@ -95,3 +95,24 @@ def test_a_server_link_on_a_phone_offers_the_open_button(qol, phone):
             break
         phone.page.keyboard.press("Escape")
         phone.page.wait_for_timeout(400)
+
+
+def test_a_tap_in_the_world_places_a_block(qol, phone):
+    """Owner (iPhone): "right clicking doesn't work anymore". A short tap in the world is use/place (upstream's touch
+    layer turns it into a right click); nothing of ours may swallow it (ghost-click filter, chat bar, links)."""
+    from qol_fixtures import GROUND
+    x, z = 384, 0
+    qol.scene.clear_area(x, z, r=4)
+    qol.con.run(f"gamemode survival {NAME}")
+    qol.con.run(f"item replace entity {NAME} weapon.mainhand with stone 8")
+    # stand at (x, z), look down at the floor block in front: the stone goes on top of it
+    import math
+    fx, fy, fz = x + 0.5, GROUND, z + 0.5
+    dx, dy, dz = 0.0, (GROUND - 1 + 1.0) - (fy + 1.62), 2.0
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    qol.con.run(f"tp {NAME} {fx} {fy} {fz} {yaw:.3f} {pitch:.3f}")
+    phone.page.wait_for_timeout(800)
+    phone.page.touchscreen.tap(VIEW[0] / 2, VIEW[1] / 2 - 40)
+    phone.page.wait_for_timeout(800)
+    assert qol.con.block(x, GROUND, z + 2)["type"] == "stone", qol.con.block(x, GROUND, z + 2)

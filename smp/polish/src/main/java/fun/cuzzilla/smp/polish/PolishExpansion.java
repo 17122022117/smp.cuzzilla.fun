@@ -29,6 +29,10 @@ final class PolishExpansion extends PlaceholderExpansion {
                     ? "  &#9aa3a8&ozzz" : "";
             case "deaths" -> Long.toString(s.deaths());
             case "playtime" -> Fmt.playtime(s.playTicks());
+            case "input" -> {                       // the input badge for TAB (icon + space, or nothing)
+                String g = p instanceof org.bukkit.entity.Player pl ? InputBadges.glyph(plugin.inputs().mode(pl)) : null;
+                yield g == null ? "" : "&#9aa3a8" + g + " ";
+            }
             case "flair" -> {
                 String f = plugin.store().flairs.get(p.getUniqueId());
                 yield f == null ? "" : "✦" + f + "✦";

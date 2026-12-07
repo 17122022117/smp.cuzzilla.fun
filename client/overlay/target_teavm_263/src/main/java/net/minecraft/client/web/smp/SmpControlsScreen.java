@@ -38,6 +38,7 @@ public final class SmpControlsScreen extends Screen {
 		{"Y", "right-click (half)"},
 		{"B / Start", "back"},
 		{"Right stick", "scroll"},
+		{"In chat", "keyboard on screen"},
 	};
 	private static final int ROW = 11, GAP = 6, SPLIT = 18;
 

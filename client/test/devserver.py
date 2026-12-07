@@ -105,6 +105,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
     app.router.add_get("/skins/{tail:.*}", to_gateway)
     app.router.add_route("*", "/gallery", to_gateway)                # like nginx: the screenshot gallery
     app.router.add_route("*", "/gallery/{tail:.*}", to_gateway)
+    app.router.add_post("/input", to_gateway)                       # like nginx's catch-all: input badges
     app.router.add_get("/", root)
     app.router.add_get("/game/", game_index)
     app.router.add_get("/connect", connect)

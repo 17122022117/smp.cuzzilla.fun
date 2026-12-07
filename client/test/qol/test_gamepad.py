@@ -363,3 +363,31 @@ def test_connect_and_disconnect_show_a_toast(qol, pad):
     g.js("() => window.__smpPadEv.push('-DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)')")
     g.wait_until(lambda: g.js("() => window.__smpPadEv.length") == 0, "the event to be taken", 3000)
     assert not [c for c in g.console[n:] if "pad toast" in c], g.console[n:]
+
+
+def test_typing_in_chat_with_only_a_controller(qol, pad):
+    """On-screen keyboard: Back opens chat, d-pad + A type, Start sends (owner: typing with only a controller)."""
+    g = pad.p.g
+    n = len(g.screens)
+    pad.tap(BACK)
+    g.wait_until(lambda: "ChatScreen" in g.screens[n:], "chat", 5000)
+    g.wait_until(lambda: g.js("() => { const k = document.getElementById('smp-osk'); return !!k && k.style.display !== 'none'; }"),
+                 "the on-screen keyboard", 3000)
+    # starts on 'q' (row 1, col 0): h = row 2 col 5, i = row 1 col 7
+    pad.tap(DOWN)
+    for _ in range(5):
+        pad.tap(RIGHT)
+    pad.tap(A)
+    pad.tap(UP)
+    for _ in range(2):
+        pad.tap(RIGHT)
+    pad.tap(Y)                                               # shift: the next letter is a capital
+    pad.tap(A)
+    pad.tap(X_BTN)                                           # space
+    pad.tap(B)                                               # ...and delete it again
+    c = len(g.console)
+    pad.tap(START)                                           # send
+    from qol_fixtures import chat_lines
+    g.wait_until(lambda: any(line.endswith("» hI") for line in chat_lines(g, c)), "hI in chat", 8000)
+    g.wait_until(lambda: g.js("() => { const k = document.getElementById('smp-osk'); return !k || k.style.display === 'none'; }"),
+                 "the keyboard to go away", 3000)

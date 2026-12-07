@@ -66,10 +66,17 @@ def _flat(s: str) -> str:
     return "".join(" " if unicodedata.category(c) in ("Zl", "Zp", "Cc", "Cf") else c for c in s)
 
 
-def chat_line(name: str, msg: str, flair: str | None = None) -> str:
-    """Game chat as posted in Discord (same order as in game: ✦flair✦ name » msg)."""
+# input badges (smp-polish InputBadges): the game shows pixel icons from the client's own font; Discord gets emoji
+INPUT_EMOJI = {"kbm": "⌨️", "pad": "🎮", "touch": "📱"}
+
+
+def chat_line(name: str, msg: str, flair: str | None = None, input_mode: str | None = None) -> str:
+    """Game chat as posted in Discord (same order as in game: ✦flair✦ [input] name » msg)."""
     name, msg, flair = _flat(name), _flat(msg), _flat(flair) if flair else flair
     pre = f"✦{escape_md(flair)}✦ " if flair and flair.strip() else ""
+    badge = INPUT_EMOJI.get(input_mode or "")
+    if badge:
+        pre += badge + " "
     return f"{pre}**{escape_md(name)}** » {escape_md(msg)}"
 
 

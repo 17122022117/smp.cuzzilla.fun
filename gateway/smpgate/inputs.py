@@ -1,0 +1,69 @@
+"""Input badges (owner, 2026-12-07): which input each player plays with, for the icon beside their name in chat and tab.
+
+The client reports what it was last used with (POST /input, same-origin, the player's own session: nobody can set a
+badge for someone else). smp-polish picks the current values up in the response to its voice position posts
+(/internal/voice/positions, several times a second), so there is no extra polling or channel. Cosmetic: kept in
+memory only; a gateway restart just means no badge until the next report.
+"""
+from __future__ import annotations
+
+import time
+
+from aiohttp import web
+
+MODES = ("kbm", "pad", "touch")
+MIN_GAP = 2.0          # seconds between accepted reports per player (the client debounces too)
+STALE = 6 * 3600       # forget a report after this long (the client re-reports on every page load)
+
+
+class Inputs:
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self._by_name: dict[str, tuple[str, float]] = {}
+        self._last: dict[str, float] = {}           # discord id -> last accepted report
+
+    def report(self, discord_id: str, name: str, mode: str) -> bool:
+        """Record a report; False if it's not a known mode or comes too soon after the last one."""
+        if mode not in MODES:
+            return False
+        now = self.clock()
+        if now - self._last.get(discord_id, -1e9) < MIN_GAP:
+            return False
+        self._last[discord_id] = now
+        self._by_name[name] = (mode, now)
+        return True
+
+    def for_names(self, names) -> dict[str, str]:
+        """{name: mode} for the given players, fresh reports only."""
+        now = self.clock()
+        out = {}
+        for n in names:
+            v = self._by_name.get(n)
+            if v and now - v[1] < STALE:
+                out[n] = v[0]
+        return out
+
+
+async def handle_input(request: web.Request) -> web.Response:
+    from .app import current_player  # avoid an import cycle
+    if request.headers.get("Origin") != request.app["cfg"].origin:
+        return web.Response(status=403, text="bad origin")
+    player = current_player(request)
+    if player is None:
+        return web.Response(status=401, text="not logged in")
+    if player.banned:
+        return web.Response(status=403, text="banned")
+    try:
+        d = await request.json()
+        mode = d["mode"] if isinstance(d, dict) else None
+    except (ValueError, KeyError, TypeError):
+        return web.Response(status=400)
+    if not isinstance(mode, str) or mode not in MODES:
+        return web.Response(status=400)
+    accepted = request.app["inputs"].report(player.discord_id, player.mc_name, mode)
+    return web.Response(status=204 if accepted else 429)
+
+
+def setup(app: web.Application) -> None:
+    app["inputs"] = Inputs()
+    app.router.add_post("/input", handle_input)

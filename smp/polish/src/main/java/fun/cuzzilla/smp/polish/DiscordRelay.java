@@ -61,7 +61,8 @@ final class DiscordRelay implements Listener {
     void onChat(AsyncChatEvent e) {
         if (!enabled()) return;
         String msg = PLAIN.serialize(e.message()).strip();
-        if (!msg.isEmpty()) post(chatPayload(e.getPlayer().getName(), plugin.store().flairs.get(e.getPlayer().getUniqueId()), msg));
+        if (!msg.isEmpty()) post(chatPayload(e.getPlayer().getName(), plugin.store().flairs.get(e.getPlayer().getUniqueId()),
+                plugin.inputs().mode(e.getPlayer()), msg));
     }
 
     /** End-of-day recap (season only; called from the daily title tick). */
@@ -83,10 +84,16 @@ final class DiscordRelay implements Listener {
 
     /** flair may be null (none set). */
     static String chatPayload(String name, String flair, String msg) {
+        return chatPayload(name, flair, null, msg);
+    }
+
+    /** input: the input badge mode (kbm / pad / touch) or null; the bot shows it as an emoji (InputBadges). */
+    static String chatPayload(String name, String flair, String input, String msg) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "chat");
         o.addProperty("name", name);
         if (flair != null && !flair.isBlank()) o.addProperty("flair", flair);
+        if (InputBadges.glyph(input) != null) o.addProperty("input", input);
         o.addProperty("msg", msg);
         return o.toString();
     }

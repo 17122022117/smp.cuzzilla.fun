@@ -30,7 +30,7 @@ final class ChatFormat implements Listener {
         String flair = plugin.store().flairs.get(p.getUniqueId());
         Component c = Brand.tag().append(Component.space());
         if (flair != null) c = c.append(Component.text("✦" + flair + "✦", Brand.EMBER)).append(Component.space());
-        return c.append(name(p)).append(Component.text(" » ", Brand.IRON)).append(message.colorIfAbsent(Brand.TEXT));
+        return c.append(plugin.inputs().badge(p)).append(name(p)).append(Component.text(" » ", Brand.IRON)).append(message.colorIfAbsent(Brand.TEXT));
     }
 
     /** The player's name with the hover card (also used by /stats and broadcasts). */
@@ -43,6 +43,8 @@ final class ChatFormat implements Listener {
         String flair = plugin.store().flairs.get(p.getUniqueId());
         Component c = Component.empty().append(Component.text(p.getName(), Brand.TEXT, TextDecoration.BOLD)); // only the name is bold
         if (flair != null) c = c.appendNewline().append(Component.text("✦" + flair + "✦", Brand.EMBER));
+        String input = plugin.inputs().mode(p);
+        if (input != null) c = c.appendNewline().append(Component.text(InputBadges.glyph(input) + " " + InputBadges.describe(input), Brand.IRON));
         c = c.appendNewline().append(Component.text("☠ " + s.deaths() + " deaths", Brand.BLOOD))
                 .append(Component.text("  ·  ", Brand.IRON))
                 .append(Component.text("⏱ " + Fmt.playtime(s.playTicks()), Brand.GLOW));

@@ -62,16 +62,26 @@ final class VoicePositions {
         return root.toString();
     }
 
+    private void inputs(String body) {
+        try {
+            JsonObject o = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
+            if (o.has("inputs") && o.get("inputs").isJsonObject()) plugin.inputs().update(o.getAsJsonObject("inputs"));
+        } catch (RuntimeException ignored) {
+            // an odd answer only means no badges until the next one
+        }
+    }
+
     private void tick() {
         if (!plugin.settings().on("voice.enabled") || !busy.compareAndSet(false, true)) return;
         String body = payload(Bukkit.getOnlinePlayers(), plugin.settings().merged().getString("voice.server", "smp"));
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(2))
                 .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
-        http.sendAsync(req, HttpResponse.BodyHandlers.discarding()).whenComplete((res, err) -> {
+        http.sendAsync(req, HttpResponse.BodyHandlers.ofString()).whenComplete((res, err) -> {
             busy.set(false);
-            if (err == null && res.statusCode() == 204) {
+            if (err == null && (res.statusCode() == 204 || res.statusCode() == 200)) {
                 sent++;
+                if (res.statusCode() == 200) inputs(res.body());   // input badges ride along (gateway inputs.py)
                 return;
             }
             long now = System.currentTimeMillis(), last = lastWarn.get();

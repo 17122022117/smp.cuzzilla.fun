@@ -79,7 +79,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 name, msg = str(d["name"])[:32], str(d["msg"])[:512]
                 flair = str(d["flair"])[:32] if d.get("flair") else None
                 if msg.strip():
-                    outbox.add(voice.chat_line(name, msg, flair))
+                    outbox.add(voice.chat_line(name, msg, flair, d.get("input") if isinstance(d.get("input"), str) else None))
             elif kind == "daily":
                 raw = d.get("lines") or []
                 day, length = d["day"], d["length"]
