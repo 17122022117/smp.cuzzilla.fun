@@ -19,9 +19,10 @@ import org.teavm.jso.typedarrays.Float32Array;
  * camera. In any screen (inventory, chests, plugin GUIs, our own screens) it moves a drawn cursor and sends real SDL
  * mouse events through SDLBrowser.smpInput, so every screen works without knowing about controllers.
  *
- * World:  left stick move · right stick look · RT attack/break · LT use · A jump · B sneak · X drop · Y inventory
- *         LB/RB hotbar · left-stick click sprint · Start pause · Back chat
- *         d-pad up perspective · down player list (hold) · left screenshot (F2, gallery) · right swap offhand
+ * World:  left stick move · right stick look · RT attack/break · LT use · A jump · B sneak · Y inventory
+ *         X drop one (hold: the whole stack) · LB/RB hotbar · left-stick click sprint · right-stick click (hold) talk
+ *         Start pause · Back chat · d-pad up perspective · down pick block (hold: player list)
+ *         left screenshot (F2, gallery) · right swap offhand
  * Screens: left stick cursor · A click (hold to drag) · Y right-click · X shift-click · B / Start back
  *          right stick scroll
  */
@@ -47,8 +48,15 @@ public final class SmpGamepad {
 	private static boolean screenMode;
 	private static double cursorX = -1, cursorY = -1, scrollAcc;
 	private static boolean dragging, escPending;
+	private static boolean wasMoving;
+	static final double SLOT_STICKY = 9, SLOT_SNAP = 14;   // GUI px from a slot centre: slow down / settle on it
 	private static int shiftClick;     // 0 idle, 1 Shift is down (click next frame), 2 clicked (release Shift)
 	private static boolean greeted;
+	private static long xDownAt, downAt, ctrlUntil;   // ms: X held (drop stack), d-pad down held (player list)
+	private static boolean xStack;                    // this X press already dropped the whole stack
+	private static int ctrlStage;                     // drop stack: 1 Ctrl is down (press drop next), 2 wait, release
+	private static boolean talking;
+	static final long HOLD_MS = 400, LIST_MS = 250;
 
 	public static void frame() {
 		Float32Array pad = read();
@@ -65,7 +73,7 @@ public final class SmpGamepad {
 			now[i] = pad.get(4 + i) > 0.5f;
 		}
 		boolean active = anyInput(pad);
-		if (active && !greeted) {
+		if (active && !greeted && mc.player != null) {     // not from a loading or connect screen: it'd never show
 			greet(mc);
 		}
 		Screen screen = mc.gui.screen();
@@ -109,10 +117,37 @@ public final class SmpGamepad {
 		hold(o.keyShift, now[B]);
 		holdClick(o.keyUse, now[LT]);
 		holdClick(o.keyAttack, now[RT]);
-		hold(o.keyPlayerList, now[DOWN]);
+		long ms = System.nanoTime() / 1_000_000L;
+		if (pressed(DOWN)) downAt = ms;
+		hold(o.keyPlayerList, now[DOWN] && ms - downAt >= LIST_MS);
+		if (released(DOWN) && ms - downAt < LIST_MS) SmpKeys.click(o.keyPickItem);
 		held = true;
 
-		if (pressed(X)) SmpKeys.click(o.keyDrop);
+		// drop: tap = one item; hold = the whole stack (vanilla: Ctrl + drop, read when the game ticks, so Ctrl stays
+		// down a little while across a tick)
+		if (ctrlStage == 1) {
+			SmpKeys.click(o.keyDrop);
+			ctrlUntil = ms + 150;
+			ctrlStage = 2;
+		} else if (ctrlStage == 2 && ms >= ctrlUntil) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, 341, 0);
+			ctrlStage = 0;
+		}
+		if (pressed(X)) {
+			xDownAt = ms;
+			xStack = false;
+		}
+		if (now[X] && !xStack && ms - xDownAt >= HOLD_MS && ctrlStage == 0) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, 341, 1);
+			ctrlStage = 1;
+			xStack = true;
+		}
+		if (released(X) && !xStack) SmpKeys.click(o.keyDrop);
+
+		if (now[RS] != talking) {                   // proximity voice push-to-talk (client/smp-voice.js)
+			talking = now[RS];
+			ptt(talking);
+		}
 		if (pressed(Y)) SmpKeys.click(o.keyInventory);
 		if (pressed(BACK)) SmpKeys.click(o.keyChat);
 		if (pressed(UP)) SmpKeys.click(o.keyTogglePerspective);
@@ -165,6 +200,14 @@ public final class SmpGamepad {
 		}
 		held = false;
 		sprintToggled = false;
+		if (ctrlStage != 0) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, 341, 0);
+			ctrlStage = 0;
+		}
+		if (talking) {
+			talking = false;
+			ptt(false);
+		}
 		for (KeyMapping m : ours) {
 			m.setDown(false);
 		}
@@ -184,13 +227,36 @@ public final class SmpGamepad {
 		}
 		if (!screenMode) {
 			screenMode = true;
+			int[] first = net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen);
+			double f0 = mc.getWindow().getGuiScaledWidth() / Math.max(1.0, w);
+			if (first != null) {                       // start on a slot, like the consoles
+				snapTo(first, nearest(first, cursorX * f0, cursorY * f0, 1e9), f0);
+			}
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
 		}
 		double lx = dz(pad.get(0)), ly = dz(pad.get(1)), ry = dz(pad.get(3));
-		if (lx != 0 || ly != 0) {
-			cursorX = clamp(cursorX + curve(lx) * CURSOR_PX_PER_S * dt, 0, w - 1);
-			cursorY = clamp(cursorY + curve(ly) * CURSOR_PX_PER_S * dt, 0, h - 1);
+		// console-style in inventories and chests: the cursor slows down over a slot, settles on the nearest slot
+		// centre when the stick is let go, and the d-pad jumps slot to slot
+		int[] slots = net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen);
+		double f = mc.getWindow().getGuiScaledWidth() / Math.max(1.0, w);       // GUI px per CSS px
+		boolean moving = lx != 0 || ly != 0;
+		if (moving) {
+			double speed = CURSOR_PX_PER_S;
+			if (slots != null && nearest(slots, cursorX * f, cursorY * f, SLOT_STICKY) >= 0) {
+				speed *= 0.45;
+			}
+			cursorX = clamp(cursorX + curve(lx) * speed * dt, 0, w - 1);
+			cursorY = clamp(cursorY + curve(ly) * speed * dt, 0, h - 1);
 			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
+		} else if (wasMoving && slots != null) {
+			snapTo(slots, nearest(slots, cursorX * f, cursorY * f, SLOT_SNAP), f);
+		}
+		wasMoving = moving;
+		if (slots != null) {
+			int dx = pressed(RIGHT) ? 1 : pressed(LEFT) ? -1 : 0, dy = pressed(DOWN) ? 1 : pressed(UP) ? -1 : 0;
+			if (dx != 0 || dy != 0) {
+				snapTo(slots, step(slots, cursorX * f, cursorY * f, dx, dy), f);
+			}
 		}
 		drawCursor(cursorX, cursorY, true);
 
@@ -256,6 +322,55 @@ public final class SmpGamepad {
 		return now[b] && !prev[b];
 	}
 
+	/** Index (pair index) of the slot centre nearest to (x, y) within `max` GUI px, or -1. */
+	static int nearest(int[] c, double x, double y, double max) {
+		int best = -1;
+		double bd = max * max;
+		for (int i = 0; i < c.length; i += 2) {
+			double d = (c[i] - x) * (c[i] - x) + (c[i + 1] - y) * (c[i + 1] - y);
+			if (d <= bd) {
+				bd = d;
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	/** The slot one step in direction (dx, dy): ahead of the cursor, nearest along the way, sideways counts double. */
+	static int step(int[] c, double x, double y, int dx, int dy) {
+		int best = -1;
+		double bs = Double.MAX_VALUE;
+		for (int i = 0; i < c.length; i += 2) {
+			double ax = c[i] - x, ay = c[i + 1] - y;
+			double along = ax * dx + ay * dy, side = Math.abs(ax * dy - ay * dx);
+			if (along < 4) {
+				continue;
+			}
+			double score = along + 2 * side;
+			if (score < bs) {
+				bs = score;
+				best = i;
+			}
+		}
+		return best;
+	}
+
+	private static void snapTo(int[] c, int i, double f) {
+		if (i < 0) {
+			return;
+		}
+		cursorX = c[i] / f;
+		cursorY = c[i + 1] / f;
+		org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
+	}
+
+	private static boolean released(int b) {
+		return !now[b] && prev[b];
+	}
+
+	@JSBody(params = {"down"}, script = "if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(down); }")
+	private static native void ptt(boolean down);
+
 	private static boolean anyInput(Float32Array pad) {
 		for (int i = 0; i < 4; i++) {
 			if (dz(pad.get(i)) != 0) {
@@ -292,15 +407,23 @@ public final class SmpGamepad {
 		mc.gui.hud.getChat().addClientSystemMessage(Component.literal("▚ ").withColor(0x8fd19e)
 			.append(Component.literal("Controller connected. ").withColor(0xffffff))
 			.append(Component.literal("Sticks move and look, RT/LT break and use, A jump, B sneak, Y inventory, "
-				+ "LB/RB hotbar, Start pause. In menus the left stick moves a cursor, A clicks, B goes back.")
+				+ "LB/RB hotbar, hold the right stick to talk, Start pause. In menus the left stick moves a cursor, "
+				+ "A clicks, B goes back. All buttons: Options → Skins & Voice → Controller.")
 				.withColor(0xaaaaaa)));
 	}
 
-	/** [lx, ly, rx, ry, b0..b16] of the first connected standard pad, or null. */
+	/**
+	 * [lx, ly, rx, ry, b0..b16] of the standard pad that sent input most recently, or null. Not simply the first one:
+	 * a pad switched off and on comes back as a second entry while the stale one still says connected (owner's
+	 * DualSense on Linux), and the stale one never moves.
+	 */
 	@JSBody(script = ""
-		+ "var pads = navigator.getGamepads ? navigator.getGamepads() : [];"
+		+ "var pads = navigator.getGamepads ? navigator.getGamepads() : [], p = null;"
 		+ "for (var i = 0; i < pads.length; i++) {"
-		+ "  var p = pads[i]; if (!p || !p.connected || p.mapping !== 'standard') continue;"
+		+ "  var q = pads[i]; if (!q || !q.connected || q.mapping !== 'standard') continue;"
+		+ "  if (!p || (q.timestamp || 0) > (p.timestamp || 0)) p = q;"
+		+ "}"
+		+ "if (p) {"
 		+ "  var out = new Float32Array(21);"
 		+ "  for (var a = 0; a < 4 && a < p.axes.length; a++) out[a] = p.axes[a];"
 		+ "  for (var b = 0; b < 17 && b < p.buttons.length; b++) out[4 + b] = p.buttons[b].value || (p.buttons[b].pressed ? 1 : 0);"
@@ -321,10 +444,11 @@ public final class SmpGamepad {
 		+ "if (!el) {"
 		+ "  if (!show) return;"
 		+ "  el = document.createElement('div'); el.id = 'smp-pad-cursor';"
-		+ "  el.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2000;'"
-		+ "    + 'border-left:7px solid #fff;border-right:7px solid transparent;border-bottom:11px solid transparent;'"
-		+ "    + 'border-top:11px solid #fff;filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000);transform-origin:0 0;'"
-		+ "    + 'display:none';"
+		+ "  el.style.cssText = 'position:fixed;left:0;top:0;width:20px;height:30px;pointer-events:none;z-index:2000;display:none';"
+		// a blocky Minecraft-style arrow: white with a black outline, drawn on a pixel grid
+		+ "  el.innerHTML = '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 15\" width=\"20\" height=\"30\""
+		+ " shape-rendering=\"crispEdges\"><path fill=\"#000\" d=\"M0 0h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2H6v1h1v2h1v2H6v-1H5v-2H4v1H3v1H2v1H1v1H0z\"/>"
+		+ "<path fill=\"#fff\" d=\"M1 2h1v1h1v1h1v1h1v1h1v1h1v1h1v1H5v1h1v2h1v1H6v-1H5v-2H4v1H3v1H2v1H1z\"/></svg>';"
 		+ "  document.body.appendChild(el);"
 		+ "  document.addEventListener('mousemove', function (e) { if (e.isTrusted && e.movementX | e.movementY) el.style.display = 'none'; }, true);"
 		+ "}"

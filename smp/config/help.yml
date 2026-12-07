@@ -38,7 +38,7 @@ general-topics:
       /image link hangs a picture on a wall (maps + item frames; GIFs move)
       F2 takes a screenshot; post it to the gallery (members only, the Discord sees it)
       voice chat: hold V to talk to players near you (Options, Skins & Voice)
-      controllers work: plug one in (Xbox, PlayStation...); sticks move and look, Y inventory, Start pause
+      controllers work: plug one in (Xbox, PlayStation...); every button: Options, Skins & Voice, Controller
       map, stats, the screenshot gallery, season 0 (last year's world, to walk around in) + the kitpvp arena: pause menu, Server Links
 ignore-plugins:
   - Chunky

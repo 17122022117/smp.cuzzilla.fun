@@ -43,8 +43,10 @@ public final class SmpVoiceScreen extends Screen {
 				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, this.height / 2 - 34, 200, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Voice..."),
 				b -> this.minecraft.gui.setScreen(new SmpVoiceScreen(this))).bounds(x, this.height / 2 - 10, 200, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Controller..."),
+				b -> this.minecraft.gui.setScreen(new SmpControlsScreen(this))).bounds(x, this.height / 2 + 14, 200, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
-				.bounds(x, this.height / 2 + 24, 200, 20).build());
+				.bounds(x, this.height / 2 + 48, 200, 20).build());
 		}
 
 		@Override

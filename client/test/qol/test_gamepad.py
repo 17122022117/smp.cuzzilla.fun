@@ -90,7 +90,9 @@ def pad(qol):
     pd.neutral()
     p.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
     p.page.wait_for_timeout(200)
-    if p.g.screens and p.g.screens[-1] != "-":            # the own inventory isn't visible server-side
+    for _ in range(5):                                    # back out of any screen (own inventory, options...)
+        if not p.g.screens or p.g.screens[-1] == "-":
+            break
         p.close_screen()
     p.close_any_screen()
     p.grab()
@@ -220,4 +222,118 @@ def test_a_drags_an_item_between_slots(qol, pad):
     pad.p.page.wait_for_timeout(400)
     slots = qol.con.inv(ME)["slots"]
     assert "0" not in slots and "20" in slots, slots
+    pad.tap(B)
+
+
+def test_x_tap_drops_one_and_x_hold_drops_the_stack(qol, pad):
+    qol.con.run(f"item replace entity {ME} weapon.mainhand with cobblestone 10")
+    pad.p.page.wait_for_timeout(300)
+    held = lambda: qol.con.inv(ME)["slots"].get(str(qol.con.inv(ME)["held"]))
+    pad.tap(X_BTN)
+    pad.p.page.wait_for_timeout(400)
+    assert held()["amount"] == 9, held()
+    pad.button(X_BTN, 1)
+    pad.p.page.wait_for_timeout(800)                       # past the 400 ms hold
+    pad.button(X_BTN, 0)
+    pad.p.page.wait_for_timeout(500)
+    assert held() is None, held()                          # the whole stack, and no extra single drop on release
+
+
+def test_dpad_down_tap_picks_the_block(qol, pad):
+    block = (X, GROUND, Z + 2)
+    qol.scene.set(*block, "oak_planks")
+    qol.con.run(f"item replace entity {ME} hotbar.5 with oak_planks 3")
+    pad.p.key("1")                                          # slot 0 selected
+    pad.p.aim(X, GROUND, Z, block)
+    pad.tap(DOWN)
+    pad.p.page.wait_for_timeout(300)
+    assert qol.con.inv(ME)["held"] == 5
+
+
+def test_right_stick_click_is_push_to_talk(qol, pad):
+    pad.p.g.js("""() => { window.__ptt = []; const v = window.__smpVoice, orig = v.ptt;
+        v.ptt = (d) => { window.__ptt.push(d); return orig(d); }; }""")
+    pad.button(RS, 1)
+    pad.p.page.wait_for_timeout(300)
+    pad.button(RS, 0)
+    pad.p.page.wait_for_timeout(300)
+    assert pad.p.g.js("() => window.__ptt") == [True, False]
+
+
+def test_a_pad_switched_off_and_on_still_works(qol, pad):
+    """Owner's DualSense on Linux: after a power cycle the browser lists it twice; the stale first entry still says
+    connected but never changes. The pad that sent input last must win."""
+    pad.p.g.js("""() => {
+        const idle = {id: 'stale', index: 0, connected: true, mapping: 'standard', timestamp: 1,
+                      axes: [0, 0, 0, 0], buttons: new Array(17).fill(0).map(() => ({value: 0, pressed: false}))};
+        navigator.getGamepads = function () {
+            const p = window.__pad;
+            return [idle, {id: 'live', index: 1, connected: true, mapping: 'standard', timestamp: performance.now(),
+                           axes: p.axes.slice(), buttons: p.buttons.map(v => ({value: v, pressed: v > 0.5}))}];
+        }; }""")
+    before = pos(qol)
+    pad.axes(ly=-1.0)
+    pad.p.page.wait_for_timeout(800)
+    pad.axes()
+    pad.p.page.wait_for_timeout(400)
+    assert pos(qol)["z"] - before["z"] > 1.0
+
+
+def by_tab(g, here, target):
+    """Open `target` from screen `here` by trying each Tab position (focus order differs per screen)."""
+    g.wait_screen(lambda s: s == here, 10000)
+    for k in range(0, 6):
+        for _ in range(k):
+            g.page.keyboard.press("Tab")
+            g.page.wait_for_timeout(120)
+        g.page.keyboard.press("Enter")
+        g.page.wait_for_timeout(600)
+        if g.screens[-1] == target:
+            return
+        if g.screens[-1] != here:
+            g.page.keyboard.press("Escape")                   # opened something else: back
+            g.wait_screen(lambda s: s == here, 5000)
+    raise AssertionError(f"{target} not reachable from {here}: {g.screens[-8:]}")
+
+
+def test_the_controller_page_lists_the_buttons(qol, pad):
+    """Discovery (owner rule): Options → Skins & Voice → Controller is always there, pad or not."""
+    g = pad.p.g
+    g.page.keyboard.press("Escape")
+    g.wait_screen(lambda s: s == "PauseScreen", 10000)
+    for _ in range(3):                                        # from the end: Disconnect, World Options, Options
+        g.page.keyboard.press("Shift+Tab")
+        g.page.wait_for_timeout(150)
+    g.page.keyboard.press("Enter")
+    by_tab(g, "OptionsScreen", "Hub")                       # the hub replaces "Online..."
+    by_tab(g, "Hub", "SmpControlsScreen")
+    pad.p.screenshot("controller-page")
+    for _ in range(4):
+        g.page.keyboard.press("Escape")
+        g.page.wait_for_timeout(300)
+
+
+def near(a, b, tol=3):
+    return a is not None and abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
+
+
+def test_console_cursor_dpad_jumps_slots_and_the_stick_settles_on_one(qol, pad):
+    n = len(pad.p.g.screens)
+    pad.tap(Y)
+    pad.p.g.wait_until(lambda: "InventoryScreen" in pad.p.g.screens[n:], "the inventory to open", 5000)
+    pad.p.page.wait_for_timeout(300)
+    pad.steer_to(pad.p.player_inv_slot_xy(0))
+    pad.tap(RIGHT)
+    assert near(pad.cursor(), pad.p.player_inv_slot_xy(1)), pad.cursor()
+    pad.tap(UP)                                              # the main inventory row above the hotbar
+    assert near(pad.cursor(), pad.p.player_inv_slot_xy(28)), pad.cursor()
+    pad.tap(LEFT)
+    assert near(pad.cursor(), pad.p.player_inv_slot_xy(27)), pad.cursor()
+    # a short nudge, then let go: it settles on a slot centre, not between two
+    pad.axes(lx=0.6)
+    pad.p.page.wait_for_timeout(90)
+    pad.axes()
+    pad.p.page.wait_for_timeout(200)
+    c = pad.cursor()
+    assert any(near(c, pad.p.player_inv_slot_xy(s)) for s in range(36)), c
     pad.tap(B)
