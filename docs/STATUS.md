@@ -17,7 +17,7 @@ Plugin side (all LIVE): combat tag, warp warm-up, End warps after the dragon, tr
 vein-mined, season ends cleanly, wither and flair rules, arena repeat-kill rule, graves (expiring graves drop where they
 are). Client (LIVE): background pack downloads, voice limiter + socket fixes, refusal reasons, skin screen fixes.
 smp-return: no tab ping-pong, a down side server doesn't drop your smp session.
-**Later (owner):** review the new upstream webcraft commits since our pin and report which are worth taking.
+**Webcraft (2026-12-07):** pinned c892cb0; upstream #8 onward held back (breaks e2e, see client/UPSTREAM.md).
 
 **Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
 login framing in the gateway + smp-return newest-tab guard; Paper servers fill `${CFG_*}` only in configs synced from
