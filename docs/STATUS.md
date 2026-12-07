@@ -18,6 +18,8 @@ vein-mined, season ends cleanly, wither and flair rules, arena repeat-kill rule,
 are). Client (LIVE): background pack downloads, voice limiter + socket fixes, refusal reasons, skin screen fixes.
 smp-return: no tab ping-pong, a down side server doesn't drop your smp session.
 **Webcraft (2026-12-07):** pinned c892cb0; upstream #8 onward held back (breaks e2e, see client/UPSTREAM.md).
+**Pregen (2026-12-07 rehearsal):** homelab Chunky ~25 chunks/s, radius 5000 ≈ 4.5 h, fits the 24 h prepare window: stays on the homelab.
+**Teaser todo (owner, 2026-12-07):** (1) a blue focus box sits on the header at page load until you tap elsewhere: caused by 955d2f0 (show() focuses the view's h1 on first load too; fix: skip focus on the first show() and/or no outline for :focus:not(:focus-visible)); (2) on mobile, the typed-out "smp.cuzzilla.fun" in a transmission is too wide and ".fun" is cut off; (3) the mobile play-video button colour looks ugly.
 
 **Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
 login framing in the gateway + smp-return newest-tab guard; Paper servers fill `${CFG_*}` only in configs synced from
