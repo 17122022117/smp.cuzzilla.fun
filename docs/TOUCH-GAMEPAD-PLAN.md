@@ -177,3 +177,19 @@ Prerequisites / blockers:
 
 Check in the spike: pad detected via GLFW, load time + fps on a weak laptop, chat + the full e2e suite still pass,
 a Controlify version for our game version. Pass → Controlify replaces SmpGamepad; fail → keep SmpGamepad.
+
+## Input badges (owner, 2026-12-07): icon beside every name in chat + tab
+Owner picked custom pixel icons, for everyone (PC too). Discord bridge: real emoji (⌨️ 🎮 📱).
+- [ ] Icons: three 8x8 glyphs (keyboard, gamepad, phone) as a bitmap font provider on private-use chars
+      U+E100 (keyboard) / U+E101 (gamepad) / U+E102 (phone) in assets/minecraft/font/default.json (packs extend the
+      vanilla provider list; vanilla's unifont is "no_pua", so nothing else uses them). Pack format 97 (26.3).
+- [ ] Always on, no download: the tiny zip is embedded in the client (generated Java constant at build time),
+      written to /resourcepacks/smp-icons.zip by SmpPacks before Minecraft scans packs, exempt from the curated
+      clean-up, and put into options.txt resourcePacks before options load (back on every boot).
+- [ ] Client reports its input (last used, debounced ~5 s; kbm / pad / touch) to the gateway: POST /input with the
+      session cookie (identity from the login, nobody can set someone else's), rate limited.
+- [ ] Gateway keeps name → input (in memory, expires) and returns it in the /internal/voice/positions response
+      (smp-polish already posts there several times a second).
+- [ ] smp-polish: %smppolish_input% for TAB, the icon before the name in ChatFormat + a hover line ("playing on
+      a controller"), the input in the Discord relay payload; bot renders the emoji.
+- [ ] /help line; tests (gateway unit, polish unit, e2e: a pad player's chat line carries U+E101).
