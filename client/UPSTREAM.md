@@ -22,6 +22,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
 4. Run `PACKS_DIR=~/smp/client/test/packs client/build.sh`.
    - Anchor failure: open the named file at the new commit, find the equivalent code, update the anchor (and the
      replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
+   - `SDLBrowser.smpInput` (controller: a public way into upstream's touch-input path, + kind 5 = wheel; overlay
+     `SmpGamepad` + `net.minecraft.client.SmpKeys`, which presses bindings through the protected `KeyMapping.key`).
+     If upstream renames `onTouchInput` or adds its own gamepad mapping, revisit both.
    - Files we touch: `WebScreenshot` + `GlCommandEncoder.presentTexture` (screenshot gallery: F2 reads the frame at
      present time, because upstream's capture reads the main target after it was invalidated and came out black; check
      whether upstream fixed it), `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,

@@ -1,0 +1,223 @@
+"""Controller support (overlay SmpGamepad): a stubbed standard gamepad drives a real browser player.
+
+navigator.getGamepads is replaced in the page (the overlay polls it every frame), so sticks and buttons are exact.
+Effects are checked server-side (position, held slot, blocks, inventory) or through the client's screen log.
+"""
+import math
+import time
+
+import pytest
+
+from qol_fixtures import GROUND
+
+ME = "smptester"
+X, Z = 352, 0
+
+A, B, X_BTN, Y, LB, RB, LT, RT, BACK, START, LS, RS, UP, DOWN, LEFT, RIGHT = range(16)
+
+STUB = """() => {
+  if (!window.__smpRealPads) window.__smpRealPads = navigator.getGamepads.bind(navigator);
+  window.__pad = {axes: [0, 0, 0, 0], buttons: new Array(17).fill(0), on: true};
+  navigator.getGamepads = function () {
+    var p = window.__pad;
+    if (!p.on) return [null];
+    return [{id: 'test pad', index: 0, connected: true, mapping: 'standard', axes: p.axes.slice(),
+             buttons: p.buttons.map(function (v) { return {value: v, pressed: v > 0.5, touched: v > 0}; })}];
+  };
+}"""
+
+
+class Pad:
+    def __init__(self, player):
+        self.p = player
+
+    def axes(self, lx=0.0, ly=0.0, rx=0.0, ry=0.0):
+        self.p.g.js("(a) => { window.__pad.axes = a; }", [lx, ly, rx, ry])
+
+    def button(self, b, v=1.0):
+        self.p.g.js("([b, v]) => { window.__pad.buttons[b] = v; }", [b, v])
+
+    def tap(self, b, ms=120):
+        self.button(b, 1)
+        self.p.page.wait_for_timeout(ms)
+        self.button(b, 0)
+        self.p.page.wait_for_timeout(250)
+
+    def connected(self, on: bool):
+        self.p.g.js("(on) => { window.__pad.on = on; }", on)
+
+    def neutral(self):
+        self.p.g.js("() => { window.__pad.axes = [0, 0, 0, 0]; window.__pad.buttons = new Array(17).fill(0); }")
+        self.p.page.wait_for_timeout(150)
+
+    def cursor(self):
+        """Where the drawn virtual cursor is (page px), or None when hidden."""
+        return self.p.g.js("""() => { var el = document.getElementById('smp-pad-cursor');
+            if (!el || el.style.display === 'none') return null;
+            var m = /translate\\(([-\\d.]+)px,\\s*([-\\d.]+)px\\)/.exec(el.style.transform);
+            return m ? [parseFloat(m[1]), parseFloat(m[2])] : null; }""")
+
+    def steer_to(self, target, tol=4, timeout=8.0):
+        """Closed loop on the drawn cursor: stick deflection proportional to the distance, until within `tol` px."""
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            c = self.cursor()
+            assert c is not None, "the virtual cursor isn't showing"
+            dx, dy = target[0] - c[0], target[1] - c[1]
+            if abs(dx) <= tol and abs(dy) <= tol:
+                self.axes()
+                self.p.page.wait_for_timeout(150)
+                return
+            k = lambda d: math.copysign(max(0.3, min(1.0, abs(d) / 120)), d) if abs(d) > tol else 0.0
+            self.axes(lx=k(dx), ly=k(dy))
+            self.p.page.wait_for_timeout(30)
+        self.axes()
+        raise AssertionError(f"cursor never reached {target}, at {self.cursor()}")
+
+
+@pytest.fixture
+def pad(qol):
+    p = qol.player(ME)
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(ME)
+    qol.con.run(f"gamemode survival {ME}")
+    qol.con.run(f"tp {ME} {X + 0.5} {GROUND} {Z + 0.5} 0 0")       # facing south (+z), level
+    p.g.js(STUB)
+    pd = Pad(p)
+    pd.neutral()
+    p.page.wait_for_timeout(300)
+    yield pd
+    pd.neutral()
+    p.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+    p.page.wait_for_timeout(200)
+    if p.g.screens and p.g.screens[-1] != "-":            # the own inventory isn't visible server-side
+        p.close_screen()
+    p.close_any_screen()
+    p.grab()
+    p.key("1")                                            # other tests expect hotbar slot 1 in hand
+    assert qol.con.inv(ME)["held"] == 0
+
+
+def pos(qol):
+    return qol.con.player(ME)
+
+
+def test_left_stick_walks_and_release_stops(qol, pad):
+    before = pos(qol)
+    pad.axes(ly=-1.0)                                    # stick up = forward
+    pad.p.page.wait_for_timeout(900)
+    pad.axes()
+    pad.p.page.wait_for_timeout(500)
+    mid = pos(qol)
+    assert mid["z"] - before["z"] > 1.0, (before, mid)    # walked south
+    assert abs(mid["x"] - before["x"]) < 0.3, (before, mid)
+    pad.p.page.wait_for_timeout(600)
+    assert abs(pos(qol)["z"] - mid["z"]) < 0.05           # nothing left held down
+
+
+def test_stick_off_the_pad_releases_held_keys(qol, pad):
+    pad.axes(ly=-1.0)
+    pad.p.page.wait_for_timeout(400)
+    pad.connected(False)                                  # unplugged mid-walk
+    pad.p.page.wait_for_timeout(500)
+    a = pos(qol)
+    pad.p.page.wait_for_timeout(600)
+    assert abs(pos(qol)["z"] - a["z"]) < 0.05, "kept walking after the pad went away"
+
+
+def test_keyboard_still_works_with_a_pad_connected(qol, pad):
+    before = pos(qol)
+    pad.p.walk("w", ms=700)
+    assert pos(qol)["z"] - before["z"] > 0.8
+
+
+def test_right_stick_turns_the_camera(qol, pad):
+    y0 = pos(qol)["yaw"]
+    pad.axes(rx=1.0)
+    pad.p.page.wait_for_timeout(500)
+    pad.axes()
+    pad.p.page.wait_for_timeout(400)
+    y1 = pos(qol)["yaw"]
+    turned = (y1 - y0 + 540) % 360 - 180
+    assert turned > 20, (y0, y1)                          # right = clockwise = yaw up
+
+
+def test_bumpers_cycle_the_hotbar(qol, pad):
+    h0 = qol.con.inv(ME)["held"]
+    pad.tap(RB)
+    pad.tap(RB)
+    assert qol.con.inv(ME)["held"] == (h0 + 2) % 9
+    pad.tap(LB)
+    pad.tap(LB)
+    pad.tap(LB)
+    assert qol.con.inv(ME)["held"] == (h0 + 8) % 9            # wraps around
+
+
+def test_a_jumps(qol, pad):
+    y0 = pos(qol)["y"]
+    pad.button(A, 1)
+    peak = y0
+    t0 = time.time()
+    while time.time() - t0 < 0.8:
+        peak = max(peak, pos(qol)["y"])
+    pad.button(A, 0)
+    assert peak - y0 > 0.5, (y0, peak)
+
+
+def test_right_trigger_breaks_and_left_trigger_places(qol, pad):
+    block = (X, GROUND, Z + 2)
+    qol.scene.set(*block, "dirt")
+    pad.p.aim(X, GROUND, Z, block)
+    pad.button(RT, 1)
+    t0 = time.time()
+    while time.time() - t0 < 6 and not qol.con.block(*block)["type"].endswith("air"):
+        time.sleep(0.05)
+    pad.button(RT, 0)
+    assert qol.con.block(*block)["type"].endswith("air"), "RT didn't break the dirt"
+
+    qol.con.run(f"item replace entity {ME} weapon.mainhand with stone 4")   # whatever slot is selected
+    floor = (X, GROUND - 1, Z + 2)
+    pad.p.aim(X, GROUND, Z, floor, dy=1.0)
+    pad.tap(LT)
+    assert qol.con.block(X, GROUND, Z + 2)["type"] == "stone", "LT didn't place the stone"
+
+
+def test_y_opens_inventory_cursor_shift_clicks_b_closes(qol, pad):
+    qol.con.run(f"item replace entity {ME} hotbar.0 with diamond 3")
+    pad.p.page.wait_for_timeout(300)
+    n = len(pad.p.g.screens)
+    pad.tap(Y)
+    pad.p.g.wait_until(lambda: "InventoryScreen" in pad.p.g.screens[n:], "the inventory to open", 5000)
+    pad.p.page.wait_for_timeout(300)
+    assert pad.cursor() is not None                       # the pad opened it, so the cursor is drawn at once
+    target = pad.p.player_inv_slot_xy(0)
+    pad.steer_to(target)
+    pad.tap(X_BTN)                                         # shift-click: hotbar → main inventory
+    pad.p.page.wait_for_timeout(400)
+    slots = qol.con.inv(ME)["slots"]
+    assert "0" not in slots and any(9 <= int(k) <= 35 and v["type"] == "diamond"
+                                    for k, v in slots.items()), slots
+    m = len(pad.p.g.screens)
+    pad.tap(B)
+    pad.p.g.wait_until(lambda: any(s == "-" or s == "null" for s in pad.p.g.screens[m:])
+                       or pad.cursor() is None, "the inventory to close", 5000)
+    pad.p.page.wait_for_timeout(300)
+    assert pad.cursor() is None
+
+
+def test_a_drags_an_item_between_slots(qol, pad):
+    qol.con.run(f"item replace entity {ME} hotbar.0 with emerald 5")
+    pad.p.page.wait_for_timeout(300)
+    n = len(pad.p.g.screens)
+    pad.tap(Y)
+    pad.p.g.wait_until(lambda: "InventoryScreen" in pad.p.g.screens[n:], "the inventory to open", 5000)
+    pad.axes(lx=0.5)
+    pad.p.page.wait_for_timeout(100)
+    pad.steer_to(pad.p.player_inv_slot_xy(0))
+    pad.tap(A)                                            # pick up
+    pad.steer_to(pad.p.player_inv_slot_xy(20))
+    pad.tap(A)                                            # put down
+    pad.p.page.wait_for_timeout(400)
+    slots = qol.con.inv(ME)["slots"]
+    assert "0" not in slots and "20" in slots, slots
+    pad.tap(B)

@@ -126,6 +126,23 @@ EDITS = [
      "\t\tif (pointerLocked && !relativeMode) { // SmpLock: late grant after a screen opened\n"
      "\t\t\texitPointerLock();\n\t\t\treturn;\n\t\t}\n"
      "\t\tif (pointerLocked && !wasLocked) {\n\t\t\tskipLockedMoves = 1;\n"),
+    # --- controller (overlay SmpGamepad): one public way in for synthetic input, the same path upstream's touch
+    #     buttons use (kinds 0 key, 1 mouse button, 2 absolute move, 3 relative move, 4 text) + 5 = wheel. Vendored
+    #     LWJGL can't see our classes, so the overlay calls in.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\tprivate static void onTouchInput(int kind, double x, double y) {\n",
+     "\tpublic static void smpInput(int kind, double x, double y) { // SmpGamepad / smp-touch\n"
+     "\t\tif (kind == 5) {\n\t\t\tif (active) {\n"
+     "\t\t\t\tSDLEventQueue.pushWheel(canvasWindowId(), 0f, (float) y, mouseX, mouseY, 0, (int) Math.signum(y));\n"
+     "\t\t\t}\n\t\t\treturn;\n\t\t}\n\t\tonTouchInput(kind, x, y);\n\t}\n\n"
+     "\tprivate static void onTouchInput(int kind, double x, double y) {\n"),
+    # --- touch look (owner, 2026-12-07, iPhone): a finger drag in the world went through vanilla's mouse path 1:1, so
+    #     a full-width swipe turned ~120 degrees at default sensitivity. 2.5x until phase 3's own touch slider.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t\tif (kind == 3) {\n\t\t\t\tmouseX = clamp(mouseX + (float) x, cssWidth());\n",
+     "\t\t\tif (kind == 3) {\n\t\t\t\tif (relativeMode) { // SmpLock: touch look sensitivity\n"
+     "\t\t\t\t\tx *= 2.5;\n\t\t\t\t\ty *= 2.5;\n\t\t\t\t}\n"
+     "\t\t\t\tmouseX = clamp(mouseX + (float) x, cssWidth());\n"),
     # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",

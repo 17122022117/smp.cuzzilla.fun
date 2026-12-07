@@ -69,6 +69,37 @@
 		}).observe(document.documentElement, { childList: true, subtree: true });
 	} catch (e) {}
 
+	// 6. No page zoom on touch screens (iOS Safari): its own pinch gestures are cancelled, double-tap doesn't zoom, and
+	//    a page that got zoomed anyway (e.g. before the game loaded) snaps back to 100 % by re-setting the viewport.
+	try {
+		var stop = function (e) { e.preventDefault(); };
+		["gesturestart", "gesturechange", "gestureend"].forEach(function (t) {
+			document.addEventListener(t, stop, { passive: false });
+		});
+		document.addEventListener("dblclick", stop, { passive: false });
+		document.addEventListener("touchmove", function (e) { if (e.touches && e.touches.length > 1) { e.preventDefault(); } }, { passive: false });
+		var vv = window.visualViewport;
+		if (vv) {
+			vv.addEventListener("resize", function () {
+				if (vv.scale > 1.01) {
+					var m = document.querySelector('meta[name="viewport"]');
+					if (m) { var c = m.content; m.content = c + ",x=1"; m.content = c; }
+				}
+			});
+		}
+	} catch (e) {}
+
+	// 7. Phone keyboard (iOS): Safari only opens the on-screen keyboard when a field is focused inside the tap itself.
+	//    Upstream's touch layer focuses its hidden field from a timer (Chat) or on pointerup (keyboard button), so the
+	//    keyboard never came up and typing did nothing. Focus it synchronously in the touchend of those buttons.
+	try {
+		document.addEventListener("touchend", function (e) {
+			var t = e.target && e.target.closest ? e.target.closest(".tc-kb, .tc-t[aria-label='Chat']") : null;
+			var f = document.querySelector(".tc-field");
+			if (t && f) { f.value = ""; f.focus(); }
+		}, { capture: true, passive: true });
+	} catch (e) {}
+
 	// (Leave-page prompt while in a world and the fullscreen keyboard lock are upstream webcraft features;
 	//  client/test/test_client_qol.py + test_server_flows.py keep them from silently disappearing.)
 })();

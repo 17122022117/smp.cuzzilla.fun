@@ -386,3 +386,14 @@
 - Vanilla resends a map in an item frame only every 10 ticks (2 frames a second), so moving pictures (/image GIFs and
   last year's Season 0 ones) crawled. smp-polish now pushes every frame change to players within 48 blocks itself,
   like last year's ImageFrame did. The caps stay: 2×2 maps, ≥ 100 ms a frame, 64 frames.
+
+## Controller + touch input (owner, 2026-12-07; docs/TOUCH-GAMEPAD-PLAN.md)
+- One input core, gamepad first: vanilla Java has no controller support; webcraft exposes the Gamepad API through
+  GLFW but nothing reads it. The overlay polls `navigator.getGamepads()` itself (one standard-mapping pad) every frame.
+- In the world the pad drives vanilla's own KeyMappings (setDown / click through the binding's key), never raw key
+  codes, so rebinds and vanilla rules hold; the camera turns via `Entity.turn`. In screens a drawn cursor sends real SDL
+  mouse events, so every vanilla, plugin and SMP screen works unchanged. Only bindings the pad pressed are released by
+  it (a real key held at the same time stays down).
+- Synthetic input is queued and the game reads modifiers when it handles an event: multi-key gestures (shift-click)
+  are spread over frames.
+- Touch (phase 3) will replace BOTH upstream touch layers, which collide (phase 0 finding) and send raw key codes.

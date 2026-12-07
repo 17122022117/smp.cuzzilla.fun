@@ -27,3 +27,9 @@ html, body, #game_frame { background: #050607; }
 #joining { color: var(--smp-glow); font-size: 12px; }
 #boot.failed #stage { color: #e9ecef; letter-spacing: .08em; text-transform: none; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { #logo.smp-wordmark { animation: none; } }
+/* phones/tablets: the game is the whole page, so no browser zoom. iOS ignores user-scalable=no, but it honours
+   touch-action: none (no double-tap zoom, no pinch) on the page itself. */
+html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+/* the touch layer's hidden text field: iOS won't open the keyboard for a field 9999 px off-screen; keep it on-screen
+   but invisible (16 px font: no auto-zoom on focus) */
+.tc-field { left: 0 !important; top: 0 !important; width: 2px !important; height: 2px !important; opacity: 0; font-size: 16px; }
