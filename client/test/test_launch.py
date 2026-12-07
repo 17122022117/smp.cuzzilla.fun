@@ -163,6 +163,37 @@ def test_opening_lifts_the_gate_and_announces(w):
     assert w.tick() == "finished"
 
 
+def test_a_rehearsal_runs_every_step_but_posts_nothing_public(w):
+    """LAUNCH_REHEARSAL=1: the whole launch runs for real, but every public post goes to the owner instead."""
+    w.clock = T0 - 2 * HOUR
+    w.fresh_backup()
+    real = w.ctx
+
+    def ctx():
+        c = real()
+        c.rehearsal = True
+        return c
+    w.ctx = ctx
+    assert w.tick() == "prepared"
+    w.clock = T0 + 10
+    assert w.tick() == "open"
+    j = w.joined()
+    assert not any('"announce"' in c for c in j), "a rehearsal must not post in the public channel"
+    assert w.env["SMP_OPENS_AT"] == "" and any("chunky start" in c for c in j)
+    dms = [" ".join(a) for a in w.owner_dms()]
+    assert all("REHEARSAL" in d for d in dms) and dms
+    assert any("would post publicly with @everyone" in d and "season is open" in d for d in dms)
+    assert any("would post publicly" in d and "test plot closes" in d for d in dms)
+
+
+def test_rehearsal_flag_comes_from_the_env(tmp_path, monkeypatch):
+    (tmp_path / ".env").write_text("LAUNCH_REHEARSAL=1\n")
+    monkeypatch.setattr(launch, "REPO", tmp_path)
+    assert launch.real_ctx().rehearsal
+    (tmp_path / ".env").write_text("LAUNCH_REHEARSAL=\n")
+    assert not launch.real_ctx().rehearsal
+
+
 def test_an_unhealthy_server_keeps_the_gate_shut(w):
     w.clock = T0 - 2 * HOUR
     w.fresh_backup()

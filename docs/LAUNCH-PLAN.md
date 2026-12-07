@@ -44,6 +44,9 @@ the open step can't verify health, the gate stays shut and the owner is told (no
 - `./ops.sh launch-plan`: dry run: the times, what would happen, all preflight checks (changes nothing).
 - `./ops.sh launch-schedule` / `launch-unschedule`: install/remove the cron line.
 - `./ops.sh launch-status`: state.json + the log tail.
+- Rehearsal: `LAUNCH_REHEARSAL=1` in .env runs every step for real but sends the public posts (test plot closing,
+  the @everyone opening) to the owner instead. Use a temporary season.start + `LAUNCH_PREPARE_HOURS`; afterwards put
+  both back, reset `$DATA/launch/state.json`, `./ops.sh phase test`, and re-run `launch-schedule`.
 - Teaser: at/after its countdown target (from the private build) the Worker's front page
   redirects to the game. Deploy once beforehand from the build PC; if the date moves, update BOTH the private
   season.start (server) and the teaser schedule, then redeploy the teaser.

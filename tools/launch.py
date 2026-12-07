@@ -50,6 +50,7 @@ class Ctx:
     log: list = field(default_factory=list)
     prepare_hours: float = 24.0
     pregen_radius: int = 5000
+    rehearsal: bool = False                      # LAUNCH_REHEARSAL=1: public posts go to the owner instead
 
     def say(self, msg: str) -> None:
         line = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(self.now())) + " " + msg
@@ -80,6 +81,8 @@ class Ctx:
         return rc == 0
 
     def owner(self, text: str) -> bool:
+        if self.rehearsal:
+            text = "REHEARSAL: " + text
         self.say("owner: " + text)
         if self.bot_event({"type": "admin", "text": "launch: " + text}):
             return True
@@ -88,6 +91,9 @@ class Ctx:
         return ok
 
     def public(self, text: str, everyone: bool = False) -> bool:
+        if self.rehearsal:                       # a rehearsal must never tell the players anything
+            self.owner(f"would post publicly{' with @everyone' if everyone else ''}: {text}")
+            return True
         ok = self.bot_event({"type": "announce", "text": text, "everyone": everyone})
         if not ok:
             self.owner(f"the public post did not go out, post it yourself: {text}")
@@ -382,7 +388,8 @@ def real_ctx() -> Ctx:
 
     return Ctx(REPO, data, backups, env, run=run, setenv=setenv, direct_dm=direct_dm,
                prepare_hours=float(env.get("LAUNCH_PREPARE_HOURS") or 24),
-               pregen_radius=int(env.get("LAUNCH_PREGEN_RADIUS") or 5000))
+               pregen_radius=int(env.get("LAUNCH_PREGEN_RADIUS") or 5000),
+               rehearsal=env.get("LAUNCH_REHEARSAL") == "1")
 
 
 def main(argv: list[str]) -> int:
