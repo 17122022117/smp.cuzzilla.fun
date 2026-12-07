@@ -152,6 +152,35 @@ def test_owner_notes_go_to_notify_only():
     assert len(noted) == 1 and noted[0].startswith("▚ smp.cuzzilla.fun: lag") and len(noted[0]) < 600
 
 
+def test_gallery_posts_a_plain_line_with_the_link_rebuilt_here_and_deletes_it():
+    posted, deleted = [], []
+    async def send(m): pass
+    async def post(m): raise AssertionError("gallery posts go through gallery_post")
+    async def gpost(shot_id, text): posted.append((shot_id, text)); return 4242
+    async def gdel(mid): deleted.append(mid)
+
+    async def go():
+        app = make_app(SECRET, Outbox(send), post, None, gpost, gdel, "https://play.example:8443")
+        async with TestClient(TestServer(app)) as c:
+            h = {"X-SMP-Secret": SECRET}
+            ev = {"type": "gallery", "id": "0123456789abcdef", "name": "steve", "caption": "base *at* @everyone",
+                  "url": "https://evil.example/x"}
+            assert (await c.post("/event", json=ev)).status == 403
+            r = await c.post("/event", json=ev, headers=h)
+            assert r.status == 200 and (await r.json()) == {"message_id": "4242"}
+            assert (await c.post("/event", json={**ev, "id": "../../etc"}, headers=h)).status == 400
+            assert (await c.post("/event", json={**ev, "name": " "}, headers=h)).status == 400
+            assert (await c.post("/event", json={"type": "gallery-delete", "message_id": "4242"}, headers=h)).status == 204
+            assert (await c.post("/event", json={"type": "gallery-delete", "message_id": "x1"}, headers=h)).status == 400
+    run(go())
+    shot_id, line = posted[0]
+    assert shot_id == "0123456789abcdef"
+    assert line.startswith("📸 **steve** posted a screenshot in the gallery: “base \\*at\\* @​everyone”")
+    assert line.endswith("\n<https://play.example:8443/gallery/0123456789abcdef>") and "evil.example" not in line
+    assert deleted == ["4242"]
+    assert voice.gallery_line("alex", "", "https://x/gallery/1") == "📸 **alex** posted a screenshot in the gallery\n<https://x/gallery/1>"
+
+
 # ---- Discord -> game ---------------------------------------------------------------------------------------------
 def test_to_game_cleanup():
     assert text.to_game("hi <:pog:123456> <a:dance:99>") == "hi :pog: :dance:"

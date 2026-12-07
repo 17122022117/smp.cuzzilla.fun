@@ -249,6 +249,28 @@ def test_gateway_backup_is_consistent_rotates_and_mirrors_skins(tmp_path):
     assert all(p.stat().st_mode & 0o077 == 0 for p in out.glob("gateway-*.db")), "Discord IDs world-readable"
 
 
+def test_gateway_backup_mirrors_the_gallery_and_lets_deleted_shots_go_later(tmp_path):
+    from smpgate.backup import backup_once, DAILY_DAYS
+    from smpgate.db import DB
+    db_path = tmp_path / "data" / "gateway.db"
+    db_path.parent.mkdir()
+    db = DB(str(db_path))
+    shots = db_path.parent / "gallery"
+    shots.mkdir()
+    for n in ("aa.jpg", "aa.thumb.jpg"):
+        (shots / n).write_bytes(b"jpg")
+    out, t = tmp_path / "backups", 1_800_000_000
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=t)
+    assert sorted(p.name for p in (out / "gateway-gallery").glob("*.jpg")) == ["aa.jpg", "aa.thumb.jpg"]
+    for n in ("aa.jpg", "aa.thumb.jpg"):                                 # the poster deleted it
+        (shots / n).unlink()
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=t + 3600)
+    assert not list((out / "gateway-gallery").glob("*.jpg"))
+    assert len(list((out / "gateway-gallery" / "removed").glob("*.jpg"))) == 2, "kept aside for a while"
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=t + 3600 + DAILY_DAYS * 86400 + 60)
+    assert not list((out / "gateway-gallery" / "removed").glob("*.jpg")), "then really gone"
+
+
 def _gw_db(tmp_path, n):
     from smpgate.db import DB
     db_path = tmp_path / "data" / "gateway.db"

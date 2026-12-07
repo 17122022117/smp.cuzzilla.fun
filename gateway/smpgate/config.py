@@ -37,6 +37,7 @@ class Config:
     kitpvp_secret: str = ""    # the arena's smp-polish (KITPVP_EVENT_SECRET): same, for kitpvp
     backup_dir: str = ""       # gateway self-backup (backup.py); empty = off
     opens_at: float = 0.0      # SMP_OPENS_AT (tools/launch.py): while set, the SMP is shut (Season 0 stays open)
+    bot_url: str = "http://bot:8090"   # BOT_URL: the bot's internal /event (gallery posts in its channel)
     owner_id: str = ""         # DISCORD_OWNER_ID: always allowed in (the owner checks the world before it opens)
     loadtest_until: float = 0.0  # LOADTEST_UNTIL: until when "loadtest-*" bot accounts count as members (load tests)
     backup_hours: float = 6.0
@@ -104,6 +105,7 @@ class Config:
             backup_dir=env("BACKUP_DIR", ""),
             opens_at=float(env("SMP_OPENS_AT", "") or 0),
             owner_id=env("DISCORD_OWNER_ID", "").strip(),
+            bot_url=env("BOT_URL", "http://bot:8090"),
             loadtest_until=float(env("LOADTEST_UNTIL", "") or 0),
             backup_hours=float(env("BACKUP_HOURS", "6")),
             backup_keep=int(env("BACKUP_KEEP", "20")),

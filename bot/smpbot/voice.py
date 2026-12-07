@@ -71,3 +71,13 @@ def chat_line(name: str, msg: str, flair: str | None = None) -> str:
     name, msg, flair = _flat(name), _flat(msg), _flat(flair) if flair else flair
     pre = f"✦{escape_md(flair)}✦ " if flair and flair.strip() else ""
     return f"{pre}**{escape_md(name)}** » {escape_md(msg)}"
+
+
+def gallery_line(name: str, caption: str, url: str) -> str:
+    """The #general post when someone posts a screenshot to the gallery (owner: a normal message, not an embed).
+    The link is wrapped in <> so Discord doesn't add a preview (the gallery is members-only; the picture is attached)."""
+    name, caption = _flat(name).strip(), _flat(caption).strip()
+    line = f"📸 **{escape_md(name)}** posted a screenshot in the gallery"
+    if caption:
+        line += f": “{escape_md(caption)}”"
+    return f"{line}\n<{url}>"

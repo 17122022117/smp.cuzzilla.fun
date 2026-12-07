@@ -23,6 +23,18 @@ CREATE TABLE IF NOT EXISTS retired_names (
     discord_id TEXT NOT NULL,
     retired_at INTEGER NOT NULL
 );
+-- the screenshot gallery (gallery.py): files live in <db dir>/gallery/<id>.jpg + <id>.thumb.jpg
+CREATE TABLE IF NOT EXISTS shots (
+    id         TEXT PRIMARY KEY,
+    discord_id TEXT NOT NULL,
+    caption    TEXT NOT NULL DEFAULT '',
+    server     TEXT NOT NULL DEFAULT 'smp',
+    width      INTEGER NOT NULL,
+    height     INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    discord_message TEXT
+);
+CREATE INDEX IF NOT EXISTS shots_by_player ON shots(discord_id, created_at);
 """
 # added later; applied with ALTER TABLE when missing
 MIGRATIONS = [
@@ -146,6 +158,7 @@ class DB:
         try:
             self._retire(p.mc_name, discord_id)
             self.conn.execute("DELETE FROM players WHERE discord_id=?", (discord_id,))
+            self.conn.execute("DELETE FROM shots WHERE discord_id=?", (discord_id,))   # files: gallery.sweep()
             self.conn.execute("COMMIT")
         except BaseException:
             self.conn.execute("ROLLBACK")
@@ -173,6 +186,51 @@ class DB:
 
     def end_sessions(self, discord_id: str) -> None:
         self.conn.execute("UPDATE players SET session_gen = session_gen + 1 WHERE discord_id=?", (discord_id,))
+
+    # ------------------------------------------------------------ gallery
+    def add_shot(self, shot_id: str, discord_id: str, caption: str, server: str, width: int, height: int,
+                 created_at: int | None = None) -> None:
+        self.conn.execute("INSERT INTO shots (id, discord_id, caption, server, width, height, created_at) "
+                          "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (shot_id, discord_id, caption, server, width, height, created_at or int(time.time())))
+
+    _SHOT = ("SELECT s.id, s.discord_id, p.mc_name, s.caption, s.server, s.width, s.height, s.created_at, "
+             "s.discord_message FROM shots s JOIN players p ON p.discord_id = s.discord_id")
+
+    def shot(self, shot_id: str) -> dict | None:
+        row = self.conn.execute(self._SHOT + " WHERE s.id=? AND p.banned=0", (shot_id,)).fetchone()
+        return self._shot(row)
+
+    def shots(self, mc_name: str | None = None, before: int | None = None, limit: int = 60) -> list[dict]:
+        """Newest first; banned players' shots are hidden (not deleted: an unban brings them back)."""
+        sql, args = self._SHOT + " WHERE p.banned=0", []
+        if mc_name:
+            sql += " AND p.mc_name=?"
+            args.append(mc_name)
+        if before:
+            sql += " AND s.created_at<?"
+            args.append(before)
+        sql += " ORDER BY s.created_at DESC, s.id LIMIT ?"
+        args.append(limit)
+        return [self._shot(r) for r in self.conn.execute(sql, args)]
+
+    def shots_since(self, discord_id: str, since: int) -> list[int]:
+        """Upload times (newest first) of one player since `since`: the rate limits."""
+        return [r[0] for r in self.conn.execute(
+            "SELECT created_at FROM shots WHERE discord_id=? AND created_at>=? ORDER BY created_at DESC", (discord_id, since))]
+
+    def set_shot_message(self, shot_id: str, message_id: str | None) -> None:
+        self.conn.execute("UPDATE shots SET discord_message=? WHERE id=?", (message_id, shot_id))
+
+    def delete_shot(self, shot_id: str) -> None:
+        self.conn.execute("DELETE FROM shots WHERE id=?", (shot_id,))
+
+    @staticmethod
+    def _shot(row) -> dict | None:
+        if row is None:
+            return None
+        keys = ("id", "discord_id", "mc_name", "caption", "server", "width", "height", "created_at", "discord_message")
+        return dict(zip(keys, row))
 
     def close(self) -> None:
         self.conn.close()

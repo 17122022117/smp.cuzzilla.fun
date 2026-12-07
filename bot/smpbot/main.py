@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import random
 import time
@@ -42,7 +43,8 @@ class SmpBot(discord.Client):
     async def setup_hook(self) -> None:
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
                                                   headers={"User-Agent": "smp.cuzzilla.fun-bot"})
-        runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner))
+        runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner,
+                                        self.gallery_post, self.gallery_delete, self.cfg.public_url))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
@@ -131,6 +133,32 @@ class SmpBot(discord.Client):
         ch = await self.channel()
         mentions = discord.AllowedMentions(everyone=True, users=False, roles=False) if everyone else NONE
         await ch.send(content, allowed_mentions=mentions, suppress_embeds=suppress_embeds)
+
+    async def gallery_post(self, shot_id: str, content: str) -> str | None:
+        """#general: "X posted a screenshot in the gallery" with the picture attached (the gallery itself is members
+        only, so a link preview could never show it). Text only when the picture can't be fetched."""
+        await self.wait_until_ready()
+        file = None
+        try:
+            async with self.http_session.get(f"{self.cfg.gateway_url}/internal/gallery/{shot_id}.jpg",
+                                             headers={"X-SMP-Secret": self.cfg.event_secret}) as r:
+                if r.status == 200:
+                    file = discord.File(io.BytesIO(await r.read()), filename=f"smp-{shot_id}.jpg")
+                else:
+                    log.warning("gallery picture %s: HTTP %s", shot_id, r.status)
+        except Exception as e:  # noqa: BLE001 - post the line anyway
+            log.warning("gallery picture %s: %r", shot_id, e)
+        ch = await self.channel()
+        msg = await ch.send(content, file=file, allowed_mentions=NONE) if file else \
+            await ch.send(content, allowed_mentions=NONE)
+        return str(msg.id)
+
+    async def gallery_delete(self, message_id: str) -> None:
+        ch = await self.channel()
+        try:
+            await (await ch.fetch_message(int(message_id))).delete()
+        except discord.NotFound:
+            pass                                 # already gone (deleted by hand in Discord)
 
     async def notify_owner(self, content: str) -> bool | None:
         """Owner notes go to the owner's DMs only (never the public channel); without DISCORD_OWNER_ID: log only (None).

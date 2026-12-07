@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import shutil
 import sqlite3
 import time
@@ -88,6 +89,22 @@ def backup_once(conn: sqlite3.Connection, db_path: str, dest_dir: str, keep: int
         for m in mirror.glob("*.png"):          # reset/removed live: out of the mirror, but kept aside (not deleted)
             if m.name not in live:
                 m.replace(removed / m.name)
+    shots = Path(db_path).resolve().parent / "gallery"
+    if shots.is_dir():                          # screenshots: deleted ones wait in removed/ for DAILY_DAYS, then go
+        mirror = dest / "gateway-gallery"
+        removed = mirror / "removed"
+        removed.mkdir(parents=True, exist_ok=True)
+        live = {p.name for p in shots.glob("*.jpg")}
+        for p in shots.glob("*.jpg"):
+            if not (mirror / p.name).exists():
+                shutil.copy2(p, mirror / p.name)
+        for m in mirror.glob("*.jpg"):
+            if m.name not in live:
+                m.replace(removed / m.name)
+                os.utime(removed / m.name, (now, now))
+        for m in removed.glob("*.jpg"):
+            if now - m.stat().st_mtime > DAILY_DAYS * 86400:
+                m.unlink(missing_ok=True)
     snaps = sorted(Path(db_path).resolve().parent.glob("stats-*.json"))
     if snaps:
         sdir = dest / "gateway-stats" / stamp[:8]        # one dated copy per day: a bad snapshot can't overwrite history

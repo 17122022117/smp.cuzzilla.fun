@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import hmac
 import logging
 from typing import Awaitable, Callable
@@ -58,9 +59,16 @@ class Outbox:
 SEND_TIMEOUT = 20  # seconds; launch.py waits 30
 
 
+GALLERY_ID = re.compile(r"^[0-9a-f]{16}$")
+
+
 def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]],
-             notify: Callable[[str], Awaitable[None]] | None = None) -> web.Application:
-    """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel."""
+             notify: Callable[[str], Awaitable[None]] | None = None,
+             gallery_post: Callable[[str, str], Awaitable[str | None]] | None = None,
+             gallery_delete: Callable[[str], Awaitable[None]] | None = None,
+             public_url: str = "") -> web.Application:
+    """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
+    gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post, picture attached."""
     async def event(req: web.Request) -> web.Response:
         if not hmac.compare_digest(req.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
             return web.Response(status=403)
@@ -93,6 +101,28 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                     except Exception as e:
                         log.warning("announce failed: %r", e)
                         return web.Response(status=502)
+            elif kind == "gallery":
+                # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
+                shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]
+                if not GALLERY_ID.match(shot_id) or not name.strip() or gallery_post is None:
+                    return web.Response(status=400)
+                try:
+                    mid = await asyncio.wait_for(
+                        gallery_post(shot_id, voice.gallery_line(name, caption, f"{public_url}/gallery/{shot_id}")),
+                        SEND_TIMEOUT)
+                except Exception as e:
+                    log.warning("gallery post failed: %r", e)
+                    return web.Response(status=502)
+                return web.json_response({"message_id": str(mid) if mid else None})
+            elif kind == "gallery-delete":
+                mid = str(d["message_id"])
+                if not mid.isdigit() or gallery_delete is None:
+                    return web.Response(status=400)
+                try:
+                    await asyncio.wait_for(gallery_delete(mid), SEND_TIMEOUT)
+                except Exception as e:
+                    log.warning("gallery delete failed: %r", e)
+                    return web.Response(status=502)
             elif kind == "admin":
                 note = str(d["text"])[:500]
                 log.info("owner note: %s", note)

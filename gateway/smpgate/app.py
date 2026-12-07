@@ -449,6 +449,13 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
             pass
         start_revoker(app)
         app["backup"] = asyncio.create_task(backup_loop(app))
+        from . import gallery
+        try:
+            n = gallery.sweep(app)
+            if n:
+                log.info("gallery: %d orphaned file(s) removed", n)
+        except OSError as e:
+            log.warning("gallery sweep failed: %r", e)
 
     async def cleanup(app: web.Application) -> None:
         app["revoker_state"]["shutting_down"] = True
@@ -483,6 +490,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/brand/{name:.+}", brand_asset)
     from . import skins
     skins.setup(app)
+    from . import gallery
+    gallery.setup(app)
     return app
 
 

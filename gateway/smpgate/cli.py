@@ -9,6 +9,8 @@
   loadtest <n>              create n bot accounts (loadbot1..n) and print their session cookies (one per line);
                             they only count as members while LOADTEST_UNTIL (in .env) is in the future
   loadtest-clean            delete every bot account
+  gallery [who]             the newest 30 screenshots (of one player)
+  gallery-delete <id>       delete a screenshot (and the bot's post about it in the Discord)
 
 <who> = Discord user ID or current MC name.
 """
@@ -19,6 +21,22 @@ import sys
 import time
 
 from .db import DB
+
+
+def _unpost(message_id: str) -> bool:
+    """Ask the bot to delete its #general post about a screenshot."""
+    import json
+    import urllib.request
+    secret = os.environ.get("BOT_EVENT_SECRET", "")
+    if not secret:
+        return False
+    req = urllib.request.Request(os.environ.get("BOT_URL", "http://bot:8090").rstrip("/") + "/event",
+                                 data=json.dumps({"type": "gallery-delete", "message_id": message_id}).encode(),
+                                 headers={"X-SMP-Secret": secret, "Content-Type": "application/json"})
+    try:
+        return urllib.request.urlopen(req, timeout=20).status in (200, 204)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def main(argv: list[str]) -> int:
@@ -53,6 +71,31 @@ def main(argv: list[str]) -> int:
                 db.delete(p.discord_id)
                 n += 1
         print(f"removed {n} bot account(s)")
+        return 0
+    if cmd == "gallery" and len(args) <= 1:
+        who = db.find(args[0]) if args else None
+        if args and who is None:
+            print(f"no player matching {args[0]!r}")
+            return 1
+        shots = db.shots(who.mc_name if who else None, limit=30)
+        for sh in shots:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(sh["created_at"]))
+            print(f"{sh['id']}  {when}  {sh['mc_name']:<16} {sh['caption']}")
+        print(f"{len(shots)} screenshot(s) (newest first; banned players' are hidden)")
+        return 0
+    if cmd == "gallery-delete" and len(args) == 1:
+        sh = db.shot(args[0]) or next((dict(zip(("id", "discord_message"), r)) for r in db.conn.execute(
+            "SELECT id, discord_message FROM shots WHERE id=?", (args[0],))), None)
+        if sh is None:
+            print(f"no screenshot {args[0]!r}")
+            return 1
+        from pathlib import Path
+        db.delete_shot(sh["id"])
+        d = Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent / "gallery"
+        for name in (f"{sh['id']}.jpg", f"{sh['id']}.thumb.jpg"):
+            (d / name).unlink(missing_ok=True)
+        print(f"screenshot {sh['id']} deleted" + ("" if not sh.get("discord_message") else
+              (" and its Discord post" if _unpost(sh["discord_message"]) else "; the Discord post is still up (bot unreachable)")))
         return 0
     if cmd in ("rename", "ban", "unban", "forget", "skin-reset", "logout"):
         need = 2 if cmd == "rename" else 1
