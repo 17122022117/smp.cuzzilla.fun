@@ -38,7 +38,9 @@ def server():
 @pytest.fixture(scope="session")
 def browser():
     with sync_playwright() as p:
-        b = p.chromium.launch(args=["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist",
+        gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] \
+            if os.environ.get("SMP_GPU") == "1" else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+        b = p.chromium.launch(args=gpu + [
                                     # proximity voice tests: a fake microphone (a steady tone), no permission prompt
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         yield b

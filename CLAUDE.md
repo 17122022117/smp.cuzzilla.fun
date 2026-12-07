@@ -50,8 +50,8 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
                                                         ├─ museum (Season 0, forced host season0.museum)
                                                         └─ kitpvp (arena, forced host kitpvp.arena)
 ```
-- Client: https://github.com/chiikabu/webcraft, **pinned at `50c8314331a05b6f7ce1e79a11aff38137f4b0ec`**
-  (v26.3.1, 2026-11-30). It is a young, single-author project, so do not bump it casually. It ships an
+- Client: https://github.com/chiikabu/webcraft, **pinned at `c892cb052a23cf2bd599edc8282a9cbeb8c544a3`**
+  (2026-12-07; later upstream commits held back, see client/UPSTREAM.md). It is a young, single-author project, so do not bump it casually. It ships an
   update checker (`minecraft-web-updater.js`). It only shows a "new version" popup and never replaces files; the gateway's redirect adds `&noupdate=1` to disable it.
 - The client auto-joins via `/game/?server=wss://play.smp.cuzzilla.fun:8443/connect` (quick-play).
   `wss://` with a port has been verified to work (see DECISIONS.md). Avoid `/socket/` in the WS path,
@@ -82,7 +82,7 @@ nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh  
 ## Gateway notes
 - Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
   `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`,
-  `voice.py` (relay), `skins.py`, `stats.py`, `backup.py`.
+  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `backup.py`.
 - Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
   then `.venv/bin/python -m pytest`.
 - webcraft connection quirk: the first connect to a URL speaks Eaglercraft ("Accept: MOTD" text or binary

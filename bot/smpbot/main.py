@@ -149,9 +149,12 @@ class SmpBot(discord.Client):
         except Exception as e:  # noqa: BLE001 - post the line anyway
             log.warning("gallery picture %s: %r", shot_id, e)
         ch = await self.channel()
-        msg = await ch.send(content, file=file, allowed_mentions=NONE) if file else \
-            await ch.send(content, allowed_mentions=NONE)
-        return str(msg.id)
+        if file is not None:
+            try:
+                return str((await ch.send(content, file=file, allowed_mentions=NONE)).id)
+            except discord.Forbidden:            # no "Attach Files" in the channel: the line + link still go out
+                log.warning("gallery: no permission to attach files in the channel; posting the link only")
+        return str((await ch.send(content, allowed_mentions=NONE)).id)
 
     async def gallery_delete(self, message_id: str) -> None:
         ch = await self.channel()

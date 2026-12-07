@@ -92,7 +92,7 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
         if not gateway:
             raise web.HTTPNotFound()
         hdrs = {k: v for k, v in request.headers.items()
-                if k.lower() in ("cookie", "origin", "content-type", "x-skin-model")}
+                if k.lower() in ("cookie", "origin", "content-type", "x-skin-model", "x-caption", "x-server")}
         async with aiohttp.ClientSession() as s:
             async with s.request(request.method, gateway + request.path_qs, headers=hdrs,
                                  data=await request.read()) as r:
@@ -103,6 +103,8 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
 
     app.router.add_route("*", "/skin", to_gateway)
     app.router.add_get("/skins/{tail:.*}", to_gateway)
+    app.router.add_route("*", "/gallery", to_gateway)                # like nginx: the screenshot gallery
+    app.router.add_route("*", "/gallery/{tail:.*}", to_gateway)
     app.router.add_get("/", root)
     app.router.add_get("/game/", game_index)
     app.router.add_get("/connect", connect)

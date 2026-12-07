@@ -364,3 +364,16 @@
 - A grave that expires where it is (lava included) drops its items right there: getting to your grave in time is on
   you. The only fallback is for placement: dying in the void with no remembered safe spot puts the grave at that
   dimension's spawn (it would otherwise float at the bottom of the world, out of reach).
+
+## Screenshot gallery (owner, 2026-12-07)
+- F2 keeps saving the PNG to the player's device, and in a world it also asks "Post to the gallery?" (caption optional,
+  Esc = keep it). Nothing leaves the browser without pressing Post.
+- The gallery page (/gallery) is members-only, like the game; pictures are re-encoded JPEGs, never the uploaded file;
+  no coordinates or game state are stored, only the caption. The window warns when F3 was open (coordinates visible).
+- The bot posts a plain message (not an embed) in its channel (#general): "X posted a screenshot in the gallery" with
+  the picture attached (the members-only link can't preview) and the link. Deleting a screenshot (poster or owner,
+  or `./ops.sh players gallery-delete <id>`) also deletes that post.
+- Limits: one post per 20 s and 15 a day per player; 16 MB upload, 4096 px a side.
+- Discovery: one-time hint on the first trip to the Nether/End or after 45 min of play, the welcome line, /help.
+- Upstream F2 always saved a black picture on WebGL (the main target is invalidated right after present); our layer
+  reads the frame at present time instead (SmpGallery + a hook in presentTexture). WebGPU keeps webcraft's own path.

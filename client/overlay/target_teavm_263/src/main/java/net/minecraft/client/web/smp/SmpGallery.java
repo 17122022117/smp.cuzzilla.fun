@@ -1,0 +1,182 @@
+// SMP lockdown for webcraft (https://github.com/chiikabu/webcraft). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import net.minecraft.client.Minecraft;
+import org.teavm.jso.JSBody;
+import org.teavm.jso.JSFunctor;
+import org.teavm.jso.JSObject;
+import org.teavm.jso.typedarrays.Int8Array;
+
+/**
+ * Screenshot gallery (owner, 2026-12-07): F2 still saves the PNG to this device as always (WebScreenshot), and in a
+ * world it also opens {@link SmpGalleryScreen}: "post this to the gallery?" with a caption. Posting sends a PNG
+ * (at most 1920 wide) to the gateway's /gallery/upload with the login cookie; the gateway re-encodes it, the gallery
+ * page is members-only, and the bot says "X posted a screenshot" in the Discord. Nothing is sent unless they press Post.
+ */
+public final class SmpGallery {
+	private SmpGallery() {
+	}
+
+	/** One captured screenshot waiting for the player's answer. */
+	record Shot(int width, int height, byte[] rgba, boolean debugShown) {
+	}
+
+	// ------------------------------------------------------------------ F2 itself
+	// webcraft's screenshot reads the main render target on the tick after F2, but by then the frame was presented and
+	// the target invalidated (GlCommandEncoder.presentTexture, glInvalidateFramebuffer: a tile-GPU saving), so every
+	// F2 picture came out black (upstream bug, seen with a real GPU too). Instead F2 marks a capture as pending and the
+	// next present reads the finished frame right before it's invalidated (hook in presentTexture, apply_smp.py).
+	private static String pendingName;
+	private static java.util.function.Consumer<net.minecraft.network.chat.Component> pendingDone;
+
+	/** WebScreenshot.save: drop the (black) image, take the next presented frame instead.
+	 *  False on WebGPU (webcraft's own path then). */
+	public static boolean capture(final String name, final com.mojang.blaze3d.platform.NativeImage image,
+			final java.util.function.Consumer<net.minecraft.network.chat.Component> done) {
+		if (com.mojang.blaze3d.webgpu.WebGpuBackend.live()) {
+			return false;                                  // the WebGL present path below isn't used on WebGPU
+		}
+		try {
+			image.close();
+		} catch (Throwable ignored) {
+		}
+		pendingName = name;
+		pendingDone = done;
+		return true;
+	}
+
+	/** presentTexture asks every frame: is a screenshot waiting for this frame? */
+	public static boolean wantsFrame() {
+		return pendingName != null;
+	}
+
+	/** presentTexture, with the frame's framebuffer bound for reading: read it, save the PNG, offer the gallery. */
+	public static void frame(final int width, final int height) {
+		String name = pendingName;
+		java.util.function.Consumer<net.minecraft.network.chat.Component> done = pendingDone;
+		pendingName = null;
+		pendingDone = null;
+		if (name == null || width <= 0 || height <= 0) {
+			return;
+		}
+		byte[] rgba = new byte[width * height * 4];
+		java.nio.ByteBuffer buf = org.lwjgl.system.MemoryUtil.memAlloc(rgba.length);
+		try {
+			com.mojang.renderpearl.backend.opengl.GlStateManager._pixelStore(3333, 4);     // PACK_ALIGNMENT
+			com.mojang.renderpearl.backend.opengl.GlStateManager._pixelStore(3330, 0);     // PACK_ROW_LENGTH
+			com.mojang.renderpearl.backend.opengl.GlApi.glReadPixels(0, 0, width, height, 6408, 5121, buf);
+			byte[] raw = new byte[rgba.length];
+			buf.duplicate().get(raw);
+			int row = width * 4;
+			for (int y = 0; y < height; y++) {                 // GL rows start at the bottom
+				System.arraycopy(raw, (height - 1 - y) * row, rgba, y * row, row);
+			}
+			for (int i = 3; i < rgba.length; i += 4) {
+				rgba[i] = (byte) 0xFF;                        // opaque, like vanilla screenshots
+			}
+		} catch (Throwable t) {
+			if (done != null) {
+				done.accept(net.minecraft.network.chat.Component.translatable("screenshot.failure", String.valueOf(t)));
+			}
+			return;
+		} finally {
+			org.lwjgl.system.MemoryUtil.memFree(buf);
+		}
+		saved = error -> {                                  // held until it runs (see SmpGalleryScreen.answer)
+			saved = null;
+			if (done == null) {
+				return;
+			}
+			done.accept(error.isEmpty()
+				? net.minecraft.network.chat.Component.translatable("screenshot.success",
+					net.minecraft.network.chat.Component.literal(name).withStyle(net.minecraft.ChatFormatting.UNDERLINE))
+				: net.minecraft.network.chat.Component.translatable("screenshot.failure", error));
+		};
+		download(name, width, height, Int8Array.copyFromJavaArray(rgba), saved);
+		offer(width, height, rgba);
+	}
+
+	private static Saved saved;
+
+	@JSFunctor
+	interface Saved extends JSObject {
+		void complete(String error);
+	}
+
+	/** The local copy (what F2 always did): a PNG download, same as webcraft's WebScreenshot. */
+	@JSBody(params = {"name", "width", "height", "data", "done"}, script = ""
+		+ "try {"
+		+ "  var c = document.createElement('canvas'); c.width = width; c.height = height;"
+		+ "  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height), 0, 0);"
+		+ "  c.toBlob(function (blob) {"
+		+ "    if (!blob) { done('browser PNG encoder returned no data'); return; }"
+		+ "    var url = URL.createObjectURL(blob), a = document.createElement('a');"
+		+ "    a.href = url; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click();"
+		+ "    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 1000);"
+		+ "    done('');"
+		+ "  }, 'image/png');"
+		+ "} catch (e) { done(String(e && e.message ? e.message : e)); }")
+	private static native void download(String name, int width, int height, Int8Array data, Saved done);
+
+	/** The post window for a captured frame (also reachable from tests). */
+	public static void offer(final int width, final int height, final byte[] rgba) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc == null || mc.level == null || width < 16 || height < 16 || rgba == null
+			|| rgba.length < width * height * 4) {
+			return;                                        // menus, the boot screen: just the download
+		}
+		boolean debug;
+		try {
+			debug = mc.getDebugOverlay().showDebugScreen();  // F3 open: coordinates are in the picture
+		} catch (Throwable t) {
+			debug = false;
+		}
+		Shot shot = new Shot(width, height, rgba, debug);
+		mc.execute(() -> {
+			if (mc.level == null || mc.gui.screen() instanceof SmpGalleryScreen) {
+				return;                                    // left the world meanwhile, or already asking
+			}
+			mc.gui.setScreen(new SmpGalleryScreen(mc.gui.screen(), shot));
+		});
+	}
+
+	/** Which server this page plays on (the gallery shows "season 0" / "kitpvp arena" under a picture). */
+	@JSBody(script = "var p = location.pathname; return p.indexOf('/season0/') === 0 ? 'season0'"
+		+ " : p.indexOf('/kitpvp/') === 0 ? 'kitpvp' : 'smp';")
+	static native String server();
+
+	/** Encode the pixels as PNG (scaled to ≤ 1920 wide; the gateway stores 1920 at most) and POST them. Returns a job
+	 *  object the window polls each tick ({@link #finished}): a JS→Java callback from the fetch promise never arrived
+	 *  in the e2e test (the response did), polling has no such gap. */
+	@JSBody(params = {"width", "height", "data", "caption", "server"}, script = ""
+		+ "var job = { done: false, status: 0, text: '' };"
+		+ "var cb = function (s, t) { job.status = s; job.text = t || ''; job.done = true; };"
+		+ "try {"
+		+ "  var bytes = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);"
+		+ "  var src = document.createElement('canvas'); src.width = width; src.height = height;"
+		+ "  src.getContext('2d').putImageData(new ImageData(bytes, width, height), 0, 0);"
+		+ "  var out = src;"
+		+ "  if (width > 1920) {"
+		+ "    out = document.createElement('canvas'); out.width = 1920; out.height = Math.round(height * 1920 / width);"
+		+ "    var g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, out.width, out.height);"
+		+ "  }"
+		+ "  out.toBlob(function (blob) {"
+		+ "    if (!blob) { cb(0, ''); return; }"
+		+ "    fetch('/gallery/upload', { method: 'POST', credentials: 'same-origin', body: blob,"
+		+ "      headers: { 'Content-Type': 'image/png', 'X-Caption': encodeURIComponent(caption), 'X-Server': server } })"
+		+ "    .then(function (r) { return r.text().then(function (t) { cb(r.status, t); }); }, function () { cb(0, ''); });"
+		+ "  }, 'image/png');"
+		+ "} catch (e) { cb(0, ''); }"
+		+ "return job;")
+	static native JSObject upload(int width, int height, Int8Array data, String caption, String server);
+
+	@JSBody(params = "job", script = "return !!job.done;")
+	static native boolean finished(JSObject job);
+
+	@JSBody(params = "job", script = "return job.status | 0;")
+	static native int status(JSObject job);
+
+	@JSBody(params = "job", script = "return String(job.text || '');")
+	static native String text(JSObject job);
+}

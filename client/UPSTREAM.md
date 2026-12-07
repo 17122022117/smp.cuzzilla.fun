@@ -22,7 +22,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
 4. Run `PACKS_DIR=~/smp/client/test/packs client/build.sh`.
    - Anchor failure: open the named file at the new commit, find the equivalent code, update the anchor (and the
      replacement) in `apply_smp.py`. Keep each edit a few lines; put logic in `overlay/` instead.
-   - Files we touch: `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,
+   - Files we touch: `WebScreenshot` + `GlCommandEncoder.presentTexture` (screenshot gallery: F2 reads the frame at
+     present time, because upstream's capture reads the main target after it was invalidated and came out black; check
+     whether upstream fixed it), `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,
      `WebRemoteSkins`, `GlApi` (clouds on WebGL: an `(ArrayBufferView) null` cast threw "ArrayBufferView is not
      defined" and froze every frame; check whether upstream fixed it), `index.html`, and the Mojang-class patches
      `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync

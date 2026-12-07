@@ -24,6 +24,15 @@ SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderp
 
 # (file relative to repo, anchor, replacement). Replacement must contain the marker "SmpLock" so re-runs are detectable.
 EDITS = [
+    # --- screenshot gallery (owner, 2026-12-07): F2 still downloads the PNG; in a world it also asks "post this to the
+    #     gallery?" (overlay SmpGallery / SmpGalleryScreen). Nothing leaves the browser unless they press Post.
+    #     F2 itself was broken upstream (always black: the main target is invalidated after present), so the save is
+    #     redirected to SmpGallery.capture and presentTexture hands the next finished frame over before invalidating.
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebScreenshot.java",
+     "\t\tfinal int width = image.getWidth();\n",
+     "\t\tif (net.minecraft.client.web.smp.SmpGallery.capture(name, image, callback)) { // SmpGallery: next frame\n"
+     "\t\t\treturn;\n\t\t}\n"
+     "\t\tfinal int width = image.getWidth();\n"),
     # --- clouds on WebGL: the texture-buffer emulation's one explicit `(ArrayBufferView) null` cast compiles to a JS
     #     instanceof check against a global `ArrayBufferView`, which browsers don't have ("ArrayBufferView is not
     #     defined"). Clouds are the only texture-buffer user: turning them on threw mid-frame, the render pass stayed
@@ -223,6 +232,21 @@ PATCH_EDITS = [
         ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
          "                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n"
          "                  GlApi.glBindSampler(utb.samplerIndex(), 0); // SmpLock: no sampler object on the emulated integer texture\n"),
+        # screenshot gallery: F2 reads the finished frame before it's invalidated (SmpGallery; set by SmpLock.install)
+        ("   void presentTexture(final long windowHandle, final GpuTextureView textureView, final int swapchainWidth, final int swapchainHeight) {\n",
+         "   public static java.util.function.BooleanSupplier webFrameWanted; // SmpGallery (set via overlay SmpFrameHook)\n"
+         "   public static java.util.function.BiConsumer<Integer, Integer> webFrameGrab; // SmpGallery\n\n"
+         "   void presentTexture(final long windowHandle, final GpuTextureView textureView, final int swapchainWidth, final int swapchainHeight) {\n"),
+        ("      GlStateManager._colorMask(15);\n      if (net.minecraft.client.renderer.Web263RenderFlags.TBDR_FUSE) {\n",
+         "      GlStateManager._colorMask(15);\n"
+         "      if (webFrameWanted != null && webFrameGrab != null && webFrameWanted.getAsBoolean()) { // SmpGallery: F2\n"
+         "         int smpFbo = this.device.frameBufferCache()\n"
+         "            .getFbo(this.device.directStateAccess(), Collections.singletonList((GlTexture)textureView.texture()), null, 0);\n"
+         "         GlStateManager._glBindFramebuffer(36008, smpFbo);\n"
+         "         webFrameGrab.accept(copyWidth, copyHeight);\n"
+         "         GlStateManager._glBindFramebuffer(36008, 0);\n"
+         "      }\n"
+         "      if (net.minecraft.client.renderer.Web263RenderFlags.TBDR_FUSE) {\n"),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",

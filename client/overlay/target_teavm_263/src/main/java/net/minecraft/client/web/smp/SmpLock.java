@@ -90,6 +90,7 @@ public final class SmpLock {
 		installed = true;
 		early();
 		Gui.webScreenFilter = SmpLock::filter;
+		com.mojang.renderpearl.backend.opengl.SmpFrameHook.install(SmpGallery::wantsFrame, SmpGallery::frame);   // F2 (gallery)
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)

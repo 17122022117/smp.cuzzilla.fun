@@ -411,7 +411,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · hold V to talk to people near you · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · F2 screenshots go to the gallery · hold V to talk to people near you · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -520,7 +520,13 @@ messages:
   hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
+  hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
+
+# Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.
+gallery:
+  hint: true
+  hint-minutes: 45       # or the first trip to the Nether / the End, whichever comes first
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
 # Message key: hint-<id>. List ids under `off` to silence single hints.

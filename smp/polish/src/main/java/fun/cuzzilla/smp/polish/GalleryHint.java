@@ -1,0 +1,46 @@
+package fun.cuzzilla.smp.polish;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Statistic;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+
+/**
+ * The screenshot gallery lives in the client + gateway (F2 offers "post to the gallery"); nothing here but its
+ * discovery (owner, 2026-12-07: "this feature is pretty unexpected, so hint it"). One hint per player, ever, at a
+ * moment worth a picture: the first time they reach the Nether or the End, or after gallery.hint-minutes of play.
+ */
+final class GalleryHint implements Listener {
+    private final SmpPolish plugin;
+
+    GalleryHint(SmpPolish plugin) {
+        this.plugin = plugin;
+        Bukkit.getScheduler().runTaskTimer(plugin, this::byPlaytime, 20L * 60, 20L * 60 * 5);
+    }
+
+    private boolean on(Player p) {
+        return plugin.settings().on("gallery.hint") && plugin.settings().qol(p.getWorld());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onWorld(PlayerChangedWorldEvent e) {
+        Player p = e.getPlayer();
+        World.Environment env = p.getWorld().getEnvironment();
+        if (env == World.Environment.NETHER || env == World.Environment.THE_END) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {   // after the arrival, not over the loading screen
+                if (p.isOnline() && on(p)) plugin.hints().offer(p, "gallery");
+            }, 100);
+        }
+    }
+
+    private void byPlaytime() {
+        long ticks = 20L * 60 * Math.max(1, plugin.settings().merged().getInt("gallery.hint-minutes", 45));
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (on(p) && p.getStatistic(Statistic.PLAY_ONE_MINUTE) >= ticks) plugin.hints().offer(p, "gallery");
+        }
+    }
+}
