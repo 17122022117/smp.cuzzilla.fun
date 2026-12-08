@@ -366,7 +366,7 @@ def test_connect_and_disconnect_show_a_toast(qol, pad):
 
 
 def test_typing_in_chat_with_only_a_controller(qol, pad):
-    """On-screen keyboard: Back opens chat, d-pad + A type, Start sends (owner: typing with only a controller)."""
+    """On-screen keyboard: Back opens chat, d-pad + A type, LB/RB move the text cursor, Start sends (owner: typing with only a controller)."""
     g = pad.p.g
     n = len(g.screens)
     pad.tap(BACK)
@@ -383,11 +383,87 @@ def test_typing_in_chat_with_only_a_controller(qol, pad):
         pad.tap(RIGHT)
     pad.tap(Y)                                               # shift: the next letter is a capital
     pad.tap(A)
+    pad.tap(LB)                                              # text cursor left (an arrow key: SDLKeymap edit)
+    pad.tap(A)                                               # 'i' again, now between h and I
     pad.tap(X_BTN)                                           # space
     pad.tap(B)                                               # ...and delete it again
     c = len(g.console)
     pad.tap(START)                                           # send
     from qol_fixtures import chat_lines
-    g.wait_until(lambda: any(line.endswith("» hI") for line in chat_lines(g, c)), "hI in chat", 8000)
+    g.wait_until(lambda: any(line.endswith("» hiI") for line in chat_lines(g, c)), "hiI in chat", 8000)
     g.wait_until(lambda: g.js("() => { const k = document.getElementById('smp-osk'); return !k || k.style.display === 'none'; }"),
                  "the keyboard to go away", 3000)
+
+
+def turned(qol, pad, rx=0.0, ry=0.0, ms=500):
+    a = pos(qol)
+    pad.axes(rx=rx, ry=ry)
+    pad.p.page.wait_for_timeout(ms)
+    pad.axes()
+    pad.p.page.wait_for_timeout(400)
+    b = pos(qol)
+    return (b["yaw"] - a["yaw"] + 540) % 360 - 180, b["pitch"] - a["pitch"]
+
+
+def test_look_speed_and_invert_settings(qol, pad):
+    g = pad.p.g
+    try:
+        g.js("() => { localStorage.setItem('smp.pad.look', '1.0'); localStorage.removeItem('smp.pad.invert'); }")
+        pad.p.page.wait_for_timeout(1300)                    # settings are re-read once a second
+        base, _ = turned(qol, pad, rx=1.0, ms=250)       # short: 2x must stay under a half turn
+        g.js("() => localStorage.setItem('smp.pad.look', '2.0')")
+        pad.p.page.wait_for_timeout(1300)
+        fast, _ = turned(qol, pad, rx=1.0, ms=250)
+        assert fast > base * 1.5, (base, fast)
+        qol.con.run(f"tp {ME} ~ ~ ~ ~ 0")
+        pad.p.page.wait_for_timeout(400)
+        _, down = turned(qol, pad, ry=0.6, ms=300)           # stick down = look down (pitch up)
+        g.js("() => localStorage.setItem('smp.pad.invert', '1')")
+        pad.p.page.wait_for_timeout(1300)
+        qol.con.run(f"tp {ME} ~ ~ ~ ~ 0")
+        pad.p.page.wait_for_timeout(400)
+        _, inv = turned(qol, pad, ry=0.6, ms=300)
+        assert down > 3 and inv < -3, (down, inv)
+    finally:
+        g.js("() => { localStorage.removeItem('smp.pad.look'); localStorage.removeItem('smp.pad.invert'); }")
+        pad.p.page.wait_for_timeout(1300)
+
+
+def test_dpad_presses_menu_buttons(qol, pad):
+    g = pad.p.g
+    n = len(g.screens)
+    pad.tap(START)                                           # pause
+    g.wait_until(lambda: "PauseScreen" in g.screens[n:], "the pause menu", 5000)
+    pad.tap(DOWN)                                            # focus the first button: Back to Game
+    pad.tap(A)
+    g.wait_until(lambda: g.screens[-1] == "-", "back in the game", 5000)
+
+
+def test_spectator_bumpers_change_fly_speed_not_the_hotbar(qol, pad):
+    qol.con.run(f"gamemode spectator {ME}")
+    try:
+        pad.p.page.wait_for_timeout(500)
+        h0 = qol.con.inv(ME)["held"]
+        pad.tap(RB)
+        pad.tap(RB)
+        assert qol.con.inv(ME)["held"] == h0
+    finally:
+        qol.con.run(f"gamemode survival {ME}")
+
+
+def test_bumpers_switch_creative_tabs(qol, pad):
+    qol.con.run(f"gamemode creative {ME}")
+    g = pad.p.g
+    try:
+        n = len(g.screens)
+        pad.tap(Y)
+        g.wait_until(lambda: "CreativeModeInventoryScreen" in g.screens[n:], "the creative inventory", 5000)
+        pad.p.page.wait_for_timeout(500)
+        pad.tap(RB)
+        pad.tap(RB)
+        pad.p.page.wait_for_timeout(500)
+        pad.p.screenshot("creative-tabs")
+        assert g.screens[-1] == "CreativeModeInventoryScreen"   # still in it (a tab click, not a close)
+        pad.tap(B)
+    finally:
+        qol.con.run(f"gamemode survival {ME}")

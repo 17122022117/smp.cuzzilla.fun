@@ -21,6 +21,7 @@ REMOVE_PREFIXES = (
     "minecraft-web-modrinth.js",
     "minecraft-web-updater.js",
     "boot-logo.png",  # the splash shows the smp.cuzzilla.fun wordmark instead (client/smp-brand.css)
+    "minecraft-web-touch.js",  # touch controls are ours (client/smp-touch.js)
 )
 BRAND = Path(__file__).resolve().parents[1] / "brand"
 VANILLA_PROFILES = {"profiles": [{"id": "vanilla", "name": "vanilla", "clientWasm": "wasm-gc/classes263.wasm"}]}
@@ -39,6 +40,21 @@ def main() -> None:
     for f in site.glob("wasm-profiles.json*"):
         f.unlink()
     (site / "wasm-profiles.json").write_text(json.dumps(VANILLA_PROFILES) + "\n")
+    # home-screen app (iPhone: no browser bars): its manifest, and its link in index.html
+    (site / "manifest.webmanifest").write_text(json.dumps({
+        "name": "smp.cuzzilla.fun", "short_name": "smp.cuzzilla.fun", "start_url": "/game/", "scope": "/",
+        "display": "fullscreen", "orientation": "landscape", "background_color": "#050607", "theme_color": "#050607",
+        "icons": [{"src": "favicon.png", "sizes": "192x192", "type": "image/png"}]}, indent=1) + "\n")
+    index = site / "index.html"
+    html = index.read_text(encoding="utf-8")
+    anchor = '\t<meta name="theme-color" content="#050607" />\n'
+    if "manifest.webmanifest" not in html:
+        if html.count(anchor) != 1:
+            sys.exit("post_stage: index.html theme-color anchor not found once (manifest link)")
+        html = html.replace(anchor, anchor + '\t<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials" />\n')
+        index.write_text(html, encoding="utf-8")
+    for f in site.glob("index.html.*"):  # precompressed copies of the old index.html would be served stale
+        f.unlink()
     for f in site.glob("favicon.png*"):  # drop any precompressed variants of the jar-drawn grass icon
         f.unlink()
     shutil.copyfile(BRAND / "favicon.png", site / "favicon.png")

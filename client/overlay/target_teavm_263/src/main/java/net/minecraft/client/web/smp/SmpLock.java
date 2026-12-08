@@ -86,6 +86,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] gamepad: " + t);
 		}
+		try {
+			SmpTouch.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] touch: " + t);
+		}
 	}
 
 	public static void install() {

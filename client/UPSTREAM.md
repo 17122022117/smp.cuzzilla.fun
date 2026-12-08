@@ -25,6 +25,12 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
    - `SDLBrowser.smpInput` (controller: a public way into upstream's touch-input path, + kind 5 = wheel; overlay
      `SmpGamepad` + `net.minecraft.client.SmpKeys`, which presses bindings through the protected `KeyMapping.key`).
      If upstream renames `onTouchInput` or adds its own gamepad mapping, revisit both.
+   - Touch is ours (client/smp-touch.js + overlay `SmpTouch`): `BrowserTouch.install` returns null, the index.html
+     loader for `minecraft-web-touch.js` is cut out (INDEX_EDITS "between"), post_stage deletes the file. If upstream
+     improves its touch layer, compare before keeping ours. `SDLKeymap.scancodeForGlfwKey` gets arrows, Delete,
+     Home/End, Page Up/Down and F1-F12 (upstream's table only had what its touch keys needed: synthetic arrows were
+     dropped silently). post_stage also adds the web app manifest link to index.html (stage_site refuses links to files
+     it didn't stage).
    - Files we touch: `WebScreenshot` + `GlCommandEncoder.presentTexture` (screenshot gallery: F2 reads the frame at
      present time, because upstream's capture reads the main target after it was invalidated and came out black; check
      whether upstream fixed it), `ShaderPackScreen`, `ShaderPacks`, `WebMain`, `WebPacks`, `WebProfile`, `WebMods`,

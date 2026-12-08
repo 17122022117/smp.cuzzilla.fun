@@ -136,6 +136,20 @@ EDITS = [
      "\t\t\t\tSDLEventQueue.pushWheel(canvasWindowId(), 0f, (float) y, mouseX, mouseY, 0, (int) Math.signum(y));\n"
      "\t\t\t}\n\t\t\treturn;\n\t\t}\n\t\tonTouchInput(kind, x, y);\n\t}\n\n"
      "\tprivate static void onTouchInput(int kind, double x, double y) {\n"),
+    # --- synthetic keys: upstream's GLFW → SDL table (built for its touch keys) has no arrows / Delete / Home / End /
+    #     Page / F-keys, so smpInput dropped them silently: the gamepad's d-pad menu focus and chat cursor need arrows
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLKeymap.java",
+     "\t\t\tcase 342: return SC_LALT;\n",
+     "\t\t\tcase 342: return SC_LALT;\n"
+     "\t\t\tcase 261: return SC_DELETE; // SmpLock: synthetic keys (SmpGamepad / SmpTouch)\n"
+     "\t\t\tcase 262: return SC_RIGHT;\n\t\t\tcase 263: return SC_LEFT;\n"
+     "\t\t\tcase 264: return SC_DOWN;\n\t\t\tcase 265: return SC_UP;\n"
+     "\t\t\tcase 266: return SC_PAGEUP;\n\t\t\tcase 267: return SC_PAGEDOWN;\n"
+     "\t\t\tcase 268: return SC_HOME;\n\t\t\tcase 269: return SC_END;\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLKeymap.java",
+     "\t\tif (glfwKey >= '1' && glfwKey <= '9') {\n",
+     "\t\tif (glfwKey >= 290 && glfwKey <= 301) { // SmpLock: F1-F12\n\t\t\treturn SC_F1 + glfwKey - 290;\n\t\t}\n"
+     "\t\tif (glfwKey >= '1' && glfwKey <= '9') {\n"),
     # --- touch look (owner, 2026-12-07, iPhone): a finger drag in the world went through vanilla's mouse path 1:1, so
     #     a full-width swipe turned ~120 degrees at default sensitivity. 2.5x until phase 3's own touch slider.
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
@@ -161,7 +175,13 @@ EDITS = [
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n",
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n"
-     "\t\t\tnet.minecraft.client.web.smp.SmpPacks.enableIcons(optionsFile); // SmpLock: input-badge icons\n"),
+     "\t\t\tnet.minecraft.client.web.smp.SmpPacks.enableIcons(optionsFile); // SmpLock: input-badge icons\n"
+     "\t\t\tnet.minecraft.client.web.smp.SmpTouch.bootOptions(optionsFile); // SmpLock: no mouse tutorial on touch\n"),
+    # --- touch controls are ours (client/smp-touch.js + overlay SmpTouch): upstream's Java touch grid never installs
+    #     (its JS overlay isn't loaded either: INDEX_EDITS)
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/glfw/BrowserTouch.java",
+     "        if (!canvas || !navigator.maxTouchPoints) return null;\n",
+     "        return null; // SmpLock: client/smp-touch.js replaces this layer\n"),
     # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",
@@ -224,6 +244,19 @@ INDEX_EDITS = [
     ("once", 'aria-label="Loading webcraft"', 'aria-label="Loading smp.cuzzilla.fun"'),
     ("once", '\t\t<img id="logo" src="boot-logo.png" alt="Mojang Studios" />\n',
      '\t\t<div id="logo" class="smp-wordmark" role="img" aria-label="smp.cuzzilla.fun"><i>SMP.</i>CUZZILLA<span>.FUN</span></div>\n'),
+    # touch controls are ours (client/smp-touch.js): upstream's overlay script isn't loaded
+    ("between", '\t\t\t\t\tif ((typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) || /[?&]touch=1(?:&|$)/.test(location.search)) {\n',
+     '\t\t\t\t\t\t(document.head || document.documentElement).appendChild(touchScript);\n\t\t\t\t\t}\n',
+     "\t\t\t\t\t// SmpLock: touch controls come from client/smp-touch.js\n"),
+    # home-screen app (iPhone: no browser bars): Apple's meta tags (the manifest link: post_stage, which writes the file;
+    # stage_site refuses an index.html that links a file it didn't stage)
+    ("once", '\t<meta name="theme-color" content="#050607" />\n',
+     '\t<meta name="theme-color" content="#050607" />\n'
+     '\t<meta name="apple-mobile-web-app-capable" content="yes" />\n'
+     '\t<meta name="mobile-web-app-capable" content="yes" />\n'
+     '\t<meta name="apple-mobile-web-app-status-bar-style" content="black" />\n'
+     '\t<meta name="apple-mobile-web-app-title" content="smp.cuzzilla.fun" />\n'
+     '\t<link rel="apple-touch-icon" href="favicon.png" />\n'),
     # no updater
     ("between", '\t\t\t\t\t\tloadScriptsOrdered(["minecraft-web-updater.js"]).then(function () {\n', "\t\t\t\t\t\t}).catch(function () {});\n",
      "\t\t\t\t\t\t// SmpLock: no updater\n"),
@@ -329,9 +362,10 @@ def apply_index_edits(root: Path) -> None:
     text = p.read_text(encoding="utf-8")
     guard = (HERE / "smp-guard.js").read_text(encoding="utf-8")
     voice = (HERE / "smp-voice.js").read_text(encoding="utf-8")   # proximity voice (after the guard, same block)
-    if "</script" in (guard + voice).lower():
-        fail("smp-guard.js / smp-voice.js must not contain a closing script tag")
-    guard = guard.rstrip() + "\n" + voice
+    touch = (HERE / "smp-touch.js").read_text(encoding="utf-8")   # touch controls (phase 3), same block
+    if "</script" in (guard + voice + touch).lower():
+        fail("smp-guard.js / smp-voice.js / smp-touch.js must not contain a closing script tag")
+    guard = guard.rstrip() + "\n" + voice.rstrip() + "\n" + touch
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

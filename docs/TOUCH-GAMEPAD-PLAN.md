@@ -15,6 +15,16 @@ and PC controllers.
       If iPhone can't run it: a clear "use a tablet or PC" message on the login page instead of a broken load.
 
 ## Progress
+- [x] 2026-12-08 Controller polish (built + tested): Controller page settings (look speed, invert, deadzone;
+      localStorage `smp.pad.*`), d-pad moves the focus between buttons in plain menus (A = Enter, the stick brings
+      the cursor back), LB/RB switch creative tabs, LB/RB in spectator = fly speed. Found on the way: upstream's
+      GLFW → SDL key table had no arrow keys, so synthetic arrows were dropped (d-pad menus, chat keyboard LB/RB
+      cursor never worked): fixed with an SDLKeymap edit, both covered by tests.
+- [x] 2026-12-08 Phase 3 touch controls (built + tested, `client/test/qol/test_touch_controls.py` 9/9 with real CDP
+      multi-touch; mutation-checked: no look, no sprint, hotbar tap ignored, talk button dead: all caught). Upstream's
+      touch layers are off; `client/smp-touch.js` + overlay `SmpTouch.java`. Not done from the plan: SmpInput split
+      (SmpTouch is its own small class instead), touch players don't start on voice-activated mode (the hold-to-talk
+      button covers it), chat tab-complete / history buttons (checklist #20), mobile render-distance defaults.
 - [x] 2026-12-07 Phases 1 + 2 (first cut, built + tested, NOT deployed yet): `SmpGamepad.java` (+ `SmpKeys`,
       `SDLBrowser.smpInput`), polled from `SmpLock.frame()`. One-time client chat line on first pad use, welcome +
       /help mention. Test `client/test/qol/test_gamepad.py` 9/9 (×3 runs; one earlier run had the keyboard test walk

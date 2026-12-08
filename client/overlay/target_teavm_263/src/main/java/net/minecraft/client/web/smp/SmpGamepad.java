@@ -33,7 +33,10 @@ public final class SmpGamepad {
 	// Gamepad API standard mapping
 	static final int A = 0, B = 1, X = 2, Y = 3, LB = 4, RB = 5, LT = 6, RT = 7, BACK = 8, START = 9, LS = 10, RS = 11,
 		UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15, BUTTONS = 17;
-	static final double DEADZONE = 0.18;
+	static double DEADZONE = 0.18;                    // the player's setting (Controller page), see settings()
+	static double lookSpeed = 1.0;
+	static boolean invertY;
+	private static long settingsAt;
 	static final double MOVE_THRESHOLD = 0.35;
 	static final double LOOK_DEG_PER_S = 260;      // full right-stick deflection, sensitivity 1.0
 	static final double CURSOR_PX_PER_S = 900;     // full left-stick deflection in screens (CSS px)
@@ -48,7 +51,8 @@ public final class SmpGamepad {
 	private static boolean screenMode;
 	private static double cursorX = -1, cursorY = -1, scrollAcc;
 	private static boolean dragging, escPending;
-	private static boolean wasMoving;
+	private static boolean wasMoving, navMode;
+	private static int tabIdx = -1;
 	// on-screen keyboard for chat (owner: typing with only a controller)
 	static final String[] OSK = {"1234567890", "qwertyuiop", "asdfghjkl/", "^zxcvbnm.?"};   // ^ = shift key
 	private static boolean oskMode, oskShift;
@@ -127,6 +131,11 @@ public final class SmpGamepad {
 			greet(mc);
 		}
 		Screen screen = mc.gui.screen();
+		if (keyUp >= 0 && !(screen instanceof net.minecraft.client.gui.screens.ChatScreen)) {   // tapKey's key-up
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, keyUp, 0);
+			keyUp = -1;
+		}
+		settings();
 		if (escPending) {               // the Escape tap's key-up, one frame after its key-down
 			escPending = false;
 			org.lwjgl.sdl.SDLBrowser.smpInput(0, 256, 0);
@@ -203,7 +212,10 @@ public final class SmpGamepad {
 		if (pressed(UP)) SmpKeys.click(o.keyTogglePerspective);
 		if (pressed(LEFT)) SmpKeys.click(o.keyScreenshot);
 		if (pressed(RIGHT)) SmpKeys.click(o.keySwapOffhand);
-		if (pressed(LB) || pressed(RB)) {
+		if ((pressed(LB) || pressed(RB)) && mc.player.isSpectator()) {
+			// spectators (the Season 0 museum): LB/RB = the scroll wheel = slower / faster flight
+			org.lwjgl.sdl.SDLBrowser.smpInput(5, 0, pressed(RB) ? 1 : -1);
+		} else if (pressed(LB) || pressed(RB)) {
 			int slot = mc.player.getInventory().getSelectedSlot();
 			SmpKeys.click(o.keyHotbarSlots[(slot + (pressed(RB) ? 1 : 8)) % 9]);
 		}
@@ -214,10 +226,9 @@ public final class SmpGamepad {
 		}
 
 		if (rx != 0 || ry != 0) {
-			double sens = 0.4 + o.sensitivity().get() * 1.2;          // vanilla 0..1, default 0.5 → 1.0
-			double yaw = curve(rx) * LOOK_DEG_PER_S * sens * dt;
-			double pitch = curve(ry) * LOOK_DEG_PER_S * 0.75 * sens * dt;
-			if (o.invertMouseY().get()) {
+			double yaw = curve(rx) * LOOK_DEG_PER_S * lookSpeed * dt;   // the player's look speed (Controller page)
+			double pitch = curve(ry) * LOOK_DEG_PER_S * 0.75 * lookSpeed * dt;
+			if (invertY) {
 				pitch = -pitch;
 			}
 			mc.player.turn(yaw / 0.15, pitch / 0.15);                  // Entity.turn scales by 0.15
@@ -282,6 +293,11 @@ public final class SmpGamepad {
 		}
 		double w = canvasWidth(), h = canvasHeight();
 		if (screen != lastScreen || cursorX < 0) {
+			navMode = false;
+			if (!(screen instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen)
+				|| !(lastScreen instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen)) {
+				tabIdx = -1;
+			}
 			cursorX = w / 2;
 			cursorY = h / 2;
 			screenMode = false;           // the drawn cursor shows up once the pad is actually used here
@@ -316,15 +332,39 @@ public final class SmpGamepad {
 			snapTo(slots, nearest(slots, cursorX * f, cursorY * f, SLOT_SNAP), f);
 		}
 		wasMoving = moving;
+		if (moving) {
+			navMode = false;
+		}
 		if (slots != null) {
 			int dx = pressed(RIGHT) ? 1 : pressed(LEFT) ? -1 : 0, dy = pressed(DOWN) ? 1 : pressed(UP) ? -1 : 0;
 			if (dx != 0 || dy != 0) {
 				snapTo(slots, step(slots, cursorX * f, cursorY * f, dx, dy), f);
 			}
+		} else if (keyUp < 0) {
+			// plain menus (pause, options...): the d-pad moves the focus between buttons like the arrow keys, A presses
+			// the focused one; the stick brings the free cursor back
+			int key = pressed(RIGHT) ? 262 : pressed(LEFT) ? 263 : pressed(DOWN) ? 264 : pressed(UP) ? 265 : -1;
+			if (key >= 0) {
+				navMode = true;
+				tapKey(key);
+			}
 		}
-		drawCursor(cursorX, cursorY, true);
+		int[] tabs = net.minecraft.client.gui.screens.inventory.SmpSlots.creativeTabs(screen);
+		if (tabs != null && tabs.length > 0 && (pressed(LB) || pressed(RB))) {
+			int n = tabs.length / 2;                        // creative tabs: click the next / previous one
+			tabIdx = ((tabIdx < 0 ? 0 : tabIdx) + (pressed(RB) ? 1 : n - 1)) % n;
+			org.lwjgl.sdl.SDLBrowser.smpInput(2, tabs[tabIdx * 2] / f, tabs[tabIdx * 2 + 1] / f);
+			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1);
+			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0);
+			org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
+		}
+		drawCursor(cursorX, cursorY, !navMode);
 
-		if (pressed(A)) {
+		if (pressed(A) && navMode) {
+			if (keyUp < 0) {
+				tapKey(257);                                // Enter on the focused button
+			}
+		} else if (pressed(A)) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1);
 			dragging = true;
 		} else if (dragging && !now[A]) {
@@ -481,6 +521,32 @@ public final class SmpGamepad {
 		cursorY = c[i + 1] / f;
 		org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
 	}
+
+	/** The player's controller settings (Controller page, localStorage), re-read once a second. */
+	private static void settings() {
+		long ms = System.nanoTime() / 1_000_000L;
+		if (ms - settingsAt < 1000) {
+			return;
+		}
+		settingsAt = ms;
+		lookSpeed = clamp(num(setting("look"), 1.0), 0.25, 3.0);
+		DEADZONE = clamp(num(setting("dead"), 0.18), 0.05, 0.4);
+		invertY = "1".equals(setting("invert"));
+	}
+
+	private static double num(String v, double d) {
+		try {
+			return v == null || v.isEmpty() ? d : Double.parseDouble(v);
+		} catch (NumberFormatException e) {
+			return d;
+		}
+	}
+
+	@JSBody(params = {"k"}, script = "try { return localStorage.getItem('smp.pad.' + k) || ''; } catch (e) { return ''; }")
+	static native String setting(String k);
+
+	@JSBody(params = {"k", "v"}, script = "try { localStorage.setItem('smp.pad.' + k, v); } catch (e) {}")
+	static native void setSetting(String k, String v);
 
 	private static boolean released(int b) {
 		return !now[b] && prev[b];

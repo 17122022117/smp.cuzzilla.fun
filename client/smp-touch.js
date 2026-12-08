@@ -1,0 +1,395 @@
+// SMP touch controls (smp overlay, not upstream; docs/TOUCH-GAMEPAD-PLAN.md phase 3). Inlined by client/apply_smp.py
+// after smp-guard.js + smp-voice.js. Replaces upstream webcraft's two touch layers (both switched off by apply_smp).
+//
+// This file only draws the controls and recognises gestures. Overlay SmpTouch.java reads window.__smpTouch every
+// frame: the state (joystick, look movement, held buttons) drives vanilla's own key bindings and camera; the event
+// queue carries one-off actions and, in menus, mouse clicks at a position (sent as real SDL mouse events).
+//
+// World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · tap = use / place · hold =
+// break / attack · jump · sneak (tap: toggle) · hold-to-use (bow, food, shield) · hotbar: tap = select, long-press =
+// drop · top: pause, chat, inventory, screenshot, talk (hold), "…" (camera view, pick block, swap hands, player
+// list, hide HUD, coordinates, mute, settings).
+// Menus: tap = click (the cursor stays, so tooltips show) · long-press = right click · drag = drag · two fingers =
+// scroll · "move stacks" toggle = shift-clicks · back · keyboard.
+(function () {
+	"use strict";
+	if (!(navigator.maxTouchPoints > 0)) { return; }
+
+	var LS = "smp.touch.";
+	function get(k, d) { try { var v = localStorage.getItem(LS + k); return v === null ? d : v; } catch (e) { return d; } }
+	function put(k, v) { try { localStorage.setItem(LS + k, String(v)); } catch (e) {} }
+	var S = {
+		size: parseFloat(get("size", "1")) || 1,
+		opacity: parseFloat(get("opacity", "0.8")) || 0.8,
+		left: get("left", "0") === "1",
+		look: parseFloat(get("look", "1")) || 1
+	};
+	var HOLD_MS = 300, LONG_MS = 450, SLOP = 10;
+
+	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0 };
+	var queue = [];
+	var playing = false, container = false, shiftMode = false, cssPerGui = 2, ready = false;
+	function ev(s) { queue.push(s); }
+
+	// ---- the bridge SmpTouch.java polls -----------------------------------------------------------------------------
+	window.__smpTouch = {
+		/** [mx, my, lookDx, lookDy, jump, sneak, use, attack, sprint, list] (look in CSS px since the last read) */
+		state: function () {
+			var a = new Float32Array(10);
+			a[0] = st.mx; a[1] = st.my; a[2] = st.ldx * S.look; a[3] = st.ldy * S.look; st.ldx = 0; st.ldy = 0;
+			a[4] = st.jump; a[5] = st.sneak; a[6] = st.use; a[7] = st.attack; a[8] = st.sprint; a[9] = st.list;
+			return a;
+		},
+		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
+		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px */
+		mode: function (p, c, f) {
+			cssPerGui = f > 0 ? f : cssPerGui;
+			if (p === playing && c === container) { layoutHotbar(); return; }
+			playing = p; container = c;
+			if (!p) { releaseWorld(); }
+			if (!c) { setShift(false); }
+			if (root) {
+				root.classList.toggle("st-playing", p);
+				root.classList.toggle("st-container", c);
+				layoutHotbar();
+			}
+		},
+		settings: function () { return S; }
+	};
+
+	// ---- DOM helpers ---------------------------------------------------------------------------------------------------
+	var root, joyBase, joyKnob, hotbar, menu, settings, field, shiftBtn, sneakBtn;
+	function el(tag, cls, parent, html) {
+		var e = document.createElement(tag);
+		if (cls) { e.className = cls; }
+		if (html) { e.innerHTML = html; }
+		if (parent) { parent.appendChild(e); }
+		return e;
+	}
+	var ICON = {
+		pause: '<path d="M5 3h2v10H5zM9 3h2v10H9z"/>',
+		chat: '<path d="M2 3h12v8H7l-3 3v-3H2z"/>',
+		inv: '<path d="M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"/>',
+		shot: '<path d="M2 5h3l1-2h4l1 2h3v8H2zM8 6.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/>',
+		talk: '<path d="M6 2h4v7H6zM4 7h1v2a3 3 0 0 0 6 0V7h1v2a4 4 0 0 1-3.5 4V15h-1v-2A4 4 0 0 1 4 9z"/>',
+		more: '<path d="M2 7h3v3H2zM6.5 7h3v3h-3zM11 7h3v3h-3z"/>',
+		jump: '<path d="M8 2l6 7h-4v5H6V9H2z"/>',
+		sneak: '<path d="M4 4h8v8H4z"/>',
+		use: '<path d="M3 13L13 3M9 3h4v4" stroke="#fff" stroke-width="2" fill="none"/>',
+		back: '<path d="M7 3L2 8l5 5V9.5h7v-3H7z"/>',
+		kb: '<path d="M1 4h14v8H1zM3 6v1h1V6zm2 0v1h1V6zm2 0v1h1V6zm2 0v1h1V6zm2 0v1h1V6zM4 9v1h8V9z"/>',
+		shift: '<path d="M8 2l6 7h-3v5H5V9H2z"/>'
+	};
+	function svg(name) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ICON[name] + '</svg>'; }
+	function button(cls, label, icon, parent) {
+		var b = el("button", "st-b " + cls, parent || root, svg(icon));
+		b.type = "button";
+		b.setAttribute("aria-label", label);
+		return b;
+	}
+	/** a press-and-hold button: on(true) while a finger is on it */
+	function holdable(b, on) {
+		b.addEventListener("pointerdown", function (e) {
+			e.preventDefault();
+			try { b.setPointerCapture(e.pointerId); } catch (x) {}
+			b.classList.add("on");
+			on(true);
+		});
+		var up = function () { if (b.classList.contains("on")) { b.classList.remove("on"); on(false); } };
+		b.addEventListener("pointerup", up);
+		b.addEventListener("pointercancel", up);
+		b.addEventListener("lostpointercapture", up);
+	}
+	function tappable(b, fn) {
+		b.addEventListener("pointerdown", function (e) { e.preventDefault(); b.classList.add("on"); });
+		b.addEventListener("pointerup", function (e) { e.preventDefault(); b.classList.remove("on"); fn(); });
+		b.addEventListener("pointercancel", function () { b.classList.remove("on"); });
+	}
+
+	function releaseWorld() {
+		st.mx = st.my = 0; st.jump = st.use = st.attack = st.sprint = 0;
+		joy = null; look = null;
+		if (joyBase) { joyBase.style.display = "none"; }
+		if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(false); }
+	}
+	function setShift(on) {
+		shiftMode = on;
+		if (shiftBtn) { shiftBtn.classList.toggle("latched", on); }
+	}
+
+	// ---- world: joystick ------------------------------------------------------------------------------------------------
+	var joy = null;
+	function joyRadius() { return 56 * S.size; }
+	function joyDown(e) {
+		if (joy) { return; }
+		e.preventDefault();
+		joy = { id: e.pointerId, x: e.clientX, y: e.clientY };
+		joyBase.style.display = "block";
+		joyBase.style.transform = "translate(" + (e.clientX - joyRadius()) + "px," + (e.clientY - joyRadius()) + "px)";
+		joyKnob.style.transform = "translate(0px,0px)";
+	}
+	function joyMove(e) {
+		if (!joy || e.pointerId !== joy.id) { return; }
+		e.preventDefault();
+		var R = joyRadius(), dx = e.clientX - joy.x, dy = e.clientY - joy.y, d = Math.hypot(dx, dy);
+		var k = d > R ? R / d : 1;
+		st.mx = dx * k / R; st.my = dy * k / R;
+		st.sprint = d > R * 0.92 && st.my < -0.5 ? 1 : 0;      // pushed all the way forward
+		joyKnob.style.transform = "translate(" + (dx * k) + "px," + (dy * k) + "px)";
+	}
+	function joyUp(e) {
+		if (!joy || e.pointerId !== joy.id) { return; }
+		joy = null;
+		st.mx = st.my = 0; st.sprint = 0;
+		joyBase.style.display = "none";
+	}
+
+	// ---- world: look / tap / hold ---------------------------------------------------------------------------------------
+	var look = null;
+	function lookDown(e) {
+		if (look) { return; }
+		e.preventDefault();
+		look = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
+		look.timer = setTimeout(function () {
+			if (look && !look.moved) { st.attack = 1; look.held = true; }       // hold = break / attack
+		}, HOLD_MS);
+	}
+	function lookMove(e) {
+		if (!look || e.pointerId !== look.id) { return; }
+		e.preventDefault();
+		st.ldx += e.clientX - look.x; st.ldy += e.clientY - look.y;
+		look.x = e.clientX; look.y = e.clientY;
+		if (Math.abs(e.clientX - look.sx) + Math.abs(e.clientY - look.sy) > SLOP) { look.moved = true; }
+	}
+	function lookUp(e) {
+		if (!look || e.pointerId !== look.id) { return; }
+		clearTimeout(look.timer);
+		if (look.held) { st.attack = 0; }
+		else if (!look.moved && e.type === "pointerup") { ev("use"); }        // tap = use / place
+		look = null;
+	}
+
+	// ---- menus: tap / long-press / drag / two-finger scroll -------------------------------------------------------------
+	var press = null, scroll = null;
+	function canvasXY(e) {
+		var c = document.getElementById("game_frame"), r = c ? c.getBoundingClientRect() : { left: 0, top: 0 };
+		return Math.round(e.clientX - r.left) + ":" + Math.round(e.clientY - r.top);
+	}
+	function screenDown(e) {
+		e.preventDefault();
+		if (press && press.id !== e.pointerId) {                                 // a second finger: scroll
+			clearTimeout(press.timer);
+			if (press.dragging) { ev("up:" + press.xy); }
+			scroll = { y: e.clientY, id: e.pointerId };
+			press = null;
+			return;
+		}
+		press = { id: e.pointerId, sx: e.clientX, sy: e.clientY, xy: canvasXY(e), dragging: false, done: false };
+		press.timer = setTimeout(function () {
+			if (press && !press.dragging) { ev("right:" + press.xy); press.done = true; }   // long-press = right click
+		}, LONG_MS);
+	}
+	function screenMove(e) {
+		if (scroll && e.pointerId === scroll.id) {
+			var dy = e.clientY - scroll.y;
+			if (Math.abs(dy) >= 24) { ev("scroll:" + (dy > 0 ? -1 : 1)); scroll.y = e.clientY; }
+			return;
+		}
+		if (!press || e.pointerId !== press.id || press.done) { return; }
+		var xy = canvasXY(e);
+		if (!press.dragging && Math.abs(e.clientX - press.sx) + Math.abs(e.clientY - press.sy) > SLOP) {
+			clearTimeout(press.timer);
+			press.dragging = true;
+			ev("down:" + press.xy);                                           // drag from where it started
+		}
+		if (press.dragging) { ev("move:" + xy); press.xy = xy; }
+	}
+	function screenUp(e) {
+		if (scroll && e.pointerId === scroll.id) { scroll = null; return; }
+		if (!press || e.pointerId !== press.id) { return; }
+		clearTimeout(press.timer);
+		if (press.dragging) { ev("up:" + press.xy); }
+		else if (!press.done && e.type === "pointerup") { ev((shiftMode ? "shift:" : "click:") + press.xy); }
+		press = null;
+	}
+
+	// ---- hotbar: tap = select, long-press = drop ----------------------------------------------------------------------
+	function layoutHotbar() {
+		if (!hotbar) { return; }
+		var u = cssPerGui;
+		hotbar.style.width = (182 * u) + "px";
+		hotbar.style.height = (22 * u) + "px";
+	}
+	function hotbarSlot(e) {
+		var r = hotbar.getBoundingClientRect();
+		return Math.max(0, Math.min(8, Math.floor((e.clientX - r.left) / (r.width / 9))));
+	}
+
+	// ---- text: the hidden field (class tc-field: smp-guard.js shows it as the chat bar and focuses it in the tap) ----
+	function makeField() {
+		field = el("input", "tc-field", root);
+		field.type = "text";
+		field.setAttribute("autocomplete", "off");
+		field.setAttribute("autocapitalize", "off");
+		field.setAttribute("aria-label", "Type into the game");
+		var last = "";
+		field.addEventListener("input", function () {
+			var v = field.value, i;
+			if (v.length < last.length) { for (i = v.length; i < last.length; i++) { ev("key:259"); } }
+			else { Array.from(v.slice(last.length)).forEach(function (c) { ev("t:" + c.codePointAt(0)); }); }
+			last = v;
+		});
+		field.addEventListener("keydown", function (e) {
+			if (e.key === "Enter") { e.preventDefault(); ev("key:257"); field.value = last = ""; field.blur(); }
+		});
+		field.addEventListener("blur", function () { field.value = last = ""; });
+	}
+
+	// ---- the "…" menu and the settings panel ----------------------------------------------------------------------------
+	function makeMenu() {
+		menu = el("div", "st-panel st-menu", root);
+		var items = [
+			["Camera view", function () { ev("persp"); }],
+			["Pick block", function () { ev("pick"); }],
+			["Swap hands", function () { ev("offhand"); }],
+			["Player list", function () { st.list = st.list ? 0 : 1; }],
+			["Hide HUD", function () { ev("f1"); }],
+			["Coordinates", function () { ev("f3"); }],
+			["Drop stack", function () { ev("dropstack"); }],
+			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } }],
+			["Touch settings", function () { settings.classList.add("open"); }]
+		];
+		items.forEach(function (it) {
+			var b = el("button", "st-item", menu);
+			b.type = "button";
+			b.textContent = it[0];
+			tappable(b, function () { menu.classList.remove("open"); it[1](); });
+		});
+	}
+	function makeSettings() {
+		settings = el("div", "st-panel st-settings", root);
+		var rows = [
+			["Button size", "size", [[0.85, "small"], [1, "medium"], [1.2, "large"]]],
+			["Opacity", "opacity", [[0.5, "50%"], [0.7, "70%"], [0.8, "80%"], [1, "100%"]]],
+			["Look speed", "look", [[0.5, "50%"], [0.75, "75%"], [1, "100%"], [1.5, "150%"], [2, "200%"], [2.5, "250%"]]],
+			["Controls on", "left", [[false, "right-handed"], [true, "left-handed"]]]
+		];
+		rows.forEach(function (r) {
+			var b = el("button", "st-item", settings);
+			b.type = "button";
+			var label = function () {
+				var cur = S[r[1]], name = r[2][0][1];
+				r[2].forEach(function (o) { if (o[0] === cur) { name = o[1]; } });
+				b.textContent = r[0] + ": " + name;
+			};
+			label();
+			tappable(b, function () {
+				var opts = r[2], i = 0;
+				for (var k = 0; k < opts.length; k++) { if (opts[k][0] === S[r[1]]) { i = k; } }
+				S[r[1]] = opts[(i + 1) % opts.length][0];
+				put(r[1], r[1] === "left" ? (S.left ? "1" : "0") : S[r[1]]);
+				label();
+				apply();
+			});
+		});
+		var done = el("button", "st-item st-done", settings);
+		done.type = "button";
+		done.textContent = "Done";
+		tappable(done, function () { settings.classList.remove("open"); });
+	}
+	function apply() {
+		if (!root) { return; }
+		root.style.setProperty("--st-u", (46 * S.size) + "px");
+		root.style.setProperty("--st-o", String(S.opacity));
+		root.classList.toggle("st-left", S.left);
+	}
+
+	// ---- iPhone tip: the home-screen app has no browser bars (once, dismissible) ----------------------------------------
+	function homeTip() {
+		var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+		if (!ios || navigator.standalone || get("tip", "") === "1") { return; }
+		var t = el("div", "st-tip", document.body);
+		t.innerHTML = '<span>Tip: <b>Share</b> → <b>Add to Home Screen</b> plays full screen, without the browser bars.</span>';
+		var x = el("button", "st-tip-x", t);
+		x.type = "button";
+		x.textContent = "×";
+		x.setAttribute("aria-label", "Close");
+		x.addEventListener("click", function () { put("tip", "1"); t.remove(); });
+		setTimeout(function () { if (t.isConnected) { t.remove(); } }, 25000);
+	}
+
+	// ---- build -----------------------------------------------------------------------------------------------------------
+	function build() {
+		if (ready || !document.body) { return; }
+		ready = true;
+		root = el("div", "", document.body);
+		root.id = "smp-touch";
+
+		// world layers: the look zone under everything, the joystick zone over the left of it
+		var lookZone = el("div", "st-zone st-look", root);
+		lookZone.addEventListener("pointerdown", lookDown);
+		lookZone.addEventListener("pointermove", lookMove);
+		["pointerup", "pointercancel"].forEach(function (t) { lookZone.addEventListener(t, lookUp); });
+		var joyZone = el("div", "st-zone st-joyzone", root);
+		joyZone.addEventListener("pointerdown", joyDown);
+		joyZone.addEventListener("pointermove", joyMove);
+		["pointerup", "pointercancel"].forEach(function (t) { joyZone.addEventListener(t, joyUp); });
+		joyBase = el("div", "st-joy", root);
+		joyKnob = el("div", "st-knob", joyBase);
+
+		// menus: one layer catching taps on the game picture
+		var screenZone = el("div", "st-zone st-screen", root);
+		screenZone.addEventListener("pointerdown", screenDown);
+		screenZone.addEventListener("pointermove", screenMove);
+		["pointerup", "pointercancel"].forEach(function (t) { screenZone.addEventListener(t, screenUp); });
+
+		// world buttons (right side; left-handed mirrors them)
+		var jump = button("st-jump st-w", "Jump", "jump");
+		holdable(jump, function (on) { st.jump = on ? 1 : 0; });
+		sneakBtn = button("st-sneak st-w", "Sneak", "sneak");
+		tappable(sneakBtn, function () { st.sneak = st.sneak ? 0 : 1; sneakBtn.classList.toggle("latched", !!st.sneak); });
+		var use = button("st-use st-w", "Use (hold: bow, food, shield)", "use");
+		holdable(use, function (on) { st.use = on ? 1 : 0; });
+
+		hotbar = el("div", "st-hotbar st-w", root);
+		hotbar.setAttribute("aria-label", "Hotbar");
+		hotbar.addEventListener("pointerdown", function (e) {
+			e.preventDefault();
+			var slot = hotbarSlot(e);
+			ev("slot:" + slot);
+			var timer = setTimeout(function () { ev("drop"); }, LONG_MS);
+			var up = function () { clearTimeout(timer); hotbar.removeEventListener("pointerup", up); hotbar.removeEventListener("pointercancel", up); };
+			hotbar.addEventListener("pointerup", up);
+			hotbar.addEventListener("pointercancel", up);
+		});
+
+		// top bar (world): pause · chat · inventory · screenshot · talk · more
+		var top = el("div", "st-top st-w", root);
+		tappable(button("st-t", "Pause", "pause", top), function () { ev("pause"); });
+		var chat = button("st-t tc-t", "Chat", "chat", top);                 // tc-t + "Chat": the guard focuses the field
+		tappable(chat, function () { ev("chat"); });
+		tappable(button("st-t", "Inventory", "inv", top), function () { ev("inv"); });
+		tappable(button("st-t", "Screenshot", "shot", top), function () { ev("shot"); });
+		var talk = button("st-t st-talk", "Talk (hold)", "talk", top);
+		holdable(talk, function (on) { if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(on); } });
+		var more = button("st-t", "More", "more", top);
+		tappable(more, function () { menu.classList.toggle("open"); settings.classList.remove("open"); });
+
+		// menu buttons: back · keyboard (tc-kb: the guard focuses the field in the tap) · move stacks
+		var back = button("st-back st-m", "Back", "back");
+		tappable(back, function () { ev("key:256"); });
+		button("st-kb st-m tc-kb", "Keyboard", "kb");
+		shiftBtn = button("st-shift st-m", "Move stacks (shift-click)", "shift");
+		tappable(shiftBtn, function () { setShift(!shiftMode); });
+
+		makeField();
+		makeMenu();
+		makeSettings();
+		apply();
+		layoutHotbar();
+		homeTip();
+		window.addEventListener("blur", releaseWorld);
+		document.addEventListener("visibilitychange", function () { if (document.hidden) { releaseWorld(); } });
+	}
+	if (document.body) { build(); } else { document.addEventListener("DOMContentLoaded", build); }
+})();

@@ -3,6 +3,8 @@
 ## NEXT SESSION: start here
 **Owner away, approved work list (2026-12-07), in order:** (1) review of today's changes (/input, guard sections 6-11, icon pack, chat keyboard); (2) input badges on kitpvp + museum tab; (3) controller polish (settings, d-pad menu navigation, creative tabs, museum fly speed); (4) phase 3 touch controls, may deploy without the owner's phone check; (5) full regression + the two flakes. Deploy only with nobody online. Not approved: webcraft bump, Controlify spike, recap/map pins/digest.
 
+**Progress on the list (2026-12-08):** (1) + (2) committed 602bd8b. (3) controller polish + (4) phase 3 touch controls built, 55/55 controller + phone tests, mutation-checked (details: docs/TOUCH-GAMEPAD-PLAN.md Progress). Arrow-key bug found + fixed (synthetic arrows were dropped). Next: full regression, then deploy with nobody online.
+
 **Touch + gamepad controls (2026-12-07, LIVE so far; plan + checklist: docs/TOUCH-GAMEPAD-PLAN.md):** controller works
 (owner tested a DualSense: all OK) with a console-style cursor in inventories, a Controller page (Options > Skins &
 Voice > Controller), talk on held right stick, X hold = stack, d-pad down = pick block, power-cycled pads.

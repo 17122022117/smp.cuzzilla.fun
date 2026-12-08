@@ -1,0 +1,248 @@
+// SMP: touch controls, game side (smp overlay, not upstream; docs/TOUCH-GAMEPAD-PLAN.md phase 3). The page side is
+// client/smp-touch.js (window.__smpTouch); this reads it once per frame from SmpLock.frame().
+
+package net.minecraft.client.web.smp;
+
+import java.util.HashSet;
+import java.util.Set;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.SmpKeys;
+import net.minecraft.client.gui.screens.Screen;
+import org.teavm.jso.JSBody;
+import org.teavm.jso.typedarrays.Float32Array;
+
+/**
+ * In the world the touch state drives vanilla's own key bindings (rebinds and every vanilla rule keep working) and
+ * turns the camera; one-off actions come as events. In menus the events are taps / long-presses / drags at a
+ * position, sent as real SDL mouse events through SDLBrowser.smpInput, so every screen works unchanged.
+ */
+public final class SmpTouch {
+	private SmpTouch() {
+	}
+
+	static final double MOVE = 0.35;           // joystick deflection that counts as a direction
+	static final double DEG_PER_PX = 0.32;     // camera degrees per CSS px of finger drag (look speed 100%)
+
+	private static final Set<KeyMapping> ours = new HashSet<>();
+	private static boolean lastPlaying, lastContainer, held;
+	private static double lastF;
+	private static int keyUp = -1;             // a tapped key's release, next frame
+	private static int shiftStage;             // shift-click over frames: 1 Shift down → click, 2 → release
+	private static String shiftXY;
+	private static int ctrlStage;              // drop the whole stack: Ctrl + drop, Ctrl held across a tick
+	private static long ctrlUntil;
+
+	public static void frame() {
+		if (!present()) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		if (mc == null || mc.options == null || mc.gui == null) {
+			return;
+		}
+		if (keyUp >= 0) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, keyUp, 0);
+			keyUp = -1;
+		}
+		Screen screen = mc.gui.screen();
+		boolean playing = screen == null && mc.player != null;
+		boolean container = net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen) != null;
+		double f = canvasWidth() / Math.max(1.0, mc.getWindow().getGuiScaledWidth());   // CSS px per GUI px
+		if (playing != lastPlaying || container != lastContainer || Math.abs(f - lastF) > 0.01) {
+			mode(playing, container, f);
+			lastPlaying = playing;
+			lastContainer = container;
+			lastF = f;
+		}
+		Float32Array s = state();
+		long ms = System.nanoTime() / 1_000_000L;
+		stages(mc.options, ms);
+		String ev = events();
+		if (!ev.isEmpty()) {
+			for (String e : ev.split("\n")) {
+				try {
+					event(mc, e, playing, ms);
+				} catch (RuntimeException bad) {
+					System.out.println("[smp] touch event " + e + ": " + bad);
+				}
+			}
+		}
+		if (playing) {
+			world(mc, s);
+		} else {
+			release();
+		}
+	}
+
+	// ---------------------------------------------------------------------------------------------------- world
+	private static void world(Minecraft mc, Float32Array s) {
+		Options o = mc.options;
+		double mx = s.get(0), my = s.get(1);
+		hold(o.keyUp, my < -MOVE);
+		hold(o.keyDown, my > MOVE);
+		hold(o.keyLeft, mx < -MOVE);
+		hold(o.keyRight, mx > MOVE);
+		hold(o.keySprint, s.get(8) > 0.5);
+		hold(o.keyJump, s.get(4) > 0.5);
+		hold(o.keyShift, s.get(5) > 0.5);
+		holdClick(o.keyUse, s.get(6) > 0.5);
+		holdClick(o.keyAttack, s.get(7) > 0.5);
+		hold(o.keyPlayerList, s.get(9) > 0.5);
+		held = true;
+		double dx = s.get(2), dy = s.get(3);
+		if ((dx != 0 || dy != 0) && mc.player != null) {
+			mc.player.turn(dx * DEG_PER_PX / 0.15, dy * DEG_PER_PX / 0.15);   // Entity.turn scales by 0.15
+		}
+	}
+
+	private static void event(Minecraft mc, String e, boolean playing, long ms) {
+		Options o = mc.options;
+		int colon = e.indexOf(':');
+		String kind = colon < 0 ? e : e.substring(0, colon), arg = colon < 0 ? "" : e.substring(colon + 1);
+		switch (kind) {
+			// world
+			case "use" -> { if (playing) SmpKeys.click(o.keyUse); }
+			case "slot" -> { if (playing) SmpKeys.click(o.keyHotbarSlots[Math.max(0, Math.min(8, Integer.parseInt(arg)))]); }
+			case "drop" -> { if (playing) SmpKeys.click(o.keyDrop); }
+			case "dropstack" -> {
+				if (playing && ctrlStage == 0) {
+					org.lwjgl.sdl.SDLBrowser.smpInput(0, 341, 1);
+					ctrlStage = 1;
+				}
+			}
+			case "inv" -> SmpKeys.click(o.keyInventory);
+			case "chat" -> SmpKeys.click(o.keyChat);
+			case "pause" -> { if (playing) mc.pauseGame(false); }
+			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
+			case "pick" -> SmpKeys.click(o.keyPickItem);
+			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
+			case "shot" -> SmpKeys.click(o.keyScreenshot);
+			case "f1" -> SmpKeys.click(o.keyToggleGui);
+			case "f3" -> SmpKeys.click(o.keyDebugOverlay);
+			// typing (the hidden field) and keys
+			case "t" -> org.lwjgl.sdl.SDLBrowser.smpInput(4, Integer.parseInt(arg), 0);
+			case "key" -> tap(Integer.parseInt(arg));
+			// menus: positions are CSS px on the canvas
+			case "click" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0); }
+			case "right" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 1); org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 0); }
+			case "down" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1); }
+			case "move" -> at(arg);
+			case "up" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0); }
+			case "shift" -> {
+				if (shiftStage == 0) {
+					at(arg);
+					org.lwjgl.sdl.SDLBrowser.smpInput(0, 340, 1);
+					shiftStage = 1;
+					shiftXY = arg;
+				}
+			}
+			case "scroll" -> org.lwjgl.sdl.SDLBrowser.smpInput(5, 0, Integer.parseInt(arg));
+			default -> { }
+		}
+	}
+
+	/** Multi-frame gestures: input is queued and the game reads modifiers when it handles the click / the tick. */
+	private static void stages(Options o, long ms) {
+		if (shiftStage == 1) {
+			at(shiftXY);
+			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1);
+			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0);
+			shiftStage = 2;
+		} else if (shiftStage == 2) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, 340, 0);
+			shiftStage = 0;
+		}
+		if (ctrlStage == 1) {
+			SmpKeys.click(o.keyDrop);
+			ctrlUntil = ms + 150;
+			ctrlStage = 2;
+		} else if (ctrlStage == 2 && ms >= ctrlUntil) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, 341, 0);
+			ctrlStage = 0;
+		}
+	}
+
+	private static void at(String xy) {
+		int c = xy.indexOf(':');
+		org.lwjgl.sdl.SDLBrowser.smpInput(2, Double.parseDouble(xy.substring(0, c)), Double.parseDouble(xy.substring(c + 1)));
+	}
+
+	private static void tap(int glfw) {
+		org.lwjgl.sdl.SDLBrowser.smpInput(0, glfw, 1);
+		keyUp = glfw;
+	}
+
+	/** Hold a binding while touch says so; only ever release what touch pressed (a real key stays down). */
+	private static void hold(KeyMapping m, boolean down) {
+		if (down) {
+			m.setDown(true);
+			ours.add(m);
+		} else if (ours.remove(m)) {
+			m.setDown(false);
+		}
+	}
+
+	private static void holdClick(KeyMapping m, boolean down) {
+		if (down && !ours.contains(m)) {
+			SmpKeys.click(m);
+		}
+		hold(m, down);
+	}
+
+	private static void release() {
+		if (!held) {
+			return;
+		}
+		held = false;
+		for (KeyMapping m : ours) {
+			m.setDown(false);
+		}
+		ours.clear();
+	}
+
+	/** Touch screens: no "use your mouse / WASD" tutorial toasts (written into options.txt before it loads). */
+	public static void bootOptions(final java.io.File optionsFile) {
+		try {
+			if (!touchDevice()) {
+				return;
+			}
+			String text = net.minecraft.client.OptionsStorage.read(optionsFile);
+			if (text == null || text.contains("\ntutorialStep:none") || text.startsWith("tutorialStep:none")) {
+				return;
+			}
+			StringBuilder out = new StringBuilder();
+			boolean found = false;
+			for (String line : text.split("\n", -1)) {
+				if (line.startsWith("tutorialStep:")) {
+					line = "tutorialStep:none";
+					found = true;
+				}
+				out.append(line).append('\n');
+			}
+			String r = out.substring(0, out.length() - 1);
+			net.minecraft.client.OptionsStorage.write(optionsFile, found ? r : r + (r.endsWith("\n") ? "" : "\n") + "tutorialStep:none\n");
+		} catch (Throwable t) {
+			System.out.println("[smp] touch options: " + t);
+		}
+	}
+
+	@JSBody(script = "return navigator.maxTouchPoints > 0;")
+	private static native boolean touchDevice();
+
+	@JSBody(script = "return !!(window.__smpTouch && window.__smpTouch.state);")
+	private static native boolean present();
+
+	@JSBody(script = "return window.__smpTouch.state();")
+	private static native Float32Array state();
+
+	@JSBody(script = "return window.__smpTouch.events();")
+	private static native String events();
+
+	@JSBody(params = {"playing", "container", "f"}, script = "window.__smpTouch.mode(playing, container, f);")
+	private static native void mode(boolean playing, boolean container, double f);
+
+	@JSBody(script = "var c = document.getElementById('game_frame'); return c ? c.getBoundingClientRect().width : 1;")
+	private static native double canvasWidth();
+}

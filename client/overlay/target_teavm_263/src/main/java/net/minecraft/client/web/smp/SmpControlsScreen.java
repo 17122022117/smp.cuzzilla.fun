@@ -22,7 +22,7 @@ public final class SmpControlsScreen extends Screen {
 		{"A / B", "jump / sneak"},
 		{"X", "drop (hold: stack)"},
 		{"Y", "inventory"},
-		{"LB / RB", "hotbar"},
+		{"LB / RB", "hotbar (flying: speed)"},
 		{"Start / Back", "pause / chat"},
 		{"D-pad up", "camera view"},
 		{"D-pad down", "pick block (hold: list)"},
@@ -32,7 +32,8 @@ public final class SmpControlsScreen extends Screen {
 	static final String[][] MENUS = {
 		{"In menus", null},
 		{"Left stick", "cursor"},
-		{"D-pad", "slot to slot"},
+		{"D-pad", "slot to slot, buttons"},
+		{"LB / RB", "creative tabs"},
 		{"A", "click (hold: drag)"},
 		{"X", "move stack across"},
 		{"Y", "right-click (half)"},
@@ -49,10 +50,51 @@ public final class SmpControlsScreen extends Screen {
 		this.parent = parent;
 	}
 
+	static final double[] LOOK = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5};
+	static final double[] DEAD = {0.08, 0.12, 0.18, 0.24, 0.30};
+
 	@Override
 	protected void init() {
+		int bw = Math.min(130, (this.width - 24) / 3), x = this.width / 2 - (bw * 3 + 8) / 2, y = this.height - 52;
+		this.addRenderableWidget(Button.builder(this.lookLabel(), b -> {
+			SmpGamepad.setSetting("look", Double.toString(next(LOOK, SmpGamepad.lookSpeed)));
+			SmpGamepad.lookSpeed = next(LOOK, SmpGamepad.lookSpeed);
+			b.setMessage(this.lookLabel());
+		}).bounds(x, y, bw, 20).build());
+		this.addRenderableWidget(Button.builder(this.invertLabel(), b -> {
+			SmpGamepad.invertY = !SmpGamepad.invertY;
+			SmpGamepad.setSetting("invert", SmpGamepad.invertY ? "1" : "0");
+			b.setMessage(this.invertLabel());
+		}).bounds(x + bw + 4, y, bw, 20).build());
+		this.addRenderableWidget(Button.builder(this.deadLabel(), b -> {
+			SmpGamepad.DEADZONE = next(DEAD, SmpGamepad.DEADZONE);
+			SmpGamepad.setSetting("dead", Double.toString(SmpGamepad.DEADZONE));
+			b.setMessage(this.deadLabel());
+		}).bounds(x + 2 * (bw + 4), y, bw, 20).build());
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - 100, this.height - 28, 200, 20).build());
+	}
+
+	/** The next value after `now` in `steps` (wrapping), for the cycling setting buttons. */
+	static double next(final double[] steps, final double now) {
+		for (double v : steps) {
+			if (v > now + 1e-6) {
+				return v;
+			}
+		}
+		return steps[0];
+	}
+
+	private Component lookLabel() {
+		return Component.literal("Look speed: " + Math.round(SmpGamepad.lookSpeed * 100) + "%");
+	}
+
+	private Component invertLabel() {
+		return Component.literal("Invert look: " + (SmpGamepad.invertY ? "ON" : "OFF"));
+	}
+
+	private Component deadLabel() {
+		return Component.literal("Deadzone: " + Math.round(SmpGamepad.DEADZONE * 100) + "%");
 	}
 
 	@Override
@@ -67,7 +109,7 @@ public final class SmpControlsScreen extends Screen {
 		int lw = Math.max(this.labelWidth(WORLD), this.labelWidth(MENUS));
 		int cw = lw + GAP + Math.max(this.actionWidth(WORLD), this.actionWidth(MENUS));
 		int blockW = cw * 2 + SPLIT, blockH = WORLD.length * ROW + 2 * ROW;     // + the "plug it in" line
-		int top = 24, bottom = this.height - 34;                                 // under the title, above Done
+		int top = 24, bottom = this.height - 58;                                 // under the title, above the settings
 		float scale = Math.min(1.0F, Math.min((this.width - 20) / (float) blockW, (bottom - top) / (float) blockH));
 		int pw = (int) Math.ceil(blockW * scale) + 16, ph = (int) Math.ceil(blockH * scale) + 12;
 		int px = (this.width - pw) / 2;
