@@ -5,7 +5,7 @@
 // frame: the state (joystick, look movement, held buttons) drives vanilla's own key bindings and camera; the event
 // queue carries one-off actions and, in menus, mouse clicks at a position (sent as real SDL mouse events).
 //
-// World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · tap = use / place · hold =
+// World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · tap = use / place (on a mob: hit) · hold =
 // break / attack · jump · sneak (tap: toggle) · hold-to-use (bow, food, shield) · hotbar: tap = select, long-press =
 // drop · top: pause, chat, inventory, screenshot, talk (hold; tap = mute when voice is voice-activated), "…" (camera
 // view, pick block, swap hands, player list, hide HUD, coordinates, drop stack, people nearby, mute, settings).
@@ -25,7 +25,7 @@
 		left: get("left", "0") === "1",
 		look: parseFloat(get("look", "1")) || 1
 	};
-	var HOLD_MS = 300, LONG_MS = 450, SLOP = 10;
+	var HOLD_MS = 300, LONG_MS = 450, SLOP = 10, HOLD_SLOP = 20;   // HOLD_SLOP: a thumb held to break wobbles
 
 	// ---- on / off: phones and tablets from the start; a touchscreen laptop only once it's touched, and back off when its
 	// mouse is used (the layer covers the game: a mouse must reach the canvas) --------------------------------------------
@@ -226,13 +226,13 @@
 		e.preventDefault();
 		st.ldx += e.clientX - look.x; st.ldy += e.clientY - look.y;
 		look.x = e.clientX; look.y = e.clientY;
-		if (Math.abs(e.clientX - look.sx) + Math.abs(e.clientY - look.sy) > SLOP) { look.moved = true; }
+		if (Math.abs(e.clientX - look.sx) + Math.abs(e.clientY - look.sy) > HOLD_SLOP) { look.moved = true; }
 	}
 	function lookUp(e) {
 		if (!look || e.pointerId !== look.id) { return; }
 		clearTimeout(look.timer);
 		if (look.held) { st.attack = 0; }
-		else if (!look.moved && e.type === "pointerup") { ev("use"); }        // tap = use / place
+		else if (!look.moved && e.type === "pointerup") { ev("use"); }        // tap = use / place; on a mob the game hits instead
 		look = null;
 	}
 

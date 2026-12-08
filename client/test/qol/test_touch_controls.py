@@ -161,6 +161,45 @@ def test_tap_places_and_hold_breaks(qol, phone, f):
     assert qol.con.block(X, GROUND, Z + 2)["type"].endswith("air")
 
 
+def test_a_wobbly_hold_still_breaks(qol, phone, f):
+    """A thumb held to break moves a few px; that used to count as a look drag and broke nothing."""
+    qol.scene.set(X, GROUND, Z + 2, "dirt")
+    aim(qol, phone, (X, GROUND, Z + 2))
+    f.start(3, 900, 360)
+    f.move(3, 906, 352, steps=4, ms=120)                   # 14 px of wobble inside the hold time
+    t0 = time.time()
+    while time.time() - t0 < 6 and not qol.con.block(X, GROUND, Z + 2)["type"].endswith("air"):
+        time.sleep(0.1)
+    f.end(3)
+    assert qol.con.block(X, GROUND, Z + 2)["type"].endswith("air")
+
+
+def pig_health(qol):
+    m = qol.con.run("data get entity @e[type=pig,tag=tp,limit=1] Health", expect=r"data: ([\d.]+)f")
+    return float(m.group(1))
+
+
+def test_a_tap_hits_a_mob_but_feeds_it_food(qol, phone, f):
+    qol.con.run("kill @e[type=pig,tag=tp]")
+    qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 2.5} {{NoAI:1b,Silent:1b,Tags:[\"tp\"]}}")
+    try:
+        aim(qol, phone, (X, GROUND, Z + 2), dy=0.5)
+        qol.con.run(f"item replace entity {NAME} weapon.mainhand with carrot 4")
+        phone.page.wait_for_timeout(300)
+        f.tap(900, 360)
+        phone.page.wait_for_timeout(600)
+        assert pig_health(qol) == 10.0                    # food in hand: the tap feeds, never hits
+        qol.con.run(f"item replace entity {NAME} weapon.mainhand with air")
+        phone.page.wait_for_timeout(300)
+        f.tap(900, 360)
+        t0 = time.time()
+        while time.time() - t0 < 3 and pig_health(qol) >= 10.0:
+            time.sleep(0.1)
+        assert pig_health(qol) < 10.0                     # empty hand: the tap hits
+    finally:
+        qol.con.run("kill @e[type=pig,tag=tp]")
+
+
 def test_hold_to_use_eats(qol, phone, f):
     qol.con.food(NAME, 10)
     qol.con.run(f"item replace entity {NAME} weapon.mainhand with bread 4")

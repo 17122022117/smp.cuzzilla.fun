@@ -117,13 +117,42 @@ public final class SmpTouch {
 		}
 	}
 
+	/**
+	 * A tap on a mob or player hits it (as on Bedrock); a tap stays "use" for what you talk to, ride, tame or feed:
+	 * villagers, armor stands, non-living things (boats, item frames), tamed pets and horses, an animal holding its food,
+	 * and the interaction items (name tag, lead, shears, bucket, saddle, bowl).
+	 */
+	static boolean tapAttacks(Minecraft mc) {
+		if (mc.player == null || !(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit)) {
+			return false;
+		}
+		net.minecraft.world.entity.Entity e = hit.getEntity();
+		if (!(e instanceof net.minecraft.world.entity.LivingEntity)
+				|| e instanceof net.minecraft.world.entity.npc.villager.AbstractVillager
+				|| e instanceof net.minecraft.world.entity.decoration.ArmorStand) {
+			return false;
+		}
+		if (e instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame()
+				|| e instanceof net.minecraft.world.entity.animal.equine.AbstractHorse h && h.isTamed()) {
+			return false;
+		}
+		net.minecraft.world.item.ItemStack held = mc.player.getMainHandItem();
+		if (e instanceof net.minecraft.world.entity.animal.Animal a && a.isFood(held)) {
+			return false;
+		}
+		net.minecraft.world.item.Item i = held.getItem();
+		return i != net.minecraft.world.item.Items.NAME_TAG && i != net.minecraft.world.item.Items.LEAD
+				&& i != net.minecraft.world.item.Items.SHEARS && i != net.minecraft.world.item.Items.BUCKET
+				&& i != net.minecraft.world.item.Items.SADDLE && i != net.minecraft.world.item.Items.BOWL;
+	}
+
 	private static void event(Minecraft mc, String e, boolean playing, long ms) {
 		Options o = mc.options;
 		int colon = e.indexOf(':');
 		String kind = colon < 0 ? e : e.substring(0, colon), arg = colon < 0 ? "" : e.substring(colon + 1);
 		switch (kind) {
 			// world
-			case "use" -> { if (playing) SmpKeys.click(o.keyUse); }
+			case "use" -> { if (playing) SmpKeys.click(tapAttacks(mc) ? o.keyAttack : o.keyUse); }
 			case "slot" -> { if (playing) SmpKeys.click(o.keyHotbarSlots[Math.max(0, Math.min(8, Integer.parseInt(arg)))]); }
 			case "drop" -> { if (playing) SmpKeys.click(o.keyDrop); }
 			case "dropstack" -> {
