@@ -56,6 +56,7 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch { position: fixed; inset: 0; z-index: 1001; pointer-events: none; --st-u: 46px; --st-o: .8;
   font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; -webkit-user-select: none; user-select: none; }
 #smp-touch > * { pointer-events: auto; }
+#smp-touch:not(.st-on) { display: none; }   /* off: no touch yet on a touchscreen laptop, or its mouse is in use */
 #smp-touch .st-zone { position: absolute; touch-action: none; }
 #smp-touch .st-look, #smp-touch .st-screen { inset: 0; }
 #smp-touch .st-joyzone { left: 0; bottom: 0; width: 45%; height: 75%; }
@@ -85,6 +86,18 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch .st-back { left: calc(10px + env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); width: calc(var(--st-u) * .85); height: calc(var(--st-u) * .85); }
 #smp-touch .st-kb { left: calc(10px + env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom)); width: calc(var(--st-u) * .85); height: calc(var(--st-u) * .85); }
 #smp-touch .st-shift { right: calc(10px + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); }
+/* chat open: complete / older / newer under the chat bar (it follows the visual viewport: --st-vvtop) */
+#smp-touch .st-c { display: none; top: calc(var(--st-vvtop, 0px) + 56px); width: calc(var(--st-u) * .9); height: calc(var(--st-u) * .9); }
+#smp-touch.st-chat:not(.st-playing) .st-c { display: flex; }
+#smp-touch .st-complete { left: calc(50% - var(--st-u) * 1.5); }
+#smp-touch .st-older { left: calc(50% - var(--st-u) * .45); }
+#smp-touch .st-newer { left: calc(50% + var(--st-u) * .6); }
+/* spectator: fly speed above the jump button */
+#smp-touch .st-fly, #smp-touch.st-playing .st-fly { display: none; }
+#smp-touch.st-playing.st-spec .st-fly { display: flex; }
+#smp-touch .st-faster { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 4.1 + env(safe-area-inset-bottom)); }
+#smp-touch .st-slower { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 2.95 + env(safe-area-inset-bottom)); }
+#smp-touch.st-left .st-faster, #smp-touch.st-left .st-slower { right: auto; left: calc(14px + env(safe-area-inset-left)); }
 #smp-touch .st-joy { position: absolute; left: 0; top: 0; width: calc(112px * var(--st-u) / 46px); height: calc(112px * var(--st-u) / 46px);
   border-radius: 50%; border: 2px solid rgba(233, 236, 239, .35); background: rgba(10, 14, 15, .25); pointer-events: none; }
 #smp-touch .st-knob { position: absolute; left: 50%; top: 50%; width: 44%; height: 44%; margin: -22% 0 0 -22%; border-radius: 50%;

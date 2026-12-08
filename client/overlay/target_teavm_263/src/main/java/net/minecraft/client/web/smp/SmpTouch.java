@@ -27,6 +27,7 @@ public final class SmpTouch {
 
 	private static final Set<KeyMapping> ours = new HashSet<>();
 	private static boolean lastPlaying, lastContainer, held;
+	private static String lastFlags = "";
 	private static double lastF;
 	private static int keyUp = -1;             // a tapped key's release, next frame
 	private static int shiftStage;             // shift-click over frames: 1 Shift down → click, 2 → release
@@ -50,11 +51,13 @@ public final class SmpTouch {
 		boolean playing = screen == null && mc.player != null;
 		boolean container = net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen) != null;
 		double f = canvasWidth() / Math.max(1.0, mc.getWindow().getGuiScaledWidth());   // CSS px per GUI px
-		if (playing != lastPlaying || container != lastContainer || Math.abs(f - lastF) > 0.01) {
-			mode(playing, container, f);
+		String flags = flags(mc, screen, playing);
+		if (playing != lastPlaying || container != lastContainer || Math.abs(f - lastF) > 0.01 || !flags.equals(lastFlags)) {
+			mode(playing, container, f, flags);
 			lastPlaying = playing;
 			lastContainer = container;
 			lastF = f;
+			lastFlags = flags;
 		}
 		Float32Array s = state();
 		long ms = System.nanoTime() / 1_000_000L;
@@ -74,6 +77,23 @@ public final class SmpTouch {
 		} else {
 			release();
 		}
+	}
+
+	/** "chat" (chat open: complete / history buttons), "fly" (sneak button held, not toggled), "spec" (fly speed) */
+	private static String flags(Minecraft mc, Screen screen, boolean playing) {
+		StringBuilder b = new StringBuilder();
+		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+			b.append("chat ");
+		}
+		if (playing && mc.player != null) {
+			if (mc.player.getAbilities().flying) {
+				b.append("fly ");
+			}
+			if (mc.player.isSpectator()) {
+				b.append("spec ");
+			}
+		}
+		return b.toString().trim();
 	}
 
 	// ---------------------------------------------------------------------------------------------------- world
@@ -121,6 +141,9 @@ public final class SmpTouch {
 			case "shot" -> SmpKeys.click(o.keyScreenshot);
 			case "f1" -> SmpKeys.click(o.keyToggleGui);
 			case "f3" -> SmpKeys.click(o.keyDebugOverlay);
+			case "people" -> { if (playing) mc.gui.setScreen(new SmpVoiceScreen.People(null)); }
+			// spectator fly speed: the mouse wheel's job (vanilla: wheel in spectator = flying speed)
+			case "flyspeed" -> { if (playing && mc.player != null && mc.player.isSpectator()) org.lwjgl.sdl.SDLBrowser.smpInput(5, 0, Integer.parseInt(arg)); }
 			// typing (the hidden field) and keys
 			case "t" -> org.lwjgl.sdl.SDLBrowser.smpInput(4, Integer.parseInt(arg), 0);
 			case "key" -> tap(Integer.parseInt(arg));
@@ -240,8 +263,8 @@ public final class SmpTouch {
 	@JSBody(script = "return window.__smpTouch.events();")
 	private static native String events();
 
-	@JSBody(params = {"playing", "container", "f"}, script = "window.__smpTouch.mode(playing, container, f);")
-	private static native void mode(boolean playing, boolean container, double f);
+	@JSBody(params = {"playing", "container", "f", "flags"}, script = "window.__smpTouch.mode(playing, container, f, flags);")
+	private static native void mode(boolean playing, boolean container, double f, String flags);
 
 	@JSBody(script = "var c = document.getElementById('game_frame'); return c ? c.getBoundingClientRect().width : 1;")
 	private static native double canvasWidth();

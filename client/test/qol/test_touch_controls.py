@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS, VIEW
+from qol_fixtures import GROUND, PLAYERS, VIEW, chat_lines
 
 NAME = "smpthird"
 X, Z = 416, 0
@@ -204,9 +204,161 @@ def test_chat_button_opens_chat_with_the_bar(qol, phone, f):
                      "the chat bar", 3000)
 
 
+def open_chat(phone, f):
+    n = len(phone.screens)
+    x, y, _, _ = rect(phone, ".st-top [aria-label='Chat']")
+    f.tap(x, y)
+    phone.wait_until(lambda: "ChatScreen" in phone.screens[n:], "chat", 5000)
+    phone.wait_until(lambda: phone.js("() => document.querySelector('.tc-field').classList.contains('smp-chatbar')"),
+                     "the chat bar", 3000)
+
+
+def said(phone, n, text):
+    return any(line.endswith("» " + text) for line in chat_lines(phone, n))
+
+
+def test_chat_history_backspace_and_command_completion(qol, phone, f):
+    """Checklist #20: older / newer recall sent messages, Backspace edits recalled text, complete = Tab."""
+    msg = f"hist{int(time.time()) % 100000}"
+    open_chat(phone, f)
+    phone.page.tap(".tc-field")
+    phone.page.keyboard.type(msg)
+    n = len(phone.console)
+    phone.page.keyboard.press("Enter")
+    phone.wait_until(lambda: said(phone, n, msg), "the message", 8000)
+
+    open_chat(phone, f)
+    phone.page.tap(".tc-field")
+    x, y, _, _ = rect(phone, ".st-older")
+    f.tap(x, y)                                            # the last sent message is back in the chat line
+    assert phone.js("() => document.activeElement === document.querySelector('.tc-field')"), "the keyboard went away"
+    phone.page.keyboard.press("Backspace")                 # the field is empty: this must still edit the game's line
+    n = len(phone.console)
+    phone.page.keyboard.press("Enter")
+    phone.wait_until(lambda: said(phone, n, msg[:-1]), "the recalled, edited message", 8000)
+
+    open_chat(phone, f)
+    phone.page.tap(".tc-field")
+    phone.page.keyboard.type("/vaul")
+    phone.page.wait_for_timeout(800)                       # the server's suggestions
+    x, y, _, _ = rect(phone, ".st-complete")
+    f.tap(x, y)
+    n = len(phone.screens)
+    phone.page.keyboard.press("Enter")                     # "/vault" (completed) opens the vault
+    phone.wait_until(lambda: "ContainerScreen" in phone.screens[n:], "/vault completed + run", 8000)
+
+
+def test_people_nearby_from_the_more_menu(qol, phone, f):
+    x, y, _, _ = rect(phone, ".st-top [aria-label='More']")
+    f.tap(x, y)
+    pos_ = phone.js("""() => { const b = [...document.querySelectorAll('.st-menu .st-item')]
+        .find(e => e.textContent === 'People nearby'); const r = b.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; }""")
+    n = len(phone.screens)
+    f.tap(*pos_)
+    phone.wait_until(lambda: any("People" in s for s in phone.screens[n:]), "the People nearby screen", 5000)
+
+
+def test_spectator_fly_speed_buttons_and_sneak_held_while_flying(qol, phone, f):
+    qol.con.run(f"gamemode spectator {NAME}")
+    try:
+        phone.wait_until(lambda: phone.js("() => getComputedStyle(document.querySelector('.st-faster')).display") == "flex",
+                         "the fly speed buttons", 5000)
+        assert not phone.js("() => document.getElementById('smp-touch').classList.contains('st-chat')")
+        slow = speed(qol, phone, f, 35)
+        x, y, _, _ = rect(phone, ".st-faster")
+        for _ in range(6):
+            f.tap(x, y)
+        fast = speed(qol, phone, f, 35)
+        assert fast > slow * 1.3, (slow, fast)
+        # flying: the sneak button is held (fly down), not latched
+        qol.con.run(f"tp {NAME} {X + 0.5} {GROUND + 12} {Z + 0.5} 0 0")
+        phone.page.wait_for_timeout(500)
+        y0 = pos(qol)["y"]
+        sx, sy, _, _ = rect(phone, ".st-sneak")
+        f.hold(sx, sy, 700)
+        y1 = pos(qol)["y"]
+        phone.page.wait_for_timeout(600)
+        assert y1 < y0 - 1.0, (y0, y1)
+        assert abs(pos(qol)["y"] - y1) < 0.2, "kept flying down after letting go"
+        assert not phone.js("() => document.querySelector('.st-sneak').classList.contains('latched')")
+    finally:
+        x, y, _, _ = rect(phone, ".st-slower")
+        for _ in range(6):
+            f.tap(x, y)
+        qol.con.run(f"gamemode survival {NAME}")
+        phone.page.wait_for_timeout(300)
+    assert phone.js("() => getComputedStyle(document.querySelector('.st-faster')).display") == "none"
+
+
+def test_touch_screens_start_on_voice_activated(qol, phone, f):
+    """No V key on a phone: voice-activated until the player picks a mode (fresh profile here)."""
+    assert phone.js("() => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches")
+    assert phone.js("() => window.__smpVoice.get('mode')") == "vad"
+
+
+def test_talk_button_mutes_when_voice_activated(qol, phone, f):
+    phone.js("() => window.__smpVoice.set('mode', 'vad')")
+    x, y, _, _ = rect(phone, ".st-talk")
+    f.tap(x, y)
+    assert phone.js("() => document.querySelector('.st-talk').classList.contains('latched')")    # muted
+    f.tap(x, y)
+    assert not phone.js("() => document.querySelector('.st-talk').classList.contains('latched')")
+
+
 def test_talk_button_is_push_to_talk(qol, phone, f):
+    phone.js("() => window.__smpVoice.set('mode', 'ptt')")
     phone.js("""() => { window.__ptt = []; const v = window.__smpVoice, o = v.ptt;
         v.ptt = (d) => { window.__ptt.push(d); return o(d); }; }""")
     x, y, _, _ = rect(phone, ".st-talk")
     f.hold(x, y, 400)
     assert phone.js("() => window.__ptt") == [True, False]
+
+
+def test_no_pointer_lock_while_touch_controls_are_on(qol, phone, f):
+    """After a menu closes the game asks for pointer lock; with it, a finger's moves went to the canvas and the
+    joystick died (found after People nearby). The touch layer refuses it while it's on."""
+    x, y, _, _ = rect(phone, ".st-top [aria-label='Inventory']")
+    f.tap(x, y)
+    phone.wait_until(lambda: phone.screens[-1] == "InventoryScreen", "the inventory", 5000)
+    bx, by, _, _ = rect(phone, ".st-back")
+    f.tap(bx, by)
+    phone.wait_until(lambda: phone.screens[-1] == "-", "back in the world", 5000)
+    phone.page.wait_for_timeout(500)
+    assert phone.js("() => document.pointerLockElement") is None
+    a = pos(qol)
+    f.start(1, 200, 520)
+    f.move(1, 200, 485)
+    phone.page.wait_for_timeout(800)
+    f.end(1)
+    assert pos(qol)["z"] - a["z"] > 1.0                   # the joystick still walks
+
+
+def test_a_touchscreen_laptop_keeps_its_mouse_until_touched(qol):
+    """maxTouchPoints > 0 with a fine pointer (Windows touch laptop): the layer stays off (the mouse reaches the
+    game) until a finger touches the screen, and goes away again when the mouse is used."""
+    from conftest import Game
+    name = "smpalt"
+    qol.forget(name)                                      # this browser takes smpalt's session; others re-boot it
+    uid = next(u for u, n in PLAYERS if n == name)
+    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, has_touch=True)
+    # headless Chromium has no mouse device: report one, like a touch laptop (fine primary pointer, touch as well)
+    ctx.add_init_script("""(() => { const real = window.matchMedia.bind(window);
+        const fake = {'(pointer: coarse)': false, '(any-pointer: fine)': true, '(pointer: fine)': true};
+        window.matchMedia = (q) => { const m = real(q); if (!(q in fake)) return m;
+            return new Proxy(m, {get: (t, k) => k === 'matches' ? fake[q] : (typeof t[k] === 'function' ? t[k].bind(t) : t[k])}); }; })()""")
+    try:
+        ctx.add_cookies([qol.stack.cookie(uid)])
+        g = Game(ctx.new_page(), qol.stack.base)
+        g.open()
+        g.wait_until(lambda: g.in_world, f"{name} in the world")
+        on = "() => document.getElementById('smp-touch').classList.contains('st-on')"
+        assert g.js("() => navigator.maxTouchPoints > 0 && matchMedia('(any-pointer: fine)').matches")
+        assert not g.js(on)
+        assert g.js("() => window.__smpVoice.get('mode')") == "ptt"       # it has a keyboard: hold V
+        g.page.touchscreen.tap(VIEW[0] / 2, VIEW[1] / 2)
+        g.wait_until(lambda: g.js(on), "the touch layer after a touch", 3000)
+        g.page.mouse.click(VIEW[0] / 2, VIEW[1] / 2)
+        g.wait_until(lambda: not g.js(on), "the layer to go away for the mouse", 3000)
+    finally:
+        ctx.close()

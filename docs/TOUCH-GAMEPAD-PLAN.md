@@ -15,6 +15,13 @@ and PC controllers.
       If iPhone can't run it: a clear "use a tablet or PC" message on the login page instead of a broken load.
 
 ## Progress
+- [x] 2026-12-08 Rest of the touch plan (built + tested; test_touch_controls 16/16, mutation-checked): chat buttons
+      (complete = Tab, older / newer = history; Backspace on the empty field edits recalled text), People nearby in "…",
+      sneak held (not toggled) while flying, fly speed − / + in spectator, voice-activated by default on touch-only
+      devices (the mic button then mutes; a chosen mode sticks). Found + fixed: the game took pointer lock after any
+      menu closed, which sent the fingers' moves to the canvas (joystick dead); the layer now refuses pointer lock while
+      it's on. Touchscreen laptops: the layer stays off until touched and hides when the mouse is used.
+      Already true, nothing to do: render distance 4 + low settings for every new player, GUI scale auto.
 - [x] 2026-12-08 Controller polish (LIVE): Controller page settings (look speed, invert, deadzone;
       localStorage `smp.pad.*`), d-pad moves the focus between buttons in plain menus (A = Enter, the stick brings
       the cursor back), LB/RB switch creative tabs, LB/RB in spectator = fly speed. Found on the way: upstream's
@@ -34,53 +41,53 @@ and PC controllers.
       Next: owner tries a real controller on the live site, then phase 3.
 
 ## PC-only checklist (what assumes a keyboard, mouse or hover)
-Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible yet · ❓ not tried. "Touch" = today's upstream
-layer until phase 3 replaces it. Gamepad = SmpGamepad first cut. Gamepad players on PC still have a keyboard for typing.
+Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible yet · ❓ not tried. "Touch" = our layer
+(phase 3, 2026-12-08); the Plan column is the history. Gamepad = SmpGamepad first cut. Gamepad players on PC still have a keyboard for typing.
 
 | # | Feature (PC input) | Touch | Gamepad | Plan |
 |---|---|---|---|---|
 | **Vanilla: world** | | | | |
-| 1 | Look around (mouse) | ⚠️ slow (2.5× boost pending) | ✅ right stick | phase 3 touch sensitivity slider; gamepad sensitivity/invert in settings |
-| 2 | Sprint (Ctrl / double-tap W) | ❓ | ✅ L-stick click | joystick pushed to the edge = sprint |
-| 3 | Sneak hold (Shift) | ⚠️ toggle in d-pad centre | ✅ B hold | sneak button with hold + toggle |
-| 4 | Break (hold left click) / attack | ⚠️ hold on screen | ✅ RT | hold anywhere on the right side |
-| 5 | Use / place (right click), eat, bow, shield (hold) | ⚠️ tap only? hold untested | ✅ LT (hold works) | tap = use, hold-use needs a USE button |
-| 6 | Pick block (middle click) | ❌ | ❌ | gamepad: R-stick click; touch: long-press menu? |
-| 7 | Drop item / stack (Q, Ctrl+Q) | ❓ "…" menu? | ⚠️ X = one item, no stack | hold X = whole stack; touch: long-press hotbar slot |
-| 8 | Swap offhand (F) | ❌ | ✅ d-pad right | touch button in the "…" menu |
+| 1 | Look around (mouse) | ✅ drag, look speed in settings | ✅ right stick | phase 3 touch sensitivity slider; gamepad sensitivity/invert in settings |
+| 2 | Sprint (Ctrl / double-tap W) | ✅ joystick to the edge | ✅ L-stick click | joystick pushed to the edge = sprint |
+| 3 | Sneak hold (Shift) | ✅ sneak button (tap: toggle; held while flying) | ✅ B hold | sneak button with hold + toggle |
+| 4 | Break (hold left click) / attack | ✅ hold on the screen | ✅ RT | hold anywhere on the right side |
+| 5 | Use / place (right click), eat, bow, shield (hold) | ✅ tap = use; use button held (bow, food, shield) | ✅ LT (hold works) | tap = use, hold-use needs a USE button |
+| 6 | Pick block (middle click) | ✅ "…" Pick block | ❌ | gamepad: R-stick click; touch: long-press menu? |
+| 7 | Drop item / stack (Q, Ctrl+Q) | ✅ long-press a hotbar slot; "…" Drop stack | ⚠️ X = one item, no stack | hold X = whole stack; touch: long-press hotbar slot |
+| 8 | Swap offhand (F) | ✅ "…" Swap hands | ✅ d-pad right | touch button in the "…" menu |
 | 9 | Hotbar 1-9 / scroll | ✅ tap hotbar | ✅ LB/RB | — |
-| 10 | Swim up/down, creative fly (jump/sneak, double-tap jump) | ❓ | ❓ | test on the test plot (creative) |
+| 10 | Swim up/down, creative fly (jump/sneak, double-tap jump) | ✅ jump / sneak (held while flying) | ❓ | test on the test plot (creative) |
 | 11 | Riding: boat, horse jump charge, dismount, elytra | ❓ | ❓ | test; horse jump = hold A/jump |
 | **Vanilla: screens** | | | | |
-| 12 | Item tooltips (mouse hover) | ❌ no hover | ✅ cursor hovers | touch: long-press shows the tooltip |
-| 13 | Click / shift-click / right-click split | ⚠️ tap = click only | ✅ A / X / Y | touch: double-tap = shift-click, long-press = right-click |
-| 14 | Drag-distribute stacks (hold + drag, left/right) | ❓ | ⚠️ A-drag only (no right-drag) | gamepad: Y-drag = right-drag |
+| 12 | Item tooltips (mouse hover) | ✅ the cursor stays where you tap | ✅ cursor hovers | touch: long-press shows the tooltip |
+| 13 | Click / shift-click / right-click split | ✅ tap / long-press / "move stacks" toggle | ✅ A / X / Y | touch: double-tap = shift-click, long-press = right-click |
+| 14 | Drag-distribute stacks (hold + drag, left/right) | ✅ drag | ⚠️ A-drag only (no right-drag) | gamepad: Y-drag = right-drag |
 | 15 | Double-click collects a stack | ❓ | ⚠️ timing of two A taps | test |
 | 16 | Number keys swap a slot to hotbar, Q/F in inventory | ❌ | ❌ | gamepad: d-pad in screens; touch: drag onto the hotbar works anyway |
-| 17 | Scroll lists (options, packs, creative tabs, chat history) | ❓ | ✅ right stick | touch: two-finger drag |
-| 18 | Sliders (options) | ❓ | ✅ hold A + move | test |
-| 19 | Text fields: chat, signs, books, anvil rename, creative search | ❌ keyboard never opened (fix pending) | ✅ PC keyboard | iOS keyboard fix in this push; then sign/book/anvil test |
-| 20 | Chat: Tab-complete commands, ↑ history | ❌ | ✅ keyboard | touch: suggestion tap + history button (phase 3) |
-| 21 | Click links / hover cards in chat (flair hover card) | ❌ no hover | ⚠️ cursor in chat screen | touch: tap a name shows the card |
-| 22 | Player list (hold Tab) | ❌ | ✅ d-pad down | touch: button |
-| 23 | F1 hide HUD, F3 coordinates, F5 perspective, L advancements | ❌ | ⚠️ only F5 (d-pad up) | touch "…" menu: perspective, hide HUD, coords |
+| 17 | Scroll lists (options, packs, creative tabs, chat history) | ✅ two-finger drag | ✅ right stick | touch: two-finger drag |
+| 18 | Sliders (options) | ✅ drag | ✅ hold A + move | test |
+| 19 | Text fields: chat, signs, books, anvil rename, creative search | ✅ chat bar + keyboard button | ✅ PC keyboard | iOS keyboard fix in this push; then sign/book/anvil test |
+| 20 | Chat: Tab-complete commands, ↑ history | ✅ complete / older / newer buttons | ✅ keyboard | touch: suggestion tap + history button (phase 3) |
+| 21 | Click links / hover cards in chat (flair hover card) | ⚠️ tap leaves the cursor there (card should show; not tested) | ⚠️ cursor in chat screen | touch: tap a name shows the card |
+| 22 | Player list (hold Tab) | ✅ "…" Player list | ✅ d-pad down | touch: button |
+| 23 | F1 hide HUD, F3 coordinates, F5 perspective, L advancements | ✅ "…" camera, hide HUD, coordinates | ⚠️ only F5 (d-pad up) | touch "…" menu: perspective, hide HUD, coords |
 | 24 | Pause, Esc/back | ✅ | ✅ Start / B | — |
 | **SMP features** | | | | |
-| 25 | Voice: hold V to talk, M mute, N deafen | ❌ no keys | ❌ no button mapped | touch: talk + mute buttons, start in voice-activated; gamepad: hold R-stick click to talk? |
-| 26 | Voice: People nearby screen (per-player volume) | ⚠️ via Options | ⚠️ via Options | shortcut button |
-| 27 | F2 screenshot → gallery post + caption | ❌ no F2 | ✅ d-pad left (caption needs keyboard) | touch button; caption via the keyboard fix |
-| 28 | Veinminer: sneak + mine at once | ⚠️ needs sneak toggle + hold | ✅ B + RT | — |
-| 29 | Twerk crops (rapid sneaks) | ⚠️ | ✅ tap B | — |
-| 30 | Sort: right-click an empty slot | ❌ | ✅ Y on empty slot | touch: long-press empty slot |
-| 31 | /warp /vault /trade /image (typing; /image needs a pasted URL) | ❌ until #19 | ✅ keyboard | paste works once the iOS keyboard opens |
+| 25 | Voice: hold V to talk, M mute, N deafen | ✅ voice-activated by default, mic button mutes (hold-to-talk in push-to-talk mode) | ❌ no button mapped | touch: talk + mute buttons, start in voice-activated; gamepad: hold R-stick click to talk? |
+| 26 | Voice: People nearby screen (per-player volume) | ✅ "…" People nearby | ⚠️ via Options | shortcut button |
+| 27 | F2 screenshot → gallery post + caption | ✅ screenshot button | ✅ d-pad left (caption needs keyboard) | touch button; caption via the keyboard fix |
+| 28 | Veinminer: sneak + mine at once | ✅ sneak toggle + hold | ✅ B + RT | — |
+| 29 | Twerk crops (rapid sneaks) | ✅ sneak taps | ✅ tap B | — |
+| 30 | Sort: right-click an empty slot | ✅ long-press an empty slot | ✅ Y on empty slot | touch: long-press empty slot |
+| 31 | /warp /vault /trade /image (typing; /image needs a pasted URL) | ✅ chat bar | ✅ keyboard | paste works once the iOS keyboard opens |
 | 32 | Skin upload (file picker) | ❓ iOS Files/Photos | ✅ | test on iPhone |
 | 33 | Pause menu links: map, stats, gallery, season 0, kitpvp | ❓ (home-screen app opens Safari) | ✅ | test from the home-screen app |
 | 34 | KitPvP: kit menu, fast combat | ❓ | ❓ | test; touch combat will be weaker, accept |
-| 35 | Season 0 museum: spectator fly up/down, scroll = fly speed | ❓ | ⚠️ no scroll in world | gamepad: d-pad? touch: up/down buttons when flying |
+| 35 | Season 0 museum: spectator fly up/down, scroll = fly speed | ✅ jump / sneak held; fly speed − / + | ⚠️ no scroll in world | gamepad: d-pad? touch: up/down buttons when flying |
 | **Platform (phones)** | | | | |
-| 36 | Fullscreen / browser bars | ⚠️ Add to Home Screen helps (owner: works, login carried over) | ✅ | "Add to Home Screen" tip + web app manifest |
-| 37 | Page zoom by double-tap / pinch | ❌ (fix pending) | — | touch-action + gesture block in this push |
-| 38 | Tutorial toasts ("use your mouse to turn") | ⚠️ wrong text | ⚠️ wrong text | hide vanilla tutorial on touch/pad |
+| 36 | Fullscreen / browser bars | ✅ tip + web app manifest | ✅ | "Add to Home Screen" tip + web app manifest |
+| 37 | Page zoom by double-tap / pinch | ✅ no zoom | — | touch-action + gesture block in this push |
+| 38 | Tutorial toasts ("use your mouse to turn") | ✅ tutorial off on touch | ⚠️ wrong text | hide vanilla tutorial on touch/pad |
 | 39 | Leave-page prompt, keyboard lock in fullscreen | ❓ | — | test |
 
 - [x] 2026-12-07 owner feedback round (all LIVE): phones: no page zoom (iOS ignores user-scalable=no; touch-action +
@@ -174,19 +181,10 @@ tick. The hook goes through `EDITS` in `client/apply_smp.py`, following the patt
 - Real devices: the owner tests a controller in their Chromium, then iPhone, Android and iPad against the live site
   after the client push.
 
-## Future goal: Controlify spike (owner, 2026-12-07)
-Try replacing our gamepad half with Controlify (Fabric mod: slot-snapping cursor, on-screen keyboard, radial menus,
-controller glyphs). Time-boxed, on a LOCAL build only. Touch keeps our own layer either way (Controlify has no touch).
-Prerequisites / blockers:
-- webcraft bump past #11: at our pin (c892cb0) Fabric API cancels chat and commands. #8 onward is held back (breaks
-  e2e, client/UPSTREAM.md), so the bump comes first.
-- A curated-mods path like curated packs (pinned + sha-checked, no player-installed mods); the lockdown currently
-  strips the JVM translator files (post_stage.py) and WebMods.install returns early.
-- Controlify reads pads through SDL3 natives on desktop; in the browser it would need a GLFW gamepad fallback (webcraft
-  implements GLFW's gamepad API). Verify it has one before anything else.
-
-Check in the spike: pad detected via GLFW, load time + fps on a weak laptop, chat + the full e2e suite still pass,
-a Controlify version for our game version. Pass → Controlify replaces SmpGamepad; fail → keep SmpGamepad.
+## Controlify: dropped (owner, 2026-12-08)
+Was a future goal (replace SmpGamepad with the Fabric mod Controlify). Dropped: our own controller support already
+covers what it offered (console cursor, on-screen keyboard, settings, menu navigation), and it needed a webcraft bump +
+a mods path the lockdown doesn't have. DECISIONS.md has the reasons.
 
 ## Input badges (owner, 2026-12-07): icon beside every name in chat + tab
 Owner picked custom pixel icons, for everyone (PC too). Discord bridge: real emoji (⌨️ 🎮 📱).

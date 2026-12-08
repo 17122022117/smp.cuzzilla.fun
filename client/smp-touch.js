@@ -7,10 +7,11 @@
 //
 // World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · tap = use / place · hold =
 // break / attack · jump · sneak (tap: toggle) · hold-to-use (bow, food, shield) · hotbar: tap = select, long-press =
-// drop · top: pause, chat, inventory, screenshot, talk (hold), "…" (camera view, pick block, swap hands, player
-// list, hide HUD, coordinates, mute, settings).
+// drop · top: pause, chat, inventory, screenshot, talk (hold; tap = mute when voice is voice-activated), "…" (camera
+// view, pick block, swap hands, player list, hide HUD, coordinates, drop stack, people nearby, mute, settings).
+// Flying: sneak is held, not toggled (fly down while the finger is on it) · spectator: fly speed − / +.
 // Menus: tap = click (the cursor stays, so tooltips show) · long-press = right click · drag = drag · two fingers =
-// scroll · "move stacks" toggle = shift-clicks · back · keyboard.
+// scroll · "move stacks" toggle = shift-clicks · back · keyboard · chat: complete (Tab), older / newer (history).
 (function () {
 	"use strict";
 	if (!(navigator.maxTouchPoints > 0)) { return; }
@@ -26,9 +27,42 @@
 	};
 	var HOLD_MS = 300, LONG_MS = 450, SLOP = 10;
 
+	// ---- on / off: phones and tablets from the start; a touchscreen laptop only once it's touched, and back off when its
+	// mouse is used (the layer covers the game: a mouse must reach the canvas) --------------------------------------------
+	function touchOnly() {
+		try { return matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches; } catch (e) { return true; }
+	}
+	var shown = false;
+	function show(on) {
+		shown = on;
+		if (root) { root.classList.toggle("st-on", on); }
+		if (on) {
+			releasePointerLock();
+		} else {
+			releaseWorld();
+			setSneak(0);
+		}
+	}
+	// No pointer lock while the touch controls are on: the camera turns from our own drag, and a locked pointer sends the
+	// fingers' moves to the canvas (Android Chrome grants it after a menu closes: the joystick stopped working).
+	function releasePointerLock() {
+		try { if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); } } catch (e) {}
+	}
+	try {
+		var lock = Element.prototype.requestPointerLock;
+		if (lock) {
+			Element.prototype.requestPointerLock = function () {
+				if (shown) { return Promise.resolve(); }
+				return lock.apply(this, arguments);
+			};
+		}
+	} catch (e) {}
+	document.addEventListener("pointerlockchange", function () { if (shown) { releasePointerLock(); } }, true);
+
 	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0 };
 	var queue = [];
-	var playing = false, container = false, shiftMode = false, cssPerGui = 2, ready = false;
+	var playing = false, container = false, flags = "", shiftMode = false, cssPerGui = 2, ready = false;
+	function flag(name) { return (" " + flags + " ").indexOf(" " + name + " ") >= 0; }
 	function ev(s) { queue.push(s); }
 
 	// ---- the bridge SmpTouch.java polls -----------------------------------------------------------------------------
@@ -41,16 +75,22 @@
 			return a;
 		},
 		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
-		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px */
-		mode: function (p, c, f) {
+		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px; fl = space-
+		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator) */
+		mode: function (p, c, f, fl) {
 			cssPerGui = f > 0 ? f : cssPerGui;
-			if (p === playing && c === container) { layoutHotbar(); return; }
-			playing = p; container = c;
+			fl = fl || "";
+			if (p === playing && c === container && fl === flags) { layoutHotbar(); return; }
+			var wasFlying = flag("fly");
+			playing = p; container = c; flags = fl;
 			if (!p) { releaseWorld(); }
 			if (!c) { setShift(false); }
+			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
 			if (root) {
 				root.classList.toggle("st-playing", p);
 				root.classList.toggle("st-container", c);
+				root.classList.toggle("st-chat", flag("chat"));
+				root.classList.toggle("st-spec", p && flag("spec"));
 				layoutHotbar();
 			}
 		},
@@ -78,7 +118,12 @@
 		use: '<path d="M3 13L13 3M9 3h4v4" stroke="#fff" stroke-width="2" fill="none"/>',
 		back: '<path d="M7 3L2 8l5 5V9.5h7v-3H7z"/>',
 		kb: '<path d="M1 4h14v8H1zM3 6v1h1V6zm2 0v1h1V6zm2 0v1h1V6zm2 0v1h1V6zm2 0v1h1V6zM4 9v1h8V9z"/>',
-		shift: '<path d="M8 2l6 7h-3v5H5V9H2z"/>'
+		shift: '<path d="M8 2l6 7h-3v5H5V9H2z"/>',
+		minus: '<path d="M3 7h10v2H3z"/>',
+		plus: '<path d="M7 3h2v4h4v2H9v4H7V9H3V7h4z"/>',
+		complete: '<path d="M2 4h2v8H2zM6 7h5V4l4 4-4 4V9H6z"/>',
+		up: '<path d="M8 3l5 6h-3v4H6V9H3z"/>',
+		down: '<path d="M8 13l5-6h-3V3H6v4H3z"/>'
 	};
 	function svg(name) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ICON[name] + '</svg>'; }
 	function button(cls, label, icon, parent) {
@@ -111,6 +156,10 @@
 		joy = null; look = null;
 		if (joyBase) { joyBase.style.display = "none"; }
 		if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(false); }
+	}
+	function setSneak(v) {
+		st.sneak = v;
+		if (sneakBtn) { sneakBtn.classList.toggle("latched", !!v && !flag("fly")); }
 	}
 	function setShift(on) {
 		shiftMode = on;
@@ -241,6 +290,9 @@
 		});
 		field.addEventListener("keydown", function (e) {
 			if (e.key === "Enter") { e.preventDefault(); ev("key:257"); field.value = last = ""; field.blur(); }
+			// the field only mirrors what was typed into it: text the game put there (history, Tab completion) is
+			// deleted with Backspace on the empty field, which fires no input event
+			else if (e.key === "Backspace" && field.value === "") { e.preventDefault(); ev("key:259"); }
 		});
 		field.addEventListener("blur", function () { field.value = last = ""; });
 	}
@@ -256,6 +308,7 @@
 			["Hide HUD", function () { ev("f1"); }],
 			["Coordinates", function () { ev("f3"); }],
 			["Drop stack", function () { ev("dropstack"); }],
+			["People nearby", function () { ev("people"); }],
 			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } }],
 			["Touch settings", function () { settings.classList.add("open"); }]
 		];
@@ -324,6 +377,11 @@
 		ready = true;
 		root = el("div", "", document.body);
 		root.id = "smp-touch";
+		show(touchOnly());
+		document.addEventListener("touchstart", function () { if (!shown) { show(true); } }, { capture: true, passive: true });
+		document.addEventListener("pointerdown", function (e) {
+			if (shown && e.pointerType === "mouse" && !touchOnly()) { show(false); }
+		}, true);
 
 		// world layers: the look zone under everything, the joystick zone over the left of it
 		var lookZone = el("div", "st-zone st-look", root);
@@ -347,7 +405,19 @@
 		var jump = button("st-jump st-w", "Jump", "jump");
 		holdable(jump, function (on) { st.jump = on ? 1 : 0; });
 		sneakBtn = button("st-sneak st-w", "Sneak", "sneak");
-		tappable(sneakBtn, function () { st.sneak = st.sneak ? 0 : 1; sneakBtn.classList.toggle("latched", !!st.sneak); });
+		// walking: tap toggles (hands free for veinmining, crouch-walking); flying: held = fly down
+		sneakBtn.addEventListener("pointerdown", function (e) {
+			e.preventDefault();
+			try { sneakBtn.setPointerCapture(e.pointerId); } catch (x) {}
+			sneakBtn.classList.add("on");
+			if (flag("fly")) { setSneak(1); } else { setSneak(st.sneak ? 0 : 1); }
+		});
+		var sneakUp = function () {
+			if (!sneakBtn.classList.contains("on")) { return; }
+			sneakBtn.classList.remove("on");
+			if (flag("fly")) { setSneak(0); }
+		};
+		["pointerup", "pointercancel", "lostpointercapture"].forEach(function (t) { sneakBtn.addEventListener(t, sneakUp); });
 		var use = button("st-use st-w", "Use (hold: bow, food, shield)", "use");
 		holdable(use, function (on) { st.use = on ? 1 : 0; });
 
@@ -370,9 +440,20 @@
 		tappable(chat, function () { ev("chat"); });
 		tappable(button("st-t", "Inventory", "inv", top), function () { ev("inv"); });
 		tappable(button("st-t", "Screenshot", "shot", top), function () { ev("shot"); });
-		var talk = button("st-t st-talk", "Talk (hold)", "talk", top);
-		holdable(talk, function (on) { if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(on); } });
+		// push-to-talk: hold to talk · voice-activated (touch default) or always on: tap mutes / unmutes
+		var talk = button("st-t st-talk", "Talk (hold) / mute", "talk", top);
+		var V = function () { return window.__smpVoice || null; };
+		var ptt = function () { var v = V(); return !v || !v.get || v.get("mode") === "ptt"; };
+		holdable(talk, function (on) {
+			var v = V();
+			if (!v) { return; }
+			if (ptt()) { if (v.ptt) { v.ptt(on); } }
+			else if (on && v.toggleMute) { talk.classList.toggle("latched", !!v.toggleMute()); }
+		});
 		var more = button("st-t", "More", "more", top);
+		// spectator (season 0 museum): fly speed, like the mouse wheel
+		tappable(button("st-fly st-slower st-w", "Fly slower", "minus"), function () { ev("flyspeed:-1"); });
+		tappable(button("st-fly st-faster st-w", "Fly faster", "plus"), function () { ev("flyspeed:1"); });
 		tappable(more, function () { menu.classList.toggle("open"); settings.classList.remove("open"); });
 
 		// menu buttons: back · keyboard (tc-kb: the guard focuses the field in the tap) · move stacks
@@ -381,6 +462,10 @@
 		button("st-kb st-m tc-kb", "Keyboard", "kb");
 		shiftBtn = button("st-shift st-m", "Move stacks (shift-click)", "shift");
 		tappable(shiftBtn, function () { setShift(!shiftMode); });
+		// chat: complete a command (Tab), older / newer sent messages (arrow keys); pointerdown keeps the keyboard up
+		tappable(button("st-c st-complete st-m", "Complete (Tab)", "complete"), function () { ev("key:258"); });
+		tappable(button("st-c st-older st-m", "Older message", "up"), function () { ev("key:265"); });
+		tappable(button("st-c st-newer st-m", "Newer message", "down"), function () { ev("key:264"); });
 
 		makeField();
 		makeMenu();
@@ -388,6 +473,15 @@
 		apply();
 		layoutHotbar();
 		homeTip();
+		var vvTop = function () {                       // the chat buttons sit under the chat bar, which follows this too
+			var vv = window.visualViewport;
+			root.style.setProperty("--st-vvtop", (vv ? vv.offsetTop : 0) + "px");
+		};
+		if (window.visualViewport) {
+			window.visualViewport.addEventListener("resize", vvTop);
+			window.visualViewport.addEventListener("scroll", vvTop);
+		}
+		vvTop();
 		window.addEventListener("blur", releaseWorld);
 		document.addEventListener("visibilitychange", function () { if (document.hidden) { releaseWorld(); } });
 	}

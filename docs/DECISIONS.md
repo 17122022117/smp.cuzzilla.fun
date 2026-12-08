@@ -397,3 +397,15 @@
 - Synthetic input is queued and the game reads modifiers when it handles an event: multi-key gestures (shift-click)
   are spread over frames.
 - Touch (phase 3) will replace BOTH upstream touch layers, which collide (phase 0 finding) and send raw key codes.
+
+## Controlify dropped (owner, 2026-12-08)
+- The Controlify spike (Fabric controller mod replacing SmpGamepad) is off the table: our own controller support
+  already has the console cursor, on-screen keyboard, settings and menu navigation, and Controlify needed a webcraft
+  bump plus a curated-mods path the lockdown doesn't have.
+
+## Touch defaults (2026-12-08)
+- Touch-only devices (coarse pointer, no fine one) start on voice-activated talk: phones have no V key. The mic button
+  then mutes; a mode the player picks in Skins & Voice sticks. Echo cancellation is on, so the speaker doesn't loop.
+- The touch layer refuses pointer lock while it's on (the camera turns from our own drag; a locked pointer sent the
+  fingers' moves to the canvas). On a touchscreen laptop it stays off until a finger touches the screen and hides
+  again when the mouse is used, so a mouse always reaches the game.

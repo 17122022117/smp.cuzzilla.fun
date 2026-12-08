@@ -13,11 +13,17 @@
 		micVol: 1.0, voiceVol: 1.0, threshold: 0.02, vols: {} };
 	var RANGE = 48, FULL = 8, GLOW = "#8fd19e", BLOOD = "#c0504d", IRON = "#9aa3a8", TEXT = "#e9ecef";
 
+	function touchOnly() {
+		try { return navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches; }
+		catch (e) { return false; }
+	}
 	function load() {
 		var s = {};
 		try { s = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { s = {}; }
 		var o = {};
 		for (var k in DEFAULTS) { o[k] = Object.prototype.hasOwnProperty.call(s, k) ? s[k] : DEFAULTS[k]; }
+		// phones and tablets have no V key: voice-activated until the player picks a mode (the talk button then mutes)
+		if (!Object.prototype.hasOwnProperty.call(s, "mode") && touchOnly()) { o.mode = "vad"; }
 		return o;
 	}
 	var S = load();
@@ -363,7 +369,8 @@
 		if (now < hintUntil) {
 			g.font = "13px system-ui, sans-serif"; g.fillStyle = "rgba(5,6,7,0.6)";
 			var key = (S.pttKey || "KeyV").replace(/^Key/, "");
-			var msg = S.mode === "ptt" ? "hold " + key + " to talk  ·  Options → Skins & Voice to change" : "voice chat on  ·  Options → Skins & Voice to change";
+			var msg = S.mode === "ptt" ? (touchOnly() ? "hold the mic button to talk" : "hold " + key + " to talk") + "  ·  Options → Skins & Voice to change"
+				: "voice chat on" + (touchOnly() ? ": the mic button mutes" : "") + "  ·  Options → Skins & Voice to change";
 			var w = g.measureText(msg).width + 24;
 			g.fillRect(12, H - 62, w, 26);
 			g.fillStyle = TEXT; g.fillText(msg, 24, H - 44);
