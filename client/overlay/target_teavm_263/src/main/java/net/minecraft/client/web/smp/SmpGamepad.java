@@ -21,9 +21,10 @@ import org.teavm.jso.typedarrays.Float32Array;
  *
  * World:  left stick move · right stick look · RT attack/break · LT use · A jump · B sneak · Y inventory
  *         X drop one (hold: the whole stack) · LB/RB hotbar · left-stick click sprint · right-stick click (hold) talk
- *         Start pause · Back chat · d-pad up perspective · down pick block (hold: player list)
+ *         Start pause · Back chat (hold: quick menu, SmpPadMenu) · d-pad up perspective · down pick block (hold:
+ *         player list)
  *         left screenshot (F2, gallery) · right swap offhand
- * Screens: left stick cursor · A click (hold to drag) · Y right-click · X shift-click · B / Start back
+ * Screens: left stick cursor · A click (hold to drag) · Y right-click (hold to spread) · X shift-click · B / Start back
  *          right stick scroll
  */
 public final class SmpGamepad {
@@ -50,7 +51,9 @@ public final class SmpGamepad {
 	private static Screen lastScreen;
 	private static boolean screenMode;
 	private static double cursorX = -1, cursorY = -1, scrollAcc;
-	private static boolean dragging, escPending;
+	private static boolean dragging, rightDragging, escPending;
+	private static long backAt = -1;              // Back went down here (world): tap = chat, hold = the quick menu
+	private static boolean padChat;               // the pad opened chat: show the on-screen keyboard at once
 	private static boolean wasMoving, navMode;
 	private static int tabIdx = -1;
 	// on-screen keyboard for chat (owner: typing with only a controller)
@@ -208,7 +211,19 @@ public final class SmpGamepad {
 			ptt(talking);
 		}
 		if (pressed(Y)) SmpKeys.click(o.keyInventory);
-		if (pressed(BACK)) SmpKeys.click(o.keyChat);
+		// Back: tap = chat, hold = the quick menu (hide HUD, coordinates, advancements, people nearby, mute, deafen)
+		if (pressed(BACK)) backAt = ms;
+		if (backAt >= 0 && now[BACK] && ms - backAt >= HOLD_MS) {
+			backAt = -1;
+			releaseWorld(mc);
+			mc.gui.setScreen(new SmpPadMenu());
+			return;
+		}
+		if (backAt >= 0 && !now[BACK]) {
+			backAt = -1;
+			padChat = true;
+			SmpKeys.click(o.keyChat);
+		}
 		if (pressed(UP)) SmpKeys.click(o.keyTogglePerspective);
 		if (pressed(LEFT)) SmpKeys.click(o.keyScreenshot);
 		if (pressed(RIGHT)) SmpKeys.click(o.keySwapOffhand);
@@ -283,7 +298,8 @@ public final class SmpGamepad {
 				oskRow = 1;
 				oskCol = 0;
 			}
-			if (oskMode || active) {
+			if (oskMode || active || padChat) {
+				padChat = false;
 				chatKeyboard(pad, dt);
 				return;
 			}
@@ -366,14 +382,21 @@ public final class SmpGamepad {
 			}
 		} else if (pressed(A)) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1);
+			nudge();
 			dragging = true;
 		} else if (dragging && !now[A]) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0);
 			dragging = false;
 		}
+		// Y = the right button: a tap right-clicks (half a stack, one item, sort an empty slot); held while the cursor
+		// moves, it spreads one item per slot like a right-drag
 		if (pressed(Y)) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 1);
+			nudge();
+			rightDragging = true;
+		} else if (rightDragging && !now[Y]) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 0);
+			rightDragging = false;
 		}
 		// shift-click (move the stack across), one step per frame: input is queued and the game reads Shift when it
 		// handles the click, so a same-frame Shift release would turn it into a plain click
@@ -403,6 +426,18 @@ public final class SmpGamepad {
 		} else {
 			scrollAcc = 0;
 		}
+	}
+
+	/**
+	 * A drag only takes in a slot the cursor moves over while the button is down, and the d-pad jumps straight to the
+	 * next slot: a 1 px move (still inside the slot) right after the press makes the starting slot count too.
+	 */
+	private static double nudgeSign = 1;
+
+	private static void nudge() {             // a move there and back in one frame folds into no move: stay 1 px over
+		cursorX += nudgeSign;                 // (alternating, so repeated presses don't drift)
+		nudgeSign = -nudgeSign;
+		org.lwjgl.sdl.SDLBrowser.smpInput(2, cursorX, cursorY);
 	}
 
 	private static void tapKey(int glfw) {               // key down now, up on the next frame (queued input)
@@ -467,6 +502,10 @@ public final class SmpGamepad {
 		if (dragging) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0);
 			dragging = false;
+		}
+		if (rightDragging) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 0);
+			rightDragging = false;
 		}
 		if (screenMode || cursorX >= 0) {
 			drawCursor(0, 0, false);
@@ -621,6 +660,13 @@ public final class SmpGamepad {
 
 	private static void greet(Minecraft mc) {
 		greeted = true;
+		try {                                         // vanilla's "use your mouse / WASD" tutorial toasts: wrong here
+			if (mc.options.tutorialStep != net.minecraft.client.tutorial.TutorialSteps.NONE) {
+				mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
+			}
+		} catch (RuntimeException e) {
+			System.out.println("[smp] pad tutorial: " + e);
+		}
 		if (mc.player == null || "1".equals(flag())) {
 			return;
 		}
@@ -628,8 +674,8 @@ public final class SmpGamepad {
 		mc.gui.hud.getChat().addClientSystemMessage(Component.literal("▚ ").withColor(0x8fd19e)
 			.append(Component.literal("Controller connected. ").withColor(0xffffff))
 			.append(Component.literal("Sticks move and look, RT/LT break and use, A jump, B sneak, Y inventory, "
-				+ "LB/RB hotbar, hold the right stick to talk, Start pause. In menus the left stick moves a cursor, "
-				+ "A clicks, B goes back. All buttons: Options → Controls → Controller.")
+				+ "LB/RB hotbar, hold the right stick to talk, Start pause, Back chat (hold: quick menu). In menus the "
+				+ "left stick moves a cursor, A clicks, B goes back. All buttons: Options → Controls → Controller.")
 				.withColor(0xaaaaaa)));
 	}
 

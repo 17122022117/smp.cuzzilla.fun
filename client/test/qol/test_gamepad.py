@@ -469,3 +469,50 @@ def test_bumpers_switch_creative_tabs(qol, pad):
         pad.tap(B)
     finally:
         qol.con.run(f"gamemode survival {ME}")
+
+
+def test_holding_back_opens_the_quick_menu_and_a_tap_still_opens_chat(qol, pad):
+    """Back: tap = chat (on release), hold = the quick menu (hide HUD, coordinates, advancements, people, mute...)."""
+    g = pad.p.g
+    n = len(g.screens)
+    pad.button(BACK)
+    pad.p.page.wait_for_timeout(700)
+    pad.button(BACK, 0)
+    g.wait_until(lambda: "SmpPadMenu" in g.screens[n:], "the quick menu", 5000)
+    assert "ChatScreen" not in g.screens[n:]                # a hold isn't a tap
+    pad.p.page.wait_for_timeout(300)
+    m = len(g.screens)
+    pad.tap(DOWN)                                            # focus: Hide HUD
+    pad.tap(DOWN)                                            # Advancements
+    pad.tap(A)
+    g.wait_until(lambda: any("Advancement" in s for s in g.screens[m:]), "advancements from the quick menu", 5000)
+    pad.tap(B)
+    g.wait_until(lambda: g.screens[-1] == "-", "back in the world", 5000)
+    n = len(g.screens)
+    pad.tap(BACK)
+    g.wait_until(lambda: "ChatScreen" in g.screens[n:], "chat from a tap", 5000)
+    pad.tap(BACK)                                            # closes chat again (on-screen keyboard: Back = Esc)
+    g.wait_until(lambda: g.screens[-1] == "-", "chat closed", 5000)
+
+
+def test_holding_y_spreads_one_item_per_slot(qol, pad):
+    """Y held while the cursor moves = a right-drag: one item in every slot it passes."""
+    qol.con.run(f"item replace entity {ME} hotbar.0 with cobblestone 4")
+    pad.p.page.wait_for_timeout(300)
+    g = pad.p.g
+    n = len(g.screens)
+    pad.tap(Y)
+    g.wait_until(lambda: "InventoryScreen" in g.screens[n:], "the inventory", 5000)
+    pad.p.page.wait_for_timeout(300)
+    pad.steer_to(pad.p.player_inv_slot_xy(0))
+    pad.tap(A)                                               # the stack on the cursor
+    pad.p.page.wait_for_timeout(200)
+    pad.steer_to(pad.p.player_inv_slot_xy(9))
+    pad.button(Y)
+    pad.p.page.wait_for_timeout(150)
+    pad.tap(RIGHT)                                           # slot to slot with Y still down
+    pad.tap(RIGHT)
+    pad.button(Y, 0)
+    pad.p.page.wait_for_timeout(400)
+    slots = qol.con.inv(ME)["slots"]
+    assert all(slots.get(str(i), {}).get("amount") == 1 for i in (9, 10, 11)), slots

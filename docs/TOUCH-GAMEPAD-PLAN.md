@@ -15,6 +15,10 @@ and PC controllers.
       If iPhone can't run it: a clear "use a tablet or PC" message on the login page instead of a broken load.
 
 ## Progress
+- [x] 2026-12-08 Controller leftovers (LIVE): hold Back = quick menu (`SmpPadMenu`: hide HUD, coordinates,
+      advancements, People nearby, mute, deafen; tap Back = chat, now on release), Y held in menus = right-drag (one
+      item per slot), vanilla tutorial off once a pad is used. Found: a drag skipped its first slot (the game only takes
+      slots the cursor moves over; the d-pad jumps): a 1 px nudge after the press. Tests: test_gamepad 23/23.
 - [x] 2026-12-08 Rest of the touch plan (built + tested; test_touch_controls 16/16, mutation-checked): chat buttons
       (complete = Tab, older / newer = history; Backspace on the empty field edits recalled text), People nearby in "…",
       sneak held (not toggled) while flying, fly speed − / + in spectator, voice-activated by default on touch-only
@@ -52,8 +56,8 @@ Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible y
 | 3 | Sneak hold (Shift) | ✅ sneak button (tap: toggle; held while flying) | ✅ B hold | sneak button with hold + toggle |
 | 4 | Break (hold left click) / attack | ✅ hold on the screen | ✅ RT | hold anywhere on the right side |
 | 5 | Use / place (right click), eat, bow, shield (hold) | ✅ tap = use; use button held (bow, food, shield) | ✅ LT (hold works) | tap = use, hold-use needs a USE button |
-| 6 | Pick block (middle click) | ✅ "…" Pick block | ❌ | gamepad: R-stick click; touch: long-press menu? |
-| 7 | Drop item / stack (Q, Ctrl+Q) | ✅ long-press a hotbar slot; "…" Drop stack | ⚠️ X = one item, no stack | hold X = whole stack; touch: long-press hotbar slot |
+| 6 | Pick block (middle click) | ✅ "…" Pick block | ✅ d-pad down tap | gamepad: R-stick click; touch: long-press menu? |
+| 7 | Drop item / stack (Q, Ctrl+Q) | ✅ long-press a hotbar slot; "…" Drop stack | ✅ X tap = one, hold = stack | hold X = whole stack; touch: long-press hotbar slot |
 | 8 | Swap offhand (F) | ✅ "…" Swap hands | ✅ d-pad right | touch button in the "…" menu |
 | 9 | Hotbar 1-9 / scroll | ✅ tap hotbar | ✅ LB/RB | — |
 | 10 | Swim up/down, creative fly (jump/sneak, double-tap jump) | ✅ jump / sneak (held while flying) | ❓ | test on the test plot (creative) |
@@ -61,7 +65,7 @@ Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible y
 | **Vanilla: screens** | | | | |
 | 12 | Item tooltips (mouse hover) | ✅ the cursor stays where you tap | ✅ cursor hovers | touch: long-press shows the tooltip |
 | 13 | Click / shift-click / right-click split | ✅ tap / long-press / "move stacks" toggle | ✅ A / X / Y | touch: double-tap = shift-click, long-press = right-click |
-| 14 | Drag-distribute stacks (hold + drag, left/right) | ✅ drag | ⚠️ A-drag only (no right-drag) | gamepad: Y-drag = right-drag |
+| 14 | Drag-distribute stacks (hold + drag, left/right) | ✅ drag | ✅ A-drag / Y-drag (one per slot) | gamepad: Y-drag = right-drag |
 | 15 | Double-click collects a stack | ❓ | ⚠️ timing of two A taps | test |
 | 16 | Number keys swap a slot to hotbar, Q/F in inventory | ❌ | ❌ | gamepad: d-pad in screens; touch: drag onto the hotbar works anyway |
 | 17 | Scroll lists (options, packs, creative tabs, chat history) | ✅ two-finger drag | ✅ right stick | touch: two-finger drag |
@@ -70,11 +74,11 @@ Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible y
 | 20 | Chat: Tab-complete commands, ↑ history | ✅ complete / older / newer buttons | ✅ keyboard | touch: suggestion tap + history button (phase 3) |
 | 21 | Click links / hover cards in chat (flair hover card) | ⚠️ tap leaves the cursor there (card should show; not tested) | ⚠️ cursor in chat screen | touch: tap a name shows the card |
 | 22 | Player list (hold Tab) | ✅ "…" Player list | ✅ d-pad down | touch: button |
-| 23 | F1 hide HUD, F3 coordinates, F5 perspective, L advancements | ✅ "…" camera, hide HUD, coordinates | ⚠️ only F5 (d-pad up) | touch "…" menu: perspective, hide HUD, coords |
+| 23 | F1 hide HUD, F3 coordinates, F5 perspective, L advancements | ✅ "…" camera, hide HUD, coordinates | ✅ d-pad up = camera; quick menu (hold Back): hide HUD, coordinates, advancements | touch "…" menu: perspective, hide HUD, coords |
 | 24 | Pause, Esc/back | ✅ | ✅ Start / B | — |
 | **SMP features** | | | | |
-| 25 | Voice: hold V to talk, M mute, N deafen | ✅ voice-activated by default, mic button mutes (hold-to-talk in push-to-talk mode) | ❌ no button mapped | touch: talk + mute buttons, start in voice-activated; gamepad: hold R-stick click to talk? |
-| 26 | Voice: People nearby screen (per-player volume) | ✅ "…" People nearby | ⚠️ via Options | shortcut button |
+| 25 | Voice: hold V to talk, M mute, N deafen | ✅ voice-activated by default, mic button mutes (hold-to-talk in push-to-talk mode) | ✅ hold the right stick = talk; quick menu: mute, deafen | touch: talk + mute buttons, start in voice-activated; gamepad: hold R-stick click to talk? |
+| 26 | Voice: People nearby screen (per-player volume) | ✅ "…" People nearby | ✅ quick menu: People nearby | shortcut button |
 | 27 | F2 screenshot → gallery post + caption | ✅ screenshot button | ✅ d-pad left (caption needs keyboard) | touch button; caption via the keyboard fix |
 | 28 | Veinminer: sneak + mine at once | ✅ sneak toggle + hold | ✅ B + RT | — |
 | 29 | Twerk crops (rapid sneaks) | ✅ sneak taps | ✅ tap B | — |
@@ -83,11 +87,11 @@ Status per input: ✅ works · ⚠️ possible but awkward · ❌ not possible y
 | 32 | Skin upload (file picker) | ❓ iOS Files/Photos | ✅ | test on iPhone |
 | 33 | Pause menu links: map, stats, gallery, season 0, kitpvp | ❓ (home-screen app opens Safari) | ✅ | test from the home-screen app |
 | 34 | KitPvP: kit menu, fast combat | ❓ | ❓ | test; touch combat will be weaker, accept |
-| 35 | Season 0 museum: spectator fly up/down, scroll = fly speed | ✅ jump / sneak held; fly speed − / + | ⚠️ no scroll in world | gamepad: d-pad? touch: up/down buttons when flying |
+| 35 | Season 0 museum: spectator fly up/down, scroll = fly speed | ✅ jump / sneak held; fly speed − / + | ✅ LB / RB = fly speed in spectator | gamepad: d-pad? touch: up/down buttons when flying |
 | **Platform (phones)** | | | | |
 | 36 | Fullscreen / browser bars | ✅ tip + web app manifest | ✅ | "Add to Home Screen" tip + web app manifest |
 | 37 | Page zoom by double-tap / pinch | ✅ no zoom | — | touch-action + gesture block in this push |
-| 38 | Tutorial toasts ("use your mouse to turn") | ✅ tutorial off on touch | ⚠️ wrong text | hide vanilla tutorial on touch/pad |
+| 38 | Tutorial toasts ("use your mouse to turn") | ✅ tutorial off on touch | ✅ tutorial off once a pad is used | hide vanilla tutorial on touch/pad |
 | 39 | Leave-page prompt, keyboard lock in fullscreen | ❓ | — | test |
 
 - [x] 2026-12-07 owner feedback round (all LIVE): phones: no page zoom (iOS ignores user-scalable=no; touch-action +

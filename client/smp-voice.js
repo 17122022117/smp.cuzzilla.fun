@@ -418,7 +418,10 @@
 			if (k.indexOf("vol:") === 0) { var n = k.slice(4); return S.vols && S.vols[n] !== undefined ? S.vols[n] : 1; }
 			return typeof S[k] === "object" ? JSON.stringify(S[k]) : S[k];
 		},
-		toggleMute: function () { muted = !muted; sendState(); return muted; },   // touch "…" menu
+		toggleMute: function () { muted = !muted; sendState(); return muted; },   // touch "…" menu, controller quick menu
+		toggleDeafen: function () { deafened = !deafened; sendState(); return deafened; },
+		muted: function () { return muted; },
+		deafened: function () { return deafened; },
 		ptt: function (down) {                                         // a held talk button (controller, touch)
 			if (down && S.on && S.mode === "ptt" && inGame()) { if (!pttDown) { pttDown = true; askMic(); } }
 			else if (!down) { pttDown = false; }
