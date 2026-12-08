@@ -130,7 +130,9 @@ def test_stick_off_the_pad_releases_held_keys(qol, pad):
 def test_keyboard_still_works_with_a_pad_connected(qol, pad):
     before = pos(qol)
     pad.p.walk("w", ms=700)
-    assert pos(qol)["z"] - before["z"] > 0.8
+    after = pos(qol)
+    # distance, not +z: the fixture's tp rotation can land after the walk starts (once walked "backwards", a flake)
+    assert math.hypot(after["x"] - before["x"], after["z"] - before["z"]) > 0.8, (before, after)
 
 
 def test_right_stick_turns_the_camera(qol, pad):

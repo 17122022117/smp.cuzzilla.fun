@@ -18,6 +18,7 @@ NAME = "smpthird"
 def phone(qol):
     from conftest import Game
     uid = next(u for u, n in PLAYERS if n == NAME)
+    qol.forget(NAME)                                       # its desktop browser: this phone takes the session
     ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, is_mobile=True, has_touch=True)
     ctx.add_cookies([qol.stack.cookie(uid)])
     g = Game(ctx.new_page(), qol.stack.base)

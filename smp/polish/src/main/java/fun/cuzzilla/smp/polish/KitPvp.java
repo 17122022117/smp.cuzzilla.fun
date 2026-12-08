@@ -162,7 +162,8 @@ final class KitPvp implements Listener {
                 Streaks.Record r = streaks.get(p.getUniqueId());
                 players.put(p.getName(), Map.of("kit", kitOf.getOrDefault(p.getUniqueId(), ""), "kills", r.kills,
                         "deaths", r.deaths, "streak", r.streak, "best", r.best, "bounties", r.bounties,
-                        "wanted", streaks.wanted(p.getUniqueId()), "glowing", p.isGlowing(), "safe", inZone(p.getLocation())));
+                        "wanted", streaks.wanted(p.getUniqueId()), "glowing", p.isGlowing(), "safe", inZone(p.getLocation()),
+                        "tagged", streaks.tagged(p.getUniqueId(), plugin.clock().millis())));
             }
             World w = Bukkit.getWorlds().get(0);
             return Map.of("installed", box != null, "spawn", fmt(spot), "radius", radius, "kits", List.copyOf(kits.keySet()),

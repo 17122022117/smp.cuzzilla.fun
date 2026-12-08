@@ -365,8 +365,12 @@ def test_logging_out_mid_fight_is_a_death(arena, fighters):
     put(arena, FIGHTER, outside(arena))
     put(arena, RIVAL, outside(arena, 2))
     deaths, kills = me(arena, RIVAL)["deaths"], me(arena, FIGHTER)["kills"]
-    arena.run(f"damage {RIVAL} 2 minecraft:player_attack by {FIGHTER}")
     since = arena.mark
+    def hit():                                           # under load the tp / hurt cooldown can swallow one hit (flake)
+        if not me(arena, RIVAL)["tagged"]:
+            arena.run(f"damage {RIVAL} 2 minecraft:player_attack by {FIGHTER}")
+        return me(arena, RIVAL)["tagged"]
+    wait_for(hit, "the rival in combat", 10)
     fighters[RIVAL].page.close()                          # rage quit
     wait_for(lambda: RIVAL not in state(arena)["players"], "the rival left", 20)
     assert me(arena, FIGHTER)["kills"] == kills + 1

@@ -775,6 +775,20 @@ class QolEnv:
         self._drivers[name] = d
         return d
 
+    def forget(self, name: str) -> None:
+        """Close a booted player's browser (a test that logs the same account in elsewhere, e.g. as a phone, takes the
+        session over); the next player(name) boots a fresh one."""
+        d = self._drivers.pop(name, None)
+        if d is None:
+            return
+        ctx = d.g.page.context
+        if ctx in self._contexts:
+            self._contexts.remove(ctx)
+        try:
+            ctx.close()
+        except Exception:
+            pass
+
     def restart_server(self, timeout=180):
         """Stop and start Paper with the same world (persistence tests). Browser players fall back to the limbo and
         smp-return brings them back, like in production. Waits until every booted player is back."""
