@@ -173,12 +173,37 @@
 			document.body.appendChild(box);
 			setTimeout(close, 20000);
 		};
+		// A phone switching game pages (smp <-> kitpvp <-> season 0) in this tab: the old game must be gone first. iOS
+		// reloaded the new page by itself (owner, iPhone: "joins, then the page reloads"): two engines + a loaded world
+		// in one page process is over its memory limit, and location.assign also kept the old page for "back". So:
+		// the game disconnects (SmpHop: the world is freed, the server logs us out at once), voice and the GPU let go,
+		// then location.replace (no history entry, nothing cached).
+		var hopping = false, hopGone = false;
+		var hopGo = function () {
+			if (hopGone) { return; }
+			hopGone = true;
+			try { if (window.__smpVoice && window.__smpVoice.shutdown) { window.__smpVoice.shutdown(); } } catch (e) {}
+			try {
+				var c = document.getElementById("game_frame");
+				var gl = c && (c.getContext("webgl2") || c.getContext("webgl"));
+				var lose = gl && gl.getExtension("WEBGL_lose_context");
+				if (lose) { lose.loseContext(); }
+			} catch (e) {}
+			location.replace(window.__smpHopTo);
+		};
+		var hop = function (href) {
+			if (hopping) { return; }
+			hopping = true;
+			Object.defineProperty(window, "__smpHopTo", { configurable: false, writable: false, value: href });
+			Object.defineProperty(window, "__smpHopGo", { configurable: false, writable: false, value: hopGo });
+			setTimeout(hopGo, 4000);                 // the game didn't get to it (stuck, no world): go anyway
+		};
 		Object.defineProperty(window, "__smpOpen", { configurable: false, writable: false, value: function (url) {
 			var u;
 			try { u = new URL(url, location.href); } catch (e) { return false; }
 			if (u.protocol !== "https:" && u.protocol !== "http:") { return false; }
 			if (coarse() && u.origin === location.origin && /^\/(game|kitpvp|season0)\//.test(u.pathname)) {
-				location.assign(u.href);
+				hop(u.href);
 				return true;
 			}
 			if (coarse()) {

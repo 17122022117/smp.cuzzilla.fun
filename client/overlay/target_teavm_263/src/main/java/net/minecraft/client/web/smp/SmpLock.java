@@ -91,6 +91,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] touch: " + t);
 		}
+		try {
+			SmpHop.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] hop: " + t);
+		}
 	}
 
 	public static void install() {

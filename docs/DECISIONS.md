@@ -409,3 +409,9 @@
 - The touch layer refuses pointer lock while it's on (the camera turns from our own drag; a locked pointer sent the
   fingers' moves to the canvas). On a touchscreen laptop it stays off until a finger touches the screen and hides
   again when the mouse is used, so a mouse always reaches the game.
+
+## Phones switch game pages cleanly (owner, iPhone, 2026-12-08)
+- Server Links to kitpvp / season 0 joined, then iOS reloaded the page by itself: the old game (engine + loaded world)
+  was still in memory while the new one loaded, and location.assign kept the old page for "back". A phone hop now
+  disconnects first (SmpHop, like the pause menu's Disconnect: the world is freed and the server logs the player out at
+  once), voice and the WebGL context let go, then location.replace (no history entry). Desktop still opens a tab.

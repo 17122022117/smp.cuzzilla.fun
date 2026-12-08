@@ -445,6 +445,11 @@
 			if (k === "on") { if (S.on) { connect(); } else { transmitting = false; sendState(true); stopMic(); } }
 			sendState();
 		},
+		shutdown: function () {                                      // leaving the page (server hop): free audio + mic now
+			disconnect(); stopMic();
+			try { if (ctx) { ctx.close(); } } catch (e) {}
+			ctx = null;
+		},
 		level: function () { return level; },
 		state: myState,
 		askMic: askMic,

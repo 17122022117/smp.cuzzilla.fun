@@ -396,3 +396,41 @@ def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
     finally:
         g.js("() => { window.__pad.axes = [0, 0, 0, 0]; }")
 
+
+
+def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):
+    """Owner (iPhone): Server Links → kitpvp joined, then the page reloaded by itself (memory: the old game was still
+    loaded). The hop now disconnects first ("Switching servers", the smp logs us out), then location.replace."""
+    from qol_fixtures import PLAYERS
+    name = "smpthird"
+    qol.forget(name)
+    uid = next(u for u, n in PLAYERS if n == name)
+    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, is_mobile=True, has_touch=True)
+
+    def where():
+        try:
+            return page.evaluate("() => [location.pathname, history.length, performance.timeOrigin]")
+        except Exception:                                   # mid-navigation
+            return None
+    try:
+        ctx.add_cookies([qol.stack.cookie(uid)])
+        page = ctx.new_page()
+        g = Game(page, qol.stack.base)
+        g.open()
+        g.wait_until(lambda: g.in_world, f"{name} in the smp")
+        page.wait_for_timeout(2000)
+        _, hist, doc = where()
+        t0 = time.time()
+        page.evaluate("() => window.__smpOpen(location.origin + '/kitpvp/')")   # what the game's link opener calls
+        wait_for(lambda: (where() or [""])[0] == "/kitpvp/", "the page to switch", 15)
+        took = time.time() - t0
+        assert any("[smp] hop: disconnecting" in line for line in g.console), "the game didn't disconnect first"
+        assert took < 3.5, took                                                  # by the game, not the 4 s fallback
+        wait_for(lambda: name in state(arena)["players"], "on the arena", 120)
+        assert name not in qol.con.run("list", expect=r"online:(.*)").group(1)  # the smp let go of us
+        path, hist2, doc2 = where()
+        assert hist2 == hist, (hist, hist2)                                      # replaced: nothing kept for "back"
+        page.wait_for_timeout(5000)
+        assert where()[2] == doc2                                                # same document: no reload after joining
+    finally:
+        ctx.close()
