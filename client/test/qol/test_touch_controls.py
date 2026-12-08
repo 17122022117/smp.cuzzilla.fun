@@ -259,6 +259,27 @@ def test_people_nearby_from_the_more_menu(qol, phone, f):
     phone.wait_until(lambda: any("People" in s for s in phone.screens[n:]), "the People nearby screen", 5000)
 
 
+def test_scrolling_the_more_menu_presses_nothing(qol, phone, f):
+    """Touch pointers stay captured by the button they start on, so lifting after a scroll pressed that button."""
+    x, y, _, _ = rect(phone, ".st-top [aria-label='More']")
+    f.tap(x, y)
+    pos_ = phone.js("""() => { const b = [...document.querySelectorAll('.st-menu .st-item')]
+        .find(e => e.textContent === 'People nearby'); const r = b.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; }""")
+    n = len(phone.screens)
+    # what iOS sends while the panel scrolls: no pointercancel, the release lands on the button the finger began on
+    phone.js("""([x, y]) => { const b = document.elementFromPoint(x, y);
+        const pe = (t, yy) => b.dispatchEvent(new PointerEvent(t, { pointerId: 7, pointerType: 'touch', bubbles: true,
+            cancelable: true, clientX: x, clientY: yy }));
+        pe('pointerdown', y); for (let i = 1; i <= 6; i++) { pe('pointermove', y - 10 * i); } pe('pointerup', y - 60); }""",
+             pos_)
+    time.sleep(1.0)
+    assert not any("People" in s for s in phone.screens[n:])
+    assert phone.js("() => document.querySelector('.st-menu').classList.contains('open')")
+    f.tap(*pos_)
+    phone.wait_until(lambda: any("People" in s for s in phone.screens[n:]), "the People nearby screen", 5000)
+
+
 def test_spectator_fly_speed_buttons_and_sneak_held_while_flying(qol, phone, f):
     qol.con.run(f"gamemode spectator {NAME}")
     try:

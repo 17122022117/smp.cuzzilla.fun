@@ -145,10 +145,28 @@
 		b.addEventListener("pointercancel", up);
 		b.addEventListener("lostpointercapture", up);
 	}
+	// A tap fires on release, unless the finger slid away or scrolled its panel (the "…" menu scrolls on small phones:
+	// touch pointers stay captured by the button they started on, so a scroll used to press whatever it began on).
 	function tappable(b, fn) {
-		b.addEventListener("pointerdown", function (e) { e.preventDefault(); b.classList.add("on"); });
-		b.addEventListener("pointerup", function (e) { e.preventDefault(); b.classList.remove("on"); fn(); });
-		b.addEventListener("pointercancel", function () { b.classList.remove("on"); });
+		var down = null;
+		var panel = function () { return b.closest(".st-panel"); };
+		var drop = function () { down = null; b.classList.remove("on"); };
+		b.addEventListener("pointerdown", function (e) {
+			e.preventDefault(); b.classList.add("on");
+			var p = panel();
+			down = { id: e.pointerId, x: e.clientX, y: e.clientY, top: p ? p.scrollTop : 0 };
+		});
+		b.addEventListener("pointermove", function (e) {
+			if (down && e.pointerId === down.id && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) { drop(); }
+		});
+		b.addEventListener("pointerup", function (e) {
+			e.preventDefault();
+			var p = panel(), ok = down && e.pointerId === down.id && (!p || Math.abs(p.scrollTop - down.top) < 2)
+				&& Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 10;
+			drop();
+			if (ok) { fn(); }
+		});
+		b.addEventListener("pointercancel", drop);
 	}
 
 	function releaseWorld() {
