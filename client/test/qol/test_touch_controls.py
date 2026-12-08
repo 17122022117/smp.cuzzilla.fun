@@ -145,7 +145,74 @@ def test_drag_looks_around(qol, phone, f):
     assert turned > 30, turned
 
 
-def test_tap_places_and_hold_breaks(qol, phone, f):
+def center(g, sel, text=None):
+    return g.js("""([s, t]) => { const b = [...document.querySelectorAll(s)].find(e => !t || e.textContent.startsWith(t));
+        const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }""", [sel, text])
+
+
+def set_screen_taps(g, f, on):
+    """Through the UI: More, Touch settings, the Screen taps row until it says what we want, Done."""
+    f.tap(*center(g, ".st-top [aria-label='More']"))
+    f.tap(*center(g, ".st-menu .st-item", "Touch settings"))
+    want = "tap use" if on else "look only"
+    for _ in range(3):
+        if want in g.js("() => [...document.querySelectorAll('.st-settings .st-item')].find(e => e.textContent.startsWith('Screen taps')).textContent"):
+            break
+        f.tap(*center(g, ".st-settings .st-item", "Screen taps"))
+    f.tap(*center(g, ".st-settings .st-item", "Done"))
+    g.page.wait_for_timeout(300)
+
+
+@pytest.fixture
+def taps(phone, f):
+    set_screen_taps(phone, f, True)
+    yield
+    set_screen_taps(phone, f, False)
+
+
+def test_screen_taps_are_look_only_by_default(qol, phone, f):
+    qol.con.run(f"item replace entity {NAME} weapon.mainhand with stone 4")
+    qol.scene.set(X, GROUND, Z + 3, "dirt")
+    aim(qol, phone, (X, GROUND - 1, Z + 2), dy=1.0)
+    f.tap(900, 360)
+    f.hold(900, 360, 1500)
+    assert qol.con.block(X, GROUND, Z + 2)["type"].endswith("air")      # the tap placed nothing
+    aim(qol, phone, (X, GROUND, Z + 3))
+    f.hold(900, 360, 1500)
+    assert qol.con.block(X, GROUND, Z + 3)["type"] == "dirt"          # the hold broke nothing
+
+
+def test_use_and_attack_buttons_place_break_and_hit(qol, phone, f):
+    qol.con.run(f"item replace entity {NAME} weapon.mainhand with stone 4")
+    aim(qol, phone, (X, GROUND - 1, Z + 2), dy=1.0)
+    f.tap(*center(phone, ".st-use"))
+    assert qol.con.block(X, GROUND, Z + 2)["type"] == "stone"
+    qol.con.run(f"item replace entity {NAME} weapon.mainhand with air")
+    qol.scene.set(X, GROUND, Z + 2, "dirt")
+    aim(qol, phone, (X, GROUND, Z + 2))
+    x, y = center(phone, ".st-attack")
+    f.start(3, x, y)
+    t0 = time.time()
+    while time.time() - t0 < 6 and not qol.con.block(X, GROUND, Z + 2)["type"].endswith("air"):
+        time.sleep(0.1)
+    f.end(3)
+    assert qol.con.block(X, GROUND, Z + 2)["type"].endswith("air")
+    qol.con.run("kill @e[type=pig,tag=tp]")
+    qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 2.5} {{NoAI:1b,Silent:1b,Tags:[\"tp\"]}}")
+    try:
+        aim(qol, phone, (X, GROUND, Z + 2), dy=0.5)
+        phone.js("""() => { const b = document.querySelector('.st-attack');     // press + release inside one frame
+            for (const t of ['pointerdown', 'pointerup']) { b.dispatchEvent(new PointerEvent(t, { pointerId: 9,
+                pointerType: 'touch', bubbles: true, cancelable: true })); } }""")
+        t0 = time.time()
+        while time.time() - t0 < 3 and pig_health(qol) >= 10.0:
+            time.sleep(0.1)
+        assert pig_health(qol) < 10.0
+    finally:
+        qol.con.run("kill @e[type=pig,tag=tp]")
+
+
+def test_tap_places_and_hold_breaks(qol, phone, f, taps):
     qol.con.run(f"item replace entity {NAME} weapon.mainhand with stone 4")
     aim(qol, phone, (X, GROUND - 1, Z + 2), dy=1.0)
     f.tap(900, 360)
@@ -161,7 +228,7 @@ def test_tap_places_and_hold_breaks(qol, phone, f):
     assert qol.con.block(X, GROUND, Z + 2)["type"].endswith("air")
 
 
-def test_a_wobbly_hold_still_breaks(qol, phone, f):
+def test_a_wobbly_hold_still_breaks(qol, phone, f, taps):
     """A thumb held to break moves a few px; that used to count as a look drag and broke nothing."""
     qol.scene.set(X, GROUND, Z + 2, "dirt")
     aim(qol, phone, (X, GROUND, Z + 2))
@@ -179,7 +246,7 @@ def pig_health(qol):
     return float(m.group(1))
 
 
-def test_a_tap_hits_a_mob_but_feeds_it_food(qol, phone, f):
+def test_a_tap_hits_a_mob_but_feeds_it_food(qol, phone, f, taps):
     qol.con.run("kill @e[type=pig,tag=tp]")
     qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 2.5} {{NoAI:1b,Silent:1b,Tags:[\"tp\"]}}")
     try:

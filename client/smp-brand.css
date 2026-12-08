@@ -80,6 +80,8 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch.st-left .st-jump { right: auto; left: calc(14px + env(safe-area-inset-left)); }
 #smp-touch.st-left .st-sneak { right: auto; left: calc(14px + var(--st-u) * .25 + env(safe-area-inset-left)); }
 #smp-touch.st-left .st-use { right: auto; left: calc(24px + var(--st-u) * 1.5 + env(safe-area-inset-left)); }
+#smp-touch .st-attack { right: calc(34px + var(--st-u) * 2.5 + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 2.3 + env(safe-area-inset-bottom)); }
+#smp-touch.st-left .st-attack { right: auto; left: calc(34px + var(--st-u) * 2.5 + env(safe-area-inset-left)); }
 #smp-touch .st-hotbar { position: absolute; left: 50%; bottom: env(safe-area-inset-bottom); transform: translateX(-50%); touch-action: none; }
 #smp-touch .st-top { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); gap: 6px; display: none; }
 #smp-touch .st-top .st-b { position: static; width: calc(var(--st-u) * .8); height: calc(var(--st-u) * .8); }

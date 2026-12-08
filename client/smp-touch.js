@@ -5,8 +5,9 @@
 // frame: the state (joystick, look movement, held buttons) drives vanilla's own key bindings and camera; the event
 // queue carries one-off actions and, in menus, mouse clicks at a position (sent as real SDL mouse events).
 //
-// World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · tap = use / place (on a mob: hit) · hold =
-// break / attack · jump · sneak (tap: toggle) · hold-to-use (bow, food, shield) · hotbar: tap = select, long-press =
+// World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · Attack button (hold = break) · Use
+// button (place; hold: bow, food, shield) · setting "Screen taps": tap = use / place (on a mob: hit), hold = break /
+// attack · jump · sneak (tap: toggle) · hotbar: tap = select, long-press =
 // drop · top: pause, chat, inventory, screenshot, talk (hold; tap = mute when voice is voice-activated), "…" (camera
 // view, pick block, swap hands, player list, hide HUD, coordinates, drop stack, people nearby, mute, settings).
 // Flying: sneak is held, not toggled (fly down while the finger is on it) · spectator: fly speed − / +.
@@ -23,7 +24,8 @@
 		size: parseFloat(get("size", "1")) || 1,
 		opacity: parseFloat(get("opacity", "0.8")) || 0.8,
 		left: get("left", "0") === "1",
-		look: parseFloat(get("look", "1")) || 1
+		look: parseFloat(get("look", "1")) || 1,
+		taps: get("taps", "0") === "1"           // screen taps use + hold breaks; off: the Attack / Use buttons do that
 	};
 	var HOLD_MS = 300, LONG_MS = 450, SLOP = 10, HOLD_SLOP = 20;   // HOLD_SLOP: a thumb held to break wobbles
 
@@ -59,7 +61,7 @@
 	} catch (e) {}
 	document.addEventListener("pointerlockchange", function () { if (shown) { releasePointerLock(); } }, true);
 
-	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0 };
+	var st = { mx: 0, my: 0, ldx: 0, ldy: 0, jump: 0, sneak: 0, use: 0, attack: 0, sprint: 0, list: 0, useP: 0, attackP: 0 };
 	var queue = [];
 	var playing = false, container = false, flags = "", shiftMode = false, cssPerGui = 2, ready = false;
 	function flag(name) { return (" " + flags + " ").indexOf(" " + name + " ") >= 0; }
@@ -71,7 +73,9 @@
 		state: function () {
 			var a = new Float32Array(10);
 			a[0] = st.mx; a[1] = st.my; a[2] = st.ldx * S.look; a[3] = st.ldy * S.look; st.ldx = 0; st.ldy = 0;
-			a[4] = st.jump; a[5] = st.sneak; a[6] = st.use; a[7] = st.attack; a[8] = st.sprint; a[9] = st.list;
+			a[4] = st.jump; a[5] = st.sneak; a[6] = st.use || st.useP; a[7] = st.attack || st.attackP;
+			a[8] = st.sprint; a[9] = st.list;
+			st.useP = st.attackP = 0;                  // a tap shorter than a frame still clicks once
 			return a;
 		},
 		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
@@ -116,6 +120,7 @@
 		jump: '<path d="M8 2l6 7h-4v5H6V9H2z"/>',
 		sneak: '<path d="M4 4h8v8H4z"/>',
 		use: '<path d="M3 13L13 3M9 3h4v4" stroke="#fff" stroke-width="2" fill="none"/>',
+		attack: '<path d="M13 2h1v1L6 11l1 1-1 1-1-1-2 2-1-1 2-2-1-1 1-1 1 1z"/>',
 		back: '<path d="M7 3L2 8l5 5V9.5h7v-3H7z"/>',
 		kb: '<path d="M1 4h14v8H1zM3 6v1h1V6zm2 0v1h1V6zm2 0v1h1V6zm2 0v1h1V6zm2 0v1h1V6zM4 9v1h8V9z"/>',
 		shift: '<path d="M8 2l6 7h-3v5H5V9H2z"/>',
@@ -217,6 +222,7 @@
 		if (look) { return; }
 		e.preventDefault();
 		look = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), moved: false };
+		if (!S.taps) { return; }
 		look.timer = setTimeout(function () {
 			if (look && !look.moved) { st.attack = 1; look.held = true; }       // hold = break / attack
 		}, HOLD_MS);
@@ -232,7 +238,7 @@
 		if (!look || e.pointerId !== look.id) { return; }
 		clearTimeout(look.timer);
 		if (look.held) { st.attack = 0; }
-		else if (!look.moved && e.type === "pointerup") { ev("use"); }        // tap = use / place; on a mob the game hits instead
+		else if (S.taps && !look.moved && e.type === "pointerup") { ev("use"); }        // tap = use / place; on a mob the game hits instead
 		look = null;
 	}
 
@@ -343,7 +349,8 @@
 			["Button size", "size", [[0.85, "small"], [1, "medium"], [1.2, "large"]]],
 			["Opacity", "opacity", [[0.5, "50%"], [0.7, "70%"], [0.8, "80%"], [1, "100%"]]],
 			["Look speed", "look", [[0.5, "50%"], [0.75, "75%"], [1, "100%"], [1.5, "150%"], [2, "200%"], [2.5, "250%"]]],
-			["Controls on", "left", [[false, "right-handed"], [true, "left-handed"]]]
+			["Controls on", "left", [[false, "right-handed"], [true, "left-handed"]]],
+			["Screen taps", "taps", [[false, "look only"], [true, "tap use, hold break"]]]
 		];
 		rows.forEach(function (r) {
 			var b = el("button", "st-item", settings);
@@ -358,7 +365,7 @@
 				var opts = r[2], i = 0;
 				for (var k = 0; k < opts.length; k++) { if (opts[k][0] === S[r[1]]) { i = k; } }
 				S[r[1]] = opts[(i + 1) % opts.length][0];
-				put(r[1], r[1] === "left" ? (S.left ? "1" : "0") : S[r[1]]);
+				put(r[1], typeof S[r[1]] === "boolean" ? (S[r[1]] ? "1" : "0") : S[r[1]]);
 				label();
 				apply();
 			});
@@ -436,8 +443,10 @@
 			if (flag("fly")) { setSneak(0); }
 		};
 		["pointerup", "pointercancel", "lostpointercapture"].forEach(function (t) { sneakBtn.addEventListener(t, sneakUp); });
-		var use = button("st-use st-w", "Use (hold: bow, food, shield)", "use");
-		holdable(use, function (on) { st.use = on ? 1 : 0; });
+		var use = button("st-use st-w", "Use / place (hold: bow, food, shield)", "use");
+		holdable(use, function (on) { st.use = on ? 1 : 0; if (on) { st.useP = 1; } });
+		var attack = button("st-attack st-w", "Attack / break (hold)", "attack");
+		holdable(attack, function (on) { st.attack = on ? 1 : 0; if (on) { st.attackP = 1; } });
 
 		hotbar = el("div", "st-hotbar st-w", root);
 		hotbar.setAttribute("aria-label", "Hotbar");

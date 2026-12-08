@@ -99,8 +99,8 @@ def test_a_server_link_on_a_phone_offers_the_open_button(qol, phone):
 
 
 def test_a_tap_in_the_world_places_a_block(qol, phone):
-    """Owner (iPhone): "right clicking doesn't work anymore". A short tap in the world is use/place (upstream's touch
-    layer turns it into a right click); nothing of ours may swallow it (ghost-click filter, chat bar, links)."""
+    """Owner (iPhone): "right clicking doesn't work anymore". A short tap on Use places; nothing of ours may swallow
+    it (ghost-click filter, chat bar, links)."""
     from qol_fixtures import GROUND
     x, z = 384, 0
     qol.scene.clear_area(x, z, r=4)
@@ -114,7 +114,8 @@ def test_a_tap_in_the_world_places_a_block(qol, phone):
     pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
     qol.con.run(f"tp {NAME} {fx} {fy} {fz} {yaw:.3f} {pitch:.3f}")
     phone.page.wait_for_timeout(800)
-    phone.page.touchscreen.tap(VIEW[0] / 2, VIEW[1] / 2 - 40)
+    use = phone.js("() => { const r = document.querySelector('.st-use').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }")
+    phone.page.touchscreen.tap(*use)                       # screen taps are look-only by default: the Use button
     phone.page.wait_for_timeout(800)
     assert qol.con.block(x, GROUND, z + 2)["type"] == "stone", qol.con.block(x, GROUND, z + 2)
 
