@@ -126,6 +126,54 @@ EDITS = [
      "\t\tif (pointerLocked && !relativeMode) { // SmpLock: late grant after a screen opened\n"
      "\t\t\texitPointerLock();\n\t\t\treturn;\n\t\t}\n"
      "\t\tif (pointerLocked && !wasLocked) {\n\t\t\tskipLockedMoves = 1;\n"),
+    # --- pointer lock on Chromium (Brave report, owner 2026-12-09): our own port of upstream 19bc3ef (#8), which we hold
+    #     back as a whole (client/UPSTREAM.md). (a) the browser keeps the first Esc for itself: when the lock drops
+    #     while the game still wants it, hand the game an Esc (pause menu) -- but not right after a real Esc (Chrome
+    #     cancelling the re-grab), not for a lock taken back within 300 ms of the grant, not when the page lost focus;
+    #     (b) the re-grab after an Esc closed a screen waits 350 ms (Esc still held = lock cancelled); (c) a lock asked
+    #     for too long after the click (entering a world) is refused: any non-Esc key press retries it.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\tint scancode = SDLKeymap.scancode(event.getCode());\n\t\tboolean shift = event.isShiftKey();\n",
+     "\t\tint scancode = SDLKeymap.scancode(event.getCode());\n"
+     "\t\tif (scancode == SDLKeymap.SC_ESCAPE && smpNow() - smpSyntheticEscAt < 400) { // SmpLock: already sent\n"
+     "\t\t\tevent.preventDefault();\n\t\t\treturn;\n\t\t}\n"
+     "\t\tif (scancode == SDLKeymap.SC_ESCAPE) {\n\t\t\tsmpRealEscAt = smpNow();\n"
+     "\t\t} else if (relativeMode && !pointerLocked && canvas != null) { // SmpLock: a key press is a fresh gesture\n"
+     "\t\t\trequestPointerLock(canvas);\n\t\t}\n"
+     "\t\tboolean shift = event.isShiftKey();\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\tif (enabled) {\n\t\t\tif (!pointerLocked) {\n\t\t\t\trequestPointerLock(canvas);\n\t\t\t}\n",
+     "\t\tif (enabled) {\n\t\t\tif (!pointerLocked) {\n"
+     "\t\t\t\tdouble sinceEsc = smpNow() - smpRealEscAt; // SmpLock: Esc probably still held\n"
+     "\t\t\t\tif (sinceEsc < 350) {\n\t\t\t\t\tsmpDefer(() -> smpRetryLock(), (int) (350 - sinceEsc));\n"
+     "\t\t\t\t} else {\n\t\t\t\t\trequestPointerLock(canvas);\n\t\t\t\t}\n\t\t\t}\n"),
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t\tdroppedLast = false;\n\t\t}\n\t}\n\n\tprivate static void onTouchInput(int kind, double x, double y) {\n",
+     "\t\t\tdroppedLast = false;\n\t\t\tsmpLockedAt = smpNow();\n"
+     "\t\t} else if (wasLocked && !pointerLocked && relativeMode && active && smpLockLossIsEsc()) { // SmpLock\n"
+     "\t\t\tsmpSyntheticEscAt = smpNow();\n"
+     "\t\t\tint smpId = canvasWindowId();\n\t\t\tint smpKey = SDLKeymap.keycode(SDLKeymap.SC_ESCAPE);\n"
+     "\t\t\tSDLEventQueue.pushKey(true, smpId, SDLKeymap.SC_ESCAPE, smpKey, modState(), false);\n"
+     "\t\t\tSDLEventQueue.pushKey(false, smpId, SDLKeymap.SC_ESCAPE, smpKey, modState(), false);\n"
+     "\t\t}\n\t}\n\n"
+     "\t// SmpLock: pointer lock on Chromium (port of upstream #8, client/apply_smp.py)\n"
+     "\tprivate static double smpSyntheticEscAt = -1e9;\n\tprivate static double smpRealEscAt = -1e9;\n"
+     "\tprivate static double smpLockedAt = -1e9;\n\n"
+     "\tprivate static boolean smpLockLossIsEsc() {\n\t\tdouble now = smpNow();\n"
+     "\t\treturn now - smpRealEscAt > 600 && now - smpLockedAt > 300 && smpPageFocused();\n\t}\n\n"
+     "\tprivate static void smpRetryLock() {\n"
+     "\t\tif (active && relativeMode && !pointerLocked && canvas != null) {\n\t\t\trequestPointerLock(canvas);\n\t\t}\n\t}\n\n"
+     "\t@JSBody(script = \"return document.hasFocus() && document.visibilityState === 'visible';\")\n"
+     "\tprivate static native boolean smpPageFocused();\n\n"
+     "\t@JSBody(params = {\"cb\", \"ms\"}, script = \"setTimeout(function () { cb(); }, ms);\")\n"
+     "\tprivate static native void smpDefer(Callback cb, int ms);\n\n"
+     "\t@JSBody(script = \"return performance.now();\")\n\tprivate static native double smpNow();\n\n"
+     "\tprivate static void onTouchInput(int kind, double x, double y) {\n"),
+    # --- requestPointerLock: retry without unadjustedMovement on ANY refusal or throw (upstream only retried on
+    #     NotSupportedError, and a synchronous throw skipped the retry); the plain request may still be refused.
+    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
+     "\t\t+ \" if (p && p.catch) { p.catch(function (e) { if (e && e.name === 'NotSupportedError') { plain(); } }); } } catch (e) {} }\")\n",
+     "\t\t+ \" if (p && p.catch) { p.catch(function (e) { if (document.pointerLockElement !== canvas) { plain(); } }); } } catch (e) { plain(); } }\") // SmpLock\n"),
     # --- controller (overlay SmpGamepad): one public way in for synthetic input, the same path upstream's touch
     #     buttons use (kinds 0 key, 1 mouse button, 2 absolute move, 3 relative move, 4 text) + 5 = wheel. Vendored
     #     LWJGL can't see our classes, so the overlay calls in.
@@ -374,9 +422,10 @@ def apply_index_edits(root: Path) -> None:
     guard = (HERE / "smp-guard.js").read_text(encoding="utf-8")
     voice = (HERE / "smp-voice.js").read_text(encoding="utf-8")   # proximity voice (after the guard, same block)
     touch = (HERE / "smp-touch.js").read_text(encoding="utf-8")   # touch controls (phase 3), same block
-    if "</script" in (guard + voice + touch).lower():
-        fail("smp-guard.js / smp-voice.js / smp-touch.js must not contain a closing script tag")
-    guard = guard.rstrip() + "\n" + voice.rstrip() + "\n" + touch
+    perf = (HERE / "smp-perf.js").read_text(encoding="utf-8")     # browser settings check (owner 2026-12-09), same block
+    if "</script" in (guard + voice + touch + perf).lower():
+        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js must not contain a closing script tag")
+    guard = guard.rstrip() + "\n" + voice.rstrip() + "\n" + touch.rstrip() + "\n" + perf
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

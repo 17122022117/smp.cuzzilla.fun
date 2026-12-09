@@ -453,3 +453,27 @@
 - The circle (radius around the spawn) didn't fit the square spawn platform. An op marks two corner blocks in-game
   (`/kitpvp zone pos1`, `/kitpvp zone pos2`, any height); the box replaces the circle, saved in kitpvp-spot.yml as
   `zone`. `/kitpvp zone clear` = the circle again. pos2 warns if the spawn point is outside the box.
+
+## Owner test round with a friend (owner, 2026-12-09)
+- KitPvP kills: the repeat-kill rule (one credited kill per killer>victim pair per 5 min) made a 1v1 count ~2 kills
+  against 24 deaths. Owner: rule off (`kitpvp.streaks.repeat-kill-minutes: 0`); the mechanism stays for N > 0. Kills
+  that weren't credited before were never stored, so old stats stay as they are.
+- Locator bar (other players as dots on the XP bar) off on every server and world: smp-polish `WorldRules`
+  (`world-rules.locator-bar: false`).
+- Voice mark: the client-drawn icon over heads lagged (20 Hz raw positions, the FOV setting instead of the real FOV, a
+  separate canvas one frame late). Replaced by a glyph in the name tag (Donut-SMP style), drawn by the game itself:
+  U+E103 mic (talking, glow) / U+E104 struck mic (muted or deafened, iron) from the built-in icon pack. The gateway
+  answers smp-polish's positions post with `voice: {name: mark}` (talking = state "talking" AND audio in the last
+  0.6 s); smp = TAB tagsuffix `%smppolish_voice%` (100 ms refresh), kitpvp + museum = a team per player on every
+  scoreboard (`voice.name-tags`). Rejected: a client-side name tag hook (EntityRenderer isn't in webcraft's patch set).
+  Delay talk -> mark is ~0.2-0.4 s. "off" / "no mic" show nothing; your own badge stays bottom-left.
+- Pointer lock on Chromium (a friend on Brave: cursor not locking, keys "dead"): our own port of upstream 19bc3ef
+  (#8) as SDLBrowser edits in apply_smp.py, NOT a pin bump: the first Esc (kept by the browser) opens the pause menu,
+  the re-grab after Esc waits 350 ms, any non-Esc key retries a refused lock, and the lock request retries without
+  unadjustedMovement on any refusal. Extra guards vs upstream (it broke our e2e): a lock lost within 300 ms of its
+  grant or while the page has no focus is not an Esc.
+- Chunk loaders: a crafted lodestone (obsidian x4, eye of ender, diamond block x3, netherite ingot; "expensive, no
+  nether star") keeps its own chunk loaded with a plugin chunk ticket. 1 chunk, 2 per player, 10 on the server, one per
+  chunk, season worlds only, recipe book shows it. Can't be blown up, pushed or burned (expensive; like graves);
+  breaking it gives the loader back. Only the tagged item loads: a plain lodestone stays vanilla. Admin:
+  `smppolish loaders` / `smppolish loaders remove <world:x:y:z>`.

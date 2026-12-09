@@ -487,6 +487,13 @@ voice:
   name-tags: true        # mic / struck mic after the name while talking / muted (VoiceTags; the gateway says who)
   server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
+# Chunk loaders (owner, 2026-12-09): an expensive crafted lodestone (obsidian corners, eye of ender on top, 3 diamond
+# blocks + a netherite ingot) that keeps its own chunk loaded. Season worlds only; can't be blown up or pushed.
+chunk-loaders:
+  enabled: true
+  per-player: 2
+  max-total: 10          # whole server: each one is a chunk the weak homelab CPU ticks all the time
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -519,7 +526,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -533,6 +540,14 @@ messages:
   grave-cap-broke: "<blood>▚</blood> <text>too many graves: the oldest broke open at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron>"
   grave-opened: "<ember>▚</ember> <text><who> opened your grave</text>"
   grave-expired: "<ember>▚</ember> <text>your grave at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron> <text>broke open</text>"
+  hint-chunk-loader: "<glow>▚</glow> <text>a chunk loader keeps its chunk running while you're away</text> <iron>· furnaces, hoppers, redstone, animals · <n> per player</iron>"
+  chunk-loader-placed: "<glow>▚</glow> <text>chunk loader on: chunk</text> <ember><cx> <cz></ember> <text>stays loaded</text> <iron>· <used>/<n> used · break it to take it back</iron>"
+  chunk-loader-removed: "<iron>▚ chunk loader off · it's back in item form</iron>"
+  chunk-loader-broken: "<ember>▚</ember> <text><who> broke your chunk loader at</text> <ember><x> <y> <z></ember>"
+  chunk-loader-same-chunk: "<iron>▚ this chunk already has a chunk loader</iron>"
+  chunk-loader-own-limit: "<iron>▚ you already have <n> chunk loaders · break one to move it</iron>"
+  chunk-loader-server-cap: "<iron>▚ the server is at its <n> chunk loaders · ask someone to retire one</iron>"
+  chunk-loader-world: "<iron>▚ chunk loaders only work in the season worlds</iron>"
   warp-usage: "<glow>▚</glow> <text>/warp set [label]</text> <iron>gives this spot a secret code ·</iron> <text>/warp code</text> <iron>goes there ·</iron> <text>/warp list</text>"
   warp-off: "<iron>▚ warps don't work here</iron>"
   warp-set: "<glow>▚</glow> <text>signal marked:</text> <ember><code></ember> <iron><label>· only you can see it, share it with people you trust</iron>"

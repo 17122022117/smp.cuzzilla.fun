@@ -66,3 +66,7 @@ options) is allowed unless added to `isEscape`. Decide per screen.
   captured). #9–#12 (panorama, translation keys under non-en_us, Fabric chat, worldgen worker with mod data packs) sit
   on top of it. Re-test when upstream changes that logic: bisect with `qol/test_warps.py`,
   `qol/test_kitpvp.py::test_spawn_gives_the_compass_and_a_kit_is_needed_to_leave` and `qol/test_zy_perf.py`.
+  **We carry our own port of #8** (2026-12-09, a friend on Brave): SDLBrowser edits in apply_smp.py (Esc lock loss =
+  pause menu, re-grab 350 ms after Esc, key press retries a refused lock, plain retry on any refusal), plus two guards
+  upstream lacks: a lock lost within 300 ms of its grant, or while the page has no focus, is not treated as Esc. When
+  the pin moves past #8, drop our edits for upstream's (keep the guards if the three tests above need them).

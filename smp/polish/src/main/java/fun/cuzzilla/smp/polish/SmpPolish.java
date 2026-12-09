@@ -33,6 +33,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Season0 season0;
     private KitPvp kitpvp;
     private Warps warps;
+    private ChunkLoaders loaders;
     private Fishing fishing;
     private Vault vault;
     private PlacedBlocks placed;
@@ -74,6 +75,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(trade, this);
         images = new ImageMaps(this);
         getServer().getPluginManager().registerEvents(images, this);
+        loaders = new ChunkLoaders(this);
+        getServer().getPluginManager().registerEvents(loaders, this);
         warps = new Warps(this);
         getServer().getPluginManager().registerEvents(warps, this);
         afk = new Afk(this);
@@ -208,6 +211,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Afk afk() { return afk; }
     InputBadges inputs() { return inputs; }
     VoiceTags voiceTags() { return voiceTags; }
+    ChunkLoaders loaders() { return loaders; }
     Warps warps() { return warps; }
     Fishing fishing() { return fishing; }
     Vault vault() { return vault; }

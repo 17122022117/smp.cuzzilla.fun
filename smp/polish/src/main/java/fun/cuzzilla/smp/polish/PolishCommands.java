@@ -141,6 +141,17 @@ final class PolishCommands {
         return root
                 .requires(s -> s.getSender().hasPermission("smppolish.admin"))
                 .then(plugin.images().adminNode())
+                // chunk loaders: list them (owner, place) / take one away (its chunk stops loading; the block stays)
+                .then(Commands.literal("loaders").executes(c -> {
+                    var l = plugin.loaders().list();
+                    say(c.getSource().getSender(), l.isEmpty() ? "no chunk loaders." : l.size() + " chunk loader(s):");
+                    for (var x : l) say(c.getSource().getSender(), x.key() + "  " + x.ownerName() + "  chunk " + x.chunkX() + " " + x.chunkZ());
+                    return SINGLE_SUCCESS;
+                }).then(Commands.literal("remove").then(Commands.argument("key", StringArgumentType.greedyString()).executes(c -> {
+                    String key = StringArgumentType.getString(c, "key").strip();
+                    say(c.getSource().getSender(), plugin.loaders().remove(key) ? "released " + key + "." : "no loader at " + key + ".");
+                    return SINGLE_SUCCESS;
+                }))))
                 .then(Commands.literal("reload").executes(c -> {
                     plugin.reload();
                     say(c.getSource().getSender(), "reloaded.");

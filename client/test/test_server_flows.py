@@ -200,6 +200,46 @@ def test_leaving_the_page_in_the_world_asks_first(player):
     player.wait_until(lambda: "beforeunload" in player.dialogs, "the leave-page prompt", 10000)
 
 
+LOCKED = "() => document.pointerLockElement === document.querySelector('canvas')"
+
+
+def _in_world_and_locked(player):
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.page.wait_for_timeout(1500)
+    player.page.mouse.click(640, 360)
+    player.wait_until(lambda: player.js(LOCKED), "the click grabs the cursor", 5000)
+
+
+def test_losing_the_lock_in_the_world_opens_the_pause_menu_and_esc_regrabs(player):
+    """Chromium/Brave keep the first Esc for themselves (it only drops the lock): the game gets an Esc for it, so the
+    pause menu opens at once (port of upstream #8 in apply_smp.py; owner's Brave report 2026-12-09). Closing the menu
+    with Esc grabs the cursor again once Esc is up (a re-grab while it's held is cancelled by Chrome)."""
+    _in_world_and_locked(player)
+    player.page.wait_for_timeout(600)                           # held well past the 300 ms take-back window
+    player.js("() => document.exitPointerLock()")               # what the browser does with the user's Esc
+    player.wait_screen(lambda s: s == "PauseScreen", 5000)
+    player.page.wait_for_timeout(700)                           # past the 600 ms grace: a real Esc closes the menu
+    player.page.keyboard.press("Escape")
+    player.wait_until(lambda: player.screens[-1] == "-", "back in the world", 5000)
+    player.wait_until(lambda: player.js(LOCKED), "the cursor is grabbed again after Esc", 5000)
+    player.page.wait_for_timeout(800)
+    assert player.js(LOCKED) and (not player.screens or player.screens[-1] == "-"), "the menu came back / the lock dropped"
+
+
+def test_a_key_press_grabs_the_cursor_after_a_refused_lock(player):
+    """A lock the browser takes back right after granting it (or refuses: entering a world asks long after the click)
+    is not an Esc: no pause menu, and the next movement key grabs the cursor."""
+    _in_world_and_locked(player)
+    player.js("() => document.exitPointerLock()")               # within 300 ms of the grant
+    player.page.wait_for_timeout(800)
+    assert not player.js(LOCKED)
+    assert not player.screens or player.screens[-1] == "-", f"a take-back opened {player.screens}"
+    player.page.keyboard.down("w")
+    player.wait_until(lambda: player.js(LOCKED), "W grabs the cursor", 5000)
+    player.page.keyboard.up("w")
+
+
 def test_a_late_pointer_lock_is_dropped_while_a_screen_is_open(player):
     """A lock the browser grants after a screen opened (the e2e harness hit this: GUI clicks then land at slot -999)."""
     player.open()

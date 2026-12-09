@@ -82,3 +82,31 @@ def test_fullscreen_asks_for_the_keyboard_lock(game):
     game.wait_until(lambda: "lock" in game.js("() => window.__kb"), "a keyboard lock request", 10000)
     game.js("() => document.exitFullscreen()")
     game.wait_until(lambda: game.js("() => window.__kb.at(-1)") == "unlock", "keyboard unlock", 10000)
+
+
+def test_software_rendering_gets_the_browser_settings_card(shared_context):
+    """smp-perf.js (owner 2026-12-09): this suite renders with SwiftShader = what a player with hardware acceleration
+    off gets. The card names the setting + its address with a Copy button; "Don't show again" sticks per browser.
+    Automated browsers only get the check when they ask (window.__smpPerfTest), so other tests never see the card."""
+    ctx, base = shared_context
+    ctx.add_init_script("window.__smpPerfTest = true;")
+    g = Game(ctx.new_page(), base).open()
+    g.wait_until(lambda: g.js("() => !!window.__smpPerf && window.__smpPerf.shown()"), "the settings card", 20000)
+    found = g.js("() => window.__smpPerf.found().map(f => f.id)")
+    assert found == ["gpu-off"] or found[:1] == ["gpu-off"], found
+    card = g.page.locator("#smp-perf")
+    assert "Hardware acceleration is off" in card.inner_text()
+    assert card.locator("code").first.inner_text() == "chrome://settings/system"
+    assert not card.locator("[data-issue=fps-cap]").count(), "software rendering explains the rest: one issue only"
+    card.get_by_text("Don't show again").click()
+    assert not g.js("() => window.__smpPerf.shown()")
+    g.page.reload()
+    g.page.wait_for_timeout(5000)                                 # the fps sample takes 2 s
+    assert not g.js("() => window.__smpPerf.shown()"), "dismissed, but shown again"
+
+
+def test_automated_browsers_never_see_the_card(game):
+    game.open()
+    game.page.wait_for_timeout(5000)
+    assert not game.js("() => window.__smpPerf.shown()")
+    assert game.page.locator("#smp-perf").count() == 0
