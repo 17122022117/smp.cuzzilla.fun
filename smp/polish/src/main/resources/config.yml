@@ -209,6 +209,106 @@ vault:
 combat:
   tag-seconds: 10
 
+# 1.8 combat on every server (owner, 2026-12-09; Combat.java, core/CombatMath.java, docs/COMBAT-PLAN.md). Every number
+# below was picked by the owner, mostly OldCombatMechanics' 1.8 values. enabled: false puts items + players back to vanilla.
+legacy-combat:
+  enabled: true
+  attack-speed: 40               # player base attack speed: no attack cooldown (vanilla 4)
+  keep-speed: [trident, mace]    # table items that keep their own slow speed (every non-table weapon with a speed keeps it: spears)
+  damage:                        # 1.8 total melee damage (vanilla tooltips show these; hand = 1)
+    wooden_sword: 5
+    golden_sword: 5
+    stone_sword: 6
+    copper_sword: 6
+    iron_sword: 7
+    diamond_sword: 8
+    netherite_sword: 9
+    wooden_axe: 4
+    golden_axe: 4
+    stone_axe: 5
+    copper_axe: 5
+    iron_axe: 6
+    diamond_axe: 7
+    netherite_axe: 8
+    wooden_pickaxe: 3
+    golden_pickaxe: 3
+    stone_pickaxe: 4
+    copper_pickaxe: 4
+    iron_pickaxe: 5
+    diamond_pickaxe: 6
+    netherite_pickaxe: 7
+    wooden_shovel: 2
+    golden_shovel: 2
+    stone_shovel: 3
+    copper_shovel: 3
+    iron_shovel: 4
+    diamond_shovel: 5
+    netherite_shovel: 6
+    wooden_hoe: 1
+    golden_hoe: 1
+    stone_hoe: 1
+    copper_hoe: 1
+    iron_hoe: 1
+    diamond_hoe: 1
+    netherite_hoe: 1
+    trident: 8
+  sharpness-per-level: 1.25      # 1.8 (vanilla now: 0.5 per level + 0.5)
+  crit-multiplier: 1.5
+  sprint-crits: true             # 1.8: a sprinting jump-hit crits too
+  sweep-needs-sweeping-edge: true  # plain swords never sweep; Sweeping Edge ones do (vanilla sweep)
+  sword-block:                   # right-click a sword (only with an empty off hand): melee only, taken = (d + 1) / 2
+    enabled: true
+    base: -0.5
+    factor: 0.5
+  shield-melee:                  # shields: (d − 1) × 50% of melee blocked; projectiles + explosions: all of it
+    base: -0.5
+    factor: 0.5
+  knockback:                     # 1.8 (OCM): friction divides the old velocity; extra = sprint + Knockback levels
+    enabled: true
+    friction: 2.0
+    horizontal: 0.4
+    vertical: 0.4
+    vertical-limit: 0.4
+    extra-horizontal: 0.5
+    extra-vertical: 0.1
+    pvp-ignores-resistance: true # netherite / Knockback Resistance don't help against players (they do against mobs)
+  regen:                         # 1.8: 1/2 heart every 4 s at 18+ food, no saturation burst (vanilla's regen game rule goes off)
+    enabled: true
+    interval-ms: 4000
+    amount: 1
+    exhaustion: 3
+    min-food: 18
+  armour:                        # 1.8: flat 4% per armour point, + 0.5% per toughness point, capped; Breach lowers it
+    enabled: true
+    per-point: 0.04
+    per-toughness: 0.005
+    cap: 0.86
+    breach-per-level: 0.15
+  notch-apple:                   # "effect amplifier seconds": 1.8's enchanted golden apple (still not craftable)
+    - "regeneration 4 30"
+    - "resistance 0 300"
+    - "fire_resistance 0 300"
+    - "absorption 0 120"
+  rod:                           # a bobber hitting a player: a tiny hit (1.8 knockback), no reeling them in
+    enabled: true
+    damage: 0.0001
+  ender-pearl-cooldown-ticks: 0  # 1.8: none (vanilla 20); -1 = vanilla
+  bow-boost:                     # a weak shot (force <= max-force) at your own feet while on the ground launches you
+    enabled: true
+    max-force: 0.4
+    min-pitch: 55
+    damage: 1.0
+    horizontal: 0.6
+    punch-horizontal: 0.4
+    vertical: 0.42
+    cooldown-ms: 1000
+  projectiles:                   # 1.8 launch: smaller wobble, no shooter momentum, 0.16 to the side of the eye
+    enabled: true
+    spread: 0.0075               # vanilla now 0.0172275
+    throw-speed: 1.5
+    offset-side: 0.16
+    thrown: [ender_pearl, snowball, egg]
+
 # /trade <player>: request (clickable accept/deny), shared screen, both ready → countdown → swap.
 trade:
   enabled: true
@@ -328,16 +428,16 @@ kitpvp:
     warrior:
       name: warrior
       icon: iron_sword
-      about: "iron sword + iron armour · the all-rounder"
+      about: "iron sword + rod + iron armour · the all-rounder"
       armor: [iron_helmet, iron_chestplate, iron_leggings, iron_boots]
-      items: ["iron_sword sharpness:1", golden_apple]
+      items: ["iron_sword sharpness:1", fishing_rod, golden_apple]
       effects: []
     archer:
       name: archer
       icon: bow
-      about: "power bow, light armour, quick feet"
+      about: "power + punch bow, light armour, quick feet"
       armor: [leather_helmet, chainmail_chestplate, leather_leggings, leather_boots]
-      items: ["bow power:2 infinity:1", stone_sword, arrow, golden_apple]
+      items: ["bow power:2 infinity:1 punch:1", stone_sword, arrow, golden_apple]
       effects: ["speed 0"]
     tank:
       name: tank
@@ -349,9 +449,9 @@ kitpvp:
     axe:
       name: axe
       icon: iron_axe
-      about: "iron axe + shield · breaks shields"
+      about: "iron axe + shield · breaks shields, blocks arrows"
       armor: [chainmail_helmet, iron_chestplate, chainmail_leggings, iron_boots]
-      items: [iron_axe, shield, golden_apple]
+      items: ["iron_axe sharpness:1", shield, golden_apple]
       effects: []
     mace:
       name: mace
@@ -413,7 +513,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · F2 screenshots go to the gallery · hold V to talk to people near you · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -499,7 +599,7 @@ messages:
   season0-not-here: "<iron>▚ that's an smp thing · here it's just looking around (/go)</iron>"
   season0-label: "<glow><name></glow>"
   season0-label-by: "<glow><name></glow><newline><iron>set by <owner></iron>"
-  kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
+  kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
   kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"
   kitpvp-kit-locked: "<iron>you're the <kit> until you die · /spawn resets it</iron>"
@@ -523,6 +623,7 @@ messages:
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
+  hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.

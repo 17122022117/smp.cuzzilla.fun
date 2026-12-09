@@ -83,7 +83,7 @@ class ConfigTest {
             items.addAll(fun.cuzzilla.smp.polish.core.KitSpec.items(rw.getStringList(n + ".items")));
             effects.addAll(fun.cuzzilla.smp.polish.core.KitSpec.effects(rw.getStringList(n + ".effects")));
         }
-        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection");
+        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection", "punch");
         for (var it : items) {
             var m = org.bukkit.Material.matchMaterial(it.material());
             assertNotNull(m, it.material());
@@ -91,6 +91,39 @@ class ConfigTest {
         }
         var known = Set.of("speed", "slowness", "strength", "regeneration", "resistance", "jump_boost");
         for (var e : effects) assertTrue(known.contains(e.type()), "unknown/unchecked effect " + e.type());
+    }
+
+    /** 1.8 combat: every table item is real, the owner's numbers are what they picked, effects parse. */
+    @Test void legacyCombatConfig() throws Exception {
+        var c = config().getConfigurationSection("legacy-combat");
+        assertNotNull(c);
+        assertTrue(c.getBoolean("enabled"));
+        var t = c.getConfigurationSection("damage");
+        for (String k : t.getKeys(false))
+            assertNotNull(org.bukkit.Material.getMaterial(k.toUpperCase(java.util.Locale.ROOT)), "unknown item " + k);
+        for (String k : c.getStringList("keep-speed"))
+            assertNotNull(org.bukkit.Material.getMaterial(k.toUpperCase(java.util.Locale.ROOT)), "unknown item " + k);
+        for (String k : c.getStringList("projectiles.thrown"))
+            assertNotNull(org.bukkit.Material.getMaterial(k.toUpperCase(java.util.Locale.ROOT)), "unknown item " + k);
+        assertEquals(7, t.getDouble("iron_sword"));
+        assertEquals(8, t.getDouble("diamond_sword"));
+        assertEquals(1.25, c.getDouble("sharpness-per-level"));
+        assertEquals(40, c.getDouble("attack-speed"));
+        assertEquals(4000, c.getInt("regen.interval-ms"));
+        assertEquals(0.86, c.getDouble("armour.cap"));
+        assertEquals(0, c.getInt("ender-pearl-cooldown-ticks"));
+        var known = Set.of("regeneration", "resistance", "fire_resistance", "absorption");
+        for (String line : c.getStringList("notch-apple")) {
+            String[] p = line.split(" ");
+            assertEquals(3, p.length, line);
+            assertTrue(known.contains(p[0]), line);
+            Integer.parseInt(p[1]);
+            Integer.parseInt(p[2]);
+        }
+        for (String k : java.util.List.of("friction", "horizontal", "vertical", "vertical-limit", "extra-horizontal", "extra-vertical"))
+            assertTrue(c.getDouble("knockback." + k) > 0, k);
+        for (String k : java.util.List.of("sword-block", "knockback", "regen", "armour", "rod", "bow-boost", "projectiles"))
+            assertTrue(c.getBoolean(k + ".enabled"), k);
     }
 
     @Test void testGuardBannedItemsAreRealItems() throws Exception {
