@@ -2,7 +2,7 @@
 
 A fun side thing next to the SMP (and before it exists): a KitPvP arena on a custom map, on its OWN small server, opened
 from the pause menu's Server Links (`/kitpvp/`), with its own leaderboards on `/stats` (tab "kitpvp").
-Owner picks: map = "Simple KitPvP" by iHasTechno (credit shown in the welcome line), **vanilla 26.3 combat**,
+Owner picks: map = "Simple KitPvP" by iHasTechno (credit shown in the welcome line), **vanilla 26.3 combat** (reversed 2026-12-09: 1.8 combat, docs/COMBAT-PLAN.md),
 extra = **kill streaks + bounties**, **always open** (tab swap like Season 0, no combat-tag block on the SMP side).
 Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
 

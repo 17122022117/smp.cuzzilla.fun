@@ -336,7 +336,8 @@
   credit → credit in the welcome line, map files never committed). Upgraded once by a throwaway Paper; generators void
   BEFORE any arena chunk loads; the arena box force-loaded once so every chunk is converted and saved; world border =
   box + 4. Nothing outside the map can ever generate, and nothing is saved while people play.
-- Vanilla 26.3 combat (owner): no 1.8 combat plugin. Fits "as vanilla as possible" and the browser client's input lag.
+- ~~Vanilla 26.3 combat (owner): no 1.8 combat plugin.~~ Reversed 2026-12-09 by the owner: 1.8 combat everywhere, see
+  § 1.8 combat.
 - Extras (owner picked one): kill streaks + bounties. Not now: duels, kit of the day, Discord kill feed.
 - Always open, also after launch (owner), with no combat-tag block on the SMP side: leaving an SMP fight through Server
   Links stays possible, exactly as with Season 0. Inside the arena, logging out mid-fight is a death (last hitter gets
@@ -415,3 +416,25 @@
   was still in memory while the new one loaded, and location.assign kept the old page for "back". A phone hop now
   disconnects first (SmpHop, like the pause menu's Disconnect: the world is freed and the server logs the player out at
   once), voice and the WebGL context let go, then location.replace (no history entry). Desktop still opens a tab.
+
+## 1.8 combat (owner, 2026-12-09; docs/COMBAT-PLAN.md)
+- Owner asked for 1.8 combat on every game server (smp, kitpvp, museum), PvP and PvE, balanced, with every vanilla
+  system it touches given a job. Reverses the kitpvp "vanilla 26.3 combat" choice. Every row below was asked one by one.
+- Own code, not OldCombatMechanics: a `Combat` feature inside smp-polish (already on all three servers, Messenger/Hints/
+  TestHooks, one switch `legacy-combat.enabled`). OCM (MPL-2.0) is the reference for the numbers; no PacketEvents.
+- No attack cooldown (player base attack speed raised); mace, trident, spear keep their own slow speeds (no spam smash).
+- Hit delay stays the 20-tick vanilla/1.8 window. 1.8 damage table (OCM) + Sharpness 1.25/level; crits 1.5x also sprinting.
+- Sweep: plain swords never sweep; Sweeping Edge swords still do, so the enchant keeps a job (mob grinding).
+- Sword block (right-click, item components): melee only, (d+1)/2. Shields keep a different job: 100% of projectiles and
+  explosions from the front, only half of melee, axes still disable them. So a shield is still the only arrow/creeper block.
+- 1.8 knockback (OCM numbers); knockback resistance ignored player-vs-player, kept vs mobs.
+- 1.8 regen (1/2 heart per 4 s at food >= 18, 3 exhaustion, no saturation burst). Potions vanilla.
+- Notch apple: 1.8 effects, still not craftable (stays rare). Normal golden apple vanilla.
+- Armour: 1.8 flat 4%/point + 0.5%/toughness point, cap 86% (netherite keeps a small edge). Protection vanilla.
+- 1.8 rod knockback on players (no pull), no ender pearl cooldown, bow boosting, 1.8 projectile trajectory.
+- Kept modern: offhand, totems, elytra, mace + wind charges, spear jab/charge.
+- Kits: warrior + rod, axe Sharpness I, archer Punch I.
+- Client: holding touch Attack / pad R on a mob or player re-hits every 10 ticks (= the hit window, so no edge over
+  clicking); modern attack swing sounds muted (sweep only with Sweeping Edge).
+- Discovery: one-time hint on the first sword swing, /help combat page, half a line in the first-join welcome.
+- Item numbers are written into the items' own components (tooltips tell the truth), tagged; switching off resets them.
