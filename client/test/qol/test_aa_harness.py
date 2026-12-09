@@ -19,6 +19,11 @@ def test_a_hooks_on_and_world_is_fresh_survival(qol):
         qol.con.run(f"gamerule {rule}", expect=rf"{rule}.*false")
 
 
+def test_the_locator_bar_is_off(qol):
+    """smp-polish WorldRules (owner 2026-12-09): no dots for other players on the XP bar."""
+    qol.con.run("gamerule locator_bar", expect=r"locator_bar.*false")
+
+
 def test_ledger_counts_every_source_and_catches_a_dupe(qol):
     s, con = qol.scene, qol.con
     s.clear_area(X, Z)

@@ -144,6 +144,10 @@ lines:
   daily-deaths: ["<#c8a24a>TODAY</#c8a24a> <gray>Most deaths:</gray> <players> <#c0504d>(<n>)"]
   daily-playtime: ["<#c8a24a>TODAY</#c8a24a> <gray>Most active:</gray> <players> <#8fd19e>(<time>)"]
 
+# Game rules for every server and world (WorldRules).
+world-rules:
+  locator-bar: false           # vanilla locator bar (other players as dots on the XP bar): off everywhere (owner, 2026-12-09)
+
 # ---------------------------------------------------------------- season QoL (docs/QOL-PLAN.md)
 # Worlds where the season QoL features act (the season world and its dimensions; never the test plot).
 qol:
@@ -417,7 +421,8 @@ kitpvp:
     announce: [3, 5, 10, 15]   # streak lengths everyone hears about; past the last one, every `every` kills
     every: 5
     bounty-start: 5            # this many kills in a row: a bounty (they glow); ending the streak claims it; 0 = off
-    repeat-kill-minutes: 5     # killing the same player again within this pays nothing (alt farming); 0 = off
+    repeat-kill-minutes: 0     # >0: killing the same player again within N minutes pays nothing (alt farming). Off (owner,
+                               # 2026-12-09): with two players fighting nearly every kill was a repeat and went uncounted
     rewards:                   # streak length -> extra items/effects for the killer
       "3": {items: [golden_apple], effects: []}
       "5": {items: [], effects: ["speed 0 30"]}

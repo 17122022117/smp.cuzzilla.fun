@@ -326,6 +326,7 @@ def test_the_map_is_void_outside_and_frozen(arena, fighters):
         for y in (-60, 0, 3, 40):
             assert arena.block(x, y, z, world=WORLD)["type"] == "air", f"{x} {y} {z} generated"
     assert not state(arena)["autosave"]
+    arena.run("gamerule locator_bar", expect=r"locator_bar.*false")       # WorldRules: no player dots on the XP bar
 
 
 def test_stats_reach_the_page(qol, arena, fighters):

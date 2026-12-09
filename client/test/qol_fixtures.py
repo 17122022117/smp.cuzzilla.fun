@@ -221,7 +221,7 @@ class QolStack(stack_mod.Stack):
         (plugins / "SmpPolish" / "kitpvp-arena.txt").write_text(KITPVP_BOX + "\n")
         self.kitpvp_private = stack_mod.STACK / "kitpvp-polish.yml"
         shutil.copy(SMP / "kitpvp" / "polish.yml", self.kitpvp_private)
-        # the tests fight with the same two accounts again and again: no repeat-kill window here (production keeps it)
+        # the tests fight with the same two accounts again and again: no repeat-kill window (production has it off too since 2026-12-09; pinned here in case it comes back)
         import yaml as _yaml
         d = _yaml.safe_load(self.kitpvp_private.read_text()) or {}
         d.setdefault("kitpvp", {}).setdefault("streaks", {})["repeat-kill-minutes"] = 0
