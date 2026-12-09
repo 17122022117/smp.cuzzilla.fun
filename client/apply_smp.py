@@ -129,7 +129,8 @@ EDITS = [
     # --- pointer lock on Chromium (Brave report, owner 2026-12-09): our own port of upstream 19bc3ef (#8), which we hold
     #     back as a whole (client/UPSTREAM.md). (a) the browser keeps the first Esc for itself: when the lock drops
     #     while the game still wants it, hand the game an Esc (pause menu) -- but not right after a real Esc (Chrome
-    #     cancelling the re-grab), not for a lock taken back within 300 ms of the grant, not when the page lost focus;
+    #     cancelling the re-grab), not for a lock taken back within 300 ms of the grant, not when the page lost focus,
+    #     not within 1 s of the page releasing it itself (smp-guard.js stamps document.exitPointerLock);
     #     (b) the re-grab after an Esc closed a screen waits 350 ms (Esc still held = lock cancelled); (c) a lock asked
     #     for too long after the click (entering a world) is refused: any non-Esc key press retries it.
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
@@ -163,7 +164,7 @@ EDITS = [
      "\t\treturn now - smpRealEscAt > 600 && now - smpLockedAt > 300 && smpPageFocused();\n\t}\n\n"
      "\tprivate static void smpRetryLock() {\n"
      "\t\tif (active && relativeMode && !pointerLocked && canvas != null) {\n\t\t\trequestPointerLock(canvas);\n\t\t}\n\t}\n\n"
-     "\t@JSBody(script = \"return document.hasFocus() && document.visibilityState === 'visible';\")\n"
+     "\t@JSBody(script = \"return document.hasFocus() && document.visibilityState === 'visible'\"\n\t\t+ \" && !(window.__smpOwnExitAt && performance.now() - window.__smpOwnExitAt < 1000);\") // smp-guard.js stamps the page's own releases\n"
      "\tprivate static native boolean smpPageFocused();\n\n"
      "\t@JSBody(params = {\"cb\", \"ms\"}, script = \"setTimeout(function () { cb(); }, ms);\")\n"
      "\tprivate static native void smpDefer(Callback cb, int ms);\n\n"

@@ -59,6 +59,7 @@ def pair(qol):
     time.sleep(1.5)                        # positions reach the relay (5 Hz) and both are 'near'
     yield pa, pb
     for p in (pa, pb):
+        qol.con.test("state", "respawn", p.name)           # a failed test must not leave a death screen behind
         setv(p, "mode", "ptt")
         p.page.keyboard.up("v")
 
@@ -90,6 +91,7 @@ def test_far_away_or_another_world_hears_nothing(qol, pair):
     assert recv_from(pb, A) == n, "audio crossed 120 blocks"
     qol.con.run(f"tp {B} {X + 6} {GROUND} {Z}")
     wait(lambda: recv_from(pb, A) > n + 5, "back in range")
+    qol.con.run(f"execute in minecraft:the_nether run setblock {X + 6} 119 {Z} glass")   # something to stand on
     qol.con.run(f"execute in minecraft:the_nether run tp {B} {X + 6} 120 {Z}")
     time.sleep(2)
     n = recv_from(pb, A)

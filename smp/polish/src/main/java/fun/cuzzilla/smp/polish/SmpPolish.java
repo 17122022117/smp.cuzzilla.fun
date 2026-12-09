@@ -44,6 +44,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     public void onEnable() {
         testHooks = new TestHooks(this, TestHooks.fromEnv());
         if (testHooks.active()) getServer().getPluginManager().registerEvents(testHooks, this);
+        // teardown helper: a test that died leaves the browser on the death screen; `state respawn <player>`
+        testHooks.state("respawn", a -> {
+            Player p = Bukkit.getPlayerExact(a);
+            boolean dead = p != null && p.isDead();
+            if (dead) p.spigot().respawn();
+            return java.util.Map.of("respawned", dead);
+        });
         reload();
         getDataFolder().mkdirs(); // holds data.yml only (config is read from the jar)
         store = new Store(new File(getDataFolder(), "data.yml"), getLogger());

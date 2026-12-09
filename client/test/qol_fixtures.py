@@ -524,7 +524,8 @@ class Driver:
         self.page.mouse.click(*self._pos)
         self.page.wait_for_timeout(400)
         if not self.locked():
-            raise AssertionError(f"{self.name}: the game didn't capture the mouse")
+            raise AssertionError(f"{self.name}: the game didn't capture the mouse; screens {self.g.screens[-6:]}, "
+                                 f"in world {self.g.in_world}; console {self.g.console[-4:]}")
 
     _pos = (VIEW[0] / 2, VIEW[1] / 2)
 

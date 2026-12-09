@@ -269,6 +269,19 @@
 		}, 1000);
 	} catch (e) {}
 
+	// Pointer lock released by the page itself (the game opening a screen, SmpLock, touch controls) is stamped, so the
+	// SDLBrowser "lock lost = the user's Esc" rule (apply_smp.py, port of upstream #8) never mistakes it for an Esc: a
+	// screen that opens and closes again before the browser's unlock event arrives would otherwise pop the pause menu.
+	try {
+		var nativeExit = Document.prototype.exitPointerLock;
+		if (nativeExit) {
+			Object.defineProperty(Document.prototype, "exitPointerLock", { configurable: true, writable: true,
+				value: function () { window.__smpOwnExitAt = performance.now(); return nativeExit.apply(this, arguments); } });
+			// tests: a release that looks like the browser's own (the user's Esc), unstamped
+			Object.defineProperty(document, "__smpBrowserExit", { value: function () { return nativeExit.call(document); } });
+		}
+	} catch (e) {}
+
 	// (Leave-page prompt while in a world and the fullscreen keyboard lock are upstream webcraft features;
 	//  client/test/test_client_qol.py + test_server_flows.py keep them from silently disappearing.)
 })();

@@ -25,6 +25,8 @@ def builder(qol):
     qol.scene.clear_inv(p.name)
     p.close_any_screen()
     yield p
+    qol.con.test("state", "respawn", p.name)                          # never leave a death screen to the next test
+    qol.con.run(f"gamemode survival {p.name}")
     p.close_any_screen()
     qol.con.test("reset", "loaders")
 
@@ -58,12 +60,16 @@ def test_the_recipe_crafts_a_tagged_loader(qol, builder):
         qol.con.run(f"item replace entity {p.name} inventory.{cell} with {item}")
     p.aim(X, GROUND, Z, at=TABLE, dy=0.6)
     p.open_screen(p.use, name="CraftingScreen")
+    def cursor():
+        return (qol.con.inv(p.name).get("cursor") or {}).get("type")
+    # each pick and put is checked (a slow software-rendered frame can swallow a click, and one lost click would
+    # shift every later pair)
     for cell in range(9):
         r, c = divmod(cell, 3)
-        p.move(p.screen_xy(8 + c * 18, 84), p.screen_xy(30 + c * 18, 17 + r * 18))
-    time.sleep(0.5)
-    p.move(p.screen_xy(124, 35), p.screen_xy(8, 142))          # result -> hotbar 0
-    time.sleep(0.5)
+        p.click_until(p.screen_xy(8 + (cell % 9) * 18, 84), lambda: cursor() == RECIPE[cell])
+        p.click_until(p.screen_xy(30 + c * 18, 17 + r * 18), lambda: cursor() is None)
+    p.click_until(p.screen_xy(124, 35), lambda: cursor() == "lodestone")      # the result
+    p.click_until(p.screen_xy(8, 142), lambda: cursor() is None)               # -> hotbar 0
     p.close_screen()
     inv = qol.con.inv(p.name)["slots"]
     assert len(held_loader(qol, p.name)) == 1, inv
@@ -89,8 +95,8 @@ def test_a_placed_loader_keeps_its_chunk_running_while_nobody_is_near(qol, build
         time.sleep(1)
         out = qol.con.container(X + 4, GROUND, Z + 4)["slots"].get("2")
         ctl = qol.con.container(*control)["slots"].get("2")
-        assert out and out["type"] == "iron_ingot" and out["count"] >= 2, f"loaded chunk didn't run: {out}"
-        assert not ctl or ctl["count"] < out["count"], f"the control furnace ran as much without a loader: {ctl}"
+        assert out and out["type"] == "iron_ingot" and out["amount"] >= 2, f"loaded chunk didn't run: {out}"
+        assert not ctl or ctl["amount"] < out["amount"], f"the control furnace ran as much without a loader: {ctl}"
         assert loaders(qol)["loaders"][0]["ticket"]
     finally:
         qol.con.run(f"gamemode survival {p.name}")
@@ -108,17 +114,24 @@ def test_one_per_chunk_and_two_per_player(qol, builder):
     assert len(loaders(qol)["loaders"]) == 2
 
 
-def test_breaking_gives_it_back_and_explosions_cant(qol, builder):
+def test_explosions_cant_take_it(qol, builder):
     p = builder
     place_loader(qol, p, X + 2, Z)
+    qol.scene.tp(p.name, X - 30, GROUND, Z)                          # well out of the blast
     qol.con.run(f"summon tnt {X + 2} {GROUND + 1} {Z + 1} {{fuse:0}}")
     time.sleep(1.5)
     assert qol.con.block(X + 2, GROUND, Z)["type"] == "lodestone", "TNT took the loader"
     assert len(loaders(qol)["loaders"]) == 1
+
+
+def test_breaking_gives_it_back(qol, builder):
+    p = builder
+    place_loader(qol, p, X + 2, Z)
     qol.scene.clear_inv(p.name)
     qol.con.run(f"item replace entity {p.name} hotbar.0 with diamond_pickaxe")
     p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), dy=0.4)
     p.mine_until_gone((X + 2, GROUND, Z))
+    qol.scene.tp(p.name, X + 2, GROUND, Z)                           # onto the dropped item (pickup range is ~1 block)
     deadline = time.time() + 6
     while not held_loader(qol, p.name) and time.time() < deadline:
         time.sleep(0.3)
