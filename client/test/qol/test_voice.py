@@ -2,8 +2,9 @@
 relay and the smp-polish position feed. docs/QOL3-PLAN.md V.
 
 What each test proves happens across the WHOLE path (mic → Opus → /voice → server-side range gate → the other
-browser's decoder → icon state): near players hear each other, far / other-world / deafened ones don't, the talk
-modes and keys work, and the icon over the speaker's head shows the right state at a sensible screen position.
+browser's decoder → name tag mark): near players hear each other, far / other-world / deafened ones don't, the talk
+modes and keys work, and the speaker's name tag carries the mic (smp-polish VoiceTags via TAB's tagsuffix; owner
+2026-12-09: replaces the client-drawn icon over heads, which lagged).
 """
 import json
 import time
@@ -26,6 +27,11 @@ def setv(p, k, v):
 
 def recv_from(p, name):
     return dbg(p)["recv"].get(name, 0)
+
+
+def tag(qol, name):
+    """What smp-polish puts in NAME's name tag: {"mark": talking|muted|"", "placeholder": TAB tagsuffix text}."""
+    return qol.con.test("state", "voice-tags").get(name, {})
 
 
 def wait(cond, what, timeout=20):
@@ -63,13 +69,9 @@ def test_a_near_player_hears_and_sees_the_talking_icon(qol, pair):
     setv(pa, "mode", "always")
     wait(lambda: recv_from(pb, A) > before + 20, f"B receives A's voice: {dbg(pb)}")
     assert dbg(pa)["codec"] in (1, 2) and dbg(pa)["state"] == "talking"
-    def a_icon():
-        icons = [i for i in dbg(pb)["icons"] if i["name"] == A]
-        return icons[0] if icons else None
-    wait(lambda: a_icon() and a_icon()["state"] == "talking", f"talking icon over A: {dbg(pb)['icons']}")
-    ic = a_icon()
-    # B looks straight at A: the icon sits near the horizontal centre, above the middle (over the head)
-    assert abs(ic["x"] - 640) < 160 and ic["y"] < 360, ic
+    wait(lambda: tag(qol, A).get("mark") == "talking", f"mic in A's name tag: {tag(qol, A)}", timeout=5)
+    assert tag(qol, A)["placeholder"] == " &#8fd19e\ue103", tag(qol, A)       # brand glow mic after the name
+    assert not dbg(pb)["icons"], "no client-drawn icons over heads any more"
     # Chromium's fake microphone beeps (silence in between): some decoded frame must carry the tone
     def loud():
         sp = [s for s in dbg(pb)["speakers"] if s["name"] == A]
@@ -111,6 +113,7 @@ def test_push_to_talk_only_while_held(qol, pair):
     n = dbg(pa)["sent"]
     time.sleep(1.5)
     assert dbg(pa)["sent"] <= n + 2 and dbg(pa)["state"] == "idle"
+    wait(lambda: tag(qol, A).get("mark") == "", f"mic gone from A's name tag: {tag(qol, A)}", timeout=5)
 
 
 def test_mute_and_deafen_keys_and_their_icons(qol, pair):
@@ -122,7 +125,7 @@ def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     n = recv_from(pb, A)
     time.sleep(1.5)
     assert recv_from(pb, A) <= n + 2, "a muted player was heard"
-    wait(lambda: any(i["name"] == A and i["state"] == "muted" for i in dbg(pb)["icons"]), f"muted icon: {dbg(pb)['icons']}")
+    wait(lambda: tag(qol, A).get("mark") == "muted", f"struck mic in A's name tag: {tag(qol, A)}", timeout=5)
     pa.page.keyboard.press("m")                                  # unmute
     wait(lambda: dbg(pa)["state"] == "talking", "A talking again")
     pb.page.keyboard.press("n")                                  # B deafens: hears nothing
@@ -131,11 +134,11 @@ def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     n = recv_from(pb, A)
     time.sleep(1.5)
     assert recv_from(pb, A) == n, "a deafened player still got audio"
-    wait(lambda: any(i["name"] == B and i["state"] == "deafened" for i in dbg(pa)["icons"]), f"deafened icon: {dbg(pa)['icons']}")
+    wait(lambda: tag(qol, B).get("mark") == "muted", f"deafened shows the struck mic: {tag(qol, B)}", timeout=5)
     pb.page.keyboard.press("n")
 
 
-def test_voice_off_shows_the_off_icon_and_sends_nothing(qol, pair):
+def test_voice_off_sends_nothing_and_shows_no_mark(qol, pair):
     pa, pb = pair
     setv(pa, "on", "false")
     wait(lambda: dbg(pa)["state"] == "off", "A off")
@@ -144,7 +147,7 @@ def test_voice_off_shows_the_off_icon_and_sends_nothing(qol, pair):
     time.sleep(1)
     pa.page.keyboard.up("v")
     assert dbg(pa)["sent"] == n
-    wait(lambda: any(i["name"] == A and i["state"] == "off" for i in dbg(pb)["icons"]), f"off icon: {dbg(pb)['icons']}")
+    wait(lambda: tag(qol, A).get("mark") == "", f"voice off: nothing in A's name tag: {tag(qol, A)}", timeout=5)
     setv(pa, "on", "true")
 
 

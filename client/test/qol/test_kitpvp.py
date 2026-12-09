@@ -399,6 +399,25 @@ def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
 
 
 
+def test_muting_puts_the_struck_mic_in_the_name_tag(arena, fighters):
+    """No TAB on the arena: smp-polish VoiceTags keeps a team per player whose suffix is the voice mark (U+E104 = muted).
+    Muting needs no microphone: the voice socket says "muted" and the gateway hands it back with the positions post."""
+    d = fighters[FIGHTER]
+    d.close_any_screen()
+    d.g.js("() => window.__smpVoice.set('on', 'true')")
+    import json
+    wait_for(lambda: json.loads(d.g.js("() => window.__smpVoice.debug()"))["ws"], "voice socket open", 20)
+
+    def team():
+        return arena.test("state", "voice-tags").get(FIGHTER, {}).get("team")
+    d.page.keyboard.press("m")
+    try:
+        wait_for(lambda: team() == " \ue104", f"struck mic in the name tag: {arena.test('state', 'voice-tags')}", 10)
+    finally:
+        d.page.keyboard.press("m")
+    wait_for(lambda: team() == "", "unmuted: the mark is gone", 10)
+
+
 def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):
     """Owner (iPhone): Server Links → kitpvp joined, then the page reloaded by itself (memory: the old game was still
     loaded). The hop now disconnects first ("Switching servers", the smp logs us out), then location.replace."""

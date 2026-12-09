@@ -4,7 +4,7 @@
 // No UDP/WebRTC (the owner's ISP is strict about voice): one WebSocket on our own TLS origin (/voice). The gateway
 // decides who hears whom from server-side positions; this side does capture (getUserMedia → Opus via WebCodecs, µ-law
 // fallback), playback (per-speaker jitter buffer → HRTF panner at the speaker's head → volume), the talk modes, keys,
-// and the icons over heads (a transparent canvas above the game, projected from the camera pose SmpVoice.java sends).
+// and your own talk badge (a transparent canvas above the game). Other players' marks: their name tags (smp-polish VoiceTags).
 (function () {
 	"use strict";
 	if (window.__smpVoice) { return; }
@@ -278,7 +278,7 @@
 		}
 	}
 
-	// ---------------------------------------------------------------- icons over heads
+	// ---------------------------------------------------------------- own badge + hint
 	var canvas = null, g = null, hintUntil = 0;
 	function overlay() {
 		if (canvas) { return; }
@@ -288,20 +288,6 @@
 		canvas.style.cssText = "position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:50";
 		document.body.appendChild(canvas);
 		g = canvas.getContext("2d");
-	}
-
-	function project(x, y, z, W, H) {
-		var yaw = pose.yaw * Math.PI / 180, pitch = pose.pitch * Math.PI / 180;
-		var f = [-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)];
-		var r = [-f[2], 0, f[0]], rl = Math.hypot(r[0], r[2]) || 1;
-		r = [r[0] / rl, 0, r[2] / rl];
-		var u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-		var d = [x - pose.x, y - pose.y, z - pose.z];
-		var cz = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
-		if (cz < 0.3) { return null; }
-		var cx = d[0] * r[0] + d[2] * r[2], cy = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];   // r = the viewer's right
-		var t = Math.tan((pose.fov || 70) * Math.PI / 360);
-		return { x: (cx / (cz * t * (W / H)) + 1) / 2 * W, y: (1 - cy / (cz * t)) / 2 * H, d: Math.hypot(d[0], d[1], d[2]) };
 	}
 
 	function glyph(ctx2, kind, x, y, size, pulse) {
@@ -351,18 +337,8 @@
 		stats.icons = [];
 		if (!pose || pose.hidden) { return; }
 		var now = performance.now();
-		for (var i = 0; i < pose.p.length; i++) {
-			var q = pose.p[i], s = speakers[q[0]], state = s ? s.state : "off";
-			if (state === "idle") { continue; }                       // on and quiet: no icon (a clean screen)
-			if (state === "talking" && s && now - s.lastAudio > 600) { state = "idle"; continue; }
-			var pt = project(q[1], q[2] + 0.75, q[3], W, H);
-			if (!pt || pt.d > 64) { continue; }
-			var size = Math.max(12, Math.min(30, 30 * FULL / Math.max(FULL, pt.d)));
-			g.globalAlpha = Math.max(0.35, 1 - pt.d / 80);
-			glyph(g, state, pt.x, pt.y, size, s ? s.level : 0);
-			stats.icons.push({ name: q[0], state: state, x: Math.round(pt.x), y: Math.round(pt.y) });
-		}
-		g.globalAlpha = 1;
+		// other players' marks are in their name tags now (smp-polish VoiceTags, drawn by the game itself, so they
+		// never lag behind the player; owner 2026-12-09). This canvas keeps only your own badge and the first hint.
 		// own badge, bottom left, only when it says something (talking / muted / deafened / no mic)
 		var mine = myState();
 		if (mine !== "idle" && mine !== "off") { glyph(g, mine, 22, H - 22, 26, level); }

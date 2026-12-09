@@ -197,6 +197,7 @@ placeholder-refresh-intervals:
   "%player_ping%": 1000
   "%smppolish_afk%": 1000
   "%smppolish_input%": 1000
+  "%smppolish_voice%": 100           # name tag mic: follow the voice closely (only changes send packets)
   "%smppolish_deaths%": 1000
   "%smppolish_playtime%": 5000
   "%smppolish_day%": 10000

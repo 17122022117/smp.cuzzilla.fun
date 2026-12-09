@@ -4,4 +4,4 @@ _DEFAULT_:
   tagprefix: ""
   customtabname: "&#e9ecef%player%"
   tabsuffix: "  &#c0504d☠ %smppolish_deaths%  &#8fd19e⏱ %smppolish_playtime%%smppolish_afk%"
-  tagsuffix: ""
+  tagsuffix: "%smppolish_voice%"         # mic while talking, struck mic while muted (smp-polish VoiceTags)

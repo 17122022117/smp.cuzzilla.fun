@@ -5,7 +5,9 @@
       "file": "minecraft:font/smp_input.png",
       "ascent": 7,
       "height": 8,
-      "chars": [""]
+      "chars": [
+        ""
+      ]
     }
   ]
 }

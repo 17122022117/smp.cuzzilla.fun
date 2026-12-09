@@ -38,6 +38,7 @@ CODECS = {1, 2}         # 1 = Opus 48 kHz mono, 2 = µ-law 16 kHz mono
 OUTBOX_AUDIO = 25       # frames queued per listener (~0.5 s at 50/s); a slow listener loses its own oldest audio
 OUTBOX_CONTROL = 64     # state messages queued per listener
 NO_LISTEN = {"off", "deafened"}   # listeners in these states get no audio (and "off" ones can't listen hidden)
+TAG_TALK_HOLD = 0.6     # seconds after the last frame a talker still shows the mic in their name tag (as the client icon did)
 
 
 @dataclass
@@ -118,6 +119,7 @@ class Peer:
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     writer: asyncio.Task | None = None
     dropped: int = 0
+    last_audio: float = -1e9                     # clock() of the last frame relayed from this speaker (name tag mic)
 
     def push_audio(self, frame: bytes) -> None:
         if len(self.audio) == self.audio.maxlen:
@@ -193,6 +195,7 @@ class Relay:
         # before its first frame on the same socket, so nothing real is lost)
         if peer is None or peer.state != "talking" or not peer.allow(now):
             return None
+        peer.last_audio = now
         targets = [n for n in self.index.listeners(speaker, self.peers.keys(), now)
                    if self.peers[n].state not in NO_LISTEN]
         name = speaker.encode("utf-8")[:255]
@@ -229,6 +232,21 @@ class Relay:
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
                 p.push_control(msg)
+
+    def tags(self, names) -> dict[str, str]:
+        """Name tag voice marks for smp-polish ({name: "talking" | "muted"}; nothing = no mark). Talking = says so AND
+        audio flowed in the last TAG_TALK_HOLD s (a held push-to-talk with a silent mic shows nothing). Muted covers
+        deafened. Asked with every positions post, so the mark follows the voice within a post or two (~0.2-0.4 s)."""
+        now, out = self.clock(), {}
+        for n in names:
+            p = self.peers.get(n)
+            if p is None or p.ws.closed:
+                continue
+            if p.state == "talking" and now - p.last_audio <= TAG_TALK_HOLD:
+                out[n] = "talking"
+            elif p.state in ("muted", "deafened"):
+                out[n] = "muted"
+        return out
 
     def _hearers_of(self, speaker: str, now: float) -> list[str]:
         """Spectators near a non-spectator see their state too (they hear them)."""
@@ -308,4 +326,5 @@ async def handle_positions(request: web.Request) -> web.Response:
             mine.append({**p, "world": f"{source}:{p.get('world')}"})
     request.app["voice"].index.update(mine, request.app["voice"].clock())
     inputs = request.app.get("inputs")              # input badges (inputs.py): piggyback on this frequent post
-    return web.json_response({"inputs": inputs.for_names(here) if inputs is not None else {}})
+    return web.json_response({"inputs": inputs.for_names(here) if inputs is not None else {},
+                              "voice": request.app["voice"].tags(here)})     # mic in the name tag (smp-polish VoiceTags)

@@ -484,6 +484,7 @@ stats:
 voice:
   enabled: true
   position-ticks: 4      # 5 updates a second
+  name-tags: true        # mic / struck mic after the name while talking / muted (VoiceTags; the gateway says who)
   server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can

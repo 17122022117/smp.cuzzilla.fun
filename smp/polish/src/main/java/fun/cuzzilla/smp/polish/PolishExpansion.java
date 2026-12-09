@@ -33,6 +33,8 @@ final class PolishExpansion extends PlaceholderExpansion {
                 String g = p instanceof org.bukkit.entity.Player pl ? InputBadges.glyph(plugin.inputs().mode(pl)) : null;
                 yield g == null ? "" : "&#9aa3a8" + g + " ";
             }
+            case "voice" -> p instanceof org.bukkit.entity.Player pl && plugin.settings().on("voice.name-tags")   // TAB tagsuffix
+                    ? VoiceTags.placeholder(plugin.voiceTags().mark(pl)) : "";
             case "flair" -> {
                 String f = plugin.store().flairs.get(p.getUniqueId());
                 yield f == null ? "" : "✦" + f + "✦";

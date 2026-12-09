@@ -56,7 +56,7 @@ def test_input_endpoint_and_positions_response(tmp_path):
             r = await client.post("/internal/voice/positions", json={"players": [pos("alice", 0)]},
                                   headers={"X-SMP-Secret": VSECRET})
             assert r.status == 200
-            assert (await r.json()) == {"inputs": {"alice": "pad"}}                  # bob is on kitpvp
+            assert (await r.json()) == {"inputs": {"alice": "pad"}, "voice": {}}     # bob is on kitpvp; nobody in voice
             # a banned player can't set one
             db.set_banned("111", True)
             assert (await client.post("/input", json={"mode": "kbm"}, headers=h)).status == 403

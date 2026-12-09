@@ -170,6 +170,32 @@ def test_voice_end_to_end_only_near_players_and_only_with_the_secret(tmp_path):
     asyncio.run(go())
 
 
+def test_name_tag_marks_follow_the_voice():
+    """smp-polish puts a mic in the name tag from Relay.tags (answer to its positions post)."""
+    from smpgate.voice import TAG_TALK_HOLD, Peer
+    t = [0.0]
+    relay = Relay(clock=lambda: t[0])
+
+    async def go():
+        a, b, c, d = (Peer(n, FakeWS()) for n in "abcd")
+        for p in (a, b, c, d):
+            await relay.add(p)
+        relay.index.update([pos("a", 0), pos("b", 5), pos("c", 6), pos("d", 7)], 0)
+        await relay.set_state("a", "talking")
+        await relay.set_state("b", "muted")
+        await relay.set_state("c", "deafened")
+        await relay.set_state("d", "idle")
+        assert relay.tags("abcd") == {"b": "muted", "c": "muted"}     # "talking" with no audio yet: no mic
+        assert await relay.send_audio("a", frame()) == 2                # b, d (c is deafened)
+        assert relay.tags("abcd") == {"a": "talking", "b": "muted", "c": "muted"}
+        assert relay.tags("bx") == {"b": "muted"}                       # only the names asked about (that server's)
+        t[0] = TAG_TALK_HOLD + 0.01
+        assert "a" not in relay.tags("a"), "a silent held push-to-talk drops the mic"
+        relay.remove(b)
+        assert "b" not in relay.tags("b")
+    asyncio.run(go())
+
+
 def test_state_spam_is_capped():
     from smpgate.voice import MAX_STATES_PER_SEC, Peer
     relay = Relay(clock=lambda: 5.0)

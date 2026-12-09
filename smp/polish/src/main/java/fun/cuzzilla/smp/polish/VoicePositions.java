@@ -41,6 +41,16 @@ final class VoicePositions {
         long every = Math.max(1, plugin.settings().merged().getLong("voice.position-ticks"));
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, every, every);
         plugin.testHooks().state("voice-positions", a -> java.util.Map.of("sent", sent));
+        plugin.testHooks().state("voice-tags", a -> {        // what the name tags show: marks, and the team suffix on servers without TAB
+            java.util.Map<String, Object> m = new java.util.HashMap<>();
+            for (org.bukkit.entity.Player p : Bukkit.getOnlinePlayers()) {
+                String mark = plugin.voiceTags().mark(p);
+                org.bukkit.scoreboard.Team t = Bukkit.getScoreboardManager().getMainScoreboard().getTeam(VoiceTags.TEAM_PREFIX + p.getName());
+                m.put(p.getName(), java.util.Map.of("mark", mark == null ? "" : mark, "placeholder", VoiceTags.placeholder(mark),
+                        "team", t == null ? "" : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(t.suffix())));
+            }
+            return m;
+        });
     }
 
     static String payload(Iterable<? extends Player> players, String server) {
@@ -65,11 +75,15 @@ final class VoicePositions {
     private void inputs(String body) {
         try {
             JsonObject o = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
+            boolean noTab = Bukkit.getPluginManager().getPlugin("TAB") == null;   // kitpvp, museum: vanilla tab list + teams
             if (o.has("inputs") && o.get("inputs").isJsonObject()) {
                 plugin.inputs().update(o.getAsJsonObject("inputs"));
-                if (Bukkit.getPluginManager().getPlugin("TAB") == null)      // kitpvp, museum: vanilla tab list
-                    Bukkit.getScheduler().runTask(plugin, () -> plugin.inputs().applyListNames(Bukkit.getOnlinePlayers()));
+                if (noTab) Bukkit.getScheduler().runTask(plugin, () -> plugin.inputs().applyListNames(Bukkit.getOnlinePlayers()));
             }
+            // the mic in the name tag (VoiceTags); an older gateway without "voice" just means no marks
+            plugin.voiceTags().update(o.has("voice") && o.get("voice").isJsonObject() ? o.getAsJsonObject("voice") : new JsonObject());
+            if (noTab && plugin.settings().on("voice.name-tags"))
+                Bukkit.getScheduler().runTask(plugin, () -> plugin.voiceTags().applyTeams(Bukkit.getOnlinePlayers()));
         } catch (RuntimeException ignored) {
             // an odd answer only means no badges until the next one
         }
