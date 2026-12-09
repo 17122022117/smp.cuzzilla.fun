@@ -134,6 +134,8 @@ final class KitPvp implements Listener {
     private int[] box;                       // arena x1 z1 x2 z2 (kitpvp-arena.txt), null = not installed
     private Location spot;                   // spawn (kitpvp-spot.yml, else config, else the world spawn)
     private double radius;
+    private int[] zone;                      // safe zone box x1 z1 x2 z2 (kitpvp-spot.yml "zone"), null = the circle
+    private final Map<java.util.UUID, int[]> zoneCorner = new HashMap<>();   // /kitpvp zone pos1, waiting for pos2
     private boolean dirty;
 
     KitPvp(SmpPolish plugin) {
@@ -151,8 +153,10 @@ final class KitPvp implements Listener {
             for (World w : Bukkit.getWorlds()) setUp(w);
             spot = readSpot();
             radius = readRadius();
+            zone = readZone();
             plugin.getLogger().info("kitpvp: arena " + (box == null ? "NOT INSTALLED (./ops.sh kitpvp-install)" : java.util.Arrays.toString(box))
-                    + ", spawn " + fmt(spot) + " r=" + radius + ", " + kits.size() + " kits");
+                    + ", spawn " + fmt(spot) + (zone == null ? " r=" + radius : " zone " + java.util.Arrays.toString(zone))
+                    + ", " + kits.size() + " kits");
             for (Player p : Bukkit.getOnlinePlayers()) reset(p, true);
         });
         Bukkit.getScheduler().runTaskTimer(plugin, this::saveIfDirty, 20 * 30, 20 * 30);
@@ -166,8 +170,10 @@ final class KitPvp implements Listener {
                         "tagged", streaks.tagged(p.getUniqueId(), plugin.clock().millis())));
             }
             World w = Bukkit.getWorlds().get(0);
-            return Map.of("installed", box != null, "spawn", fmt(spot), "radius", radius, "kits", List.copyOf(kits.keySet()),
-                    "border", w.getWorldBorder().getSize(), "autosave", w.isAutoSave(), "players", players);
+            Map<String, Object> out = new LinkedHashMap<>(Map.of("installed", box != null, "spawn", fmt(spot), "radius", radius,
+                    "kits", List.copyOf(kits.keySet()), "border", w.getWorldBorder().getSize(), "autosave", w.isAutoSave(), "players", players));
+            out.put("zone", zone == null ? null : List.of(zone[0], zone[1], zone[2], zone[3]));
+            return out;
         });
     }
 
@@ -244,6 +250,20 @@ final class KitPvp implements Listener {
             }
         }
         return w.getSpawnLocation().add(0.5, 0, 0.5);
+    }
+
+    /** The safe-zone box ("x1 z1 x2 z2") from kitpvp-spot.yml, or null (then the circle around the spawn applies). */
+    private int[] readZone() {
+        YamlConfiguration own = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), SPOT_FILE));
+        String s = own.getString("zone", "");
+        if (s == null || s.isBlank()) return null;
+        try {
+            String[] p = s.trim().split("\\s+");
+            return new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3])};
+        } catch (RuntimeException e) {
+            plugin.getLogger().warning("kitpvp: bad zone '" + s + "', using the circle");
+            return null;
+        }
     }
 
     private double readRadius() {
@@ -353,7 +373,9 @@ final class KitPvp implements Listener {
     }
 
     boolean inZone(Location l) {
-        return spot != null && l.getWorld().equals(spot.getWorld()) && KitSpec.inZone(l.getX(), l.getZ(), spot.getX(), spot.getZ(), radius);
+        if (spot == null || !l.getWorld().equals(spot.getWorld())) return false;
+        if (zone != null) return KitSpec.inBox(l.getX(), l.getZ(), zone[0], zone[1], zone[2], zone[3]);
+        return KitSpec.inZone(l.getX(), l.getZ(), spot.getX(), spot.getZ(), radius);
     }
 
     Location spawn() {
@@ -883,7 +905,10 @@ final class KitPvp implements Listener {
         if (t != null) t.cancel();
     }
 
-    /** /kitpvp setspawn | radius <n> (ops; hidden from players): mark the spawn + safe zone in-game, kept in kitpvp-spot.yml. */
+    /**
+     * /kitpvp setspawn | radius &lt;n&gt; | zone pos1|pos2|clear (ops; hidden from players): mark the spawn + safe zone
+     * in-game, kept in kitpvp-spot.yml. A zone box (two corner blocks you stand on) replaces the circle; clear = circle again.
+     */
     LiteralCommandNode<CommandSourceStack> adminNode() {
         return Commands.literal("kitpvp")
                 .requires(s -> active() && s.getSender().hasPermission("smppolish.admin"))
@@ -898,9 +923,48 @@ final class KitPvp implements Listener {
                 .then(Commands.literal("radius").then(Commands.argument("blocks", IntegerArgumentType.integer(2, 64)).executes(c -> {
                     radius = IntegerArgumentType.getInteger(c, "blocks");
                     saveSpot();
-                    c.getSource().getSender().sendMessage(Brand.tag().append(Component.text(" kitpvp safe zone radius: " + (int) radius, Brand.IRON)));
+                    c.getSource().getSender().sendMessage(Brand.tag().append(Component.text(" kitpvp safe zone radius: " + (int) radius
+                            + (zone != null ? " (not used: a zone box is set, /kitpvp zone clear)" : ""), Brand.IRON)));
                     return SINGLE_SUCCESS;
                 })))
+                .then(Commands.literal("zone")
+                        .then(Commands.literal("pos1").executes(c -> {
+                            if (!(c.getSource().getExecutor() instanceof Player p)) {
+                                c.getSource().getSender().sendMessage("kitpvp zone pos1: stand on the corner block in-game");
+                                return 0;
+                            }
+                            zoneCorner.put(p.getUniqueId(), new int[]{p.getLocation().getBlockX(), p.getLocation().getBlockZ()});
+                            p.sendMessage(Brand.tag().append(Component.text(" kitpvp zone corner 1: " + p.getLocation().getBlockX() + " "
+                                    + p.getLocation().getBlockZ() + " · now stand on the opposite corner: /kitpvp zone pos2", Brand.IRON)));
+                            return SINGLE_SUCCESS;
+                        }))
+                        .then(Commands.literal("pos2").executes(c -> {
+                            if (!(c.getSource().getExecutor() instanceof Player p)) {
+                                c.getSource().getSender().sendMessage("kitpvp zone pos2: stand on the corner block in-game");
+                                return 0;
+                            }
+                            int[] a = zoneCorner.remove(p.getUniqueId());
+                            if (a == null) {
+                                p.sendMessage(Brand.tag().append(Component.text(" kitpvp: first /kitpvp zone pos1 on one corner", Brand.EMBER)));
+                                return 0;
+                            }
+                            int bx = p.getLocation().getBlockX(), bz = p.getLocation().getBlockZ();
+                            zone = new int[]{Math.min(a[0], bx), Math.min(a[1], bz), Math.max(a[0], bx), Math.max(a[1], bz)};
+                            saveSpot();
+                            p.sendMessage(Brand.tag().append(Component.text(" kitpvp safe zone: " + zone[0] + " " + zone[1] + " to "
+                                    + zone[2] + " " + zone[3] + " (" + (zone[2] - zone[0] + 1) + " x " + (zone[3] - zone[1] + 1)
+                                    + " blocks, any height)", Brand.IRON)));
+                            if (spot != null && !inZone(spot)) p.sendMessage(Brand.tag().append(Component.text(
+                                    " careful: the spawn (" + fmt(spot) + ") is outside this box · /kitpvp setspawn inside it", Brand.EMBER)));
+                            return SINGLE_SUCCESS;
+                        }))
+                        .then(Commands.literal("clear").executes(c -> {
+                            zone = null;
+                            saveSpot();
+                            c.getSource().getSender().sendMessage(Brand.tag().append(Component.text(
+                                    " kitpvp safe zone: the circle again (radius " + (int) radius + ")", Brand.IRON)));
+                            return SINGLE_SUCCESS;
+                        })))
                 .build();
     }
 
@@ -908,6 +972,7 @@ final class KitPvp implements Listener {
         YamlConfiguration y = new YamlConfiguration();
         y.set("spawn", String.format(Locale.ROOT, "%.1f %.1f %.1f %.0f", spot.getX(), spot.getY(), spot.getZ(), spot.getYaw()));
         y.set("safe-radius", radius);
+        if (zone != null) y.set("zone", zone[0] + " " + zone[1] + " " + zone[2] + " " + zone[3]);
         try {
             y.save(new File(plugin.getDataFolder(), SPOT_FILE));
         } catch (IOException e) {

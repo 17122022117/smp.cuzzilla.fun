@@ -11,5 +11,6 @@ handshake and Velocity's forced host sends it here. smp-polish runs in arena mod
   (`plugins/SmpPolish/kitpvp-arena.txt`), auto-save is off and chunks are dropped unsaved. A restart = a clean map.
 - Kept: `plugins/SmpPolish/kitpvp-stats.json` (kills, deaths, best streaks, bounties; the stats page reads it, and the
   gateway's backup keeps its newest snapshot) and `kitpvp-spot.yml` (spawn + safe-zone radius set in-game by an op:
-  `/kitpvp setspawn`, `/kitpvp radius <blocks>`).
+  `/kitpvp setspawn`, `/kitpvp radius <blocks>`, or a box: stand on one corner block `/kitpvp zone pos1`, on the
+  opposite one `/kitpvp zone pos2`; `/kitpvp zone clear` = the circle again).
 - Kits, streak rewards, bounty and timings: `kitpvp:` in smp/polish/src/main/resources/config.yml.

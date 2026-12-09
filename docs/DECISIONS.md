@@ -448,3 +448,8 @@
   bytecode); the push direction is read back from vanilla's own push, so projectiles and rods work too.
 - Players keep the raised base attack speed in their saved data: switch off with `legacy-combat.enabled: false` (it
   resets players and items), not by deleting the plugin.
+
+## KitPvP safe zone can be a box (owner, 2026-12-09)
+- The circle (radius around the spawn) didn't fit the square spawn platform. An op marks two corner blocks in-game
+  (`/kitpvp zone pos1`, `/kitpvp zone pos2`, any height); the box replaces the circle, saved in kitpvp-spot.yml as
+  `zone`. `/kitpvp zone clear` = the circle again. pos2 warns if the spawn point is outside the box.

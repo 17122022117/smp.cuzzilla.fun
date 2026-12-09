@@ -434,3 +434,23 @@ def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):
         assert where()[2] == doc2                                                # same document: no reload after joining
     finally:
         ctx.close()
+
+
+def test_zone_box_from_two_corners_replaces_the_circle(arena, fighters):
+    """/kitpvp zone pos1 + pos2 (owner, 2026-12-09): the safe zone becomes exactly that box; clear = the circle again."""
+    sx, sy, sz = spawn(arena)
+    bx, bz = int(sx // 1), int(sz // 1)
+    try:
+        put(arena, FIGHTER, (bx - 3 + 0.5, sy, bz - 12 + 0.5))
+        arena.run(f"execute as {FIGHTER} run kitpvp zone pos1")
+        put(arena, FIGHTER, (bx + 3 + 0.5, sy, bz + 12 + 0.5))
+        arena.run(f"execute as {FIGHTER} run kitpvp zone pos2")
+        wait_for(lambda: state(arena)["zone"] == [bx - 3, bz - 12, bx + 3, bz + 12], "zone saved")
+        put(arena, FIGHTER, (bx + 0.5, sy, bz + 11.5))         # in the box, outside the r=9 circle
+        assert me(arena, FIGHTER)["safe"]
+        put(arena, FIGHTER, (bx + 5.5, sy, bz + 0.5))          # in the circle, outside the box
+        assert not me(arena, FIGHTER)["safe"]
+    finally:
+        arena.run(f"execute as {FIGHTER} run kitpvp zone clear")
+        wait_for(lambda: state(arena)["zone"] is None, "back to the circle")
+        put(arena, FIGHTER, (sx, sy, sz))

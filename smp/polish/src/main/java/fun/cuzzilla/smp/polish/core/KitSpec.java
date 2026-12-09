@@ -74,4 +74,12 @@ public final class KitSpec {
         double dx = x - cx, dz = z - cz;
         return dx * dx + dz * dz <= radius * radius;
     }
+
+    /**
+     * Inside a box of whole blocks (any height): two corner blocks, in any order, both included. Used once the owner has
+     * marked the spawn area with /kitpvp zone pos1 + pos2 (owner, 2026-12-09: the circle didn't fit the platform).
+     */
+    public static boolean inBox(double x, double z, int x1, int z1, int x2, int z2) {
+        return x >= Math.min(x1, x2) && x < Math.max(x1, x2) + 1 && z >= Math.min(z1, z2) && z < Math.max(z1, z2) + 1;
+    }
 }

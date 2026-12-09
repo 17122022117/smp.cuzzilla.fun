@@ -25,7 +25,7 @@ Layout: `kitpvp/README.md`. Why: DECISIONS.md § KitPvP arena.
       bounty at 5 (glow; claimed by whoever ends it, "ended on its own" otherwise), credit to the last hitter within
       15 s (falls, logouts), logging out mid-fight = death, sidebar, map frozen (auto-save off, chunks dropped unsaved,
       border = box + 4), containers/frames/stands are decoration, SMP commands refused. Ops: `/kitpvp setspawn`,
-      `/kitpvp radius <n>` (kitpvp-spot.yml).
+      `/kitpvp radius <n>` (kitpvp-spot.yml), `/kitpvp zone pos1|pos2|clear` (a box instead of the circle, 2026-12-09).
 - [x] Stats: kills/deaths/best streak/bounties/favourite kit in `kitpvp-stats.json` → StatsExport (`server: kitpvp`,
       every minute) → gateway `/stats?s=kitpvp` (kills, K/D from 10 kills, best streak, bounties, deaths). The gateway's
       6-hourly self-backup now also copies the stats snapshots (the arena's only off-server copy).

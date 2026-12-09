@@ -139,6 +139,13 @@ class KitPvpCoreTest {
         assertTrue(KitSpec.inZone(0, 0, 0, 0, 10));
         assertTrue(KitSpec.inZone(6, 8, 0, 0, 10));
         assertFalse(KitSpec.inZone(8, 8, 0, 0, 10));
+        // box from two corner blocks, any order, both blocks fully inside
+        assertTrue(KitSpec.inBox(-5.0, 3.0, -5, 3, 4, -6));
+        assertTrue(KitSpec.inBox(4.99, -6.0, -5, 3, 4, -6));
+        assertTrue(KitSpec.inBox(4.5, 3.99, 4, -6, -5, 3));
+        assertFalse(KitSpec.inBox(5.0, 0, -5, 3, 4, -6), "past the far edge of the corner block");
+        assertFalse(KitSpec.inBox(-5.01, 0, -5, 3, 4, -6));
+        assertFalse(KitSpec.inBox(0, 4.0, -5, 3, 4, -6));
         assertTrue(KitSpec.inZone(-943.5, -99.5, -943, -99, 1));
     }
 }
