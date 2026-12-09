@@ -28,6 +28,8 @@ import org.teavm.jso.typedarrays.Float32Array;
  *          right stick scroll
  */
 public final class SmpGamepad {
+	private static final SmpCombat.Repeat attackRepeat = new SmpCombat.Repeat();
+
 	private SmpGamepad() {
 	}
 
@@ -179,6 +181,7 @@ public final class SmpGamepad {
 		hold(o.keyShift, now[B]);
 		holdClick(o.keyUse, now[LT]);
 		holdClick(o.keyAttack, now[RT]);
+		attackRepeat.update(mc, o.keyAttack, now[RT]);   // 1.8 combat: hold = re-hit every 10 ticks (SmpCombat)
 		long ms = System.nanoTime() / 1_000_000L;
 		if (pressed(DOWN)) downAt = ms;
 		hold(o.keyPlayerList, now[DOWN] && ms - downAt >= LIST_MS);

@@ -279,9 +279,20 @@ PATCH_EDITS = [
          "   @Override\n   protected void init() {\n"),
     ]),
     # offline-mode server: the "Chat messages can't be verified" toast means nothing to players
+    # 1.8 combat (SmpCombat, set by SmpLock.install): no modern swing sounds; sweeps only from Sweeping Edge swords
     ("net/minecraft/client/multiplayer/ClientPacketListener", [
         ("      if (this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) {\n",
          "      if (false && this.serverData != null && !this.seenInsecureChatWarning && !this.enforcesSecureChat()) { // SmpLock: no unverified-chat toast\n"),
+        ("   public void handleSoundEvent(final ClientboundSoundPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n",
+         "   public static java.util.function.@Nullable Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n\n"
+         "   public void handleSoundEvent(final ClientboundSoundPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n"
+         "      if (webEffectFilter != null && webEffectFilter.test(new Object[]{packet.getSound().value().location().getPath(), packet.getX(), packet.getY(), packet.getZ()})) {\n"
+         "         return; // SmpLock\n      }\n"),
+        ("   public void handleParticleEvent(final ClientboundLevelParticlesPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n",
+         "   public void handleParticleEvent(final ClientboundLevelParticlesPacket packet) {\n      PacketUtils.ensureRunningOnSameThread(packet, this, this.minecraft.packetProcessor());\n"
+         "      if (webEffectFilter != null && webEffectFilter.test(new Object[]{\n"
+         "            String.valueOf(net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getKey(packet.particle().getType())), packet.x(), packet.y(), packet.z()})) {\n"
+         "         return; // SmpLock\n      }\n"),
     ]),
     # V-Sync is forced on (SmpLock.enforceOptions), so its button is gone
     ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [

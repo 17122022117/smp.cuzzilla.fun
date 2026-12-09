@@ -16,6 +16,13 @@ def test_help_yml_parses_and_advertises_every_feature():
         assert words in pre, words
     assert {"/flair", "/stats", "/warp", "/vault", "/trade", "/image"} <= set(default["commands"])
     assert default["permission"] == "bukkit.command.help"
+    # 1.8 combat (docs/COMBAT-PLAN.md): its own page on every game server
+    assert "Combat" in default["commands"]
+    for server in ("smp", "kitpvp", "museum"):
+        topic = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]["Combat"]
+        assert topic["permission"] == "bukkit.command.help"
+        for words in ("no attack cooldown", "block", "shields", "1/2 heart every 4 s", "rod"):
+            assert words in topic["fullText"], (server, words)
 
 
 def test_plugin_configs_parse():

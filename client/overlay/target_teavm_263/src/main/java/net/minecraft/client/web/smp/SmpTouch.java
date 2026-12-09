@@ -19,6 +19,8 @@ import org.teavm.jso.typedarrays.Float32Array;
  * position, sent as real SDL mouse events through SDLBrowser.smpInput, so every screen works unchanged.
  */
 public final class SmpTouch {
+	private static final SmpCombat.Repeat attackRepeat = new SmpCombat.Repeat();
+
 	private SmpTouch() {
 	}
 
@@ -109,6 +111,7 @@ public final class SmpTouch {
 		hold(o.keyShift, s.get(5) > 0.5);
 		holdClick(o.keyUse, s.get(6) > 0.5);
 		holdClick(o.keyAttack, s.get(7) > 0.5);
+		attackRepeat.update(mc, o.keyAttack, s.get(7) > 0.5);   // 1.8 combat: hold = re-hit every 10 ticks (SmpCombat)
 		hold(o.keyPlayerList, s.get(9) > 0.5);
 		held = true;
 		double dx = s.get(2), dy = s.get(3);

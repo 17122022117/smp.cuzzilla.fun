@@ -123,7 +123,7 @@ final class Combat implements Listener {
     Spec spec() {
         Settings s = plugin.settings();
         if (s != specFor) {
-            spec = load(s.merged().getConfigurationSection("legacy-combat"));
+            spec = load(s.merged().getConfigurationSection("legacy-combat"), tableKeys(s.merged()));
             specFor = s;
             Bukkit.getOnlinePlayers().forEach(p -> rescan.add(p.getUniqueId()));
             Bukkit.getWorlds().forEach(this::gameRules);
@@ -131,11 +131,23 @@ final class Combat implements Listener {
         return spec;
     }
 
-    static Spec load(ConfigurationSection c) {
+    /**
+     * The damage table's item names: the private file's + the public defaults'. Bukkit lists no keys for a section only
+     * the defaults have (same quirk as KitPvp.section), so both layers are asked; values then resolve through the layers.
+     */
+    static Set<String> tableKeys(org.bukkit.configuration.Configuration merged) {
+        Set<String> keys = new java.util.LinkedHashSet<>();
+        for (var root : new org.bukkit.configuration.Configuration[]{merged.getDefaults(), merged}) {
+            ConfigurationSection t = root == null ? null : root.getConfigurationSection("legacy-combat.damage");
+            if (t != null) keys.addAll(t.getKeys(false));
+        }
+        return keys;
+    }
+
+    static Spec load(ConfigurationSection c, Set<String> tableKeys) {
         if (c == null) c = new org.bukkit.configuration.MemoryConfiguration();
-        Map<String, Double> table = new LinkedHashMap<>();
-        ConfigurationSection t = c.getConfigurationSection("damage");
-        if (t != null) for (String k : t.getKeys(false)) table.put(k, t.getDouble(k));
+        Map<String, Double> table = new java.util.TreeMap<>();
+        for (String k : tableKeys) table.put(k, c.getDouble("damage." + k));
         List<PotionEffect> notch = new ArrayList<>();
         for (String line : c.getStringList("notch-apple")) notch.add(effect(line));
         var kb = c.getConfigurationSection("knockback");
@@ -147,8 +159,8 @@ final class Combat implements Listener {
         var sh = c.getConfigurationSection("shield-melee");
         double speed = c.getDouble("attack-speed");
         String hash = Integer.toHexString(java.util.Objects.hash(table, c.getStringList("keep-speed"), speed,
-                sb == null ? 0 : sb.getValues(false).toString(), sh == null ? 0 : sh.getValues(false).toString(),
-                c.getStringList("notch-apple")));
+                c.getBoolean("sword-block.enabled"), c.getDouble("sword-block.base"), c.getDouble("sword-block.factor"),
+                c.getDouble("shield-melee.base"), c.getDouble("shield-melee.factor"), c.getStringList("notch-apple")));
         return new Spec(c.getBoolean("enabled"), speed, table, new HashSet<>(c.getStringList("keep-speed")),
                 c.getDouble("sharpness-per-level"), c.getDouble("crit-multiplier"), c.getBoolean("sprint-crits"),
                 c.getBoolean("sweep-needs-sweeping-edge"),
@@ -462,6 +474,17 @@ final class Combat implements Listener {
         CombatMath.Chain vanilla = new CombatMath.Chain(get(e, DamageModifier.ARMOR), get(e, DamageModifier.RESISTANCE),
                 get(e, DamageModifier.MAGIC), get(e, DamageModifier.ABSORPTION));
         CombatMath.Chain c = CombatMath.rechain(Math.max(0, pre), vanilla, factor, v.getAbsorptionAmount());
+        if (plugin.testHooks().active()) {
+            Map<String, Object> l = new LinkedHashMap<>();
+            l.put("event", "armour");
+            l.put("victim", v.getName());
+            l.put("type", e.getDamageSource().getDamageType().getKey().getKey());
+            for (DamageModifier m : DamageModifier.values()) if (e.isApplicable(m)) l.put(m.name(), get(e, m));
+            l.put("final", e.getFinalDamage());
+            l.put("factor", factor);
+            l.put("new", List.of(c.armour(), c.resistance(), c.magic(), c.absorption()));
+            plugin.testHooks().log("SMPCOMBAT", l);
+        }
         set(e, DamageModifier.ARMOR, c.armour());
         set(e, DamageModifier.RESISTANCE, c.resistance());
         set(e, DamageModifier.MAGIC, c.magic());
@@ -492,8 +515,7 @@ final class Combat implements Listener {
             return;
         }
         if (!s.knockbackOn()) return;
-        AttributeInstance r = v.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
-        double res = r == null ? 0 : Math.max(0, Math.min(1, r.getValue()));
+        double res = resistance(v);
         Player attacker = src instanceof Player p ? p : src instanceof Projectile pr && pr.getShooter() instanceof Player sp ? sp : null;
         double use = s.pvpIgnoresResistance() && v instanceof Player && attacker != null ? 0 : res;
         Vector cur = v.getVelocity();
@@ -531,6 +553,11 @@ final class Combat implements Listener {
         }
     }
 
+    private static double resistance(LivingEntity v) {
+        AttributeInstance r = v.getAttribute(Attribute.KNOCKBACK_RESISTANCE);
+        return r == null ? 0 : Math.max(0, Math.min(1, r.getValue()));
+    }
+
     // ------------------------------------------------------------------ rod, pearls, bows, throws
 
     /** 1.8 rod: the bobber hitting a player is a tiny hit (knockback); reeling a player in does nothing. */
@@ -539,7 +566,19 @@ final class Combat implements Listener {
         Spec s = spec();
         if (!s.enabled() || !s.rodOn() || !(e.getEntity() instanceof FishHook hook)) return;
         if (!(e.getHitEntity() instanceof Player victim) || !(hook.getShooter() instanceof Player angler) || victim.equals(angler)) return;
+        int before = victim.getNoDamageTicks();
         victim.damage(s.rodDamage(), DamageSource.builder(DamageType.THROWN).withDirectEntity(hook).withCausingEntity(angler).build());
+        // vanilla raises no knockback for this hit: the 1.8 push from the bobber, only if the hit counted (hurt timer reset)
+        if (!s.knockbackOn() || victim.getNoDamageTicks() <= before || victim.isDead()) return;
+        Vector cur = victim.getVelocity();
+        Vec now = new Vec(cur.getX(), cur.getY(), cur.getZ());
+        Vec out = CombatMath.hurt(now, hook.getX() - victim.getX(), hook.getZ() - victim.getZ(),
+                s.pvpIgnoresResistance() ? 0 : resistance(victim), s.knockback());
+        victim.setVelocity(new Vector(out.x(), out.y(), out.z()));
+        if (plugin.testHooks().active()) {
+            plugin.testHooks().log("SMPCOMBAT", Map.of("event", "knockback", "victim", victim.getName(), "cause", "ROD",
+                    "before", List.of(now.x(), now.y(), now.z()), "after", List.of(out.x(), out.y(), out.z())));
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -548,6 +587,7 @@ final class Combat implements Listener {
         if (!s.enabled() || !s.rodOn() || e.getState() != PlayerFishEvent.State.CAUGHT_ENTITY || !(e.getCaught() instanceof Player)) return;
         e.setCancelled(true);
         e.getHook().remove();
+        plugin.testHooks().log("SMPCOMBAT", Map.of("event", "reel", "player", e.getPlayer().getName(), "caught", e.getCaught().getName()));
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -626,6 +666,14 @@ final class Combat implements Listener {
             m.put("cooldown", p.getAttackCooldown());
             m.put("regenRule", p.getWorld().getGameRuleValue(GameRules.NATURAL_HEALTH_REGENERATION));
             m.put("velocity", List.of(p.getVelocity().getX(), p.getVelocity().getY(), p.getVelocity().getZ()));
+            m.put("health", p.getHealth());
+            m.put("absorption", p.getAbsorptionAmount());
+            m.put("pearlCooldown", p.getCooldown(Material.ENDER_PEARL));
+            m.put("offhand", p.getInventory().getItemInOffHand().getType().getKey().getKey());
+            Map<String, Object> fx = new LinkedHashMap<>();
+            for (PotionEffect pe : p.getActivePotionEffects())
+                fx.put(pe.getType().getKey().getKey(), List.of(pe.getAmplifier(), pe.getDuration()));
+            m.put("effects", fx);
         }
         return m;
     }

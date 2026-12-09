@@ -438,3 +438,13 @@
   clicking); modern attack swing sounds muted (sweep only with Sweeping Edge).
 - Discovery: one-time hint on the first sword swing, /help combat page, half a line in the first-join welcome.
 - Item numbers are written into the items' own components (tooltips tell the truth), tagged; switching off resets them.
+- Found while building (Claude, 2026-12-09): a sword that always blocks would eat every right-click, so a shield, food
+  or torch in the off hand could never be used. A sword only blocks while the off hand is EMPTY (the 1.8 situation);
+  with a shield there, right-click raises the shield as in vanilla.
+- Bow boost is deterministic (a self-hit from a real arrow is unreliable on 26.x): a weak shot (force <= 0.4) aimed
+  steeply down (pitch >= 55) while on the ground costs the arrow + half a heart and launches you the way you face
+  (Punch: further), at most once a second. No chaining in the air (it would be flight).
+- Knockback goes through Paper's EntityKnockbackByEntityEvent (its vector is the CHANGE, checked in the 26.3 server
+  bytecode); the push direction is read back from vanilla's own push, so projectiles and rods work too.
+- Players keep the raised base attack speed in their saved data: switch off with `legacy-combat.enabled: false` (it
+  resets players and items), not by deleting the plugin.

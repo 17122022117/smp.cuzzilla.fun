@@ -107,6 +107,8 @@ public final class SmpLock {
 		Gui.webScreenFilter = SmpLock::filter;
 		com.mojang.renderpearl.backend.opengl.SmpFrameHook.install(SmpGallery::wantsFrame, SmpGallery::frame);   // F2 (gallery)
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
+		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
+				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)
 		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "Skins & Voice..." hub
