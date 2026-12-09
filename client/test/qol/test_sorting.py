@@ -106,6 +106,7 @@ def test_own_inventory_sorts_only_the_main_area(qol, sorter):
     con.run(f"item replace entity {sorter.name} armor.head with minecraft:iron_helmet")
     for slot, item, n in [(2, "stone", 10), (10, "dirt", 7), (17, "stone", 60), (26, "torch", 5)]:
         con.run(f"item replace entity {sorter.name} inventory.{slot} with minecraft:{item} {n}")   # inv index 9+slot
+    time.sleep(1.0)   # 1.8 combat (smp-polish Combat) stamps the pickaxe + shield within half a second: snapshot after
     before = con.inv(sorter.name)["slots"]
     sorter.key("e")
     mark = con.mark

@@ -7,7 +7,7 @@ purpose-built for smp.cuzzilla.fun — see `docs/BRANDING.md`. Public repo: http
 never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 
 Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
-Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". 1.8 combat (in progress): `docs/COMBAT-PLAN.md`. Done + live: batch 1 `docs/QOL-PLAN.md`, batch 2
+Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". 1.8 combat (built, not deployed): `docs/COMBAT-PLAN.md` (smp-polish `Combat`, config `legacy-combat`). Done + live: batch 1 `docs/QOL-PLAN.md`, batch 2
 `docs/QOL2-PLAN.md`, batch 3 `docs/QOL3-PLAN.md` (Season 0 museum server `museum/`, proximity voice), KitPvP arena
 `docs/KITPVP-PLAN.md` (own server `kitpvp/`, `./ops.sh kitpvp-install`), launch automation
 `docs/LAUNCH-PLAN.md` (user cron: `./ops.sh launch-plan|launch-status|launch-unschedule`), health watchdog

@@ -489,3 +489,22 @@ def test_a_touchscreen_laptop_keeps_its_mouse_until_touched(qol):
         g.wait_until(lambda: not g.js(on), "the layer to go away for the mouse", 3000)
     finally:
         ctx.close()
+
+
+def test_holding_attack_on_a_mob_keeps_hitting(qol, phone, f):
+    """1.8 combat (SmpCombat.Repeat): holding the Attack button on a mob re-hits every 10 ticks (the hit window)."""
+    qol.con.run("kill @e[type=pig,tag=tp]")
+    qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 2.5} {{NoAI:1b,Silent:1b,Tags:[\"tp\"],Health:200f,"
+                f"attributes:[{{id:\"minecraft:max_health\",base:200}}]}}")
+    try:
+        aim(qol, phone, (X, GROUND, Z + 2), dy=0.5)
+        since = qol.con.mark
+        x, y = center(phone, ".st-attack")
+        f.start(3, x, y)
+        phone.page.wait_for_timeout(1600)
+        f.end(3)
+        phone.page.wait_for_timeout(300)
+        hits = [h for h in qol.con.logs("SMPCOMBAT", since) if h["event"] == "hit" and h["victim"] == "Pig"]
+        assert 2 <= len(hits) <= 4, hits   # one press, then ~every 11 ticks (without the repeat: 1)
+    finally:
+        qol.con.run("kill @e[type=pig,tag=tp]")

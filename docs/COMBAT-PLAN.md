@@ -2,12 +2,16 @@
 
 ## Progress
 - [x] Plan + decisions (2026-12-09)
-- [ ] Spike (components, armour modifier, tooltip)
-- [ ] CombatMath + tests
-- [ ] Combat.java + config + kits + help
-- [ ] Client hold-repeat + sound filter
-- [ ] e2e test_combat.py
-- [ ] Deploy
+- [x] Spike: Paper 26.3 has BLOCKS_ATTACKS / ATTRIBUTE_MODIFIERS / CONSUMABLE components, the ARMOR damage modifier is
+      still settable, Paper's knockback event vector is the change (server bytecode). Sword block needs an EMPTY off
+      hand (else the off hand's shield/food never gets the click). Vanilla raises no knockback for a 0.0001 rod hit: the
+      rod pushes itself.
+- [x] core/CombatMath + CombatMathTest (every formula), ConfigTest legacy-combat section
+- [x] Combat.java + legacy-combat config + kits + hint/welcome + /help Combat on smp, kitpvp, museum
+- [x] Client: SmpCombat (swing-sound + sweep filter via a ClientPacketListener patch, touch/pad hold re-hits every 550 ms)
+- [x] e2e: qol/test_combat.py (12 real-server tests), touch + pad hold-repeat tests, sorting test waits for the stamp
+- [ ] Deploy: `./ops.sh build-polish`, restart smp + kitpvp + museum, `./ops.sh push-client` (nobody online)
+- [ ] Owner: try it (PC + phone), tune numbers in legacy-combat (private polish.yml overrides work too)
 
 ## Context
 The owner wants 1.8-style combat across the whole network: SMP (season + testworld), KitPvP arena, and the Season 0 museum.

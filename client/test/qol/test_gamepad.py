@@ -516,3 +516,22 @@ def test_holding_y_spreads_one_item_per_slot(qol, pad):
     pad.p.page.wait_for_timeout(400)
     slots = qol.con.inv(ME)["slots"]
     assert all(slots.get(str(i), {}).get("amount") == 1 for i in (9, 10, 11)), slots
+
+
+def test_holding_rt_on_a_mob_keeps_hitting(qol, pad):
+    """1.8 combat (SmpCombat.Repeat): holding RT on a mob re-hits every 10 ticks, like clicking at the hit window."""
+    qol.con.run("kill @e[type=pig,tag=pr]")
+    qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 2.5} {{NoAI:1b,Silent:1b,Tags:[\"pr\"],Health:200f,"
+                f"attributes:[{{id:\"minecraft:max_health\",base:200}}]}}")
+    try:
+        qol.con.run(f"tp {ME} {X + 0.5} {GROUND} {Z + 0.5} 0 20")
+        pad.p.page.wait_for_timeout(400)
+        since = qol.con.mark
+        pad.button(RT, 1)
+        pad.p.page.wait_for_timeout(1600)
+        pad.button(RT, 0)
+        pad.p.page.wait_for_timeout(300)
+        hits = [h for h in qol.con.logs("SMPCOMBAT", since) if h["event"] == "hit" and h["victim"] == "Pig"]
+        assert 2 <= len(hits) <= 4, hits   # one press, then ~every 11 ticks (without the repeat: 1)
+    finally:
+        qol.con.run("kill @e[type=pig,tag=pr]")
