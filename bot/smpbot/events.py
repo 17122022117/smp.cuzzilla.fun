@@ -101,6 +101,20 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                     except Exception as e:
                         log.warning("announce failed: %r", e)
                         return web.Response(status=502)
+            elif kind == "drop":
+                # Signal Drops: the "detected" post pings @here (owner 2026-12-10: pull the lazy friends in); never others
+                ev = str(d["event"])
+                x, z = d["x"], d["z"]
+                unlock = d.get("unlock", 0)
+                if ev not in ("detected", "claimed", "gone") or not all(
+                        isinstance(v, int) and not isinstance(v, bool) and abs(v) < 30_000_000 for v in (x, z, unlock)):
+                    return web.Response(status=400)
+                player = str(d["player"])[:16] if isinstance(d.get("player"), str) else None
+                text = voice.signal_drop(ev, x, z, unlock, player)
+                if ev == "detected":
+                    asyncio.create_task(post("@here " + text, everyone=True))
+                else:
+                    asyncio.create_task(post(text))
             elif kind == "gallery":
                 # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
                 shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]

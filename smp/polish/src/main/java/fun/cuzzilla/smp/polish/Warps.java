@@ -54,7 +54,7 @@ final class Warps implements Listener {
     record Warp(String code, UUID owner, String ownerName, String label, String world, double x, double y, double z,
                 float yaw, float pitch, long created) {}
 
-    private static final Set<Material> HAZARDS = Set.of(Material.LAVA, Material.FIRE, Material.SOUL_FIRE,
+    static final Set<Material> HAZARDS = Set.of(Material.LAVA, Material.FIRE, Material.SOUL_FIRE,
             Material.POWDER_SNOW, Material.CACTUS, Material.SWEET_BERRY_BUSH, Material.MAGMA_BLOCK, Material.CAMPFIRE,
             Material.SOUL_CAMPFIRE, Material.WITHER_ROSE, Material.POINTED_DRIPSTONE);
 

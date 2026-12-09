@@ -141,6 +141,22 @@ final class PolishCommands {
         return root
                 .requires(s -> s.getSender().hasPermission("smppolish.admin"))
                 .then(plugin.images().adminNode())
+                // the season finale: when, and a private preview for an op standing in the world
+                .then(Commands.literal("finale")
+                        .then(Commands.literal("status").executes(c -> { say(c.getSource().getSender(), plugin.finale().status()); return SINGLE_SUCCESS; }))
+                        .then(Commands.literal("preview").then(Commands.argument("minutes", com.mojang.brigadier.arguments.DoubleArgumentType.doubleArg(0.1, 1500))
+                                .executes(c -> {
+                                    if (!(c.getSource().getSender() instanceof Player p)) { say(c.getSource().getSender(), "in game only."); return 0; }
+                                    double m = com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "minutes");
+                                    plugin.finale().preview(p, m);
+                                    say(p, "previewing the finale on you only, as if the season ended in " + m + " min.");
+                                    return SINGLE_SUCCESS;
+                                }))))
+                // Signal Drops: when is the next one / land one now / call it off
+                .then(Commands.literal("drop")
+                        .then(Commands.literal("status").executes(c -> { say(c.getSource().getSender(), plugin.drops().status()); return SINGLE_SUCCESS; }))
+                        .then(Commands.literal("now").executes(c -> { plugin.drops().now(); say(c.getSource().getSender(), "looking for a spot..."); return SINGLE_SUCCESS; }))
+                        .then(Commands.literal("cancel").executes(c -> { plugin.drops().cancel(); say(c.getSource().getSender(), "cancelled; a new slot is drawn."); return SINGLE_SUCCESS; })))
                 // chunk loaders: list them (owner, place) / take one away (its chunk stops loading; the block stays)
                 .then(Commands.literal("loaders").executes(c -> {
                     var l = plugin.loaders().list();

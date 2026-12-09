@@ -424,9 +424,10 @@ def apply_index_edits(root: Path) -> None:
     voice = (HERE / "smp-voice.js").read_text(encoding="utf-8")   # proximity voice (after the guard, same block)
     touch = (HERE / "smp-touch.js").read_text(encoding="utf-8")   # touch controls (phase 3), same block
     perf = (HERE / "smp-perf.js").read_text(encoding="utf-8")     # browser settings check (owner 2026-12-09), same block
-    if "</script" in (guard + voice + touch + perf).lower():
-        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js must not contain a closing script tag")
-    guard = guard.rstrip() + "\n" + voice.rstrip() + "\n" + touch.rstrip() + "\n" + perf
+    signal = (HERE / "smp-signal.js").read_text(encoding="utf-8") # season finale on screen (owner 2026-12-10), same block
+    if "</script" in (guard + voice + touch + perf + signal).lower():
+        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js must not contain a closing script tag")
+    guard = guard.rstrip() + "\n" + voice.rstrip() + "\n" + touch.rstrip() + "\n" + perf.rstrip() + "\n" + signal
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

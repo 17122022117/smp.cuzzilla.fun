@@ -171,3 +171,72 @@ def test_per_player_volume_only_changes_that_speaker_for_me(qol, pair):
     wait(lambda: gain() == 1, "back to normal")
     pb.g.js("() => window.__smpVoice.set('vol:bad name!', '0')")          # names are checked
     assert "bad name!" not in pb.g.js("() => window.__smpVoice.get('vols')")
+
+
+# ---------------------------------------------------------------- voice acoustics (owner 2026-12-10)
+def heard(p, name):
+    sp = [s for s in dbg(p)["speakers"] if s["name"] == name]
+    return sp[0] if sp else {}
+
+
+def b_talks(qol, pair):
+    pa, pb = pair
+    setv(pb, "mode", "always")
+    wait(lambda: recv_from(pa, B) > 5, "A hears B first")
+    return pa, pb
+
+
+def test_underwater_voices_are_muffled(qol, pair):
+    pa, pb = b_talks(qol, pair)
+    assert heard(pa, B).get("lowpass") == 20000 and heard(pa, B).get("los") is True, heard(pa, B)
+    try:
+        qol.scene.fill(X + 9, GROUND, Z - 1, X + 11, GROUND + 2, Z + 1, "water")
+        wait(lambda: heard(pa, B).get("lowpass") == 700, f"B's voice from under water: {heard(pa, B)}")
+    finally:
+        qol.scene.fill(X + 9, GROUND, Z - 1, X + 11, GROUND + 2, Z + 1, "air")
+    wait(lambda: heard(pa, B).get("lowpass") == 20000, "clear again on land")
+
+
+def test_a_wall_between_muffles_less(qol, pair):
+    pa, pb = b_talks(qol, pair)
+    try:
+        qol.scene.fill(X + 5, GROUND, Z - 3, X + 5, GROUND + 4, Z + 3, "stone")
+        wait(lambda: heard(pa, B).get("los") is False and heard(pa, B).get("lowpass") == 1800, f"through a wall: {heard(pa, B)}")
+    finally:
+        qol.scene.fill(X + 5, GROUND, Z - 3, X + 5, GROUND + 4, Z + 3, "air")
+
+
+def test_caves_echo(qol, pair):
+    pa, pb = b_talks(qol, pair)
+    try:
+        # a closed stone room around A (below sea level in the flat test world: a cave)
+        qol.scene.fill(X - 2, GROUND, Z - 2, X + 2, GROUND + 3, Z + 2, "stone")
+        qol.scene.fill(X - 1, GROUND, Z - 1, X + 1, GROUND + 2, Z + 1, "air")
+        wait(lambda: dbg(pa)["env"]["cave"] and heard(pa, B).get("wet", 0) > 0.2, f"echo in the cave: {dbg(pa)['env']} {heard(pa, B)}")
+    finally:
+        qol.scene.fill(X - 2, GROUND, Z - 2, X + 2, GROUND + 3, Z + 2, "air")
+    wait(lambda: heard(pa, B).get("wet") == 0, "no echo in the open")
+
+
+def test_the_edge_of_range_crackles_and_acoustics_can_be_switched_off(qol, pair):
+    pa, pb = b_talks(qol, pair)
+    assert heard(pa, B).get("noise") == 0
+    try:
+        qol.con.run(f"tp {B} {X + 45} {GROUND} {Z}")
+        wait(lambda: heard(pa, B).get("noise", 0) > 0.01, f"static near the edge: {heard(pa, B)}")
+        setv(pa, "acoustics", "false")
+        wait(lambda: heard(pa, B).get("noise") == 0 and heard(pa, B).get("lowpass") == 20000, "acoustics off: plain voice")
+    finally:
+        setv(pa, "acoustics", "true")
+        qol.con.run(f"tp {B} {X + 10} {GROUND} {Z}")
+
+
+def test_a_fading_signal_crackles_every_voice(qol, pair):
+    """The finale's signal (gateway {"t":"signal"}) adds static to everyone; 1 = clear again."""
+    pa, pb = b_talks(qol, pair)
+    try:
+        pa.g.js("() => window.__smpVoice.signal(0.2)")
+        wait(lambda: heard(pa, B).get("noise", 0) > 0.05, f"static at signal 0.2: {heard(pa, B)}")
+    finally:
+        pa.g.js("() => window.__smpVoice.signal(1)")
+    wait(lambda: heard(pa, B).get("noise") == 0, "clear signal")

@@ -196,6 +196,27 @@ def test_name_tag_marks_follow_the_voice():
     asyncio.run(go())
 
 
+def test_the_finale_signal_reaches_every_voice_client():
+    from smpgate.voice import Peer
+    relay = Relay(clock=lambda: 0.0)
+
+    async def go():
+        a, b = Peer("a", FakeWS()), Peer("b", FakeWS())
+        for p in (a, b):
+            await relay.add(p)
+        assert relay.set_signal(0.5) and not relay.set_signal(0.51)      # small moves aren't sent
+        assert not relay.set_signal("nope") and relay.signal == 0.5
+        assert relay.set_signal(0.0) and relay.set_signal(5)             # clamped to 1: clear again
+        await flush()
+        assert [json.loads(m)["v"] for m in a.ws.text] == [0.5, 0.0, 1.0] == [json.loads(m)["v"] for m in b.ws.text]
+        relay.set_signal(0.3)
+        c = Peer("c", FakeWS())
+        await relay.add(c)                                               # late joiner gets the current value
+        await flush()
+        assert json.loads(c.ws.text[0]) == {"t": "signal", "v": 0.3}
+    asyncio.run(go())
+
+
 def test_state_spam_is_capped():
     from smpgate.voice import MAX_STATES_PER_SEC, Peer
     relay = Relay(clock=lambda: 5.0)

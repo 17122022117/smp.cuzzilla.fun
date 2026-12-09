@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "smp:block/signal_pod_top",
+    "bottom": "smp:block/signal_pod_bottom",
+    "side": "smp:block/signal_pod_side"
+  }
+}

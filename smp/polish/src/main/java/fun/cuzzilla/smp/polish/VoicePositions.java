@@ -72,6 +72,13 @@ final class VoicePositions {
         return root.toString();
     }
 
+    /** With the season finale's signal strength (1 = clear; the gateway pushes changes to every voice client). */
+    static String payload(Iterable<? extends Player> players, String server, double signal) {
+        JsonObject root = com.google.gson.JsonParser.parseString(payload(players, server)).getAsJsonObject();
+        root.addProperty("signal", Math.round(signal * 1000) / 1000.0);
+        return root.toString();
+    }
+
     private void inputs(String body) {
         try {
             JsonObject o = com.google.gson.JsonParser.parseString(body).getAsJsonObject();
@@ -91,7 +98,9 @@ final class VoicePositions {
 
     private void tick() {
         if (!plugin.settings().on("voice.enabled") || !busy.compareAndSet(false, true)) return;
-        String body = payload(Bukkit.getOnlinePlayers(), plugin.settings().merged().getString("voice.server", "smp"));
+        String server = plugin.settings().merged().getString("voice.server", "smp");
+        String body = plugin.finale() != null ? payload(Bukkit.getOnlinePlayers(), server, plugin.finale().signal())
+                : payload(Bukkit.getOnlinePlayers(), server);
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(2))
                 .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();

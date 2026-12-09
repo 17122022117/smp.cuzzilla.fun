@@ -10,7 +10,7 @@
 	if (window.__smpVoice) { return; }
 	var KEY = "smp.voice", HINT = "smp.voice.hinted";
 	var DEFAULTS = { on: true, mode: "ptt", pttKey: "KeyV", muteKey: "KeyM", deafenKey: "KeyN",
-		micVol: 1.0, voiceVol: 1.0, threshold: 0.02, vols: {} };
+		micVol: 1.0, voiceVol: 1.0, threshold: 0.02, vols: {}, acoustics: true };
 	var RANGE = 48, FULL = 8, GLOW = "#8fd19e", BLOOD = "#c0504d", IRON = "#9aa3a8", TEXT = "#e9ecef";
 
 	function touchOnly() {
@@ -37,6 +37,11 @@
 	var pcm = new Float32Array(0), seq = 0, ts = 0;
 	var speakers = {};               // name -> {state, dec, panner, gain, next, level, lastAudio, ts}
 	var stats = { sent: 0, recv: {}, icons: [] };
+	// voice acoustics (owner 2026-12-10): voices sound like where you are. Flags per other player come from SmpVoice.java
+	// (pose.p[i][4]: 1 underwater, 2 in a cave, 4 walls between us); pose.lw / pose.lc = me underwater / in a cave.
+	var AC_OPEN = 20000, AC_WATER = 700, AC_WALL = 1800, AC_BOTH = 500, AC_WET = 0.35, AC_EDGE = 36, AC_EDGE_NOISE = 0.04;
+	var reverb = null, noiseBuf = null;
+	var signal = 1;                  // finale: 1 = clear, 0 = lost (gateway {"t":"signal"}); static + dropouts below 1
 
 	// ---------------------------------------------------------------- state
 	function myState() {
@@ -73,6 +78,7 @@
 				var d; try { d = JSON.parse(m.data); } catch (e) { return; }
 				if (d.t === "hello") { me = d.you; if (d.range) { RANGE = d.range; } }
 				else if (d.t === "state" && d.name) { spk(d.name).state = d.s; }
+				else if (d.t === "signal" && typeof d.v === "number") { signal = Math.max(0, Math.min(1, d.v)); }
 			} else { onAudio(new Uint8Array(m.data)); }
 		};
 		ws.onclose = function (ev) {
@@ -229,13 +235,68 @@
 		}
 	}
 
+	// one shared echo for everyone (a convolver per speaker would cost too much); phones skip it
+	function reverbBus() {
+		if (reverb || touchOnly()) { return reverb; }
+		var len = Math.round(ctx.sampleRate * 1.2), ir = ctx.createBuffer(2, len, ctx.sampleRate), seed = 7;
+		for (var ch = 0; ch < 2; ch++) {
+			var d = ir.getChannelData(ch);
+			for (var i = 0; i < len; i++) {
+				seed = (seed * 1103515245 + 12345) & 0x7fffffff;              // deterministic noise: reproducible tests
+				d[i] = (seed / 0x7fffffff * 2 - 1) * Math.pow(1 - i / len, 2.6);
+			}
+		}
+		reverb = ctx.createConvolver(); reverb.buffer = ir; reverb.connect(master);
+		return reverb;
+	}
+
+	function staticNoise() {
+		if (noiseBuf) { return noiseBuf; }
+		var len = ctx.sampleRate * 2, seed = 11;
+		noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+		var d = noiseBuf.getChannelData(0);
+		for (var i = 0; i < len; i++) { seed = (seed * 1103515245 + 12345) & 0x7fffffff; d[i] = seed / 0x7fffffff * 2 - 1; }
+		return noiseBuf;
+	}
+
+	// panner -> lowpass (water, walls) -> gain -> master, gain -> wet -> shared echo; a looping static source enters
+	// the speaker's own panner, so the crackle comes from where they stand
 	function chain(s) {
 		if (s.panner) { return; }
 		s.panner = ctx.createPanner();
 		s.panner.panningModel = "HRTF"; s.panner.distanceModel = "linear";
 		s.panner.refDistance = FULL; s.panner.maxDistance = RANGE; s.panner.rolloffFactor = 1;
+		s.lp = ctx.createBiquadFilter(); s.lp.type = "lowpass"; s.lp.frequency.value = AC_OPEN; s.lp.Q.value = 0.7;
 		s.gain = ctx.createGain();
-		s.panner.connect(s.gain); s.gain.connect(master);
+		s.panner.connect(s.lp); s.lp.connect(s.gain); s.gain.connect(master);
+		s.wet = ctx.createGain(); s.wet.gain.value = 0;
+		var bus = reverbBus();
+		if (bus) { s.gain.connect(s.wet); s.wet.connect(bus); }
+		s.ngain = ctx.createGain(); s.ngain.gain.value = 0;
+		var bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2600; bp.Q.value = 0.8;
+		s.noise = ctx.createBufferSource(); s.noise.buffer = staticNoise(); s.noise.loop = true;
+		s.noise.connect(bp); bp.connect(s.ngain); s.ngain.connect(s.panner);
+		s.noise.start();
+		s.ac = { lowpass: AC_OPEN, wet: 0, noise: 0, los: true };
+	}
+
+	function ramp(param, v) {
+		if (Math.abs(param.value - v) < 1e-4) { return; }
+		try { param.setTargetAtTime(v, ctx.currentTime, 0.08); } catch (e) { param.value = v; }
+	}
+
+	/** Targets for one speaker from the flags SmpVoice sent; smoothed so nothing clicks. */
+	function acoustics(s, q) {
+		var on = S.acoustics !== false, f = q[4] | 0;
+		var water = on && ((f & 1) || pose.lw), wall = on && (f & 4) !== 0, cave = on && ((f & 2) || pose.lc);
+		var cutoff = water && wall ? AC_BOTH : water ? AC_WATER : wall ? AC_WALL : AC_OPEN;
+		var d = Math.hypot(q[1] - pose.x, q[2] - pose.y, q[3] - pose.z);
+		var talking = performance.now() - s.lastAudio < 300;
+		var edge = on ? Math.max(0, Math.min(1, (d - AC_EDGE) / (RANGE - AC_EDGE))) * AC_EDGE_NOISE : 0;
+		var noise = talking ? edge + (1 - signal) * 0.08 : 0;            // the finale's fading signal crackles for everyone
+		var wet = cave && reverb ? AC_WET : 0;
+		ramp(s.lp.frequency, cutoff); ramp(s.wet.gain, wet); ramp(s.ngain.gain, noise);
+		s.ac = { lowpass: cutoff, wet: wet, noise: Math.round(noise * 1000) / 1000, los: !(f & 4) };
 	}
 
 	function play(s, f, rate) {
@@ -243,6 +304,8 @@
 		for (var i = 0; i < f.length; i++) { sum += f[i] * f[i]; }
 		s.level = Math.sqrt(sum / Math.max(1, f.length));
 		chain(s);
+		// a dying signal (finale) drops bits of speech: up to ~15 % of frames at signal 0
+		if (signal < 0.5 && Math.random() < (0.5 - signal) * 0.3) { return; }
 		var buf = ctx.createBuffer(1, f.length, rate);
 		buf.copyToChannel(f, 0);
 		var src = ctx.createBufferSource();
@@ -274,6 +337,7 @@
 				setVec(s.panner, q[1], q[2] - 0.2, q[3], ["positionX", "positionY", "positionZ"]);
 				var v = S.vols && S.vols[q[0]] !== undefined ? S.vols[q[0]] : 1;
 				s.gain.gain.value = v;
+				acoustics(s, q);
 			}
 		}
 	}
@@ -427,15 +491,21 @@
 			ctx = null;
 		},
 		level: function () { return level; },
+		signal: function (v) {                                       // smp-signal.js reads it; tests may set it
+			if (v !== undefined && v !== null) { signal = Math.max(0, Math.min(1, +v)); }
+			return signal;
+		},
 		state: myState,
 		askMic: askMic,
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, codec: codec, ws: !!(ws && ws.readyState === 1),
 				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons,
 				speakers: Object.keys(speakers).map(function (n) {
+					var a = speakers[n].ac || {};
 					return { name: n, state: speakers[n].state, level: speakers[n].level,
-						gain: speakers[n].gain ? speakers[n].gain.gain.value : null };
-				}) });
+						gain: speakers[n].gain ? speakers[n].gain.gain.value : null,
+						lowpass: a.lowpass, wet: a.wet, noise: a.noise, los: a.los };
+				}), env: pose ? { water: !!pose.lw, cave: !!pose.lc } : null, signal: signal, reverb: !!reverb });
 		}
 	};
 })();

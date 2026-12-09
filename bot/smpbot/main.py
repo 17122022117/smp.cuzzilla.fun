@@ -127,7 +127,8 @@ class SmpBot(discord.Client):
         return self.get_channel(self.cfg.channel_id) or await self.fetch_channel(self.cfg.channel_id)
 
     async def post(self, content: str, suppress_embeds: bool = False, everyone: bool = False) -> None:
-        """Mentions are off everywhere; only the launch announcement may ping @everyone (owner, 2026-12-05). Discord
+        """Mentions are off everywhere; only the launch announcement (@everyone, owner 2026-12-05) and a Signal Drop
+        landing (@here, owner 2026-12-10) may ping. Discord
         still needs the bot role's "Mention @everyone" permission in the channel, or it posts without the ping."""
         await self.wait_until_ready()
         ch = await self.channel()

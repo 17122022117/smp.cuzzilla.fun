@@ -104,7 +104,7 @@ def test_a_placed_loader_keeps_its_chunk_running_while_nobody_is_near(qol, build
 
 def displays(qol, x, z, kind):
     m = qol.con.run(f"execute if entity @e[type=minecraft:{kind},x={x + 0.5},y={GROUND + 1},z={z + 0.5},distance=..1.5]",
-                    expect=r"Test (passed|failed)(?:, count: (\d+))?")
+                    expect=r"Test (passed|failed)(?:[.,] [Cc]ount: (\d+))?")
     return int(m.group(2) or 0) if m.group(1) == "passed" else 0
 
 

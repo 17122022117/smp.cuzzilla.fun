@@ -8,18 +8,30 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.layouts.LayoutElement;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.teavm.jso.JSBody;
 
 /**
  * Proximity voice, game side (docs/QOL3-PLAN.md V). Everything audio lives in client/smp-voice.js (inlined into the
  * page): this class only tells it, every frame, where the camera is and where the other players' heads are (for 3D
- * panning and the icons over heads), and bridges the Options → Voice screen to its settings.
+ * panning), what the air between them is like (voice acoustics, owner 2026-12-10: underwater, caves, walls), and
+ * bridges the Options → Voice screen to its settings.
  * Called from WebMain's frame loop (client/apply_smp.py anchored edit).
  */
 public final class SmpVoice {
 	private static boolean inWorld;
+	private static int frameNo;
+	/** Per other player: acoustics flags (1 underwater, 2 in a cave, 4 walls between us), refreshed every 5 frames. */
+	private static final java.util.Map<String, Integer> flags = new java.util.HashMap<>();
+	private static final double ACOUSTIC_RANGE = 52.0;
 
 	private SmpVoice() {
 	}
@@ -44,7 +56,11 @@ public final class SmpVoice {
 			.append(",\"hidden\":").append(mc.gui.hud.isHidden())
 			.append(",\"screen\":").append(mc.gui.screen() != null)
 			.append(",\"dead\":").append(mc.player.isDeadOrDying())
+			.append(",\"lw\":").append(cam.getFluidInCamera() == FogType.WATER)
+			.append(",\"lc\":").append(cave(mc, BlockPos.containing(c)))
 			.append(",\"p\":[");
+		boolean refresh = (frameNo++ % 5) == 0;
+		Entity viewer = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
 		boolean first = true;
 		for (AbstractClientPlayer p : mc.level.players()) {
 			if (p == mc.player) {
@@ -54,11 +70,41 @@ public final class SmpVoice {
 				sb.append(',');
 			}
 			first = false;
-			sb.append("[\"").append(json(p.getScoreboardName())).append("\",").append(r(p.getX())).append(',')
-				.append(r(p.getY() + p.getBbHeight())).append(',').append(r(p.getZ())).append(']');
+			String name = p.getScoreboardName();
+			Integer f = flags.get(name);
+			if (refresh || f == null) {
+				f = acoustics(mc, viewer, c, p);
+				flags.put(name, f);
+			}
+			sb.append("[\"").append(json(name)).append("\",").append(r(p.getX())).append(',')
+				.append(r(p.getY() + p.getBbHeight())).append(',').append(r(p.getZ())).append(',').append(f).append(']');
 		}
 		sb.append("]}");
 		pose(sb.toString());
+	}
+
+	/** Deep and dark enough to echo: below sea level with (almost) no sky light. A house is not a cave. */
+	private static boolean cave(final Minecraft mc, final BlockPos at) {
+		return at.getY() < 60 && mc.level.getBrightness(LightLayer.SKY, at) <= 2;
+	}
+
+	private static int acoustics(final Minecraft mc, final Entity viewer, final Vec3 cam, final AbstractClientPlayer p) {
+		Vec3 eye = p.getEyePosition();
+		if (eye.distanceToSqr(cam) > ACOUSTIC_RANGE * ACOUSTIC_RANGE) {
+			return 0;                                         // out of earshot anyway: no clip walk
+		}
+		int f = 0;
+		if (p.isEyeInFluid(FluidTags.WATER)) {
+			f |= 1;
+		}
+		if (cave(mc, BlockPos.containing(eye))) {
+			f |= 2;
+		}
+		HitResult hit = mc.level.clip(new ClipContext(cam, eye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, viewer));
+		if (hit.getType() == HitResult.Type.BLOCK && hit.getLocation().distanceToSqr(eye) > 0.36) {
+			f |= 4;
+		}
+		return f;
 	}
 
 	private static String r(final double v) {

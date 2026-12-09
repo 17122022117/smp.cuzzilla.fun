@@ -105,6 +105,7 @@ final class ChunkLoaders implements Listener {
             loaders.put(l.key(), l);
             lastSeen.put(owner, plugin.clock().millis() - (long) (Double.parseDouble(v[3]) * 3_600_000L));
             refresh();
+            look(l);
             return Map.of("active", ticketed.contains(l.key()));
         });
         plugin.testHooks().state("loader-item", a -> {            // gives the tagged item: `state loader-item <player>`

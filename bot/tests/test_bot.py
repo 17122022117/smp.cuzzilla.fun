@@ -130,6 +130,27 @@ def test_event_endpoint_auth_and_payloads():
     assert posted[2] == ("EVERYONE", "@everyone ▚ **smp.cuzzilla.fun** · go go go")
 
 
+def test_signal_drop_posts_ping_here_only_when_detected():
+    posted = []
+    async def post(m, everyone=False): posted.append((everyone, m))
+
+    async def go():
+        async with TestClient(TestServer(make_app(SECRET, Outbox(lambda m: None), post))) as c:
+            h = {"X-SMP-Secret": SECRET}
+            ok = {"type": "drop", "event": "detected", "x": 812, "z": -1204, "unlock": 10}
+            assert (await c.post("/event", json=ok, headers=h)).status == 204
+            assert (await c.post("/event", json={**ok, "event": "claimed", "player": "b*b @everyone"}, headers=h)).status == 204
+            assert (await c.post("/event", json={**ok, "event": "gone"}, headers=h)).status == 204
+            for bad in ({**ok, "event": "nuke"}, {**ok, "x": "812"}, {**ok, "x": True}, {**ok, "z": 10**9}):
+                assert (await c.post("/event", json=bad, headers=h)).status == 400
+            await asyncio.sleep(0.05)
+    run(go())
+    assert posted[0][0] is True and posted[0][1].startswith("@here ▚▚ **SIGNAL DETECTED** ▚▚") and "812, -1204" in posted[0][1]
+    assert posted[1][0] is False and "b\\*b @\u200beveryone" in posted[1][1] and "claimed" in posted[1][1]
+    assert posted[2] == (False, "▚ the signal went quiet · the pod is gone (nobody got to it)")
+    assert len(posted) == 3
+
+
 def test_failed_announce_and_owner_note_answer_502():
     async def send(m): pass
     async def post(m, everyone=False): raise RuntimeError("discord down")

@@ -10,6 +10,10 @@ dependencies:
       load: BEFORE
       required: false
       join-classpath: true
+    squaremap:                       # Signal Drops pin on the web map; everything works without it
+      load: BEFORE
+      required: false
+      join-classpath: true
 permissions:
   smppolish.flair: { default: true, description: "/flair" }
   smppolish.stats: { default: true, description: "/stats" }

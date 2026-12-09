@@ -111,6 +111,7 @@ final class StatsExport {
                 o.addProperty("fish", p.getStatistic(Statistic.FISH_CAUGHT));
                 o.addProperty("trades", p.getStatistic(Statistic.TRADED_WITH_VILLAGER));
                 o.addProperty("dragon", p.getStatistic(Statistic.KILL_ENTITY, EntityType.ENDER_DRAGON));
+                o.addProperty("drops", plugin.drops() == null ? 0 : plugin.drops().claims(p.getUniqueId()));   // Signal Drops claimed
                 players.add(o);
                 if (p.isOnline()) offline.remove(p.getUniqueId());
                 else offline.put(p.getUniqueId(), new Cached(seen, o));

@@ -1,0 +1,307 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.FinaleCurve;
+import fun.cuzzilla.smp.polish.core.FinaleCurve.Phase;
+import fun.cuzzilla.smp.polish.core.Season;
+import java.io.File;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+
+/**
+ * The season finale, "signal loss" (owner 2026-12-10). On the last day the signal fades: rare static bursts and dark
+ * flickers, a signal-strength bar in the final two hours, voices crackle (the strength rides on the voice positions
+ * post to the gateway, then to every voice client; client/smp-signal.js glitches the screen). From ten minutes before
+ * the end everyone is called to spawn; in the last minute everyone online in the season worlds is pulled there,
+ * invulnerable, and the screen goes dark: SIGNAL LOST. At the end the existing museum mode takes over (Museum.java) and
+ * the signal comes back: SIGNAL RESTORED, the archive is open. Effects only: no block is ever touched.
+ * <p>
+ * The end = season.start + length-days (plugin.clock()). Ops can preview it on themselves: /smppolish finale preview.
+ */
+final class Finale {
+    private final SmpPolish plugin;
+    private final File file;
+    private final Random rnd = new Random();
+    private final BossBar bar = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.GREEN, BossBar.Overlay.NOTCHED_20);
+    private final Set<UUID> barShown = new HashSet<>();
+    /** One-time steps done (fading, gather, blackout, restored), saved: a restart never repeats them. */
+    private final Set<String> done = new HashSet<>();
+    /** Ops previewing the finale on themselves: their own end time. */
+    private final Map<UUID, Long> preview = new HashMap<>();
+    private final Map<UUID, Long> invulnerableUntil = new HashMap<>();
+    private Long testEnd;
+    private volatile double signal = 1.0;
+    private long lastLine;
+    private final Map<String, Integer> counts = new LinkedHashMap<>();
+
+    Finale(SmpPolish plugin) {
+        this.plugin = plugin;
+        this.file = new File(plugin.getDataFolder(), "finale.yml");
+        load();
+        Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 40, 20);
+        plugin.testHooks().state("finale", a -> state());
+        // `state finale-end <seconds from now>`: a test season end (never in production: hooks need SMP_POLISH_TEST=1)
+        plugin.testHooks().state("finale-end", a -> {
+            testEnd = plugin.clock().millis() + (long) (Double.parseDouble(a.trim()) * 1000);
+            done.clear();
+            counts.clear();
+            return state();
+        });
+        plugin.testHooks().reset("finale", () -> {
+            testEnd = null;
+            done.clear();
+            counts.clear();
+            preview.clear();
+            for (UUID id : Set.copyOf(barShown)) hideBar(id);
+            for (UUID id : invulnerableUntil.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) p.setInvulnerable(false); }
+            invulnerableUntil.clear();
+            signal = 1.0;
+            save();
+        });
+    }
+
+    private boolean on() {
+        return plugin.settings().on("finale.enabled") && !plugin.settings().qolWorlds().isEmpty();
+    }
+
+    /** Season end (ms), or null when no season is set. */
+    Long end() {
+        if (testEnd != null) return testEnd;
+        Season s = plugin.settings().season();
+        return s == null || s.start() == null ? null : s.start().plusMillis(s.lengthDays() * FinaleCurve.DAY).toEpochMilli();
+    }
+
+    /** The signal strength for the voice positions post (1 = clear). */
+    double signal() {
+        return signal;
+    }
+
+    // ------------------------------------------------------------------ every second
+    private void tick() {
+        if (!on()) return;
+        long now = plugin.clock().millis();
+        Long end = end();
+        double s = end == null ? 1.0 : FinaleCurve.signal(end - now);
+        signal = s;
+        Phase ph = end == null ? Phase.CALM : FinaleCurve.phase(end - now);
+        if (end != null) steps(ph, end - now);
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            Long own = preview.get(p.getUniqueId());
+            if (own != null && now - own > 30_000) { preview.remove(p.getUniqueId()); hideBar(p.getUniqueId()); continue; }
+            long toEnd = own != null ? own - now : end == null ? Long.MAX_VALUE : end - now;
+            if (!plugin.settings().qol(p.getWorld()) && own == null) { hideBar(p.getUniqueId()); continue; }
+            perPlayer(p, toEnd, own != null);
+        }
+        invulnerableUntil.entrySet().removeIf(e -> {
+            if (now < e.getValue()) return false;
+            Player p = Bukkit.getPlayer(e.getKey());
+            if (p != null) p.setInvulnerable(false);
+            return true;
+        });
+    }
+
+    /** Server-wide one-time moments. */
+    private void steps(Phase ph, long toEnd) {
+        if (ph.ordinal() >= Phase.FADING.ordinal() && ph != Phase.OVER && once("fading")) {
+            plugin.relay().announce(text("finale-discord-fading"));
+            for (Player p : season()) plugin.messenger().send(p, "finale-fading", Messenger.Channel.CHAT);
+        }
+        if ((ph == Phase.GATHER || ph == Phase.BLACKOUT) && once("gather")) {
+            for (Player p : season()) gather(p);
+        }
+        if (ph == Phase.BLACKOUT && once("blackout")) {
+            for (Player p : season()) blackout(p, toEnd);
+        }
+        if (ph == Phase.OVER && done.contains("blackout") && once("restored")) {
+            for (Player p : Bukkit.getOnlinePlayers()) restored(p);
+        }
+    }
+
+    private List<Player> season() {
+        return Bukkit.getOnlinePlayers().stream().filter(p -> plugin.settings().qol(p.getWorld())).map(p -> (Player) p).toList();
+    }
+
+    private boolean once(String step) {
+        if (!done.add(step)) return false;
+        count(step);
+        save();
+        plugin.testHooks().log("SMPFINALE", Map.of("event", step));
+        return true;
+    }
+
+    /** Per player each second: the bar, glitches, transmission lines; previews run the same on one player. */
+    private void perPlayer(Player p, long toEnd, boolean previewing) {
+        Phase ph = FinaleCurve.phase(toEnd);
+        double s = FinaleCurve.signal(toEnd);
+        if (ph == Phase.FINAL || ph == Phase.GATHER || ph == Phase.BLACKOUT) {
+            bar.name(plugin.messenger().render("finale-bar", Messenger.Channel.ACTIONBAR,
+                    Placeholder.unparsed("n", Integer.toString(FinaleCurve.percent(s)))));
+            bar.progress((float) Math.max(0, Math.min(1, s)));
+            bar.color(s < 0.3 ? BossBar.Color.RED : s < 0.5 ? BossBar.Color.YELLOW : BossBar.Color.GREEN);
+            if (barShown.add(p.getUniqueId())) p.showBossBar(bar);
+        } else {
+            hideBar(p.getUniqueId());
+        }
+        if (ph == Phase.CALM || ph == Phase.OVER) return;
+        if (rnd.nextDouble() < FinaleCurve.eventRate(s)) glitch(p, s);
+        if (ph == Phase.FINAL && plugin.clock().millis() - lastLine > 180_000 && !previewing) {
+            lastLine = plugin.clock().millis();
+            List<String> lines = plugin.settings().merged().getStringList("finale.lines");
+            if (!lines.isEmpty()) {
+                String line = lines.get(rnd.nextInt(lines.size()));
+                for (Player o : season()) plugin.messenger().send(o, "finale-line", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("line", line));
+            }
+        }
+        if (previewing) {                                              // a preview walks through the one-time moments too
+            if ((ph == Phase.GATHER || ph == Phase.BLACKOUT) && done.add("preview-gather:" + p.getUniqueId())) gather(p);
+            if (ph == Phase.BLACKOUT && done.add("preview-blackout:" + p.getUniqueId())) blackout(p, toEnd);
+        }
+    }
+
+    /** A dark flicker or a static burst, effect-only. */
+    private void glitch(Player p, double s) {
+        if (rnd.nextBoolean()) {
+            p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20 + rnd.nextInt(30), 0, false, false, false));
+            count("flicker");
+        } else {
+            Location at = p.getEyeLocation();
+            p.spawnParticle(Particle.ELECTRIC_SPARK, at, 25, 1.2, 0.8, 1.2, 0.05);
+            p.playSound(at, Sound.BLOCK_BEACON_DEACTIVATE, 0.35f, 0.6f + rnd.nextFloat() * 0.6f);
+            count("static");
+        }
+    }
+
+    private void gather(Player p) {
+        Location s = spawn(p.getWorld());
+        p.showTitle(Title.title(render("finale-gather-title"), render("finale-gather-subtitle"),
+                Title.Times.times(Duration.ofMillis(400), Duration.ofSeconds(5), Duration.ofSeconds(1))));
+        plugin.messenger().send(p, "finale-gather", Messenger.Channel.CHAT,
+                Placeholder.unparsed("x", Integer.toString(s.getBlockX())), Placeholder.unparsed("z", Integer.toString(s.getBlockZ())));
+    }
+
+    /** The last minute: everyone to spawn, untouchable, the lights go out. */
+    private void blackout(Player p, long toEnd) {
+        World over = overworld();
+        if (over != null) {
+            if (p.isInsideVehicle()) p.leaveVehicle();
+            p.teleport(spawn(over));
+        }
+        p.setInvulnerable(true);
+        invulnerableUntil.put(p.getUniqueId(), plugin.clock().millis() + 90_000L);
+        int ticks = (int) Math.max(40, toEnd / 50 + 60);
+        p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, ticks, 0, false, false, false));
+        p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, ticks, 0, false, false, false));
+        p.showTitle(Title.title(render("finale-lost-title"), render("finale-lost-subtitle"),
+                Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(8), Duration.ofSeconds(2))));
+        plugin.testHooks().log("SMPFINALE", Map.of("event", "pulled", "player", p.getName()));
+    }
+
+    private void restored(Player p) {
+        p.removePotionEffect(PotionEffectType.DARKNESS);
+        p.removePotionEffect(PotionEffectType.BLINDNESS);
+        hideBar(p.getUniqueId());
+        p.showTitle(Title.title(render("finale-restored-title"), render("finale-restored-subtitle"),
+                Title.Times.times(Duration.ofMillis(600), Duration.ofSeconds(6), Duration.ofSeconds(2))));
+        p.playSound(p.getLocation(), Sound.BLOCK_BEACON_ACTIVATE, 1f, 1f);
+    }
+
+    private World overworld() {
+        for (World w : Bukkit.getWorlds()) if (w.getEnvironment() == World.Environment.NORMAL && plugin.settings().qol(w)) return w;
+        return null;
+    }
+
+    /** A safe standing spot at world spawn (highest block + 1). */
+    private Location spawn(World w) {
+        Location s = w.getSpawnLocation();
+        Block top = w.getHighestBlockAt(s.getBlockX(), s.getBlockZ());
+        return new Location(w, s.getBlockX() + 0.5, top.getY() + 1, s.getBlockZ() + 0.5, s.getYaw(), 0);
+    }
+
+    private void hideBar(UUID id) {
+        if (!barShown.remove(id)) return;
+        Player p = Bukkit.getPlayer(id);
+        if (p != null) p.hideBossBar(bar);
+    }
+
+    private Component render(String key) {
+        Component c = plugin.messenger().render(key, Messenger.Channel.ACTIONBAR);
+        return c == null ? Component.empty() : c;
+    }
+
+    private String text(String key) {
+        return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(render(key));
+    }
+
+    private void count(String what) {
+        counts.merge(what, 1, Integer::sum);
+    }
+
+    // ------------------------------------------------------------------ admin (/smppolish finale)
+    String status() {
+        Long end = end();
+        if (end == null) return "no season set: the finale is off";
+        long to = end - plugin.clock().millis();
+        return "season ends " + java.time.Instant.ofEpochMilli(end).atZone(plugin.settings().zone()) + " (" + FinaleCurve.phase(to)
+                + ", signal " + FinaleCurve.percent(FinaleCurve.signal(to)) + " %)" + (on() ? "" : " [finale.enabled: false]");
+    }
+
+    /** Ops only: live the finale on yourself, as if the season ended in {@code minutes} (nobody else sees anything). */
+    void preview(Player p, double minutes) {
+        preview.put(p.getUniqueId(), plugin.clock().millis() + (long) (minutes * 60_000));
+        done.removeIf(k -> k.endsWith(":" + p.getUniqueId()));
+    }
+
+    private Map<String, Object> state() {
+        Map<String, Object> m = new LinkedHashMap<>();
+        Long end = end();
+        long now = plugin.clock().millis();
+        m.put("phase", end == null ? "CALM" : FinaleCurve.phase(end - now).name());
+        m.put("signal", Math.round(signal * 1000) / 1000.0);
+        m.put("bar", barShown.size());
+        m.put("done", List.copyOf(done));
+        m.put("counts", Map.copyOf(counts));
+        Map<String, Boolean> inv = new LinkedHashMap<>();
+        for (Player p : Bukkit.getOnlinePlayers()) inv.put(p.getName(), p.isInvulnerable());
+        m.put("invulnerable", inv);
+        return m;
+    }
+
+    // ------------------------------------------------------------------ persistence
+    private void load() {
+        SafeYaml.Loaded l = SafeYaml.load(file, plugin.getLogger());
+        if (!l.broken()) done.addAll(l.yaml().getStringList("done"));
+    }
+
+    private void save() {
+        YamlConfiguration y = new YamlConfiguration();
+        y.set("done", done.stream().filter(k -> !k.contains(":")).sorted().toList());
+        try {
+            SafeYaml.save(y, file);
+        } catch (IOException e) {
+            plugin.getLogger().log(Level.SEVERE, "could not save " + file, e);
+        }
+    }
+}

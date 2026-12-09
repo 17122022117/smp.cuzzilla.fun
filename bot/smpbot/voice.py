@@ -46,6 +46,17 @@ def recap(day: int, length: int, lines: list[str]) -> str:
     return f"{head}\n{body}\n-# {SITE}"
 
 
+def signal_drop(event: str, x: int, z: int, unlock: int = 0, player: str | None = None) -> str:
+    """Signal Drops (smp-polish SignalDrops): a supply pod came down / was claimed / went quiet."""
+    if event == "detected":
+        return (f"▚▚ **SIGNAL DETECTED** ▚▚\n"
+                f"a supply pod came down at **{x}, {z}** · it opens in {unlock} min · first to take something claims it\n"
+                f"-# {SITE}/map")
+    if event == "claimed":
+        return f"▚ **{escape_md(player or 'someone')}** claimed the signal pod at {x}, {z}"
+    return "▚ the signal went quiet · the pod is gone" + (f" (claimed by **{escape_md(player)}**)" if player else " (nobody got to it)")
+
+
 _MD = set("\\*_~`|>[]()#")
 
 

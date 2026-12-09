@@ -9,7 +9,8 @@ Wire format (binary frames; text frames are JSON control messages):
   client → gateway  audio:  0x01 codec(1) seq(2, big endian) payload(≤ MAX_PAYLOAD)
   gateway → client  audio:  0x01 name_len(1) name(utf-8) codec(1) seq(2) payload
   client → gateway  {"t": "state", "s": "talking"|"idle"|"muted"|"deafened"|"nomic"|"off"}
-  gateway → client  {"t": "hello", "you": name, "range": R}, {"t": "state", "name": ..., "s": ...}
+  gateway → client  {"t": "hello", "you": name, "range": R}, {"t": "state", "name": ..., "s": ...},
+                    {"t": "signal", "v": 0..1} (the season finale's fading signal, smp-polish Finale; 1 = clear)
 """
 from __future__ import annotations
 
@@ -172,11 +173,14 @@ class Relay:
         self.clock = clock
         self.index = RangeIndex()
         self.peers: dict[str, Peer] = {}
+        self.signal = 1.0
 
     async def add(self, peer: Peer) -> None:
         old = self.peers.get(peer.name)
         self.peers[peer.name] = peer
         peer.start()
+        if self.signal < 1.0:                        # joining mid-finale: hear the static at once
+            peer.push_control(json.dumps({"t": "signal", "v": round(self.signal, 3)}))
         if old is not None and not old.ws.closed:
             await old.ws.close(code=4000, message=b"voice opened elsewhere")
 
@@ -232,6 +236,22 @@ class Relay:
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
                 p.push_control(msg)
+
+    def set_signal(self, v) -> bool:
+        """The finale's signal strength from smp-polish (positions post). Pushed to every voice client when it moved by
+        at least 0.02 (or reached 0 / 1 exactly), so 5 posts a second don't become 5 messages a second."""
+        try:
+            v = max(0.0, min(1.0, float(v)))
+        except (TypeError, ValueError):
+            return False
+        if v != v or (abs(v - self.signal) < 0.02 and v not in (0.0, 1.0)) or v == self.signal:
+            return False
+        self.signal = v
+        msg = json.dumps({"t": "signal", "v": round(v, 3)})
+        for p in self.peers.values():
+            if not p.ws.closed:
+                p.push_control(msg)
+        return True
 
     def tags(self, names) -> dict[str, str]:
         """Name tag voice marks for smp-polish ({name: "talking" | "muted"}; nothing = no mark). Talking = says so AND
@@ -325,6 +345,8 @@ async def handle_positions(request: web.Request) -> web.Response:
         if isinstance(p, dict) and p.get("name") in here:
             mine.append({**p, "world": f"{source}:{p.get('world')}"})
     request.app["voice"].index.update(mine, request.app["voice"].clock())
+    if source == "smp" and "signal" in d:            # season finale (only the season server speaks for it)
+        request.app["voice"].set_signal(d.get("signal"))
     inputs = request.app.get("inputs")              # input badges (inputs.py): piggyback on this frequent post
     return web.json_response({"inputs": inputs.for_names(here) if inputs is not None else {},
                               "voice": request.app["voice"].tags(here)})     # mic in the name tag (smp-polish VoiceTags)

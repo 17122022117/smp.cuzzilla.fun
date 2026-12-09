@@ -143,7 +143,13 @@ def test_spawn_gives_the_compass_and_a_kit_is_needed_to_leave(arena, fighters):
     edge = state(arena)["radius"] - 1.5
     put(arena, FIGHTER, (x + edge, y, z), face=(x + edge + 10, y, z))
     since = arena.mark
+    x0 = arena.player(FIGHTER)["x"]
     d.walk("w", 1500)
+    if abs(arena.player(FIGHTER)["x"] - x0) < 0.3:
+        # the slow software-rendered client sometimes drops a held key right after a teleport (lock held, no screen
+        # open: seen 2026-12-10); one more walk, the point of the test is the kit rule, not key timing
+        d.walk("w", 1500)
+    assert abs(arena.player(FIGHTER)["x"] - x0) >= 0.3, "the fighter never moved"
     assert me(arena, FIGHTER)["safe"], "walked out without a kit"
     assert any(m["key"] == "kitpvp-need-kit" for m in arena.logs("SMPMSG", since))
 

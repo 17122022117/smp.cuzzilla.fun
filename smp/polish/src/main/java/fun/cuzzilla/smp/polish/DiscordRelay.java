@@ -70,6 +70,31 @@ final class DiscordRelay implements Listener {
         if (enabled()) post(dailyPayload(day, length, lines.stream().map(PLAIN::serialize).toList()));
     }
 
+    /** A public line in the bot channel ("▚ smp.cuzzilla.fun · text"), never a ping (the finale's last-day post). */
+    void announce(String text) {
+        if (!enabled()) return;
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "announce");
+        o.addProperty("text", text);
+        post(o.toString());
+    }
+
+    /** Signal Drops (event: detected / claimed / gone). player: who claimed it, or null. */
+    void drop(String event, int x, int z, int unlockMinutes, String player) {
+        if (enabled()) post(dropPayload(event, x, z, unlockMinutes, player));
+    }
+
+    static String dropPayload(String event, int x, int z, int unlockMinutes, String player) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "drop");
+        o.addProperty("event", event);
+        o.addProperty("x", x);
+        o.addProperty("z", z);
+        if (unlockMinutes > 0) o.addProperty("unlock", unlockMinutes);
+        if (player != null && !player.isBlank()) o.addProperty("player", player);
+        return o.toString();
+    }
+
     /** A note for the owner (Discord DM via the bot; season guard, lag watch). Main thread or async. */
     void admin(String text) {
         if (enabled()) post(adminPayload(text));

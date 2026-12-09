@@ -17,9 +17,10 @@ from aiohttp import web
 log = logging.getLogger("smpgate.stats")
 SERVERS = ("smp", "museum", "kitpvp")
 NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon",
-           "kills", "bestStreak", "bounties")
+           "kills", "bestStreak", "bounties", "drops")
 BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
-          ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades")]
+          ("travelKm", "distance"), ("diamonds", "diamonds mined"), ("fish", "fish caught"), ("trades", "villager trades"),
+          ("drops", "signal drops claimed")]
 # the arena (kitpvp/): "kd" is worked out here, and only for people with KD_MIN_KILLS kills (one lucky kill isn't a K/D)
 KITPVP_BOARDS = [("kills", "kills"), ("kd", "K/D (10+ kills)"), ("bestStreak", "best streak"), ("bounties", "bounties claimed"),
                  ("deaths", "deaths")]

@@ -497,6 +497,37 @@ chunk-loaders:
                          # couldn't reach; 2 per player is ~1/8 of one more online player's chunks even with 10 players)
   dormant-days: 3        # a loader whose owner hasn't played this long loads nothing until they're back; 0 = never
 
+# The season finale, "signal loss" (owner 2026-12-10; Finale + core/FinaleCurve): the last day fades the signal (static,
+# dark flickers), the final 2 h show a signal bar and voices crackle, 10 min before the end everyone is called to spawn,
+# the last minute pulls everyone there (invulnerable) into a blackout, then the museum mode opens the archive. Effects
+# only. Not in /help or the welcome on purpose: a surprise. `smppolish finale status|preview <min>`.
+finale:
+  enabled: true
+  lines:                         # action-bar transmissions in the final 2 h (generic: nothing about what comes next)
+    - "signal degrading"
+    - "carrier unstable · hold on"
+    - "we're losing you"
+    - "interference on every band"
+    - "this frequency is closing"
+
+# Signal Drops (owner 2026-12-10): ~3 a week on an evening (daily.zone) while min-players are on, a supply pod lands
+# radius-min..radius-max blocks from spawn: title + chat + Discord (@here) + web map pin + light column. Locked for
+# unlock-minutes (countdown bar within bossbar-radius), the first to take an item claims it (/stats), gone
+# despawn-minutes after unlocking or once emptied. Loot: vanilla tables + guaranteed items ("item min-max").
+signal-drops:
+  enabled: true
+  window: "18:00-23:00"
+  per-week: 3
+  min-gap-hours: 36
+  min-players: 2
+  radius-min: 500
+  radius-max: 1500
+  unlock-minutes: 10
+  despawn-minutes: 30
+  bossbar-radius: 96
+  loot-tables: [buried_treasure, simple_dungeon]
+  guaranteed: ["diamond 3-6", "experience_bottle 8-16", "enchanted_book", "golden_apple 1-2"]
+
 # Secret warps: /warp set [label] gives the spot an unguessable code (only its owner sees it); anyone who knows it can
 # /warp <code>. Cooldown between warps (survives relogs/restarts), max codes per player, wrong-code limit.
 warps:
@@ -529,7 +560,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders · signal drops (supply pods, a few evenings a week) · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -553,6 +584,30 @@ messages:
   chunk-loader-own-limit: "<iron>▚ you already have <n> chunk loaders · break one to move it</iron>"
   chunk-loader-server-cap: "<iron>▚ the server already has <n> chunk loaders, the most it allows · one has to be broken first</iron>"
   chunk-loader-world: "<iron>▚ chunk loaders only work in the season worlds</iron>"
+  drop-title: "<glow>▚ SIGNAL DETECTED ▚</glow>"
+  drop-subtitle: "<iron>x</iron> <text><x></text> <iron>· z</iron> <text><z></text>"
+  drop-detected: "<glow>▚</glow> <text>signal detected: a supply pod came down at</text> <ember><x>, <z></ember> <iron>· it opens in <n> min · first to take something claims it · pinned on the map</iron>"
+  drop-label-locked: "<glow>▚ SIGNAL POD</glow> <iron>· opens in <t></iron>"
+  drop-label-open: "<glow>▚ SIGNAL POD</glow> <text>· open</text>"
+  drop-label-claimed: "<glow>▚ SIGNAL POD</glow> <iron>· claimed by <player></iron>"
+  drop-bar-locked: "<glow>▚</glow> <text>signal pod opens in <t></text>"
+  drop-bar-open: "<glow>▚</glow> <text>signal pod is open</text>"
+  drop-locked: "<iron>▚ the pod is still sealed · <t></iron>"
+  drop-claimed: "<glow>▚</glow> <text><player> claimed the signal pod</text>"
+  drop-gone: "<iron>▚ the signal went quiet · the pod is gone</iron>"
+  drop-unbreakable: "<iron>▚ the pod can't be broken · wait for it to open</iron>"
+  hint-signal-drop: "<glow>▚</glow> <text>signal pods open <n> min after they land; the first to take something claims it</text> <iron>· they come down a few evenings a week</iron>"
+  finale-discord-fading: "the signal is fading · last day"
+  finale-fading: "<glow>▚</glow> <text>the signal is fading</text> <iron>· last day of the season</iron>"
+  finale-bar: "<glow>▚</glow> <text>SIGNAL <n> %</text>"
+  finale-line: "<iron>▚ <line></iron>"
+  finale-gather-title: "<ember>▚ GATHER AT SPAWN ▚</ember>"
+  finale-gather-subtitle: "<iron>the signal is almost gone</iron>"
+  finale-gather: "<ember>▚</ember> <text>the signal is almost gone · gather at spawn</text> <ember><x>, <z></ember> <iron>· in the last minute everyone is pulled there</iron>"
+  finale-lost-title: "<blood>▚ SIGNAL LOST ▚</blood>"
+  finale-lost-subtitle: "<iron>hold on</iron>"
+  finale-restored-title: "<glow>▚ SIGNAL RESTORED ▚</glow>"
+  finale-restored-subtitle: "<text>the archive is open</text>"
   warp-usage: "<glow>▚</glow> <text>/warp set [label]</text> <iron>gives this spot a secret code ·</iron> <text>/warp code</text> <iron>goes there ·</iron> <text>/warp list</text>"
   warp-off: "<iron>▚ warps don't work here</iron>"
   warp-set: "<glow>▚</glow> <text>signal marked:</text> <ember><code></ember> <iron><label>· only you can see it, share it with people you trust</iron>"

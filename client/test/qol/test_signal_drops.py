@@ -1,0 +1,126 @@
+"""Signal Drops (owner 2026-12-10, smp-polish SignalDrops): a supply pod lands, is sealed for 10 minutes, the first to
+take something claims it, it goes quiet 30 minutes after opening. Real browser players open and loot it; the clock
+jumps through the waits.
+"""
+import time
+
+import pytest
+
+from qol_fixtures import GROUND
+
+X, Z = 2600, 40
+POD = (X, GROUND, Z)                   # flat world: the highest block is the ground, the pod sits on top (y = GROUND)
+
+
+@pytest.fixture
+def looter(qol):
+    p = qol.player("smptester")
+    qol.con.test("reset", "drops")
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(p.name)
+    p.close_any_screen()
+    yield p
+    p.close_any_screen()
+    qol.con.test("reset", "drops")
+
+
+def state(qol):
+    return qol.con.test("state", "drops")
+
+
+def land(qol):
+    mark = qol.con.mark
+    st = qol.con.test("state", "drop-now", X, Z)
+    assert st.get("pod"), st
+    return st, mark
+
+
+def test_a_drop_lands_with_its_title_label_column_and_discord_line(qol, looter):
+    st, mark = land(qol)
+    pod = st["pod"]
+    assert (pod["x"], pod["z"]) == (X, Z) and pod["locked"], pod
+    assert qol.con.block(pod["x"], pod["y"], pod["z"])["type"] == "barrel"
+    assert pod["look"] and pod["beam"] and "opens in" in pod["label"], pod
+    msgs = qol.con.logs("SMPMSG", mark)
+    assert any(m["key"] == "drop-detected" and m["to"] == looter.name and f"{X}, {Z}" in m["plain"] for m in msgs), msgs
+    assert any(l["event"] == "landed" for l in qol.con.logs("SMPDROP", mark))
+
+
+def test_it_stays_sealed_then_the_first_take_claims_it(qol, looter):
+    st, _ = land(qol)
+    y = st["pod"]["y"]
+    looter.aim(X - 2, GROUND, Z, at=(X, y, Z), dy=0.5)
+    mark = qol.con.mark
+    looter.use()
+    assert qol.con.player(looter.name)["open"] == "CRAFTING", "a sealed pod opened"
+    assert any(m["key"] == "drop-locked" for m in qol.con.logs("SMPMSG", mark))
+    time.sleep(1.5)
+    assert state(qol)["bar"] >= 1, "the countdown bar shows for people near"
+    qol.con.clock(601)                                                  # past the 10 min seal
+    time.sleep(2)
+    assert "open" in state(qol)["pod"]["label"]
+    looter.use()
+    assert qol.con.player(looter.name)["open"] == "BARREL", "the pod didn't open after the seal"
+    slots = qol.con.container(X, y, Z)["slots"]
+    assert slots, "an empty pod"
+    first = int(sorted(slots, key=int)[0])
+    mark = qol.con.mark
+    looter.click(looter.container_slot_xy(3, first), shift=True)
+    time.sleep(0.8)
+    claims = qol.con.logs("SMPDROP", mark)
+    assert any(c["event"] == "claimed" and c["player"] == looter.name for c in claims), claims
+    assert state(qol)["claims"].get(looter.name) == 1
+    assert state(qol)["pod"]["claimedBy"] == looter.name
+    looter.close_screen()
+
+
+def test_nothing_goes_in_and_nothing_breaks_it(qol, looter):
+    st, _ = land(qol)
+    y = st["pod"]["y"]
+    qol.scene.tp(looter.name, X - 30, GROUND, Z)                        # well out of the blast
+    qol.con.run(f"summon tnt {X + 2} {y} {Z + 2} {{fuse:0}}")
+    time.sleep(1.5)
+    assert qol.con.block(X, y, Z)["type"] == "barrel", "TNT took the pod"
+    qol.scene.set(X + 1, y, Z, "piston[facing=west]")
+    qol.scene.set(X + 2, y, Z, "redstone_block")
+    time.sleep(0.5)
+    assert qol.con.block(X, y, Z)["type"] == "barrel", "a piston pushed the pod"
+    qol.scene.set(X + 2, y, Z, "air")
+    qol.scene.set(X + 1, y, Z, "air")
+    qol.scene.set(X, y - 1, Z, "hopper")                               # hoppers don't drain it either
+    qol.con.clock(601)
+    time.sleep(2)
+    assert qol.con.container(X, y - 1, Z)["slots"] == {}, "a hopper drained the pod"
+    looter.aim(X - 2, GROUND, Z, at=(X, y, Z), dy=0.5)
+    qol.con.run(f"item replace entity {looter.name} hotbar.0 with diamond_pickaxe")
+    mark = qol.con.mark
+    looter.grab()
+    looter.page.mouse.down()
+    looter.page.wait_for_timeout(2500)
+    looter.page.mouse.up()
+    assert qol.con.block(X, y, Z)["type"] == "barrel", "mined the pod"
+    assert any(m["key"] == "drop-unbreakable" for m in qol.con.logs("SMPMSG", mark))
+
+
+def test_it_goes_quiet_after_half_an_hour(qol, looter):
+    st, _ = land(qol)
+    y = st["pod"]["y"]
+    mark = qol.con.mark
+    qol.con.clock(601 + 1801)
+    time.sleep(2.5)
+    assert "pod" not in state(qol), state(qol)
+    assert qol.con.block(X, y, Z)["type"] == "air", "the pod block stayed"
+    assert any(m["key"] == "drop-gone" for m in qol.con.logs("SMPMSG", mark))
+    assert any(l["event"] == "gone" and l["claimed"] == "" for l in qol.con.logs("SMPDROP", mark))
+    m = qol.con.run(f"execute if entity @e[type=minecraft:block_display,x={X + 0.5},y={y + 1},z={Z + 0.5},distance=..3]",
+                    expect=r"Test (passed|failed)")
+    assert m.group(1) == "failed", "the light column stayed"
+
+
+def test_a_restart_keeps_the_countdown(qol, looter):
+    st, _ = land(qol)
+    qol.restart_server()
+    after = state(qol)
+    assert after.get("pod") and after["pod"]["locked"] and after["pod"]["x"] == X, after
+    time.sleep(2)
+    assert state(qol)["pod"]["look"] and "opens in" in state(qol)["pod"]["label"]
