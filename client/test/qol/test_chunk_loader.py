@@ -102,6 +102,44 @@ def test_a_placed_loader_keeps_its_chunk_running_while_nobody_is_near(qol, build
         qol.con.run(f"gamemode survival {p.name}")
 
 
+def displays(qol, x, z, kind):
+    m = qol.con.run(f"execute if entity @e[type=minecraft:{kind},x={x + 0.5},y={GROUND + 1},z={z + 0.5},distance=..1.5]",
+                    expect=r"Test (passed|failed)(?:, count: (\d+))?")
+    return int(m.group(2) or 0) if m.group(1) == "passed" else 0
+
+
+def test_it_wears_its_look_and_the_placers_name(qol, builder):
+    p = builder
+    place_loader(qol, p, X + 2, Z)
+    st = loaders(qol)["loaders"][0]
+    assert st["look"] and st["label"] == f"▚ {p.name}'s chunk loader", st     # owner 2026-12-10: "X's chunk loader"
+    assert displays(qol, X + 2, Z, "item_display") == 1 and displays(qol, X + 2, Z, "text_display") == 1
+    assert "chunk_loader" in str(held_loader_model(qol, p)), "the item carries the client model"
+    qol.scene.clear_inv(p.name)
+    qol.con.run(f"item replace entity {p.name} hotbar.0 with diamond_pickaxe")
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), dy=0.4)
+    p.mine_until_gone((X + 2, GROUND, Z))
+    time.sleep(0.5)
+    assert displays(qol, X + 2, Z, "item_display") == 0 and displays(qol, X + 2, Z, "text_display") == 0, "look left behind"
+
+
+def held_loader_model(qol, p):
+    qol.con.test("state", "loader-item", p.name)
+    time.sleep(0.3)
+    return [v.get("components") for v in qol.con.inv(p.name)["slots"].values() if v["type"] == "lodestone"]
+
+
+def test_a_loader_sleeps_while_its_owner_is_away(qol, builder):
+    """dormant-days 3 (owner 2026-12-10): an owner away for longer loads nothing; one seen recently still does."""
+    qol.scene.set(X + 20, GROUND - 1, Z, "grass_block")
+    away = qol.con.test("state", "loader-fake", f"{X + 20} {GROUND} {Z} 80")     # last seen 80 h ago
+    fresh = qol.con.test("state", "loader-fake", f"{X + 40} {GROUND} {Z} 10")    # 10 h ago
+    assert away == {"active": False} and fresh == {"active": True}
+    st = {l["x"]: l for l in loaders(qol)["loaders"]}
+    assert not st[X + 20]["ticket"] and st[X + 40]["ticket"], st
+    assert st[X + 20]["label"].endswith("· asleep") and not st[X + 40]["label"].endswith("asleep"), st
+
+
 def test_one_per_chunk_and_two_per_player(qol, builder):
     p = builder
     assert place_loader(qol, p, X + 2, Z)[-1]["event"] == "placed"
@@ -154,4 +192,4 @@ def test_loaders_survive_a_restart(qol, builder):
     place_loader(qol, p, X + 2, Z)
     qol.restart_server()
     st = loaders(qol)["loaders"]
-    assert len(st) == 1 and st[0]["ticket"], st
+    assert len(st) == 1 and st[0]["ticket"] and st[0]["look"] and st[0]["label"], st

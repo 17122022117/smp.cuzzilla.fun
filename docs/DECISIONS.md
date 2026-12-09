@@ -473,7 +473,12 @@
   unadjustedMovement on any refusal. Extra guards vs upstream (it broke our e2e): a lock lost within 300 ms of its
   grant or while the page has no focus is not an Esc.
 - Chunk loaders: a crafted lodestone (obsidian x4, eye of ender, diamond block x3, netherite ingot; "expensive, no
-  nether star") keeps its own chunk loaded with a plugin chunk ticket. 1 chunk, 2 per player, 10 on the server, one per
-  chunk, season worlds only, recipe book shows it. Can't be blown up, pushed or burned (expensive; like graves);
+  nether star") keeps its own chunk loaded with a plugin chunk ticket. 1 chunk, 2 per player (owner = whoever places
+  it; the item has no owner, so it can be traded), one per chunk, season worlds only, recipe book shows it.
+  No server-wide cap (owner 2026-12-10): a full cap blocked players behind loaders they couldn't reach or break, and the
+  cost is small (2 per player ~ 1/8 of one more online player's 169 simulated chunks). Instead a loader sleeps while
+  its owner hasn't played for 3 days (`dormant-days`) and wakes when they're back. Look (owner: "glowing green runes"):
+  a model in the client's built-in pack (assets/smp, animated pulse) worn by an item display around the lodestone (a
+  block texture can't change per block); a text display says "X's chunk loader" (owner's wish), "· asleep" when dormant. Can't be blown up, pushed or burned (expensive; like graves);
   breaking it gives the loader back. Only the tagged item loads: a plain lodestone stays vanilla. Admin:
   `smppolish loaders` / `smppolish loaders remove <world:x:y:z>`.

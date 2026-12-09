@@ -34,6 +34,21 @@ class LoaderRulesTest {
         assertEquals(0, LoaderRules.owned(l, B));
     }
 
+    @Test void noServerCapWhenZero() {
+        List<Loader> l = new ArrayList<>();
+        for (int i = 0; i < 50; i++) l.add(at(UUID.randomUUID(), "world", i * 16, 0));
+        assertEquals(Verdict.OK, LoaderRules.place(l, A, "world", -500, 0, 2, 0));
+    }
+
+    @Test void dormantWhileTheOwnerIsAway() {
+        long day = 86_400_000L, now = 10 * day;
+        assertTrue(LoaderRules.active(true, null, now, 3 * day));                 // online: always
+        assertTrue(LoaderRules.active(false, now - 3 * day, now, 3 * day));       // exactly 3 days: still on
+        assertFalse(LoaderRules.active(false, now - 3 * day - 1, now, 3 * day));
+        assertFalse(LoaderRules.active(false, null, now, 3 * day));               // never seen: off
+        assertTrue(LoaderRules.active(false, null, now, 0));                      // 0 = never dormant
+    }
+
     @Test void loaderKnowsItsChunkAndKey() {
         Loader x = at(A, "world", -17, 33);
         assertEquals(-2, x.chunkX());

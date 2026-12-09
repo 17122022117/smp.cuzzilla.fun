@@ -5,7 +5,9 @@ import java.util.UUID;
 
 /**
  * Chunk loaders (owner, 2026-12-09): who may place one where. Pure: the plugin feeds the loaders that exist.
- * One loader per chunk, {@code perPlayer} per owner, {@code maxTotal} on the whole server (the homelab CPU is weak).
+ * One loader per chunk, {@code perPlayer} per owner, optionally {@code maxTotal} on the whole server (0 = no cap: owner
+ * 2026-12-10, a full server cap blocked players behind loaders they couldn't reach). A loader is dormant (loads nothing)
+ * while its owner has been away longer than the dormant window; it wakes when they're back.
  */
 public final class LoaderRules {
     /** One placed loader: its owner and the chunk it keeps loaded. */
@@ -28,8 +30,14 @@ public final class LoaderRules {
             if (l.owner().equals(owner)) mine++;
         }
         if (mine >= perPlayer) return Verdict.OWN_LIMIT;
-        if (existing.size() >= maxTotal) return Verdict.SERVER_CAP;
+        if (maxTotal > 0 && existing.size() >= maxTotal) return Verdict.SERVER_CAP;
         return Verdict.OK;
+    }
+
+    /** Loads its chunk: owner online, or last seen within {@code dormantMillis} (0 = never dormant). */
+    public static boolean active(boolean ownerOnline, Long lastSeen, long now, long dormantMillis) {
+        if (ownerOnline || dormantMillis <= 0) return true;
+        return lastSeen != null && now - lastSeen <= dormantMillis;
     }
 
     public static long owned(Collection<Loader> existing, UUID owner) {

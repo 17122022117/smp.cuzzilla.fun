@@ -1,6 +1,18 @@
 # Status
 
 ## NEXT SESSION: start here
+**Owner test round with a friend (2026-12-09/10, built + tested, deploy pending):** (1) kitpvp kills: repeat-kill rule
+off (it hid nearly every 1v1 kill); (2) locator bar off on every server (`WorldRules`); (3) voice: mic / struck mic in the
+NAME TAG (smp-polish `VoiceTags`, TAB tagsuffix on the smp, teams on kitpvp + museum; the gateway hands marks back with
+the positions post), the lagging icons over heads are gone; (4) Brave/Chromium pointer lock: our own port of upstream #8
+(first Esc = pause menu, key press grabs a refused lock, re-grab waits for Esc to be up) with guards (page's own release,
+300 ms take-back, no focus); (5) chunk loaders (`ChunkLoaders`: crafted lodestone, 2/player, no server cap, asleep after 3 days
+offline, one per chunk, season worlds, explosion/piston proof, glowing-rune look + "X's chunk loader" label); (6) browser settings card while the game loads (`client/smp-perf.js`: hardware
+acceleration off / 30 fps power cap, address + Copy, "don't show again"; no WebGPU advice: our build is WebGL2 only).
+Decisions in DECISIONS.md § Owner test round. Tests: new qol/test_chunk_loader.py (7), voice/kitpvp name tag marks,
+3 pointer-lock flows, 2 settings-card tests. **Owner to try after deploy:** friend on Brave (Esc, rejoin), mic beside
+names, craft + place a loader, kills counting, no dots on the XP bar. Sorting/QoL never act on the creative test plot (by design).
+
 **KitPvP safe zone box (2026-12-09, LIVE):** `/kitpvp zone pos1` + `pos2` (stand on two opposite corner blocks) replaces the circle; `/kitpvp zone clear` = circle again. **Owner to do:** mark the spawn platform's corners (the live arena still uses the r=9 circle until then).
 
 **1.8 combat (2026-12-09, LIVE on smp + kitpvp + museum + client):** owner-approved plan + every decision in docs/COMBAT-PLAN.md (DECISIONS.md § 1.8 combat). smp-polish `Combat` + `core/CombatMath` (config `legacy-combat`, switch `enabled: false` = back to vanilla incl. items + attack speed), kit retune, /help Combat on all 3 servers, client SmpCombat (no modern swing sounds, touch/pad hold re-hits every 550 ms). Tests: gradle check, qol/test_combat.py (12), touch + pad hold-repeat; full QoL e2e 262 passed; test-all green. Deployed 2026-12-09 with nobody online: build-polish, smp/kitpvp/museum restarted (natural_health_regeneration=false on all three), production client pushed, watchdog all ok. **Owner to try:** PC + phone, sword block (empty off hand), shields vs arrows, rod, bow boost (weak shot at your feet), hold Attack on a phone. Not covered by automated tests: the swing-sound filter, the block pose as others see it, how hold-repeat feels. Tune numbers in `legacy-combat` (private polish.yml overrides work).

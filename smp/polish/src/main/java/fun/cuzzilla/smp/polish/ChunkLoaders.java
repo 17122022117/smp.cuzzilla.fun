@@ -44,7 +44,8 @@ import org.bukkit.persistence.PersistentDataType;
 /**
  * Chunk loaders (owner, 2026-12-09): an expensive craftable lodestone that keeps its own chunk loaded while nobody is
  * near (furnaces, hoppers, redstone, animals keep going). Recipe: obsidian corners, an eye of ender on top, three diamond
- * blocks and a netherite ingot in the middle. {@code per-player} each, {@code max-total} on the server (weak CPU).
+ * blocks and a netherite ingot in the middle. {@code per-player} each (owner = whoever placed it). A loader whose owner
+ * hasn't played for {@code dormant-days} loads nothing until they're back (no server-wide cap: owner 2026-12-10).
  * Only the tagged item loads chunks: a plain lodestone stays vanilla. Season worlds only (qol.worlds), so the museum and
  * the arena never register the recipe. A plugin chunk ticket per loader, saved in loaders.yml and restored on start.
  * The block can't be blown up, pushed or burned; breaking it gives the loader back.
@@ -52,8 +53,14 @@ import org.bukkit.persistence.PersistentDataType;
 final class ChunkLoaders implements Listener {
     private final SmpPolish plugin;
     private final File file;
-    private final NamespacedKey tag, recipeKey;
+    private final NamespacedKey tag, recipeKey, lookKey;
+    /** The model in the client's built-in pack (client/icons/assets/smp). Vanilla clients would show a missing model. */
+    static final NamespacedKey MODEL = new NamespacedKey("smp", "chunk_loader");
     private final Map<String, Loader> loaders = new LinkedHashMap<>();
+    /** Owner -> last time seen online (plugin clock), persisted: drives dormancy. */
+    private final Map<UUID, Long> lastSeen = new java.util.HashMap<>();
+    /** Loaders whose chunk ticket is held right now. */
+    private final java.util.Set<String> ticketed = new java.util.HashSet<>();
     private boolean broken;
 
     ChunkLoaders(SmpPolish plugin) {
@@ -61,6 +68,7 @@ final class ChunkLoaders implements Listener {
         this.file = new File(plugin.getDataFolder(), "loaders.yml");
         this.tag = new NamespacedKey(plugin, "chunk-loader");
         this.recipeKey = new NamespacedKey(plugin, "chunk_loader");
+        this.lookKey = new NamespacedKey(plugin, "chunk-loader-look");
         load();
         if (on()) {
             Bukkit.removeRecipe(recipeKey);
@@ -72,7 +80,7 @@ final class ChunkLoaders implements Listener {
             r.setIngredient('N', Material.NETHERITE_INGOT);
             Bukkit.addRecipe(r);
         }
-        Bukkit.getWorlds().forEach(this::ticketsFor);
+        Bukkit.getScheduler().runTask(plugin, this::refresh);
         Bukkit.getScheduler().runTaskTimer(plugin, this::verify, 1200, 1200);
         plugin.testHooks().state("loaders", a -> {
             List<Map<String, Object>> l = new ArrayList<>();
@@ -81,9 +89,23 @@ final class ChunkLoaders implements Listener {
                 l.add(Map.of("owner", x.ownerName(), "world", x.world(), "x", x.x(), "y", x.y(), "z", x.z(),
                         "ticket", w != null && w.getPluginChunkTickets().getOrDefault(plugin, List.of()).stream()
                                 .anyMatch(c -> c.getX() == x.chunkX() && c.getZ() == x.chunkZ()),
-                        "loaded", w != null && w.isChunkLoaded(x.chunkX(), x.chunkZ())));
+                        "loaded", w != null && w.isChunkLoaded(x.chunkX(), x.chunkZ()), "active", ticketed.contains(x.key()),
+                        "look", findLook(x) != null, "label", findLabel(x) == null ? ""
+                                : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(findLabel(x).text())));
             }
             return Map.of("loaders", l, "recipe", Bukkit.getRecipe(recipeKey) != null);
+        });
+        // a loader owned by someone who is offline and was last seen <hours> ago (dormancy): `state loader-fake x y z hours`
+        plugin.testHooks().state("loader-fake", a -> {
+            String[] v = a.trim().split("\\s+");
+            World w = Bukkit.getWorlds().get(0);
+            UUID owner = UUID.nameUUIDFromBytes(("fake-owner-" + v[0]).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            Loader l = new Loader(owner, "fakeowner", w.getName(), Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]), plugin.clock().millis());
+            w.getBlockAt(l.x(), l.y(), l.z()).setType(Material.LODESTONE);
+            loaders.put(l.key(), l);
+            lastSeen.put(owner, plugin.clock().millis() - (long) (Double.parseDouble(v[3]) * 3_600_000L));
+            refresh();
+            return Map.of("active", ticketed.contains(l.key()));
         });
         plugin.testHooks().state("loader-item", a -> {            // gives the tagged item: `state loader-item <player>`
             Player p = Bukkit.getPlayerExact(a);
@@ -91,7 +113,7 @@ final class ChunkLoaders implements Listener {
             return Map.of("given", p != null);
         });
         plugin.testHooks().reset("loaders", () -> {
-            for (Loader x : List.copyOf(loaders.values())) release(x);
+            for (Loader x : List.copyOf(loaders.values())) { release(x); removeLook(x); }
             loaders.clear();
             save();
         });
@@ -102,7 +124,8 @@ final class ChunkLoaders implements Listener {
     }
 
     private int perPlayer() { return plugin.settings().merged().getInt("chunk-loaders.per-player"); }
-    private int maxTotal() { return plugin.settings().merged().getInt("chunk-loaders.max-total"); }
+    private int maxTotal() { return plugin.settings().merged().getInt("chunk-loaders.max-total"); }   // 0 = no cap
+    private long dormantMillis() { return Math.round(plugin.settings().merged().getDouble("chunk-loaders.dormant-days") * 86_400_000L); }
 
     ItemStack item() {
         ItemStack s = new ItemStack(Material.LODESTONE);
@@ -111,6 +134,7 @@ final class ChunkLoaders implements Listener {
             m.lore(List.of(
                     Component.text("keeps its chunk loaded while you're away", Brand.IRON).decoration(TextDecoration.ITALIC, false),
                     Component.text(perPlayer() + " per player · break it to take it back", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
+            m.setItemModel(MODEL);                                // client/icons: the glowing-rune look
             m.setEnchantmentGlintOverride(true);
             m.getPersistentDataContainer().set(tag, PersistentDataType.BYTE, (byte) 1);
         });
@@ -165,7 +189,9 @@ final class ChunkLoaders implements Listener {
         }
         Loader l = new Loader(p.getUniqueId(), p.getName(), b.getWorld().getName(), b.getX(), b.getY(), b.getZ(), plugin.clock().millis());
         loaders.put(l.key(), l);
-        b.getWorld().addPluginChunkTicket(l.chunkX(), l.chunkZ(), plugin);
+        lastSeen.put(p.getUniqueId(), plugin.clock().millis());
+        refresh();
+        look(l);
         save();
         long mine = LoaderRules.owned(loaders.values(), p.getUniqueId());
         plugin.messenger().send(p, "chunk-loader-placed", Messenger.Channel.CHAT,
@@ -186,6 +212,7 @@ final class ChunkLoaders implements Listener {
         }
         loaders.remove(l.key());
         release(l);
+        removeLook(l);
         save();
         plugin.messenger().send(e.getPlayer(), "chunk-loader-removed", Messenger.Channel.ACTIONBAR);
         if (!e.getPlayer().getUniqueId().equals(l.owner())) {
@@ -210,18 +237,52 @@ final class ChunkLoaders implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST) void onBurn(BlockBurnEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
     @EventHandler(priority = EventPriority.HIGHEST) void onEntityChange(EntityChangeBlockEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
 
-    // ------------------------------------------------------------------ tickets
+    // ------------------------------------------------------------------ tickets + dormancy
     @EventHandler
     void onWorldLoad(WorldLoadEvent e) {
-        ticketsFor(e.getWorld());
+        ticketed.removeIf(k -> k.startsWith(e.getWorld().getName() + ":"));
+        refresh();
     }
 
-    private void ticketsFor(World w) {
-        if (!on()) return;
-        for (Loader l : loaders.values()) if (l.world().equals(w.getName())) w.addPluginChunkTicket(l.chunkX(), l.chunkZ(), plugin);
+    @EventHandler
+    void onJoinSeen(PlayerJoinEvent e) {
+        if (owns(e.getPlayer().getUniqueId())) { lastSeen.put(e.getPlayer().getUniqueId(), plugin.clock().millis()); refresh(); save(); }
+    }
+
+    @EventHandler
+    void onQuitSeen(org.bukkit.event.player.PlayerQuitEvent e) {
+        if (owns(e.getPlayer().getUniqueId())) { lastSeen.put(e.getPlayer().getUniqueId(), plugin.clock().millis()); save(); }
+    }
+
+    private boolean owns(UUID id) {
+        return loaders.values().stream().anyMatch(l -> l.owner().equals(id));
+    }
+
+    /** Hold a ticket exactly for the active loaders (owner online or seen within the dormant window). */
+    private void refresh() {
+        long now = plugin.clock().millis();
+        for (Loader l : loaders.values()) {
+            World w = Bukkit.getWorld(l.world());
+            if (w == null) continue;
+            boolean online = Bukkit.getPlayer(l.owner()) != null;
+            if (online) lastSeen.put(l.owner(), now);
+            boolean want = on() && LoaderRules.active(online, lastSeen.get(l.owner()), now, dormantMillis());
+            boolean has = ticketed.contains(l.key());
+            if (want && !has) {
+                w.addPluginChunkTicket(l.chunkX(), l.chunkZ(), plugin);
+                ticketed.add(l.key());
+                label(l);
+            } else if (!want && has) {
+                release(l);
+                label(l);
+            }
+        }
     }
 
     private void release(Loader l) {
+        ticketed.remove(l.key());
+        if (loaders.values().stream().anyMatch(o -> o != l && ticketed.contains(o.key()) && o.sameChunk(l.world(), l.chunkX(), l.chunkZ())))
+            return;                                                    // (one per chunk, but never drop someone else's)
         World w = Bukkit.getWorld(l.world());
         if (w != null) w.removePluginChunkTicket(l.chunkX(), l.chunkZ(), plugin);
     }
@@ -235,11 +296,84 @@ final class ChunkLoaders implements Listener {
             if (w.getBlockAt(l.x(), l.y(), l.z()).getType() != Material.LODESTONE) {
                 loaders.remove(l.key());
                 release(l);
+                removeLook(l);
                 changed = true;
                 plugin.getLogger().info("chunk loader of " + l.ownerName() + " at " + l.key() + " is gone: released");
             }
         }
+        refresh();                                                     // dormancy: owners coming and going
+        for (Loader l : loaders.values()) {
+            World w = Bukkit.getWorld(l.world());
+            if (w != null && w.isChunkLoaded(l.chunkX(), l.chunkZ()) && (findLook(l) == null || findLabel(l) == null)) look(l);
+        }
         if (changed) save();
+    }
+
+    // ------------------------------------------------------------------ the look
+    // A placed loader is a vanilla lodestone underneath (its block texture can't change per block); an item display of
+    // the loader model sits around it, a hair bigger so its faces win. Display entities don't tick and have no hitbox:
+    // clicks and mining still reach the lodestone. Full brightness so the runes glow in the dark.
+    private void look(Loader l) {
+        label(l);
+        World w = Bukkit.getWorld(l.world());
+        if (w == null || findLook(l) != null) return;
+        ItemStack model = new ItemStack(Material.LODESTONE);
+        model.editMeta(m -> m.setItemModel(MODEL));
+        w.spawn(new Location(w, l.x() + 0.5, l.y() + 0.5, l.z() + 0.5), org.bukkit.entity.ItemDisplay.class, d -> {
+            d.setItemStack(model);
+            d.setItemDisplayTransform(org.bukkit.entity.ItemDisplay.ItemDisplayTransform.NONE);
+            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
+                    new org.joml.Vector3f(1.004f, 1.004f, 1.004f), new org.joml.AxisAngle4f()));
+            d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+            d.setPersistent(true);
+            d.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, l.key());
+        });
+    }
+
+    private org.bukkit.entity.ItemDisplay findLook(Loader l) {
+        return find(l, org.bukkit.entity.ItemDisplay.class, l.key());
+    }
+
+    private org.bukkit.entity.TextDisplay findLabel(Loader l) {
+        return find(l, org.bukkit.entity.TextDisplay.class, "label:" + l.key());
+    }
+
+    private <T extends org.bukkit.entity.Display> T find(Loader l, Class<T> type, String id) {
+        World w = Bukkit.getWorld(l.world());
+        if (w == null || !w.isChunkLoaded(l.chunkX(), l.chunkZ())) return null;
+        for (T d : w.getNearbyEntitiesByType(type, new Location(w, l.x() + 0.5, l.y() + 1, l.z() + 0.5), 1.2))
+            if (id.equals(d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING))) return d;
+        return null;
+    }
+
+    private void removeLook(Loader l) {
+        org.bukkit.entity.ItemDisplay d = findLook(l);
+        if (d != null) d.remove();
+        org.bukkit.entity.TextDisplay t = findLabel(l);
+        if (t != null) t.remove();
+    }
+
+    /** "X's chunk loader" floating above it (owner 2026-12-10), "· asleep" while its owner is away too long. */
+    private void label(Loader l) {
+        World w = Bukkit.getWorld(l.world());
+        if (w == null || !w.isChunkLoaded(l.chunkX(), l.chunkZ())) return;
+        boolean awake = ticketed.contains(l.key());
+        Component text = plugin.messenger().render(awake ? "chunk-loader-title" : "chunk-loader-title-asleep",
+                Messenger.Channel.ACTIONBAR, Placeholder.unparsed("owner", l.ownerName()));
+        if (text == null) text = Component.text(l.ownerName() + "'s chunk loader", Brand.GLOW);
+        org.bukkit.entity.TextDisplay t = findLabel(l);
+        if (t == null) {
+            Component first = text;
+            t = w.spawn(new Location(w, l.x() + 0.5, l.y() + 1.35, l.z() + 0.5), org.bukkit.entity.TextDisplay.class, d -> {
+                d.text(first);
+                d.setBillboard(org.bukkit.entity.Display.Billboard.CENTER);
+                d.setPersistent(true);
+                d.setViewRange(0.25f);                                     // ~16 blocks: a label, not a beacon
+                d.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, "label:" + l.key());
+            });
+        } else if (!text.equals(t.text())) {
+            t.text(text);
+        }
     }
 
     // ------------------------------------------------------------------ admin (/smppolish loaders)
@@ -251,6 +385,7 @@ final class ChunkLoaders implements Listener {
         Loader l = loaders.remove(key);
         if (l == null) return false;
         release(l);
+        removeLook(l);
         save();
         return true;
     }
@@ -274,6 +409,10 @@ final class ChunkLoaders implements Listener {
                 plugin.getLogger().log(Level.SEVERE, "unreadable chunk loader " + k + " (dropped)", ex);
             }
         }
+        ConfigurationSection seen = loaded.yaml().getConfigurationSection("last-seen");
+        if (seen != null) for (String k : seen.getKeys(false)) {
+            try { lastSeen.put(UUID.fromString(k), seen.getLong(k)); } catch (IllegalArgumentException ignored) { }
+        }
     }
 
     private void save() {
@@ -287,6 +426,10 @@ final class ChunkLoaders implements Listener {
             y.set(p + ".world", l.world());
             y.set(p + ".x", l.x()); y.set(p + ".y", l.y()); y.set(p + ".z", l.z());
             y.set(p + ".placed", l.placed());
+        }
+        for (Loader l : loaders.values()) {                           // only owners that still have loaders
+            Long t = lastSeen.get(l.owner());
+            if (t != null) y.set("last-seen." + l.owner(), t);
         }
         try {
             SafeYaml.save(y, file);
