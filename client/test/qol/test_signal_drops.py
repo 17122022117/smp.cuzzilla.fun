@@ -18,6 +18,7 @@ def looter(qol):
     qol.con.test("reset", "drops")
     qol.scene.clear_area(X, Z, r=6)
     qol.scene.clear_inv(p.name)
+    qol.con.run(f"gamemode survival {p.name}")
     p.close_any_screen()
     yield p
     p.close_any_screen()
@@ -87,18 +88,31 @@ def test_nothing_goes_in_and_nothing_breaks_it(qol, looter):
     assert qol.con.block(X, y, Z)["type"] == "barrel", "a piston pushed the pod"
     qol.scene.set(X + 2, y, Z, "air")
     qol.scene.set(X + 1, y, Z, "air")
-    qol.scene.set(X, y - 1, Z, "hopper")                               # hoppers don't drain it either
+    qol.scene.fill(X - 3, GROUND - 2, Z - 1, X - 1, GROUND - 1, Z + 1, "grass_block")   # the blast's crater, where we stand
+    qol.scene.fill(X - 3, GROUND, Z - 1, X - 1, GROUND + 2, Z + 1, "air")
     qol.con.clock(601)
     time.sleep(2)
-    assert qol.con.container(X, y - 1, Z)["slots"] == {}, "a hopper drained the pod"
     looter.aim(X - 2, GROUND, Z, at=(X, y, Z), dy=0.5)
-    qol.con.run(f"item replace entity {looter.name} hotbar.0 with diamond_pickaxe")
+    qol.con.run(f"item replace entity {looter.name} hotbar.0 with diamond_axe")       # barrels are axe blocks: a pickaxe takes ~4 s
     mark = qol.con.mark
     looter.grab()
     looter.page.mouse.down()
     looter.page.wait_for_timeout(2500)
     looter.page.mouse.up()
     assert qol.con.block(X, y, Z)["type"] == "barrel", "mined the pod"
+    assert any(m["key"] == "drop-unbreakable" for m in qol.con.logs("SMPMSG", mark))
+    # hoppers can only drain it from right below (and the smp runs with Paper's hopper move event off): from a pit
+    # next to it, the block under the pod won't mine either
+    under = qol.con.block(X, y - 1, Z)["type"]
+    qol.scene.set(X - 1, y - 1, Z, "air")
+    qol.scene.set(X - 1, y - 2, Z, "air")
+    looter.aim(X - 1, y - 2, Z, at=(X, y - 1, Z), dy=0.5)
+    mark = qol.con.mark
+    looter.grab()
+    looter.page.mouse.down()
+    looter.page.wait_for_timeout(2500)
+    looter.page.mouse.up()
+    assert qol.con.block(X, y - 1, Z)["type"] == under, "mined the block under the pod"
     assert any(m["key"] == "drop-unbreakable" for m in qol.con.logs("SMPMSG", mark))
 
 

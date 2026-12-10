@@ -482,3 +482,34 @@
   block texture can't change per block); a text display says "X's chunk loader" (owner's wish), "· asleep" when dormant. Can't be blown up, pushed or burned (expensive; like graves);
   breaking it gives the loader back. Only the tagged item loads: a plain lodestone stays vanilla. Admin:
   `smppolish loaders` / `smppolish loaders remove <world:x:y:z>`.
+
+## Making the server unique: Signal Drops, voice acoustics, the signal-loss finale (owner, 2026-12-10)
+Owner picked these from a list of ideas (others kept for later: clips/killcams, join-a-friend link, Hall of Firsts,
+radios, message in a bottle, chest shops, mailbox, timelapse).
+- **Signal Drops** (smp-polish `SignalDrops`, `core/DropSchedule` + `core/DropPod`): ~3 a week (min 36 h apart) at a
+  random time in the 18:00-23:00 window (daily.zone), only while 2+ players are in the season worlds (else retry every
+  10 min that evening, then a new slot). Spot: 500-1500 from world spawn, inside the border, dry solid land (no
+  ocean/river biomes, Warps hazards), chunks loaded async (pregenerated: no generation). The pod is a protected barrel
+  (graves-style guards + no hoppers + nothing can be put in) wearing a client-pack model (`assets/smp/items/
+  signal_pod`), a countdown label, a glowing light column (one BlockDisplay, seen ~380 blocks), a squaremap circle
+  (compileOnly squaremap-api 1.4.4, soft dependency) and a countdown boss bar within 96 blocks. Sealed 10 min; the
+  first to take an item claims it (chat + Discord + /stats "signal drops claimed"); gone 30 min after opening or once
+  emptied after a claim. Loot: vanilla buried_treasure + simple_dungeon rolls + guaranteed diamonds 3-6, xp bottles,
+  a random non-treasure book, golden apples; never elytra/netherite blocks/notch apples/nether stars/beacons/totems.
+  Discord: the landing post pings @here (owner: pull the lazy friends in); claimed/gone posts never ping.
+  Admin `smppolish drop status|now|cancel`. One drop at a time; drops.yml resumes it after a restart.
+- **Voice acoustics** (client only): SmpVoice.java adds per-player flags (underwater = eye in water, cave = below
+  y 60 with sky light <= 2, walls = a block clip between the camera and their eyes, every 5 frames) and the listener's
+  own water/cave state; smp-voice.js: panner -> lowpass (water 700 Hz, wall 1800, both 500) -> gain, a send to ONE
+  shared convolver (cave echo 0.35; phones skip it), a looping static source per speaker (36 blocks -> range edge,
+  only while they talk). Options > Skins & Voice > "Acoustics" turns it off.
+- **Signal-loss finale** (`Finale`, `core/FinaleCurve`, client/smp-signal.js): signal 1.0 until the last day, 0.7 at
+  2 h left, 0.15 at 1 min, 0 at the end, clear again after. Last day: one Discord line ("the signal is fading ·
+  last day", no ping), rare glitches (DARKNESS flickers / static particles + sound), final 2 h: a SIGNAL n % boss bar +
+  action-bar lines (generic, no lore); 10 min: "gather at spawn" (title + chat with coords); last minute: everyone in
+  the season worlds teleported to spawn, invulnerable 90 s, darkness + blindness, SIGNAL LOST; at the end museum mode
+  (existing) + SIGNAL RESTORED · the archive is open. The strength rides on the voice positions post; the gateway
+  pushes changes (>= 0.02) to every voice client: voices crackle and drop bits, the screen gets a static veil and
+  colour glitches (prefers-reduced-motion: a still veil only). Never touches blocks. No /help or welcome mention: a
+  surprise. Owner tools: `smppolish finale status`, `smppolish finale preview <minutes>` (on yourself only).
+  Players with voice switched off get the server effects but not the screen veil (it rides on the voice socket).

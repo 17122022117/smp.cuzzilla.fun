@@ -69,7 +69,7 @@ import org.joml.Vector3f;
  * a glowing light column, a countdown label. It unlocks after 10 minutes; the first player to take an item claims it
  * (announced, counted on /stats). It goes quiet 30 minutes after unlocking, or once emptied after a claim.
  * <p>
- * The pod is a vanilla barrel (protected like graves: no breaking, blowing up, pushing, hoppers) wearing the client
+ * The pod is a vanilla barrel (protected like graves: no breaking, blowing up, pushing, hoppers: the block under it is guarded too) wearing the client
  * pack's signal pod model on an item display. One drop at a time; saved in drops.yml so a restart resumes it.
  */
 final class SignalDrops implements Listener {
@@ -490,7 +490,10 @@ final class SignalDrops implements Listener {
         plugin.testHooks().log("SMPDROP", Map.of("event", "claimed", "player", p.getName()));
     }
 
-    private boolean guarded(Block b) { return isPod(b); }
+    /** The pod and the block under it: hoppers and hopper minecarts can only drain a container from right below, and
+     *  the smp runs with Paper's hopper.disable-move-event (CPU), so onHopper never fires there; with the support
+     *  block unbreakable nothing can get under the pod in survival. */
+    private boolean guarded(Block b) { return isPod(b) || isPod(b.getRelative(org.bukkit.block.BlockFace.UP)); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBreak(BlockBreakEvent e) {
         if (guarded(e.getBlock())) { e.setCancelled(true); plugin.messenger().send(e.getPlayer(), "drop-unbreakable", Messenger.Channel.ACTIONBAR); }
     }
@@ -504,7 +507,7 @@ final class SignalDrops implements Listener {
     }
     @EventHandler(priority = EventPriority.HIGHEST) void onBurn(BlockBurnEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
     @EventHandler(priority = EventPriority.HIGHEST) void onEntityChange(EntityChangeBlockEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
-    @EventHandler(priority = EventPriority.HIGHEST) void onHopper(InventoryMoveItemEvent e) {
+    @EventHandler(priority = EventPriority.HIGHEST) void onHopper(InventoryMoveItemEvent e) {   // servers with the move event on
         if (isPod(e.getSource()) || isPod(e.getDestination())) e.setCancelled(true);
     }
 
