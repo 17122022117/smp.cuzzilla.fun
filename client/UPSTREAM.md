@@ -70,3 +70,13 @@ options) is allowed unless added to `isEscape`. Decide per screen.
   pause menu, re-grab 350 ms after Esc, key press retries a refused lock, plain retry on any refusal), plus two guards
   upstream lacks: a lock lost within 300 ms of its grant, or while the page has no focus, is not treated as Esc. When
   the pin moves past #8, drop our edits for upstream's (keep the guards if the three tests above need them).
+
+## Shader packs: enchanted gear (SmpGlint, 2026-12-10)
+Our edits to `shaderpack/ShaderPackRuntime.java`, `GlslTranslator.java` and `ShaderPacks.java` (client/apply_smp.py,
+"SmpGlint"): 26.3 draws armor/items together with their glint (`*_glint` pipelines on core/entity + core/item, a 4th
+sampler `GlintSampler`, the glint scroll in DynamicTransforms.TextureMat). Upstream's WebGL pack runtime sent them to the
+pack's gbuffers_armor_glint, shared texture unit 3 with GlintSampler and fed the scroll to gl_TextureMatrix[0]: enchanted
+armor came out solid white/black under MakeUp. Now: entity programs, pack samplers from unit 4, identity texture matrix on
+those pipelines (`smp_NoTexMat`), and the translator cache key is `mw-sp-v6-smp1` (bump it when an edit changes
+translation). Armor loses its shimmer under a pack (no inline-glint API). Test: `qol/test_shader_glint.py`. Drop these
+edits if a webcraft bump fixes 26.3 glint upstream.

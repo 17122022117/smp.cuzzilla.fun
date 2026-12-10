@@ -165,6 +165,10 @@ EDITS = [
      "\t\t\t\t\tsmpNt[1] = smpV;\n"
      "\t\t\t\t}\n"
      "\t\t\t}\n"),
+    #     Translated packs are cached in the browser (IndexedDB) under the translator's schema version: bump it so
+    #     caches from before these edits are never reused (bump the -smpN suffix whenever an edit changes translation).
+    (SHADERS, '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6";\n',
+     '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6-smp1"; // SmpGlint: our translator edits\n'),
     (PACK_RUNTIME, "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || loc.contains(\"glint\") || loc.contains(\"beacon_beam\")\n",
      "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || (loc.contains(\"glint\") && !loc.contains(\"cutout\")) || loc.contains(\"beacon_beam\") // SmpGlint\n"),
     # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,
