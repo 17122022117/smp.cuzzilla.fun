@@ -1,7 +1,7 @@
 # Status
 
 ## NEXT SESSION: start here
-**Chat bridge on kitpvp + Season 0 (2026-12-10):** their chat → #general tagged, #general → all three servers; side secrets = chat + owner notes only (DECISIONS.md § Chat bridge on the side servers).
+**Chat bridge on kitpvp + Season 0 (2026-12-10, LIVE: bot rebuilt, museum + kitpvp recreated when empty):** their chat → #general tagged, #general → all three servers; side secrets = chat + owner notes only (DECISIONS.md § Chat bridge on the side servers).
 
 **Client mods round (2026-12-10, LIVE: client pushed, plugin built, smp/kitpvp/museum restarted with nobody online):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
 on C (vanilla's own zoom key), look-at panel (top-left), AppleSkin-style food bar, chat heads; "Map, waypoints & HUD…"
