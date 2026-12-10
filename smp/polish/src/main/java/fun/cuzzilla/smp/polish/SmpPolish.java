@@ -93,6 +93,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         seats = new Seats(this);
         getServer().getPluginManager().registerEvents(seats, this);
         new HorseStats(this);
+        getServer().getPluginManager().registerEvents(new Elevators(this), this);
+        getServer().getPluginManager().registerEvents(new HangGlider(this), this);
         new LightOverlay(this);
         drops = new SignalDrops(this);
         finale = new Finale(this);

@@ -169,6 +169,12 @@ mods:
     range: 8
   sit:                   # Seats: right-click a bottom stair/slab with an empty hand, sneak to get up
     enabled: true
+  glider:                # HangGlider: off-hand glider item (vanilla elytra flight), no rocket boosts
+    enabled: true
+    seconds: 180         # durability = seconds of flight (elytra: 432)
+  elevators:             # Elevators: jump = next elevator above, sneak = below, same column
+    enabled: true
+    max-gap: 64
   light-overlay:         # LightOverlay: holding a torch/lantern marks spawnable spots (red: always, yellow: at night)
     enabled: true
     radius: 10
@@ -579,7 +585,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders · signal drops (supply pods, a few evenings a week) · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders, hang gliders + elevators · sit on stairs · signal drops (supply pods, a few evenings a week) · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"
@@ -726,6 +732,10 @@ messages:
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"
   horse-stats: "<glow>♞</glow> <text><speed> blocks/s</text> <iron>·</iron> <text>jumps <jump> blocks</text> <iron>·</iron> <text><hearts> ❤</text><iron><extra></iron>"
+  hint-glider: "<glow>▚</glow> <text>hang glider: hold it in your off hand, jump, then press Space in the air</text> <iron>· rockets don't boost it</iron>"
+  glider-no-rockets: "<iron>rockets don't boost a hang glider · that's what an elytra is for</iron>"
+  hint-elevator: "<glow>▚</glow> <text>elevators: stand on one, jump to go up, sneak to go down</text> <iron>· place them straight above each other</iron>"
+  elevator-world: "<iron>elevators only work in the season world</iron>"
   hint-light-overlay: "<glow>▚</glow> <text>red marks: monsters can spawn there</text> <iron>· yellow: only at night · light them up</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 

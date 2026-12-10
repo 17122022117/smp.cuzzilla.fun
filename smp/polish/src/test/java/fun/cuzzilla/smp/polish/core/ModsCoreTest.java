@@ -66,4 +66,18 @@ class ModsCoreTest {
         assertEquals(-90f, SeatRules.yaw("WEST"));
         assertEquals(0f, SeatRules.yaw("UP"));
     }
+
+    @Test void elevatorsGoToTheNearestClearStopInTheColumn() {
+        var col = java.util.List.of(new ElevatorRules.Stop(64, true), new ElevatorRules.Stop(70, false),
+                new ElevatorRules.Stop(75, true), new ElevatorRules.Stop(90, true), new ElevatorRules.Stop(140, true),
+                new ElevatorRules.Stop(50, true));
+        assertEquals(75, ElevatorRules.next(col, 64, true, 64));                    // 70 is blocked above
+        assertEquals(90, ElevatorRules.next(col, 75, true, 64));
+        assertEquals(Integer.MIN_VALUE, ElevatorRules.next(col, 90, true, 40));     // 140 is too far
+        assertEquals(140, ElevatorRules.next(col, 90, true, 64));
+        assertEquals(64, ElevatorRules.next(col, 75, false, 64));
+        assertEquals(50, ElevatorRules.next(col, 64, false, 64));
+        assertEquals(Integer.MIN_VALUE, ElevatorRules.next(col, 50, false, 64));
+        assertEquals(Integer.MIN_VALUE, ElevatorRules.next(java.util.List.of(), 50, true, 64));
+    }
 }

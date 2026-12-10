@@ -531,3 +531,11 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   jump (Minecraft wiki fit of measured heights; plain gravity overshoots), max health, owner / wild / llama slots.
 - **Light overlay** (`LightOverlay`): holding a torch/lantern: particles only you see on spawnable spots within 10
   blocks (block light 0 + solid top + 2 free): red = any time (sky light ≤ 7), yellow = only at night. ≤ 300 a pulse.
+- **Hang glider** (`HangGlider`): an item (paper base) with vanilla's `glider` + `equippable` (OFF_HAND) components:
+  26.3 `LivingEntity.canGlide` checks every equipment slot incl. hands, so it is vanilla elytra flight, predicted by
+  the client (smooth in the browser). Weaker than an elytra: rockets refused (`PlayerElytraBoostEvent`, not consumed),
+  180 s durability, repairable with leather. Recipe: leather ×3 / stick string stick / stick. Model from the client pack.
+- **Elevators** (`Elevators`, `core/ElevatorRules`): crafted (8 any wool + ender pearl → 2); placed = smooth stone with
+  the elevator model on an item display (chunk-loader trick), elevators.yml; jump → nearest clear elevator above
+  (≤ 64), sneak → below; teleport a tick later and the jump event is NOT cancelled (Paper puts a cancelled jumper back
+  where the jump began, after us). Guarded like loaders; breaking returns the item.

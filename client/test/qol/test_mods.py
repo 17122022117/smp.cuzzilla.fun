@@ -155,3 +155,68 @@ def test_holding_a_torch_marks_dark_spawn_spots_until_lit(qol, modder):
     wait(lambda: qol.con.test("state", "light-overlay")[p.name]["red"] == 0, "lit: no red marks")
     qol.con.run(f"item replace entity {p.name} weapon.mainhand with air")
     wait(lambda: p.name not in qol.con.test("state", "light-overlay"), "nothing without a torch")
+
+
+# ------------------------------------------------------------------ hang glider
+def test_the_hang_glider_glides_from_the_off_hand_and_rockets_dont_boost_it(qol, modder):
+    p = modder
+    qol.con.test("state", "glider-item", p.name)
+    assert qol.con.test("state", "glider", p.name)["offhand"] and qol.con.test("state", "glider", p.name)["recipe"]
+    qol.con.run(f"effect give {p.name} resistance 60 4 true")             # no fall damage if a jump goes wrong
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with firework_rocket 3")
+    mark = qol.con.mark
+    qol.scene.tp(p.name, X + 0.5, GROUND + 40, Z + 0.5)
+    p.grab()
+    p.page.wait_for_timeout(400)                                          # falling
+    for _ in range(6):                                                    # Space in the air opens the glider
+        p.page.keyboard.down("Space")                                     # held across a game tick (a tap can fall between)
+        p.page.wait_for_timeout(200)
+        p.page.keyboard.up("Space")
+        p.page.wait_for_timeout(100)
+        if qol.con.test("state", "glider", p.name)["gliding"]:
+            break
+    assert qol.con.test("state", "glider", p.name)["gliding"], "not gliding with the glider in the off hand"
+    assert any(l["event"] == "glide" for l in qol.con.logs("SMPGLIDER", mark))
+    p.use()                                                               # a rocket while gliding
+    time.sleep(0.5)
+    assert any(m["key"] == "glider-no-rockets" for m in qol.con.logs("SMPMSG", mark)), "a rocket boosted the glider"
+    rockets = [v for v in qol.con.inv(p.name)["slots"].values() if v["type"] == "firework_rocket"]
+    assert rockets and rockets[0]["amount"] == 3, f"a rocket was used up: {rockets}"
+    wait(lambda: not qol.con.test("state", "glider", p.name)["gliding"], "landed", 30)
+
+
+# ------------------------------------------------------------------ elevators
+def test_elevators_jump_up_and_sneak_down_and_come_back_when_broken(qol, modder):
+    p = modder
+    qol.con.test("reset", "elevators")
+    qol.con.test("state", "elevator-item", p.name)
+    # place the bottom one with a real click, the top one 6 higher (with stone in between: elevators teleport)
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND - 1, Z), dy=0.95)
+    mark = qol.con.mark
+    p.use()
+    wait(lambda: any(l["event"] == "placed" for l in qol.con.logs("SMPELEVATOR", mark)), "the elevator placed")
+    assert qol.con.block(X + 2, GROUND, Z)["type"] == "smooth_stone"
+    qol.scene.fill(X + 2, GROUND + 3, Z, X + 2, GROUND + 5, Z, "stone")
+    qol.con.test("state", "elevator-at", X + 2, GROUND + 6, Z)
+    qol.scene.tp(p.name, X + 2.5, GROUND + 1, Z + 0.5)
+    time.sleep(0.6)
+    p.grab()
+    p.page.keyboard.down("Space")
+    p.page.wait_for_timeout(200)
+    p.page.keyboard.up("Space")
+    wait(lambda: abs(qol.con.player(p.name)["y"] - (GROUND + 7)) < 0.2, "a jump took the elevator up")
+    time.sleep(0.5)
+    p.sneak(True)
+    wait(lambda: abs(qol.con.player(p.name)["y"] - (GROUND + 1)) < 0.2, "sneaking took it down")
+    p.sneak(False)
+    # breaking it gives the elevator back (not plain smooth stone)
+    qol.con.test("reset", "elevators")
+    qol.con.test("state", "elevator-at", X + 4, GROUND, Z)
+    qol.scene.clear_inv(p.name)
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with diamond_pickaxe")
+    p.aim(X + 2, GROUND, Z, at=(X + 4, GROUND, Z), dy=0.5)
+    p.mine_until_gone((X + 4, GROUND, Z))
+    qol.scene.tp(p.name, X + 4.5, GROUND, Z + 0.5)                        # walk onto the drop
+    wait(lambda: any(v["type"] == "smooth_stone" and "elevator" in str(v.get("components", ""))
+                     for v in qol.con.inv(p.name)["slots"].values()), "the elevator item came back")
+    assert qol.con.test("state", "elevators")["elevators"] == []

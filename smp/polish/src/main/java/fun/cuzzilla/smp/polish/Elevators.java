@@ -1,0 +1,301 @@
+package fun.cuzzilla.smp.polish;
+
+import com.destroystokyo.paper.event.player.PlayerJumpEvent;
+import fun.cuzzilla.smp.polish.core.ElevatorRules;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
+import org.bukkit.Tag;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerToggleSneakEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.persistence.PersistentDataType;
+
+/**
+ * Elevators (owner 2026-12-10, mod-style pack): a crafted block (8 wool around an ender pearl → 2). Stand on one and
+ * jump to go to the next elevator straight above (≤ 64 blocks), sneak to go to the next one below. A placed elevator is
+ * a smooth stone block wearing the client pack's elevator model on an item display (the chunk loader trick), tracked in
+ * elevators.yml; breaking it gives the elevator back; explosions, pistons and endermen can't take it. Season worlds only.
+ */
+final class Elevators implements Listener {
+    static final NamespacedKey MODEL = new NamespacedKey("smp", "elevator");
+    static final Material BASE = Material.SMOOTH_STONE;
+    private static final long COOLDOWN_MS = 300;
+    private final SmpPolish plugin;
+    private final File file;
+    private final NamespacedKey tag, recipeKey, lookKey;
+    private final Set<String> elevators = new LinkedHashSet<>();      // "world:x:y:z"
+    private final Map<UUID, Long> lastRide = new HashMap<>();
+    private boolean broken;
+
+    Elevators(SmpPolish plugin) {
+        this.plugin = plugin;
+        this.file = new File(plugin.getDataFolder(), "elevators.yml");
+        this.tag = new NamespacedKey(plugin, "elevator");
+        this.recipeKey = new NamespacedKey(plugin, "elevator");
+        this.lookKey = new NamespacedKey(plugin, "elevator-look");
+        load();
+        if (on()) {
+            Bukkit.removeRecipe(recipeKey);
+            ShapedRecipe r = new ShapedRecipe(recipeKey, item().asQuantity(2));
+            r.shape("WWW", "WEW", "WWW");
+            r.setIngredient('W', new RecipeChoice.MaterialChoice(Tag.WOOL));
+            r.setIngredient('E', Material.ENDER_PEARL);
+            Bukkit.addRecipe(r);
+        }
+        plugin.testHooks().state("elevators", a -> Map.of("elevators", List.copyOf(elevators), "recipe", Bukkit.getRecipe(recipeKey) != null));
+        plugin.testHooks().state("elevator-item", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p != null) p.getInventory().addItem(item().asQuantity(4));
+            return Map.of("given", p != null);
+        });
+        plugin.testHooks().state("elevator-at", a -> {               // `state elevator-at x y z`: a placed elevator (setblock + register)
+            String[] v = a.trim().split("\\s+");
+            Block b = Bukkit.getWorlds().get(0).getBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
+            b.setType(BASE);
+            elevators.add(key(b));
+            look(b);
+            save();
+            return Map.of("ok", true);
+        });
+        plugin.testHooks().reset("elevators", () -> {
+            for (String k : List.copyOf(elevators)) removeLook(k);
+            elevators.clear();
+            lastRide.clear();
+            save();
+        });
+    }
+
+    private boolean on() {
+        return plugin.settings().on("mods.elevators.enabled") && !plugin.settings().qolWorlds().isEmpty();
+    }
+
+    private int maxGap() { return plugin.settings().merged().getInt("mods.elevators.max-gap"); }
+
+    ItemStack item() {
+        ItemStack s = new ItemStack(BASE);
+        s.editMeta(m -> {
+            m.displayName(Component.text("Elevator", Brand.GLOW).decoration(TextDecoration.ITALIC, false));
+            m.lore(List.of(Component.text("jump on it to go up, sneak to go down", Brand.IRON).decoration(TextDecoration.ITALIC, false),
+                    Component.text("place another one straight above or below", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
+            m.setItemModel(MODEL);
+            m.getPersistentDataContainer().set(tag, PersistentDataType.BYTE, (byte) 1);
+        });
+        return s;
+    }
+
+    boolean isElevatorItem(ItemStack s) {
+        return s != null && s.getType() == BASE && s.hasItemMeta() && s.getItemMeta().getPersistentDataContainer().has(tag, PersistentDataType.BYTE);
+    }
+
+    private static String key(Block b) {
+        return b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ();
+    }
+
+    private boolean isElevator(Block b) {
+        return elevators.contains(key(b));
+    }
+
+    // ------------------------------------------------------------------ discovery
+    @EventHandler
+    void onJoin(PlayerJoinEvent e) {
+        if (on()) e.getPlayer().discoverRecipe(recipeKey);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onCraft(CraftItemEvent e) {
+        if (isElevatorItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p) plugin.hints().offer(p, "elevator");
+    }
+
+    // ------------------------------------------------------------------ place / break
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onPlace(BlockPlaceEvent e) {
+        if (!isElevatorItem(e.getItemInHand())) return;
+        Block b = e.getBlockPlaced();
+        if (!on() || !plugin.settings().qol(b.getWorld())) {
+            e.setCancelled(true);
+            plugin.messenger().send(e.getPlayer(), "elevator-world", Messenger.Channel.ACTIONBAR);
+            return;
+        }
+        elevators.add(key(b));
+        look(b);
+        save();
+        plugin.hints().offer(e.getPlayer(), "elevator");
+        plugin.testHooks().log("SMPELEVATOR", Map.of("event", "placed", "x", b.getX(), "y", b.getY(), "z", b.getZ()));
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onBreak(BlockBreakEvent e) {
+        Block b = e.getBlock();
+        if (!isElevator(b)) return;
+        e.setDropItems(false);
+        if (e.getPlayer().getGameMode() != GameMode.CREATIVE)
+            b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), item());
+        elevators.remove(key(b));
+        removeLook(key(b));
+        save();
+    }
+
+    private boolean guarded(Block b) { return isElevator(b); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onPiston(BlockPistonExtendEvent e) {
+        if (e.getBlocks().stream().anyMatch(this::guarded)) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) void onPistonRetract(BlockPistonRetractEvent e) {
+        if (e.getBlocks().stream().anyMatch(this::guarded)) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) void onBurn(BlockBurnEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onEntityChange(EntityChangeBlockEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
+
+    /** A look lost to a crash or /kill comes back when its chunk loads. */
+    @EventHandler
+    void onChunk(ChunkLoadEvent e) {
+        String prefix = e.getWorld().getName() + ":";
+        for (String k : elevators) {
+            if (!k.startsWith(prefix)) continue;
+            Block b = block(k);
+            if (b != null && b.getX() >> 4 == e.getChunk().getX() && b.getZ() >> 4 == e.getChunk().getZ())
+                Bukkit.getScheduler().runTask(plugin, () -> { if (elevators.contains(k) && findLook(k) == null) look(b); });
+        }
+    }
+
+    // ------------------------------------------------------------------ riding
+    /** Not cancelled: a cancelled PlayerJumpEvent makes Paper put the player back where the jump began, after us. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onJump(PlayerJumpEvent e) {
+        ride(e.getPlayer(), true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onSneak(PlayerToggleSneakEvent e) {
+        if (e.isSneaking()) ride(e.getPlayer(), false);
+    }
+
+    private boolean ride(Player p, boolean up) {
+        if (!on() || p.isFlying() || p.isInsideVehicle()) return false;
+        Block under = p.getLocation().subtract(0, 0.2, 0).getBlock();
+        if (!isElevator(under)) return false;
+        long now = plugin.clock().millis();
+        Long last = lastRide.get(p.getUniqueId());
+        if (last != null && now - last < COOLDOWN_MS) return true;
+        List<ElevatorRules.Stop> column = new ArrayList<>();
+        String prefix = under.getWorld().getName() + ":" + under.getX() + ":";
+        String suffix = ":" + under.getZ();
+        for (String k : elevators) {
+            if (!k.startsWith(prefix) || !k.endsWith(suffix)) continue;
+            Block b = block(k);
+            if (b == null) continue;
+            column.add(new ElevatorRules.Stop(b.getY(), b.getRelative(BlockFace.UP).isPassable() && b.getRelative(BlockFace.UP, 2).isPassable()));
+        }
+        int to = ElevatorRules.next(column, under.getY(), up, maxGap());
+        if (to == Integer.MIN_VALUE) return false;
+        lastRide.put(p.getUniqueId(), now);
+        Location dest = p.getLocation().clone();
+        dest.setY(to + 1);
+        Bukkit.getScheduler().runTask(plugin, () -> {                  // next tick: after the jump's own movement
+            if (!p.isOnline()) return;
+            Location here = p.getLocation();
+            dest.setYaw(here.getYaw());
+            dest.setPitch(here.getPitch());
+            p.teleport(dest);
+            p.setVelocity(new org.bukkit.util.Vector(0, 0, 0));
+            p.getWorld().playSound(dest, Sound.BLOCK_NOTE_BLOCK_CHIME, 0.5f, up ? 1.4f : 0.9f);
+        });
+        plugin.testHooks().log("SMPELEVATOR", Map.of("event", up ? "up" : "down", "player", p.getName(), "from", under.getY(), "to", to));
+        return true;
+    }
+
+    private static Block block(String k) {
+        String[] v = k.split(":");
+        World w = Bukkit.getWorld(v[0]);
+        return w == null ? null : w.getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+    }
+
+    // ------------------------------------------------------------------ the look (see ChunkLoaders.look)
+    private void look(Block b) {
+        if (findLook(key(b)) != null) return;
+        ItemStack model = new ItemStack(BASE);
+        model.editMeta(m -> m.setItemModel(MODEL));
+        String k = key(b);
+        b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ItemDisplay.class, d -> {
+            d.setItemStack(model);
+            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
+                    new org.joml.Vector3f(1.004f, 1.004f, 1.004f), new org.joml.AxisAngle4f()));
+            d.setPersistent(true);
+            d.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, k);
+        });
+    }
+
+    private ItemDisplay findLook(String k) {
+        Block b = block(k);
+        if (b == null || !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) return null;
+        for (ItemDisplay d : b.getWorld().getNearbyEntitiesByType(ItemDisplay.class, b.getLocation().add(0.5, 0.5, 0.5), 0.6))
+            if (k.equals(d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING))) return d;
+        return null;
+    }
+
+    private void removeLook(String k) {
+        ItemDisplay d = findLook(k);
+        if (d != null) d.remove();
+    }
+
+    // ------------------------------------------------------------------ persistence
+    private void load() {
+        SafeYaml.Loaded loaded = SafeYaml.load(file, plugin.getLogger());
+        if (loaded.broken()) {
+            broken = true;
+            plugin.relay().admin("elevators: " + loaded.note());
+            return;
+        }
+        elevators.addAll(loaded.yaml().getStringList("elevators"));
+    }
+
+    private void save() {
+        if (broken) return;
+        YamlConfiguration y = new YamlConfiguration();
+        y.set("elevators", List.copyOf(elevators));
+        try {
+            SafeYaml.save(y, file);
+        } catch (IOException ex) {
+            plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
+        }
+    }
+}
