@@ -21,6 +21,10 @@ REMOTE_SKINS = "target_teavm_263/src/main/java/net/minecraft/client/web/WebRemot
 SKINS = "net.minecraft.client.web.smp.SmpSkins"
 SHADERS = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPacks.java"
 SHADER_SCREEN = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackScreen.java"
+PACK_RUNTIME = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/ShaderPackRuntime.java"
+PACK_GLSL = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/GlslTranslator.java"
+SMP_TEXMAT = ('uniform int smp_NoTexMat;\\n'
+              'mat4 iris_smpTexMat() { return smp_NoTexMat != 0 ? mat4(1.0) : iris_DynTextureMat; }\\n')
 
 # (file relative to repo, anchor, replacement). Replacement must contain the marker "SmpLock" so re-runs are detectable.
 EDITS = [
@@ -113,6 +117,56 @@ EDITS = [
      f"\tprivate void switchTab(final int tab) {{\n\t\tif ({SMP}.ENABLED && tab != TAB_INSTALLED) {{\n\t\t\treturn;\n\t\t}}\n"),
     (SHADER_SCREEN, "\tprivate void removeSelected() {\n",
      f"\tprivate void removeSelected() {{\n\t\tif ({SMP}.ENABLED) {{\n\t\t\treturn;\n\t\t}}\n"),
+    # --- SmpGlint (owner 2026-12-10): under a WebGL shader pack, enchanted armor drew solid white / black (the mace
+    #     kit's Feather Falling boots with MakeUp UltraFast). 26.3 draws armor/items WITH their glint in one pipeline
+    #     (armor_cutout_no_cull_glint, item_cutout_glint, ...: core/entity + core/item with an inline glint); webcraft
+    #     sent every "glint" pipeline to the pack's gbuffers_armor_glint, a glint-overlay program, so the whole boot was
+    #     drawn by it (opaque, its exposure divide: white or black). They go to the pack's entity programs like the same
+    #     pipeline without glint (the shimmer is lost under a pack; Iris's inline-glint API isn't in webcraft), and the
+    #     cutout ones keep their alpha test. Only core/glint (a real overlay pass) stays on gbuffers_armor_glint.
+    (PACK_RUNTIME, "\t\t\t\tif (loc.contains(\"eyes\")) {\n\t\t\t\t\treturn \"gbuffers_spidereyes\";\n\t\t\t\t}\n"
+                   "\t\t\t\tif (loc.contains(\"glint\")) {\n\t\t\t\t\treturn \"gbuffers_armor_glint\";\n\t\t\t\t}\n",
+     "\t\t\t\tif (loc.contains(\"eyes\")) {\n\t\t\t\t\treturn \"gbuffers_spidereyes\";\n\t\t\t\t}\n"
+     "\t\t\t\t// SmpGlint: 26.3 *_glint pipelines here are the armor itself with an inline glint\n"),
+    (PACK_RUNTIME, "\t\t\tcase \"core/item\":\n\t\t\t\tif (loc.contains(\"glint\")) {\n\t\t\t\t\treturn \"gbuffers_armor_glint\";\n\t\t\t\t}\n",
+     "\t\t\tcase \"core/item\":\n\t\t\t\t// SmpGlint: the item itself with an inline glint\n"),
+    #     The real cause of white <-> black: world programs took texture units from 3 up ("vanilla uses 0..2"), but
+    #     26.3's glint pipelines bind a 4th vanilla sampler (GlintSampler) on unit 3, so the pack's unit-3 sampler read
+    #     the scrolling glint texture (MakeUp: gaux3 = its exposure, divided by). Vanilla keeps 0..3, packs start at 4.
+    (PACK_RUNTIME, "\t\tint unit = world ? 3 : 0;\n",
+     "\t\tint unit = world ? 4 : 0; // SmpGlint: unit 3 is vanilla's GlintSampler on 26.3 glint pipelines\n"),
+    (PACK_RUNTIME, "\t\t\t\t\tfor (int u = 1; u < 3; u++) {\n",
+     "\t\t\t\t\tfor (int u = 1; u < 4; u++) { // SmpGlint: units 0..3 are vanilla's\n"),
+    #     And the boots still vanished / went flat grey: on those pipelines vanilla's DynamicTransforms.TextureMat is
+    #     the glint's scroll matrix (for its inline glint UV), and entity programs read gl_TextureMatrix[0] from it, so
+    #     the armor texture itself scrolled. Entity programs get smp_NoTexMat; set on *_glint pipelines = identity.
+    (PACK_GLSL, '\t\t\tfinal String texMat0 = dynTex0 ? "iris_DynTextureMat" : "iris_TextureMatrix0";\n'
+                '\t\t\tfinal String texMat0Decl = dynTex0 ? DYNAMIC_TRANSFORMS_UBO : "uniform mat4 iris_TextureMatrix0;\\n";\n',
+     '\t\t\tfinal String texMat0 = dynTex0 ? "iris_smpTexMat()" : "iris_TextureMatrix0"; // SmpGlint\n'
+     f'\t\t\tfinal String texMat0Decl = dynTex0 ? DYNAMIC_TRANSFORMS_UBO + "{SMP_TEXMAT}" : "uniform mat4 iris_TextureMatrix0;\\n";\n'),
+    (PACK_GLSL, '\t\t\t\t\t\ts = replaceBareIfPresent(s, "textureMatrix", "iris_DynTextureMat", decls, DYNAMIC_TRANSFORMS_UBO);\n',
+     f'\t\t\t\t\t\ts = replaceBareIfPresent(s, "textureMatrix", "iris_smpTexMat()", decls, DYNAMIC_TRANSFORMS_UBO + "{SMP_TEXMAT}"); // SmpGlint\n'),
+    (PACK_RUNTIME, "\tprivate boolean alphaTestNext;\n",
+     "\tprivate boolean alphaTestNext;\n"
+     "\tprivate final java.util.Set<Object> smpGlintPipes = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()); // SmpGlint\n"
+     "\tprivate final java.util.Map<Integer, int[]> smpNoTexMat = new java.util.HashMap<>(); // program -> {location, last value}\n"),
+    (PACK_RUNTIME, "\t\t\tboolean keepVanillaSampler = !vsPath.equals(\"core/block\");\n",
+     "\t\t\tboolean keepVanillaSampler = !vsPath.equals(\"core/block\");\n"
+     "\t\t\tif (loc.contains(\"glint\") && !vsPath.equals(\"core/glint\")) {\n"
+     "\t\t\t\tthis.smpGlintPipes.add(be); // SmpGlint: 26.3 inline glint (TextureMat = the glint scroll)\n"
+     "\t\t\t}\n"),
+    (PACK_RUNTIME, "\t\t\tthis.useWorldProgram(run, keepVanillaSampler);\n",
+     "\t\t\tthis.useWorldProgram(run, keepVanillaSampler);\n"
+     "\t\t\tint[] smpNt = this.smpNoTexMat.computeIfAbsent(run.program, pr -> new int[] {GlApi.glGetUniformLocation(pr, \"smp_NoTexMat\"), 0}); // SmpGlint\n"
+     "\t\t\tif (smpNt[0] >= 0) {\n"
+     "\t\t\t\tint smpV = this.smpGlintPipes.contains(pipeline) ? 1 : 0;\n"
+     "\t\t\t\tif (smpV != smpNt[1]) {\n"
+     "\t\t\t\t\tGlApi.glUniform1i(smpNt[0], smpV);\n"
+     "\t\t\t\t\tsmpNt[1] = smpV;\n"
+     "\t\t\t\t}\n"
+     "\t\t\t}\n"),
+    (PACK_RUNTIME, "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || loc.contains(\"glint\") || loc.contains(\"beacon_beam\")\n",
+     "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || (loc.contains(\"glint\") && !loc.contains(\"cutout\")) || loc.contains(\"beacon_beam\") // SmpGlint\n"),
     # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,
     #     which would rename the tab to "Minecraft 26.3". Vendored LWJGL can't see SmpLock, so the sink just does nothing.
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
