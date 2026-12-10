@@ -1,13 +1,13 @@
 # Status
 
 ## NEXT SESSION: start here
-**Mod-style gameplay pack (2026-12-10, built + tested, deploy pending):** owner picked: sit on stairs/slabs, fast leaf
+**Mod-style gameplay pack (2026-12-10, LIVE; deployed with nobody online: plugin + gateway + nginx + client, smp/kitpvp/museum restarted):** owner picked: sit on stairs/slabs, fast leaf
 decay, durability warning, horse stats, light level overlay (torch in hand), hang glider (off hand, vanilla glider
 component, no rocket boosts), elevators (jump up / sneak down), dynamic lights (server-side fake light blocks), shulker
 box previews (client), schematics (Litematica-style guide: upload on /schematics, Options › Skins & Voice ›
 Schematics…; ghost + layers + material list only). Details: DECISIONS.md § Mod-style gameplay pack. Tests:
-qol/test_mods.py (9), qol/test_mods_client.py (2), gateway test_schematics.py, JUnit ModsCoreTest. Deploy needs:
-build-polish + restart smp, gateway rebuild, nginx sync (/schematics/upload body size), client push.
+qol/test_mods.py (9), qol/test_mods_client.py (2), gateway test_schematics.py, JUnit ModsCoreTest. Also live: themed /help, dynamic lights skip the holder whose pack (Complementary, Miniature) lights their own hand.
+**Owner to try:** /help, craft a hang glider + elevators, sit on stairs, a torch in a cave (with and without Complementary), upload a .litematic at /schematics then Options › Skins & Voice › Schematics…
 
 **Enchanted gear under shader packs (2026-12-10, LIVE client):** the mace kit's Feather Falling boots were solid white/black
 with MakeUp (owner's screenshots). Cause + fix in webcraft's WebGL pack runtime (client/UPSTREAM.md § SmpGlint); e2e
