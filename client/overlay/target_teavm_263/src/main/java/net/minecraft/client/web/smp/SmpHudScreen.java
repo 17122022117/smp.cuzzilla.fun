@@ -1,4 +1,4 @@
-// SMP: "Map, waypoints & HUD" (N, or Options › Skins & Voice). Part of the smp overlay, not upstream.
+// SMP: "Map, waypoints & HUD" (U, or Options › Skins & Voice). Part of the smp overlay, not upstream.
 
 package net.minecraft.client.web.smp;
 

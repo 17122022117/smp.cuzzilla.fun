@@ -1,5 +1,5 @@
 """Client mods round (owner 2026-12-10): zoom on C (vanilla's own zoom key, bound for you), the look-at panel (Jade-like),
-the AppleSkin-style food bar, chat heads (smp-polish ChatFormat), the minimap and waypoints (B / N / death point).
+the AppleSkin-style food bar, chat heads (smp-polish ChatFormat), the minimap and waypoints (B / U / Y / death point).
 State from the overlay: window.__smpHud (SmpHud.publish), commands through window.__smpHudCmd.
 """
 import json
