@@ -456,6 +456,13 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
                 log.info("gallery: %d orphaned file(s) removed", n)
         except OSError as e:
             log.warning("gallery sweep failed: %r", e)
+        from . import schematics
+        try:
+            n = schematics.sweep(app)
+            if n:
+                log.info("schematics: %d forgotten player folder(s) removed", n)
+        except OSError as e:
+            log.warning("schematics sweep failed: %r", e)
 
     async def cleanup(app: web.Application) -> None:
         app["revoker_state"]["shutting_down"] = True
@@ -492,6 +499,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     skins.setup(app)
     from . import gallery
     gallery.setup(app)
+    from . import schematics
+    schematics.setup(app)
     from . import inputs
     inputs.setup(app)
     return app
