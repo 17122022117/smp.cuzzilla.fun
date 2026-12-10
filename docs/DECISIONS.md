@@ -545,3 +545,17 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   64 blocks; moving on (or putting it away) sends the real block back. Only on a change of block or level; skipped
   where block light is already ≥ n. Nothing in the world changes (no farming/placing/breaking with it). Chosen over a
   client patch (LambDynamicLights-style vertex light): testable, works for every client, no TeaVM renderer surgery.
+- **Shulker previews** (client `SmpTooltips`): a slot grid of the contents in the tooltip of any item carrying container
+  contents (shulker boxes: 27 slots), vanilla's "x3 / and N more" lines taken out. Mojang-class patch on
+  GuiGraphicsExtractor (already patched by webcraft): `webItemTooltipImage` in the ItemStack overload, and for container
+  screens (they pass lines + image, not the stack) the hovered slot's item via `webHoveredStack` (SmpSlots, which can see
+  the protected hoveredSlot). ItemStack/ClientTooltipComponent aren't in webcraft's patch manifest, so not hooked there.
+- **Schematics** (gateway `schematics.py` + `nbt.py`, client `SmpSchematics` + `SmpSchematicScreen`): uploads on the
+  site (/schematics, also a pause-menu Server Link), per player, ≤ 4 MB / 128³ / 4 regions / 50 each, vanilla block
+  names only, stored as our own re-encoded NBT (no tile entities/entities). In the game: Options › Skins & Voice ›
+  Schematics…: load, "Place here" (corner at your feet), nudge, rotate, mirror, all layers / one, hide; ghosts are
+  client-only block displays at 0.6 scale (Display setters are private: built through Entity.load from NBT) for missing
+  blocks, red glow for wrong ones, right ones vanish; ≤ 2048 nearest within 24 blocks, re-checked ~6×/s; the material
+  list (needed, carried, missing; whole build or this layer). Full-size translucent ghosts (Litematica's look) would need a
+  renderer patch on a class webcraft doesn't patch: mini blocks instead. Nothing reaches the game server. Tests drive it
+  through window.__smpSchemCmd / read window.__smpSchematic (only your own guide; no gameplay effect).

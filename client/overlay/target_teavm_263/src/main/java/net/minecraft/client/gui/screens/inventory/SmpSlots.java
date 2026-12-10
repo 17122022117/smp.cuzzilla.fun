@@ -59,4 +59,13 @@ public final class SmpSlots {
 		}
 		return out;
 	}
+
+	/** The item under the mouse in an open container screen (shulker previews), or null. */
+	public static net.minecraft.world.item.ItemStack hovered() {
+		Screen s = net.minecraft.client.Minecraft.getInstance().gui.screen();
+		if (!(s instanceof AbstractContainerScreen<?> c) || c.hoveredSlot == null || !c.hoveredSlot.hasItem()) {
+			return null;
+		}
+		return c.hoveredSlot.getItem();
+	}
 }

@@ -96,6 +96,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] hop: " + t);
 		}
+		try {
+			SmpSchematics.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] schematics: " + t);
+		}
 	}
 
 	public static void install() {
@@ -107,6 +112,7 @@ public final class SmpLock {
 		Gui.webScreenFilter = SmpLock::filter;
 		com.mojang.renderpearl.backend.opengl.SmpFrameHook.install(SmpGallery::wantsFrame, SmpGallery::frame);   // F2 (gallery)
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
+		SmpTooltips.install();   // shulker box previews (mod-style pack)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		SmpSkins.startPolling();

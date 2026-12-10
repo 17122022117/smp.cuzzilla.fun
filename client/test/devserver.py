@@ -95,16 +95,18 @@ def make_app(site: Path, gateway: str | None, port: int) -> web.Application:
                 if k.lower() in ("cookie", "origin", "content-type", "x-skin-model", "x-caption", "x-server")}
         async with aiohttp.ClientSession() as s:
             async with s.request(request.method, gateway + request.path_qs, headers=hdrs,
-                                 data=await request.read()) as r:
+                                 data=await request.read(), allow_redirects=False) as r:   # nginx passes redirects on
                 body = await r.read()
                 return web.Response(status=r.status, body=body,
                                     headers={k: v for k, v in r.headers.items()
-                                             if k.lower() in ("content-type", "cache-control")})
+                                             if k.lower() in ("content-type", "cache-control", "location")})
 
     app.router.add_route("*", "/skin", to_gateway)
     app.router.add_get("/skins/{tail:.*}", to_gateway)
     app.router.add_route("*", "/gallery", to_gateway)                # like nginx: the screenshot gallery
     app.router.add_route("*", "/gallery/{tail:.*}", to_gateway)
+    app.router.add_route("*", "/schematics", to_gateway)             # like nginx: the schematics page + uploads
+    app.router.add_route("*", "/schematics/{tail:.*}", to_gateway)
     app.router.add_post("/input", to_gateway)                       # like nginx's catch-all: input badges
     app.router.add_get("/", root)
     app.router.add_get("/game/", game_index)

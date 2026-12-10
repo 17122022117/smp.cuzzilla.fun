@@ -82,3 +82,9 @@ texture matrix (`smp_NoTexMat`), and vanilla's inline glint is appended to the p
 Pack samplers start at unit 4 (0..3 left to vanilla). The translator cache key is `mw-sp-v6-smp3` (bump it whenever an
 edit changes translated/linked sources). Test: `qol/test_shader_glint.py`. Drop these edits if a webcraft bump fixes 26.3
 glint upstream.
+
+## Shulker previews + schematics (2026-12-10)
+`GuiGraphicsExtractor` (webcraft-patched already) gets two static hooks from client/apply_smp.py: `webItemTooltipImage`
+(an item may bring a ready ClientTooltipComponent: SmpTooltips' slot grid) and `webHoveredStack` (container screens pass
+lines + image, not the stack). New overlay classes: SmpTooltips, SmpSchematics, SmpSchematicScreen; SmpSlots.hovered().
+SmpLock.frame() drives SmpSchematics (commands from the Schematics screen or window.__smpSchemCmd in tests).

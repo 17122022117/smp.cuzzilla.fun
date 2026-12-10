@@ -1,6 +1,14 @@
 # Status
 
 ## NEXT SESSION: start here
+**Mod-style gameplay pack (2026-12-10, built + tested, deploy pending):** owner picked: sit on stairs/slabs, fast leaf
+decay, durability warning, horse stats, light level overlay (torch in hand), hang glider (off hand, vanilla glider
+component, no rocket boosts), elevators (jump up / sneak down), dynamic lights (server-side fake light blocks), shulker
+box previews (client), schematics (Litematica-style guide: upload on /schematics, Options › Skins & Voice ›
+Schematics…; ghost + layers + material list only). Details: DECISIONS.md § Mod-style gameplay pack. Tests:
+qol/test_mods.py (9), qol/test_mods_client.py (2), gateway test_schematics.py, JUnit ModsCoreTest. Deploy needs:
+build-polish + restart smp, gateway rebuild, nginx sync (/schematics/upload body size), client push.
+
 **Enchanted gear under shader packs (2026-12-10, LIVE client):** the mace kit's Feather Falling boots were solid white/black
 with MakeUp (owner's screenshots). Cause + fix in webcraft's WebGL pack runtime (client/UPSTREAM.md § SmpGlint); e2e
 qol/test_shader_glint.py (all 3 curated packs). The enchantment shimmer is drawn by us under packs (owner asked for an indication). **Owner to try:** reload the page, MakeUp on, mace kit.

@@ -9,7 +9,7 @@
 hide-commands: [tab, placeholderapi, luckperms, icanhasbukkit, squaremap]
 
 # Links in the pause menu ("Server Links…", vanilla). The client opens them only after its own confirm screen.
-# The only links the smp.cuzzilla.fun client offers (docs/BRANDING.md): our maps, season 0, stats, the gallery, the public repo. https only.
+# The only links the smp.cuzzilla.fun client offers (docs/BRANDING.md): our maps, season 0, stats, the gallery, schematics, the public repo. https only.
 server-links:
   - label: "smp.cuzzilla.fun map"
     url: "https://play.smp.cuzzilla.fun:8443/map/"
@@ -23,6 +23,8 @@ server-links:
     url: "https://play.smp.cuzzilla.fun:8443/stats"
   - label: "screenshot gallery"
     url: "https://play.smp.cuzzilla.fun:8443/gallery"
+  - label: "schematics (building guide)"
+    url: "https://play.smp.cuzzilla.fun:8443/schematics"
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 

@@ -431,6 +431,46 @@ PATCH_EDITS = [
          "      }\n"
          "      if (net.minecraft.client.renderer.Web263RenderFlags.TBDR_FUSE) {\n"),
     ]),
+    # --- shulker previews (SmpTooltips, owner 2026-12-10): an item may bring its own ready-made tooltip component (the
+    #     slot grid) in place of its tooltip image; the hook may also take vanilla's matching text lines out.
+    ("net/minecraft/client/gui/GuiGraphicsExtractor", [
+        ("   public static @Nullable WebTooltipHook webTooltipHook;\n",
+         "   public static @Nullable WebTooltipHook webTooltipHook;\n"
+         "   public static java.util.function.@Nullable BiFunction<ItemStack, List<Component>, ClientTooltipComponent> webItemTooltipImage; // SmpLock\n"
+         "   public static java.util.function.@Nullable Supplier<ItemStack> webHoveredStack; // SmpLock: a container screen's hovered item\n"),
+        # container screens pass lines + image, not the stack: the hovered slot's stack comes from the screen
+        ("      List<ClientTooltipComponent> components = texts.stream()\n         .map(Component::getVisualOrderText)\n",
+         "      if (webItemTooltipImage != null && webHoveredStack != null && optionalImage.isEmpty()) { // SmpLock: shulker previews\n"
+         "         ItemStack smpStack = webHoveredStack.get();\n"
+         "         if (smpStack != null && !smpStack.isEmpty()) {\n"
+         "            List<Component> smpLines = new ArrayList<>(texts);\n"
+         "            ClientTooltipComponent smpImage = webItemTooltipImage.apply(smpStack, smpLines);\n"
+         "            if (smpImage != null) {\n"
+         "               List<ClientTooltipComponent> smpComponents = smpLines.stream().map(Component::getVisualOrderText)\n"
+         "                  .map(ClientTooltipComponent::create).collect(Util.toMutableList());\n"
+         "               smpComponents.add(smpComponents.isEmpty() ? 0 : 1, smpImage);\n"
+         "               this.setTooltipForNextFrameInternal(font, smpComponents, xo, yo, DefaultTooltipPositioner.INSTANCE, style, false,\n"
+         "                  extraSpaceAfterFirstLine);\n"
+         "               return;\n"
+         "            }\n"
+         "         }\n"
+         "      }\n"
+         "      List<ClientTooltipComponent> components = texts.stream()\n         .map(Component::getVisualOrderText)\n"),
+        ("         webTooltipHook.onTooltip(itemStack, lines, xo, yo);\n      }\n",
+         "         webTooltipHook.onTooltip(itemStack, lines, xo, yo);\n      }\n"
+         "      if (webItemTooltipImage != null) { // SmpLock: shulker previews\n"
+         "         lines = new ArrayList<>(lines);\n"
+         "         ClientTooltipComponent smpImage = webItemTooltipImage.apply(itemStack, lines);\n"
+         "         if (smpImage != null) {\n"
+         "            List<ClientTooltipComponent> smpComponents = lines.stream().map(Component::getVisualOrderText)\n"
+         "               .map(ClientTooltipComponent::create).collect(Util.toMutableList());\n"
+         "            smpComponents.add(smpComponents.isEmpty() ? 0 : 1, smpImage);\n"
+         "            this.setTooltipForNextFrameInternal(font, smpComponents, xo, yo, DefaultTooltipPositioner.INSTANCE,\n"
+         "               itemStack.get(DataComponents.TOOLTIP_STYLE), false, true);\n"
+         "            return;\n"
+         "         }\n"
+         "      }\n"),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
