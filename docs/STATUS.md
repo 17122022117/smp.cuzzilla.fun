@@ -1,6 +1,20 @@
 # Status
 
 ## NEXT SESSION: start here
+**Overnight 2026-12-10: Signal Drops, voice acoustics, the signal-loss finale (owner picked; DECISIONS.md § Making the
+server unique) — built + tested, deploy pending (together with the test round below).** (B) Signal Drops: smp-polish
+`SignalDrops` + `core/DropSchedule`/`DropPod`: 3/week on evenings (18:00-23:00, owner's zone) while 2+ are online, a pod
+lands 500-1500 blocks out (title + chat + Discord @here + squaremap pin + light column), sealed 10 min, first take claims
+it (/stats "signal drops claimed"), quiet 30 min after opening; pod + the block under it are unbreakable (the smp runs
+with Paper's hopper move event off, so that's what stops hoppers). (C) Voice acoustics (client): muffled underwater and
+through walls, cave echo, static near the range edge; "Acoustics" toggle on the Skins & Voice screen. (D) Finale
+(`Finale` + `core/FinaleCurve`, not in /help: a surprise): last day the signal fades (Discord + chat once), final 2 h a
+"SIGNAL n %" bar, glitches and static in voice + on screen (`client/smp-signal.js`), T-10 min "gather at spawn", T-60 s
+everyone pulled to spawn, invulnerable 90 s, blackout, then restored as the museum mode takes over. Tests: JUnit
+(DropSchedule, FinaleCurve), qol/test_signal_drops.py (5), test_finale.py (2), test_voice.py +5 acoustics, bot + gateway.
+**Owner to try after deploy:** `/smppolish finale preview 30` (only you see it), `/smppolish drop now` near you (then
+`/smppolish drop cancel`), voice in a cave / underwater / behind a wall with a friend. `smppolish drop status` shows the next slot.
+
 **Owner test round with a friend (2026-12-09/10, built + tested, deploy pending):** (1) kitpvp kills: repeat-kill rule
 off (it hid nearly every 1v1 kill); (2) locator bar off on every server (`WorldRules`); (3) voice: mic / struck mic in the
 NAME TAG (smp-polish `VoiceTags`, TAB tagsuffix on the smp, teams on kitpvp + museum; the gateway hands marks back with

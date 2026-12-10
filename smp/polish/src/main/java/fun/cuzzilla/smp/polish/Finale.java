@@ -53,6 +53,7 @@ final class Finale {
     private final Map<UUID, Long> preview = new HashMap<>();
     private final Map<UUID, Long> invulnerableUntil = new HashMap<>();
     private Long testEnd;
+    private double testRate = 1;                    // test hook: glitch rate multiplier (tests can't wait for luck)
     private volatile double signal = 1.0;
     private long lastLine;
     private final Map<String, Integer> counts = new LinkedHashMap<>();
@@ -70,8 +71,10 @@ final class Finale {
             counts.clear();
             return state();
         });
+        plugin.testHooks().state("finale-rate", a -> { testRate = Double.parseDouble(a.trim()); return state(); });
         plugin.testHooks().reset("finale", () -> {
             testEnd = null;
+            testRate = 1;
             done.clear();
             counts.clear();
             preview.clear();
@@ -166,7 +169,7 @@ final class Finale {
             hideBar(p.getUniqueId());
         }
         if (ph == Phase.CALM || ph == Phase.OVER) return;
-        if (rnd.nextDouble() < FinaleCurve.eventRate(s)) glitch(p, s);
+        if (rnd.nextDouble() < FinaleCurve.eventRate(s) * testRate) glitch(p, s);
         if (ph == Phase.FINAL && plugin.clock().millis() - lastLine > 180_000 && !previewing) {
             lastLine = plugin.clock().millis();
             List<String> lines = plugin.settings().merged().getStringList("finale.lines");

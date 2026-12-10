@@ -71,6 +71,5 @@ def test_the_signal_fades_then_everyone_is_pulled_to_spawn_and_it_comes_back(qol
 
 def test_glitches_happen_near_the_end(qol, finale):
     qol.con.test("state", "finale-end", 300)                         # 5 min left: strong glitches
-    time.sleep(12)
-    c = st(qol)["counts"]
-    assert c.get("flicker", 0) + c.get("static", 0) >= 1, c
+    qol.con.test("state", "finale-rate", 20)                         # ~0.03/s per player is real; x20 so luck can't fail it
+    wait(lambda: sum(st(qol)["counts"].get(k, 0) for k in ("flicker", "static")) >= 1, f"a glitch: {st(qol)}", 20)
