@@ -539,3 +539,9 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   the elevator model on an item display (chunk-loader trick), elevators.yml; jump → nearest clear elevator above
   (≤ 64), sneak → below; teleport a tick later and the jump event is NOT cancelled (Paper puts a cancelled jumper back
   where the jump began, after us). Guarded like loaders; breaking returns the item.
+- **Dynamic lights** (`DynamicLights`, `core/LightLevels`): server-side and fake. Every 2 ticks: players holding a
+  light item (either hand), burning players and dropped light items within 32 blocks of a player are sources; the air
+  (or still water: waterlogged) block at the head / item gets a client-only `light[level=n]` sent to players within
+  64 blocks; moving on (or putting it away) sends the real block back. Only on a change of block or level; skipped
+  where block light is already ≥ n. Nothing in the world changes (no farming/placing/breaking with it). Chosen over a
+  client patch (LambDynamicLights-style vertex light): testable, works for every client, no TeaVM renderer surgery.

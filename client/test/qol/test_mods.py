@@ -220,3 +220,43 @@ def test_elevators_jump_up_and_sneak_down_and_come_back_when_broken(qol, modder)
     wait(lambda: any(v["type"] == "smooth_stone" and "elevator" in str(v.get("components", ""))
                      for v in qol.con.inv(p.name)["slots"].values()), "the elevator item came back")
     assert qol.con.test("state", "elevators")["elevators"] == []
+
+
+# ------------------------------------------------------------------ dynamic lights
+def brightness(path, box=(320, 120, 960, 600)):
+    from PIL import Image, ImageStat
+    return sum(ImageStat.Stat(Image.open(path).convert("L").crop(box)).mean)
+
+
+def test_a_held_torch_lights_up_the_room_for_everyone_and_follows_its_holder(qol, modder):
+    p = modder
+    viewer = qol.player("smpalt")
+    qol.con.test("reset", "dynamic-lights")
+    qol.con.run(f"gamemode survival {viewer.name}")
+    qol.scene.clear_inv(viewer.name)
+    qol.scene.fill(X - 6, GROUND - 1, Z - 6, X + 6, GROUND + 4, Z + 6, "stone")      # a closed, dark room
+    qol.scene.fill(X - 5, GROUND, Z - 5, X + 5, GROUND + 3, Z + 5, "air")
+    qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
+    viewer.aim(X - 4, GROUND, Z, at=(X, GROUND, Z), dy=1.2)
+    viewer.page.keyboard.press("F1")
+    time.sleep(2)
+    dark = viewer.screenshot("mods-dynlight-dark")
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with torch")
+    wait(lambda: qol.con.test("state", "dynamic-lights")["lights"], "a fake light for the torch")
+    light = qol.con.test("state", "dynamic-lights")["lights"][0]
+    assert light["source"] == p.name and light["level"] == 14, light
+    assert (light["x"], light["y"], light["z"]) == (X, GROUND + 1, Z), f"not at the holder's head: {light}"
+    assert set(light["viewers"]) >= {p.name, viewer.name}, light
+    time.sleep(2)
+    lit = viewer.screenshot("mods-dynlight-lit")
+    assert brightness(lit) > brightness(dark) * 1.5 + 10, f"the room didn't light up: {brightness(dark):.0f} -> {brightness(lit):.0f}"
+    # it follows the holder
+    qol.scene.tp(p.name, X + 3.5, GROUND, Z + 0.5)
+    wait(lambda: qol.con.test("state", "dynamic-lights")["lights"][0]["x"] == X + 3, "the light moved with its holder")
+    # put away: gone; dropped on the ground: the item shines
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with air")
+    wait(lambda: not qol.con.test("state", "dynamic-lights")["lights"], "no light once the torch is put away")
+    qol.con.run(f"summon item {X - 2.5} {GROUND} {Z + 0.5} {{Item:{{id:\"minecraft:lantern\",count:1}},PickupDelay:32767}}")
+    wait(lambda: any(l["source"] == "item" and l["level"] == 15 for l in qol.con.test("state", "dynamic-lights")["lights"]),
+         "a dropped lantern shines")
+    viewer.page.keyboard.press("F1")

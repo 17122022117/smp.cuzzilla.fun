@@ -175,6 +175,10 @@ mods:
   elevators:             # Elevators: jump = next elevator above, sneak = below, same column
     enabled: true
     max-gap: 64
+  dynamic-lights:        # DynamicLights: held/dropped light items + burning players light up around them (client-only light blocks)
+    enabled: true
+    range: 64            # players this close are sent the fake light
+    dropped-items: true
   light-overlay:         # LightOverlay: holding a torch/lantern marks spawnable spots (red: always, yellow: at night)
     enabled: true
     radius: 10

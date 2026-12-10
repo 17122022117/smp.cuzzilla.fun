@@ -80,4 +80,14 @@ class ModsCoreTest {
         assertEquals(Integer.MIN_VALUE, ElevatorRules.next(col, 50, false, 64));
         assertEquals(Integer.MIN_VALUE, ElevatorRules.next(java.util.List.of(), 50, true, 64));
     }
+
+    @Test void lightLevels() {
+        assertEquals(14, LightLevels.of("torch"));
+        assertEquals(15, LightLevels.of("lantern"));
+        assertEquals(10, LightLevels.of("soul_torch"));
+        assertEquals(15, LightLevels.of("lava_bucket"));
+        assertEquals(0, LightLevels.of("dirt"));
+        assertEquals(14, LightLevels.max(14, 7));
+        assertEquals(0, LightLevels.max(-1, 0));
+    }
 }
