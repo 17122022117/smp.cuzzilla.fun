@@ -7,8 +7,8 @@ version = "1.0.0"
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 repositories {
+    maven("https://repo.papermc.io/repository/maven-public/")   // first: Central rate-limits misses (CI 429, 2026-12-10)
     mavenCentral()
-    maven("https://repo.papermc.io/repository/maven-public/")
 }
 
 dependencies {

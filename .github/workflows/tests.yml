@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
-        with: { distribution: temurin, java-version: "25" }
+        with: { distribution: temurin, java-version: "25", cache: gradle }
       - name: smp-polish
         working-directory: smp/polish
         run: ./gradlew -q check

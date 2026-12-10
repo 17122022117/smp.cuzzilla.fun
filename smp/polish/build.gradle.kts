@@ -10,9 +10,11 @@ version = "1.0.0"
 java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
 
 repositories {
-    mavenCentral()
+    // PaperMC first (its maven-public also proxies Central): asking Central for Paper artifacts it doesn't have got CI
+    // rate-limited (429, 2026-12-10)
     maven("https://repo.papermc.io/repository/maven-public/")
-    maven("https://repo.extendedclip.com/releases/")
+    maven("https://repo.extendedclip.com/releases/") { content { includeGroup("me.clip") } }
+    mavenCentral()
 }
 
 dependencies {
