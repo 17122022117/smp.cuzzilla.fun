@@ -33,6 +33,7 @@ class SmpBot(discord.Client):
         self.cfg = cfg
         self.rcon = Rcon(cfg.rcon_host, cfg.rcon_port, cfg.rcon_password)
         self.museum_rcon = Rcon("museum", cfg.rcon_port, cfg.rcon_password)   # the Season 0 server
+        self.kitpvp_rcon = Rcon("kitpvp", cfg.rcon_port, cfg.rcon_password)   # the arena
         self.tree = app_commands.CommandTree(self)
         self._commands()
         self.reveals = RevealTracker(cfg.state_path)
@@ -44,7 +45,7 @@ class SmpBot(discord.Client):
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
                                                   headers={"User-Agent": "smp.cuzzilla.fun-bot"})
         runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner,
-                                        self.gallery_post, self.gallery_delete, self.cfg.public_url))
+                                        self.gallery_post, self.gallery_delete, self.cfg.public_url, self.cfg.side_secrets))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
@@ -115,7 +116,8 @@ class SmpBot(discord.Client):
             await inter.response.send_message(commands.map_text(), ephemeral=True, suppress_embeds=True)
 
     async def close(self) -> None:
-        self.rcon.close()
+        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon):
+            r.close()
         if self.http_session:
             await self.http_session.close()
         await super().close()
@@ -180,12 +182,16 @@ class SmpBot(discord.Client):
             who = text.display_name(m.author.display_name)
             if await asyncio.to_thread(names.is_player_name, self.cfg.gateway_db, who):
                 who = text.not_a_player(who)
+        # every server people play on: the smp, the arena, Season 0 (a stopped one just misses the line)
+        await asyncio.gather(*(self.relay(r, who, msg) for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon)))
+
+    async def relay(self, r: Rcon, who: str, msg: str) -> None:
         try:
-            reply = await self.rcon.command(text.rcon_command(who, msg))
+            reply = await r.command(text.rcon_command(who, msg))
             if reply.strip():                    # the plugin only answers when it refused the line
-                log.info("game refused a relayed line from %s: %s", who, reply.strip()[:200])
+                log.info("%s refused a relayed line from %s: %s", r.host, who, reply.strip()[:200])
         except RconError as e:
-            log.info("not relayed to the game (%s): %s", e, who)
+            log.info("not relayed to %s (%s): %s", r.host, e, who)
 
     # ---- transmissions ---------------------------------------------------------------------------------------
     async def fetch_state(self) -> dict | None:

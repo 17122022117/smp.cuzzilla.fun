@@ -296,13 +296,18 @@ def test_services_dont_get_secrets_they_never_read():
 
 
 def test_side_servers_have_their_own_internal_secret():
-    """Only the smp's smp-polish (and launch.py) hold BOT_EVENT_SECRET (bot events, incl. @everyone announcements)."""
+    """Only the smp's smp-polish (and launch.py) hold BOT_EVENT_SECRET (bot events, incl. @everyone announcements).
+    The side servers reach the bot with their own secrets, which it takes for chat + owner notes only (owner
+    2026-12-10: the chat bridge in kitpvp; bot/tests: test_side_servers_chat_is_tagged_and_they_can_post_nothing_else)."""
     d = yaml.safe_load((SMP / "docker-compose.yml").read_text())
     env = {n: d["services"][n]["environment"] for n in ("smp", "museum", "kitpvp")}
     assert env["smp"]["SMP_BOT_SECRET"] == "${BOT_EVENT_SECRET:-}"
     assert env["museum"]["SMP_BOT_SECRET"] == "${MUSEUM_EVENT_SECRET:-}"
     assert env["kitpvp"]["SMP_BOT_SECRET"] == "${KITPVP_EVENT_SECRET:-}"
-    assert "SMP_BOT_URL" not in env["museum"] and "SMP_BOT_URL" not in env["kitpvp"]
+    assert env["museum"]["SMP_BOT_URL"] == env["kitpvp"]["SMP_BOT_URL"] == "http://bot:8090"
+    bot = d["services"]["bot"]["environment"]
+    assert "MUSEUM_EVENT_SECRET" not in bot and "KITPVP_EVENT_SECRET" not in bot, "the bot needs them (from .env)"
+    assert bot.get("BOT_EVENT_SECRET") is None, "the bot's own secret comes from .env, never blanked"
     ex = (SMP / ".env.example").read_text()
     assert "MUSEUM_EVENT_SECRET=" in ex and "KITPVP_EVENT_SECRET=" in ex
 

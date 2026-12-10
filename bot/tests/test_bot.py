@@ -130,6 +130,33 @@ def test_event_endpoint_auth_and_payloads():
     assert posted[2] == ("EVERYONE", "@everyone ▚ **smp.cuzzilla.fun** · go go go")
 
 
+def test_side_servers_chat_is_tagged_and_they_can_post_nothing_else():
+    """KitPvP and Season 0 (own secrets) reach #general with their chat, tagged; owner notes too (labelled).
+    Never announcements, drops, recaps or gallery posts: those only come from the smp (or the gateway)."""
+    sent, posted, notes = [], [], []
+    async def send(m): sent.append(m)
+    async def post(m, everyone=False): posted.append(m)
+    async def notify(m): notes.append(m)
+    kit, museum = "k" * 40, "m" * 40
+
+    async def go():
+        ob = Outbox(send)
+        app = make_app(SECRET, ob, post, notify, side_secrets={kit: "kitpvp", museum: "season 0", "short": "nope"})
+        async with TestClient(TestServer(app)) as c:
+            chat = {"type": "chat", "name": "smptester", "msg": "gg"}
+            assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": kit})).status == 204
+            assert (await c.post("/event", json={**chat, "msg": "nice"}, headers={"X-SMP-Secret": museum})).status == 204
+            assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": "short"})).status == 403
+            for bad in ({"type": "announce", "text": "x", "everyone": True}, {"type": "drop", "event": "detected", "x": 1, "z": 1},
+                        {"type": "daily", "day": 1, "length": 14, "lines": []}, {"type": "gallery", "id": "0" * 16, "name": "a"}):
+                assert (await c.post("/event", json=bad, headers={"X-SMP-Secret": kit})).status == 403, bad
+            assert (await c.post("/event", json={"type": "admin", "text": "lag"}, headers={"X-SMP-Secret": kit})).status == 204
+            await ob.flush()
+    run(go())
+    assert sent == ["`kitpvp` **smptester** » gg\n`season 0` **smptester** » nice"]
+    assert posted == [] and notes == ["▚ smp.cuzzilla.fun: (kitpvp) lag"]
+
+
 def test_signal_drop_posts_ping_here_only_when_detected():
     posted = []
     async def post(m, everyone=False): posted.append((everyone, m))

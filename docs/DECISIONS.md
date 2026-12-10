@@ -603,3 +603,11 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - **Chat heads** (smp-polish ChatFormat, `chat.heads`): Adventure 5.2 player-head object before the name; 26.3 clients draw
   the face (our skins included). Its plain-text form is "[unknown player head]" (client logs, tests); Discord gets only
   the message text, unaffected.
+
+## Chat bridge on the side servers (owner, 2026-12-10: "chat bridge doesnt work in kitpvp?")
+- KitPvP + Season 0 chat now reaches #general, tagged `kitpvp` / `season 0`; #general reaches all three servers (bot
+  RCON to smp, kitpvp, museum; a stopped one just misses the line).
+- They post with their OWN secrets (AUD-019 part 2 kept): the bot accepts only `chat` and `admin` (owner DM, labelled)
+  from them, never announcements/@everyone, drops, recaps or gallery posts (403). The bot already holds RCON for every
+  server, so knowing the side secrets adds nothing it couldn't do.
+

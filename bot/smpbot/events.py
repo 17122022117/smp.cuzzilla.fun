@@ -66,20 +66,34 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              notify: Callable[[str], Awaitable[None]] | None = None,
              gallery_post: Callable[[str, str], Awaitable[str | None]] | None = None,
              gallery_delete: Callable[[str], Awaitable[None]] | None = None,
-             public_url: str = "") -> web.Application:
+             public_url: str = "", side_secrets: dict[str, str] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
+    def side_server(given: str) -> str | None:
+        """The side server (kitpvp, Season 0) whose own secret this is, or None."""
+        found = None
+        for s, label in (side_secrets or {}).items():
+            if len(s) >= 32 and hmac.compare_digest(given.encode(), s.encode()):
+                found = label
+        return found
+
     async def event(req: web.Request) -> web.Response:
-        if not hmac.compare_digest(req.headers.get("X-SMP-Secret", "").encode(), secret.encode()):
-            return web.Response(status=403)
+        given = req.headers.get("X-SMP-Secret", "")
+        where = None
+        if not hmac.compare_digest(given.encode(), secret.encode()):
+            where = side_server(given)
+            if where is None:
+                return web.Response(status=403)
         try:
             d = await req.json()
             kind = d["type"]
+            if where is not None and kind not in ("chat", "admin"):
+                return web.Response(status=403)    # side servers: their chat + owner notes, never posts/pings/gallery
             if kind == "chat":
                 name, msg = str(d["name"])[:32], str(d["msg"])[:512]
                 flair = str(d["flair"])[:32] if d.get("flair") else None
                 if msg.strip():
-                    outbox.add(voice.chat_line(name, msg, flair, d.get("input") if isinstance(d.get("input"), str) else None))
+                    outbox.add(voice.chat_line(name, msg, flair, d.get("input") if isinstance(d.get("input"), str) else None, where))
             elif kind == "daily":
                 raw = d.get("lines") or []
                 day, length = d["day"], d["length"]
@@ -138,7 +152,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                     log.warning("gallery delete failed: %r", e)
                     return web.Response(status=502)
             elif kind == "admin":
-                note = str(d["text"])[:500]
+                note = ("(" + where + ") " if where else "") + str(d["text"])[:500]
                 log.info("owner note: %s", note)
                 if notify is not None and note.strip():
                     try:

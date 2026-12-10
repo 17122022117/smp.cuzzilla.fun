@@ -1,6 +1,8 @@
 # Status
 
 ## NEXT SESSION: start here
+**Chat bridge on kitpvp + Season 0 (2026-12-10):** their chat → #general tagged, #general → all three servers; side secrets = chat + owner notes only (DECISIONS.md § Chat bridge on the side servers).
+
 **Client mods round (2026-12-10, LIVE: client pushed, plugin built, smp/kitpvp/museum restarted with nobody online):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
 on C (vanilla's own zoom key), look-at panel (top-left), AppleSkin-style food bar, chat heads; "Map, waypoints & HUD…"
 in the Skins & Voice hub. **+ fullscreen world map on J** (2026-12-10, remembers explored surface per browser, waypoints, right-click to add; DECISIONS.md § Client mods round › World map). DECISIONS.md § Client mods round. Tests: qol/test_client_mods.py (7, incl. not-ESP), test_configs.py minimap source check. **Owner to try:** B / U / Y, hold C, look at crops and mobs, hold food, chat.
