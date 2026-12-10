@@ -19,7 +19,8 @@ pytestmark = pytest.mark.skipif(not KITPVP_FIXTURE.is_dir(), reason="no kitpvp f
 PACKS = ["MakeUp-UltraFast-9.6b.zip", "ComplementaryReimagined_r5.10.zip", "miniature-shader-2.19.zip"]
 UID, NAME = KITPVP_PLAYERS[0]
 VIEW = (960, 540)
-BOOTS = (420, 470, 540, 535)     # the boots in the front third-person view
+BOOTS = (420, 415, 540, 535)     # both legs, hips to feet: the boots model is a box round the whole leg (its
+                                 # transparent upper part covered the leggings white/black too)
 
 
 def region(path, box):
