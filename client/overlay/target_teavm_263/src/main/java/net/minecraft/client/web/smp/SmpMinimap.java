@@ -1,0 +1,133 @@
+// SMP: the minimap (owner 2026-12-10, Xaero-style but fair). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.MapColor;
+
+/**
+ * A north-up map of the surface around you, top-right: vanilla map colours of the top block with height shading
+ * (darker going down to the north, like paper maps), one pixel per block, repainted a few rows per frame from the
+ * chunks your client has loaded. Fair (owner): the surface only (no cave view; where the dimension has a ceiling, like
+ * the nether, it says so), no players or mobs on it (the locator bar is off on every server for the same reason). Your
+ * arrow and your waypoints (coloured dots, pinned to the edge when outside).
+ */
+public final class SmpMinimap {
+	static final int TEX = 128;
+	private static final Identifier ID = Identifier.fromNamespaceAndPath("smp", "minimap");
+	private static final int VOID = 0xFF101214;
+	private static NativeImage img;
+	private static DynamicTexture tex;
+	private static int cx = Integer.MIN_VALUE, cz, row, painted;
+	private static String dim = "";
+	private static boolean ceiling, shown;
+
+	private SmpMinimap() {
+	}
+
+	static boolean shown() {
+		return shown;
+	}
+
+	static void frame(final Minecraft mc) {
+		ceiling = mc.level.dimensionType().hasCeiling();
+		if (ceiling) {
+			return;
+		}
+		if (tex == null) {
+			img = new NativeImage(TEX, TEX, true);
+			img.fillRect(0, 0, TEX, TEX, VOID);
+			tex = new DynamicTexture(() -> "smp minimap", img);
+			mc.getTextureManager().register(ID, tex);
+		}
+		int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+		String d = mc.level.dimension().identifier().toString();
+		if (!d.equals(dim) || Math.abs(px - cx) > 24 || Math.abs(pz - cz) > 24) {     // re-centre: a full repaint follows
+			dim = d;
+			cx = px;
+			cz = pz;
+			row = 0;
+			painted = 0;
+		}
+		for (int n = 0; n < 8; n++) {                                     // 8 rows a frame: the whole map in 16 frames
+			int z = cz - TEX / 2 + row;
+			for (int col = 0; col < TEX; col++) {
+				img.setPixel(col, row, color(mc, cx - TEX / 2 + col, z));
+			}
+			row = (row + 1) % TEX;
+			painted = Math.min(TEX, painted + 1);
+		}
+		tex.upload();
+	}
+
+	private static int color(final Minecraft mc, final int x, final int z) {
+		if (!mc.level.getChunkSource().hasChunk(x >> 4, z >> 4)) {
+			return VOID;
+		}
+		int top = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+		if (top < mc.level.getMinY()) {
+			return VOID;
+		}
+		BlockPos p = new BlockPos(x, top, z);
+		BlockState s = mc.level.getBlockState(p);
+		MapColor c = s.getMapColor(mc.level, p);
+		if (c == MapColor.NONE) {
+			return VOID;
+		}
+		MapColor.Brightness b;
+		FluidState fl = s.getFluidState();
+		if (!fl.isEmpty()) {                                               // water: deeper is darker, like vanilla maps
+			int depth = 0;
+			BlockPos.MutableBlockPos q = p.mutable();
+			while (depth < 10 && !mc.level.getBlockState(q.move(0, -1, 0)).getFluidState().isEmpty()) {
+				depth++;
+			}
+			b = depth < 2 ? MapColor.Brightness.HIGH : depth < 5 ? MapColor.Brightness.NORMAL : MapColor.Brightness.LOW;
+		} else {
+			int north = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z - 1) - 1;
+			b = top > north ? MapColor.Brightness.HIGH : top < north ? MapColor.Brightness.LOW : MapColor.Brightness.NORMAL;
+		}
+		return c.calculateARGBColor(b);
+	}
+
+	static boolean draw(final GuiGraphicsExtractor g) {
+		Minecraft mc = Minecraft.getInstance();
+		int s = SmpHud.size;
+		int x0 = g.guiWidth() - s - 4, y0 = 4;
+		g.fill(x0 - 1, y0 - 1, x0 + s + 1, y0 + s + 1, 0xC0050607);
+		shown = true;
+		if (ceiling || tex == null) {
+			g.centeredText(mc.font, ceiling ? "no map here" : "…", x0 + s / 2, y0 + s / 2 - 4, -6250336);
+			return false;
+		}
+		int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
+		float u = px - cx + TEX / 2F - s / 2F, v = pz - cz + TEX / 2F - s / 2F;
+		g.blit(RenderPipelines.GUI_TEXTURED, ID, x0, y0, u, v, s, s, TEX, TEX);
+		SmpWaypoints.drawOnMap(g, x0, y0, s, px, pz);
+		float yaw = mc.player.getYRot();
+		g.pose().pushMatrix();
+		g.pose().translate(x0 + s / 2F, y0 + s / 2F);
+		g.pose().rotate((float) Math.toRadians(yaw + 180F));
+		g.fill(-1, -4, 1, 3, 0xFFFFFFFF);                                  // the arrow: a shaft and a head, pointing up
+		g.fill(-3, -2, 3, -1, 0xFFFFFFFF);
+		g.fill(-2, -3, 2, -2, 0xFFFFFFFF);
+		g.pose().popMatrix();
+		g.centeredText(mc.font, "N", x0 + s / 2, y0 + 2, -6250336);
+		g.centeredText(mc.font, px + " " + mc.player.getBlockY() + " " + pz, x0 + s / 2, y0 + s + 3, -1);
+		return true;
+	}
+
+	static String state() {
+		return "{\"ceiling\":" + ceiling + ",\"painted\":" + painted + ",\"centre\":[" + cx + "," + cz + "],\"shown\":" + shown
+			+ ",\"under\":" + (img == null ? 0 : img.getPixel(TEX / 2, TEX / 2)) + "}";
+	}
+}

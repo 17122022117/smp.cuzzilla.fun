@@ -186,6 +186,10 @@ mods:
     radius: 10
     max: 300
 
+# Chat (ChatFormat): heads = the sender's face before their name (26.3 player-head text object), owner 2026-12-10.
+chat:
+  heads: true
+
 # /help (HelpCommand: the content of smp/config/help.yml, in the brand look). One short line per command of the index.
 help:
   descriptions:
@@ -608,7 +612,7 @@ sleep:
 # <text> (ConfigTest rejects raw colours). Chat messages get the [SMP] tag in front; action-bar ones don't.
 # The private file can override any key.
 messages:
-  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders, hang gliders + elevators · sit on stairs · signal drops (supply pods, a few evenings a week) · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
+  welcome: "<glow>▚</glow> <text>signal acquired.</text> <iron>here: graves keep your things · sneak-mine whole veins and trees · right-click grown crops · right-click an empty slot to sort · /warp · /vault · /trade · /image · craftable chunk loaders, hang gliders + elevators · sit on stairs · minimap + waypoints (B, N), zoom on C · signal drops (supply pods, a few evenings a week) · F2 screenshots go to the gallery · hold V to talk to people near you · 1.8 combat: no cooldown, right-click a sword to block · controllers + phones work too · the map, stats, last year's world (season 0) + a kitpvp arena are in the pause menu · /help for more</iron>"
   hint-sleep: "<glow>▚</glow> <text>night: <pct>% of the players who are awake can sleep it away</text> <iron>· AFK players don't count</iron>"
   hint-veinminer: "<glow>▚</glow> <text>sneak while mining to take the whole vein or tree</text> <iron>· costs hunger and durability as usual</iron>"
   hint-sorting: "<glow>▚</glow> <text>right-click an empty slot to sort this inventory</text> <iron>· works on your own inventory too</iron>"

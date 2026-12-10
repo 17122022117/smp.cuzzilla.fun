@@ -102,6 +102,11 @@ public final class SmpLock {
 			System.out.println("[smp] hand light: " + t);
 		}
 		try {
+			SmpHud.frame();
+		} catch (Throwable t) {
+			System.out.println("[smp] hud frame: " + t);
+		}
+		try {
 			SmpSchematics.frame();
 		} catch (Throwable t) {
 			System.out.println("[smp] schematics: " + t);
@@ -118,6 +123,7 @@ public final class SmpLock {
 		com.mojang.renderpearl.backend.opengl.SmpFrameHook.install(SmpGallery::wantsFrame, SmpGallery::frame);   // F2 (gallery)
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
 		SmpTooltips.install();   // shulker box previews (mod-style pack)
+		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		SmpSkins.startPolling();

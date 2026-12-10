@@ -88,3 +88,9 @@ glint upstream.
 (an item may bring a ready ClientTooltipComponent: SmpTooltips' slot grid) and `webHoveredStack` (container screens pass
 lines + image, not the stack). New overlay classes: SmpTooltips, SmpSchematics, SmpSchematicScreen; SmpSlots.hovered().
 SmpLock.frame() drives SmpSchematics (commands from the Schematics screen or window.__smpSchemCmd in tests).
+
+## Client mods round (2026-12-10)
+`Hud` (webcraft-patched, with its HUD rebuild cache) gets `webHudExtra` (minimap, waypoint markers, look-at panel;
+true = moving), `webFoodOverlay` (after extractFood) and `webHudAlwaysRebuild`; `Options` gets `webExtraKeys` (our
+KeyMappings in Controls); WebMain's boot calls SmpHud.bootOptions (keys + zoom on C). New overlay classes: SmpHud,
+SmpLookAt, SmpFood, SmpMinimap, SmpWaypoints, SmpHudScreen. Lang for the key names: client/icons/assets/smp/lang.

@@ -40,13 +40,15 @@ public final class SmpVoiceScreen extends Screen {
 		protected void init() {
 			int x = this.width / 2 - 100;
 			this.addRenderableWidget(Button.builder(Component.literal("Skins..."),
-				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, this.height / 2 - 34, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, this.height / 2 - 46, 200, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Voice..."),
-				b -> this.minecraft.gui.setScreen(new SmpVoiceScreen(this))).bounds(x, this.height / 2 - 10, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpVoiceScreen(this))).bounds(x, this.height / 2 - 22, 200, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Schematics..."),
-				b -> this.minecraft.gui.setScreen(new SmpSchematicScreen(this))).bounds(x, this.height / 2 + 14, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpSchematicScreen(this))).bounds(x, this.height / 2 + 2, 200, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Map, waypoints & HUD..."),
+				b -> this.minecraft.gui.setScreen(new SmpHudScreen(this))).bounds(x, this.height / 2 + 26, 200, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
-				.bounds(x, this.height / 2 + 48, 200, 20).build());
+				.bounds(x, this.height / 2 + 56, 200, 20).build());
 		}
 
 		@Override

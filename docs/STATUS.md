@@ -1,6 +1,10 @@
 # Status
 
 ## NEXT SESSION: start here
+**Client mods round (2026-12-10, built + tested, deploy pending):** minimap (M) + waypoints (B, N, death point), zoom
+on C (vanilla's own zoom key), look-at panel (top-left), AppleSkin-style food bar, chat heads; "Map, waypoints & HUD…"
+in the Skins & Voice hub. DECISIONS.md § Client mods round. Tests: qol/test_client_mods.py (6).
+
 **Mod-style gameplay pack (2026-12-10, LIVE; deployed with nobody online: plugin + gateway + nginx + client, smp/kitpvp/museum restarted):** owner picked: sit on stairs/slabs, fast leaf
 decay, durability warning, horse stats, light level overlay (torch in hand), hang glider (off hand, vanilla glider
 component, no rocket boosts), elevators (jump up / sneak down), dynamic lights (server-side fake light blocks), shulker

@@ -263,10 +263,11 @@
 		//   dynamic lights skip their own fake light (no doubled glow).
 		setInterval(function () {
 			var now = performance.now();
-			var key = cur + "|" + !!window.__smpHandLight;
+			var hand = window.__smpHandLightTest != null ? !!window.__smpHandLightTest : !!window.__smpHandLight;   // tests override
+			var key = cur + "|" + hand;
 			if (!cur || key === sent || now - since < 3000 || now - sentAt < 5000 || document.hidden) { return; }
 			sentAt = now;
-			var m = cur, hl = !!window.__smpHandLight;
+			var m = cur, hl = hand;
 			fetch("/input", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ mode: m, handlight: hl }) }).then(function (r) { if (r.ok) { sent = m + "|" + hl; } }, function () {});
 		}, 1000);

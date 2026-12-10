@@ -279,7 +279,8 @@ EDITS = [
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n",
      "\t\t\t\tnet.minecraft.client.OptionsStorage.write(optionsFile, seedFastOptions());\n\t\t\t}\n"
      "\t\t\tnet.minecraft.client.web.smp.SmpPacks.enableIcons(optionsFile); // SmpLock: input-badge icons\n"
-     "\t\t\tnet.minecraft.client.web.smp.SmpTouch.bootOptions(optionsFile); // SmpLock: no mouse tutorial on touch\n"),
+     "\t\t\tnet.minecraft.client.web.smp.SmpTouch.bootOptions(optionsFile); // SmpLock: no mouse tutorial on touch\n"
+     "\t\t\tnet.minecraft.client.web.smp.SmpHud.bootOptions(optionsFile); // SmpLock: our keys + zoom on C\n"),
     # --- touch controls are ours (client/smp-touch.js + overlay SmpTouch): upstream's Java touch grid never installs
     #     (its JS overlay isn't loaded either: INDEX_EDITS)
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/glfw/BrowserTouch.java",
@@ -433,6 +434,24 @@ PATCH_EDITS = [
     ]),
     # --- shulker previews (SmpTooltips, owner 2026-12-10): an item may bring its own ready-made tooltip component (the
     #     slot grid) in place of its tooltip image; the hook may also take vanilla's matching text lines out.
+    # --- client mods round (owner 2026-12-10): minimap + waypoints, look-at panel, AppleSkin (SmpHud); our keys in
+    #     Options › Controls (webExtraKeys). Hud is webcraft-patched with a rebuild cache: our hook says when it moves.
+    ("net/minecraft/client/gui/Hud", [
+        ('   private boolean web263LastBuildHadDynamicOverlay;\n',
+         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+        ('            this.extractDemoOverlay(graphics, deltaTracker);\n',
+         '            if (webHudExtra != null && webHudExtra.test(graphics)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n            this.extractDemoOverlay(graphics, deltaTracker);\n'),
+        ('            this.extractFood(graphics, player, yLineBase, xRight);\n',
+         '            this.extractFood(graphics, player, yLineBase, xRight);\n            if (webFoodOverlay != null && webFoodOverlay.draw(graphics, player, yLineBase, xRight)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n'),
+        ('         || this.minecraft.isDemo()) {\n         return -1L;\n      }\n',
+         '         || this.minecraft.isDemo()) {\n         return -1L;\n      }\n      if (webHudAlwaysRebuild != null && webHudAlwaysRebuild.getAsBoolean()) { // SmpLock\n         return -1L;\n      }\n'),
+    ]),
+    ("net/minecraft/client/Options", [
+        ('   public final KeyMapping[] keyMappings = Stream.of(',
+         '   public static KeyMapping[] webExtraKeys = new KeyMapping[0]; // SmpLock: our keys (set before Options is built)\n   public final KeyMapping[] keyMappings = Stream.of('),
+        ('         this.keyHotbarSlots,\n         this.debugKeys\n      )\n',
+         '         this.keyHotbarSlots,\n         this.debugKeys,\n         webExtraKeys\n      )\n'),
+    ]),
     ("net/minecraft/client/gui/GuiGraphicsExtractor", [
         ("   public static @Nullable WebTooltipHook webTooltipHook;\n",
          "   public static @Nullable WebTooltipHook webTooltipHook;\n"

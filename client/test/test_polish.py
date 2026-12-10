@@ -56,7 +56,7 @@ def chat_lines(g, since):
 def test_chat_line_has_brand_prefix(player):
     n = len(player.console)
     chat(player, "hello from the test")
-    saw(player, "[SMP] smptester » hello from the test", n)
+    saw(player, "[SMP] [unknown player head] smptester » hello from the test", n)   # the head: ChatFormat chat.heads
 
 
 def test_discord_bridge_both_ways(player, stack):
@@ -87,14 +87,14 @@ def test_flair_is_validated_and_shows_in_chat(player):
     chat(player, "/flair <red>x")
     saw(player, "Only letters", n)
     chat(player, "/flair the menace")
-    saw(player, "Looks like: [SMP] ✦the menace✦ smptester » hello", n)
+    saw(player, "Looks like: [SMP] ✦the menace✦ [unknown player head] smptester » hello", n)
     chat(player, "flair on")
-    saw(player, "[SMP] ✦the menace✦ smptester » flair on", n)
+    saw(player, "[SMP] ✦the menace✦ [unknown player head] smptester » flair on", n)
     chat(player, "/flair clear")
     saw(player, "Flair removed.", n)
     m = len(player.console)
     chat(player, "flair off")
-    saw(player, "[SMP] smptester » flair off", m)
+    saw(player, "[SMP] [unknown player head] smptester » flair off", m)
 
 
 def test_stats_command(player):

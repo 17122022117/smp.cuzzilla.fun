@@ -1,0 +1,207 @@
+// SMP: waypoints (owner 2026-12-10). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Your waypoints, per server + dimension, in this browser (localStorage "smp.waypoints"): B adds one where you stand,
+ * N lists them (rename, hide, delete; no teleporting), dying adds "death" (one, replaced each time). Shown as a marker
+ * with name + distance on the screen, projected from the camera (any distance: no entities, so nothing depends on
+ * loaded chunks), and as dots on the minimap.
+ */
+public final class SmpWaypoints {
+	static final int[] COLORS = {0x8FD19E, 0xE8C030, 0x5FA8E8, 0xE07A5F, 0xC77DFF, 0xF2F2F2};
+
+	/** One waypoint. */
+	static final class Wp {
+		String name;
+		int x, y, z, color;
+		boolean on = true;
+		float sx = Float.NaN, sy = Float.NaN;   // last screen position (tests)
+
+		Wp(final String name, final int x, final int y, final int z, final int color) {
+			this.name = name;
+			this.x = x;
+			this.y = y;
+			this.z = z;
+			this.color = color;
+		}
+	}
+
+	private static final List<Wp> list = new ArrayList<>();
+	private static String loadedKey = "";
+	private static boolean deathSeen, anyShown;
+
+	private SmpWaypoints() {
+	}
+
+	static List<Wp> list() {
+		return list;
+	}
+
+	private static String key(final Minecraft mc) {
+		String server = mc.getCurrentServer() != null ? mc.getCurrentServer().ip : "local";
+		return server + "|" + mc.level.dimension().identifier();
+	}
+
+	static void frame(final Minecraft mc) {
+		String k = key(mc);
+		if (!k.equals(loadedKey)) {
+			loadedKey = k;
+			load();
+		}
+		boolean dead = mc.gui.screen() instanceof DeathScreen;
+		if (dead && !deathSeen) {
+			list.removeIf(w -> w.name.equals("death"));
+			list.add(new Wp("death", mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ(), 0xE05050));
+			save();
+		}
+		deathSeen = dead;
+	}
+
+	static void addHere(final String name) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) {
+			return;
+		}
+		int n = list.size() + 1;
+		list.add(new Wp(name == null || name.isBlank() ? "waypoint " + n : name.trim(), mc.player.getBlockX(), mc.player.getBlockY(),
+			mc.player.getBlockZ(), COLORS[(n - 1) % COLORS.length]));
+		save();
+		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · N to manage"), false);
+	}
+
+	static void delete(final int i) {
+		if (i >= 0 && i < list.size()) {
+			list.remove(i);
+			save();
+		}
+	}
+
+	static boolean anyShown() {
+		return anyShown;
+	}
+
+	/** Screen markers: project each waypoint through the camera (yaw/pitch/fov), name + distance next to it. */
+	static boolean draw(final GuiGraphicsExtractor g) {
+		Minecraft mc = Minecraft.getInstance();
+		Camera cam = mc.gameRenderer.mainCamera();
+		anyShown = false;
+		if (!cam.isInitialized() || list.isEmpty()) {
+			return false;
+		}
+		Vec3 c = cam.position();
+		double yaw = Math.toRadians(cam.yRot()), pitch = Math.toRadians(cam.xRot());
+		double fx = -Math.sin(yaw) * Math.cos(pitch), fy = -Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
+		double rx = -fz, rz = fx, rl = Math.sqrt(rx * rx + rz * rz);                     // right = forward × up
+		rx /= rl;
+		rz /= rl;
+		double ux = -rz * fy, uy = rz * fx - rx * fz, uz = rx * fy;                       // up = right × forward
+		int w = g.guiWidth(), h = g.guiHeight();
+		double k = (h / 2.0) / Math.tan(Math.toRadians(cam.getFov()) / 2.0);
+		for (Wp p : list) {
+			p.sx = Float.NaN;
+			p.sy = Float.NaN;
+			if (!p.on) {
+				continue;
+			}
+			double dx = p.x + 0.5 - c.x, dy = p.y + 1.0 - c.y, dz = p.z + 0.5 - c.z;
+			double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+			double depth = dx * fx + dy * fy + dz * fz;
+			if (dist < 4 || depth < 0.5) {
+				continue;
+			}
+			double sx = w / 2.0 + (dx * rx + dz * rz) / depth * k, sy = h / 2.0 - (dx * ux + dy * uy + dz * uz) / depth * k;
+			if (sx < 0 || sx > w || sy < 0 || sy > h) {
+				continue;
+			}
+			p.sx = (float) sx;
+			p.sy = (float) sy;
+			anyShown = true;
+			int x = (int) sx, y = (int) sy, col = 0xFF000000 | p.color;
+			g.fill(x - 2, y - 2, x + 3, y + 3, col);
+			g.fill(x - 1, y - 1, x + 2, y + 2, 0xFF050607);
+			String label = p.name + " · " + (int) dist + " m";
+			int lw = mc.font.width(label);
+			g.fill(x - lw / 2 - 2, y - 14, x + lw / 2 + 2, y - 4, 0xA0050607);
+			g.centeredText(mc.font, label, x, y - 13, col);
+		}
+		return anyShown;
+	}
+
+	static void drawOnMap(final GuiGraphicsExtractor g, final int x0, final int y0, final int s, final int px, final int pz) {
+		for (Wp p : list) {
+			if (!p.on) {
+				continue;
+			}
+			int dx = Math.max(-s / 2 + 2, Math.min(s / 2 - 2, p.x - px)), dz = Math.max(-s / 2 + 2, Math.min(s / 2 - 2, p.z - pz));
+			int x = x0 + s / 2 + dx, y = y0 + s / 2 + dz;
+			g.fill(x - 1, y - 1, x + 2, y + 2, 0xFF000000 | p.color);
+		}
+	}
+
+	// ------------------------------------------------------------------ storage
+	private static void load() {
+		list.clear();
+		try {
+			String s = SmpHud.lsGet("smp.waypoints");
+			if (s == null) {
+				return;
+			}
+			JsonObject all = JsonParser.parseString(s).getAsJsonObject();
+			if (!all.has(loadedKey)) {
+				return;
+			}
+			for (JsonElement el : all.getAsJsonArray(loadedKey)) {
+				JsonObject o = el.getAsJsonObject();
+				Wp w = new Wp(o.get("n").getAsString(), o.get("x").getAsInt(), o.get("y").getAsInt(), o.get("z").getAsInt(), o.get("c").getAsInt());
+				w.on = !o.has("on") || o.get("on").getAsBoolean();
+				list.add(w);
+			}
+		} catch (Throwable ignored) {
+		}
+	}
+
+	static void save() {
+		try {
+			String s = SmpHud.lsGet("smp.waypoints");
+			JsonObject all = s == null ? new JsonObject() : JsonParser.parseString(s).getAsJsonObject();
+			JsonArray a = new JsonArray();
+			for (Wp w : list) {
+				JsonObject o = new JsonObject();
+				o.addProperty("n", w.name);
+				o.addProperty("x", w.x);
+				o.addProperty("y", w.y);
+				o.addProperty("z", w.z);
+				o.addProperty("c", w.color);
+				o.addProperty("on", w.on);
+				a.add(o);
+			}
+			all.add(loadedKey, a);
+			SmpHud.lsSet("smp.waypoints", all.toString());
+		} catch (Throwable ignored) {
+		}
+	}
+
+	static String state() {
+		StringBuilder b = new StringBuilder("[");
+		for (int i = 0; i < list.size(); i++) {
+			Wp w = list.get(i);
+			b.append(i > 0 ? "," : "").append("{\"name\":").append(SmpHud.json(w.name)).append(",\"x\":").append(w.x).append(",\"y\":").append(w.y)
+				.append(",\"z\":").append(w.z).append(",\"on\":").append(w.on).append(",\"screen\":")
+				.append(Float.isNaN(w.sx) ? "null" : "[" + (int) w.sx + "," + (int) w.sy + "]").append('}');
+		}
+		return b.append(']').toString();
+	}
+}

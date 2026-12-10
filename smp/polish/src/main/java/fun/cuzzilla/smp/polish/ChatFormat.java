@@ -30,7 +30,10 @@ final class ChatFormat implements Listener {
         String flair = plugin.store().flairs.get(p.getUniqueId());
         Component c = Brand.tag().append(Component.space());
         if (flair != null) c = c.append(Component.text("✦" + flair + "✦", Brand.EMBER)).append(Component.space());
-        return c.append(plugin.inputs().badge(p)).append(name(p)).append(Component.text(" » ", Brand.IRON)).append(message.colorIfAbsent(Brand.TEXT));
+        c = c.append(plugin.inputs().badge(p));
+        if (plugin.settings().on("chat.heads"))                    // chat heads (owner 2026-12-10): the sender's face, 26.3 head object
+            c = c.append(Component.object(net.kyori.adventure.text.object.ObjectContents.playerHead(p.getUniqueId()))).append(Component.space());
+        return c.append(name(p)).append(Component.text(" » ", Brand.IRON)).append(message.colorIfAbsent(Brand.TEXT));
     }
 
     /** The player's name with the hover card (also used by /stats and broadcasts). */

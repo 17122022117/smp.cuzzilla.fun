@@ -1,0 +1,127 @@
+// SMP: the look-at panel (Jade / WTHIT style; owner 2026-12-10). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+
+/**
+ * What you look at, top-left: the block or mob, its icon, and what the client already knows about it: growth of
+ * crops and saplings, composter / honey / cake / anchor levels, redstone power, a note block's note, whether your tool
+ * gets its drops; a mob's health (not players': no PvP edge), baby or adult. Nothing hidden (no container contents).
+ */
+public final class SmpLookAt {
+	private static final int GREY = -6250336, GREEN = -7351906, RED = -4173747, WHITE = -1;
+	private static ItemStack icon = ItemStack.EMPTY;
+	private static String title = "";
+	private static final List<String> lines = new ArrayList<>();
+	private static final List<Integer> colors = new ArrayList<>();
+
+	private SmpLookAt() {
+	}
+
+	static void frame(final Minecraft mc) {
+		lines.clear();
+		colors.clear();
+		title = "";
+		icon = ItemStack.EMPTY;
+		HitResult hit = mc.hitResult;
+		if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
+			BlockPos pos = b.getBlockPos();
+			BlockState s = mc.level.getBlockState(pos);
+			if (s.isAir()) {
+				return;
+			}
+			title = s.getBlock().getName().getString();
+			icon = s.getBlock().asItem() == Items.AIR ? ItemStack.EMPTY : new ItemStack(s.getBlock().asItem());
+			for (Property<?> p : s.getProperties()) {
+				String n = p.getName();
+				if (!(p instanceof IntegerProperty ip)) {
+					continue;
+				}
+				int v = s.getValue(ip), max = ip.getPossibleValues().stream().mapToInt(Integer::intValue).max().orElse(1);
+				switch (n) {
+					case "age" -> add(v >= max ? "mature" : "growth " + (v * 100 / Math.max(1, max)) + " %", v >= max ? GREEN : WHITE);
+					case "stage" -> add(v >= max ? "about to grow" : "growing", WHITE);
+					case "level" -> {
+						if (title.toLowerCase(java.util.Locale.ROOT).contains("composter")) {
+							add("compost " + v + "/8" + (v >= 8 ? " · ready" : ""), v >= 8 ? GREEN : WHITE);
+						}
+					}
+					case "honey_level" -> add("honey " + v + "/5" + (v >= 5 ? " · ready" : ""), v >= 5 ? GREEN : WHITE);
+					case "bites" -> add((7 - v) + " slices left", WHITE);
+					case "charges" -> add("charges " + v + "/4", WHITE);
+					case "power" -> add("power " + v, v > 0 ? RED : GREY);
+					case "note" -> add("note " + v, WHITE);
+					case "delay" -> add("delay " + v + " ticks", WHITE);
+					case "moisture" -> add(v >= 7 ? "wet" : "dry", WHITE);
+					default -> {
+					}
+				}
+			}
+			if (s.requiresCorrectToolForDrops()) {
+				boolean ok = mc.player.hasCorrectToolForDrops(s);
+				add(ok ? "✔ your tool gets the drop" : "✘ needs a better tool", ok ? GREEN : RED);
+			}
+		} else if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
+			Entity e = eh.getEntity();
+			title = e.getDisplayName().getString();
+			if (e instanceof LivingEntity le && !(e instanceof Player)) {
+				add("❤ " + (int) Math.ceil(le.getHealth()) + "/" + (int) Math.ceil(le.getMaxHealth()), RED);
+			}
+			if (e instanceof AgeableMob am && am.isBaby()) {
+				add("baby", WHITE);
+			}
+		}
+	}
+
+	private static void add(final String s, final int c) {
+		lines.add(s);
+		colors.add(c);
+	}
+
+	static boolean draw(final GuiGraphicsExtractor g) {
+		if (title.isEmpty()) {
+			return false;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		int w = mc.font.width(title);
+		for (String l : lines) {
+			w = Math.max(w, mc.font.width(l));
+		}
+		int x = 4, y = 4, iconW = icon.isEmpty() ? 0 : 20;
+		int h = 6 + 10 + lines.size() * 10;
+		g.fill(x, y, x + iconW + w + 8, y + Math.max(h, iconW > 0 ? 24 : 0), 0xB0050607);
+		if (!icon.isEmpty()) {
+			g.item(icon, x + 3, y + 3);
+		}
+		g.text(mc.font, title, x + 4 + iconW, y + 4, WHITE);
+		for (int i = 0; i < lines.size(); i++) {
+			g.text(mc.font, lines.get(i), x + 4 + iconW, y + 14 + i * 10, colors.get(i));
+		}
+		return true;
+	}
+
+	static String state() {
+		StringBuilder b = new StringBuilder("{\"title\":").append(SmpHud.json(title)).append(",\"lines\":[");
+		for (int i = 0; i < lines.size(); i++) {
+			b.append(i > 0 ? "," : "").append(SmpHud.json(lines.get(i)));
+		}
+		return b.append("]}").toString();
+	}
+}

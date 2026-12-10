@@ -568,3 +568,25 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 - **/help** (`HelpCommand`, owner: "more themed to fit the server"): our own /help replaces Bukkit's yellow/gold pages:
   vanilla-style plain lines in the brand palette (Messenger help-*), no [SMP] tag, clickable topics (/help features,
   /help combat), content still from smp/config/help.yml (+ one-line command descriptions in config.yml help.descriptions).
+
+## Client mods round: minimap + waypoints, zoom, look-at panel, AppleSkin, chat heads (owner, 2026-12-10)
+- **Zoom**: vanilla 26.3 already has one (key.zoom: hold, scroll to adjust, smoother mouse) but unbound; SmpHud.bootOptions
+  binds it to C the first time (options.txt), the player can rebind it. No zoom code of ours.
+- **Keys** (Options › Controls › smp.cuzzilla.fun): B add waypoint, N "Map, waypoints & HUD" screen, M minimap on/off —
+  Options.webExtraKeys (Options patch), registered at WebMain boot before Options is built. Key codes must be the port's
+  InputConstants (webcraft's codes aren't GLFW's: 66 came out as F9).
+- **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
+  or mob + icon + only what the client already knows (growth %, composter/honey/cake/anchor levels, redstone power, note,
+  your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
+- **Food bar** (SmpFood, AppleSkin-like): saturation as gold frames over the hunger icons, holding food flashes what it
+  restores (+ saturation). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
+- **Minimap** (SmpMinimap): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
+  client's loaded chunks (DynamicTexture, 8 rows a frame). Fair (owner): surface only (dimensions with a ceiling say "no
+  map here"), no players/mobs (same reason the locator bar is off). Waypoint dots, your arrow, coordinates.
+- **Waypoints** (SmpWaypoints): per server + dimension in localStorage; B / N / death point (DeathScreen seen); drawn on
+  the HUD by projecting through the camera (yaw/pitch/fov), so any distance works (client entities only exist in loaded
+  chunks). Hud.webHudAlwaysRebuild while markers or the minimap show (webcraft's HUD cache would otherwise redraw them
+  only once a tick).
+- **Chat heads** (smp-polish ChatFormat, `chat.heads`): Adventure 5.2 player-head object before the name; 26.3 clients draw
+  the face (our skins included). Its plain-text form is "[unknown player head]" (client logs, tests); Discord gets only
+  the message text, unaffected.

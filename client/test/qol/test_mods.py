@@ -271,7 +271,7 @@ def test_a_shader_pack_that_lights_your_own_hand_gets_no_second_light_from_us(qo
     qol.con.test("reset", "dynamic-lights")
     qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
     qol.scene.tp(viewer.name, X + 3.5, GROUND, Z + 0.5)
-    p.g.js("() => { window.__smpHandLight = true; }")                   # what SmpClouds sets under Complementary
+    p.g.js("() => { window.__smpHandLightTest = true; }")               # as if SmpClouds saw Complementary
     p.grab()
     p.page.keyboard.press("w")                                         # any input: the report goes out within ~5 s
     wait(lambda: p.name in qol.con.test("state", "handlight", "?")["handlight"], "the gateway passed the report on", 25)
@@ -279,7 +279,7 @@ def test_a_shader_pack_that_lights_your_own_hand_gets_no_second_light_from_us(qo
     wait(lambda: qol.con.test("state", "dynamic-lights")["lights"], "a fake light")
     light = qol.con.test("state", "dynamic-lights")["lights"][0]
     assert light["handLight"] and viewer.name in light["viewers"] and p.name not in light["viewers"], light
-    p.g.js("() => { window.__smpHandLight = false; }")                  # pack off again
+    p.g.js("() => { window.__smpHandLightTest = false; }")              # pack off again
     p.page.keyboard.press("s")
     wait(lambda: p.name in qol.con.test("state", "dynamic-lights")["lights"][0]["viewers"], "our light back for the holder", 25)
     qol.con.run(f"item replace entity {p.name} weapon.mainhand with air")

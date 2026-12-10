@@ -1,0 +1,182 @@
+// SMP: client mods round (owner 2026-12-10): minimap + waypoints, look-at panel, AppleSkin, zoom key. Smp overlay.
+
+package net.minecraft.client.web.smp;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.Hud;
+import net.minecraft.resources.Identifier;
+import org.teavm.jso.JSBody;
+
+/**
+ * The hub of the client mods round: our keys (Options › Controls, category smp.cuzzilla.fun: B add waypoint, N map &
+ * waypoints screen, M minimap on/off; vanilla's own zoom key bound to C the first time), the per-browser settings
+ * (localStorage "smp.hud"), the Hud hooks (client/apply_smp.py) and the test/debug state (window.__smpHud, commands
+ * through window.__smpHudCmd). Fair by design: only what the client already knows (no cave map, no player or mob radar,
+ * no container contents).
+ */
+public final class SmpHud {
+	static KeyMapping keyWaypoint, keyScreen, keyMinimap;
+	static boolean minimap = true, waypoints = true, lookAt = true, food = true;
+	static int size = 64;
+	private static int frames;
+
+	private SmpHud() {
+	}
+
+	/** Before Options is built (WebMain boot): our keys, and vanilla zoom on C unless the player bound it. */
+	public static void bootOptions(final java.io.File optionsFile) {
+		try {
+			KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("smp", "main"));
+			keyWaypoint = new KeyMapping("key.smp.waypoint", com.mojang.blaze3d.platform.InputConstants.KEY_B, cat);
+			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_N, cat);
+			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_M, cat);
+			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap};
+		} catch (Throwable t) {
+			System.out.println("[smp] hud keys: " + t);
+		}
+		try {
+			String text = net.minecraft.client.OptionsStorage.read(optionsFile);
+			if (text != null && !text.contains("key_key.zoom:")) {
+				net.minecraft.client.OptionsStorage.write(optionsFile, text + (text.endsWith("\n") || text.isEmpty() ? "" : "\n")
+					+ "key_key.zoom:key.keyboard.c\n");
+			}
+		} catch (Throwable t) {
+			System.out.println("[smp] zoom key: " + t);
+		}
+		load();
+	}
+
+	public static void install() {
+		Hud.webHudExtra = SmpHud::draw;
+		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
+		Hud.webHudAlwaysRebuild = () -> (minimap && SmpMinimap.shown()) || (waypoints && SmpWaypoints.anyShown());
+	}
+
+	static boolean draw(final GuiGraphicsExtractor g) {
+		boolean moving = false;
+		try {
+			if (minimap) {
+				moving |= SmpMinimap.draw(g);
+			}
+			if (waypoints) {
+				moving |= SmpWaypoints.draw(g);
+			}
+			if (lookAt) {
+				moving |= SmpLookAt.draw(g);
+			}
+		} catch (Throwable t) {
+			System.out.println("[smp] hud: " + t);
+		}
+		return moving;
+	}
+
+	/** Every frame (SmpLock.frame). */
+	public static void frame() {
+		String cmd = takeCommand();
+		if (cmd != null) {
+			command(cmd);
+		}
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || mc.player == null) {
+			return;
+		}
+		if (mc.gui.screen() == null && keyWaypoint != null) {
+			while (keyWaypoint.consumeClick()) {
+				SmpWaypoints.addHere(null);
+			}
+			while (keyScreen.consumeClick()) {
+				mc.gui.setScreen(new SmpHudScreen(null));
+			}
+			while (keyMinimap.consumeClick()) {
+				minimap = !minimap;
+				save();
+			}
+		}
+		SmpWaypoints.frame(mc);
+		if (minimap) {
+			SmpMinimap.frame(mc);
+		}
+		if (lookAt) {
+			SmpLookAt.frame(mc);
+		}
+		if (++frames % 15 == 0) {
+			publish();
+		}
+	}
+
+	static void command(final String cmd) {
+		String[] a = cmd.trim().split("\\s+", 2);
+		switch (a[0]) {
+			case "waypoint" -> SmpWaypoints.addHere(a.length > 1 ? a[1] : null);
+			case "delete" -> SmpWaypoints.delete(Integer.parseInt(a[1].trim()));
+			case "minimap" -> minimap = a.length < 2 || !a[1].equals("off");
+			case "waypoints" -> waypoints = a.length < 2 || !a[1].equals("off");
+			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");
+			case "food" -> food = a.length < 2 || !a[1].equals("off");
+			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
+			default -> {
+			}
+		}
+		save();
+	}
+
+	// ------------------------------------------------------------------ settings (this browser)
+	static void load() {
+		try {
+			String s = lsGet("smp.hud");
+			if (s == null) {
+				return;
+			}
+			JsonObject o = JsonParser.parseString(s).getAsJsonObject();
+			minimap = !o.has("minimap") || o.get("minimap").getAsBoolean();
+			waypoints = !o.has("waypoints") || o.get("waypoints").getAsBoolean();
+			lookAt = !o.has("lookat") || o.get("lookat").getAsBoolean();
+			food = !o.has("food") || o.get("food").getAsBoolean();
+			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
+		} catch (Throwable ignored) {
+		}
+	}
+
+	static void save() {
+		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
+			+ ",\"size\":" + size + "}");
+	}
+
+	private static void publish() {
+		Minecraft mc = Minecraft.getInstance();
+		String zoom = mc.options.keyZoom.saveString();
+		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"waypoints\":" + SmpWaypoints.state() + ",\"lookat\":" + SmpLookAt.state()
+			+ ",\"food\":" + SmpFood.state() + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "}}");
+	}
+
+	static String json(final String s) {
+		StringBuilder b = new StringBuilder("\"");
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (c == '"' || c == '\\') {
+				b.append('\\').append(c);
+			} else if (c >= 0x20) {
+				b.append(c);
+			}
+		}
+		return b.append('"').toString();
+	}
+
+	@JSBody(params = "k", script = "try { return window.localStorage.getItem(k); } catch (e) { return null; }")
+	static native String lsGet(String k);
+
+	@JSBody(params = {"k", "v"}, script = "try { window.localStorage.setItem(k, v); } catch (e) {}")
+	static native void lsSet(String k, String v);
+
+	@JSBody(script = "var c = window.__smpHudCmd; window.__smpHudCmd = null; return typeof c === 'string' ? c : null;")
+	private static native String takeCommand();
+
+	@JSBody(params = "s", script = "window.__smpHud = s;")
+	private static native void publishState(String s);
+}
