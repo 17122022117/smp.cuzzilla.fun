@@ -17,9 +17,11 @@ import net.minecraft.world.level.material.MapColor;
 /**
  * A north-up map of the surface around you, top-right: vanilla map colours of the top block with height shading
  * (darker going down to the north, like paper maps), one pixel per block, repainted a few rows per frame from the
- * chunks your client has loaded. Fair (owner): the surface only (no cave view; where the dimension has a ceiling, like
- * the nether, it says so), no players or mobs on it (the locator bar is off on every server for the same reason). Your
- * arrow and your waypoints (coloured dots, pinned to the edge when outside).
+ * chunks your client has loaded. Fair (owner: "make sure players can't use the minimap as ESP"): it reads only the top
+ * block of each column (the WORLD_SURFACE heightmap: what a vanilla map or a look from the sky shows) and, in water, how
+ * deep the water goes; never a block under the surface, never an entity. No cave view: where the dimension has a
+ * ceiling (the nether) it says "no map here". No players or mobs on it (the locator bar is off for the same reason).
+ * Transparent tops (glass roofs) stay dark rather than showing what's under them. Your arrow and your waypoints only.
  */
 public final class SmpMinimap {
 	static final int TEX = 128;
@@ -30,6 +32,7 @@ public final class SmpMinimap {
 	private static int cx = Integer.MIN_VALUE, cz, row, painted;
 	private static String dim = "";
 	private static boolean ceiling, shown;
+	private static int tick;
 
 	private SmpMinimap() {
 	}
@@ -58,7 +61,10 @@ public final class SmpMinimap {
 			row = 0;
 			painted = 0;
 		}
-		for (int n = 0; n < 8; n++) {                                     // 8 rows a frame: the whole map in 16 frames
+		if (++tick % 2 != 0) {                                            // every other frame: cheap on slow devices
+			return;
+		}
+		for (int n = 0; n < 8; n++) {                                     // 8 rows each time: the whole map in 32 frames
 			int z = cz - TEX / 2 + row;
 			for (int col = 0; col < TEX; col++) {
 				img.setPixel(col, row, color(mc, cx - TEX / 2 + col, z));
@@ -124,6 +130,12 @@ public final class SmpMinimap {
 		g.centeredText(mc.font, "N", x0 + s / 2, y0 + 2, -6250336);
 		g.centeredText(mc.font, px + " " + mc.player.getBlockY() + " " + pz, x0 + s / 2, y0 + s + 3, -1);
 		return true;
+	}
+
+	/** The map pixel for a world column (tests: what the map shows there), or 0 outside the painted area. */
+	static int at(final int x, final int z) {
+		int col = x - cx + TEX / 2, r = z - cz + TEX / 2;
+		return img == null || col < 0 || r < 0 || col >= TEX || r >= TEX ? 0 : img.getPixel(col, r);
 	}
 
 	static String state() {

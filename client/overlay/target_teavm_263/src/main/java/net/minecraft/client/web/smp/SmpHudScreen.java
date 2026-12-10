@@ -11,7 +11,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The client mods' switches (minimap, waypoints, look-at panel, food bar, minimap size) and your waypoints here: rename,
+ * The client mods' switches (U) (minimap, waypoints, look-at panel, food bar, minimap size) and your waypoints here: rename,
  * hide/show, delete, add one where you stand. Keys: Options › Controls (smp.cuzzilla.fun); zoom is vanilla's key (C).
  */
 public final class SmpHudScreen extends Screen {
@@ -95,7 +95,7 @@ public final class SmpHudScreen extends Screen {
 		g.fill(0, 0, this.width, this.height, 0xB0050607);
 		super.extractRenderState(g, mouseX, mouseY, a);
 		g.centeredText(this.font, this.title, this.width / 2, 10, -1);
-		g.centeredText(this.font, Component.literal("keys: B add waypoint · N this screen · M minimap · C zoom (Options › Controls)"),
+		g.centeredText(this.font, Component.literal("keys: B add waypoint · U this screen · Y minimap · C zoom (Options › Controls)"),
 			this.width / 2, 19, GREY);
 		if (SmpWaypoints.list().isEmpty()) {
 			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, 92, GREY);

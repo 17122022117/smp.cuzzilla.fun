@@ -1,7 +1,7 @@
 # Status
 
 ## NEXT SESSION: start here
-**Client mods round (2026-12-10, built + tested, deploy pending):** minimap (M) + waypoints (B, N, death point), zoom
+**Client mods round (2026-12-10, built + tested, deploy pending):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
 on C (vanilla's own zoom key), look-at panel (top-left), AppleSkin-style food bar, chat heads; "Map, waypoints & HUD…"
 in the Skins & Voice hub. DECISIONS.md § Client mods round. Tests: qol/test_client_mods.py (6).
 

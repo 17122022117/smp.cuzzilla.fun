@@ -16,7 +16,7 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Your waypoints, per server + dimension, in this browser (localStorage "smp.waypoints"): B adds one where you stand,
- * N lists them (rename, hide, delete; no teleporting), dying adds "death" (one, replaced each time). Shown as a marker
+ * U lists them (rename, hide, delete; no teleporting), dying adds "death" (one, replaced each time). Shown as a marker
  * with name + distance on the screen, projected from the camera (any distance: no entities, so nothing depends on
  * loaded chunks), and as dots on the minimap.
  */
@@ -79,7 +79,7 @@ public final class SmpWaypoints {
 		list.add(new Wp(name == null || name.isBlank() ? "waypoint " + n : name.trim(), mc.player.getBlockX(), mc.player.getBlockY(),
 			mc.player.getBlockZ(), COLORS[(n - 1) % COLORS.length]));
 		save();
-		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · N to manage"), false);
+		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · U to manage"), false);
 	}
 
 	static void delete(final int i) {

@@ -572,7 +572,8 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 ## Client mods round: minimap + waypoints, zoom, look-at panel, AppleSkin, chat heads (owner, 2026-12-10)
 - **Zoom**: vanilla 26.3 already has one (key.zoom: hold, scroll to adjust, smoother mouse) but unbound; SmpHud.bootOptions
   binds it to C the first time (options.txt), the player can rebind it. No zoom code of ours.
-- **Keys** (Options › Controls › smp.cuzzilla.fun): B add waypoint, N "Map, waypoints & HUD" screen, M minimap on/off —
+- **Keys** (Options › Controls › smp.cuzzilla.fun): B add waypoint, U "Map, waypoints & HUD" screen, Y minimap on/off
+  (Xaero's keys; first M/N, which clashed with voice mute/deafen: the slow suite caught N opening the screen mid-test) —
   Options.webExtraKeys (Options patch), registered at WebMain boot before Options is built. Key codes must be the port's
   InputConstants (webcraft's codes aren't GLFW's: 66 came out as F9).
 - **Look-at panel** (SmpLookAt, Jade-like, top-left: boss bars from signal drops / the finale own the top centre): block
@@ -580,13 +581,15 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   your tool gets the drop or not; mob health but not players' — no PvP edge; baby).
 - **Food bar** (SmpFood, AppleSkin-like): saturation as gold frames over the hunger icons, holding food flashes what it
   restores (+ saturation). Hud.webFoodOverlay right after vanilla's extractFood, same icon layout.
-- **Minimap** (SmpMinimap): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
-  client's loaded chunks (DynamicTexture, 8 rows a frame). Fair (owner): surface only (dimensions with a ceiling say "no
-  map here"), no players/mobs (same reason the locator bar is off). Waypoint dots, your arrow, coordinates.
-- **Waypoints** (SmpWaypoints): per server + dimension in localStorage; B / N / death point (DeathScreen seen); drawn on
+- **Minimap** (SmpMinimap; owner: "make sure players can't use the minimap as ESP"): north-up, top-right, one pixel per block, vanilla map colours + height/water shading from the
+  client's loaded chunks (DynamicTexture, 8 rows a frame). Not ESP: reads only the top block of a column
+  (WORLD_SURFACE) and the water under a water top, never entities (test_configs.py checks the source; test_client_mods
+  checks a roofed diamond shows as roof and mobs/players leave no trace); a ceiling (nether) = "no map here". Waypoint dots, your arrow, coordinates.
+- **Waypoints** (SmpWaypoints): per server + dimension in localStorage; B / U / death point (DeathScreen seen); drawn on
   the HUD by projecting through the camera (yaw/pitch/fov), so any distance works (client entities only exist in loaded
   chunks). Hud.webHudAlwaysRebuild while markers or the minimap show (webcraft's HUD cache would otherwise redraw them
-  only once a tick).
+  only once a tick); the minimap alone stays per tick. Phones (coarse pointer) start with the minimap off: the touch top
+  bar is up there.
 - **Chat heads** (smp-polish ChatFormat, `chat.heads`): Adventure 5.2 player-head object before the name; 26.3 clients draw
   the face (our skins included). Its plain-text form is "[unknown player head]" (client logs, tests); Discord gets only
   the message text, unaffected.

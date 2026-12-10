@@ -107,3 +107,34 @@ def test_chat_lines_carry_the_senders_head(qol, player):
     time.sleep(0.8)
     p.screenshot("client-mods-chat-heads")
     p.page.keyboard.press("Escape")
+
+
+def probe(p, x, z):
+    p.g.js(f"() => {{ window.__smpHudCmd = 'probe {x} {z}'; }}")
+    time.sleep(0.8)
+    return hud(p)["probe"]
+
+
+def test_the_minimap_is_not_esp(qol, player):
+    """Owner: "make sure players can't use the minimap as ESP". A block under a roof never shows (only the roof does),
+    and mobs or players standing on a column don't change what the map shows there."""
+    p = player
+    vic = qol.player("smpalt")
+    wait(lambda: hud(p).get("minimap", {}).get("painted", 0) >= 128, "the map painted")
+    hx, hz, ox = X + 6, Z + 6, X + 8
+    qol.scene.set(hx, GROUND, hz, "diamond_block")                       # a hidden "base": diamond under a stone roof
+    qol.scene.set(hx, GROUND + 2, hz, "stone")
+    qol.scene.set(ox, GROUND, hz, "diamond_block")                       # the same diamond in the open, for comparison
+    time.sleep(1.5)                                                       # a full repaint is 16 frames
+    open_diamond = probe(p, ox, hz)
+    roofed = probe(p, hx, hz)
+    assert open_diamond not in (0, -15724012) and roofed != open_diamond, (roofed, open_diamond)
+    qol.scene.set(hx, GROUND + 2, hz, "air")                              # take the roof off: now it may show
+    wait(lambda: probe(p, hx, hz) == open_diamond, "the uncovered diamond shows (so the probe would catch a leak)", 10)
+    # mobs and players leave no trace on the map
+    ground = probe(p, X - 6, Z - 6)
+    qol.con.run(f"summon zombie {X - 5.5} {GROUND} {Z - 5.5} {{NoAI:1b,PersistenceRequired:1b}}")
+    qol.scene.tp(vic.name, X - 5.5, GROUND, Z - 5.5)
+    time.sleep(2)
+    assert probe(p, X - 6, Z - 6) == ground, "an entity changed the map"
+    qol.con.run(f"kill @e[type=zombie,x={X},y={GROUND},z={Z},distance=..20]")

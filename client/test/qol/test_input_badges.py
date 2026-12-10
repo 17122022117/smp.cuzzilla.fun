@@ -40,7 +40,7 @@ def badge_in_chat(qol, p, glyph, timeout=25.0):
         p.chat(word)
         p.page.wait_for_timeout(800)
         lines = [l for l in chat_lines(p.g, n) if word in l]
-        if lines and f"{glyph} {ME}" in lines[-1]:
+        if lines and (f"{glyph} {ME}" in lines[-1] or f"{glyph} [unknown player head] {ME}" in lines[-1]):   # chat heads
             return lines[-1]
         time.sleep(2)
     raise AssertionError(f"no {glyph!r} badge for {ME}; last lines: {chat_lines(p.g)[-3:]}")

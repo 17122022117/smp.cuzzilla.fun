@@ -14,7 +14,7 @@ import org.teavm.jso.JSBody;
 
 /**
  * The hub of the client mods round: our keys (Options › Controls, category smp.cuzzilla.fun: B add waypoint, N map &
- * waypoints screen, M minimap on/off; vanilla's own zoom key bound to C the first time), the per-browser settings
+ * waypoints screen (U), minimap on/off (Y) — Xaero's keys; M/N are voice mute/deafen; vanilla's own zoom key bound to C the first time), the per-browser settings
  * (localStorage "smp.hud"), the Hud hooks (client/apply_smp.py) and the test/debug state (window.__smpHud, commands
  * through window.__smpHudCmd). Fair by design: only what the client already knows (no cave map, no player or mob radar,
  * no container contents).
@@ -23,7 +23,7 @@ public final class SmpHud {
 	static KeyMapping keyWaypoint, keyScreen, keyMinimap;
 	static boolean minimap = true, waypoints = true, lookAt = true, food = true;
 	static int size = 64;
-	private static int frames;
+	private static int frames, probe;
 
 	private SmpHud() {
 	}
@@ -33,8 +33,8 @@ public final class SmpHud {
 		try {
 			KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("smp", "main"));
 			keyWaypoint = new KeyMapping("key.smp.waypoint", com.mojang.blaze3d.platform.InputConstants.KEY_B, cat);
-			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_N, cat);
-			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_M, cat);
+			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_U, cat);
+			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_Y, cat);
 			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap};
 		} catch (Throwable t) {
 			System.out.println("[smp] hud keys: " + t);
@@ -54,7 +54,8 @@ public final class SmpHud {
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
-		Hud.webHudAlwaysRebuild = () -> (minimap && SmpMinimap.shown()) || (waypoints && SmpWaypoints.anyShown());
+		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
+		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown();
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -119,6 +120,10 @@ public final class SmpHud {
 			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");
 			case "food" -> food = a.length < 2 || !a[1].equals("off");
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
+			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
+				String[] v = a[1].trim().split("\\s+");
+				probe = SmpMinimap.at(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
+			}
 			default -> {
 			}
 		}
@@ -130,6 +135,7 @@ public final class SmpHud {
 		try {
 			String s = lsGet("smp.hud");
 			if (s == null) {
+				minimap = !coarsePointer();                                // phones: the touch top bar lives up there
 				return;
 			}
 			JsonObject o = JsonParser.parseString(s).getAsJsonObject();
@@ -151,7 +157,7 @@ public final class SmpHud {
 		Minecraft mc = Minecraft.getInstance();
 		String zoom = mc.options.keyZoom.saveString();
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"waypoints\":" + SmpWaypoints.state() + ",\"lookat\":" + SmpLookAt.state()
-			+ ",\"food\":" + SmpFood.state() + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
+			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "}}");
 	}
 
@@ -173,6 +179,9 @@ public final class SmpHud {
 
 	@JSBody(params = {"k", "v"}, script = "try { window.localStorage.setItem(k, v); } catch (e) {}")
 	static native void lsSet(String k, String v);
+
+	@JSBody(script = "try { return window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; }")
+	private static native boolean coarsePointer();
 
 	@JSBody(script = "var c = window.__smpHudCmd; window.__smpHudCmd = null; return typeof c === 'string' ? c : null;")
 	private static native String takeCommand();

@@ -458,3 +458,18 @@ def test_gateway_backups_are_checked_inside_the_gateway_image(tmp_path):
     calls = log.read_text()
     assert f"run --rm --no-deps -T -v {backup}:/check.db:ro --entrypoint python gateway" in calls, calls
     assert "stop gateway" not in calls
+
+
+def test_the_minimap_cannot_be_esp():
+    """Owner 2026-12-10: "make sure players can't use the minimap as ESP". The minimap (and what it draws on: its own
+    texture + your own waypoints) must never look at entities or below the surface: no entity/player lists, no
+    block reads other than the top of a column (WORLD_SURFACE) and the water under a water top."""
+    src = (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpMinimap.java").read_text()
+    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith(("*", "/*", "//")))
+    for banned in ("Entity", "entities", "players()", "getPlayers", "AbstractClientPlayer", "Mob", "LivingEntity",
+                   "getPlayerList", "Heightmap.Types.MOTION_BLOCKING", "OCEAN_FLOOR", "Types.WORLD_SURFACE_WG"):
+        assert banned not in code, f"the minimap must not use {banned} (ESP)"
+    assert code.count("Heightmap.Types.WORLD_SURFACE") >= 2, "columns come from the surface heightmap only"
+    # the only downward look: the water depth loop, which stops at the first block that isn't fluid
+    assert code.count("getBlockState(") == 2, "a new block read in the minimap: is it under the surface?"
+    assert "getFluidState().isEmpty()" in code
