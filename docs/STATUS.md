@@ -3,7 +3,7 @@
 ## NEXT SESSION: start here
 **Enchanted gear under shader packs (2026-12-10, LIVE client):** the mace kit's Feather Falling boots were solid white/black
 with MakeUp (owner's screenshots). Cause + fix in webcraft's WebGL pack runtime (client/UPSTREAM.md § SmpGlint); e2e
-qol/test_shader_glint.py (all 3 curated packs). Armor has no shimmer under a pack; held items keep it. **Owner to try:** reload the page, MakeUp on, mace kit.
+qol/test_shader_glint.py (all 3 curated packs). The enchantment shimmer is drawn by us under packs (owner asked for an indication). **Owner to try:** reload the page, MakeUp on, mace kit.
 
 **Overnight 2026-12-10: Signal Drops, voice acoustics, the signal-loss finale (owner picked; DECISIONS.md § Making the
 server unique) — LIVE 2026-12-10 ~10:00 (+04), with the test round below.** Deployed with nobody online: production client pushed, smp-polish built, gateway + bot rebuilt, TAB config re-synced, smp + kitpvp + museum restarted; live checks: locator_bar false on all three, `drop status` next slot 2026-12-11 evening, `finale status` CALM, watchdog all ok. Slow suite before deploy: 327 passed, the 2 failures fixed (finale glitch test was luck-based; clouds heuristic flake) and rerun green. (B) Signal Drops: smp-polish

@@ -73,10 +73,12 @@ options) is allowed unless added to `isEscape`. Decide per screen.
 
 ## Shader packs: enchanted gear (SmpGlint, 2026-12-10)
 Our edits to `shaderpack/ShaderPackRuntime.java`, `GlslTranslator.java` and `ShaderPacks.java` (client/apply_smp.py,
-"SmpGlint"): 26.3 draws armor/items together with their glint (`*_glint` pipelines on core/entity + core/item, a 4th
-sampler `GlintSampler`, the glint scroll in DynamicTransforms.TextureMat). Upstream's WebGL pack runtime sent them to the
-pack's gbuffers_armor_glint, shared texture unit 3 with GlintSampler and fed the scroll to gl_TextureMatrix[0]: enchanted
-armor came out solid white/black under MakeUp. Now: entity programs, pack samplers from unit 4, identity texture matrix on
-those pipelines (`smp_NoTexMat`), and the translator cache key is `mw-sp-v6-smp1` (bump it when an edit changes
-translation). Armor loses its shimmer under a pack (no inline-glint API). Test: `qol/test_shader_glint.py`. Drop these
-edits if a webcraft bump fixes 26.3 glint upstream.
+"SmpGlint"): 26.3 draws armor/items together with their glint (`*_glint` pipelines on core/entity + core/item: an extra
+`GlintSampler`, the glint scroll in DynamicTransforms.TextureMat, entity.fsh adds it inline). Upstream's WebGL pack runtime
+sent them to the pack's gbuffers_armor_glint (a glint-overlay program: enchanted armor came out solid white/black under
+MakeUp) and fed the scroll to gl_TextureMatrix[0]. Now: those pipelines use the pack's entity programs with an identity
+texture matrix (`smp_NoTexMat`), and vanilla's inline glint is appended to the pack's entity fragment shader
+(`smpGlint()`: GlintSampler at the scroll UV x Glint Strength, added linearly x1.2 so it survives the pack's tone mapping).
+Pack samplers start at unit 4 (0..3 left to vanilla). The translator cache key is `mw-sp-v6-smp3` (bump it whenever an
+edit changes translated/linked sources). Test: `qol/test_shader_glint.py`. Drop these edits if a webcraft bump fixes 26.3
+glint upstream.

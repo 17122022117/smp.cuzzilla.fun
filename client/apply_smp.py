@@ -130,9 +130,9 @@ EDITS = [
      "\t\t\t\t// SmpGlint: 26.3 *_glint pipelines here are the armor itself with an inline glint\n"),
     (PACK_RUNTIME, "\t\t\tcase \"core/item\":\n\t\t\t\tif (loc.contains(\"glint\")) {\n\t\t\t\t\treturn \"gbuffers_armor_glint\";\n\t\t\t\t}\n",
      "\t\t\tcase \"core/item\":\n\t\t\t\t// SmpGlint: the item itself with an inline glint\n"),
-    #     The real cause of white <-> black: world programs took texture units from 3 up ("vanilla uses 0..2"), but
-    #     26.3's glint pipelines bind a 4th vanilla sampler (GlintSampler) on unit 3, so the pack's unit-3 sampler read
-    #     the scrolling glint texture (MakeUp: gaux3 = its exposure, divided by). Vanilla keeps 0..3, packs start at 4.
+    #     Glint pipelines carry an extra vanilla sampler (GlintSampler; unit 1 on armor_cutout_no_cull_glint, which has
+    #     no overlay sampler): units 0..3 stay vanilla's and packs start at 4, so a glint pipeline with every vanilla
+    #     sampler can never land on a pack sampler.
     (PACK_RUNTIME, "\t\tint unit = world ? 3 : 0;\n",
      "\t\tint unit = world ? 4 : 0; // SmpGlint: unit 3 is vanilla's GlintSampler on 26.3 glint pipelines\n"),
     (PACK_RUNTIME, "\t\t\t\t\tfor (int u = 1; u < 3; u++) {\n",
@@ -146,29 +146,25 @@ EDITS = [
      f'\t\t\tfinal String texMat0Decl = dynTex0 ? DYNAMIC_TRANSFORMS_UBO + "{SMP_TEXMAT}" : "uniform mat4 iris_TextureMatrix0;\\n";\n'),
     (PACK_GLSL, '\t\t\t\t\t\ts = replaceBareIfPresent(s, "textureMatrix", "iris_DynTextureMat", decls, DYNAMIC_TRANSFORMS_UBO);\n',
      f'\t\t\t\t\t\ts = replaceBareIfPresent(s, "textureMatrix", "iris_smpTexMat()", decls, DYNAMIC_TRANSFORMS_UBO + "{SMP_TEXMAT}"); // SmpGlint\n'),
-    (PACK_RUNTIME, "\tprivate boolean alphaTestNext;\n",
-     "\tprivate boolean alphaTestNext;\n"
-     "\tprivate final java.util.Set<Object> smpGlintPipes = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>()); // SmpGlint\n"
-     "\tprivate final java.util.Map<Integer, int[]> smpNoTexMat = new java.util.HashMap<>(); // program -> {location, last value}\n"),
-    (PACK_RUNTIME, "\t\t\tboolean keepVanillaSampler = !vsPath.equals(\"core/block\");\n",
-     "\t\t\tboolean keepVanillaSampler = !vsPath.equals(\"core/block\");\n"
-     "\t\t\tif (loc.contains(\"glint\") && !vsPath.equals(\"core/glint\")) {\n"
-     "\t\t\t\tthis.smpGlintPipes.add(be); // SmpGlint: 26.3 inline glint (TextureMat = the glint scroll)\n"
-     "\t\t\t}\n"),
-    (PACK_RUNTIME, "\t\t\tthis.useWorldProgram(run, keepVanillaSampler);\n",
-     "\t\t\tthis.useWorldProgram(run, keepVanillaSampler);\n"
-     "\t\t\tint[] smpNt = this.smpNoTexMat.computeIfAbsent(run.program, pr -> new int[] {GlApi.glGetUniformLocation(pr, \"smp_NoTexMat\"), 0}); // SmpGlint\n"
-     "\t\t\tif (smpNt[0] >= 0) {\n"
-     "\t\t\t\tint smpV = this.smpGlintPipes.contains(pipeline) ? 1 : 0;\n"
-     "\t\t\t\tif (smpV != smpNt[1]) {\n"
-     "\t\t\t\t\tGlApi.glUniform1i(smpNt[0], smpV);\n"
-     "\t\t\t\t\tsmpNt[1] = smpV;\n"
-     "\t\t\t\t}\n"
-     "\t\t\t}\n"),
+    #     Then the shimmer itself (owner: "there needs to be some indication that it's enchanted"): vanilla's inline
+    #     glint (GlintSampler + the scroll in TextureMat, Glint Strength option) added on top in the pack's entity
+    #     programs, only on *_glint pipelines.
+    (PACK_RUNTIME, '\tprivate boolean alphaTestNext;\n',
+     '\tprivate boolean alphaTestNext;\n\tprivate final java.util.Map<Object, Integer> smpGlintPipes = new java.util.IdentityHashMap<>(); // SmpGlint: pipeline -> GlintSampler unit\n\tprivate final java.util.Map<Integer, int[]> smpGlintLocs = new java.util.HashMap<>(); // program -> {flag loc, last, sampler loc, last, strength loc, last}\n'),
+    (PACK_RUNTIME, '\t\t\tboolean keepVanillaSampler = !vsPath.equals("core/block");\n',
+     '\t\t\tboolean keepVanillaSampler = !vsPath.equals("core/block");\n\t\t\tif (loc.contains("glint") && !vsPath.equals("core/glint")) { // SmpGlint: 26.3 inline glint (TextureMat = the glint scroll)\n\t\t\t\tthis.smpGlintPipes.put(be, be instanceof com.mojang.renderpearl.backend.opengl.GlRenderPipeline smpGl\n\t\t\t\t\t? samplerSlot(f.uniformIndices(), smpGl.program(), "GlintSampler") : -1);\n\t\t\t}\n'),
+    (PACK_RUNTIME, '\t\t\tthis.useWorldProgram(run, keepVanillaSampler);\n',
+     '\t\t\tthis.useWorldProgram(run, keepVanillaSampler);\n\t\t\tint[] smpNt = this.smpGlintLocs.computeIfAbsent(run.program, pr -> new int[] { // SmpGlint\n\t\t\t\tGlApi.glGetUniformLocation(pr, "smp_NoTexMat"), 0, GlApi.glGetUniformLocation(pr, "smp_GlintSampler"), -1,\n\t\t\t\tGlApi.glGetUniformLocation(pr, "smp_GlintAlpha"), -1});\n\t\t\tInteger smpUnit = this.smpGlintPipes.get(pipeline);\n\t\t\tint smpV = smpUnit != null ? 1 : 0;\n\t\t\tif (smpNt[0] >= 0 && smpV != smpNt[1]) {\n\t\t\t\tGlApi.glUniform1i(smpNt[0], smpV);\n\t\t\t\tsmpNt[1] = smpV;\n\t\t\t}\n\t\t\tif (smpUnit != null) {\n\t\t\t\tif (smpNt[2] >= 0 && smpUnit >= 0 && smpUnit != smpNt[3]) {\n\t\t\t\t\tGlApi.glUniform1i(smpNt[2], smpUnit);\n\t\t\t\t\tsmpNt[3] = smpUnit;\n\t\t\t\t}\n\t\t\t\tint smpA = smpUnit < 0 ? 0 : (int) Math.round(net.minecraft.client.Minecraft.getInstance().options.glintStrength().get() * 1000.0);\n\t\t\t\tif (smpNt[4] >= 0 && smpA != smpNt[5]) {\n\t\t\t\t\tGlApi.glUniform1f(smpNt[4], smpA / 1000.0F);\n\t\t\t\t\tsmpNt[5] = smpA;\n\t\t\t\t}\n\t\t\t}\n'),
+    (PACK_RUNTIME, '\t\tboolean isShadow = name.startsWith("shadow");\n\t\tString finalFrag = own && !isShadow ? this.emulateFixedPoint(frag, drawBuffers, outputs, outputTypes) : frag;\n\t\tint program = this.startLink(vs, finalFrag, name);\n',
+     '\t\tboolean isShadow = name.startsWith("shadow");\n\t\tString smpVs = vs;\n\t\tif (own && !isShadow && this.linkingEntity && outputs != null && outputs.get(0) != null\n\t\t\t&& vs.contains("iris_UV0") && vs.contains("iris_smpTexMat")) { // SmpGlint: vanilla\'s inline glint, added on top\n\t\t\tString[] smpG = smpGlint(vs, frag, outputs.get(0));\n\t\t\tif (smpG != null) {\n\t\t\t\tsmpVs = smpG[0];\n\t\t\t\tfrag = smpG[1];\n\t\t\t}\n\t\t}\n\t\tString finalFrag = own && !isShadow ? this.emulateFixedPoint(frag, drawBuffers, outputs, outputTypes) : frag;\n\t\tint program = this.startLink(smpVs, finalFrag, name);\n'),
+    (PACK_RUNTIME, '\tprivate static String alphaTest(final String fs, final String out0, final String directive) {\n',
+     '\t/** SmpGlint: vanilla 26.3 entity.fsh\'s GLINT branch (glint = GlintAlpha * texture(GlintSampler, TextureMat * UV0);\n\t *  color.rgb += glint.rgb * glint.rgb), appended to a pack\'s entity program; on only while smp_NoTexMat is set. */\n\tprivate static String[] smpGlint(final String vs, final String fs, final String out0) {\n\t\tMatcher mv = MAIN_DECL.matcher(vs);\n\t\tMatcher mf = MAIN_DECL.matcher(fs);\n\t\tif (!mv.find() || !mf.find()) {\n\t\t\treturn null;\n\t\t}\n\t\tString v = vs.substring(0, mv.start()) + "void smp_glintVMain()" + vs.substring(mv.end())\n\t\t\t+ "\\nout vec2 smp_glintUV;\\n"\n\t\t\t+ "void main() { smp_glintVMain(); smp_glintUV = (iris_DynTextureMat * vec4(iris_UV0, 0.0, 1.0)).xy; }\\n";\n\t\tString f = fs.substring(0, mf.start()) + "void smp_glintFMain()" + fs.substring(mf.end())\n\t\t\t+ "\\nin vec2 smp_glintUV;\\nuniform highp int smp_NoTexMat;\\nuniform sampler2D smp_GlintSampler;\\nuniform float smp_GlintAlpha;\\n"\n\t\t\t+ "void main() { smp_glintFMain(); if (smp_NoTexMat != 0) { vec3 smpG = smp_GlintAlpha * texture(smp_GlintSampler, smp_glintUV).rgb; "\n\t\t\t+ out0 + ".rgb += smpG * 1.2; } }\\n";\n\t\treturn new String[] {v, f};\n\t}\n\n\tprivate static String alphaTest(final String fs, final String out0, final String directive) {\n'),
+    (PACK_RUNTIME, '\t\t\tif (isSampler(type) && world && (uname.equals("gtexture") || uname.equals("texture") || uname.equals("tex") || uname.equals("lightmap"))) {\n',
+     '\t\t\tif (uname.startsWith("smp_")) {\n\t\t\t\tcontinue; // SmpGlint: ours, set per draw\n\t\t\t}\n\t\t\tif (isSampler(type) && world && (uname.equals("gtexture") || uname.equals("texture") || uname.equals("tex") || uname.equals("lightmap"))) {\n'),
     #     Translated packs are cached in the browser (IndexedDB) under the translator's schema version: bump it so
     #     caches from before these edits are never reused (bump the -smpN suffix whenever an edit changes translation).
     (SHADERS, '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6";\n',
-     '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6-smp1"; // SmpGlint: our translator edits\n'),
+     '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6-smp3"; // SmpGlint: our translator edits\n'),
     (PACK_RUNTIME, "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || loc.contains(\"glint\") || loc.contains(\"beacon_beam\")\n",
      "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || (loc.contains(\"glint\") && !loc.contains(\"cutout\")) || loc.contains(\"beacon_beam\") // SmpGlint\n"),
     # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,

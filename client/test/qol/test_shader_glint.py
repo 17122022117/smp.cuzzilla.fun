@@ -3,8 +3,9 @@ flipped between solid white and solid black. 26.3 draws armor + items WITH their
 WebGL pack runtime (1) sent those to the pack's glint-overlay program, (2) let the pack's samplers share unit 3 with
 vanilla's GlintSampler and (3) fed the glint scroll matrix to the pack's gl_TextureMatrix[0]. Fixes: SmpGlint edits in
 client/apply_smp.py. Here: a fighter in the arena, third person from the front, enchanted vs plain iron boots and
-sword (in the screenshots: a held item keeps its purple shimmer), every curated shader pack: the enchanted boots must
-look like the plain boots, frame after frame (armor loses its shimmer under a pack: no inline-glint API in webcraft).
+sword, every curated shader pack: the enchanted legs must stay close to the plain ones in every frame (never solid
+white/black) and show the purple shimmer in some frame (SmpGlint adds vanilla's inline glint in the pack's entity
+program; owner: "there needs to be some indication that it's enchanted").
 
 Needs the real curated packs (a build without PACKS_DIR)."""
 import json
@@ -69,12 +70,15 @@ def test_enchanted_gear_looks_like_plain_gear_under_a_shader_pack(qol, pack):
         plain = region(ref, BOOTS)
         dress(arena, True)
         g.page.wait_for_timeout(2000)
-        for i in range(5):                                    # it flickered: look at several frames
+        purple = 0.0
+        for i in range(8):                                    # it flickered: look at several frames
             p = shots / f"glint-{tag}-{i}.png"
             g.page.screenshot(path=str(p), timeout=120000)    # Complementary is slow on the software renderer
             got = region(p, BOOTS)
             diff = max(abs(a - b) for a, b in zip(got, plain))
-            assert diff < 40, f"{pack}: enchanted boots {got} vs plain {plain} in frame {i} (see {p})"
-            g.page.wait_for_timeout(700)
+            assert diff < 90, f"{pack}: enchanted legs {got} vs plain {plain} in frame {i}: solid white/black? (see {p})"
+            purple = max(purple, (got[2] - got[1]) - (plain[2] - plain[1]))
+            g.page.wait_for_timeout(500)
+        assert purple > 4, f"{pack}: no enchantment shimmer on the boots in 8 frames ({purple:.1f})"
     finally:
         ctx.close()
