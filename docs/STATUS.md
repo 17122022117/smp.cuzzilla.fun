@@ -2,7 +2,7 @@
 
 ## NEXT SESSION: start here
 **Overnight 2026-12-10: Signal Drops, voice acoustics, the signal-loss finale (owner picked; DECISIONS.md § Making the
-server unique) — built + tested, deploy pending (together with the test round below).** (B) Signal Drops: smp-polish
+server unique) — LIVE 2026-12-10 ~10:00 (+04), with the test round below.** Deployed with nobody online: production client pushed, smp-polish built, gateway + bot rebuilt, TAB config re-synced, smp + kitpvp + museum restarted; live checks: locator_bar false on all three, `drop status` next slot 2026-12-11 evening, `finale status` CALM, watchdog all ok. Slow suite before deploy: 327 passed, the 2 failures fixed (finale glitch test was luck-based; clouds heuristic flake) and rerun green. (B) Signal Drops: smp-polish
 `SignalDrops` + `core/DropSchedule`/`DropPod`: 3/week on evenings (18:00-23:00, owner's zone) while 2+ are online, a pod
 lands 500-1500 blocks out (title + chat + Discord @here + squaremap pin + light column), sealed 10 min, first take claims
 it (/stats "signal drops claimed"), quiet 30 min after opening; pod + the block under it are unbreakable (the smp runs
@@ -15,7 +15,7 @@ everyone pulled to spawn, invulnerable 90 s, blackout, then restored as the muse
 **Owner to try after deploy:** `/smppolish finale preview 30` (only you see it), `/smppolish drop now` near you (then
 `/smppolish drop cancel`), voice in a cave / underwater / behind a wall with a friend. `smppolish drop status` shows the next slot.
 
-**Owner test round with a friend (2026-12-09/10, built + tested, deploy pending):** (1) kitpvp kills: repeat-kill rule
+**Owner test round with a friend (2026-12-09/10, LIVE 2026-12-10):** (1) kitpvp kills: repeat-kill rule
 off (it hid nearly every 1v1 kill); (2) locator bar off on every server (`WorldRules`); (3) voice: mic / struck mic in the
 NAME TAG (smp-polish `VoiceTags`, TAB tagsuffix on the smp, teams on kitpvp + museum; the gateway hands marks back with
 the positions post), the lagging icons over heads are gone; (4) Brave/Chromium pointer lock: our own port of upstream #8
