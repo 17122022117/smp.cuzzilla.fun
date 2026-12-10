@@ -590,6 +590,16 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   chunks). Hud.webHudAlwaysRebuild while markers or the minimap show (webcraft's HUD cache would otherwise redraw them
   only once a tick); the minimap alone stays per tick. Phones (coarse pointer) start with the minimap off: the touch top
   bar is up there.
+- **World map** (J; SmpWorldMap + SmpMapScreen, owner 2026-12-10: "a fullscreen map key that shows their waypoints and
+  stuff like xaeros"): Xaero's uses M, which is voice mute, so J. A background scanner reads the client's loaded chunks
+  (5×5 around you + a sweep of the view distance, 2 chunks every other frame) through SmpMinimap.packed — the same
+  top-block reader, so the same not-ESP guarantee (test_configs checks the map classes read no blocks/entities of their
+  own; the e2e checks a roofed diamond shows as the roof). Stored as vanilla map bytes in 128×128 regions, saved to
+  IndexedDB `smp-worldmap` every 15 s, keyed by server address + dimension + the world's hashed seed (vanilla sends it
+  to every client; ClientPacketListener.webSeed patch) so the test plot's map never shows in the season world.
+  Screen: drag, scroll/−/+ zoom (1:16 … 8:1), Space/Me back to you, right-click drops a waypoint, J/Esc closes;
+  waypoints drawn with names (off-screen ones pinned to the edge). Also a button in the U screen.
+  Mouse buttons are the port's InputConstants too (LEFT = 1, RIGHT = 3, not GLFW's 0/1): use the constants.
 - **Chat heads** (smp-polish ChatFormat, `chat.heads`): Adventure 5.2 player-head object before the name; 26.3 clients draw
   the face (our skins included). Its plain-text form is "[unknown player head]" (client logs, tests); Discord gets only
   the message text, unaffected.

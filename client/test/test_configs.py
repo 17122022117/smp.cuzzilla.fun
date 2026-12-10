@@ -473,3 +473,11 @@ def test_the_minimap_cannot_be_esp():
     # the only downward look: the water depth loop, which stops at the first block that isn't fluid
     assert code.count("getBlockState(") == 2, "a new block read in the minimap: is it under the surface?"
     assert "getFluidState().isEmpty()" in code
+    # the world map (J) remembers columns through SmpMinimap.packed only: no block reads or entities of its own
+    for name in ("SmpWorldMap", "SmpMapScreen"):
+        src = (SMP / f"client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/{name}.java").read_text()
+        code = "\n".join(l for l in src.splitlines() if not l.strip().startswith(("*", "/*", "//")))
+        for banned in ("Entity", "entities", "players()", "getPlayers", "AbstractClientPlayer", "Mob", "getPlayerList",
+                       "getBlockState", "getFluidState", "MOTION_BLOCKING", "OCEAN_FLOOR", "WORLD_SURFACE_WG", "getChunk("):
+            assert banned not in code, f"{name} must not use {banned} (ESP)"
+    assert "SmpMinimap.packed(" in (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpWorldMap.java").read_text()

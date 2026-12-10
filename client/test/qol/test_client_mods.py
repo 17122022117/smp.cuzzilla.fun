@@ -1,5 +1,6 @@
 """Client mods round (owner 2026-12-10): zoom on C (vanilla's own zoom key, bound for you), the look-at panel (Jade-like),
-the AppleSkin-style food bar, chat heads (smp-polish ChatFormat), the minimap and waypoints (B / U / Y / death point).
+the AppleSkin-style food bar, chat heads (smp-polish ChatFormat), the minimap and waypoints (B / U / Y / death point),
+the fullscreen world map (J).
 State from the overlay: window.__smpHud (SmpHud.publish), commands through window.__smpHudCmd.
 """
 import json
@@ -138,3 +139,71 @@ def test_the_minimap_is_not_esp(qol, player):
     time.sleep(2)
     assert probe(p, X - 6, Z - 6) == ground, "an entity changed the map"
     qol.con.run(f"kill @e[type=zombie,x={X},y={GROUND},z={Z},distance=..20]")
+
+
+def mapprobe(p, x, z):
+    p.g.js(f"() => {{ window.__smpHudCmd = 'mapprobe {x} {z}'; }}")
+    time.sleep(0.8)
+    return hud(p)["probe"]
+
+
+def test_the_world_map_remembers_what_you_saw_and_isnt_esp(qol, player):
+    """J: the fullscreen world map (owner: "like xaeros"). It remembers the surface the client has loaded, through the
+    minimap's own column reader, so it shows exactly what the minimap shows (a roofed diamond = the roof), never
+    entities; it is saved in this browser (IndexedDB)."""
+    p = player
+    wait(lambda: hud(p).get("worldmap", {}).get("scanned", 0) >= 25, f"world map reading chunks: {hud(p).get('worldmap')}")
+    wait(lambda: hud(p).get("minimap", {}).get("painted", 0) >= 128, "the minimap painted")
+    hx, hz, ox = X + 6, Z - 6, X + 8
+    qol.scene.set(hx, GROUND, hz, "diamond_block")
+    qol.scene.set(hx, GROUND + 2, hz, "stone")
+    qol.scene.set(ox, GROUND, hz, "diamond_block")
+    wait(lambda: mapprobe(p, ox, hz) == probe(p, ox, hz) != 0, "the open diamond on the world map, as on the minimap", 20)
+    roofed = mapprobe(p, hx, hz)
+    assert roofed == probe(p, hx, hz) and roofed != mapprobe(p, ox, hz), "the world map shows under a roof (ESP)"
+    qol.scene.set(hx, GROUND + 2, hz, "air")
+    wait(lambda: mapprobe(p, hx, hz) == mapprobe(p, ox, hz), "the uncovered diamond shows", 20)
+    # saved in this browser (every 15 s; opening/closing the map saves too)
+    p.g.js("() => { window.__smpHudCmd = 'worldmap'; }")
+    wait(lambda: hud(p).get("mapscreen", {}).get("open"), "the map opened")
+    p.g.js("() => { window.__smpHudCmd = 'worldmap off'; }")
+    count = """() => new Promise(ok => { const rq = indexedDB.open('smp-worldmap', 1);
+        rq.onsuccess = () => { const c = rq.result.transaction('r').objectStore('r').count(); c.onsuccess = () => ok(c.result); };
+        rq.onerror = () => ok(-1); })"""
+    wait(lambda: p.g.js(count) > 0, "regions stored in IndexedDB")
+
+
+def test_j_opens_the_world_map_with_your_waypoints(qol, player):
+    p = player
+    p.g.js("() => { window.__smpHudCmd = 'waypoints'; }")
+    while hud(p).get("waypoints"):                                           # start from none (earlier tests add some)
+        p.g.js("() => { window.__smpHudCmd = 'delete 0'; }")
+        time.sleep(0.8)
+    p.grab()
+    p.page.keyboard.press("b")
+    wait(lambda: any(w["name"] == "waypoint 1" for w in hud(p).get("waypoints", [])), "B added one")
+    p.page.keyboard.press("j")
+    try:
+        wait(lambda: hud(p).get("mapscreen", {}).get("open"), f"J opened the map: {hud(p).get('mapscreen')}")
+        m = hud(p)["mapscreen"]
+        assert m["follow"] and abs(m["centre"][0] - X) <= 1 and abs(m["centre"][1] - Z) <= 1, m
+        time.sleep(1.5)
+        p.screenshot("client-mods-world-map")
+        # right-click 20 GUI px east of you = a waypoint 20 blocks east at 1:1
+        from qol_fixtures import GUI_SCALE, VIEW
+        cx, cy = VIEW[0] / 2, VIEW[1] / 2
+        p.page.mouse.click(cx + 20 * GUI_SCALE, cy, button="right")
+        wait(lambda: len(hud(p).get("waypoints", [])) == 2, f"right-click added a waypoint: {hud(p).get('waypoints')}")
+        w = hud(p)["waypoints"][1]
+        assert abs(w["x"] - (X + 20)) <= 3 and abs(w["z"] - Z) <= 3, w
+        p.page.mouse.wheel(0, 300)                                         # zoom out
+        wait(lambda: hud(p)["mapscreen"]["zoom"] > 1, f"scroll zoomed out: {hud(p)['mapscreen']}")
+        p.page.mouse.move(cx, cy)
+        p.page.mouse.down()
+        p.page.mouse.move(cx + 60, cy, steps=6)
+        p.page.mouse.up()
+        wait(lambda: not hud(p)["mapscreen"]["follow"], "dragging moves the map off you")
+        p.page.keyboard.press("j")
+        wait(lambda: not hud(p).get("mapscreen", {}).get("open"), "J closed it")
+    finally:
+        p.g.js("() => { window.__smpHudCmd = 'worldmap off'; }")

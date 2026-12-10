@@ -71,6 +71,8 @@ public final class SmpHudScreen extends Screen {
 		}
 		this.addRenderableWidget(Button.builder(Component.literal("Add a waypoint here"), b -> { SmpWaypoints.addHere(null); this.rebuild(); })
 			.bounds(left, this.height - 50, 150, 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Open the world map (J)"), b -> this.minecraft.gui.setScreen(new SmpMapScreen(this)))
+			.bounds(left + 160, this.height - 50, 150, 20).build());
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - 100, this.height - 26, 200, 20).build());
 	}
@@ -95,7 +97,7 @@ public final class SmpHudScreen extends Screen {
 		g.fill(0, 0, this.width, this.height, 0xB0050607);
 		super.extractRenderState(g, mouseX, mouseY, a);
 		g.centeredText(this.font, this.title, this.width / 2, 10, -1);
-		g.centeredText(this.font, Component.literal("keys: B add waypoint · U this screen · Y minimap · C zoom (Options › Controls)"),
+		g.centeredText(this.font, Component.literal("keys: B add waypoint · U this screen · Y minimap · J world map · C zoom"),
 			this.width / 2, 19, GREY);
 		if (SmpWaypoints.list().isEmpty()) {
 			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, 92, GREY);

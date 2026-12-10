@@ -79,15 +79,24 @@ public final class SmpMinimap {
 		if (!mc.level.getChunkSource().hasChunk(x >> 4, z >> 4)) {
 			return VOID;
 		}
+		int p = packed(mc, x, z);
+		return p == 0 ? VOID : MapColor.getColorFromPackedId(p);
+	}
+
+	/**
+	 * What a column looks like from above as a vanilla map byte (colour id × 4 + shade; 0 = nothing to show). The chunk
+	 * must be loaded. The only place the map code reads blocks: the minimap and the world map (SmpWorldMap) both use it.
+	 */
+	static int packed(final Minecraft mc, final int x, final int z) {
 		int top = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
 		if (top < mc.level.getMinY()) {
-			return VOID;
+			return 0;
 		}
 		BlockPos p = new BlockPos(x, top, z);
 		BlockState s = mc.level.getBlockState(p);
 		MapColor c = s.getMapColor(mc.level, p);
 		if (c == MapColor.NONE) {
-			return VOID;
+			return 0;
 		}
 		MapColor.Brightness b;
 		FluidState fl = s.getFluidState();
@@ -102,7 +111,7 @@ public final class SmpMinimap {
 			int north = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z - 1) - 1;
 			b = top > north ? MapColor.Brightness.HIGH : top < north ? MapColor.Brightness.LOW : MapColor.Brightness.NORMAL;
 		}
-		return c.calculateARGBColor(b);
+		return c.getPackedId(b) & 0xFF;
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {

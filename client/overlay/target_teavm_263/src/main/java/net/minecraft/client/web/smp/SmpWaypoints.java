@@ -75,11 +75,17 @@ public final class SmpWaypoints {
 		if (mc.player == null) {
 			return;
 		}
-		int n = list.size() + 1;
-		list.add(new Wp(name == null || name.isBlank() ? "waypoint " + n : name.trim(), mc.player.getBlockX(), mc.player.getBlockY(),
-			mc.player.getBlockZ(), COLORS[(n - 1) % COLORS.length]));
-		save();
+		addAt(name, mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ());
 		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · U to manage"), false);
+	}
+
+	/** A new waypoint at a spot (the world map's right-click). */
+	static Wp addAt(final String name, final int x, final int y, final int z) {
+		int n = list.size() + 1;
+		Wp w = new Wp(name == null || name.isBlank() ? "waypoint " + n : name.trim(), x, y, z, COLORS[(n - 1) % COLORS.length]);
+		list.add(w);
+		save();
+		return w;
 	}
 
 	static void delete(final int i) {

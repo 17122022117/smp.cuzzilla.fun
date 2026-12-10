@@ -13,14 +13,14 @@ import net.minecraft.resources.Identifier;
 import org.teavm.jso.JSBody;
 
 /**
- * The hub of the client mods round: our keys (Options › Controls, category smp.cuzzilla.fun: B add waypoint, N map &
- * waypoints screen (U), minimap on/off (Y) — Xaero's keys; M/N are voice mute/deafen; vanilla's own zoom key bound to C the first time), the per-browser settings
+ * The hub of the client mods round: our keys (Options › Controls, category smp.cuzzilla.fun: B add waypoint, U map &
+ * waypoints screen, Y minimap on/off, J fullscreen world map (SmpMapScreen) — Xaero's keys, except the world map's M; M/N are voice mute/deafen; vanilla's own zoom key bound to C the first time), the per-browser settings
  * (localStorage "smp.hud"), the Hud hooks (client/apply_smp.py) and the test/debug state (window.__smpHud, commands
  * through window.__smpHudCmd). Fair by design: only what the client already knows (no cave map, no player or mob radar,
  * no container contents).
  */
 public final class SmpHud {
-	static KeyMapping keyWaypoint, keyScreen, keyMinimap;
+	static KeyMapping keyWaypoint, keyScreen, keyMinimap, keyWorldMap;
 	static boolean minimap = true, waypoints = true, lookAt = true, food = true;
 	static int size = 64;
 	private static int frames, probe;
@@ -35,7 +35,8 @@ public final class SmpHud {
 			keyWaypoint = new KeyMapping("key.smp.waypoint", com.mojang.blaze3d.platform.InputConstants.KEY_B, cat);
 			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_U, cat);
 			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_Y, cat);
-			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap};
+			keyWorldMap = new KeyMapping("key.smp.worldmap", com.mojang.blaze3d.platform.InputConstants.KEY_J, cat);
+			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap};
 		} catch (Throwable t) {
 			System.out.println("[smp] hud keys: " + t);
 		}
@@ -97,8 +98,12 @@ public final class SmpHud {
 				minimap = !minimap;
 				save();
 			}
+			while (keyWorldMap.consumeClick()) {
+				mc.gui.setScreen(new SmpMapScreen(null));
+			}
 		}
 		SmpWaypoints.frame(mc);
+		SmpWorldMap.frame(mc);
 		if (minimap) {
 			SmpMinimap.frame(mc);
 		}
@@ -120,9 +125,15 @@ public final class SmpHud {
 			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");
 			case "food" -> food = a.length < 2 || !a[1].equals("off");
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
+			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
 				String[] v = a[1].trim().split("\\s+");
 				probe = SmpMinimap.at(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
+			}
+			case "mapprobe" -> {                                         // tests: the world map's colour for that column (0: unseen)
+				String[] v = a[1].trim().split("\\s+");
+				int p = SmpWorldMap.get(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
+				probe = p < 4 ? 0 : net.minecraft.world.level.material.MapColor.getColorFromPackedId(p);
 			}
 			default -> {
 			}
@@ -156,7 +167,9 @@ public final class SmpHud {
 	private static void publish() {
 		Minecraft mc = Minecraft.getInstance();
 		String zoom = mc.options.keyZoom.saveString();
-		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"waypoints\":" + SmpWaypoints.state() + ",\"lookat\":" + SmpLookAt.state()
+		String map = mc.gui.screen() instanceof SmpMapScreen m ? m.state() : "{\"open\":false}";
+		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
+			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "}}");
 	}

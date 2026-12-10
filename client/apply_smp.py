@@ -397,6 +397,15 @@ PATCH_EDITS = [
          "      if (webEffectFilter != null && webEffectFilter.test(new Object[]{\n"
          "            String.valueOf(net.minecraft.core.registries.BuiltInRegistries.PARTICLE_TYPE.getKey(packet.particle().getType())), packet.x(), packet.y(), packet.z()})) {\n"
          "         return; // SmpLock\n      }\n"),
+        # world map (SmpWorldMap): the hashed seed vanilla sends tells one world from another on the same server
+        # address (test plot vs season world), so a remembered map never shows another world's terrain
+        ("      this.levelData = levelData;\n      this.level = new ClientLevel(\n",
+         "      this.levelData = levelData;\n      webSeed = spawnInfo.seed(); // SmpLock: SmpWorldMap\n      this.level = new ClientLevel(\n"),
+        ("         this.levelData = levelData;\n         this.level = new ClientLevel(\n",
+         "         this.levelData = levelData;\n         webSeed = spawnInfo.seed(); // SmpLock: SmpWorldMap\n         this.level = new ClientLevel(\n"),
+        ("   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n",
+         "   public static java.util.function.Predicate<Object[]> webEffectFilter; // SmpLock: SmpCombat.drop\n"
+         "   public static long webSeed; // SmpLock: SmpWorldMap (the world's hashed seed, as sent to every client)\n"),
     ]),
     # V-Sync is forced on (SmpLock.enforceOptions), so its button is gone
     ("net/minecraft/client/gui/screens/options/VideoSettingsScreen", [

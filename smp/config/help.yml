@@ -53,6 +53,7 @@ general-topics:
       tools and armour warn you before they break
       hover a shulker box in your inventory to see what's inside
       minimap (top right, Y hides it) + waypoints: B adds one where you stand, U lists them; dying leaves a death point
+      J opens the world map: everywhere you've been, your waypoints; drag, scroll to zoom, right-click drops a waypoint
       hold C to zoom (scroll while zooming); the panel at the top left tells you what you're looking at
       the food bar shows your saturation (gold frames) and what the food in your hand would restore
       schematics: upload a .litematic on the site (pause menu, Server Links), then Options, Skins & Voice, Schematics: a see-through guide to build from, layer by layer, with the blocks you still need

@@ -2,5 +2,6 @@
   "key.category.smp.main": "smp.cuzzilla.fun",
   "key.smp.waypoint": "Add a waypoint",
   "key.smp.waypoints": "Map, waypoints & HUD",
-  "key.smp.minimap": "Minimap on/off"
+  "key.smp.minimap": "Minimap on/off",
+  "key.smp.worldmap": "World map (fullscreen)"
 }
