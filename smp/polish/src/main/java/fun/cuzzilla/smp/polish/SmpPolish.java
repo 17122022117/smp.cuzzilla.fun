@@ -34,6 +34,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private KitPvp kitpvp;
     private Warps warps;
     private ChunkLoaders loaders;
+    private Seats seats;
     private SignalDrops drops;
     private Finale finale;
     private Fishing fishing;
@@ -86,6 +87,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(images, this);
         loaders = new ChunkLoaders(this);
         getServer().getPluginManager().registerEvents(loaders, this);
+        // mod-style pack (owner 2026-12-10)
+        getServer().getPluginManager().registerEvents(new FastLeafDecay(this), this);
+        getServer().getPluginManager().registerEvents(new DurabilityWarning(this), this);
+        seats = new Seats(this);
+        getServer().getPluginManager().registerEvents(seats, this);
+        new HorseStats(this);
+        new LightOverlay(this);
         drops = new SignalDrops(this);
         finale = new Finale(this);
         getServer().getPluginManager().registerEvents(drops, this);
@@ -122,6 +130,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         if (graves != null) graves.shutdown();
+        if (seats != null) seats.shutdown();
         if (vault != null) vault.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();

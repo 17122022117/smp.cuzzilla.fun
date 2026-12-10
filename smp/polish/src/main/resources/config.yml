@@ -155,6 +155,25 @@ qol:
 
 # Right-click a fully grown crop → drops minus one seed, replanted at age 0 (sneak + right-click stays vanilla).
 # Farmland can't be trampled by players or mobs.
+# Mod-style pack (owner 2026-12-10, DECISIONS.md § Mod-style gameplay pack). Season worlds only, except the
+# durability warning (a warning is never a gameplay change).
+mods:
+  leaf-decay:            # FastLeafDecay: leaves of a felled tree fall apart within ~2 s (normal drops)
+    enabled: true
+    radius: 6
+    max: 400             # leaves per felled log, at most
+  durability-warning:    # DurabilityWarning: action bar at ~10 % uses left (at least 10) and at 3
+    enabled: true
+  horse-stats:           # HorseStats: look at a horse/donkey/mule/llama/camel: speed, jump, health
+    enabled: true
+    range: 8
+  sit:                   # Seats: right-click a bottom stair/slab with an empty hand, sneak to get up
+    enabled: true
+  light-overlay:         # LightOverlay: holding a torch/lantern marks spawnable spots (red: always, yellow: at night)
+    enabled: true
+    radius: 10
+    max: 300
+
 crops:
   enabled: true
   trample-protection: true
@@ -705,6 +724,9 @@ messages:
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
+  durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"
+  horse-stats: "<glow>♞</glow> <text><speed> blocks/s</text> <iron>·</iron> <text>jumps <jump> blocks</text> <iron>·</iron> <text><hearts> ❤</text><iron><extra></iron>"
+  hint-light-overlay: "<glow>▚</glow> <text>red marks: monsters can spawn there</text> <iron>· yellow: only at night · light them up</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.

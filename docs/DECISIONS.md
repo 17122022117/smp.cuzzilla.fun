@@ -513,3 +513,21 @@ radios, message in a bottle, chest shops, mailbox, timelapse).
   colour glitches (prefers-reduced-motion: a still veil only). Never touches blocks. No /help or welcome mention: a
   surprise. Owner tools: `smppolish finale status`, `smppolish finale preview <minutes>` (on yourself only).
   Players with voice switched off get the server effects but not the screen veil (it rides on the voice socket).
+
+## Mod-style gameplay pack (owner, 2026-12-10)
+Owner asked for "cool gameplay mods" and picked: hang glider, elevators, sit on stairs/slabs, fast leaf decay, dynamic
+lights, shulker previews, durability warning, horse stats, light level overlay, and a Litematica-style building guide
+(allowed: ghost overlay + layers + material list, from uploaded .litematic files; not allowed: Easy Place, printer,
+saving from the world, pasting). Config `mods:` (each has `enabled`). Season worlds only, except the durability warning.
+- **Sit** (`Seats`): right-click a bottom stair/slab with an empty hand; an invisible never-saved item display is the
+  seat (riding = sitting pose); sneak to stand (put on top), seat gone on quit/death/teleport/break/push/explosion.
+  One player per block. Seat entity at +0.35 (a sitter's hips ~0.75 above their position).
+- **Fast leaf decay** (`FastLeafDecay`): after a log breaks (hand or sneak-felling), scans at +8 and +50 ticks
+  (vanilla needs ticks to spread leaf distances), loose leaves (not persistent, distance 7) break with normal drops at
+  a random 10-40 ticks each (LeavesDecayEvent fired), ≤ 400 per log. Player-placed leaves never.
+- **Durability warning** (`DurabilityWarning`): action bar at ~10 % uses left (at least 10) and at 3, soft bell. Every
+  world (a warning isn't a gameplay change).
+- **Horse stats** (`HorseStats`): looking at a horse-like mob within 8 blocks: speed (attribute × 42.16 blocks/s),
+  jump (Minecraft wiki fit of measured heights; plain gravity overshoots), max health, owner / wild / llama slots.
+- **Light overlay** (`LightOverlay`): holding a torch/lantern: particles only you see on spawnable spots within 10
+  blocks (block light 0 + solid top + 2 free): red = any time (sky light ≤ 7), yellow = only at night. ≤ 300 a pulse.
