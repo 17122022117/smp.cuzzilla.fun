@@ -1,9 +1,9 @@
 # Status
 
 ## NEXT SESSION: start here
-**Client mods round (2026-12-10, built + tested, deploy pending):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
+**Client mods round (2026-12-10, LIVE: client pushed, plugin built, smp/kitpvp/museum restarted with nobody online):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
 on C (vanilla's own zoom key), look-at panel (top-left), AppleSkin-style food bar, chat heads; "Map, waypoints & HUD…"
-in the Skins & Voice hub. DECISIONS.md § Client mods round. Tests: qol/test_client_mods.py (6).
+in the Skins & Voice hub. DECISIONS.md § Client mods round. Tests: qol/test_client_mods.py (7, incl. not-ESP), test_configs.py minimap source check. **Owner to try:** B / U / Y, hold C, look at crops and mobs, hold food, chat.
 
 **Mod-style gameplay pack (2026-12-10, LIVE; deployed with nobody online: plugin + gateway + nginx + client, smp/kitpvp/museum restarted):** owner picked: sit on stairs/slabs, fast leaf
 decay, durability warning, horse stats, light level overlay (torch in hand), hang glider (off hand, vanilla glider
