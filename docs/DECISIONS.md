@@ -559,3 +559,12 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   list (needed, carried, missing; whole build or this layer). Full-size translucent ghosts (Litematica's look) would need a
   renderer patch on a class webcraft doesn't patch: mini blocks instead. Nothing reaches the game server. Tests drive it
   through window.__smpSchemCmd / read window.__smpSchematic (only your own guide; no gameplay effect).
+- **Dynamic lights vs shader packs** (owner: "make sure it doesn't clash with shaderpack lighting for torches"): packs with
+  handheld lighting (Complementary: HELD_LIGHTING_MODE 2 by default; Miniature; both read heldBlockLightValue) light
+  the holder's own torch themselves, for the holder only. The client reports it (SmpClouds.handLightFrame →
+  window.__smpHandLight → smp-guard's /input report "handlight" → gateway inputs.py → the positions response
+  "handlight" → smp-polish), and DynamicLights then leaves the holder out of their own fake light (others still get
+  it; packs don't light other players' torches). MakeUp has no handheld light: it keeps ours.
+- **/help** (`HelpCommand`, owner: "more themed to fit the server"): our own /help replaces Bukkit's yellow/gold pages:
+  vanilla-style plain lines in the brand palette (Messenger help-*), no [SMP] tag, clickable topics (/help features,
+  /help combat), content still from smp/config/help.yml (+ one-line command descriptions in config.yml help.descriptions).

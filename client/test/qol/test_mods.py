@@ -260,3 +260,48 @@ def test_a_held_torch_lights_up_the_room_for_everyone_and_follows_its_holder(qol
     wait(lambda: any(l["source"] == "item" and l["level"] == 15 for l in qol.con.test("state", "dynamic-lights")["lights"]),
          "a dropped lantern shines")
     viewer.page.keyboard.press("F1")
+
+
+def test_a_shader_pack_that_lights_your_own_hand_gets_no_second_light_from_us(qol, modder):
+    """Complementary / Miniature light the holder's own torch (heldBlockLightValue); the client says so with its input
+    report (smp-guard /input "handlight", set by SmpClouds), the gateway hands it to smp-polish, and the holder is
+    left out of their own fake light: everyone else still gets it."""
+    p = modder
+    viewer = qol.player("smpalt")
+    qol.con.test("reset", "dynamic-lights")
+    qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
+    qol.scene.tp(viewer.name, X + 3.5, GROUND, Z + 0.5)
+    p.g.js("() => { window.__smpHandLight = true; }")                   # what SmpClouds sets under Complementary
+    p.grab()
+    p.page.keyboard.press("w")                                         # any input: the report goes out within ~5 s
+    wait(lambda: p.name in qol.con.test("state", "handlight", "?")["handlight"], "the gateway passed the report on", 25)
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with torch")
+    wait(lambda: qol.con.test("state", "dynamic-lights")["lights"], "a fake light")
+    light = qol.con.test("state", "dynamic-lights")["lights"][0]
+    assert light["handLight"] and viewer.name in light["viewers"] and p.name not in light["viewers"], light
+    p.g.js("() => { window.__smpHandLight = false; }")                  # pack off again
+    p.page.keyboard.press("s")
+    wait(lambda: p.name in qol.con.test("state", "dynamic-lights")["lights"][0]["viewers"], "our light back for the holder", 25)
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with air")
+
+
+# ------------------------------------------------------------------ /help (owner 2026-12-10: themed like the server)
+def test_help_is_in_the_brand_look_with_clickable_topics(qol):
+    p = qol.player("smptester")
+    p.close_any_screen()
+    mark = qol.con.mark
+    p.chat("/help")
+    wait(lambda: any(l["key"] == "help-line" and l["plain"].startswith("/stats") for l in qol.con.logs("SMPHELP", mark)), "the index")
+    logs = qol.con.logs("SMPHELP", mark)
+    assert logs[0]["key"] == "help-header" and "smp.cuzzilla.fun" in logs[0]["plain"], logs[:2]
+    assert any(l["plain"].startswith("/help features") for l in logs), [l["plain"] for l in logs]
+    assert not any("Help: Index" in l["plain"] for l in logs)
+    mark = qol.con.mark
+    p.chat("/help features")
+    wait(lambda: any(l["key"] == "help-topic-line" and "graves keep your things" in l["plain"] for l in qol.con.logs("SMPHELP", mark)),
+         "the features page")
+    assert any(l["key"] == "help-back" for l in qol.con.logs("SMPHELP", mark))
+    p.page.keyboard.press("t")                                            # chat open: the lines are on screen
+    time.sleep(1)
+    p.screenshot("mods-help")
+    p.page.keyboard.press("Escape")

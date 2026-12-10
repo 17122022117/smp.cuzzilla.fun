@@ -27,4 +27,24 @@ public final class SmpClouds {
 		}
 		return chosen;
 	}
+
+	private static int handTick;
+
+	/**
+	 * Dynamic lights (owner 2026-12-10): packs with handheld lighting (Complementary, Miniature: they read
+	 * heldBlockLightValue) light this player's own torch themselves; the page reports it with the input badge
+	 * (smp-guard /input "handlight") so the server doesn't send this player its fake light for their own hand too.
+	 */
+	public static void handLightFrame() {
+		if (++handTick % 60 != 0) {
+			return;
+		}
+		String sel = net.minecraft.client.web.shaderpack.ShaderPacks.selected();
+		boolean on = net.minecraft.client.web.shaderpack.ShaderPacks.isActive() && sel != null
+			&& (sel.startsWith("Complementary") || sel.toLowerCase(java.util.Locale.ROOT).startsWith("miniature"));
+		setHandLight(on);
+	}
+
+	@org.teavm.jso.JSBody(params = "on", script = "window.__smpHandLight = !!on;")
+	private static native void setHandLight(boolean on);
 }

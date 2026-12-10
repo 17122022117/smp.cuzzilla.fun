@@ -21,9 +21,11 @@ class Inputs:
         self.clock = clock
         self._by_name: dict[str, tuple[str, float]] = {}
         self._last: dict[str, float] = {}           # discord id -> last accepted report
+        self._hand: dict[str, float] = {}           # name -> when it said its pack lights its own held torch
 
-    def report(self, discord_id: str, name: str, mode: str) -> bool:
-        """Record a report; False if it's not a known mode or comes too soon after the last one."""
+    def report(self, discord_id: str, name: str, mode: str, handlight: bool = False) -> bool:
+        """Record a report; False if it's not a known mode or comes too soon after the last one. `handlight`: the
+        player's shader pack lights their own held torch (dynamic lights then skip their own fake light)."""
         if mode not in MODES:
             return False
         now = self.clock()
@@ -31,7 +33,16 @@ class Inputs:
             return False
         self._last[discord_id] = now
         self._by_name[name] = (mode, now)
+        if handlight:
+            self._hand[name] = now
+        else:
+            self._hand.pop(name, None)
         return True
+
+    def handlights(self, names) -> list[str]:
+        """Players (of these) whose shader pack lights their own held light."""
+        now = self.clock()
+        return sorted(n for n in names if now - self._hand.get(n, -1e9) < STALE)
 
     def for_names(self, names) -> dict[str, str]:
         """{name: mode} for the given players, fresh reports only."""
@@ -48,7 +59,7 @@ async def handle_input(request: web.Request) -> web.Response:
     from .app import current_player  # avoid an import cycle
     if request.headers.get("Origin") != request.app["cfg"].origin:
         return web.Response(status=403, text="bad origin")
-    if request.content_length is None or request.content_length > 256:   # {"mode": "touch"} is ~20 bytes
+    if request.content_length is None or request.content_length > 256:   # {"mode": "touch", "handlight": true} ~40 bytes
         return web.Response(status=413)
     player = current_player(request)
     if player is None:
@@ -58,11 +69,12 @@ async def handle_input(request: web.Request) -> web.Response:
     try:
         d = await request.json()
         mode = d["mode"] if isinstance(d, dict) else None
-    except (ValueError, KeyError, TypeError):
+        handlight = d.get("handlight", False) is True
+    except (ValueError, KeyError, TypeError, AttributeError):
         return web.Response(status=400)
     if not isinstance(mode, str) or mode not in MODES:
         return web.Response(status=400)
-    accepted = request.app["inputs"].report(player.discord_id, player.mc_name, mode)
+    accepted = request.app["inputs"].report(player.discord_id, player.mc_name, mode, handlight)
     return web.Response(status=204 if accepted else 429)
 
 

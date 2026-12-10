@@ -186,6 +186,23 @@ mods:
     radius: 10
     max: 300
 
+# /help (HelpCommand: the content of smp/config/help.yml, in the brand look). One short line per command of the index.
+help:
+  descriptions:
+    /flair: "your chat flair: /flair <text> · /flair clear"
+    /stats: "deaths and playtime: /stats [player]"
+    /warp: "secret warps: /warp set · /warp <code> · /warp list"
+    /vault: "9 slots kept forever, even when you die"
+    /trade: "swap items safely: /trade <player>"
+    /image: "hang a picture: /image <link>"
+    /msg: "a private message: /msg <player> <text>"
+    /me: "an action line: /me waves"
+    /teammsg: "message your team"
+    /trigger: "datapack buttons"
+    /kit: "pick a kit"
+    /spawn: "back to spawn (resets your kit)"
+    /go: "jump to a place: /go [place]"
+
 crops:
   enabled: true
   trample-protection: true
@@ -743,6 +760,13 @@ messages:
   hint-elevator: "<glow>▚</glow> <text>elevators: stand on one, jump to go up, sneak to go down</text> <iron>· place them straight above each other</iron>"
   elevator-world: "<iron>elevators only work in the season world</iron>"
   hint-light-overlay: "<glow>▚</glow> <text>red marks: monsters can spawn there</text> <iron>· yellow: only at night · light them up</iron>"
+  help-header: "<glow>▚</glow> <text>smp.cuzzilla.fun</text> <iron>· help</iron>"
+  help-preamble: "<iron><line></iron>"
+  help-line: "<glow><cmd></glow> <iron><text></iron>"
+  help-topic-header: "<glow>▚</glow> <text><topic></text> <iron>· <text></iron>"
+  help-topic-line: "<iron>·</iron> <text><head></text><iron><rest></iron>"
+  help-back: "<iron>‹ /help for the list</iron>"
+  help-unknown: "<iron>no help for that · /help for the list</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.

@@ -259,13 +259,16 @@
 			if (e.target && e.target.classList && e.target.classList.contains("tc-field")) { return; }
 			use("kbm");
 		}, { capture: true, passive: true });
+		// + "handlight": this player's shader pack lights their own held torch (SmpClouds.handLightFrame), so the server's
+		//   dynamic lights skip their own fake light (no doubled glow).
 		setInterval(function () {
 			var now = performance.now();
-			if (!cur || cur === sent || now - since < 3000 || now - sentAt < 5000 || document.hidden) { return; }
+			var key = cur + "|" + !!window.__smpHandLight;
+			if (!cur || key === sent || now - since < 3000 || now - sentAt < 5000 || document.hidden) { return; }
 			sentAt = now;
-			var m = cur;
+			var m = cur, hl = !!window.__smpHandLight;
 			fetch("/input", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ mode: m }) }).then(function (r) { if (r.ok) { sent = m; } }, function () {});
+				body: JSON.stringify({ mode: m, handlight: hl }) }).then(function (r) { if (r.ok) { sent = m + "|" + hl; } }, function () {});
 		}, 1000);
 	} catch (e) {}
 

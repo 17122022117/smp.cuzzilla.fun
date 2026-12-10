@@ -349,4 +349,5 @@ async def handle_positions(request: web.Request) -> web.Response:
         request.app["voice"].set_signal(d.get("signal"))
     inputs = request.app.get("inputs")              # input badges (inputs.py): piggyback on this frequent post
     return web.json_response({"inputs": inputs.for_names(here) if inputs is not None else {},
+                              "handlight": inputs.handlights(here) if inputs is not None else [],
                               "voice": request.app["voice"].tags(here)})     # mic in the name tag (smp-polish VoiceTags)

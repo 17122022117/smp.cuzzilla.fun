@@ -32,6 +32,10 @@ import org.bukkit.event.player.PlayerQuitEvent;
  * {@code range} blocks; when the source moves on, those players get the real block back. The world never changes, so
  * nothing can break, be placed or be farmed with it. Updates only when the source moves to another block or changes
  * brightness (each change makes clients relight a few sections). Season worlds only.
+ * <p>
+ * Shader packs with handheld lighting (Complementary, Miniature: the heldBlockLightValue uniform) light the holder's
+ * own torch themselves, only for the holder. The client says so (smp-guard /input "handlight", via the gateway), and
+ * then the holder doesn't get our fake light too (no doubled glow); everyone else still does.
  */
 final class DynamicLights implements Listener {
     /** One source's fake light: where, how bright, and who was told. */
@@ -50,10 +54,15 @@ final class DynamicLights implements Listener {
                 List<String> who = new ArrayList<>();
                 for (UUID v : e.getValue().viewers()) { Player p = Bukkit.getPlayer(v); if (p != null) who.add(p.getName()); }
                 Block b = e.getValue().block();
-                l.add(Map.of("source", src instanceof Player p ? p.getName() : src == null ? "?" : src.getType().getKey().getKey(),
+                l.add(Map.of("handLight", src instanceof Player hp && plugin.handLight().contains(hp.getName()), "source", src instanceof Player p ? p.getName() : src == null ? "?" : src.getType().getKey().getKey(),
                         "x", b.getX(), "y", b.getY(), "z", b.getZ(), "level", e.getValue().level(), "viewers", who));
             }
             return Map.of("lights", l);
+        });
+        // `state handlight <name|none>`: as if that player's shader pack lit their own hand (the gateway's report)
+        plugin.testHooks().state("handlight", a -> {                  // `?`: just read what the gateway reported
+            if (!a.trim().equals("?")) plugin.handLight(a.isBlank() || a.trim().equals("none") ? Set.of() : Set.of(a.trim()));
+            return Map.of("handlight", plugin.handLight());
         });
         plugin.testHooks().reset("dynamic-lights", () -> { for (UUID u : Set.copyOf(fakes.keySet())) clear(u); });
     }
@@ -110,10 +119,13 @@ final class DynamicLights implements Listener {
         }
         int r2 = range() * range();
         Set<UUID> viewers = new HashSet<>();
+        // a holder whose shader pack lights their own hand already (Complementary, Miniature) doesn't get ours too
+        boolean ownHand = src instanceof Player sp && plugin.handLight().contains(sp.getName());
         for (Player v : b.getWorld().getPlayers())
-            if (v.getLocation().distanceSquared(b.getLocation()) <= r2) viewers.add(v.getUniqueId());
+            if (v.getLocation().distanceSquared(b.getLocation()) <= r2 && !(ownHand && v == src)) viewers.add(v.getUniqueId());
         if (old != null && old.block().equals(b) && old.level() == level) {
             for (UUID v : viewers) if (!old.viewers().contains(v)) send(v, b, level);   // walked into range
+            for (UUID v : Set.copyOf(old.viewers())) if (!viewers.contains(v)) restore(v, old.block());   // left / own pack
             old.viewers().retainAll(viewers);
             old.viewers().addAll(viewers);
             return;
@@ -131,6 +143,11 @@ final class DynamicLights implements Listener {
             if (b.getType() == Material.WATER) ((Waterlogged) d).setWaterlogged(true);
         });
         p.sendBlockChange(b.getLocation(), light);
+    }
+
+    private static void restore(UUID viewer, Block b) {
+        Player p = Bukkit.getPlayer(viewer);
+        if (p != null && p.getWorld().equals(b.getWorld())) p.sendBlockChange(b.getLocation(), b.getBlockData());
     }
 
     private static void restore(Fake f) {

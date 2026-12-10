@@ -97,6 +97,11 @@ public final class SmpLock {
 			System.out.println("[smp] hop: " + t);
 		}
 		try {
+			SmpClouds.handLightFrame();
+		} catch (Throwable t) {
+			System.out.println("[smp] hand light: " + t);
+		}
+		try {
 			SmpSchematics.frame();
 		} catch (Throwable t) {
 			System.out.println("[smp] schematics: " + t);

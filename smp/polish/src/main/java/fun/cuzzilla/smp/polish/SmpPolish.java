@@ -35,6 +35,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Warps warps;
     private ChunkLoaders loaders;
     private Seats seats;
+    private volatile java.util.Set<String> handLight = java.util.Set.of();
     private SignalDrops drops;
     private Finale finale;
     private Fishing fishing;
@@ -129,6 +130,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             getLogger().info("PlaceholderAPI placeholders registered (%smppolish_*%)");
         }
     }
+
+    /** Players whose shader pack lights their own held light (client report via the gateway): DynamicLights skips them. */
+    void handLight(java.util.Set<String> names) { this.handLight = java.util.Set.copyOf(names); }
+    java.util.Set<String> handLight() { return handLight; }
 
     @Override
     public void onDisable() {

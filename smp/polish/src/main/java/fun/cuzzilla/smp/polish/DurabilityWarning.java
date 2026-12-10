@@ -36,7 +36,10 @@ final class DurabilityWarning implements Listener {
         if (level < 0 || after >= max) return;                            // breaking right now: vanilla says it
         Player p = e.getPlayer();
         int left = max - after;
-        Component name = it.effectiveName();
+        // the item's own name, unstyled (its name component carries vanilla's white/italic, not brand colours)
+        Component name = it.getItemMeta().hasCustomName()
+                ? Component.text(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(it.getItemMeta().customName()))
+                : Component.translatable(it.translationKey());
         plugin.messenger().send(p, "durability-low", Messenger.Channel.ACTIONBAR,
                 Placeholder.component("item", name), Placeholder.unparsed("n", Integer.toString(left)));
         p.playSound(p, Sound.BLOCK_NOTE_BLOCK_BELL, level <= 3 ? 0.7f : 0.4f, level <= 3 ? 0.6f : 0.9f);
