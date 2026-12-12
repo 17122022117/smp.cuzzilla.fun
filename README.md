@@ -47,11 +47,11 @@ Everything else is classified.
 | Layer | Tech |
 |---|---|
 | Client | [webcraft](https://github.com/chiikabu/webcraft) (Minecraft Java 26.3 → WasmGC via TeaVM), with our overlay patches applied at build time |
-| Gateway | Python 3.12, aiohttp: Discord OAuth, sessions, WebSocket↔TCP bridge, PROXY protocol v2 |
-| Server | Paper, Velocity (modern forwarding), NanoLimbo, TAB + PlaceholderAPI, squaremap, **smp-polish** (Java 25, Paper API, Gradle, JUnit) |
+| Gateway | Python 3.12, aiohttp, Pillow: Discord OAuth, sessions, WebSocket↔TCP bridge, PROXY protocol v2 |
+| Server | Paper, Velocity (modern forwarding), NanoLimbo, TAB + PlaceholderAPI, LuckPerms, Chunky, squaremap, **smp-polish** (Java 25, Paper API, Gradle, JUnit + JaCoCo) |
 | Proxy plugin | **smp-return** (Java 25, Velocity API): automatic return from the waiting room, newest tab wins |
 | Bot | Python 3.12, discord.py, aiohttp |
-| Infra | Docker Compose, nginx, Let's Encrypt (DNS-01), ufw, Cloudflare (DNS + Workers for the teaser site) |
+| Infra | Docker Compose, nginx, Let's Encrypt (DNS-01), ufw, Cloudflare (DNS + Workers for the teaser site and an outside uptime probe) |
 | Tests | pytest, Playwright (Chromium), JUnit, `node --test`, with the whole stack spun up locally |
 | Languages | Python · Java · JavaScript · Bash · CSS · a frankly irresponsible amount of YAML |
 
@@ -63,13 +63,13 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | ~2.5 million |
-| Tokens read (the context is re-read every step) | ~820 million, 99% of it from cache |
-| …of which research subagents | ~80k written, ~20M read |
-| Model responses | ~2,650 |
-| Lines in the repo | ~12.1k Python · ~12.5k Java · ~1.1k JavaScript · ~0.8k Bash · ~0.4k CSS |
+| Tokens written (code, tests, docs, commands) | 4.4 million+ |
+| Tokens read (the context is re-read every step) | 1.28 billion+, ~99% of it from cache |
+| …of which subagents (research, reviews) | ~0.8M written, ~110M read |
+| Model responses | 4,700+ |
+| Lines in the repo | ~21.0k Python · ~22.7k Java · ~2.3k JavaScript · ~1.1k Bash · ~0.5k CSS |
 
-_Updated as the project goes._
+_Updated as the project goes. The "+" is honest: a few days of session logs weren't kept, so those sessions aren't counted._
 
 ## Repo map
 
@@ -82,15 +82,23 @@ velocity/  proxy config        limbo/  waiting room        nginx/  TLS site + CS
 museum/, kitpvp/  side servers' config                     tools/  operations helpers
 brand/     shared fonts, favicon, page CSS                  teaser/ smp.cuzzilla.fun (Cloudflare Worker)
 deploy/    one-time homelab root setup                      ops.sh  day-to-day operations
-docs/      plan, decisions, status, deploy runbook
+heartbeat/ outside uptime probe (Cloudflare Worker)         docs/   plan, decisions, status, deploy runbook
 ```
 
 ## Credits & legal
 
 - Client engine: [chiikabu/webcraft](https://github.com/chiikabu/webcraft) (Apache-2.0). We pin a commit and patch on top of it.
-- Server plugins: [TAB](https://github.com/NEZNAMY/TAB) by NEZNAMY, [PlaceholderAPI](https://github.com/PlaceholderAPI/PlaceholderAPI) by HelpChat, [squaremap](https://github.com/jpenilla/squaremap) by jpenilla.
+- Server plugins: [TAB](https://github.com/NEZNAMY/TAB) by NEZNAMY, [PlaceholderAPI](https://github.com/PlaceholderAPI/PlaceholderAPI) by HelpChat, [squaremap](https://github.com/jpenilla/squaremap) by jpenilla, [LuckPerms](https://github.com/LuckPerms/LuckPerms) by lucko, [Chunky](https://github.com/pop4959/Chunky) by pop4959.
+- Optional packs, downloaded by each player's browser straight from Modrinth (never re-hosted here):
+  [Complementary Reimagined](https://modrinth.com/shader/complementary-reimagined),
+  [MakeUp Ultra Fast](https://modrinth.com/shader/makeup-ultra-fast-shaders),
+  [Miniature Shader](https://modrinth.com/shader/miniature-shader),
+  [Fast Better Grass](https://modrinth.com/resourcepack/fast-better-grass),
+  [Better Leaves](https://modrinth.com/resourcepack/better-leaves),
+  [Default Dark Mode](https://modrinth.com/resourcepack/default-dark-mode),
+  [Faithful 32x](https://modrinth.com/resourcepack/faithful-32x). All credit to their authors.
 - KitPvP map: "Simple KitPvP" by iHasTechno (map files not in this repo).
-- Bot: [discord.py](https://github.com/Rapptz/discord.py) (MIT).
+- Gateway + bot: [aiohttp](https://github.com/aio-libs/aiohttp) (Apache-2.0), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU), [discord.py](https://github.com/Rapptz/discord.py) (MIT).
 - Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (licences in `brand/fonts/`).
 - The game client is only served behind a Discord login, to people who own Minecraft: Java Edition. This repo ships no game files: the client is built locally from your own copy of the game.
 - Not affiliated with Mojang or Microsoft. Minecraft is a trademark of Mojang Studios.
