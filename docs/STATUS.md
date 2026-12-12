@@ -1,6 +1,12 @@
 # Status
 
 ## NEXT SESSION: start here
+**Gateway hardening round (2026-12-13, LIVE: gateway rebuilt with nobody online):** member uploads (screenshots,
+schematics) run on their own worker thread, one at a time per player, with stricter schematic parsing; schematics are
+now in the gateway backup and come back with `restore-gateway`; `players forget` removes a player's files itself.
+DECISIONS.md § Member uploads. Tests: gateway 174 (was 153). Next: the smp-polish round (needs build-polish + restart
+of smp/kitpvp/museum with nobody online), then bot, client, tests/docs.
+
 **Chat bridge on kitpvp + Season 0 (2026-12-10, LIVE: bot rebuilt, museum + kitpvp recreated when empty):** their chat → #general tagged, #general → all three servers; side secrets = chat + owner notes only (DECISIONS.md § Chat bridge on the side servers).
 
 **Client mods round (2026-12-10, LIVE: client pushed, plugin built, smp/kitpvp/museum restarted with nobody online):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
