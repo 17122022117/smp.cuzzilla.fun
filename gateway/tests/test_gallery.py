@@ -203,14 +203,66 @@ def test_the_bot_posts_and_unposts(tmp_path):
     run(tmp_path, fn, bot=bot)
 
 
-def test_forget_and_sweep_leave_no_files(tmp_path):
+def test_forget_takes_the_files_and_the_sweep_only_sets_leftovers_aside(tmp_path):
     async def fn(client, db, app, discord):
         sid = (await (await post_shot(client, uid="222")).json())["id"]
-        (gallery.gallery_dir(app) / "0123456789abcdef.jpg").write_bytes(b"x")     # a leftover without a row
+        keep = (await (await post_shot(client, uid="111")).json())["id"]
+        from smpgate.cli import forget_files
         db.delete("222")                                                          # players forget alex
-        assert db.shot(sid) is None
-        assert gallery.sweep(app) == 3
-        assert list(gallery.gallery_dir(app).glob("*")) == []
+        forget_files(gallery.gallery_dir(app).parent, "222", [sid])
+        assert db.shot(sid) is None and not list(gallery.gallery_dir(app).glob(f"{sid}*"))
+        orphan = gallery.gallery_dir(app) / "0123456789abcdef.jpg"               # e.g. a DB restored from an older copy
+        orphan.write_bytes(b"x")
+        t = 1_900_000_000
+        assert gallery.sweep(app, now=t) == 1
+        swept = gallery.gallery_dir(app).parent / "swept" / "gallery"
+        assert not orphan.exists() and (swept / orphan.name).read_bytes() == b"x", "set aside, not deleted"
+        assert len(list(gallery.gallery_dir(app).glob(f"{keep}*"))) == 2, "files with a row stay"
+        gallery.sweep(app, now=t + gallery.SWEPT_DAYS * 86400 - 60)
+        assert (swept / orphan.name).exists()
+        gallery.sweep(app, now=t + gallery.SWEPT_DAYS * 86400 + 60)
+        assert not (swept / orphan.name).exists(), "then really gone"
+    run(tmp_path, fn)
+
+
+def test_a_parallel_burst_posts_once(tmp_path, monkeypatch):
+    import threading
+    import time
+    real, threads = gallery.encode, []
+
+    def slow(data):
+        threads.append(threading.current_thread().name)
+        time.sleep(0.2)
+        return real(data)
+    monkeypatch.setattr(gallery, "encode", slow)
+    got = []
+
+    async def event(req):
+        got.append(await req.json())
+        return web.json_response({"message_id": "1"})
+    bot = web.Application()
+    bot.router.add_post("/event", event)
+
+    async def fn(client, db, app, discord):
+        rs = await asyncio.gather(*(post_shot(client) for _ in range(25)))
+        codes = sorted(r.status for r in rs)
+        assert codes.count(200) == 1 and codes.count(429) == 24, codes
+        assert len(db.shots()) == 1
+        assert threads and all(t.startswith("upload") for t in threads)
+        await asyncio.sleep(0.3)
+        assert [g["type"] for g in got] == ["gallery"], "one #general post"
+    run(tmp_path, fn, bot=bot)
+
+
+def test_refused_files_count_toward_the_daily_attempts(tmp_path, monkeypatch):
+    monkeypatch.setattr(gallery, "ATTEMPTS_PER_DAY", 3)
+
+    async def fn(client, db, app, discord):
+        for _ in range(3):
+            assert (await post_shot(client, data=b"\x89PNG\r\n\x1a\n broken")).status == 400
+        r = await post_shot(client)
+        assert r.status == 429 and "tomorrow" in (await r.json())["error"]
+        assert (await post_shot(client, uid="222")).status == 200, "per player"
     run(tmp_path, fn)
 
 

@@ -67,14 +67,16 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
   The watchdog `gzip -t`s each new one once, alerts on one much smaller than the one before, and keeps a weekly copy
   in `$SMP_BACKUP_DIR-weekly/` (newest 8; hard links, so no extra space until the original is pruned).
 - Name bindings + skins: the gateway backs itself up every 6 h (SQLite online backup) into `$SMP_BACKUP_DIR-gateway/`
-  (newest 20 + the last copy of each of 14 days, 0600; skins mirror with removed ones under `removed/`; stats per day).
+  (newest 20 + the last copy of each of 14 days, 0600; skins mirror with removed ones under `removed/`; screenshots and
+  schematics mirrored, deleted ones kept 14 days under `removed/`; stats per day).
   A restart doesn't make a copy when the newest is recent, and a copy with under half the players prunes nothing.
   First time on a box: `./ops.sh gateway-backup-dir`.
 - The restore drill runs from cron every Monday 04:30 (`watchdog-schedule` installs it); the watchdog alerts when it
   failed or is over 8 days old. Last result: `$SMP_DATA_DIR/watchdog/restore-drill.{json,log}`.
 - Season 0 isn't backed up on purpose: rebuild it from the import with `./ops.sh season0-upgrade` + `season0-install`.
 - Drill (touches nothing live): `./ops.sh restore-test [file]` boots the newest (or given) world backup in a
-  throwaway Paper with no network, checks smp-polish's data files and the newest gateway backup. Expect ~10 log lines
+  throwaway Paper with no network, checks smp-polish's data files, the newest gateway backup and that every mirrored
+  schematic parses. Expect ~10 log lines
   about unreachable Mojang/Paper hosts: that's the missing network, not damage.
 - Real restore of the smp: `./ops.sh restore <world-*.tar.gz>`. It checks the archive (gzip -t, level.dat), shows
   who's online, asks, stops `backup` + `smp`, moves `$SMP_DATA_DIR/smp` aside to `smp.before-restore-<stamp>`, unpacks,
@@ -82,7 +84,9 @@ Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wa
   `$SMP_BACKUP_DIR` or the weekly copies in `$SMP_BACKUP_DIR-weekly`.
 - Real restore of the name bindings: `./ops.sh restore-gateway <gateway-*.db>` (integrity check, asks, stops the
   gateway, keeps the old DB in the volume's `before-restore-<stamp>/`, drops `-wal`/`-shm`, copies the skins mirror
-  back, starts it). Everyone is disconnected while it runs.
+  back and any screenshots/schematics missing from the volume (never overwriting), starts it). Everyone is
+  disconnected while it runs. Screenshot files the restored DB has no row for are set aside in the volume's
+  `swept/gallery/` for 14 days, not deleted.
 
 ## 8. Griefer runbook
 1. `./ops.sh players ban <name or discord id>`: banned at the gateway (no login, no game, no voice) and kicked from

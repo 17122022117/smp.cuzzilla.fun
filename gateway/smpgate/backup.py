@@ -5,7 +5,8 @@ Every BACKUP_HOURS, SQLite's online backup API writes a consistent copy (safe wh
 file under WAL is not) to BACKUP_DIR/gateway-<UTC stamp>.db (0600), keeping the newest BACKUP_KEEP (≥ 1) plus the last copy of each of the last
 14 days; a copy with less than half the players of any kept copy prunes nothing. No copy at startup when the newest is
 younger than BACKUP_HOURS (a crash loop must not rotate the good copies out). Skins are mirrored to
-BACKUP_DIR/gateway-skins/ (removed ones move to removed/, never deleted), and the stats snapshots (stats-*.json: the only
+BACKUP_DIR/gateway-skins/ (removed ones move to removed/, never deleted), screenshots to gateway-gallery/ and
+schematics to gateway-schematics/<discord id>/ (deleted ones wait in removed/ for DAILY_DAYS), and the stats snapshots (stats-*.json: the only
 off-server copy of the kitpvp arena's kills/streaks) to a dated BACKUP_DIR/gateway-stats/<day>/. No BACKUP_DIR = off.
 """
 from __future__ import annotations
@@ -105,6 +106,7 @@ def backup_once(conn: sqlite3.Connection, db_path: str, dest_dir: str, keep: int
         for m in removed.glob("*.jpg"):
             if now - m.stat().st_mtime > DAILY_DAYS * 86400:
                 m.unlink(missing_ok=True)
+    _mirror_schematics(Path(db_path).resolve().parent / "schematics", dest / "gateway-schematics", now)
     snaps = sorted(Path(db_path).resolve().parent.glob("stats-*.json"))
     if snaps:
         sdir = dest / "gateway-stats" / stamp[:8]        # one dated copy per day: a bad snapshot can't overwrite history
@@ -115,6 +117,39 @@ def backup_once(conn: sqlite3.Connection, db_path: str, dest_dir: str, keep: int
         for d in days[:-DAILY_DAYS]:
             shutil.rmtree(d, ignore_errors=True)
     return target
+
+
+def _mirror_schematics(live_root: Path, mirror: Path, now: float) -> None:
+    """<discord id>/<id>.nbt + .json, copied when new or changed; ones gone from the live dir (deleted, forgotten) move
+    to removed/<discord id>/ and are deleted DAILY_DAYS later."""
+    if not live_root.is_dir():
+        return
+    removed = mirror / "removed"
+    removed.mkdir(parents=True, exist_ok=True)
+    live = set()
+    for p in live_root.glob("*/*"):
+        if not p.parent.name.isdigit() or p.suffix not in (".nbt", ".json"):
+            continue                                     # *.tmp mid-write, stray files
+        rel = p.relative_to(live_root)
+        live.add(rel)
+        m = mirror / rel
+        if not m.exists() or m.stat().st_mtime < p.stat().st_mtime:
+            m.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, m)
+    for m in mirror.glob("*/*"):
+        rel = m.relative_to(mirror)
+        if rel.parts[0] == "removed" or rel in live:
+            continue
+        gone = removed / rel
+        gone.parent.mkdir(parents=True, exist_ok=True)
+        m.replace(gone)
+        os.utime(gone, (now, now))
+    for m in removed.glob("*/*"):
+        if now - m.stat().st_mtime > DAILY_DAYS * 86400:
+            m.unlink(missing_ok=True)
+    for d in list(mirror.iterdir()) + list(removed.iterdir()):
+        if d.is_dir() and d != removed and not any(d.iterdir()):
+            d.rmdir()
 
 
 def seconds_until_due(dest_dir: str, hours: float, now: float | None = None) -> float:

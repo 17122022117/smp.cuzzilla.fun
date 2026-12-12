@@ -9,13 +9,14 @@ GET  /schematics/mine.json        [{id, name, size: [x, y, z], blocks, regions, 
 GET  /schematics/file/<id>.nbt    the stored schematic (gzip NBT), yours only
 POST /schematics/<id>/delete      (form, same origin) yours only
 
-Per player: files live in <db dir>/schematics/<discord id>/<id>.nbt + <id>.json; a forgotten player's folder goes in
-the sweep. What's stored is never the upload: it is parsed (strictly, with size caps), checked (Litematica layout,
+Per player: files live in <db dir>/schematics/<discord id>/<id>.nbt + <id>.json; a forgotten player's folder goes
+with the forget (cli). What's stored is never the upload: it is parsed (strictly, with size caps), checked (Litematica layout,
 vanilla block names only, every packed index inside its palette) and written back as our own minimal NBT (regions,
 palettes, packed states, a name): no tile entities, entities or anything else the upload carried.
 """
 from __future__ import annotations
 
+import array
 import asyncio
 import html
 import json
@@ -29,7 +30,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
-from . import nbt
+from . import nbt, uploads
 
 log = logging.getLogger("smpgate.schematics")
 
@@ -38,8 +39,11 @@ MAX_INFLATED = 32 * 1024 * 1024
 MAX_REGIONS = 4
 MAX_SIDE = 256
 MAX_VOLUME = 2_097_152            # all regions together (128³): decoding stays well under a second
+MAX_POS = 1 << 20                 # |region Position|: Litematica's are relative to the origin (small)
+SKIP = frozenset({"TileEntities", "Entities", "PendingBlockTicks", "PendingFluidTicks", "PreviewImageData"})  # never kept
 PER_PLAYER = 50
 PER_HOUR = 20
+ATTEMPTS_PER_HOUR = 30            # refused files count too (uploads.Slots)
 NAME_MAX = 40
 SCHEM_ID = re.compile(r"^[0-9a-f]{16}$")
 IDENT = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -99,7 +103,7 @@ def parse(data: bytes, filename: str = "") -> tuple[dict | None, str | None]:
     if data[:2] != b"\x1f\x8b":
         return None, "not a .litematic file (expected gzip NBT)"
     try:
-        _, root = nbt.read(nbt.inflate(data, MAX_INFLATED))
+        _, root = nbt.read(nbt.inflate(data, MAX_INFLATED), SKIP)
         regions = root.get("Regions")
         if not isinstance(regions, dict) or not regions or not isinstance(root.get("Version"), int):
             return None, "not a Litematica schematic (no Regions)"
@@ -116,6 +120,12 @@ def parse(data: bytes, filename: str = "") -> tuple[dict | None, str | None]:
             total_volume += sx * sy * sz
         if total_volume > MAX_VOLUME:
             return None, f"too big (max {MAX_VOLUME:,} blocks of space; 128x128x128)"
+        boxes = [{"pos": _xyz(r.get("Position")), "size": _xyz(r.get("Size"))} for r in regions.values()]
+        if any(abs(v) > MAX_POS for b in boxes for v in b["pos"]):
+            return None, "a region is too far from the schematic's origin"
+        ex, ey, ez = enclosing({"regions": boxes})                   # the client allocates this whole box
+        if max(ex, ey, ez) > MAX_SIDE or ex * ey * ez > MAX_VOLUME:
+            return None, f"too big: its regions span {ex}x{ey}x{ez} (max {MAX_SIDE} a side, {MAX_VOLUME:,} blocks of space)"
         out, total_blocks = [], 0
         for rname, r in regions.items():
             pos, size = _xyz(r.get("Position")), _xyz(r.get("Size"))
@@ -136,7 +146,7 @@ def parse(data: bytes, filename: str = "") -> tuple[dict | None, str | None]:
             states = r.get("BlockStates")
             bits = bits_for(len(palette))
             vol = sx * sy * sz
-            if not isinstance(states, list) or len(states) != (vol * bits + 63) // 64:
+            if not isinstance(states, array.array) or states.typecode != "q" or len(states) != (vol * bits + 63) // 64:
                 return None, "the block data doesn't match the region size"
             air = {i for i, (n, _) in enumerate(palette) if n in AIR}
             blocks = 0
@@ -155,6 +165,9 @@ def parse(data: bytes, filename: str = "") -> tuple[dict | None, str | None]:
         return {"name": name, "data_version": dv, "regions": out, "blocks": total_blocks}, None
     except nbt.NbtError as e:
         return None, f"not a valid schematic ({e})"
+    except Exception:  # noqa: BLE001 - a shape we didn't foresee is the uploader's file, never a 500
+        log.warning("schematics: unexpected parse error", exc_info=True)
+        return None, "not a valid schematic"
 
 
 def enclosing(s: dict) -> tuple[int, int, int]:
@@ -231,15 +244,11 @@ def listing(app, discord_id: str) -> list[dict]:
     return sorted(out, key=lambda m: m.get("created", 0), reverse=True)
 
 
-def sweep(app) -> int:
-    """Folders of players the gateway no longer knows (forgotten) go. Returns how many."""
-    known = {r[0] for r in app["db"].conn.execute("SELECT discord_id FROM players")}
-    n = 0
-    for d in root_dir(app).iterdir():
-        if d.is_dir() and d.name not in known:
-            shutil.rmtree(d, ignore_errors=True)
-            n += 1
-    return n
+def forget(db_dir: Path, discord_id: str) -> None:
+    """A forgotten player's folder goes (smpgate.cli forget). There is no startup sweep on purpose: after a restore to
+    an older DB copy it would delete the folders of everyone who registered since; they log in again and get them back."""
+    if discord_id.isdigit():
+        shutil.rmtree(Path(db_dir) / "schematics" / discord_id, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- handlers
@@ -266,11 +275,23 @@ async def upload(request: web.Request) -> web.StreamResponse:
 
     if request.content_length and request.content_length > MAX_UPLOAD + 64 * 1024:
         back(f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
+    slots: uploads.Slots = request.app["schematic_slots"]
+    try:
+        with slots.hold(player.discord_id):                  # quota checked and file stored under one hold
+            s, sid = await _receive(request, player, slots, back)
+    except uploads.Busy:
+        back("one upload at a time: wait for the last one to finish")
+    log.info("schematics: %s uploaded %s (%s, %d blocks)", player.mc_name, sid, s["name"], s["blocks"])
+    back(None)
+
+
+async def _receive(request, player, slots, back) -> tuple[dict, str]:
     mine = listing(request.app, player.discord_id)
     if len(mine) >= PER_PLAYER:
         back(f"you have {PER_PLAYER} schematics already: delete one first")
     now = int(time.time())
-    if sum(1 for m in mine if m.get("created", 0) > now - 3600) >= PER_HOUR:
+    if (sum(1 for m in mine if m.get("created", 0) > now - 3600) >= PER_HOUR
+            or len(slots.attempts(player.discord_id, now - 3600)) >= ATTEMPTS_PER_HOUR):
         back("that's a lot of uploads: try again in an hour")
     try:
         reader = await request.multipart()
@@ -287,10 +308,11 @@ async def upload(request: web.Request) -> web.StreamResponse:
                 back(f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
     except (ValueError, AssertionError):
         back("that upload didn't come through, try again")
-    s, problem = await asyncio.to_thread(parse, bytes(body), filename)
+    slots.attempt(player.discord_id, now)
+    s, problem = await uploads.run(request.app, parse, bytes(body), filename)
     if problem:
         back(problem)
-    data = await asyncio.to_thread(encode, s)
+    data = await uploads.run(request.app, encode, s)
     sid = secrets.token_hex(8)
     d = player_dir(request.app, player.discord_id)
     d.mkdir(parents=True, exist_ok=True)
@@ -300,8 +322,7 @@ async def upload(request: web.Request) -> web.StreamResponse:
         tmp = d / (name + ".tmp")
         tmp.write_bytes(content)
         tmp.replace(d / name)
-    log.info("schematics: %s uploaded %s (%s, %d blocks)", player.mc_name, sid, s["name"], s["blocks"])
-    back(None)
+    return s, sid
 
 
 def _when(ts: int) -> str:
@@ -376,6 +397,7 @@ async def delete(request: web.Request) -> web.StreamResponse:
 
 
 def setup(app: web.Application) -> None:
+    app["schematic_slots"] = uploads.Slots()
     app.router.add_get("/schematics", index)
     app.router.add_post("/schematics/upload", upload)
     app.router.add_get("/schematics/mine.json", mine)

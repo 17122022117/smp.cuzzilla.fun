@@ -158,7 +158,7 @@ class DB:
         try:
             self._retire(p.mc_name, discord_id)
             self.conn.execute("DELETE FROM players WHERE discord_id=?", (discord_id,))
-            self.conn.execute("DELETE FROM shots WHERE discord_id=?", (discord_id,))   # files: gallery.sweep()
+            self.conn.execute("DELETE FROM shots WHERE discord_id=?", (discord_id,))   # files: cli forget
             self.conn.execute("COMMIT")
         except BaseException:
             self.conn.execute("ROLLBACK")

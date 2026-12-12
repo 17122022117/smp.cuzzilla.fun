@@ -139,10 +139,197 @@ def test_a_bad_file_comes_back_as_a_message(tmp_path):
     run(tmp_path, fn)
 
 
-def test_forgotten_players_folders_are_swept(tmp_path):
-    async def fn(client, db, app, discord):
+def test_forget_takes_the_folder_and_startup_never_sweeps(tmp_path):
+    stranger = tmp_path / "schematics" / "999"        # e.g. registered after the DB copy a restore went back to
+    stranger.mkdir(parents=True)
+    (stranger / "0123456789abcdef.nbt").write_bytes(b"x")
+
+    async def fn(client, db, app, discord):            # the app has started (and run its startup jobs) by now
+        assert (stranger / "0123456789abcdef.nbt").exists(), "a restored older DB must not cost anyone their files"
         assert (await upload(client)).status == 303
-        (schematics.root_dir(app) / "999").mkdir()
-        assert schematics.sweep(app) == 1
-        assert (schematics.root_dir(app) / "111").is_dir()
+        from smpgate.cli import forget_files
+        forget_files(tmp_path, "111", [])
+        assert not (schematics.root_dir(app) / "111").exists() and stranger.is_dir()
+    run(tmp_path, fn)
+
+
+# ---------------------------------------------------------------- hostile files (review batch A)
+def _object_bomb(key_path=(), lists=8, n=nbt.MAX_LIST) -> bytes:
+    """root{a0..a7: List<Compound>[4M] of empty compounds}: ~32 MB inflated, ~31 KB gzipped, 32M dicts if built."""
+    body = b"".join(b"\x09" + len(f"a{i}").to_bytes(2, "big") + f"a{i}".encode() + b"\x0a" + n.to_bytes(4, "big")
+                    + b"\x00" * n for i in range(lists))
+    for key in reversed(key_path):                       # wrap: {key: {...}}
+        body = b"\x0a" + len(key).to_bytes(2, "big") + key.encode() + body + b"\x00"
+    return gzip.compress(b"\x0a\x00\x00" + body + b"\x00", 9)
+
+
+@pytest.mark.parametrize("where", [(), ("Regions", "r", "TileEntities"), ("Metadata",)])
+def test_an_object_bomb_is_refused_fast_and_small(where):
+    import time
+    import tracemalloc
+    bomb = _object_bomb(where)
+    assert len(bomb) < 64 * 1024
+    tracemalloc.start()
+    t = time.monotonic()
+    s, problem = schematics.parse(bomb)
+    took, (_, peak) = time.monotonic() - t, tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert s is None and problem, problem
+    assert took < 1.0, f"{took:.2f} s"
+    assert peak < 100 * 1024 * 1024, f"peak {peak // 2**20} MB"
+
+
+def test_skipped_subtrees_still_count_and_real_extras_are_dropped():
+    tiles = (nbt.LIST, (nbt.COMPOUND, [{"id": (nbt.STRING, "minecraft:chest"), "x": (nbt.INT, i)} for i in range(2000)]))
+    reg = region(["minecraft:air", "minecraft:chest"], schematics.pack([1, 0], 2))
+    reg[1]["TileEntities"] = tiles
+    reg[1]["Entities"] = (nbt.LIST, (nbt.COMPOUND, [{"id": (nbt.STRING, "minecraft:pig")}]))
+    s, problem = schematics.parse(litematic({"r": reg}, extra={"Metadata": (nbt.COMPOUND, {
+        "Name": (nbt.STRING, "x"), "PreviewImageData": (nbt.INT_ARRAY, list(range(4096)))})}))
+    assert problem is None, problem
+    stored = gzip.decompress(schematics.encode(s))
+    assert b"TileEntities" not in stored and b"minecraft:pig" not in stored and b"PreviewImageData" not in stored
+
+
+def test_a_full_size_real_schematic_still_parses_quickly():
+    import time
+    rnd = random.Random(7)
+    names = [f"minecraft:{n}" for n in ("air", "stone", "oak_planks", "glass", "dirt", "cobblestone")]
+    values = [rnd.randrange(len(names)) for _ in range(128 ** 3)]
+    up = litematic({"r": region(names, schematics.pack(values, schematics.bits_for(len(names))), size=(128, 128, 128))})
+    t = time.monotonic()
+    s, problem = schematics.parse(up)
+    assert problem is None and s["blocks"] == sum(1 for v in values if v) and time.monotonic() - t < 5
+
+
+@pytest.mark.parametrize("states", [
+    (nbt.LIST, (nbt.LONG, [5])), (nbt.LIST, (nbt.DOUBLE, [1.5])), (nbt.LIST, (nbt.STRING, ["x"])),
+    (nbt.LIST, (nbt.COMPOUND, [{}])), (nbt.INT_ARRAY, [5, 0]), (nbt.BYTE_ARRAY, [5]), (nbt.STRING, "x")])
+def test_block_states_must_be_a_long_array(states):
+    reg = region(["minecraft:air", "minecraft:stone"], [0])
+    reg[1]["BlockStates"] = states
+    s, problem = schematics.parse(litematic({"r": reg}))
+    assert s is None and "doesn't match" in problem
+
+
+def test_far_apart_regions_are_refused_by_their_enclosing_box():
+    def at(pos):
+        r = region(["minecraft:air", "minecraft:stone"], schematics.pack([1], 2), size=(1, 1, 1))
+        r[1]["Position"] = (nbt.COMPOUND, {k: (nbt.INT, v) for k, v in zip("xyz", pos)})
+        return r
+    for far in [(1500, 1500, 1500), (300, 0, 0), (100, 100, 300)]:
+        s, problem = schematics.parse(litematic({"a": at((0, 0, 0)), "b": at(far)}))
+        assert s is None and "too big" in problem, far
+    s, problem = schematics.parse(litematic({"a": at((2_000_000_000, 0, 0))}))
+    assert s is None and "origin" in problem
+    s, problem = schematics.parse(litematic({"a": at((0, 0, 0)), "b": at((100, 50, 100))}))
+    assert problem is None and schematics.enclosing(s) == (101, 51, 101)
+
+
+def _random_tag(rnd, depth=0):
+    kinds = [nbt.BYTE, nbt.SHORT, nbt.INT, nbt.LONG, nbt.FLOAT, nbt.DOUBLE, nbt.STRING, nbt.BYTE_ARRAY, nbt.INT_ARRAY,
+             nbt.LONG_ARRAY] + ([nbt.LIST, nbt.COMPOUND] * 2 if depth < 4 else [])
+    t = rnd.choice(kinds)
+    if t in (nbt.BYTE, nbt.SHORT, nbt.INT):
+        return t, rnd.randrange(-128, 128)
+    if t == nbt.LONG:
+        return t, rnd.randrange(-2**63, 2**63)
+    if t in (nbt.FLOAT, nbt.DOUBLE):
+        return t, rnd.random()
+    if t == nbt.STRING:
+        return t, rnd.choice(["", "minecraft:stone", "x" * 70, "é"])
+    if t == nbt.BYTE_ARRAY:
+        return t, [rnd.randrange(-128, 128) for _ in range(rnd.randrange(4))]
+    if t in (nbt.INT_ARRAY, nbt.LONG_ARRAY):
+        return t, [rnd.randrange(-2**31, 2**31) for _ in range(rnd.randrange(4))]
+    if t == nbt.LIST:
+        et, _ = _random_tag(rnd, depth + 1)
+        return t, (et, [_random_tag_of(rnd, et, depth + 1) for _ in range(rnd.randrange(3))])
+    return t, {rnd.choice(["Name", "Properties", "x", "y", "z", "Size", "Position", "BlockStates", "k"]):
+               _random_tag(rnd, depth + 1) for _ in range(rnd.randrange(4))}
+
+
+def _random_tag_of(rnd, t, depth):
+    while True:
+        got = _random_tag(rnd, depth)
+        if got[0] == t:
+            return got[1]
+
+
+def test_structure_fuzz_never_raises():
+    """Every field of a valid file swapped for a random tag of any type: parse answers, it never raises (was a 500)."""
+    rnd = random.Random(2026)
+    good_region = region(["minecraft:air", "minecraft:stone"], schematics.pack([1, 0], 2))[1]
+    for _ in range(1500):
+        reg = dict(good_region)
+        reg[rnd.choice(list(reg))] = _random_tag(rnd)
+        if rnd.random() < 0.3:
+            sub = rnd.choice(["Position", "Size"])
+            reg[sub] = (nbt.COMPOUND, dict(reg[sub][1], **{rnd.choice("xyz"): _random_tag(rnd)})) \
+                if reg[sub][0] == nbt.COMPOUND else reg[sub]
+        top = {"r": (nbt.COMPOUND, reg)}
+        extra = {rnd.choice(["Version", "Metadata", "MinecraftDataVersion"]): _random_tag(rnd)} if rnd.random() < 0.3 else None
+        s, problem = schematics.parse(litematic(top, extra))
+        assert (s is None) != (problem is None)
+
+
+# ---------------------------------------------------------------- uploads under load (review batch A)
+def _slow(monkeypatch, module, name, seconds=0.3):
+    """Make module.name slow and record which thread ran it."""
+    import threading
+    import time
+    real, threads = getattr(module, name), []
+
+    def slow(*a):
+        threads.append(threading.current_thread().name)
+        time.sleep(seconds)
+        return real(*a)
+    monkeypatch.setattr(module, name, slow)
+    return threads
+
+
+def test_parallel_uploads_cannot_pass_the_quota_together(tmp_path, monkeypatch):
+    import asyncio
+    threads = _slow(monkeypatch, schematics, "parse")
+
+    async def fn(client, db, app, discord):
+        got = await asyncio.gather(*(upload(client) for _ in range(12)))
+        where = [r.headers["Location"] for r in got]
+        assert where.count("/schematics?ok=1") == 1, where
+        assert all("one%20upload%20at%20a%20time" in w for w in where if w != "/schematics?ok=1")
+        assert len(schematics.listing(app, "111")) == 1
+        assert threads and all(t.startswith("upload") for t in threads), "never on asyncio's default executor"
+        assert (await upload(client)).headers["Location"] == "/schematics?ok=1", "the hold is released afterwards"
+    run(tmp_path, fn)
+
+
+def test_uploads_leave_the_default_executor_free(tmp_path, monkeypatch):
+    """The bridge resolves "velocity" on asyncio's default executor: it must answer while uploads are being parsed."""
+    import asyncio
+    import time
+    _slow(monkeypatch, schematics, "parse", 1.0)
+
+    async def fn(client, db, app, discord):
+        from concurrent.futures import ThreadPoolExecutor
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(2))            # a small box's pool: 3 parses would fill it
+        busy = [asyncio.ensure_future(upload(client, uid=u)) for u in ("111", "222", "333")]
+        await asyncio.sleep(0.1)
+        t = time.monotonic()
+        await asyncio.wait_for(asyncio.gather(*(loop.getaddrinfo("localhost", 25565) for _ in range(40))), 0.5)
+        assert time.monotonic() - t < 0.5
+        await asyncio.gather(*busy)
+    run(tmp_path, fn)
+
+
+def test_refused_files_count_toward_the_hourly_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(schematics, "ATTEMPTS_PER_HOUR", 3)
+
+    async def fn(client, db, app, discord):
+        for _ in range(3):
+            assert "error=" in (await upload(client, data=b"\x1f\x8b junk")).headers["Location"]
+        r = await upload(client)
+        assert "lot%20of%20uploads" in r.headers["Location"]
+        assert schematics.listing(app, "111") == []
+        assert (await upload(client, uid="222")).headers["Location"] == "/schematics?ok=1", "per player"
     run(tmp_path, fn)

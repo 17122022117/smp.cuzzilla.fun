@@ -601,6 +601,13 @@ PY
   if [[ -n "$gw" ]]; then
     local n; n="$(gw_db_check "$gw")" || die "gateway backup damaged: $gw"
     echo "  ok  gateway backup $(basename "$gw") ok $n player(s)"
+    local sm="${BACKUPS%/}-gateway/gateway-schematics"
+    if [[ -d "$sm" ]]; then
+      n="$(docker compose run --rm --no-deps -T -v "$(realpath "$sm"):/m:ro" --entrypoint python gateway -c \
+        "import pathlib; from smpgate import schematics as s; fs=[p for p in pathlib.Path('/m').glob('[0-9]*/*.nbt')]; bad=[p.name for p in fs if s.parse(p.read_bytes())[1]]; assert not bad, bad; print(len(fs))")" \
+        || die "schematics mirror damaged: $sm"
+      echo "  ok  schematics mirror: $n file(s), all parse"
+    fi
   else
     echo "  !!  no gateway backup yet (name bindings + skins): ./ops.sh gateway-backup-dir, rebuild the gateway"
   fi
@@ -674,7 +681,7 @@ cmd_restore() {
   echo "restored $(basename "$file"). The replaced server dir is in $aside: delete it once you're happy."
 }
 cmd_restore_gateway() {
-  local file="${1:?usage: ./ops.sh restore-gateway <gateway-*.db> [--yes]}" mirror="${BACKUPS%/}-gateway/gateway-skins"
+  local file="${1:?usage: ./ops.sh restore-gateway <gateway-*.db> [--yes]}" mirror="${BACKUPS%/}-gateway"
   [[ "${2:-}" == --yes ]] && YES=1
   [[ -f "$file" ]] || die "no such backup: $file"
   local n; n="$(gw_db_check "$file")" || die "$file is damaged"
@@ -685,9 +692,13 @@ cmd_restore_gateway() {
   docker compose run --rm --no-deps -v "$(realpath "$file"):/restore.db:ro" -v "$(realpath -m "$mirror"):/mirror:ro" \
     --entrypoint sh gateway -c "set -e; mkdir -p /data/before-restore-$stamp; cp -a /data/gateway.db* /data/before-restore-$stamp/ 2>/dev/null || true
       cp /restore.db /data/gateway.db; rm -f /data/gateway.db-wal /data/gateway.db-shm
-      mkdir -p /data/skins; cp /mirror/*.png /data/skins/ 2>/dev/null || true"
+      mkdir -p /data/skins; cp /mirror/gateway-skins/*.png /data/skins/ 2>/dev/null || true
+      mkdir -p /data/gallery; cp -n /mirror/gateway-gallery/*.jpg /data/gallery/ 2>/dev/null || true
+      mkdir -p /data/schematics; for d in /mirror/gateway-schematics/[0-9]*/; do [ -d \"\$d\" ] || continue
+        mkdir -p /data/schematics/\$(basename \"\$d\"); cp -n \"\$d\"* /data/schematics/\$(basename \"\$d\")/ || true; done"
   docker compose up -d gateway
-  echo "gateway restored from $(basename "$file") (the replaced DB is in the volume under before-restore-$stamp/)"
+  echo "gateway restored from $(basename "$file") (the replaced DB is in the volume under before-restore-$stamp/;"
+  echo "skins, screenshots and schematics missing from the volume were copied back from the mirrors, none overwritten)"
 }
 
 cmd_logs() { if (($#)); then docker compose logs -f --tail=100 "$@"; else docker compose logs -f --tail=100 gateway velocity smp limbo; fi; }

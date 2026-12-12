@@ -22,6 +22,7 @@ import asyncio
 import html
 import io
 import logging
+import os
 import re
 import secrets
 import time
@@ -30,6 +31,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 from aiohttp import ClientSession, ClientTimeout, web
+
+from . import uploads
 
 log = logging.getLogger("smpgate.gallery")
 
@@ -40,6 +43,7 @@ THUMB_WIDTH = 480
 CAPTION_MAX = 100
 MIN_GAP = 20                          # seconds between two posts of one player
 PER_DAY = 15
+ATTEMPTS_PER_DAY = 2 * PER_DAY        # refused files count too (uploads.Slots)
 SERVERS = ("smp", "season0", "kitpvp")
 SHOT_ID = re.compile(r"^[0-9a-f]{16}$")
 PREVIEW_AGENT = re.compile(r"\bDiscordbot\b")
@@ -107,14 +111,26 @@ def remove_files(app, shot_id: str) -> None:
         (gallery_dir(app) / name).unlink(missing_ok=True)
 
 
-def sweep(app) -> int:
-    """Files without a row (a forgotten player, a crash between file and row) go. Returns how many."""
+SWEPT_DAYS = 14
+
+
+def sweep(app, now: float | None = None) -> int:
+    """Startup: files without a row (a crash between file and row, or a DB restored from an older copy) move to
+    <db dir>/swept/gallery/ and are deleted SWEPT_DAYS later, so a restore never costs the newer pictures for good.
+    (A forget deletes the player's files itself: smpgate.cli.) Returns how many moved."""
+    now = time.time() if now is None else now
     known = {r[0] for r in app["db"].conn.execute("SELECT id FROM shots")}   # banned players' shots stay too
+    swept = Path(app["cfg"].db_path).resolve().parent / "swept" / "gallery"
     n = 0
     for p in gallery_dir(app).glob("*.jpg"):
         if p.name.split(".")[0] not in known:
-            p.unlink(missing_ok=True)
+            swept.mkdir(parents=True, exist_ok=True)
+            p.replace(swept / p.name)
+            os.utime(swept / p.name, (now, now))
             n += 1
+    for p in swept.glob("*.jpg") if swept.is_dir() else []:
+        if now - p.stat().st_mtime > SWEPT_DAYS * 86400:
+            p.unlink(missing_ok=True)
     return n
 
 
@@ -196,18 +212,38 @@ async def upload(request: web.Request) -> web.Response:
         caption = clean_caption(unquote(request.headers.get("X-Caption", ""), errors="strict"))
     except UnicodeDecodeError:
         return web.json_response({"error": "bad caption"}, status=400)
-    now = int(time.time())
-    problem = rate_problem(request.app["db"].shots_since(player.discord_id, now - 86400), now)
-    if problem:
-        return web.json_response({"error": problem}, status=429)
     if request.content_length and request.content_length > MAX_BYTES:
         return web.json_response({"error": "too large (max 16 MB)"}, status=413)
+    slots: uploads.Slots = request.app["gallery_slots"]
+    try:
+        with slots.hold(player.discord_id):            # rate checked and row stored under one hold
+            got = await _receive(request, player, slots, caption, server)
+    except uploads.Busy:
+        return web.json_response({"error": "one screenshot at a time"}, status=429)
+    if isinstance(got, web.Response):
+        return got
+    shot_id, w, h = got
+    log.info("gallery: %s posted %s (%dx%d)", player.mc_name, shot_id, w, h)
+    _spawn(request.app, announce(request.app, request.app["db"].shot(shot_id)))
+    return web.json_response({"ok": True, "id": shot_id, "url": f"/gallery/{shot_id}"})
+
+
+async def _receive(request, player, slots, caption: str, server: str):
+    """-> (shot id, width, height), or the refusal to send."""
+    now = int(time.time())
+    attempts = slots.attempts(player.discord_id, now - 86400)
+    problem = rate_problem(request.app["db"].shots_since(player.discord_id, now - 86400), now)
+    if problem is None and len(attempts) >= ATTEMPTS_PER_DAY:
+        problem = f"that's {PER_DAY} screenshots today, try again tomorrow"
+    if problem:
+        return web.json_response({"error": problem}, status=429)
     body = bytearray()
     async for chunk in request.content.iter_chunked(65536):
         body += chunk
         if len(body) > MAX_BYTES:
             return web.json_response({"error": "too large (max 16 MB)"}, status=413)
-    result, problem = await asyncio.to_thread(encode, bytes(body))
+    slots.attempt(player.discord_id, now)
+    result, problem = await uploads.run(request.app, encode, bytes(body))
     if problem:
         return web.json_response({"error": problem}, status=400)
     full, thumb, w, h = result
@@ -218,9 +254,7 @@ async def upload(request: web.Request) -> web.Response:
         tmp.write_bytes(data)
         tmp.replace(d / name)
     request.app["db"].add_shot(shot_id, player.discord_id, caption, server, w, h, now)
-    log.info("gallery: %s posted %s (%dx%d)", player.mc_name, shot_id, w, h)
-    _spawn(request.app, announce(request.app, request.app["db"].shot(shot_id)))
-    return web.json_response({"ok": True, "id": shot_id, "url": f"/gallery/{shot_id}"})
+    return shot_id, w, h
 
 
 def _when(ts: int) -> str:
@@ -348,6 +382,7 @@ async def image(request: web.Request) -> web.StreamResponse:
 
 def setup(app: web.Application) -> None:
     app["gallery_tasks"] = set()
+    app["gallery_slots"] = uploads.Slots()
     app.router.add_post("/gallery/upload", upload)
     app.router.add_get("/gallery", grid)
     app.router.add_get(r"/gallery/img/{id:[0-9a-f]{16}}.{kind:jpg|thumb\.jpg}", image)

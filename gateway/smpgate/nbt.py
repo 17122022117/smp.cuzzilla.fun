@@ -1,21 +1,32 @@
 """A small, strict NBT reader/writer (big-endian Java edition NBT, gzip), for schematics (schematics.py).
 
 Reading untrusted uploads: the gzip stream is inflated with a hard size cap (no zip bombs), nesting depth, list and
-string lengths are bounded, and any malformed byte raises NbtError. Values come back as plain Python: compound -> dict,
-list -> list, byte/short/int/long -> int, float/double -> float, string -> str, byte/int/long arrays -> list[int].
+string lengths are bounded, and any malformed byte raises NbtError. The inflate cap bounds bytes, not objects (an empty
+compound is 1 byte inflated but a ~70-byte dict), so the reader also has a tag budget: at most MAX_NODES tags walked
+and MAX_KEPT turned into Python objects; past either it stops at once. Subtrees the caller throws away anyway (`skip`:
+compound keys such as a schematic's TileEntities) are walked without building anything.
+Values come back as plain Python: compound -> dict, list -> list, byte/short/int/long -> int, float/double -> float,
+string -> str, byte/int/long arrays -> array.array of typecode "b"/"i"/"q" (compact, and tells a LONG_ARRAY apart from
+a list of longs).
 Writing takes explicit types: (tag_type, value) pairs, compounds as {name: (type, value)}.
 """
 from __future__ import annotations
 
+import array
 import gzip
 import io
 import struct
+import sys
 import zlib
 
 END, BYTE, SHORT, INT, LONG, FLOAT, DOUBLE, BYTE_ARRAY, STRING, LIST, COMPOUND, INT_ARRAY, LONG_ARRAY = range(13)
 MAX_DEPTH = 32
 MAX_LIST = 4_000_000          # longs in a 256x256x64 region at 16 bits are ~4M
 MAX_STRING = 32767
+MAX_NODES = 1_000_000         # tags walked (kept or skipped): bounds the CPU time of one read
+MAX_KEPT = 200_000            # tags turned into Python objects (arrays count once): bounds the memory
+_FIXED = {BYTE: 1, SHORT: 2, INT: 4, LONG: 8, FLOAT: 4, DOUBLE: 8}
+_ARRAY = {BYTE_ARRAY: ("b", 1), INT_ARRAY: ("i", 4), LONG_ARRAY: ("q", 8)}
 
 
 class NbtError(ValueError):
@@ -35,9 +46,12 @@ def inflate(data: bytes, max_bytes: int) -> bytes:
 
 
 class _Reader:
-    def __init__(self, data: bytes):
+    def __init__(self, data: bytes, skip: frozenset = frozenset()):
         self.b = data
         self.i = 0
+        self.skip_keys = skip
+        self.walked = 0
+        self.kept = 0
 
     def take(self, n: int) -> bytes:
         if n < 0 or self.i + n > len(self.b):
@@ -48,6 +62,17 @@ class _Reader:
 
     def u(self, fmt: str):
         return struct.unpack(">" + fmt, self.take(struct.calcsize(fmt)))[0]
+
+    def spend(self, n: int, keep: bool) -> None:
+        self.walked += n
+        if keep:
+            self.kept += n
+        if self.walked > MAX_NODES or self.kept > MAX_KEPT:
+            raise NbtError("too many tags")
+
+    def room(self, n: int, keep: bool) -> None:
+        if self.walked + n > MAX_NODES or (keep and self.kept + n > MAX_KEPT):
+            raise NbtError("too many tags")
 
     def string(self) -> str:
         n = self.u("H")
@@ -64,32 +89,51 @@ class _Reader:
             raise NbtError("list too long")
         return n
 
-    def payload(self, t: int, depth: int):
+    def array(self, t: int, keep: bool):
+        code, size = _ARRAY[t]
+        raw = self.take(size * self.count())
+        if not keep:
+            return None
+        a = array.array(code)
+        a.frombytes(raw)
+        if sys.byteorder == "little":
+            a.byteswap()                         # NBT is big-endian
+        return a
+
+    def payload(self, t: int, depth: int, keep: bool = True):
+        """One tag's payload. keep=False walks it (same checks, same budget) and builds nothing."""
         if depth > MAX_DEPTH:
             raise NbtError("nested too deep")
-        if t == BYTE:
-            return self.u("b")
-        if t == SHORT:
-            return self.u("h")
-        if t == INT:
-            return self.u("i")
-        if t == LONG:
-            return self.u("q")
-        if t == FLOAT:
-            return self.u("f")
-        if t == DOUBLE:
-            return self.u("d")
-        if t == BYTE_ARRAY:
-            return list(self.take(self.count()))
+        self.spend(1, keep)
+        if t in _FIXED:
+            raw = self.take(_FIXED[t])
+            return struct.unpack(">" + "bhiqfd"[t - 1], raw)[0] if keep else None
+        if t in _ARRAY:
+            return self.array(t, keep)
         if t == STRING:
-            return self.string()
+            if keep:
+                return self.string()
+            n = self.u("H")
+            if n > MAX_STRING:
+                raise NbtError("string too long")
+            self.take(n)
+            return None
         if t == LIST:
             et, n = self.u("b"), self.count()
             if n and not (0 < et <= LONG_ARRAY):
                 raise NbtError("bad list type")
+            if not keep and et in _FIXED:        # fixed-size elements: one jump, no loop
+                self.spend(1, False)
+                self.take(_FIXED[et] * n)
+                return None
+            self.room(n, keep)                   # every element is at least one tag: refuse a huge list up front
+            if not keep:
+                for _ in range(n):
+                    self.payload(et, depth + 1, False)
+                return None
             return [self.payload(et, depth + 1) for _ in range(n)]
         if t == COMPOUND:
-            out = {}
+            out = {} if keep else None
             while True:
                 ct = self.u("b")
                 if ct == END:
@@ -97,19 +141,17 @@ class _Reader:
                 if not (0 < ct <= LONG_ARRAY):
                     raise NbtError("bad tag type")
                 name = self.string()
-                out[name] = self.payload(ct, depth + 1)
-        if t == INT_ARRAY:
-            n = self.count()
-            return list(struct.unpack(f">{n}i", self.take(4 * n)))
-        if t == LONG_ARRAY:
-            n = self.count()
-            return list(struct.unpack(f">{n}q", self.take(8 * n)))
+                if keep and name not in self.skip_keys:
+                    out[name] = self.payload(ct, depth + 1)
+                else:
+                    self.payload(ct, depth + 1, False)
         raise NbtError("bad tag type")
 
 
-def read(data: bytes) -> tuple[str, dict]:
-    """Uncompressed NBT bytes -> (root name, root compound)."""
-    r = _Reader(data)
+def read(data: bytes, skip=frozenset()) -> tuple[str, dict]:
+    """Uncompressed NBT bytes -> (root name, root compound). Compound entries named in `skip` (at any depth) are
+    checked and walked but left out of the result."""
+    r = _Reader(data, frozenset(skip))
     if r.u("b") != COMPOUND:
         raise NbtError("the root is not a compound")
     name = r.string()
@@ -148,7 +190,7 @@ def _write(out: io.BytesIO, t: int, v) -> None:
     elif t == LONG_ARRAY:
         out.write(struct.pack(f">i{len(v)}q", len(v), *v))
     elif t == BYTE_ARRAY:
-        out.write(struct.pack(">i", len(v)) + bytes(v))
+        out.write(struct.pack(f">i{len(v)}b", len(v), *v))        # signed, as read() returns them
     else:
         raise NbtError("bad tag type")
 

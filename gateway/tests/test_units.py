@@ -271,6 +271,31 @@ def test_gateway_backup_mirrors_the_gallery_and_lets_deleted_shots_go_later(tmp_
     assert not list((out / "gateway-gallery" / "removed").glob("*.jpg")), "then really gone"
 
 
+def test_gateway_backup_mirrors_schematics_and_keeps_deleted_ones_a_while(tmp_path):
+    from smpgate.backup import backup_once, DAILY_DAYS
+    from smpgate.db import DB
+    db_path = tmp_path / "data" / "gateway.db"
+    db_path.parent.mkdir()
+    db = DB(str(db_path))
+    mine = db_path.parent / "schematics" / "111"
+    mine.mkdir(parents=True)
+    for n in ("aaaaaaaaaaaaaaaa.nbt", "aaaaaaaaaaaaaaaa.json", "bbbbbbbbbbbbbbbb.nbt", "bbbbbbbbbbbbbbbb.json", "x.nbt.tmp"):
+        (mine / n).write_bytes(b"v1")
+    out, t = tmp_path / "backups", 1_800_000_000
+    m = out / "gateway-schematics"
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=t)
+    assert sorted(p.name for p in (m / "111").iterdir()) == ["aaaaaaaaaaaaaaaa.json", "aaaaaaaaaaaaaaaa.nbt",
+                                                              "bbbbbbbbbbbbbbbb.json", "bbbbbbbbbbbbbbbb.nbt"]
+    for n in ("bbbbbbbbbbbbbbbb.nbt", "bbbbbbbbbbbbbbbb.json"):           # the player deleted one
+        (mine / n).unlink()
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=t + 3600)
+    assert sorted(p.name for p in (m / "111").iterdir()) == ["aaaaaaaaaaaaaaaa.json", "aaaaaaaaaaaaaaaa.nbt"]
+    assert len(list((m / "removed" / "111").iterdir())) == 2, "kept aside for a while"
+    backup_once(db.conn, str(db_path), str(out), keep=3, now=t + 3600 + DAILY_DAYS * 86400 + 60)
+    assert not (m / "removed" / "111").exists(), "then really gone"
+    assert (m / "111" / "aaaaaaaaaaaaaaaa.nbt").read_bytes() == b"v1"
+
+
 def _gw_db(tmp_path, n):
     from smpgate.db import DB
     db_path = tmp_path / "data" / "gateway.db"
@@ -424,3 +449,25 @@ def test_parse_handshake_refuses_truncated_or_odd_packets(body):
 def test_read_frame_refuses_a_huge_length():
     with pytest.raises(mcproto.ProtocolError):
         mcproto.read_frame(mcproto.write_varint(1 << 30) + b"x")
+
+
+def test_cli_forget_removes_the_players_files(tmp_path, monkeypatch, capsys):
+    from smpgate import cli
+    from smpgate.db import DB
+    db_path = tmp_path / "gateway.db"
+    db = DB(str(db_path))
+    db.login("111", "steve")
+    db.login("222", "alex")
+    db.add_shot("aaaaaaaaaaaaaaaa", "111", "", "smp", 320, 200)
+    db.add_shot("bbbbbbbbbbbbbbbb", "222", "", "smp", 320, 200)
+    db.close()
+    for d, names in (("gallery", ["aaaaaaaaaaaaaaaa.jpg", "aaaaaaaaaaaaaaaa.thumb.jpg", "bbbbbbbbbbbbbbbb.jpg"]),
+                     ("skins", ["111.png", "222.png"]), ("schematics/111", ["cccccccccccccccc.nbt"]),
+                     ("schematics/222", ["dddddddddddddddd.nbt"])):
+        (tmp_path / d).mkdir(parents=True, exist_ok=True)
+        for n in names:
+            (tmp_path / d / n).write_bytes(b"x")
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    assert cli.main(["forget", "steve"]) == 0
+    left = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file() and "gateway.db" not in p.name)
+    assert left == ["gallery/bbbbbbbbbbbbbbbb.jpg", "schematics/222/dddddddddddddddd.nbt", "skins/222.png"]

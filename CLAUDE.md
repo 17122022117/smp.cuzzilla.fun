@@ -82,7 +82,8 @@ nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh  
 ## Gateway notes
 - Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
   `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`,
-  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `backup.py`.
+  `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `schematics.py` + `nbt.py`,
+  `uploads.py` (upload worker + per-player hold), `backup.py`.
 - Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
   then `.venv/bin/python -m pytest`.
 - webcraft connection quirk: the first connect to a URL speaks Eaglercraft ("Accept: MOTD" text or binary

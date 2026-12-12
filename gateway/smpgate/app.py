@@ -434,6 +434,8 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app["voice"] = Relay()
     stats_page.load(app)
     app["brand_dir"] = _brand_dir()
+    from . import uploads
+    uploads.start(app)                      # its own worker: uploads never queue in front of the bridge's DNS lookups
 
     async def startup(app: web.Application) -> None:
         if discord is None:
@@ -453,21 +455,15 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
         try:
             n = gallery.sweep(app)
             if n:
-                log.info("gallery: %d orphaned file(s) removed", n)
+                log.info("gallery: %d file(s) without a row moved to swept/ (kept %d days)", n, gallery.SWEPT_DAYS)
         except OSError as e:
             log.warning("gallery sweep failed: %r", e)
-        from . import schematics
-        try:
-            n = schematics.sweep(app)
-            if n:
-                log.info("schematics: %d forgotten player folder(s) removed", n)
-        except OSError as e:
-            log.warning("schematics sweep failed: %r", e)
 
     async def cleanup(app: web.Application) -> None:
         app["revoker_state"]["shutting_down"] = True
         app["revoker_state"]["task"].cancel()
         app["backup"].cancel()
+        uploads.stop(app)
         for conns in list(app["conns"].values()):
             for c in list(conns):
                 await c.kill("gateway shutting down")

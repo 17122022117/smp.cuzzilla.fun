@@ -611,3 +611,16 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   from them, never announcements/@everyone, drops, recaps or gallery posts (403). The bot already holds RCON for every
   server, so knowing the side secrets adds nothing it couldn't do.
 
+
+## Member uploads: own worker, one at a time, files kept through restores (2026-12-13)
+- Screenshot and schematic decoding runs on one dedicated worker thread (`smpgate/uploads.py`), never asyncio's default
+  executor: that one also resolves the proxy's address for every game connection.
+- One upload in flight per player and kind; the quota is checked and the result stored under that hold. Refused files
+  count toward an attempt allowance (schematics 30/h, screenshots 30/day) next to the existing limits.
+- The NBT reader has a tag budget (walked and kept) and walks, without keeping, the parts we drop anyway (tile entities,
+  entities, ticks, preview image). Block states must be a real long array. A schematic's regions together must fit
+  the same 256-a-side / 128³ box the client allocates, near the origin.
+- Schematics are mirrored in the gateway backup like screenshots (deleted ones kept 14 days). `players forget` deletes
+  the player's screenshots, schematics and skin itself; there is no startup sweep of schematic folders, and screenshot
+  files without a row are set aside in `swept/` for 14 days instead of deleted. So restoring an older DB copy never
+  costs newer files, and `restore-gateway` copies back any screenshots/schematics missing from the volume.

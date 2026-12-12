@@ -3,7 +3,7 @@
   list                      show all players
   rename <who> <new_name>   change a player's locked MC name
   ban <who> / unban <who>   block or allow a player (kicked within RECHECK_SECONDS)
-  forget <who>              delete the record (they get a fresh name on next login)
+  forget <who>              delete the record + their screenshots, schematics, skin (fresh name on next login)
   skin-reset <who>          remove a player's uploaded skin
   logout <who>              end every login session of a player (they click "Enter" again)
   loadtest <n>              create n bot accounts (loadbot1..n) and print their session cookies (one per line);
@@ -19,8 +19,21 @@ from __future__ import annotations
 import os
 import sys
 import time
+from pathlib import Path
 
 from .db import DB
+
+
+def forget_files(db_dir: Path, discord_id: str, shot_ids: list[str]) -> None:
+    """What a forgotten player leaves on disk: their screenshots, schematics and skin (the backups' removed/ copies
+    age out on their own)."""
+    from . import schematics
+    for sid in shot_ids:
+        for name in (f"{sid}.jpg", f"{sid}.thumb.jpg"):
+            (db_dir / "gallery" / name).unlink(missing_ok=True)
+    schematics.forget(db_dir, discord_id)
+    if discord_id.isdigit():
+        (db_dir / "skins" / f"{discord_id}.png").unlink(missing_ok=True)
 
 
 def _unpost(message_id: str) -> bool:
@@ -89,7 +102,6 @@ def main(argv: list[str]) -> int:
         if sh is None:
             print(f"no screenshot {args[0]!r}")
             return 1
-        from pathlib import Path
         db.delete_shot(sh["id"])
         d = Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent / "gallery"
         for name in (f"{sh['id']}.jpg", f"{sh['id']}.thumb.jpg"):
@@ -113,7 +125,6 @@ def main(argv: list[str]) -> int:
                 print("note: offline UUID changes with the name, so inventory, ender chest, advancements and stats stay"
                       f" with {p.mc_name!r} (move world/playerdata/<uuid>.dat by hand if needed). The old name is retired.")
             elif cmd == "skin-reset":
-                from pathlib import Path
                 (Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent / "skins" / f"{p.discord_id}.png").unlink(missing_ok=True)
                 db.set_skin(p.discord_id, None)
                 print(f"skin of {p.mc_name} removed")
@@ -121,7 +132,9 @@ def main(argv: list[str]) -> int:
                 db.end_sessions(p.discord_id)
                 print(f"every session of {p.mc_name} ended (they log in again with one click; open games are not kicked)")
             elif cmd == "forget":
+                shots = [r[0] for r in db.conn.execute("SELECT id FROM shots WHERE discord_id=?", (p.discord_id,))]
                 db.delete(p.discord_id)
+                forget_files(Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent, p.discord_id, shots)
                 print(f"forgot {p.mc_name} (the name stays retired: nobody else will get it)")
             else:
                 db.set_banned(p.discord_id, cmd == "ban")
