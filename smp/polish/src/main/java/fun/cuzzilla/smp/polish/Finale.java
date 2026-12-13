@@ -316,14 +316,28 @@ final class Finale implements org.bukkit.event.Listener {
     }
 
     // ------------------------------------------------------------------ persistence
+    private boolean broken;
+
     private void load() {
         SafeYaml.Loaded l = SafeYaml.load(file, plugin.getLogger());
-        if (!l.broken()) done.addAll(l.yaml().getStringList("done"));
+        if (l.broken()) {            // never overwrite it: the one-time steps it holds would run again (review TEST-7)
+            broken = true;
+            plugin.relay().admin("finale: " + l.note());
+            return;
+        }
+        done.addAll(l.yaml().getStringList("done"));
+    }
+
+    /** What is kept: the season's one-time steps (preview keys, "name:..." are per session and never saved). */
+    static YamlConfiguration toYaml(final Set<String> done) {
+        YamlConfiguration y = new YamlConfiguration();
+        y.set("done", done.stream().filter(k -> !k.contains(":")).sorted().toList());
+        return y;
     }
 
     private void save() {
-        YamlConfiguration y = new YamlConfiguration();
-        y.set("done", done.stream().filter(k -> !k.contains(":")).sorted().toList());
+        if (broken) return;
+        YamlConfiguration y = toYaml(done);
         try {
             SafeYaml.save(y, file);
         } catch (IOException e) {

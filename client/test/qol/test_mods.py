@@ -256,6 +256,29 @@ def test_elevators_only_link_the_same_placer_and_never_into_danger(qol, modder):
     qol.scene.fill(ex, GROUND, Z, ex, GROUND + 30, Z, "air")
     qol.con.test("reset", "elevators")
 
+
+def test_elevators_and_their_placers_survive_a_restart(qol, modder):
+    """Review TEST-8: elevators.yml keeps the column and who placed each one (same-placer links)."""
+    p = modder
+    qol.con.test("reset", "elevators")
+    ex = X + 8
+    qol.scene.fill(ex, GROUND, Z, ex, GROUND + 12, Z, "air")
+    qol.con.test("state", "elevator-at", ex, GROUND, Z, p.name)
+    qol.con.test("state", "elevator-at", ex, GROUND + 6, Z, p.name)
+    qol.restart_server()
+    assert len(qol.con.test("state", "elevators")["elevators"]) == 2
+    qol.scene.tp(p.name, ex + 0.5, GROUND + 1, Z + 0.5)
+    time.sleep(0.8)
+    mark = qol.con.mark
+    p.grab()
+    p.page.keyboard.down("Space")
+    p.page.wait_for_timeout(200)
+    p.page.keyboard.up("Space")
+    wait(lambda: any(l["event"] == "up" and l["to"] == GROUND + 6 for l in qol.con.logs("SMPELEVATOR", mark)),
+         "still linked after the restart (the placer was kept)")
+    qol.con.test("reset", "elevators")
+    qol.scene.fill(ex, GROUND, Z, ex, GROUND + 12, Z, "air")
+
 # ------------------------------------------------------------------ dynamic lights
 def brightness(path, box=(320, 120, 960, 600)):
     from PIL import Image, ImageStat

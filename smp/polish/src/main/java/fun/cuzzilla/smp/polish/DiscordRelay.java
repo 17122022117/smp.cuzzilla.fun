@@ -77,11 +77,14 @@ final class DiscordRelay implements Listener {
 
     /** A public line in the bot channel ("▚ smp.cuzzilla.fun · text"), never a ping (the finale's last-day post). */
     void announce(String text) {
-        if (!enabled()) return;
+        if (enabled()) post(announcePayload(text));
+    }
+
+    static String announcePayload(String text) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "announce");
         o.addProperty("text", text);
-        post(o.toString());
+        return o.toString();
     }
 
     /** Signal Drops (event: detected / claimed / gone). player: who claimed it, or null. */

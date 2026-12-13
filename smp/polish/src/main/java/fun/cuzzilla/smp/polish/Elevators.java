@@ -312,20 +312,29 @@ final class Elevators implements Listener {
             plugin.relay().admin("elevators: " + loaded.note());
             return;
         }
-        elevators.addAll(loaded.yaml().getStringList("elevators"));
-        var o = loaded.yaml().getConfigurationSection("owners");
+        fromYaml(loaded.yaml(), elevators, owners);
+    }
+
+    static void fromYaml(final YamlConfiguration y, final Set<String> into, final Map<String, String> ownersInto) {
+        into.addAll(y.getStringList("elevators"));
+        var o = y.getConfigurationSection("owners");
         if (o != null) for (String k : o.getKeys(false)) {
             String id = o.getString(k);
-            if (id != null) owners.put(k.replace('|', '.'), id);
+            if (id != null) ownersInto.put(k.replace('|', '.'), id);
         }
     }
 
-    private void save() {
-        if (broken) return;
+    static YamlConfiguration toYaml(final Set<String> elevators, final Map<String, String> owners) {
         YamlConfiguration y = new YamlConfiguration();
         y.set("elevators", List.copyOf(elevators));
         // world names may hold dots (YAML path separators): stored with '|' instead
         owners.forEach((k, id) -> { if (elevators.contains(k)) y.set("owners." + k.replace('.', '|'), id); });
+        return y;
+    }
+
+    private void save() {
+        if (broken) return;
+        YamlConfiguration y = toYaml(elevators, owners);
         try {
             SafeYaml.save(y, file);
         } catch (IOException ex) {

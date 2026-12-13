@@ -182,3 +182,19 @@ def test_no_drops_in_museum_mode(qol, looter):
         time.sleep(2.5)
         assert state(qol)["slot"] == "", "no new slot is drawn in museum mode"
         assert not any(l["event"] == "landed" for l in qol.con.logs("SMPDROP", mark))
+
+
+def test_a_hopper_above_the_pod_puts_nothing_in(qol, looter):
+    """Review TEST-8: the smp runs with Paper's hopper move event off, so a hopper on top used to fill the pod. Nothing
+    that moves items can be placed next to it."""
+    st, _ = land(qol)
+    y = st["pod"]["y"]
+    qol.con.run(f"item replace entity {looter.name} weapon.mainhand with hopper")
+    looter.aim(X - 2, GROUND, Z, at=(X, y, Z), dy=0.95)               # the pod's top face
+    mark = qol.con.mark
+    looter.sneak(True)                                                 # sneak + use places on a container instead of opening it
+    looter.use()
+    looter.sneak(False)
+    time.sleep(1)
+    assert qol.con.block(X, y + 1, Z)["type"] == "air", "a hopper went on top of the pod"
+    assert any(m["key"] == "drop-no-feeding" for m in qol.con.logs("SMPMSG", mark))

@@ -563,3 +563,25 @@ def test_a_malformed_rcon_reply_drops_the_connection():
         return seen
     assert run(go()) == ["second"]
 
+
+
+def test_a_line_from_discord_still_reaches_the_servers_that_are_up():
+    """Review TEST-8: #general → smp, arena, Season 0; one of them down (stopped, restarting) must not stop the others."""
+    from smpbot.main import SmpBot
+
+    class Fake:
+        def __init__(self, host, down=False):
+            self.host, self.down, self.got = host, down, []
+
+        async def command(self, cmd):
+            if self.down:
+                raise RconError("RCON unavailable: refused")
+            self.got.append(cmd)
+            return ""
+
+    smp, kit, museum = Fake("smp"), Fake("kitpvp", down=True), Fake("museum")
+
+    async def go():
+        await asyncio.gather(*(SmpBot.relay(None, r, "bob", "hi") for r in (smp, kit, museum)))
+    run(go())
+    assert smp.got == ['smppolish discord "bob" hi'] and museum.got == smp.got and kit.got == []

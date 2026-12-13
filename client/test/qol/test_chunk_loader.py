@@ -162,6 +162,18 @@ def test_explosions_cant_take_it(qol, builder):
     assert len(loaders(qol)["loaders"]) == 1
 
 
+def test_pistons_cant_move_it(qol, builder):
+    """Review TEST-8: a moved loader would leave its registry entry behind (and its look in the air)."""
+    place_loader(qol, builder, X, Z)
+    assert qol.con.block(X, GROUND, Z)["type"] == "lodestone"
+    qol.scene.set(X + 1, GROUND, Z, "piston[facing=west]")
+    qol.scene.set(X + 2, GROUND, Z, "redstone_block")
+    time.sleep(0.6)
+    assert qol.con.block(X, GROUND, Z)["type"] == "lodestone" and qol.con.block(X - 1, GROUND, Z)["type"] != "lodestone"
+    qol.scene.set(X + 2, GROUND, Z, "air")
+    qol.scene.set(X + 1, GROUND, Z, "air")
+
+
 def test_breaking_gives_it_back(qol, builder):
     p = builder
     place_loader(qol, p, X + 2, Z)

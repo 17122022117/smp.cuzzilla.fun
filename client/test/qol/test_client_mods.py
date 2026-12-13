@@ -181,6 +181,16 @@ def test_the_world_map_remembers_what_you_saw_and_isnt_esp(qol, player):
         rq.onsuccess = () => { const c = rq.result.transaction('r').objectStore('r').count(); c.onsuccess = () => ok(c.result); };
         rq.onerror = () => ok(-1); })"""
     wait(lambda: p.g.js(count) > 0, "regions stored in IndexedDB")
+    # and it comes back from there after a reload (review TEST-8): far away, so these chunks are never loaded again
+    seen = mapprobe(p, ox, hz)
+    qol.scene.tp(p.name, X + 600.5, GROUND, Z + 0.5)
+    time.sleep(1)
+    p.g.open()
+    wait(lambda: p.name in qol.con.run("list", expect=r"players online:(.*)").group(1), "back on the server", 60)
+    p.g.wait_until(lambda: p.g.in_world, "back in the world after the reload", 60000)
+    wait(lambda: hud(p).get("worldmap") is not None, "the HUD running again", 30)
+    wait(lambda: mapprobe(p, ox, hz) == seen, "the remembered diamond after a reload, from IndexedDB", 30)
+    qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5)
 
 
 def test_j_opens_the_world_map_with_your_waypoints(qol, player):

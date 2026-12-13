@@ -529,6 +529,21 @@ final class SignalDrops implements Listener {
     }
     @EventHandler(priority = EventPriority.HIGHEST) void onBurn(BlockBurnEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
     @EventHandler(priority = EventPriority.HIGHEST) void onEntityChange(EntityChangeBlockEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
+    /** The smp runs with Paper's hopper move event off, so onHopper never fires there: nothing that pushes items may go
+     *  next to a pod (a hopper on top filled it; review TEST-8). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onPlaceNear(org.bukkit.event.block.BlockPlaceEvent e) {
+        Material m = e.getBlockPlaced().getType();
+        if (m != Material.HOPPER && m != Material.DROPPER && m != Material.DISPENSER && m != Material.CRAFTER) return;
+        for (BlockFace f : List.of(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)) {
+            if (isPod(e.getBlockPlaced().getRelative(f))) {
+                e.setCancelled(true);
+                plugin.messenger().send(e.getPlayer(), "drop-no-feeding", Messenger.Channel.ACTIONBAR);
+                return;
+            }
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST) void onHopper(InventoryMoveItemEvent e) {   // servers with the move event on
         if (isPod(e.getSource()) || isPod(e.getDestination())) e.setCancelled(true);
     }

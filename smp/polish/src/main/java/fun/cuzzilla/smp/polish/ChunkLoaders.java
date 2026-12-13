@@ -399,28 +399,33 @@ final class ChunkLoaders implements Listener {
             plugin.relay().admin("loaders: " + loaded.note());
             return;
         }
-        ConfigurationSection s = loaded.yaml().getConfigurationSection("loaders");
+        fromYaml(loaded.yaml(), loaders, lastSeen, plugin.getLogger());
+    }
+
+    /** The file's contents into the two maps (an unreadable entry is dropped and logged, never the whole file). */
+    static void fromYaml(final YamlConfiguration y, final Map<String, Loader> into, final Map<UUID, Long> seenInto,
+                         final java.util.logging.Logger log) {
+        ConfigurationSection s = y.getConfigurationSection("loaders");
         if (s != null) for (String k : s.getKeys(false)) {
             try {
                 ConfigurationSection c = s.getConfigurationSection(k);
                 Loader l = new Loader(UUID.fromString(c.getString("owner")), c.getString("owner-name", ""), c.getString("world"),
                         c.getInt("x"), c.getInt("y"), c.getInt("z"), c.getLong("placed"));
-                loaders.put(l.key(), l);
+                into.put(l.key(), l);
             } catch (RuntimeException ex) {
-                plugin.getLogger().log(Level.SEVERE, "unreadable chunk loader " + k + " (dropped)", ex);
+                log.log(Level.SEVERE, "unreadable chunk loader " + k + " (dropped)", ex);
             }
         }
-        ConfigurationSection seen = loaded.yaml().getConfigurationSection("last-seen");
+        ConfigurationSection seen = y.getConfigurationSection("last-seen");
         if (seen != null) for (String k : seen.getKeys(false)) {
-            try { lastSeen.put(UUID.fromString(k), seen.getLong(k)); } catch (IllegalArgumentException ignored) { }
+            try { seenInto.put(UUID.fromString(k), seen.getLong(k)); } catch (IllegalArgumentException ignored) { }
         }
     }
 
-    private void save() {
-        if (broken) return;
+    static YamlConfiguration toYaml(final java.util.Collection<Loader> loaders, final Map<UUID, Long> lastSeen) {
         YamlConfiguration y = new YamlConfiguration();
         int i = 0;
-        for (Loader l : loaders.values()) {
+        for (Loader l : loaders) {
             String p = "loaders.l" + i++;
             y.set(p + ".owner", l.owner().toString());
             y.set(p + ".owner-name", l.ownerName());
@@ -428,10 +433,16 @@ final class ChunkLoaders implements Listener {
             y.set(p + ".x", l.x()); y.set(p + ".y", l.y()); y.set(p + ".z", l.z());
             y.set(p + ".placed", l.placed());
         }
-        for (Loader l : loaders.values()) {                           // only owners that still have loaders
+        for (Loader l : loaders) {                                    // only owners that still have loaders
             Long t = lastSeen.get(l.owner());
             if (t != null) y.set("last-seen." + l.owner(), t);
         }
+        return y;
+    }
+
+    private void save() {
+        if (broken) return;
+        YamlConfiguration y = toYaml(loaders.values(), lastSeen);
         try {
             SafeYaml.save(y, file);
         } catch (IOException ex) {
