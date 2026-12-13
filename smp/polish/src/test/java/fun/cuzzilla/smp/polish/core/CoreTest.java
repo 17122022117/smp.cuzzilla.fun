@@ -106,10 +106,10 @@ class CoreTest {
 
     @Test void dailyNextAt() {
         LocalTime nine = LocalTime.of(21, 0);
-        ZoneOffset dubai = ZoneOffset.ofHours(4);
-        assertEquals(Instant.parse("2027-01-10T17:00:00Z"), Daily.nextAt(Instant.parse("2027-01-10T12:00:00Z"), nine, dubai));
-        assertEquals(Instant.parse("2027-01-11T17:00:00Z"), Daily.nextAt(Instant.parse("2027-01-10T17:00:00Z"), nine, dubai), "strictly after");
-        assertEquals(Instant.parse("2027-01-11T17:00:00Z"), Daily.nextAt(Instant.parse("2027-01-10T19:00:00Z"), nine, dubai));
+        ZoneOffset plus4 = ZoneOffset.ofHours(4);
+        assertEquals(Instant.parse("2027-01-10T17:00:00Z"), Daily.nextAt(Instant.parse("2027-01-10T12:00:00Z"), nine, plus4));
+        assertEquals(Instant.parse("2027-01-11T17:00:00Z"), Daily.nextAt(Instant.parse("2027-01-10T17:00:00Z"), nine, plus4), "strictly after");
+        assertEquals(Instant.parse("2027-01-11T17:00:00Z"), Daily.nextAt(Instant.parse("2027-01-10T19:00:00Z"), nine, plus4));
     }
 
     @Test void linesMostSpecificWins() {

@@ -4,14 +4,26 @@
 cd "$(git rev-parse --show-toplevel)" || exit 1
 pat=docs/leak-patterns.local.md
 [[ -f $pat ]] || { echo "pre-push: $pat missing, leak scan skipped" >&2; exit 0; }
-list=$(mktemp); trap 'rm -f "$list"' EXIT
+list=$(mktemp); names=$(mktemp); trap 'rm -f "$list" "$names"' EXIT
 grep -v '^#' "$pat" | sed '/^\s*$/d' > "$list"
+# the players (teaser/private/players.json, gitignored): ids, titles, nicknames, 3+ characters, matched as whole words
+# (a short nickname is part of ordinary words otherwise)
+if [[ -f teaser/private/players.json ]]; then
+  python3 - teaser/private/players.json >> "$names" <<'PY' || echo "pre-push: couldn't read the player list" >&2
+import json, sys
+for p in json.load(open(sys.argv[1])).get("players", []):
+    for s in [p.get("id"), p.get("title"), *(p.get("nicknames") or [])]:
+        if isinstance(s, str) and len(s.strip()) >= 3:
+            print(s.strip())
+PY
+fi
 zero=0000000000000000000000000000000000000000
 while read -r lref lsha rref rsha; do
   [[ "$lsha" == "$zero" ]] && continue
   if [[ "$rsha" == "$zero" ]]; then range=("$lsha" --not --remotes); else range=("$rsha..$lsha"); fi
-  hits=$( { git log --format='%B' "${range[@]}"; git log -p --format= "${range[@]}" | grep '^+' | grep -v '^+++'; } \
-          | grep -n -i -F -f "$list" | head -5)   # messages + ADDED lines (removing a leak must not be blocked)
+  pushed=$( { git log --format='%B' "${range[@]}"; git log -p --format= "${range[@]}" | grep '^+' | grep -v '^+++'; } )
+  hits=$( { echo "$pushed" | grep -n -i -F -f "$list";            # messages + ADDED lines (removing a leak must not be blocked)
+            [[ -s $names ]] && echo "$pushed" | grep -n -i -w -F -f "$names"; } | head -5)
   if [[ -n "$hits" ]]; then
     echo "pre-push: BLOCKED, the commits being pushed contain a forbidden string (see $pat):" >&2
     echo "$hits" | cut -c1-160 | sed -E 's/^([0-9]+):.*/  line \1 of the pushed log/' >&2

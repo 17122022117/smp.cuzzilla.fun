@@ -17,8 +17,9 @@ step "2/6 let $USER_NAME run docker (log in again afterwards)"
 usermod -aG docker "$USER_NAME"
 systemctl enable --now docker >/dev/null
 
-step "3/6 data dir on the big disk (world, server data, backups): /mnt/smp.cuzzilla.fun"
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 /mnt/smp.cuzzilla.fun
+DATA_ROOT="${SMP_DATA_ROOT:-/mnt/smp}"   # the big disk's folder: pass SMP_DATA_ROOT=... (machine specifics stay local)
+step "3/6 data dir on the big disk (world, server data, backups): $DATA_ROOT"
+install -d -o "$USER_NAME" -g "$USER_NAME" -m 755 "$DATA_ROOT"
 
 step "3b/6 web root for the game client (filled later by ./ops.sh push-client, as $USER_NAME)"
 install -d -m 755 /var/www/mc

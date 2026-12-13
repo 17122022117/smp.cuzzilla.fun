@@ -51,7 +51,7 @@ with MakeUp (owner's screenshots). Cause + fix in webcraft's WebGL pack runtime 
 qol/test_shader_glint.py (all 3 curated packs). The enchantment shimmer is drawn by us under packs (owner asked for an indication). **Owner to try:** reload the page, MakeUp on, mace kit.
 
 **Overnight 2026-12-10: Signal Drops, voice acoustics, a season-end surprise (owner picked; DECISIONS.md § Making the
-server unique) — LIVE 2026-12-10 ~10:00 (+04), with the test round below.** Deployed with nobody online: production client pushed, smp-polish built, gateway + bot rebuilt, TAB config re-synced, smp + kitpvp + museum restarted; live checks: locator_bar false on all three, `drop status` next slot 2026-12-11 evening, `finale status` CALM, watchdog all ok. Slow suite before deploy: 327 passed, the 2 failures fixed (finale glitch test was luck-based; clouds heuristic flake) and rerun green. (B) Signal Drops: smp-polish
+server unique) — LIVE 2026-12-10 in the morning, with the test round below.** Deployed with nobody online: production client pushed, smp-polish built, gateway + bot rebuilt, TAB config re-synced, smp + kitpvp + museum restarted; live checks: locator_bar false on all three, `drop status` next slot 2026-12-11 evening, `finale status` CALM, watchdog all ok. Slow suite before deploy: 327 passed, the 2 failures fixed (finale glitch test was luck-based; clouds heuristic flake) and rerun green. (B) Signal Drops: smp-polish
 `SignalDrops` + `core/DropSchedule`/`DropPod`: 3/week on evenings (18:00-23:00, owner's zone) while 2+ are online, a pod
 lands 500-1500 blocks out (title + chat + Discord @here + squaremap pin + light column), sealed 10 min, first take claims
 it (/stats "signal drops claimed"), quiet 30 min after opening; pod + the block under it are unbreakable (the smp runs
@@ -497,11 +497,11 @@ Owner decisions: client-side lockdown only (no anticheat); curated shader/resour
 - [ ] Every friend has tested in their own browser (Chromium/Safari, no Firefox)
 
 ## Phase 7: smp.cuzzilla.fun teaser + public repo (session 2) ✅
-- [x] Teaser media downloaded into gitignored teaser/private/ (Discord links expired 2026-12-04 ~03:00 +04)
+- [x] Teaser media downloaded into gitignored teaser/private/ (Discord links expired 2026-12-04)
 - [x] Test stack deterministic (peaceful, player state reset per run)
 - [x] docker-compose: SMP_VERSION variable, smp/plugins/ mount, persistent ./data/smp documented; MOTD smp.cuzzilla.fun
 - [x] Public GitHub repo https://github.com/17122022117/smp.cuzzilla.fun (history rewritten to noreply, teaser README, topics)
-- [x] Teaser Worker (teaser/): API + gated media + Doomsday-style page; 9/9 leak tests (`cd teaser && npm test`);
+- [x] Teaser Worker (teaser/): API + gated media + announcement-style page; 9/9 leak tests (`cd teaser && npm test`);
       visually checked desktop + phone; OG image
       Schedule FROZEN in teaser/private/ (schedule.json; dates in timeline.json)
 - [x] **LIVE on https://smp.cuzzilla.fun** (2026-12-03). Verified live: only the owner reveal in /api/state, 27/27 media gated

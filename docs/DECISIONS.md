@@ -96,7 +96,7 @@
 
 ## Server polish (2026-12-03, session 3 brainstorm with the owner)
 - **Tab list = "cinematic"**: TAB (NEZNAMY, Modrinth, pinned) shows a wordmark header plus a brand line, each row shows
-  `name ☠ deaths ⏱ playtime ping`, and the footer reads `DAY n / 30 · online · your ping`. The day counts real days from the
+  `name ☠ deaths ⏱ playtime ping`, and the footer reads `DAY n / <length> · online · your ping`. The day counts real days from the
   season start, which lives in the private config.
 - **Stats**: deaths and playtime appear in the tab list, as deaths under name tags (TAB belowname), and through `/stats [player]`.
   Source is the vanilla statistics (DEATHS, PLAY_ONE_MINUTE), so nothing new is tracked.
@@ -105,7 +105,7 @@
 - **Flair is player-chosen** with `/flair <text>` / `/flair clear`: length-limited, plain text only (no formatting codes),
   rate-limited, with a private blocklist. Moderation is console-only (`smppolish flair clear <player>` over SSH).
 - **Inside jokes = milestone broadcasts only** (owner picked): death-count steps, playtime steps, season firsts (first
-  death, Nether, End, diamonds, dragon) and a daily title at 21:00 +04 (most deaths, most playtime that day).
+  death, Nether, End, diamonds, dragon) and a daily title at 21:00 in daily.zone (most deaths, most playtime that day).
   The owner writes the lines; they live in the private config. No custom join/leave or death lines, no rotating MOTD.
 - **Implementation**: TAB for the tab list and belowname. Our own small Paper plugin **smp-polish** (`smp/polish/`, Java,
   Gradle) does chat, /flair, /stats, milestones and the day counter, and exposes `%smppolish_*%` placeholders to TAB via
@@ -136,7 +136,7 @@
   POSTs to bot:8090/event (shared secret); batched, markdown escaped, allowed_mentions none. Discord → game: bot →
   RCON `smppolish discord "<name>" <msg>` → `discord.chat-line` with unparsed values; the name is the author's bound
   MC name (gateway DB), else their Discord display name.
-- Day recap at the 21:00 daily title (season only): `DAY n / 30` + the daily title lines.
+- Day recap at the 21:00 daily title (season only): `DAY n / <length>` + the daily title lines.
 - Not wanted: join/leave/death/advancement posts, signal lost/restored, /online.
 - Channel ID lives only in the homelab .env (DISCORD_BRIDGE_CHANNEL_ID): friend's server, public repo.
 

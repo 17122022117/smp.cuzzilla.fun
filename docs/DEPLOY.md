@@ -8,10 +8,9 @@ Order matters: bring each layer up and test it before adding the next, so a fail
 
 ## 0b. Root setup in one go (Arch homelab)
 `ssh -t <user>@<homelab> 'sudo bash ~/smp/deploy/homelab-root.sh'` does steps 1 and 3 below plus the docker group,
-the compose plugin, `/var/www/mc/game`, ufw 8443 and a narrow sudoers rule (nginx -t / reload). Repo lives in `~/smp`
-(`/home` has the space; `/` is small).
-World + backups live on the separate SSD: `.env` `SMP_DATA_DIR=/mnt/smp.cuzzilla.fun/data`,
-`SMP_BACKUP_DIR=/mnt/smp.cuzzilla.fun/backups` (the root script creates `/mnt/smp.cuzzilla.fun` owned by your user).
+the compose plugin, `/var/www/mc/game`, ufw 8443 and a narrow sudoers rule (nginx -t / reload). Repo lives in `~/smp`.
+World + backups belong on a disk with room: `.env` `SMP_DATA_DIR=<data root>/data`, `SMP_BACKUP_DIR=<data root>/backups`
+(run the root script with `SMP_DATA_ROOT=<data root>`, e.g. `/mnt/smp`; it creates it owned by your user).
 
 ## 1. TLS cert (DNS-01, no inbound ports needed)
 ```sh
