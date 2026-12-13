@@ -130,6 +130,15 @@ class CombatMathTest {
         assertEquals(3, CombatMath.extraLevels(1.5), E);
     }
 
+    @Test void hurtPushToldApartFromTheExtraPush() {
+        // Paper's strength is a float 0.4 widened to double, times (1 − resistance)
+        assertTrue(CombatMath.isHurtPush((double) 0.4f, 0));
+        assertTrue(CombatMath.isHurtPush((double) 0.4f * 0.6, 0.4), "netherite set");
+        assertFalse(CombatMath.isHurtPush(0.5, 0), "sprint extra");
+        assertFalse(CombatMath.isHurtPush(1.0, 0), "Knockback I + sprint");
+        assertFalse(CombatMath.isHurtPush(0.5 * 0.6, 0.4), "sprint extra with resistance");
+    }
+
     @Test void regenEveryFourSecondsWhenFed() {
         Regen r = new Regen(4000, 1, 3f, 18);
         assertTrue(CombatMath.regenDue(0, 4000, 18, 10, 20, r));

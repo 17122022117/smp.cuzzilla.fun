@@ -255,7 +255,8 @@ final class Combat implements Listener {
         Material m = it.getType();
         if (!relevant(m)) return false;
         boolean blocks = s.swordBlock() && offhandEmpty && m.getKey().getKey().endsWith("_sword");
-        String want = s.itemHash() + (blocks ? "+b" : "");
+        // the item type is part of the tag: smithing (diamond → netherite) copies the components, so it re-applies
+        String want = tagValue(s.itemHash(), m.getKey().getKey(), blocks);
         if (want.equals(have)) return false;
         // someone's own attribute modifiers (a /give with custom ones): not ours to rewrite
         if (have == null && it.isDataOverridden(DataComponentTypes.ATTRIBUTE_MODIFIERS)) return false;
@@ -263,6 +264,10 @@ final class Combat implements Listener {
         apply(it, s, blocks);
         it.editPersistentDataContainer(pdc -> pdc.set(tag, PersistentDataType.STRING, want));
         return true;
+    }
+
+    static String tagValue(String hash, String itemKey, boolean blocks) {
+        return hash + ":" + itemKey + (blocks ? "+b" : "");
     }
 
     private void revert(ItemStack it) {
@@ -410,6 +415,8 @@ final class Combat implements Listener {
 
     // ------------------------------------------------------------------ melee
 
+    private EntityDamageByEntityEvent critEvent;   // events are synchronous: set in onHit, read in onHitDone
+
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     void onHit(EntityDamageByEntityEvent e) {
         Spec s = spec();
@@ -429,8 +436,7 @@ final class Combat implements Listener {
         if (crit) {
             AttributeInstance dmg = p.getAttribute(Attribute.ATTACK_DAMAGE);
             now = CombatMath.addCrit(now, dmg == null ? 1 : dmg.getValue(), s.critMultiplier());
-            e.getEntity().getWorld().spawnParticle(Particle.CRIT, e.getEntity().getLocation().add(0, e.getEntity().getHeight() / 2, 0),
-                    12, 0.3, 0.4, 0.3, 0.2);
+            critEvent = e;   // the particles come at MONITOR, only if nothing (the kitpvp safe zone) cancelled the hit
         }
         if (now != base) e.setDamage(now);
         if (plugin.testHooks().active()) {
@@ -444,6 +450,15 @@ final class Combat implements Listener {
             l.put("crit", crit);
             plugin.testHooks().log("SMPCOMBAT", l);
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onHitDone(EntityDamageByEntityEvent e) {
+        if (critEvent != e) return;
+        critEvent = null;
+        if (e.isCancelled()) return;
+        e.getEntity().getWorld().spawnParticle(Particle.CRIT, e.getEntity().getLocation().add(0, e.getEntity().getHeight() / 2, 0),
+                12, 0.3, 0.4, 0.3, 0.2);
     }
 
     /** First swing with a sword: the one-time hint (owner rule: a light discovery path). */
@@ -462,6 +477,8 @@ final class Combat implements Listener {
         if (!s.enabled() || !s.armourOn() || !(e.getEntity() instanceof LivingEntity v)) return;
         if (!e.isApplicable(DamageModifier.ARMOR)) return;
         if (org.bukkit.tag.DamageTypeTags.BYPASSES_ARMOR.isTagged(e.getDamageSource().getDamageType())) return;
+        // owner's call: the flat 1.8 armour is for player-vs-player only; mobs, explosions and the mace smash keep vanilla armour
+        if (!pvpArmour(v, e.getDamageSource())) return;
         AttributeInstance a = v.getAttribute(Attribute.ARMOR), t = v.getAttribute(Attribute.ARMOR_TOUGHNESS);
         int breach = 0;
         if (e instanceof EntityDamageByEntityEvent be && be.getDamager() instanceof LivingEntity atk && atk.getEquipment() != null) {
@@ -491,6 +508,12 @@ final class Combat implements Listener {
         set(e, DamageModifier.ABSORPTION, c.absorption());
     }
 
+    static boolean pvpArmour(Entity victim, DamageSource src) {
+        if (!(victim instanceof Player) || !(src.getCausingEntity() instanceof Player atk) || atk.equals(victim)) return false;
+        var type = src.getDamageType();
+        return type != DamageType.MACE_SMASH && !org.bukkit.tag.DamageTypeTags.IS_EXPLOSION.isTagged(type);
+    }
+
     @SuppressWarnings("deprecation")
     private static double get(EntityDamageEvent e, DamageModifier m) {
         return e.isApplicable(m) ? e.getDamage(m) : 0;
@@ -514,6 +537,18 @@ final class Combat implements Listener {
                     && p.getInventory().getItemInMainHand().getEnchantmentLevel(Enchantment.SWEEPING_EDGE) <= 0) e.setCancelled(true);
             return;
         }
+        // the bow boost's self-hit: the boost sets the velocity itself, no push from our own arrow
+        // and the rod bobber: onHookHit pushes by itself
+        if (src != null && src.equals(v) || src instanceof FishHook) {
+            e.setCancelled(true);
+            return;
+        }
+        // a sword block never fully blocks, so vanilla adds a shield bash on every blocked hit: 1.8 had none
+        if (e.getCause() == Cause.SHIELD_BLOCK && src instanceof LivingEntity d && d.isHandRaised()
+                && d.getActiveItem().getType().getKey().getKey().endsWith("_sword")) {
+            e.setCancelled(true);
+            return;
+        }
         if (!s.knockbackOn()) return;
         double res = resistance(v);
         Player attacker = src instanceof Player p ? p : src instanceof Projectile pr && pr.getShooter() instanceof Player sp ? sp : null;
@@ -521,7 +556,11 @@ final class Combat implements Listener {
         Vector cur = v.getVelocity();
         Vec now = new Vec(cur.getX(), cur.getY(), cur.getZ());
         Vec out;
-        if (e.getCause() == Cause.DAMAGE) {
+        String kind;
+        // a hit with a direct entity raises its hurt push as ENTITY_ATTACK too: only the strength tells it from the extra push
+        boolean hurt = e.getCause() == Cause.DAMAGE
+                || e.getCause() == Cause.ENTITY_ATTACK && CombatMath.isHurtPush(e.getKnockbackStrength(), res);
+        if (hurt) {
             // Paper's knockback is the change: new = old/2 − toward, so toward = −(old/2 + change): vanilla's unit
             // vector towards the source (projectiles too) times its strength. The 1.8 push uses the same direction.
             Vector delta = e.getKnockback();
@@ -535,9 +574,11 @@ final class Combat implements Listener {
                 dz = src.getLocation().getZ() - v.getLocation().getZ();
             }
             out = CombatMath.hurt(now, dx, dz, use, s.knockback());
+            kind = "hurt";
         } else if (e.getCause() == Cause.ENTITY_ATTACK && src instanceof LivingEntity atk) {
             double levels = res < 1 ? CombatMath.extraLevels(e.getKnockbackStrength() / (1 - res)) : 1;
             out = CombatMath.extra(now, atk.getLocation().getYaw(), levels, use, s.knockback());
+            kind = "extra";
         } else {
             return; // explosions, shield bash, pushes: vanilla
         }
@@ -547,6 +588,7 @@ final class Combat implements Listener {
             l.put("event", "knockback");
             l.put("victim", v.getName());
             l.put("cause", e.getCause().name());
+            l.put("kind", kind);
             l.put("before", List.of(now.x(), now.y(), now.z()));
             l.put("after", List.of(out.x(), out.y(), out.z()));
             plugin.testHooks().log("SMPCOMBAT", l);
@@ -609,7 +651,7 @@ final class Combat implements Listener {
         if (!s.enabled() || !(e.getEntity() instanceof Player p) || e.getBow() == null || e.getBow().getType() != Material.BOW) return;
         if (!(e.getProjectile() instanceof AbstractArrow arrow)) return;
         float pitch = p.getLocation().getPitch();
-        if (s.boostOn() && CombatMath.isBowBoost(e.getForce(), pitch, s.boost()) && p.isOnGround()) {
+        if (s.boostOn() && CombatMath.isBowBoost(e.getForce(), pitch, s.boost()) && standsOnBlock(p)) {
             long now = plugin.clock().millis();
             Long last = lastBoost.get(p.getUniqueId());
             if (last == null || now - last >= s.boostCooldownMs()) {
@@ -625,6 +667,10 @@ final class Combat implements Listener {
     /** Bow boost: the weak arrow at your own feet hits you and launches you the way you face (Punch: further). */
     private void boost(Player p, AbstractArrow arrow, int punch, Spec s) {
         if (!p.isOnline() || p.isDead()) return;
+        if (!arrow.isValid()) {   // the shot was cancelled after us (kitpvp safe zone): no launch, no cooldown
+            lastBoost.remove(p.getUniqueId());
+            return;
+        }
         arrow.remove();
         float yaw = p.getLocation().getYaw();
         p.damage(s.boostDamage(), DamageSource.builder(DamageType.ARROW).withCausingEntity(p).withDirectEntity(p).build());
@@ -633,6 +679,21 @@ final class Combat implements Listener {
         p.setVelocity(new Vector(out.x(), out.y(), out.z()));
         plugin.testHooks().log("SMPCOMBAT", Map.of("event", "boost", "player", p.getName(), "punch", punch,
                 "velocity", List.of(out.x(), out.y(), out.z())));
+    }
+
+    /** The client's onGround flag is the client's word: a block under the feet is the server's. */
+    private static boolean standsOnBlock(Player p) {
+        if (!p.isOnGround()) return false;
+        var box = p.getBoundingBox();
+        double y = box.getMinY() - 0.05;
+        for (double x : new double[]{box.getMinX() + 1e-3, box.getMaxX() - 1e-3})
+            for (double z : new double[]{box.getMinZ() + 1e-3, box.getMaxZ() - 1e-3}) {
+                var b = p.getWorld().getBlockAt((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+                if (!b.isPassable() && b.getCollisionShape().overlaps(
+                        new org.bukkit.util.BoundingBox(x - b.getX() - 1e-3, y - b.getY(), z - b.getZ() - 1e-3,
+                                x - b.getX() + 1e-3, y - b.getY() + 0.06, z - b.getZ() + 1e-3))) return true;
+            }
+        return false;
     }
 
     /** 1.8 launch: look direction + 1.8's smaller wobble, no shooter momentum, from 0.16 to the side of the eye. */

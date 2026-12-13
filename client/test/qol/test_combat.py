@@ -95,7 +95,13 @@ def test_fast_real_hits_all_land_for_full_damage(duo):
     assert st(qol, A)["cooldown"] == pytest.approx(1.0, abs=0.01)
     kb = [k for k in qol.con.logs("SMPCOMBAT", since) if k["event"] == "knockback" and k["victim"] == B]
     assert kb, "1.8 knockback ran"
-    assert kb[0]["after"][1] == pytest.approx(0.4, abs=1e-6) or kb[0]["after"][1] <= 0.4
+    # the first hit's hurt push, exactly 1.8: old velocity halved, 0.4 away from A (A is west: +x), +0.4 up (cap 0.4)
+    k = kb[0]
+    assert k["kind"] == "hurt", kb
+    bx, by, bz = k["before"]
+    assert k["after"] == pytest.approx([bx / 2 + 0.4, min(0.4, by / 2 + 0.4), bz / 2], abs=0.02), kb
+    assert k["after"][1] > 0.3, "a standing victim gets the 1.8 lift"
+    assert not [x for x in kb if x["kind"] == "extra"], "not sprinting: no extra push"
 
 
 def test_sharpness_is_18(duo):
@@ -171,6 +177,13 @@ def test_armour_is_flat_18(duo):
     qol.con.run(f"damage {B} 10 minecraft:player_attack by {A}")
     wait_for(lambda: st(qol, B)["health"] == pytest.approx(20 - 10 * (1 - 0.84), abs=1e-3), "full diamond: 84%",
              show=lambda: st(qol, B)["health"])
+    # PvP only (owner): a mob hit and the mace smash keep vanilla armour. Diamond 20 + toughness 8 vs 10:
+    # 10 × (1 − min(20, max(4, 20 − 10 / (2 + 8/4))) / 25) = 3
+    for cmd in (f"damage {B} 10 minecraft:mob_attack", f"damage {B} 10 minecraft:mace_smash by {A}"):
+        reset(qol, B)
+        qol.con.run(cmd)
+        wait_for(lambda: st(qol, B)["health"] == pytest.approx(20 - 3, abs=1e-3), f"vanilla armour: {cmd}",
+                 show=lambda: st(qol, B)["health"])
     qol.scene.clear_inv(B)
 
 
@@ -250,7 +263,9 @@ def test_bow_boost(duo):
     a.page.wait_for_timeout(250)      # a weak draw
     a.page.mouse.up(button="right")
     boost = wait_for(lambda: [x for x in qol.con.logs("SMPCOMBAT", since) if x["event"] == "boost"], "boosted", 5)[0]
-    assert boost["punch"] == 1 and boost["velocity"][2] > 0.9 and boost["velocity"][1] > 0.4
+    # exactly the configured launch (0.6 + Punch 0.4 forward, 0.42 up): the self-hit adds no push of its own
+    assert boost["punch"] == 1 and boost["velocity"] == pytest.approx([0, 0.42, 1.0], abs=0.01), boost
+    assert not [x for x in qol.con.logs("SMPCOMBAT", since) if x["event"] == "knockback" and x["victim"] == A]
 
 
 def test_switching_off_restores_vanilla(duo):

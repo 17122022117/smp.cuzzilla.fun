@@ -147,6 +147,17 @@ public final class CombatMath {
                 Math.cos(yaw) * levels * k.extraHorizontal() * push));
     }
 
+    /** Modern's hurt push strength (a float 0.4 widened to double), before knockback resistance. */
+    public static final double HURT_STRENGTH = 0.4f;
+
+    /**
+     * Paper reports the hurt push and the attack's extra push with the same cause (ENTITY_ATTACK) when the hit has a
+     * direct entity; only the strength tells them apart: hurt = 0.4 × (1 − resistance), extra = 0.5 × levels × (1 − resistance).
+     */
+    public static boolean isHurtPush(double strength, double resistance) {
+        return Math.abs(strength - HURT_STRENGTH * (1 - clamp01(resistance))) < 1e-6;
+    }
+
     /** Modern passes the extra knockback as strength = levels × 0.5: back to levels (sprint + enchant). */
     public static double extraLevels(double modernStrength) {
         return Math.round(modernStrength / 0.5 * 100) / 100.0;
