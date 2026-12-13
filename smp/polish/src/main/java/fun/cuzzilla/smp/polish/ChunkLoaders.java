@@ -160,7 +160,7 @@ final class ChunkLoaders implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onCraft(CraftItemEvent e) {
         if (isLoaderItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p)
-            plugin.hints().offer(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())));
+            plugin.hints().offerAfterScreen(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())));
     }
 
     // ------------------------------------------------------------------ place / break

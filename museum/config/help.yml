@@ -1,9 +1,17 @@
 # Bukkit help: no plugin help topics on this side server (players see vanilla only; see CLAUDE.md hard constraints).
 ignore-plugins:
   - All
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "Season 0, kept as it was: look around, nothing changes. Commands you have:"
+    commands:
+      - /go
+      - /msg
 general-topics:
   Combat:
-    shortText: 1.8 combat (every server)
+    shortText: 1.8 combat (the smp and the arena)
     permission: bukkit.command.help
     fullText: |
       no attack cooldown: click fast, a target takes a hit at most twice a second

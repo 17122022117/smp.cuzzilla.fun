@@ -23,6 +23,23 @@ final class Hints {
         return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
     }
 
+    /**
+     * For hints raised from inside a screen (crafting): the action bar is hidden or dimmed under an open GUI, so the hint
+     * waits until the player is back in the world (checked every half second, given up after 2 minutes, unseen then).
+     */
+    void offerAfterScreen(Player p, String id, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... values) {
+        if (seen(p, id)) return;
+        int[] left = {240};
+        org.bukkit.Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            if (!p.isOnline() || --left[0] < 0) { task.cancel(); return; }
+            var open = p.getOpenInventory().getType();             // their own inventory view = no screen
+            if (open == org.bukkit.event.inventory.InventoryType.CRAFTING || open == org.bukkit.event.inventory.InventoryType.CREATIVE) {
+                task.cancel();
+                offer(p, id, values);
+            }
+        }, 10, 10);
+    }
+
     /** Same once-ever rule, but a chat line with its own message key (the season welcome). */
     boolean offerChat(Player p, String id, String key, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... values) {
         if (!plugin.settings().hintsEnabled() || plugin.settings().hintsOff().contains(id)) return false;

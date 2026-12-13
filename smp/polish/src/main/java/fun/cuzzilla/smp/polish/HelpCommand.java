@@ -74,7 +74,8 @@ final class HelpCommand {
         line(to, "help-header", null);
         String pre = idx == null ? "" : idx.getString("preamble", "");
         if (!pre.isBlank()) line(to, "help-preamble", null, Placeholder.unparsed("line", pre));
-        List<String> entries = idx == null ? List.of() : idx.getStringList("commands");
+        // no index (a side server's help.yml without one): every topic, so /help is never just a header
+        List<String> entries = idx == null ? List.copyOf(topics.keySet()) : idx.getStringList("commands");
         ConfigurationSection desc = plugin.settings().merged().getConfigurationSection("help.descriptions");
         for (String e : entries) {
             ConfigurationSection t = topics.get(e);

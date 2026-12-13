@@ -37,7 +37,7 @@ KITPVP-PLAN.md:5, so both get rewritten.
 | Regen | 1.8: ½ heart every 4 s at food ≥ 18, 3 exhaustion; no saturation burst (`natural_regeneration` off + our own tick) |
 | Gapples | Normal: vanilla. Notch: 1.8 effects (Regen V 30 s, Resistance 5 min, Fire Res 5 min, Absorption I 2 min), **not craftable** |
 | Potions | Vanilla (unchanged) |
-| Armour | 1.8 flat 4% per point + 0.5% per toughness point, cap 86%. Protection enchants vanilla. Breach lowers armour points by 15%/level before the formula |
+| Armour | **Player vs player only** (owner 2026-12-13; mobs, explosions, mace smash: vanilla): 1.8 flat 4% per point + 0.5% per toughness point, cap 86%. Protection enchants vanilla. Breach lowers armour points by 15%/level before the formula |
 | Projectiles | 1.8 rod: a bobber hitting a **player** = tiny hit + 1.8 knockback, no pull (mobs: vanilla pull). **No** ender pearl cooldown. **Bow boosting** (Punch bow self-hit launches you). **1.8 arrow/pearl/snowball trajectory** (OCM `old-projectile-trajectory` + shoot offset) |
 | Kept modern | Offhand, totems, elytra, mace smash + wind charges, spear jab/charge |
 | KitPvP kits | Warrior + fishing rod; axe kit's iron axe gets Sharpness I; archer bow gets Punch I; tank, mace, spear unchanged; `about` texts updated |

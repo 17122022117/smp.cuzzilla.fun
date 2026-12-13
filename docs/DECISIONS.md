@@ -624,3 +624,23 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   the player's screenshots, schematics and skin itself; there is no startup sweep of schematic folders, and screenshot
   files without a row are set aside in `swept/` for 14 days instead of deleted. So restoring an older DB copy never
   costs newer files, and `restore-gateway` copies back any screenshots/schematics missing from the volume.
+
+## smp-polish fix round (owner answers, 2026-12-13)
+- **1.8 knockback**: Paper raises a melee hit's normal push as `ENTITY_ATTACK` (not `DAMAGE`) whenever the hit has a
+  direct entity; only the strength tells it from the sprint/enchant extra push (hurt = 0.4 × (1 − resistance)). Both now
+  get their 1.8 vector. Projectile hits take the 1.8 hurt push too; the rod bobber's push stays with the rod handler, and the
+  bow boost's self-hit has no push (the boost sets the velocity).
+- **Flat 1.8 armour is player-vs-player only** (owner): mobs, explosions and the mace smash use vanilla armour, so endgame
+  PvE isn't trivial.
+- A weapon's 1.8 tag includes the item type: smithing diamond → netherite re-applies the netherite numbers. A sword block
+  no longer adds vanilla's shield bash. The bow boost checks the block under the feet on the server, and a shot cancelled
+  later (arena safe zone) launches nobody.
+- **Elevators link only to the same placer's elevators** (owner), never through bedrock (the Nether roof), and skip a
+  landing with lava, fire, cobweb, powder snow, berry bushes or wither roses. Elevators placed before this have no placer and
+  keep linking to each other. There is no "trust" list: that would need a player command, and players see vanilla only.
+- **Signal Drops**: a missed evening carries the slot to the next evening (owner), never outside the window; none in
+  museum mode (a live pod goes quietly). Pod displays left in an unloaded chunk are swept when its entities load.
+- **Welcome**: three things plus a click to `/help features` (owner); the full list lives in /help. Side servers' /help
+  has its own short index.
+- **Launch** archives the test-phase screenshots (`smpgate.cli gallery-archive`, Discord posts stay; owner) and wipes
+  every smp-polish data file except the flairs and the Season 0 archive; a test fails if a new data file isn't classified.

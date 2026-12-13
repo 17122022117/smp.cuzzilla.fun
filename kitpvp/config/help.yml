@@ -1,6 +1,16 @@
 # Bukkit help: no plugin help topics on this side server (players see vanilla only; see CLAUDE.md hard constraints).
 ignore-plugins:
   - All
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "the arena: pick a kit, fight, /spawn to start over. Commands you have:"
+    commands:
+      - Combat
+      - /kit
+      - /spawn
+      - /msg
 general-topics:
   Combat:
     shortText: 1.8 combat (every server)

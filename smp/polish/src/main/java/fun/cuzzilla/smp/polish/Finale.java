@@ -41,8 +41,10 @@ import org.bukkit.potion.PotionEffectType;
  * <p>
  * The end = season.start + length-days (plugin.clock()). Ops can preview it on themselves: /smppolish finale preview.
  */
-final class Finale {
+final class Finale implements org.bukkit.event.Listener {
     private final SmpPolish plugin;
+    /** On a player while the blackout holds them (invulnerable + blind): cleared on rejoin if they logged off meanwhile. */
+    private final org.bukkit.NamespacedKey heldKey;
     private final File file;
     private final Random rnd = new Random();
     private final BossBar bar = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.GREEN, BossBar.Overlay.NOTCHED_20);
@@ -60,6 +62,7 @@ final class Finale {
 
     Finale(SmpPolish plugin) {
         this.plugin = plugin;
+        this.heldKey = new org.bukkit.NamespacedKey(plugin, "finale-held");
         this.file = new File(plugin.getDataFolder(), "finale.yml");
         load();
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 40, 20);
@@ -79,7 +82,7 @@ final class Finale {
             counts.clear();
             preview.clear();
             for (UUID id : Set.copyOf(barShown)) hideBar(id);
-            for (UUID id : invulnerableUntil.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) p.setInvulnerable(false); }
+            for (UUID id : invulnerableUntil.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) release(p); }
             invulnerableUntil.clear();
             signal = 1.0;
             save();
@@ -121,7 +124,7 @@ final class Finale {
         invulnerableUntil.entrySet().removeIf(e -> {
             if (now < e.getValue()) return false;
             Player p = Bukkit.getPlayer(e.getKey());
-            if (p != null) p.setInvulnerable(false);
+            if (p != null) release(p);          // offline: the marker clears it on their next join (onJoin)
             return true;
         });
     }
@@ -213,6 +216,7 @@ final class Finale {
             p.teleport(spawn(over));
         }
         p.setInvulnerable(true);
+        p.getPersistentDataContainer().set(heldKey, org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
         invulnerableUntil.put(p.getUniqueId(), plugin.clock().millis() + 90_000L);
         int ticks = (int) Math.max(40, toEnd / 50 + 60);
         p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, ticks, 0, false, false, false));
@@ -220,6 +224,25 @@ final class Finale {
         p.showTitle(Title.title(render("finale-lost-title"), render("finale-lost-subtitle"),
                 Title.Times.times(Duration.ofMillis(200), Duration.ofSeconds(8), Duration.ofSeconds(2))));
         plugin.testHooks().log("SMPFINALE", Map.of("event", "pulled", "player", p.getName()));
+    }
+
+    private void release(Player p) {
+        p.setInvulnerable(false);
+        p.getPersistentDataContainer().remove(heldKey);
+    }
+
+    /** Logged off while held (or during an op's preview): the flag and the blindness are saved with them; let go now. */
+    @org.bukkit.event.EventHandler
+    void onJoin(org.bukkit.event.player.PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        if (!p.getPersistentDataContainer().has(heldKey)) return;
+        Long until = invulnerableUntil.get(p.getUniqueId());
+        if (until != null && plugin.clock().millis() < until) return;   // still inside the 90 s: the tick lets go
+        invulnerableUntil.remove(p.getUniqueId());
+        release(p);
+        p.removePotionEffect(PotionEffectType.DARKNESS);
+        p.removePotionEffect(PotionEffectType.BLINDNESS);
+        plugin.testHooks().log("SMPFINALE", Map.of("event", "released", "player", p.getName()));
     }
 
     private void restored(Player p) {

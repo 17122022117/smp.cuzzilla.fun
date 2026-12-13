@@ -103,7 +103,7 @@ final class HangGlider implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onCraft(CraftItemEvent e) {
-        if (isGlider(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p) plugin.hints().offer(p, "glider");
+        if (isGlider(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p) plugin.hints().offerAfterScreen(p, "glider");
     }
 
     /** No rocket boosts on a glider: it stays a glider, the elytra stays the endgame. */

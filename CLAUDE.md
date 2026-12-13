@@ -147,5 +147,6 @@ nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh  
   Player-facing QoL text goes through `Messenger` (config.yml `messages:`, brand colour tags only) and one-time hints
   through `Hints`; time through `plugin.clock()` (tests jump it). Test hooks (`TestHooks`) need SMP_POLISH_TEST=1.
 - Every player-facing feature gets a light discovery path (owner rule, DECISIONS.md § Season QoL): one-time hint per
-  player in the brand voice + first-join welcome + /help (`smp/config/help.yml`). Never in their face, never repeated.
+  player in the brand voice + /help (`smp/config/help.yml`, Features). The first-join welcome stays short (3-4 items) and
+  points to /help features (owner 2026-12-13). Never in their face, never repeated.
 - Game version is a variable (`SMP_VERSION`): by launch we may be past 26.3 (Paper + webcraft + Velocity all update).

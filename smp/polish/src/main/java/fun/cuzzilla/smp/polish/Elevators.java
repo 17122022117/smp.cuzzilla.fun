@@ -154,7 +154,7 @@ final class Elevators implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onCraft(CraftItemEvent e) {
-        if (isElevatorItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p) plugin.hints().offer(p, "elevator");
+        if (isElevatorItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p) plugin.hints().offerAfterScreen(p, "elevator");
     }
 
     // ------------------------------------------------------------------ place / break

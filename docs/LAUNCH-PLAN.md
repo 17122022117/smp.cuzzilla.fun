@@ -20,8 +20,11 @@ smp.cuzzilla.fun switches from the teaser to the game by itself at launch (time-
 3. Gate: the gateway refuses the SMP until T0 (login page shows "the season opens in …"; Season 0 stays open; the
    owner gets through). `SMP_OPENS_AT` in .env, gateway recreated.
 4. Backup now; stop the smp.
-5. Archive + wipe the test-phase plugin data (vaults, graves, warps, /image pictures, hints, firsts, daily snapshot;
-   flairs kept) into `$SMP_DATA_DIR/launch/archive-<stamp>/`.
+5. Archive + wipe the test-phase plugin data (vaults, graves, warps, /image pictures, hints, firsts, daily snapshot,
+   signal drops, elevators, chunk loaders and the other event state; flairs kept) into `$SMP_DATA_DIR/launch/archive-<stamp>/`.
+   `launch.TEST_DATA` / `KEPT_DATA` classify every smp-polish data file (test_launch.py checks the plugin sources).
+   Then the test-phase screenshots leave the gallery (`smpgate.cli gallery-archive`: files + index.json under the gateway's
+   `archive/gallery-<stamp>/`; the Discord posts stay; schematics are kept).
 6. Wipe the season world (`world`; Season 0 is its own server, the test plot `testworld` stays untouched).
 7. `./ops.sh phase season` (secret seeds, survival, map on).
 8. Pregen with Chunky (radius `LAUNCH_PREGEN_RADIUS`, default 5000) for the `LAUNCH_PREPARE_HOURS` window (default 24).
