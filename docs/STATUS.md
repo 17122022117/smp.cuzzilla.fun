@@ -1,6 +1,16 @@
 # Status
 
 ## NEXT SESSION: start here
+**Bot fix round (2026-12-13, LIVE: bot rebuilt, smp-polish rebuilt + smp/kitpvp/museum restarted with nobody online):**
+recap and Signal Drop posts are retried through a Discord blip (they used to be lost) and long recaps split; the season-end
+post reads SEASON OVER and the day after THE LAST HOURS (no repeated DAY n / n); the drop post links the real map
+(`https://play.smp.cuzzilla.fun:8443/map/`, no preview); gallery posts are throttled (3/h per poster, 12/h in all) and a
+caption's link never previews; a gallery post that lands after a timeout is taken down; nicknames that only look like a
+player's name (other alphabets, fullwidth) get the "(discord)" mark; nothing is relayed while the gateway DB can't be read;
+Discord → game keeps the order, hides spoilers, strips markdown, shows forwards/polls/replies/voice messages; /online lists
+the arena. Tests: bot 35 (was 25), polish JUnit 159. **Owner to try:** in #general, a reply, a ||spoiler|| and a forward
+while someone is in game; /online while someone is in the arena. Next: client round (batch D), then tests/docs (batch E).
+
 **smp-polish fix round (2026-12-13, LIVE: build-polish, smp/kitpvp/museum restarted + gateway rebuilt with nobody
 online; watchdog all ok):** exact 1.8 knockback (the hurt push was taking the wrong branch), bow boost at its configured
 strength, smithing re-applies 1.8 weapon numbers, flat armour PvP-only, sword block without shield bash, server-side
@@ -9,7 +19,7 @@ swept on chunk load; elevators: same-placer links, safe landings, never through 
 data file + archives the test-phase gallery (`smpgate.cli gallery-archive`); short welcome → /help features; side-server
 /help index. DECISIONS.md § smp-polish fix round. Tests: polish JUnit 158, gateway 175, tools 69, QoL e2e (combat, drops,
 mods, finale, harness) 44 green. **Owner to try:** 1.8 knockback in a 1v1 (victims should lift again), a bow boost,
-an elevator column with a friend's elevator in it. Next: bot round (REV-010, gallery throttle, BOT-*), then client, tests/docs.
+an elevator column with a friend's elevator in it.
 
 **Gateway hardening round (2026-12-13, LIVE: gateway rebuilt with nobody online):** member uploads (screenshots,
 schematics) run on their own worker thread, one at a time per player, with stricter schematic parsing; schematics are
