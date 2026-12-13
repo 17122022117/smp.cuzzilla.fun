@@ -273,7 +273,7 @@ async def grid(request: web.Request) -> web.StreamResponse:
         return refused
     by = request.query.get("by", "")[:16]
     before = request.query.get("before", "")
-    before_ts = int(before) if before.isdigit() else None
+    before_ts = int(before) if before.isdigit() and len(before) <= 12 else None   # a 20-digit value overflowed SQLite
     shots = request.app["db"].shots(by or None, before_ts, PAGE_SIZE + 1)
     more, shots = len(shots) > PAGE_SIZE, shots[:PAGE_SIZE]
     tiles = "".join(
@@ -307,7 +307,8 @@ def preview_card(cfg, shot: dict) -> web.Response:
            f'<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7fe0c4">'
            f'</head><body></body></html>')
     return web.Response(text=doc, content_type="text/html",
-                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'"})
 
 
 async def one(request: web.Request) -> web.StreamResponse:
@@ -367,7 +368,7 @@ def _file(request: web.Request, name: str) -> web.StreamResponse:
     if not path.is_file():
         raise web.HTTPNotFound()
     return web.FileResponse(path, headers={"Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff",
-                                           "Cache-Control": "private, max-age=86400"})
+                                           "Cache-Control": "private, no-cache"})   # revalidated (ETag): a deleted shot is gone at once
 
 
 async def image(request: web.Request) -> web.StreamResponse:

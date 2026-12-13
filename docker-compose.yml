@@ -57,7 +57,8 @@ services:
     ports:
       - "127.0.0.1:${GATEWAY_PORT:-8765}:8080"
     volumes:
-      - gateway-data:/data
+      # on the data disk (review OPS-5): screenshots + schematics grow all season; "/" is small. Owned by uid 10001.
+      - ${SMP_DATA_DIR:-./data}/gateway:/data
       - ${SMP_BACKUP_DIR:-./backups}-gateway:/backups   # own dir: the world backups' 5-day prune must not eat it
     depends_on:
       - velocity
@@ -288,7 +289,7 @@ services:
       GATEWAY_DB: /gateway/gateway.db
     volumes:
       - bot-data:/data
-      - gateway-data:/gateway
+      - ${SMP_DATA_DIR:-./data}/gateway:/gateway
     depends_on:
       - smp
 
@@ -310,6 +311,8 @@ services:
       BACKUP_INTERVAL: ${BACKUP_INTERVAL:-6h}
       PRUNE_BACKUPS_DAYS: "5"
       INITIAL_DELAY: 10m
+      # the web map's tiles are regenerable PNGs (./ops.sh map-render): never backed up (review OPS-7)
+      EXCLUDES: "*.jar,cache,logs,*.tmp,plugins/squaremap/web/tiles"
     volumes:
       - ${SMP_DATA_DIR:-./data}/smp:/data:ro
       - ${SMP_BACKUP_DIR:-./backups}:/backups
@@ -317,5 +320,5 @@ services:
       - smp
 
 volumes:
-  gateway-data:
+  # gateway-data (the gateway's old named volume on "/") was moved to $SMP_DATA_DIR/gateway on 2026-12-13
   bot-data:

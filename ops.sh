@@ -712,8 +712,12 @@ cmd_console() { docker compose exec smp rcon-cli; }
 # /download/<name> (nginx/mc.conf). Saves are paused while zipping so the copy is consistent.
 cmd_archive() {
   local what="season1"; [[ "${1:-}" == season0 ]] && { what=season0; shift; }
-  local dest="${1:-/var/www/mc/download}" name="smp.cuzzilla.fun-$what.zip"
+  # the zip lives on the data disk (review OPS-6: multi-GB, and "/" is small); the web dir gets a symlink to it
+  local dest="${1:-$DATA/download}" web="/var/www/mc/download" name="smp.cuzzilla.fun-$what.zip"
   mkdir -p "$dest" || die "can't write $dest"
+  local src="$DATA/smp"; [[ "$what" == season0 ]] && src="$DATA/season0-upgrade"
+  local need free; need=$(( $(du -sk "$src" | cut -f1) * 2 )); free=$(df -Pk "$dest" | awk 'NR==2 {print $4}')
+  (( free > need )) || die "not enough space on $dest: ${free} KB free, ~${need} KB needed (2x the world)"
   if [[ "$what" == season0 ]]; then
     # last year's world as a standalone world (the prepared copy never changes: no save pause needed)
     python3 tools/archive_world.py "$DATA/season0-upgrade" "$dest/$name.tmp" season0 || die "archive failed"
@@ -724,6 +728,7 @@ cmd_archive() {
     rcon "save-on"; trap - EXIT
   fi
   mv "$dest/$name.tmp" "$dest/$name"; chmod a+r "$dest/$name"
+  if [[ "$(realpath -m "$dest")" != "$(realpath -m "$web")" && -d "$web" ]]; then ln -sfn "$(realpath "$dest/$name")" "$web/$name"; fi
   echo "archive: $dest/$name ($(du -h "$dest/$name" | cut -f1)); link: https://play.smp.cuzzilla.fun:8443/download/$name"
 }
 

@@ -108,21 +108,30 @@ def check_services(c: Ctx, out: dict) -> None:
 
 
 def check_site(c: Ctx, out: dict) -> None:
+    paths = (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302), ("/gallery", 302))
     if "gateway" in c.booting:
-        for path in ("/", "/healthz", "/season0/", "/kitpvp/", "/map/"):
+        for path, _ in paths:
             out[f"site:{path}"] = None
         return
-    for path, want in (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302)):
+    for path, want in paths:
         got = c.http(path)
         out[f"site:{path}"] = None if got == want else f"{path} answered {got} (expected {want})"
 
 
 def check_rcon(c: Ctx, out: dict) -> None:
-    if "smp" in c.booting:
-        out["smp:rcon"] = None
+    """RCON on every game server, and smp-polish loaded on the smp (review OPS-8: a plugin that failed to enable left
+    RCON answering and every check green, while combat, drops, the season end and museum mode all live in it)."""
+    for s in ("smp", "museum", "kitpvp"):
+        if s in c.booting:
+            out[f"{s}:rcon"] = None
+            continue
+        rc, lst = c.run(["docker", "compose", "exec", "-T", s, "rcon-cli", "list"])
+        out[f"{s}:rcon"] = None if rc == 0 and "players online" in lst else f"the {s} doesn't answer RCON"
+    if "smp" in c.booting or out["smp:rcon"]:
+        out["smp:polish"] = None                    # no RCON: that is the reported problem
         return
-    rc, lst = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "list"])
-    out["smp:rcon"] = None if rc == 0 and "players online" in lst else "the smp doesn't answer RCON"
+    rc, plugins = c.run(["docker", "compose", "exec", "-T", "smp", "rcon-cli", "plugins"])
+    out["smp:polish"] = None if rc == 0 and "SmpPolish" in plugins else "smp-polish isn't loaded on the smp"
 
 
 def check_cert(c: Ctx, out: dict) -> None:

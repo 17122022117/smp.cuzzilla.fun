@@ -585,3 +585,14 @@ def test_a_line_from_discord_still_reaches_the_servers_that_are_up():
         await asyncio.gather(*(SmpBot.relay(None, r, "bob", "hi") for r in (smp, kit, museum)))
     run(go())
     assert smp.got == ['smppolish discord "bob" hi'] and museum.got == smp.got and kit.got == []
+
+
+def test_a_too_short_side_secret_is_reported_not_silently_dropped(monkeypatch):
+    """Review OPS-8: a short KITPVP_/MUSEUM_EVENT_SECRET used to vanish without a word (no chat from that server)."""
+    from smpbot.config import Config
+    for k, v in {"DISCORD_BOT_TOKEN": "t", "DISCORD_BRIDGE_CHANNEL_ID": "1", "RCON_PASSWORD": "p",
+                 "BOT_EVENT_SECRET": "s" * 40, "KITPVP_EVENT_SECRET": "short", "MUSEUM_EVENT_SECRET": "m" * 40}.items():
+        monkeypatch.setenv(k, v)
+    cfg = Config.from_env()
+    assert cfg.side_problems == ("KITPVP_EVENT_SECRET",)
+    assert list(cfg.side_secrets.values()) == ["season 0"]

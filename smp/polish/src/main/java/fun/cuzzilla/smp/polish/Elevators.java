@@ -175,7 +175,9 @@ final class Elevators implements Listener {
         plugin.testHooks().log("SMPELEVATOR", Map.of("event", "placed", "x", b.getX(), "y", b.getY(), "z", b.getZ()));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    // MONITOR: the refund only once the break is final (review REG-6: at HIGH a later canceller left a plain block
+    // behind after the item had already dropped)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onBreak(BlockBreakEvent e) {
         Block b = e.getBlock();
         if (!isElevator(b)) return;

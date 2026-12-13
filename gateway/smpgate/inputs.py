@@ -66,6 +66,11 @@ async def handle_input(request: web.Request) -> web.Response:
         return web.Response(status=401, text="not logged in")
     if player.banned:
         return web.Response(status=403, text="banned")
+    try:                                          # members only, like every other route (cached; review REG-10)
+        if not await request.app["discord"].is_member(player.discord_id):
+            return web.Response(status=403, text="not in the Discord server")
+    except Exception:  # noqa: BLE001 - Discord unreachable: a badge isn't worth an error, skip it
+        return web.Response(status=503)
     try:
         d = await request.json()
         mode = d["mode"] if isinstance(d, dict) else None

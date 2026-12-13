@@ -93,8 +93,10 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
     mark = len(player.screens)
     stack.procs["paper"].stop("stop", timeout=120)
     try:
-        player.page.wait_for_timeout(15000)
         # Velocity fails over to NanoLimbo: still "in a world" (the limbo), or on SmpScreen; never a vanilla menu
+        player.wait_until(lambda: any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines),
+                          "the failover to limbo", 30000)
+        player.page.wait_for_timeout(2000)                   # let the client settle on whatever it shows
         assert_no_forbidden(player)
         assert player.in_world or "SmpScreen" in player.screens[mark:]
         assert any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines), "failed over to limbo"

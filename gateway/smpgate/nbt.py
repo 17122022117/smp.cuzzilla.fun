@@ -45,6 +45,16 @@ def inflate(data: bytes, max_bytes: int) -> bytes:
     return out
 
 
+def java_utf8(b: bytes) -> str:
+    """Java writes NBT strings in "modified UTF-8": NUL as C0 80 and characters beyond the BMP (emoji) as two 3-byte
+    surrogates. Real Litematica names with emoji used to be refused (review GW-7). Plain UTF-8 decodes the same way."""
+    try:
+        return b.decode("utf-8")
+    except UnicodeDecodeError:
+        s = b.replace(b"\xc0\x80", b"\x00").decode("utf-8", "surrogatepass")
+        return s.encode("utf-16", "surrogatepass").decode("utf-16")      # pairs the surrogates (a lone one raises)
+
+
 class _Reader:
     def __init__(self, data: bytes, skip: frozenset = frozenset()):
         self.b = data
@@ -79,7 +89,7 @@ class _Reader:
         if n > MAX_STRING:
             raise NbtError("string too long")
         try:
-            return self.take(n).decode("utf-8")
+            return java_utf8(self.take(n))
         except UnicodeDecodeError:
             raise NbtError("bad string") from None
 

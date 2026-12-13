@@ -202,7 +202,9 @@ final class ChunkLoaders implements Listener {
         plugin.testHooks().log("SMPLOADER", Map.of("event", "placed", "player", p.getName(), "x", l.x(), "y", l.y(), "z", l.z()));
     }
 
-    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    // MONITOR: the refund only once the break is final (review REG-6: at HIGH a later canceller left a plain block
+    // behind after the item had already dropped)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onBreak(BlockBreakEvent e) {
         Loader l = at(e.getBlock());
         if (l == null) return;

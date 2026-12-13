@@ -126,6 +126,12 @@ class SmpBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("online as %s; bridge channel %s", self.user, self.cfg.channel_id)
+        if self.cfg.side_problems and not getattr(self, "_warned", False):
+            self._warned = True                  # on_ready fires again after a reconnect: once per start is enough
+            note = ("▚ smp.cuzzilla.fun: " + ", ".join(self.cfg.side_problems)
+                    + " is set but shorter than 32 characters, so that server's chat doesn't reach Discord (./ops.sh secrets)")
+            log.warning(note)
+            await self.notify_owner(note)
 
     async def channel(self) -> discord.abc.Messageable:
         return self.get_channel(self.cfg.channel_id) or await self.fetch_channel(self.cfg.channel_id)

@@ -33,13 +33,13 @@ run heartbeat heartbeat   npm test --silent
 run polish   smp/polish   env JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew "${gradle_args[@]}" check; junit smp/polish
 run return   velocity-return env JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew "${gradle_args[@]}" test; junit velocity-return
 if [[ $slow == 1 ]]; then
-  W="$HOME/webcraft-build"
-  if [[ ! -f $W/site-test/smp-packs/manifest.json || ! -f $W/site/smp-packs/manifest.json ]]; then
+  W="$HOME/webcraft-build"; T="$HOME/webcraft-sites/test"
+  if [[ ! -f $T/smp-packs/manifest.json || ! -f $W/site/smp-packs/manifest.json ]]; then
     echo "!! --slow needs both client builds: tools/build-sites.sh"; exit 1
   fi
   # every client/test file except the fast ones and the two that need the real packs (picked up automatically)
   e2e=(qol $(cd client/test && ls test_*.py | grep -v -x -e test_configs.py -e test_watchdog.py -e test_launch.py))
-  run e2e    client/test  env SMP_SITE="$W/site-test" .venv/bin/python -m pytest -q --durations=30 "${e2e[@]}" \
+  run e2e    client/test  env SMP_SITE="$T" .venv/bin/python -m pytest -q --durations=30 "${e2e[@]}" \
                           --deselect qol/test_shader_glint.py --deselect qol/test_clouds.py
   run packs  client/test  env SMP_SITE="$W/site" SMP_REQUIRE_REAL_PACKS=1 .venv/bin/python -m pytest -q \
                           qol/test_shader_glint.py qol/test_clouds.py

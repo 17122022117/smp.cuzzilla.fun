@@ -21,3 +21,23 @@ def qol(browser):
     finally:
         env.close()
         s.stop()
+
+
+@pytest.fixture(autouse=True, scope="module")
+def module_baseline(request):
+    """Review TEST-6: each module leaves the shared stack as it found it. Force-loaded chunks (Scene.clear_area adds
+    them) are dropped, so they don't pile up over the session (the perf module then runs on a clean set), and no
+    player is left in a GUI. (Every qol module uses the package's stack, so asking for it starts nothing new.)"""
+    yield
+    if os.environ.get("SMP_SKIP_SERVER") == "1":
+        return
+    env = request.getfixturevalue("qol")
+    try:
+        env.con.run("forceload remove all")
+    except Exception:  # noqa: BLE001 - a module that stopped the server leaves nothing to clean
+        pass
+    for d in list(getattr(env, "_drivers", {}).values()):
+        try:
+            d.close_any_screen()
+        except Exception:  # noqa: BLE001 - a closed phone / browser page
+            pass

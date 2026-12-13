@@ -108,6 +108,14 @@ final class SignalDrops implements Listener {
             }
             return state();
         });
+        // `state drop-dry x z`: would a pod land on the top block there (natural, dry ground)?
+        plugin.testHooks().state("drop-dry", a -> {
+            String[] v = a.trim().split("\\s+");
+            World w = seasonWorld();
+            if (w == null) return Map.of("error", "no season world");
+            Block top = w.getHighestBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
+            return Map.of("dry", dry(w, top), "top", top.getType().getKey().getKey());
+        });
         plugin.testHooks().reset("drops", () -> {
             if (pod != null) remove(false);
             claims.clear();
@@ -190,11 +198,19 @@ final class SignalDrops implements Listener {
         int min = cfg().getInt("radius-min", 500), max = cfg().getInt("radius-max", 1500);
         double r = min + rnd.nextDouble() * Math.max(0, max - min);
         int x = (int) Math.floor(spawn.getX() + Math.cos(a) * r), z = (int) Math.floor(spawn.getZ() + Math.sin(a) * r);
-        w.getChunkAtAsync(x >> 4, z >> 4).thenAccept(c -> {
+        if (!w.isChunkGenerated(x >> 4, z >> 4)) {      // never generate terrain for a drop (weak CPU): a failed try
+            search(w, attempt + 1);
+            return;
+        }
+        w.getChunkAtAsync(x >> 4, z >> 4, false).whenComplete((c, err) -> {
+            if (err != null || c == null) {               // a failed load must not leave the search stuck "searching"
+                search(w, attempt + 1);
+                return;
+            }
             Block top = w.getHighestBlockAt(x, z);
             if (dry(w, top)) {
                 searching = false;
-                land(w, top.getRelative(BlockFace.UP));
+                if (pod == null) land(w, top.getRelative(BlockFace.UP));
             } else {
                 search(w, attempt + 1);
             }
@@ -205,10 +221,20 @@ final class SignalDrops implements Listener {
         if (!w.getWorldBorder().isInside(top.getLocation())) return false;
         Material m = top.getType();
         if (!m.isSolid() || top.isLiquid() || m.name().endsWith("LEAVES") || Warps.HAZARDS.contains(m)) return false;
+        if (!natural(m)) return false;              // never on a build: a hopper, a chest, a loader, an elevator, a roof
         String biome = top.getBiome().getKey().getKey();
         if (biome.contains("ocean") || biome.contains("river")) return false;
         Block at = top.getRelative(BlockFace.UP);
         return at.getType().isAir() && at.getRelative(BlockFace.UP).getType().isAir();
+    }
+
+    /** Natural ground only (review EVENTS-12, MODS-3): a pod on a player's hopper was drained while sealed, and one on a
+     *  chunk loader or elevator made their break handlers misfire. */
+    static boolean natural(Material m) {
+        return org.bukkit.Tag.DIRT.isTagged(m) || org.bukkit.Tag.SAND.isTagged(m) || org.bukkit.Tag.BASE_STONE_OVERWORLD.isTagged(m)
+                || org.bukkit.Tag.TERRACOTTA.isTagged(m) || m == Material.GRASS_BLOCK || m == Material.GRAVEL
+                || m == Material.SNOW_BLOCK || m == Material.SANDSTONE || m == Material.RED_SANDSTONE || m == Material.CLAY
+                || m == Material.PACKED_ICE || m == Material.CALCITE;
     }
 
     // ------------------------------------------------------------------ landing
@@ -496,9 +522,13 @@ final class SignalDrops implements Listener {
     void onPut(InventoryClickEvent e) {
         if (pod == null || !isPod(e.getView().getTopInventory())) return;
         int top = e.getView().getTopInventory().getSize();
+        var click = e.getClick();
         boolean intoPod = (e.getRawSlot() < top && e.getCursor() != null && !e.getCursor().getType().isAir())
                 || (e.getRawSlot() >= top && e.isShiftClick())
-                || (e.getRawSlot() < top && e.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY);
+                || (e.getRawSlot() < top && click == org.bukkit.event.inventory.ClickType.NUMBER_KEY)
+                // F swaps the off-hand item in; a double-click collects matching stacks out of the pod without a claim
+                || (e.getRawSlot() < top && click == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND)
+                || click == org.bukkit.event.inventory.ClickType.DOUBLE_CLICK;
         if (intoPod) e.setCancelled(true);
     }
 
@@ -517,7 +547,12 @@ final class SignalDrops implements Listener {
      *  block unbreakable nothing can get under the pod in survival. */
     private boolean guarded(Block b) { return isPod(b) || isPod(b.getRelative(org.bukkit.block.BlockFace.UP)); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBreak(BlockBreakEvent e) {
-        if (guarded(e.getBlock())) { e.setCancelled(true); plugin.messenger().send(e.getPlayer(), "drop-unbreakable", Messenger.Channel.ACTIONBAR); }
+        if (!guarded(e.getBlock())) return;
+        e.setCancelled(true);
+        // review EVENTS-15: "wait for it to open" only while it is sealed, and only on the pod itself
+        String key = !isPod(e.getBlock()) ? "drop-unbreakable-under"
+                : pod.locked(plugin.clock().millis()) ? "drop-unbreakable" : "drop-unbreakable-open";
+        plugin.messenger().send(e.getPlayer(), key, Messenger.Channel.ACTIONBAR);
     }
     @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
     @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }

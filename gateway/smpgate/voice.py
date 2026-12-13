@@ -174,12 +174,14 @@ class Relay:
         self.index = RangeIndex()
         self.peers: dict[str, Peer] = {}
         self.signal = 1.0
+        self.signal_at = 0.0                         # when the smp last reported it (a stale low signal resets)
+        self.on_smp: set[str] = set()                # players whose game connection is to the smp (the finale's server)
 
     async def add(self, peer: Peer) -> None:
         old = self.peers.get(peer.name)
         self.peers[peer.name] = peer
         peer.start()
-        if self.signal < 1.0:                        # joining mid-finale: hear the static at once
+        if self.signal < 1.0 and peer.name in self.on_smp:   # joining mid-finale: hear the static at once
             peer.push_control(json.dumps({"t": "signal", "v": round(self.signal, 3)}))
         if old is not None and not old.ws.closed:
             await old.ws.close(code=4000, message=b"voice opened elsewhere")
@@ -244,13 +246,35 @@ class Relay:
             v = max(0.0, min(1.0, float(v)))
         except (TypeError, ValueError):
             return False
+        self.signal_at = self.clock()
         if v != v or (abs(v - self.signal) < 0.02 and v not in (0.0, 1.0)) or v == self.signal:
             return False
         self.signal = v
+        self._push_signal(self.on_smp, v)
+        return True
+
+    def _push_signal(self, names, v: float) -> None:
         msg = json.dumps({"t": "signal", "v": round(v, 3)})
-        for p in self.peers.values():
-            if not p.ws.closed:
+        for n in names:
+            p = self.peers.get(n)
+            if p is not None and not p.ws.closed:
                 p.push_control(msg)
+
+    def smp_players(self, names) -> None:
+        """Who is on the smp now (its positions post). The finale is the season's: arena and Season 0 players hear
+        none of it (review GW-9); someone who hops away gets a clear signal, someone who arrives gets the current one."""
+        names = set(names)
+        if self.signal < 1.0:
+            self._push_signal(self.on_smp - names, 1.0)
+            self._push_signal(names - self.on_smp, self.signal)
+        self.on_smp = names
+
+    def expire_signal(self, max_age: float = 30.0) -> bool:
+        """A low signal the smp stopped reporting (crash, stop, archive) goes back to clear (review EVENTS-9)."""
+        if self.signal >= 1.0 or self.clock() - self.signal_at <= max_age:
+            return False
+        self.signal = 1.0
+        self._push_signal(self.on_smp, 1.0)
         return True
 
     def tags(self, names) -> dict[str, str]:
@@ -344,9 +368,13 @@ async def handle_positions(request: web.Request) -> web.Response:
     for p in players:
         if isinstance(p, dict) and p.get("name") in here:
             mine.append({**p, "world": f"{source}:{p.get('world')}"})
-    request.app["voice"].index.update(mine, request.app["voice"].clock())
-    if source == "smp" and "signal" in d:            # season finale (only the season server speaks for it)
-        request.app["voice"].set_signal(d.get("signal"))
+    relay = request.app["voice"]
+    relay.index.update(mine, relay.clock())
+    if source == "smp":
+        relay.smp_players(here)
+        if "signal" in d:                            # season finale (only the season server speaks for it)
+            relay.set_signal(d.get("signal"))
+    relay.expire_signal()                            # any server's post notices a smp that went quiet
     inputs = request.app.get("inputs")              # input badges (inputs.py): piggyback on this frequent post
     return web.json_response({"inputs": inputs.for_names(here) if inputs is not None else {},
                               "handlight": inputs.handlights(here) if inputs is not None else [],

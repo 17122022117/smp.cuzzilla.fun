@@ -11,6 +11,15 @@ from smpgate import nbt, schematics
 from test_e2e import ORIGIN, session_header
 from test_gallery import run
 
+
+def said(app, location: str) -> str:
+    """The message a /schematics redirect carries (signed by the gateway, review GW-11), or ''."""
+    from urllib.parse import parse_qs, urlparse
+    from smpgate import sessions
+    tok = parse_qs(urlparse(location).query).get("e", [None])[0]
+    got = sessions.verify(app["cfg"].session_secret, "schem-error", tok, 600) if tok else None
+    return (got or {}).get("m", "")
+
 STAIRS = {(0, 0, 0): "minecraft:stone", (1, 0, 0): "minecraft:oak_stairs[facing=north,half=bottom]",
           (2, 1, 3): "minecraft:glass", (0, 2, 1): "minecraft:stone"}
 
@@ -132,9 +141,14 @@ def test_upload_list_fetch_delete_per_player(tmp_path):
 def test_a_bad_file_comes_back_as_a_message(tmp_path):
     async def fn(client, db, app, discord):
         r = await upload(client, data=b"not a schematic")
-        assert r.status == 303 and "error=" in r.headers["Location"]
+        assert r.status == 303 and "?e=" in r.headers["Location"]
         page = await (await client.get(r.headers["Location"], headers=session_header("111"))).text()
         assert "not a .litematic file" in page
+        # review GW-11: a crafted message isn't shown (it has to be the gateway's own, signed)
+        fake = await (await client.get("/schematics?error=Your+account+is+flagged", headers=session_header("111"))).text()
+        assert "flagged" not in fake
+        forged = await (await client.get("/schematics?e=eyJtIjoiZmxhZ2dlZCJ9.bad", headers=session_header("111"))).text()
+        assert "flagged" not in forged
         assert await (await client.get("/schematics/mine.json", headers=session_header("111"))).json() == []
     run(tmp_path, fn)
 
@@ -296,7 +310,7 @@ def test_parallel_uploads_cannot_pass_the_quota_together(tmp_path, monkeypatch):
         got = await asyncio.gather(*(upload(client) for _ in range(12)))
         where = [r.headers["Location"] for r in got]
         assert where.count("/schematics?ok=1") == 1, where
-        assert all("one%20upload%20at%20a%20time" in w for w in where if w != "/schematics?ok=1")
+        assert all("one upload at a time" in said(app, w) for w in where if w != "/schematics?ok=1")
         assert len(schematics.listing(app, "111")) == 1
         assert threads and all(t.startswith("upload") for t in threads), "never on asyncio's default executor"
         assert (await upload(client)).headers["Location"] == "/schematics?ok=1", "the hold is released afterwards"
@@ -327,9 +341,39 @@ def test_refused_files_count_toward_the_hourly_limit(tmp_path, monkeypatch):
 
     async def fn(client, db, app, discord):
         for _ in range(3):
-            assert "error=" in (await upload(client, data=b"\x1f\x8b junk")).headers["Location"]
+            assert "?e=" in (await upload(client, data=b"\x1f\x8b junk")).headers["Location"]
         r = await upload(client)
-        assert "lot%20of%20uploads" in r.headers["Location"]
+        assert "lot of uploads" in said(app, r.headers["Location"])
         assert schematics.listing(app, "111") == []
         assert (await upload(client, uid="222")).headers["Location"] == "/schematics?ok=1", "per player"
+    run(tmp_path, fn)
+
+
+def test_review_round_names_palettes_and_java_strings():
+    # GW-7a: regions whose names share 64+ characters stay two regions after re-encoding
+    long = "x" * 70
+    two = litematic({long + "1": region(["minecraft:air", "minecraft:stone"], schematics.pack([1, 1], 2)),
+                     long + "2": region(["minecraft:air", "minecraft:dirt"], schematics.pack([1, 0], 2))})
+    s, problem = schematics.parse(two)
+    assert problem is None, problem
+    again, problem = schematics.parse(schematics.encode(s))
+    assert problem is None and len(again["regions"]) == 2 and again["blocks"] == 3
+    # GW-15: a region can't bring a huge palette
+    big = [f"minecraft:stone"] + ["minecraft:oak_stairs"] * (schematics.MAX_PALETTE + 1)
+    bits = schematics.bits_for(len(big))
+    s, problem = schematics.parse(litematic({"r": region(big, schematics.pack([0, 0], bits))}))
+    assert s is None and "too many different blocks" in problem
+    # GW-7b: Java's modified UTF-8 (an emoji as two 3-byte surrogates, NUL as C0 80) decodes like Litematica wrote it
+    assert nbt.java_utf8("🏰 tower".encode("utf-16", "surrogatepass").decode("utf-16").encode("utf-8")) == "🏰 tower"
+    java = "\U0001F3F0".encode("utf-16-be")
+    hi, lo = int.from_bytes(java[:2], "big"), int.from_bytes(java[2:], "big")
+    cesu = chr(hi).encode("utf-8", "surrogatepass") + chr(lo).encode("utf-8", "surrogatepass") + b" a\xc0\x80b"
+    assert nbt.java_utf8(cesu) == "\U0001F3F0 a\x00b"
+
+
+def test_load_test_accounts_get_no_500_on_schematics(tmp_path):
+    """Review GW-12: "loadtest-N" ids have no folder: an empty list instead of a ValueError (a 500)."""
+    async def fn(client, db, app, discord):
+        assert schematics.listing(app, "loadtest-1") == []
+        assert not schematics.has_dir("loadtest-1") and schematics.has_dir("111")
     run(tmp_path, fn)

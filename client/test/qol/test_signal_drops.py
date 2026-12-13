@@ -198,3 +198,34 @@ def test_a_hopper_above_the_pod_puts_nothing_in(qol, looter):
     time.sleep(1)
     assert qol.con.block(X, y + 1, Z)["type"] == "air", "a hopper went on top of the pod"
     assert any(m["key"] == "drop-no-feeding" for m in qol.con.logs("SMPMSG", mark))
+
+
+def test_a_pod_never_lands_on_a_build(qol, looter):
+    """Review EVENTS-12 / MODS-3: natural ground only (a pod on a hopper was drained while sealed)."""
+    qol.scene.set(X + 4, GROUND - 1, Z, "grass_block")
+    assert qol.con.test("state", "drop-dry", X + 4, Z)["dry"] is True
+    for block in ("hopper", "chest", "lodestone", "smooth_stone", "oak_planks"):
+        qol.scene.set(X + 4, GROUND, Z, block)
+        st = qol.con.test("state", "drop-dry", X + 4, Z)
+        assert st["top"] == block and st["dry"] is False, st
+    qol.scene.set(X + 4, GROUND, Z, "air")
+
+
+def test_the_off_hand_swap_and_double_click_move_nothing(qol, looter):
+    """Review EVENTS-8: F (swap with the off hand) on a pod slot put the off-hand item in; double-click took loot unclaimed."""
+    st, _ = land(qol)
+    y = st["pod"]["y"]
+    qol.con.clock(601)
+    time.sleep(2)
+    qol.con.run(f"item replace entity {looter.name} weapon.offhand with stick")
+    looter.aim(X - 2, GROUND, Z, at=(X, y, Z), dy=0.5)
+    looter.use()
+    assert qol.con.player(looter.name)["open"] == "BARREL"
+    slots = qol.con.container(X, y, Z)["slots"]
+    first = int(sorted(slots, key=int)[0])
+    looter.page.mouse.move(*looter.container_slot_xy(3, first))
+    looter.page.keyboard.press("f")
+    time.sleep(0.8)
+    assert not any(v["type"] == "stick" for v in qol.con.container(X, y, Z)["slots"].values()), "the stick went in"
+    assert qol.con.inv(looter.name)["slots"].get("40", {}).get("type") == "stick", "the stick left the off hand"
+    looter.close_screen()

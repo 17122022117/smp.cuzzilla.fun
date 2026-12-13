@@ -20,8 +20,8 @@ class Box:
         self.backups.mkdir()
         Path(str(self.backups) + "-gateway").mkdir()
         self.clock = 1_900_000_000.0
-        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302}, 60.0, 500 * 2**30
-        self.rcon_ok, self.dms = True, []
+        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
+        self.rcon_ok, self.dms, self.polish, self.rcon_down = True, [], True, set()
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
         self.started = {}                                # service -> epoch seconds it (re)started
         self.env, self.mounted, self.bad_gzip, self.gzip_runs = {}, True, set(), 0
@@ -57,8 +57,12 @@ class Box:
             if argv[:2] == ["gzip", "-t"]:
                 self.gzip_runs += 1
                 return (1, "unexpected end of file") if Path(argv[2]).name in self.bad_gzip else (0, "")
-            if argv[-1] == "list":
-                return (0, "There are 0 of a max of 20 players online:") if self.rcon_ok else (1, "refused")
+            if argv[-1] == "list":                       # rcon_ok is the smp's (side servers: rcon_down)
+                server = argv[4] if len(argv) > 4 else "smp"
+                ok = self.rcon_ok if server == "smp" else server not in self.rcon_down
+                return (0, "There are 0 of a max of 20 players online:") if ok else (1, "refused")
+            if argv[-1] == "plugins":
+                return 0, "Server Plugins (3):\n - LuckPerms, " + ("SmpPolish" if self.polish else "squaremap") + ", TAB"
             return 0, ""
         return watchdog.Ctx(self.data, self.backups, self.env, now=lambda: self.clock, run=run, is_mount=lambda p: self.mounted,
                             http=lambda p: self.site.get(p, 0), cert_days=lambda: self.cert,
@@ -299,3 +303,19 @@ def test_gateway_booting_keeps_the_site_checks_quiet(box):
     box.tick()
     box.started["gateway"] = box.clock + 5 * 60 - 20
     assert box.tick() == []
+
+
+def test_a_plugin_that_failed_to_load_is_reported(tmp_path):
+    """Review OPS-8: RCON answers, but smp-polish (combat, drops, the season end) isn't running."""
+    box = Box(tmp_path)
+    box.tick()
+    assert box.load_reason("smp:polish") is None and box.load_reason("museum:rcon") is None
+    box.polish = False
+    box.tick()
+    box.tick()
+    assert box.load_reason("smp:polish") == "smp-polish isn't loaded on the smp"
+    box.rcon_down = {"kitpvp"}
+    box.tick()
+    box.tick()
+    assert box.load_reason("kitpvp:rcon") == "the kitpvp doesn't answer RCON"
+

@@ -30,7 +30,7 @@ from urllib.parse import quote
 
 from aiohttp import web
 
-from . import nbt, uploads
+from . import nbt, sessions, uploads
 
 log = logging.getLogger("smpgate.schematics")
 
@@ -39,6 +39,7 @@ MAX_INFLATED = 32 * 1024 * 1024
 MAX_REGIONS = 4
 MAX_SIDE = 256
 MAX_VOLUME = 2_097_152            # all regions together (128³): decoding stays well under a second
+MAX_PALETTE = 4096               # different block states in one region (review GW-15: 1.5M fit in 32 MB)
 MAX_POS = 1 << 20                 # |region Position|: Litematica's are relative to the origin (small)
 SKIP = frozenset({"TileEntities", "Entities", "PendingBlockTicks", "PendingFluidTicks", "PreviewImageData"})  # never kept
 PER_PLAYER = 50
@@ -143,6 +144,8 @@ def parse(data: bytes, filename: str = "") -> tuple[dict | None, str | None]:
                                                           for k, v in props.items()):
                     return None, "bad block properties"
                 palette.append((name, dict(sorted(props.items()))))
+                if len(palette) > MAX_PALETTE:
+                    return None, f"too many different blocks in one region (max {MAX_PALETTE})"
             states = r.get("BlockStates")
             bits = bits_for(len(palette))
             vol = sx * sy * sz
@@ -184,10 +187,10 @@ def enclosing(s: dict) -> tuple[int, int, int]:
 def encode(s: dict) -> bytes:
     """Our own minimal Litematica file (Version 6): what the client reads, nothing else from the upload."""
     regions = {}
-    for r in s["regions"]:
+    for i, r in enumerate(s["regions"]):
         pal = [{"Name": (nbt.STRING, n), **({"Properties": (nbt.COMPOUND, {k: (nbt.STRING, v) for k, v in p.items()})} if p else {})}
                for n, p in r["palette"]]
-        regions[r["name"]] = (nbt.COMPOUND, {
+        regions[f"r{i}"] = (nbt.COMPOUND, {     # names never merge regions (the client doesn't show them; GW-7)
             "Position": (nbt.COMPOUND, {k: (nbt.INT, v) for k, v in zip("xyz", r["pos"])}),
             "Size": (nbt.COMPOUND, {k: (nbt.INT, v) for k, v in zip("xyz", r["size"])}),
             "BlockStatePalette": (nbt.LIST, (nbt.COMPOUND, pal)),
@@ -233,7 +236,14 @@ def player_dir(app, discord_id: str) -> Path:
     return root_dir(app) / discord_id
 
 
+def has_dir(discord_id: str) -> bool:
+    """Load-test accounts ("loadtest-N") have no folder of their own (review GW-12): no schematics, never a 500."""
+    return discord_id.isdigit()
+
+
 def listing(app, discord_id: str) -> list[dict]:
+    if not has_dir(discord_id):
+        return []
     d = player_dir(app, discord_id)
     out = []
     for f in d.glob("*.json") if d.is_dir() else []:
@@ -271,7 +281,11 @@ async def upload(request: web.Request) -> web.StreamResponse:
         return refused
 
     def back(problem: str | None) -> web.StreamResponse:
-        raise web.HTTPSeeOther("/schematics" + (f"?error={quote(problem)}" if problem else "?ok=1"))
+        # the message travels signed (review GW-11): a crafted ?error= link can't put words on the real site
+        if problem:
+            token = sessions.sign(request.app["cfg"].session_secret, "schem-error", {"m": problem[:200]})
+            raise web.HTTPSeeOther("/schematics?e=" + quote(token))
+        raise web.HTTPSeeOther("/schematics?ok=1")
 
     if request.content_length and request.content_length > MAX_UPLOAD + 64 * 1024:
         back(f"too large (max {MAX_UPLOAD // (1024 * 1024)} MB)")
@@ -286,6 +300,8 @@ async def upload(request: web.Request) -> web.StreamResponse:
 
 
 async def _receive(request, player, slots, back) -> tuple[dict, str]:
+    if not has_dir(player.discord_id):
+        back("this account can't keep schematics")
     mine = listing(request.app, player.discord_id)
     if len(mine) >= PER_PLAYER:
         back(f"you have {PER_PLAYER} schematics already: delete one first")
@@ -314,6 +330,8 @@ async def _receive(request, player, slots, back) -> tuple[dict, str]:
         back(problem)
     data = await uploads.run(request.app, encode, s)
     sid = secrets.token_hex(8)
+    if not has_dir(player.discord_id):
+        raise web.HTTPNotFound()
     d = player_dir(request.app, player.discord_id)
     d.mkdir(parents=True, exist_ok=True)
     meta = {"id": sid, "name": s["name"], "size": list(enclosing(s)), "blocks": s["blocks"],
@@ -339,8 +357,10 @@ async def index(request: web.Request) -> web.StreamResponse:
     note = ""
     if request.query.get("ok"):
         note = '<p class="lead ok">Uploaded. In the game: Options › Schematics…</p>'
-    elif request.query.get("error"):
-        note = f'<p class="lead warn">{html.escape(request.query["error"][:200])}</p>'
+    elif request.query.get("e"):
+        msg = sessions.verify(request.app["cfg"].session_secret, "schem-error", request.query["e"], 600)
+        if msg and isinstance(msg.get("m"), str):
+            note = f'<p class="lead warn">{html.escape(msg["m"][:200])}</p>'
     rows = "".join(
         f'<li><b>{html.escape(m["name"])}</b> <span class="meta">{m["size"][0]}×{m["size"][1]}×{m["size"][2]} · '
         f'{m["blocks"]:,} blocks · {_when(m["created"])}</span>'
@@ -371,6 +391,8 @@ async def file(request: web.Request) -> web.StreamResponse:
     if player is None:
         raise web.HTTPUnauthorized() if refused is None else web.HTTPForbidden()
     sid = request.match_info["id"]
+    if not has_dir(player.discord_id):
+        raise web.HTTPNotFound()
     path = player_dir(request.app, player.discord_id) / f"{sid}.nbt"
     if not SCHEM_ID.match(sid) or not path.is_file():
         raise web.HTTPNotFound()
@@ -387,6 +409,8 @@ async def delete(request: web.Request) -> web.StreamResponse:
             raise web.HTTPFound("/")
         return refused
     sid = request.match_info["id"]
+    if not has_dir(player.discord_id):
+        raise web.HTTPNotFound()
     d = player_dir(request.app, player.discord_id)
     if not SCHEM_ID.match(sid) or not (d / f"{sid}.json").is_file():
         raise web.HTTPNotFound()

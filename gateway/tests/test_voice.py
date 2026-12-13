@@ -196,24 +196,39 @@ def test_name_tag_marks_follow_the_voice():
     asyncio.run(go())
 
 
-def test_the_finale_signal_reaches_every_voice_client():
+def test_the_finale_signal_reaches_the_smp_players_only_and_expires():
+    """Reviews GW-9 / EVENTS-9: the season's finale is the smp's; arena / Season 0 players hear none of it, and a
+    low signal the smp stops reporting goes back to clear."""
     from smpgate.voice import Peer
-    relay = Relay(clock=lambda: 0.0)
+    t = [0.0]
+    relay = Relay(clock=lambda: t[0])
 
     async def go():
-        a, b = Peer("a", FakeWS()), Peer("b", FakeWS())
-        for p in (a, b):
+        a, b, k = Peer("a", FakeWS()), Peer("b", FakeWS()), Peer("k", FakeWS())
+        for p in (a, b, k):
             await relay.add(p)
+        relay.smp_players({"a", "b"})                                   # k is in the arena
         assert relay.set_signal(0.5) and not relay.set_signal(0.51)      # small moves aren't sent
         assert not relay.set_signal("nope") and relay.signal == 0.5
         assert relay.set_signal(0.0) and relay.set_signal(5)             # clamped to 1: clear again
         await flush()
         assert [json.loads(m)["v"] for m in a.ws.text] == [0.5, 0.0, 1.0] == [json.loads(m)["v"] for m in b.ws.text]
+        assert k.ws.text == [], "the arena heard the finale"
         relay.set_signal(0.3)
         c = Peer("c", FakeWS())
-        await relay.add(c)                                               # late joiner gets the current value
+        relay.smp_players({"a", "b", "c"})
+        await relay.add(c)                                               # late joiner on the smp gets the current value
         await flush()
-        assert json.loads(c.ws.text[0]) == {"t": "signal", "v": 0.3}
+        assert {"t": "signal", "v": 0.3} in [json.loads(m) for m in c.ws.text]
+        relay.smp_players({"a", "c"})                                    # b hopped to the arena: clear for b
+        await flush()
+        assert json.loads(b.ws.text[-1]) == {"t": "signal", "v": 1.0}
+        t[0] = 10.0
+        assert not relay.expire_signal()                                 # recent: kept
+        t[0] = 45.0
+        assert relay.expire_signal() and relay.signal == 1.0             # the smp went quiet
+        await flush()
+        assert json.loads(a.ws.text[-1]) == {"t": "signal", "v": 1.0}
     asyncio.run(go())
 
 

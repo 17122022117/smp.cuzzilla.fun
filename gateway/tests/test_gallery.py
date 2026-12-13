@@ -321,3 +321,21 @@ def test_cli_archive_empties_the_gallery_for_the_season(tmp_path, monkeypatch, c
         [f"{i:016x}.jpg" for i in range(3)] + [f"{i:016x}.thumb.jpg" for i in range(3)])
     assert [r["caption"] for r in json.loads((arch / "index.json").read_text())] == ["shot 0", "shot 1", "shot 2"]
     assert cli.main(["gallery-archive"]) == 0 and "already empty" in capsys.readouterr().out, "a re-run is harmless"
+
+
+def test_review_round_paging_cache_and_preview_card(tmp_path):
+    async def fn(client, db, app, discord):
+        # GW-10: an absurd ?before= is ignored, not a 500
+        assert (await client.get("/gallery?before=" + "9" * 25, headers=session_header("111"))).status == 200
+        # OPS-10: images are revalidated (a deleted shot is gone at once) and the card can't be framed (GW-13)
+        db.login("111", "steve")
+        db.add_shot("00000000000000ab", "111", "sunset", "smp", 320, 200)
+        d = tmp_path / "gallery"
+        d.mkdir(exist_ok=True)
+        (d / "00000000000000ab.jpg").write_bytes(b"\xff\xd8\xff")
+        img = await client.get("/gallery/img/00000000000000ab.jpg", headers=session_header("111"))
+        assert img.status == 200 and "no-cache" in img.headers["Cache-Control"]
+        card = await client.get("/gallery/00000000000000ab", headers={"User-Agent": "Mozilla/5.0 (compatible; Discordbot/2.0)"})
+        if card.status == 200 and "og:image" in await card.text():
+            assert "frame-ancestors 'none'" in card.headers.get("Content-Security-Policy", "")
+    run(tmp_path, fn)

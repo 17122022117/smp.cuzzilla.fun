@@ -646,6 +646,8 @@ messages:
   drop-claimed: "<glow>▚</glow> <text><player> claimed the signal pod</text>"
   drop-gone: "<iron>▚ the signal went quiet · the pod is gone</iron>"
   drop-no-feeding: "<iron>▚ nothing that moves items can go next to the pod</iron>"
+  drop-unbreakable-open: "<iron>▚ the pod can't be broken · take what you want from it</iron>"
+  drop-unbreakable-under: "<iron>▚ the block under the pod can't be broken while it's here</iron>"
   drop-unbreakable: "<iron>▚ the pod can't be broken · wait for it to open</iron>"
   hint-signal-drop: "<glow>▚</glow> <text>signal pods open <n> min after they land; the first to take something claims it</text> <iron>· they come down a few evenings a week</iron>"
   finale-discord-fading: "the signal is fading · last day"

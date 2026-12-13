@@ -62,8 +62,9 @@ def test_enchanted_gear_looks_like_plain_gear_under_a_shader_pack(qol, pack):
             g.page.wait_for_timeout(400)
         g.page.keyboard.press("F1")
         g.js("(n) => window.__shaderPack(n)", pack)
-        g.page.wait_for_timeout(30000)
-        assert g.js("() => window.__shaderPackStatus()").split("\n")[1].strip() == "Active"
+        g.wait_until(lambda: (g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active",
+                     "the shader pack active", 60000)
+        g.page.wait_for_timeout(5000)                        # its programs finish compiling on the first frames
         arena.run("time set noon")
         arena.run(f"tp {NAME} ~ ~ ~ 0 -35")
         g.page.wait_for_timeout(3000)

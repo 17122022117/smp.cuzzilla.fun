@@ -1,6 +1,7 @@
 """Discord OAuth2 + guild membership checks (bot token)."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from dataclasses import dataclass
@@ -29,6 +30,7 @@ class Discord:
         self.cfg = cfg
         self.http = http
         self._cache: dict[str, tuple[bool, float]] = {}
+        self._inflight: dict[str, "asyncio.Future[bool]"] = {}   # one Discord lookup per user at a time (REG-10)
 
     def authorize_url(self, state: str) -> str:
         q = urlencode({
@@ -96,6 +98,25 @@ class Discord:
         cached = self._cache.get(user_id)
         if cached and not force and now - cached[1] < self.cfg.member_cache_seconds:
             return cached[0]
+        # a page with 48 gallery thumbnails asks 48 times at once when the cache expires: they share one lookup
+        running = self._inflight.get(user_id)
+        if running is not None:
+            return await asyncio.shield(running)
+        fut = asyncio.get_running_loop().create_future()
+        self._inflight[user_id] = fut
+        try:
+            ok = await self._lookup(user_id, cached, now)
+        except BaseException as e:
+            fut.set_exception(e)
+            fut.exception()                      # retrieved: no "never retrieved" warning when nobody else waited
+            raise
+        else:
+            fut.set_result(ok)
+            return ok
+        finally:
+            self._inflight.pop(user_id, None)
+
+    async def _lookup(self, user_id: str, cached, now: float) -> bool:
         try:
             ok = await self._fetch_member(user_id)
         except DiscordError as e:

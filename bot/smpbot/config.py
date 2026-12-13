@@ -34,6 +34,7 @@ class Config:
     owner_id: int | None = None  # DISCORD_OWNER_ID: gets smp-polish owner notes (lag, anti-nuisance) by DM
     guild_id: int | None = None  # GUILD_ID: slash commands registered there (instant)
     side_secrets: dict | None = None  # KITPVP_/MUSEUM_EVENT_SECRET -> label: their chat reaches Discord (chat + owner notes only)
+    side_problems: tuple = ()         # side secrets that are set but too short (ignored): said once at startup (OPS-8)
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -62,4 +63,5 @@ class Config:
             guild_id=int(env("GUILD_ID", "").strip()) if env("GUILD_ID", "").strip().isdigit() else None,
             side_secrets={v: label for k, label in (("KITPVP_EVENT_SECRET", "kitpvp"), ("MUSEUM_EVENT_SECRET", "season 0"))
                           if len(v := env(k, "").strip()) >= 32},
+            side_problems=tuple(k for k in ("KITPVP_EVENT_SECRET", "MUSEUM_EVENT_SECRET") if 0 < len(env(k, "").strip()) < 32),
         )

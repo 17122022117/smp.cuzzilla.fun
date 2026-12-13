@@ -50,8 +50,9 @@ def test_no_raw_vanilla_cloud_plane_under_a_shader_pack(qol):
         g.wait_until(lambda: g.in_world, "the visitor in season 0", 240000)
         g.page.wait_for_timeout(2000)
         g.js("(n) => window.__shaderPack(n)", PACK)
-        g.page.wait_for_timeout(30000)
-        assert g.js("() => window.__shaderPackStatus()").split("\n")[1].strip() == "Active"
+        g.wait_until(lambda: (g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active",
+                     "the shader pack active", 60000)
+        g.page.wait_for_timeout(5000)                        # its programs finish compiling on the first frames
         qol.stack.museum.run(f"execute in minecraft:overworld run tp {MUSEUM_PLAYER[1]} {SPOT}")
         g.page.wait_for_timeout(20000)
         shots = stack_mod.STACK / "shots"
@@ -117,6 +118,8 @@ def test_vanilla_clouds_are_a_cloud_field_not_one_tile(qol, clouds):
         qol.stack.museum.run("time set noon")
         qol.stack.museum.run(f"execute in minecraft:overworld run tp {MUSEUM_PLAYER[1]} 160.5 150 -175.5 0 -35", expect="Teleported")
         g.page.wait_for_timeout(8000)
+        g.page.keyboard.press("F1")                          # no HUD: the chat box and toasts hid clouds (a flake)
+        g.page.wait_for_timeout(500)
         shots = stack_mod.STACK / "shots"
         shots.mkdir(exist_ok=True)
         p = shots / f"clouds-vanilla-{clouds}.png"

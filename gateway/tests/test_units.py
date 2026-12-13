@@ -352,7 +352,7 @@ def test_loadtest_bots_are_members_only_inside_their_window_and_never_asked_of_d
 
     cfg = SimpleNamespace(loadtest_until=0.0, member_cache_seconds=60, member_grace_seconds=600, required_role_id=None)
     d = Discord.__new__(Discord)
-    d.cfg, d._cache = cfg, {}
+    d.cfg, d._cache, d._inflight = cfg, {}, {}
     asked = []
 
     async def fetch(uid):
@@ -471,3 +471,28 @@ def test_cli_forget_removes_the_players_files(tmp_path, monkeypatch, capsys):
     assert cli.main(["forget", "steve"]) == 0
     left = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file() and "gateway.db" not in p.name)
     assert left == ["gallery/bbbbbbbbbbbbbbbb.jpg", "schematics/222/dddddddddddddddd.nbt", "skins/222.png"]
+
+
+def test_parallel_membership_checks_share_one_discord_lookup():
+    """Review REG-10: a gallery page's 48 thumbnails used to ask Discord 48 times at once when the cache expired."""
+    import asyncio
+    from types import SimpleNamespace
+    from smpgate.discord import Discord
+
+    d = Discord.__new__(Discord)
+    d.cfg = SimpleNamespace(loadtest_until=0.0, member_cache_seconds=60, member_grace_seconds=600, required_role_id=None)
+    d._cache, d._inflight = {}, {}
+    asked = []
+
+    async def fetch(uid):
+        asked.append(uid)
+        await asyncio.sleep(0.05)
+        return True
+    d._fetch_member = fetch
+
+    async def go():
+        got = await asyncio.gather(*(d.is_member("111") for _ in range(48)))
+        assert all(got) and asked == ["111"]
+        assert await d.is_member("111") and asked == ["111"], "then the cache answers"
+    asyncio.run(go())
+

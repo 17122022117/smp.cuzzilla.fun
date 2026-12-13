@@ -572,3 +572,27 @@ def test_nginx_upload_limits_cover_the_gateway_caps():
     assert nginx_limit("/gallery/upload") >= cap("gallery.py", "MAX_BYTES") + overhead
     assert nginx_limit("/schematics/upload") >= cap("schematics.py", "MAX_UPLOAD") + overhead
 
+
+def test_backups_skip_the_regenerable_map_tiles():
+    """Review OPS-7: every 6 h, gzip over already-compressed PNGs that ./ops.sh map-render rebuilds anyway."""
+    compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    excludes = compose["services"]["backup"]["environment"]["EXCLUDES"].split(",")
+    assert "plugins/squaremap/web/tiles" in excludes and "*.jar" in excludes
+
+
+def test_every_setting_the_code_reads_is_in_env_example():
+    """Review OPS-9 / CLAUDE.md "keep .env.example in sync": an operator-facing env var the gateway, bot or tools read
+    is listed (commented is fine); the rest are compose-internal and named here on purpose."""
+    import re
+    read = set()
+    for d in ("gateway/smpgate", "bot/smpbot", "tools"):
+        for f in (SMP / d).rglob("*.py"):
+            read |= set(re.findall(r'(?:environ\.get|getenv|env\.get|environ\[|env\()\(?\s*"([A-Z][A-Z0-9_]+)"', f.read_text()))
+    example = set(re.findall(r"(?m)^#? ?([A-Z][A-Z0-9_]+)=", (SMP / ".env.example").read_text()))
+    internal = {"BACKUP_DIR", "DB_PATH", "BIND_HOST", "BIND_PORT", "GAME_PATH", "FORWARD_HOST", "MUSEUM_HOST", "KITPVP_HOST",
+                "DISCORD_API_BASE", "BOT_PORT", "BOT_STATE_PATH", "RCON_HOST", "RCON_PORT", "GATEWAY_DB", "BOT_URL",
+                "VELOCITY_HOST", "VELOCITY_PORT", "PROXY_PROTOCOL", "SMP_OPENS_AT", "SMP_LEVEL", "SMP_OPS",
+                "SMP_DATA_DIR", "SMP_BACKUP_DIR"}
+    missing = sorted(read - example - internal)
+    assert not missing, f"read by the code but not in .env.example (or the internal list): {missing}"
+
