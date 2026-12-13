@@ -95,6 +95,13 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 /* chat open: complete / older / newer under the chat bar (it follows the visual viewport: --st-vvtop) */
 #smp-touch .st-c { display: none; top: calc(var(--st-vvtop, 0px) + 56px); width: calc(var(--st-u) * .9); height: calc(var(--st-u) * .9); }
 #smp-touch.st-chat:not(.st-playing) .st-c { display: flex; }
+/* command suggestions under the chat buttons, above the phone keyboard (the game's own list is under it) */
+#smp-touch .st-suggest { display: none; position: absolute; left: 50%; transform: translateX(-50%); max-width: 94vw;
+  top: calc(var(--st-vvtop, 0px) + 64px + var(--st-u) * .9); flex-wrap: wrap; justify-content: center; gap: 6px;
+  pointer-events: auto; }
+#smp-touch.st-chat:not(.st-playing) .st-suggest.on { display: flex; }
+#smp-touch .st-sug { font: 14px/1.2 system-ui, sans-serif; color: #e9ecef; padding: 7px 11px; margin: 0;
+  background: rgba(10, 14, 15, .88); border: 1px solid #8fd19e; border-radius: 0; touch-action: manipulation; }
 #smp-touch .st-complete { left: calc(50% - var(--st-u) * 1.5); }
 #smp-touch .st-older { left: calc(50% - var(--st-u) * .45); }
 #smp-touch .st-newer { left: calc(50% + var(--st-u) * .6); }

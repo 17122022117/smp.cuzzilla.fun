@@ -57,6 +57,34 @@ def test_open_chat_shows_a_visible_bar_at_the_top_and_typing_there_sends(qol, ph
     phone.wait_until(lambda: not bar(phone)["on"], "the bar to go away after sending", 3000)
 
 
+def test_command_suggestions_show_above_the_keyboard_and_a_tap_applies_one(qol, phone):
+    """Owner 2026-12-13 (iPhone): the game's tab-complete list sits under the iOS keyboard. Ours shows under the chat
+    bar at the top, and a tap puts the suggestion into the line. (Commands every player has: /msg, player names.)"""
+    chips = lambda: phone.js("() => [...document.querySelectorAll('#smp-touch .st-sug')].map(b => b.textContent)")
+    phone.page.keyboard.press("t")
+    phone.wait_screen(lambda s: s == "ChatScreen", 8000)
+    phone.wait_until(lambda: bar(phone)["on"], "the chat bar", 3000)
+    phone.page.tap(".tc-field")
+    phone.page.keyboard.type("/ms")
+    phone.wait_until(lambda: chips() == ["msg"], f"the msg suggestion: {phone.js('() => window.__smpSuggest')}", 5000)
+    box = phone.js("() => { const r = document.querySelector('#smp-touch .st-suggest').getBoundingClientRect(); return [r.top, r.bottom]; }")
+    assert box[1] < bar(phone)["top"] + 200, f"suggestions near the top, above the keyboard: {box}"
+    r = phone.js("() => { const r = document.querySelector('#smp-touch .st-sug').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
+    phone.page.touchscreen.tap(r[0], r[1])
+    phone.wait_until(lambda: (phone.js("() => window.__smpSuggest || ''") or "").startswith('{"t":"/msg"'),
+                     "the game's line is /msg", 5000)
+    assert phone.js("() => document.querySelector('.tc-field').value") == "/msg"
+    assert phone.js("() => document.activeElement === document.querySelector('.tc-field')"), "the keyboard stays up"
+    phone.page.keyboard.type(" ")
+    phone.wait_until(lambda: NAME in chips(), f"player names for the next argument: {chips()}", 5000)
+    for _ in range(2):                    # vanilla: the first Esc hides the game's own suggestion list, the next one closes
+        phone.page.keyboard.press("Escape")
+        phone.page.wait_for_timeout(400)
+        if not bar(phone)["on"]:
+            break
+    phone.wait_until(lambda: not bar(phone)["on"], "chat closed", 3000)
+
+
 def test_the_keyboard_button_refocuses_a_field_focused_without_a_tap(qol, phone):
     phone.page.keyboard.press("t")
     phone.wait_screen(lambda s: s == "ChatScreen", 8000)

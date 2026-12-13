@@ -38,6 +38,72 @@ public final class SmpTouch {
 	private static long ctrlUntil;
 
 	private static int shotUp = -1;                    // the screenshot key's key-up, sent one frame after its key-down
+	private static String sugFor;                      // the chat text the published suggestions belong to
+
+	/**
+	 * Command suggestions for touch players (owner 2026-12-13: the iOS keyboard covers the game's list at the bottom).
+	 * The same completions vanilla shows (the client's command tree, server-asked ones included), published to the
+	 * page as window.__smpSuggest = {"t": text, "s": [[start, end, "suggestion"], ...]}; smp-touch.js draws them under
+	 * the chat bar at the top and a tap applies one.
+	 */
+	private static void suggestions(final Minecraft mc, final Screen screen) {
+		String t = net.minecraft.client.gui.screens.SmpChatAccess.text(screen);
+		if (t == null || !t.startsWith("/") || mc.player == null || mc.player.connection == null) {
+			if (sugFor != null) {
+				sugFor = null;
+				publishSuggest("");
+			}
+			return;
+		}
+		if (t.equals(sugFor)) {
+			return;
+		}
+		sugFor = t;
+		final String asked = t;
+		var conn = mc.player.connection;
+		String cmd = t.substring(1);
+		try {
+			var parse = conn.getCommands().parse(cmd, conn.getSuggestionsProvider());
+			conn.getCommands().getCompletionSuggestions(parse, cmd.length()).thenAccept(sg -> {
+				if (!asked.equals(sugFor)) {
+					return;                                 // typed on meanwhile: a newer request follows
+				}
+				StringBuilder b = new StringBuilder("{\"t\":").append(jsonString(asked)).append(",\"s\":[");
+				int n = 0;
+				for (com.mojang.brigadier.suggestion.Suggestion x : sg.getList()) {
+					if (n == 12) {
+						break;
+					}
+					if (n++ > 0) {
+						b.append(',');
+					}
+					b.append('[').append(x.getRange().getStart() + 1).append(',').append(x.getRange().getEnd() + 1).append(',')
+						.append(jsonString(x.getText())).append(']');
+				}
+				publishSuggest(b.append("]}").toString());
+			});
+		} catch (RuntimeException e) {
+			publishSuggest("");
+		}
+	}
+
+	private static String jsonString(final String v) {
+		StringBuilder b = new StringBuilder("\"");
+		for (char c : v.toCharArray()) {
+			if (c == '"' || c == '\\') {
+				b.append('\\').append(c);
+			} else if (c < 0x20) {
+				String h = Integer.toHexString(c);
+				b.append("\\u").append("0000".substring(h.length())).append(h);
+			} else {
+				b.append(c);
+			}
+		}
+		return b.append('"').toString();
+	}
+
+	@JSBody(params = "s", script = "window.__smpSuggest = s;")
+	private static native void publishSuggest(String s);
 
 	public static void frame() {
 		if (shotUp >= 0) {
@@ -56,6 +122,7 @@ public final class SmpTouch {
 			keyUp = -1;
 		}
 		Screen screen = mc.gui.screen();
+		suggestions(mc, screen);
 		boolean playing = screen == null && mc.player != null;
 		boolean container = net.minecraft.client.gui.screens.inventory.SmpSlots.centers(screen) != null;
 		double f = canvasWidth() / Math.max(1.0, mc.getWindow().getGuiScaledWidth());   // CSS px per GUI px

@@ -342,6 +342,37 @@
 			else if (e.key === "Backspace" && field.value === "") { e.preventDefault(); ev("key:259"); }
 		});
 		field.addEventListener("blur", function () { field.value = last = ""; });
+		field.smpSync = function (v) { field.value = last = v; };   // a tapped suggestion: the field shows the game's line
+	}
+
+	// ---- command suggestions above the phone keyboard (the game draws its own list at the bottom, under the keyboard) --
+	// SmpTouch.java publishes the game's completions for the chat line (window.__smpSuggest); a tap applies one
+	var sugBox = null, sugShown = "";
+	function makeSuggest() { sugBox = el("div", "st-suggest", root); }
+	function drawSuggest() {
+		if (!sugBox) { return; }
+		var raw = flag("chat") && !playing ? (window.__smpSuggest || "") : "";
+		if (raw === sugShown) { return; }
+		sugShown = raw;
+		sugBox.textContent = "";
+		var d = null;
+		try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
+		if (!d || !d.s || !d.s.length) { sugBox.classList.remove("on"); return; }
+		d.s.forEach(function (x) {
+			var b = el("button", "st-sug", sugBox);
+			b.type = "button";
+			b.textContent = x[2];
+			tappable(b, function () { applySuggest(d.t, x); });
+		});
+		sugBox.classList.add("on");
+	}
+	function applySuggest(t, x) {
+		var nt = t.slice(0, x[0]) + x[2] + t.slice(x[1]);
+		var a = Array.from(t), b = Array.from(nt), p = 0, i;
+		while (p < a.length && p < b.length && a[p] === b[p]) { p++; }
+		for (i = p; i < a.length; i++) { ev("key:259"); }
+		b.slice(p).forEach(function (c) { ev("t:" + c.codePointAt(0)); });
+		if (field && field.smpSync) { field.smpSync(nt); }
 	}
 
 	// ---- the "…" menu and the settings panel ----------------------------------------------------------------------------
@@ -519,6 +550,8 @@
 		tappable(button("st-c st-newer st-m", "Newer message", "down"), function () { ev("key:264"); });
 
 		makeField();
+		makeSuggest();
+		setInterval(drawSuggest, 150);
 		makeMenu();
 		makeSettings();
 		apply();
