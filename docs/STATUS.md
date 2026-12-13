@@ -3,13 +3,20 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **Review fix round** (docs/REVIEW.local.md, gitignored): batches A (gateway), B (smp-polish), C (bot) and D (client) are
-  done and LIVE (2026-12-13). **Batch E (tests/CI/docs, no deploy) in progress:** done DOC-2..6, DOC-14 (this file);
-  open: DOC-8..13, DOC-18..24, REV-017..020, TEST-4/6/9/10/11/12, OPS-14. Then the LOW/POLISH leftovers per area.
-- Known flakes: `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot` (failed once in a full run, passes alone
-  and on rerun); `qol/test_client_options.py` right before `qol/test_season0.py` (shared test account).
-- Suites (2026-12-13): `tools/test-all.sh` green (gateway 175, bot 35, tools 71, teaser 13, heartbeat 5, polish 159 JUnit,
-  velocity-return); QoL e2e green for every module touched by batches B-D.
+- **Batches E + F are CODED, TESTED (fast suite + targeted e2e) and PUSHED, but NOT DEPLOYED** (stopped at the usage
+  limit, 2026-12-13, last commit 4b99696). The full slow run was stopped before it finished; run it first:
+  `tools/build-sites.sh && tools/test-all.sh --slow` (the test site now lives in ~/webcraft-sites/test).
+- **Deploy, with nobody online** (rcon list on smp/kitpvp/museum): `git pull` on the homelab; `./ops.sh build-polish`;
+  restart smp, kitpvp, museum (help.yml split into topics, new hints/strings, pod/elevator/seat/light/map fixes);
+  `docker compose up -d --build bot`; **gateway data move (OPS-5)**: `docker compose stop gateway bot`, then
+  `docker compose run --rm --no-deps --user 0 -v smp_gateway-data:/from --entrypoint sh gateway -c 'cp -a /from/. /data/ && chown -R 10001:10001 /data'`,
+  then `docker compose up -d --build gateway bot` (check login, `players list`, bot healthy; keep the old volume a while);
+  `docker compose up -d backup` (map tiles excluded); production client build + `./ops.sh push-client` (menus: World map /
+  Waypoint here, voice screen, schematic errors). Then verify live, tick the batch E/F items in docs/REVIEW.local.md.
+- Still open after that (LOW/POLISH/IDEA): CMAP-3/4/8/10-12/15-20, COVL-8/10/12-15, CIN-9/13-15/20/22/24-26, EVENTS-13/14,
+  MODS-11..15, COMBAT-10..12, REV-020 (more fixed sleeps), TEST-6 (validate the new module baseline fixture in a full run).
+- Known flakes: `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot`; `qol/test_client_options.py` before
+  `qol/test_season0.py`.
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-13 phone: clear the site's data once → the voice choice; the Screenshot button; type `/ms` in chat → suggestion chips
