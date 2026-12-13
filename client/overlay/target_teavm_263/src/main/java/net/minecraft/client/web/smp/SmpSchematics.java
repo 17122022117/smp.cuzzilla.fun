@@ -136,15 +136,19 @@ public final class SmpSchematics {
 			if (text == null) {
 				status = "couldn't load the list (log in on the site?)";
 			} else {
-				List<Entry> out = new ArrayList<>();
-				for (JsonElement el : JsonParser.parseString(text).getAsJsonArray()) {
-					JsonObject o = el.getAsJsonObject();
-					JsonArray s = o.getAsJsonArray("size");
-					out.add(new Entry(o.get("id").getAsString(), o.get("name").getAsString(), s.get(0).getAsInt(), s.get(1).getAsInt(),
-						s.get(2).getAsInt(), o.get("blocks").getAsInt()));
+				try {                                    // a list we can't read says so (review COVL-11), never just a log line
+					List<Entry> out = new ArrayList<>();
+					for (JsonElement el : JsonParser.parseString(text).getAsJsonArray()) {
+						JsonObject o = el.getAsJsonObject();
+						JsonArray s = o.getAsJsonArray("size");
+						out.add(new Entry(o.get("id").getAsString(), o.get("name").getAsString(), s.get(0).getAsInt(), s.get(1).getAsInt(),
+							s.get(2).getAsInt(), o.get("blocks").getAsInt()));
+					}
+					list = out;
+					status = out.isEmpty() ? "no schematics yet: upload one on the site (/schematics)" : "";
+				} catch (RuntimeException ex) {
+					status = "couldn't read the list, try Refresh";
 				}
-				list = out;
-				status = out.isEmpty() ? "no schematics yet: upload one on the site (/schematics)" : "";
 			}
 		}
 		if (pendingFile != null && fetchState(pendingFile) != 0) {
@@ -322,6 +326,15 @@ public final class SmpSchematics {
 
 	// ------------------------------------------------------------------ commands (screen + tests)
 	static void command(final String cmd) {
+		try {
+			run(cmd);
+		} catch (RuntimeException ex) {              // a bad argument (tests, a stale screen): a message, not a crash (COVL-11)
+			status = "couldn't do that: " + cmd.trim().split("\\s+")[0];
+		}
+		restart();
+	}
+
+	private static void run(final String cmd) {
 		String[] a = cmd.trim().split("\\s+");
 		Minecraft mc = Minecraft.getInstance();
 		switch (a[0]) {
@@ -356,7 +369,6 @@ public final class SmpSchematics {
 			default -> {
 			}
 		}
-		restart();
 	}
 
 	/** Something changed (placed, moved, turned, layer): both passes start over. */

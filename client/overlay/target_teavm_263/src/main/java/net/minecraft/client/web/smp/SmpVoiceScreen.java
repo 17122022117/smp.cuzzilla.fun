@@ -234,9 +234,9 @@ public final class SmpVoiceScreen extends Screen {
 		this.addRenderableWidget(new Slider(r, y, "voiceVol", "Voice volume", 2.0, this.num("voiceVol", 1.0)));
 		y += 24;
 		this.addRenderableWidget(new Slider(l, y, "threshold", "Activation level", 0.2, this.num("threshold", 0.02)));
+		y += 24;                                             // right of the slider: the mic meter (extractRenderState; COVL-7)
 		this.addRenderableWidget(Button.builder(Component.literal("People nearby..."),
 			b -> this.minecraft.gui.setScreen(new People(this))).bounds(r, y, 150, 20).build());
-		y += 24;
 		// voice acoustics (owner 2026-12-10): caves echo, water and walls muffle, the edge of range crackles
 		boolean acoustics = !"false".equals(SmpVoice.get("acoustics"));
 		this.addRenderableWidget(Button.builder(Component.literal("Acoustics: " + (acoustics ? "ON" : "OFF")), b -> {

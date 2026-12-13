@@ -179,7 +179,7 @@ mods:
     max-gap: 64
   dynamic-lights:        # DynamicLights: held/dropped light items + burning players light up around them (client-only light blocks)
     enabled: true
-    range: 64            # players this close are sent the fake light
+    range: 48            # players this close are sent the fake light (never more than the player tracking range, 48)
     dropped-items: true
   light-overlay:         # LightOverlay: holding a torch/lantern marks spawnable spots (red: always, yellow: at night)
     enabled: true
@@ -384,6 +384,7 @@ image:
   # animated GIFs move (owner): smaller + slower than stills, since every frame change is resent to everyone watching
   animated: true
   animated-max-size: 2   # at most 2×2 maps
+  max-map-frames-per-second: 20   # animated pictures: frames sent per player per second, all walls together
   min-frame-ms: 100      # at most 10 frames a second (faster frames are merged)
   max-frames: 64         # longer GIFs are thinned evenly (same loop length)
   animated-max-pixels: 262144   # 512 × 512 canvas (and every frame): headers checked before any pixel is decoded
@@ -765,6 +766,7 @@ messages:
   glider-no-rockets: "<iron>▚ rockets don't boost a hang glider · that's what an elytra is for</iron>"
   hint-sit: "<glow>▚</glow> <text>an empty hand sits you on a stair or slab</text> <iron>· sneak to get up</iron>"
   hint-elevator: "<glow>▚</glow> <text>elevators: stand on one, jump to go up, sneak to go down</text> <iron>· place them straight above each other</iron>"
+  elevator-combat: "<iron>▚ elevators rest for a moment after you're hit by a player</iron>"
   elevator-world: "<iron>▚ elevators only work in the season worlds</iron>"
   hint-light-overlay: "<glow>▚</glow> <text>red marks: monsters can spawn there</text> <iron>· yellow: only at night · light them up</iron>"
   help-header: "<glow>▚</glow> <text>smp.cuzzilla.fun</text> <iron>· help</iron>"

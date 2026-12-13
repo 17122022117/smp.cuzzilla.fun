@@ -68,7 +68,10 @@ final class DynamicLights implements Listener {
     }
 
     private boolean on() { return plugin.settings().on("mods.dynamic-lights.enabled"); }
-    private int range() { return plugin.settings().merged().getInt("mods.dynamic-lights.range"); }
+    private static final int MAX_ITEMS_PER_PLAYER = 16;
+    /** Never past the player tracking range (48): a light someone can't see the player behind gave them away (MODS-10). */
+    private int range() { return Math.min(TRACKING_RANGE, plugin.settings().merged().getInt("mods.dynamic-lights.range")); }
+    static final int TRACKING_RANGE = 48;
 
     private void tick() {
         if (!on()) {
@@ -85,11 +88,16 @@ final class DynamicLights implements Listener {
                 if (p.getFireTicks() > 0 && !p.isInWater()) lvl = 15;
                 if (lvl > 0) { sources.put(p.getUniqueId(), p); levels.put(p.getUniqueId(), lvl); }
             }
-            if (plugin.settings().on("mods.dynamic-lights.dropped-items"))
+            if (plugin.settings().on("mods.dynamic-lights.dropped-items")) {
+                int items = 0;                      // a cap per player (review MODS-8: a dumped stack of torches)
                 for (Item it : p.getWorld().getNearbyEntitiesByType(Item.class, p.getLocation(), 32)) {
                     int lvl = LightLevels.of(it.getItemStack().getType().getKey().getKey());
-                    if (lvl > 0) { sources.put(it.getUniqueId(), it); levels.put(it.getUniqueId(), lvl); }
+                    if (lvl <= 0 || sources.containsKey(it.getUniqueId())) continue;
+                    if (++items > MAX_ITEMS_PER_PLAYER) break;
+                    sources.put(it.getUniqueId(), it);
+                    levels.put(it.getUniqueId(), lvl);
                 }
+            }
         }
         for (UUID u : Set.copyOf(fakes.keySet())) if (!sources.containsKey(u)) clear(u);
         for (Map.Entry<UUID, Entity> e : sources.entrySet()) update(e.getKey(), e.getValue(), levels.get(e.getKey()));

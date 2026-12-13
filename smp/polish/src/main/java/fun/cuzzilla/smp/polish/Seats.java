@@ -46,7 +46,7 @@ final class Seats implements Listener {
     private final SmpPolish plugin;
     private final NamespacedKey tag;
     private final Map<UUID, ItemDisplay> seated = new HashMap<>();     // player → seat
-    private final Map<Long, UUID> taken = new HashMap<>();             // block → player
+    private final Map<String, UUID> taken = new HashMap<>();             // block → player
 
     Seats(SmpPolish plugin) {
         this.plugin = plugin;
@@ -66,8 +66,9 @@ final class Seats implements Listener {
         for (UUID u : Map.copyOf(seated).keySet()) stand(u, false);
     }
 
-    private static long key(Block b) {
-        return ((long) (b.getX() & 0x3FFFFFF) << 38) | ((long) (b.getZ() & 0x3FFFFFF) << 12) | (b.getY() & 0xFFF);
+    /** Per world too (review MODS-7: the same x y z in the Nether blocked a seat in the overworld). */
+    private static String key(Block b) {
+        return b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ();
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -137,6 +138,12 @@ final class Seats implements Listener {
     private void free(Block b) {
         UUID u = taken.get(key(b));
         if (u != null) stand(u, false);
+    }
+
+    /** A hit stands you up first (review MODS-6: a passenger takes no knockback, so sitting dodged it in a fight). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onHit(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        if (e.getEntity() instanceof Player p && seated.containsKey(p.getUniqueId())) stand(p.getUniqueId(), true);
     }
 
     private void stand(UUID u, boolean placeOnTop) {

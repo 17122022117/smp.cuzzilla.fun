@@ -813,11 +813,19 @@ final class ImageMaps implements Listener {
                 if (before == null || before != f) changed.add(id);
             }
         if (changed.isEmpty()) return;
+        long second = now / 1000;
+        if (second != budgetSecond) {
+            budgetSecond = second;
+            sentThisSecond.clear();
+        }
+        int budget = Math.max(1, plugin.settings().merged().getInt("image.max-map-frames-per-second", 20));
         for (var w : watched.entrySet()) {
             Player p = Bukkit.getPlayer(w.getKey());
             if (p == null) continue;
             for (int id : w.getValue()) {
                 if (!changed.contains(id)) continue;
+                // a budget per player (review REG-7): many animated walls play choppier instead of flooding the uplink
+                if (sentThisSecond.merge(w.getKey(), 1, Integer::sum) > budget) break;
                 MapView v = Bukkit.getMap(id);
                 if (v == null || !renderers.containsKey(id)) continue;
                 p.sendMap(v);
@@ -825,6 +833,9 @@ final class ImageMaps implements Listener {
             }
         }
     }
+
+    private long budgetSecond;
+    private final Map<UUID, Integer> sentThisSecond = new java.util.HashMap<>();
 
     private void attach(MapView view) {
         byte[] px = pixels.get(view.getId());

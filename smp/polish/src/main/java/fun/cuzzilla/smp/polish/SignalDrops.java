@@ -240,6 +240,7 @@ final class SignalDrops implements Listener {
     // ------------------------------------------------------------------ landing
     private void land(World w, Block at) {
         long now = plugin.clock().millis();
+        pinned = false;
         pod = DropPod.landing(w.getName(), at.getX(), at.getY(), at.getZ(), now,
                 cfg().getLong("unlock-minutes", 10) * 60_000L, cfg().getLong("despawn-minutes", 30) * 60_000L);
         at.setType(Material.BARREL);
@@ -354,12 +355,19 @@ final class SignalDrops implements Listener {
             mark(d, "label");
         });
         label(plugin.clock().millis());
-        if (Bukkit.getPluginManager().isPluginEnabled("squaremap")) {
-            try {
-                DropMarkers.show(w, pod.x, pod.z, "▚ SIGNAL DETECTED " + pod.x + ", " + pod.z);
-            } catch (RuntimeException | LinkageError e) {
-                plugin.getLogger().log(Level.WARNING, "signal drops: map pin failed", e);
-            }
+        pin(w);
+    }
+
+    private boolean pinned;                         // shown for the current pod (squaremap keeps it until cleared)
+
+    /** The web-map pin, once per pod: right after a restart too, wherever the players are (review EVENTS-11). */
+    private void pin(World w) {
+        if (pinned || pod == null || !Bukkit.getPluginManager().isPluginEnabled("squaremap")) return;
+        try {
+            DropMarkers.show(w, pod.x, pod.z, "▚ SIGNAL DETECTED " + pod.x + ", " + pod.z);
+            pinned = true;
+        } catch (RuntimeException | LinkageError e) {
+            plugin.getLogger().log(Level.WARNING, "signal drops: map pin failed", e);
         }
     }
 
@@ -393,6 +401,7 @@ final class SignalDrops implements Listener {
     private void podTick(long now) {
         World w = Bukkit.getWorld(pod.world);
         if (w == null) return;
+        pin(w);
         boolean loaded = w.isChunkLoaded(pod.x >> 4, pod.z >> 4);
         if (loaded) {
             dress(w);
@@ -459,6 +468,7 @@ final class SignalDrops implements Listener {
         }
         barShown.clear();
         pod = null;
+        pinned = false;
         save();
         if (announce) {
             for (Player pl : Bukkit.getOnlinePlayers())

@@ -480,7 +480,10 @@
 	// ---------------------------------------------------------------- keys
 	function inGame() { return pose !== null && !pose.screen; }
 	document.addEventListener("keydown", function (e) {
-		if (rebind) { S[rebind] = e.code; rebind = ""; save(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+		if (rebind) {                                   // Escape cancels the rebind instead of becoming the key (CIN-23)
+			if (e.code !== "Escape") { S[rebind] = e.code; save(); }
+			rebind = ""; e.preventDefault(); e.stopImmediatePropagation(); return;
+		}
 		if (!inGame() || e.repeat || !S.on) { return; }
 		if (e.code === S.pttKey && S.mode === "ptt") { pttDown = true; askMic(); }
 		else if (e.code === S.muteKey) { setMuted(!muted); }

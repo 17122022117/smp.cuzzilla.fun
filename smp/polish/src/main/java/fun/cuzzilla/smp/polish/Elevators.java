@@ -25,6 +25,7 @@ import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -65,6 +66,8 @@ final class Elevators implements Listener {
     private static final Set<Material> HAZARDS = Set.of(Material.LAVA, Material.FIRE, Material.SOUL_FIRE, Material.COBWEB,
             Material.POWDER_SNOW, Material.SWEET_BERRY_BUSH, Material.WITHER_ROSE);
     private final Map<UUID, Long> lastRide = new HashMap<>();
+    private final Map<UUID, Long> lastPvp = new HashMap<>();          // a fight's hits: no elevator escape for a moment
+    private static final long COMBAT_MS = 5000;
     private boolean broken;
 
     Elevators(SmpPolish plugin) {
@@ -104,6 +107,7 @@ final class Elevators implements Listener {
             elevators.clear();
             owners.clear();
             lastRide.clear();
+            lastPvp.clear();
             save();
         });
     }
@@ -232,6 +236,11 @@ final class Elevators implements Listener {
         Block under = p.getLocation().subtract(0, 0.2, 0).getBlock();
         if (!isElevator(under)) return false;
         long now = plugin.clock().millis();
+        Long hit = lastPvp.get(p.getUniqueId());
+        if (hit != null && now - hit < COMBAT_MS) {      // review REG-5: an instant 64-block escape in the middle of a fight
+            plugin.messenger().send(p, "elevator-combat", Messenger.Channel.ACTIONBAR);
+            return true;
+        }
         Long last = lastRide.get(p.getUniqueId());
         if (last != null && now - last < COOLDOWN_MS) return true;
         List<ElevatorRules.Stop> column = new ArrayList<>();
@@ -269,6 +278,14 @@ final class Elevators implements Listener {
     private static boolean safeOnTop(Block b) {
         Block feet = b.getRelative(BlockFace.UP), head = b.getRelative(BlockFace.UP, 2);
         return feet.isPassable() && head.isPassable() && !HAZARDS.contains(feet.getType()) && !HAZARDS.contains(head.getType());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onPvp(org.bukkit.event.entity.EntityDamageByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player victim)) return;
+        Entity d = e.getDamager();
+        Player by = d instanceof Player p ? p : d instanceof org.bukkit.entity.Projectile pr && pr.getShooter() instanceof Player sp ? sp : null;
+        if (by != null && !by.equals(victim)) lastPvp.put(victim.getUniqueId(), plugin.clock().millis());
     }
 
     private static Block block(String k) {

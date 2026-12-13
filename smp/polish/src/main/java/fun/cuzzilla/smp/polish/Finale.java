@@ -136,10 +136,10 @@ final class Finale implements org.bukkit.event.Listener {
             for (Player p : season()) plugin.messenger().send(p, "finale-fading", Messenger.Channel.CHAT);
         }
         if ((ph == Phase.GATHER || ph == Phase.BLACKOUT) && once("gather")) {
-            for (Player p : season()) gather(p);
+            for (Player p : season()) { gather(p); done.add("gather:" + p.getUniqueId()); }
         }
         if (ph == Phase.BLACKOUT && once("blackout")) {
-            for (Player p : season()) blackout(p, toEnd);
+            for (Player p : season()) { blackout(p, toEnd); done.add("blackout:" + p.getUniqueId()); }
         }
         if (ph == Phase.OVER && done.contains("blackout") && once("restored")) {
             for (Player p : Bukkit.getOnlinePlayers()) restored(p);
@@ -184,6 +184,10 @@ final class Finale implements org.bukkit.event.Listener {
         if (previewing) {                                              // a preview walks through the one-time moments too
             if ((ph == Phase.GATHER || ph == Phase.BLACKOUT) && done.add("preview-gather:" + p.getUniqueId())) gather(p);
             if (ph == Phase.BLACKOUT && done.add("preview-blackout:" + p.getUniqueId())) blackout(p, toEnd);
+        } else {
+            // someone who joins (or comes back from the limbo) after the call or the pull gets them too (review EVENTS-7)
+            if ((ph == Phase.GATHER || ph == Phase.BLACKOUT) && done.contains("gather") && done.add("gather:" + p.getUniqueId())) gather(p);
+            if (ph == Phase.BLACKOUT && done.contains("blackout") && done.add("blackout:" + p.getUniqueId())) blackout(p, toEnd);
         }
     }
 
@@ -201,7 +205,8 @@ final class Finale implements org.bukkit.event.Listener {
     }
 
     private void gather(Player p) {
-        Location s = spawn(p.getWorld());
+        World over = overworld();                  // the overworld's spawn, wherever they are (review EVENTS-6)
+        Location s = spawn(over != null ? over : p.getWorld());
         p.showTitle(Title.title(render("finale-gather-title"), render("finale-gather-subtitle"),
                 Title.Times.times(Duration.ofMillis(400), Duration.ofSeconds(5), Duration.ofSeconds(1))));
         plugin.messenger().send(p, "finale-gather", Messenger.Channel.CHAT,

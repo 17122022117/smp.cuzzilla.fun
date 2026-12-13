@@ -25,7 +25,7 @@ import org.bukkit.event.block.LeavesDecayEvent;
 final class FastLeafDecay implements Listener {
     private final SmpPolish plugin;
     private final Random rnd = new Random();
-    private final Set<Long> pending = new HashSet<>();
+    private final Set<String> pending = new HashSet<>();   // world:x:y:z (review MODS-7: keys ignored the world)
     private int decayed;
 
     FastLeafDecay(SmpPolish plugin) {
@@ -51,8 +51,8 @@ final class FastLeafDecay implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> scan(w, x, y, z), 50);
     }
 
-    private static long key(int x, int y, int z) {
-        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | (y & 0xFFF);
+    private static String key(World w, int x, int y, int z) {
+        return w.getName() + ":" + x + ":" + y + ":" + z;
     }
 
     private void scan(World w, int x, int y, int z) {
@@ -65,14 +65,14 @@ final class FastLeafDecay implements Listener {
                     if (by < w.getMinHeight() || by >= w.getMaxHeight() || !w.isChunkLoaded(bx >> 4, bz >> 4)) continue;
                     Block l = w.getBlockAt(bx, by, bz);
                     if (!(l.getBlockData() instanceof Leaves lv) || !LeafDecay.loose(lv.isPersistent(), lv.getDistance())) continue;
-                    if (!pending.add(key(bx, by, bz))) continue;
+                    if (!pending.add(key(w, bx, by, bz))) continue;
                     budget--;
                     Bukkit.getScheduler().runTaskLater(plugin, () -> decay(l), LeafDecay.delay(rnd));
                 }
     }
 
     private void decay(Block l) {
-        pending.remove(key(l.getX(), l.getY(), l.getZ()));
+        pending.remove(key(l.getWorld(), l.getX(), l.getY(), l.getZ()));
         if (!(l.getBlockData() instanceof Leaves lv) || !LeafDecay.loose(lv.isPersistent(), lv.getDistance())) return;
         LeavesDecayEvent ev = new LeavesDecayEvent(l);
         Bukkit.getPluginManager().callEvent(ev);

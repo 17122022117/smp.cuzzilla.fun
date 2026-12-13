@@ -30,6 +30,9 @@ public final class SmpFood {
 		float sat = p.getFoodData().getSaturationLevel();
 		lastSat = sat;
 		FoodProperties f = held(p);
+		if (f != null && food >= 20 && !f.canAlwaysEat()) {
+			f = null;                                // full and it isn't always-edible: you can't eat it, nothing to preview (CMAP-9)
+		}
 		lastPreview = f == null ? 0 : Math.min(20, food + f.nutrition()) - food;
 		long t = System.currentTimeMillis();
 		int pulse = (int) (128 + 110 * Math.sin(t / 160.0));              // 18..238 alpha
