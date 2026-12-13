@@ -1,6 +1,16 @@
 # Status
 
 ## NEXT SESSION: start here
+**Client fix round (batch D, 2026-12-13): CODE DONE + PUSHED, NOT DEPLOYED (stopped at the weekly usage limit).**
+Commits 6893eb1 + the follow-up fix commit. Built with test packs; e2e: 89 passed, then 4 gamepad + 21 touch failures that
+were fixed after the run but NOT yet re-run: (1) the phone voice choice sat under the touch layer (z-index, now 3600) and
+only listened for click (now pointerup/touchend too); (2) the gamepad "active" check ignored held buttons (now counts them;
+only sticks are drift-filtered). **Next session:** `PACKS_DIR=~/smp/client/test/packs client/build.sh`, run
+`qol/test_touch_controls.py qol/test_gamepad.py` (+ test_touch_chat, test_kitpvp phone part), then the production build
+(no PACKS_DIR) and `./ops.sh push-client`, verify live, tick batch D in docs/REVIEW.local.md (its items are listed under
+"Suggested fix batches"; DONE in code: REV-011..016, CIN-2/3/5/7/8/10/11/16/17/18/19/21/24, COVL-3/4/5/6, GW-5 client,
+CMAP-2/5/6/7/13/14). Homelab: `git pull` only for ops.sh/compose (test plot seed; the live test plot already differs).
+
 **Bot fix round (2026-12-13, LIVE: bot rebuilt, smp-polish rebuilt + smp/kitpvp/museum restarted with nobody online):**
 recap and Signal Drop posts are retried through a Discord blip (they used to be lost) and long recaps split; the season-end
 post reads SEASON OVER and the day after THE LAST HOURS (no repeated DAY n / n); the drop post links the real map

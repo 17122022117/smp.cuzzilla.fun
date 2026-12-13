@@ -521,4 +521,4 @@ def test_schematic_ghosts_never_glow_through_walls():
            / "smp" / "SmpSchematics.java").read_text()
     code = "\n".join(l.split("//")[0] for l in src.splitlines())
     assert "Glowing" not in code and "setGlowingTag" not in code and "glow_color" not in code
-    assert "RED_STAINED_GLASS" in code and "BUDGET" in code and "SPAWN_CAP" in code
+    assert "STAINED_GLASS.pick(net.minecraft.world.item.DyeColor.RED)" in code and "BUDGET" in code and "SPAWN_CAP" in code

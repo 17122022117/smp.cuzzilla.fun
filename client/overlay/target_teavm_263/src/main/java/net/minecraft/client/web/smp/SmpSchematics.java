@@ -190,15 +190,15 @@ public final class SmpSchematics {
 		if (lo[0] == Integer.MAX_VALUE) {
 			throw new IllegalArgumentException("no regions");
 		}
-		long vol = 1;                           // the merged box is what gets allocated: check it before
+		long boxCells = 1;                      // the merged box is what gets allocated: check it before
 		for (int a = 0; a < 3; a++) {
 			long side = (long) hi[a] - lo[a] + 1;
 			if (side > MAX_SIDE) {
 				throw new IllegalArgumentException("too big");
 			}
-			vol *= side;
+			boxCells *= side;
 		}
-		if (vol > MAX_CELLS) {
+		if (boxCells > MAX_CELLS) {
 			throw new IllegalArgumentException("too big");
 		}
 		Schem out = new Schem(name, hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1);
@@ -586,7 +586,7 @@ public final class SmpSchematics {
 		CompoundTag t = new CompoundTag();
 		// a wrong block: a red glass shell just around it, drawn like any block (walls hide it). It used to be the target
 		// block with a glow outline, which shows through everything: a small x-ray of the client's world (owner 2026-12-13).
-		BlockState shown = wrong ? Blocks.RED_STAINED_GLASS.defaultBlockState() : s;
+		BlockState shown = wrong ? Blocks.STAINED_GLASS.pick(net.minecraft.world.item.DyeColor.RED).defaultBlockState() : s;
 		float scale = wrong ? WRONG_SCALE : GHOST_SCALE;
 		t.put("block_state", NbtUtils.writeBlockState(shown));
 		float off = (1 - scale) / 2;

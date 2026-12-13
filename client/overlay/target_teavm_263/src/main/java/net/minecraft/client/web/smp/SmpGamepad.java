@@ -650,7 +650,7 @@ public final class SmpGamepad {
 	@JSBody(params = {"down"}, script = "if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(down); }")
 	private static native void ptt(boolean down);
 
-	/** The pad is being used: a button goes down, or a stick moves away from where it rests (drift doesn't count). */
+	/** The pad is being used: a button is down, or a stick moves away from where it rests (drift doesn't count). */
 	private static boolean freshInput(Float32Array pad) {
 		boolean fresh = false;
 		for (int i = 0; i < 4; i++) {
@@ -665,7 +665,7 @@ public final class SmpGamepad {
 		}
 		restSet = true;
 		for (int i = 0; i < BUTTONS; i++) {
-			if (now[i] && !prev[i]) {
+			if (now[i]) {                                 // a held button is real use (buttons don't drift)
 				fresh = true;
 			}
 		}

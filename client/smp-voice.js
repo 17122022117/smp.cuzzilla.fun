@@ -237,7 +237,7 @@
 		var t = document.createElement("div");
 		t.id = "smp-voice-note";
 		t.textContent = "voice: this browser can't play some players' voices. updating iOS / Safari fixes it.";
-		t.style.cssText = "position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:65;" +
+		t.style.cssText = "position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:3550;" +
 			"max-width:86vw;background:rgba(5,6,7,.88);border:1px solid " + BLOOD + ";color:" + TEXT + ";padding:8px 12px;" +
 			"font:13px/1.4 system-ui,sans-serif;pointer-events:none;text-align:center";
 		document.body.appendChild(t);
@@ -513,7 +513,7 @@
 		if (document.getElementById("smp-voice-choice")) { return; }
 		var box = document.createElement("div");
 		box.id = "smp-voice-choice";
-		box.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:70;max-width:88vw;" +
+		box.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:3600;max-width:88vw;" +
 			"background:rgba(5,6,7,.92);border:2px solid " + GLOW + ";padding:14px 16px;font:15px/1.4 system-ui,sans-serif;" +
 			"color:" + TEXT + ";text-align:center;pointer-events:auto";
 		var t = document.createElement("div");
@@ -527,14 +527,18 @@
 			b.setAttribute("data-mode", c[1] ? c[0] : "off");
 			b.style.cssText = "display:block;width:100%;margin:6px 0;padding:10px;font:inherit;color:" + TEXT +
 				";background:rgba(143,209,158,.15);border:1px solid " + IRON + ";touch-action:manipulation";
-			b.addEventListener("click", function (e) {
+			// pointerup / touchend as well as click: the touch layer cancels the pointer, so a click may never come.
+			// Both count as the user gesture the mic prompt (and iOS audio) need.
+			var pick = function (e) {
 				e.preventDefault(); e.stopPropagation();
+				if (chosen) { return; }
 				S.mode = c[0]; S.on = c[1]; save(); chosen = true;
 				box.remove();
 				wake();
 				if (!S.on) { stopMic(); disconnect(); sendState(); }
 				else if (S.mode !== "ptt") { askMic(); }
-			});
+			};
+			["click", "pointerup", "touchend"].forEach(function (k) { b.addEventListener(k, pick); });
 			box.appendChild(b);
 		});
 		["pointerdown", "touchstart", "touchend"].forEach(function (k) {   // the game's touch layer must not see these taps
