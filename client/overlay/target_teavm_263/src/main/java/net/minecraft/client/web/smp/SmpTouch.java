@@ -37,7 +37,13 @@ public final class SmpTouch {
 	private static int ctrlStage;              // drop the whole stack: Ctrl + drop, Ctrl held across a tick
 	private static long ctrlUntil;
 
+	private static int shotUp = -1;                    // the screenshot key's key-up, sent one frame after its key-down
+
 	public static void frame() {
+		if (shotUp >= 0) {
+			org.lwjgl.sdl.SDLBrowser.smpInput(0, shotUp, 0);
+			shotUp = -1;
+		}
 		if (!present()) {
 			return;
 		}
@@ -170,7 +176,15 @@ public final class SmpTouch {
 			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
 			case "pick" -> SmpKeys.click(o.keyPickItem);
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
-			case "shot" -> SmpKeys.click(o.keyScreenshot);
+			// a real key press: vanilla takes a screenshot straight from the key event (Minecraft.keyPress), it never
+			// reads the mapping's click count, so a click did nothing on phones. Key up on the next frame.
+			case "shot" -> {
+				int code = SmpKeys.keyCode(o.keyScreenshot);
+				if (code >= 0) {
+					org.lwjgl.sdl.SDLBrowser.smpInput(0, code, 1);
+					shotUp = code;
+				}
+			}
 			case "f1" -> SmpKeys.click(o.keyToggleGui);
 			case "f3" -> SmpKeys.click(o.keyDebugOverlay);
 			case "people" -> { if (playing) mc.gui.setScreen(new SmpVoiceScreen.People(null)); }

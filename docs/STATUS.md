@@ -9,7 +9,7 @@ only sticks are drift-filtered). **Next session:** `PACKS_DIR=~/smp/client/test/
 `qol/test_touch_controls.py qol/test_gamepad.py` (+ test_touch_chat, test_kitpvp phone part), then the production build
 (no PACKS_DIR) and `./ops.sh push-client`, verify live, tick batch D in docs/REVIEW.local.md (its items are listed under
 "Suggested fix batches"; DONE in code: REV-011..016, CIN-2/3/5/7/8/10/11/16/17/18/19/21/24, COVL-3/4/5/6, GW-5 client,
-CMAP-2/5/6/7/13/14). Homelab: `git pull` only for ops.sh/compose (test plot seed; the live test plot already differs).
+CMAP-2/5/6/7/13/14; + the touch Screenshot button, which did nothing: it now sends a real F2 key press; compiles, no e2e yet: check on a phone). Homelab: `git pull` only for ops.sh/compose (test plot seed; the live test plot already differs).
 
 **Bot fix round (2026-12-13, LIVE: bot rebuilt, smp-polish rebuilt + smp/kitpvp/museum restarted with nobody online):**
 recap and Signal Drop posts are retried through a Discord blip (they used to be lost) and long recaps split; the season-end
