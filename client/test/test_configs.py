@@ -9,7 +9,10 @@ SMP = Path(__file__).resolve().parents[2]
 def test_help_yml_parses_and_advertises_every_feature():
     d = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())
     default = d["index-topics"]["Default"]
-    pre = d["general-topics"]["Features"]["fullText"]
+    pre = "\n".join(t["fullText"] for t in d["general-topics"].values())   # every topic (features index + its pages)
+    for line in d["general-topics"]["Features"]["fullText"].strip().splitlines():
+        assert line.startswith("/help ") and line.split(":")[0][6:].capitalize() in d["general-topics"], line
+    assert all(len(t["fullText"].strip().splitlines()) <= 9 for t in d["general-topics"].values()), "a page fits closed chat"
     assert "Features" in default["commands"] and len(default["preamble"]) < 100, "keep the index on one page"
     for words in ("graves", "sneak while mining", "right-click grown crops", "empty slot sorts", "skip the night",
                   "sneaking next to crops", "too-expensive", "Mending + Infinity", "treasure", "/image", "voice chat", "map", "chunk loader", "signal drops"):

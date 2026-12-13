@@ -35,43 +35,67 @@ general-topics:
       enchanted golden apples: Regeneration V like 1.8
       phones + controllers: hold Attack on a mob or player to keep hitting
   Features:
-    shortText: what works here beyond vanilla
+    shortText: what works here beyond vanilla (tap a line)
+    permission: bukkit.command.help
+    fullText: |
+      /help survival: graves, vein mining, crops, sorting, signal drops
+      /help building: sitting, glider, elevators, lights, chunk loader, schematics
+      /help map: minimap, world map, waypoints, zoom, what you look at
+      /help social: warps, vault, trades, pictures, screenshots, voice chat
+      /help devices: controllers and phones
+      /help combat: 1.8 combat (every server)
+  Survival:
+    shortText: staying alive, farming, loot
     permission: bukkit.command.help
     fullText: |
       graves keep your things: 10 min only yours, 30 min total, max 3
       sneak while mining takes the whole ore vein or tree
-      right-click grown crops to harvest + replant; farmland can't be trampled
-      sneaking next to crops helps them grow
+      right-click grown crops to harvest + replant; farmland can't be trampled; sneaking next to crops helps them grow
       right-click an empty slot sorts that inventory
-      right-click a stair or slab with an empty hand to sit on it (sneak to get up)
+      30% of the awake players can skip the night
+      tools and armour warn you before they break
+      anvils have no too-expensive cap; bows take Mending + Infinity; treasure bites in any water
+      signal drops: a few evenings a week a supply pod lands somewhere (title, chat, Discord, map pin, light column); it opens after 10 min, the first to take something claims it
+  Building:
+    shortText: getting around and building
+    permission: bukkit.command.help
+    fullText: |
+      sit: right-click a stair or slab with an empty hand (sneak to get up)
       hang glider: craft one (recipe book), hold it in your off hand, jump, press Space in the air
       elevators: craft them (recipe book), place one straight above another; jump to go up, sneak to go down
+      lights: a torch, lantern or glowstone in your hand (or dropped) lights up around you; held, red marks show where monsters can spawn (yellow: only at night)
       a felled tree drops its leaves in a couple of seconds
-      a torch, lantern or glowstone in your hand (or dropped) lights up around you as you walk
-      hold a torch or lantern: red marks show where monsters can spawn (yellow: only at night)
-      look at a horse, donkey or llama to see its speed, jump and health
-      tools and armour warn you before they break
-      hover a shulker box in your inventory to see what's inside
-      minimap (top right, Y hides it) + waypoints: B adds one where you stand, U lists them; dying leaves a death point
-      J opens the world map: everywhere you've been, your waypoints; drag, scroll to zoom, right-click drops a waypoint
-      hold C to zoom (scroll while zooming); the panel at the top left tells you what you're looking at
-      the food bar shows your saturation (gold frames) and what the food in your hand would restore
-      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, Skins & Voice, Schematics: a see-through guide to build from, layer by layer, with the blocks you still need
-      30% of the awake players can skip the night
-      anvils have no too-expensive cap; bows take Mending + Infinity
-      treasure bites in any water
-      signal drops: a few evenings a week a supply pod lands somewhere (title, chat, Discord, map pin, light column); it opens after 10 min, the first to take something claims it
       chunk loader: craft one (recipe book: obsidian, eye of ender, 3 diamond blocks, netherite ingot); its chunk keeps running while you're away; 2 per player
+      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, Skins & Voice, Schematics: a see-through guide, layer by layer, with the blocks you still need
+  Map:
+    shortText: minimap, world map, waypoints
+    permission: bukkit.command.help
+    fullText: |
+      minimap: top right (Y hides it); B adds a waypoint where you stand, U lists them; dying leaves a death point
+      world map: J; everywhere you've been, your waypoints; drag, scroll to zoom, right-click drops a waypoint
+      zoom: hold C (scroll while zooming); the panel at the top left tells you what you're looking at
+      phones + controllers: the ... menu (or the controller's quick menu) has World map and Waypoint here; more in Options, Skins & Voice, Map
+      the food bar shows your saturation (gold frames) and what the food in your hand would restore
+      look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
+  Social:
+    shortText: sharing, trading, talking
+    permission: bukkit.command.help
+    fullText: |
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
       /trade name swaps items safely, both have to confirm
       /image link hangs a picture on a wall (maps + item frames; GIFs move)
-      F2 takes a screenshot; post it to the gallery (members only, the Discord sees it)
-      voice chat: hold V to talk to players near you (phones: always listening, the mic button mutes; Options, Skins & Voice); voices echo in caves and sound muffled underwater or through walls
+      screenshots: F2 (phones: the camera button); post it to the gallery (members only, the Discord sees it)
+      voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes); Options, Skins & Voice
+      map, stats, the gallery, season 0 (last year's world) + the kitpvp arena: pause menu, Server Links
+  Devices:
+    shortText: controllers and phones
+    permission: bukkit.command.help
+    fullText: |
       controllers work: plug one in (Xbox, PlayStation...); every button: Options, Controls, Controller
-      phones + tablets work: on-screen controls (stick, drag to look, Attack + Use buttons); the ... button has the rest + its settings (screen taps to use + break are there too)
+      phones + tablets: on-screen controls (stick, drag to look, Attack + Use); the ... button has the rest + its settings
+      commands on a phone: the suggestions show under the chat bar; tap one
       the little icon before a name (chat, tab) shows how they play: keyboard, controller or phone
-      map, stats, the screenshot gallery, season 0 (last year's world, to walk around in) + the kitpvp arena: pause menu, Server Links
 ignore-plugins:
   - Chunky
   - LuckPerms

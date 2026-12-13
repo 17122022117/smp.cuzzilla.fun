@@ -169,7 +169,7 @@ final class DiscordRelay implements Listener {
     }
 
     static Component render(String line, String name, String msg) {
-        TagResolver r = TagResolver.resolver(Placeholder.unparsed("name", name), Placeholder.unparsed("msg", msg));
+        TagResolver r = TagResolver.resolver(Messenger.BRAND, Placeholder.unparsed("name", name), Placeholder.unparsed("msg", msg));
         return Brand.tag().append(Component.space()).append(MiniMessage.miniMessage().deserialize(line, r).colorIfAbsent(Brand.TEXT));
     }
 

@@ -31,7 +31,7 @@ server-links:
 # Discord bridge (bot: bot/). Messages from the bridged Discord channel are shown with this line; <name> and <msg>
 # are inserted unparsed (no formatting injection). The [SMP] tag is added in front.
 discord:
-  chat-line: "<hover:show_text:'<gray>via Discord'><#5865f2>[D]</#5865f2></hover> <name> <#9aa3a8>»</#9aa3a8> <msg>"
+  chat-line: "<hover:show_text:'<iron>via Discord'><#5865f2>[D]</#5865f2></hover> <name> <iron>»</iron> <msg>"   # Discord blurple: the one non-brand colour
 
 # Pre-season creative test plot lockdown (TestGuard). Only acts in these worlds; the season world is untouched.
 test-guard:
@@ -121,30 +121,30 @@ firsts:
 # MiniMessage lines. Placeholders: <player> (name with hover card), <n>, <players>, <time>.
 # Lookup order: key-N@player, key@player, key-N, key  (e.g. deaths-10@someone beats deaths-10 beats deaths).
 lines:
-  # deaths (milestones.deaths)
-  deaths: ["<player> <#c0504d>has died <n> times."]
-  deaths-5: ["<player> <#c0504d>has died 5 times.</#c0504d> <gray>Warming up."]
-  deaths-10: ["<player> <#c0504d>has died 10 times.</#c0504d> <gray>Double digits."]
-  deaths-25: ["<player> <#c0504d>has died 25 times.</#c0504d> <gray>A regular at the respawn screen."]
-  deaths-50: ["<player> <#c0504d>has died 50 times.</#c0504d> <gray>Persistence is a virtue."]
-  deaths-100: ["<player> <#c0504d>has died 100 times.</#c0504d> <gray>Legendary."]
+  # deaths (milestones.deaths): the server's voice (lowercase, "·", brand tags; DOC-22)
+  deaths: ["<player> <blood>has died <n> times</blood>"]
+  deaths-5: ["<player> <blood>has died 5 times</blood> <iron>· warming up</iron>"]
+  deaths-10: ["<player> <blood>has died 10 times</blood> <iron>· double digits</iron>"]
+  deaths-25: ["<player> <blood>has died 25 times</blood> <iron>· a regular at the respawn screen</iron>"]
+  deaths-50: ["<player> <blood>has died 50 times</blood> <iron>· persistence is a virtue</iron>"]
+  deaths-100: ["<player> <blood>has died 100 times</blood> <iron>· legendary</iron>"]
   # playtime in hours (milestones.playtime-hours)
-  playtime: ["<player> <#8fd19e>has played for <n> hours."]
-  playtime-1: ["<player> <#8fd19e>has played their first hour."]
-  playtime-10: ["<player> <#8fd19e>has played for 10 hours.</#8fd19e> <gray>Settling in."]
-  playtime-24: ["<player> <#8fd19e>has played for a full day.</#8fd19e> <gray>24 hours in this world."]
-  playtime-48: ["<player> <#8fd19e>has played for 48 hours.</#8fd19e> <gray>Two days of their life."]
-  playtime-72: ["<player> <#8fd19e>has played for 72 hours.</#8fd19e> <gray>No longer a visitor."]
-  playtime-100: ["<player> <#8fd19e>has played for 100 hours.</#8fd19e> <gray>Part of the furniture."]
+  playtime: ["<player> <glow>has played for <n> hours</glow>"]
+  playtime-1: ["<player> <glow>has played their first hour</glow>"]
+  playtime-10: ["<player> <glow>has played for 10 hours</glow> <iron>· settling in</iron>"]
+  playtime-24: ["<player> <glow>has played for a full day</glow> <iron>· 24 hours in this world</iron>"]
+  playtime-48: ["<player> <glow>has played for 48 hours</glow> <iron>· two days of their life</iron>"]
+  playtime-72: ["<player> <glow>has played for 72 hours</glow> <iron>· no longer a visitor</iron>"]
+  playtime-100: ["<player> <glow>has played for 100 hours</glow> <iron>· part of the furniture</iron>"]
   # season firsts
-  first-death: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>is the first to die this season."]
-  first-nether: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>is the first to enter the Nether."]
-  first-end: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>is the first to reach the End."]
-  first-diamonds: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>found the season's first diamonds."]
-  first-dragon: ["<#c8a24a>SEASON FIRST</#c8a24a> <player> <gray>killed the Ender Dragon."]
+  first-death: ["<ember>▚ season first</ember> <player> <iron>· the first to die this season</iron>"]
+  first-nether: ["<ember>▚ season first</ember> <player> <iron>· the first into the nether</iron>"]
+  first-end: ["<ember>▚ season first</ember> <player> <iron>· the first to reach the end</iron>"]
+  first-diamonds: ["<ember>▚ season first</ember> <player> <iron>· the season's first diamonds</iron>"]
+  first-dragon: ["<ember>▚ season first</ember> <player> <iron>· killed the ender dragon</iron>"]
   # daily title (daily.at)
-  daily-deaths: ["<#c8a24a>TODAY</#c8a24a> <gray>Most deaths:</gray> <players> <#c0504d>(<n>)"]
-  daily-playtime: ["<#c8a24a>TODAY</#c8a24a> <gray>Most active:</gray> <players> <#8fd19e>(<time>)"]
+  daily-deaths: ["<ember>▚ today</ember> <iron>most deaths:</iron> <players> <blood>(<n>)</blood>"]
+  daily-playtime: ["<ember>▚ today</ember> <iron>most active:</iron> <players> <glow>(<time>)</glow>"]
 
 # Game rules for every server and world (WorldRules).
 world-rules:
@@ -624,7 +624,7 @@ messages:
   grave-cap-broke: "<blood>▚</blood> <text>too many graves: the oldest broke open at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron>"
   grave-opened: "<ember>▚</ember> <text><who> opened your grave</text>"
   grave-expired: "<ember>▚</ember> <text>your grave at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron> <text>broke open</text>"
-  hint-chunk-loader: "<glow>▚</glow> <text>a chunk loader keeps its chunk running while you're away</text> <iron>· furnaces, hoppers, redstone, animals · <n> per player · sleeps after 3 days offline</iron>"
+  hint-chunk-loader: "<glow>▚</glow> <text>a chunk loader keeps its chunk running while you're away</text> <iron>· furnaces, hoppers, redstone, animals · <n> per player · sleeps after <days> days offline</iron>"
   chunk-loader-title: "<glow>▚</glow> <text><owner>'s chunk loader</text>"
   chunk-loader-title-asleep: "<iron>▚ <owner>'s chunk loader · asleep</iron>"
   chunk-loader-placed: "<glow>▚</glow> <text>chunk loader on: chunk</text> <ember><cx> <cz></ember> <text>stays loaded</text> <iron>· <used>/<n> used · break it to take it back</iron>"
@@ -723,7 +723,7 @@ messages:
   guard-redstone: "<ember>▚</ember> <text>redstone around <x>, <z> ran far too fast and was paused</text> <iron>· <seconds> s, longer if it happens again</iron>"
   guard-chat: "<iron>▚ slow down a little</iron>"
   guard-text: "<iron>▚ that's too much text</iron>"
-  museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the site stays up: come back and look around in spectator, like season 0.</iron>"
+  museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the site stays up: come back and walk around any time, like season 0.</iron>"
   museum-closed: "<iron>▚ the season is over, the world is a museum now</iron>"
   season0-unknown: "<iron>▚ no landmark called <name> · tab shows them</iron>"
   season0-welcome: "<glow>▚</glow> <text>season 0: last year's world.</text> <iron>fly around, nothing here changes · /go + a place name jumps there (tab lists them) · /go = spawn</iron>"
@@ -753,14 +753,16 @@ messages:
   hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
+  hint-schematics: "<glow>▚</glow> <text>building something big? upload a .litematic on the site (Server Links)</text> <iron>· Options › Skins & Voice › Schematics shows it as a guide</iron>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"
   horse-stats: "<glow>♞</glow> <text><speed> blocks/s</text> <iron>·</iron> <text>jumps <jump> blocks</text> <iron>·</iron> <text><hearts> ❤</text><iron><extra></iron>"
   hint-glider: "<glow>▚</glow> <text>hang glider: hold it in your off hand, jump, then press Space in the air</text> <iron>· rockets don't boost it</iron>"
-  glider-no-rockets: "<iron>rockets don't boost a hang glider · that's what an elytra is for</iron>"
+  glider-no-rockets: "<iron>▚ rockets don't boost a hang glider · that's what an elytra is for</iron>"
+  hint-sit: "<glow>▚</glow> <text>an empty hand sits you on a stair or slab</text> <iron>· sneak to get up</iron>"
   hint-elevator: "<glow>▚</glow> <text>elevators: stand on one, jump to go up, sneak to go down</text> <iron>· place them straight above each other</iron>"
-  elevator-world: "<iron>elevators only work in the season world</iron>"
+  elevator-world: "<iron>▚ elevators only work in the season worlds</iron>"
   hint-light-overlay: "<glow>▚</glow> <text>red marks: monsters can spawn there</text> <iron>· yellow: only at night · light them up</iron>"
   help-header: "<glow>▚</glow> <text>smp.cuzzilla.fun</text> <iron>· help</iron>"
   help-preamble: "<iron><line></iron>"
@@ -775,6 +777,7 @@ messages:
 gallery:
   hint: true
   hint-minutes: 45       # or the first trip to the Nether / the End, whichever comes first
+  schematics-hint-minutes: 150   # the schematics hint (for builders), after the gallery one
 
 # One-time discovery hints (owner rule: every feature is advertised, lightly). Each player sees each one once, ever.
 # Message key: hint-<id>. List ids under `off` to silence single hints.

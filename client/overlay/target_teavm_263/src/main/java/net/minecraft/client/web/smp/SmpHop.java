@@ -26,7 +26,7 @@ public final class SmpHop {
 			try {
 				if (mc != null && mc.level != null) {
 					mc.level.disconnect(Component.literal("Switching servers"));
-					mc.disconnect(new GenericMessageScreen(Component.literal("Switching servers...")), false);
+					mc.disconnect(new GenericMessageScreen(Component.literal("Switching servers…")), false);
 				}
 			} catch (RuntimeException e) {
 				System.out.println("[smp] hop: " + e);

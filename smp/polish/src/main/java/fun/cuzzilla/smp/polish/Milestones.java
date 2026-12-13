@@ -134,7 +134,7 @@ final class Milestones implements Listener {
     /** Broadcast a line (MiniMessage; values are inserted unparsed so names can't inject formatting). */
     java.util.Optional<Component> announce(String key, Long step, Player p, TagResolver... extra) {
         return plugin.settings().lines().pick(key, step, p == null ? null : p.getName()).map(line -> {
-            TagResolver r = TagResolver.resolver(TagResolver.resolver(extra),
+            TagResolver r = TagResolver.resolver(Messenger.BRAND, TagResolver.resolver(extra),
                     p == null ? TagResolver.empty() : Placeholder.component("player", plugin.chat().name(p)));
             Component msg = MiniMessage.miniMessage().deserialize(line, r).colorIfAbsent(Brand.TEXT);
             Bukkit.broadcast(Brand.tag().append(Component.space()).append(msg));

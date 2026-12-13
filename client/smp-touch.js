@@ -387,6 +387,9 @@
 			["Coordinates", function () { ev("f3"); }],
 			["Drop stack", function () { ev("dropstack"); }],
 			["People nearby", function () { ev("people"); }],
+			// no J / B keys on a phone (review DOC-19): SmpHud runs these
+			["World map", function () { window.__smpHudCmd = "worldmap"; }],
+			["Waypoint here", function () { window.__smpHudCmd = "waypoint"; }],
 			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } syncTalk(); }],
 			["Touch settings", function () { settings.classList.add("open"); }]
 		];

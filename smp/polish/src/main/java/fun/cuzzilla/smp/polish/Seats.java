@@ -75,12 +75,16 @@ final class Seats implements Listener {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.getHand() != EquipmentSlot.HAND) return;
         Player p = e.getPlayer();
         Block b = e.getClickedBlock();
-        if (b == null || p.isSneaking() || p.isInsideVehicle() || !p.getInventory().getItemInMainHand().isEmpty()) return;
+        if (b == null || p.isSneaking() || p.isInsideVehicle()) return;
         if (p.getGameMode() == GameMode.SPECTATOR || !plugin.settings().on("mods.sit.enabled") || !plugin.settings().qol(b.getWorld())) return;
         boolean stairs = b.getBlockData() instanceof Stairs, slab = b.getBlockData() instanceof Slab;
         boolean bottom = b.getBlockData() instanceof Stairs s ? s.getHalf() == Bisected.Half.BOTTOM
                 : b.getBlockData() instanceof Slab sl && sl.getType() == Slab.Type.BOTTOM;
         if (!SeatRules.seat(stairs, slab, bottom)) return;
+        if (!p.getInventory().getItemInMainHand().isEmpty()) {          // the discovery path (review DOC-20): once, ever
+            plugin.hints().offer(p, "sit");
+            return;
+        }
         if (!b.getRelative(BlockFace.UP).isPassable() || taken.containsKey(key(b))) return;
         if (p.getEyeLocation().distanceSquared(b.getLocation().add(0.5, 0.5, 0.5)) > 9) return;
         e.setCancelled(true);

@@ -160,7 +160,7 @@ final class ChunkLoaders implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onCraft(CraftItemEvent e) {
         if (isLoaderItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p)
-            plugin.hints().offerAfterScreen(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())));
+            plugin.hints().offerAfterScreen(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())), days());
     }
 
     // ------------------------------------------------------------------ place / break
@@ -198,7 +198,7 @@ final class ChunkLoaders implements Listener {
         plugin.messenger().send(p, "chunk-loader-placed", Messenger.Channel.CHAT,
                 Placeholder.unparsed("cx", Integer.toString(l.chunkX())), Placeholder.unparsed("cz", Integer.toString(l.chunkZ())),
                 Placeholder.unparsed("used", Long.toString(mine)), Placeholder.unparsed("n", Integer.toString(perPlayer())));
-        plugin.hints().offer(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())));
+        plugin.hints().offer(p, "chunk-loader", Placeholder.unparsed("n", Integer.toString(perPlayer())), days());
         plugin.testHooks().log("SMPLOADER", Map.of("event", "placed", "player", p.getName(), "x", l.x(), "y", l.y(), "z", l.z()));
     }
 
@@ -437,5 +437,10 @@ final class ChunkLoaders implements Listener {
         } catch (IOException ex) {
             plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
         }
+    }
+
+    /** The hint names the configured dormancy, not a fixed number (review DOC-23). */
+    private net.kyori.adventure.text.minimessage.tag.resolver.TagResolver days() {
+        return Placeholder.unparsed("days", Integer.toString(plugin.settings().merged().getInt("chunk-loaders.dormant-days", 3)));
     }
 }

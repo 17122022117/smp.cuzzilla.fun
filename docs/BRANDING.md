@@ -37,3 +37,9 @@ This file is public: no player names, inside jokes or dates here (those live in 
 - Chat: `[SMP] ✦flair✦ name » msg`, with a hover card (flair, deaths, playtime, first-join day). Players pick flair with `/flair`.
 - Milestone broadcasts (deaths, playtime, season firsts, daily title at 21:00, daily.zone): the lines are inside jokes, kept in gitignored `smp/private/`.
 - Every plugin: commands hidden via `ops.sh perms`, plus a command audit.
+
+## Two registers (review DOC-23, 2026-12-13)
+- In game and in Discord: lowercase, "·"-separated, ▚-led, brand colour tags only.
+- Web pages (login, errors, gallery, schematics, stats): sentence case with full stops ("We couldn't reach Discord.").
+- The login button says **Enter with Discord**; docs say "log in with Discord" for the action. Ellipses: "…" (one character).
+

@@ -373,6 +373,21 @@ def test_people_nearby_from_the_more_menu(qol, phone, f):
     phone.wait_until(lambda: any("People" in s for s in phone.screens[n:]), "the People nearby screen", 5000)
 
 
+def test_world_map_from_the_more_menu(qol, phone, f):
+    """Review DOC-19: phones have no J key; the "…" menu opens the world map."""
+    x, y, _, _ = rect(phone, ".st-top [aria-label='More']")
+    f.tap(x, y)
+    pos_ = phone.js("""() => { const b = [...document.querySelectorAll('.st-menu .st-item')]
+        .find(e => e.textContent === 'World map'); b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();
+        return [r.left + r.width / 2, r.top + r.height / 2]; }""")
+    phone.page.wait_for_timeout(300)
+    n = len(phone.screens)
+    f.tap(*pos_)
+    phone.wait_until(lambda: any("SmpMapScreen" in s for s in phone.screens[n:]), "the world map", 5000)
+    phone.page.keyboard.press("Escape")
+    phone.page.wait_for_timeout(300)
+
+
 def test_scrolling_the_more_menu_presses_nothing(qol, phone, f):
     """Touch pointers stay captured by the button they start on, so lifting after a scroll pressed that button."""
     x, y, _, _ = rect(phone, ".st-top [aria-label='More']")

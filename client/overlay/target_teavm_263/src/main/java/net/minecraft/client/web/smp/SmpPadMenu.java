@@ -32,6 +32,12 @@ public final class SmpPadMenu extends Screen {
 		this.addRenderableWidget(Button.builder(Component.literal("People nearby"),
 			b -> this.minecraft.gui.setScreen(new SmpVoiceScreen.People(null))).bounds(x1, y, w, 20).build());
 		y += 24;
+		// no J / B keys on a controller (review DOC-19): the world map and a waypoint from here
+		this.addRenderableWidget(Button.builder(Component.literal("World map"),
+			b -> this.minecraft.gui.setScreen(new SmpMapScreen(null))).bounds(x0, y, w, 20).build());
+		this.addRenderableWidget(Button.builder(Component.literal("Waypoint here"), b -> { this.onClose(); SmpWaypoints.addHere(null); })
+			.bounds(x1, y, w, 20).build());
+		y += 24;
 		this.addRenderableWidget(Button.builder(muteLabel(), b -> { toggleMute(); b.setMessage(muteLabel()); })
 			.bounds(x0, y, w, 20).build());
 		this.addRenderableWidget(Button.builder(deafenLabel(), b -> { toggleDeafen(); b.setMessage(deafenLabel()); })

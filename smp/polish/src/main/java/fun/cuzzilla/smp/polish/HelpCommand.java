@@ -102,7 +102,9 @@ final class HelpCommand {
             for (String l : e.getValue().getString("fullText", "").split("\n")) {
                 if (l.isBlank()) continue;
                 List<String> parts = split(l.trim());
-                line(to, "help-topic-line", null, Placeholder.unparsed("head", parts.get(0)), Placeholder.unparsed("rest", parts.get(1)));
+                // "/help building: ..." lines run their command when clicked (the features index)
+                String run = l.trim().startsWith("/help ") ? parts.get(0).replaceAll(":$", "") : null;
+                line(to, "help-topic-line", run, Placeholder.unparsed("head", parts.get(0)), Placeholder.unparsed("rest", parts.get(1)));
             }
             line(to, "help-back", "/help");
             return;
@@ -120,7 +122,7 @@ final class HelpCommand {
     static List<String> split(String l) {
         int i = l.indexOf(": ");
         List<String> out = new ArrayList<>();
-        if (i > 0 && i < 40) {
+        if (i > 0 && i < 48) {
             out.add(l.substring(0, i + 1));
             out.add(" " + l.substring(i + 2));
         } else {

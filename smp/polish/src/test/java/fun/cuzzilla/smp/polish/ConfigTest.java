@@ -25,7 +25,7 @@ class ConfigTest {
     @Test void everyLineParsesStrictlyAndLeavesNoRawTags() throws Exception {
         var lines = config().getConfigurationSection("lines");
         assertNotNull(lines);
-        TagResolver values = TagResolver.resolver(Placeholder.component("player", Component.text("PLAYER")),
+        TagResolver values = TagResolver.resolver(Messenger.BRAND, Placeholder.component("player", Component.text("PLAYER")),
                 Placeholder.unparsed("n", "7"), Placeholder.unparsed("players", "A and B"), Placeholder.unparsed("time", "3h05m"));
         int n = 0;
         for (String key : lines.getKeys(false)) {
@@ -161,6 +161,33 @@ class ConfigTest {
             String plain = PlainTextComponentSerializer.plainText().serialize(c);
             assertFalse(plain.contains("<") || plain.contains(">"), key + " leaves a raw tag: " + plain);
             assertFalse(plain.isBlank(), key);
+        }
+    }
+
+    /** Milestone / season-first / daily lines: the same rule (review DOC-22); only Discord's blurple [D] is allowed. */
+    @Test void broadcastLinesUseOnlyBrandColours() throws Exception {
+        var lines = config().getConfigurationSection("lines");
+        assertNotNull(lines);
+        var tag = java.util.regex.Pattern.compile("</?([#a-zA-Z_0-9:-]+)");
+        var forbidden = new java.util.HashSet<>(net.kyori.adventure.text.format.NamedTextColor.NAMES.keys());
+        for (String key : lines.getKeys(false)) {
+            for (String tpl : lines.getStringList(key)) {
+                var m = tag.matcher(tpl);
+                while (m.find()) {
+                    String name = m.group(1).split(":")[0].toLowerCase(java.util.Locale.ROOT);
+                    assertFalse(name.startsWith("#"), key + ": raw hex colour " + m.group());
+                    assertFalse(forbidden.contains(name), key + ": non-brand colour tag " + m.group());
+                }
+                Component c = MiniMessage.miniMessage().deserialize(tpl, TagResolver.resolver(Messenger.BRAND, anyValue()));
+                String plain = PlainTextComponentSerializer.plainText().serialize(c);
+                assertFalse(plain.contains("<") || plain.contains(">"), key + " leaves a raw tag: " + plain);
+            }
+        }
+        String chat = config().getString("discord.chat-line");
+        var m = tag.matcher(chat);
+        while (m.find()) {
+            String name = m.group(1).split(":")[0].toLowerCase(java.util.Locale.ROOT);
+            assertTrue(!name.startsWith("#") || name.equals("#5865f2"), "discord.chat-line: " + m.group());
         }
     }
 
