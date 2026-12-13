@@ -27,10 +27,20 @@
 		return o;
 	}
 	var S = load();
+	// phones: the first time, the player picks how voice works before the browser asks for the mic (owner 2026-12-13)
+	var chosen = true;
+	try { chosen = !touchOnly() || localStorage.getItem(KEY) !== null && Object.prototype.hasOwnProperty.call(JSON.parse(localStorage.getItem(KEY)) || {}, "mode"); } catch (e) {}
 	function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
 	var pose = null, rebind = "";
-	var muted = false, deafened = false, pttDown = false, vadOpen = false, vadUntil = 0, level = 0, transmitting = false;
+	// mute / deafen survive a reload and a server hop (a muted phone must never come back with a live mic)
+	var MUTE_KEY = "smp.voice.mute";
+	var muted = false, deafened = false;
+	try { var md = JSON.parse(localStorage.getItem(MUTE_KEY) || "{}") || {}; muted = md.m === true; deafened = md.d === true; } catch (e) {}
+	function saveMute() { try { localStorage.setItem(MUTE_KEY, JSON.stringify({ m: muted, d: deafened })); } catch (e) {} }
+	function setMuted(v) { muted = !!v; saveMute(); sendState(); return muted; }
+	function setDeafened(v) { deafened = !!v; saveMute(); sendState(); return deafened; }
+	var pttDown = false, vadOpen = false, vadUntil = 0, level = 0, transmitting = false;
 	var micState = "none";           // none | asking | ok | denied
 	var ws = null, backoff = 1000, me = null, sentState = "";
 	var ctx = null, master = null, micGain = null, proc = null, stream = null, enc = null, codec = 0;
@@ -107,10 +117,23 @@
 			var lim = ctx.createDynamicsCompressor();
 			lim.threshold.value = -6; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
 			master.connect(lim); lim.connect(ctx.destination);
+			// iOS: a call, Siri or the lock screen "interrupts" the context; it only comes back from a user gesture
+			ctx.onstatechange = function () {
+				if (ctx.state !== "running") { for (var n in speakers) { speakers[n].next = 0; } }
+			};
 		}
-		if (ctx.state === "suspended") { ctx.resume().catch(function () {}); }
+		if (ctx.state !== "running" && ctx.state !== "closed") { ctx.resume().catch(function () {}); }
 		return ctx;
 	}
+	// Safari (iOS) only lets audio start inside a user gesture: every tap / key wakes a suspended or interrupted context
+	function wake() { if (ctx && ctx.state !== "running" && ctx.state !== "closed") { ctx.resume().catch(function () {}); } }
+	["touchend", "pointerup", "keydown"].forEach(function (t) {
+		try { document.addEventListener(t, wake, { capture: true, passive: true }); } catch (e) {}
+	});
+	// back to this tab: audio wakes, and voice comes back if another tab had taken it (close 4000) or it dropped
+	function back() { wake(); if (wantSocket() && !ws) { connect(); } }
+	try { document.addEventListener("visibilitychange", function () { if (!document.hidden) { back(); } }); } catch (e) {}
+	try { window.addEventListener("focus", back); } catch (e) {}
 
 	function askMic() {
 		if (micState === "ok" || micState === "asking" || !S.on) { return; }
@@ -206,6 +229,21 @@
 		return (sign ? -s : s) / 32768;
 	}
 
+	/** This browser can't play Opus (older iOS Safari): say so once instead of silently missing every PC player. */
+	var toldNoOpus = false;
+	function noOpus() {
+		if (toldNoOpus) { return; }
+		toldNoOpus = true;
+		var t = document.createElement("div");
+		t.id = "smp-voice-note";
+		t.textContent = "voice: this browser can't play some players' voices. updating iOS / Safari fixes it.";
+		t.style.cssText = "position:fixed;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);z-index:65;" +
+			"max-width:86vw;background:rgba(5,6,7,.88);border:1px solid " + BLOOD + ";color:" + TEXT + ";padding:8px 12px;" +
+			"font:13px/1.4 system-ui,sans-serif;pointer-events:none;text-align:center";
+		document.body.appendChild(t);
+		setTimeout(function () { t.remove(); }, 10000);
+	}
+
 	// ---------------------------------------------------------------- playback
 	function onAudio(b) {
 		if (deafened || !S.on || b.length < 5) { return; }
@@ -215,7 +253,7 @@
 		s.lastAudio = performance.now();
 		stats.recv[name] = (stats.recv[name] || 0) + 1;
 		if (c === 1) {
-			if (!window.AudioDecoder) { return; }
+			if (!window.AudioDecoder) { noOpus(); return; }
 			if (!s.dec) {
 				s.dec = new window.AudioDecoder({
 					output: function (ad) {
@@ -264,7 +302,7 @@
 	function chain(s) {
 		if (s.panner) { return; }
 		s.panner = ctx.createPanner();
-		s.panner.panningModel = "HRTF"; s.panner.distanceModel = "linear";
+		s.panner.panningModel = touchOnly() ? "equalpower" : "HRTF"; s.panner.distanceModel = "linear";
 		s.panner.refDistance = FULL; s.panner.maxDistance = RANGE; s.panner.rolloffFactor = 1;
 		s.lp = ctx.createBiquadFilter(); s.lp.type = "lowpass"; s.lp.frequency.value = AC_OPEN; s.lp.Q.value = 0.7;
 		s.gain = ctx.createGain();
@@ -279,6 +317,21 @@
 		s.noise.start();
 		s.ac = { lowpass: AC_OPEN, wet: 0, noise: 0, los: true };
 	}
+
+	/** A speaker quiet for 30 s gives back their audio nodes and decoder (rebuilt on their next word). */
+	function prune() {
+		var now = performance.now();
+		for (var n in speakers) {
+			var s = speakers[n];
+			if (!s.panner || now - s.lastAudio < 30000) { continue; }
+			try { s.noise.stop(); } catch (e) {}
+			[s.noise, s.panner, s.lp, s.gain, s.wet, s.ngain].forEach(function (x) { try { x.disconnect(); } catch (e) {} });
+			if (s.dec) { try { s.dec.close(); } catch (e) {} }
+			s.panner = s.lp = s.gain = s.wet = s.ngain = s.noise = s.dec = null; s.next = 0;
+			stats.pruned = (stats.pruned || 0) + 1;
+		}
+	}
+	setInterval(prune, 10000);
 
 	function ramp(param, v) {
 		if (Math.abs(param.value - v) < 1e-4) { return; }
@@ -300,6 +353,7 @@
 	}
 
 	function play(s, f, rate) {
+		if (ctx.state !== "running") { return; }   // suspended / interrupted: no pile-up of speech to burst out later
 		var sum = 0;
 		for (var i = 0; i < f.length; i++) { sum += f[i] * f[i]; }
 		s.level = Math.sqrt(sum / Math.max(1, f.length));
@@ -390,8 +444,15 @@
 		ctx2.restore();
 	}
 
+	var drawn = "";
 	function draw() {
 		if (!canvas) { return; }
+		var now = performance.now(), mine = myState();
+		// only when what it shows changes (it used to clear a full-screen canvas every frame)
+		var key = (!pose || pose.hidden ? "-" : mine + ":" + (mine === "talking" ? Math.min(2, Math.round(level * 30)) : 0))
+			+ (now < hintUntil ? ":h" : "") + ":" + window.innerWidth + "x" + window.innerHeight;
+		if (key === drawn) { return; }
+		drawn = key;
 		var dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
 		if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
 			canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
@@ -399,12 +460,11 @@
 		g.setTransform(dpr, 0, 0, dpr, 0, 0);
 		g.clearRect(0, 0, W, H);
 		stats.icons = [];
+		stats.draws = (stats.draws || 0) + 1;
 		if (!pose || pose.hidden) { return; }
-		var now = performance.now();
 		// other players' marks are in their name tags now (smp-polish VoiceTags, drawn by the game itself, so they
 		// never lag behind the player; owner 2026-12-09). This canvas keeps only your own badge and the first hint.
 		// own badge, bottom left, only when it says something (talking / muted / deafened / no mic)
-		var mine = myState();
 		if (mine !== "idle" && mine !== "off") { glyph(g, mine, 22, H - 22, 26, level); }
 		if (now < hintUntil) {
 			g.font = "13px system-ui, sans-serif"; g.fillStyle = "rgba(5,6,7,0.6)";
@@ -423,8 +483,8 @@
 		if (rebind) { S[rebind] = e.code; rebind = ""; save(); e.preventDefault(); e.stopImmediatePropagation(); return; }
 		if (!inGame() || e.repeat || !S.on) { return; }
 		if (e.code === S.pttKey && S.mode === "ptt") { pttDown = true; askMic(); }
-		else if (e.code === S.muteKey) { muted = !muted; sendState(); }
-		else if (e.code === S.deafenKey) { deafened = !deafened; sendState(); }
+		else if (e.code === S.muteKey) { setMuted(!muted); }
+		else if (e.code === S.deafenKey) { setDeafened(!deafened); }
 	}, true);
 	document.addEventListener("keyup", function (e) { if (e.code === S.pttKey) { pttDown = false; } }, true);
 	window.addEventListener("blur", function () { pttDown = false; });
@@ -436,17 +496,56 @@
 		if (pose && pose.screen) { pttDown = false; }
 		if (pose && !wasIn) {
 			wasIn = true;
-			overlay(); connect();
-			if (S.on && S.mode !== "ptt") { askMic(); }
+			// phones: no canvas badge under the left thumb; the talk button shows the state (smp-touch syncTalk)
+			if (!touchOnly()) { overlay(); }
+			connect();
+			if (!chosen) { chooser(); }
+			else if (S.on && S.mode !== "ptt") { askMic(); }
 			var hinted = false; try { hinted = localStorage.getItem(HINT) === "1"; } catch (e) {}
-			if (!hinted) { hintUntil = performance.now() + 9000; try { localStorage.setItem(HINT, "1"); } catch (e) {} }
+			if (!hinted && !touchOnly()) { hintUntil = performance.now() + 9000; try { localStorage.setItem(HINT, "1"); } catch (e) {} }
 		} else if (!pose && wasIn) { wasIn = false; transmitting = false; setTimeout(function () { if (!pose) { disconnect(); } }, 10000); }
 		updateListener();
 		draw();
 	}
 
+	/** Phones, once: how should voice work? A tap on a choice is the gesture the mic prompt (and iOS audio) needs. */
+	function chooser() {
+		if (document.getElementById("smp-voice-choice")) { return; }
+		var box = document.createElement("div");
+		box.id = "smp-voice-choice";
+		box.style.cssText = "position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:70;max-width:88vw;" +
+			"background:rgba(5,6,7,.92);border:2px solid " + GLOW + ";padding:14px 16px;font:15px/1.4 system-ui,sans-serif;" +
+			"color:" + TEXT + ";text-align:center;pointer-events:auto";
+		var t = document.createElement("div");
+		t.textContent = "voice chat: people near you in the game hear you. how do you want it?";
+		t.style.marginBottom = "10px";
+		box.appendChild(t);
+		[["vad", true, "talk when I speak"], ["ptt", true, "hold the mic button"], ["ptt", false, "voice off"]].forEach(function (c) {
+			var b = document.createElement("button");
+			b.type = "button";
+			b.textContent = c[2];
+			b.setAttribute("data-mode", c[1] ? c[0] : "off");
+			b.style.cssText = "display:block;width:100%;margin:6px 0;padding:10px;font:inherit;color:" + TEXT +
+				";background:rgba(143,209,158,.15);border:1px solid " + IRON + ";touch-action:manipulation";
+			b.addEventListener("click", function (e) {
+				e.preventDefault(); e.stopPropagation();
+				S.mode = c[0]; S.on = c[1]; save(); chosen = true;
+				box.remove();
+				wake();
+				if (!S.on) { stopMic(); disconnect(); sendState(); }
+				else if (S.mode !== "ptt") { askMic(); }
+			});
+			box.appendChild(b);
+		});
+		["pointerdown", "touchstart", "touchend"].forEach(function (k) {   // the game's touch layer must not see these taps
+			box.addEventListener(k, function (e) { e.stopPropagation(); }, { passive: true });
+		});
+		document.body.appendChild(box);
+	}
+
 	window.__smpVoice = {
 		pose: onPose,
+		state: function () { return myState(); },
 		get: function (k) {
 			if (k === "rebind") { return rebind; }
 			if (k === "nearby") {                                       // players near me, nearest first (per-player volume)
@@ -458,8 +557,8 @@
 			if (k.indexOf("vol:") === 0) { var n = k.slice(4); return S.vols && S.vols[n] !== undefined ? S.vols[n] : 1; }
 			return typeof S[k] === "object" ? JSON.stringify(S[k]) : S[k];
 		},
-		toggleMute: function () { muted = !muted; sendState(); return muted; },   // touch "…" menu, controller quick menu
-		toggleDeafen: function () { deafened = !deafened; sendState(); return deafened; },
+		toggleMute: function () { return setMuted(!muted); },   // touch "…" menu, controller quick menu
+		toggleDeafen: function () { return setDeafened(!deafened); },
 		muted: function () { return muted; },
 		deafened: function () { return deafened; },
 		ptt: function (down) {                                         // a held talk button (controller, touch)

@@ -68,6 +68,14 @@ def phone(qol):
     g.open()
     g.wait_until(lambda: g.in_world, f"{NAME} in the world")
     g.page.wait_for_timeout(2500)
+    # first time on a phone: voice asks how it should work before the mic prompt (owner 2026-12-13)
+    g.wait_until(lambda: g.js("() => !!document.getElementById('smp-voice-choice')"), "the voice choice", 10000)
+    r = g.js("""() => { const b = document.querySelector('#smp-voice-choice [data-mode=vad]').getBoundingClientRect();
+        return [b.left + b.width / 2, b.top + b.height / 2]; }""")
+    g.page.touchscreen.tap(r[0], r[1])
+    g.wait_until(lambda: g.js("() => !document.getElementById('smp-voice-choice')"), "the choice closes", 5000)
+    assert g.js("() => window.__smpVoice.get('mode')") == "vad"
+    assert g.js("() => !document.getElementById('smp-voice-icons')"), "no badge canvas under the thumb on a phone"
     yield g
     ctx.close()
 

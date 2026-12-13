@@ -483,7 +483,7 @@
   breaking it gives the loader back. Only the tagged item loads: a plain lodestone stays vanilla. Admin:
   `smppolish loaders` / `smppolish loaders remove <world:x:y:z>`.
 
-## Making the server unique: Signal Drops, voice acoustics, the signal-loss finale (owner, 2026-12-10)
+## Making the server unique: Signal Drops, voice acoustics, and a season-end surprise (owner, 2026-12-10)
 Owner picked these from a list of ideas (others kept for later: clips/killcams, join-a-friend link, Hall of Firsts,
 radios, message in a bottle, chest shops, mailbox, timelapse).
 - **Signal Drops** (smp-polish `SignalDrops`, `core/DropSchedule` + `core/DropPod`): ~3 a week (min 36 h apart) at a
@@ -503,16 +503,8 @@ radios, message in a bottle, chest shops, mailbox, timelapse).
   own water/cave state; smp-voice.js: panner -> lowpass (water 700 Hz, wall 1800, both 500) -> gain, a send to ONE
   shared convolver (cave echo 0.35; phones skip it), a looping static source per speaker (36 blocks -> range edge,
   only while they talk). Options > Skins & Voice > "Acoustics" turns it off.
-- **Signal-loss finale** (`Finale`, `core/FinaleCurve`, client/smp-signal.js): signal 1.0 until the last day, 0.7 at
-  2 h left, 0.15 at 1 min, 0 at the end, clear again after. Last day: one Discord line ("the signal is fading ·
-  last day", no ping), rare glitches (DARKNESS flickers / static particles + sound), final 2 h: a SIGNAL n % boss bar +
-  action-bar lines (generic, no lore); 10 min: "gather at spawn" (title + chat with coords); last minute: everyone in
-  the season worlds teleported to spawn, invulnerable 90 s, darkness + blindness, SIGNAL LOST; at the end museum mode
-  (existing) + SIGNAL RESTORED · the archive is open. The strength rides on the voice positions post; the gateway
-  pushes changes (>= 0.02) to every voice client: voices crackle and drop bits, the screen gets a static veil and
-  colour glitches (prefers-reduced-motion: a still veil only). Never touches blocks. No /help or welcome mention: a
-  surprise. Owner tools: `smppolish finale status`, `smppolish finale preview <minutes>` (on yourself only).
-  Players with voice switched off get the server effects but not the screen veil (it rides on the voice socket).
+- **Season-end sequence** (`Finale`, `core/FinaleCurve`, client/smp-signal.js): effects only, never touches blocks;
+  kept a surprise for the players. Design + owner tools: gitignored `docs/FINALE.local.md` (owner 2026-12-13).
 
 ## Mod-style gameplay pack (owner, 2026-12-10)
 Owner asked for "cool gameplay mods" and picked: hang glider, elevators, sit on stairs/slabs, fast leaf decay, dynamic

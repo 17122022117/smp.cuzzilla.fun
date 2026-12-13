@@ -51,7 +51,7 @@ def test_seed_protection_is_wired_and_secret():
         assert var.removeprefix("CFG_SEED_") in ops.split("SEED_SALTS=")[1].split("\n")[0], f"ops.sh seeds misses {var}"
     paper = yaml.safe_load((SMP / "smp" / "config" / "config" / "paper-world-defaults.yml").read_text())
     assert paper["feature-seeds"]["generate-random-seeds-for-all"] is True
-    assert "SEED: ${SMP_SEED:-}" in compose and "\nSMP_SEED=\n" in example
+    assert "SEED: ${SMP_TEST_SEED:-${SMP_SEED:-}}" in compose and "\nSMP_SEED=\n" in example
     # nothing secret is tracked: no .env, no literal seed values in tracked config
     tracked = subprocess.run(["git", "ls-files"], cwd=SMP, capture_output=True, text=True, check=True).stdout.split()
     assert ".env" not in tracked
@@ -139,6 +139,11 @@ def test_season_phase_is_hard(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "SMP_DIFFICULTY=hard" in (tmp_path / ".env").read_text().splitlines()
     assert "rcon-cli difficulty hard" in log.read_text(), log.read_text()
+    assert "SMP_TEST_SEED=" in (tmp_path / ".env").read_text().splitlines(), "the season uses the secret seed"
+    r = subprocess.run(["bash", "ops.sh", "phase", "test"], cwd=tmp_path, capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = (tmp_path / ".env").read_text().splitlines()
+    assert any(l.startswith("SMP_TEST_SEED=") and l.split("=", 1)[1].strip('"') for l in lines), "the test plot's own seed"
 
 
 # ---------------------------------------------------------------- KitPvP arena (docs/KITPVP-PLAN.md)
@@ -486,3 +491,34 @@ def test_the_minimap_cannot_be_esp():
                        "getBlockState", "getFluidState", "MOTION_BLOCKING", "OCEAN_FLOOR", "WORLD_SURFACE_WG", "getChunk("):
             assert banned not in code, f"{name} must not use {banned} (ESP)"
     assert "SmpMinimap.packed(" in (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpWorldMap.java").read_text()
+
+
+def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
+    """/game/'s view-source shows the inlined scripts: no notes for us in there (review 2026-12-13), and stripping must
+    never break them (strings with //, regex literals)."""
+    import shutil
+    import subprocess
+    import sys
+    sys.path.insert(0, str(SMP / "client"))
+    import apply_smp
+    assert apply_smp.strip_js_comments('var a = "http://x"; // note\nvar r = /\\/\\//g; /* b */ var c = a / 2 / 1;') == \
+        'var a = "http://x";\nvar r = /\\/\\//g;   var c = a / 2 / 1;'
+    node = shutil.which("node")
+    for name in ("smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js"):
+        out = apply_smp.strip_js_comments((SMP / "client" / name).read_text())
+        assert "finale" not in out.lower() and "owner 20" not in out, name
+        if node:
+            f = tmp_path / name
+            f.write_text(out)
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+            assert r.returncode == 0, (name, r.stderr)
+
+
+def test_schematic_ghosts_never_glow_through_walls():
+    """A glowing entity's outline is drawn through every block: wrong-block ghosts must be plain, depth-tested blocks
+    (owner 2026-12-13, review COVL-6), and the guide works in slices, never the whole box in one frame (REV-012)."""
+    src = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+           / "smp" / "SmpSchematics.java").read_text()
+    code = "\n".join(l.split("//")[0] for l in src.splitlines())
+    assert "Glowing" not in code and "setGlowingTag" not in code and "glow_color" not in code
+    assert "RED_STAINED_GLASS" in code and "BUDGET" in code and "SPAWN_CAP" in code

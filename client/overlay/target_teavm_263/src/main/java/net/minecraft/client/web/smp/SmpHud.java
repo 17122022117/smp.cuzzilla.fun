@@ -201,4 +201,21 @@ public final class SmpHud {
 
 	@JSBody(params = "s", script = "window.__smpHud = s;")
 	private static native void publishState(String s);
+
+	/** (Here, not in SmpMinimap: the minimap source must never touch mobs or entities; test_configs ESP check.)
+	 *  Vanilla draws status-effect icons top-right: good ones at y 1, bad ones at y 27 (24 tall). The map goes below. */
+	static int effectRows(final Minecraft mc) {
+		boolean good = false, bad = false;
+		for (net.minecraft.world.effect.MobEffectInstance e : mc.player.getActiveEffects()) {
+			if (!e.showIcon()) {
+				continue;
+			}
+			if (e.getEffect().value().isBeneficial()) {
+				good = true;
+			} else {
+				bad = true;
+			}
+		}
+		return bad ? 51 : good ? 25 : 0;
+	}
 }

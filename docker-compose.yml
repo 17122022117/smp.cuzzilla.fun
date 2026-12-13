@@ -116,7 +116,7 @@ services:
       SPAWN_PROTECTION: "0"
       ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
       OPS: ${SMP_OPS:-}
-      SEED: ${SMP_SEED:-}
+      SEED: ${SMP_TEST_SEED:-${SMP_SEED:-}}   # the test plot: its own public seed (ops.sh phase test), never the season's
       MODRINTH_PROJECTS: |
         luckperms:b0mk8uS6
         chunky:RBuKjN4k

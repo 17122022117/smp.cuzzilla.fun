@@ -433,6 +433,7 @@ def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):
     qol.forget(name)
     uid = next(u for u, n in PLAYERS if n == name)
     ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, is_mobile=True, has_touch=True)
+    ctx.add_init_script("try { localStorage.setItem('smp.voice', JSON.stringify({mode: 'vad'})) } catch (e) {}")
 
     def where():
         try:

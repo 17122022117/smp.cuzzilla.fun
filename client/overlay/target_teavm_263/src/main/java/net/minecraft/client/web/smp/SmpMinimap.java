@@ -54,12 +54,18 @@ public final class SmpMinimap {
 		}
 		int px = mc.player.getBlockX(), pz = mc.player.getBlockZ();
 		String d = mc.level.dimension().identifier().toString();
-		if (!d.equals(dim) || Math.abs(px - cx) > 24 || Math.abs(pz - cz) > 24) {     // re-centre: a full repaint follows
+		// re-centre before the shown square (size s) reaches the texture's edge: big sizes re-centre sooner (review CMAP-2)
+		int slack = Math.max(4, Math.min(24, (TEX - SmpHud.size) / 2));
+		if (!d.equals(dim)) {                                               // another dimension: a full repaint follows
 			dim = d;
 			cx = px;
 			cz = pz;
 			row = 0;
 			painted = 0;
+		} else if (Math.abs(px - cx) > slack || Math.abs(pz - cz) > slack) {
+			shift(mc, px - cx, pz - cz);                                    // keep what's painted, paint only the new edge
+			cx = px;
+			cz = pz;
 		}
 		if (++tick % 2 != 0) {                                            // every other frame: cheap on slow devices
 			return;
@@ -114,10 +120,38 @@ public final class SmpMinimap {
 		return c.getPackedId(b) & 0xFF;
 	}
 
+	/** Moves the picture by (dx, dz) blocks and paints the strips that came into view. */
+	private static void shift(final Minecraft mc, final int dx, final int dz) {
+		if (Math.abs(dx) >= TEX || Math.abs(dz) >= TEX) {
+			row = 0;
+			painted = 0;
+			return;
+		}
+		int[] old = new int[TEX * TEX];
+		for (int r = 0; r < TEX; r++) {
+			for (int c = 0; c < TEX; c++) {
+				old[r * TEX + c] = img.getPixel(c, r);
+			}
+		}
+		int ncx = cx + dx, ncz = cz + dz;
+		for (int r = 0; r < TEX; r++) {
+			int or = r + dz;
+			for (int c = 0; c < TEX; c++) {
+				int oc = c + dx;
+				if (or >= 0 && or < TEX && oc >= 0 && oc < TEX) {
+					img.setPixel(c, r, old[or * TEX + oc]);
+				} else {
+					img.setPixel(c, r, color(mc, ncx - TEX / 2 + c, ncz - TEX / 2 + r));
+				}
+			}
+		}
+		tex.upload();
+	}
+
 	static boolean draw(final GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
 		int s = SmpHud.size;
-		int x0 = g.guiWidth() - s - 4, y0 = 4;
+		int x0 = g.guiWidth() - s - 4, y0 = 4 + SmpHud.effectRows(mc);
 		g.fill(x0 - 1, y0 - 1, x0 + s + 1, y0 + s + 1, 0xC0050607);
 		shown = true;
 		if (ceiling || tex == null) {
@@ -137,7 +171,9 @@ public final class SmpMinimap {
 		g.fill(-2, -3, 2, -2, 0xFFFFFFFF);
 		g.pose().popMatrix();
 		g.centeredText(mc.font, "N", x0 + s / 2, y0 + 2, -6250336);
-		g.centeredText(mc.font, px + " " + mc.player.getBlockY() + " " + pz, x0 + s / 2, y0 + s + 3, -1);
+		String xyz = px + " " + mc.player.getBlockY() + " " + pz;
+		int half = mc.font.width(xyz) / 2;           // a long line stays on screen (centred under the map when it fits)
+		g.centeredText(mc.font, xyz, Math.min(x0 + s / 2, g.guiWidth() - 2 - half), y0 + s + 3, -1);
 		return true;
 	}
 
@@ -148,7 +184,9 @@ public final class SmpMinimap {
 	}
 
 	static String state() {
+		Minecraft mc0 = Minecraft.getInstance();
 		return "{\"ceiling\":" + ceiling + ",\"painted\":" + painted + ",\"centre\":[" + cx + "," + cz + "],\"shown\":" + shown
+			+ ",\"top\":" + (4 + (mc0.player == null ? 0 : SmpHud.effectRows(mc0)))
 			+ ",\"under\":" + (img == null ? 0 : img.getPixel(TEX / 2, TEX / 2)) + "}";
 	}
 }

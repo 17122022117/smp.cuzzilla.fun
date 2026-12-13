@@ -78,7 +78,8 @@ public final class SmpLookAt {
 				boolean ok = mc.player.hasCorrectToolForDrops(s);
 				add(ok ? "✔ your tool gets the drop" : "✘ needs a better tool", ok ? GREEN : RED);
 			}
-		} else if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
+		} else if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY
+			&& !eh.getEntity().isInvisibleTo(mc.player)) {             // an invisible player or mob stays unnamed
 			Entity e = eh.getEntity();
 			title = e.getDisplayName().getString();
 			if (e instanceof LivingEntity le && !(e instanceof Player)) {

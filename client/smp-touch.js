@@ -84,12 +84,15 @@
 		mode: function (p, c, f, fl) {
 			cssPerGui = f > 0 ? f : cssPerGui;
 			fl = fl || "";
+			syncTalk();
 			if (p === playing && c === container && fl === flags) { layoutHotbar(); return; }
-			var wasFlying = flag("fly");
+			var wasFlying = flag("fly"), wasChat = flag("chat");
 			playing = p; container = c; flags = fl;
 			if (!p) { releaseWorld(); }
 			if (!c) { setShift(false); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
+			// chat closed some other way than Enter (Back, Esc, the game): put the phone keyboard away too
+			if (wasChat && !flag("chat") && field && document.activeElement === field) { field.blur(); }
 			if (root) {
 				root.classList.toggle("st-playing", p);
 				root.classList.toggle("st-container", c);
@@ -102,7 +105,19 @@
 	};
 
 	// ---- DOM helpers ---------------------------------------------------------------------------------------------------
-	var root, joyBase, joyKnob, hotbar, menu, settings, field, shiftBtn, sneakBtn;
+	var root, joyBase, joyKnob, hotbar, menu, settings, field, shiftBtn, sneakBtn, talkBtn, muteItem;
+	/** the talk button's "muted" look and the "…" item follow the real mute state (M key, controller menu, "…") */
+	function syncTalk() {
+		var v = window.__smpVoice;
+		if (!v || !v.muted) { return; }
+		var m = !!v.muted(), ptt = v.get && v.get("mode") === "ptt";
+		if (talkBtn) {                                                    // phones have no voice badge: this button is it
+			talkBtn.classList.toggle("latched", m && !ptt);
+			talkBtn.classList.toggle("muted", m);
+			talkBtn.classList.toggle("talking", !!(v.state && v.state() === "talking"));
+		}
+		if (muteItem) { var t = m ? "Unmute voice" : "Mute voice"; if (muteItem.textContent !== t) { muteItem.textContent = t; } }
+	}
 	function el(tag, cls, parent, html) {
 		var e = document.createElement(tag);
 		if (cls) { e.className = cls; }
@@ -277,6 +292,11 @@
 		}
 		if (press.dragging) { ev("move:" + xy); press.xy = xy; }
 	}
+	/** the page went away mid-gesture (app switch, notification shade): no button may stay held in the game */
+	function releaseMenu() {
+		if (press) { clearTimeout(press.timer); if (press.dragging) { ev("up:" + press.xy); } }
+		press = scroll = null;
+	}
 	function screenUp(e) {
 		if (scroll && e.pointerId === scroll.id) { scroll = null; return; }
 		if (!press || e.pointerId !== press.id) { return; }
@@ -307,10 +327,13 @@
 		field.setAttribute("aria-label", "Type into the game");
 		var last = "";
 		field.addEventListener("input", function () {
-			var v = field.value, i;
-			if (v.length < last.length) { for (i = v.length; i < last.length; i++) { ev("key:259"); } }
-			else { Array.from(v.slice(last.length)).forEach(function (c) { ev("t:" + c.codePointAt(0)); }); }
-			last = v;
+			// diff against what the game already has: keep the common start, delete the rest, type the new tail
+			// (Android keyboards replace whole words: autocorrect, suggestion chips, "teh" -> "the")
+			var v = Array.from(field.value), was = Array.from(last), p = 0, i;
+			while (p < v.length && p < was.length && v[p] === was[p]) { p++; }
+			for (i = p; i < was.length; i++) { ev("key:259"); }
+			v.slice(p).forEach(function (c) { ev("t:" + c.codePointAt(0)); });
+			last = field.value;
 		});
 		field.addEventListener("keydown", function (e) {
 			if (e.key === "Enter") { e.preventDefault(); ev("key:257"); field.value = last = ""; field.blur(); }
@@ -333,7 +356,7 @@
 			["Coordinates", function () { ev("f3"); }],
 			["Drop stack", function () { ev("dropstack"); }],
 			["People nearby", function () { ev("people"); }],
-			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } }],
+			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } syncTalk(); }],
 			["Touch settings", function () { settings.classList.add("open"); }]
 		];
 		items.forEach(function (it) {
@@ -341,6 +364,7 @@
 			b.type = "button";
 			b.textContent = it[0];
 			tappable(b, function () { menu.classList.remove("open"); it[1](); });
+			if (it[0] === "Mute voice") { muteItem = b; }
 		});
 	}
 	function makeSettings() {
@@ -468,14 +492,14 @@
 		tappable(button("st-t", "Inventory", "inv", top), function () { ev("inv"); });
 		tappable(button("st-t", "Screenshot", "shot", top), function () { ev("shot"); });
 		// push-to-talk: hold to talk · voice-activated (touch default) or always on: tap mutes / unmutes
-		var talk = button("st-t st-talk", "Talk (hold) / mute", "talk", top);
+		var talk = talkBtn = button("st-t st-talk", "Talk (hold) / mute", "talk", top);
 		var V = function () { return window.__smpVoice || null; };
 		var ptt = function () { var v = V(); return !v || !v.get || v.get("mode") === "ptt"; };
 		holdable(talk, function (on) {
 			var v = V();
 			if (!v) { return; }
 			if (ptt()) { if (v.ptt) { v.ptt(on); } }
-			else if (on && v.toggleMute) { talk.classList.toggle("latched", !!v.toggleMute()); }
+			else if (on && v.toggleMute) { v.toggleMute(); syncTalk(); }
 		});
 		var more = button("st-t", "More", "more", top);
 		// spectator (season 0 museum): fly speed, like the mouse wheel
@@ -509,8 +533,8 @@
 			window.visualViewport.addEventListener("scroll", vvTop);
 		}
 		vvTop();
-		window.addEventListener("blur", releaseWorld);
-		document.addEventListener("visibilitychange", function () { if (document.hidden) { releaseWorld(); } });
+		window.addEventListener("blur", function () { releaseWorld(); releaseMenu(); });
+		document.addEventListener("visibilitychange", function () { if (document.hidden) { releaseWorld(); releaseMenu(); } });
 	}
 	if (document.body) { build(); } else { document.addEventListener("DOMContentLoaded", build); }
 })();

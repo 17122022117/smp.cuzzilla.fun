@@ -44,18 +44,15 @@ qol/test_mods.py (9), qol/test_mods_client.py (2), gateway test_schematics.py, J
 with MakeUp (owner's screenshots). Cause + fix in webcraft's WebGL pack runtime (client/UPSTREAM.md § SmpGlint); e2e
 qol/test_shader_glint.py (all 3 curated packs). The enchantment shimmer is drawn by us under packs (owner asked for an indication). **Owner to try:** reload the page, MakeUp on, mace kit.
 
-**Overnight 2026-12-10: Signal Drops, voice acoustics, the signal-loss finale (owner picked; DECISIONS.md § Making the
+**Overnight 2026-12-10: Signal Drops, voice acoustics, a season-end surprise (owner picked; DECISIONS.md § Making the
 server unique) — LIVE 2026-12-10 ~10:00 (+04), with the test round below.** Deployed with nobody online: production client pushed, smp-polish built, gateway + bot rebuilt, TAB config re-synced, smp + kitpvp + museum restarted; live checks: locator_bar false on all three, `drop status` next slot 2026-12-11 evening, `finale status` CALM, watchdog all ok. Slow suite before deploy: 327 passed, the 2 failures fixed (finale glitch test was luck-based; clouds heuristic flake) and rerun green. (B) Signal Drops: smp-polish
 `SignalDrops` + `core/DropSchedule`/`DropPod`: 3/week on evenings (18:00-23:00, owner's zone) while 2+ are online, a pod
 lands 500-1500 blocks out (title + chat + Discord @here + squaremap pin + light column), sealed 10 min, first take claims
 it (/stats "signal drops claimed"), quiet 30 min after opening; pod + the block under it are unbreakable (the smp runs
 with Paper's hopper move event off, so that's what stops hoppers). (C) Voice acoustics (client): muffled underwater and
-through walls, cave echo, static near the range edge; "Acoustics" toggle on the Skins & Voice screen. (D) Finale
-(`Finale` + `core/FinaleCurve`, not in /help: a surprise): last day the signal fades (Discord + chat once), final 2 h a
-"SIGNAL n %" bar, glitches and static in voice + on screen (`client/smp-signal.js`), T-10 min "gather at spawn", T-60 s
-everyone pulled to spawn, invulnerable 90 s, blackout, then restored as the museum mode takes over. Tests: JUnit
+through walls, cave echo, static near the range edge; "Acoustics" toggle on the Skins & Voice screen. (D) Season-end surprise (details: gitignored docs/FINALE.local.md). Tests: JUnit
 (DropSchedule, FinaleCurve), qol/test_signal_drops.py (5), test_finale.py (2), test_voice.py +5 acoustics, bot + gateway.
-**Owner to try after deploy:** `/smppolish finale preview 30` (only you see it), `/smppolish drop now` near you (then
+**Owner to try after deploy:** the season-end preview (docs/FINALE.local.md), `/smppolish drop now` near you (then
 `/smppolish drop cancel`), voice in a cave / underwater / behind a wall with a friend. `smppolish drop status` shows the next slot.
 
 **Owner test round with a friend (2026-12-09/10, LIVE 2026-12-10):** (1) kitpvp kills: repeat-kill rule

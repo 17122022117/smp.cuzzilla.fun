@@ -48,7 +48,7 @@ import org.teavm.jso.typedarrays.Int8Array;
  * Upload a .litematic on the site (/schematics, gateway schematics.py), then Options › Skins & Voice › Schematics…:
  * pick one, "Place here" anchors it at the block you stand in; nudge, rotate, mirror, all layers or one at a time. The
  * blocks still to build show as small ghost blocks (client-only block displays: never sent to the server); a wrong block
- * in a spot glows red; a right one makes its ghost disappear. The screen lists the materials: needed, carried, missing.
+ * in a spot gets a red glass shell (depth-tested, never through walls); a right one makes its ghost disappear. The screen lists the materials: needed, carried, missing.
  * The owner allowed exactly this (guide + layers + materials), so nothing here places, breaks or pastes anything.
  * <p>
  * Tests (and the screen) drive it with commands: window.__smpSchemCmd = "load <id>" | "place" | "nudge dx dy dz" |
@@ -57,7 +57,12 @@ import org.teavm.jso.typedarrays.Int8Array;
 public final class SmpSchematics {
 	private static final int RADIUS = 24;          // ghosts within this many blocks of the player
 	private static final int MAX_GHOSTS = 2048;
+	private static final int MAX_SIDE = 256, MAX_POS = 1 << 20;   // same limits as the gateway (schematics.py)
+	private static final long MAX_CELLS = 128L * 128 * 128;
+	private static final int BUDGET = 12_000;      // cells looked at per frame (counts + ghosts): no frame-time spikes
+	private static final int SPAWN_CAP = 64;       // ghosts added per frame (a first sync used to add 2048 at once)
 	private static final float GHOST_SCALE = 0.6F;
+	private static final float WRONG_SCALE = 1.02F;   // just outside the wrong block, so its faces show (and only those)
 	private static final java.util.Set<String> LOOSE = java.util.Set.of("waterlogged", "powered", "distance", "persistent",
 		"triggered", "power", "moisture", "age", "stage", "note", "instrument", "occupied", "has_book", "lit");
 
@@ -96,6 +101,15 @@ public final class SmpSchematics {
 	private static final Map<Long, Long> ghostKind = new HashMap<>();   // pos -> state id << 1 | wrong
 	private static int nextId = -1_500_000;
 	private static int ticks, missing, wrong;
+	/** the dimension the schematic was placed in: no ghosts anywhere else (the Nether, the End, the limbo) */
+	static net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> originDim;
+	// the two passes, a slice per frame: material counts over the whole box, ghosts over the box near the player
+	private static int countAt, countMissing, countWrong;
+	private static final Map<Item, int[]> counting = new LinkedHashMap<>();
+	private static int[] ghostBox;                 // local x0,x1,y0,y1,z0,z1 for this ghost pass, null = none running
+	private static int ghostAt;
+	private static final Map<Long, long[]> wantNext = new HashMap<>();
+	private static Map<Long, long[]> want = new HashMap<>();
 	static final Map<Item, int[]> materials = new LinkedHashMap<>();    // item -> {needed, carried}
 
 	private SmpSchematics() {
@@ -164,6 +178,10 @@ public final class SmpSchematics {
 			CompoundTag r = regions.getCompoundOrEmpty(k);
 			int[] p = xyz(r.getCompoundOrEmpty("Position")), s = xyz(r.getCompoundOrEmpty("Size"));
 			for (int a = 0; a < 3; a++) {
+				// long math: positions near ±2^31 must not wrap (the gateway caps them too; this is the client's own guard)
+				if (Math.abs((long) p[a]) > MAX_POS || Math.abs((long) s[a]) > MAX_SIDE) {
+					throw new IllegalArgumentException("too big");
+				}
 				int a0 = s[a] > 0 ? p[a] : p[a] + s[a] + 1, a1 = s[a] > 0 ? p[a] + s[a] - 1 : p[a];
 				lo[a] = Math.min(lo[a], a0);
 				hi[a] = Math.max(hi[a], a1);
@@ -171,6 +189,17 @@ public final class SmpSchematics {
 		}
 		if (lo[0] == Integer.MAX_VALUE) {
 			throw new IllegalArgumentException("no regions");
+		}
+		long vol = 1;                           // the merged box is what gets allocated: check it before
+		for (int a = 0; a < 3; a++) {
+			long side = (long) hi[a] - lo[a] + 1;
+			if (side > MAX_SIDE) {
+				throw new IllegalArgumentException("too big");
+			}
+			vol *= side;
+		}
+		if (vol > MAX_CELLS) {
+			throw new IllegalArgumentException("too big");
 		}
 		Schem out = new Schem(name, hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1);
 		Map<BlockState, Integer> index = new HashMap<>();
@@ -301,6 +330,7 @@ public final class SmpSchematics {
 			case "place" -> {
 				if (schem != null && mc.player != null) {
 					origin = mc.player.blockPosition();
+					originDim = mc.level.dimension();
 					hidden = false;
 					status = schem.name + " placed at " + origin.getX() + " " + origin.getY() + " " + origin.getZ();
 					ticks = 0;
@@ -311,8 +341,8 @@ public final class SmpSchematics {
 					origin = origin.offset(Integer.parseInt(a[1]), Integer.parseInt(a[2]), Integer.parseInt(a[3]));
 				}
 			}
-			case "rotate" -> rot = (rot + 1) % 4;
-			case "mirror" -> mirror = !mirror;
+			case "rotate" -> { rot = (rot + 1) % 4; clearGhosts(); }      // every ghost's facing changes with it
+			case "mirror" -> { mirror = !mirror; clearGhosts(); }
 			case "layer" -> layer = a[1].equals("all") || schem == null ? -1 : Math.max(0, Math.min(schem.sy - 1, Integer.parseInt(a[1])));
 			case "hide" -> hidden = true;
 			case "show" -> hidden = false;
@@ -326,6 +356,15 @@ public final class SmpSchematics {
 			default -> {
 			}
 		}
+		restart();
+	}
+
+	/** Something changed (placed, moved, turned, layer): both passes start over. */
+	static void restart() {
+		countAt = 0;
+		countMissing = countWrong = 0;
+		counting.clear();
+		ghostBox = null;
 		ticks = 0;
 	}
 
@@ -345,78 +384,158 @@ public final class SmpSchematics {
 		if (mc.level == null || mc.player == null) {
 			return;
 		}
-		if (--ticks > 0) {
-			return;
+		int budget = BUDGET;
+		budget -= countSlice(mc, budget);
+		ghostSlice(mc, budget);
+		sync(mc.level, want);
+		if (--ticks <= 0) {
+			ticks = 10;
+			publish();
 		}
-		ticks = 10;                             // ~6 times a second at 60 fps: plenty for a guide
-		update(mc);
-		publish();
 	}
 
-	private static void update(final Minecraft mc) {
-		Map<Long, long[]> want = new HashMap<>();   // pos -> {state index, wrong}
-		missing = 0;
-		wrong = 0;
-		materials.clear();
-		if (schem != null && origin != null) {
-			BlockPos me = mc.player.blockPosition();
-			for (int y = 0; y < schem.sy; y++) {
-				boolean inLayer = layer < 0 || y == layer;
-				for (int z = 0; z < schem.sz; z++) {
-					for (int x = 0; x < schem.sx; x++) {
-						int c = schem.cells[(y * schem.sz + z) * schem.sx + x];
-						if (c == 0) {
-							continue;
-						}
-						BlockState target = worldState(schem.palette.get(c));
-						if (inLayer || !layerMaterials) {
-							count(target);
-						}
-						if (!inLayer) {
-							continue;
-						}
-						BlockPos p = world(x, y, z);
-						BlockState have = mc.level.getBlockState(p);
-						if (same(target, have)) {
-							continue;
-						}
-						boolean bad = !(have.isAir() || have.canBeReplaced());
-						if (bad) {
-							wrong++;
-						} else {
-							missing++;
-						}
-						if (!hidden && Math.abs(p.getX() - me.getX()) <= RADIUS && Math.abs(p.getY() - me.getY()) <= RADIUS
-							&& Math.abs(p.getZ() - me.getZ()) <= RADIUS) {
-							want.put(p.asLong(), new long[] {c, bad ? 1 : 0});
-						}
-					}
-				}
+	/** Width (x) and depth (z) of the placed box after the turns. */
+	private static int placedW() { return rot % 2 == 0 ? schem.sx : schem.sz; }
+	private static int placedD() { return rot % 2 == 0 ? schem.sz : schem.sx; }
+
+	/** Inverse of world(): an x/z offset from the origin -> the schematic's own x/z ({x, z}). */
+	static int[] local(int x, int z) {
+		int w = placedW(), d = placedD();
+		for (int i = 0; i < rot; i++) {          // undo one clockwise quarter turn: (x, z) <- (z, w - 1 - x)
+			int ox = z, oz = w - 1 - x;
+			x = ox;
+			z = oz;
+			int t = w;
+			w = d;
+			d = t;
+		}
+		if (mirror) {
+			x = schem.sx - 1 - x;
+		}
+		return new int[] {x, z};
+	}
+
+	private static boolean here(final Minecraft mc) {
+		return schem != null && origin != null && (originDim == null || mc.level.dimension() == originDim);
+	}
+
+	/** Material counts + missing/wrong over the whole box, a slice at a time; swapped in when a pass completes. */
+	private static int countSlice(final Minecraft mc, final int budget) {
+		if (!here(mc)) {
+			missing = wrong = 0;
+			materials.clear();
+			return 0;
+		}
+		int total = schem.cells.length, used = 0;
+		while (used < budget && countAt < total) {
+			int i = countAt++;
+			used++;
+			int c = schem.cells[i];
+			if (c == 0) {
+				continue;
+			}
+			int x = i % schem.sx, z = (i / schem.sx) % schem.sz, y = i / (schem.sx * schem.sz);
+			boolean inLayer = layer < 0 || y == layer;
+			BlockState target = worldState(schem.palette.get(c));
+			if (inLayer || !layerMaterials) {
+				count(target, counting);
+			}
+			if (!inLayer) {
+				continue;
+			}
+			BlockState have = mc.level.getBlockState(world(x, y, z));
+			if (same(target, have)) {
+				continue;
+			}
+			if (have.isAir() || have.canBeReplaced()) {
+				countMissing++;
+			} else {
+				countWrong++;
 			}
 		}
-		if (want.size() > MAX_GHOSTS) {          // nearest first
-			BlockPos me = mc.player.blockPosition();
-			List<Long> keys = new ArrayList<>(want.keySet());
-			keys.sort((a, b) -> Double.compare(BlockPos.of(a).distSqr(me), BlockPos.of(b).distSqr(me)));
-			for (int i = MAX_GHOSTS; i < keys.size(); i++) {
-				want.remove(keys.get(i));
-			}
+		if (countAt >= total) {                 // a full pass: publish it, start the next
+			missing = countMissing;
+			wrong = countWrong;
+			materials.clear();
+			materials.putAll(counting);
+			carried(mc);
+			countAt = 0;
+			countMissing = countWrong = 0;
+			counting.clear();
 		}
-		sync(mc.level, want);
+		return used;
+	}
+
+	private static void carried(final Minecraft mc) {
 		Inventory inv = mc.player.getInventory();
 		for (Map.Entry<Item, int[]> e : materials.entrySet()) {
 			int have = 0;
 			for (int i = 0; i < inv.getContainerSize(); i++) {
-				ItemStack s = inv.getItem(i);
-				if (s.getItem() == e.getKey()) {
-					have += s.getCount();
+				ItemStack st = inv.getItem(i);
+				if (st.getItem() == e.getKey()) {
+					have += st.getCount();
 				}
 			}
 			e.getValue()[1] = have;
 		}
 	}
 
-	private static void count(final BlockState s) {
+	/** Ghosts: only the part of the box within RADIUS of the player, only while shown, a slice at a time. */
+	private static void ghostSlice(final Minecraft mc, int budget) {
+		if (hidden || !here(mc)) {
+			want = new HashMap<>();
+			ghostBox = null;
+			return;
+		}
+		BlockPos me = mc.player.blockPosition();
+		if (ghostBox == null) {
+			int x0 = Math.max(0, me.getX() - RADIUS - origin.getX()), x1 = Math.min(placedW() - 1, me.getX() + RADIUS - origin.getX());
+			int z0 = Math.max(0, me.getZ() - RADIUS - origin.getZ()), z1 = Math.min(placedD() - 1, me.getZ() + RADIUS - origin.getZ());
+			int y0 = Math.max(0, me.getY() - RADIUS - origin.getY()), y1 = Math.min(schem.sy - 1, me.getY() + RADIUS - origin.getY());
+			if (layer >= 0) {
+				y0 = Math.max(y0, layer);
+				y1 = Math.min(y1, layer);
+			}
+			if (x0 > x1 || y0 > y1 || z0 > z1) {    // too far from the box: nothing to show
+				want = new HashMap<>();
+				return;
+			}
+			ghostBox = new int[] {x0, x1, y0, y1, z0, z1};
+			ghostAt = 0;
+			wantNext.clear();
+		}
+		int bw = ghostBox[1] - ghostBox[0] + 1, bh = ghostBox[3] - ghostBox[2] + 1, bd = ghostBox[5] - ghostBox[4] + 1;
+		int total = bw * bh * bd;
+		while (budget-- > 0 && ghostAt < total) {
+			int i = ghostAt++;
+			int wx = ghostBox[0] + i % bw, wz = ghostBox[4] + (i / bw) % bd, y = ghostBox[2] + i / (bw * bd);
+			int[] l = local(wx, wz);
+			int c = schem.cells[(y * schem.sz + l[1]) * schem.sx + l[0]];
+			if (c == 0) {
+				continue;
+			}
+			BlockPos p = origin.offset(wx, y, wz);
+			BlockState target = worldState(schem.palette.get(c));
+			BlockState have = mc.level.getBlockState(p);
+			if (!same(target, have)) {
+				wantNext.put(p.asLong(), new long[] {c, have.isAir() || have.canBeReplaced() ? 0 : 1});
+			}
+		}
+		if (ghostAt >= total) {
+			Map<Long, long[]> done = new HashMap<>(wantNext);
+			if (done.size() > MAX_GHOSTS) {          // nearest first
+				List<Long> keys = new ArrayList<>(done.keySet());
+				keys.sort((a, b) -> Double.compare(BlockPos.of(a).distSqr(me), BlockPos.of(b).distSqr(me)));
+				for (int k = MAX_GHOSTS; k < keys.size(); k++) {
+					done.remove(keys.get(k));
+				}
+			}
+			want = done;
+			ghostBox = null;                     // the next pass follows the player
+		}
+	}
+
+	private static void count(final BlockState s, final Map<Item, int[]> into) {
 		if (s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) {
 			return;
 		}
@@ -428,7 +547,7 @@ public final class SmpSchematics {
 			return;
 		}
 		int n = s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE ? 2 : 1;
-		materials.computeIfAbsent(item, k -> new int[2])[0] += n;
+		into.computeIfAbsent(item, k -> new int[2])[0] += n;
 	}
 
 	private static void sync(final ClientLevel level, final Map<Long, long[]> want) {
@@ -443,9 +562,13 @@ public final class SmpSchematics {
 				ghostKind.remove(k);
 			}
 		}
+		int added = 0;
 		for (Map.Entry<Long, long[]> e : want.entrySet()) {
 			if (ghosts.containsKey(e.getKey())) {
 				continue;
+			}
+			if (added++ >= SPAWN_CAP) {
+				break;                               // the rest next frame
 			}
 			BlockPos p = BlockPos.of(e.getKey());
 			BlockState s = worldState(schem.palette.get((int) e.getValue()[0]));
@@ -461,11 +584,15 @@ public final class SmpSchematics {
 	/** A client-only mini block (built from NBT: Display's setters are private; loading is the public way). */
 	private static Display.BlockDisplay ghost(final ClientLevel level, final BlockState s, final boolean wrong) {
 		CompoundTag t = new CompoundTag();
-		t.put("block_state", NbtUtils.writeBlockState(s));
-		float off = (1 - GHOST_SCALE) / 2;
+		// a wrong block: a red glass shell just around it, drawn like any block (walls hide it). It used to be the target
+		// block with a glow outline, which shows through everything: a small x-ray of the client's world (owner 2026-12-13).
+		BlockState shown = wrong ? Blocks.RED_STAINED_GLASS.defaultBlockState() : s;
+		float scale = wrong ? WRONG_SCALE : GHOST_SCALE;
+		t.put("block_state", NbtUtils.writeBlockState(shown));
+		float off = (1 - scale) / 2;
 		CompoundTag tr = new CompoundTag();
 		tr.put("translation", floats(off, off, off));
-		tr.put("scale", floats(GHOST_SCALE, GHOST_SCALE, GHOST_SCALE));
+		tr.put("scale", floats(scale, scale, scale));
 		tr.put("left_rotation", floats(0, 0, 0, 1));
 		tr.put("right_rotation", floats(0, 0, 0, 1));
 		t.put("transformation", tr);
@@ -473,15 +600,8 @@ public final class SmpSchematics {
 		light.putInt("sky", 15);
 		light.putInt("block", 15);
 		t.put("brightness", light);
-		if (wrong) {
-			t.putInt("glow_color_override", 0xE03030);
-			t.putBoolean("Glowing", true);
-		}
 		Display.BlockDisplay d = new Display.BlockDisplay(net.minecraft.world.entity.EntityTypes.BLOCK_DISPLAY, level);
 		d.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), t));
-		if (wrong) {
-			d.setGlowingTag(true);
-		}
 		return d;
 	}
 

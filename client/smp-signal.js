@@ -9,7 +9,7 @@
 	var still = false;
 	try { still = matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) {}
 
-	function game() { return document.querySelector("canvas:not(#smp-voice-icons):not(#smp-signal)"); }
+	function game() { return document.getElementById("game_frame") || document.querySelector("canvas:not(#smp-voice-icons):not(#smp-signal)"); }
 
 	function show() {
 		if (layer) { return; }
@@ -34,7 +34,10 @@
 		if (c) { c.style.filter = ""; c.style.transform = ""; }
 	}
 
+	var drawnOnce = false;
 	function noise(alpha) {
+		if (still && drawnOnce && canvas.dataset.drawn) { canvas.style.opacity = String(alpha); return; }   // reduced motion: one still veil
+		drawnOnce = true; canvas.dataset.drawn = "1";
 		var img = g.createImageData(canvas.width, canvas.height), d = img.data;
 		for (var i = 0; i < d.length; i += 4) {
 			var v = Math.random() * 255;

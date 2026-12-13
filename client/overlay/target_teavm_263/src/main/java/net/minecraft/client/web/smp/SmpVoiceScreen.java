@@ -43,8 +43,9 @@ public final class SmpVoiceScreen extends Screen {
 				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, this.height / 2 - 46, 200, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Voice..."),
 				b -> this.minecraft.gui.setScreen(new SmpVoiceScreen(this))).bounds(x, this.height / 2 - 22, 200, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal("Schematics..."),
+			Button schem = this.addRenderableWidget(Button.builder(Component.literal("Schematics..."),
 				b -> this.minecraft.gui.setScreen(new SmpSchematicScreen(this))).bounds(x, this.height / 2 + 2, 200, 20).build());
+			schem.active = this.minecraft.level != null;            // a guide needs a world to stand in
 			this.addRenderableWidget(Button.builder(Component.literal("Map, waypoints & HUD..."),
 				b -> this.minecraft.gui.setScreen(new SmpHudScreen(this))).bounds(x, this.height / 2 + 26, 200, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())

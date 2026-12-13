@@ -47,6 +47,11 @@ public final class SmpGamepad {
 
 	private static final boolean[] prev = new boolean[BUTTONS];
 	private static final boolean[] now = new boolean[BUTTONS];
+	/** buttons still held from a screen that just closed: ignored until let go (review CIN-16) */
+	private static final boolean[] suppress = new boolean[BUTTONS];
+	/** where each stick axis rests (a slow average): a worn stick resting off-centre is not "using the pad" (CIN-17) */
+	private static final double[] rest = new double[4];
+	private static boolean restSet;
 	private static long lastNanos;
 	private static boolean held;        // we hold some key bindings right now (released when the pad goes away)
 	private static boolean sprintToggled;
@@ -128,7 +133,18 @@ public final class SmpGamepad {
 		for (int i = 0; i < BUTTONS; i++) {
 			now[i] = pad.get(4 + i) > 0.5f;
 		}
-		boolean active = anyInput(pad);
+		Screen before = mc.gui.screen();
+		if (before == null && lastScreen != null) {          // a screen just closed: what's held there doesn't act here
+			System.arraycopy(now, 0, suppress, 0, BUTTONS);
+		}
+		for (int i = 0; i < BUTTONS; i++) {
+			if (!now[i]) {
+				suppress[i] = false;
+			} else if (suppress[i] && before == null) {
+				now[i] = false;
+			}
+		}
+		boolean active = freshInput(pad);
 		if (active) {
 			markPad();                                       // input badge (smp-guard.js section 11)
 		}
@@ -634,18 +650,26 @@ public final class SmpGamepad {
 	@JSBody(params = {"down"}, script = "if (window.__smpVoice && window.__smpVoice.ptt) { window.__smpVoice.ptt(down); }")
 	private static native void ptt(boolean down);
 
-	private static boolean anyInput(Float32Array pad) {
+	/** The pad is being used: a button goes down, or a stick moves away from where it rests (drift doesn't count). */
+	private static boolean freshInput(Float32Array pad) {
+		boolean fresh = false;
 		for (int i = 0; i < 4; i++) {
-			if (dz(pad.get(i)) != 0) {
-				return true;
+			double v = pad.get(i);
+			if (!restSet) {
+				rest[i] = v;
 			}
+			if (Math.abs(v - rest[i]) > 0.3 && dz(v) != 0) {
+				fresh = true;
+			}
+			rest[i] += (v - rest[i]) * 0.02;            // follows a slow drift, not a real push
 		}
+		restSet = true;
 		for (int i = 0; i < BUTTONS; i++) {
-			if (now[i]) {
-				return true;
+			if (now[i] && !prev[i]) {
+				fresh = true;
 			}
 		}
-		return false;
+		return fresh;
 	}
 
 	static double dz(double v) {

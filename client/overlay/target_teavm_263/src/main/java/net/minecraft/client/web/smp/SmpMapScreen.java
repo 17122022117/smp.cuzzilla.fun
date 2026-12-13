@@ -172,7 +172,8 @@ public final class SmpMapScreen extends Screen {
 		if (e.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_RIGHT && this.minecraft.level != null && this.minecraft.player != null) {
 			int x = (int) Math.floor(this.worldX(e.x())), z = (int) Math.floor(this.worldZ(e.y()));
 			int y = this.minecraft.player.getBlockY();
-			if (this.minecraft.level.getChunkSource().hasChunk(x >> 4, z >> 4)) {
+			// under a roof (the Nether) the surface is the bedrock ceiling: keep your own height there
+			if (!SmpWorldMap.ceiling() && this.minecraft.level.getChunkSource().hasChunk(x >> 4, z >> 4)) {
 				y = this.minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
 			}
 			SmpWaypoints.addAt(null, x, y, z);

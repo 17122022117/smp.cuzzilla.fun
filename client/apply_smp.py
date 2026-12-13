@@ -11,6 +11,7 @@ Usage: apply_smp.py <webcraft-build dir>
 """
 import hashlib
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -539,6 +540,76 @@ def apply_text_edits(root: Path) -> None:
     print(f"apply_smp: {len(EDITS)} source edits applied")
 
 
+_REGEX_AFTER = set("(,=:[!&|?{};+-*%<>~^")
+_REGEX_KEYWORDS = ("return", "typeof", "case", "do", "else", "in", "of", "void", "delete", "throw", "new")
+
+
+def strip_js_comments(src: str) -> str:
+    """Our inlined scripts without their comments (view-source on /game/ shows the page; the comments are notes for us).
+    A small tokenizer: strings, template literals and regex literals are copied as they are; a line comment becomes the
+    newline it ends with (no automatic-semicolon surprises), a block comment a space or a newline."""
+    out, i, n = [], 0, len(src)
+    last = ""                                    # the last significant (non-space) text written
+
+    def regex_allowed() -> bool:
+        t = last.rstrip()
+        if not t or t[-1] in _REGEX_AFTER:
+            return True
+        word = re.search(r"[A-Za-z_$][\w$]*$", t)
+        return bool(word) and word.group(0) in _REGEX_KEYWORDS
+
+    while i < n:
+        c = src[i]
+        if c in "\"'`":
+            j = i + 1
+            while j < n and src[j] != c:
+                if src[j] == "\\":
+                    j += 1
+                elif c != "`" and src[j] == "\n":
+                    fail(f"unterminated string in inlined JS near: {src[i:i + 40]!r}")
+                j += 1
+            out.append(src[i:j + 1])
+            last = src[i:j + 1]
+            i = j + 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            i = n if j < 0 else j               # keep the newline
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            if j < 0:
+                fail("unterminated block comment in inlined JS")
+            out.append("\n" if "\n" in src[i:j] else " ")
+            i = j + 2
+        elif c == "/" and regex_allowed():
+            j, in_class = i + 1, False
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == "[":
+                    in_class = True
+                elif src[j] == "]":
+                    in_class = False
+                elif src[j] == "/" and not in_class:
+                    break
+                elif src[j] == "\n":
+                    fail(f"unterminated regex in inlined JS near: {src[i:i + 40]!r}")
+                j += 1
+            j += 1
+            while j < n and src[j].isalpha():    # flags
+                j += 1
+            out.append(src[i:j])
+            last = src[i:j]
+            i = j
+        else:
+            out.append(c)
+            if not c.isspace():
+                last = (last + c)[-32:]
+            i += 1
+    text = "".join(out)
+    return re.sub(r"[ \t]+\n", "\n", re.sub(r"\n\s*\n+", "\n", text))
+
+
 def apply_index_edits(root: Path) -> None:
     p = root / INDEX
     text = p.read_text(encoding="utf-8")
@@ -549,7 +620,7 @@ def apply_index_edits(root: Path) -> None:
     signal = (HERE / "smp-signal.js").read_text(encoding="utf-8") # season finale on screen (owner 2026-12-10), same block
     if "</script" in (guard + voice + touch + perf + signal).lower():
         fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js must not contain a closing script tag")
-    guard = guard.rstrip() + "\n" + voice.rstrip() + "\n" + touch.rstrip() + "\n" + perf.rstrip() + "\n" + signal
+    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal))
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

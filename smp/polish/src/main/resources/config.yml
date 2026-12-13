@@ -549,10 +549,7 @@ chunk-loaders:
                          # couldn't reach; 2 per player is ~1/8 of one more online player's chunks even with 10 players)
   dormant-days: 3        # a loader whose owner hasn't played this long loads nothing until they're back; 0 = never
 
-# The season finale, "signal loss" (owner 2026-12-10; Finale + core/FinaleCurve): the last day fades the signal (static,
-# dark flickers), the final 2 h show a signal bar and voices crackle, 10 min before the end everyone is called to spawn,
-# the last minute pulls everyone there (invulnerable) into a blackout, then the museum mode opens the archive. Effects
-# only. Not in /help or the welcome on purpose: a surprise. `smppolish finale status|preview <min>`.
+# Season end (Finale + core/FinaleCurve): effects only; details in the owner's notes, not here (a surprise).
 finale:
   enabled: true
   lines:                         # action-bar transmissions in the final 2 h (generic: nothing about what comes next)

@@ -134,16 +134,19 @@ cmd_phase() {
       setenv SMP_MUSEUM ""
       setenv SMP_LEVEL testworld; setenv SMP_LEVEL_TYPE minecraft:flat; setenv SMP_MODE creative
       setenv SMP_FORCE_GAMEMODE true; setenv SMP_DIFFICULTY peaceful; setenv SMP_GENERATE_STRUCTURES false
-      setenv SMP_ALLOW_NETHER false ;;
+      setenv SMP_ALLOW_NETHER false
+      # its own fixed, public seed: a test plot created later never shares the season's (the world map and waypoints
+      # are kept per seed in the browser, so the two would merge)
+      setenv SMP_TEST_SEED smp-test-plot ;;
     season)
       seeds_set || die "the season world needs its secret seeds first: ./ops.sh seeds"
-      setenv SMP_MUSEUM ""
+      setenv SMP_MUSEUM ""; setenv SMP_TEST_SEED ""
       setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE survival
       setenv SMP_FORCE_GAMEMODE false; setenv SMP_DIFFICULTY hard; setenv SMP_GENERATE_STRUCTURES true
       setenv SMP_ALLOW_NETHER true ;;
     museum)
       # season over: the season world, read-only for everyone (smp-polish Museum); then ./ops.sh archive
-      setenv SMP_MUSEUM on; setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE adventure ;;
+      setenv SMP_MUSEUM on; setenv SMP_TEST_SEED ""; setenv SMP_LEVEL world; setenv SMP_LEVEL_TYPE minecraft:normal; setenv SMP_MODE adventure ;;
     *) die "usage: ./ops.sh phase test|season|museum" ;;
   esac
   docker compose up -d smp

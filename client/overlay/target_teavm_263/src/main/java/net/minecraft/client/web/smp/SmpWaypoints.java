@@ -50,9 +50,12 @@ public final class SmpWaypoints {
 		return list;
 	}
 
+	/** Per server + dimension + world (the hashed seed, like the world map): the test plot's waypoints never show up
+	 *  in the season world (owner 2026-12-13). Waypoints saved under the old key (no seed) just stay unused. */
 	private static String key(final Minecraft mc) {
 		String server = mc.getCurrentServer() != null ? mc.getCurrentServer().ip : "local";
-		return server + "|" + mc.level.dimension().identifier();
+		long seed = net.minecraft.client.multiplayer.ClientPacketListener.webSeed;
+		return server + "|" + mc.level.dimension().identifier() + "|" + Long.toHexString(seed * 0x9E3779B97F4A7C15L >>> 32);
 	}
 
 	static void frame(final Minecraft mc) {

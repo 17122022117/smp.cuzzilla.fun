@@ -209,6 +209,47 @@ def test_y_opens_inventory_cursor_shift_clicks_b_closes(qol, pad):
     assert pad.cursor() is None
 
 
+def test_b_held_through_closing_the_inventory_doesnt_sneak(qol, pad):
+    """Review CIN-16: a button still down when its screen closes is ignored in the world until it is let go."""
+    pad.tap(Y)
+    pad.p.g.wait_until(lambda: pad.cursor() is not None, "the inventory to open", 5000)
+    m = len(pad.p.g.screens)
+    pad.button(B, 1)                                       # B closes it ... and stays down
+    try:
+        pad.p.g.wait_until(lambda: any(s == "-" or s == "null" for s in pad.p.g.screens[m:]) or pad.cursor() is None,
+                           "the inventory to close", 5000)
+        pad.p.page.wait_for_timeout(500)
+        assert qol.con.player(ME)["sneaking"] is False, "the held B became a sneak"
+    finally:
+        pad.button(B, 0)
+    pad.p.page.wait_for_timeout(300)
+    pad.tap(B, ms=400)                                     # pressed fresh in the world: B sneaks as usual
+    pad.button(B, 1)
+    pad.p.page.wait_for_timeout(400)
+    try:
+        assert qol.con.player(ME)["sneaking"] is True
+    finally:
+        pad.button(B, 0)
+
+
+def test_a_drifting_stick_doesnt_take_over_the_menu(qol, pad):
+    """Review CIN-17: a worn stick resting a little off-centre is not "using the controller"."""
+    pad.neutral()
+    pad.p.page.wait_for_timeout(300)
+    pad.axes(lx=0.22)                                      # drift: past the dead zone, but steady
+    pad.p.page.wait_for_timeout(400)
+    pad.p.grab()
+    pad.p.page.keyboard.press("e")
+    pad.p.g.wait_until(lambda: "InventoryScreen" in pad.p.g.screens[-3:], "the inventory to open", 5000)
+    pad.p.page.wait_for_timeout(600)
+    try:
+        assert pad.cursor() is None, "drift switched the menu to the controller cursor"
+    finally:
+        pad.neutral()
+        pad.p.page.keyboard.press("Escape")
+        pad.p.page.wait_for_timeout(300)
+
+
 def test_a_drags_an_item_between_slots(qol, pad):
     qol.con.run(f"item replace entity {ME} hotbar.0 with emerald 5")
     pad.p.page.wait_for_timeout(300)

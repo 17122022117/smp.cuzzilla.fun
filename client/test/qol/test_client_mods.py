@@ -75,6 +75,14 @@ def test_minimap_paints_the_surface_and_follows_what_changes(qol, player):
     qol.scene.fill(X - 3, GROUND - 1, Z - 3, X + 3, GROUND - 1, Z + 3, "snow_block")
     wait(lambda: hud(p)["minimap"]["under"] != before, "the map shows the new ground", 10)
     assert hud(p)["minimap"]["ceiling"] is False
+    # it steps down under the vanilla status-effect icons (top right) and back up when they're gone
+    assert hud(p)["minimap"]["top"] == 4
+    qol.con.run(f"effect give {p.name} speed 30 0")
+    wait(lambda: hud(p)["minimap"]["top"] == 29, f"below a good effect: {hud(p).get('minimap')}", 5)
+    qol.con.run(f"effect give {p.name} slowness 30 0")
+    wait(lambda: hud(p)["minimap"]["top"] == 55, "below the bad-effects row too", 5)
+    qol.con.run(f"effect clear {p.name}")
+    wait(lambda: hud(p)["minimap"]["top"] == 4, "back up", 5)
 
 
 def test_b_adds_a_waypoint_shown_on_screen_and_dying_adds_one(qol, player):
@@ -88,6 +96,8 @@ def test_b_adds_a_waypoint_shown_on_screen_and_dying_adds_one(qol, player):
     assert (w["x"], w["z"]) == (X, Z), w
     stored = json.loads(p.g.js("() => localStorage.getItem('smp.waypoints')"))
     assert any(e["n"] == "waypoint 1" for v in stored.values() for e in v), stored
+    k = next(k for k, v in stored.items() if any(e["n"] == "waypoint 1" for e in v))
+    assert k.count("|") == 2 and k.endswith(tuple("0123456789abcdef")), f"kept per world (seed hash): {k}"
     p.aim(X, GROUND, Z + 20, at=(X, GROUND, Z), dy=1.0)                 # 20 blocks south, looking at it
     wait(lambda: next(w for w in hud(p)["waypoints"] if w["name"] == "waypoint 1")["screen"] is not None, "on screen")
     sx, sy = next(w for w in hud(p)["waypoints"] if w["name"] == "waypoint 1")["screen"]

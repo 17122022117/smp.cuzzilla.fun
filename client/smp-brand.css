@@ -73,6 +73,9 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
   background: rgba(10, 14, 15, .5); border: 2px solid rgba(233, 236, 239, .45); border-radius: 0; touch-action: none; }
 #smp-touch .st-b svg { width: 48%; height: 48%; fill: #e9ecef; pointer-events: none; }
 #smp-touch .st-b.on, #smp-touch .st-b.latched { background: rgba(143, 209, 158, .45); border-color: #8fd19e; }
+/* the talk button is the phone's voice badge: red rim when muted, glow while you're heard */
+#smp-touch .st-talk.muted { border-color: #c0504d; }
+#smp-touch .st-talk.talking { background: rgba(143, 209, 158, .6); border-color: #8fd19e; box-shadow: 0 0 10px rgba(143, 209, 158, .7); }
 #smp-touch .st-jump { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 1.3 + env(safe-area-inset-bottom));
   width: calc(var(--st-u) * 1.45); height: calc(var(--st-u) * 1.45); border-radius: 50%; }
 #smp-touch .st-sneak { right: calc(14px + var(--st-u) * .25 + env(safe-area-inset-right)); bottom: calc(10px + env(safe-area-inset-bottom)); border-radius: 50%; }
@@ -82,7 +85,8 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch.st-left .st-use { right: auto; left: calc(24px + var(--st-u) * 1.5 + env(safe-area-inset-left)); }
 #smp-touch .st-attack { right: calc(34px + var(--st-u) * 2.5 + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 2.3 + env(safe-area-inset-bottom)); }
 #smp-touch.st-left .st-attack { right: auto; left: calc(34px + var(--st-u) * 2.5 + env(safe-area-inset-left)); }
-#smp-touch .st-hotbar { position: absolute; left: 50%; bottom: env(safe-area-inset-bottom); transform: translateX(-50%); touch-action: none; }
+/* the game draws the hotbar at the true canvas bottom (under the home indicator): the tap strip sits there too */
+#smp-touch .st-hotbar { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); touch-action: none; }
 #smp-touch .st-top { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); gap: 6px; display: none; }
 #smp-touch .st-top .st-b { position: static; width: calc(var(--st-u) * .8); height: calc(var(--st-u) * .8); }
 #smp-touch .st-back { left: calc(10px + env(safe-area-inset-left)); top: max(8px, env(safe-area-inset-top)); width: calc(var(--st-u) * .85); height: calc(var(--st-u) * .85); }

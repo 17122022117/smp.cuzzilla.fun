@@ -21,6 +21,7 @@ def phone(qol):
     qol.forget(NAME)                                       # its desktop browser: this phone takes the session
     ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}, is_mobile=True, has_touch=True)
     ctx.add_cookies([qol.stack.cookie(uid)])
+    ctx.add_init_script("try { localStorage.setItem('smp.voice', JSON.stringify({mode: 'vad'})) } catch (e) {}")
     g = Game(ctx.new_page(), qol.stack.base)
     g.open()
     g.wait_until(lambda: g.in_world, f"{NAME} in the world")
