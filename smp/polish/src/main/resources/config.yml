@@ -96,7 +96,7 @@ test-guard:
 
 season:
   start: ""            # e.g. 2027-01-01T00:00:00+04:00 (private). Empty = PRE-SEASON.
-  length-days: 14
+  length-days: 14                # placeholder: the real length is only in the private file (smp/private/polish.yml)
 
 flair:
   max-length: 16

@@ -1,526 +1,64 @@
 # Status
+_Short current state, overwritten each session (not appended). The dated history is in docs/HISTORY.md (newest first);
+why things are the way they are: docs/DECISIONS.md._
 
-## NEXT SESSION: start here
-**Client fix round (batch D, 2026-12-13, LIVE: client pushed with nobody online, watchdog all ok):** phones pick how
-voice works the first time (talk when I speak / hold the mic button / off) and the talk button shows mute + talking; mute
-and deafen survive a reload; iOS audio wakes on a tap; the touch Screenshot button works (a real F2 press); the touch
-hotbar strip sits at the true bottom; Android chat typing no longer garbles; the minimap steps below status-effect icons;
-waypoints are kept per world; schematic guides work in slices (no frame spikes) and a wrong block gets a red glass shell
-(never visible through walls); Skins & Voice / Controller open before joining; gamepad: buttons held through a closing
-screen and stick drift no longer act; the inlined page scripts carry no comments. Ops: the test plot gets its own seed.
-Tests: touch 53 e2e + gamepad 26 green (one known flake), fast suite green. **Owner to try:** on a phone, clear the
-site's data once to see the voice choice, then the Screenshot button.
+## NEXT SESSION
+- **Review fix round** (docs/REVIEW.local.md, gitignored): batches A (gateway), B (smp-polish), C (bot) and D (client) are
+  done and LIVE (2026-12-13). **Batch E (tests/CI/docs, no deploy) in progress:** done DOC-2..6, DOC-14 (this file);
+  open: DOC-8..13, DOC-18..24, REV-017..020, TEST-4/6/9/10/11/12, OPS-14. Then the LOW/POLISH leftovers per area.
+- Known flakes: `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot` (failed once in a full run, passes alone
+  and on rerun); `qol/test_client_options.py` right before `qol/test_season0.py` (shared test account).
+- Suites (2026-12-13): `tools/test-all.sh` green (gateway 175, bot 35, tools 71, teaser 13, heartbeat 5, polish 159 JUnit,
+  velocity-return); QoL e2e green for every module touched by batches B-D.
 
-**Phone tab-complete (2026-12-13, LIVE client):** command suggestions show as tappable chips under the chat bar at the
-top (the game's own list sits under the iOS keyboard); a tap puts it into the line, the keyboard stays up. Same completions
-as vanilla (the client's command tree; player names come from the server). Known: Back/Esc first hides the game's own
-(invisible) list, the second press closes chat (vanilla behaviour). Test: qol/test_touch_chat.py. **Owner to try:** type
-`/ms` on the phone.
+## Owner to-do / to-try (tick when confirmed)
+- [ ] 12-13 phone: clear the site's data once → the voice choice; the Screenshot button; type `/ms` in chat → suggestion chips
+- [ ] 12-13 a 1v1 (victims lift again with 1.8 knockback), a bow boost, an elevator column that includes a friend's elevator
+- [ ] 12-13 #general while someone is in game: a reply, a `||spoiler||`, a forward; `/online` while someone is in the arena
+- [ ] 12-10 /help; craft a hang glider + elevators; sit on stairs; a torch in a cave (with/without Complementary); upload a
+      .litematic at /schematics → Options › Skins & Voice › Schematics…
+- [ ] 12-10 reload the page, MakeUp on, mace kit (enchant shimmer under shader packs)
+- [ ] 12-10 the season-end preview (docs/FINALE.local.md); `/smppolish drop now` near you, then `/smppolish drop cancel`;
+      voice in a cave / underwater / behind a wall with a friend
+- [ ] 12-09 a friend on Brave (Esc, rejoin); craft + place a chunk loader; kitpvp kills counting
+- [ ] 12-09 **KitPvP: mark the spawn platform's corners** (`/kitpvp zone pos1` + `pos2`); the live arena still uses the r=9 circle
+- [ ] 12-05 voice test with a friend; the bot role's "Mention @everyone" permission in the bot channel (launch ping); see a
+      live SMP → Season 0 tab swap once (velocity log "replaced by a new tab")
+- [ ] Friends test in their own browsers (Chromium/Safari, no Firefox), one on mobile data; `/mspt` with a few players on
 
-**smp-polish fix round (2026-12-13, LIVE: build-polish, smp/kitpvp/museum restarted + gateway rebuilt with nobody
-online; watchdog all ok):** exact 1.8 knockback (the hurt push was taking the wrong branch), bow boost at its configured
-strength, smithing re-applies 1.8 weapon numbers, flat armour PvP-only, sword block without shield bash, server-side
-boost ground check; Signal Drops: none in museum mode, missed evenings carry to the next window, leftover pod displays
-swept on chunk load; elevators: same-placer links, safe landings, never through bedrock; launch wipes every smp-polish
-data file + archives the test-phase gallery (`smpgate.cli gallery-archive`); short welcome → /help features; side-server
-/help index. DECISIONS.md § smp-polish fix round. Tests: polish JUnit 158, gateway 175, tools 69, QoL e2e (combat, drops,
-mods, finale, harness) 44 green. **Owner to try:** 1.8 knockback in a 1v1 (victims should lift again), a bow boost,
-an elevator column with a friend's elevator in it.
+## Live now (details: DECISIONS.md section, plan doc, tests)
+| Feature | Where | Doc | Tests |
+|---|---|---|---|
+| Discord login → browser client → auto-join, offline-mode identity | gateway, nginx, client | PLAN.md, DECISIONS | gateway/tests, client/test/test_lockdown.py |
+| Client lockdown, branding, packs, skins, voice (proximity, acoustics) | client | CLIENT-LOCKDOWN-PLAN, QOL3-PLAN | test_lockdown/branding, qol/test_voice.py |
+| Touch + controller (phone voice choice, chat suggestions, screenshot) | client | TOUCH-GAMEPAD-PLAN | qol/test_touch_*.py, qol/test_gamepad.py |
+| Minimap, world map (J), waypoints, zoom, look-at, food bar, chat heads | client | DECISIONS § Client mods round | qol/test_client_mods.py |
+| QoL batches 1-3 (graves, vein mine, crops, sorting, vaults, warps, /image, trade, AFK…) | smp | QOL-PLAN, QOL2-PLAN, QOL3-PLAN | qol/ |
+| Mod-style pack (sit, gliders, elevators, dynamic lights, schematics…) | smp + client | DECISIONS § Mod-style gameplay pack | qol/test_mods*.py |
+| 1.8 combat | smp, kitpvp, museum, client | COMBAT-PLAN | qol/test_combat.py, CombatMathTest |
+| Signal Drops, season-end surprise | smp, bot | DECISIONS, FINALE.local.md | qol/test_signal_drops.py, test_finale.py |
+| KitPvP arena, Season 0 museum | kitpvp, museum | KITPVP-PLAN, QOL3-PLAN | qol/test_kitpvp.py, test_season0.py |
+| Discord bot (bridge on all servers, recaps, drops, gallery, slash commands) | bot | DECISIONS | bot/tests |
+| Gallery, schematics uploads, stats page | gateway | DECISIONS § Member uploads | gateway/tests |
+| Launch automation, watchdog + outside heartbeat, backups + restore drill | homelab | LAUNCH-PLAN, DEPLOY § 7 | test_launch.py, test_watchdog.py |
+| Teaser site | Cloudflare Worker | teaser/README.md | `cd teaser && npm test` |
 
-**Gateway hardening round (2026-12-13, LIVE: gateway rebuilt with nobody online):** member uploads (screenshots,
-schematics) run on their own worker thread, one at a time per player, with stricter schematic parsing; schematics are
-now in the gateway backup and come back with `restore-gateway`; `players forget` removes a player's files itself.
-DECISIONS.md § Member uploads. Tests: gateway 174 (was 153). 
+## Launch checklist
+- [ ] Version freshness ~1 week before launch (Paper / webcraft / Velocity): `python3 tools/versions.py`; webcraft review
+      notes in client/UPSTREAM.md
+- [ ] Launch automation scheduled (`./ops.sh launch-plan`, `launch-status`): it wipes the test data, archives the gallery,
+      switches to the season world, pregenerates, opens the gate at T0 (docs/LAUNCH-PLAN.md)
+- [ ] Remove the teaser's SIGNAL TEST panel; launch switch: the smp.cuzzilla.fun Worker → `https://play.smp.cuzzilla.fun:8443/`
+- [ ] PLAN.md § Verification: all 9 checks
+- [ ] Optional: inside-joke lines in `smp/private/polish.yml`; NanoLimbo waiting-room text in the brand voice
 
-**Chat bridge on kitpvp + Season 0 (2026-12-10, LIVE: bot rebuilt, museum + kitpvp recreated when empty):** their chat → #general tagged, #general → all three servers; side secrets = chat + owner notes only (DECISIONS.md § Chat bridge on the side servers).
-
-**Client mods round (2026-12-10, LIVE: client pushed, plugin built, smp/kitpvp/museum restarted with nobody online):** minimap (Y) + waypoints (B, U, death point; not ESP: surface blocks only, no entities), zoom
-on C (vanilla's own zoom key), look-at panel (top-left), AppleSkin-style food bar, chat heads; "Map, waypoints & HUD…"
-in the Skins & Voice hub. **+ fullscreen world map on J** (2026-12-10, remembers explored surface per browser, waypoints, right-click to add; DECISIONS.md § Client mods round › World map). DECISIONS.md § Client mods round. Tests: qol/test_client_mods.py (7, incl. not-ESP), test_configs.py minimap source check. **Owner to try:** B / U / Y, hold C, look at crops and mobs, hold food, chat.
-
-**Mod-style gameplay pack (2026-12-10, LIVE; deployed with nobody online: plugin + gateway + nginx + client, smp/kitpvp/museum restarted):** owner picked: sit on stairs/slabs, fast leaf
-decay, durability warning, horse stats, light level overlay (torch in hand), hang glider (off hand, vanilla glider
-component, no rocket boosts), elevators (jump up / sneak down), dynamic lights (server-side fake light blocks), shulker
-box previews (client), schematics (Litematica-style guide: upload on /schematics, Options › Skins & Voice ›
-Schematics…; ghost + layers + material list only). Details: DECISIONS.md § Mod-style gameplay pack. Tests:
-qol/test_mods.py (9), qol/test_mods_client.py (2), gateway test_schematics.py, JUnit ModsCoreTest. Also live: themed /help, dynamic lights skip the holder whose pack (Complementary, Miniature) lights their own hand.
-**Owner to try:** /help, craft a hang glider + elevators, sit on stairs, a torch in a cave (with and without Complementary), upload a .litematic at /schematics then Options › Skins & Voice › Schematics…
-
-**Enchanted gear under shader packs (2026-12-10, LIVE client):** the mace kit's Feather Falling boots were solid white/black
-with MakeUp (owner's screenshots). Cause + fix in webcraft's WebGL pack runtime (client/UPSTREAM.md § SmpGlint); e2e
-qol/test_shader_glint.py (all 3 curated packs). The enchantment shimmer is drawn by us under packs (owner asked for an indication). **Owner to try:** reload the page, MakeUp on, mace kit.
-
-**Overnight 2026-12-10: Signal Drops, voice acoustics, a season-end surprise (owner picked; DECISIONS.md § Making the
-server unique) — LIVE 2026-12-10 in the morning, with the test round below.** Deployed with nobody online: production client pushed, smp-polish built, gateway + bot rebuilt, TAB config re-synced, smp + kitpvp + museum restarted; live checks: locator_bar false on all three, `drop status` next slot 2026-12-11 evening, `finale status` CALM, watchdog all ok. Slow suite before deploy: 327 passed, the 2 failures fixed (finale glitch test was luck-based; clouds heuristic flake) and rerun green. (B) Signal Drops: smp-polish
-`SignalDrops` + `core/DropSchedule`/`DropPod`: 3/week on evenings (18:00-23:00, owner's zone) while 2+ are online, a pod
-lands 500-1500 blocks out (title + chat + Discord @here + squaremap pin + light column), sealed 10 min, first take claims
-it (/stats "signal drops claimed"), quiet 30 min after opening; pod + the block under it are unbreakable (the smp runs
-with Paper's hopper move event off, so that's what stops hoppers). (C) Voice acoustics (client): muffled underwater and
-through walls, cave echo, static near the range edge; "Acoustics" toggle on the Skins & Voice screen. (D) Season-end surprise (details: gitignored docs/FINALE.local.md). Tests: JUnit
-(DropSchedule, FinaleCurve), qol/test_signal_drops.py (5), test_finale.py (2), test_voice.py +5 acoustics, bot + gateway.
-**Owner to try after deploy:** the season-end preview (docs/FINALE.local.md), `/smppolish drop now` near you (then
-`/smppolish drop cancel`), voice in a cave / underwater / behind a wall with a friend. `smppolish drop status` shows the next slot.
-
-**Owner test round with a friend (2026-12-09/10, LIVE 2026-12-10):** (1) kitpvp kills: repeat-kill rule
-off (it hid nearly every 1v1 kill); (2) locator bar off on every server (`WorldRules`); (3) voice: mic / struck mic in the
-NAME TAG (smp-polish `VoiceTags`, TAB tagsuffix on the smp, teams on kitpvp + museum; the gateway hands marks back with
-the positions post), the lagging icons over heads are gone; (4) Brave/Chromium pointer lock: our own port of upstream #8
-(first Esc = pause menu, key press grabs a refused lock, re-grab waits for Esc to be up) with guards (page's own release,
-300 ms take-back, no focus); (5) chunk loaders (`ChunkLoaders`: crafted lodestone, 2/player, no server cap, asleep after 3 days
-offline, one per chunk, season worlds, explosion/piston proof, glowing-rune look + "X's chunk loader" label); (6) browser settings card while the game loads (`client/smp-perf.js`: hardware
-acceleration off / 30 fps power cap, address + Copy, "don't show again"; no WebGPU advice: our build is WebGL2 only).
-Decisions in DECISIONS.md § Owner test round. Tests: new qol/test_chunk_loader.py (7), voice/kitpvp name tag marks,
-3 pointer-lock flows, 2 settings-card tests. **Owner to try after deploy:** friend on Brave (Esc, rejoin), mic beside
-names, craft + place a loader, kills counting, no dots on the XP bar. Sorting/QoL never act on the creative test plot (by design).
-
-**KitPvP safe zone box (2026-12-09, LIVE):** `/kitpvp zone pos1` + `pos2` (stand on two opposite corner blocks) replaces the circle; `/kitpvp zone clear` = circle again. **Owner to do:** mark the spawn platform's corners (the live arena still uses the r=9 circle until then).
-
-**1.8 combat (2026-12-09, LIVE on smp + kitpvp + museum + client):** owner-approved plan + every decision in docs/COMBAT-PLAN.md (DECISIONS.md § 1.8 combat). smp-polish `Combat` + `core/CombatMath` (config `legacy-combat`, switch `enabled: false` = back to vanilla incl. items + attack speed), kit retune, /help Combat on all 3 servers, client SmpCombat (no modern swing sounds, touch/pad hold re-hits every 550 ms). Tests: gradle check, qol/test_combat.py (12), touch + pad hold-repeat; full QoL e2e 262 passed; test-all green. Deployed 2026-12-09 with nobody online: build-polish, smp/kitpvp/museum restarted (natural_health_regeneration=false on all three), production client pushed, watchdog all ok. **Owner to try:** PC + phone, sword block (empty off hand), shields vs arrows, rod, bow boost (weak shot at your feet), hold Attack on a phone. Not covered by automated tests: the swing-sound filter, the block pose as others see it, how hold-repeat feels. Tune numbers in `legacy-combat` (private polish.yml overrides work).
-
-**Where we are (end of 2026-12-08):** touch + controller work done and LIVE (details below + docs/TOUCH-GAMEPAD-PLAN.md). Owner tested the iPhone: good. Phone server hops (kitpvp / season 0) no longer reload the page by themselves: the game disconnects first, then location.replace (LIVE 2026-12-08, owner confirmed on iPhone). Scrolling the touch "…" menu no longer presses the button the finger began on (taps cancel after a 10 px slide or a panel scroll; LIVE 2026-12-08, owner to confirm). Touch left/right click are now buttons (owner's idea): Attack (hold = break) beside Use; screen taps are look-only by default, and Touch settings > "Screen taps" brings back tap = use (on a mob: hit) / hold = break. Before that: a tap on a mob/player hit it (still "use" for villagers, armor stands, tamed pets/horses, an animal's food, name tag/lead/shears/bucket/saddle/bowl), and a hold to break tolerates 20 px of thumb wobble (was 10) (LIVE 2026-12-08, owner to confirm). **Next options (owner picks):** (a) never-tried controls on both inputs: riding (boat, horse jump, dismount, elytra), swimming / creative double-tap fly, double-tap collect, hotbar swaps inside inventories, kitpvp on a phone; (b) owner's iPhone checks: skin upload from Photos/Files, tap a name for its hover card, map/stats/gallery links from the home-screen app; DualSense: no tutorial toasts any more; (c) not approved yet: webcraft bump, recap / map pins / digest. Controlify: dropped.
-
-**Owner's away list: ALL DONE + LIVE (2026-12-08, deployed with nobody online: client pushed, gateway rebuilt, smp-polish built, smp + museum + kitpvp restarted).**
-(1) review fixes (/input body cap, chat bar lets Esc/Tab/arrows through) · (2) input badges in the kitpvp + museum tab lists · (3) controller polish: Controller page settings (look speed, invert, deadzone), d-pad moves between buttons in menus (A presses), LB/RB creative tabs, LB/RB fly speed in spectator · (4) phase 3 touch controls: our own on-screen layer replaces upstream's (joystick with edge sprint, drag look, tap use / hold break, hold-to-use for bow/food/shield, jump, sneak toggle, tappable hotbar, top bar with chat/inventory/F2/hold-to-talk/"..." menu + settings; menus: tap, long-press right click, drag, two-finger scroll; iPhone "Add to Home Screen" tip + web app manifest; /help + welcome mention phones) · (5) full regression (tools/test-all.sh --slow), flakes fixed (kitpvp logout, keyboard walk) + a harness bug (phone tests left smpthird offline for later modules).
-Bug found on the way: synthetic arrow keys never reached the game (upstream key table), so d-pad menu focus and the controller keyboard's LB/RB text cursor had never worked: fixed.
-**Owner to try:** iPhone (home-screen app): walk/sprint, look, place/break, eat, bow (hold the use button), inventory taps + long-press, chat button, talk button, "..." settings. DualSense: Options > Controls > Controller settings, d-pad in the pause menu, LB/RB in the creative inventory, chat keyboard LB/RB cursor.
-**Rest of the touch plan (2026-12-08, owner asked; LIVE):** chat buttons (complete, older, newer; Backspace edits recalled text), People nearby in "…", sneak held while flying, spectator fly speed − / +, voice-activated by default on phones (mic button mutes). Fixed: pointer lock after a menu closed killed the joystick (Android); touchscreen laptops keep their mouse (layer off until touched). Controlify dropped (owner). Owner tested on iPhone: works; kitpvp / season 0 from the home-screen app now stay in the app (no address bar): the manifest's scope "/" covers them (an existing home-screen icon picks it up: close the app from the app switcher to load a new client, no re-adding). Controller leftovers (2026-12-08, LIVE): hold Back = quick menu (hide HUD, coordinates, advancements, People nearby, mute, deafen), Y-drag spreads one per slot, tutorial off for pad players. Left open: webcraft bump (not approved); hover cards by tap (#21) untested; never-tried rows (riding, swimming, double-tap collect, hotbar swaps in inventories, kitpvp on touch).
-
-**Touch + gamepad controls (2026-12-07, LIVE so far; plan + checklist: docs/TOUCH-GAMEPAD-PLAN.md):** controller works
-(owner tested a DualSense: all OK) with a console-style cursor in inventories, a Controller page (Options > Skins &
-Voice > Controller), talk on held right stick, X hold = stack, d-pad down = pick block, power-cycled pads.
-Phones (owner's iPhone): game loads + joins (home-screen app recommended); no page zoom, chat bar visible above the
-keyboard, links open (game pages same tab, "tap to open" otherwise), ghost clicks dropped, 2.5x touch look, .FUN in the
-splash + login wordmark. Teaser scroll fix deployed. Gateway rebuilt + smp restarted 2026-12-07 (nobody online).
-Later the same day (LIVE): input badges (icon beside every name in chat + tab, emoji in Discord), controller chat keyboard, iOS two-finger right click back, server links on phones, Controller page under Options > Controls, pad toasts. All servers + gateway + bot restarted with nobody online. Next: phase 3 (our own touch controls, from the checklist). Future: Controlify spike.
-
-**Session 10 (2026-12-06): hardening pass continued (owner-approved plan, local file), all LIVE unless noted.**
-Names: Discord names that only match after trimming symbols get a suffix. Watchdog: hourly window, container health
-and self-restarts, mount/world checks, start-up grace, retries undelivered DMs; outside heartbeat Worker (`heartbeat/`).
-Backups: gateway copies kept daily for 14 days and never rotated out by restarts or a big player drop; world backups
-gzip-tested once, weekly copies, weekly restore drill from cron, `./ops.sh restore` / `restore-gateway`. Voice: one
-outbox per listener. Pins: every image/build/plugin/Python dep pinned to what runs (`tools/versions.py` shows newer
-ones); per-server internal secrets. Gateway: login hardening (single-use state, rate limit, `__Host-` cookies, POST
-logout, `players logout`), skins re-encoded, bridge caps + login deadline, `/connect-status`, membership cache survives
-restarts, browser check on the login page. nginx: unknown hosts refused, Season 0 map protected. Bot: RCON never
-resends, loops survive errors. Ops scripts: atomic .env, safe crontab edits, wipe backs up first. Teaser: no media
-existence oracle, Range/206, HSTS, page fixes (no spoilers, tap-to-play, finale link). Server config: lighter anti-xray,
-branding. Docs: machine specifics moved to gitignored CLAUDE.local.md, `tools/test-all.sh`, CI (GitHub Actions).
-Plugin side (all LIVE): combat tag, warp warm-up, End warps after the dragon, trade fix, player-built logs never
-vein-mined, season ends cleanly, wither and flair rules, arena repeat-kill rule, graves (expiring graves drop where they
-are). Client (LIVE): background pack downloads, voice limiter + socket fixes, refusal reasons, skin screen fixes.
-smp-return: no tab ping-pong, a down side server doesn't drop your smp session.
-**Webcraft (2026-12-07):** pinned c892cb0; upstream #8 onward held back (breaks e2e, see client/UPSTREAM.md).
-**Pregen (2026-12-07 rehearsal):** homelab Chunky ~25 chunks/s, radius 5000 ≈ 4.5 h, fits the 24 h prepare window: stays on the homelab.
-**Teaser (2026-12-07, LIVE, owner confirmed on iPhone):** no focus box on load, .FUN shows on iOS (no opacity inside clip-text), tap-to-play has a solid backing.
-**Screenshot gallery (2026-12-07, LIVE):** F2 in the game saves the PNG as before and asks "Post to the gallery?" (caption, Esc keeps it); /gallery is members-only (posters + owner delete; `./ops.sh players gallery` / `gallery-delete <id>`); the bot posts "X posted a screenshot in the gallery" + the link in #general; Discord's own link preview shows the picture (the preview fetcher gets a bare card, no attachment). In Server Links. F2 used to save black pictures on WebGL (upstream bug), fixed in our layer. Hint on the first Nether/End trip or after 45 min, welcome line, /help. Owner tested a post: works.
-**Moving pictures (2026-12-07):** GIF maps play at their own speed again (vanilla resends item-frame maps only 2×/s; smp-polish now pushes each frame to players within 48 blocks).
-
-**Session 9 (2026-12-06): hardening pass, in batches (owner-approved plan, kept in a local file).** LIVE: stricter
-login framing in the gateway + smp-return newest-tab guard; Paper servers fill `${CFG_*}` only in configs synced from
-/config (never in place over /data); warp labels refuse `$ { }`; structure salts rotated (`./ops.sh seeds --rotate`).
-Next batches: gateway revocation robustness, then launch automation robustness.
-
-**Session 8 (2026-12-05, all LIVE): KitPvP arena.** Its own Paper server (`kitpvp/`, docs/KITPVP-PLAN.md has
-everything): owner's map (Simple KitPvP by iHasTechno) installed by `./ops.sh kitpvp-install`, Server Link "kitpvp
-arena", kits + safe zone + streaks + bounties, /stats tab "kitpvp". Owner set the spawn + radius in-game. Fixed after
-owner testing: no shooting/throwing out of the safe zone (wind charges pushed people from safety), border right on the
-outer wall + ceiling y 40 (wind charges got over the wall). Owner now allows client pushes and any kitpvp rcon-cli
-without asking (memory). Full regression: 218 passed, 3 load flakes (pass alone); kitpvp e2e 14/14.
-**Open from session 8:** owner to decide whether people may stand on the arena's wall tops (y 37, under the ceiling;
-an archer perch); `ceiling-y: 36` (feet below the wall top) would keep them off. The smp + museum still run the
-previous smp-polish build until their next restart (only kitpvp code changed since; nothing to do). Known flake: under the heavier 3-Paper suite,
-`test_clouds` (cloud patches 8 < 10) and `test_veinminer` sneak can fail; both pass alone.
-
-**Where we are (2026-12-05, end of session 7):** everything below is built, tested and LIVE on the homelab; the
-pre-season creative test phase is still on. Nothing is half-done or uncommitted. Session 7 = clouds (shader packs +
-plain WebGL) and the Season 0 map server link, summary right below. The launch runs itself (cron), and
-the watchdog DMs the owner if anything breaks.
-
-**Session 6 (owner testing round, all live):** Season 0 multi-map ImageFrame pictures fixed; newest tab wins (SMP ↔
-Season 0 / refresh no longer "already connected"); season difficulty hard; no unverified-chat toast; no V-Sync
-button; clouds no longer freeze on WebGL. Details in the batch 3 section below.
-
-**Session 7 (2026-12-05, all LIVE):** (a) vanilla clouds under a shader pack: at
-Season 0 267.6 190.9 -2830.0 (warp portal, just under the cloud layer) with MakeUp + fast clouds the vanilla clouds
-were a flat grey plane flickering over the screen, on top of the pack's own clouds, with an fps drop. Reproduced in
-the owner's own Chromium on the live museum (98-100 % grey in 5/6 frames). Cause: 26.3 clouds are a vertex-less
-pipeline; webcraft's WebGL pack runtime (`ShaderPackRuntime` "let vanilla draw it") can't route them through the
-pack's gbuffers_clouds, so they're drawn raw. Fix: GameRenderer patch `webCloudFilter` + overlay `SmpClouds`: the
-frame's clouds read OFF while a pack is active on WebGL (saved option untouched; WebGPU runtime untouched). Test:
-`qol/test_clouds.py` (needs the real curated packs + the Season 0 fixture's r.-1..1/r.-7..-5 regions, now copied
-locally). (c) Vanilla clouds without a pack (owner recording): ONE grey 12x12 tile above the player that followed them, fps
-dropping close to it. The cloud faces are a texture buffer that WebGL emulates with an integer 2D texture; binding it
-never unbound the unit's sampler object, so a LINEAR sampler left by an earlier draw made the integer texture
-incomplete: every texelFetch read 0 and all ~25k faces collapsed onto the bottom face of the camera's cell. Fix:
-GlCommandEncoder patch (`glBindSampler(unit, 0)` after glTexBuffer). Now a real cloud field, fast and fancy, even in
-headless SwiftShader (that's why it "showed nothing" before). Test: `test_vanilla_clouds_are_a_cloud_field_not_one_tile`
-(cloud patches in the sky: bug frames 2-4, fixed 18-22, threshold 10). This closes open item (4). Deployed 2026-12-05
-(client push only); live check in the owner's Chromium, pack off, fast clouds: a real cloud field, 240 fps.
-(b) Server Links: new "season 0 map" (`/season0-map/`) after "season 0" (ConfigTest + test_polish).
-Deployed 2026-12-05 (client pushed, smp-polish rebuilt, smp + museum restarted, nobody online); rechecked in the
-owner's Chromium on the live museum at the spot: 0 % grey in 6/6 frames, pack clouds still there. Known test flake: `qol/test_client_options.py` right before `qol/test_season0.py` (same test account
-`smpmuseum` joins the SMP; test_season0 line 59 reads the SMP log tail) fails test_the_page_lands...; alone it passes.
-
-**Open (owner):** (1) done 2026-12-07: live launch rehearsal (`LAUNCH_REHEARSAL=1`, temporary start): every step ran
-for real on the homelab, public posts went to the owner, then everything was put back (test plot, real start, state reset); (2) voice test with a friend; (3) the bot role's "Mention @everyone" permission
-in the bot channel (launch ping); (4) done (session 7: vanilla clouds fixed on WebGL);
-(5) see a live SMP → Season 0 tab swap once (velocity log line "replaced by a new tab"). **Idea list, not started:** version freshness check ~1 week before launch
-(Paper / webcraft / Velocity).
-
-**Shipped this session (2026-12-05):** batch 2 E-H (client options, secret seeds, /image, anti-lag/anti-nuisance, season
-end museum mode), batch 3 (Season 0 museum server + web map, proximity voice chat with icons + per-player volume),
-animated GIF maps (/image + Season 0), automatic launch day, web map fix, backup restore drill + gateway self-backup,
-load test, health watchdog, security pass, stats page, Discord slash commands. Details in the sections below.
-
-**Live features**
-- Login: Discord OAuth + server membership → forced MC name; branded login/error pages; client lockdown, curated packs, skins.
-- Server polish (smp-polish): `[SMP] ✦flair✦ name » msg` + hover card, /flair, /stats, milestones, season firsts,
-  21:00 daily title, `DAY n / <length>` (start + length in the private file). Silent before the season start.
-- Test plot lockdown (TestGuard, testworld only): no mobs, banned lag items, per-chunk entity caps, creative items
-  sanitised, redstone throttle; `smp/config/testworld/paper-world.yml`. DECISIONS.md § Pre-season test phase.
-- Discord bot (`bot/`): online + teasing status, cryptic transmission posts (no names) in #general, #general ⇄ game chat
-  bridge with flair, 21:00 day recap (season). DECISIONS.md § Discord bot.
-- Limbo auto-return (`velocity-return/`, smp-return): "SIGNAL LOST" → back on the smp by itself, "SIGNAL RESTORED".
-- Teaser on https://smp.cuzzilla.fun (SIGNAL TEST panel → the game until launch).
-
-**Done 2026-12-05 (owner picked 1 + 3):**
-- Web map fixed: squaremap on 26.x keys worlds by dimension; the season map would have stayed OFF after the phase
-  switch (it had saved the test plot's enabled:false under minecraft:*). Config keyed by dimension; `./ops.sh
-  map-sync` (also run by `phase`) maps the season world, never the test plot, drops old test tiles. Tests: config,
-  a real map-sync run for both phases, map e2e 4/4. Live: test plot unmapped (as intended).
-- Backup restore drill: `./ops.sh restore-test` passes (newest world backup boots, plugin data intact). It found that
-  the gateway DB (name bindings + skins) was in NO backup: the gateway now backs itself up every 6 h (SQLite online
-  backup, keep 20, skins mirrored) into $SMP_BACKUP_DIR-gateway; the drill checks it (integrity ok). DEPLOY.md § 7.
-
-**Done 2026-12-05 (owner picked 1-4):**
-- Health watchdog: user cron every 5 min (`./ops.sh watchdog-show` / -schedule / -unschedule): services, site pages,
-  smp RCON, TLS days, world + gateway backups, disk; owner DM straight via Discord's API (works with the bot down);
-  alerts after 2 failed checks in a row or 3 within an hour (container self-restarts and "unhealthy" count), one
-  "recovered" after 2 good checks, reminders every 6 h, failed DMs retried, a crashing check reported; data disk
-  mounted (SMP_DATA_MOUNT, recorded by watchdog-schedule) + world level.dat present; cron runs `ops.sh watchdog-cron`,
-  which logs/keeps state in the repo when the data dir is gone; world backups gzip-tested once each + size-drop alert,
-  weekly copies (backups-weekly, 8 kept), weekly restore drill from cron with its result checked. Tests 19.
-- External heartbeat (`heartbeat/`, separate Cloudflare Worker, cron every 5 min, no routes): probes
-  play.smp:8443/healthz from outside (3 tries over ~3 min) and DMs the owner when unreachable, every 6 h while down,
-  once on recovery; its last tagged DM is its only state. Deploy from the desktop: `heartbeat/deploy.sh`. Tests 5.
-- Security pass: animated-GIF memory bomb fixed (every frame's header checked before decoding, 512² canvas, 500
-  frames, only kept frames copied; e2e with a crafted 5000×5000-frame GIF), voice state spam capped (10/s), voice needs
-  Discord membership. Other surfaces reviewed (DECISIONS).
-- Stats page `/stats` (members only): this season + season 0 leaderboards (playtime, deaths, mobs, players, distance,
-  diamonds, fish, trades), firsts, your rows highlighted; smp-polish StatsExport → gateway /internal/stats; Season 0
-  names from last year's usercache. Pause-menu link + welcome/help. Live: Season 0 shows 14 players.
-- Discord slash commands /online /season /stats [player] /map (only the asker sees replies); registered in the guild.
-
-**Load test 2026-12-05 (homelab, real path):** 5 headless browser bots via the real login (time-boxed bot accounts,
-`./ops.sh loadtest-start/stop`), 10 min on the creative test plot: walking, jumping, building, chat, 2 talking nonstop
-on voice (~30k Opus frames each), teleports to fresh chunks every 3 min. Tick time median 2.5 ms (5 s averages,
-worst 9.5; 50 = full speed); smp CPU median 10% of one core; gateway (incl. the voice relay) 5%; velocity 2%. Single
-slow ticks only at joins / teleports to new chunks (40-60 ms) and once 348 ms (a pause ~40 s after a teleport,
-likely GC or a chunk save). Verdict: lots of headroom for the friends; the season's pre-generated world removes the
-chunk-generation spikes. Report: client/test/loadtest.py --help. Per-player voice volume shipped too (People nearby).
-
-**Launch day runs itself (owner, 2026-12-05): built, tested, deployed, SCHEDULED** (docs/LAUNCH-PLAN.md).
-User cron on the homelab runs `./ops.sh launch-tick` every 5 min; tools/launch.py prepares at T0 − 24 h (test plot
-closes, gate up, backup, test data archived + wiped, season world wiped + regenerated with the secret seeds, pregen)
-and opens at T0 (health check, gate lifted, title + Discord post, owner DM). The start is re-read from the private
-config every tick. If the date moves: update the private season.start AND the teaser schedule, redeploy the teaser.
-Check any time: `./ops.sh launch-plan` (dry run) / `launch-status`; stop: `./ops.sh launch-unschedule`.
-
-**Done: batch 3 (plan: docs/QOL3-PLAN.md): Season 0 museum (old SMP world) + proximity voice chat**
-Same rules as batch 2: finish a package fully (unit + e2e + mutation + docs), commit, push, deploy.
-- [~] M. Season 0 museum, SEPARATE server: built, tested (`qol/test_season0.py` 7/7, mutation-checked; regression
-      180/181, the 1 = perf max-batch spike with two servers on one CPU, passes alone 2/2) and DEPLOYED 2026-12-05
-      (client pushed, smp restarted, `./ops.sh season0-install`: 76 landmarks, 56 ImageFrame tiles restored, Velocity
-      restarted, nginx synced by Claude via smp-nginx-sync, gateway rebuilt by Claude (new allow rule):
-      /connect/season0 answers like /connect (403 bad origin, 401 no login). Web map rendered (overworld 737 regions,
-      nether 32, end 4). Owner visited it live: works. Museum restarted by Claude (new allow rule) so
-      the squaremap names apply; nether re-rendered with iterate-up.
-      Found: squaremap 1.4.4 on 26.x names worlds by dimension key (minecraft:overworld): the SMP's own squaremap
-      config sections (world, testworld...) are ignored on the live server (the test plot IS mapped; display names
-      are the defaults). Fix with the review session.
-- [x] Animated GIF image maps (owner): `/image` GIFs move (frames composited with the GIF disposal rules; caps:
-      2×2 maps, ≥ 100 ms per frame (faster ones merged), ≤ 64 frames (thinned, same loop length); `.anim` files per
-      map, the renderer picks the frame from the wall clock so tiles stay in sync and only redraws on a change);
-      Season 0's ImageFrame animations restored with their frames (per-tick lists collapsed). core/Anim + AnimTest;
-      e2e: a 2-frame GIF animates on the wall (renderer seen switching), survives a restart, delete stops it; size/
-      speed caps; Season 0 animated picture back (2 frames); mutation (`image.animated: false`) → both fail.
-      Full regression 188/189 (the 1 = the animation-observation window too short under load: widened, passes).
-      Deployed 2026-12-05 (smp + museum restarted, nobody online; Season 0 restored its 2×1 animated picture).
-- [x] Owner test feedback (2026-12-05):
-      - Season on **hard**: `./ops.sh phase season` sets SMP_DIFFICULTY=hard and runs `difficulty hard` (the launch
-        runs it). test_configs `test_season_phase_is_hard`.
-      - Client: no "Chat messages can't be verified" toast (ClientPacketListener patch), no V-Sync button (forced on;
-        VideoSettingsScreen patch).
-      - Clouds froze the picture on WebGL (sound + clicks kept going): webcraft's texture-buffer emulation (GlApi) had
-        an `(ArrayBufferView) null` cast that compiles to a JS check against a global that doesn't exist; the throw
-        left a render pass open and every later frame failed. Cast removed; clouds start off on WebGL for a fresh
-        browser (upstream default) but a player's choice now sticks (upstream reset it every boot).
-      - e2e `qol/test_client_options.py`: no toast at join (screenshots), clouds on keep frames coming + setting kept,
-        built tree has all three patches. Regression: qol 170/170 + the other suites 45/45 run separately (one combined
-        run had 11 load flakes in voice/warps/perf; those passed alone and in the qol rerun).
-- [x] Newest tab wins (owner, 2026-12-05): opening Season 0 from the SMP's Server Links (or a refresh) said "already
-      connected to this proxy" (kick-existing-players is online-mode only). smp-return PreLoginEvent now replaces the
-      old session with a brand line ("season 0 opened in another tab · your smp spot is saved") and waits for the name
-      to free up. Unit (ReturnStateTest) + e2e `test_newest_tab_wins_smp_then_season0_then_back` (SMP → Season 0 →
-      SMP → refresh, no ping-pong); mutation (subscriber off) → fails, new tab stuck retrying. DECISIONS.md.
-- [x] Season 0 multi-map ImageFrame pictures fixed (owner, 2026-12-05: two 3×3 pictures at warp aufadun showed
-      garbage): ImageFrame keeps ONE PNG PER MAP (often > 128²), the importer treated 0.png as the whole picture and
-      blew the top-left tile up across every map. Now each map's own PNG → scaled to 128²; marker
-      `season0/imageframe-tiles-v2` re-imports every still picture once (repairs the live bins). e2e: 2×1 picture with
-      a stale bin → both tiles right; mutation (old importer) → fails. `qol/test_season0.py` 9/9.
-- [~] V. Proximity voice chat: DEPLOYED 2026-12-05 on the SMP (client pushed, smp recreated with SMP_VOICE_URL,
-      gateway rebuilt, nginx /voice synced; positions flowing, /voice 401 without login, /internal 404 from outside).
-      Season 0 voice on too (museum recreated with SMP_VOICE_URL). Left: owner's live test with a second person.
-      Server side: gateway `voice.py` (RangeIndex: same world, 48 blocks + 4 hysteresis,
-      stale after 3 s, spectators heard only by spectators; Relay: frame/codec/size checks, 75 frames/s cap, 12
-      listeners, muted/deafened/off honoured, one socket per player), `/voice` + `/internal/voice/positions`
-      (secret, refused through nginx), `tests/test_voice.py` 5 tests incl. real WebSockets; smp-polish
-      `VoicePositions` (5 Hz, smp + museum). Client done: client/smp-voice.js (inlined after the page guard): getUserMedia
-      (echo/noise/gain) → ScriptProcessor (no blob worklet: CSP) → Opus via WebCodecs (µ-law 16 kHz fallback) → /voice;
-      playback per speaker: jitter buffer (80 ms) → HRTF panner at the speaker's head (linear, full ≤ 8, silent at 48)
-      → per-player volume; talk modes ptt (V) / voice activation (threshold + 350 ms hangover) / always on; M mute,
-      N deafen (rebindable); icons over heads on an overlay canvas projected from SmpVoice.java's per-frame camera pose
-      (talking = pulsing speaker, muted = struck mic, deafened = struck headset, off/no-mic = grey; idle = none);
-      own badge; one-time hint. Options → "Skins & Voice..." → Voice... (SmpVoiceScreen: on/off, mode, keys, volumes,
-      activation level + live meter). `qol/test_voice.py` 5/5 with two real browsers + fake mics (Opus in use):
-      near hears + talking icon over A's head, 120 blocks / other dimension silent, PTT only while held, mute/deafen
-      + icons, off icon; mutations: positions off → 3 fail, relay range 1000 → far test fails.
-      Discovery: welcome line + /help Features ("hold V to talk") + the client's one-time hint. Full regression 185/186
-      → the 1 (second wither) was the test: an unverified middle skull and the first wither attacking the second T
-      (now NoAI + mob_griefing off, every skull verified); QoL modules up to guard 59/59 in order. Also fixed: the test
-      stack never stopped the museum (leaked ~20 servers, a world-lock clash and the load flakiness) and left a stale
-      gateway WAL ("disk I/O error"). over wss /voice (no UDP/WebRTC: owner's ISP): gateway relay with server-side range
-      gating (positions from smp-polish), client Opus via WebCodecs + HRTF panning, icons over heads (overlay canvas),
-      Options → Voice... (push-to-talk / activation / always on)
-
-**Done: season QoL batch 2 (plan + package details: docs/QOL2-PLAN.md; owner decisions: DECISIONS.md § Season QoL batch 2)**
-Each session: take the next unchecked package, finish it fully (unit + e2e + exploit/ledger + brand + hint + mutation
-check), update this list, commit, push, deploy (restarts: exact allowed forms; nginx = owner).
-- [x] 0. Docs + quick fixes (plan, GitHub About, README header, warp delete message)
-- [x] A. Grave cap 3 · twerking crops · no anvil "Too Expensive!" · Mending+Infinity bow · fishing treasure anywhere
-      (tests: graves 13/13, `qol/test_twerk.py` 6/6, `test_anvil.py` 4/4 real anvil GUI, `test_fishing.py` 3/3 incl. a
-      real catch + vanilla odds within 4σ; each mutation-checked)
-      Deployed 2026-12-05 (smp restart by Claude via the allowed rule). Full regression before: 114 + 2 fixed (help.yml
-      quote bug → /help Features topic; perf assertion now median-based).
-- [x] B. /vault (9 slots, anywhere, not in combat): `Vault.java`, `qol/test_vault.py` 7/7 (death, restart, kick and
-      death with the vault open, open/close spam, combat lock incl. closing on a hit, own vault only, hint; ledger
-      throughout; mutation-checked).
-- [x] C. /trade <player> (anywhere, shared GUI, ready + countdown): `Trade.java`, `core/TradeFlow` (property-tested:
-      never executes twice or without a full quiet countdown), `qol/test_trade.py` 6/6 with two real players (full trade,
-      change mid-countdown, close/kick/death return, read-only mirror, busy/expired/self, hint); mutation-checked.
-      B + C deployed 2026-12-05 (regression 130/131 before, the 1 = perf assertion made median-based).
-- [x] E. Client: V-Sync forced (pacer + option reset on every screen change), sprint Ctrl → R once per browser,
-      late pointer-lock grant dropped (real race, SDLBrowser edit + SmpLock). Leave-page prompt + fullscreen keyboard
-      lock turned out to be upstream features already: kept, now guarded by tests. `test_client_qol.py` 4/4 (options
-      tests failed on the old build) + 2 in-world tests in `test_server_flows.py` (12/12 together).
-- [x] F. Seed protection: `./ops.sh seeds` (secret SMP_SEED + 20 structure salts → private .env, fills only empty),
-      spigot.yml `${CFG_SEED_*}` (compose passes them, vanilla fallback for dev/test), Paper random feature seeds,
-      `phase season` refuses without them. `test_configs.py` (wiring + ops.sh run on a scratch .env, guard
-      mutation-checked). **Owner: the 2026-12-03 `world` predates the salts → `./ops.sh wipe` before `phase season`.**
-- [x] D. /image <url> [auto | w h]: `ImageMaps.java` + core ImageSafety/ImageFit/Dither/HttpLite (`ImageCoreTest`
-      12 tests: URL rules, private/special IPv4/IPv6 incl. mapped/NAT64/6to4/Teredo, dithering, HTTP parsing + caps).
-      Pinned-address fetch (DNS once, every address public, TLS host check), redirects re-checked, 5 MB / 4096² (header
-      checked before decoding) / 10 s caps, 1 per player + 2 total at once, 30 s cooldown; pays only when hung.
-      `qol/test_image.py` 20/20 (2×2 + auto 4×2 + glow frames, refusals take nothing, items gone mid-download,
-      overlap, busy/cooldown, restart, console delete, hint, off-world); mutation: 20/20 fail with image off.
-- [x] G. Anti-lag + anti-nuisance: Paper/Spigot tuning (Alternate Current, optimize-explosions, save limits, merge
-      radius, hopper move event off), `SeasonGuard.java` (farm limits, entity caps, loose redstone throttle, one wither
-      per player, chat/command/sign/book caps, owner notes → bot "admin" event → Discord DM if DISCORD_OWNER_ID),
-      `LagWatch.java` + core LagPolicy (alert + dynamic view distance). `GuardCoreTest`, bot tests,
-      `qol/test_guard.py` 7/7 (breeding, cap, runaway vs slow clock, second wither, chat flood, 60-page book via the
-      real book screen, lag feed → view 4→2→4 + note); mutation: guard off → 6 fail, lag-watch off → 1 fails.
-- [x] H. Season end: `Museum.java` (auto after the last day / SMP_MUSEUM=on via `./ops.sh phase museum`): adventure,
-      nothing changes, containers read-only, /trade /image /vault closed, chat + warps stay; `./ops.sh archive` →
-      tools/archive_world.py → /var/www/mc/download (root script) behind nginx `/download/` + auth. `qol/test_museum.py`
-      6/6 (in survival: break/place, chest read-only, drop/pickup/bucket, armor stand/fall/TNT, adventure+chat+closed
-      commands, archive contents); mutation (SMP_MUSEUM=off) caught.
-      **Owner: re-run deploy/homelab-root.sh (download dir + nginx /download/); optional DISCORD_OWNER_ID in .env.**
-      E–H deployed 2026-12-05 by Claude: client pushed (push-client), smp recreated (`up -d smp`), secret seeds
-      generated on the homelab (spigot.yml shows the secret salts), Paper tuning live, perms re-run, 0 errors.
-      Regression before: 155/156 → the 1 (veinminer starving) was the wither test leaving the world on peaceful;
-      fixed, guard + veinminer 21/21. Bot rebuilt (Claude, allow rule), owner ID set via `./ops.sh owner`, test DM
-      sent OK; root script re-run by the owner (/var/www/mc/download + nginx /download/ live, 302 to login without a
-      session). **Owner still: `./ops.sh wipe` before `./ops.sh phase season`.**
-
-**Done: season QoL batch 1 (docs/QOL-PLAN.md)**
-
-- [x] 0. Discovery rule recorded (DECISIONS, CLAUDE.md)
-- [x] 1. Test harness (`client/test/qol_fixtures.py`, suite `client/test/qol/`, self-tests 10/10): fresh survival
-      `qolworld` per run, 3 browser players, console test hooks (smp-polish `TestHooks`, SMP_POLISH_TEST=1 only;
-      a prod-mode test proves they're absent), scenario builder, test clock, item ledger, brand checker (Messenger
-      SMPMSG log), driver (aim from the eyes, mine, sneak, use, exact GUI slot clicks), JaCoCo ≥90% gate on core/.
-- [x] 2. Features, tests first, each with its hint (each: unit + e2e + exploit cases + mutation check):
-  - [x] crops (`Crops.java`, `core/CropRules`; `qol/test_crops.py` 12/12; mutation-checked)
-  - [x] AFK + sleep (`Afk.java`, `core/AfkTracker`, `core/SleepMath`; `qol/test_afk_sleep.py` 10/10 incl. real beds:
-        with 1 of 3 AFK at 100%, 1 awake sleeper doesn't skip, 2 do; mutation-checked)
-  - [x] veinminer (`Veinminer.java`, `core/Vein`; `qol/test_veinminer.py` 14/14; every block via Player#breakBlock =
-        hand-mining cost/yield; mutation-checked). Full QoL suite so far: 47/47 in one run.
-  - [x] sorting (`Sorting.java`, `core/Sorter` property-tested; gesture = right-click an empty slot with an empty
-        cursor, verified in the real client; `qol/test_sorting.py` 12/12 incl. 2nd viewer + hopper ledger; mutation-checked)
-  - [x] graves + death coordinates (`Graves.java`, `core/GraveRules`; `qol/test_graves.py` 12/12: two looters, put-in
-        attempts, TNT/creeper/piston/fluids, unloaded-chunk expiry, void + lava deaths, keep_inventory/totem, restart;
-        mutation-checked incl. `graves.indestructible`)
-  - [x] secret warps (`Warps.java`, `core/WarpCodes`, `core/Throttle`; `qol/test_warps.py` 9/9: leaks (other chat,
-        tab-complete, Discord, /help), guess limit, unsafe landings, relog cooldown, riding/pearl/nether, max 3, and the
-        full player command tree = vanilla + /flair /stats /warp with prod's LuckPerms negations; mutation-checked)
-  - [x] welcome line (once, chat), /help preamble, map link in the pause menu (owner OK'd keeping both links)
-  - [x] map (squaremap 1.4.4 pinned; `qol/test_map.py` 4/4: served + branded title, NO player names anywhere (found +
-        fixed: squaremap lists online players even with the tracker off → smp-polish hides everyone on join, nginx
-        stubs players.json), /squaremap hidden (found + fixed: cloud commands bypass hide-commands → removed from the
-        tree in PlayerCommandSendEvent); nginx part checked on the homelab: DEPLOY.md § 6; mutation-checked)
-  - [x] performance (`qol/test_zy_perf.py`): found + fixed a 64-block vein = ~100 ms tick even on this PC → vein breaks
-        now spread over ticks with a 2 ms/tick budget; double-chest sort < 3 ms
-- [x] 3. Deployed 2026-12-05: smp-polish + squaremap live, `./ops.sh perms` re-run (squaremap.*), nginx /map/ installed.
-      Live checks: /map/, /map/tiles/players.json, favicon → 302 to login without a session (players.json first
-      answered 200: nginx `return` runs before auth_request; fixed with a named location); map port 127.0.0.1 only;
-      squaremap players list empty; test-phase worlds unmapped (worlds: []), title branded; no test hooks in prod.
-      QoL features only act in the season worlds, so the test plot is unchanged until `./ops.sh phase season`.
-
-**Next, in order**
-1. Friends test in their own browsers (Chromium/Safari, no Firefox), ideally one on mobile data. Watch
-   `./ops.sh logs gateway smp bot`.
-2. `/mspt` via `./ops.sh console` with a few players on (the homelab CPU is weak; lower view/simulation distance if needed).
-   Command audit done (S5): non-op tree = vanilla + /flair /stats; /lp, /help plugin list, /server, /velocity were leaking
-   and are fixed (hide-commands, smp/config/help.yml, smp-return denies velocity.command.*).
-3. Confirm the first live transmission post: `./ops.sh logs bot`.
-4. ~2 months out, season: `./ops.sh wipe` (old `world`), optional SMP_SEED, `./ops.sh phase season`, `./ops.sh map-render` after pregen, decide on test-phase
-   flairs, `./ops.sh pregen 5000` days before launch. Remove the teaser's SIGNAL TEST panel; launch switch: the Worker
-   becomes the entry page → play.smp.cuzzilla.fun:8443. Season start is set in the private polish file.
-5. Optional: inside-joke milestone lines (`smp/private/polish.yml`); NanoLimbo waiting-room text in the brand voice.
-
-**Gotchas**
-- `~/webcraft-build/site` is currently the PRODUCTION build (real packs). The client lockdown tests need the test-pack
-  build: `PACKS_DIR=~/smp/client/test/packs client/build.sh` before `pytest` (test_polish/test_server_flows run either way).
+## Gotchas
+- `~/webcraft-build/site` holds whichever build ran last. The production build is `client/build.sh` WITHOUT PACKS_DIR;
+  the lockdown/QoL e2e need `PACKS_DIR=~/smp/client/test/packs client/build.sh`. Rebuild production before `push-client`.
 - 26.x gamerules are snake_case (`advance_time`, `spawn_mobs`, …). `rcon()` in ops.sh sends one command per argument.
 - Restarting `smp` kicks everyone for ~30 s; restarting `velocity` kicks everyone. Check `rcon-cli list` first.
 - The homelab's `/` is small (Docker images live there): world + backups go on the data disk.
 - Never write the homelab's LAN address/user/other services, player data, the season date, the Discord server's name or
-  the bridge channel ID into tracked files (public repo). Run `cd teaser && npm test` (leak scan of the current tree) before pushing.
-Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
-Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login.
-
-**Session log (short)**
-- S1-2 (2026-12-02/03): plan, gateway, stack, client build + lockdown, teaser live, public repo.
-- S3 (2026-12-03): branding, smp-polish, homelab deploy, test phase.
-- S5 (2026-12-04): season length set (private file); command audit + fixes (/lp, /help, Velocity /server).
-- S4 (2026-12-04): Discord creds fixed (`./ops.sh discord`), first real login; fixes: /var/www/mc/game perms, Paper
-  configs nested too deep (COPY_CONFIG_DEST=/data). Then TestGuard, Discord bot, flair in the bridge, smp-return.
-
-_Last updated: 2026-12-04 session 5_
-
-## Phase 0: Planning ✅
-- [x] Viability research (webcraft chosen, see DECISIONS.md)
-- [x] Architecture + network design around the ISP blocking 80/443
-- [x] Project directory created
-
-## Phase 1: Owner prerequisites (see SETUP.md) ✅
-- [x] SSH access to the homelab + Docker/CPU/RAM/nginx info
-- [x] Domain: smp.cuzzilla.fun + play.smp.cuzzilla.fun; dynamic home IP, DNS kept current by the owner's own script on the homelab
-- [x] Router: forward TCP 8443 → homelab (mobile-data check: Next step 1)
-- [x] Cloudflare API token (Zone.DNS:Edit, single zone)
-- [x] Discord application + bot invited to the server; client ID/secret, bot token, guild ID
-- [x] 26.3 game files on this PC (Prism Launcher instead of the official launcher)
-
-## Phase 2: Gateway (`gateway/`) ✅
-- [x] Discord OAuth login + membership check (bot token, optional role) + signed cookie sessions
-- [x] Username sanitiser + SQLite binding (locked, case-insensitive unique) + admin CLI (`python -m smpgate.cli`)
-- [x] `/_auth` for nginx auth_request (204 + `X-SMP-Player`, else 401)
-- [x] `/connect` WS↔TCP bridge: Origin check, Eaglercraft-probe close → raw mode, handshake host rewrite,
-      Login Start name/UUID rewrite, PROXY v2 header
-- [x] Periodic revocation (leavers/banned are kicked within RECHECK_SECONDS)
-- [x] pytest: 41 tests incl. end-to-end with fake Discord + fake Velocity (`cd gateway && .venv/bin/python -m pytest`)
-- [x] Verify the Login Start layout against a real 26.3 client (assumed unchanged since 1.20.2: String name + UUID;
-      the gateway fails closed with "unexpected login start layout" if it differs)
-- [x] Docker image build (on the homelab)
-
-## Phase 3: Server stack ✅
-- [x] docker-compose.yml: gateway (127.0.0.1:8765), velocity (itzg/mc-proxy), smp (itzg Paper 26.3),
-      limbo (NanoLimbo v1.14.0 image), backup (itzg/mc-backup every 6h, 5-day prune)
-- [x] Forwarding secret via compose secret `secrets/forwarding.secret` → Velocity file, Paper `CFG_FORWARDING_SECRET_FILE`, NanoLimbo `@file`
-- [x] velocity.toml: offline, modern fwd, haproxy-protocol, try smp→limbo, failover on, announce-proxy-commands=false, kick-existing-players
-- [x] Paper partial configs (smp/config/): velocity fwd, anti-xray mode 2 (overworld + nether ores), vanilla-parity unsupported-settings; spigot send-namespaced=false
-- [x] Plugins via MODRINTH_PROJECTS: luckperms, chunky (both have 26.3 builds as of 2026-12-03)
-- [x] ops.sh: init, perms (LuckPerms negations), pregen, players, backup, logs, console, wipe, push-client
-- [x] nginx/mc.conf (8443, auth_request on /game/, gzip_static, WS /connect)
-- [x] docs/DEPLOY.md runbook + troubleshooting map
-- [x] First real `docker compose up` on homelab
-- [x] Command audit as non-op (S5, local stack with prod's plugin jars + `ops.sh perms`; regression test in test_polish)
-- [ ] Chunky pre-generation (season world, days before launch)
-
-## Phase 4: Client ✅
-- [x] Build webcraft @ 50c8314 on this PC (JDK 17 + 25)
-- [x] Disable the update checker (gateway adds `&noupdate=1`)
-- [x] Source cloned at `~/webcraft-build` @ 50c8314
-- [x] JDKs/deps installed; 26.3 via Prism launched once; missing lwjgl-freetype 3.4.3 supplied
-- [x] Fixed missing npm (nodejs/npm installed)
-- [x] Fixed TeaVM annotations crash (`client/fix_teavm.py`)
-- [x] **Client built** (2026-12-03): `~/webcraft-build/site`, 530 MB on disk (472 MB is lazily-loaded
-      sounds/languages in objects/), engine 34.9 MB → 6.8–7.3 MB compressed (.br/.zst/.gz siblings shipped)
-- [x] Local smoke test (superseded by the Playwright suite in client/test)
-- [ ] Optional: WebGPU shaders need `naga` (build said "no WebGPU shaders"; WebGL2 is the default and works)
-- [x] Deploy `site/` to homelab `/var/www/mc/game/`
-
-## Phase 4b: Client lockdown (plan: docs/CLIENT-LOCKDOWN-PLAN.md) ✅
-Owner decisions: client-side lockdown only (no anticheat); curated shader/resource packs only; mod system OFF
-(real perf mods can't run in webcraft's translator; built-in optimisations are the "performance mods").
-- [x] 1. build.sh restructure: pin reset (`WEBCRAFT_COMMIT`), apply_smp.py, post_stage.py
-- [x] 2. Screen gate (Gui.webScreenFilter → SmpLock.filter) + SmpScreen (Reconnect/Options, auto-retry backoff)
-- [x] 3. Mods off; profile/relays/LAN/skins off; integrated-server worker off; debug globals off
-- [x] 4. smp-guard.js (URL params stripped, server frozen to own origin, LS purge, drop block, file-input killer),
-      updater + upstream links removed, translator/Modrinth/updater files deleted from site
-- [x] 5. Curated packs: SmpPacks.sync at boot (purge non-manifest, install from site/smp-packs), shader gating
-- [x] 6a. Playwright suite part A (no server): **10/10 passing** (`client/test`, run per UPSTREAM.md)
-- [x] 6b. CSP (nginx/smp-csp.conf, included in mc.conf; needs 'unsafe-eval' for TeaVM runtime)
-- [x] 7. Gateway redirects to plain /game/; client/UPSTREAM.md
-- [x] 6c. Part B with a real local stack (client/test/stack.py: discord stub → gateway → Velocity 4.3.2-SNAPSHOT
-      → Paper 26.3 #273 + NanoLimbo 1.14.0): join with forced name, Pause→Disconnect (no auto-reconnect),
-      Discord leave → kicked + can't rejoin, proxy down → auto-reconnect, Paper stop → limbo. **Full suite 15/15.**
-      Confirmed for production: Velocity 4.3.2-SNAPSHOT + Paper 26.3 + NanoLimbo 1.14.0 all work with webcraft 26.3,
-      and the gateway name rewrite works. Paper 26.3 enables the whitelist by default → keep ENABLE_WHITELIST=FALSE.
-- [x] Owner manual check #1 (2026-12-03): loads into world; Pause→Disconnect correct. Feedback implemented:
-      no op for owner; Options "Online..." → replaced by "Skins..."; curated packs; skins.
-- [x] Curated packs from Modrinth CDN, sha1-pinned (client/packs.json): shaders Complementary Reimagined,
-      MakeUp Ultra Fast, Miniature (Photon dropped: fails in webcraft); resource packs Fast Better Grass, Better
-      Leaves, Default Dark Mode, Faithful 32x. Check with client/test/check_packs.py.
-- [x] Skins: Options → Skins… (per-browser PNG library, Wear uploads to gateway /skin, everyone loads /skins/<uuid>)
-- [x] Suite: 18/18 (incl. Modrinth download + tamper rejection, skin upload → client applies it)
-- [x] Owner manual check #2 (2026-12-03): skin added + worn, shader pack and resource pack tested, all fine.
-- [x] PRODUCTION build: `client/build.sh` WITHOUT PACKS_DIR (uses client/packs.json); test builds use PACKS_DIR
-
-## Phase 5: nginx + TLS (launch switch open)
-- [x] certbot DNS-01 cert for `play.smp.cuzzilla.fun` (auto-renew)
-- [x] install nginx/mc.conf
-- [ ] Launch: smp.cuzzilla.fun Worker sends players to `https://play.smp.cuzzilla.fun:8443/` (replaces the mc. Redirect Rule; mc. is the owner's)
-
-## Phase 6: Verification (see PLAN.md § Verification)
-- [ ] All 9 checks pass
-- [ ] Every friend has tested in their own browser (Chromium/Safari, no Firefox)
-
-## Phase 7: smp.cuzzilla.fun teaser + public repo (session 2) ✅
-- [x] Teaser media downloaded into gitignored teaser/private/ (Discord links expired 2026-12-04)
-- [x] Test stack deterministic (peaceful, player state reset per run)
-- [x] docker-compose: SMP_VERSION variable, smp/plugins/ mount, persistent ./data/smp documented; MOTD smp.cuzzilla.fun
-- [x] Public GitHub repo https://github.com/17122022117/smp.cuzzilla.fun (history rewritten to noreply, teaser README, topics)
-- [x] Teaser Worker (teaser/): API + gated media + announcement-style page; 9/9 leak tests (`cd teaser && npm test`);
-      visually checked desktop + phone; OG image
-      Schedule FROZEN in teaser/private/ (schedule.json; dates in timeline.json)
-- [x] **LIVE on https://smp.cuzzilla.fun** (2026-12-03). Verified live: only the owner reveal in /api/state, 27/27 media gated
-      correctly, random /m/ guesses 404, CSP on. Redeploy: `cd teaser && npm run deploy` (wrangler logged in on this PC).
-- [x] Renamed everything to smp.cuzzilla.fun (site, OG image, README, docs, MOTD, env/nginx templates, GitHub repo)
-- [x] Owner approved the live site
-
-## Phase 8: Branding (see docs/BRANDING.md)
-- [x] Login/auth page + error pages in the smp.cuzzilla.fun look (`brand/`, gateway tests/test_pages.py)
-- [x] Client: title/favicon/loading splash, SmpScreen wordmark, GitHub link via pause → Server Links (smp-polish) +
-  client/test/test_branding.py + test_polish GitHub-link test
-- [x] Server polish brainstorm with owner (decisions: docs/DECISIONS.md § Server polish)
-- [x] smp-polish plugin (`smp/polish/`, Java 25/Gradle, 13 JUnit tests incl. MiniMessage check of every line): chat prefix+flair+hover, /flair, /stats, milestones,
-  daily title, day counter, `%smppolish_*%` placeholders, hides /tab + /papi. Verified in the browser client (screenshots).
-- [x] TAB 6.2.1 + PlaceholderAPI 2.12.3 pinned in compose + test stack; TAB config in `smp/plugins/TAB/`; e2e `client/test/test_polish.py`
-- [x] Generic achievement-style lines as defaults (owner); season start confirmed, set in the private file
-- [ ] Optional later: inside-joke overrides in gitignored `smp/private/polish.yml`
-- [x] Homelab: `./ops.sh build-polish`, `smp/private/` copied, `./ops.sh perms` (command audit: Next step 2)
-- [ ] Launch switch: smp.cuzzilla.fun Worker → launch page pointing to play.smp.cuzzilla.fun:8443
-
-## Blockers / notes
-- Nothing blocked. Open: friends' browser tests + /mspt under load (Next steps 1-2), launch switch (Phase 5).
+  the bridge channel ID into tracked files (public repo). The pre-push hook scans pushes (leak patterns + player names).
+- Handy: teaser preview `cd teaser && npm run preview` (TEASER_NOW=<iso> fakes the clock); redeploy `npm run deploy`.
+  Manual game test stack: `cd client/test && .venv/bin/python stack.py` → http://127.0.0.1:8770/dev-login.

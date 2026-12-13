@@ -17,7 +17,7 @@ This file is public: no player names, inside jokes or dates here (those live in 
 
 ## Visual language (from the teaser)
 - Mood: cinematic announcement. Black void, drifting smoke and dust, a single cold light, slow camera moves.
-- Colour tokens: void `#050607`, iron `#9aa3a8`, doom green `#4f7a52` → glow `#8fd19e`, text `#e9ecef`, ember accent `#c8a24a`.
+- Colour tokens: void `#050607`, iron `#9aa3a8`, doom green `#4f7a52` → glow `#8fd19e`, text `#e9ecef`, ember accent `#c8a24a`, blood `#c0504d` (muted, errors, danger).
 - Type: heavy condensed caps for titles (Google Font: "Anton"/"Oswald"), small mono for timers/terminal text ("JetBrains Mono").
 - Wordmark: `SMP.CUZZILLA.FUN` all caps, wide letter-spacing; `SMP.` in the glow green, `.FUN` slightly dimmer.
 - Original assets only: no third-party film logos, fonts, music or sound effects; sounds are synthesized with WebAudio.

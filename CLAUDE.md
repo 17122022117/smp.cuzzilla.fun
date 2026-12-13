@@ -6,7 +6,8 @@ servers). The Discord server is NOT ours: it's a friend's existing server with i
 purpose-built for smp.cuzzilla.fun — see `docs/BRANDING.md`. Public repo: https://github.com/17122022117/smp.cuzzilla.fun (README = low-key teaser;
 never list planned server features there). What the teaser countdown means is in `teaser/private/NOTES.md` only.
 
-Read this first, then `docs/STATUS.md` (where we are) and `docs/DECISIONS.md` (why things are the way they are).
+Read this first, then `docs/STATUS.md` (where we are, short) and `docs/DECISIONS.md` (why things are the way they are);
+`docs/HISTORY.md` has the dated session history, on demand.
 Where we are + what's open: `docs/STATUS.md` "NEXT SESSION". 1.8 combat (LIVE everywhere): `docs/COMBAT-PLAN.md` (smp-polish `Combat`, config `legacy-combat`). Done + live: batch 1 `docs/QOL-PLAN.md`, batch 2
 `docs/QOL2-PLAN.md`, batch 3 `docs/QOL3-PLAN.md` (Season 0 museum server `museum/`, proximity voice), KitPvP arena
 `docs/KITPVP-PLAN.md` (own server `kitpvp/`, `./ops.sh kitpvp-install`), launch automation
@@ -77,13 +78,14 @@ client/              our layer on webcraft (overlay, guard, voice, packs) + test
 teaser/              smp.cuzzilla.fun Worker (private/ is gitignored)   heartbeat/  outside probe Worker
 tools/               launch.py, watchdog.py, versions.py, world tools   deploy/  root-only homelab steps
 nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh   every operator command
+brand/               login + error pages (the gateway serves them)      .github/ CI (gradle check + the fast suites)
 ```
 
 ## Gateway notes
 - Package `gateway/smpgate/`: `mcproto.py` (framing, rewrite, PROXY v2), `bridge.py` (/connect),
   `app.py` (routes + revocation loop), `discord.py`, `db.py`, `names.py`, `sessions.py`, `config.py`, `cli.py`,
   `voice.py` (relay), `skins.py`, `stats.py`, `gallery.py` (screenshot gallery), `schematics.py` + `nbt.py`,
-  `uploads.py` (upload worker + per-player hold), `backup.py`.
+  `uploads.py` (upload worker + per-player hold), `inputs.py` (input badges: POST /input), `backup.py`.
 - Dev: `cd gateway && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt`,
   then `.venv/bin/python -m pytest`.
 - webcraft connection quirk: the first connect to a URL speaks Eaglercraft ("Accept: MOTD" text or binary
@@ -111,11 +113,14 @@ nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh  
   session with the same name): Velocity's kick-existing-players is online-mode only.
 
 ## Client build
+- Overlay classes (client/overlay/…/web/smp/): SmpLock (lockdown + frame hooks), SmpHud/SmpMinimap/SmpWorldMap/SmpMapScreen/
+  SmpWaypoints/SmpLookAt/SmpFood (HUD), SmpTooltips/SmpSchematics, SmpCombat, SmpTouch/SmpGamepad/SmpPadMenu, SmpVoice*,
+  SmpSkins*, SmpGallery*, SmpPacks, SmpClouds. Page scripts: client/smp-*.js (inlined into /game/ without comments).
 - `client/build.sh` builds the pinned webcraft (our layer and TeaVM fixes: `client/UPSTREAM.md`, `client/fix_teavm.py`),
   then `./ops.sh push-client <site> <user@homelab>`. Build-machine paths, quirks and logs: **CLAUDE.local.md** (gitignored).
 
 ## Skins & packs (client)
-- Skins: overlay SmpSkins/SmpSkinScreen (Options → Skins…, replaces "Online…" via OptionsScreen.webOnlineButtonOverride);
+- Skins: overlay SmpSkins/SmpSkinScreen (Options → Skins & Voice… → Skins…, the hub replaces "Online…" via OptionsScreen.webOnlineButtonOverride);
   gateway smpgate/skins.py stores PNGs next to the DB (/data/skins/<discord id>.png); clients load /skins/<offline uuid>.png
   (WebRemoteSkins hooks). Moderation: `./ops.sh players skin-reset <who>`.
 - Packs: client/packs.json pins Modrinth files (sha1); SmpPacks downloads from cdn.modrinth.com (the only external
@@ -131,7 +136,8 @@ nginx/               mc.conf + smp-csp.conf (host nginx, 8443)          ops.sh  
 
 ## Conventions
 - Never commit secrets (`.env`, tokens, forwarding secret). Keep `.env.example` in sync.
-- Update `docs/STATUS.md` whenever a step is completed or blocked. Add to `docs/DECISIONS.md` when a
+- Keep `docs/STATUS.md` short and current (overwrite it; next session, owner to-do, live table, launch checklist) and add a
+  dated entry on top of `docs/HISTORY.md` whenever a step is completed or blocked. Add to `docs/DECISIONS.md` when a
   choice is made.
 - Commit (and push) at every checkpoint, and keep CLAUDE.md + docs/STATUS.md current, in case a session is cut off.
 - Repo is PUBLIC: commits use the GitHub noreply email (repo-local git config); no secrets, no private teaser data.

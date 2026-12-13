@@ -4,7 +4,7 @@ Order matters: bring each layer up and test it before adding the next, so a fail
 
 ## 0. Prereqs
 - `docs/SETUP.md` done (Discord app/bot, Cloudflare DNS + token, router forwards 8443).
-- Homelab: Docker + compose plugin, nginx, python3, rsync. Repo cloned/copied to e.g. `/opt/smp`.
+- Homelab: Docker + compose plugin, nginx, python3, rsync. Repo cloned to `~/smp`.
 
 ## 0b. Root setup in one go (Arch homelab)
 `ssh -t <user>@<homelab> 'sudo bash ~/smp/deploy/homelab-root.sh'` does steps 1 and 3 below plus the docker group,
@@ -25,7 +25,7 @@ Add a deploy hook so nginx picks up renewals: `--deploy-hook "systemctl reload n
 
 ## 2. Stack
 ```sh
-cd /opt/smp
+cd ~/smp
 ./ops.sh init                 # secrets/forwarding.secret + .env with generated secrets
 $EDITOR .env                  # PUBLIC_URL, SMP_MEMORY, ...
 ./ops.sh discord              # all DISCORD_* / GUILD_* values (hidden secrets), checked with Discord
@@ -41,7 +41,7 @@ Check from **mobile data**: `https://play.smp.cuzzilla.fun:8443` shows the login
 ## 4. Client
 On the build PC: build webcraft at the pinned commit (see CLAUDE.md), then:
 `./ops.sh push-client <webcraft>/site <user@homelab>`. The target dir `/var/www/mc/game` must exist and be writable.
-Check: `curl -sI -b 'smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wasm-gc/classes263.wasm` gives
+Check: `curl -sI -b '__Host-smp_session=…' https://play.smp.cuzzilla.fun:8443/game/wasm-gc/classes263.wasm` gives
 `Content-Type: application/wasm`. Without the cookie the same request returns a 302 to `/`.
 
 ## 5. First join + hardening

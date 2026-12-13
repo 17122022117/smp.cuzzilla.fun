@@ -37,7 +37,7 @@ packs/                   owner's curated packs: shaderpacks/*.zip, resourcepacks
 test/                    Playwright lockdown suite + local dev stack (see Verification)
 UPSTREAM.md              how to bump the pin and fix conflicting anchors
 ```
-Pin: `WEBCRAFT_COMMIT` in build.sh (currently 50c8314). build.sh does `git reset --hard <pin> && git clean -fd -e mc-official/ -e '*.log'`, keeping the build cache, so every build starts from clean upstream.
+Pin: `WEBCRAFT_COMMIT` in build.sh (currently c892cb0; see client/UPSTREAM.md). build.sh does `git reset --hard <pin> && git clean -fd -e mc-official/ -e '*.log'`, keeping the build cache, so every build starts from clean upstream.
 
 ## Changes
 

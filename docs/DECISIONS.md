@@ -1,6 +1,6 @@
 # Decisions
 
-## Client: webcraft (pinned @ 50c8314)
+## Client: webcraft (first pinned @ 50c8314; now c892cb0, see CLAUDE.md + client/UPSTREAM.md)
 - The only project running the **real** Java client (26.3) in a browser: WasmGC + WebGPU/WebGL2.
   Eaglercraft is stuck on 1.8/1.12. PrismarineJS-based clients are reimplementations with worse parity.
 - Risk: the repo was created 2026-11-18, has ~25 stars, one author and is AI-assisted. Mitigation: pin the commit,
@@ -137,7 +137,8 @@
   RCON `smppolish discord "<name>" <msg>` → `discord.chat-line` with unparsed values; the name is the author's bound
   MC name (gateway DB), else their Discord display name.
 - Day recap at the 21:00 daily title (season only): `DAY n / <length>` + the daily title lines.
-- Not wanted: join/leave/death/advancement posts, signal lost/restored, /online.
+- Not wanted: join/leave/death/advancement posts, signal lost/restored. (/online was here too; superseded by the slash
+  commands below, owner 2026-12-05.)
 - Channel ID lives only in the homelab .env (DISCORD_BRIDGE_CHANNEL_ID): friend's server, public repo.
 
 ## Pre-season test phase (2026-12-03, owner)
@@ -636,3 +637,9 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
   has its own short index.
 - **Launch** archives the test-phase screenshots (`smpgate.cli gallery-archive`, Discord posts stay; owner) and wipes
   every smp-polish data file except the flairs and the Season 0 archive; a test fails if a new data file isn't classified.
+
+## Discord slash commands (owner, 2026-12-05)
+`/online` (who's on the smp, the arena and Season 0), `/season` (day n of the season), `/stats [player]` and `/map` (links).
+Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `list` on each server and the gateway's
+`/internal/summary` (shared secret). Formatting is pure and tested (bot/smpbot/commands.py, bot/tests).
+
