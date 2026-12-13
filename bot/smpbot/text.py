@@ -41,11 +41,47 @@ def not_a_player(name: str) -> str:
     return cut16(name, MAX_NAME - 10) + " (discord)"
 
 
-def to_game(content: str, attachments: list[str] = (), stickers: int = 0) -> str:
-    """`content` = discord.py clean_content (mentions already resolved to @name). attachments = content types."""
-    s = _CUSTOM_EMOJI.sub(r":\1:", content)
-    tags = [("[image]" if (t or "").startswith("image/") else "[file]") for t in attachments] + ["[sticker]"] * stickers
-    s = _clean(" ".join([s, *tags]))
+_SPOILER = re.compile(r"\|\|(.+?)\|\|", re.S)
+_FENCE = re.compile(r"```(?:[a-zA-Z0-9_+-]*\n)?(.*?)```", re.S)
+_PAIRED = re.compile(r"(\*\*\*|\*\*|__|~~|`)(?=\S)(.+?)(?<=\S)\1", re.S)
+_QUOTE = re.compile(r"^(>>> |> )", re.M)
+_HEADING = re.compile(r"^-?#{1,3} ", re.M)
+
+
+def _plain(s: str) -> str:
+    """Discord markdown → what a reader would see: no **, __, ~~, `code` or > quote marks; spoilers stay hidden."""
+    s = _SPOILER.sub("[spoiler]", s)
+    s = _FENCE.sub(lambda m: m.group(1), s)
+    for _ in range(3):                           # nested (**__x__**)
+        s = _PAIRED.sub(lambda m: m.group(2), s)
+    s = _QUOTE.sub("", s)
+    return _HEADING.sub("", s)
+
+
+def _attachment(content_type: str, voice: bool) -> str:
+    t = (content_type or "").lower()
+    if t.startswith("image/"):
+        return "[image]"
+    if t.startswith("video/"):
+        return "[video]"
+    if t.startswith("audio/"):
+        return "[voice message]" if voice else "[audio]"
+    return "[file]"
+
+
+def to_game(content: str, attachments: list[str] = (), stickers: int = 0, voice: bool = False,
+            forwarded: str | None = None, poll: str | None = None, reply_to: str | None = None) -> str:
+    """`content` = discord.py clean_content (mentions already resolved to @name). attachments = content types.
+    forwarded: a forwarded message's text; poll: a poll's question; reply_to: the name the message answers."""
+    parts = [_CUSTOM_EMOJI.sub(r":\1:", _plain(content or ""))]
+    if forwarded is not None:
+        parts.append("[forwarded] " + _CUSTOM_EMOJI.sub(r":\1:", _plain(forwarded)))
+    if poll:
+        parts.append("[poll] " + _plain(poll))
+    parts += [_attachment(t, voice) for t in attachments] + ["[sticker]"] * stickers
+    s = _clean(" ".join(parts))
+    if s and reply_to:
+        s = f"↪ {display_name(reply_to)}: {s}"
     return s if len16(s) <= MAX_MSG else cut16(s, MAX_MSG - 1) + "…"
 
 

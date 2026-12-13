@@ -120,7 +120,8 @@ final class Milestones implements Listener {
                     Placeholder.unparsed("players", who.apply(l.keys())), Placeholder.unparsed("time", Fmt.playtime(l.delta()))))
                     .ifPresent(recap::add);
             var season = plugin.settings().season();
-            plugin.relay().daily(Math.min(season.day(now), season.lengthDays()), season.lengthDays(), recap);
+            // the day after the end: day = length + 1, which the bot labels "the last hours" (not a second DAY n / n)
+            plugin.relay().daily(Math.min(season.day(now), season.lengthDays() + 1), season.lengthDays(), recap);
         }
         s.dailyDeaths.clear();
         s.dailyDeaths.putAll(deaths);

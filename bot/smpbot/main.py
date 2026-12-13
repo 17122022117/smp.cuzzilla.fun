@@ -40,6 +40,7 @@ class SmpBot(discord.Client):
         self.outbox = Outbox(lambda m: self.post(m, suppress_embeds=True))
         self.site_state: dict | None = None
         self.http_session: aiohttp.ClientSession | None = None
+        self.inbox: asyncio.Queue[discord.Message] = asyncio.Queue(maxsize=200)   # #general -> game, in arrival order
 
     async def setup_hook(self) -> None:
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
@@ -49,7 +50,7 @@ class SmpBot(discord.Client):
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
-        for coro in (self.outbox.run(), self.reveal_loop(), self.presence_loop()):
+        for coro in (self.outbox.run(), self.reveal_loop(), self.presence_loop(), self.inbox_loop()):
             t = self.loop.create_task(coro)
             t.add_done_callback(lambda t: t.cancelled() or not t.exception()
                                 or log.error("background task died: %r", t.exception()))
@@ -97,8 +98,9 @@ class SmpBot(discord.Client):
         @self.tree.command(name="online", description="who's on smp.cuzzilla.fun right now")
         async def online(inter: discord.Interaction):
             await inter.response.defer(ephemeral=True)
-            await inter.followup.send(commands.online_text(await rcon_list(self.rcon), await rcon_list(self.museum_rcon)),
-                                      ephemeral=True, allowed_mentions=NONE)
+            smp, museum, kitpvp = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
+                                                       rcon_list(self.kitpvp_rcon))
+            await inter.followup.send(commands.online_text(smp, museum, kitpvp), ephemeral=True, allowed_mentions=NONE)
 
         @self.tree.command(name="season", description="which day of the season it is")
         async def season(inter: discord.Interaction):
@@ -169,10 +171,41 @@ class SmpBot(discord.Client):
     async def on_message(self, m: discord.Message) -> None:
         if m.channel.id != self.cfg.channel_id or m.author.bot or m.webhook_id is not None or m.guild is None:
             return
-        msg = text.to_game(m.clean_content, [a.content_type or "" for a in m.attachments], len(m.stickers))
+        try:
+            self.inbox.put_nowait(m)
+        except asyncio.QueueFull:
+            log.warning("chat bridge behind: a Discord line was dropped")
+
+    async def inbox_loop(self) -> None:
+        """One at a time: each line's name lookups and relays finish before the next starts, so lines reach the game in
+        the order they were written."""
+        while True:
+            m = await self.inbox.get()
+            try:
+                await self.to_game(m)
+            except Exception:  # noqa: BLE001 - one bad message must not stop the bridge
+                log.exception("relaying a Discord line failed")
+
+    async def to_game(self, m: discord.Message) -> None:
+        snap = (getattr(m, "message_snapshots", None) or [None])[0]
+        forwarded = getattr(snap, "content", None) if snap is not None else None
+        poll = getattr(getattr(m, "poll", None), "question", None)
+        poll = getattr(poll, "text", poll) if poll is not None else None
+        reply_to = None
+        ref = m.reference.resolved if m.reference is not None else None
+        if isinstance(ref, discord.Message):
+            r_found = await asyncio.to_thread(names.lookup, self.cfg.gateway_db, ref.author.id)
+            reply_to = r_found[0] if r_found and not r_found[1] else ref.author.display_name
+        msg = text.to_game(m.clean_content, [a.content_type or "" for a in m.attachments], len(m.stickers),
+                           voice=bool(getattr(m.flags, "voice", False)), forwarded=forwarded,
+                           poll=str(poll) if poll else None, reply_to=reply_to)
         if not msg:
             return
-        found = await asyncio.to_thread(names.lookup, self.cfg.gateway_db, m.author.id)
+        try:
+            found = await asyncio.to_thread(names.lookup_checked, self.cfg.gateway_db, m.author.id)
+        except names.Unreadable:
+            log.warning("not relayed: the gateway DB can't be read (a banned player could pass)")
+            return
         if found and found[1]:
             log.info("not relayed: banned player %s", found[0])   # banned means out of the game, chat included
             return

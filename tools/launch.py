@@ -96,7 +96,7 @@ class Ctx:
             return True
         ok = self.bot_event({"type": "announce", "text": text, "everyone": everyone})
         if not ok:
-            self.owner(f"the public post did not go out, post it yourself: {text}")
+            self.owner(f"the public post may not have gone out: check #general first, post it yourself only if it is missing: {text}")
         return ok
 
 

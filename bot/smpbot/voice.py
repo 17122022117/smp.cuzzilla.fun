@@ -3,8 +3,11 @@ before the site reveals it, never what the countdown is for."""
 from __future__ import annotations
 
 import math
+import re
 
 SITE = "smp.cuzzilla.fun"
+GAME_SITE = "https://play.smp.cuzzilla.fun:8443"     # the map, stats, gallery (behind the Discord login)
+MAX_POST = 1900
 REDACTED = "█" * 10  # fixed length: says nothing about the name
 
 TRANSMISSION_LINES = [
@@ -39,11 +42,25 @@ def status_lines(state: dict | None, now_ms: int, test_phase: bool) -> list[str]
     return lines
 
 
-def recap(day: int, length: int, lines: list[str]) -> str:
-    """End-of-day post (season). `lines` are smp-polish's daily title lines as plain text."""
-    head = f"▚ **DAY {day} / {length}** ▚" if 0 < day <= length else f"▚ **DAY {day}** ▚"
-    body = "\n".join(f"› {escape_md(l)}" for l in lines if l.strip()) or "› a quiet day."
-    return f"{head}\n{body}\n-# {SITE}"
+def recap(day: int, length: int, lines: list[str], final: bool = False) -> list[str]:
+    """End-of-day post (season), split into Discord-sized messages. `lines` are smp-polish's daily title lines as plain
+    text. final: the season-end post (its own header, so it never reads as one more "DAY n / n")."""
+    if final:
+        head = "▚▚ **SEASON OVER** ▚▚"
+    elif day == length + 1 and length > 0:      # the recap the day after the end: the season's last hours
+        head = "▚ **THE LAST HOURS** ▚"
+    else:
+        head = f"▚ **DAY {day} / {length}** ▚" if 0 < day <= length else f"▚ **DAY {day}** ▚"
+    rows = [f"› {escape_md(l)}"[:MAX_POST] for l in lines if l.strip()] or ["› a quiet day."]
+    out, cur = [], head
+    for r in rows + [f"-# {SITE}"]:
+        if len(cur) + 1 + len(r) > MAX_POST:
+            out.append(cur)
+            cur = r
+        else:
+            cur += "\n" + r
+    out.append(cur)
+    return out
 
 
 def signal_drop(event: str, x: int, z: int, unlock: int = 0, player: str | None = None) -> str:
@@ -51,13 +68,14 @@ def signal_drop(event: str, x: int, z: int, unlock: int = 0, player: str | None 
     if event == "detected":
         return (f"▚▚ **SIGNAL DETECTED** ▚▚\n"
                 f"a supply pod came down at **{x}, {z}** · it opens in {unlock} min · first to take something claims it\n"
-                f"-# {SITE}/map")
+                f"-# the map: <{GAME_SITE}/map/>")
     if event == "claimed":
         return f"▚ **{escape_md(player or 'someone')}** claimed the signal pod at {x}, {z}"
     return "▚ the signal went quiet · the pod is gone" + (f" (claimed by **{escape_md(player)}**)" if player else " (nobody got to it)")
 
 
 _MD = set("\\*_~`|>[]()#")
+_URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>“”]+")
 
 
 def escape_md(s: str) -> str:
@@ -93,11 +111,23 @@ def chat_line(name: str, msg: str, flair: str | None = None, input_mode: str | N
     return f"{pre}**{escape_md(name)}** » {escape_md(msg)}"
 
 
+def _caption(caption: str) -> str:
+    """Markdown-escaped, except links: those are kept verbatim inside <…>, which Discord shows without a preview."""
+    out, at = [], 0
+    for m in _URL.finditer(caption):
+        out.append(escape_md(caption[at:m.start()]))
+        out.append("<" + m.group(0).replace("@", "%40") + ">")
+        at = m.end()
+    out.append(escape_md(caption[at:]))
+    return "".join(out)
+
+
 def gallery_line(name: str, caption: str, url: str) -> str:
     """The #general post when someone posts a screenshot to the gallery (owner: a normal message; the picture comes
     from the link's own preview, no attachment; the gateway serves Discord a preview card for it)."""
     name, caption = _flat(name).strip(), _flat(caption).strip()
     line = f"📸 **{escape_md(name)}** posted a screenshot in the gallery"
     if caption:
-        line += f": “{escape_md(caption)}”"
+        # a link in the caption stays text: <url> gets no preview, so only the gallery link below embeds
+        line += f": “{_caption(caption)}”"
     return f"{line}\n{url}"

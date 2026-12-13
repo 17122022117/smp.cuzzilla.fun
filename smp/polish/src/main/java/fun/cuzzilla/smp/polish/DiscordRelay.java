@@ -67,7 +67,12 @@ final class DiscordRelay implements Listener {
 
     /** End-of-day recap (season only; called from the daily title tick). */
     void daily(int day, int length, List<Component> lines) {
-        if (enabled()) post(dailyPayload(day, length, lines.stream().map(PLAIN::serialize).toList()));
+        daily(day, length, lines, false);
+    }
+
+    /** final: the season-end post (the bot gives it its own header instead of one more "DAY n / n"). */
+    void daily(int day, int length, List<Component> lines, boolean last) {
+        if (enabled()) post(dailyPayload(day, length, lines.stream().map(PLAIN::serialize).toList(), last));
     }
 
     /** A public line in the bot channel ("▚ smp.cuzzilla.fun · text"), never a ping (the finale's last-day post). */
@@ -124,10 +129,15 @@ final class DiscordRelay implements Listener {
     }
 
     static String dailyPayload(int day, int length, List<String> lines) {
+        return dailyPayload(day, length, lines, false);
+    }
+
+    static String dailyPayload(int day, int length, List<String> lines, boolean last) {
         JsonObject o = new JsonObject();
         o.addProperty("type", "daily");
         o.addProperty("day", day);
         o.addProperty("length", length);
+        if (last) o.addProperty("final", true);
         JsonArray a = new JsonArray();
         lines.forEach(a::add);
         o.add("lines", a);

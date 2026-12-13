@@ -1,5 +1,5 @@
 """Slash commands (owner, 2026-12-05): /online, /season, /stats [player], /map. Replies are only shown to whoever
-asked (ephemeral), so the channel stays clean. Data: RCON `list` on the smp and the Season 0 museum, and the
+asked (ephemeral), so the channel stays clean. Data: RCON `list` on the smp, the arena and the Season 0 museum, and the
 gateway's newest stats snapshots (GET /internal/summary, docker network, shared secret). Formatting is pure (tested)."""
 from __future__ import annotations
 
@@ -17,21 +17,24 @@ def names_from_list(out: str | None) -> list[str] | None:
     m = re.search(r"players online:\s*(.*)$", out.strip(), re.S)
     if m is None:
         return None
-    return [n.strip() for n in m.group(1).split(",") if n.strip()]
+    # a side server's team suffix (the voice mark: a private-use glyph from the client's icon font) is not a name
+    names = ("".join(c for c in n if not ("\ue000" <= c <= "\uf8ff")).strip() for n in m.group(1).split(","))
+    return [n for n in names if n]
 
 
-def online_text(smp_out: str | None, museum_out: str | None) -> str:
-    smp, museum = names_from_list(smp_out), names_from_list(museum_out)
+def online_text(smp_out: str | None, museum_out: str | None, kitpvp_out: str | None = None) -> str:
+    from .voice import escape_md
+    smp, museum, kitpvp = names_from_list(smp_out), names_from_list(museum_out), names_from_list(kitpvp_out)
     if smp is None:
         first = "the smp isn't answering right now"
     elif smp:
-        from .voice import escape_md
         first = f"**{len(smp)}** on the smp: " + ", ".join(escape_md(n) for n in sorted(smp, key=str.lower))
     else:
         first = "nobody on the smp right now"
     lines = [first]
+    if kitpvp:
+        lines.append(f"{len(kitpvp)} in the arena: " + ", ".join(escape_md(n) for n in sorted(kitpvp, key=str.lower)))
     if museum:
-        from .voice import escape_md
         lines.append(f"{len(museum)} in season 0: " + ", ".join(escape_md(n) for n in sorted(museum, key=str.lower)))
     return "\n".join(lines)
 

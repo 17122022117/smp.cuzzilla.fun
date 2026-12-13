@@ -22,6 +22,12 @@ class RelayTest {
         assertEquals("he said \"hi\"\n\\ <red> ✦", o.get("msg").getAsString());
     }
 
+    @Test void finalDailyPayloadIsFlagged() {
+        var o = JsonParser.parseString(DiscordRelay.dailyPayload(30, 30, List.of("over"), true)).getAsJsonObject();
+        assertTrue(o.get("final").getAsBoolean());
+        assertFalse(JsonParser.parseString(DiscordRelay.dailyPayload(3, 30, List.of())).getAsJsonObject().has("final"));
+    }
+
     @Test void dailyPayload() {
         var o = JsonParser.parseString(DiscordRelay.dailyPayload(3, 14, List.of("a died 4 times", "b played 5h"))).getAsJsonObject();
         assertEquals(3, o.get("day").getAsInt());

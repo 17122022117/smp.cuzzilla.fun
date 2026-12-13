@@ -77,9 +77,17 @@ def test_chat_line_shows_the_input_badge_as_an_emoji():
 
 
 def test_recap():
-    r = voice.recap(3, 14, ["a_b died 4 times", ""])
+    [r] = voice.recap(3, 14, ["a_b died 4 times", ""])
     assert r.startswith("▚ **DAY 3 / 14** ▚") and "a\\_b died 4 times" in r
-    assert "a quiet day" in voice.recap(2, 14, [])
+    assert "a quiet day" in voice.recap(2, 14, [])[0]
+
+
+def test_recap_headers_at_the_end_and_long_recaps_are_split():
+    assert voice.recap(30, 30, ["over"], final=True)[0].startswith("▚▚ **SEASON OVER** ▚▚")
+    assert voice.recap(31, 30, ["x"])[0].startswith("▚ **THE LAST HOURS** ▚"), "not a second DAY 30 / 30"
+    msgs = voice.recap(3, 30, ["_" * 300] * 10)          # escaping doubles every line: 6000+ characters
+    assert len(msgs) > 1 and all(len(m) <= 2000 for m in msgs)
+    assert msgs[0].startswith("▚ **DAY 3 / 30** ▚") and msgs[-1].endswith("-# smp.cuzzilla.fun")
 
 
 def test_outbox_packs_under_discord_limit():
@@ -419,3 +427,139 @@ def test_daily_event_rejects_bad_shapes():
                 assert (await c.post("/event", data=__import__("json").dumps(bad).replace("1e999", "Infinity"),
                                      headers={**h, "Content-Type": "application/json"})).status == 400, bad
     run(go())
+
+
+# ---- review round 2026-12-13 -----------------------------------------------------------------------------------
+def test_recap_and_drop_posts_are_retried_when_discord_fails(monkeypatch):
+    from smpbot import events
+    monkeypatch.setattr(events, "RETRY_DELAYS", (0.01, 0.01, 0.01))
+    calls = []
+
+    async def post(m, everyone=False):
+        calls.append((everyone, m))
+        if len(calls) < 3:
+            raise RuntimeError("discord blip")
+
+    async def go():
+        async with TestClient(TestServer(make_app(SECRET, Outbox(lambda m: None), post))) as c:
+            h = {"X-SMP-Secret": SECRET}
+            assert (await c.post("/event", json={"type": "drop", "event": "detected", "x": 1, "z": 2, "unlock": 10},
+                                 headers=h)).status == 204
+            await asyncio.sleep(0.2)
+    run(go())
+    assert len(calls) == 3 and all(e for e, _ in calls), "retried, still with the @here ping"
+    assert calls[-1][1].startswith("@here ▚▚ **SIGNAL DETECTED**")
+
+
+def test_the_drop_post_links_the_real_map_without_a_preview():
+    t = voice.signal_drop("detected", 5, 6, 10)
+    assert "<https://play.smp.cuzzilla.fun:8443/map/>" in t and "smp.cuzzilla.fun/map\n" not in t + "\n"
+
+
+def test_gallery_posts_are_throttled_and_caption_links_never_preview():
+    posted = []
+    async def gpost(shot_id, text): posted.append(text); return 1
+
+    async def go():
+        app = make_app(SECRET, Outbox(lambda m: None), lambda m: None, None, gpost, None, "https://p")
+        async with TestClient(TestServer(app)) as c:
+            h = {"X-SMP-Secret": SECRET}
+            codes = [(await c.post("/event", json={"type": "gallery", "id": f"{i:016x}", "name": "Steve"}, headers=h)).status
+                     for i in range(5)]
+            assert codes == [200, 200, 200, 429, 429], codes
+            for i in range(12):
+                await c.post("/event", json={"type": "gallery", "id": f"{100 + i:016x}", "name": f"p{i}"}, headers=h)
+    run(go())
+    assert len(posted) == 12, "never more than 12 an hour in all"
+    line = voice.gallery_line("a", "see https://evil.example/a_b?x=(1) *now*", "https://p/gallery/1")
+    assert "<https://evil.example/a_b?x=(1)>" in line and "\\*now\\*" in line
+    assert line.endswith("\nhttps://p/gallery/1"), "the gallery link itself still previews"
+
+
+def test_a_gallery_post_that_lands_after_the_timeout_is_taken_down(monkeypatch):
+    from smpbot import events
+    monkeypatch.setattr(events, "SEND_TIMEOUT", 0.05)
+    deleted = []
+    async def gpost(shot_id, text):
+        await asyncio.sleep(0.2)
+        return 777
+    async def gdel(mid): deleted.append(mid)
+
+    async def go():
+        app = make_app(SECRET, Outbox(lambda m: None), lambda m: None, None, gpost, gdel, "https://p")
+        async with TestClient(TestServer(app)) as c:
+            r = await c.post("/event", json={"type": "gallery", "id": "0" * 16, "name": "a"}, headers={"X-SMP-Secret": SECRET})
+            assert r.status == 502
+            await asyncio.sleep(0.4)
+    run(go())
+    assert deleted == ["777"]
+
+
+def test_look_alike_nicknames_are_marked(tmp_path):
+    db = tmp_path / "g.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE players (discord_id TEXT, mc_name TEXT COLLATE NOCASE, banned INTEGER)")
+    c.execute("INSERT INTO players VALUES ('1', 'bob', 0)")
+    c.commit(); c.close()
+    for fake in ("bоb", "ｂｏｂ", "BOB", "Βоb", "𝐛𝐨𝐛"):
+        assert names.is_player_name(str(db), fake), fake
+    assert not names.is_player_name(str(db), "bobby") and not names.is_player_name(str(db), "🙂")
+
+
+def test_an_unreadable_db_is_not_unbound(tmp_path):
+    with pytest.raises(names.Unreadable):
+        names.lookup_checked(str(tmp_path / "missing.db"), 1)
+    assert names.lookup(str(tmp_path / "missing.db"), 1) is None
+
+
+def test_discord_message_kinds_reach_the_game_readably():
+    assert text.to_game("||the ending|| is **wild** and __so__ ~~bad~~ `x`") == "[spoiler] is wild and so bad x"
+    assert text.to_game("> quoted\nreply") == "quoted reply"
+    assert text.to_game("```py\nprint(1)\n```") == "print(1)"
+    assert text.to_game("", ["audio/ogg"], voice=True) == "[voice message]"
+    assert text.to_game("", ["video/mp4", "audio/mpeg"]) == "[video] [audio]"
+    assert text.to_game("", forwarded="look **here**") == "[forwarded] look here"
+    assert text.to_game("", poll="best base?") == "[poll] best base?"
+    assert text.to_game("same", reply_to="bob") == "↪ bob: same"
+    assert text.to_game("a_b_c and snake_case") == "a_b_c and snake_case", "single underscores are names, not markdown"
+
+
+def test_online_shows_the_arena_and_no_voice_glyph():
+    from smpbot import commands as c
+    assert c.names_from_list("There are 2 of a max of 20 players online: bob \ue001, amy\ue002") == ["bob", "amy"]
+    t = c.online_text("There are 1 of a max of 20 players online: bob", "There are 0 of a max of 20 players online:",
+                      "There are 2 of a max of 20 players online: kai, amy")
+    assert t == "**1** on the smp: bob\n2 in the arena: amy, kai"
+
+
+def test_a_malformed_rcon_reply_drops_the_connection():
+    async def go():
+        seen, bad = [], [True]
+
+        async def handle(r, w):
+            try:
+                while True:
+                    n = struct.unpack("<i", await r.readexactly(4))[0]
+                    data = await r.readexactly(n)
+                    rid, kind = struct.unpack("<ii", data[:8])
+                    if kind == 3:
+                        w.write(packet(rid, 2, ""))
+                    elif bad[0]:
+                        bad[0] = False
+                        w.write(struct.pack("<i", 5) + b"xxxxx")      # a bad length
+                    else:
+                        seen.append(data[8:-2].decode())
+                        w.write(packet(rid, 0, "ok"))
+                    await w.drain()
+            except (asyncio.IncompleteReadError, ConnectionResetError):
+                pass
+        srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+        r = Rcon("127.0.0.1", srv.sockets[0].getsockname()[1], "pw", timeout=2)
+        with pytest.raises(RconError):
+            await r.command("first")
+        assert r._w is None, "the desynced connection is gone"
+        assert await r.command("second") == "ok"
+        r.close(); srv.close()
+        return seen
+    assert run(go()) == ["second"]
+

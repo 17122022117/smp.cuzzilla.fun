@@ -116,7 +116,7 @@ final class Museum implements Listener {
                 var s = plugin.settings().season();
                 plugin.relay().daily(s.lengthDays(), s.lengthDays(), List.of(
                         Component.text("the season is over. the world stays open as a museum: walk around, nothing changes."),
-                        Component.text("the site stays up: come back any time and look around in spectator, like season 0.")));
+                        Component.text("the site stays up: come back any time and look around in spectator, like season 0.")), true);
                 plugin.getLogger().info("museum: on");
             }
         }

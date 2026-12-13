@@ -5,6 +5,7 @@ import asyncio
 import re
 import hmac
 import logging
+import time
 from typing import Awaitable, Callable
 
 from aiohttp import web
@@ -60,6 +61,29 @@ SEND_TIMEOUT = 20  # seconds; launch.py waits 30
 
 
 GALLERY_ID = re.compile(r"^[0-9a-f]{16}$")
+RETRY_DELAYS = (10, 60, 300)   # seconds between tries of a recap / drop post (a Discord blip must not lose them)
+# gallery posts in #general: at most this many per poster / in all, per hour (the gateway already allows one a day each;
+# this is the bot's own backstop, so a burst can never flood the channel)
+GALLERY_PER_NAME, GALLERY_PER_HOUR = 3, 12
+
+
+class Throttle:
+    """Sliding one-hour window per key plus a global one."""
+
+    def __init__(self, per_key: int, total: int, window: float = 3600, clock=time.monotonic):
+        self.per_key, self.total, self.window, self.clock = per_key, total, window, clock
+        self.seen: dict[str, list[float]] = {}
+
+    def allow(self, key: str) -> bool:
+        now = self.clock()
+        for k in list(self.seen):
+            self.seen[k] = [t for t in self.seen[k] if now - t < self.window]
+            if not self.seen[k]:
+                del self.seen[k]
+        if len(self.seen.get(key, [])) >= self.per_key or sum(map(len, self.seen.values())) >= self.total:
+            return False
+        self.seen.setdefault(key, []).append(now)
+        return True
 
 
 def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]],
@@ -69,6 +93,41 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
              public_url: str = "", side_secrets: dict[str, str] | None = None) -> web.Application:
     """notify: owner notes from smp-polish (season guard, lag watch) -> the owner's DMs, never the public channel.
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
+    background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
+    gallery_throttle = Throttle(GALLERY_PER_NAME, GALLERY_PER_HOUR)
+
+    def keep(coro) -> None:
+        t = asyncio.get_running_loop().create_task(coro)
+        background.add(t)
+        t.add_done_callback(background.discard)
+
+    async def post_retrying(what: str, messages: list[str], everyone: bool = False) -> None:
+        """Recaps and drop posts answer 204 at once (smp-polish doesn't wait), so the retries happen here."""
+        for i, m in enumerate(messages):
+            for attempt, delay in enumerate((0, *RETRY_DELAYS)):
+                await asyncio.sleep(delay)
+                try:
+                    await (post(m, everyone=True) if everyone and i == 0 else post(m))
+                    break
+                except Exception as e:  # noqa: BLE001 - Discord down, a 5xx, a timeout: try again later
+                    log.warning("%s post failed (try %d): %r", what, attempt + 1, e)
+            else:
+                log.error("%s post lost after %d tries", what, len(RETRY_DELAYS) + 1)
+                return
+
+    async def delete_late(task: asyncio.Task) -> None:
+        """A gallery post that landed after we answered 502: the gateway never learns its id, so nobody could take it
+        down later (moderation, the poster's delete). It goes again; the screenshot stays in the gallery."""
+        try:
+            mid = await task
+        except Exception:  # noqa: BLE001 - it never landed: nothing to undo
+            return
+        if mid and gallery_delete is not None:
+            try:
+                await gallery_delete(str(mid))
+                log.info("late gallery post %s removed", mid)
+            except Exception as e:  # noqa: BLE001
+                log.warning("late gallery post %s could not be removed: %r", mid, e)
     def side_server(given: str) -> str | None:
         """The side server (kitpvp, Season 0) whose own secret this is, or None."""
         found = None
@@ -101,7 +160,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                                                         for v in (day, length)):
                     return web.Response(status=400)
                 lines = [str(l)[:300] for l in raw][:10]
-                asyncio.create_task(post(voice.recap(day, length, lines)))
+                keep(post_retrying("recap", voice.recap(day, length, lines, final=d.get("final") is True)))
             elif kind == "announce":
                 # launch day (tools/launch.py): a public line in the bot channel
                 # awaited: the caller (launch.py) must learn when the post did NOT go out (502) and fall back
@@ -126,18 +185,25 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 player = str(d["player"])[:16] if isinstance(d.get("player"), str) else None
                 text = voice.signal_drop(ev, x, z, unlock, player)
                 if ev == "detected":
-                    asyncio.create_task(post("@here " + text, everyone=True))
+                    keep(post_retrying("drop", ["@here " + text], everyone=True))
                 else:
-                    asyncio.create_task(post(text))
+                    keep(post_retrying("drop", [text]))
             elif kind == "gallery":
                 # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
                 shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]
                 if not GALLERY_ID.match(shot_id) or not name.strip() or gallery_post is None:
                     return web.Response(status=400)
+                if not gallery_throttle.allow(name.lower()):
+                    log.info("gallery post throttled: %s", name)
+                    return web.Response(status=429)    # the screenshot is in the gallery; just no #general post
+                send = asyncio.ensure_future(
+                    gallery_post(shot_id, voice.gallery_line(name, caption, f"{public_url}/gallery/{shot_id}")))
                 try:
-                    mid = await asyncio.wait_for(
-                        gallery_post(shot_id, voice.gallery_line(name, caption, f"{public_url}/gallery/{shot_id}")),
-                        SEND_TIMEOUT)
+                    mid = await asyncio.wait_for(asyncio.shield(send), SEND_TIMEOUT)
+                except asyncio.TimeoutError:
+                    log.warning("gallery post timed out: removed if it lands later")
+                    keep(delete_late(send))
+                    return web.Response(status=502)
                 except Exception as e:
                     log.warning("gallery post failed: %r", e)
                     return web.Response(status=502)

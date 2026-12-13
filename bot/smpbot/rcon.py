@@ -60,6 +60,7 @@ class Rcon:
                         await self._connect()
                     break
                 except RconError:
+                    self.close()                 # never keep a half-authenticated or desynced connection
                     raise
                 except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, struct.error) as e:
                     self.close()
@@ -67,6 +68,9 @@ class Rcon:
                         raise RconError(f"RCON unavailable: {e!r}") from e
             try:
                 return await asyncio.wait_for(self._exchange(cmd), self.timeout)
+            except RconError:
+                self.close()                     # a malformed reply: every later one would be off, start over
+                raise
             except (OSError, asyncio.TimeoutError, asyncio.IncompleteReadError, struct.error) as e:
                 self.close()
                 raise RconError(f"RCON reply lost (the command may have run): {e!r}") from e
