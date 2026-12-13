@@ -34,8 +34,12 @@ class DropScheduleTest {
         assertEquals(DropSchedule.Step.WAIT, s.step(slot.minusSeconds(1), slot, 5, 2));
         assertEquals(DropSchedule.Step.LAND, s.step(slot, slot, 2, 2));
         assertEquals(DropSchedule.Step.RETRY_LATER, s.step(slot.plusSeconds(600), slot, 1, 2));
-        assertEquals(DropSchedule.Step.RESCHEDULE, s.step(Instant.parse("2026-12-10T19:30:00Z"), slot, 1, 2)); // 23:30
-        assertEquals(DropSchedule.Step.LAND, s.step(Instant.parse("2026-12-10T19:30:00Z"), slot, 3, 2));     // late but people
+        // after the window: never lands, people or not; the slot waits for the next evening
+        assertEquals(DropSchedule.Step.WAIT, s.step(Instant.parse("2026-12-10T19:30:00Z"), slot, 1, 2)); // 23:30
+        assertEquals(DropSchedule.Step.WAIT, s.step(Instant.parse("2026-12-10T19:30:00Z"), slot, 3, 2));
+        assertEquals(DropSchedule.Step.WAIT, s.step(Instant.parse("2026-12-11T10:00:00Z"), slot, 5, 2), "next day 14:00: not in the window");
+        assertEquals(DropSchedule.Step.LAND, s.step(Instant.parse("2026-12-11T15:00:00Z"), slot, 2, 2), "next evening 19:00: the missed slot lands");
+        assertEquals(DropSchedule.Step.RETRY_LATER, s.step(Instant.parse("2026-12-11T15:00:00Z"), slot, 1, 2));
     }
 
     @Test void windowParsingAndBadWindows() {

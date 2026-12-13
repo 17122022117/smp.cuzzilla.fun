@@ -138,3 +138,47 @@ def test_a_restart_keeps_the_countdown(qol, looter):
     assert after.get("pod") and after["pod"]["locked"] and after["pod"]["x"] == X, after
     time.sleep(2)
     assert state(qol)["pod"]["look"] and "opens in" in state(qol)["pod"]["label"]
+
+
+def _displays_near(qol, x, y, z):
+    m = qol.con.run(f"execute if entity @e[type=#minecraft:displays,x={x + 0.5},y={y + 1},z={z + 0.5},distance=..3]",
+                    expect=r"Test (passed|failed)")
+    return m.group(1) == "passed"
+
+
+def test_a_pod_that_ends_while_nobody_is_near_leaves_nothing_behind(qol, looter):
+    far = X + 1200                                                      # well past view distance of the looter
+    st = qol.con.test("state", "drop-now", far, Z)
+    y = st["pod"]["y"]
+    deadline = time.time() + 120
+    while qol.con.run(f"execute if loaded {far} {y} {Z}", expect=r"Test (passed|failed)").group(1) == "passed":
+        assert time.time() < deadline, "the pod's chunk never unloaded"
+        time.sleep(2)
+    mark = qol.con.mark
+    qol.con.clock(601 + 1801)                                           # it ends while its chunk is unloaded
+    time.sleep(2.5)
+    assert "pod" not in state(qol), state(qol)
+    qol.scene.tp(looter.name, far + 3, GROUND, Z)
+    deadline = time.time() + 30
+    while not any(l["event"] == "swept" for l in qol.con.logs("SMPDROP", mark)):
+        assert time.time() < deadline, "the old displays were never swept"
+        time.sleep(1)
+    time.sleep(1)
+    assert not _displays_near(qol, far, y, Z), "the light column / model / label stayed"
+    assert qol.con.block(far, y, Z)["type"] == "air"
+
+
+def test_no_drops_in_museum_mode(qol, looter):
+    st, _ = land(qol)
+    y = st["pod"]["y"]
+    with qol.override({"museum.mode": "on", "museum.adventure": False}):
+        mark = qol.con.mark
+        time.sleep(2.5)
+        assert "pod" not in state(qol), "a live pod stays in museum mode"
+        assert not any(m["key"] == "drop-gone" for m in qol.con.logs("SMPMSG", mark)), "it should go quietly"
+        assert not _displays_near(qol, X, y, Z)
+        qol.con.run("smppolish drop now", expect="museum mode")
+        qol.con.run("smppolish drop cancel")                           # clears the slot drawn before museum mode
+        time.sleep(2.5)
+        assert state(qol)["slot"] == "", "no new slot is drawn in museum mode"
+        assert not any(l["event"] == "landed" for l in qol.con.logs("SMPDROP", mark))

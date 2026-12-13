@@ -36,6 +36,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
@@ -129,6 +130,10 @@ final class SignalDrops implements Listener {
                 Duration.ofHours(cfg().getLong("min-gap-hours", 36)));
     }
 
+    private boolean museumMode() {
+        return plugin.museum() != null && plugin.museum().active();
+    }
+
     /** The overworld of the season (first qol world that is a normal world). */
     private World seasonWorld() {
         for (World w : Bukkit.getWorlds())
@@ -143,6 +148,10 @@ final class SignalDrops implements Listener {
     // ------------------------------------------------------------------ the clock
     private void tick() {
         if (!on()) return;
+        if (museumMode()) {                     // the season is over: no drops (the museum is read-only), a live pod goes quietly
+            if (pod != null) remove(false);
+            return;
+        }
         long now = plugin.clock().millis();
         if (pod != null) {
             podTick(now);
@@ -162,7 +171,6 @@ final class SignalDrops implements Listener {
             case WAIT -> { }
             case LAND -> { if (w != null) search(w, 0); }
             case RETRY_LATER -> retryAt = now + 600_000L;
-            case RESCHEDULE -> { slot = schedule().next(t, rnd); save(); }
         }
     }
 
@@ -405,11 +413,10 @@ final class SignalDrops implements Listener {
         DropPod p = pod;
         World w = Bukkit.getWorld(p.world);
         if (w != null) {
-            for (Class<? extends Display> t : List.of(ItemDisplay.class, BlockDisplay.class, TextDisplay.class))
-                for (String role : List.of("look", "beam", "label")) {
-                    Display d = find(t, role);
-                    if (d != null) d.remove();
-                }
+            // every display of this pod (all matches); an unloaded chunk's are swept when its entities load (onEntities)
+            if (w.isChunkLoaded(p.x >> 4, p.z >> 4))
+                for (Display d : w.getNearbyEntitiesByType(Display.class, new Location(w, p.x + 0.5, p.y + 1, p.z + 0.5), 3))
+                    if (d.getPersistentDataContainer().has(tag, PersistentDataType.STRING)) d.remove();
             Block b = w.getBlockAt(p.x, p.y, p.z);
             if (b.getType() == Material.BARREL && b.getState() instanceof Barrel br
                     && br.getPersistentDataContainer().has(tag, PersistentDataType.BYTE)) {
@@ -433,6 +440,21 @@ final class SignalDrops implements Listener {
             plugin.relay().drop("gone", p.x, p.z, 0, p.claimedName);
         }
         plugin.testHooks().log("SMPDROP", Map.of("event", "gone", "claimed", p.claimedName == null ? "" : p.claimedName));
+    }
+
+    /** Pod displays left in a chunk that was unloaded when its pod ended: gone as soon as the chunk's entities load. */
+    @EventHandler
+    void onEntities(org.bukkit.event.world.EntitiesLoadEvent e) {
+        String live = pod == null ? null : pod.key();
+        for (Entity en : e.getEntities()) {
+            if (!(en instanceof Display d)) continue;
+            String v = d.getPersistentDataContainer().get(tag, PersistentDataType.STRING);
+            if (v == null) continue;
+            if (live == null || !v.endsWith(":" + live)) {
+                d.remove();
+                plugin.testHooks().log("SMPDROP", Map.of("event", "swept", "role", v.substring(0, Math.max(0, v.indexOf(':')))));
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the pod as a container
@@ -516,13 +538,18 @@ final class SignalDrops implements Listener {
         long now = plugin.clock().millis();
         if (pod != null) return "pod at " + pod.x + " " + pod.y + " " + pod.z + (pod.locked(now) ? ", unlocks in " + DropPod.clock(pod.remainingMs(now))
                 : pod.claimedName != null ? ", claimed by " + pod.claimedName : ", open");
-        return slot == null ? "no slot yet (next tick)" : "next drop slot: " + slot.atZone(plugin.settings().zone()) + (on() ? "" : " (off)");
+        return slot == null ? "no slot yet (next tick)" : "next drop slot: " + slot.atZone(plugin.settings().zone())
+                + (!on() ? " (off)" : museumMode() ? " (museum mode: none)" : "");
     }
 
-    void now() {
-        if (pod != null) return;
+    String now() {
+        if (museumMode()) return "museum mode: no drops after the season";
+        if (pod != null) return "a pod is already out (cancel it first)";
+        if (searching) return "already looking for a spot";
         World w = seasonWorld();
-        if (w != null) search(w, 0);
+        if (w == null) return "no season world loaded";
+        search(w, 0);
+        return "looking for a spot...";
     }
 
     void cancel() {

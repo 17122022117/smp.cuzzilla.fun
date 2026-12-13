@@ -78,6 +78,17 @@ class ModsCoreTest {
         assertEquals(64, ElevatorRules.next(col, 75, false, 64));
         assertEquals(50, ElevatorRules.next(col, 64, false, 64));
         assertEquals(Integer.MIN_VALUE, ElevatorRules.next(col, 50, false, 64));
+        // owner 2026-12-13: only the same placer's elevators link, never through bedrock
+        var mixed = java.util.List.of(new ElevatorRules.Stop(70, true, false), new ElevatorRules.Stop(80, true, true));
+        assertEquals(80, ElevatorRules.next(mixed, 64, true, 64), "someone else's elevator at 70 is skipped");
+        assertEquals(Integer.MIN_VALUE, ElevatorRules.next(mixed, 64, true, 64, java.util.List.of(75)), "bedrock at 75");
+        assertEquals(80, ElevatorRules.next(mixed, 64, true, 64, java.util.List.of(90, 64, 80)), "walls only count strictly between");
+        assertEquals(Integer.MIN_VALUE, ElevatorRules.next(java.util.List.of(new ElevatorRules.Stop(60, true)), 130, false, 80,
+                java.util.List.of(127)), "no ride down through the Nether roof");
+        assertTrue(ElevatorRules.linked("a", "a"));
+        assertTrue(ElevatorRules.linked(null, null), "both from before placers were recorded");
+        assertFalse(ElevatorRules.linked("a", "b"));
+        assertFalse(ElevatorRules.linked(null, "b"));
         assertEquals(Integer.MIN_VALUE, ElevatorRules.next(java.util.List.of(), 50, true, 64));
     }
 

@@ -298,3 +298,26 @@ def test_cli_lists_and_deletes(tmp_path, monkeypatch, capsys):
     assert cli.main(["gallery-delete", "00000000000000aa"]) == 0
     assert "Discord post is still up" in capsys.readouterr().out, "says so when the bot couldn't take it down"
     assert db.shots() == [] and not (d / "00000000000000aa.jpg").exists()
+
+
+def test_cli_archive_empties_the_gallery_for_the_season(tmp_path, monkeypatch, capsys):
+    import json
+    from smpgate import cli
+    db_path = tmp_path / "g.db"
+    monkeypatch.setenv("DB_PATH", str(db_path))
+    db = DB(str(db_path))
+    db.login("111", "steve")
+    d = tmp_path / "gallery"
+    d.mkdir()
+    for i in range(3):
+        sid = f"{i:016x}"
+        db.add_shot(sid, "111", f"shot {i}", "smp", 320, 200, 1000 + i)
+        (d / f"{sid}.jpg").write_bytes(b"x")
+        (d / f"{sid}.thumb.jpg").write_bytes(b"t")
+    assert cli.main(["gallery-archive"]) == 0 and "3 screenshot(s) archived" in capsys.readouterr().out
+    assert db.shots() == [] and not list(d.iterdir()), "gallery and its files are empty"
+    arch = next((tmp_path / "archive").glob("gallery-*"))
+    assert sorted(p.name for p in arch.glob("*.jpg")) == sorted(
+        [f"{i:016x}.jpg" for i in range(3)] + [f"{i:016x}.thumb.jpg" for i in range(3)])
+    assert [r["caption"] for r in json.loads((arch / "index.json").read_text())] == ["shot 0", "shot 1", "shot 2"]
+    assert cli.main(["gallery-archive"]) == 0 and "already empty" in capsys.readouterr().out, "a re-run is harmless"

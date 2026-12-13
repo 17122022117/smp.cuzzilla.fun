@@ -11,6 +11,8 @@
   loadtest-clean            delete every bot account
   gallery [who]             the newest 30 screenshots (of one player)
   gallery-delete <id>       delete a screenshot (and the bot's post about it in the Discord)
+  gallery-archive           launch day: move every screenshot (files + an index.json) to <db dir>/archive/gallery-<time>/
+                            and empty the gallery; the Discord posts stay up
 
 <who> = Discord user ID or current MC name.
 """
@@ -34,6 +36,29 @@ def forget_files(db_dir: Path, discord_id: str, shot_ids: list[str]) -> None:
     schematics.forget(db_dir, discord_id)
     if discord_id.isdigit():
         (db_dir / "skins" / f"{discord_id}.png").unlink(missing_ok=True)
+
+
+def archive_gallery(db: DB, db_dir: Path, now: float | None = None) -> tuple[int, Path | None]:
+    """Move every screenshot out of the gallery (test phase → season, owner 2026-12-13). Files first, then the rows,
+    so a crash halfway leaves the rest in the gallery (run it again) and never a row without its file."""
+    import json
+    rows = [dict(zip(("id", "discord_id", "caption", "server", "width", "height", "created_at", "discord_message"), r))
+            for r in db.conn.execute("SELECT id, discord_id, caption, server, width, height, created_at, discord_message "
+                                     "FROM shots ORDER BY created_at")]
+    if not rows:
+        return 0, None
+    dest = db_dir / "archive" / ("gallery-" + time.strftime("%Y%m%d-%H%M%S", time.gmtime(time.time() if now is None else now)))
+    dest.mkdir(parents=True, exist_ok=True)
+    index = dest / "index.json"
+    old = json.loads(index.read_text()) if index.exists() else []
+    index.write_text(json.dumps(old + rows, indent=1))
+    src = db_dir / "gallery"
+    for r in rows:
+        for name in (f"{r['id']}.jpg", f"{r['id']}.thumb.jpg"):
+            if (src / name).exists():
+                os.replace(src / name, dest / name)
+        db.delete_shot(r["id"])
+    return len(rows), dest
 
 
 def _unpost(message_id: str) -> bool:
@@ -108,6 +133,10 @@ def main(argv: list[str]) -> int:
             (d / name).unlink(missing_ok=True)
         print(f"screenshot {sh['id']} deleted" + ("" if not sh.get("discord_message") else
               (" and its Discord post" if _unpost(sh["discord_message"]) else "; the Discord post is still up (bot unreachable)")))
+        return 0
+    if cmd == "gallery-archive" and not args:
+        n, dest = archive_gallery(db, Path(os.environ.get("DB_PATH", "/data/gateway.db")).resolve().parent)
+        print(f"{n} screenshot(s) archived to {dest}" if n else "the gallery is already empty")
         return 0
     if cmd in ("rename", "ban", "unban", "forget", "skin-reset", "logout"):
         need = 2 if cmd == "rename" else 1

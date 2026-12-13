@@ -61,6 +61,9 @@ final class Elevators implements Listener {
     private final File file;
     private final NamespacedKey tag, recipeKey, lookKey;
     private final Set<String> elevators = new LinkedHashSet<>();      // "world:x:y:z"
+    private final Map<String, String> owners = new HashMap<>();        // key -> placer's UUID (absent: placed before 2026-12-13)
+    private static final Set<Material> HAZARDS = Set.of(Material.LAVA, Material.FIRE, Material.SOUL_FIRE, Material.COBWEB,
+            Material.POWDER_SNOW, Material.SWEET_BERRY_BUSH, Material.WITHER_ROSE);
     private final Map<UUID, Long> lastRide = new HashMap<>();
     private boolean broken;
 
@@ -85,11 +88,13 @@ final class Elevators implements Listener {
             if (p != null) p.getInventory().addItem(item().asQuantity(4));
             return Map.of("given", p != null);
         });
-        plugin.testHooks().state("elevator-at", a -> {               // `state elevator-at x y z`: a placed elevator (setblock + register)
+        // `state elevator-at x y z [placer]`: a placed elevator (setblock + register), placed by that player if given
+        plugin.testHooks().state("elevator-at", a -> {
             String[] v = a.trim().split("\\s+");
             Block b = Bukkit.getWorlds().get(0).getBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
             b.setType(BASE);
             elevators.add(key(b));
+            if (v.length >= 4) owners.put(key(b), Bukkit.getOfflinePlayer(v[3]).getUniqueId().toString());
             look(b);
             save();
             return Map.of("ok", true);
@@ -97,6 +102,7 @@ final class Elevators implements Listener {
         plugin.testHooks().reset("elevators", () -> {
             for (String k : List.copyOf(elevators)) removeLook(k);
             elevators.clear();
+            owners.clear();
             lastRide.clear();
             save();
         });
@@ -128,8 +134,16 @@ final class Elevators implements Listener {
         return b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ();
     }
 
+    /** Registered and still the elevator block: a stale key (the world was replaced, /setblock) is no elevator. */
     private boolean isElevator(Block b) {
-        return elevators.contains(key(b));
+        return b.getType() == BASE && elevators.contains(key(b));
+    }
+
+    private void forget(String k) {
+        elevators.remove(k);
+        owners.remove(k);
+        removeLook(k);
+        save();
     }
 
     // ------------------------------------------------------------------ discovery
@@ -154,6 +168,7 @@ final class Elevators implements Listener {
             return;
         }
         elevators.add(key(b));
+        owners.put(key(b), e.getPlayer().getUniqueId().toString());
         look(b);
         save();
         plugin.hints().offer(e.getPlayer(), "elevator");
@@ -167,9 +182,7 @@ final class Elevators implements Listener {
         e.setDropItems(false);
         if (e.getPlayer().getGameMode() != GameMode.CREATIVE)
             b.getWorld().dropItemNaturally(b.getLocation().add(0.5, 0.5, 0.5), item());
-        elevators.remove(key(b));
-        removeLook(key(b));
-        save();
+        forget(key(b));
     }
 
     private boolean guarded(Block b) { return isElevator(b); }
@@ -192,7 +205,11 @@ final class Elevators implements Listener {
             if (!k.startsWith(prefix)) continue;
             Block b = block(k);
             if (b != null && b.getX() >> 4 == e.getChunk().getX() && b.getZ() >> 4 == e.getChunk().getZ())
-                Bukkit.getScheduler().runTask(plugin, () -> { if (elevators.contains(k) && findLook(k) == null) look(b); });
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (!elevators.contains(k)) return;
+                    if (b.getType() != BASE) forget(k);                     // stale: no elevator here any more
+                    else if (findLook(k) == null) look(b);
+                });
         }
     }
 
@@ -218,13 +235,18 @@ final class Elevators implements Listener {
         List<ElevatorRules.Stop> column = new ArrayList<>();
         String prefix = under.getWorld().getName() + ":" + under.getX() + ":";
         String suffix = ":" + under.getZ();
+        String mine = owners.get(key(under));
         for (String k : elevators) {
             if (!k.startsWith(prefix) || !k.endsWith(suffix)) continue;
             Block b = block(k);
-            if (b == null) continue;
-            column.add(new ElevatorRules.Stop(b.getY(), b.getRelative(BlockFace.UP).isPassable() && b.getRelative(BlockFace.UP, 2).isPassable()));
+            if (b == null || b.getType() != BASE) continue;
+            column.add(new ElevatorRules.Stop(b.getY(), safeOnTop(b), ElevatorRules.linked(mine, owners.get(k))));
         }
-        int to = ElevatorRules.next(column, under.getY(), up, maxGap());
+        List<Integer> walls = new ArrayList<>();                        // bedrock (the Nether roof) is never ridden through
+        int gap = maxGap(), y0 = under.getY();
+        for (int y = Math.max(under.getWorld().getMinHeight(), y0 - gap); y <= Math.min(under.getWorld().getMaxHeight() - 1, y0 + gap); y++)
+            if (y != y0 && under.getWorld().getBlockAt(under.getX(), y, under.getZ()).getType() == Material.BEDROCK) walls.add(y);
+        int to = ElevatorRules.next(column, y0, up, gap, walls);
         if (to == Integer.MIN_VALUE) return false;
         lastRide.put(p.getUniqueId(), now);
         Location dest = p.getLocation().clone();
@@ -240,6 +262,11 @@ final class Elevators implements Listener {
         });
         plugin.testHooks().log("SMPELEVATOR", Map.of("event", up ? "up" : "down", "player", p.getName(), "from", under.getY(), "to", to));
         return true;
+    }
+
+    private static boolean safeOnTop(Block b) {
+        Block feet = b.getRelative(BlockFace.UP), head = b.getRelative(BlockFace.UP, 2);
+        return feet.isPassable() && head.isPassable() && !HAZARDS.contains(feet.getType()) && !HAZARDS.contains(head.getType());
     }
 
     private static Block block(String k) {
@@ -286,12 +313,19 @@ final class Elevators implements Listener {
             return;
         }
         elevators.addAll(loaded.yaml().getStringList("elevators"));
+        var o = loaded.yaml().getConfigurationSection("owners");
+        if (o != null) for (String k : o.getKeys(false)) {
+            String id = o.getString(k);
+            if (id != null) owners.put(k.replace('|', '.'), id);
+        }
     }
 
     private void save() {
         if (broken) return;
         YamlConfiguration y = new YamlConfiguration();
         y.set("elevators", List.copyOf(elevators));
+        // world names may hold dots (YAML path separators): stored with '|' instead
+        owners.forEach((k, id) -> { if (elevators.contains(k)) y.set("owners." + k.replace('.', '|'), id); });
         try {
             SafeYaml.save(y, file);
         } catch (IOException ex) {

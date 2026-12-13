@@ -28,7 +28,8 @@ class World:
         pd = self.data / "smp" / "plugins" / "SmpPolish"
         (pd / "images").mkdir(parents=True)
         (pd / "images" / "3.bin").write_bytes(b"x" * 16384)
-        for f in ("vaults.yml", "graves.yml", "warps.yml", "images.yml"):
+        for f in ("vaults.yml", "graves.yml", "warps.yml", "images.yml", "drops.yml", "elevators.yml", "finale.yml",
+                  "loaders.yml"):
             (pd / f).write_text("x: 1\n")
         (pd / "data.yml").write_text(yaml.safe_dump({"flairs": {"u1": "the menace"}, "firsts": {"death": "bob"},
                                                      "hints": {"u1": ["vault"]}, "daily": {"at": 5}}))
@@ -98,7 +99,8 @@ def test_preparation_runs_once_in_order_and_wipes_only_test_data(w):
     assert order == sorted(order), j
     assert w.env["SMP_OPENS_AT"] == str(int(T0))
     pd = w.data / "smp" / "plugins" / "SmpPolish"
-    assert not any((pd / f).exists() for f in ("vaults.yml", "graves.yml", "warps.yml", "images", "images.yml"))
+    assert not any((pd / f).exists() for f in launch.TEST_DATA)
+    assert any("smpgate.cli gallery-archive" in c for c in j), "test-phase screenshots leave the gallery"
     assert yaml.safe_load((pd / "data.yml").read_text()) == {"flairs": {"u1": "the menace"}}, "only flairs survive"
     arch = next((w.data / "launch").glob("archive-*"))
     assert (arch / "images" / "3.bin").exists() and "firsts" in (arch / "data.yml").read_text()
@@ -319,3 +321,14 @@ def test_rcon_output_reaches_dms_without_colour_codes(w):
     c = w.ctx()
     c.run = lambda argv: (0, "\x1b[33m[Chunky] Task running\x1b[0m\n")
     assert c.rcon("chunky progress") == "[Chunky] Task running\n"
+
+
+def test_every_smp_polish_data_file_is_wiped_or_kept():
+    """A new data file in smp-polish must be classified in launch.py, or launch day leaves test-phase state behind."""
+    import re
+    src = Path(__file__).resolve().parents[2] / "smp" / "polish" / "src" / "main" / "java"
+    names = set()
+    for f in src.rglob("*.java"):
+        names |= set(re.findall(r'getDataFolder\(\),\s*"([^"/]+)', f.read_text()))
+    assert names, "no data files found: the pattern is out of date"
+    assert names <= set(launch.TEST_DATA) | set(launch.KEPT_DATA), sorted(names - set(launch.TEST_DATA) - set(launch.KEPT_DATA))

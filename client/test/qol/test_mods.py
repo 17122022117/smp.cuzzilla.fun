@@ -197,7 +197,7 @@ def test_elevators_jump_up_and_sneak_down_and_come_back_when_broken(qol, modder)
     wait(lambda: any(l["event"] == "placed" for l in qol.con.logs("SMPELEVATOR", mark)), "the elevator placed")
     assert qol.con.block(X + 2, GROUND, Z)["type"] == "smooth_stone"
     qol.scene.fill(X + 2, GROUND + 3, Z, X + 2, GROUND + 5, Z, "stone")
-    qol.con.test("state", "elevator-at", X + 2, GROUND + 6, Z)
+    qol.con.test("state", "elevator-at", X + 2, GROUND + 6, Z, p.name)    # same placer: they link
     qol.scene.tp(p.name, X + 2.5, GROUND + 1, Z + 0.5)
     time.sleep(0.6)
     p.grab()
@@ -221,6 +221,40 @@ def test_elevators_jump_up_and_sneak_down_and_come_back_when_broken(qol, modder)
                      for v in qol.con.inv(p.name)["slots"].values()), "the elevator item came back")
     assert qol.con.test("state", "elevators")["elevators"] == []
 
+
+
+def test_elevators_only_link_the_same_placer_and_never_into_danger(qol, modder):
+    """Owner 2026-12-13: nobody can drop an elevator onto someone's sealed base; no landing in lava; never through bedrock."""
+    p = modder
+    qol.con.test("reset", "elevators")
+    ex = X + 6
+
+    def jump_from(y):
+        qol.scene.tp(p.name, ex + 0.5, y + 1, Z + 0.5)
+        time.sleep(0.6)
+        mark = qol.con.mark
+        p.grab()
+        p.page.keyboard.down("Space")
+        p.page.wait_for_timeout(200)
+        p.page.keyboard.up("Space")
+        time.sleep(1.0)
+        return [l for l in qol.con.logs("SMPELEVATOR", mark) if l["event"] == "up"]
+
+    qol.scene.fill(ex, GROUND, Z, ex, GROUND + 30, Z, "air")
+    qol.con.test("state", "elevator-at", ex, GROUND, Z, p.name)
+    qol.con.test("state", "elevator-at", ex, GROUND + 6, Z, "someone_else")
+    assert jump_from(GROUND) == [], "linked to another player's elevator"
+    qol.con.test("state", "elevator-at", ex, GROUND + 12, Z, p.name)
+    qol.scene.set(ex, GROUND + 13, Z, "lava")
+    assert jump_from(GROUND) == [], "landed in lava"
+    qol.scene.set(ex, GROUND + 13, Z, "air")
+    qol.scene.set(ex, GROUND + 9, Z, "bedrock")
+    assert jump_from(GROUND) == [], "rode through bedrock"
+    qol.scene.set(ex, GROUND + 9, Z, "air")
+    up = jump_from(GROUND)
+    assert up and up[0]["to"] == GROUND + 12, up
+    qol.scene.fill(ex, GROUND, Z, ex, GROUND + 30, Z, "air")
+    qol.con.test("reset", "elevators")
 
 # ------------------------------------------------------------------ dynamic lights
 def brightness(path, box=(320, 120, 960, 600)):

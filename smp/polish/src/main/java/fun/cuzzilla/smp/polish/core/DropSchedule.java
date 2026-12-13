@@ -10,7 +10,7 @@ import java.util.Random;
 /**
  * Signal Drops timing (owner 2026-12-10): about {@code perWeek} drops a week, each at a random time inside the evening
  * window (owner's zone), never closer than {@code minGap} to the previous one. A due drop only lands while enough
- * players are online; otherwise it retries until the window closes and then a new slot is drawn. Pure + seeded.
+ * players are online, inside a window; a missed evening carries over to the next one. Pure + seeded.
  */
 public final class DropSchedule {
     private final ZoneId zone;
@@ -55,13 +55,15 @@ public final class DropSchedule {
         return !t.isBefore(from) && t.isBefore(to);
     }
 
-    public enum Step { WAIT, LAND, RETRY_LATER, RESCHEDULE }
+    public enum Step { WAIT, LAND, RETRY_LATER }
 
-    /** What to do now about a slot: land (due + enough players), retry (due, too few, window still open), reschedule. */
+    /**
+     * What to do now about a slot: land (due, inside an evening window, enough players), retry in a bit (due, window
+     * open, too few), or wait. A missed evening keeps the slot: it lands on the next evening that has the players
+     * (owner 2026-12-13), never outside the window. The gap to the previous landing only grows, so minGap still holds.
+     */
     public Step step(Instant now, Instant slot, int online, int minPlayers) {
-        if (now.isBefore(slot)) return Step.WAIT;
-        if (online >= minPlayers) return Step.LAND;
-        boolean sameEvening = inWindow(now) && now.atZone(zone).toLocalDate().equals(slot.atZone(zone).toLocalDate());
-        return sameEvening ? Step.RETRY_LATER : Step.RESCHEDULE;
+        if (now.isBefore(slot) || !inWindow(now)) return Step.WAIT;
+        return online >= minPlayers ? Step.LAND : Step.RETRY_LATER;
     }
 }

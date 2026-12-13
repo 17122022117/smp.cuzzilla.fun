@@ -170,7 +170,11 @@ def step_backup_stop(c: Ctx, t0: float) -> None:
     c.sh("docker", "compose", "stop", "smp")
 
 
-TEST_DATA = ["vaults.yml", "graves.yml", "warps.yml", "images", "images.yml"]
+# smp-polish's data files: every one is either wiped (TEST_DATA) or deliberately kept (KEPT_DATA); test_launch.py checks
+# the plugin's sources so a new file can't be forgotten. data.yml is trimmed to the flairs; season0 = the museum's archive.
+TEST_DATA = ["vaults.yml", "graves.yml", "warps.yml", "images", "images.yml",
+             "drops.yml", "elevators.yml", "finale.yml", "loaders.yml"]
+KEPT_DATA = ["data.yml", "season0"]
 
 
 def step_wipe_test_data(c: Ctx, t0: float) -> None:
@@ -190,6 +194,11 @@ def step_wipe_test_data(c: Ctx, t0: float) -> None:
         data = yaml.safe_load(store.read_text()) or {}
         store.write_text(yaml.safe_dump({"flairs": data.get("flairs") or {}}, sort_keys=False, allow_unicode=True))
     c.say(f"test-phase data archived to {arch}")
+
+
+def step_archive_gallery(c: Ctx, t0: float) -> None:
+    """The test phase's screenshots leave the gallery (owner 2026-12-13): archived next to the gateway DB, Discord posts stay."""
+    c.sh("docker", "compose", "exec", "-T", "gateway", "python", "-m", "smpgate.cli", "gallery-archive")
 
 
 WORLD_DIRS = ("world", "world_nether", "world_the_end", "dimensions")   # same list as ops.sh WORLD_DIRS
@@ -239,7 +248,7 @@ def step_announce(c: Ctx, t0: float) -> None:
 
 
 PREPARE = [("preflight", step_preflight), ("tell", step_tell), ("gate", step_gate), ("backup-stop", step_backup_stop),
-           ("wipe-test-data", step_wipe_test_data), ("wipe-world", step_wipe_world), ("season-phase", step_season_phase),
+           ("wipe-test-data", step_wipe_test_data), ("archive-gallery", step_archive_gallery), ("wipe-world", step_wipe_world), ("season-phase", step_season_phase),
            ("pregen", step_pregen)]
 OPEN = [("health", step_health), ("pregen-check", step_pregen_check), ("open", step_open), ("announce", step_announce)]
 
