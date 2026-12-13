@@ -1,16 +1,17 @@
 # Status
 
 ## NEXT SESSION: start here
-**Client fix round (batch D, 2026-12-13): CODE DONE + PUSHED, NOT DEPLOYED (stopped at the weekly usage limit).**
-Commits 6893eb1 + the follow-up fix commit. Built with test packs; e2e: 89 passed, then 4 gamepad + 21 touch failures that
-were fixed after the run but NOT yet re-run: (1) the phone voice choice sat under the touch layer (z-index, now 3600) and
-only listened for click (now pointerup/touchend too); (2) the gamepad "active" check ignored held buttons (now counts them;
-only sticks are drift-filtered). **Next session:** `PACKS_DIR=~/smp/client/test/packs client/build.sh`, run
-`qol/test_touch_controls.py qol/test_gamepad.py` (+ test_touch_chat, test_kitpvp phone part), then the production build
-(no PACKS_DIR) and `./ops.sh push-client`, verify live, tick batch D in docs/REVIEW.local.md (its items are listed under
-"Suggested fix batches"; DONE in code: REV-011..016, CIN-2/3/5/7/8/10/11/16/17/18/19/21/24, COVL-3/4/5/6, GW-5 client,
-CMAP-2/5/6/7/13/14; + the touch Screenshot button, which did nothing: it now sends a real F2 key press; compiles, no e2e yet: check on a phone). **Owner report 2026-12-13 (do after the deploy):** on iPhone the chat tab-complete suggestions are hidden under the iOS keyboard (the chat bar sits at the top, but the game draws suggestions at the bottom). Mobile players need to see them: e.g. show the suggestions near the top bar / under the chat bar while the keyboard is up, tappable to accept. Homelab: `git pull` only for ops.sh/compose (test plot seed; the live test plot already differs).
+**Client fix round (batch D, 2026-12-13, LIVE: client pushed with nobody online, watchdog all ok):** phones pick how
+voice works the first time (talk when I speak / hold the mic button / off) and the talk button shows mute + talking; mute
+and deafen survive a reload; iOS audio wakes on a tap; the touch Screenshot button works (a real F2 press); the touch
+hotbar strip sits at the true bottom; Android chat typing no longer garbles; the minimap steps below status-effect icons;
+waypoints are kept per world; schematic guides work in slices (no frame spikes) and a wrong block gets a red glass shell
+(never visible through walls); Skins & Voice / Controller open before joining; gamepad: buttons held through a closing
+screen and stick drift no longer act; the inlined page scripts carry no comments. Ops: the test plot gets its own seed.
+Tests: touch 53 e2e + gamepad 26 green (one known flake), fast suite green. **Owner to try:** on a phone, clear the
+site's data once to see the voice choice, then the Screenshot button.
 
+**Owner report 2026-12-13 (next):** on iPhone the chat tab-complete suggestions are hidden under the iOS keyboard (the chat bar sits at the top, but the game draws suggestions at the bottom). Mobile players need to see them: e.g. show the suggestions near the top bar / under the chat bar while the keyboard is up, tappable to accept. 
 **Bot fix round (2026-12-13, LIVE: bot rebuilt, smp-polish rebuilt + smp/kitpvp/museum restarted with nobody online):**
 recap and Signal Drop posts are retried through a Discord blip (they used to be lost) and long recaps split; the season-end
 post reads SEASON OVER and the day after THE LAST HOURS (no repeated DAY n / n); the drop post links the real map
