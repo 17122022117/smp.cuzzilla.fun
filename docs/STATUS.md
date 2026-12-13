@@ -11,16 +11,11 @@ screen and stick drift no longer act; the inlined page scripts carry no comments
 Tests: touch 53 e2e + gamepad 26 green (one known flake), fast suite green. **Owner to try:** on a phone, clear the
 site's data once to see the voice choice, then the Screenshot button.
 
-**Owner report 2026-12-13 (next):** on iPhone the chat tab-complete suggestions are hidden under the iOS keyboard (the chat bar sits at the top, but the game draws suggestions at the bottom). Mobile players need to see them: e.g. show the suggestions near the top bar / under the chat bar while the keyboard is up, tappable to accept. 
-**Bot fix round (2026-12-13, LIVE: bot rebuilt, smp-polish rebuilt + smp/kitpvp/museum restarted with nobody online):**
-recap and Signal Drop posts are retried through a Discord blip (they used to be lost) and long recaps split; the season-end
-post reads SEASON OVER and the day after THE LAST HOURS (no repeated DAY n / n); the drop post links the real map
-(`https://play.smp.cuzzilla.fun:8443/map/`, no preview); gallery posts are throttled (3/h per poster, 12/h in all) and a
-caption's link never previews; a gallery post that lands after a timeout is taken down; nicknames that only look like a
-player's name (other alphabets, fullwidth) get the "(discord)" mark; nothing is relayed while the gateway DB can't be read;
-Discord → game keeps the order, hides spoilers, strips markdown, shows forwards/polls/replies/voice messages; /online lists
-the arena. Tests: bot 35 (was 25), polish JUnit 159. **Owner to try:** in #general, a reply, a ||spoiler|| and a forward
-while someone is in game; /online while someone is in the arena. Next: client round (batch D), then tests/docs (batch E).
+**Phone tab-complete (2026-12-13, LIVE client):** command suggestions show as tappable chips under the chat bar at the
+top (the game's own list sits under the iOS keyboard); a tap puts it into the line, the keyboard stays up. Same completions
+as vanilla (the client's command tree; player names come from the server). Known: Back/Esc first hides the game's own
+(invisible) list, the second press closes chat (vanilla behaviour). Test: qol/test_touch_chat.py. **Owner to try:** type
+`/ms` on the phone.
 
 **smp-polish fix round (2026-12-13, LIVE: build-polish, smp/kitpvp/museum restarted + gateway rebuilt with nobody
 online; watchdog all ok):** exact 1.8 knockback (the hurt push was taking the wrong branch), bow boost at its configured
