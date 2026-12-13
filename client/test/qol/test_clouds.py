@@ -8,6 +8,7 @@ active on WebGL. Seen before the fix in the owner's own browser: 98-100 % grey i
 Needs the Season 0 fixture with the regions around the spot (r.-1..1, r.-7..-5) and the real curated packs (a build
 without PACKS_DIR; the pack downloads from Modrinth)."""
 import json
+import os
 
 import pytest
 from PIL import Image
@@ -33,6 +34,8 @@ def grey_share(path) -> float:
 def test_no_raw_vanilla_cloud_plane_under_a_shader_pack(qol):
     manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
     if PACK not in [e["file"] for e in manifest["shaderpacks"]]:
+        if os.environ.get("SMP_REQUIRE_REAL_PACKS"):   # tools/test-all.sh --slow: a skip here would hide a missing build
+            pytest.fail("this site has the test packs only; the real-pack tests need the production build")
         pytest.skip("site built with test packs only (PACKS_DIR); needs the curated packs")
     ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
     ctx.add_cookies([qol.stack.cookie(MUSEUM_PLAYER[0])])

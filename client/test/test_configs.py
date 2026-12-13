@@ -477,11 +477,23 @@ def test_the_minimap_cannot_be_esp():
     """Owner 2026-12-10: "make sure players can't use the minimap as ESP". The minimap (and what it draws on: its own
     texture + your own waypoints) must never look at entities or below the surface: no entity/player lists, no
     block reads other than the top of a column (WORLD_SURFACE) and the water under a water top."""
+    import re
+
+    def java_code(text):   # comments and string contents out: only code is checked (identifiers, not prose)
+        text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+        text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+        return re.sub(r"//[^\n]*", "", text)
+
+    def uses(code, word):  # an identifier (or a qualified name / call) as a whole token
+        return re.search(r"(?<!\w)" + re.escape(word) + r"(?!\w)", code) is not None
+
     src = (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpMinimap.java").read_text()
-    code = "\n".join(l for l in src.splitlines() if not l.strip().startswith(("*", "/*", "//")))
-    for banned in ("Entity", "entities", "players()", "getPlayers", "AbstractClientPlayer", "Mob", "LivingEntity",
-                   "getPlayerList", "Heightmap.Types.MOTION_BLOCKING", "OCEAN_FLOOR", "Types.WORLD_SURFACE_WG"):
-        assert banned not in code, f"the minimap must not use {banned} (ESP)"
+    code = java_code(src)
+    for banned in ("Entity", "LivingEntity", "Mob", "AbstractClientPlayer", "Player", "entitiesForRendering",
+                   "getEntities", "players", "getPlayers", "getPlayerList", "MOTION_BLOCKING", "OCEAN_FLOOR",
+                   "WORLD_SURFACE_WG"):
+        assert not uses(code, banned), f"the minimap must not use {banned} (ESP; the e2e check: qol/test_client_mods.py)"
+    assert not re.search(r"\w*Entit(y|ies)\w*", code), "an entity type or call in the minimap (ESP)"
     assert code.count("Heightmap.Types.WORLD_SURFACE") >= 2, "columns come from the surface heightmap only"
     # the only downward look: the water depth loop, which stops at the first block that isn't fluid
     assert code.count("getBlockState(") == 2, "a new block read in the minimap: is it under the surface?"
@@ -525,3 +537,38 @@ def test_schematic_ghosts_never_glow_through_walls():
     code = "\n".join(l.split("//")[0] for l in src.splitlines())
     assert "Glowing" not in code and "setGlowingTag" not in code and "glow_color" not in code
     assert "STAINED_GLASS.pick(net.minecraft.world.item.DyeColor.RED)" in code and "BUDGET" in code and "SPAWN_CAP" in code
+
+
+def test_ci_runs_every_fast_suite_of_test_all():
+    """Review TEST-10: CI is a hand-written copy of tools/test-all.sh's fast part; a suite added to one must be in both."""
+    allsh = (SMP / "tools" / "test-all.sh").read_text()
+    ci = yaml.safe_load((SMP / ".github" / "workflows" / "tests.yml").read_text())
+    steps = [s for job in ci["jobs"].values() for s in job["steps"]]
+    workdirs = {s.get("working-directory") for s in steps}
+    for d in ("gateway", "bot", "client/test", "teaser", "heartbeat", "smp/polish", "velocity-return"):
+        assert f" {d} " in allsh.replace("\n", " ") or d in allsh, f"test-all.sh lost {d}"
+        assert d in workdirs, f"CI has no step for {d}"
+    fast = "test_configs.py test_watchdog.py test_launch.py"
+    assert fast in allsh and any(fast in (s.get("run") or "") for s in steps), "the ops-tools files differ"
+    later = [s for job in ci["jobs"].values() for s in job["steps"][2:]]
+    assert all("cancelled" in str(s.get("if", "")) for s in later if "name" in s), "a failing step must not hide the next"
+
+
+def test_nginx_upload_limits_cover_the_gateway_caps():
+    """Review TEST-12: if a gateway cap grows past nginx's body limit, nginx answers 413 with its own unbranded page."""
+    import re
+    conf = (SMP / "nginx" / "mc.conf").read_text()
+
+    def nginx_limit(location):
+        block = conf.split(f"location = {location} {{", 1)[1].split("}", 1)[0]
+        n, unit = re.search(r"client_max_body_size (\d+)([km]?);", block).groups()
+        return int(n) * {"": 1, "k": 1024, "m": 1024 * 1024}[unit]
+
+    def cap(module, name):
+        src = (SMP / "gateway" / "smpgate" / module).read_text()
+        return eval(re.search(rf"^{name} = ([0-9 *]+)", src, re.M).group(1))   # simple products like 16 * 1024 * 1024
+
+    overhead = 256 * 1024                                                        # multipart framing + the caption
+    assert nginx_limit("/gallery/upload") >= cap("gallery.py", "MAX_BYTES") + overhead
+    assert nginx_limit("/schematics/upload") >= cap("schematics.py", "MAX_UPLOAD") + overhead
+

@@ -9,6 +9,7 @@ program; owner: "there needs to be some indication that it's enchanted").
 
 Needs the real curated packs (a build without PACKS_DIR)."""
 import json
+import os
 
 import pytest
 from PIL import Image, ImageStat
@@ -41,6 +42,8 @@ def dress(arena, enchanted):
 def test_enchanted_gear_looks_like_plain_gear_under_a_shader_pack(qol, pack):
     manifest = json.loads((qol.stack.site / "smp-packs" / "manifest.json").read_text())
     if pack not in [e["file"] for e in manifest["shaderpacks"]]:
+        if os.environ.get("SMP_REQUIRE_REAL_PACKS"):   # tools/test-all.sh --slow: a skip here would hide a missing build
+            pytest.fail("this site has the test packs only; the real-pack tests need the production build")
         pytest.skip("site built with test packs only (PACKS_DIR); needs the curated packs")
     arena = qol.stack.kitpvp
     shots = stack_mod.STACK / "shots"
