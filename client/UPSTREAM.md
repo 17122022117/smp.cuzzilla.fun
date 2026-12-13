@@ -70,6 +70,12 @@ options) is allowed unless added to `isEscape`. Decide per screen.
   pause menu, re-grab 350 ms after Esc, key press retries a refused lock, plain retry on any refusal), plus two guards
   upstream lacks: a lock lost within 300 ms of its grant, or while the page has no focus, is not treated as Esc. When
   the pin moves past #8, drop our edits for upstream's (keep the guards if the three tests above need them).
+- **Reviewed 2026-12-13 (21 commits after c892cb0, up to 0c5fe1c): nothing necessary.** Most are the singleplayer
+  mod runtime, LOD terrain, WebGPU and compression (we lock those out or don't ship them). Candidates if a need shows up:
+  `adac51e` (translation keys vanishing under a non-en_us language: small patch-file fix, cherry-pickable) and the chat
+  part of `9d941f1` (chat not redrawn while webcraft's HUD cache holds; our HUD panels rebuild the HUD most frames, which
+  hides it). Their touch-chat fix is in upstream's touch layer, which we replace. `25f3ee0`'s "Auth Vault & LAN" hardening is
+  singleplayer/LAN only.
 
 ## Shader packs: enchanted gear (SmpGlint, 2026-12-10)
 Our edits to `shaderpack/ShaderPackRuntime.java`, `GlslTranslator.java` and `ShaderPacks.java` (client/apply_smp.py,
