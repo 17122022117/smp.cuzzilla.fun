@@ -1,11 +1,20 @@
 # Status
 
 ## NEXT SESSION: start here
+**smp-polish fix round (2026-12-13, LIVE: build-polish, smp/kitpvp/museum restarted + gateway rebuilt with nobody
+online; watchdog all ok):** exact 1.8 knockback (the hurt push was taking the wrong branch), bow boost at its configured
+strength, smithing re-applies 1.8 weapon numbers, flat armour PvP-only, sword block without shield bash, server-side
+boost ground check; Signal Drops: none in museum mode, missed evenings carry to the next window, leftover pod displays
+swept on chunk load; elevators: same-placer links, safe landings, never through bedrock; launch wipes every smp-polish
+data file + archives the test-phase gallery (`smpgate.cli gallery-archive`); short welcome → /help features; side-server
+/help index. DECISIONS.md § smp-polish fix round. Tests: polish JUnit 158, gateway 175, tools 69, QoL e2e (combat, drops,
+mods, finale, harness) 44 green. **Owner to try:** 1.8 knockback in a 1v1 (victims should lift again), a bow boost,
+an elevator column with a friend's elevator in it. Next: bot round (REV-010, gallery throttle, BOT-*), then client, tests/docs.
+
 **Gateway hardening round (2026-12-13, LIVE: gateway rebuilt with nobody online):** member uploads (screenshots,
 schematics) run on their own worker thread, one at a time per player, with stricter schematic parsing; schematics are
 now in the gateway backup and come back with `restore-gateway`; `players forget` removes a player's files itself.
-DECISIONS.md § Member uploads. Tests: gateway 174 (was 153). Next: the smp-polish round (needs build-polish + restart
-of smp/kitpvp/museum with nobody online), then bot, client, tests/docs.
+DECISIONS.md § Member uploads. Tests: gateway 174 (was 153). 
 
 **Chat bridge on kitpvp + Season 0 (2026-12-10, LIVE: bot rebuilt, museum + kitpvp recreated when empty):** their chat → #general tagged, #general → all three servers; side secrets = chat + owner notes only (DECISIONS.md § Chat bridge on the side servers).
 
