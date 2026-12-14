@@ -62,6 +62,8 @@ def shots(qol, since):
 
 def test_pistol_body_shot_is_server_damage(duo):
     qol, a, b = duo
+    bad = []
+    a.page.on("response", lambda r: bad.append(r.url) if r.status >= 400 else None)
     heal(qol, B)
     arm(qol, a, "glock_17")
     face_off(qol, a)
@@ -72,6 +74,8 @@ def test_pistol_body_shot_is_server_damage(duo):
                    show=lambda: shots(qol, mark))[0]
     assert hit["victim"] == B and hit["gun"] == "glock_17"
     assert hit["damage"] == pytest.approx(5.5, abs=0.01), "bare target, 6 blocks: full pistol damage"
+    a.page.wait_for_timeout(1500)
+    print("DBG 404", bad, flush=True)
     hp = wait_for(lambda: (h := qol.con.player(B)["health"]) < 20 and h, "the target lost health")
     assert hp == pytest.approx(14.5, abs=0.05)
 
@@ -134,3 +138,22 @@ def test_a_gun_never_breaks_blocks_or_swings(duo):
     a.aim(X - 6, GROUND, Z, at=(X - 4, GROUND, Z), stand_y=GROUND, dy=0.5)
     a.attack_hold(1500)
     assert qol.con.block(X - 4, GROUND, Z)["type"].endswith("stone"), "holding fire at a block doesn't mine it"
+
+
+def test_resource_reload_screen_is_branded(duo):
+    """F3+T (or the gun pack arriving) shows the reload screen: our void + wordmark, never Mojang red."""
+    qol, a, b = duo
+    a.grab()
+    a.page.keyboard.down("F3")
+    a.page.keyboard.press("t")
+    a.page.keyboard.up("F3")
+    a.page.wait_for_timeout(700)
+    shot = a.screenshot("reload-screen")
+    from PIL import Image
+    im = Image.open(shot).convert("RGB")
+    w, h = im.size
+    corners = [im.getpixel((5, 5)), im.getpixel((w - 6, 5)), im.getpixel((5, h - 6))]
+    for c in corners:
+        assert not (c[0] > 180 and c[1] < 90 and c[2] < 90), f"Mojang red on the reload screen: {c}"
+        assert max(c) < 40, f"the brand void (#050607) behind the reload: {c}"
+    a.page.wait_for_timeout(6000)                       # let the reload finish before the next test

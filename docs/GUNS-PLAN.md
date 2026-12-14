@@ -231,3 +231,23 @@ bar = "no cutting corners", CoD-style look and feel (clean bottom-right HUD; pla
 4. Touch + gamepad buttons; 5. deathmatch e2e (fps server in the test stack); 6. survival: bench, parts, ammo items
    (Guns.reserve/takeReserve are stubs), grenades, durability, noise, hints, /help, TaCZ credits;
 7. iPhone memory check, deploy fps (`./ops.sh fps-install`, restart velocity), owner tunes with /gun set, then smp.
+
+## Attachments plan (owner asked 2026-12-14; not built yet)
+TaCZ's default pack has 129 attachments with their own models (5.4 MB geo + 2.6 MB textures): optics (red dots,
+holos, ACOGs, sniper scopes with a real zoomed sight picture), muzzles (silencers, brakes, compensators, chokes),
+grips (vertical/angled), lasers, extended mags (3 sizes), stocks, ammo mods (FMJ/HP/HE), bayonets. Each gun's model has
+the mounting bones (scope_pos, muzzle_pos, grip/laser/stock positions, mag_extended_1..3, sight_folded/carry/handguard
+alternatives) and an allow-list of which attachments fit (data/tacz/tacz_tags/attachments/allow_attachments).
+- **Client:** render the attachment's own geo model at the gun's mount bone (TaCZ BedrockAttachmentModel); hide/show the
+  gun's alternative bones (folded iron sight under a scope, handguard_tactical, the right mag); ADS through a scope's
+  view bone (scope_view + zoom levels, the scope texture/reticle); a silencer swaps to the *_silence sounds.
+- **Stats (server, GunMath):** each attachment = small modifiers, all in config `guns.attachments` and pinned by tests:
+  optic zoom; grip −recoil/+ADS time; brake −vertical recoil; compensator −horizontal; silencer −range/−damage falloff,
+  no 3p shot sound beyond ~20 blocks, no tracer, hidden from the minimap; extended mag +rounds/+reload time/+ADS time;
+  laser −hip spread; stock −sway; ammo mods: FMJ +penetration, HP +damage vs unarmoured / −vs armour.
+- **Items:** attachments are items (item_model smp:attachment/<id>, TaCZ slot icons). The gun's PDC lists what's on it;
+  the lore and HUD show it.
+- **UI:** a Gunsmith screen like CoD's (gun preview, slot list, stat bars before/after), opened from the deathmatch
+  compass (every attachment unlocked there) and, in survival, from the Gunsmith's Bench (attachments crafted there:
+  optics need glass + copper + redstone/amethyst, silencers iron + wool, grips iron + wood ...).
+- **Order:** optics + silencers + grips + extended mags first (they change how a gun feels most), then the rest.

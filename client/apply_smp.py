@@ -574,6 +574,37 @@ PATCH_EDITS = [
          "      if (avatarRenderState != null && state.handRenderSelection != null) {\n"
          "         float attackValue = avatarRenderState.swingAnimation;\n"),
     ]),
+    # pack sounds (guns, owner 2026-12-14: "no gunshot noises"): upstream plays only vanilla sounds (hash lookup in
+    # Mojang's asset index + fetch from the site); a sound that isn't in the index is read from the resource packs and
+    # decoded by overlay SmpAudio instead of failing silently. (A webcraft "twin": its output is in target_teavm_263.)
+    ("net/minecraft/client/sounds/SoundBufferLibrary", [
+        ("\tpublic SoundBufferLibrary(final ResourceProvider resourceProvider) {\n\t}\n",
+     "\tprivate final ResourceProvider smpResources; // SmpAudio: pack sounds\n\n"
+     "\tpublic SoundBufferLibrary(final ResourceProvider resourceProvider) {\n\t\tthis.smpResources = resourceProvider;\n\t}\n"),
+        ("\t\tWebAudio.load(key(location), buffer -> {\n",
+     "\t\tjava.util.function.Consumer<AudioBuffer> smpDone = buffer -> { // SmpAudio: shared by both loaders\n"),
+        ("\t\t\t\tfuture.completeExceptionally(error);\n\t\t\t}\n\t\t});\n\t\treturn future;\n",
+     "\t\t\t\tfuture.completeExceptionally(error);\n\t\t\t}\n\t\t};\n"
+     "\t\tif (WebAudio.url(key(location)) != null\n"
+     "\t\t\t|| !net.minecraft.client.web.smp.SmpAudio.load(this.smpResources, location, smpDone)) { // SmpAudio\n"
+     "\t\t\tWebAudio.load(key(location), smpDone);\n\t\t}\n\t\treturn future;\n"),
+        ("\t\tthis.inFlight.clear();\n\t\tWebAudio.forget();\n",
+     "\t\tthis.inFlight.clear();\n\t\tWebAudio.forget();\n\t\tnet.minecraft.client.web.smp.SmpAudio.forget(); // SmpAudio\n"),
+    ]),
+    # the resource-reload screen (owner 2026-12-14: "make the mojang loading resource pack screen match"): brand void
+    # instead of Mojang red, our wordmark instead of the Mojang Studios logo (drawn by SmpScreen), a glow-green bar
+    ("net/minecraft/client/gui/screens/LoadingOverlay", [
+        ("   private static final IntSupplier BRAND_BACKGROUND = () -> Minecraft.getInstance().options.darkMojangStudiosBackground().get()\n"
+         "      ? LOGO_BACKGROUND_COLOR_DARK\n      : LOGO_BACKGROUND_COLOR;\n",
+         "   private static final IntSupplier BRAND_BACKGROUND = () -> 0xFF050607; // SmpLock: brand void (docs/BRANDING.md)\n"
+         "   public static WebLogo webLogo; // SmpScreen: our wordmark instead of the Mojang Studios logo\n\n"
+         "   public interface WebLogo {\n      void draw(GuiGraphicsExtractor graphics, int centerX, int centerY, int height, float alpha);\n   }\n"),
+        ("      int color = ARGB.white(logoAlpha);\n",
+         "      int color = ARGB.white(webLogo != null ? 0.0F : logoAlpha); // SmpScreen draws the wordmark instead\n"
+         "      if (webLogo != null) {\n         webLogo.draw(graphics, contentX, logoY, (int)logoHeight, logoAlpha);\n      }\n"),
+        ("      int white = ARGB.color(alpha, 255, 255, 255);\n",
+         "      int white = ARGB.color(alpha, 143, 209, 158); // SmpLock: glow green bar\n"),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
@@ -588,6 +619,7 @@ PATCH_EDITS = [
 # an empty upstream patch; PATCH_EDITS then edits them like any other family. Guns (docs/GUNS-PLAN.md).
 NEW_FAMILIES = [
     "net/minecraft/network/protocol/common/custom/DiscardedPayload",   # smp:gun payload bytes, both ways
+    "net/minecraft/client/gui/screens/LoadingOverlay",                 # the resource-reload screen in our brand
     "net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer",  # first-person gun model + animations
 ]
 

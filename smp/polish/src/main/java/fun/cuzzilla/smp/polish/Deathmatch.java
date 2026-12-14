@@ -73,7 +73,7 @@ final class Deathmatch implements Listener {
     private final SmpPolish plugin;
     private final NamespacedKey menuKey;
     private final Map<UUID, String> primary = new HashMap<>(), secondary = new HashMap<>();
-    private final Map<UUID, Long> protectedUntil = new HashMap<>(), lastHurt = new HashMap<>();
+    private final Map<UUID, Long> protectedUntil = new HashMap<>(), lastHurt = new HashMap<>(), spawnedAt = new HashMap<>();
     private final Map<String, Integer> roundKills = new LinkedHashMap<>(), roundDeaths = new LinkedHashMap<>();
     private Streaks streaks;
     private List<Point> spawns = new ArrayList<>();
@@ -204,6 +204,7 @@ final class Deathmatch implements Listener {
         p.setFireTicks(0);
         loadout(p);
         protectedUntil.put(p.getUniqueId(), plugin.clock().millis() + cfg().getLong("spawn-protection-ms", 2000));
+        spawnedAt.put(p.getUniqueId(), plugin.clock().millis());
         sidebar(p);
     }
 
@@ -272,9 +273,11 @@ final class Deathmatch implements Listener {
             boolean side = isSidearm(id);
             (side ? secondary : primary).put(p.getUniqueId(), id);
             p.closeInventory();
-            plugin.messenger().send(p, "fps-loadout", Messenger.Channel.ACTIONBAR,
+            // like CoD: right after spawning the new loadout is yours at once; later it waits for the next spawn
+            boolean now = plugin.clock().millis() - spawnedAt.getOrDefault(p.getUniqueId(), 0L) <= cfg().getLong("loadout-swap-ms", 6000);
+            plugin.messenger().send(p, now ? "fps-loadout-now" : "fps-loadout", Messenger.Channel.ACTIONBAR,
                     Placeholder.unparsed("gun", plugin.guns().name(id)), Placeholder.unparsed("slot", side ? "sidearm" : "primary"));
-            if (isProtected(p) || plugin.clock().millis() - lastHurt.getOrDefault(p.getUniqueId(), 0L) > 5000) loadout(p);
+            if (now) loadout(p);
             return;
         }
         if (e.getWhoClicked() instanceof Player p && p.getGameMode() != GameMode.CREATIVE) e.setCancelled(true);
@@ -441,6 +444,7 @@ final class Deathmatch implements Listener {
         UUID id = e.getPlayer().getUniqueId();
         protectedUntil.remove(id);
         lastHurt.remove(id);
+        spawnedAt.remove(id);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

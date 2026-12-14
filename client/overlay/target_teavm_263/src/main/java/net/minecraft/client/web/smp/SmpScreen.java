@@ -29,6 +29,30 @@ public final class SmpScreen extends Screen {
 		.append(Component.literal(".FUN").withColor(0x9AA3A8));
 	private static int failures;
 
+	/** LoadingOverlay.webLogo: the wordmark, centred, about as wide as Mojang's logo was. */
+	public static void loadingWordmark(final net.minecraft.client.gui.GuiGraphicsExtractor g, final int cx, final int cy,
+			final int height, final float alpha) {
+		try {
+			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+			int w = mc.font.width(WORDMARK);
+			if (w <= 0) {
+				return;                          // fonts not loaded yet (first boot: the page's own splash covers it)
+			}
+			float scale = Math.max(1f, (height * 3.2f) / w);
+			int a = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+			if (a < 8) {
+				return;
+			}
+			g.pose().pushMatrix();
+			g.pose().translate(cx - w * scale / 2f, cy - 4 * scale);
+			g.pose().scale(scale, scale);
+			g.text(mc.font, WORDMARK.getVisualOrderText(), 0, 0, (a << 24) | 0xFFFFFF, false);
+			g.pose().popMatrix();
+		} catch (Throwable t) {
+			System.out.println("[smp] loading wordmark: " + t);
+		}
+	}
+
 	private final Component status;
 	private final boolean error;
 	private boolean auto;

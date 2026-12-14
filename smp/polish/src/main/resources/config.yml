@@ -437,6 +437,7 @@ fps:
   round-minutes: 10
   kill-limit: 30
   spawn-protection-ms: 2000   # ends early the moment you fire
+  loadout-swap-ms: 6000       # a loadout picked this soon after spawning is equipped at once; later: next spawn
   regen-delay-ms: 4000        # CoD-style health: nothing for this long after a hit ...
   regen-per-second: 6         # ... then this many HP a second
   default-primary: m4a1
@@ -812,7 +813,8 @@ messages:
   season0-label: "<glow><name></glow>"
   season0-label-by: "<glow><name></glow><newline><iron>set by <owner></iron>"
   fps-welcome: "<glow>▚</glow> <text>deathmatch.</text> <iron>everyone for themselves · left-click fires, right-click aims, R reloads, I inspects · right-click the compass for your loadout · first to 30 or 10 minutes · your numbers are on the stats page</iron>"
-  fps-loadout: "<glow><gun></glow> <iron>· <slot> · you get it on your next spawn</iron>"
+  fps-loadout: "<glow><gun></glow> <iron>· <slot> · yours from your next spawn</iron>"
+  fps-loadout-now: "<glow><gun></glow> <iron>· <slot> · equipped</iron>"
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
   fps-streak: "<glow><player></glow> <text>is on a <n> kill streak</text>"
   fps-round-over: "<glow>▚ round over</glow> <text><winner> wins with <n> kills</text>"

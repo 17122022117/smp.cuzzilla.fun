@@ -137,6 +137,7 @@ public final class SmpLock {
 		installed = true;
 		early();
 		Gui.webScreenFilter = SmpLock::filter;
+		net.minecraft.client.gui.screens.LoadingOverlay.webLogo = SmpScreen::loadingWordmark;   // reload screen in our brand
 		com.mojang.renderpearl.backend.opengl.SmpFrameHook.install(SmpGallery::wantsFrame, SmpGallery::frame);   // F2 (gallery)
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
 		SmpTooltips.install();   // shulker box previews (mod-style pack)

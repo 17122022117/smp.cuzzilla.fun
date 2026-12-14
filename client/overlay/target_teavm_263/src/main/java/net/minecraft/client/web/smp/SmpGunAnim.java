@@ -105,10 +105,10 @@ final class SmpGunAnim {
 
 	static SmpGunAnim parse(final String name, final JsonObject o) {
 		float length = o.has("animation_length") ? o.get("animation_length").getAsFloat() : 0;
-		boolean loop = o.has("loop") && o.get("loop").isJsonPrimitive()
-				&& (o.get("loop").getAsJsonPrimitive().isBoolean() ? o.get("loop").getAsBoolean()
-						: "loop".equals(o.get("loop").getAsString()));
-		loop |= name.equals("idle") || name.startsWith("walk") || name.equals("run");   // movement tracks always cycle
+		// Only the movement tracks cycle. TaCZ files mark some actions "loop": true too (kar98, rhino357 and fn_fal's
+		// draw), but its state machine plays draw / shoot / reload / inspect once; honouring the flag replayed the draw
+		// forever (owner 2026-12-14: "gun just keeps re-equipping").
+		boolean loop = name.equals("idle") || name.startsWith("walk") || name.equals("run");
 		SmpGunAnim a = new SmpGunAnim(name, length, loop);
 		if (o.has("bones")) {
 			for (Map.Entry<String, JsonElement> b : o.getAsJsonObject("bones").entrySet()) {
