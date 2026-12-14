@@ -3,46 +3,11 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **GUNS in progress** (2026-12-14, not deployed): docs/GUNS-PLAN.md § Progress checkpoint = done + ordered next
-  steps. Gun e2e green (4 tests); next: visual pass + feel effects. Arsenal: 38 TaCZ default guns.
-- **Batches A-F are LIVE** (deployed 2026-12-14 with nobody online: smp-polish on smp/kitpvp/museum, bot, gateway, backup,
-  client; watchdog all ok). Gateway data now lives on the data disk (`$SMP_DATA_DIR/gateway`, OPS-5); the old docker
-  volume `smp_gateway-data` is kept for rollback: remove it (`docker volume rm smp_gateway-data`) after a quiet week.
-- Full slow run 2026-12-14: 358 + 7 packs passed, 7 failures all fixed (one real: help topic headers printed a stray tag).
-- **Batch G LIVE** (2026-12-14): world map storage (CMAP-3/4/19), look-at readouts (CMAP-8), key hints (CMAP-16),
-  waypoints (CMAP-18), screen focus / schematic refresh / gallery timeout (COVL-8/9/10), apply_smp re-run guard
-  (COVL-12), Android install icons (CIN-14), Notch apples stack (COMBAT-10).
-- **Batch H LIVE** (2026-12-14, client perf): HUD cache no longer defeated by the look-at panel (CMAP-11), map key /
-  sweep / minimap allocations (CMAP-10), deep-zoom repaints (CMAP-12), packs re-checked off the boot path (COVL-13),
-  season-end veil without a canvas filter (EVENTS-13), Deafen in the touch menu (CIN-25).
-- **Batch I LIVE** (2026-12-14): the rest of the review list (REG-3/13, EVENTS-14, MODS-11..15, BOT-15, COMBAT-11,
-  CMAP-15/17/20, COVL-14/15, CIN-9/15/20/22/26, REV-020 partly). museum + kitpvp now have their own RCON passwords.
-- COMBAT-12 LIVE (2026-12-14): touch/pad held attack re-hits every 500 ms (owner: yes).
-- **Batch J LIVE** (2026-12-14, owner said yes to every leftover idea): smp ↔ arena chat in game, /stats autocomplete,
-  schematic outline / next-missing arrow / still-to-place + stacks, waypoint share / range / nearest first, world map
-  forget + size, look-at note names + horse stats, Paper 26.3 #277 on all three servers. Phone fixes from the owner's
-  testing: Screenshot (it pressed ; instead of F2) and d-pad left capture directly, Coordinates toggles F3, one finger
-  scrolls menus. Owner to try on the phone: Screenshot, Coordinates, scrolling Video Settings.
-- **iPhone screenshot fix LIVE** (client, 2026-12-14): Safari's download preview dropped the connection. On iOS no
-  download now; the post window has Post / Save to Photos (share sheet) / Close. Owner: works, stays connected.
-  Follow-up LIVE: touch controls are drawn into the picture; no "taking a screenshot…" line in it; tapping a game
-  text box (caption, waypoint name, …) brings up the phone keyboard; the "To leave…" toast no longer eats taps.
-  Caption keyboard confirmed on the iPhone (the field shows as the chat-style bar; the invisible one was ignored).
-- **Watch:** right after the first client push the owner's home-screen app crashed on join twice ("A problem repeatedly
-  occurred"); removing and re-adding it to the home screen fixed it. If it happens again after a push, investigate
-  (stale cache in the home-screen app? first compile of the new wasm over the memory limit?): friends would hit it.
-- **Crash tip LIVE** (client/smp-crash.js, 2026-12-14): a game page that died in front of the player (record left
-  without pagehide, not hidden, no answer on BroadcastChannel) gets a card on the next load: out of memory + close
-  tabs/apps, lower Render Distance, re-add the home-screen app (iOS) / restart the phone. Client-side only: the owner
-  doesn't hear about crashes (possible next step: count them in the gateway/watchdog).
-- Random-order run (once, 2026-12-14): 156 passed, 4 failed (2 stale tests fixed, 2 flakes), then a browser wait hung.
-- Nothing open from the review. Remove the old volume `smp_gateway-data` on/after 2026-12-21.
-- Next session (small): give the slow e2e run a per-test timeout (the random-order run hung ~50 min in a browser wait,
-  test unknown); Velocity is 6 builds behind (betas incl. 26.4 support): leave until we move past 26.3.
-- Known flakes (pass alone, fail under a full run's load): `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot`;
-  `qol/test_client_options.py` before `qol/test_season0.py`; 2026-12-14 run: season0 tab swap, two signal-drop timers,
-  three touch taps.
-
+- **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
+  Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. Guns stay OFF on the smp
+  (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
+  e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
+  docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
 - **Later (owner, 2026-12-14):** creative search shows raw keys like `item.minecraft.coast_armor_trim_smithing_template`
   (trim templates); probably upstream webcraft `adac51e` (translation keys vanishing under a non-en_us language,
   client/UPSTREAM.md): check the owner's language setting, cherry-pick, add a lockdown test.

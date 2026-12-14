@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**FPS deathmatch LIVE (owner testing):** deployed with nobody online: production client (gun pack 33 MB), smp-polish on
+smp/kitpvp/museum/fps, smp-return, gateway + bot rebuilt, nginx synced, new secrets (FPS_EVENT_SECRET, RCON_PASSWORD_FPS),
+fps started with the placeholder arena, Velocity restarted; watchdog all ok. Fixes found on the way: spawn protection ate
+/kill (now only player damage), the server respawns dead players, fps-install died silently without a map, recoil retune
+(auto guns −33 %, ADS halves the kick), touch Aim/Reload buttons + pad X reload.
+
 **Guns, session 1 (WIP, not deployed):** TaCZ guns render in the client (model, animations, arms, HUD, recoil,
 ADS); server hitscan + GunMath (38 guns, balance tests); fps deathmatch server wired + Deathmatch mode. See
 docs/GUNS-PLAN.md § Progress checkpoint.
