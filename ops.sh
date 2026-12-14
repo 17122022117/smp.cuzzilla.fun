@@ -358,7 +358,7 @@ arena_install() {   # arena_install <kitpvp|fps> [map.zip] [--force]
     [[ -f "$zip" ]] || die "no such zip: $zip"
     rm -rf "$imp"; mkdir -p "$imp"; python3 -I -m zipfile -e "$zip" "$imp" || die "could not unzip $zip"
   fi
-  local lvl; lvl="$(find "$imp" -maxdepth 3 -name level.dat -printf '%h\n' 2>/dev/null | head -1)"
+  local lvl; lvl="$(find "$imp" -maxdepth 3 -name level.dat -printf '%h\n' 2>/dev/null | head -1 || true)"   # no import dir yet = no map
   if [[ -z "$lvl" && "$name" == fps && -z "$zip" ]]; then   # no map picked yet: the plugin builds a placeholder arena
     docker compose up -d fps
     echo "fps up with the placeholder arena (./ops.sh fps-install <map.zip> later). Velocity needs a restart once."
