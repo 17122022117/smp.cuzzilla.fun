@@ -23,6 +23,8 @@ why things are the way they are: docs/DECISIONS.md._
   scrolls menus. Owner to try on the phone: Screenshot, Coordinates, scrolling Video Settings.
 - Random-order run (once, 2026-12-14): 156 passed, 4 failed (2 stale tests fixed, 2 flakes), then a browser wait hung.
 - Nothing open from the review. Remove the old volume `smp_gateway-data` on/after 2026-12-21.
+- Next session (small): give the slow e2e run a per-test timeout (the random-order run hung ~50 min in a browser wait,
+  test unknown); Velocity is 6 builds behind (betas incl. 26.4 support): leave until we move past 26.3.
 - Known flakes (pass alone, fail under a full run's load): `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot`;
   `qol/test_client_options.py` before `qol/test_season0.py`; 2026-12-14 run: season0 tab swap, two signal-drop timers,
   three touch taps.
