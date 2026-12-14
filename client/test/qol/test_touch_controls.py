@@ -585,10 +585,26 @@ def test_a_back_gesture_in_the_world_keeps_the_game(qol, phone, f):
 def test_the_screenshot_button_takes_one_and_offers_the_gallery(qol, phone, f):
     """Owner 2026-12-14 (iPhone): the Screenshot button did nothing. A tap is F2: the picture downloads and the gallery
     window opens, as on a PC."""
+    # where the Pause icon is now (the top bar hides once the window opens)
+    icon, game = phone.js("""() => { const b = document.querySelector(".st-top [aria-label='Pause'] svg").getBoundingClientRect();
+        const g = document.getElementById('game_frame').getBoundingClientRect();
+        return [[b.left, b.top, b.width], [g.left, g.top, g.width, g.height]]; }""")
     with phone.page.expect_download(timeout=15000) as dl:
         f.tap(*center(phone, ".st-top [aria-label='Screenshot']"))
         phone.wait_screen(lambda s: s == "SmpGalleryScreen", 10000)
     assert dl.value.suggested_filename.endswith(".png")
+    # owner 2026-12-14: the touch controls are in the picture (they're page elements, drawn onto it): the Pause icon's
+    # left bar (x 5-7 of 16) is light grey where the game shows sky or ground
+    from PIL import Image
+    import stack as stack_mod
+    out = stack_mod.STACK / "shots" / "touch-download.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    dl.value.save_as(str(out))
+    with Image.open(out) as im:
+        sx, sy = im.width / game[2], im.height / game[3]
+        px = im.convert("RGB").getpixel((int((icon[0] - game[0] + icon[2] * 6 / 16) * sx),
+                                         int((icon[1] - game[1] + icon[2] * 8 / 16) * sy)))
+    assert min(px) > 150 and max(px) - min(px) < 40, f"the Pause icon isn't in the picture: {px}"
     phone.page.keyboard.press("Escape")
     phone.page.wait_for_timeout(800)
 

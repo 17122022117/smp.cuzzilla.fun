@@ -67,7 +67,7 @@ public final class SmpGallery {
 		pendingDone = c -> mc.execute(() -> mc.gui.hud.getChat().addClientSystemMessage(c));
 		requestedAt = System.currentTimeMillis();
 		fromButton = true;
-		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("taking a screenshot…"), false);
+		// no "taking a screenshot…" line: it showed up in the picture (owner 2026-12-14); the window opening is the answer
 	}
 
 	/** Every frame (SmpHud.frame): a button capture that never got its frame is reported, not left hanging. */
@@ -127,6 +127,14 @@ public final class SmpGallery {
 		} finally {
 			org.lwjgl.system.MemoryUtil.memFree(buf);
 		}
+		try {
+			Int8Array drawn = withControls(width, height, Int8Array.copyFromJavaArray(rgba));
+			if (drawn != null) {
+				rgba = drawn.copyToJavaArray();
+			}
+		} catch (Throwable ignored) {
+			// the picture without the buttons, then
+		}
 		if (Minecraft.getInstance().level != null && ios()) {
 			// iPhone / iPad (owner 2026-12-14, video): a download opens Safari's full-screen preview over the page and
 			// the connection drops before the post window can be used. No download there while connected: the window
@@ -169,6 +177,55 @@ public final class SmpGallery {
 		+ "  }, 'image/png');"
 		+ "} catch (e) { done(String(e && e.message ? e.message : e)); }")
 	private static native void download(String name, int width, int height, Int8Array data, Saved done);
+
+	/**
+	 * The touch controls are page elements over the game, not in its frame (owner 2026-12-14: "show the mobile
+	 * controls in the screenshot"). Drawn onto the picture as they look: the box (background, border, round or
+	 * square, opacity) and the icon's SVG paths (Path2D: synchronous, no image loading). Null when no touch controls
+	 * are showing (a PC, a touchscreen laptop with its mouse in use).
+	 */
+	@JSBody(params = {"width", "height", "data"}, script = ""
+		+ "var root = document.getElementById('smp-touch'), game = document.getElementById('game_frame');"
+		+ "if (!root || !game || !root.classList.contains('st-on')) { return null; }"
+		+ "var g = game.getBoundingClientRect(); if (g.width < 1 || g.height < 1) { return null; }"
+		+ "var sx = width / g.width, sy = height / g.height;"
+		+ "var els = root.querySelectorAll('.st-b, .st-joy, .st-knob'), any = false;"
+		+ "var c = document.createElement('canvas'); c.width = width; c.height = height;"
+		+ "var x = c.getContext('2d');"
+		+ "x.putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height), 0, 0);"
+		+ "var alpha = function (e) { var a = 1; for (; e && e !== document.body; e = e.parentElement) {"
+		+ "  var s = getComputedStyle(e); if (s.display === 'none' || s.visibility === 'hidden') { return 0; }"
+		+ "  a *= parseFloat(s.opacity); } return a; };"
+		+ "for (var i = 0; i < els.length; i++) {"
+		+ "  var e = els[i], r = e.getBoundingClientRect(), a = alpha(e);"
+		+ "  if (a <= 0.01 || r.width < 1 || r.height < 1) { continue; }"
+		+ "  any = true;"
+		+ "  var s = getComputedStyle(e), L = (r.left - g.left) * sx, T = (r.top - g.top) * sy, W = r.width * sx, H = r.height * sy;"
+		+ "  var round = parseFloat(s.borderTopLeftRadius) >= Math.min(r.width, r.height) / 2 - 1 || /%/.test(s.borderTopLeftRadius) && parseFloat(s.borderTopLeftRadius) >= 50;"
+		+ "  var shape = function (inset) { x.beginPath();"
+		+ "    if (round) { x.ellipse(L + W / 2, T + H / 2, Math.max(0, W / 2 - inset), Math.max(0, H / 2 - inset), 0, 0, Math.PI * 2); }"
+		+ "    else { x.rect(L + inset, T + inset, W - 2 * inset, H - 2 * inset); } };"
+		+ "  x.save(); x.globalAlpha = a;"
+		+ "  shape(0); x.fillStyle = s.backgroundColor; x.fill();"
+		+ "  var bw = parseFloat(s.borderTopWidth) || 0;"
+		+ "  if (bw > 0 && s.borderTopStyle !== 'none') { shape(bw * sx / 2); x.lineWidth = bw * sx; x.strokeStyle = s.borderTopColor; x.stroke(); }"
+		+ "  var svg = e.querySelector(':scope > svg');"
+		+ "  if (svg) {"
+		+ "    var b = svg.getBoundingClientRect(), k = b.width * sx / 16;"
+		+ "    x.translate((b.left - g.left) * sx, (b.top - g.top) * sy); x.scale(k, k);"
+		+ "    var ps = svg.querySelectorAll('path');"
+		+ "    for (var j = 0; j < ps.length; j++) {"
+		+ "      var p = ps[j], ps2 = getComputedStyle(p), d = new Path2D(p.getAttribute('d') || '');"
+		+ "      if (ps2.fill && ps2.fill !== 'none') { x.fillStyle = ps2.fill; x.fill(d); }"
+		+ "      if (ps2.stroke && ps2.stroke !== 'none') { x.lineWidth = parseFloat(ps2.strokeWidth) || 1; x.strokeStyle = ps2.stroke; x.stroke(d); }"
+		+ "    }"
+		+ "  }"
+		+ "  x.restore();"
+		+ "}"
+		+ "if (!any) { return null; }"
+		+ "var out = x.getImageData(0, 0, width, height).data;"
+		+ "return new Int8Array(out.buffer, out.byteOffset, out.byteLength);")
+	static native Int8Array withControls(int width, int height, Int8Array data);
 
 	/** iPhone, iPad (iPadOS says "Macintosh" but has a touch screen), and every iOS browser (all WebKit). Read each
 	 *  time, not cached (the e2e test pretends to be an iPhone mid-session). */

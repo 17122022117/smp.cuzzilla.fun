@@ -390,6 +390,8 @@
   runs straight from the tap. The game handles a tap a frame late; if iOS refuses that as "no user gesture", the
   next tap anywhere (15 s) opens the sheet from the touch itself. If sharing isn't available: "post it, then save it
   from the gallery". Android and desktop keep the download.
+- Touch controls are in the picture (owner 2026-12-14): SmpGallery.withControls draws the visible touch buttons
+  (and the joystick while shown) onto the captured frame, as they look. Whenever the touch layer is on; PCs unchanged.
 
 ## Animated pictures play at their own speed (owner, 2026-12-07)
 - Vanilla resends a map in an item frame only every 10 ticks (2 frames a second), so moving pictures (/image GIFs and

@@ -3,6 +3,11 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Screenshots, follow-up (client, LIVE):** the owner confirmed the iPhone fix (stays connected). The touch controls
+are now drawn onto the picture (page elements: box, border, shape, opacity, icon paths via Path2D); the "taking a
+screenshot…" line is gone (it was in the captured frame). After the first push the home-screen app crashed on join
+twice; re-adding it to the home screen fixed it (noted in STATUS to watch).
+
 **iPhone screenshots (client, LIVE):** the owner's screen recording showed the PNG download opening Safari's
 full-screen preview, and the WebSocket was gone on return, so the gallery window was never usable. On iOS (iPhone,
 iPad, any iOS browser) nothing is downloaded while connected; the window offers Post to gallery / Save to Photos (Web
