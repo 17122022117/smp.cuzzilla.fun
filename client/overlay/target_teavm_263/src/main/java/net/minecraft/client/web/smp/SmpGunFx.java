@@ -46,6 +46,7 @@ final class SmpGunFx {
 		kickLeftPitch += v;
 		kickLeftYaw += (float) ((Math.random() * 2 - 1) * h);
 		modelKick = Math.min(1, modelKick + 0.6f);
+		bloom = Math.min(1, bloom + 0.25f);
 		lastShot = System.currentTimeMillis();
 	}
 
@@ -72,6 +73,34 @@ final class SmpGunFx {
 			mc.player.turn(dy / 0.15, -dp / 0.15);   // Entity.turn scales by 0.15 (mouse units)
 		}
 		modelKick *= (float) Math.pow(0.0005, dt);  // gone in ~0.3 s
+		double speed = mc.player.getDeltaMovement().horizontalDistance();
+		float moveBloom = mc.player.onGround() ? (float) Math.min(0.5, speed * 2.5) : 0.7f;
+		bloom = Math.max(moveBloom, bloom * (float) Math.pow(0.02, dt));
+	}
+
+	private static float bloom;   // 0..1: recent shots + movement open the crosshair
+
+	/** Hud.extractCrosshair: with a gun, ours instead of vanilla's (true = handled). */
+	static boolean crosshair(final GuiGraphicsExtractor g) {
+		SmpGuns.Gun gun = SmpGuns.current();
+		if (gun == null) {
+			return false;
+		}
+		float a = SmpGuns.aimProgress();
+		if (a > 0.6f) {
+			return true;                    // sighted in: the sight is the crosshair
+		}
+		int alpha = (int) (230 * (1 - a / 0.6f));
+		float spread = SmpGunNet.num(gun.id, "spread_hip", 2f);
+		int gap = Math.round(3 + spread * 1.5f + bloom * 9);
+		int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2, len = 5;
+		int c = (alpha << 24) | 0xFFFFFF, sh = ((alpha * 2 / 3) << 24);
+		int[][] bars = {{cx - gap - len, cy, len, 1}, {cx + gap + 1, cy, len, 1}, {cx, cy - gap - len, 1, len}, {cx, cy + gap + 1, 1, len}};
+		for (int[] b : bars) {
+			g.fill(b[0] - 1, b[1] - 1, b[0] + b[2] + 1, b[1] + b[3] + 1, sh);
+			g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], c);
+		}
+		return true;
 	}
 
 	/** The view model's kick: back and up, then home. */
@@ -144,8 +173,65 @@ final class SmpGunFx {
 		}
 	}
 
+	private static double hurtX, hurtZ;
+	private static long hurtAt;
+
+	/** We were shot from (x, z): a red arc on the screen edge points there for a second. */
+	static void hurtFrom(final double x, final double z) {
+		hurtX = x;
+		hurtZ = z;
+		hurtAt = System.currentTimeMillis();
+	}
+
+	/** Drawn with the HUD whether or not we hold a gun. True while fading (the HUD redraws). */
+	static boolean hurtArc(final GuiGraphicsExtractor g) {
+		long age = System.currentTimeMillis() - hurtAt;
+		Minecraft mc = Minecraft.getInstance();
+		if (age > 1000 || mc.player == null) {
+			return false;
+		}
+		double ang = Math.toDegrees(Math.atan2(hurtZ - mc.player.getZ(), hurtX - mc.player.getX())) - 90 - mc.player.getYRot();
+		float rad = (float) Math.toRadians(ang);
+		int alpha = (int) (200 * (1 - age / 1000f));
+		int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2, r = Math.min(cx, cy) / 2;
+		g.pose().pushMatrix();
+		g.pose().translate(cx, cy);
+		g.pose().rotate(rad);
+		for (int i = -6; i <= 6; i++) {          // a short curved bar at radius r, pointing at the shooter
+			float a = (float) Math.toRadians(i * 3);
+			int px = (int) (Math.sin(a) * r), py = (int) (-Math.cos(a) * r);
+			int th = 3 - Math.abs(i) / 3;
+			g.fill(px - 2, py - th, px + 2, py + th, (alpha << 24) | 0xD01010);
+		}
+		g.pose().popMatrix();
+		return true;
+	}
+
 	/** Someone else fired near us: the server already played the 3p shot sound; this is for the muzzle flash/tracer. */
 	static void remoteShot(final int entity, final String gun, final double x, final double y, final double z) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null) {
+			return;
+		}
+		net.minecraft.world.entity.Entity shooter = mc.level.getEntity(entity);
+		if (shooter == null) {
+			return;
+		}
+		// tracer: bright specks from just in front of the shooter's eyes to where the bullet stopped
+		net.minecraft.world.phys.Vec3 from = shooter.getEyePosition().add(shooter.getLookAngle().scale(0.8));
+		net.minecraft.world.phys.Vec3 to = new net.minecraft.world.phys.Vec3(x, y, z);
+		net.minecraft.world.phys.Vec3 d = to.subtract(from);
+		double len = d.length();
+		if (len < 1) {
+			return;
+		}
+		net.minecraft.world.phys.Vec3 step = d.scale(1 / len);
+		for (double t = 0; t < Math.min(len, 80); t += 1.2) {
+			mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.END_ROD, from.x + step.x * t, from.y + step.y * t,
+				from.z + step.z * t, step.x * 0.02, step.y * 0.02, step.z * 0.02);
+		}
+		// a puff of smoke at the muzzle
+		mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.SMOKE, from.x, from.y, from.z, 0, 0.01, 0);
 	}
 
 	/** The ammo counter's content, for the HUD cache fingerprint (redraw when it changes, not every tick). */
@@ -154,7 +240,9 @@ final class SmpGunFx {
 		if (gun == null) {
 			return 0;
 		}
-		return gun.id.hashCode() * 31L + SmpGunNet.ammo(gun.id) * 1009L + SmpGunNet.reserve(gun.id) + (SmpGunNet.ready(gun.id) ? 7 : 0);
+		long cross = SmpGuns.aimProgress() > 0.6f ? 99 : Math.round(bloom * 12) * 7L + Math.round(SmpGuns.aimProgress() * 6);
+		return gun.id.hashCode() * 31L + SmpGunNet.ammo(gun.id) * 1009L + SmpGunNet.reserve(gun.id) + (SmpGunNet.ready(gun.id) ? 7 : 0)
+			+ cross * 100_003L;
 	}
 
 	/** HUD (SmpHud.draw): hitmarker at the crosshair, ammo bottom right. True while the marker is animating. */

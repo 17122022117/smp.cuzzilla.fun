@@ -414,12 +414,21 @@ final class Guns implements Listener, PluginMessageListener {
         int rewind = GunMath.rewindTicks(p.getPing(), rewindCap);
         byte best = 0;
         float total = 0;
+        Vector tracerEnd = null;
         Map<LivingEntity, double[]> hits = new LinkedHashMap<>();   // victim -> {damage, head?}
         for (int i = 0; i < Math.max(1, s.pellets()); i++) {
             double[] d = GunMath.direction(yaw, pitch, spread, seed, i);
             Vector dir = new Vector(d[0], d[1], d[2]);
             Hit h = trace(p, eye, dir, s.range(), rewind);
-            if (h == null) continue;
+            if (tracerEnd == null) {
+                double d0 = h != null ? h.dist : blockDist(eye, dir, s.range());
+                tracerEnd = eye.toVector().add(dir.clone().multiply(d0));
+            }
+            if (h == null) {
+                impact(eye, dir, s.range());
+                continue;
+            }
+            blood(eye.clone().add(dir.clone().multiply(h.dist)));
             Target t = target(h.victim);
             double dmg = GunMath.damage(s, armour, t, h.dist, h.head, bossMult);
             double[] acc = hits.computeIfAbsent(h.victim, k -> new double[2]);
@@ -434,6 +443,11 @@ final class Guns implements Listener, PluginMessageListener {
             boolean head = e.getValue()[1] > 0;
             double dmg = e.getValue()[0];
             boolean killed = apply(p, v, dmg, it);
+            if (v instanceof Player vp && !killed) msg(vp, w -> {   // HURT_FROM: the victim's red arc toward the shooter
+                w.writeByte(5);
+                w.writeDouble(p.getX());
+                w.writeDouble(p.getZ());
+            });
             total += (float) dmg;
             byte kind = killed ? (byte) 3 : head ? (byte) 2 : (byte) 1;
             if (kind > best) best = kind;
@@ -442,7 +456,7 @@ final class Guns implements Listener, PluginMessageListener {
         }
         if (hits.isEmpty()) log(p, Map.of("event", "miss", "seq", seq, "gun", gun));
         confirm(p, seq, best, total);
-        hearShot(p, gun);
+        hearShot(p, gun, tracerEnd);
     }
 
     private record Hit(LivingEntity victim, double dist, boolean head) {}
@@ -470,6 +484,24 @@ final class Guns implements Listener, PluginMessageListener {
             best = new Hit(v, t, head);
         }
         return best;
+    }
+
+    /** Where a bullet that hit no one stopped: a puff of that block's dust + its hit sound (everyone nearby sees it). */
+    private void impact(Location eye, Vector dir, double range) {
+        RayTraceResult r = eye.getWorld().rayTraceBlocks(eye, dir, range, FluidCollisionMode.NEVER, true);
+        if (r == null || r.getHitBlock() == null) return;
+        Location at = r.getHitPosition().toLocation(eye.getWorld());
+        if (r.getHitBlockFace() != null) at.add(r.getHitBlockFace().getDirection().multiply(0.05));
+        var data = r.getHitBlock().getBlockData();
+        eye.getWorld().spawnParticle(org.bukkit.Particle.BLOCK, at, 6, 0.04, 0.04, 0.04, 0.15, data);
+        eye.getWorld().spawnParticle(org.bukkit.Particle.SMOKE, at, 2, 0.02, 0.02, 0.02, 0.01);
+        eye.getWorld().playSound(at, data.getSoundGroup().getHitSound(), SoundCategory.BLOCKS, 0.6f, 1.3f);
+    }
+
+    /** A hit on someone: a small red burst where the bullet went in. */
+    private static void blood(Location at) {
+        at.getWorld().spawnParticle(org.bukkit.Particle.DUST, at, 8, 0.08, 0.08, 0.08, 0,
+                new org.bukkit.Particle.DustOptions(org.bukkit.Color.fromRGB(150, 10, 10), 1.1f));
     }
 
     private Target target(LivingEntity v) {
@@ -543,15 +575,27 @@ final class Guns implements Listener, PluginMessageListener {
     }
 
     /** Everyone else in earshot hears the shot (the shooter's client already played its own 1st-person sound). */
-    private void hearShot(Player shooter, String gun) {
+    private void hearShot(Player shooter, String gun, Vector end) {
         Object snd = raw.get(gun).get("sound-3p");
-        if (snd == null) return;
         Location at = shooter.getLocation();
         float volume = (float) (hear / 16.0);   // a sound's range is 16 × volume blocks
         for (Player o : shooter.getWorld().getPlayers()) {
             if (o.equals(shooter) || o.getLocation().distanceSquared(at) > hear * hear) continue;
-            o.playSound(at, String.valueOf(snd), SoundCategory.PLAYERS, volume, 1f);
+            if (snd != null) o.playSound(at, String.valueOf(snd), SoundCategory.PLAYERS, volume, 1f);
+            if (end != null) msg(o, w -> {      // REMOTE_SHOT: their client draws the tracer + flash
+                w.writeByte(3);
+                w.writeInt(shooter.getEntityId());
+                w.writeUTF(gun);
+                w.writeDouble(end.getX());
+                w.writeDouble(end.getY());
+                w.writeDouble(end.getZ());
+            });
         }
+    }
+
+    private static double blockDist(Location eye, Vector dir, double range) {
+        RayTraceResult r = eye.getWorld().rayTraceBlocks(eye, dir, range, FluidCollisionMode.NEVER, true);
+        return r == null ? range : r.getHitPosition().distance(eye.toVector());
     }
 
     // ------------------------------------------------------------------ reloading

@@ -56,6 +56,7 @@ public final class SmpHud {
 
 	public static void install() {
 		Hud.webHudExtra = SmpHud::draw;
+		Hud.webCrosshair = SmpGunFx::crosshair;   // guns: blooming crosshair, none while aiming
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
@@ -72,6 +73,7 @@ public final class SmpHud {
 				moving |= SmpWaypoints.draw(g);
 			}
 			moving |= SmpGunFx.hud(g);              // guns: hitmarker + ammo
+			moving |= SmpGunFx.hurtArc(g);          // guns: where that shot came from
 			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild

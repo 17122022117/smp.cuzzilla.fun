@@ -484,6 +484,11 @@ PATCH_EDITS = [
          '            this.extractFood(graphics, player, yLineBase, xRight);\n            if (webFoodOverlay != null && webFoodOverlay.draw(graphics, player, yLineBase, xRight)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n'),
         ('         || this.minecraft.isDemo()) {\n         return -1L;\n      }\n',
          '         || this.minecraft.isDemo()) {\n         return -1L;\n      }\n      if (webHudAlwaysRebuild != null && webHudAlwaysRebuild.getAsBoolean()) { // SmpLock\n         return -1L;\n      }\n'),
+        # Guns: a held gun draws its own crosshair (four lines that bloom with recoil/movement, gone while aiming)
+        ("   private void extractCrosshair(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n",
+         "   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webCrosshair; // SmpGunFx\n\n"
+         "   private void extractCrosshair(final GuiGraphicsExtractor graphics, final DeltaTracker deltaTracker) {\n"
+         "      if (webCrosshair != null && webCrosshair.test(graphics)) {\n         return;\n      }\n"),
         # review CMAP-11: the look-at panel changes what's drawn, not every tick: its hash joins the fingerprint
         ('      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n',
          '      if (webHudFingerprintExtra != null) { // SmpLock\n         h = mix64(h, webHudFingerprintExtra.getAsLong());\n      }\n'
