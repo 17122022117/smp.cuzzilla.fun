@@ -106,6 +106,14 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch .st-complete { left: calc(50% - var(--st-u) * 1.5); }
 #smp-touch .st-older { left: calc(50% - var(--st-u) * .45); }
 #smp-touch .st-newer { left: calc(50% + var(--st-u) * .6); }
+/* guns: aim (toggle) above the attack button, reload above the jump button; only with a gun in hand */
+#smp-touch .st-gun, #smp-touch.st-playing .st-gun { display: none; }
+#smp-touch.st-playing.st-gun .st-gun { display: flex; }
+#smp-touch .st-aim { right: calc(34px + var(--st-u) * 2.5 + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 3.55 + env(safe-area-inset-bottom)); }
+#smp-touch .st-reload { right: calc(14px + env(safe-area-inset-right)); bottom: calc(var(--st-u) * 2.55 + env(safe-area-inset-bottom)); }
+#smp-touch.st-left .st-aim { right: auto; left: calc(34px + var(--st-u) * 2.5 + env(safe-area-inset-left)); }
+#smp-touch.st-left .st-reload { right: auto; left: calc(14px + env(safe-area-inset-left)); }
+#smp-touch.st-ads .st-aim { background: rgba(143, 209, 158, .55); }
 /* spectator: fly speed above the jump button */
 #smp-touch .st-fly, #smp-touch.st-playing .st-fly { display: none; }
 #smp-touch.st-playing.st-spec .st-fly { display: flex; }

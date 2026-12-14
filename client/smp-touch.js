@@ -84,7 +84,7 @@
 		},
 		events: function () { if (!queue.length) { return ""; } var s = queue.join("\n"); queue.length = 0; return s; },
 		/** in the world or in a menu; container = a slot screen (shows "move stacks"); f = CSS px per GUI px; fl = space-
-		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator) */
+		 *  separated flags: "chat" (chat open), "fly" (flying), "spec" (spectator), "gun" (a gun in hand), "ads" (aiming) */
 		mode: function (p, c, f, fl) {
 			cssPerGui = f > 0 ? f : cssPerGui;
 			fl = fl || "";
@@ -102,6 +102,8 @@
 				root.classList.toggle("st-container", c);
 				root.classList.toggle("st-chat", flag("chat"));
 				root.classList.toggle("st-spec", p && flag("spec"));
+				root.classList.toggle("st-gun", p && flag("gun"));
+				root.classList.toggle("st-ads", p && flag("ads"));
 				layoutHotbar();
 			}
 		},
@@ -149,7 +151,9 @@
 		plus: '<path d="M7 3h2v4h4v2H9v4H7V9H3V7h4z"/>',
 		complete: '<path d="M2 4h2v8H2zM6 7h5V4l4 4-4 4V9H6z"/>',
 		up: '<path d="M8 3l5 6h-3v4H6V9H3z"/>',
-		down: '<path d="M8 13l5-6h-3V3H6v4H3z"/>'
+		down: '<path d="M8 13l5-6h-3V3H6v4H3z"/>',
+		aim: '<path d="M7.25 1h1.5v3h-1.5zM7.25 12h1.5v3h-1.5zM1 7.25h3v1.5H1zM12 7.25h3v1.5h-3z"/><circle cx="8" cy="8" r="4.6" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="8" cy="8" r="1"/>',
+		reload: '<path d="M8 2.5a5.5 5.5 0 1 0 5.4 6.5h-1.6A4 4 0 1 1 8 4v2l3.2-2.75L8 .5z"/>'
 	};
 	function svg(name) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ICON[name] + '</svg>'; }
 	function button(cls, label, icon, parent) {
@@ -578,6 +582,9 @@
 		holdable(use, function (on) { st.use = on ? 1 : 0; if (on) { st.useP = 1; } });
 		var attack = button("st-attack st-w", "Attack / break (hold)", "attack");
 		holdable(attack, function (on) { st.attack = on ? 1 : 0; if (on) { st.attackP = 1; } });
+		// guns (docs/GUNS-PLAN.md): shown only with a gun in hand; attack = fire (hold for full auto), these two are extra
+		tappable(button("st-gun st-aim st-w", "Aim down sights (toggle)", "aim"), function () { ev("aim"); });
+		tappable(button("st-gun st-reload st-w", "Reload", "reload"), function () { ev("reload"); });
 
 		hotbar = el("div", "st-hotbar st-w", root);
 		hotbar.setAttribute("aria-label", "Hotbar");

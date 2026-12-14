@@ -223,7 +223,10 @@ public final class SmpGamepad {
 			ctrlStage = 1;
 			xStack = true;
 		}
-		if (released(X) && !xStack) SmpKeys.click(o.keyDrop);
+		if (released(X) && !xStack) {
+			if (SmpGuns.current() != null) SmpGuns.reloadNow();   // a gun in hand: X reloads (as in CoD); hold X still drops
+			else SmpKeys.click(o.keyDrop);
+		}
 
 		if (now[RS] != talking) {                   // proximity voice push-to-talk (client/smp-voice.js)
 			talking = now[RS];

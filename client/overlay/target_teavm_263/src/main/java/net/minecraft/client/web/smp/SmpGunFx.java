@@ -41,8 +41,8 @@ final class SmpGunFx {
 
 	/** A predicted shot: vertical kick (+ a little random yaw), less while aiming down sights. */
 	static void recoil(final String gun, final float aim) {
-		float v = SmpGunNet.num(gun, "recoil_v", 1.2f) * (1 - 0.35f * aim);
-		float h = SmpGunNet.num(gun, "recoil_h", 0.4f) * (1 - 0.35f * aim);
+		float v = SmpGunNet.num(gun, "recoil_v", 1.2f) * (1 - 0.5f * aim);   // sighted in: half the kick
+		float h = SmpGunNet.num(gun, "recoil_h", 0.4f) * (1 - 0.5f * aim);
 		kickLeftPitch += v;
 		kickLeftYaw += (float) ((Math.random() * 2 - 1) * h);
 		modelKick = Math.min(1, modelKick + 0.6f);

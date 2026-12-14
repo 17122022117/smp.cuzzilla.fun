@@ -86,7 +86,7 @@ public final class SmpGuns {
 	private static String action;          // draw / shoot / reload_* / inspect / null
 	private static long actionStart;
 	private static float soundCursor;       // last animation time whose sounds were played
-	private static boolean aimHeld;
+	private static boolean aimHeld, aimToggle;   // toggle: the touch Aim button / a pad button
 	private static float aim, aimPrev;      // 0..1
 	private static long lastFrame;
 	private static long lastShot;
@@ -292,7 +292,7 @@ public final class SmpGuns {
 			held = g;
 			heldSlot = slot;
 			aim = aimPrev = 0;
-			aimHeld = false;
+			aimHeld = aimToggle = false;
 			if (g != null) {
 				play(g, "draw");
 			} else {
@@ -312,15 +312,12 @@ public final class SmpGuns {
 		if (mc.gui.screen() == null && mc.options.keyAttack.isDown() && SmpGunNet.isAuto(g.id)) {
 			tryFire(g);
 		}
-		aimHeld = mc.gui.screen() == null && mc.options.keyUse.isDown();
+		aimHeld = mc.gui.screen() == null && (mc.options.keyUse.isDown() || aimToggle);
 		aimPrev = aim;
 		float target = aimHeld && !busy(now) ? 1 : 0;
 		aim += (target - aim) * Math.min(1, dt * 12);     // ~0.25 s to sight in
 		while (keyReload != null && keyReload.consumeClick()) {
-			if (!busy(now)) {
-				play(g, SmpGunNet.ammo(g.id) == 0 ? "reload_empty" : "reload_tactical");
-				SmpGunNet.reload(g.id);
-			}
+			reloadNow();
 		}
 		while (keyInspect != null && keyInspect.consumeClick()) {
 			if (!busy(now) && aim < 0.1f) {
@@ -360,6 +357,22 @@ public final class SmpGuns {
 		}
 		float fwd = mc.player.input.getMoveVector().y, side = mc.player.input.getMoveVector().x;
 		return fwd < -0.1f ? "walk_backward" : Math.abs(side) > Math.abs(fwd) ? "walk_sideway" : "walk_forward";
+	}
+
+	static void toggleAim() {
+		aimToggle = !aimToggle;
+	}
+
+	/** R / the touch Reload button / a pad button: reload unless something else is playing or the mag is full. */
+	static void reloadNow() {
+		Gun g = current();
+		long now = System.currentTimeMillis();
+		if (g == null || busy(now) || SmpGunNet.ammo(g.id) >= (int) SmpGunNet.num(g.id, "mag", 1e9f)) {
+			return;
+		}
+		aimToggle = false;
+		play(g, SmpGunNet.ammo(g.id) == 0 ? "reload_empty" : "reload_tactical");
+		SmpGunNet.reload(g.id);
 	}
 
 	/** Aim progress for the FOV hook (0 hip, 1 sighted in). */

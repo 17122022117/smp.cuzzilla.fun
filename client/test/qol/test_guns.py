@@ -88,7 +88,9 @@ def test_semi_auto_needs_a_click_per_shot_and_the_mag_runs_dry(duo):
     assert len([l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]) == 1, shots(qol, mark)
     for i in range(20):   # 17 in the mag
         a.attack_hold(40)
-        time.sleep(0.18)
+        # wait THROUGH Playwright: time.sleep stalls its event pump, and with a player being hit the browser's event
+        # backlog made every later click seconds slower (found 2026-12-15; a zombie target didn't show it)
+        a.page.wait_for_timeout(180)
     time.sleep(1)
     fired = [l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]
     assert len(fired) == 17, f"the client stops at an empty mag (no wasted packets): {len(fired)}"
@@ -100,7 +102,7 @@ def test_semi_auto_needs_a_click_per_shot_and_the_mag_runs_dry(duo):
 def test_full_auto_respects_the_fire_rate(duo):
     qol, a, b = duo
     heal(qol, B)
-    qol.con.run(f"effect give {B} minecraft:resistance 30 4")   # stay alive: count shots, not kills
+    qol.con.run(f"effect give {B} minecraft:resistance 120 4")   # stay alive: count shots, not kills
     arm(qol, a, "m4a1")
     face_off(qol, a, gap=8)
     a.screenshot("guns-m4-first-person")

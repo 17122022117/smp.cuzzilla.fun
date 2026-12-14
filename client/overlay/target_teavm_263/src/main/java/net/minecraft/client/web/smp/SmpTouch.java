@@ -208,6 +208,12 @@ public final class SmpTouch {
 			if (mc.player.isSpectator()) {
 				b.append("spec ");
 			}
+			if (SmpGuns.current() != null) {
+				b.append("gun ");
+				if (SmpGuns.aimProgress() > 0.5f) {
+					b.append("ads ");
+				}
+			}
 		}
 		return b.toString().trim();
 	}
@@ -269,7 +275,7 @@ public final class SmpTouch {
 		String kind = colon < 0 ? e : e.substring(0, colon), arg = colon < 0 ? "" : e.substring(colon + 1);
 		switch (kind) {
 			// world
-			case "use" -> { if (playing) SmpKeys.click(tapAttacks(mc) ? o.keyAttack : o.keyUse); }
+			case "use" -> { if (playing) SmpKeys.click(tapAttacks(mc) || SmpGuns.current() != null ? o.keyAttack : o.keyUse); }   // with a gun: a tap fires
 			case "slot" -> { if (playing) SmpKeys.click(o.keyHotbarSlots[Math.max(0, Math.min(8, Integer.parseInt(arg)))]); }
 			case "drop" -> { if (playing) SmpKeys.click(o.keyDrop); }
 			case "dropstack" -> {
@@ -286,6 +292,8 @@ public final class SmpTouch {
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)
 			case "shot" -> SmpGallery.request();
+			case "aim" -> { if (playing) SmpGuns.toggleAim(); }
+			case "reload" -> { if (playing) SmpGuns.reloadNow(); }
 			case "f1" -> SmpKeys.click(o.keyToggleGui);
 			// the debug screen only toggles from a real F3 key event, never from a binding click (owner 2026-12-14)
 			case "f3" -> mc.debugEntries.toggleDebugOverlay();
