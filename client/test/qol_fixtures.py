@@ -40,6 +40,9 @@ SEASON0_WARPS = [("spawnhall", "world", 160.5, 70, -170.5), ("farm", "world", 30
 # once like ./ops.sh kitpvp-install does). Two fighters of its own.
 KITPVP_FIXTURE = stack_mod.STACK / "fixtures" / "kitpvp"
 KITPVP_PLAYERS = [("555555555555555555", "smpfighter"), ("666666666666666666", "smprival")]
+# The FPS deathmatch server (docs/GUNS-PLAN.md): started only when a test asks (start_fps); it needs no map, the plugin
+# builds its placeholder arena. Two players of its own.
+FPS_PLAYERS = [("777777777777777777", "smpgunner"), ("888888888888888888", "smpsniper")]
 KITPVP_BOX = "-1026 -176 -854 -4"
 # flat world: bedrock y=-64, dirt -63..-62, grass -61, so players stand at y=-60
 GROUND = -60
@@ -85,9 +88,10 @@ class QolStack(stack_mod.Stack):
         (paper / "server.properties").write_text(props)
         for suffix in ("", "_nether", "_the_end"):  # fresh, deterministic world every run
             shutil.rmtree(paper / f"{WORLD}{suffix}", ignore_errors=True)
-        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER] + KITPVP_PLAYERS) + "\n")
+        self.members.write_text("\n".join(uid for uid, _ in PLAYERS + [MUSEUM_PLAYER] + KITPVP_PLAYERS + FPS_PLAYERS) + "\n")
         self.write_museum()
         self.write_kitpvp()
+        self.write_fps()
         stack_mod.JARS.update(QOL_JARS)
         stack_mod.fetch_jars()
         plugins = paper / "plugins"
@@ -230,6 +234,44 @@ class QolStack(stack_mod.Stack):
         d.setdefault("kitpvp", {}).setdefault("streaks", {})["repeat-kill-minutes"] = 0
         self.kitpvp_private.write_text(_yaml.safe_dump(d, sort_keys=False, allow_unicode=True))
 
+    def write_fps(self):
+        """The FPS deathmatch server like production (compose service fps), no map: the placeholder arena."""
+        self.ports.setdefault("fps", stack_mod.free_port())
+        v = stack_mod.STACK / "velocity" / "velocity.toml"
+        v.write_text(v.read_text().replace('fps = "fps:25565"', f'fps = "127.0.0.1:{self.ports["fps"]}"'))
+        k = stack_mod.STACK / "fps"
+        shutil.rmtree(k, ignore_errors=True)
+        (k / "config").mkdir(parents=True)
+        (k / "eula.txt").write_text("eula=true\n")
+        (k / "server.properties").write_text("\n".join([
+            f"server-port={self.ports['fps']}", "server-ip=127.0.0.1", "online-mode=false", "enforce-secure-profile=false",
+            "level-name=fps", "level-type=minecraft\\:flat", "gamemode=adventure", "force-gamemode=true", "difficulty=normal",
+            "pvp=true", "generate-structures=false", "spawn-monsters=false", "spawn-animals=false", "view-distance=4",
+            "simulation-distance=4", "spawn-protection=0", "motd=fps test", "max-players=5", "white-list=false",
+            "enforce-whitelist=false"]) + "\n")
+        glob = (SMP / "fps" / "config" / "config" / "paper-global.yml").read_text()
+        (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
+        plugins = k / "plugins"
+        (plugins / "SmpPolish").mkdir(parents=True)
+        shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
+        self.fps_private = stack_mod.STACK / "fps-polish.yml"
+        shutil.copy(SMP / "fps" / "polish.yml", self.fps_private)
+
+    def start_fps(self):
+        """Lazily: only the deathmatch tests pay for a fourth Paper. Returns its Console."""
+        import os
+        if getattr(self, "fps", None) is not None and self.procs["fps"].p.poll() is None:
+            return self.fps
+        self.procs["fps"] = stack_mod.Proc(
+            "fps", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
+            stack_mod.STACK / "fps", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.fps_private), SMP_POLISH_TEST="1",
+                                              SMP_BOT_SECRET=self.bot_secret + "-fps",
+                                              SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
+            stdin=True)
+        self.procs["fps"].wait_for("Done (", timeout=600)
+        self.fps = Console(self.procs["fps"])
+        return self.fps
+
     def start_kitpvp(self):
         import os
         if not KITPVP_FIXTURE.is_dir():
@@ -280,7 +322,7 @@ class QolStack(stack_mod.Stack):
         super().start()
         from smpgate.db import DB
         db = DB(str(stack_mod.STACK / "gateway.db"))
-        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER] + KITPVP_PLAYERS:
+        for uid, name in PLAYERS[1:] + [MUSEUM_PLAYER] + KITPVP_PLAYERS + FPS_PLAYERS:
             db.login(uid, name)
         self.museum = Console(self.procs["museum"]) if "museum" in self.procs else None
         self.kitpvp = Console(self.procs["kitpvp"]) if "kitpvp" in self.procs else None
@@ -296,7 +338,7 @@ class QolStack(stack_mod.Stack):
         self.console = con
 
     def stop(self):
-        for side in ("museum", "kitpvp"):           # Stack.stop only knows its own processes: a leaked side server held
+        for side in ("museum", "kitpvp", "fps"):           # Stack.stop only knows its own processes: a leaked side server held
             if side in self.procs:                  # memory and the next stack's world lock
                 self.procs[side].stop("stop", timeout=60)
         super().stop()

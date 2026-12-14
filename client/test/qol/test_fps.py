@@ -1,0 +1,110 @@
+"""FPS deathmatch (docs/GUNS-PLAN.md § Deathmatch server; smp-polish Deathmatch.java): its own server behind the same
+gateway + Velocity, reached at /fps/. Two real browsers: spawn with the default loadout in the placeholder arena,
+spawn protection, a real kill with real clicks, the kill feed, respawn away from the killer, a round ending.
+"""
+import math
+
+import pytest
+
+from conftest import Game
+from qol_fixtures import FPS_PLAYERS, VIEW, Driver
+
+G, S = FPS_PLAYERS[0][1], FPS_PLAYERS[1][1]   # gunner, target
+FLOOR = 64
+
+
+def wait_for(cond, what, timeout=15):
+    import time
+    deadline = time.time() + timeout
+    while True:
+        v = cond()
+        if v:
+            return v
+        assert time.time() < deadline, f"{what}: {v}"
+        time.sleep(0.3)
+
+
+@pytest.fixture(scope="module")
+def fps(qol):
+    return qol.stack.start_fps()
+
+
+@pytest.fixture(scope="module")
+def players(qol, fps):
+    out, ctxs = {}, []
+    for uid, name in FPS_PLAYERS:
+        ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+        ctx.add_cookies([qol.stack.cookie(uid)])
+        g = Game(ctx.new_page(), qol.stack.base)
+        g.open("/fps/")
+        g.wait_until(lambda: g.in_world, f"{name} in the deathmatch", 240000)
+        g.page.wait_for_timeout(2500)
+        out[name] = Driver(g, name, fps)
+        ctxs.append(ctx)
+    yield out
+    for c in ctxs:
+        c.close()
+
+
+def state(fps):
+    return fps.test("state", "fps")
+
+
+def test_both_spawn_in_the_arena_with_the_default_loadout(fps, players):
+    s = state(fps)
+    assert s["spawns"] >= 12, "the placeholder arena's spawn points"
+    for name in (G, S):
+        p = fps.player(name)
+        assert p["gamemode"] == "ADVENTURE" and abs(p["y"] - FLOOR) < 1.5, p
+        assert abs(p["x"]) < 30 and abs(p["z"]) < 30, f"inside the arena walls: {p}"
+        slots = fps.inv(name)["slots"]
+        comps = {k: v.get("components", {}) for k, v in slots.items()}
+        models = {k: c.get("item_model") or c.get("minecraft:item_model") for k, c in comps.items()}
+        assert models.get("0") == "smp:gun/m4a1" and models.get("1") == "smp:gun/glock_17", models
+    a, b = fps.player(G), fps.player(S)
+    assert math.hypot(a["x"] - b["x"], a["z"] - b["z"]) > 20, "the second spawn is far from the first player"
+
+
+def face_off(fps, players):
+    """S stands in the open; G 8 blocks west of S, sighted in on S's chest."""
+    fps.run(f"tp {S} 14.5 {FLOOR} -9.5 90 0")           # z = -10: the gap in the lane wall at x = 9
+    players[G].aim(6, FLOOR, -10, at=(14, FLOOR, -10), stand_y=FLOOR, dy=1.0)
+    players[G].g.page.wait_for_timeout(800)
+
+
+def test_spawn_protection_then_a_real_kill_with_the_feed(fps, players):
+    g = players[G]
+    fps.run(f"kill {S}")                                    # S respawns: protected for 2 s
+    g.g.page.wait_for_timeout(400)
+    assert state(fps)["players"][S]["protected"]
+    face_off(fps, players)
+    mark = fps.mark
+    g.attack_hold(200)                                      # inside the protection: nothing lands
+    g.g.page.wait_for_timeout(300)
+    assert not [l for l in fps.logs("SMPGUN", mark) if l.get("event") == "hit" and l.get("victim") == S]
+    g.g.page.wait_for_timeout(2500)                         # protection over
+    face_off(fps, players)
+    mark = fps.mark
+    g.page.mouse.down(button="right")                       # aim down sights
+    g.g.page.wait_for_timeout(400)
+    g.attack_hold(1500)
+    g.page.mouse.up(button="right")
+    death = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "death" and l["player"] == S],
+                     "S dies to the M4", 10)[0]
+    assert death["killer"] == G and death["gun"] == "m4a1"
+    feed = [line for line in players[S].g.console if f"{G} [M4A1] {S}" in line]
+    assert feed, "the kill feed line reached the victim's chat"
+    st = state(fps)["players"]
+    assert st[G]["kills"] >= 1 and st[S]["deaths"] >= 1
+    # respawned far from the killer, protected again
+    wait_for(lambda: not fps.player(S)["dead"], "S respawns")
+    a, b = fps.player(G), fps.player(S)
+    assert math.hypot(a["x"] - b["x"], a["z"] - b["z"]) > 15, (a, b)
+
+
+def test_a_round_ends_with_a_ranking(fps, players):
+    mark = fps.mark
+    fps.run("fps round end")
+    r = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "round"], "the round ends", 10)[0]
+    assert r["ranking"][0] == G, r
+    assert state(fps)["players"][G]["kills"] == 0, "scores reset for the next round"
