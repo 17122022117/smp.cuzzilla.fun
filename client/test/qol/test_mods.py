@@ -90,6 +90,49 @@ def test_no_seat_with_an_item_in_hand_or_on_a_top_slab(qol, modder):
     assert qol.con.player(p.name)["vehicle"] is None, "sat down holding a block"
 
 
+def test_no_seat_with_a_torch_in_the_off_hand(qol, modder):
+    """Review MODS-12: sitting with a torch in the off hand also placed the torch."""
+    p = modder
+    qol.scene.set(X + 2, GROUND, Z, "oak_slab[type=bottom]")
+    qol.con.run(f"item replace entity {p.name} weapon.mainhand with air")
+    qol.con.run(f"item replace entity {p.name} weapon.offhand with torch 4")
+    try:
+        p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), dy=0.3)
+        p.use()
+        time.sleep(0.8)
+        assert qol.con.player(p.name)["vehicle"] is None, "sat down with a torch in the off hand"
+    finally:
+        qol.con.run(f"item replace entity {p.name} weapon.offhand with air")
+
+
+def test_a_glider_is_never_used_up_as_paper_in_a_recipe(qol, modder):
+    """Review MODS-14: vanilla recipes only look at the material; a glider made a book with two paper and a leather."""
+    p = modder
+    qol.con.test("state", "glider-item", p.name)                          # in the off hand
+    qol.con.run(f"item replace entity {p.name} inventory.3 from entity {p.name} weapon.offhand")
+    qol.con.run(f"item replace entity {p.name} weapon.offhand with air")
+    for i, item in enumerate(("paper", "paper", "leather")):
+        qol.con.run(f"item replace entity {p.name} inventory.{i} with {item}")
+    mark = qol.con.mark
+    p.grab()
+    p.open_screen(lambda: p.page.keyboard.press("e"), name="InventoryScreen")
+
+    def cursor():
+        return (qol.con.inv(p.name).get("cursor") or {}).get("type")
+    try:
+        grid = [(98, 18), (116, 18), (98, 36), (116, 36)]
+        for i, want in enumerate(("paper", "paper", "leather", "paper")):
+            p.click_until(p.screen_xy(8 + i * 18, 84), lambda w=want: cursor() == w)
+            p.click_until(p.screen_xy(*grid[i]), lambda: cursor() is None)
+        wait(lambda: any(l["event"] == "craft-blocked" for l in qol.con.logs("SMPSPECIAL", mark)), "the book was refused")
+        p.click(p.screen_xy(154, 28))                                     # the result slot
+        time.sleep(0.6)
+        assert cursor() is None, "a book came out of a glider"
+    finally:
+        p.close_screen()
+        qol.scene.clear_inv(p.name)
+
+
 # ------------------------------------------------------------------ fast leaf decay
 def test_a_felled_tree_drops_its_leaves_in_seconds_but_placed_leaves_stay(qol, modder):
     p = modder

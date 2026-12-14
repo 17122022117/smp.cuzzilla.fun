@@ -94,8 +94,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         seats = new Seats(this);
         getServer().getPluginManager().registerEvents(seats, this);
         new HorseStats(this);
-        getServer().getPluginManager().registerEvents(new Elevators(this), this);
-        getServer().getPluginManager().registerEvents(new HangGlider(this), this);
+        Elevators elevators = new Elevators(this);
+        HangGlider glider = new HangGlider(this);
+        getServer().getPluginManager().registerEvents(elevators, this);
+        getServer().getPluginManager().registerEvents(glider, this);
+        // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
+        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s)
+                || (loaders != null && loaders.isLoaderItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);

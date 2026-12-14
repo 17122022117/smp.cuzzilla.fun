@@ -73,7 +73,7 @@ final class LightOverlay {
                     int x = px + dx, y = py + dy, z = pz + dz;
                     if (y <= w.getMinHeight() || y + 2 >= w.getMaxHeight() || !w.isChunkLoaded(x >> 4, z >> 4)) continue;
                     Block below = w.getBlockAt(x, y - 1, z);
-                    if (!below.getType().isOccluding()) continue;                    // cheap first filter
+                    if (!spawnable(below)) continue;                                 // cheap first filter
                     Block feet = w.getBlockAt(x, y, z), head = feet.getRelative(BlockFace.UP);
                     SpawnSpot.Mark m = SpawnSpot.mark(below.getBlockData().isFaceSturdy(BlockFace.UP, org.bukkit.block.BlockSupport.FULL),
                             free(feet), free(head), feet.getLightFromBlocks(), feet.getLightFromSky());
@@ -85,6 +85,15 @@ final class LightOverlay {
     }
 
     private static boolean free(Block b) {
-        return b.isPassable() && !b.isLiquid() && b.getType() != Material.POWDER_SNOW;
+        // rails (and the rest of the "no spawning inside" tag) are passable, but no mob spawns in them (review MODS-13)
+        return b.isPassable() && !b.isLiquid() && b.getType() != Material.POWDER_SNOW
+                && !org.bukkit.Tag.PREVENT_MOB_SPAWNING_INSIDE.isTagged(b.getType());
+    }
+
+    /** A full block, a top slab or an upside-down stair: mobs stand on all three (glass and leaves: no). */
+    private static boolean spawnable(Block b) {
+        if (b.getType().isOccluding()) return true;
+        return b.getBlockData() instanceof org.bukkit.block.data.type.Slab s ? s.getType() == org.bukkit.block.data.type.Slab.Type.TOP
+                : b.getBlockData() instanceof org.bukkit.block.data.type.Stairs st && st.getHalf() == org.bukkit.block.data.Bisected.Half.TOP;
     }
 }

@@ -20,7 +20,17 @@ final class Hints {
         if (!plugin.settings().hintsEnabled() || plugin.settings().hintsOff().contains(id)) return false;
         if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
         plugin.store().save();
+        shownAt.put(p.getUniqueId(), plugin.clock().millis());
         return plugin.messenger().send(p, "hint-" + id, Messenger.Channel.ACTIONBAR, values);
+    }
+
+    /** When each player last got an action-bar hint: repeating action-bar readouts wait so it can be read (MODS-11). */
+    private final java.util.Map<java.util.UUID, Long> shownAt = new java.util.HashMap<>();
+
+    /** A one-time hint is on this player's action bar (shown in the last 3 s): don't write over it. */
+    boolean holdsActionBar(Player p) {
+        Long t = shownAt.get(p.getUniqueId());
+        return t != null && plugin.clock().millis() - t < 3000;
     }
 
     /**

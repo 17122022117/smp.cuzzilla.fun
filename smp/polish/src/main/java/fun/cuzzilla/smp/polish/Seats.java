@@ -82,7 +82,8 @@ final class Seats implements Listener {
         boolean bottom = b.getBlockData() instanceof Stairs s ? s.getHalf() == Bisected.Half.BOTTOM
                 : b.getBlockData() instanceof Slab sl && sl.getType() == Slab.Type.BOTTOM;
         if (!SeatRules.seat(stairs, slab, bottom)) return;
-        if (!p.getInventory().getItemInMainHand().isEmpty()) {          // the discovery path (review DOC-20): once, ever
+        // both hands empty: with a torch in the off hand the client would sit AND place it (review MODS-12)
+        if (!p.getInventory().getItemInMainHand().isEmpty() || !p.getInventory().getItemInOffHand().isEmpty()) {   // DOC-20 hint: once
             plugin.hints().offer(p, "sit");
             return;
         }

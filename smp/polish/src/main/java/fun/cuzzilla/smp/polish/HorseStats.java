@@ -21,12 +21,13 @@ import org.bukkit.entity.Player;
 final class HorseStats {
     private final SmpPolish plugin;
     private final Map<String, String> last = new HashMap<>();          // player name → last stats shown (tests)
+    private final Map<String, Long> sentAt = new HashMap<>();          // player name → when the readout was last sent
 
     HorseStats(SmpPolish plugin) {
         this.plugin = plugin;
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20, 10);
         plugin.testHooks().state("horse-stats", a -> Map.copyOf(last));
-        plugin.testHooks().reset("horse-stats", last::clear);
+        plugin.testHooks().reset("horse-stats", () -> { last.clear(); sentAt.clear(); });
     }
 
     private void tick() {
@@ -53,9 +54,15 @@ final class HorseStats {
         String extra = h instanceof Llama l ? " · carries " + (3 * l.getStrength()) + " stacks"
                 : h.isTamed() && h.getOwner() != null && h.getOwner().getName() != null ? " · " + h.getOwner().getName() + "'s"
                 : h.isTamed() ? "" : " · wild";
+        // only on a change or every 2 s (the action bar holds ~3 s), and never over a fresh one-time hint (review MODS-11)
+        String now = speed + "|" + jump + "|" + hearts + "|" + extra;
+        long t = plugin.clock().millis();
+        if (plugin.hints().holdsActionBar(p)) return;
+        if (now.equals(last.get(p.getName())) && t - sentAt.getOrDefault(p.getName(), 0L) < 2000) return;
+        sentAt.put(p.getName(), t);
         plugin.messenger().send(p, "horse-stats", Messenger.Channel.ACTIONBAR,
                 Placeholder.unparsed("speed", speed), Placeholder.unparsed("jump", jump),
                 Placeholder.unparsed("hearts", hearts), Placeholder.unparsed("extra", extra));
-        last.put(p.getName(), speed + "|" + jump + "|" + hearts + "|" + extra);
+        last.put(p.getName(), now);
     }
 }
