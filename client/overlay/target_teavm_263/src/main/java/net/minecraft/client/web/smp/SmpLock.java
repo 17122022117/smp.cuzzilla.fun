@@ -126,6 +126,7 @@ public final class SmpLock {
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
+		net.minecraft.client.Minecraft.webBlockHit = SmpCombat::blockHit;   // 1.8 block-hit (COMBAT-11)
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)
 		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "Skins & Voice..." hub

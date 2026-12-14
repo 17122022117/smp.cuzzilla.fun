@@ -16,8 +16,16 @@
 	var brave = !!(navigator.brave && navigator.brave.isBrave);
 	var edge = /Edg\//.test(ua), opera = /OPR\//.test(ua), firefox = /Firefox\//.test(ua);
 	var chromium = !firefox && /Chrome\//.test(ua);
-	var scheme = brave ? "brave" : edge ? "edge" : opera ? "opera" : "chrome";
-	var name = brave ? "Brave" : edge ? "Edge" : opera ? "Opera" : "Chrome";
+	// phones and tablets (review CIN-20): Android Chrome has neither of the settings pages below, Samsung Internet can't
+	// open chrome:// at all, and battery saving is the phone's own setting: plain advice, no address
+	var samsung = /SamsungBrowser\//.test(ua), vivaldi = /Vivaldi\//.test(ua);
+	var mobile = /Android|iPhone|iPad|Mobile/.test(ua) || (function () {
+		try { return matchMedia("(pointer: coarse)").matches && !matchMedia("(any-pointer: fine)").matches; } catch (e) { return false; }
+	})();
+	var touch = (function () { try { return matchMedia("(pointer: coarse)").matches; } catch (e) { return false; } })();
+	if (samsung || vivaldi) { chromium = chromium && !mobile; }
+	var scheme = brave ? "brave" : edge ? "edge" : opera ? "opera" : vivaldi ? "vivaldi" : "chrome";
+	var name = brave ? "Brave" : edge ? "Edge" : opera ? "Opera" : vivaldi ? "Vivaldi" : "Chrome";
 
 	function dismissed() { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; } }
 	function dismiss(ids) {
@@ -42,8 +50,15 @@
 		var r = renderer();
 		// Brave Shields can mask the string: only a positive software match counts
 		if (r && /swiftshader|llvmpipe|softpipe|basic render|software rasterizer/i.test(r)) {
+			var cpu = r.replace(/\s*\(.*$/, "").slice(0, 40);
+			if (mobile) {                        // a phone's browser decided its GPU can't be used: nothing to switch on
+				found.push({ id: "gpu-off", title: "This browser can't use the phone's graphics chip",
+					why: "the game is drawn by the CPU (" + cpu + "), so it will crawl",
+					how: ["Try another browser on this phone (Chrome, Firefox or Safari), or play on a computer"], addr: "" });
+				return;
+			}
 			found.push({ id: "gpu-off", title: "Hardware acceleration is off",
-				why: "the game is drawn by the CPU (" + r.replace(/\s*\(.*$/, "").slice(0, 40) + "), so it will crawl",
+				why: "the game is drawn by the CPU (" + cpu + "), so it will crawl",
 				how: firefox ? ["Settings → General → Performance: tick “Use hardware acceleration when available”, restart Firefox"]
 					: ["Open this address and turn on “Use graphics acceleration when available”, then relaunch " + name],
 				addr: firefox ? "" : scheme + "://settings/system" });
@@ -63,11 +78,13 @@
 				for (var i = 1; i < t.length; i++) { d.push(t[i] - t[i - 1]); }
 				var capped = d.filter(function (x) { return x > 31.5 && x < 35.5; }).length;
 				if (d.length >= 30 && capped / d.length > 0.85) {
+					var desk = chromium && !mobile;
 					found.push({ id: "fps-cap", title: "Power saving caps the game at 30 fps",
-						why: (chromium ? name + "'s Energy Saver" : "battery saver") + " halves the frame rate",
-						how: chromium ? ["Open this address and turn Energy Saver off (or set it to only when unplugged and plug in)"]
+						why: (desk ? name + "'s Energy Saver" : "battery saver") + " halves the frame rate",
+						how: desk ? ["Open this address and turn Energy Saver off (or set it to only when unplugged and plug in)"]
+							: mobile ? ["turn off the phone's Battery Saver / Low Power Mode, or plug it in"]
 							: ["turn off the battery / power saving mode, or plug in"],
-						addr: chromium ? scheme + "://settings/performance" : "" });
+						addr: desk ? scheme + "://settings/performance" : "" });
 				}
 				done();
 			}
@@ -78,7 +95,7 @@
 	// ---------------------------------------------------------------- the card
 	function el(tag, css, text) {
 		var e = document.createElement(tag);
-		if (css) { e.style.cssText = css; }
+		if (css) { e.style.cssText = css + (tag === "button" && touch ? ";min-height:40px;padding-left:14px;padding-right:14px" : ""); }
 		if (text) { e.textContent = text; }
 		return e;
 	}
@@ -140,6 +157,7 @@
 		});
 	}
 
-	window.__smpPerf = { found: function () { return found.slice(); }, shown: function () { return !!card; }, hide: hide };
+	window.__smpPerf = { found: function () { return found.slice(); }, shown: function () { return !!card; }, hide: hide,
+		mobile: function () { return mobile; } };
 	if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", run); } else { run(); }
 })();

@@ -147,8 +147,47 @@ final class ChunkLoaders implements Listener {
                 && s.getItemMeta().getPersistentDataContainer().has(tag, PersistentDataType.BYTE);
     }
 
+    /** Registered and still a lodestone: a stale key (the world was replaced, /setblock) is no loader. */
     private Loader at(Block b) {
-        return loaders.get(b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ());
+        Loader l = loaders.get(key(b));
+        return l != null && b.getType() == Material.LODESTONE ? l : null;
+    }
+
+    private static String key(Block b) {
+        return b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ();
+    }
+
+    private void drop(Loader l, String why) {
+        loaders.remove(l.key());
+        release(l);
+        removeLook(l);
+        save();
+        plugin.getLogger().info("chunk loader of " + l.ownerName() + " at " + l.key() + " " + why + ": released");
+    }
+
+    /**
+     * Review REG-3: a record whose block is something else (a wiped world, /setblock) goes as soon as its chunk loads,
+     * not a minute later, and a plain lodestone placed on such a spot never becomes a loader.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onPlainPlace(BlockPlaceEvent e) {
+        if (isLoaderItem(e.getItemInHand())) return;
+        Loader l = loaders.get(key(e.getBlockPlaced()));
+        if (l != null) drop(l, "replaced by a plain block");
+    }
+
+    @EventHandler
+    void onChunkStale(org.bukkit.event.world.ChunkLoadEvent e) {
+        String w = e.getWorld().getName();
+        int cx = e.getChunk().getX(), cz = e.getChunk().getZ();
+        for (Loader l : List.copyOf(loaders.values())) {
+            if (!l.sameChunk(w, cx, cz)) continue;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                World world = Bukkit.getWorld(l.world());
+                if (loaders.get(l.key()) == l && world != null && world.isChunkLoaded(cx, cz)
+                        && world.getBlockAt(l.x(), l.y(), l.z()).getType() != Material.LODESTONE) drop(l, "is gone");
+            });
+        }
     }
 
     // ------------------------------------------------------------------ discovery
@@ -174,7 +213,7 @@ final class ChunkLoaders implements Listener {
             plugin.messenger().send(p, "chunk-loader-world", Messenger.Channel.ACTIONBAR);
             return;
         }
-        LoaderRules.Verdict v = LoaderRules.place(loaders.values(), p.getUniqueId(), b.getWorld().getName(), b.getX(), b.getZ(),
+        LoaderRules.Verdict v = LoaderRules.place(loaders.values(), w -> Bukkit.getWorld(w) != null, p.getUniqueId(), b.getWorld().getName(), b.getX(), b.getZ(),
                 perPlayer(), maxTotal());
         if (v != LoaderRules.Verdict.OK) {
             e.setCancelled(true);
@@ -292,24 +331,16 @@ final class ChunkLoaders implements Listener {
 
     /** A loader whose block is gone some other way (/setblock, /fill) stops loading its chunk. Once a minute. */
     private void verify() {
-        boolean changed = false;
         for (Loader l : List.copyOf(loaders.values())) {
             World w = Bukkit.getWorld(l.world());
             if (w == null || !w.isChunkLoaded(l.chunkX(), l.chunkZ())) continue;
-            if (w.getBlockAt(l.x(), l.y(), l.z()).getType() != Material.LODESTONE) {
-                loaders.remove(l.key());
-                release(l);
-                removeLook(l);
-                changed = true;
-                plugin.getLogger().info("chunk loader of " + l.ownerName() + " at " + l.key() + " is gone: released");
-            }
+            if (w.getBlockAt(l.x(), l.y(), l.z()).getType() != Material.LODESTONE) drop(l, "is gone");
         }
         refresh();                                                     // dormancy: owners coming and going
         for (Loader l : loaders.values()) {
             World w = Bukkit.getWorld(l.world());
             if (w != null && w.isChunkLoaded(l.chunkX(), l.chunkZ()) && (findLook(l) == null || findLabel(l) == null)) look(l);
         }
-        if (changed) save();
     }
 
     // ------------------------------------------------------------------ the look

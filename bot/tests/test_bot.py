@@ -596,3 +596,57 @@ def test_a_too_short_side_secret_is_reported_not_silently_dropped(monkeypatch):
     cfg = Config.from_env()
     assert cfg.side_problems == ("KITPVP_EVENT_SECRET",)
     assert list(cfg.side_secrets.values()) == ["season 0"]
+
+
+def test_side_servers_get_their_own_rcon_password(monkeypatch):
+    """Review REG-13: each side server's RCON password is its own (unset: the shared one, as before)."""
+    from smpbot.config import Config
+    from smpbot.main import SmpBot
+    for k, v in {"DISCORD_BOT_TOKEN": "t", "DISCORD_BRIDGE_CHANNEL_ID": "1", "RCON_PASSWORD": "p",
+                 "BOT_EVENT_SECRET": "s" * 40, "RCON_PASSWORD_KITPVP": "k"}.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("RCON_PASSWORD_MUSEUM", raising=False)
+    cfg = Config.from_env()
+    bot = SmpBot(cfg)
+    assert (bot.rcon.password, bot.kitpvp_rcon.password, bot.museum_rcon.password) == ("p", "k", "p")
+
+
+def test_a_mention_of_a_player_shows_their_game_name(tmp_path):
+    """Review BOT-15: "@Bobby 🌙" in Discord reaches the game as "@Smptester"; banned / unknown members keep their name."""
+    from types import SimpleNamespace
+    from smpbot.main import SmpBot
+    db = tmp_path / "gateway.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE players (discord_id TEXT PRIMARY KEY, discord_username TEXT, mc_name TEXT, banned INTEGER DEFAULT 0)")
+    c.execute("INSERT INTO players VALUES ('1', 'u1', 'Smptester', 0), ('2', 'u2', 'Gone', 1)")
+    c.commit()
+    c.close()
+    bot = SimpleNamespace(cfg=SimpleNamespace(gateway_db=str(db)))
+    users = [SimpleNamespace(id=1, display_name="Bob"), SimpleNamespace(id=2, display_name="Banned Guy"),
+             SimpleNamespace(id=3, display_name="Bobby"), SimpleNamespace(id=1, display_name="Bob")]
+    m = SimpleNamespace(clean_content="hi @Bobby and @Bob, not @Banned Guy", mentions=users)
+    assert run(SmpBot.mentions_as_players(bot, m)) == "hi @Bobby and @Smptester, not @Banned Guy"
+
+
+def test_a_server_that_is_not_installed_is_left_alone_for_a_minute(caplog):
+    """Review BOT-15: no container = no host name; one log line a minute instead of one per Discord message."""
+    import logging
+    import socket
+    from smpbot.main import SmpBot
+
+    class Gone:
+        host, quiet_until, calls = "museum", 0.0, 0
+
+        async def command(self, cmd):
+            self.calls += 1
+            try:
+                raise socket.gaierror(-2, "Name or service not known")
+            except socket.gaierror as e:
+                raise RconError(f"RCON unavailable: {e!r}") from e
+
+    g = Gone()
+    with caplog.at_level(logging.INFO, logger="smpbot"):
+        for _ in range(5):
+            run(SmpBot.relay(None, g, "bob", "hi"))
+    assert g.calls == 1 and g.quiet_until > 0
+    assert sum("isn't reachable" in r.getMessage() for r in caplog.records) == 1

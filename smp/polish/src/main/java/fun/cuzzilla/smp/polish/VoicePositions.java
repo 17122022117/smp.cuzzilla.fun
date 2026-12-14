@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -74,8 +75,18 @@ final class VoicePositions {
 
     /** With the season finale's signal strength (1 = clear; the gateway pushes changes to every voice client). */
     static String payload(Iterable<? extends Player> players, String server, double signal) {
+        return payload(players, server, signal, Map.of());
+    }
+
+    /** ... and previewing ops' own signal by name (review EVENTS-14: only their voice client gets it). */
+    static String payload(Iterable<? extends Player> players, String server, double signal, Map<String, Double> previews) {
         JsonObject root = com.google.gson.JsonParser.parseString(payload(players, server)).getAsJsonObject();
         root.addProperty("signal", Math.round(signal * 1000) / 1000.0);
+        if (!previews.isEmpty()) {
+            JsonObject pv = new JsonObject();
+            previews.forEach(pv::addProperty);
+            root.add("previews", pv);
+        }
         return root.toString();
     }
 
@@ -104,7 +115,7 @@ final class VoicePositions {
     private void tick() {
         if (!plugin.settings().on("voice.enabled") || !busy.compareAndSet(false, true)) return;
         String server = plugin.settings().merged().getString("voice.server", "smp");
-        String body = plugin.finale() != null ? payload(Bukkit.getOnlinePlayers(), server, plugin.finale().signal())
+        String body = plugin.finale() != null ? payload(Bukkit.getOnlinePlayers(), server, plugin.finale().signal(), plugin.finale().previewSignals())
                 : payload(Bukkit.getOnlinePlayers(), server);
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(2))
                 .header("Content-Type", "application/json").header("X-SMP-Secret", secret)

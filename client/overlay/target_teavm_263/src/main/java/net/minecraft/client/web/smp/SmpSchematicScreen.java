@@ -62,7 +62,7 @@ public final class SmpSchematicScreen extends Screen {
 		}
 		y += 26;
 		if (SmpSchematics.schem != null) {
-			this.addRenderableWidget(Button.builder(Component.literal("Place here"), b -> run("place")).bounds(left, y, 74, 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Place here"), b -> run("place-look")).bounds(left, y, 74, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal(SmpSchematics.hidden ? "Show" : "Hide"),
 				b -> run(SmpSchematics.hidden ? "show" : "hide")).bounds(left + 76, y, 36, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Remove"), b -> run("remove")).bounds(left + 114, y, 36, 20).build());
@@ -143,7 +143,7 @@ public final class SmpSchematicScreen extends Screen {
 		}
 		int y = 36;
 		if (SmpSchematics.schem == null || SmpSchematics.origin == null) {
-			g.text(this.font, SmpSchematics.schem == null ? "pick a schematic" : "stand at its corner, then Place here", right, y, GREY);
+			g.text(this.font, SmpSchematics.schem == null ? "pick a schematic" : "look at its corner spot, then Place here", right, y, GREY);
 			return;
 		}
 		g.text(this.font, "to build " + SmpSchematics.missing() + " · wrong " + SmpSchematics.wrong(), right, y, GREEN);

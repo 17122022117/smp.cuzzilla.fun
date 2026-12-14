@@ -176,13 +176,15 @@ class Relay:
         self.signal = 1.0
         self.signal_at = 0.0                         # when the smp last reported it (a stale low signal resets)
         self.on_smp: set[str] = set()                # players whose game connection is to the smp (the finale's server)
+        self.previews: dict[str, float] = {}         # ops previewing the finale: their own signal (review EVENTS-14)
 
     async def add(self, peer: Peer) -> None:
         old = self.peers.get(peer.name)
         self.peers[peer.name] = peer
         peer.start()
-        if self.signal < 1.0 and peer.name in self.on_smp:   # joining mid-finale: hear the static at once
-            peer.push_control(json.dumps({"t": "signal", "v": round(self.signal, 3)}))
+        v = self._signal_for(peer.name)
+        if v < 1.0:                                  # joining mid-finale (or mid-preview): hear the static at once
+            peer.push_control(json.dumps({"t": "signal", "v": round(v, 3)}))
         if old is not None and not old.ws.closed:
             await old.ws.close(code=4000, message=b"voice opened elsewhere")
 
@@ -253,9 +255,44 @@ class Relay:
         self._push_signal(self.on_smp, v)
         return True
 
+    def _signal_for(self, name: str) -> float:
+        if name in self.previews:
+            return self.previews[name]
+        return self.signal if name in self.on_smp else 1.0
+
+    def set_previews(self, d) -> None:
+        """Previewing ops' own signal ({name: 0..1}, smp positions post; absent = nobody). Only that op's voice client
+        gets it; when their preview ends they go back to what everyone on their server has."""
+        new: dict[str, float] = {}
+        if isinstance(d, dict):
+            for n, v in list(d.items())[:20]:
+                try:
+                    v = max(0.0, min(1.0, float(v)))
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(n, str) and n in self.on_smp and v == v:
+                    new[n] = v
+        old, self.previews = self.previews, {}
+        for n in old.keys() - new.keys():
+            self._send_signal(n, self._signal_for(n))
+        for n, v in new.items():
+            was = old.get(n)
+            if was is not None and v == was or was is not None and abs(v - was) < 0.02 and v not in (0.0, 1.0):
+                new[n] = was                         # small moves aren't sent (as for the shared signal)
+            else:
+                self._send_signal(n, v)
+        self.previews = new
+
+    def _send_signal(self, name: str, v: float) -> None:
+        p = self.peers.get(name)
+        if p is not None and not p.ws.closed:
+            p.push_control(json.dumps({"t": "signal", "v": round(v, 3)}))
+
     def _push_signal(self, names, v: float) -> None:
         msg = json.dumps({"t": "signal", "v": round(v, 3)})
         for n in names:
+            if n in self.previews:                   # a previewing op hears their own preview
+                continue
             p = self.peers.get(n)
             if p is not None and not p.ws.closed:
                 p.push_control(msg)
@@ -271,6 +308,8 @@ class Relay:
 
     def expire_signal(self, max_age: float = 30.0) -> bool:
         """A low signal the smp stopped reporting (crash, stop, archive) goes back to clear (review EVENTS-9)."""
+        if self.clock() - self.signal_at > max_age and self.previews:
+            self.set_previews({})
         if self.signal >= 1.0 or self.clock() - self.signal_at <= max_age:
             return False
         self.signal = 1.0
@@ -374,6 +413,7 @@ async def handle_positions(request: web.Request) -> web.Response:
         relay.smp_players(here)
         if "signal" in d:                            # season finale (only the season server speaks for it)
             relay.set_signal(d.get("signal"))
+            relay.set_previews(d.get("previews"))   # an op's private preview of it
     relay.expire_signal()                            # any server's post notices a smp that went quiet
     inputs = request.app.get("inputs")              # input badges (inputs.py): piggyback on this frequent post
     return web.json_response({"inputs": inputs.for_names(here) if inputs is not None else {},

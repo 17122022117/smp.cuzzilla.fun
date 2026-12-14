@@ -446,6 +446,19 @@ PATCH_EDITS = [
     #     slot grid) in place of its tooltip image; the hook may also take vanilla's matching text lines out.
     # --- client mods round (owner 2026-12-10): minimap + waypoints, look-at panel, AppleSkin (SmpHud); our keys in
     #     Options › Controls (webExtraKeys). Hud is webcraft-patched with a rebuild cache: our hook says when it moves.
+    # 1.8 block-hit (SmpCombat, review COMBAT-11): vanilla drops attack clicks while an item is in use; with a blocking
+    # sword the click lets go of the block, hits, and the held use key blocks again in the same tick
+    ("net/minecraft/client/Minecraft", [
+        ("   private void handleKeybinds() {\n",
+         "   public static java.util.function.@Nullable BooleanSupplier webBlockHit; // SmpCombat: 1.8 block-hit\n\n"
+         "   private void handleKeybinds() {\n"),
+        ("         while (this.options.keyAttack.consumeClick()) {\n         }\n",
+         "         if (webBlockHit != null && webBlockHit.getAsBoolean() && this.options.keyAttack.consumeClick()) { // SmpCombat\n"
+         "            this.gameMode.releaseUsingItem(this.player);\n"
+         "            instantAttack |= this.startAttack();\n"
+         "         }\n\n"
+         "         while (this.options.keyAttack.consumeClick()) {\n         }\n"),
+    ]),
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
          '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),

@@ -37,6 +37,13 @@ public final class SmpTouch {
 	private static int ctrlStage;              // drop the whole stack: Ctrl + drop, Ctrl held across a tick
 	private static long ctrlUntil;
 
+	private static long rightAt;                       // when a menu long-press last sent a right click
+
+	/** The right click being handled came from a touch long-press (the world map asks twice then: review CMAP-17). */
+	static boolean rightFromTouch() {
+		return System.currentTimeMillis() - rightAt < 500;
+	}
+
 	private static int shotUp = -1;                    // the screenshot key's key-up, sent one frame after its key-down
 	private static String sugFor;                      // the chat text the published suggestions belong to
 
@@ -262,7 +269,7 @@ public final class SmpTouch {
 			case "key" -> tap(Integer.parseInt(arg));
 			// menus: positions are CSS px on the canvas
 			case "click" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0); }
-			case "right" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 1); org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 0); }
+			case "right" -> { at(arg); rightAt = System.currentTimeMillis(); org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 1); org.lwjgl.sdl.SDLBrowser.smpInput(1, 1, 0); }
 			case "down" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 1); }
 			case "move" -> at(arg);
 			case "up" -> { at(arg); org.lwjgl.sdl.SDLBrowser.smpInput(1, 0, 0); }

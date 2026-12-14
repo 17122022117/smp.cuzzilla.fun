@@ -179,6 +179,14 @@ final class Elevators implements Listener {
         plugin.testHooks().log("SMPELEVATOR", Map.of("event", "placed", "x", b.getX(), "y", b.getY(), "z", b.getZ()));
     }
 
+    /** Review REG-3: plain smooth stone placed where a stale record points (a wiped world) never becomes an elevator. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onPlainPlace(BlockPlaceEvent e) {
+        if (isElevatorItem(e.getItemInHand())) return;
+        String k = key(e.getBlockPlaced());
+        if (elevators.contains(k)) forget(k);
+    }
+
     // MONITOR: the refund only once the break is final (review REG-6: at HIGH a later canceller left a plain block
     // behind after the item had already dropped)
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

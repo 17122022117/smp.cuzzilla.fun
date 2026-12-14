@@ -290,6 +290,17 @@ def test_tapping_the_hotbar_selects_a_slot(qol, phone, f):
     assert qol.con.inv(NAME)["held"] == 6
     f.tap(x - w / 2 + w / 9 * 0.5, y)
     assert qol.con.inv(NAME)["held"] == 0
+    # slide along it (review CIN-26): the slot follows the finger, and a slow slide never drops the held item
+    qol.con.run(f"item replace entity {NAME} hotbar.0 with cobblestone 10")
+    qol.con.run(f"item replace entity {NAME} hotbar.4 with dirt 3")
+    f.start(7, x - w / 2 + w / 9 * 0.5, y)
+    f.move(7, x - w / 2 + w / 9 * 4.5, y, steps=8, ms=800)
+    phone.page.wait_for_timeout(200)
+    f.end(7)
+    phone.page.wait_for_timeout(300)
+    inv = qol.con.inv(NAME)
+    assert inv["held"] == 4, inv
+    assert inv["slots"]["0"]["amount"] == 10 and inv["slots"]["4"]["amount"] == 3, "a slide dropped something"
 
 
 def test_inventory_tap_moves_and_long_press_splits(qol, phone, f):
@@ -531,3 +542,28 @@ def test_holding_attack_on_a_mob_keeps_hitting(qol, phone, f):
         assert 2 <= len(hits) <= 4, hits   # one press, then ~every 11 ticks (without the repeat: 1)
     finally:
         qol.con.run("kill @e[type=pig,tag=tp]")
+
+
+def test_a_long_press_on_the_world_map_asks_before_it_adds_a_waypoint(qol, phone, f):
+    """Review CMAP-17: a still finger is a right click; on the map one long-press only asks, the second adds."""
+    import json
+
+    def hud():
+        s = phone.js("() => window.__smpHud || null")
+        return json.loads(s) if s else {}
+    phone.wait_until(lambda: hud().get("minimap", {}).get("size", 0) > 0, "the minimap drawn", 10000)
+    mm = hud()["minimap"]
+    assert mm["size"] <= max(32, mm["guiH"] // 3), f"the minimap covers too much of a short screen: {mm}"   # CMAP-15
+    before = len(hud().get("waypoints", []))
+    phone.js("() => { window.__smpHudCmd = 'worldmap'; }")
+    phone.wait_until(lambda: hud().get("mapscreen", {}).get("open"), "the map", 5000)
+    cx, cy = VIEW[0] / 2 + 60, VIEW[1] / 2 + 30
+    f.hold(cx, cy, 700)
+    phone.wait_until(lambda: hud().get("mapscreen", {}).get("asked"), "the map asks", 3000)
+    assert len(hud()["waypoints"]) == before, "one long-press added a waypoint"
+    f.hold(cx, cy, 700)
+    phone.wait_until(lambda: len(hud()["waypoints"]) == before + 1, "the second long-press adds it", 3000)
+    phone.js("() => { window.__smpHudCmd = 'delete " + str(before) + "'; }")
+    phone.page.wait_for_timeout(300)
+    phone.js("() => { window.__smpHudCmd = 'worldmap off'; }")
+    phone.wait_until(lambda: not hud().get("mapscreen", {}).get("open"), "the map closes", 5000)

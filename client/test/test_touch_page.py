@@ -75,3 +75,42 @@ def test_a_ghost_mouse_click_right_after_a_tap_is_dropped(phone):
     phone.page.wait_for_timeout(1000)
     phone.page.mouse.click(600, 200)                        # a real mouse later still works
     assert phone.js("() => window.__md") == 2
+
+
+def test_on_a_touchscreen_laptop_the_mouse_click_that_hides_the_controls_reaches_the_game(browser, server):
+    """Review CIN-22: the first mouse click after a touch hid the controls but never got to the game."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720}, has_touch=True)
+    try:
+        g = Game(ctx.new_page(), server)
+        g.open()
+        g.wait_until(lambda: g.js("() => !!document.querySelector('#smp-touch.st-on')") or g.page.touchscreen.tap(640, 360)
+                     or False, "the touch controls after a tap", 240000)
+        g.js("() => { window.__gm = 0; document.getElementById('game_frame').addEventListener('mousedown', () => window.__gm++); }")
+        g.page.mouse.click(640, 360)
+        assert not g.js("() => !!document.querySelector('#smp-touch.st-on')"), "the mouse didn't hide the touch controls"
+        assert g.js("() => window.__gm") == 1, "the click never reached the game"
+        g.page.mouse.click(640, 360)                     # later clicks go straight to it, once each
+        assert g.js("() => window.__gm") == 2
+    finally:
+        ctx.close()
+
+
+def test_the_touch_and_voice_bridges_cannot_be_swapped_from_the_console(phone):
+    """Review CIN-15: the game polls these every frame; a pasted script must not replace them."""
+    booted(phone)
+    assert phone.js("""() => { const t = window.__smpTouch, v = window.__smpVoice;
+        try { window.__smpTouch = {state() {}}; } catch (e) {}
+        try { window.__smpVoice = {pose() {}}; } catch (e) {}
+        try { window.__smpVoice.pose = () => {}; } catch (e) {}
+        try { delete window.__smpTouch; } catch (e) {}
+        return window.__smpTouch === t && window.__smpVoice === v && Object.isFrozen(v) && !!t.state; }""")
+
+
+def test_a_desktop_without_touch_has_no_touch_bridge_to_fill_in(browser, server):
+    ctx = browser.new_context()
+    g = Game(ctx.new_page(), server)
+    g.open()
+    ok = g.js("""() => { try { window.__smpTouch = {state() { return 1; }}; } catch (e) {}
+        return window.__smpTouch === null; }""")
+    ctx.close()
+    assert ok

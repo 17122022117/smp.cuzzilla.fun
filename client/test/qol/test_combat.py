@@ -142,6 +142,31 @@ def test_sword_block_halves_melee_but_not_arrows(duo):
         b.page.mouse.up(button="right")
 
 
+def test_block_hit_lets_go_hits_and_blocks_again(duo):
+    """Review COMBAT-11: 1.8's block-hit. Attacking while blocking with a sword used to be ignored by the modern client."""
+    qol, a, b = duo
+    qol.scene.clear_inv(A)
+    qol.scene.clear_inv(B)
+    qol.scene.give(A, "iron_sword")
+    wait_for(lambda: st(qol, A)["handBlocks"], "A's sword can block")
+    reset(qol, B)
+    face_off(qol, a, b)
+    a.grab()
+    a.page.mouse.down(button="right")
+    try:
+        wait_for(lambda: st(qol, A)["blocking"], "A is blocking")
+        since = qol.con.mark
+        a.page.mouse.down()
+        time.sleep(0.08)
+        a.page.mouse.up()
+        hits = wait_for(lambda: [h for h in qol.con.logs("SMPCOMBAT", since) if h["event"] == "hit"], "the block-hit landed")
+        assert hits[0]["damage"] == pytest.approx(7.0), hits
+        assert a.g.js("() => window.__smpBlockHits || 0") >= 1
+        wait_for(lambda: st(qol, A)["blocking"], "the held right button blocks again")
+    finally:
+        a.page.mouse.up(button="right")
+
+
 def test_shield_stops_arrows_and_half_of_melee(duo):
     qol, a, b = duo
     qol.scene.clear_inv(A)   # /damage by A counts as A's melee: no Sharpness sword in A's hand

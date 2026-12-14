@@ -142,7 +142,7 @@ public final class SmpVoice {
 	}
 
 	/** A name inside a JSON string: quotes, backslashes and control characters escaped (an NPC can be called anything). */
-	private static String json(final String s) {
+	static String json(final String s) {
 		StringBuilder b = new StringBuilder(s.length() + 8);
 		for (int i = 0; i < s.length(); i++) {
 			char c = s.charAt(i);

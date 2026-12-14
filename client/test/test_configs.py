@@ -300,6 +300,12 @@ def test_services_dont_get_secrets_they_never_read():
     for env in (gw, bot):
         assert env["SMP_SEED"] == "" and all(env[f"CFG_SEED_{k}"] == "" for k in ("VILLAGE", "SLIME", "ANCIENTCITY"))
     assert gw["RCON_PASSWORD"] == ""
+    # review REG-13: the side servers' RCON passwords are their own, made by ./ops.sh secrets
+    svc = d["services"]
+    assert svc["smp"]["environment"]["RCON_PASSWORD"] == "${RCON_PASSWORD}"
+    for side in ("museum", "kitpvp"):
+        assert svc[side]["environment"]["RCON_PASSWORD"].startswith(f"${{RCON_PASSWORD_{side.upper()}:-"), side
+        assert f"RCON_PASSWORD_{side.upper()}" in (SMP / "ops.sh").read_text().split("cmd_secrets()", 1)[1].split("}", 1)[0]
     assert bot["SESSION_SECRET"] == "" and bot["DISCORD_CLIENT_SECRET"] == ""
 
 
@@ -358,20 +364,32 @@ def test_ops_wipe_backs_up_first_honours_quoted_paths_and_matches_launch(tmp_pat
     import subprocess
     env = _ops_env(tmp_path)
     data = tmp_path / "real data"
-    for d in ("world", "world_nether", "world_the_end", "dimensions", "plugins"):
+    for d in ("world", "world_nether", "world_the_end", "dimensions", "plugins/SmpPolish"):
         (data / "smp" / d).mkdir(parents=True)
+    pd = data / "smp" / "plugins" / "SmpPolish"
+    for f in ("loaders.yml", "elevators.yml", "drops.yml", "vaults.yml", "data.yml"):
+        (pd / f).write_text(f)
     with open(tmp_path / ".env", "a") as f:
         f.write(f'SMP_DATA_DIR="{data}"\n')                  # quoted, as compose allows
     out = subprocess.run(["bash", "ops.sh", "wipe"], cwd=tmp_path, env=env, input="wipe\n", capture_output=True, text=True)
     assert out.returncode == 0, out.stdout + out.stderr
     left = sorted(p.name for p in (data / "smp").iterdir())
     assert left == ["plugins"], left
+    # review REG-3: block-keyed plugin state is set aside with the world, the rest stays
+    kept = sorted(p.name for p in pd.iterdir() if p.is_file())
+    assert kept == ["data.yml", "vaults.yml"], kept
+    arch = [p for p in pd.iterdir() if p.is_dir() and p.name.startswith("wiped-")]
+    assert len(arch) == 1 and sorted(p.name for p in arch[0].iterdir()) == ["drops.yml", "elevators.yml", "loaders.yml"]
+    assert "set aside" in out.stdout
     calls = (tmp_path / "docker.log").read_text().splitlines()
     assert calls.index("compose exec -T backup backup now") < calls.index("compose stop smp")
     import re
     ops_list = re.search(r'^WORLD_DIRS="([^"]+)"', (SMP / "ops.sh").read_text(), re.M).group(1).split()
     launch = (SMP / "tools" / "launch.py").read_text()
     assert ops_list == list(eval(re.search(r"^WORLD_DIRS = (\(.*\))", launch, re.M).group(1))), "wipe lists differ"
+    files = re.search(r'^WORLD_FILES="([^"]+)"', (SMP / "ops.sh").read_text(), re.M).group(1).split()
+    test_data = eval(re.search(r"^TEST_DATA = (\[.*?\])", launch, re.M | re.S).group(1))
+    assert set(files) <= set(test_data), "ops wipe sets aside a file the launch keeps"
 
 
 def test_ops_wipe_deletes_nothing_when_the_backup_fails(tmp_path):

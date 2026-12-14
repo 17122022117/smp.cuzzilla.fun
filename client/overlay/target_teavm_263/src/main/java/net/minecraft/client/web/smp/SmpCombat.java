@@ -31,6 +31,29 @@ public final class SmpCombat {
 	private SmpCombat() {
 	}
 
+	/**
+	 * Minecraft.handleKeybinds hook (review COMBAT-11): an attack click while blocking with a sword is a 1.8 block-hit:
+	 * vanilla would drop the click; this lets go of the block, hits, and the held use key blocks again in the same tick.
+	 */
+	public static boolean blockHit() {
+		Minecraft mc = Minecraft.getInstance();
+		if (!legacy(mc) || !mc.player.isUsingItem()) {
+			return false;
+		}
+		ItemStack use = mc.player.getUseItem();
+		if (!use.is(net.minecraft.tags.ItemTags.SWORDS) || !use.has(DataComponents.BLOCKS_ATTACKS)) {
+			return false;
+		}
+		blockHits++;
+		published(blockHits);
+		return true;
+	}
+
+	private static int blockHits;
+
+	@org.teavm.jso.JSBody(params = "n", script = "window.__smpBlockHits = n;")
+	private static native void published(int n);
+
 	static boolean legacy(Minecraft mc) {
 		return mc.player != null && mc.player.getAttributeBaseValue(Attributes.ATTACK_SPEED) >= LEGACY_SPEED;
 	}

@@ -66,11 +66,11 @@ public final class SmpGallery {
 			com.mojang.renderpearl.backend.opengl.GlStateManager._pixelStore(3333, 4);     // PACK_ALIGNMENT
 			com.mojang.renderpearl.backend.opengl.GlStateManager._pixelStore(3330, 0);     // PACK_ROW_LENGTH
 			com.mojang.renderpearl.backend.opengl.GlApi.glReadPixels(0, 0, width, height, 6408, 5121, buf);
-			byte[] raw = new byte[rgba.length];
-			buf.duplicate().get(raw);
+			java.nio.ByteBuffer src = buf.duplicate();
 			int row = width * 4;
-			for (int y = 0; y < height; y++) {                 // GL rows start at the bottom
-				System.arraycopy(raw, (height - 1 - y) * row, rgba, y * row, row);
+			for (int y = 0; y < height; y++) {                 // GL rows start at the bottom; flipped straight out of the
+				src.position((height - 1 - y) * row);           // native buffer, no third full-frame copy (review COVL-14)
+				src.get(rgba, y * row, row);
 			}
 			for (int i = 3; i < rgba.length; i += 4) {
 				rgba[i] = (byte) 0xFF;                        // opaque, like vanilla screenshots

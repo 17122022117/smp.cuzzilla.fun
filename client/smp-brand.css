@@ -59,8 +59,9 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
 #smp-touch:not(.st-on) { display: none; }   /* off: no touch yet on a touchscreen laptop, or its mouse is in use */
 #smp-touch .st-zone { position: absolute; touch-action: none; }
 #smp-touch .st-look, #smp-touch .st-screen { inset: 0; }
-#smp-touch .st-joyzone { left: 0; bottom: 0; width: 45%; height: 75%; }
-#smp-touch.st-left .st-joyzone { left: auto; right: 0; }
+/* in from the edge (iOS edge swipes, notches: review CIN-26) */
+#smp-touch .st-joyzone { left: calc(16px + env(safe-area-inset-left, 0px)); bottom: 0; width: 45%; height: 75%; }
+#smp-touch.st-left .st-joyzone { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); }
 /* world parts only while playing, menu parts only in menus */
 #smp-touch .st-w, #smp-touch .st-look, #smp-touch .st-joyzone, #smp-touch .st-joy { display: none; }
 #smp-touch.st-playing .st-w, #smp-touch.st-playing .st-look, #smp-touch.st-playing .st-joyzone { display: block; }

@@ -64,7 +64,7 @@ public final class SmpSchematics {
 	private static final float GHOST_SCALE = 0.6F;
 	private static final float WRONG_SCALE = 1.02F;   // just outside the wrong block, so its faces show (and only those)
 	private static final java.util.Set<String> LOOSE = java.util.Set.of("waterlogged", "powered", "distance", "persistent",
-		"triggered", "power", "moisture", "age", "stage", "note", "instrument", "occupied", "has_book", "lit");
+		"triggered", "power", "moisture", "age", "stage", "note", "instrument", "occupied", "has_book", "lit", "level");   // level: flowing water/lava, cauldrons, composters (COVL-14)
 
 	/** One uploaded schematic, as listed by /schematics/mine.json. */
 	public record Entry(String id, String name, int sx, int sy, int sz, int blocks) {}
@@ -97,7 +97,13 @@ public final class SmpSchematics {
 	static int layer = -1;           // -1 = all, else a y index from the schematic's bottom
 	static boolean hidden;
 	static boolean layerMaterials;
-	private static String pendingList, pendingFile, pendingName;
+	private static String pendingList, pendingFile, pendingName, pendingId;
+	/** The loaded schematic's upload id (for remembering its placement). */
+	private static String loadedId;
+	/** A remembered placement waiting for its file to download (review COVL-15). */
+	private static JsonObject restoring;
+	/** The world key the remembered placement was last looked up for. */
+	private static String restoredFor;
 	private static ClientLevel ghostLevel;
 	private static final Map<Long, Display.BlockDisplay> ghosts = new HashMap<>();
 	private static final Map<Long, Long> ghostKind = new HashMap<>();   // pos -> state id << 1 | wrong
@@ -125,8 +131,10 @@ public final class SmpSchematics {
 	}
 
 	static void load(final Entry e) {
+		restoring = null;
 		pendingFile = "file-" + e.id();
 		pendingName = e.name();
+		pendingId = e.id();
 		status = "loading " + e.name() + "…";
 		startFetch(pendingFile, "/schematics/file/" + e.id() + ".nbt", false);
 	}
@@ -158,18 +166,32 @@ public final class SmpSchematics {
 			Int8Array b = fetchState(pendingFile) == 1 ? takeBytes(pendingFile) : null;
 			pendingFile = null;
 			if (b == null) {
+				restoring = null;
 				status = "couldn't download it";
 			} else {
 				try {
 					clearGhosts();
 					schem = parse(pendingName, b.copyToJavaArray());
+					loadedId = pendingId;
 					origin = null;
 					rot = 0;
 					mirror = false;
 					layer = -1;
-					status = schem.name + " loaded: stand where its corner goes and press Place here";
+					status = schem.name + " loaded: look at (or stand on) where its corner goes and press Place here";
+					if (restoring != null) {                 // back where it was before the reload / server hop
+						JsonArray o = restoring.getAsJsonArray("o");
+						origin = new BlockPos(o.get(0).getAsInt(), o.get(1).getAsInt(), o.get(2).getAsInt());
+						originDim = Minecraft.getInstance().level != null ? Minecraft.getInstance().level.dimension() : null;
+						rot = Math.floorMod(restoring.get("r").getAsInt(), 4);
+						mirror = restoring.get("m").getAsBoolean();
+						layer = Math.max(-1, Math.min(schem.sy - 1, restoring.get("l").getAsInt()));
+						status = schem.name + " is back where you left it";
+						restoring = null;
+						restart();
+					}
 				} catch (Exception ex) {
 					schem = null;
+					restoring = null;
 					status = "couldn't read it: " + ex.getMessage();
 				}
 			}
@@ -335,6 +357,7 @@ public final class SmpSchematics {
 			status = "couldn't do that: " + cmd.trim().split("\\s+")[0];
 		}
 		restart();
+		remember(Minecraft.getInstance());
 	}
 
 	private static void run(final String cmd) {
@@ -343,9 +366,14 @@ public final class SmpSchematics {
 		switch (a[0]) {
 			case "list" -> refreshList();
 			case "load" -> list.stream().filter(e -> e.id().equals(a[1])).findFirst().ifPresent(SmpSchematics::load);
-			case "place" -> {
+			case "place", "place-look" -> {
 				if (schem != null && mc.player != null) {
 					origin = mc.player.blockPosition();
+					// the button: the corner goes where you'd place a block on what you look at (review COVL-15)
+					if (a[0].equals("place-look") && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+						&& hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+						origin = hit.getBlockPos().relative(hit.getDirection());
+					}
 					originDim = mc.level.dimension();
 					hidden = false;
 					status = schem.name + " placed at " + origin.getX() + " " + origin.getY() + " " + origin.getZ();
@@ -365,12 +393,82 @@ public final class SmpSchematics {
 			case "remove" -> {
 				origin = null;
 				schem = null;
+				loadedId = null;
 				status = "";
 			}
 			case "layer-materials" -> layerMaterials = !layerMaterials;
 			case "screen" -> mc.gui.setScreen(new SmpSchematicScreen(null));
 			default -> {
 			}
+		}
+	}
+
+	// ------------------------------------------------------------------ remembered placement (review COVL-15)
+	// Per world (server + dimension + hashed seed, as the waypoints): which schematic sat where, turned how. A reload or a
+	// server hop used to lose it, and finding the exact corner again was the hardest part.
+	private static void remember(final Minecraft mc) {
+		if (mc.level == null || mc.player == null) {
+			return;
+		}
+		try {
+			String k = SmpWaypoints.key(mc);
+			String s = SmpHud.lsGet("smp.schem");
+			JsonObject all = s == null ? new JsonObject() : JsonParser.parseString(s).getAsJsonObject();
+			if (schem == null || origin == null || loadedId == null || (originDim != null && mc.level.dimension() != originDim)) {
+				if (schem == null && all.has(k)) {
+					all.remove(k);
+				} else {
+					return;
+				}
+			} else {
+				JsonObject o = new JsonObject();
+				o.addProperty("id", loadedId);
+				o.addProperty("n", schem.name);
+				JsonArray p = new JsonArray();
+				p.add(origin.getX());
+				p.add(origin.getY());
+				p.add(origin.getZ());
+				o.add("o", p);
+				o.addProperty("r", rot);
+				o.addProperty("m", mirror);
+				o.addProperty("l", layer);
+				all.add(k, o);
+			}
+			SmpHud.lsSet("smp.schem", all.toString());
+		} catch (Throwable ignored) {
+		}
+	}
+
+	/** Entering a world: bring back what was placed there (once per world, only when nothing is loaded). */
+	private static void recall(final Minecraft mc) {
+		String k;
+		try {
+			k = SmpWaypoints.key(mc);
+		} catch (Throwable t) {
+			return;
+		}
+		if (k.equals(restoredFor)) {
+			return;
+		}
+		restoredFor = k;
+		if (schem != null || pendingFile != null) {
+			return;
+		}
+		try {
+			String s = SmpHud.lsGet("smp.schem");
+			JsonObject all = s == null ? null : JsonParser.parseString(s).getAsJsonObject();
+			if (all == null || !all.has(k)) {
+				return;
+			}
+			JsonObject o = all.getAsJsonObject(k);
+			restoring = o;
+			pendingFile = "file-" + o.get("id").getAsString();
+			pendingName = o.get("n").getAsString();
+			pendingId = o.get("id").getAsString();
+			status = "bringing back " + pendingName + "…";
+			startFetch(pendingFile, "/schematics/file/" + pendingId + ".nbt", false);
+		} catch (Throwable ignored) {
+			restoring = null;
 		}
 	}
 
@@ -398,6 +496,9 @@ public final class SmpSchematics {
 		}
 		if (mc.level == null || mc.player == null) {
 			return;
+		}
+		if (mc.player.connection != null) {
+			recall(mc);
 		}
 		int budget = BUDGET;
 		budget -= countSlice(mc, budget);
@@ -557,11 +658,17 @@ public final class SmpSchematics {
 		if (s.hasProperty(BlockStateProperties.BED_PART) && s.getValue(BlockStateProperties.BED_PART) == BedPart.HEAD) {
 			return;
 		}
+		boolean fluid = s.is(Blocks.WATER) || s.is(Blocks.LAVA);
+		if (fluid && s.hasProperty(BlockStateProperties.LEVEL) && s.getValue(BlockStateProperties.LEVEL) != 0) {
+			return;                             // flowing: comes from a source, no bucket of its own (review COVL-14)
+		}
 		Item item = s.is(Blocks.WATER) ? Items.WATER_BUCKET : s.is(Blocks.LAVA) ? Items.LAVA_BUCKET : s.getBlock().asItem();
 		if (item == Items.AIR) {
 			return;
 		}
-		int n = s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE ? 2 : 1;
+		int n = s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE ? 2
+			: s.hasProperty(BlockStateProperties.CANDLES) ? s.getValue(BlockStateProperties.CANDLES)
+			: s.hasProperty(BlockStateProperties.PICKLES) ? s.getValue(BlockStateProperties.PICKLES) : 1;
 		into.computeIfAbsent(item, k -> new int[2])[0] += n;
 	}
 
@@ -653,14 +760,21 @@ public final class SmpSchematics {
 				.append(',').append(e.getValue()[1]).append(']');
 		}
 		m.append(']');
-		String names = String.join("\",\"", list.stream().map(e -> e.id() + "|" + e.name().replace("\"", "'")).toList());
-		publishState("{\"loaded\":" + (schem == null ? "null" : "\"" + schem.name.replace("\"", "'") + "\"")
+		// names and the status can hold any character: escaped as JSON, not just quotes (review COVL-14)
+		String names = String.join("\",\"", list.stream().map(e -> SmpVoice.json(e.id() + "|" + e.name())).toList());
+		String out = "{\"loaded\":" + (schem == null ? "null" : "\"" + SmpVoice.json(schem.name) + "\"")
 			+ ",\"placed\":" + (origin != null) + ",\"origin\":" + (origin == null ? "null" : "[" + origin.getX() + "," + origin.getY() + "," + origin.getZ() + "]")
 			+ ",\"rot\":" + rot + ",\"mirror\":" + mirror + ",\"layer\":" + layer + ",\"hidden\":" + hidden
 			+ ",\"ghosts\":" + ghosts.size() + ",\"missing\":" + missing + ",\"wrong\":" + wrong
 			+ ",\"materials\":" + m + ",\"list\":" + (list.isEmpty() ? "[]" : "[\"" + names + "\"]")
-			+ ",\"status\":\"" + status.replace("\"", "'") + "\"}");
+			+ ",\"status\":\"" + SmpVoice.json(status) + "\"}";
+		if (!out.equals(lastPublished)) {                  // the JS call only when something changed
+			lastPublished = out;
+			publishState(out);
+		}
 	}
+
+	private static String lastPublished;
 
 	// ------------------------------------------------------------------ JS glue
 	@JSBody(params = {"key", "url", "text"}, script = "var m = window.__smpSchemDl || (window.__smpSchemDl = {});"

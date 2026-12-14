@@ -76,3 +76,27 @@ def test_glitches_happen_near_the_end(qol, finale):
     qol.con.test("state", "finale-end", 300)                         # 5 min left: strong glitches
     qol.con.test("state", "finale-rate", 20)                         # ~0.03/s per player is real; x20 so luck can't fail it
     wait(lambda: sum(st(qol)["counts"].get(k, 0) for k in ("flicker", "static")) >= 1, f"a glitch: {st(qol)}", 20)
+
+
+def test_an_op_preview_is_the_real_thing_for_them_only(qol, finale):
+    """Review EVENTS-14: the preview brings the op's own screen veil and voice crackle (nobody else's), its own bar,
+    the pull at T-1 min and SIGNAL RESTORED at its end."""
+    mark = qol.con.mark
+    op, other = finale[0], finale[1]
+    qol.con.test("state", "finale-preview", f"{NAMES[0]} 1.2")      # 72 s to the op's own end
+    wait(lambda: st(qol)["previewBars"] == 1 and st(qol)["bar"] == 0, f"the op's own bar only: {st(qol)}")
+    assert set(st(qol)["previewSignals"]) == {NAMES[0]}, st(qol)
+    wait(lambda: json.loads(op.g.js("() => window.__smpVoice.debug()"))["signal"] < 0.3, "the op's voice crackles", 20)
+    wait(lambda: json.loads(op.g.js("() => window.__smpSignal.state()"))["shown"], "the op's screen veil")
+    assert json.loads(other.g.js("() => window.__smpVoice.debug()"))["signal"] == 1, "someone else got the preview"
+
+    qol.con.clock(20)                                               # 52 s left: the op is pulled
+    wait(lambda: any(l["event"] == "pulled" and l["player"] == NAMES[0] for l in qol.con.logs("SMPFINALE", mark)), "the pull")
+    assert st(qol)["invulnerable"][NAMES[0]] and not st(qol)["invulnerable"][NAMES[1]], st(qol)
+
+    qol.con.clock(60)                                               # the preview's end
+    wait(lambda: any(l["event"] == "preview-restored" for l in qol.con.logs("SMPFINALE", mark)), "SIGNAL RESTORED for the op")
+    wait(lambda: json.loads(op.g.js("() => window.__smpVoice.debug()"))["signal"] == 1, "the op's voice clears", 20)
+    qol.con.clock(40)
+    wait(lambda: st(qol)["previewBars"] == 0, "the preview bar goes")
+    assert "restored" not in st(qol)["done"], "the preview ran the season's one-time step"

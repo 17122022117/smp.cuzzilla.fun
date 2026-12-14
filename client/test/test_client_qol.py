@@ -105,6 +105,24 @@ def test_software_rendering_gets_the_browser_settings_card(shared_context):
     assert not g.js("() => window.__smpPerf.shown()"), "dismissed, but shown again"
 
 
+def test_a_phone_gets_phone_advice_and_big_buttons(browser, server):
+    """Review CIN-20: Android has no chrome://settings/system to open; a phone gets plain advice and 40 px buttons."""
+    ctx = browser.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True,
+                              user_agent="Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) "
+                                         "Chrome/131.0.0.0 Mobile Safari/537.36")
+    try:
+        ctx.add_init_script("window.__smpPerfTest = true;")
+        g = Game(ctx.new_page(), server).open()
+        g.wait_until(lambda: g.js("() => !!window.__smpPerf && window.__smpPerf.shown()"), "the settings card", 20000)
+        card = g.page.locator("#smp-perf")
+        assert "graphics chip" in card.inner_text() and card.locator("code").count() == 0, card.inner_text()
+        assert "chrome://" not in card.inner_text()
+        heights = g.js("() => [...document.querySelectorAll('#smp-perf button')].map(b => b.getBoundingClientRect().height)")
+        assert heights and min(heights) >= 40, heights
+    finally:
+        ctx.close()
+
+
 def test_automated_browsers_never_see_the_card(game):
     game.open()
     game.page.wait_for_timeout(5000)

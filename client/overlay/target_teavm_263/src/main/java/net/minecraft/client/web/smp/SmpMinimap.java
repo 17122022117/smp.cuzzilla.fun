@@ -150,9 +150,13 @@ public final class SmpMinimap {
 		tex.upload();
 	}
 
+	static int shownSize;
+
 	static boolean draw(final GuiGraphicsExtractor g) {
 		Minecraft mc = Minecraft.getInstance();
-		int s = SmpHud.size;
+		// never more than a third of the screen's height: a 128 map on a phone's short GUI covered half of it (CMAP-15)
+		int s = Math.min(SmpHud.size, Math.max(32, g.guiHeight() / 3));
+		shownSize = s;
 		int x0 = g.guiWidth() - s - 4, y0 = 4 + SmpHud.effectRows(mc);
 		g.fill(x0 - 1, y0 - 1, x0 + s + 1, y0 + s + 1, 0xC0050607);
 		shown = true;
@@ -189,6 +193,7 @@ public final class SmpMinimap {
 		Minecraft mc0 = Minecraft.getInstance();
 		return "{\"ceiling\":" + ceiling + ",\"painted\":" + painted + ",\"centre\":[" + cx + "," + cz + "],\"shown\":" + shown
 			+ ",\"top\":" + (4 + (mc0.player == null ? 0 : SmpHud.effectRows(mc0)))
-			+ ",\"under\":" + (img == null ? 0 : img.getPixel(TEX / 2, TEX / 2)) + "}";
+			+ ",\"under\":" + (img == null ? 0 : img.getPixel(TEX / 2, TEX / 2)) + ",\"size\":" + shownSize
+			+ ",\"guiH\":" + mc0.getWindow().getGuiScaledHeight() + "}";
 	}
 }

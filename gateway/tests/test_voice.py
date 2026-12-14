@@ -232,6 +232,37 @@ def test_the_finale_signal_reaches_the_smp_players_only_and_expires():
     asyncio.run(go())
 
 
+def test_a_finale_preview_reaches_only_the_previewing_op():
+    """Review EVENTS-14: an op previewing the finale gets their own signal; everyone else keeps the shared one, and the
+    op goes back to it when the preview ends (or the smp goes quiet)."""
+    from smpgate.voice import Peer
+    t = [0.0]
+    relay = Relay(clock=lambda: t[0])
+
+    async def go():
+        op, b = Peer("op", FakeWS()), Peer("b", FakeWS())
+        for p in (op, b):
+            await relay.add(p)
+        relay.smp_players({"op", "b"})
+        relay.set_signal(1.0)
+        relay.set_previews({"op": 0.4, "ghost": 0.1, "b": "x"})          # only real smp names, only numbers
+        relay.set_previews({"op": 0.41})                                 # a small move isn't sent
+        relay.set_signal(0.8)                                            # a real fade: b gets it, op stays on the preview
+        relay.set_previews({"op": 0.1})
+        await flush()
+        assert [json.loads(m)["v"] for m in op.ws.text] == [0.4, 0.1]
+        assert [json.loads(m)["v"] for m in b.ws.text] == [0.8]
+        relay.set_previews(None)                                         # preview over: back to the shared signal
+        await flush()
+        assert json.loads(op.ws.text[-1]) == {"t": "signal", "v": 0.8}
+        relay.set_previews({"op": 0.2})
+        t[0] = 45.0
+        relay.expire_signal()                                            # the smp went quiet: the preview ends too
+        await flush()
+        assert relay.previews == {} and json.loads(op.ws.text[-1])["v"] == 1.0
+    asyncio.run(go())
+
+
 def test_state_spam_is_capped():
     from smpgate.voice import MAX_STATES_PER_SEC, Peer
     relay = Relay(clock=lambda: 5.0)

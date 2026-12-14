@@ -5,6 +5,8 @@ import asyncio
 import io
 import logging
 import random
+import re
+import socket
 import time
 
 import aiohttp
@@ -32,8 +34,8 @@ class SmpBot(discord.Client):
         super().__init__(intents=intents, allowed_mentions=NONE, status=discord.Status.online)
         self.cfg = cfg
         self.rcon = Rcon(cfg.rcon_host, cfg.rcon_port, cfg.rcon_password)
-        self.museum_rcon = Rcon("museum", cfg.rcon_port, cfg.rcon_password)   # the Season 0 server
-        self.kitpvp_rcon = Rcon("kitpvp", cfg.rcon_port, cfg.rcon_password)   # the arena
+        self.museum_rcon = Rcon("museum", cfg.rcon_port, cfg.rcon_password_museum or cfg.rcon_password)   # the Season 0 server
+        self.kitpvp_rcon = Rcon("kitpvp", cfg.rcon_port, cfg.rcon_password_kitpvp or cfg.rcon_password)   # the arena
         self.tree = app_commands.CommandTree(self)
         self._commands()
         self.reveals = RevealTracker(cfg.state_path)
@@ -202,7 +204,7 @@ class SmpBot(discord.Client):
         if isinstance(ref, discord.Message):
             r_found = await asyncio.to_thread(names.lookup, self.cfg.gateway_db, ref.author.id)
             reply_to = r_found[0] if r_found and not r_found[1] else ref.author.display_name
-        msg = text.to_game(m.clean_content, [a.content_type or "" for a in m.attachments], len(m.stickers),
+        msg = text.to_game(await self.mentions_as_players(m), [a.content_type or "" for a in m.attachments], len(m.stickers),
                            voice=bool(getattr(m.flags, "voice", False)), forwarded=forwarded,
                            poll=str(poll) if poll else None, reply_to=reply_to)
         if not msg:
@@ -224,12 +226,34 @@ class SmpBot(discord.Client):
         # every server people play on: the smp, the arena, Season 0 (a stopped one just misses the line)
         await asyncio.gather(*(self.relay(r, who, msg) for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon)))
 
+    async def mentions_as_players(self, m: discord.Message) -> str:
+        """clean_content, with a mention of a member who plays shown as their game name ("@bob", not "@Bobby 🌙"), so
+        players see who is meant (review BOT-15). Banned or unknown members keep their Discord name."""
+        content = m.clean_content
+        users = sorted({u.id: u for u in (m.mentions or [])[:10]}.values(), key=lambda u: -len(u.display_name))
+        for u in users:
+            try:
+                found = await asyncio.to_thread(names.lookup, self.cfg.gateway_db, u.id)
+            except Exception:  # noqa: BLE001 - a DB hiccup only means the Discord name shows
+                found = None
+            if found and not found[1]:
+                # a whole mention only: "@Bob" must not eat the start of "@Bobby"
+                content = re.sub(re.escape("@" + u.display_name) + r"(?!\w)", lambda _m, n=found[0]: "@" + n, content)
+        return content
+
     async def relay(self, r: Rcon, who: str, msg: str) -> None:
+        if time.monotonic() < getattr(r, "quiet_until", 0.0):
+            return                               # not installed (no such host): tried again in a minute
         try:
             reply = await r.command(text.rcon_command(who, msg))
             if reply.strip():                    # the plugin only answers when it refused the line
                 log.info("%s refused a relayed line from %s: %s", r.host, who, reply.strip()[:200])
         except RconError as e:
+            # a server that isn't installed has no host name: one line a minute, not one per Discord message (BOT-15)
+            if isinstance(e.__cause__, socket.gaierror):
+                r.quiet_until = time.monotonic() + 60.0
+                log.info("%s isn't reachable (no such host): chat to it paused for a minute", r.host)
+                return
             log.info("not relayed to %s (%s): %s", r.host, e, who)
 
     # ---- transmissions ---------------------------------------------------------------------------------------

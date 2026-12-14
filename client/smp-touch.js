@@ -7,7 +7,7 @@
 //
 // World: floating joystick (left; to the edge = sprint) · drag anywhere else to look · Attack button (hold = break) · Use
 // button (place; hold: bow, food, shield) · setting "Screen taps": tap = use / place (on a mob: hit), hold = break /
-// attack · jump · sneak (tap: toggle) · hotbar: tap = select, long-press =
+// attack · jump · sneak (tap: toggle) · hotbar: tap or slide = select, long-press =
 // drop · top: pause, chat, inventory, screenshot, talk (hold; tap = mute when voice is voice-activated), "…" (camera
 // view, pick block, swap hands, player list, hide HUD, coordinates, drop stack, people nearby, mute, settings).
 // Flying: sneak is held, not toggled (fly down while the finger is on it) · spectator: fly speed − / +.
@@ -15,7 +15,11 @@
 // scroll · "move stacks" toggle = shift-clicks · back · keyboard · chat: complete (Tab), older / newer (history).
 (function () {
 	"use strict";
-	if (!(navigator.maxTouchPoints > 0)) { return; }
+	// the game polls this bridge every frame: a console must not add or swap one (review CIN-15; defence in depth)
+	function seal(v) {
+		try { Object.defineProperty(window, "__smpTouch", { value: v ? Object.freeze(v) : null, writable: false, configurable: false }); } catch (e) {}
+	}
+	if (!(navigator.maxTouchPoints > 0)) { seal(null); return; }
 
 	var LS = "smp.touch.";
 	function get(k, d) { try { var v = localStorage.getItem(LS + k); return v === null ? d : v; } catch (e) { return d; } }
@@ -88,7 +92,7 @@
 			if (p === playing && c === container && fl === flags) { layoutHotbar(); return; }
 			var wasFlying = flag("fly"), wasChat = flag("chat");
 			playing = p; container = c; flags = fl;
-			if (!p) { releaseWorld(); }
+			if (!p) { releaseWorld(); } else if (shown) { portraitTip(); }
 			if (!c) { setShift(false); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
 			// chat closed some other way than Enter (Back, Esc, the game): put the phone keyboard away too
@@ -103,6 +107,7 @@
 		},
 		settings: function () { return S; }
 	};
+	seal(window.__smpTouch);
 
 	// ---- DOM helpers ---------------------------------------------------------------------------------------------------
 	var root, joyBase, joyKnob, hotbar, menu, settings, field, shiftBtn, sneakBtn, talkBtn, muteItem, deafItem;
@@ -447,6 +452,9 @@
 	function homeTip() {
 		var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 		if (!ios || navigator.standalone || get("tip", "") === "1") { return; }
+		var seen = (parseInt(get("tipSeen", "0"), 10) || 0) + 1;      // three showings are enough, even without the × (CIN-26)
+		put("tipSeen", seen);
+		if (seen >= 3) { put("tip", "1"); }
 		var t = el("div", "st-tip", document.body);
 		t.innerHTML = '<span>Tip: <b>Share</b> → <b>Add to Home Screen</b> plays full screen, without the browser bars.</span>';
 		var x = el("button", "st-tip-x", t);
@@ -457,6 +465,23 @@
 		setTimeout(function () { if (t.isConnected) { t.remove(); } }, 25000);
 	}
 
+	// ---- portrait: the game is built for landscape; say so once, the first time a world opens upright (CIN-26) ------------
+	function portraitTip() {
+		if (get("portrait", "") === "1" || !playing || window.innerHeight <= window.innerWidth) { return; }
+		put("portrait", "1");
+		var t = el("div", "st-tip", document.body);
+		t.id = "st-portrait";
+		t.innerHTML = '<span>Turn your phone sideways: the game is made for landscape.</span>';
+		var x = el("button", "st-tip-x", t);
+		x.type = "button";
+		x.textContent = "×";
+		x.setAttribute("aria-label", "Close");
+		x.addEventListener("click", function () { t.remove(); });
+		function gone() { if (window.innerHeight <= window.innerWidth && t.isConnected) { t.remove(); } }
+		window.addEventListener("resize", gone);
+		setTimeout(function () { if (t.isConnected) { t.remove(); } }, 15000);
+	}
+
 	// ---- build -----------------------------------------------------------------------------------------------------------
 	function build() {
 		if (ready || !document.body) { return; }
@@ -465,8 +490,17 @@
 		root.id = "smp-touch";
 		show(touchOnly());
 		document.addEventListener("touchstart", function () { if (!shown) { show(true); } }, { capture: true, passive: true });
+		var handOn = false;                    // a mouse click that hid the controls still reaches the game (review CIN-22)
 		document.addEventListener("pointerdown", function (e) {
-			if (shown && e.pointerType === "mouse" && !touchOnly()) { show(false); }
+			if (shown && e.pointerType === "mouse" && !touchOnly()) { show(false); handOn = true; }
+		}, true);
+		document.addEventListener("mousedown", function (e) {
+			if (!handOn) { return; }
+			handOn = false;
+			var g = document.getElementById("game_frame");
+			if (!g || !root || !root.contains(e.target)) { return; }
+			e.stopPropagation();
+			g.dispatchEvent(new MouseEvent("mousedown", e));
 		}, true);
 
 		// world layers: the look zone under everything, the joystick zone over the left of it
@@ -513,10 +547,24 @@
 		hotbar.setAttribute("aria-label", "Hotbar");
 		hotbar.addEventListener("pointerdown", function (e) {
 			e.preventDefault();
-			var slot = hotbarSlot(e);
+			var slot = hotbarSlot(e), id = e.pointerId;
 			ev("slot:" + slot);
+			try { hotbar.setPointerCapture(id); } catch (x) {}
 			var timer = setTimeout(function () { ev("drop"); }, LONG_MS);
-			var up = function () { clearTimeout(timer); hotbar.removeEventListener("pointerup", up); hotbar.removeEventListener("pointercancel", up); };
+			// slide along the bar to pick a slot; a finger that slid is choosing, so no long-press drop (CIN-26)
+			var move = function (m) {
+				if (m.pointerId !== id) { return; }
+				var s2 = hotbarSlot(m);
+				if (s2 !== slot) { slot = s2; clearTimeout(timer); ev("slot:" + slot); }
+			};
+			var up = function (u) {
+				if (u.pointerId !== id) { return; }
+				clearTimeout(timer);
+				hotbar.removeEventListener("pointermove", move);
+				hotbar.removeEventListener("pointerup", up);
+				hotbar.removeEventListener("pointercancel", up);
+			};
+			hotbar.addEventListener("pointermove", move);
 			hotbar.addEventListener("pointerup", up);
 			hotbar.addEventListener("pointercancel", up);
 		});

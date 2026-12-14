@@ -39,17 +39,20 @@ public final class SmpVoiceScreen extends Screen {
 		@Override
 		protected void init() {
 			int x = this.width / 2 - 100;
+			// on a short GUI (phones at GUI scale 3) the column moves up and tightens, never over the title (COVL-14)
+			int step = Math.max(21, Math.min(24, (this.height - 30 - 24) / 5));
+			int top = Math.max(28, Math.min(this.height / 2 - 46, this.height - 26 - 4 * step - 6));
 			this.addRenderableWidget(Button.builder(Component.literal("Skins..."),
-				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, this.height / 2 - 46, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpSkinScreen(this))).bounds(x, top, 200, 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("Voice..."),
-				b -> this.minecraft.gui.setScreen(new SmpVoiceScreen(this))).bounds(x, this.height / 2 - 22, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpVoiceScreen(this))).bounds(x, top + step, 200, 20).build());
 			Button schem = this.addRenderableWidget(Button.builder(Component.literal("Schematics..."),
-				b -> this.minecraft.gui.setScreen(new SmpSchematicScreen(this))).bounds(x, this.height / 2 + 2, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpSchematicScreen(this))).bounds(x, top + 2 * step, 200, 20).build());
 			schem.active = this.minecraft.level != null;            // a guide needs a world to stand in
 			this.addRenderableWidget(Button.builder(Component.literal("Map, waypoints & HUD..."),
-				b -> this.minecraft.gui.setScreen(new SmpHudScreen(this))).bounds(x, this.height / 2 + 26, 200, 20).build());
+				b -> this.minecraft.gui.setScreen(new SmpHudScreen(this))).bounds(x, top + 3 * step, 200, 20).build());
 			this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
-				.bounds(x, this.height / 2 + 56, 200, 20).build());
+				.bounds(x, top + 4 * step + 6, 200, 20).build());
 		}
 
 		@Override

@@ -202,7 +202,7 @@ services:
       OPS: ${SMP_OPS:-}
       MODRINTH_PROJECTS: |
         squaremap:YqUtyFYN
-      RCON_PASSWORD: ${RCON_PASSWORD}
+      RCON_PASSWORD: ${RCON_PASSWORD_MUSEUM:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
       REPLACE_ENV_DURING_SYNC: "TRUE"
@@ -255,7 +255,7 @@ services:
       SPAWN_PROTECTION: "0"
       ENABLE_WHITELIST: "FALSE"         # the Discord gateway is the whitelist
       OPS: ${SMP_OPS:-}
-      RCON_PASSWORD: ${RCON_PASSWORD}
+      RCON_PASSWORD: ${RCON_PASSWORD_KITPVP:-${RCON_PASSWORD}}   # its own (review REG-13; ./ops.sh secrets)
       REPLACE_ENV_VARIABLES: "TRUE"
       REPLACE_ENV_IN_PLACE: "FALSE"     # like the smp: only synced /config files are interpolated
       REPLACE_ENV_DURING_SYNC: "TRUE"

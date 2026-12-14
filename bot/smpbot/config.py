@@ -22,6 +22,8 @@ class Config:
     channel_id: int              # the bridged channel (#general); also where transmissions + recaps are posted
     event_secret: str            # shared with smp-polish (SMP_BOT_SECRET)
     rcon_password: str
+    rcon_password_museum: str = ""   # RCON_PASSWORD_MUSEUM / _KITPVP: each side server's own (review REG-13); "" = shared
+    rcon_password_kitpvp: str = ""
     rcon_host: str = "smp"
     rcon_port: int = 25575
     teaser_url: str = "https://smp.cuzzilla.fun"
@@ -51,6 +53,8 @@ class Config:
             channel_id=channel,
             event_secret=secret,
             rcon_password=_req("RCON_PASSWORD"),
+            rcon_password_museum=env("RCON_PASSWORD_MUSEUM", ""),
+            rcon_password_kitpvp=env("RCON_PASSWORD_KITPVP", ""),
             rcon_host=env("RCON_HOST", "smp"),
             rcon_port=int(env("RCON_PORT", "25575")),
             teaser_url=env("TEASER_URL", "https://smp.cuzzilla.fun").rstrip("/"),

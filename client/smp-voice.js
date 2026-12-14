@@ -614,4 +614,6 @@
 				}), env: pose ? { water: !!pose.lw, cave: !!pose.lc } : null, signal: signal, reverb: !!reverb });
 		}
 	};
+	// every frame's player positions arrive through pose(): a console must not swap the bridge (review CIN-15)
+	try { Object.defineProperty(window, "__smpVoice", { value: Object.freeze(window.__smpVoice), writable: false, configurable: false }); } catch (e) {}
 })();

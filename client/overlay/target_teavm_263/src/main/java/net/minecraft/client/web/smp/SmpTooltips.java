@@ -58,9 +58,22 @@ public final class SmpTooltips {
 				n++;
 			}
 		}
-		debug(slots + ":" + n);
+		long more = c.nonEmptyItemCopyStream().count() - n;      // server-made containers past 54 slots (review COVL-14)
+		if (more > 0) {
+			lines.add(Component.literal("+" + more + " more").withStyle(net.minecraft.ChatFormatting.GRAY));
+		}
+		String d = slots + ":" + n;
+		long now = System.currentTimeMillis();
+		if (!d.equals(lastDebug) || now - lastDebugAt > 1000) {     // test probe: on a change (or once a second), not per frame
+			lastDebug = d;
+			lastDebugAt = now;
+			debug(d);
+		}
 		return new Grid(items);
 	}
+
+	private static String lastDebug;
+	private static long lastDebugAt;
 
 	@JSBody(params = {"s"}, script = "window.__smpTooltip = s;")
 	private static native void debug(String s);

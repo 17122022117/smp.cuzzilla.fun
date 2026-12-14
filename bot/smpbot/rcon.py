@@ -20,6 +20,7 @@ SPLIT = 4096   # Minecraft's RCON reply chunk size
 class Rcon:
     def __init__(self, host: str, port: int, password: str, timeout: float = 5.0):
         self.host, self.port, self.password, self.timeout = host, port, password, timeout
+        self.quiet_until = 0.0          # smpbot.main.relay: a host that does not exist is left alone for a minute
         self._r: asyncio.StreamReader | None = None
         self._w: asyncio.StreamWriter | None = None
         self._lock = asyncio.Lock()

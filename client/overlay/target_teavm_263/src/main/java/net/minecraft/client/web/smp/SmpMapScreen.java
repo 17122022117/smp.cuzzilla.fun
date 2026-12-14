@@ -167,6 +167,9 @@ public final class SmpMapScreen extends Screen {
 		return true;
 	}
 
+	private long askedAt;                      // touch: when (and where) the first long-press asked for a waypoint
+	private double askedX, askedY;
+
 	@Override
 	public boolean mouseClicked(final MouseButtonEvent e, final boolean doubleClick) {
 		if (super.mouseClicked(e, doubleClick)) {
@@ -178,6 +181,19 @@ public final class SmpMapScreen extends Screen {
 			// under a roof (the Nether) the surface is the bedrock ceiling: keep your own height there
 			if (!SmpWorldMap.ceiling() && this.minecraft.level.getChunkSource().hasChunk(x >> 4, z >> 4)) {
 				y = this.minecraft.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
+			}
+			// a still finger on a phone is a long-press = right click: there it takes a second one on the same spot, so
+			// holding the map to look at it doesn't drop waypoints (review CMAP-17)
+			if (SmpTouch.rightFromTouch()) {
+				long now = System.currentTimeMillis();
+				boolean again = this.askedAt > 0 && now - this.askedAt < 4000 && Math.abs(e.x() - this.askedX) <= 12 && Math.abs(e.y() - this.askedY) <= 12;
+				if (!again) {
+					this.askedAt = now;
+					this.askedX = e.x();
+					this.askedY = e.y();
+					return true;
+				}
+				this.askedAt = 0;
 			}
 			SmpWaypoints.addAt(null, x, y, z);
 			return true;
@@ -303,6 +319,9 @@ public final class SmpMapScreen extends Screen {
 		if (hover == null) {
 			hover = (int) Math.floor(this.worldX(mouseX)) + "  " + (int) Math.floor(this.worldZ(mouseY));
 		}
+		if (this.askedAt > 0 && System.currentTimeMillis() - this.askedAt < 4000) {
+			hover = "hold the same spot again to add a waypoint";
+		}
 		g.fill(0, this.height - 28, this.width, this.height, 0xA0050607);
 		g.text(this.font, hover, 4, this.height - 24, -1);
 		String help = "drag: move · scroll: zoom · right-click: waypoint · space: back to you · "
@@ -317,6 +336,6 @@ public final class SmpMapScreen extends Screen {
 	/** Tests: what the screen shows. */
 	String state() {
 		return "{\"open\":true,\"follow\":" + this.follow + ",\"zoom\":" + this.zoom() + ",\"centre\":[" + (int) Math.floor(this.cx) + ","
-			+ (int) Math.floor(this.cz) + "],\"texture\":[" + this.tw + "," + this.th + "]}";
+			+ (int) Math.floor(this.cz) + "],\"texture\":[" + this.tw + "," + this.th + "],\"asked\":" + (this.askedAt > 0) + "}";
 	}
 }

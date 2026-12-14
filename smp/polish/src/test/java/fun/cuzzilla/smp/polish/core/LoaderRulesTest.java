@@ -55,4 +55,13 @@ class LoaderRulesTest {
         assertEquals(2, x.chunkZ());
         assertEquals("world:-17:64:33", x.key());
     }
+
+    @Test void loadersInAWorldThatIsNotLoadedHoldNoSlot() {             // review REG-3: a wiped/unloaded world's records
+        List<Loader> l = List.of(at(A, "old", 0, 0), at(A, "old", 32, 0), at(B, "old", 64, 0));
+        assertEquals(Verdict.OWN_LIMIT, LoaderRules.place(l, A, "world", 100, 100, 2, 0));
+        assertEquals(Verdict.OK, LoaderRules.place(l, "world"::equals, A, "world", 100, 100, 2, 0));
+        assertEquals(Verdict.SERVER_CAP, LoaderRules.place(l, B, "world", 100, 100, 5, 3));
+        assertEquals(Verdict.OK, LoaderRules.place(l, "world"::equals, B, "world", 100, 100, 5, 3));
+        assertEquals(Verdict.OK, LoaderRules.place(l, "world"::equals, B, "old", 0, 0, 5, 3));  // its chunk isn't taken either
+    }
 }

@@ -150,7 +150,8 @@ final class PolishCommands {
                                     if (!(c.getSource().getSender() instanceof Player p)) { say(c.getSource().getSender(), "in game only."); return 0; }
                                     double m = com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(c, "minutes");
                                     plugin.finale().preview(p, m);
-                                    say(p, "previewing the finale on you only, as if the season ended in " + m + " min.");
+                                    say(p, "previewing the finale on you only, as if the season ended in " + m + " min (your screen and voice too)."
+                                            + " In its last minute you are pulled to spawn and held there, like everyone will be.");
                                     return SINGLE_SUCCESS;
                                 }))))
                 // Signal Drops: when is the next one / land one now / call it off

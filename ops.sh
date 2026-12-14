@@ -654,11 +654,12 @@ cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -
 # never typed or printed. Fills only the missing ones.
 cmd_secrets() {
   local k n=0
-  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET; do
+  # a side server's RCON password is its own: a compromised arena can't RCON the season server (review REG-13)
+  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP; do
     [[ -n "$(envval "$k")" ]] || { setenv "$k" "$(rand)"; echo "created $k"; n=$((n+1)); }
   done
   chmod 600 .env
-  echo "internal secrets: $n created (recreate the gateway, smp, museum and kitpvp to use new ones)"
+  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp and bot to use new ones)"
 }
 
 # Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).
@@ -733,13 +734,23 @@ cmd_archive() {
 }
 
 WORLD_DIRS="world world_nether world_the_end dimensions"   # same list as tools/launch.py WORLD_DIRS (test_configs)
+# smp-polish files keyed to blocks of the world (a subset of launch.py TEST_DATA; test_configs)
+WORLD_FILES="graves.yml warps.yml drops.yml elevators.yml finale.yml loaders.yml"
 cmd_wipe() {
   read -rp "Delete the world and all player data (a backup is taken first)? Type 'wipe': " ok
   [[ "$ok" == "wipe" ]] || die "aborted"
   docker compose exec -T backup backup now || die "the backup before the wipe failed: nothing deleted"
   docker compose stop smp
   local d; for d in $WORLD_DIRS; do rm -rf "${DATA:?}/smp/$d"; done
-  echo "world deleted (smp-polish's vaults/graves/warps are kept); 'docker compose up -d smp' creates a fresh one"
+  # smp-polish state that points at blocks of the deleted world (review REG-3): set aside, not deleted
+  local pd="${DATA:?}/smp/plugins/SmpPolish" arch moved="" f
+  arch="$pd/wiped-$(date +%Y%m%d-%H%M%S)"
+  for f in $WORLD_FILES; do
+    [[ -e "$pd/$f" ]] || continue
+    mkdir -p "$arch" && mv "$pd/$f" "$arch/" && moved+=" $f"
+  done
+  [[ -n "$moved" ]] && echo "smp-polish world state set aside in $arch:$moved"
+  echo "world deleted (vaults, screenshots and chat flairs are kept); 'docker compose up -d smp' creates a fresh one"
 }
 
 # On the BUILD PC: upload a staged webcraft site to the homelab web root.

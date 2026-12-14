@@ -24,13 +24,24 @@ public final class LoaderRules {
     }
 
     public static Verdict place(Collection<Loader> existing, UUID owner, String world, int x, int z, int perPlayer, int maxTotal) {
-        int cx = x >> 4, cz = z >> 4, mine = 0;
+        return place(existing, w -> true, owner, world, x, z, perPlayer, maxTotal);
+    }
+
+    /**
+     * Only loaders in a loaded world ({@code live}) count: a record left in a world that isn't loaded (a replaced or
+     * unloaded world, never verified) must not hold one of the owner's slots for good (review REG-3).
+     */
+    public static Verdict place(Collection<Loader> existing, java.util.function.Predicate<String> live, UUID owner, String world,
+                                int x, int z, int perPlayer, int maxTotal) {
+        int cx = x >> 4, cz = z >> 4, mine = 0, total = 0;
         for (Loader l : existing) {
+            if (!live.test(l.world())) continue;
+            total++;
             if (l.sameChunk(world, cx, cz)) return Verdict.SAME_CHUNK;
             if (l.owner().equals(owner)) mine++;
         }
         if (mine >= perPlayer) return Verdict.OWN_LIMIT;
-        if (maxTotal > 0 && existing.size() >= maxTotal) return Verdict.SERVER_CAP;
+        if (maxTotal > 0 && total >= maxTotal) return Verdict.SERVER_CAP;
         return Verdict.OK;
     }
 

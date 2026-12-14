@@ -53,6 +53,8 @@ final class Finale implements org.bukkit.event.Listener {
     private final Set<String> done = new HashSet<>();
     /** Ops previewing the finale on themselves: their own end time. */
     private final Map<UUID, Long> preview = new HashMap<>();
+    /** A preview's own bar: the shared one would show the op's percent to everyone in a real final phase (EVENTS-14). */
+    private final Map<UUID, BossBar> previewBars = new HashMap<>();
     private final Map<UUID, Long> invulnerableUntil = new HashMap<>();
     private Long testEnd;
     private double testRate = 1;                    // test hook: glitch rate multiplier (tests can't wait for luck)
@@ -74,6 +76,13 @@ final class Finale implements org.bukkit.event.Listener {
             counts.clear();
             return state();
         });
+        // `state finale-preview <player> <minutes>`: what /smppolish finale preview does for that op
+        plugin.testHooks().state("finale-preview", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            if (p != null) preview(p, Double.parseDouble(v[1]));
+            return state();
+        });
         plugin.testHooks().state("finale-rate", a -> { testRate = Double.parseDouble(a.trim()); return state(); });
         plugin.testHooks().reset("finale", () -> {
             testEnd = null;
@@ -82,6 +91,7 @@ final class Finale implements org.bukkit.event.Listener {
             counts.clear();
             preview.clear();
             for (UUID id : Set.copyOf(barShown)) hideBar(id);
+            for (UUID id : Set.copyOf(previewBars.keySet())) hideBar(id);
             for (UUID id : invulnerableUntil.keySet()) { Player p = Bukkit.getPlayer(id); if (p != null) release(p); }
             invulnerableUntil.clear();
             signal = 1.0;
@@ -105,6 +115,20 @@ final class Finale implements org.bukkit.event.Listener {
         return signal;
     }
 
+    /**
+     * Previewing ops' own signal, by name, for the voice positions post: the gateway sends it to their voice client only,
+     * so the op sees and hears the screen veil and the crackle that the friends will get (review EVENTS-14).
+     */
+    Map<String, Double> previewSignals() {
+        Map<String, Double> m = new LinkedHashMap<>();
+        long now = plugin.clock().millis();
+        for (Map.Entry<UUID, Long> e : Map.copyOf(preview).entrySet()) {
+            Player p = Bukkit.getPlayer(e.getKey());
+            if (p != null && e.getValue() > now) m.put(p.getName(), Math.round(FinaleCurve.signal(e.getValue() - now) * 1000) / 1000.0);
+        }
+        return m;
+    }
+
     // ------------------------------------------------------------------ every second
     private void tick() {
         if (!on()) return;
@@ -116,6 +140,12 @@ final class Finale implements org.bukkit.event.Listener {
         if (end != null) steps(ph, end - now);
         for (Player p : Bukkit.getOnlinePlayers()) {
             Long own = preview.get(p.getUniqueId());
+            // a preview ends like the real thing: SIGNAL RESTORED (only after its blackout), then 30 s later it's gone
+            if (own != null && now >= own && done.contains("preview-blackout:" + p.getUniqueId())
+                    && done.add("preview-restored:" + p.getUniqueId())) {
+                restored(p);
+                plugin.testHooks().log("SMPFINALE", Map.of("event", "preview-restored", "player", p.getName()));
+            }
             if (own != null && now - own > 30_000) { preview.remove(p.getUniqueId()); hideBar(p.getUniqueId()); continue; }
             long toEnd = own != null ? own - now : end == null ? Long.MAX_VALUE : end - now;
             if (!plugin.settings().qol(p.getWorld()) && own == null) { hideBar(p.getUniqueId()); continue; }
@@ -163,11 +193,20 @@ final class Finale implements org.bukkit.event.Listener {
         Phase ph = FinaleCurve.phase(toEnd);
         double s = FinaleCurve.signal(toEnd);
         if (ph == Phase.FINAL || ph == Phase.GATHER || ph == Phase.BLACKOUT) {
-            bar.name(plugin.messenger().render("finale-bar", Messenger.Channel.ACTIONBAR,
+            BossBar b = bar;
+            if (previewing) {
+                b = previewBars.get(p.getUniqueId());
+                if (b == null) {
+                    b = BossBar.bossBar(Component.empty(), 1f, BossBar.Color.GREEN, BossBar.Overlay.NOTCHED_20);
+                    previewBars.put(p.getUniqueId(), b);
+                    p.showBossBar(b);
+                }
+            }
+            b.name(plugin.messenger().render("finale-bar", Messenger.Channel.ACTIONBAR,
                     Placeholder.unparsed("n", Integer.toString(FinaleCurve.percent(s)))));
-            bar.progress((float) Math.max(0, Math.min(1, s)));
-            bar.color(s < 0.3 ? BossBar.Color.RED : s < 0.5 ? BossBar.Color.YELLOW : BossBar.Color.GREEN);
-            if (barShown.add(p.getUniqueId())) p.showBossBar(bar);
+            b.progress((float) Math.max(0, Math.min(1, s)));
+            b.color(s < 0.3 ? BossBar.Color.RED : s < 0.5 ? BossBar.Color.YELLOW : BossBar.Color.GREEN);
+            if (!previewing && barShown.add(p.getUniqueId())) p.showBossBar(bar);
         } else {
             hideBar(p.getUniqueId());
         }
@@ -272,9 +311,10 @@ final class Finale implements org.bukkit.event.Listener {
     }
 
     private void hideBar(UUID id) {
-        if (!barShown.remove(id)) return;
         Player p = Bukkit.getPlayer(id);
-        if (p != null) p.hideBossBar(bar);
+        BossBar own = previewBars.remove(id);
+        if (own != null && p != null) p.hideBossBar(own);
+        if (barShown.remove(id) && p != null) p.hideBossBar(bar);
     }
 
     private Component render(String key) {
@@ -301,8 +341,9 @@ final class Finale implements org.bukkit.event.Listener {
 
     /** Ops only: live the finale on yourself, as if the season ended in {@code minutes} (nobody else sees anything). */
     void preview(Player p, double minutes) {
+        hideBar(p.getUniqueId());                    // the shared bar during a real final phase: theirs takes over
         preview.put(p.getUniqueId(), plugin.clock().millis() + (long) (minutes * 60_000));
-        done.removeIf(k -> k.endsWith(":" + p.getUniqueId()));
+        done.removeIf(k -> k.startsWith("preview-") && k.endsWith(":" + p.getUniqueId()));
     }
 
     private Map<String, Object> state() {
@@ -312,6 +353,8 @@ final class Finale implements org.bukkit.event.Listener {
         m.put("phase", end == null ? "CALM" : FinaleCurve.phase(end - now).name());
         m.put("signal", Math.round(signal * 1000) / 1000.0);
         m.put("bar", barShown.size());
+        m.put("previewBars", previewBars.size());
+        m.put("previewSignals", previewSignals());
         m.put("done", List.copyOf(done));
         m.put("counts", Map.copyOf(counts));
         Map<String, Boolean> inv = new LinkedHashMap<>();
