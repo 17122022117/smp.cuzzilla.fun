@@ -643,3 +643,15 @@ saving from the world, pasting). Config `mods:` (each has `enabled`). Season wor
 Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `list` on each server and the gateway's
 `/internal/summary` (shared secret). Formatting is pure and tested (bot/smpbot/commands.py, bot/tests).
 
+
+## Leftover ideas, batch J (owner said yes to each, 2026-12-14)
+- Touch/pad held attack re-hits every 500 ms, the server's hit window: as fast as a perfect clicker, never faster.
+- SMP ↔ arena chat in game, both ways (the bot relays it with `smppolish fromserver <smp|arena>`, tagged, shown with
+  Bukkit.broadcast so it never echoes). Season 0 stays out. `/stats player:` autocompletes from the stats summary.
+- Shared waypoints are plain chat (`[wp] name: x y z overworld`); every client keeps the newest 5 and U offers them
+  (same dimension). Nothing on the server, nothing a non-smp client can't see in chat anyway. Read through upstream's
+  `ClientPacketListener.webChatReceiveHook` (free: mods are locked out), set every frame, never swallows a line.
+- Schematic footprint outline (12 thin block displays, no x-ray), "next missing block" arrow within 64 m, materials
+  "still to place" + stacks; waypoint range + nearest-first list; world map forget (here / all, asks twice) + size
+  readout; look-at note names + horse speed/jump (same maths as smp-polish HorseMath).
+- Paper 26.3 #277 (fixes only). One random-order e2e run (pytest-random-order, module buckets); not the default.

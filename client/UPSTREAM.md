@@ -100,3 +100,9 @@ SmpLock.frame() drives SmpSchematics (commands from the Schematics screen or win
 true = moving), `webFoodOverlay` (after extractFood) and `webHudAlwaysRebuild`; `Options` gets `webExtraKeys` (our
 KeyMappings in Controls); WebMain's boot calls SmpHud.bootOptions (keys + zoom on C). New overlay classes: SmpHud,
 SmpLookAt, SmpFood, SmpMinimap, SmpWaypoints, SmpHudScreen. Lang for the key names: client/icons/assets/smp/lang.
+
+## Shared waypoints (2026-12-14)
+No patch: SmpLock.frame sets upstream's `ClientPacketListener.webChatReceiveHook` (meant for mods, which we lock out) to
+a predicate that hands every chat line to SmpWaypoints.onChat and returns false (never swallows). It's re-set every
+frame in case WebMods resets its hooks. If upstream drops or renames that hook, add a PATCH_EDIT on the three chat
+handlers instead.

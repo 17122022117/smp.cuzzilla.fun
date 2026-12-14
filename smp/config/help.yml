@@ -66,13 +66,13 @@ general-topics:
       lights: a torch, lantern or glowstone in your hand (or dropped) lights up around you; held, red marks show where monsters can spawn (yellow: only at night)
       a felled tree drops its leaves in a couple of seconds
       chunk loader: craft one (recipe book: obsidian, eye of ender, 3 diamond blocks, netherite ingot); its chunk keeps running while you're away (furnaces, hoppers, redstone, animals; crops only grow with someone near); 2 per player
-      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, Skins & Voice, Schematics: a see-through guide, layer by layer, with the blocks you still need
+      schematics: upload a .litematic on the site (pause menu, Server Links), then Options, Skins & Voice, Schematics: a see-through guide, layer by layer, with the blocks you still need (in stacks); an arrow under the crosshair points to the next missing block, and hidden guides leave an outline
   Map:
     shortText: minimap, world map, waypoints
     permission: bukkit.command.help
     fullText: |
-      minimap: top right (Y hides it); B adds a waypoint where you stand, U lists them; dying leaves a death point
-      world map: J; everywhere you've been, your waypoints; drag, scroll to zoom, right-click drops a waypoint
+      minimap: top right (Y hides it); B adds a waypoint where you stand, U lists them nearest first (Share posts one in chat, friends add it from U; a range hides far ones); dying leaves a death point
+      world map: J; everywhere you've been, your waypoints; drag, scroll to zoom, right-click drops a waypoint; U can forget it
       zoom: hold C (scroll while zooming); the panel at the top left tells you what you're looking at
       phones + controllers: the ... menu (or the controller's quick menu) has World map and Waypoint here; more in Options, Skins & Voice, Map
       the food bar shows your saturation (gold frames) and what the food in your hand would restore
