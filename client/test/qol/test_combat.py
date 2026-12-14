@@ -207,7 +207,10 @@ def test_notch_apple_is_18(duo):
     reset(qol, B, health=18)
     qol.con.food(B, 10)
     qol.scene.give(B, "enchanted_golden_apple")
-    wait_for(lambda: st(qol, B)["handTag"], "apple tagged")
+    qol.scene.give(B, "enchanted_golden_apple")
+    time.sleep(1)                                    # past an inventory scan: apples stay vanilla, so they stack (COMBAT-10)
+    assert not st(qol, B)["handTag"]
+    assert st(qol, B)["handCount"] == 2, st(qol, B)
     b.grab()
     b.page.mouse.down(button="right")
     try:

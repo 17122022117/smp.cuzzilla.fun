@@ -23,6 +23,7 @@ public final class SmpSchematicScreen extends Screen {
 	private static final int RED = -4173747;      // brand blood #c0504d
 	private final Screen parent;
 	private int page;
+	private boolean asked;
 
 	public SmpSchematicScreen(final Screen parent) {
 		super(Component.literal("Schematics"));
@@ -32,7 +33,8 @@ public final class SmpSchematicScreen extends Screen {
 	// Two columns: your schematics + the controls on the left, the material list on the right.
 	@Override
 	protected void init() {
-		if (SmpSchematics.list.isEmpty()) {
+		if (!this.asked && SmpSchematics.list.isEmpty()) {     // once per open, not on every rebuild
+			this.asked = true;
 			SmpSchematics.refreshList();
 		}
 		int left = this.width / 2 - 155;
@@ -95,8 +97,13 @@ public final class SmpSchematicScreen extends Screen {
 	}
 
 	private void rebuild() {
-		this.clearWidgets();
-		this.init();
+		this.rebuildWidgets();
+	}
+
+	@Override
+	protected void rebuildWidgets() {
+		super.rebuildWidgets();
+		SmpHud.unfocusLater(this);
 	}
 
 	private String shownStatus = "";
@@ -106,8 +113,8 @@ public final class SmpSchematicScreen extends Screen {
 	@Override
 	public void tick() {
 		boolean loaded = SmpSchematics.schem != null;
-		if (SmpSchematics.list.size() != this.shownList || loaded != this.shownLoaded) {    // the list or a load arrived
-			this.shownList = SmpSchematics.list.size();
+		if (SmpSchematics.listGen != this.shownList || loaded != this.shownLoaded) {    // the list or a load arrived
+			this.shownList = SmpSchematics.listGen;
 			this.shownLoaded = loaded;
 			this.rebuild();
 		}

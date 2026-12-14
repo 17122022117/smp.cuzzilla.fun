@@ -163,13 +163,41 @@ public final class SmpGallery {
 		+ "  }"
 		+ "  out.toBlob(function (blob) {"
 		+ "    if (!blob) { cb(0, ''); return; }"
-		+ "    fetch('/gallery/upload', { method: 'POST', credentials: 'same-origin', body: blob,"
+		// a half-open connection never answers: give up after 30 s so the window can't hang (review COVL-8)
+		+ "    var sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;"
+		+ "    fetch('/gallery/upload', { method: 'POST', credentials: 'same-origin', body: blob, signal: sig,"
 		+ "      headers: { 'Content-Type': 'image/png', 'X-Caption': encodeURIComponent(caption), 'X-Server': server } })"
 		+ "    .then(function (r) { return r.text().then(function (t) { cb(r.status, t); }); }, function () { cb(0, ''); });"
 		+ "  }, 'image/png');"
 		+ "} catch (e) { cb(0, ''); }"
 		+ "return job;")
 	static native JSObject upload(int width, int height, Int8Array data, String caption, String server);
+
+	/** An upload whose window closed (Esc while posting, a death screen, a container): its answer goes to chat. */
+	static JSObject orphan;
+
+	/** Every frame (SmpHud.frame): report an orphaned upload once it answers. */
+	static void reportOrphan() {
+		if (orphan == null || !finished(orphan)) {
+			return;
+		}
+		int code = status(orphan);
+		orphan = null;
+		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+		if (mc.gui == null || mc.gui.hud == null) {
+			return;
+		}
+		mc.gui.hud.getChat().addClientSystemMessage(code == 200 ? posted()
+			: net.minecraft.network.chat.Component.literal("▚ ").withColor(0xe07a5f)
+				.append(net.minecraft.network.chat.Component.literal("your screenshot didn't reach the gallery (F2 to try again)")
+					.withColor(0xe9ecef)));
+	}
+
+	static net.minecraft.network.chat.Component posted() {
+		return net.minecraft.network.chat.Component.literal("▚ ").withColor(0x8fd19e)
+			.append(net.minecraft.network.chat.Component.literal("posted to the gallery").withColor(0xe9ecef))
+			.append(net.minecraft.network.chat.Component.literal(" · everyone in the Discord can see it").withColor(0x9aa3a8));
+	}
 
 	@JSBody(params = "job", script = "return !!job.done;")
 	static native boolean finished(JSObject job);

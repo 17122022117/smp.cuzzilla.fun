@@ -230,7 +230,7 @@ final class Combat implements Listener {
 
     private boolean relevant(Material m) {
         String k = m.getKey().getKey();
-        return m == Material.SHIELD || m == Material.ENCHANTED_GOLDEN_APPLE || spec.table().containsKey(k)
+        return m == Material.SHIELD || spec.table().containsKey(k)
                 || spec.keepSpeed().contains(k) || hasVanillaSpeed(m);
     }
 
@@ -253,6 +253,13 @@ final class Combat implements Listener {
             return true;
         }
         Material m = it.getType();
+        if (m == Material.ENCHANTED_GOLDEN_APPLE) {
+            // never patched (review COMBAT-10: patched and chest apples didn't stack); the 1.8 effects are swapped in
+            // when one is eaten (onEat). Apples patched by older versions go back to vanilla.
+            if (have == null) return false;
+            revert(it);
+            return true;
+        }
         if (!relevant(m)) return false;
         boolean blocks = s.swordBlock() && offhandEmpty && m.getKey().getKey().endsWith("_sword");
         // the item type is part of the tag: smithing (diamond → netherite) copies the components, so it re-applies
@@ -320,13 +327,23 @@ final class Combat implements Listener {
             if (v.blockSound() != null) b.blockSound(v.blockSound());
             if (v.disableSound() != null) b.disableSound(v.disableSound());
             it.setData(DataComponentTypes.BLOCKS_ATTACKS, b.build());
-        } else if (m == Material.ENCHANTED_GOLDEN_APPLE && !s.notchApple().isEmpty()) {
-            Consumable v = m.asItemType().getDefaultData(DataComponentTypes.CONSUMABLE);
-            it.setData(DataComponentTypes.CONSUMABLE, Consumable.consumable()
-                    .consumeSeconds(v.consumeSeconds()).animation(v.animation()).sound(v.sound())
-                    .hasConsumeParticles(v.hasConsumeParticles())
-                    .addEffect(ConsumeEffect.applyStatusEffects(s.notchApple(), 1f)).build());
         }
+    }
+
+    /** Eating a Notch apple: the same apple with the 1.8 effects is what gets consumed (Paper applies the replacement's
+     *  consume effects; the stack in hand still shrinks by one as usual). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onEat(org.bukkit.event.player.PlayerItemConsumeEvent e) {
+        Spec s = spec();
+        ItemStack it = e.getItem();
+        if (!s.enabled() || s.notchApple().isEmpty() || it.getType() != Material.ENCHANTED_GOLDEN_APPLE) return;
+        ItemStack eat = it.clone();
+        Consumable v = Material.ENCHANTED_GOLDEN_APPLE.asItemType().getDefaultData(DataComponentTypes.CONSUMABLE);
+        eat.setData(DataComponentTypes.CONSUMABLE, Consumable.consumable()
+                .consumeSeconds(v.consumeSeconds()).animation(v.animation()).sound(v.sound())
+                .hasConsumeParticles(v.hasConsumeParticles())
+                .addEffect(ConsumeEffect.applyStatusEffects(s.notchApple(), 1f)).build());
+        e.setItem(eat);
     }
 
     private static RegistryKeySet<DamageType> melee() {
@@ -721,6 +738,7 @@ final class Combat implements Listener {
             m.put("attackDamage", dmg == null ? null : dmg.getValue());
             ItemStack hand = p.getInventory().getItemInMainHand();
             m.put("hand", hand.getType().getKey().getKey());
+            m.put("handCount", hand.getAmount());
             m.put("handTag", hand.getPersistentDataContainer().get(tag, PersistentDataType.STRING));
             m.put("handBlocks", hand.hasData(DataComponentTypes.BLOCKS_ATTACKS));
             m.put("blocking", p.isBlocking());

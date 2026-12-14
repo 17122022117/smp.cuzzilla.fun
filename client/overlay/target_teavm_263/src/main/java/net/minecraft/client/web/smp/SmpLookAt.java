@@ -13,6 +13,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CocoaBlock;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.NetherWartBlock;
+import net.minecraft.world.level.block.PitcherCropBlock;
+import net.minecraft.world.level.block.SaplingBlock;
+import net.minecraft.world.level.block.StemBlock;
+import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -55,11 +64,22 @@ public final class SmpLookAt {
 					continue;
 				}
 				int v = s.getValue(ip), max = ip.getPossibleValues().stream().mapToInt(Integer::intValue).max().orElse(1);
+				Block blk = s.getBlock();
 				switch (n) {
-					case "age" -> add(v >= max ? "mature" : "growth " + (v * 100 / Math.max(1, max)) + " %", v >= max ? GREEN : WHITE);
-					case "stage" -> add(v >= max ? "about to grow" : "growing", WHITE);
+					// "age" is growth only on crops (on sugar cane, cactus, fire, kelp, vines it's a timer); a sapling's
+					// "stage" 1 means its next growth tick makes a tree (bamboo's means it stopped growing: not shown)
+					case "age" -> {
+						if (crop(blk)) {
+							add(v >= max ? "mature" : "growth " + (v * 100 / Math.max(1, max)) + " %", v >= max ? GREEN : WHITE);
+						}
+					}
+					case "stage" -> {
+						if (blk instanceof SaplingBlock) {
+							add(v >= max ? "about to grow" : "growing", WHITE);
+						}
+					}
 					case "level" -> {
-						if (title.toLowerCase(java.util.Locale.ROOT).contains("composter")) {
+						if (s.is(Blocks.COMPOSTER)) {                          // not the translated name: any language
 							add("compost " + v + "/8" + (v >= 8 ? " · ready" : ""), v >= 8 ? GREEN : WHITE);
 						}
 					}
@@ -89,6 +109,11 @@ public final class SmpLookAt {
 				add("baby", WHITE);
 			}
 		}
+	}
+
+	private static boolean crop(final Block b) {
+		return b instanceof CropBlock || b instanceof StemBlock || b instanceof NetherWartBlock || b instanceof CocoaBlock
+			|| b instanceof SweetBerryBushBlock || b instanceof PitcherCropBlock;
 	}
 
 	private static void add(final String s, final int c) {

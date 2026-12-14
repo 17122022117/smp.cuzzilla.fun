@@ -109,9 +109,7 @@ public final class SmpGalleryScreen extends Screen {
 		this.busy = false;
 		if (code == 200) {
 			this.onClose();
-			this.minecraft.gui.hud.getChat().addClientSystemMessage(Component.literal("▚ ").withColor(0x8fd19e)
-				.append(Component.literal("posted to the gallery").withColor(0xe9ecef))
-				.append(Component.literal(" · everyone in the Discord can see it").withColor(0x9aa3a8)));
+			this.minecraft.gui.hud.getChat().addClientSystemMessage(SmpGallery.posted());
 			return;
 		}
 		String why = errorOf(text);
@@ -142,14 +140,21 @@ public final class SmpGalleryScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		if (this.busy) {
-			return;                                        // the upload answers into this screen
+		this.minecraft.gui.setScreen(this.parent);    // while posting too: removed() hands the upload to chat
+	}
+
+	@Override
+	public void removed() {
+		if (this.job != null) {                        // closed or replaced mid-upload: the answer still gets reported
+			SmpGallery.orphan = this.job;
+			this.job = null;
+			this.busy = false;
 		}
 		if (this.textureReady) {
 			this.minecraft.getTextureManager().release(PREVIEW);
 			this.textureReady = false;
 		}
-		this.minecraft.gui.setScreen(this.parent);
+		super.removed();
 	}
 
 	@Override

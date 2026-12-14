@@ -27,7 +27,7 @@ PACK_GLSL = "target_teavm_263/src/main/java/net/minecraft/client/web/shaderpack/
 SMP_TEXMAT = ('uniform int smp_NoTexMat;\\n'
               'mat4 iris_smpTexMat() { return smp_NoTexMat != 0 ? mat4(1.0) : iris_DynTextureMat; }\\n')
 
-# (file relative to repo, anchor, replacement). Replacement must contain the marker "SmpLock" so re-runs are detectable.
+# (file relative to repo, anchor, replacement). A re-run is detected by RERUN_MARKER in EDITS[0]'s file (main()).
 EDITS = [
     # --- screenshot gallery (owner, 2026-12-07): F2 still downloads the PNG; in a world it also asks "post this to the
     #     gallery?" (overlay SmpGallery / SmpGalleryScreen). Nothing leaves the browser unless they press Post.
@@ -707,9 +707,14 @@ def write_icons_class(root: Path) -> None:
     print(f"apply_smp: icon pack embedded ({len(data)} bytes)")
 
 
+# what EDITS[0] adds: its presence means the tree already went through apply_smp (review COVL-12: the old "SmpLock"
+# check looked in WebScreenshot.java, which never contains it, so a second run doubled the edit and failed later)
+RERUN_MARKER = "SmpGallery.capture("
+
+
 def main() -> None:
     root = Path(sys.argv[1]).resolve()
-    if "SmpLock" in (root / EDITS[0][0]).read_text(encoding="utf-8"):
+    if RERUN_MARKER in (root / EDITS[0][0]).read_text(encoding="utf-8"):
         fail("tree already has SMP edits; client/build.sh resets to clean upstream first")
     copy_overlay(root)
     write_icons_class(root)

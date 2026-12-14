@@ -51,7 +51,6 @@ public final class SmpHudScreen extends Screen {
 		this.page = Math.min(this.page, pages - 1);
 		for (int i = this.page * per; i < Math.min(l.size(), this.page * per + per); i++) {
 			SmpWaypoints.Wp w = l.get(i);
-			int idx = i;
 			EditBox name = new EditBox(this.font, left, y, 150, 20, Component.literal("name"));
 			name.setMaxLength(32);
 			name.setValue(w.name);
@@ -59,7 +58,7 @@ public final class SmpHudScreen extends Screen {
 			this.addRenderableWidget(name);
 			this.addRenderableWidget(Button.builder(Component.literal(w.on ? "Hide" : "Show"), b -> { w.on = !w.on; SmpWaypoints.save(); this.rebuild(); })
 				.bounds(left + 154, y, 50, 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal("Delete"), b -> { SmpWaypoints.delete(idx); this.rebuild(); })
+			this.addRenderableWidget(Button.builder(Component.literal("Delete"), b -> { SmpWaypoints.delete(w); this.rebuild(); })
 				.bounds(left + 208, y, 50, 20).build());
 			y += 22;
 		}
@@ -83,8 +82,13 @@ public final class SmpHudScreen extends Screen {
 	}
 
 	private void rebuild() {
-		this.clearWidgets();
-		this.init();
+		this.rebuildWidgets();
+	}
+
+	@Override
+	protected void rebuildWidgets() {
+		super.rebuildWidgets();
+		SmpHud.unfocusLater(this);
 	}
 
 	@Override
@@ -97,7 +101,9 @@ public final class SmpHudScreen extends Screen {
 		g.fill(0, 0, this.width, this.height, 0xB0050607);
 		super.extractRenderState(g, mouseX, mouseY, a);
 		g.centeredText(this.font, this.title, this.width / 2, 10, -1);
-		g.centeredText(this.font, Component.literal("keys: B add waypoint · U this screen · Y minimap · J world map · C zoom"),
+		g.centeredText(this.font, Component.literal("keys: " + SmpHud.keyName(SmpHud.keyWaypoint) + " add waypoint · " + SmpHud.keyName(SmpHud.keyScreen)
+			+ " this screen · " + SmpHud.keyName(SmpHud.keyMinimap) + " minimap · " + SmpHud.keyName(SmpHud.keyWorldMap)
+			+ " world map · " + SmpHud.keyName(this.minecraft.options.keyZoom) + " zoom"),
 			this.width / 2, 19, GREY);
 		if (SmpWaypoints.list().isEmpty()) {
 			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, 92, GREY);

@@ -87,6 +87,8 @@ public final class SmpSchematics {
 	}
 
 	static List<Entry> list = List.of();
+	/** Bumps on every list answer: the screen redraws even when the count didn't change (review COVL-10). */
+	static int listGen;
 	static String status = "";
 	static Schem schem;
 	static BlockPos origin;
@@ -145,6 +147,7 @@ public final class SmpSchematics {
 							s.get(2).getAsInt(), o.get("blocks").getAsInt()));
 					}
 					list = out;
+					listGen++;
 					status = out.isEmpty() ? "no schematics yet: upload one on the site (/schematics)" : "";
 				} catch (RuntimeException ex) {
 					status = "couldn't read the list, try Refresh";

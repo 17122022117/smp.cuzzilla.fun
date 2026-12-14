@@ -47,3 +47,14 @@ def test_splash_covers_the_mojang_loading_overlay(game):
     assert status, "no frame status before the splash hid"
     assert any("overlay=LoadingOverlay" in c for c in status), "test didn't observe the loading overlay at all"
     assert "overlay=LoadingOverlay" not in status[-1], f"splash hid while the Mojang overlay was still up: {status[-1]}"
+
+
+def test_the_web_app_manifest_can_be_installed_on_android(game, server):
+    """Review CIN-14: Chrome only offers a real install (fullscreen, landscape) with a 192 and a 512 icon."""
+    m = game.page.request.get(f"{server}/game/manifest.webmanifest").json()
+    sizes = {(i["sizes"], i.get("purpose", "any")) for i in m["icons"]}
+    assert {("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")} <= sizes, sizes
+    assert m["id"] and m["display"] == "fullscreen"
+    for i in m["icons"]:
+        r = game.page.request.get(f"{server}/game/{i['src']}")
+        assert r.status == 200 and r.body()[:8] == b"\x89PNG\r\n\x1a\n", i

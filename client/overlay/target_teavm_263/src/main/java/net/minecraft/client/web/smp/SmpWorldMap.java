@@ -12,6 +12,8 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import org.teavm.jso.JSBody;
+import org.teavm.jso.JSFunctor;
+import org.teavm.jso.JSObject;
 
 /**
  * Everything you've seen from above, remembered: while you play, the chunks your client has loaded are read column by
@@ -30,6 +32,10 @@ public final class SmpWorldMap {
 	private static boolean ceiling;
 	private static int tick, cursor, near, scanned;
 	private static long lastSave;
+	/** The stored records for this key are still streaming in: saving now would overwrite a whole stored region with
+	 *  the few chunks read so far (review CMAP-3), so nothing is saved until the cursor is done. */
+	private static boolean loading;
+	private static boolean hooked;
 	private static long lastKey = Long.MIN_VALUE;
 	private static byte[] lastRegion;
 	/** Bumps whenever something on the map changed (the screen repaints then). */
@@ -84,7 +90,13 @@ public final class SmpWorldMap {
 			lastKey = Long.MIN_VALUE;
 			version++;
 			scanned = 0;
+			loading = true;
+			lastSave = System.currentTimeMillis();
 			idbLoad(k + "|");
+		}
+		if (!hooked) {
+			hooked = true;
+			onHide(SmpWorldMap::save);                                 // a closed tab or F5 keeps the last seconds (CMAP-4)
 		}
 		drainLoads();
 		ceiling = mc.level.dimensionType().hasCeiling();
@@ -142,7 +154,16 @@ public final class SmpWorldMap {
 
 	// ------------------------------------------------------------------ storage (IndexedDB, this browser)
 	static void save() {
-		if (dirty.isEmpty() || key.isEmpty()) {
+		for (String f = takeFailed(); f != null; f = takeFailed()) {   // a put that failed (quota): try it again later
+			if (f.startsWith(key + "|")) {
+				String[] xz = f.substring(key.length() + 1).split("\\|");
+				try {
+					dirty.add(rkey(Integer.parseInt(xz[0]), Integer.parseInt(xz[1])));
+				} catch (RuntimeException ignored) {
+				}
+			}
+		}
+		if (dirty.isEmpty() || key.isEmpty() || loading) {
 			return;
 		}
 		for (long k : dirty) {
@@ -156,10 +177,14 @@ public final class SmpWorldMap {
 	}
 
 	private static void drainLoads() {
-		for (int n = 0; n < 4; n++) {
+		for (int n = 0; n < 16; n++) {
 			String rec = takeLoaded();
 			if (rec == null) {
 				return;
+			}
+			if (rec.equals(key + "|\u0000done")) {
+				loading = false;
+				continue;
 			}
 			try {
 				String[] a = rec.split("\t", 2);
@@ -184,7 +209,8 @@ public final class SmpWorldMap {
 	}
 
 	static String state() {
-		return "{\"regions\":" + regions.size() + ",\"scanned\":" + scanned + ",\"dirty\":" + dirty.size() + ",\"ceiling\":" + ceiling + "}";
+		return "{\"regions\":" + regions.size() + ",\"scanned\":" + scanned + ",\"dirty\":" + dirty.size() + ",\"ceiling\":" + ceiling
+			+ ",\"loading\":" + loading + "}";
 	}
 
 	/** Tests: the regions held, as "rx,rz". */
@@ -202,24 +228,47 @@ public final class SmpWorldMap {
 		+ "    if (window.__smpMapDb) { then(window.__smpMapDb); return; }"
 		+ "    var rq = indexedDB.open('smp-worldmap', 1);"
 		+ "    rq.onupgradeneeded = function () { rq.result.createObjectStore('r'); };"
-		+ "    rq.onsuccess = function () { window.__smpMapDb = rq.result; then(rq.result); };"
-		+ "  } catch (e) {}"
+		+ "    rq.onsuccess = function () { var db = rq.result; window.__smpMapDb = db;"
+		// a newer page wants to upgrade the schema: let it (this tab reopens on its next use)
+		+ "      db.onversionchange = function () { db.close(); window.__smpMapDb = null; };"
+		+ "      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}"
+		+ "      then(db); };"
+		+ "    rq.onerror = rq.onblocked = function () { then(null); };"
+		+ "  } catch (e) { then(null); }"
 		+ "};";
 
 	@JSBody(params = {"k", "v"}, script = DB
-		+ "smpDb(function (db) { try { db.transaction('r', 'readwrite').objectStore('r').put(v, k); } catch (e) {} });")
+		+ "var fail = function () { (window.__smpMapFail = window.__smpMapFail || []).push(k); };"
+		+ "smpDb(function (db) { if (!db) return; try { var tx = db.transaction('r', 'readwrite');"
+		+ "  tx.onerror = tx.onabort = fail; tx.objectStore('r').put(v, k); } catch (e) { fail(); } });")
 	private static native void idbPut(String k, String v);
 
 	@JSBody(params = "prefix", script = DB
 		+ "window.__smpMapIn = [];"
+		+ "var done = function () { window.__smpMapIn.push(prefix + '\\u0000done'); };"   // the end marker (also on errors)
 		+ "smpDb(function (db) {"
+		+ "  if (!db) { done(); return; }"
 		+ "  try {"
 		+ "    var c = db.transaction('r').objectStore('r').openCursor(IDBKeyRange.bound(prefix, prefix + '\\uffff'));"
-		+ "    c.onsuccess = function () { var r = c.result; if (r) { window.__smpMapIn.push(r.key + '\\t' + r.value); r.continue(); } };"
-		+ "  } catch (e) {}"
+		+ "    c.onsuccess = function () { var r = c.result; if (r) { window.__smpMapIn.push(r.key + '\\t' + r.value); r.continue(); } else done(); };"
+		+ "    c.onerror = done;"
+		+ "  } catch (e) { done(); }"
 		+ "});")
 	private static native void idbLoad(String prefix);
 
 	@JSBody(script = "var q = window.__smpMapIn; return q && q.length ? q.shift() : null;")
 	private static native String takeLoaded();
+
+	@JSBody(script = "var q = window.__smpMapFail; return q && q.length ? q.shift() : null;")
+	private static native String takeFailed();
+
+	@JSFunctor
+	interface Flush extends JSObject {
+		void run();
+	}
+
+	@JSBody(params = "f", script = "var go = function () { try { f(); } catch (e) {} };"
+		+ "window.addEventListener('pagehide', go);"
+		+ "document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') go(); });")
+	private static native void onHide(Flush f);
 }

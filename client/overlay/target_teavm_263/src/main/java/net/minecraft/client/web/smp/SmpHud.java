@@ -78,15 +78,42 @@ public final class SmpHud {
 	}
 
 	/** Every frame (SmpLock.frame). */
+	private static boolean hadLevel;
+
+	/** Vanilla focuses the clicked widget after its handler ran: when that handler rebuilt the screen, the focus is a
+	 *  removed button that Enter / Space would press again (review COVL-9). Cleared once the click is done. */
+	static void unfocusLater(final net.minecraft.client.gui.screens.Screen s) {
+		Minecraft.getInstance().execute(() -> {
+			if (s.getFocused() != null && !s.children().contains(s.getFocused())) {
+				s.setFocused(null);
+			}
+		});
+	}
+
+	/** The key a binding is on now, for hints (rebinding in Controls changes it; review CMAP-16). */
+	static String keyName(final KeyMapping k) {
+		try {
+			return k == null ? "?" : k.getTranslatedKeyMessage().getString();
+		} catch (Throwable t) {
+			return "?";
+		}
+	}
+
 	public static void frame() {
 		String cmd = takeCommand();
 		if (cmd != null) {
 			command(cmd);
 		}
 		Minecraft mc = Minecraft.getInstance();
+		SmpGallery.reportOrphan();
 		if (mc.level == null || mc.player == null) {
+			if (hadLevel) {                                          // left the world: keep the last seconds of the map
+				hadLevel = false;
+				SmpWorldMap.save();
+			}
 			return;
 		}
+		hadLevel = true;
 		if (mc.gui.screen() == null && keyWaypoint != null) {
 			while (keyWaypoint.consumeClick()) {
 				SmpWaypoints.addHere(null);
@@ -119,7 +146,7 @@ public final class SmpHud {
 		String[] a = cmd.trim().split("\\s+", 2);
 		switch (a[0]) {
 			case "waypoint" -> SmpWaypoints.addHere(a.length > 1 ? a[1] : null);
-			case "delete" -> SmpWaypoints.delete(Integer.parseInt(a[1].trim()));
+			case "delete" -> SmpWaypoints.delete(SmpWaypoints.list().get(Integer.parseInt(a[1].trim())));
 			case "minimap" -> minimap = a.length < 2 || !a[1].equals("off");
 			case "waypoints" -> waypoints = a.length < 2 || !a[1].equals("off");
 			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");

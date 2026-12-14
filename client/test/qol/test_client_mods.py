@@ -38,6 +38,20 @@ def player(qol):
     yield p
     qol.scene.clear_inv(p.name)
     qol.con.test("state", "respawn", p.name)
+    # review CMAP-18: numbering never repeats after a delete, and only the real death point is replaced on a death
+    names = lambda: [w["name"] for w in hud(p).get("waypoints", [])]
+    p.g.js("() => { window.__smpHudCmd = 'waypoint'; }")
+    wait(lambda: "waypoint 2" in names(), f"a second one: {names()}")
+    p.g.js(f"() => {{ window.__smpHudCmd = 'delete {names().index('waypoint 1')}'; }}")
+    wait(lambda: "waypoint 1" not in names(), f"deleted: {names()}")
+    p.g.js("() => { window.__smpHudCmd = 'waypoint death'; }")             # a player's own waypoint called "death"
+    wait(lambda: names().count("death") == 2, f"named death: {names()}")
+    p.g.js("() => { window.__smpHudCmd = 'waypoint'; }")
+    wait(lambda: "waypoint 3" in names() and names().count("death") == 2, f"numbered after the highest: {names()}")
+    qol.con.run(f"kill {p.name}")
+    time.sleep(3)
+    assert names().count("death") == 2, f"the player's own 'death' survived the real one being replaced: {names()}"
+    qol.con.test("state", "respawn", p.name)
     p.close_any_screen()
 
 

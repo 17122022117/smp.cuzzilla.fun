@@ -171,4 +171,10 @@ public final class SmpSkinScreen extends Screen {
 				this.statusError ? RED : GREEN);
 		}
 	}
+
+	@Override
+	protected void rebuildWidgets() {          // the clicked (now removed) button must not keep focus: Enter would press it (COVL-9)
+		super.rebuildWidgets();
+		SmpHud.unfocusLater(this);
+	}
 }

@@ -596,3 +596,20 @@ def test_every_setting_the_code_reads_is_in_env_example():
     missing = sorted(read - example - internal)
     assert not missing, f"read by the code but not in .env.example (or the internal list): {missing}"
 
+
+
+def test_apply_smp_refuses_a_tree_it_already_edited(tmp_path, monkeypatch):
+    """Review COVL-12: a second apply_smp run on the same tree must stop at once with the "already has SMP edits" message,
+    not double the first edit and die later on an anchor (which reads like an upstream change)."""
+    import sys
+    import pytest
+    sys.path.insert(0, str(SMP / "client"))
+    import apply_smp
+    f = tmp_path / apply_smp.EDITS[0][0]
+    f.parent.mkdir(parents=True)
+    f.write_text("x" + apply_smp.EDITS[0][2])                 # what the first edit leaves behind
+    assert apply_smp.RERUN_MARKER in apply_smp.EDITS[0][2]
+    monkeypatch.setattr(sys, "argv", ["apply_smp.py", str(tmp_path)])
+    with pytest.raises(SystemExit) as e:
+        apply_smp.main()
+    assert "already has SMP edits" in str(e.value.code)

@@ -296,4 +296,10 @@ public final class SmpVoiceScreen extends Screen {
 		graphics.centeredText(this.font, Component.literal(line), this.width / 2, this.height - 56,
 			"nomic".equals(st) ? RED : "talking".equals(st) ? GREEN : GREY);
 	}
+
+	@Override
+	protected void rebuildWidgets() {          // the clicked (now removed) button must not keep focus: Enter would press it (COVL-9)
+		super.rebuildWidgets();
+		SmpHud.unfocusLater(this);
+	}
 }

@@ -28,6 +28,7 @@ public final class SmpWaypoints {
 		String name;
 		int x, y, z, color;
 		boolean on = true;
+		boolean death;                          // the death point: replaced on the next death (a name the player can reuse)
 		float sx = Float.NaN, sy = Float.NaN;   // last screen position (tests)
 
 		Wp(final String name, final int x, final int y, final int z, final int color) {
@@ -66,8 +67,10 @@ public final class SmpWaypoints {
 		}
 		boolean dead = mc.gui.screen() instanceof DeathScreen;
 		if (dead && !deathSeen) {
-			list.removeIf(w -> w.name.equals("death"));
-			list.add(new Wp("death", mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ(), 0xE05050));
+			list.removeIf(w -> w.death);
+			Wp d = new Wp("death", mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ(), 0xE05050);
+			d.death = true;
+			list.add(d);
 			save();
 		}
 		deathSeen = dead;
@@ -79,21 +82,29 @@ public final class SmpWaypoints {
 			return;
 		}
 		addAt(name, mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ());
-		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · U to manage"), false);
+		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint added · "
+			+ SmpHud.keyName(SmpHud.keyScreen) + " to manage"), false);
 	}
 
 	/** A new waypoint at a spot (the world map's right-click). */
 	static Wp addAt(final String name, final int x, final int y, final int z) {
-		int n = list.size() + 1;
+		int n = 1;                                                      // after the highest "waypoint n": no repeats after deletes
+		for (Wp o : list) {
+			if (o.name.startsWith("waypoint ")) {
+				try {
+					n = Math.max(n, Integer.parseInt(o.name.substring(9).trim()) + 1);
+				} catch (NumberFormatException ignored) {
+				}
+			}
+		}
 		Wp w = new Wp(name == null || name.isBlank() ? "waypoint " + n : name.trim(), x, y, z, COLORS[(n - 1) % COLORS.length]);
 		list.add(w);
 		save();
 		return w;
 	}
 
-	static void delete(final int i) {
-		if (i >= 0 && i < list.size()) {
-			list.remove(i);
+	static void delete(final Wp w) {
+		if (list.remove(w)) {
 			save();
 		}
 	}
@@ -176,6 +187,8 @@ public final class SmpWaypoints {
 				JsonObject o = el.getAsJsonObject();
 				Wp w = new Wp(o.get("n").getAsString(), o.get("x").getAsInt(), o.get("y").getAsInt(), o.get("z").getAsInt(), o.get("c").getAsInt());
 				w.on = !o.has("on") || o.get("on").getAsBoolean();
+				// older saves had no flag: their death point is the red "death" one
+				w.death = o.has("d") ? o.get("d").getAsBoolean() : w.name.equals("death") && w.color == 0xE05050;
 				list.add(w);
 			}
 		} catch (Throwable ignored) {
@@ -195,6 +208,9 @@ public final class SmpWaypoints {
 				o.addProperty("z", w.z);
 				o.addProperty("c", w.color);
 				o.addProperty("on", w.on);
+				if (w.death) {
+					o.addProperty("d", true);
+				}
 				a.add(o);
 			}
 			all.add(loadedKey, a);

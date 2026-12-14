@@ -44,7 +44,13 @@ def main() -> None:
     (site / "manifest.webmanifest").write_text(json.dumps({
         "name": "smp.cuzzilla.fun", "short_name": "smp.cuzzilla.fun", "start_url": "/game/", "scope": "/",
         "display": "fullscreen", "orientation": "landscape", "background_color": "#050607", "theme_color": "#050607",
-        "icons": [{"src": "favicon.png", "sizes": "192x192", "type": "image/png"}]}, indent=1) + "\n")
+        # Android installs only with a 192 and a 512 icon (review CIN-14); the maskable one keeps the mark inside the
+        # safe zone when the launcher crops it to a circle
+        "id": "/game/",
+        "icons": [{"src": "favicon.png", "sizes": "192x192", "type": "image/png"},
+                  {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+                  {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]},
+        indent=1) + "\n")
     index = site / "index.html"
     html = index.read_text(encoding="utf-8")
     anchor = '\t<meta name="theme-color" content="#050607" />\n'
@@ -58,6 +64,10 @@ def main() -> None:
     for f in site.glob("favicon.png*"):  # drop any precompressed variants of the jar-drawn grass icon
         f.unlink()
     shutil.copyfile(BRAND / "favicon.png", site / "favicon.png")
+    for icon in ("icon-512.png", "icon-maskable-512.png"):
+        for f in site.glob(icon + "*"):
+            f.unlink()
+        shutil.copyfile(BRAND / icon, site / icon)
     (site / "brand").mkdir(exist_ok=True)
     for font in ("anton.woff2", "jetbrains-mono.woff2"):
         shutil.copyfile(BRAND / "fonts" / font, site / "brand" / font)
