@@ -56,10 +56,11 @@ def test_keyboard_then_controller_changes_the_badge(qol, me):
     line = badge_in_chat(qol, me, KB)
     assert "»" in line
     me.g.js(STUB)
-    # a gently held right stick keeps the pad "in use" every frame (typing the test's chat line is keyboard use, and
-    # without this the badge would rightly go back to the keyboard)
-    me.g.js("() => { window.__pad.axes = [0, 0, 0.3, 0]; }")
+    # the right stick moving back and forth keeps the pad "in use" (typing the test's chat line is keyboard use, and
+    # without this the badge would rightly go back to the keyboard). A stick merely resting off-centre is drift and
+    # never counts (SmpGamepad.freshInput), so it has to move.
+    me.g.js("() => { let s = 1; window.__padWiggle = setInterval(() => { s = -s; window.__pad.axes = [0, 0, 0.6 * s, 0]; }, 250); }")
     me.page.wait_for_timeout(9000)                       # 3 s steady + the 5 s report spacing
     badge_in_chat(qol, me, PAD)
     me.screenshot("input-badge-chat")
-    me.g.js("() => { window.__pad.axes = [0, 0, 0, 0]; }")
+    me.g.js("() => { clearInterval(window.__padWiggle); window.__pad.axes = [0, 0, 0, 0]; }")

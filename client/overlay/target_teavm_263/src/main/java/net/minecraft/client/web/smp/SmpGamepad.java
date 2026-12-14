@@ -244,7 +244,7 @@ public final class SmpGamepad {
 			SmpKeys.click(o.keyChat);
 		}
 		if (pressed(UP)) SmpKeys.click(o.keyTogglePerspective);
-		if (pressed(LEFT)) SmpKeys.click(o.keyScreenshot);
+		if (pressed(LEFT)) SmpGallery.request();               // the capture itself: a binding click never takes one
 		if (pressed(RIGHT)) SmpKeys.click(o.keySwapOffhand);
 		if ((pressed(LB) || pressed(RB)) && mc.player.isSpectator()) {
 			// spectators (the Season 0 museum): LB/RB = the scroll wheel = slower / faster flight

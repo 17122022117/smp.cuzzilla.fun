@@ -46,6 +46,48 @@ public final class SmpGallery {
 		return true;
 	}
 
+	private static long requestedAt;
+	private static boolean fromButton;
+
+	/**
+	 * The touch Screenshot button (owner 2026-12-14, iPhone: "it does nothing"): starts the capture itself instead of a
+	 * synthetic F2 press, says so on screen, and says so again if no frame came (so a phone that can't is never silent).
+	 */
+	static void request() {
+		Minecraft mc = Minecraft.getInstance();
+		if (pendingName != null || mc.gui == null || mc.gui.hud == null) {
+			return;
+		}
+		if (com.mojang.blaze3d.webgpu.WebGpuBackend.live()) {
+			mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("screenshots don't work with WebGPU yet"), false);
+			return;
+		}
+		pendingName = fileName();
+		pendingDone = c -> mc.execute(() -> mc.gui.hud.getChat().addClientSystemMessage(c));
+		requestedAt = System.currentTimeMillis();
+		fromButton = true;
+		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("taking a screenshot…"), false);
+	}
+
+	/** Every frame (SmpHud.frame): a button capture that never got its frame is reported, not left hanging. */
+	static void checkRequest() {
+		if (pendingName == null || !fromButton || System.currentTimeMillis() - requestedAt < 2000) {
+			return;
+		}
+		pendingName = null;
+		pendingDone = null;
+		fromButton = false;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.gui != null && mc.gui.hud != null) {
+			mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("the screenshot didn't work: no frame came (tell the owner)"), false);
+		}
+	}
+
+	@JSBody(script = "var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };"
+		+ "return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '.'"
+		+ " + p(d.getMinutes()) + '.' + p(d.getSeconds()) + '.png';")
+	private static native String fileName();
+
 	/** presentTexture asks every frame: is a screenshot waiting for this frame? */
 	public static boolean wantsFrame() {
 		return pendingName != null;
@@ -57,6 +99,7 @@ public final class SmpGallery {
 		java.util.function.Consumer<net.minecraft.network.chat.Component> done = pendingDone;
 		pendingName = null;
 		pendingDone = null;
+		fromButton = false;
 		if (name == null || width <= 0 || height <= 0) {
 			return;
 		}

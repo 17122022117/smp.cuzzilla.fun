@@ -108,6 +108,7 @@ public final class SmpHud {
 		}
 		Minecraft mc = Minecraft.getInstance();
 		SmpGallery.reportOrphan();
+		SmpGallery.checkRequest();
 		if (mc.level == null || mc.player == null) {
 			if (hadLevel) {                                          // left the world: keep the last seconds of the map
 				hadLevel = false;
@@ -164,6 +165,8 @@ public final class SmpHud {
 			case "wp-add-shared" -> SmpWaypoints.addShared(SmpWaypoints.shared().get(Integer.parseInt(a[1].trim())));
 			case "map-forget" -> probe = SmpWorldMap.forget(Minecraft.getInstance(), a.length > 1 && a[1].trim().equals("all"));
 			case "map-size" -> SmpWorldMap.measure();
+			case "video" -> Minecraft.getInstance().gui.setScreen(new net.minecraft.client.gui.screens.options.VideoSettingsScreen(
+				null, Minecraft.getInstance(), Minecraft.getInstance().options));   // tests: a long list to scroll
 			case "mapprobe" -> {                                         // tests: the world map's colour for that column (0: unseen)
 				String[] v = a[1].trim().split("\\s+");
 				int p = SmpWorldMap.get(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
@@ -198,6 +201,27 @@ public final class SmpHud {
 			+ ",\"size\":" + size + "}");
 	}
 
+	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
+	private static double listScroll(final Minecraft mc) {
+		if (mc.gui.screen() == null) {
+			return -1;
+		}
+		for (Object c : mc.gui.screen().children()) {
+			if (c instanceof net.minecraft.client.gui.components.AbstractScrollArea a) {
+				return a.scrollAmount();
+			}
+		}
+		return -1;
+	}
+
+	private static boolean debugShown(final Minecraft mc) {
+		try {
+			return mc.getDebugOverlay().showDebugScreen();
+		} catch (Throwable t) {
+			return false;
+		}
+	}
+
 	private static void publish() {
 		Minecraft mc = Minecraft.getInstance();
 		String zoom = mc.options.keyZoom.saveString();
@@ -205,7 +229,7 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "}}");
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + "}");
 	}
 
 	static String json(final String s) {

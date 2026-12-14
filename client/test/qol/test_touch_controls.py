@@ -580,3 +580,49 @@ def test_a_back_gesture_in_the_world_keeps_the_game(qol, phone, f):
     phone.page.wait_for_timeout(800)
     assert phone.page.url == url and phone.in_world, phone.page.url
     assert phone.js("() => (document.getElementById('st-toast') || {}).textContent || ''").startswith("To leave")
+
+
+def test_the_screenshot_button_takes_one_and_offers_the_gallery(qol, phone, f):
+    """Owner 2026-12-14 (iPhone): the Screenshot button did nothing. A tap is F2: the picture downloads and the gallery
+    window opens, as on a PC."""
+    with phone.page.expect_download(timeout=15000) as dl:
+        f.tap(*center(phone, ".st-top [aria-label='Screenshot']"))
+        phone.wait_screen(lambda s: s == "SmpGalleryScreen", 10000)
+    assert dl.value.suggested_filename.endswith(".png")
+    phone.page.keyboard.press("Escape")
+    phone.page.wait_for_timeout(800)
+
+
+def test_coordinates_in_the_menu_toggles_the_debug_screen(qol, phone, f):
+    """Owner 2026-12-14: "Coordinates" did nothing (the debug screen only toggles from a real F3 key event)."""
+    import json
+    debug = lambda: json.loads(phone.js("() => window.__smpHud || '{}'")).get("debug")
+    assert debug() is False
+    f.tap(*center(phone, ".st-top [aria-label='More']"))
+    f.tap(*center(phone, ".st-menu .st-item", "Coordinates"))
+    phone.wait_until(lambda: debug() is True, "the debug screen on", 5000)
+    f.tap(*center(phone, ".st-top [aria-label='More']"))
+    f.tap(*center(phone, ".st-menu .st-item", "Coordinates"))
+    phone.wait_until(lambda: debug() is False, "and off again", 5000)
+
+
+def test_one_finger_scrolls_a_menu_list_and_sideways_still_drags(qol, phone, f):
+    """Owner 2026-12-14: lists like Video Settings didn't scroll on a phone (only two fingers did). Up / down with one
+    finger scrolls now, following the finger; a tap still clicks."""
+    import json
+    scroll = lambda: json.loads(phone.js("() => window.__smpHud || '{}'")).get("scroll")
+    phone.js("() => { window.__smpHudCmd = 'video'; }")
+    phone.wait_screen(lambda s: s == "VideoSettingsScreen", 8000)
+    phone.wait_until(lambda: scroll() == 0, f"the list at the top: {scroll()}", 5000)
+    w, h = phone.page.viewport_size["width"], phone.page.viewport_size["height"]
+    f.start(1, w / 2, h * 0.7)
+    f.move(1, w / 2, h * 0.3)                                # finger up: the list moves up with it
+    f.end(1)
+    phone.wait_until(lambda: (scroll() or 0) > 20, f"scrolled down: {scroll()}", 5000)
+    top = scroll()
+    f.start(1, w / 2, h * 0.3)
+    f.move(1, w / 2, h * 0.6)
+    f.end(1)
+    phone.wait_until(lambda: scroll() < top, f"and back up: {scroll()} (was {top})", 5000)
+    phone.page.keyboard.press("Escape")
+    phone.page.wait_for_timeout(800)

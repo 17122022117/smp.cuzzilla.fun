@@ -13,13 +13,4 @@ public final class SmpKeys {
 			KeyMapping.click(mapping.key);
 		}
 	}
-
-	/** The GLFW key code a mapping is bound to, or -1 (unbound / a mouse button). */
-	public static int keyCode(KeyMapping mapping) {
-		if (mapping == null || mapping.isUnbound()) {
-			return -1;
-		}
-		int v = mapping.key.getValue();
-		return v >= 32 ? v : -1;                   // GLFW keys start at 32 (space); mouse buttons are 0-7
-	}
 }

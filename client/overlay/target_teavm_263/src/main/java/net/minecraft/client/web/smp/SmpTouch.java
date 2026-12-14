@@ -44,7 +44,6 @@ public final class SmpTouch {
 		return System.currentTimeMillis() - rightAt < 500;
 	}
 
-	private static int shotUp = -1;                    // the screenshot key's key-up, sent one frame after its key-down
 	private static String sugFor;                      // the chat text the published suggestions belong to
 
 	/**
@@ -113,10 +112,6 @@ public final class SmpTouch {
 	private static native void publishSuggest(String s);
 
 	public static void frame() {
-		if (shotUp >= 0) {
-			org.lwjgl.sdl.SDLBrowser.smpInput(0, shotUp, 0);
-			shotUp = -1;
-		}
 		if (!present()) {
 			return;
 		}
@@ -250,17 +245,11 @@ public final class SmpTouch {
 			case "persp" -> SmpKeys.click(o.keyTogglePerspective);
 			case "pick" -> SmpKeys.click(o.keyPickItem);
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
-			// a real key press: vanilla takes a screenshot straight from the key event (Minecraft.keyPress), it never
-			// reads the mapping's click count, so a click did nothing on phones. Key up on the next frame.
-			case "shot" -> {
-				int code = SmpKeys.keyCode(o.keyScreenshot);
-				if (code >= 0) {
-					org.lwjgl.sdl.SDLBrowser.smpInput(0, code, 1);
-					shotUp = code;
-				}
-			}
+			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)
+			case "shot" -> SmpGallery.request();
 			case "f1" -> SmpKeys.click(o.keyToggleGui);
-			case "f3" -> SmpKeys.click(o.keyDebugOverlay);
+			// the debug screen only toggles from a real F3 key event, never from a binding click (owner 2026-12-14)
+			case "f3" -> mc.debugEntries.toggleDebugOverlay();
 			case "people" -> { if (playing) mc.gui.setScreen(new SmpVoiceScreen.People(null)); }
 			// spectator fly speed: the mouse wheel's job (vanilla: wheel in spectator = flying speed)
 			case "flyspeed" -> { if (playing && mc.player != null && mc.player.isSpectator()) org.lwjgl.sdl.SDLBrowser.smpInput(5, 0, Integer.parseInt(arg)); }

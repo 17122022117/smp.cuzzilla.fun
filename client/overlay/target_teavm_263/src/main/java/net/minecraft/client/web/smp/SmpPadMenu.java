@@ -24,7 +24,7 @@ public final class SmpPadMenu extends Screen {
 		// a key binding is pressed back in the world: the menu closes first, the game handles the press on its tick
 		this.addRenderableWidget(Button.builder(Component.literal("Hide HUD"), b -> this.thenPress(this.minecraft.options.keyToggleGui))
 			.bounds(x0, y, w, 20).build());
-		this.addRenderableWidget(Button.builder(Component.literal("Coordinates (F3)"), b -> this.thenPress(this.minecraft.options.keyDebugOverlay))
+		this.addRenderableWidget(Button.builder(Component.literal("Coordinates (F3)"), b -> { this.onClose(); this.minecraft.debugEntries.toggleDebugOverlay(); })
 			.bounds(x1, y, w, 20).build());
 		y += 24;
 		this.addRenderableWidget(Button.builder(Component.literal("Advancements"), b -> this.thenPress(this.minecraft.options.keyAdvancements))

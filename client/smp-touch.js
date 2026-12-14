@@ -285,14 +285,28 @@
 	}
 	function screenMove(e) {
 		if (scroll && e.pointerId === scroll.id) {
-			var dy = e.clientY - scroll.y;
-			if (Math.abs(dy) >= 24) { ev("scroll:" + (dy > 0 ? -1 : 1)); scroll.y = e.clientY; }
+			var dy = e.clientY - scroll.y, step = scroll.step || 24;
+			while (Math.abs(dy) >= step) {                                     // a notch per step: the list follows the finger
+				ev("scroll:" + (dy > 0 ? 1 : -1) * (scroll.step ? 1 : -1));
+				scroll.y += dy > 0 ? step : -step;
+				dy = e.clientY - scroll.y;
+			}
 			return;
 		}
 		if (!press || e.pointerId !== press.id || press.done) { return; }
 		var xy = canvasXY(e);
 		if (!press.dragging && Math.abs(e.clientX - press.sx) + Math.abs(e.clientY - press.sy) > SLOP) {
 			clearTimeout(press.timer);
+			var vx = Math.abs(e.clientX - press.sx), vy = Math.abs(e.clientY - press.sy);
+			if (!container && vy > vx * 1.2) {
+				// one finger up / down in a menu scrolls it, as everywhere on a phone (owner 2026-12-14: Video Settings
+				// didn't scroll). Sideways stays a drag (sliders); slot screens keep drags for spreading items.
+				ev("move:" + press.xy);                                       // the list under the finger is the one that scrolls
+				scroll = { y: press.sy, id: e.pointerId, step: Math.max(12, 12 * cssPerGui) };
+				press = null;
+				screenMove(e);
+				return;
+			}
 			press.dragging = true;
 			ev("down:" + press.xy);                                           // drag from where it started
 		}

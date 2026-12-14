@@ -1,3 +1,4 @@
+import json
 """Controller support (overlay SmpGamepad): a stubbed standard gamepad drives a real browser player.
 
 navigator.getGamepads is replaced in the page (the overlay polls it every frame), so sticks and buttons are exact.
@@ -294,13 +295,15 @@ def test_dpad_down_tap_picks_the_block(qol, pad):
 
 
 def test_right_stick_click_is_push_to_talk(qol, pad):
-    pad.p.g.js("""() => { window.__ptt = []; const v = window.__smpVoice, orig = v.ptt;
-        v.ptt = (d) => { window.__ptt.push(d); return orig(d); }; }""")
+    # the voice bridge is frozen (review CIN-15): its own log of push-to-talk calls, not a monkeypatch
+    log = lambda: json.loads(pad.p.g.js("() => window.__smpVoice.debug()"))["ptt"]
+    n = len(log())
     pad.button(RS, 1)
     pad.p.page.wait_for_timeout(300)
     pad.button(RS, 0)
     pad.p.page.wait_for_timeout(300)
-    assert pad.p.g.js("() => window.__ptt") == [True, False]
+    got = log()
+    assert got[-2:] == [True, False] and (len(got) > n or len(got) == 8), got   # the log keeps the last 8
 
 
 def test_a_pad_switched_off_and_on_still_works(qol, pad):
@@ -576,3 +579,16 @@ def test_holding_rt_on_a_mob_keeps_hitting(qol, pad):
         assert 2 <= len(hits) <= 4, hits   # one press, then ~every 11 ticks (without the repeat: 1)
     finally:
         qol.con.run("kill @e[type=pig,tag=pr]")
+
+
+def test_dpad_left_takes_a_screenshot_and_offers_the_gallery(qol, pad):
+    """Owner 2026-12-14: the touch Screenshot button did nothing; d-pad left had the same flaw (a binding click never
+    takes a screenshot, only the key event does). Both start the capture themselves now."""
+    g = pad.p.g
+    pad.p.close_any_screen()
+    with g.page.expect_download(timeout=15000) as dl:
+        pad.tap(LEFT)
+        g.wait_screen(lambda s: s == "SmpGalleryScreen", 10000)
+    assert dl.value.suggested_filename.endswith(".png")
+    g.page.keyboard.press("Escape")
+    g.page.wait_for_timeout(800)
