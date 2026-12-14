@@ -60,6 +60,9 @@ def test_the_signal_fades_then_everyone_is_pulled_to_spawn_and_it_comes_back(qol
     assert all(st(qol)["invulnerable"][n] for n in NAMES), st(qol)
     qol.con.run(f"damage {NAMES[0]} 5 minecraft:generic")
     assert qol.con.player(NAMES[0])["health"] == 20, "hurt during the blackout"
+    # the last minutes darken through a black veil, never a lasting CSS filter on the game canvas (review EVENTS-13)
+    wait(lambda: json.loads(p0.g.js("() => window.__smpSignal.state()"))["shade"] > 0.2, "the dark veil", 20)
+    assert "brightness" not in p0.g.js("() => (document.getElementById('game_frame') || document.querySelector('canvas')).style.filter")
 
     qol.con.clock(60)                                               # over
     wait(lambda: "restored" in st(qol)["done"] and st(qol)["signal"] == 1.0, f"signal restored: {st(qol)}")

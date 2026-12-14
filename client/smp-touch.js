@@ -105,7 +105,7 @@
 	};
 
 	// ---- DOM helpers ---------------------------------------------------------------------------------------------------
-	var root, joyBase, joyKnob, hotbar, menu, settings, field, shiftBtn, sneakBtn, talkBtn, muteItem;
+	var root, joyBase, joyKnob, hotbar, menu, settings, field, shiftBtn, sneakBtn, talkBtn, muteItem, deafItem;
 	/** the talk button's "muted" look and the "…" item follow the real mute state (M key, controller menu, "…") */
 	function syncTalk() {
 		var v = window.__smpVoice;
@@ -117,6 +117,7 @@
 			talkBtn.classList.toggle("talking", !!(v.state && v.state() === "talking"));
 		}
 		if (muteItem) { var t = m ? "Unmute voice" : "Mute voice"; if (muteItem.textContent !== t) { muteItem.textContent = t; } }
+		if (deafItem && v.deafened) { var d = v.deafened() ? "Hear voices" : "Deafen"; if (deafItem.textContent !== d) { deafItem.textContent = d; } }
 	}
 	function el(tag, cls, parent, html) {
 		var e = document.createElement(tag);
@@ -391,6 +392,7 @@
 			["World map", function () { window.__smpHudCmd = "worldmap"; }],
 			["Waypoint here", function () { window.__smpHudCmd = "waypoint"; }],
 			["Mute voice", function () { if (window.__smpVoice && window.__smpVoice.toggleMute) { window.__smpVoice.toggleMute(); } syncTalk(); }],
+			["Deafen", function () { if (window.__smpVoice && window.__smpVoice.toggleDeafen) { window.__smpVoice.toggleDeafen(); } syncTalk(); }],
 			["Touch settings", function () { settings.classList.add("open"); }]
 		];
 		items.forEach(function (it) {
@@ -399,6 +401,7 @@
 			b.textContent = it[0];
 			tappable(b, function () { menu.classList.remove("open"); it[1](); });
 			if (it[0] === "Mute voice") { muteItem = b; }
+			if (it[0] === "Deafen") { deafItem = b; }
 		});
 	}
 	function makeSettings() {

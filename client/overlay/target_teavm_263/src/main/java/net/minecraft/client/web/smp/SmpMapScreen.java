@@ -50,6 +50,8 @@ public final class SmpMapScreen extends Screen {
 		this.parent = parent;
 	}
 
+	private static final int MARGIN = 18;
+
 	private double zoom() {
 		return ZOOMS[zoomIdx];
 	}
@@ -61,7 +63,8 @@ public final class SmpMapScreen extends Screen {
 			this.cz = this.minecraft.player.getZ();
 		}
 		this.f = Math.max(1, (this.width + 479) / 480);                              // ≤ 480 texels across: cheap repaints
-		int w = this.width / this.f + 2, h = this.height / this.f + 2;              // +2: room for the sub-texel shift
+		// + MARGIN: room for the shift left after snapping (up to one block = 8 texels at 8:1, review CMAP-12)
+		int w = this.width / this.f + MARGIN, h = this.height / this.f + MARGIN;
 		if (this.img == null || w != this.tw || h != this.th) {
 			this.release();
 			this.tw = w;
@@ -105,12 +108,12 @@ public final class SmpMapScreen extends Screen {
 	}
 
 	// ------------------------------------------------------------------ world <-> screen
-	private double ox() {
-		return this.tw / 2 * this.f;
+	private double ox() {                                         // where the texture's centre is on screen (drawn at -pad)
+		return this.tw / 2 * this.f - (MARGIN - 2) / 2 * this.f;
 	}
 
-	private double oy() {
-		return this.th / 2 * this.f;
+	private double oy() {                                         // where the texture's centre is on screen (drawn at -pad)
+		return this.th / 2 * this.f - (MARGIN - 2) / 2 * this.f;
 	}
 
 	private double worldX(final double sx) {
@@ -232,8 +235,10 @@ public final class SmpMapScreen extends Screen {
 			this.cx = mc.player.getX();
 			this.cz = mc.player.getZ();
 		}
-		double bpt = this.zoom() * this.f;
-		double snapX = Math.floor(this.cx / bpt) * bpt, snapZ = Math.floor(this.cz / bpt) * bpt;
+		// repaint at most once per block walked: at 4:1 / 8:1 a texel is a fraction of a block, and snapping to it
+		// repainted the whole texture nearly every frame while you moved (the blit shift covers the rest)
+		double step = Math.max(this.zoom() * this.f, 1.0);
+		double snapX = Math.floor(this.cx / step) * step, snapZ = Math.floor(this.cz / step) * step;
 		boolean moved = Double.isNaN(this.paintedX) || this.paintedZoom != this.zoom() || snapX != this.paintedX || snapZ != this.paintedZ;
 		boolean news = SmpWorldMap.version != this.paintedVersion && ++this.sinceVersion >= 10;   // new terrain: ~3×/s
 		if (moved || news) {
@@ -247,7 +252,8 @@ public final class SmpMapScreen extends Screen {
 		// painted for the snapped centre: shift by what's left over (less than one texel)
 		int sx = (int) Math.round((this.paintedX - this.cx) / this.zoom());
 		int sy = (int) Math.round((this.paintedZ - this.cz) / this.zoom());
-		g.blit(RenderPipelines.GUI_TEXTURED, ID, sx, sy, 0F, 0F, this.tw * this.f, this.th * this.f, this.tw, this.th, this.tw, this.th);
+		int pad = (MARGIN - 2) / 2 * this.f;                                       // the extra margin, centred (as in ox/oy)
+		g.blit(RenderPipelines.GUI_TEXTURED, ID, sx - pad, sy - pad, 0F, 0F, this.tw * this.f, this.th * this.f, this.tw, this.th, this.tw, this.th);
 		if (SmpWorldMap.ceiling()) {
 			g.centeredText(this.font, "no map here (the nether has a roof)", this.width / 2, this.height / 2 - 20, GREY);
 		}

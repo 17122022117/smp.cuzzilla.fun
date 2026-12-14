@@ -36,6 +36,11 @@ public final class SmpWorldMap {
 	 *  the few chunks read so far (review CMAP-3), so nothing is saved until the cursor is done. */
 	private static boolean loading;
 	private static boolean hooked;
+	private static Object keyLevel;
+	private static long keySeed;
+	/** When the sweep last read a chunk: it re-reads the whole view forever, so a chunk read in the last 10 s is
+	 *  skipped (the 5×5 chunks around you are always read: that's where blocks change). Review CMAP-10. */
+	private static final Map<Long, Long> swept = new HashMap<>();
 	private static long lastKey = Long.MIN_VALUE;
 	private static byte[] lastRegion;
 	/** Bumps whenever something on the map changed (the screen repaints then). */
@@ -79,9 +84,14 @@ public final class SmpWorldMap {
 
 	/** Every frame with a level (SmpHud.frame): follow server/dimension/world changes, read a few loaded chunks. */
 	static void frame(final Minecraft mc) {
-		String server = mc.getCurrentServer() != null ? mc.getCurrentServer().ip : "local";
-		long seed = ClientPacketListener.webSeed;
-		String k = server + "|" + mc.level.dimension().identifier() + "|" + Long.toHexString(seed * 0x9E3779B97F4A7C15L >>> 32);
+		// the key only changes with the level (a new world or dimension is a new level object) or the seed
+		String k = key;
+		if (mc.level != keyLevel || ClientPacketListener.webSeed != keySeed) {
+			keyLevel = mc.level;
+			keySeed = ClientPacketListener.webSeed;
+			String server = mc.getCurrentServer() != null ? mc.getCurrentServer().ip : "local";
+			k = server + "|" + mc.level.dimension().identifier() + "|" + Long.toHexString(keySeed * 0x9E3779B97F4A7C15L >>> 32);
+		}
 		if (!k.equals(key)) {
 			save();
 			key = k;
@@ -90,6 +100,7 @@ public final class SmpWorldMap {
 			lastKey = Long.MIN_VALUE;
 			version++;
 			scanned = 0;
+			swept.clear();
 			loading = true;
 			lastSave = System.currentTimeMillis();
 			idbLoad(k + "|");
@@ -119,7 +130,17 @@ public final class SmpWorldMap {
 			int side = rd * 2 + 1;
 			for (int tries = 0; tries < 64; tries++) {                // skip unloaded chunks cheaply
 				int i = cursor++ % (side * side);
-				if (scanChunk(mc, pcx + i % side - rd, pcz + i / side - rd)) {
+				int cx = pcx + i % side - rd, cz = pcz + i / side - rd;
+				long ck = rkey(cx, cz);
+				Long at = swept.get(ck);
+				if (at != null && now - at < 10_000) {
+					continue;
+				}
+				if (scanChunk(mc, cx, cz)) {
+					if (swept.size() > 8192) {                           // far travels: forget old stamps
+						swept.clear();
+					}
+					swept.put(ck, now);
 					break;
 				}
 			}

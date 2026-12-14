@@ -40,11 +40,53 @@ public final class SmpLookAt {
 	private static String title = "";
 	private static final List<String> lines = new ArrayList<>();
 	private static final List<Integer> colors = new ArrayList<>();
+	private static long lastKey = Long.MIN_VALUE, hash;
 
 	private SmpLookAt() {
 	}
 
 	static void frame(final Minecraft mc) {
+		// the same thing looked at with the same item in hand: nothing to recompute (review CMAP-10)
+		long k = key(mc);
+		if (k == lastKey && k != Long.MIN_VALUE) {
+			return;
+		}
+		lastKey = k;
+		build(mc);
+		long h = title.hashCode();
+		for (int i = 0; i < lines.size(); i++) {
+			h = h * 31 + lines.get(i).hashCode() * 7L + colors.get(i);
+		}
+		hash = h * 31 + System.identityHashCode(icon.getItem());
+	}
+
+	/** What decides the panel: the block (position + state) or the mob (id + health), and the item in hand. */
+	private static long key(final Minecraft mc) {
+		HitResult hit = mc.hitResult;
+		long held = System.identityHashCode(mc.player.getMainHandItem().getItem());
+		if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
+			return b.getBlockPos().asLong() * 31 + System.identityHashCode(mc.level.getBlockState(b.getBlockPos())) * 17L + held;
+		}
+		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
+			Entity e = eh.getEntity();
+			long h = e.getId() * 1_000_003L + (e.isInvisibleTo(mc.player) ? 1 : 0);
+			if (e instanceof LivingEntity le) {
+				h = h * 31 + Float.floatToIntBits(le.getHealth()) + Float.floatToIntBits(le.getMaxHealth()) * 7L;
+			}
+			if (e instanceof AgeableMob am) {
+				h = h * 31 + (am.isBaby() ? 1 : 2);
+			}
+			return h * 31 + e.getDisplayName().getString().hashCode();
+		}
+		return 0;
+	}
+
+	/** The panel's content, for webcraft's HUD cache fingerprint. */
+	static long hash() {
+		return hash;
+	}
+
+	private static void build(final Minecraft mc) {
 		lines.clear();
 		colors.clear();
 		title = "";

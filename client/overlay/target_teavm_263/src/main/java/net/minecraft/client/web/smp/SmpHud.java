@@ -57,6 +57,7 @@ public final class SmpHud {
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown();
+		Hud.webHudFingerprintExtra = () -> lookAt ? SmpLookAt.hash() : 0L;
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -69,7 +70,7 @@ public final class SmpHud {
 				moving |= SmpWaypoints.draw(g);
 			}
 			if (lookAt) {
-				moving |= SmpLookAt.draw(g);
+				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
 			}
 		} catch (Throwable t) {
 			System.out.println("[smp] hud: " + t);

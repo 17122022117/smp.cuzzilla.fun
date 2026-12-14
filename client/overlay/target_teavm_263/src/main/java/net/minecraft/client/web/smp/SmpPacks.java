@@ -183,12 +183,23 @@ public final class SmpPacks {
 	/** A download in flight: written by {@link #poll} once the browser has it. */
 	private record Pending(String kind, String dir, String file, String sha1) {}
 	private static final Map<String, Pending> PENDING = new LinkedHashMap<>();
+	/** Installed packs whose bytes still need the background check (one at a time, a few seconds after boot). */
+	private static final Map<String, Pending> VERIFY = new LinkedHashMap<>();
+	private static String verifying;
+	private static long verifyAt;                               // a few seconds after boot: off the busy start
 	private static Map<String, String> state;
 
 	private static void install(final String kind, final String dir, final Map<String, String> wanted, final Map<String, String> st) {
 		for (Map.Entry<String, String> e : wanted.entrySet()) {
 			String path = dir + "/" + e.getKey();
 			String key = kind + "/" + e.getKey();
+			if (new File(path).isFile() && e.getValue().equals(st.get(key))) {
+				// installed before: used right away, its bytes re-checked off the boot path (review COVL-13: hashing
+				// ~17 MB in wasm on every page load / server hop). The state file is player-writable, so it's still checked.
+				VERIFY.put(key, new Pending(kind, dir, e.getKey(), e.getValue()));
+				verifyAt = System.currentTimeMillis() + 5000;
+				continue;
+			}
 			if (new File(path).isFile()) {
 				// never trust the state file alone (it's player-writable): the bytes must still be the curated ones
 				byte[] have = WebSaves.readFile(path);
@@ -211,6 +222,7 @@ public final class SmpPacks {
 
 	/** Every frame (SmpLock.frame): install the downloads that finished. Cheap when nothing is pending. */
 	static void poll() {
+		verify();
 		if (PENDING.isEmpty()) {
 			return;
 		}
@@ -241,6 +253,52 @@ public final class SmpPacks {
 			}
 		}
 	}
+
+	private static void verify() {
+		if (VERIFY.isEmpty() || System.currentTimeMillis() < verifyAt) {
+			return;
+		}
+		if (verifying == null) {
+			verifying = VERIFY.keySet().iterator().next();
+			Pending p = VERIFY.get(verifying);
+			byte[] have = WebSaves.readFile(p.dir() + "/" + p.file());
+			if (have == null) {
+				startDigest(verifying, null);
+			} else {
+				startDigest(verifying, Int8Array.copyFromJavaArray(have));
+			}
+			return;
+		}
+		String got = digest(verifying);
+		if (got == null) {
+			return;                                              // still hashing
+		}
+		Pending p = VERIFY.remove(verifying);
+		String key = verifying;
+		verifying = null;
+		if (got.equals(p.sha1()) || got.equals("?")) {            // "?": no crypto.subtle here: nothing to check with
+			System.out.println("[smp] checked " + key);
+			return;
+		}
+		SmpLock.deleteTree(new File(p.dir() + "/" + p.file()));
+		state.remove(key);
+		writeState(state);
+		System.out.println("[smp] " + key + " didn't match its checksum: removed, downloading again");
+		PENDING.put(key, p);
+		startFetch(key, URLS.get(p.file()));
+	}
+
+	/** SHA-1 off the game thread (WebCrypto); digest() answers null while it runs, "" when the file is gone. */
+	@JSBody(params = {"key", "data"}, script = "var m = window.__smpPackSha || (window.__smpPackSha = {}); m[key] = null;"
+		+ " if (!data) { m[key] = ''; return; }"
+		+ " if (!(window.crypto && crypto.subtle)) { m[key] = '?'; return; }"
+		+ " crypto.subtle.digest('SHA-1', data).then(function (h) {"
+		+ "   m[key] = Array.prototype.map.call(new Uint8Array(h), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');"
+		+ " }, function () { m[key] = '?'; });")
+	private static native void startDigest(String key, Int8Array data);
+
+	@JSBody(params = "key", script = "var m = window.__smpPackSha; var v = m ? m[key] : null; return v == null ? null : v;")
+	private static native String digest(String key);
 
 	private static void fixShaderSelection() {
 		String sel = SHADER_DIR + "/selected.txt";

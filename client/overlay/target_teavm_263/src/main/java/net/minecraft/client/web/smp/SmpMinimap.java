@@ -93,12 +93,14 @@ public final class SmpMinimap {
 	 * What a column looks like from above as a vanilla map byte (colour id × 4 + shade; 0 = nothing to show). The chunk
 	 * must be loaded. The only place the map code reads blocks: the minimap and the world map (SmpWorldMap) both use it.
 	 */
+	private static final BlockPos.MutableBlockPos POS = new BlockPos.MutableBlockPos(), DEPTH = new BlockPos.MutableBlockPos();
+
 	static int packed(final Minecraft mc, final int x, final int z) {
 		int top = mc.level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
 		if (top < mc.level.getMinY()) {
 			return 0;
 		}
-		BlockPos p = new BlockPos(x, top, z);
+		BlockPos.MutableBlockPos p = POS.set(x, top, z);                  // one reused position: ~1000 columns a frame
 		BlockState s = mc.level.getBlockState(p);
 		MapColor c = s.getMapColor(mc.level, p);
 		if (c == MapColor.NONE) {
@@ -108,7 +110,7 @@ public final class SmpMinimap {
 		FluidState fl = s.getFluidState();
 		if (!fl.isEmpty()) {                                               // water: deeper is darker, like vanilla maps
 			int depth = 0;
-			BlockPos.MutableBlockPos q = p.mutable();
+			BlockPos.MutableBlockPos q = DEPTH.set(x, top, z);
 			while (depth < 10 && !mc.level.getBlockState(q.move(0, -1, 0)).getFluidState().isEmpty()) {
 				depth++;
 			}

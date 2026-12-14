@@ -448,13 +448,17 @@ PATCH_EDITS = [
     #     Options › Controls (webExtraKeys). Hud is webcraft-patched with a rebuild cache: our hook says when it moves.
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
-         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
+         '   private boolean web263LastBuildHadDynamicOverlay;\n   public static java.util.function.@Nullable Predicate<GuiGraphicsExtractor> webHudExtra; // SmpLock: minimap, look-at panel, waypoints (true = moving)\n   public static @Nullable WebFoodOverlay webFoodOverlay; // SmpLock: AppleSkin-style saturation + food preview\n   public static java.util.function.@Nullable BooleanSupplier webHudAlwaysRebuild; // SmpLock: waypoint markers follow the camera\n   public static java.util.function.@Nullable LongSupplier webHudFingerprintExtra; // SmpLock: look-at panel content (no per-tick rebuild)\n   public interface WebFoodOverlay { boolean draw(GuiGraphicsExtractor graphics, Player player, int yLineBase, int xRight); }\n'),
         ('            this.extractDemoOverlay(graphics, deltaTracker);\n',
          '            if (webHudExtra != null && webHudExtra.test(graphics)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n            this.extractDemoOverlay(graphics, deltaTracker);\n'),
         ('            this.extractFood(graphics, player, yLineBase, xRight);\n',
          '            this.extractFood(graphics, player, yLineBase, xRight);\n            if (webFoodOverlay != null && webFoodOverlay.draw(graphics, player, yLineBase, xRight)) { // SmpLock\n               this.web263LastBuildHadDynamicOverlay = true;\n            }\n'),
         ('         || this.minecraft.isDemo()) {\n         return -1L;\n      }\n',
          '         || this.minecraft.isDemo()) {\n         return -1L;\n      }\n      if (webHudAlwaysRebuild != null && webHudAlwaysRebuild.getAsBoolean()) { // SmpLock\n         return -1L;\n      }\n'),
+        # review CMAP-11: the look-at panel changes what's drawn, not every tick: its hash joins the fingerprint
+        ('      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n',
+         '      if (webHudFingerprintExtra != null) { // SmpLock\n         h = mix64(h, webHudFingerprintExtra.getAsLong());\n      }\n'
+         '      boolean canHurt = this.minecraft.gameMode.canHurtPlayer();\n'),
     ]),
     ("net/minecraft/client/Options", [
         ('   public final KeyMapping[] keyMappings = Stream.of(',

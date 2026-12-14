@@ -278,6 +278,15 @@ def test_modrinth_pack_is_downloaded_and_tampered_pack_rejected(browser, tmp_pat
         assert not any("Tampered" in k for k in keys), keys
         assert any("checksum mismatch" in c and "Tampered" in c for c in g.console)
         assert any(u.startswith("https://cdn.modrinth.com/") for u in g.requests)
+        # a reload uses the installed pack at once and re-checks its bytes in the background (review COVL-13)
+        g.console.clear()
+        g.open()
+        g.wait_booted()
+        deadline = time.time() + 40
+        while not any("checked shaderpacks/" + mini["file"] in c for c in g.console):
+            assert time.time() < deadline, g.console[-20:]
+            g.page.wait_for_timeout(500)
+        assert not any("didn't match" in c for c in g.console), g.console
         ctx.close()
     finally:
         proc.terminate()
