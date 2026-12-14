@@ -1,0 +1,199 @@
+# Guns — plan (owner, 2026-12-14)
+
+## Context
+The owner has had guns on earlier SMPs and always had to remove them. They were clunky, unbalanced (a pistol killed a
+wither), needed resource-pack consent, and had silly recipes. Here we control both ends: the Paper server (smp-polish)
+and the browser client (webcraft + our overlay). That lets us do what a server-only gun plugin can't:
+- real first-person animations,
+- client-side predicted firing (instant feel),
+- server-authoritative, lag-compensated hits,
+- assets built into the client (no prompt).
+
+Owner decisions (2026-12-14):
+- Assets: TaCZ default gun pack (CC BY-NC-ND 4.0, unmodified, credited).
+- Guns in survival from day 1 of the season: balance has to be signed off on the test server before launch.
+- Deathmatch map: the owner picks a downloaded one. A scripted arena stands in until then.
+- Grenades: yes (frag, flash, smoke), never breaking blocks. Rocket launcher in deathmatch only.
+
+## Design pillars (each answers one of the owner's old complaints)
+1. **Feels like CoD:** animations for draw, fire, tactical vs empty reload, inspect, sprint and holster from the TaCZ
+   rigs. Also: ADS with a real sight picture and lower sensitivity, recoil pattern + camera kick that settles,
+   hip-fire bloom, sway, punchy layered sounds (close shot + distant tail), muzzle flash light, shell ejection,
+   hitmarker/headshot/kill-confirm (server-confirmed), damage direction indicator, kill feed. All predicted
+   client-side: the shot happens on click, the server confirms the damage.
+2. **Balanced by numbers, not vibes:** every weapon has a TTK target against bare / iron / diamond / netherite+Prot
+   IV. Bosses take a fraction of the damage. All numbers live in one config, sent to clients on join, so tuning
+   needs no client rebuild. Pure math in `core/` with tests that pin the targets (e.g. "a pistol can't kill a
+   wither with less than N stacks of ammo").
+3. **No consent prompt:** assets ship with the client, the way `client/icons` already works (SmpPacks forces it on).
+   They're too big for base64-in-wasm, so they go in a separate lazy pack (below).
+4. **Survival-shaped crafting:** a Gunsmith's Bench, parts and ammo gated by real progression
+   (iron → Nether → netherite/End). Ammo costs gunpowder, so a gun is a resource commitment, not a free win.
+5. **Not clunky:** fire on LMB and ADS on RMB with a gun held. Reload on R, inspect on a key. Touch buttons and
+   gamepad RT/LT. An ammo HUD that only shows when a gun is held.
+
+## Architecture
+
+### Assets (client)
+- `tools/guns/import_tacz.py`: pulls a pinned TaCZ release from Modrinth (sha1-pinned like `client/packs.json`) and
+  extracts the chosen guns' geo models, textures, animations, sounds and display configs. The files go to
+  `client/guns/` (gitignored build input) and are copied unmodified; ND allows format conversion only.
+- `post_stage.py` writes them into `site/smp-guns/` (behind auth like the rest of `/game/`), precompressed.
+- `SmpGuns` loads them in the background after join. A gun drawn before the load finishes falls back to its
+  `item_model` icon. Measure the total size; target ≤ 15 MB for the chosen roster.
+- Credits: TaCZ authors + licence link on /help guns, in the site credits and in `docs/CREDITS.md`.
+- Phase 0 checks exactly which formats the pack uses (Bedrock `.geo.json` cubes; `.animation.json` vs glTF) before
+  committing to the renderer.
+
+### Client (overlay; new classes in `client/overlay/.../web/smp/`)
+| Piece | What it does |
+|---|---|
+| `SmpGunNet` | `smp:gun` custom payload both ways. PATCH_EDIT in `ClientPacketListener` captures unknown-channel payload bytes; the client registers the channel and sends `ServerboundCustomPayload`. |
+| `SmpGunSpec` | Gun table received from the server on join: stats, ammo, recoil, ADS FOV, sounds, anim names. |
+| `SmpGunModel` | Bedrock geo → bone tree of cuboids; draws them with vanilla's ModelPart/PoseStack path. |
+| `SmpGunAnim` | Bedrock animation player: keyframes, linear/catmull-rom, layered with procedural sway/bob/recoil. |
+| `SmpGuns` | State machine: idle/fire/reload/ADS/sprint/draw. Input capture, prediction, sounds, muzzle light (reuses SmpClouds' dynamic-light hand pattern), tracers, ammo HUD, hitmarkers via the `Hud` fingerprint hook (not always-rebuild). |
+
+New hooks, all in `client/apply_smp.py` PATCH_EDITS + `client/UPSTREAM.md`:
+- `ItemInHandRenderer` (`webHandRender`: render our model instead of the item when a gun is held),
+- `GameRenderer` (`webFov` for ADS, `webCameraKick` for recoil),
+- `MouseHandler` (`webSensitivity` while aiming),
+- `Minecraft` (`webAttackFilter`/`webUseFilter`: LMB/RMB with a gun go to SmpGuns, not vanilla attack/use).
+
+Also:
+- Third person: other players' guns render through the same model in the player renderer (`webItemInHandLayer`
+  hook) with a simple hold pose; `item_model` icons stay the fallback.
+- Touch: fire button (hold = auto), ADS toggle, reload (`smp-touch.js`, a `SmpTouch` case, shown only with a gun).
+  Gamepad: RT fire, LT ADS, X reload (in a gun context X stays free by `mode()`). Light aim slowdown on touch/pad
+  only, against players and mobs, so phones aren't hopeless.
+- Keyboard: `Options.webExtraKeys` adds Reload (R), Inspect (Y), Fire mode (V) in Controls. Lang in `client/icons/.../lang`.
+
+### Server (smp-polish; follows `Combat.java`/`KitPvp.java` patterns)
+- `Guns.java` (listener + payload handler), `GunItems.java` (items on a vanilla base with `item_model smp:gun/<id>`, PDC
+  ammo/durability, lore that tells the truth like Combat's components), `Gunsmith.java` (bench + recipes), `Grenades.java`.
+- `core/GunMath.java`, `core/GunSpec.java`, `core/LagComp.java`: pure, ≥ 90% covered per the jacoco rule.
+- **Hits:** the client sends `shoot(seq, tick, eye, dir, spreadSeed)`. The server checks:
+  - fire rate, ammo, held item,
+  - `dir` within a tolerance of the server-side rotation,
+  - eye within a tolerance of the player's position.
+
+  Then it raytraces blocks plus entity hitboxes rewound by the shooter's ping (ring buffer of 20 ticks of player
+  boxes, rewind capped at 200 ms). Mobs aren't rewound. Spread comes from the shared seed, so client and server
+  agree. Headshot = the hit point is in the top 25% of the box (eye band).
+- **Damage:**
+  `base × falloff(dist) × (head ? headMult : 1) × armour(pen) × protection × targetClass`.
+  - Armour uses its own formula with per-weapon penetration, so netherite still matters.
+  - Projectile Protection counts more than Protection.
+  - `targetClass`: player 1.0, mobs 1.0, bosses (wither, dragon, warden, elder guardian) 0.15. The wither's
+    armour phase blocks bullets like arrows.
+  - Damage goes through a custom DamageType so deaths read well ("was shot by X with an M4") and totems work.
+  - Applied through the normal damage pipeline: it stacks with Combat's PvP armour rules, not duplicated.
+- **Server → client:** `confirm(seq, hit|head|kill)`, `spec table`, `ammo sync`, `remote fire FX` (others' shots: sound +
+  flash + tracer, sent only to players within audible range).
+- **Budget:** raytraces plus a 20-entry history per player in the same world. Stays inside LagWatch's 2 ms tick budget
+  (perf test). Shots go into a queue processed on the main thread once per tick.
+- **Noise:** a shot wakes and draws hostile mobs within ~24 blocks and scares passive mobs (cheap: nearby entities
+  once per burst, not per bullet).
+- **Rules:** no shooting in spawn protection; museum off; guns only on `smp` and `fps`, not kitpvp (keeps its 1.8
+  identity). `SpecialItems` guards guns/ammo/parts from vanilla recipe abuse. Config `guns:` section with `enabled`.
+- Discovery (owner rule): a one-time hint on first holding a gun / the bench / first reload via `Hints`, plus `/help guns`
+  in `smp/config/help.yml`. Not in the first-join welcome beyond what fits.
+
+### Roster (about 12 guns + grenades; final picks after Phase 0 based on asset quality/size)
+| Tier (gate) | Weapons |
+|---|---|
+| T1 Iron (early game) | Pistol (Glock), Revolver, Pump shotgun |
+| T2 Nether (quartz + redstone + blaze) | SMG (MP5/Uzi), AR (M4), AK, Semi-auto DMR, Frag/Flash/Smoke grenades |
+| T3 Netherite/End | Bolt sniper (+ spyglass scope), LMG, Auto shotgun |
+| Deathmatch only | Rocket launcher |
+
+Starting balance targets (tuned on the deathmatch server, pinned in tests):
+| Target | TTK |
+|---|---|
+| Unarmoured | pistol 4 body / 2 head; AR ≈ 0.4 s; sniper 1 body |
+| Full diamond Prot IV | AR ≈ 1.2 s; pistol ≈ 10 shots; sniper 2 body / 1 head |
+| Netherite Prot IV | ~15% slower than diamond |
+| Wither (pistol, all hits) | ≥ 4 stacks of pistol ammo — "ever easier than a bow" is a failing test |
+
+- PvE stays sane: a zombie dies to 3-4 pistol shots, roughly an iron sword's effort.
+- Durability: guns wear, and are repaired at the bench with parts.
+- Ammo: pistol/rifle/shell/sniper rounds = copper casing + gunpowder + iron nugget (+ diamond for sniper).
+  1 gunpowder ≈ 6 pistol / 4 rifle / 2 shells / 1 sniper round. Ammo stacks to 64.
+- Bench: crafted from a smithing table + iron blocks + a crossbow (vanilla grid). It opens a GUI showing each recipe's
+  parts and what you're missing (Menu pattern from KitPvp's kit picker). Parts:
+  - Barrel (iron),
+  - Receiver (iron/gold → T2: quartz + redstone),
+  - Stock (wood),
+  - Precision parts (T2: blaze rod + quartz; T3: netherite scrap + echo shard for the sniper only).
+
+### Deathmatch server `fps` (kitpvp pattern, see its wiring list)
+- Compose service `fps` (adventure mode, no mobs, world never saves); `fps/` with `polish.yml` (`fps.server: true`,
+  `guns.enabled: true`) + `config/config/paper-global.yml`.
+- Velocity `fps = "fps:25565"` + forced host `fps.arena`; nginx `/fps/` + `/connect/fps`.
+- Hardcoded server lists to extend: `smp-guard.js` + `smp-voice.js` path regexes, gateway `bridge.py` (side_host/server_of),
+  `config.py`, `app.py` (connect route, stats tab), `stats.py`, `velocity-return` ReturnState/SmpReturn, bot config/commands
+  (RCON, `/online`), `watchdog.py`, `ops.sh secrets` + loops, `.env.example`, backup.
+  - Cleanup while there: turn the museum/kitpvp/fps special cases into one `SIDE_SERVERS` table where cheap (gateway + guard).
+- `./ops.sh fps-install <map.zip>`: reuses kitpvp-install's steps (box from schematic or `FPS_BOX`, throwaway Paper
+  upgrade, void generator, marker). Placeholder: `tools/fps_arena.py` generates a compact 3-lane arena until the owner
+  picks a map.
+- `Deathmatch.java` (mode class like KitPvp):
+  - free-for-all, 10-minute rounds or first to 30;
+  - loadout menu (any gun, infinite reserve ammo);
+  - spawn points chosen farthest from enemies, 2 s spawn protection, instant respawn;
+  - kill feed, streak callouts, per-player sidebar, round results in chat;
+  - stats via the existing stats export.
+- Owner tuning loop: `/gun set <id> <stat> <value>` (op only, hidden per the tab-complete rule) + `/gun reload`
+  hot-reloads `guns.yml` and re-sends the spec table to everyone online. Changes take effect without a restart or a
+  client push. `/gun dump` prints current values to paste back to me.
+- Server Links: add "fps deathmatch" → `https://play.smp.cuzzilla.fun:8443/fps/` (`config.yml` server-links;
+  `ConfigTest` count 8 → 9).
+
+## Phases
+- **0. Spike (go/no-go, ~2 sessions):**
+  - Import 2 guns (pistol + AR).
+  - Render the geo model in first person with draw/fire/reload animations.
+  - Custom payload round trip through gateway → Velocity → Paper (check that Velocity passes the unregistered
+    channel; else register it in velocity-return).
+  - Measure asset size and phone FPS/memory (iPhone ~1.5 GB limit).
+  - If the TaCZ renderer is not viable, fall back to item-model guns + procedural animation (and tell the owner).
+- **1. Core:** protocol, server hit/damage math + tests, client state machine/prediction/HUD/ADS/recoil/sounds, the full roster.
+- **2. Deathmatch server** live + server link; the owner plays and we iterate (stats hot-reload).
+- **3. Survival:** bench, parts, ammo, grenades, noise, durability, hints, /help, credits, docs (`docs/GUNS-PLAN.md`,
+  DECISIONS § Guns, STATUS, HISTORY).
+- **4. Sign-off:** the owner approves the balance on fps → enabled on smp before launch (well before launch, leaving
+  launch-checklist time).
+
+## Verification
+- `smp/polish` gradle: `GunMathTest`. Pins the TTK table, boss multiplier, wither ammo minimum, falloff, armour/pen,
+  headshot band, lag-comp rewind cap, fire-rate validation, spread-seed agreement.
+- e2e (`client/test/qol/test_guns.py`, two real browsers via `qol_fixtures.py`):
+  - shooting a player deals the expected damage (SMPTEST log),
+  - headshot, kill feed, reload consumes ammo, an empty gun doesn't fire,
+  - spawn protection,
+  - no consent prompt, assets load behind auth only (lockdown test: `/game/smp-guns/` 401 without a session),
+  - touch fire button.
+- `qol/test_fps.py`: join via `/fps/`, loadout, kill, respawn, round end. `test_configs.py`: fps wiring like kitpvp.
+- Cheat checks: a fake `shoot` with an off-angle direction / too-fast rate / no ammo is rejected.
+- `qol/test_zy_perf.py`: 4 bots firing LMGs keep the tick under budget.
+- Visual checks with `SMP_GPU=1` (memory: GPU for visual tests): animations, ADS, muzzle flash under the curated shader packs.
+- Manual on the owner's iPhone (memory: iOS beacon to the access log if something is phone-only).
+- `tools/test-all.sh` then `--slow` before deploying; deploy fps first, smp after sign-off.
+
+## Spike findings (2026-12-14)
+- TaCZ 1.2.0-hotfix2 (NeoForge 1.21.1 jar, Modrinth sha1 8237c346cb4c4f5ef34e489d11fca1c4deae0753): default pack at
+  `assets/tacz/custom/tacz_default_gun/` (109 MB for all ~70 guns), `gunpack_info.json` licence "CC BY-NC-ND 4.0",
+  authors "TACZ Dev Team".
+- Models: Bedrock `minecraft:geometry` cubes (glock_17: 57 bones / 264 cubes, 1024² texture; m4a1: 81 / 1367, 128²).
+  Hands are bones (`lefthand`/`righthand` + `_pos`), plus `muzzle_pos`, `shell`, `camera`, `iron_view`, `idle_view`.
+- Animations: Bedrock animation 1.8.0, keyframes baked at 60 fps with catmullrom, no Molang. Per gun: `draw`, `put_away`,
+  `shoot`, `reload_tactical`, `reload_empty`, `inspect`, `inspect_empty`, `static_idle`, `static_bolt_caught` (+ auto/semi
+  switch on rifles). Reload/inspect sounds are `sound_effects` keyed by time inside the animation.
+- Display JSON per gun: model/texture/animation ids, `iron_zoom`, `model_fov`/`zoom_model_fov`, shell ejection and muzzle
+  flash parameters, `shoot` / `shoot_3p` / `draw` sounds.
+- Roster size (geo + anim + texture + sounds): 11 guns ≈ 15 MB, the JSON gzips to ≈ 0.7 MB; the rest is ogg/png.
+- No hand grenades in TaCZ (only the 40 mm round): grenade models are ours.
+- 26.3 `DiscardedPayload` drops unknown payload bytes (decode skips them, encode writes nothing): `smp:gun` needs a patch
+  there. Only classes in webcraft's `patches/manifest.json` can be patched (292 of them; `ItemInHandRenderer`,
+  `DiscardedPayload` are not). webcraft's build supports "isolated" families (decompiled on their own so the others'
+  text and checksums don't change), so apply_smp can add new families that way.

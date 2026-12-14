@@ -679,3 +679,14 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
   publishes the open screen's EditBox / MultiLineEditBox rects (window.__smpFields), and a tap on one shows the hidden
   field as the chat-style bar at the top, focused in the touchend; a tap elsewhere in the menu puts it away. The bar
   also keeps what's typed visible (bottom-of-screen boxes are under the keyboard). Signs and books: Keyboard button.
+
+## Guns (owner, 2026-12-14)
+- Owner's past gun servers failed on clunky feel, balance (a pistol killed a wither), resource-pack consent and silly
+  recipes. We own client + server, so: TaCZ's default gun pack assets (CC BY-NC-ND 4.0: used unmodified, credited,
+  non-commercial) drawn by our own Bedrock geo/animation player in the client, client-predicted firing,
+  server-authoritative lag-compensated hits in smp-polish, all numbers in one server config sent to clients (tuning
+  without a client push). The TaCZ mod itself can't run (NeoForge vs Paper + webcraft).
+- Owner answers: guns in survival from day 1 (balance signed off on the deathmatch server before launch); the owner
+  picks a downloaded deathmatch map (scripted arena until then); grenades yes but never break blocks; rocket launcher
+  deathmatch-only. Not on kitpvp (keeps its 1.8 identity) or the museum.
+- Plan and spike notes: docs/GUNS-PLAN.md.

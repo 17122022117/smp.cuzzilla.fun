@@ -3,6 +3,10 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Guns: plan approved, Phase 0 spike started.** docs/GUNS-PLAN.md (owner's answers in DECISIONS § Guns). TaCZ's
+default pack checked: Bedrock geo + Bedrock animations baked at 60 fps (no Molang), ≈ 15 MB for an 11-gun roster.
+26.3 drops unknown payload bytes (DiscardedPayload), so `smp:gun` needs a new isolated patch family.
+
 **Caption keyboard, take 2 (client, LIVE, owner confirmed):** the first fix focused the invisible 2 px field and
 iOS didn't open the keyboard. A temporary diagnostic (one access-log line per menu tap, removed again) showed the tap
 and the box matched; with the field shown as the chat-style bar the keyboard opens (visual viewport 390 → 142 px).
