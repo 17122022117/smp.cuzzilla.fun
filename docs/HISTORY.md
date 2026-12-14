@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**iPhone screenshots (client, LIVE):** the owner's screen recording showed the PNG download opening Safari's
+full-screen preview, and the WebSocket was gone on return, so the gallery window was never usable. On iOS (iPhone,
+iPad, any iOS browser) nothing is downloaded while connected; the window offers Post to gallery / Save to Photos (Web
+Share with the PNG, encoded when the window opens) / Close; a share refused for lack of a gesture arms the next touch.
+New e2e with a stubbed share sheet; gallery + touch screenshot tests pass. Awaiting the owner's iPhone test.
+
 **Batch J LIVE (owner said yes to each leftover idea; deployed with nobody online, watchdog all ok):** bot mirrors game
 chat smp ↔ arena (`smppolish fromserver`, tagged, no echo; Season 0 stays in Discord) and `/stats` autocompletes;
 schematics: footprint outline while hidden, an arrow to the next missing block, "still to place" list in stacks;
