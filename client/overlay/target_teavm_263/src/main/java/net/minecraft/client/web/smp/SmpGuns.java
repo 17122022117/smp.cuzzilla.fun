@@ -49,6 +49,7 @@ public final class SmpGuns {
 		final String shootSound;
 		final float ironZoom;
 		float flashScale = 0.5f;
+		float[] tpScale = {0.6f, 0.6f, 0.6f};   // display transform.scale.thirdperson
 
 		Gun(final String id, final String tid, final SmpGunModel model, final Map<String, SmpGunAnim> anims,
 				final Map<String, SmpGunAnim> defaults, final Identifier texture, final String shootSound, final float ironZoom) {
@@ -102,6 +103,8 @@ public final class SmpGuns {
 		Minecraft.webGunHeld = () -> current() != null;
 		Minecraft.webGunClicks = SmpGuns::clicks;
 		FirstPersonHandsAndItemsRenderer.webGunHands = SmpGuns::submit;
+		net.minecraft.client.renderer.entity.layers.ItemInHandLayer.webGunItem = SmpGuns::thirdPerson;
+		net.minecraft.client.renderer.entity.player.AvatarRenderer.webGunPose = s -> gunId(s) != null;
 		SmpGunNet.install();
 	}
 
@@ -168,6 +171,12 @@ public final class SmpGuns {
 			}
 			g = new Gun(id, tid, model, SmpGunAnim.parseAll(anim), defaults,
 					Identifier.fromNamespaceAndPath("smpguns", "textures/gun/" + tid + ".png"), shoot, zoom);
+			try {
+				com.google.gson.JsonArray t = display.getAsJsonObject("transform").getAsJsonObject("scale").getAsJsonArray("thirdperson");
+				g.tpScale = new float[] {t.get(0).getAsFloat(), t.get(1).getAsFloat(), t.get(2).getAsFloat()};
+			} catch (Throwable ignored) {
+				// no transform block: TaCZ's default 0.6
+			}
 			if (display.has("muzzle_flash") && display.getAsJsonObject("muzzle_flash").has("scale")) {
 				g.flashScale = display.getAsJsonObject("muzzle_flash").get("scale").getAsFloat();
 			}
@@ -425,11 +434,9 @@ public final class SmpGuns {
 		ps.last().pose().mul(lerpView(SmpGunModel.viewInverse(g.idlePath), SmpGunModel.viewInverse(g.ironPath), a));
 		ps.translate(0, -1.5f, 0);
 		int light = playerState.avatarRenderState.lightCoords;
-		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture), (pose, vc) -> {
-			PoseStack inner = new PoseStack();
-			inner.last().set(pose);
-			m.draw(inner, vc, light, OverlayTexture.NO_OVERLAY);
-		});
+		List<SmpGunModel.Part> parts = m.snapshot();   // frozen now: the callback runs later in the frame
+		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
+			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
 		muzzleFlash(g, m, ps, collector, now);
 		arm(m, "lefthand_pos", false, ps, collector, playerState, light);
 		arm(m, "righthand_pos", true, ps, collector, playerState, light);
@@ -475,6 +482,56 @@ public final class SmpGuns {
 		vc.addVertex(pose, x1, y1, z1).setColor(color).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(pose, 0, 0, 1);
 		vc.addVertex(pose, x2, y2, z2).setColor(color).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(pose, 0, 0, 1);
 		vc.addVertex(pose, x3, y3, z3).setColor(color).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(pose, 0, 0, 1);
+	}
+
+	/**
+	 * ItemInHandLayer: a gun in someone's hand (other players, or ourselves in F5) as its TaCZ model, in TaCZ's
+	 * third-person transform (GunItemTransforms: builtin/entity item, thirdperson_hand view bone, display scale), at rest
+	 * (static_idle). False = not a gun / not loaded: vanilla draws the item.
+	 */
+	public static boolean thirdPerson(final ItemStack stack, final PoseStack ps, final SubmitNodeCollector collector,
+			final int light) {
+		String id = gunId(stack);
+		Gun g = id == null ? null : load(id);
+		if (g == null) {
+			return false;
+		}
+		SmpGunModel m = g.model;
+		for (SmpGunModel.Bone b : m.bones.values()) {
+			b.resetAnim();
+		}
+		SmpGunAnim idle = g.anim("static_idle");
+		if (idle != null) {
+			idle.apply(m, 0, 1);
+		}
+		List<SmpGunModel.Part> parts = m.snapshot();
+		ps.pushPose();
+		ps.translate(0, 1.5f, 0);             // vanilla's builtin/entity (-0.5) + TaCZ's (0.5, 2.0, 0.5)
+		ps.scale(-1, -1, 1);
+		float[] sc = g.tpScale;
+		ps.translate(0, 1.5f, 0);
+		List<SmpGunModel.Bone> path = m.path("thirdperson_hand");
+		if (path != null) {
+			for (int i = path.size() - 1; i >= 0; i--) {
+				SmpGunModel.Bone b = path.get(i);
+				ps.rotate(new Quaternionf().rotationX(-b.xRot));
+				ps.rotate(new Quaternionf().rotationY(-b.yRot));
+				ps.rotate(new Quaternionf().rotationZ(-b.zRot));
+				if (b.parent != null) {
+					ps.translate(-b.x * sc[0] / 16f, -b.y * sc[1] / 16f, -b.z * sc[2] / 16f);
+				} else {
+					ps.translate(-b.x * sc[0] / 16f, (1.5f - b.y / 16f) * sc[1], -b.z * sc[2] / 16f);
+				}
+			}
+		}
+		ps.translate(0, -1.5f, 0);
+		ps.translate(0, 1.5f, 0);             // GunItemTransforms.applyScale
+		ps.scale(sc[0], sc[1], sc[2]);
+		ps.translate(0, -1.5f, 0);
+		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
+			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+		ps.popPose();
+		return true;
 	}
 
 	/** The player's own arm (skin + sleeve) where the gun's hand bone is (TaCZ LeftHandRender / RightHandRender). */

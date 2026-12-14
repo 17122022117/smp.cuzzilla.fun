@@ -2,6 +2,14 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-15
+**Guns, after test round 2 (committed, NOT deployed yet):** other players see the TaCZ gun in your hands (ItemInHandLayer
+hook, TaCZ third-person transform, frozen bone snapshots so first- and third-person poses don't bleed into each other)
+and hold it up like a rifle (crossbow-hold arm pose); survival ammo (pistol / rifle / shells / sniper: crafted from
+copper + gunpowder + iron, TaCZ icons; a reload takes rounds from the inventory); /help guns (with TaCZ credits).
+e2e: desktop + phone gun tests green on this build (7); the deathmatch + 38-gun batch was stopped by Claude Code for
+low system memory (not a test failure) and still needs a rerun before deploying.
+
 ## 2026-12-14
 **Guns: owner's first test round fixed + LIVE (nobody online, watchdog all ok):** gun sounds were silent (webcraft
 plays only vanilla sounds from Mojang's index: overlay SmpAudio now reads pack sounds and decodes them); kar98 / rhino357 /

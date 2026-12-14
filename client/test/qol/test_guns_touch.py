@@ -16,6 +16,7 @@ def test_gun_buttons_fire_aim_and_reload(qol, phone, f):
     assert not shown(phone, ".st-aim") and not shown(phone, ".st-reload"), "no gun, no gun buttons"
     r = qol.con.test("state", "gun-give", f"{NAME} glock_17")
     assert r.get("given"), r
+    qol.con.test("state", "gun-give", f"{NAME} ammo pistol 64")       # survival test stack: reloads need rounds
     phone.wait_until(lambda: shown(phone, ".st-aim") and shown(phone, ".st-reload"), "the gun buttons appear", 6000)
     aim(qol, phone, (X + 8, GROUND, Z))
     phone.page.wait_for_timeout(1500)                     # draw animation + the ammo answer

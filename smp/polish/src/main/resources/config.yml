@@ -388,6 +388,14 @@ guns:
   knockback: 0.15           # of a melee hit's knockback, per bullet
   hear-range: 96            # others hear a shot this far (blocks)
   infinite-reserve: false   # fps: true (loadouts never run dry); survival: ammo items
+  # survival ammo: crafted, stacks to 64; a reload takes rounds from the inventory. yield = rounds per craft.
+  # Gunpowder is the gate (creepers): 1 gunpowder makes 6 pistol, 4 rifle, 2 shells or 1 sniper round.
+  ammo:
+    pistol: {name: "Pistol rounds", yield: 6, recipe: [copper_ingot, gunpowder, iron_nugget]}
+    rifle:  {name: "Rifle rounds", yield: 4, recipe: [copper_ingot, gunpowder, iron_nugget, iron_nugget]}
+    shell:  {name: "Shotgun shells", yield: 2, recipe: [paper, gunpowder, iron_nugget, iron_nugget, iron_nugget]}
+    sniper: {name: "Sniper rounds", yield: 2, recipe: [copper_ingot, copper_ingot, gunpowder, gunpowder, iron_ingot]}
+    rocket: {name: "Rocket", yield: 0, recipe: []}   # deathmatch only
   list:
     # class = the template it was tuned from (pistol, hand cannon, smg, ar, battle rifle, dmr, bolt, sniper, lmg, shotguns,
     # launcher); tier = survival progression (t1 iron, t2 nether, t3 netherite/end, dm = deathmatch only). Reload times

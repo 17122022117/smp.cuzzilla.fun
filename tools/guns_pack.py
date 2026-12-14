@@ -78,6 +78,13 @@ def build(out: Path) -> None:
             {"model": {"type": "minecraft:model", "model": f"smp:item/gun/{our}"}}).encode()
         files[f"assets/smp/models/item/gun/{our}.json"] = json.dumps(
             {"parent": "minecraft:item/handheld", "textures": {"layer0": f"smpguns:item/gun/{tid}"}}).encode()
+    # ammo items (ours: model + item definition; TaCZ's slot icons, unmodified)
+    for kind, tacz in sorted(roster.get("ammo", {}).items()):
+        take(f"{PACK}textures/ammo/slot/{tacz}.png", f"textures/item/ammo/{kind}.png")
+        files[f"assets/smp/items/ammo/{kind}.json"] = json.dumps(
+            {"model": {"type": "minecraft:model", "model": f"smp:item/ammo/{kind}"}}).encode()
+        files[f"assets/smp/models/item/ammo/{kind}.json"] = json.dumps(
+            {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/ammo/{kind}"}}).encode()
     # effects (TaCZ, unmodified): the muzzle flash and the hit marker
     take(f"{PACK}textures/flash/common_muzzle_flash.png", "textures/flash/common_muzzle_flash.png")
     files["assets/smpguns/textures/hud/hit_marker.png"] = z.read("assets/tacz/textures/crosshair/hit/hit_marker.png")

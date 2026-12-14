@@ -215,6 +215,52 @@ final class SmpGunModel {
 		}
 	}
 
+	/** One bone's pose at submit time (relative to the submit pose) and its baked vertices. */
+	record Part(org.joml.Matrix4f pose, org.joml.Matrix3f normal, float[] quads) {}
+
+	/**
+	 * The model as posed right now, frozen: the geometry callbacks run later in the frame, after other submits (another
+	 * player's gun of the same type, the first-person animation) have moved the shared bones.
+	 */
+	java.util.List<Part> snapshot() {
+		java.util.List<Part> out = new ArrayList<>();
+		PoseStack ps = new PoseStack();
+		for (Bone b : roots) {
+			snapshot(b, ps, out);
+		}
+		return out;
+	}
+
+	private static void snapshot(final Bone b, final PoseStack ps, final java.util.List<Part> out) {
+		if (b.hidden) {
+			return;
+		}
+		ps.pushPose();
+		b.apply(ps);
+		if (b.quads.length > 0) {
+			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
+		}
+		for (Bone c : b.children) {
+			snapshot(c, ps, out);
+		}
+		ps.popPose();
+	}
+
+	/** Emit a snapshot under the submit-time pose. */
+	static void draw(final java.util.List<Part> parts, final PoseStack.Pose base, final VertexConsumer vc, final int light,
+			final int overlay) {
+		PoseStack.Pose pose = new PoseStack().last();
+		for (Part p : parts) {
+			pose.pose().set(base.pose()).mul(p.pose());
+			pose.normal().set(base.normal()).mul(p.normal());
+			float[] q = p.quads();
+			for (int i = 0; i < q.length; i += 8) {
+				vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(-1).setUv(q[i + 3], q[i + 4]).setOverlay(overlay)
+						.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
+			}
+		}
+	}
+
 	/** Draw every visible bone (with this frame's animation) into one vertex consumer. The caller has set up TaCZ's
 	 *  root space (translate(0, 1.5, 0), 180° around Z, the view positioning). */
 	void draw(final PoseStack ps, final VertexConsumer vc, final int light, final int overlay) {

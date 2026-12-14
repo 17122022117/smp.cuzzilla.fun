@@ -72,7 +72,7 @@ qol:
   worlds: [{world}, {world}_nether, {world}_the_end]
 guns:
   enabled: true
-  infinite-reserve: true
+  infinite-reserve: false
 """
 
 

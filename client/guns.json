@@ -56,5 +56,12 @@
   "flesh_hit",
   "head_hit",
   "kill"
- ]
+ ],
+ "ammo": {
+  "pistol": "9mm",
+  "rifle": "556x45",
+  "shell": "12g",
+  "sniper": "338",
+  "rocket": "rpg_rocket"
+ }
 }

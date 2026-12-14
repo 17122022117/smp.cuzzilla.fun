@@ -605,6 +605,27 @@ PATCH_EDITS = [
         ("      int white = ARGB.color(alpha, 255, 255, 255);\n",
          "      int white = ARGB.color(alpha, 143, 209, 158); // SmpLock: glow green bar\n"),
     ]),
+    # guns in someone's hand (other players, F5): the TaCZ model instead of the carrot-on-a-stick base item
+    ("net/minecraft/client/renderer/entity/layers/ItemInHandLayer", [
+        ("         item.submit(poseStack, submitNodeCollector, lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);\n",
+         "         if (webGunItem == null || !webGunItem.submit(itemStack, poseStack, submitNodeCollector, lightCoords)) { // SmpGuns\n"
+         "            item.submit(poseStack, submitNodeCollector, lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor);\n"
+         "         }\n"),
+        ("   protected void submitArmWithItem(\n",
+         "   public static WebGunItem webGunItem; // SmpGuns\n\n"
+         "   public interface WebGunItem {\n"
+         "      boolean submit(ItemStack itemStack, PoseStack poseStack, SubmitNodeCollector collector, int lightCoords);\n   }\n\n"
+         "   protected void submitArmWithItem(\n"),
+    ]),
+    # someone holding a gun holds it up, both hands forward (vanilla's charged-crossbow pose), not hanging like a sword
+    ("net/minecraft/client/renderer/entity/player/AvatarRenderer", [
+        ("      } else if (!avatar.isSwinging() && itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand)) {\n",
+         "      } else if (webGunPose != null && webGunPose.test(itemInHand) // SmpGuns\n"
+         "         || !avatar.isSwinging() && itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand)) {\n"),
+        ("   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n",
+         "   public static java.util.function.Predicate<ItemStack> webGunPose; // SmpGuns: guns are held up\n\n"
+         "   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n"),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
@@ -620,6 +641,8 @@ PATCH_EDITS = [
 NEW_FAMILIES = [
     "net/minecraft/network/protocol/common/custom/DiscardedPayload",   # smp:gun payload bytes, both ways
     "net/minecraft/client/gui/screens/LoadingOverlay",                 # the resource-reload screen in our brand
+    "net/minecraft/client/renderer/entity/layers/ItemInHandLayer",     # guns in other players' hands
+    "net/minecraft/client/renderer/entity/player/AvatarRenderer",      # ... held up like a rifle
     "net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer",  # first-person gun model + animations
 ]
 

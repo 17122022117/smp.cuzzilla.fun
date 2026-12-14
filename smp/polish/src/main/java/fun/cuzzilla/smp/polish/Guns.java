@@ -82,7 +82,7 @@ final class Guns implements Listener, PluginMessageListener {
     private static boolean inShot;   // a bullet's damage event is being processed (Combat skips its PvP armour)
 
     private final SmpPolish plugin;
-    private final NamespacedKey gunKey, magKey;
+    private final NamespacedKey gunKey, magKey, ammoKey;
     private Map<String, Spec> specs = Map.of();
     private Map<String, Map<String, Object>> raw = Map.of();
     private Armour armour;
@@ -105,14 +105,17 @@ final class Guns implements Listener, PluginMessageListener {
         this.plugin = plugin;
         this.gunKey = new NamespacedKey(plugin, "gun");
         this.magKey = new NamespacedKey(plugin, "gun-mag");
+        this.ammoKey = new NamespacedKey(plugin, "ammo");
         load();
+        if (on() && !infiniteReserve) Bukkit.getScheduler().runTask(plugin, this::addAmmoRecipes);
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, CHANNEL, this);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, CHANNEL);
         Bukkit.getScheduler().runTaskTimer(plugin, this::record, 1, 1);
         plugin.testHooks().state("gun-give", a -> {
             String[] p = a.trim().split("\\s+");
             Player pl = p.length > 0 ? Bukkit.getPlayerExact(p[0]) : null;
-            ItemStack it = p.length > 1 ? item(p[1]) : null;
+            ItemStack it = p.length > 2 && p[1].equals("ammo") ? ammo(p[2], p.length > 3 ? Integer.parseInt(p[3]) : 64)
+                    : p.length > 1 ? item(p[1]) : null;
             if (pl != null && it != null) pl.getInventory().addItem(it);
             return Map.of("given", pl != null && it != null);
         });
@@ -249,14 +252,72 @@ final class Guns implements Listener, PluginMessageListener {
         it.editMeta(m -> m.getPersistentDataContainer().set(magKey, PersistentDataType.INTEGER, n));
     }
 
-    /** Rounds the player could load: infinite on the fps server; in survival, ammo items (Phase 3). */
+    /** Rounds the player could load: infinite on the fps server (and in creative); in survival, their ammo items. */
     private int reserve(Player p, Spec s) {
         if (infiniteReserve || p.getGameMode() == GameMode.CREATIVE) return 999;
-        return 0;
+        int n = 0;
+        for (ItemStack it : p.getInventory().getStorageContents()) if (s.ammo().equals(ammoOf(it))) n += it.getAmount();
+        return n;
     }
 
     private void takeReserve(Player p, Spec s, int n) {
-        // survival ammo items: Phase 3 (docs/GUNS-PLAN.md)
+        if (infiniteReserve || p.getGameMode() == GameMode.CREATIVE) return;
+        ItemStack[] inv = p.getInventory().getStorageContents();
+        for (int i = 0; i < inv.length && n > 0; i++) {
+            if (!s.ammo().equals(ammoOf(inv[i]))) continue;
+            int take = Math.min(n, inv[i].getAmount());
+            inv[i].setAmount(inv[i].getAmount() - take);
+            n -= take;
+        }
+        p.getInventory().setStorageContents(inv);
+    }
+
+    // ------------------------------------------------------------------ ammo items
+
+    String ammoOf(ItemStack it) {
+        if (it == null || it.getType() != Material.IRON_NUGGET || !it.hasItemMeta()) return null;
+        return it.getItemMeta().getPersistentDataContainer().get(ammoKey, PersistentDataType.STRING);
+    }
+
+    boolean isAmmo(ItemStack it) {
+        return ammoOf(it) != null;
+    }
+
+    ItemStack ammo(String kind, int n) {
+        var c = plugin.settings().merged();
+        String name = c.getString("guns.ammo." + kind + ".name", kind + " rounds");
+        ItemStack it = new ItemStack(Material.IRON_NUGGET, Math.max(1, Math.min(64, n)));
+        it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "ammo/" + kind));
+        it.editMeta(m -> {
+            m.itemName(Component.text(name));
+            m.lore(List.of(line("For", ammoUsers(kind))));
+            m.getPersistentDataContainer().set(ammoKey, PersistentDataType.STRING, kind);
+        });
+        return it;
+    }
+
+    private String ammoUsers(String kind) {
+        List<String> names = new ArrayList<>();
+        for (Spec s : specs.values()) if (s.ammo().equals(kind) && !s.tier().equals("dm")) names.add(name(s.id()));
+        return names.size() > 4 ? String.join(", ", names.subList(0, 4)) + " +" + (names.size() - 4) : String.join(", ", names);
+    }
+
+    /** Shapeless recipes from config `guns.ammo.<kind>.recipe` (survival servers only). */
+    private void addAmmoRecipes() {
+        var c = plugin.settings().merged();
+        for (String kind : new String[] {"pistol", "rifle", "shell", "sniper"}) {
+            int yield = c.getInt("guns.ammo." + kind + ".yield", 0);
+            List<String> mats = c.getStringList("guns.ammo." + kind + ".recipe");
+            if (yield <= 0 || mats.isEmpty()) continue;
+            NamespacedKey key = new NamespacedKey(plugin, "ammo_" + kind);
+            Bukkit.removeRecipe(key);
+            org.bukkit.inventory.ShapelessRecipe r = new org.bukkit.inventory.ShapelessRecipe(key, ammo(kind, yield));
+            for (String m : mats) {
+                Material mat = Material.matchMaterial(m);
+                if (mat != null) r.addIngredient(mat);
+            }
+            Bukkit.addRecipe(r);
+        }
     }
 
     // ------------------------------------------------------------------ lag compensation
