@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -458,6 +459,21 @@ PATCH_EDITS = [
          "            instantAttack |= this.startAttack();\n"
          "         }\n\n"
          "         while (this.options.keyAttack.consumeClick()) {\n         }\n"),
+        # Guns (docs/GUNS-PLAN.md): with a gun in hand, attack = fire and use = aim; vanilla never sees those clicks
+        # (no swing, no block breaking, no item use). SmpGuns gets the click counts and reads isDown() for full auto.
+        ("      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n",
+         "      if (webGunHeld != null && webGunHeld.getAsBoolean()) { // SmpGuns\n"
+         "         int smpAttacks = 0;\n         int smpUses = 0;\n"
+         "         while (this.options.keyAttack.consumeClick()) {\n            smpAttacks++;\n         }\n"
+         "         while (this.options.keyUse.consumeClick()) {\n            smpUses++;\n         }\n"
+         "         while (this.options.keyPickItem.consumeClick()) {\n         }\n"
+         "         if (webGunClicks != null) {\n            webGunClicks.accept(smpAttacks, smpUses);\n         }\n"
+         "         return;\n      }\n\n"
+         "      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n"),
+        ("   private void handleKeybinds() {\n",
+         "   public static java.util.function.@Nullable BooleanSupplier webGunHeld; // SmpGuns: a gun owns attack/use\n"
+         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n\n"
+         "   private void handleKeybinds() {\n"),
     ]),
     ("net/minecraft/client/gui/Hud", [
         ('   private boolean web263LastBuildHadDynamicOverlay;\n',
@@ -517,6 +533,42 @@ PATCH_EDITS = [
          "         }\n"
          "      }\n"),
     ]),
+    # Guns (docs/GUNS-PLAN.md): vanilla drops an unknown channel's bytes both ways. smp:* payloads keep them: incoming
+    # ones go to a hook (decoded on the network side; SmpGunNet queues them for the frame), outgoing ones carry webData.
+    # ClientCommonPacketListenerImpl ignores DiscardedPayloads, so the decoder is the only place that sees them.
+    ("net/minecraft/network/protocol/common/custom/DiscardedPayload", [
+        ("public record DiscardedPayload(Identifier id) implements CustomPacketPayload {\n",
+         "public record DiscardedPayload(Identifier id, byte[] webData) implements CustomPacketPayload {\n"
+         "   public static java.util.function.BiConsumer<Identifier, byte[]> webIncoming; // SmpGunNet\n\n"
+         "   public DiscardedPayload(final Identifier id) {\n      this(id, null);\n   }\n\n"),
+        ("      return CustomPacketPayload.codec((payload, buf) -> {}, buf -> {\n",
+         "      return CustomPacketPayload.codec((payload, buf) -> {\n"
+         "         if (payload.webData != null) { // SmpGunNet\n            buf.writeBytes(payload.webData);\n         }\n"
+         "      }, buf -> {\n"),
+        ("            buf.skipBytes(length);\n            return new DiscardedPayload(id);\n",
+         "            if (\"smp\".equals(id.getNamespace())) { // SmpGunNet\n"
+         "               byte[] data = new byte[length];\n               buf.readBytes(data);\n"
+         "               if (webIncoming != null) {\n                  webIncoming.accept(id, data);\n               }\n"
+         "               return new DiscardedPayload(id, data);\n            }\n"
+         "            buf.skipBytes(length);\n            return new DiscardedPayload(id);\n"),
+    ]),
+    # Guns: a held gun is drawn by SmpGuns (TaCZ model + animations + arms) instead of vanilla's arm and item
+    ("net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer", [
+        ("   private final Minecraft minecraft;\n",
+         "   private final Minecraft minecraft;\n"
+         "   public static WebGunHands webGunHands; // SmpGuns\n\n"
+         "   public interface WebGunHands {\n"
+         "      boolean submit(float partialTicks, PoseStack poseStack, SubmitNodeCollector collector, PlayerRenderState playerState,\n"
+         "         FirstPersonHandsAndItemsRenderState state);\n   }\n"),
+        ("      AvatarRenderState avatarRenderState = playerState.avatarRenderState;\n"
+         "      if (avatarRenderState != null && state.handRenderSelection != null) {\n"
+         "         float attackValue = avatarRenderState.swingAnimation;\n",
+         "      AvatarRenderState avatarRenderState = playerState.avatarRenderState;\n"
+         "      if (webGunHands != null && avatarRenderState != null && webGunHands.submit(partialTicks, poseStack, submitNodeCollector, playerState, state)) {\n"
+         "         return; // SmpGuns\n      }\n"
+         "      if (avatarRenderState != null && state.handRenderSelection != null) {\n"
+         "         float attackValue = avatarRenderState.swingAnimation;\n"),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
@@ -525,6 +577,63 @@ PATCH_EDITS = [
          "      optionsState.cloudStatus = webCloudFilter != null ? webCloudFilter.apply(options.getCloudStatus()) : options.getCloudStatus(); // SmpLock\n"),
     ]),
 ]
+
+# Mojang classes webcraft doesn't patch itself (so they're not in its manifest yet): added as "isolated" families, the
+# way webcraft's build supports (decompiled on their own, so the other families' text and checksums don't move), with
+# an empty upstream patch; PATCH_EDITS then edits them like any other family. Guns (docs/GUNS-PLAN.md).
+NEW_FAMILIES = [
+    "net/minecraft/network/protocol/common/custom/DiscardedPayload",   # smp:gun payload bytes, both ways
+    "net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer",  # first-person gun model + animations
+]
+
+
+def add_families(root: Path, build_args: list[str]) -> None:
+    import argparse
+    import os
+    import tempfile
+    import zipfile
+    manifest_path = root / "patches" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    todo = [f for f in NEW_FAMILIES if f not in manifest["classes"]]
+    if not todo:
+        return
+    sys.path.insert(0, str(root))
+    import build as wc  # webcraft's build.py: same decompiler, JDK and library context as its own sources step
+    ap = argparse.ArgumentParser()
+    for flag in ("--minecraft-dir", "--jar", "--jdk17", "--jdk25"):
+        ap.add_argument(flag)
+    args, _ = ap.parse_known_args(build_args)
+    inputs = wc.Inputs(args)
+    inputs.check_jar()
+    vineflower = wc.download(manifest["decompiler"], os.path.join(wc.BUILD, "tools"))
+    context = ["-e=" + inputs.jar] + ["-e=" + lib for lib in inputs.libraries()]
+    for family in todo:
+        with tempfile.TemporaryDirectory() as tmp:
+            subset, out = os.path.join(tmp, "subset.jar"), os.path.join(tmp, "out")
+            os.makedirs(out)
+            with zipfile.ZipFile(inputs.jar) as source, zipfile.ZipFile(subset, "w", zipfile.ZIP_STORED) as target:
+                for name in sorted(source.namelist()):
+                    if name.endswith(".class") and name[:-6].split("$")[0] == family:
+                        target.writestr(zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0)), source.read(name))
+            with open(os.path.join(tmp, "log"), "w") as log:
+                wc.run([wc.java(inputs.need("jdk25")), "-Xmx4g", "-jar", vineflower, *context, subset, out],
+                       stdout=log, stderr=subprocess.STDOUT)
+            raw = (Path(out) / (family + ".java")).read_text(encoding="utf-8")
+        raw_path = root / "build" / "raw" / (family + ".java")
+        raw_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_path.write_text(raw, encoding="utf-8")
+        src = root / "port263" / "java" / (family + ".java")
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text(raw, encoding="utf-8")
+        edits = root / "patches" / "port263" / (family + ".json")
+        edits.parent.mkdir(parents=True, exist_ok=True)
+        edits.write_text("[]", encoding="utf-8")
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        manifest["classes"][family] = {"raw": digest, "isolated": True, "outputs": [
+            {"path": f"port263/java/{family}.java", "edits": f"port263/{family}.json", "sha256": digest}]}
+        manifest["jar_sources"] += 1
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"apply_smp: {len(todo)} Mojang class(es) added as isolated families")
 
 
 def fail(msg: str) -> None:
@@ -738,6 +847,8 @@ def main() -> None:
     write_icons_class(root)
     apply_text_edits(root)
     apply_index_edits(root)
+    sys.path.insert(0, str(root / "scripts"))
+    add_families(root, sys.argv[2:])
     apply_patch_edits(root)
 
 

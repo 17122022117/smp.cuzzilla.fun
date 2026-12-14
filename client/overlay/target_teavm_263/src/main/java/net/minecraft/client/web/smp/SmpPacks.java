@@ -83,6 +83,10 @@ public final class SmpPacks {
 	// ---- the input-badge icons (client/icons, embedded at build time as SmpIconsPack): always present and on ----
 	static final String ICONS = "smp-icons.zip";
 	static final String ICONS_ID = "file/" + ICONS;
+	/** The gun pack (tools/guns_pack.py: TaCZ models, animations, sounds): served from our origin like a test pack,
+	 *  always on, never offered in the pack screen's "available" list as something to switch off. */
+	static final String GUNS = "smp-guns.zip";
+	static final String GUNS_ID = "file/" + GUNS;
 
 	/** Write the embedded icon pack to /resourcepacks when it's missing or not ours (before Minecraft scans packs). */
 	static void writeIcons() {
@@ -104,6 +108,7 @@ public final class SmpPacks {
 	 * player switched it off.
 	 */
 	public static void enableIcons(final File optionsFile) {
+		sync();   // the manifest decides whether the gun pack is wanted (normally already done by SmpLock.early)
 		try {
 			String text = net.minecraft.client.OptionsStorage.read(optionsFile);
 			if (text == null) {
@@ -123,17 +128,27 @@ public final class SmpPacks {
 					arr = new JsonArray();
 					arr.add("vanilla");
 				}
+				JsonArray out = new JsonArray();
 				for (JsonElement e : arr) {
-					if (ICONS_ID.equals(e.getAsString())) {
-						return;
+					String id = e.getAsString();
+					if (!ICONS_ID.equals(id) && !GUNS_ID.equals(id)) {
+						out.add(id);
 					}
 				}
-				arr.add(ICONS_ID);
+				if (RESOURCES.containsKey(GUNS)) {
+					out.add(GUNS_ID);   // guns below the icons (the icon pack only adds glyphs; order doesn't clash)
+				}
+				out.add(ICONS_ID);
+				if (out.equals(arr)) {
+					return;
+				}
+				arr = out;
 				lines[i] = "resourcePacks:" + arr;
 			}
 			String out = String.join("\n", lines);
 			if (!found) {
-				out = out + (out.endsWith("\n") || out.isEmpty() ? "" : "\n") + "resourcePacks:[\"vanilla\",\"" + ICONS_ID + "\"]\n";
+				out = out + (out.endsWith("\n") || out.isEmpty() ? "" : "\n") + "resourcePacks:[\"vanilla\","
+					+ (RESOURCES.containsKey(GUNS) ? "\"" + GUNS_ID + "\"," : "") + "\"" + ICONS_ID + "\"]\n";
 			}
 			net.minecraft.client.OptionsStorage.write(optionsFile, out);
 		} catch (Throwable t) {
@@ -248,9 +263,32 @@ public final class SmpPacks {
 				state.put(key, p.sha1());
 				writeState(state);
 				System.out.println("[smp] installed " + key);
+				if (GUNS.equals(p.file())) {
+					enableGunsNow();
+				}
 			} catch (Throwable t) {
 				System.out.println("[smp] could not store " + key + ": " + t);
 			}
+		}
+	}
+
+	/** The gun pack arrived after boot (first visit, or a new version): select it and reload resources once. */
+	private static void enableGunsNow() {
+		try {
+			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+			net.minecraft.server.packs.repository.PackRepository repo = mc.getResourcePackRepository();
+			repo.reload();
+			java.util.List<String> sel = new java.util.ArrayList<>(repo.getSelectedIds());
+			sel.remove(GUNS_ID);
+			int icons = sel.indexOf(ICONS_ID);
+			sel.add(icons >= 0 ? icons : sel.size(), GUNS_ID);
+			repo.setSelected(sel);
+			mc.options.resourcePacks.clear();
+			mc.options.resourcePacks.addAll(sel);
+			mc.options.save();
+			mc.reloadResourcePacks().thenRun(SmpGuns::reset);
+		} catch (Throwable t) {
+			System.out.println("[smp] gun pack: " + t);
 		}
 	}
 

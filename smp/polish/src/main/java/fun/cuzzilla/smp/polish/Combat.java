@@ -436,6 +436,7 @@ final class Combat implements Listener {
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     void onHit(EntityDamageByEntityEvent e) {
+        if (Guns.inShot()) return; // bullets: Guns owns their damage and knockback (docs/GUNS-PLAN.md)
         Spec s = spec();
         if (!s.enabled() || !(e.getDamager() instanceof Player p)) return;
         ItemStack hand = p.getInventory().getItemInMainHand();
@@ -490,6 +491,7 @@ final class Combat implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
+        if (Guns.inShot()) return; // bullets: Guns owns their damage and knockback (docs/GUNS-PLAN.md)
         Spec s = spec();
         if (!s.enabled() || !s.armourOn() || !(e.getEntity() instanceof LivingEntity v)) return;
         if (!e.isApplicable(DamageModifier.ARMOR)) return;
@@ -545,6 +547,7 @@ final class Combat implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onKnockback(EntityKnockbackByEntityEvent e) {
+        if (Guns.inShot()) return; // bullets: Guns owns their damage and knockback (docs/GUNS-PLAN.md)
         Spec s = spec();
         if (!s.enabled()) return;
         LivingEntity v = e.getEntity();

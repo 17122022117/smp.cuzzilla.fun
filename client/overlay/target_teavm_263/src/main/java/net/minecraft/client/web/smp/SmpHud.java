@@ -36,7 +36,9 @@ public final class SmpHud {
 			keyScreen = new KeyMapping("key.smp.waypoints", com.mojang.blaze3d.platform.InputConstants.KEY_U, cat);
 			keyMinimap = new KeyMapping("key.smp.minimap", com.mojang.blaze3d.platform.InputConstants.KEY_Y, cat);
 			keyWorldMap = new KeyMapping("key.smp.worldmap", com.mojang.blaze3d.platform.InputConstants.KEY_J, cat);
-			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap};
+			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap,
+					SmpGuns.keyReload = new KeyMapping("key.smp.reload", com.mojang.blaze3d.platform.InputConstants.KEY_R, cat),
+					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat)};
 		} catch (Throwable t) {
 			System.out.println("[smp] hud keys: " + t);
 		}
@@ -57,7 +59,7 @@ public final class SmpHud {
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
 		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
-		Hud.webHudFingerprintExtra = () -> lookAt ? SmpLookAt.hash() : 0L;
+		Hud.webHudFingerprintExtra = () -> (lookAt ? SmpLookAt.hash() : 0L) ^ SmpGunFx.hash();
 	}
 
 	static boolean draw(final GuiGraphicsExtractor g) {
@@ -69,6 +71,7 @@ public final class SmpHud {
 			if (waypoints) {
 				moving |= SmpWaypoints.draw(g);
 			}
+			moving |= SmpGunFx.hud(g);              // guns: hitmarker + ammo
 			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild

@@ -1,0 +1,11 @@
+# smp-polish private config for the FPS deathmatch server (public on purpose: nothing secret here).
+# Deathmatch mode + guns on; every SMP feature that keys on the season worlds is off because there are none here.
+fps:
+  server: true
+guns:
+  enabled: true
+  infinite-reserve: true
+qol:
+  worlds: []
+voice:
+  server: fps

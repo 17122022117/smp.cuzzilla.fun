@@ -350,40 +350,50 @@ cmd_season0_upgrade() {
 # Unzipped untouched into kitpvp-import/, upgraded on a copy: void generators FIRST (nothing outside the map can ever
 # generate), then the throwaway Paper force-loads the arena so every chunk is converted once and saved. The arena box
 # comes from the map's schematic offsets (KITPVP_BOX="x1 z1 x2 z2" overrides). --force replaces an installed world.
-cmd_kitpvp_install() {
-  local zip="${1:-}" imp="$DATA/kitpvp-import" work="$DATA/kitpvp-upgrade" dst="$DATA/kitpvp" box
+arena_install() {   # arena_install <kitpvp|fps> [map.zip] [--force]
+  local name="$1"; shift
+  local zip="${1:-}" imp="$DATA/$name-import" work="$DATA/$name-upgrade" dst="$DATA/$name" box boxvar="${name^^}_BOX"
   [[ "$zip" == --force ]] && zip=""
   if [[ -n "$zip" ]]; then
     [[ -f "$zip" ]] || die "no such zip: $zip"
     rm -rf "$imp"; mkdir -p "$imp"; python3 -I -m zipfile -e "$zip" "$imp" || die "could not unzip $zip"
   fi
   local lvl; lvl="$(find "$imp" -maxdepth 3 -name level.dat -printf '%h\n' 2>/dev/null | head -1)"
-  [[ -n "$lvl" ]] || die "no world in $imp: ./ops.sh kitpvp-install <map.zip>"
-  # installed = our marker (or the arena box file from before markers), not just any generated "kitpvp" world
-  if [[ -f "$dst/kitpvp/level.dat" && ( -f "$dst/kitpvp/.smp-arena" || -f "$dst/plugins/SmpPolish/kitpvp-arena.txt" ) \
-        && " $* " != *" --force "* ]]; then
-    echo "arena installed ($dst/kitpvp), kept (--force replaces it)"
-  else
-    box="${KITPVP_BOX:-$(python3 -I tools/kitpvp_box.py "$imp")}" || die "no arena box (set KITPVP_BOX=\"x1 z1 x2 z2\")"
-    echo "arena box: $box"
-    rm -rf "$work"; mkdir -p "$work"; cp -a "$lvl" "$work/kitpvp"
-    find "$work/kitpvp" \( -name session.lock -o -name uid.dat \) -delete
-    throwaway_paper "$work" kitpvp                       # migrate the folder layout (old worlds: legacy region/)
-    python3 tools/season0_void.py "$work/kitpvp" || die "could not set the void generators"
-    throwaway_paper "$work" kitpvp "forceload add $box" "sleep 30" "save-all flush" "sleep 5" "forceload remove all"
-    grep -q "to be force loaded" "$work/upgrade.log" || die "the arena wasn't loaded (box: $box)"
-    docker compose stop kitpvp >/dev/null 2>&1 || true
-    mkdir -p "$dst"; rm -rf "$dst/kitpvp"; cp -a "$work/kitpvp" "$dst/kitpvp"
-    find "$dst/kitpvp" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
-    mkdir -p "$dst/plugins/SmpPolish"; echo "$box" > "$dst/plugins/SmpPolish/kitpvp-arena.txt"   # the plugin's go-ahead
-    touch "$dst/kitpvp/.smp-arena"
-    echo "arena installed: $(du -sh "$dst/kitpvp" | cut -f1)"
+  if [[ -z "$lvl" && "$name" == fps && -z "$zip" ]]; then   # no map picked yet: the plugin builds a placeholder arena
+    docker compose up -d fps
+    echo "fps up with the placeholder arena (./ops.sh fps-install <map.zip> later). Velocity needs a restart once."
+    return 0
   fi
-  docker compose up -d kitpvp
+  [[ -n "$lvl" ]] || die "no world in $imp: ./ops.sh $name-install <map.zip>"
+  # installed = our marker (or the arena box file from before markers), not just any generated "$name" world
+  if [[ -f "$dst/$name/level.dat" && ( -f "$dst/$name/.smp-arena" || -f "$dst/plugins/SmpPolish/$name-arena.txt" ) \
+        && " $* " != *" --force "* ]]; then
+    echo "arena installed ($dst/$name), kept (--force replaces it)"
+  else
+    box="${!boxvar:-$(python3 -I tools/kitpvp_box.py "$imp")}" || die "no arena box (set $boxvar=\"x1 z1 x2 z2\")"
+    echo "arena box: $box"
+    rm -rf "$work"; mkdir -p "$work"; cp -a "$lvl" "$work/$name"
+    find "$work/$name" \( -name session.lock -o -name uid.dat \) -delete
+    throwaway_paper "$work" "$name"                       # migrate the folder layout (old worlds: legacy region/)
+    python3 tools/season0_void.py "$work/$name" || die "could not set the void generators"
+    throwaway_paper "$work" "$name" "forceload add $box" "sleep 30" "save-all flush" "sleep 5" "forceload remove all"
+    grep -q "to be force loaded" "$work/upgrade.log" || die "the arena wasn't loaded (box: $box)"
+    docker compose stop "$name" >/dev/null 2>&1 || true
+    mkdir -p "$dst"; rm -rf "$dst/$name"; cp -a "$work/$name" "$dst/$name"
+    find "$dst/$name" \( -name paper-world.yml -o -name session.lock -o -name uid.dat \) -delete
+    mkdir -p "$dst/plugins/SmpPolish"; echo "$box" > "$dst/plugins/SmpPolish/$name-arena.txt"   # the plugin's go-ahead
+    touch "$dst/$name/.smp-arena"
+    echo "arena installed: $(du -sh "$dst/$name" | cut -f1)"
+  fi
+  docker compose up -d "$name"
   local t=0
-  until logs_have kitpvp 10m "Done ("; do (( t++ > 120 )) && die "kitpvp didn't start (./ops.sh logs kitpvp)"; sleep 5; done
-  echo "kitpvp up. Velocity needs a restart once to learn the new server: docker compose up -d velocity"
+  until logs_have "$name" 10m "Done ("; do (( t++ > 120 )) && die "$name didn't start (./ops.sh logs $name)"; sleep 5; done
+  echo "$name up. Velocity needs a restart once to learn the new server: docker compose up -d velocity"
 }
+cmd_kitpvp_install() { arena_install kitpvp "$@"; }
+# FPS deathmatch (docs/GUNS-PLAN.md): the same steps for the guns test range; without a map the plugin builds a
+# placeholder arena itself on first start (Deathmatch.java).
+cmd_fps_install() { arena_install fps "$@"; }
 
 # Season 0: set up the museum server's data dir from the prepared copy (season0-upgrade): the world, the landmark
 # meta for smp-polish, the old spawn; then start it and render its web map once. --force replaces the world copy.
@@ -497,7 +507,7 @@ cmd_watchdog_cron() {
 # Server logs name every player's IP (Paper, Velocity): kept 14 days (owner default, audit 2026-12-06), then deleted.
 cmd_prune_logs() {
   local d
-  for d in smp museum kitpvp velocity; do
+  for d in smp museum kitpvp fps velocity; do
     [[ -d "$DATA/$d/logs" ]] && find "$DATA/$d/logs" -maxdepth 1 -type f -name '*.log.gz' -mtime +14 -delete
   done
   return 0
@@ -554,7 +564,7 @@ cmd_players() {
   local out rc=0 name s; out="$(docker compose exec -T gateway python -m smpgate.cli "$@")" || rc=$?; echo "$out"
   name="${out%% banned*}"
   if [[ $rc -eq 0 && "$name" =~ ^[A-Za-z0-9_]{3,16}$ ]]; then
-    for s in smp museum kitpvp; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
+    for s in smp museum kitpvp fps; do docker compose exec -T "$s" rcon-cli kick "$name" "banned" >/dev/null 2>&1 || true; done
     echo "kicked $name everywhere (voice and any leftover sockets close at the next gateway recheck)"
   fi
   return $rc
@@ -655,11 +665,11 @@ cmd_backup() { docker compose exec backup backup now; ls -lh "$BACKUPS" | tail -
 cmd_secrets() {
   local k n=0
   # a side server's RCON password is its own: a compromised arena can't RCON the season server (review REG-13)
-  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP; do
+  for k in BOT_EVENT_SECRET MUSEUM_EVENT_SECRET KITPVP_EVENT_SECRET FPS_EVENT_SECRET RCON_PASSWORD_MUSEUM RCON_PASSWORD_KITPVP RCON_PASSWORD_FPS; do
     [[ -n "$(envval "$k")" ]] || { setenv "$k" "$(rand)"; echo "created $k"; n=$((n+1)); }
   done
   chmod 600 .env
-  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp and bot to use new ones)"
+  echo "internal secrets: $n created (recreate the gateway, smp, museum, kitpvp, fps and bot to use new ones)"
 }
 
 # Real restores (DEPLOY.md § 7). Both keep what they replace and ask first (or pass --yes).
@@ -773,6 +783,7 @@ usage() {
 ./ops.sh season0-upgrade          prepare the imported old world on a copy (Season 0 museum)
 ./ops.sh season0-install [--force] set up + start the Season 0 museum server, render its map
 ./ops.sh kitpvp-install [map.zip] [--force]  upgrade the arena map (void outside it, nothing new generates) + start kitpvp
+./ops.sh fps-install [map.zip] [--force]     same for the deathmatch map (no map yet: just start fps, it builds a placeholder)
 ./ops.sh seeds                    generate the secret world seed + structure salts into .env (before the season world)
 ./ops.sh discord                  (re)enter all Discord values, check them with Discord, restart the gateway
 ./ops.sh build-polish             build the smp-polish plugin into smp/plugins/ (needs Docker only)
@@ -825,6 +836,7 @@ case "${1:-}" in
   season0-upgrade) shift; cmd_season0_upgrade "$@" ;;
   season0-install) shift; cmd_season0_install "$@" ;;
   kitpvp-install) shift; cmd_kitpvp_install "$@" ;;
+  fps-install) shift; cmd_fps_install "$@" ;;
   build-polish) shift; cmd_build_polish "$@" ;;
   build-return) shift; cmd_build_return "$@" ;;
   discord|secrets) shift; cmd_discord "$@" ;;

@@ -48,12 +48,19 @@ final class ReturnState {
     static String serverFor(String destination) {
         if ("season 0".equals(destination)) return "museum";
         if ("kitpvp".equals(destination)) return "kitpvp";
+        if ("deathmatch".equals(destination)) return "fps";
         return null;
     }
 
     static String destination(String host, String museumHost, String kitpvpHost) {
+        return destination(host, museumHost, kitpvpHost, null);
+    }
+
+    /** ... plus "deathmatch" (/connect/fps, the guns test range). */
+    static String destination(String host, String museumHost, String kitpvpHost, String fpsHost) {
         if (isHost(host, museumHost)) return "season 0";
         if (isHost(host, kitpvpHost)) return "kitpvp";
+        if (isHost(host, fpsHost)) return "deathmatch";
         return null;
     }
 

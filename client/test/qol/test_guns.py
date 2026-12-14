@@ -1,0 +1,123 @@
+"""Guns (docs/GUNS-PLAN.md): the browser client fires (TaCZ model + animation, predicted), smp-polish decides
+(rate, ammo, aim, lag-compensated hitscan, GunMath damage) and answers on smp:gun.
+
+Two real browser players in the flat QoL world; the shots are real clicks. Damage is read off the SMPGUN test log
+and the victim's health.
+"""
+import time
+
+import pytest
+
+from qol_fixtures import GROUND, PLAYERS
+
+A, B = PLAYERS[0][1], PLAYERS[1][1]   # shooter, target
+X, Z = 600, 400
+
+
+def wait_for(cond, what, timeout=10, show=None):
+    deadline = time.time() + timeout
+    while True:
+        v = cond()
+        if v:
+            return v
+        assert time.time() < deadline, f"{what}: {show() if show else v}"
+        time.sleep(0.2)
+
+
+@pytest.fixture(scope="module")
+def duo(qol):
+    a, b = qol.player(A), qol.player(B)
+    qol.scene.clear_area(X, Z, r=12)
+    for n in (A, B):
+        qol.con.run(f"gamemode survival {n}")
+        qol.scene.clear_inv(n)
+        qol.con.run(f"effect clear {n}")
+    return qol, a, b
+
+
+def heal(qol, name):
+    qol.con.run(f"effect clear {name}")
+    qol.con.run(f"attribute {name} minecraft:max_health base set 20")
+    qol.con.run(f"effect give {name} minecraft:instant_health 1 5")
+    time.sleep(0.6)
+
+
+def arm(qol, a, gun):
+    qol.scene.clear_inv(A)
+    r = qol.con.test("state", "gun-give", f"{A} {gun}")
+    assert r.get("given"), r
+    a.key("1")
+    time.sleep(1.5)   # draw animation + the AMMO answer
+
+
+def face_off(qol, a, gap=6):
+    qol.scene.tp(B, X + 0.5, GROUND, Z + 0.5, facing=(X - 10, GROUND + 1, Z + 0.5))
+    a.aim(X - gap, GROUND, Z, at=(X, GROUND, Z), stand_y=GROUND, dy=1.0)   # chest height
+    time.sleep(0.6)
+
+
+def shots(qol, since):
+    return [l for l in qol.con.logs("SMPGUN", since) if l.get("player") == A and l["event"] in ("hit", "miss", "refused")]
+
+
+def test_pistol_body_shot_is_server_damage(duo):
+    qol, a, b = duo
+    heal(qol, B)
+    arm(qol, a, "glock_17")
+    face_off(qol, a)
+    a.screenshot("guns-pistol-first-person")
+    mark = qol.con.mark
+    a.attack_hold(60)
+    hit = wait_for(lambda: [l for l in shots(qol, mark) if l["event"] == "hit"], "the pistol shot registers on the server",
+                   show=lambda: shots(qol, mark))[0]
+    assert hit["victim"] == B and hit["gun"] == "glock_17"
+    assert hit["damage"] == pytest.approx(5.5, abs=0.01), "bare target, 6 blocks: full pistol damage"
+    hp = wait_for(lambda: (h := qol.con.player(B)["health"]) < 20 and h, "the target lost health")
+    assert hp == pytest.approx(14.5, abs=0.05)
+
+
+def test_semi_auto_needs_a_click_per_shot_and_the_mag_runs_dry(duo):
+    qol, a, b = duo
+    heal(qol, B)
+    arm(qol, a, "glock_17")
+    face_off(qol, a)
+    mark = qol.con.mark
+    a.attack_hold(1500)   # holding a semi-auto: one shot
+    time.sleep(0.8)
+    assert len([l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]) == 1, shots(qol, mark)
+    for _ in range(20):   # 17 in the mag
+        a.attack_hold(40)
+        time.sleep(0.18)
+    time.sleep(1)
+    fired = [l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]
+    assert len(fired) == 17, f"the client stops at an empty mag (no wasted packets): {len(fired)}"
+    mark2 = qol.con.mark
+    a.key("r")
+    wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark2) if l["event"] == "reloaded"], "R reloads", timeout=6)
+
+
+def test_full_auto_respects_the_fire_rate(duo):
+    qol, a, b = duo
+    heal(qol, B)
+    qol.con.run(f"effect give {B} minecraft:resistance 30 4")   # stay alive: count shots, not kills
+    arm(qol, a, "m4a1")
+    face_off(qol, a, gap=8)
+    a.screenshot("guns-m4-first-person")
+    mark = qol.con.mark
+    a.attack_hold(1000)
+    time.sleep(0.8)
+    fired = [l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]
+    refused = [l for l in shots(qol, mark) if l["event"] == "refused"]
+    # 750 rpm = 12.5/s: about 13 in a second (the first is free)
+    assert 9 <= len(fired) <= 15, (len(fired), refused)
+    assert not [r for r in refused if r["why"] == "rate"], "the client keeps to the rate the server enforces"
+    assert len([l for l in fired if l["event"] == "hit"]) >= len(fired) * 0.7, "8 blocks, aiming at the chest: mostly hits"
+
+
+def test_a_gun_never_breaks_blocks_or_swings(duo):
+    qol, a, b = duo
+    arm(qol, a, "glock_17")
+    qol.scene.set(X - 4, GROUND, Z, "stone")
+    a.aim(X - 6, GROUND, Z, at=(X - 4, GROUND, Z), stand_y=GROUND, dy=0.5)
+    a.attack_hold(1500)
+    assert qol.con.block(X - 4, GROUND, Z)["type"] == "minecraft:stone", "holding fire at a block doesn't mine it"

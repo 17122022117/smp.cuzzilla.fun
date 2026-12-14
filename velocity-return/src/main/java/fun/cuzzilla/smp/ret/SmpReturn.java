@@ -55,6 +55,7 @@ public final class SmpReturn {
     private final String limboName = System.getenv().getOrDefault("SMP_RETURN_LIMBO", "limbo");
     private final String museumHost = System.getenv().getOrDefault("SMP_RETURN_MUSEUM_HOST", "season0.museum");
     private final String kitpvpHost = System.getenv().getOrDefault("SMP_RETURN_KITPVP_HOST", "kitpvp.arena");
+    private final String fpsHost = System.getenv().getOrDefault("SMP_RETURN_FPS_HOST", "fps.arena");
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
     private final ReturnState.SeenConnections seenLogins = new ReturnState.SeenConnections();
@@ -109,7 +110,7 @@ public final class SmpReturn {
             return null;
         }
         String to = ReturnState.destination(
-                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost);
+                e.getConnection().getVirtualHost().map(a -> a.getHostString()).orElse(null), museumHost, kitpvpHost, fpsHost);
         if (ReturnState.tooSoon(joinedAt.get(name.toLowerCase(java.util.Locale.ROOT)), System.currentTimeMillis())) {
             e.setResult(PreLoginEvent.PreLoginComponentResult.denied(Component.text(
                     "▚ already joining in another tab: close one, or wait a few seconds", TEXT)));

@@ -41,6 +41,8 @@ final class PolishCommands {
         r.register(plugin.kitpvp().adminNode(), "KitPvP arena admin: setspawn | radius <blocks>");
         r.register(plugin.images().node(), "Hang a picture: /image <url> [auto | <w> <h>] (needs maps + item frames)");
         r.register(plugin.warps().node(), "Secret warps: /warp set [label] · /warp <code> · /warp list · /warp delete <code>");
+        r.register(plugin.guns().adminNode(), "Guns admin (ops): give | set | dump | reload");
+        r.register(plugin.deathmatch().adminNode(), "Deathmatch admin (ops): spawn add | round end");
         r.register(admin(), "smp.cuzzilla.fun polish admin (console)");
     }
 

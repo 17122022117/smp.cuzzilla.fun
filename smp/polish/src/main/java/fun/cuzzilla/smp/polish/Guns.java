@@ -1,0 +1,682 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.CombatMath;
+import fun.cuzzilla.smp.polish.core.GunMath;
+import fun.cuzzilla.smp.polish.core.GunMath.Armour;
+import fun.cuzzilla.smp.polish.core.GunMath.Bucket;
+import fun.cuzzilla.smp.polish.core.GunMath.Spec;
+import fun.cuzzilla.smp.polish.core.GunMath.Target;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ItemAttributeModifiers;
+import com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiPredicate;
+import java.util.function.Predicate;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.SoundCategory;
+import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.damage.DamageType;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.ElderGuardian;
+import org.bukkit.entity.EnderDragon;
+import org.bukkit.entity.EnderDragonPart;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Warden;
+import org.bukkit.entity.Wither;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.messaging.PluginMessageListener;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+
+/**
+ * Guns, server side (owner 2026-12-14, docs/GUNS-PLAN.md). The client (SmpGuns, browser) predicts the shot; this decides:
+ * fire rate, ammo, aim plausibility, a lag-compensated hitscan (other players rewound by the shooter's ping, capped),
+ * damage by {@link GunMath} (our own armour model: vanilla armour and Protection are taken out of the bullet's damage
+ * event), and answers on smp:gun (hit / headshot / kill, ammo). Other players hear the shot (3p sound).
+ *
+ * Protocol numbers: SmpGunNet in the client (keep both in step). Items: a carrot-on-a-stick base (stack 1, no use of
+ * its own) with item_model smp:gun/&lt;id&gt;, the gun id and the magazine in its PDC.
+ */
+final class Guns implements Listener, PluginMessageListener {
+    static final String CHANNEL = "smp:gun";
+    static final int VERSION = 1;
+    private static boolean inShot;   // a bullet's damage event is being processed (Combat skips its PvP armour)
+
+    private final SmpPolish plugin;
+    private final NamespacedKey gunKey, magKey;
+    private Map<String, Spec> specs = Map.of();
+    private Map<String, Map<String, Object>> raw = Map.of();
+    private Armour armour;
+    private double bossMult, headPlayer, headMob, aimTol, eyeTol, burst, knockback, hear;
+    private int rewindCap;
+    private boolean infiniteReserve;
+    private final Map<UUID, Bucket> buckets = new HashMap<>();
+    private final Map<UUID, Reload> reloads = new HashMap<>();
+    private final Map<UUID, BoundingBox[]> history = new HashMap<>();
+    private int tick;
+    /** Hooks for a game mode (Deathmatch): who may shoot / be shot right now (spawn protection). */
+    Predicate<Player> mayShoot = p -> true;
+    BiPredicate<Player, LivingEntity> mayHit = (a, b) -> true;
+    /** Deathmatch: a kill by a gun (shooter, victim, gun id). */
+    java.util.function.BiConsumer<Player, Player> onKill = (a, b) -> {};
+
+    private record Reload(String gun, int slot, int taskId) {}
+
+    Guns(SmpPolish plugin) {
+        this.plugin = plugin;
+        this.gunKey = new NamespacedKey(plugin, "gun");
+        this.magKey = new NamespacedKey(plugin, "gun-mag");
+        load();
+        Bukkit.getMessenger().registerIncomingPluginChannel(plugin, CHANNEL, this);
+        Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, CHANNEL);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::record, 1, 1);
+        plugin.testHooks().state("gun-give", a -> {
+            String[] p = a.trim().split("\\s+");
+            Player pl = p.length > 0 ? Bukkit.getPlayerExact(p[0]) : null;
+            ItemStack it = p.length > 1 ? item(p[1]) : null;
+            if (pl != null && it != null) pl.getInventory().addItem(it);
+            return Map.of("given", pl != null && it != null);
+        });
+    }
+
+    boolean on() {
+        return plugin.settings().on("guns.enabled");
+    }
+
+    static boolean inShot() {
+        return inShot;
+    }
+
+    // ------------------------------------------------------------------ config
+
+    @SuppressWarnings("unchecked")
+    void load() {
+        var c = plugin.settings().merged();
+        ConfigurationSection a = c.getConfigurationSection("guns.armour");
+        armour = new Armour(a.getDouble("per-point"), a.getDouble("per-toughness"), a.getDouble("cap"),
+                a.getDouble("per-epf"), a.getDouble("epf-cap"), a.getInt("projectile-epf-weight"));
+        bossMult = c.getDouble("guns.boss-multiplier");
+        headPlayer = c.getDouble("guns.head-fraction-player");
+        headMob = c.getDouble("guns.head-fraction-mob");
+        rewindCap = c.getInt("guns.rewind-cap-ms");
+        aimTol = c.getDouble("guns.aim-tolerance-deg");
+        eyeTol = c.getDouble("guns.eye-tolerance");
+        burst = c.getDouble("guns.burst");
+        knockback = c.getDouble("guns.knockback");
+        hear = c.getDouble("guns.hear-range");
+        infiniteReserve = c.getBoolean("guns.infinite-reserve");
+        Map<String, Spec> s = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> r = new LinkedHashMap<>();
+        // the public list, then per-gun overrides from the private file (Bukkit returns an EMPTY section for a path
+        // that only the defaults layer has once the private file has its own `guns:`, so read both layers by hand)
+        for (org.bukkit.configuration.Configuration layer : new org.bukkit.configuration.Configuration[] {c.getDefaults(), c}) {
+            ConfigurationSection list = layer == null ? null : layer.getConfigurationSection("guns.list");
+            if (list == null) continue;
+            for (String id : list.getKeys(false)) {
+                ConfigurationSection one = list.getConfigurationSection(id);
+                if (one == null) continue;
+                r.computeIfAbsent(id, k -> new LinkedHashMap<>()).putAll(one.getValues(false));
+            }
+        }
+        r.forEach((id, m) -> s.put(id, GunMath.spec(id, m)));
+        specs = s;
+        raw = r;
+    }
+
+    Map<String, Spec> specs() {
+        return specs;
+    }
+
+    /** /gun set: change one number live (the next shot uses it; clients get the new table). */
+    boolean set(String gun, String key, Object value) {
+        Map<String, Object> m = raw.get(gun);
+        if (m == null) return false;
+        m.put(key, value);
+        Map<String, Spec> s = new LinkedHashMap<>(specs);
+        s.put(gun, GunMath.spec(gun, m));
+        specs = s;
+        for (Player p : Bukkit.getOnlinePlayers()) sendSpec(p);
+        return true;
+    }
+
+    String name(String gun) {
+        Map<String, Object> m = raw.get(gun);
+        return m == null ? gun : String.valueOf(m.getOrDefault("name", gun));
+    }
+
+    Map<String, Object> raw(String gun) {
+        return raw.getOrDefault(gun, Map.of());
+    }
+
+    String dump(String gun) {
+        Map<String, Object> m = raw.get(gun);
+        return m == null ? null : gun + ": " + m;
+    }
+
+    // ------------------------------------------------------------------ items
+
+    ItemStack item(String id) {
+        Spec s = specs.get(id);
+        if (s == null) return null;
+        ItemStack it = new ItemStack(Material.CARROT_ON_A_STICK);
+        it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "gun/" + id));
+        it.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
+        it.unsetData(DataComponentTypes.MAX_DAMAGE);
+        it.setData(DataComponentTypes.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.itemAttributes().build());
+        String name = String.valueOf(raw.get(id).getOrDefault("name", id));
+        it.editMeta(m -> {
+            m.itemName(Component.text(name));
+            m.lore(lore(s));
+            m.getPersistentDataContainer().set(gunKey, PersistentDataType.STRING, id);
+            m.getPersistentDataContainer().set(magKey, PersistentDataType.INTEGER, s.mag());
+        });
+        return it;
+    }
+
+    private static List<Component> lore(Spec s) {
+        List<Component> l = new ArrayList<>();
+        l.add(line("Damage", fmt(s.damage()) + (s.pellets() > 1 ? " × " + s.pellets() : "") + "  (head ×" + fmt(s.headMult()) + ")"));
+        l.add(line("Fire rate", s.rpm() + " rpm" + (s.auto() ? ", automatic" : "")));
+        l.add(line("Magazine", s.mag() + "  ·  " + s.ammo() + " ammo"));
+        l.add(line("Armour piercing", Math.round(s.pen() * 100) + "%"));
+        return l;
+    }
+
+    private static Component line(String k, String v) {
+        return Component.text(k + ": ", NamedTextColor.GRAY).append(Component.text(v, NamedTextColor.WHITE))
+                .decoration(TextDecoration.ITALIC, false);
+    }
+
+    private static String fmt(double d) {
+        return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(Math.round(d * 10) / 10.0);
+    }
+
+    String gunOf(ItemStack it) {
+        if (it == null || it.getType() != Material.CARROT_ON_A_STICK || !it.hasItemMeta()) return null;
+        String id = it.getItemMeta().getPersistentDataContainer().get(gunKey, PersistentDataType.STRING);
+        return id != null && specs.containsKey(id) ? id : null;
+    }
+
+    boolean isGun(ItemStack it) {
+        return gunOf(it) != null;
+    }
+
+    private int mag(ItemStack it) {
+        Integer v = it.getItemMeta().getPersistentDataContainer().get(magKey, PersistentDataType.INTEGER);
+        return v == null ? 0 : v;
+    }
+
+    private void setMag(ItemStack it, int n) {
+        it.editMeta(m -> m.getPersistentDataContainer().set(magKey, PersistentDataType.INTEGER, n));
+    }
+
+    /** Rounds the player could load: infinite on the fps server; in survival, ammo items (Phase 3). */
+    private int reserve(Player p, Spec s) {
+        if (infiniteReserve || p.getGameMode() == GameMode.CREATIVE) return 999;
+        return 0;
+    }
+
+    private void takeReserve(Player p, Spec s, int n) {
+        // survival ammo items: Phase 3 (docs/GUNS-PLAN.md)
+    }
+
+    // ------------------------------------------------------------------ lag compensation
+
+    /** Every tick: each player's box, kept for a second. */
+    private void record() {
+        tick++;
+        if (!on()) return;
+        boolean sync = tick % 5 == 0;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            BoundingBox[] h = history.computeIfAbsent(p.getUniqueId(), k -> new BoundingBox[20]);
+            h[tick % 20] = p.getBoundingBox();
+            if (sync) syncAmmo(p);
+        }
+    }
+
+    /** What each client was last told (held slot, gun, magazine, reserve): resend when it changed by any route (a
+     *  pickup into the held slot, a command, a refused shot). Cheap: one PDC read per player every 5 ticks. */
+    private final Map<UUID, String> told = new HashMap<>();
+
+    private void syncAmmo(Player p) {
+        ItemStack it = p.getInventory().getItemInMainHand();
+        String id = gunOf(it);
+        String now = id == null ? "" : p.getInventory().getHeldItemSlot() + "/" + id + "/" + mag(it) + "/" + reserve(p, specs.get(id));
+        if (now.equals(told.get(p.getUniqueId()))) return;
+        told.put(p.getUniqueId(), now);
+        if (id != null) sendAmmo(p);
+    }
+
+    private BoundingBox rewound(LivingEntity e, int ticks) {
+        if (e instanceof Player p && ticks > 0) {
+            BoundingBox[] h = history.get(p.getUniqueId());
+            BoundingBox b = h == null ? null : h[Math.floorMod(tick - ticks, 20)];
+            if (b != null) return b.clone();
+        }
+        return e.getBoundingBox();
+    }
+
+    // ------------------------------------------------------------------ protocol
+
+    @Override
+    public void onPluginMessageReceived(String channel, Player p, byte[] data) {
+        if (!CHANNEL.equals(channel) || !on()) return;
+        try {
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(data));
+            switch (in.readByte()) {
+                case 0 -> {
+                    in.readInt();
+                    told.remove(p.getUniqueId());   // a fresh client: the next sync tells it everything
+                    sendSpec(p);
+                    sendAmmo(p);
+                }
+                case 1 -> shoot(p, in.readInt(), in.readUTF(), in.readDouble(), in.readDouble(), in.readDouble(),
+                        in.readFloat(), in.readFloat(), in.readByte() != 0, in.readInt());
+                case 2 -> reload(p, in.readUTF());
+                default -> {
+                }
+            }
+        } catch (IOException e) {
+            plugin.getLogger().fine("smp:gun from " + p.getName() + ": " + e);
+        }
+    }
+
+    private void send(Player p, byte[] data) {
+        p.sendPluginMessage(plugin, CHANNEL, data);
+    }
+
+    void sendSpec(Player p) {
+        Map<String, Object> guns = new LinkedHashMap<>();
+        for (Spec s : specs.values()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", String.valueOf(raw.get(s.id()).getOrDefault("name", s.id())));
+            m.put("rpm", s.rpm());
+            m.put("auto", s.auto());
+            m.put("mag", s.mag());
+            m.put("pellets", s.pellets());
+            m.put("recoil_v", s.recoilV());
+            m.put("recoil_h", s.recoilH());
+            m.put("spread_hip", s.spreadHip());
+            m.put("spread_ads", s.spreadAds());
+            m.put("zoom", s.zoom());
+            m.put("reload_ms", s.reloadMs());
+            m.put("reload_empty_ms", s.reloadEmptyMs());
+            guns.put(s.id(), m);
+        }
+        byte[] json = new com.google.gson.Gson().toJson(Map.of("guns", guns)).getBytes(StandardCharsets.UTF_8);
+        msg(p, o -> {
+            o.writeByte(0);
+            o.writeInt(json.length);
+            o.write(json);
+        });
+    }
+
+    /** The held gun's magazine + reserve (after a switch, a shot the server refused, a reload). */
+    void sendAmmo(Player p) {
+        ItemStack it = p.getInventory().getItemInMainHand();
+        String id = gunOf(it);
+        if (id == null) return;
+        Spec s = specs.get(id);
+        int mag = mag(it), res = reserve(p, s);
+        msg(p, o -> {
+            o.writeByte(2);
+            o.writeUTF(id);
+            o.writeInt(mag);
+            o.writeInt(res);
+        });
+    }
+
+    private interface Writer {
+        void write(DataOutputStream o) throws IOException;
+    }
+
+    private void msg(Player p, Writer w) {
+        try {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            w.write(new DataOutputStream(b));
+            send(p, b.toByteArray());
+        } catch (IOException e) {
+            plugin.getLogger().warning("smp:gun: " + e);
+        }
+    }
+
+    // ------------------------------------------------------------------ shooting
+
+    private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
+                       boolean aiming, int clientSeed) {
+        ItemStack it = p.getInventory().getItemInMainHand();
+        Spec s = specs.get(gun);
+        String refused = null;
+        long now = plugin.clock().millis();
+        if (s == null || !gun.equals(gunOf(it))) refused = "not-held";
+        else if (p.isDead() || p.getGameMode() == GameMode.SPECTATOR) refused = "dead";
+        else if (reloads.containsKey(p.getUniqueId())) refused = "reloading";
+        else if (mag(it) <= 0) refused = "empty";
+        else if (!mayShoot.test(p)) refused = "not-allowed";
+        else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
+        else if (p.getEyeLocation().toVector().distance(new Vector(ex, ey, ez)) > eyeTol) refused = "eye";
+        if (refused == null) {
+            Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst);
+            buckets.put(p.getUniqueId(), b);
+            if (!b.ok()) refused = "rate";
+        }
+        if (refused != null) {
+            log(p, Map.of("event", "refused", "why", refused, "seq", seq));
+            confirm(p, seq, (byte) 0, 0);
+            sendAmmo(p);
+            return;
+        }
+        setMag(it, mag(it) - 1);
+        // the server picks the spread (a client choosing its own seed could pick a perfect one)
+        long seed = ThreadLocalRandom.current().nextLong();
+        double spread = aiming ? s.spreadAds() : s.spreadHip();
+        if (p.isSprinting() || !p.isOnGround()) spread = Math.max(spread, s.spreadHip()) * 1.5;
+        Location eye = new Location(p.getWorld(), ex, ey, ez);
+        int rewind = GunMath.rewindTicks(p.getPing(), rewindCap);
+        byte best = 0;
+        float total = 0;
+        Map<LivingEntity, double[]> hits = new LinkedHashMap<>();   // victim -> {damage, head?}
+        for (int i = 0; i < Math.max(1, s.pellets()); i++) {
+            double[] d = GunMath.direction(yaw, pitch, spread, seed, i);
+            Vector dir = new Vector(d[0], d[1], d[2]);
+            Hit h = trace(p, eye, dir, s.range(), rewind);
+            if (h == null) continue;
+            Target t = target(h.victim);
+            double dmg = GunMath.damage(s, armour, t, h.dist, h.head, bossMult);
+            double[] acc = hits.computeIfAbsent(h.victim, k -> new double[2]);
+            acc[0] += dmg;
+            if (h.head) acc[1] = 1;
+        }
+        for (Map.Entry<LivingEntity, double[]> e : hits.entrySet()) {
+            LivingEntity v = e.getKey();
+            if (v instanceof Wither w && w.getHealth() <= w.getAttribute(Attribute.MAX_HEALTH).getValue() / 2) {
+                continue; // the wither's armour phase stops bullets like arrows
+            }
+            boolean head = e.getValue()[1] > 0;
+            double dmg = e.getValue()[0];
+            boolean killed = apply(p, v, dmg, it);
+            total += (float) dmg;
+            byte kind = killed ? (byte) 3 : head ? (byte) 2 : (byte) 1;
+            if (kind > best) best = kind;
+            log(p, Map.of("event", "hit", "seq", seq, "gun", gun, "victim", v.getName(), "damage", dmg, "head", head,
+                    "killed", killed, "rewind", rewind));
+        }
+        if (hits.isEmpty()) log(p, Map.of("event", "miss", "seq", seq, "gun", gun));
+        confirm(p, seq, best, total);
+        hearShot(p, gun);
+    }
+
+    private record Hit(LivingEntity victim, double dist, boolean head) {}
+
+    /** Blocks first (they cap the ray), then the nearest living thing along it (players rewound). */
+    private Hit trace(Player shooter, Location eye, Vector dir, double range, int rewind) {
+        World w = eye.getWorld();
+        RayTraceResult block = w.rayTraceBlocks(eye, dir, range, FluidCollisionMode.NEVER, true);
+        double max = block == null ? range : block.getHitPosition().distance(eye.toVector());
+        Vector end = eye.toVector().add(dir.clone().multiply(max));
+        BoundingBox sweep = BoundingBox.of(eye.toVector(), end).expand(2.5);
+        Hit best = null;
+        for (Entity e : w.getNearbyEntities(sweep)) {
+            LivingEntity v = e instanceof EnderDragonPart part ? part.getParent() : e instanceof LivingEntity l ? l : null;
+            if (v == null || v.equals(shooter) || v.isDead() || v instanceof org.bukkit.entity.ArmorStand) continue;
+            if (v instanceof Player vp && (vp.getGameMode() == GameMode.SPECTATOR || vp.getGameMode() == GameMode.CREATIVE)) continue;
+            if (!mayHit.test(shooter, v)) continue;
+            BoundingBox box = e instanceof EnderDragonPart ? e.getBoundingBox() : rewound(v, rewind);
+            box.expand(0.05);
+            double t = GunMath.rayBox(eye.getX(), eye.getY(), eye.getZ(), dir.getX(), dir.getY(), dir.getZ(),
+                    box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ());
+            if (t < 0 || t > max || (best != null && t >= best.dist)) continue;
+            double hitY = eye.getY() + dir.getY() * t;
+            boolean head = GunMath.head(hitY, box.getMinY(), box.getMaxY(), v instanceof Player ? headPlayer : headMob);
+            best = new Hit(v, t, head);
+        }
+        return best;
+    }
+
+    private Target target(LivingEntity v) {
+        AttributeInstance a = v.getAttribute(Attribute.ARMOR), t = v.getAttribute(Attribute.ARMOR_TOUGHNESS);
+        int prot = 0, proj = 0;
+        if (v.getEquipment() != null) {
+            for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET}) {
+                ItemStack piece = v.getEquipment().getItem(slot);
+                if (piece == null || piece.isEmpty()) continue;
+                prot += piece.getEnchantmentLevel(Enchantment.PROTECTION);
+                proj += piece.getEnchantmentLevel(Enchantment.PROJECTILE_PROTECTION);
+            }
+        }
+        boolean boss = v instanceof Wither || v instanceof EnderDragon || v instanceof Warden || v instanceof ElderGuardian;
+        return new Target(a == null ? 0 : a.getValue(), t == null ? 0 : t.getValue(), prot, proj, boss);
+    }
+
+    /** Deals a bullet's damage (already through our armour model). True when it killed. */
+    private boolean apply(Player shooter, LivingEntity v, double dmg, ItemStack gun) {
+        int before = v.getNoDamageTicks();
+        v.setNoDamageTicks(0);   // bullets aren't swings: no hurt cooldown between them
+        DamageSource src = DamageSource.builder(DamageType.ARROW).withCausingEntity(shooter).withDirectEntity(shooter)
+                .withDamageLocation(v.getLocation()).build();
+        inShot = true;
+        try {
+            v.damage(dmg, src);
+        } finally {
+            inShot = false;
+        }
+        boolean killed = v.isDead() || v.getHealth() <= 0;
+        if (!killed) v.setNoDamageTicks(Math.min(before, v.getMaximumNoDamageTicks()));
+        if (killed && v instanceof Player victim) onKill.accept(shooter, victim);
+        return killed;
+    }
+
+    /** A bullet's damage event: our number stands. Vanilla armour and Protection come out (GunMath already did both),
+     *  Resistance and absorption keep working, totems too. Runs after Combat (which skips bullets). */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onBulletDamage(EntityDamageEvent e) {
+        if (!inShot || !(e.getEntity() instanceof LivingEntity v)) return;
+        double pre = get(e, DamageModifier.BASE);
+        CombatMath.Chain vanilla = new CombatMath.Chain(get(e, DamageModifier.ARMOR), get(e, DamageModifier.RESISTANCE), 0, 0);
+        CombatMath.Chain c = CombatMath.rechain(pre, vanilla, 0, v.getAbsorptionAmount());
+        set(e, DamageModifier.ARMOR, 0);
+        set(e, DamageModifier.MAGIC, 0);
+        set(e, DamageModifier.RESISTANCE, c.resistance());
+        set(e, DamageModifier.ABSORPTION, c.absorption());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onBulletKnockback(EntityKnockbackByEntityEvent e) {
+        if (inShot) e.setKnockback(e.getKnockback().multiply(knockback));
+    }
+
+    private static double get(EntityDamageEvent e, DamageModifier m) {
+        return e.isApplicable(m) ? e.getDamage(m) : 0;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void set(EntityDamageEvent e, DamageModifier m, double v) {
+        if (e.isApplicable(m)) e.setDamage(m, v);
+    }
+
+    private void confirm(Player p, int seq, byte kind, float dmg) {
+        msg(p, o -> {
+            o.writeByte(1);
+            o.writeInt(seq);
+            o.writeByte(kind);
+            o.writeFloat(dmg);
+        });
+    }
+
+    /** Everyone else in earshot hears the shot (the shooter's client already played its own 1st-person sound). */
+    private void hearShot(Player shooter, String gun) {
+        Object snd = raw.get(gun).get("sound-3p");
+        if (snd == null) return;
+        Location at = shooter.getLocation();
+        float volume = (float) (hear / 16.0);   // a sound's range is 16 × volume blocks
+        for (Player o : shooter.getWorld().getPlayers()) {
+            if (o.equals(shooter) || o.getLocation().distanceSquared(at) > hear * hear) continue;
+            o.playSound(at, String.valueOf(snd), SoundCategory.PLAYERS, volume, 1f);
+        }
+    }
+
+    // ------------------------------------------------------------------ reloading
+
+    private void reload(Player p, String gun) {
+        ItemStack it = p.getInventory().getItemInMainHand();
+        Spec s = specs.get(gun);
+        if (s == null || !gun.equals(gunOf(it)) || reloads.containsKey(p.getUniqueId())) return;
+        int mag = mag(it);
+        if (mag >= s.mag() || reserve(p, s) <= 0) {
+            sendAmmo(p);
+            return;
+        }
+        int slot = p.getInventory().getHeldItemSlot();
+        long ms = mag == 0 ? s.reloadEmptyMs() : s.reloadMs();
+        int task = Bukkit.getScheduler().runTaskLater(plugin, () -> finishReload(p, gun, slot), Math.max(1, ms / 50)).getTaskId();
+        reloads.put(p.getUniqueId(), new Reload(gun, slot, task));
+        log(p, Map.of("event", "reload", "gun", gun, "ms", ms));
+    }
+
+    private void finishReload(Player p, String gun, int slot) {
+        Reload r = reloads.remove(p.getUniqueId());
+        if (r == null || !p.isOnline() || p.getInventory().getHeldItemSlot() != slot) return;
+        ItemStack it = p.getInventory().getItemInMainHand();
+        Spec s = specs.get(gun);
+        if (s == null || !gun.equals(gunOf(it))) return;
+        int want = s.mag() - mag(it);
+        int got = Math.min(want, reserve(p, s));
+        takeReserve(p, s, got);
+        setMag(it, mag(it) + got);
+        sendAmmo(p);
+        log(p, Map.of("event", "reloaded", "gun", gun, "mag", mag(it)));
+    }
+
+    private void cancelReload(Player p) {
+        Reload r = reloads.remove(p.getUniqueId());
+        if (r != null) Bukkit.getScheduler().cancelTask(r.taskId());
+    }
+
+    @EventHandler
+    void onHeld(PlayerItemHeldEvent e) {
+        cancelReload(e.getPlayer());
+        Bukkit.getScheduler().runTask(plugin, () -> sendAmmo(e.getPlayer()));
+    }
+
+    @EventHandler
+    void onSwap(PlayerSwapHandItemsEvent e) {
+        cancelReload(e.getPlayer());
+        Bukkit.getScheduler().runTask(plugin, () -> sendAmmo(e.getPlayer()));
+    }
+
+    @EventHandler
+    void onJoin(PlayerJoinEvent e) {
+        buckets.remove(e.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
+    void onQuit(PlayerQuitEvent e) {
+        UUID id = e.getPlayer().getUniqueId();
+        cancelReload(e.getPlayer());
+        buckets.remove(id);
+        history.remove(id);
+        told.remove(id);
+    }
+
+    private void log(Player p, Map<String, Object> m) {
+        if (!plugin.testHooks().active()) return;
+        Map<String, Object> l = new LinkedHashMap<>(m);
+        l.put("player", p.getName());
+        plugin.testHooks().log("SMPGUN", l);
+    }
+
+    // ------------------------------------------------------------------ owner's tuning command (ops only, hidden)
+
+    /** /gun give <id> [player] · /gun set <id> <key> <value> · /gun dump [id] · /gun reload */
+    com.mojang.brigadier.tree.LiteralCommandNode<io.papermc.paper.command.brigadier.CommandSourceStack> adminNode() {
+        var ids = (com.mojang.brigadier.suggestion.SuggestionProvider<io.papermc.paper.command.brigadier.CommandSourceStack>)
+                (c, b) -> {
+                    specs.keySet().forEach(b::suggest);
+                    return b.buildFuture();
+                };
+        return io.papermc.paper.command.brigadier.Commands.literal("gun")
+                .requires(s -> on() && s.getSender().hasPermission("smppolish.admin"))
+                .then(io.papermc.paper.command.brigadier.Commands.literal("give")
+                        .then(io.papermc.paper.command.brigadier.Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(ids)
+                                .executes(c -> {
+                                    if (!(c.getSource().getExecutor() instanceof Player p)) return 0;
+                                    ItemStack it = item(com.mojang.brigadier.arguments.StringArgumentType.getString(c, "id"));
+                                    if (it == null) return 0;
+                                    p.getInventory().addItem(it);
+                                    return 1;
+                                })))
+                .then(io.papermc.paper.command.brigadier.Commands.literal("set")
+                        .then(io.papermc.paper.command.brigadier.Commands.argument("id", com.mojang.brigadier.arguments.StringArgumentType.word()).suggests(ids)
+                                .then(io.papermc.paper.command.brigadier.Commands.argument("key", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .then(io.papermc.paper.command.brigadier.Commands.argument("value", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                                .executes(c -> {
+                                                    String id = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "id");
+                                                    String key = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "key");
+                                                    String v = com.mojang.brigadier.arguments.StringArgumentType.getString(c, "value");
+                                                    Object val = v.equals("true") || v.equals("false") ? (Object) Boolean.parseBoolean(v) : parseNum(v);
+                                                    boolean ok = val != null && set(id, key, val);
+                                                    c.getSource().getSender().sendMessage(Component.text(ok ? dump(id) : "no such gun / value",
+                                                            ok ? NamedTextColor.GRAY : NamedTextColor.RED));
+                                                    return ok ? 1 : 0;
+                                                })))))
+                .then(io.papermc.paper.command.brigadier.Commands.literal("dump").executes(c -> {
+                    specs.keySet().forEach(id -> c.getSource().getSender().sendMessage(Component.text(dump(id), NamedTextColor.GRAY)));
+                    return 1;
+                }))
+                .then(io.papermc.paper.command.brigadier.Commands.literal("reload").executes(c -> {
+                    plugin.reload();
+                    load();
+                    for (Player p : Bukkit.getOnlinePlayers()) sendSpec(p);
+                    c.getSource().getSender().sendMessage(Component.text("guns reloaded from config (" + specs.size() + ")", NamedTextColor.GRAY));
+                    return 1;
+                }))
+                .build();
+    }
+
+    private static Number parseNum(String v) {
+        try {
+            return v.contains(".") ? Double.parseDouble(v) : Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}

@@ -43,6 +43,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private PlacedBlocks placed;
     private Trade trade;
     private ImageMaps images;
+    private Guns guns;
+    private Deathmatch deathmatch;
 
     @Override
     public void onEnable() {
@@ -71,6 +73,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new GalleryHint(this), this);
         getServer().getPluginManager().registerEvents(new Anvil(this), this);
         getServer().getPluginManager().registerEvents(new Combat(this), this);
+        guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
+        getServer().getPluginManager().registerEvents(guns, this);
         getServer().getPluginManager().registerEvents(new WorldRules(this), this);
         fishing = new Fishing(this);
         getServer().getPluginManager().registerEvents(fishing, this);
@@ -99,7 +103,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
-        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s)
+        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || guns.isGun(s)
                 || (loaders != null && loaders.isLoaderItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
@@ -121,6 +125,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         museum = new Museum(this);
         season0 = new Season0(this);
         kitpvp = new KitPvp(this);
+        deathmatch = new Deathmatch(this);
+        getServer().getPluginManager().registerEvents(deathmatch, this);
         new VoicePositions(this);
         new StatsExport(this);
         getServer().getPluginManager().registerEvents(season0, this);
@@ -243,6 +249,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Messenger messenger() { return messenger; }
     Hints hints() { return hints; }
     TestHooks testHooks() { return testHooks; }
+    Guns guns() { return guns; }
+    Deathmatch deathmatch() { return deathmatch; }
     Afk afk() { return afk; }
     InputBadges inputs() { return inputs; }
     VoiceTags voiceTags() { return voiceTags; }

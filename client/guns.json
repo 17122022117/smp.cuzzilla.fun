@@ -1,0 +1,60 @@
+{
+ "_comment": "Gun roster for the client pack (tools/guns_pack.py): our id -> TaCZ default-pack gun id (the same; the server's config.yml guns.list must list exactly these). Assets CC BY-NC-ND 4.0 (TACZ Dev Team), used unmodified. docs/GUNS-PLAN.md",
+ "source": {
+  "project": "timeless-and-classics-zero",
+  "version": "1.2.0-hotfix2 (neoforge 1.21.1)",
+  "url": "https://cdn.modrinth.com/data/SzzJttH8/versions/ynVt8gti/tacz-neoforge-1.21.1-1.2.0-hotfix2.jar",
+  "sha1": "8237c346cb4c4f5ef34e489d11fca1c4deae0753"
+ },
+ "guns": {
+  "glock_17": "glock_17",
+  "m1911": "m1911",
+  "cz75": "cz75",
+  "b93r": "b93r",
+  "rhino357": "rhino357",
+  "deagle": "deagle",
+  "hk_mp5a5": "hk_mp5a5",
+  "ump45": "ump45",
+  "vector45": "vector45",
+  "p90": "p90",
+  "uzi": "uzi",
+  "hk_mp7a1": "hk_mp7a1",
+  "m4a1": "m4a1",
+  "ak47": "ak47",
+  "scar_l": "scar_l",
+  "aug": "aug",
+  "hk416d": "hk416d",
+  "g36k": "g36k",
+  "ak12": "ak12",
+  "scar_h": "scar_h",
+  "hk_g3": "hk_g3",
+  "fn_fal": "fn_fal",
+  "mk14": "mk14",
+  "sks_tactical": "sks_tactical",
+  "kar98": "kar98",
+  "m700": "m700",
+  "ai_awp": "ai_awp",
+  "m107": "m107",
+  "m249": "m249",
+  "rpk": "rpk",
+  "pkm": "pkm",
+  "m870": "m870",
+  "db_short": "db_short",
+  "spas_12": "spas_12",
+  "m1014": "m1014",
+  "aa12": "aa12",
+  "rpg7": "rpg7",
+  "m320": "m320"
+ },
+ "default_animations": [
+  "pistol_default",
+  "rifle_default"
+ ],
+ "common_sounds": [
+  "dry_fire",
+  "fire_select",
+  "flesh_hit",
+  "head_hit",
+  "kill"
+ ]
+}

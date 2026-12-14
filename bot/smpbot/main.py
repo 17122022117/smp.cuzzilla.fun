@@ -36,6 +36,7 @@ class SmpBot(discord.Client):
         self.rcon = Rcon(cfg.rcon_host, cfg.rcon_port, cfg.rcon_password)
         self.museum_rcon = Rcon("museum", cfg.rcon_port, cfg.rcon_password_museum or cfg.rcon_password)   # the Season 0 server
         self.kitpvp_rcon = Rcon("kitpvp", cfg.rcon_port, cfg.rcon_password_kitpvp or cfg.rcon_password)   # the arena
+        self.fps_rcon = Rcon("fps", cfg.rcon_port, cfg.rcon_password_fps or cfg.rcon_password)            # deathmatch (guns)
         self.tree = app_commands.CommandTree(self)
         self._commands()
         self.reveals = RevealTracker(cfg.state_path)
@@ -111,9 +112,9 @@ class SmpBot(discord.Client):
         @self.tree.command(name="online", description="who's on smp.cuzzilla.fun right now")
         async def online(inter: discord.Interaction):
             await inter.response.defer(ephemeral=True)
-            smp, museum, kitpvp = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
-                                                       rcon_list(self.kitpvp_rcon))
-            await inter.followup.send(commands.online_text(smp, museum, kitpvp), ephemeral=True, allowed_mentions=NONE)
+            smp, museum, kitpvp, fps = await asyncio.gather(rcon_list(self.rcon), rcon_list(self.museum_rcon),
+                                                            rcon_list(self.kitpvp_rcon), rcon_list(self.fps_rcon))
+            await inter.followup.send(commands.online_text(smp, museum, kitpvp, fps), ephemeral=True, allowed_mentions=NONE)
 
         @self.tree.command(name="season", description="which day of the season it is")
         async def season(inter: discord.Interaction):
@@ -135,7 +136,7 @@ class SmpBot(discord.Client):
             await inter.response.send_message(commands.map_text(), ephemeral=True, suppress_embeds=True)
 
     async def close(self) -> None:
-        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon):
+        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon):
             r.close()
         if self.http_session:
             await self.http_session.close()
@@ -238,8 +239,8 @@ class SmpBot(discord.Client):
             who = text.display_name(m.author.display_name)
             if await asyncio.to_thread(names.is_player_name, self.cfg.gateway_db, who):
                 who = text.not_a_player(who)
-        # every server people play on: the smp, the arena, Season 0 (a stopped one just misses the line)
-        await asyncio.gather(*(self.relay(r, who, msg) for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon)))
+        # every server people play on: the smp, the arena, deathmatch, Season 0 (a stopped one just misses the line)
+        await asyncio.gather(*(self.relay(r, who, msg) for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon)))
 
     async def mentions_as_players(self, m: discord.Message) -> str:
         """clean_content, with a mention of a member who plays shown as their game name ("@bob", not "@Bobby 🌙"), so

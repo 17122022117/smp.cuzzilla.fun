@@ -42,3 +42,4 @@ heartbeat/.wrangler/
 
 # machine-specific + ops detail for Claude sessions (moved out of the public CLAUDE.md)
 CLAUDE.local.md
+client/guns/

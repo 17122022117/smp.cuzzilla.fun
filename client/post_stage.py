@@ -23,7 +23,8 @@ REMOVE_PREFIXES = (
     "boot-logo.png",  # the splash shows the smp.cuzzilla.fun wordmark instead (client/smp-brand.css)
     "minecraft-web-touch.js",  # touch controls are ours (client/smp-touch.js)
 )
-BRAND = Path(__file__).resolve().parents[1] / "brand"
+HERE = Path(__file__).resolve().parent
+BRAND = HERE.parent / "brand"
 VANILLA_PROFILES = {"profiles": [{"id": "vanilla", "name": "vanilla", "clientWasm": "wasm-gc/classes263.wasm"}]}
 
 
@@ -93,6 +94,14 @@ def main() -> None:
             shutil.copyfile(z, out / kind / z.name)
             manifest[kind].append({"file": z.name, "url": f"smp-packs/{kind}/{z.name}",
                                    "sha1": hashlib.sha1(data).hexdigest(), "size": len(data)})
+    # 3. the gun pack (tools/guns_pack.py, TaCZ assets CC BY-NC-ND 4.0: same origin, behind the login like /game/)
+    guns = HERE / "guns" / "smp-guns.zip"
+    if guns.is_file():
+        (out / "resourcepacks").mkdir(parents=True, exist_ok=True)
+        data = guns.read_bytes()
+        shutil.copyfile(guns, out / "resourcepacks" / guns.name)
+        manifest["resourcepacks"].append({"file": guns.name, "url": f"smp-packs/resourcepacks/{guns.name}",
+                                          "sha1": hashlib.sha1(data).hexdigest(), "size": len(data)})
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"post_stage: packs: {len(manifest['shaderpacks'])} shader, {len(manifest['resourcepacks'])} resource")

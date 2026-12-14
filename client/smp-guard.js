@@ -13,8 +13,8 @@
 
 	// 2. The only server: our own origin's /connect. Frozen so nothing can repoint it.
 	try {
-		// /season0/ and /kitpvp/ are the same client pointed at a side server (its own Paper; the gateway routes it)
-		var side = /^\/(season0|kitpvp)\//.exec(location.pathname);
+		// /season0/, /kitpvp/ and /fps/ are the same client pointed at a side server (its own Paper; the gateway routes it)
+		var side = /^\/(season0|kitpvp|fps)\//.exec(location.pathname);
 		var server = (location.protocol === "https:" ? "wss://" : "ws://") + location.host + (side ? "/connect/" + side[1] : "/connect");
 		Object.defineProperty(window, "__minecraftWebServer", { value: server, writable: false, configurable: false, enumerable: true });
 	} catch (e) {}
@@ -222,7 +222,7 @@
 			var u;
 			try { u = new URL(url, location.href); } catch (e) { return false; }
 			if (u.protocol !== "https:" && u.protocol !== "http:") { return false; }
-			if (coarse() && u.origin === location.origin && /^\/(game|kitpvp|season0)\//.test(u.pathname)) {
+			if (coarse() && u.origin === location.origin && /^\/(game|kitpvp|fps|season0)\//.test(u.pathname)) {
 				hop(u.href);
 				return true;
 			}

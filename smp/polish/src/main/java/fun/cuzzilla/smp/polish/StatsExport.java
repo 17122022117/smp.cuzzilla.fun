@@ -52,7 +52,7 @@ final class StatsExport {
             plugin.getLogger().info("stats export: off (SMP_STATS_URL / SMP_BOT_SECRET not set)");
             return;
         }
-        long minutes = Math.max(1, plugin.settings().merged().getLong(plugin.season0().active() ? "stats.museum-minutes" : plugin.kitpvp().active() ? "stats.kitpvp-minutes" : "stats.minutes"));
+        long minutes = Math.max(1, plugin.settings().merged().getLong(plugin.season0().active() ? "stats.museum-minutes" : plugin.kitpvp().active() || plugin.deathmatch().active() ? "stats.kitpvp-minutes" : "stats.minutes"));
         Bukkit.getScheduler().runTaskTimer(plugin, this::send, 20 * 30, 20 * 60 * minutes);
         plugin.getLogger().info("stats export: on -> " + endpoint + " (every " + minutes + " min)");
     }
@@ -85,6 +85,17 @@ final class StatsExport {
                 o.addProperty("bestStreak", r.best);
                 o.addProperty("bounties", r.bounties);
                 o.addProperty("kit", r.favouriteKit());
+                players.add(o);
+            });
+        } else if (plugin.deathmatch().active()) {            // deathmatch: the same shape as the arena (no bounties)
+            plugin.deathmatch().records().forEach((id, r) -> {
+                if (r.name == null || r.name.isEmpty() || r.name.startsWith("loadbot")) return;
+                JsonObject o = new JsonObject();
+                o.addProperty("name", r.name);
+                o.addProperty("kills", r.kills);
+                o.addProperty("deaths", r.deaths);
+                o.addProperty("bestStreak", r.best);
+                o.addProperty("bounties", 0);
                 players.add(o);
             });
         } else for (OfflinePlayer p : Bukkit.getOfflinePlayers()) {

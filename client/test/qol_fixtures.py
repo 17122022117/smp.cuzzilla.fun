@@ -67,6 +67,9 @@ def ops_perm_nodes() -> list[str]:
 QOL_PRIVATE_EXTRA = """\
 qol:
   worlds: [{world}, {world}_nether, {world}_the_end]
+guns:
+  enabled: true
+  infinite-reserve: true
 """
 
 

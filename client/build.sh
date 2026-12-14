@@ -63,12 +63,15 @@ fi
 # 3. SMP lockdown: overlay files + anchored edits. Mojang-class patches are regenerated from build/raw,
 #    so make sure the decompiled sources exist (first build on a machine).
 [[ -f build/raw/net/minecraft/client/gui/Gui.java ]] || python build.py sources "${ARGS[@]}"
-python3 "$HERE/apply_smp.py" "$W"
+python3 "$HERE/apply_smp.py" "$W" "${ARGS[@]}"
 
 # 4. everything else
 python build.py all "${ARGS[@]}"
 
-# 5. post-stage: remove shipped code we don't want reachable, add curated packs
+# 5. the gun pack from the pinned TaCZ release (reproducible zip; post_stage ships it)
+python3 "$HERE/../tools/guns_pack.py" "$HERE/guns/smp-guns.zip"
+
+# 6. post-stage: remove shipped code we don't want reachable, add curated packs
 if [[ -n "${PACKS_DIR:-}" ]]; then   # tests: local test packs only, no Modrinth pins
   python3 "$HERE/post_stage.py" "$W/site" "$PACKS_DIR"
 else

@@ -211,7 +211,7 @@ async def stats(request: web.Request) -> web.StreamResponse:
             return not_member_page(cfg)
     except DiscordError:
         return message("Discord isn't answering", "Try again in a minute.", "", 503)
-    which = {"0": "museum", "kitpvp": "kitpvp"}.get(request.query.get("s", ""), "smp")
+    which = {"0": "museum", "kitpvp": "kitpvp", "fps": "fps"}.get(request.query.get("s", ""), "smp")
     return page("Stats", stats_page.render(request.app, player.mc_name, which), 200, "The numbers")
 
 
@@ -484,6 +484,7 @@ def create_app(cfg: Config, discord: Discord | None = None, db: DB | None = None
     app.router.add_get("/connect", handle_connect)
     app.router.add_get("/connect/season0", handle_connect)   # Season 0 museum server (bridge picks the host)
     app.router.add_get("/connect/kitpvp", handle_connect)    # KitPvP arena server (bridge picks the host)
+    app.router.add_get("/connect/fps", handle_connect)       # FPS deathmatch server (guns test range)
     app.router.add_get("/voice", handle_voice)                # proximity voice (voice.py)
     app.router.add_post("/internal/voice/positions", handle_positions)  # smp-polish only (docker network)
     app.router.add_post("/internal/stats", stats_page.handle_post)      # smp-polish only (docker network)

@@ -24,6 +24,7 @@ class Config:
     rcon_password: str
     rcon_password_museum: str = ""   # RCON_PASSWORD_MUSEUM / _KITPVP: each side server's own (review REG-13); "" = shared
     rcon_password_kitpvp: str = ""
+    rcon_password_fps: str = ""
     rcon_host: str = "smp"
     rcon_port: int = 25575
     teaser_url: str = "https://smp.cuzzilla.fun"
@@ -55,6 +56,7 @@ class Config:
             rcon_password=_req("RCON_PASSWORD"),
             rcon_password_museum=env("RCON_PASSWORD_MUSEUM", ""),
             rcon_password_kitpvp=env("RCON_PASSWORD_KITPVP", ""),
+            rcon_password_fps=env("RCON_PASSWORD_FPS", ""),
             rcon_host=env("RCON_HOST", "smp"),
             rcon_port=int(env("RCON_PORT", "25575")),
             teaser_url=env("TEASER_URL", "https://smp.cuzzilla.fun").rstrip("/"),
@@ -65,7 +67,7 @@ class Config:
             test_phase=env("SMP_LEVEL", "world").strip() == "testworld",
             owner_id=int(env("DISCORD_OWNER_ID", "").strip()) if env("DISCORD_OWNER_ID", "").strip().isdigit() else None,
             guild_id=int(env("GUILD_ID", "").strip()) if env("GUILD_ID", "").strip().isdigit() else None,
-            side_secrets={v: label for k, label in (("KITPVP_EVENT_SECRET", "kitpvp"), ("MUSEUM_EVENT_SECRET", "season 0"))
+            side_secrets={v: label for k, label in (("KITPVP_EVENT_SECRET", "kitpvp"), ("FPS_EVENT_SECRET", "deathmatch"), ("MUSEUM_EVENT_SECRET", "season 0"))
                           if len(v := env(k, "").strip()) >= 32},
-            side_problems=tuple(k for k in ("KITPVP_EVENT_SECRET", "MUSEUM_EVENT_SECRET") if 0 < len(env(k, "").strip()) < 32),
+            side_problems=tuple(k for k in ("KITPVP_EVENT_SECRET", "FPS_EVENT_SECRET", "MUSEUM_EVENT_SECRET") if 0 < len(env(k, "").strip()) < 32),
         )

@@ -3,7 +3,7 @@
 when something breaks and when it recovers. DMs go straight to Discord's API with the bot token from .env, so a
 crashed bot container can still be reported.
 
-Checks: every compose service running; the site (login page, /season0/, /kitpvp/ and /map/ gated); the smp answering RCON;
+Checks: every compose service running; the site (login page, /season0/, /kitpvp/, /fps/ and /map/ gated); the smp answering RCON;
 TLS certificate days left; newest world backup fresh, passing `gzip -t` (once per file) and not much smaller than
 the one before; gateway backups; the weekly restore drill's result (ops.sh restore-drill-cron); `check` also keeps a
 weekly copy of a verified world backup in $SMP_BACKUP_DIR-weekly (the backup container prunes after 5 days); free disk space (data disk and /); the data disk mounted
@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 REPO = Path(__file__).resolve().parents[1]
-SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp"]
+SERVICES = ["gateway", "velocity", "smp", "limbo", "bot", "backup", "museum", "kitpvp", "fps"]
 HOST = "play.smp.cuzzilla.fun"
 FAILS_BEFORE_ALERT = 2
 WINDOW = 12                  # samples kept per check (1 h at the 5-min cron)
@@ -108,7 +108,7 @@ def check_services(c: Ctx, out: dict) -> None:
 
 
 def check_site(c: Ctx, out: dict) -> None:
-    paths = (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/map/", 302), ("/gallery", 302))
+    paths = (("/", 200), ("/healthz", 200), ("/season0/", 302), ("/kitpvp/", 302), ("/fps/", 302), ("/map/", 302), ("/gallery", 302))
     if "gateway" in c.booting:
         for path, _ in paths:
             out[f"site:{path}"] = None
@@ -121,7 +121,7 @@ def check_site(c: Ctx, out: dict) -> None:
 def check_rcon(c: Ctx, out: dict) -> None:
     """RCON on every game server, and smp-polish loaded on the smp (review OPS-8: a plugin that failed to enable left
     RCON answering and every check green, while combat, drops, the season end and museum mode all live in it)."""
-    for s in ("smp", "museum", "kitpvp"):
+    for s in ("smp", "museum", "kitpvp", "fps"):
         if s in c.booting:
             out[f"{s}:rcon"] = None
             continue

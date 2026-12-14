@@ -15,7 +15,8 @@ from pathlib import Path
 from aiohttp import web
 
 log = logging.getLogger("smpgate.stats")
-SERVERS = ("smp", "museum", "kitpvp")
+SERVERS = ("smp", "museum", "kitpvp", "fps")
+ARENAS = ("kitpvp", "fps")   # kill/death boards (the deathmatch server exports the same shape as the arena)
 NUMBERS = ("playMinutes", "deaths", "mobKills", "playerKills", "travelKm", "diamonds", "fish", "trades", "dragon",
            "kills", "bestStreak", "bounties", "drops")
 BOARDS = [("playMinutes", "playtime"), ("deaths", "deaths"), ("mobKills", "mobs killed"), ("playerKills", "players killed"),
@@ -117,10 +118,12 @@ def _fmt(key: str, v) -> str:
 def boards(snap: dict, me: str, which=None) -> str:
     out = ['<div class="board-grid">']
     players = snap["players"]
-    if snap.get("server") == "kitpvp":
+    if snap.get("server") in ARENAS:
         players = [dict(p, kd=(p["kills"] / max(1, p["deaths"]) if p["kills"] >= KD_MIN_KILLS else 0)) for p in players]
-    for key, label in (KITPVP_BOARDS if snap.get("server") == "kitpvp" else BOARDS):
-        rows = sorted((p for p in players if p[key] > 0), key=lambda p: -p[key])[:10]
+    for key, label in (KITPVP_BOARDS if snap.get("server") in ARENAS else BOARDS):
+        if snap.get("server") == "fps" and key == "bounties":
+            continue   # no bounties in deathmatch
+        rows = sorted((p for p in players if p.get(key, 0) > 0), key=lambda p: -p[key])[:10]
         out.append(f'<section class="board"><h3>{html.escape(label)}</h3><ol>')
         if not rows:
             out.append('<li class="empty"><span class="n">nobody yet</span></li>')
@@ -138,7 +141,8 @@ def render(app, me: str, which: str) -> str:
     tabs = ('<nav class="tabs">'
             f'<a href="/stats"{" class=on" if which == "smp" else ""}>this season</a>'
             f'<a href="/stats?s=0"{" class=on" if which == "museum" else ""}>season 0</a>'
-            f'<a href="/stats?s=kitpvp"{" class=on" if which == "kitpvp" else ""}>kitpvp</a></nav>')
+            f'<a href="/stats?s=kitpvp"{" class=on" if which == "kitpvp" else ""}>kitpvp</a>'
+            f'<a href="/stats?s=fps"{" class=on" if which == "fps" else ""}>deathmatch</a></nav>')
     snap = stats.get(which)
     if which == "smp":
         if snap is None or snap["day"] <= 0:
@@ -152,6 +156,9 @@ def render(app, me: str, which: str) -> str:
                 + boards(snap, me)
     elif which == "kitpvp":
         body = '<p class="lead">The arena, all time. Pause menu → Server Links → <a href="/kitpvp/">kitpvp arena</a>.</p>' \
+            + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
+    elif which == "fps":
+        body = '<p class="lead">Deathmatch, all time. Pause menu → Server Links → <a href="/fps/">fps deathmatch</a>.</p>' \
             + (boards(snap, me) if snap and snap["players"] else '<p class="lead">No fights yet.</p>')
     else:
         body = boards(snap, me) if snap else '<p class="lead">Season 0\'s numbers aren\'t in yet.</p>'

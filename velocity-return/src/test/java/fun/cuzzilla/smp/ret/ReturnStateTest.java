@@ -54,6 +54,9 @@ class ReturnStateTest {
         assertEquals("kitpvp", ReturnState.destination("KitPvP.Arena:25565", "season0.museum", "kitpvp.arena"));
         assertNull(ReturnState.destination("play.smp.cuzzilla.fun", "season0.museum", "kitpvp.arena"));
         assertEquals("kitpvp opened in another tab", ReturnState.replacedLines("kitpvp", true)[0]);
+        assertEquals("deathmatch", ReturnState.destination("fps.arena", "season0.museum", "kitpvp.arena", "fps.arena"));
+        assertNull(ReturnState.destination("fps.arena", "season0.museum", "kitpvp.arena"), "no fps host configured");
+        assertEquals("fps", ReturnState.serverFor("deathmatch"));
     }
 
     @Test void onlyALiveFirstLoginReplacesTheOnlineSession() {
