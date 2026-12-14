@@ -13,6 +13,8 @@ why things are the way they are: docs/DECISIONS.md._
   client/UPSTREAM.md): check the owner's language setting, cherry-pick, add a lockdown test.
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] 12-14 fps deathmatch round 2: gunshots + reload sounds now play; kar98 / Rhino / FAL no longer re-draw; compass
+      loadout (right after spawning = at once, later = next spawn); the pack-reload screen in our colours
 - [ ] 12-13 phone: clear the site's data once → the voice choice; the Screenshot button; type `/ms` in chat → suggestion chips
 - [ ] 12-13 a 1v1 (victims lift again with 1.8 knockback), a bow boost, an elevator column that includes a friend's elevator
 - [ ] 12-13 #general while someone is in game: a reply, a `||spoiler||`, a forward; `/online` while someone is in the arena

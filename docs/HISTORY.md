@@ -3,6 +3,13 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Guns: owner's first test round fixed + LIVE (nobody online, watchdog all ok):** gun sounds were silent (webcraft
+plays only vanilla sounds from Mojang's index: overlay SmpAudio now reads pack sounds and decodes them); kar98 / rhino357 /
+fn_fal kept replaying their draw (TaCZ marks some actions loop: only movement tracks loop now); a loadout picked from
+the compass now equips at once within 6 s of spawning, else on the next spawn; the resource-reload screen is ours (void,
+wordmark, green bar). New e2e: every one of the 38 guns loads, fires with a sound and settles (qol/test_fps_arsenal.py);
+reload screen branded. Attachments plan: docs/GUNS-PLAN.md § Attachments plan.
+
 **FPS deathmatch LIVE (owner testing):** deployed with nobody online: production client (gun pack 33 MB), smp-polish on
 smp/kitpvp/museum/fps, smp-return, gateway + bot rebuilt, nginx synced, new secrets (FPS_EVENT_SECRET, RCON_PASSWORD_FPS),
 fps started with the placeholder arena, Velocity restarted; watchdog all ok. Fixes found on the way: spawn protection ate
