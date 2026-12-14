@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Batch G LIVE (client map/overlay LOWs):** the world map no longer overwrites a stored region with a half-read one
+after a reload, flushes when the tab closes or you leave a world, and handles a full disk / schema bump; look-at growth
+only on crops, composter in any language; hints follow rebound keys; waypoint numbering + a flag for the death point;
+Enter can't re-press a removed button; schematic Refresh always redraws; a stuck gallery upload times out (Esc closes,
+result to chat); 512 px + maskable install icons; Notch apples stay vanilla (stack) and get the 1.8 effects when eaten.
+
 **Review fix round, batches E + F LIVE (deployed with nobody online, watchdog all ok):** tests/CI/docs (batch E) and the
 LOW items of batch F (seats, leaf decay and dynamic lights per world, elevator PvP tag, season-end call for late joiners,
 drop pin once, per-player map frame budget, gateway signed schematic messages and single-flight Discord lookups, bot
