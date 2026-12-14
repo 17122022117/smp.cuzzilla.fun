@@ -2,6 +2,15 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-14
+**Review fix round, batches E + F LIVE (deployed with nobody online, watchdog all ok):** tests/CI/docs (batch E) and the
+LOW items of batch F (seats, leaf decay and dynamic lights per world, elevator PvP tag, season-end call for late joiners,
+drop pin once, per-player map frame budget, gateway signed schematic messages and single-flight Discord lookups, bot
+throttles) are on every server. Gateway data moved from the docker volume to the data disk (old volume kept). The full
+slow run found one real bug (/help topic headers showed a stray "</text>": the colour tag and the placeholder shared a
+name) and six test-side issues (old help layout, the webcraft tree path, pod break message keys, a pad that started
+off-centre counted as drift, two timing races); all fixed.
+
 ## Sessions up to 2026-12-13
 **Client fix round (batch D, 2026-12-13, LIVE: client pushed with nobody online, watchdog all ok):** phones pick how
 voice works the first time (talk when I speak / hold the mic button / off) and the talk button shows mute + talking; mute
