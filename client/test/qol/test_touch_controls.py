@@ -567,3 +567,12 @@ def test_a_long_press_on_the_world_map_asks_before_it_adds_a_waypoint(qol, phone
     phone.page.wait_for_timeout(300)
     phone.js("() => { window.__smpHudCmd = 'worldmap off'; }")
     phone.wait_until(lambda: not hud().get("mapscreen", {}).get("open"), "the map closes", 5000)
+
+
+def test_a_back_gesture_in_the_world_keeps_the_game(qol, phone, f):
+    """Review CIN-9: iOS Safari's edge swipe / Android's back went back to the login page and lost the world."""
+    url = phone.page.url
+    phone.js("() => history.back()")
+    phone.page.wait_for_timeout(800)
+    assert phone.page.url == url and phone.in_world, phone.page.url
+    assert phone.js("() => (document.getElementById('st-toast') || {}).textContent || ''").startswith("To leave")

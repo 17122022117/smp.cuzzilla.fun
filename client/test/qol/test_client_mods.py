@@ -248,5 +248,16 @@ def test_j_opens_the_world_map_with_your_waypoints(qol, player):
         wait(lambda: not hud(p)["mapscreen"]["follow"], "dragging moves the map off you")
         p.page.keyboard.press("j")
         wait(lambda: not hud(p).get("mapscreen", {}).get("open"), "J closed it")
+        # the Nether: both Overworld waypoints show at their x/8 spots (review CMAP-20)
+        nx, nz = X // 8, Z // 8
+        qol.con.run(f"execute in minecraft:the_nether run forceload add {nx - 8} {nz - 8} {nx + 8} {nz + 8}")
+        qol.con.run(f"execute in minecraft:the_nether run fill {nx - 2} 120 {nz - 2} {nx + 2} 123 {nz + 2} air")
+        qol.con.run(f"execute in minecraft:the_nether run fill {nx - 2} 119 {nz - 2} {nx + 2} 119 {nz + 2} netherrack")
+        qol.con.run(f"execute in minecraft:the_nether run tp {p.name} {nx + 0.5} 120 {nz + 0.5}")
+        wait(lambda: hud(p).get("minimap", {}).get("ceiling"), "in the Nether", 30)
+        p.g.js("() => { window.__smpHudCmd = 'worldmap'; }")
+        wait(lambda: hud(p).get("mapscreen", {}).get("over") == 2, f"Overworld waypoints in the Nether: {hud(p).get('mapscreen')}")
     finally:
         p.g.js("() => { window.__smpHudCmd = 'worldmap off'; }")
+        qol.con.run(f"execute in minecraft:overworld run tp {p.name} {X + 0.5} {GROUND} {Z + 0.5}")
+        qol.con.run("execute in minecraft:the_nether run forceload remove all")

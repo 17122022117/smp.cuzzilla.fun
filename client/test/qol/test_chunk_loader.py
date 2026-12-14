@@ -90,10 +90,18 @@ def test_a_placed_loader_keeps_its_chunk_running_while_nobody_is_near(qol, build
     qol.con.run(f"gamemode spectator {p.name}")
     try:
         qol.con.run("forceload remove all")                         # the harness's own force-loads would hide the point
-        time.sleep(26)                                               # 10 s per item: >= 2 cooked if it kept ticking
+        # 10 s per item: >= 2 cooked if it kept ticking. 520 game ticks as fast as the server can (review REV-020: this
+        # was 26 s of real time); only the loader's chunk is read until the control is looked at
+        qol.con.run("tick sprint 520")
+        deadline, out = time.time() + 40, None
+        while time.time() < deadline:
+            out = qol.con.container(X + 4, GROUND, Z + 4)["slots"].get("2")
+            if out and out["amount"] >= 2:
+                break
+            time.sleep(0.5)
+        qol.con.run("tick sprint stop")
         qol.con.run(f"forceload add {X} {Z} {X + 48} {Z + 8}")       # look at both furnaces
         time.sleep(1)
-        out = qol.con.container(X + 4, GROUND, Z + 4)["slots"].get("2")
         ctl = qol.con.container(*control)["slots"].get("2")
         assert out and out["type"] == "iron_ingot" and out["amount"] >= 2, f"loaded chunk didn't run: {out}"
         assert not ctl or ctl["amount"] < out["amount"], f"the control furnace ran as much without a loader: {ctl}"

@@ -273,6 +273,24 @@ public final class SmpMapScreen extends Screen {
 		if (SmpWorldMap.ceiling()) {
 			g.centeredText(this.font, "no map here (the nether has a roof)", this.width / 2, this.height / 2 - 20, GREY);
 		}
+		// the Nether: your Overworld waypoints where a portal here would lead (x/8, z/8), dimmed (review CMAP-20)
+		java.util.List<SmpWaypoints.Wp> over = SmpWaypoints.overworldInNether(mc);
+		if (!over.isEmpty() && SmpWorldMap.ceiling()) {
+			g.centeredText(this.font, "your Overworld waypoints, at their Nether spots", this.width / 2, this.height / 2 - 8, GREY);
+		}
+		for (SmpWaypoints.Wp w : over) {
+			double wx = this.screenX(w.x + 0.5), wy = this.screenY(w.z + 0.5);
+			if (wx < 6 || wy < 18 || wx > this.width - 6 || wy > this.height - 30) {
+				continue;
+			}
+			int x = (int) wx, y = (int) wy, c = 0xA0000000 | w.color;
+			g.fill(x - 3, y - 3, x + 4, y + 4, 0xA0050607);
+			g.fill(x - 1, y - 1, x + 2, y + 2, c);
+			String label = w.name + " (overworld)";
+			int lw = this.font.width(label);
+			g.fill(x - lw / 2 - 2, y - 15, x + lw / 2 + 2, y - 5, 0x80050607);
+			g.centeredText(this.font, label, x, y - 14, 0xFFB0B0B0);
+		}
 		// waypoints: dot + name; off-screen ones pinned to the edge
 		for (SmpWaypoints.Wp w : SmpWaypoints.list()) {
 			if (!w.on) {
@@ -336,6 +354,7 @@ public final class SmpMapScreen extends Screen {
 	/** Tests: what the screen shows. */
 	String state() {
 		return "{\"open\":true,\"follow\":" + this.follow + ",\"zoom\":" + this.zoom() + ",\"centre\":[" + (int) Math.floor(this.cx) + ","
-			+ (int) Math.floor(this.cz) + "],\"texture\":[" + this.tw + "," + this.th + "],\"asked\":" + (this.askedAt > 0) + "}";
+			+ (int) Math.floor(this.cz) + "],\"texture\":[" + this.tw + "," + this.th + "],\"asked\":" + (this.askedAt > 0)
+			+ ",\"over\":" + SmpWaypoints.overworldInNether(this.minecraft).size() + "}";
 	}
 }

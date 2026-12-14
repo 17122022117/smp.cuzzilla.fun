@@ -47,6 +47,45 @@ public final class SmpWaypoints {
 	private SmpWaypoints() {
 	}
 
+	private static String overKey;
+	private static List<Wp> overList = List.of();
+	private static long overAt;
+
+	/**
+	 * In the Nether: your Overworld waypoints, at their Nether coordinates (x/8, z/8), to line up portals (review CMAP-20).
+	 * Read from storage at most once a second; empty anywhere but the Nether.
+	 */
+	static List<Wp> overworldInNether(final Minecraft mc) {
+		if (mc.level == null || mc.level.dimension() != net.minecraft.world.level.Level.NETHER) {
+			return List.of();
+		}
+		String k = key(mc).replace("|" + mc.level.dimension().identifier() + "|", "|minecraft:overworld|");
+		long now = System.currentTimeMillis();
+		if (k.equals(overKey) && now - overAt < 1000) {
+			return overList;
+		}
+		overKey = k;
+		overAt = now;
+		List<Wp> out = new ArrayList<>();
+		try {
+			String s = SmpHud.lsGet("smp.waypoints");
+			JsonObject all = s == null ? null : JsonParser.parseString(s).getAsJsonObject();
+			if (all != null && all.has(k)) {
+				for (JsonElement el : all.getAsJsonArray(k)) {
+					JsonObject o = el.getAsJsonObject();
+					if (o.has("on") && !o.get("on").getAsBoolean()) {
+						continue;
+					}
+					out.add(new Wp(o.get("n").getAsString(), Math.floorDiv(o.get("x").getAsInt(), 8), o.get("y").getAsInt(),
+						Math.floorDiv(o.get("z").getAsInt(), 8), o.get("c").getAsInt()));
+				}
+			}
+		} catch (Throwable ignored) {
+		}
+		overList = out;
+		return out;
+	}
+
 	static List<Wp> list() {
 		return list;
 	}

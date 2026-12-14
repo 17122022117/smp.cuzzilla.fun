@@ -67,12 +67,19 @@ def test_f2_offers_the_gallery_and_post_uploads_with_the_caption(qol):
 
 def test_escape_keeps_the_screenshot_private(qol):
     p = qol.player(ME)
-    time.sleep(21)                                               # past the gallery's one-per-20-seconds limit anyway
-    before = len(shots())
-    press_f2(p)
-    p.close_screen()                                             # Esc = "Keep it"
-    time.sleep(2)
-    assert len(shots()) == before, "nothing may be uploaded without pressing Post"
+    # every request the page makes is watched: an upload is caught even when the one-per-20-s limit would refuse it
+    # (review REV-020: this used to wait 21 s for the limit to pass)
+    sent = []
+    watch = lambda r: sent.append(r.url) if "/gallery" in r.url and r.method == "POST" else None   # noqa: E731
+    p.page.on("request", watch)
+    try:
+        before = len(shots())
+        press_f2(p)
+        p.close_screen()                                         # Esc = "Keep it"
+        time.sleep(2)
+        assert not sent and len(shots()) == before, f"nothing may be uploaded without pressing Post: {sent}"
+    finally:
+        p.page.remove_listener("request", watch)
     p.grab()
 
 

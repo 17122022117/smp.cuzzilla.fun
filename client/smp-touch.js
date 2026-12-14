@@ -92,7 +92,7 @@
 			if (p === playing && c === container && fl === flags) { layoutHotbar(); return; }
 			var wasFlying = flag("fly"), wasChat = flag("chat");
 			playing = p; container = c; flags = fl;
-			if (!p) { releaseWorld(); } else if (shown) { portraitTip(); }
+			if (!p) { releaseWorld(); } else { guardBack(); if (shown) { portraitTip(); } }
 			if (!c) { setShift(false); }
 			if (flag("fly") !== wasFlying) { setSneak(0); }          // a latched sneak would fly down forever
 			// chat closed some other way than Enter (Back, Esc, the game): put the phone keyboard away too
@@ -463,6 +463,28 @@
 		x.setAttribute("aria-label", "Close");
 		x.addEventListener("click", function () { put("tip", "1"); t.remove(); });
 		setTimeout(function () { if (t.isConnected) { t.remove(); } }, 25000);
+	}
+
+	// ---- back gesture: iOS Safari's edge swipe and Android's back go "back" to the login page and lose the world; the
+	// leave-page prompt never shows on iOS (review CIN-9). In a world, one extra history entry catches it.
+	var backGuard = false;
+	function guardBack() {
+		if (backGuard) { return; }
+		backGuard = true;
+		try { history.pushState({ smp: 1 }, ""); } catch (e) { return; }
+		window.addEventListener("popstate", function () {
+			if (!playing) { return; }                      // menus: back means back
+			try { history.pushState({ smp: 1 }, ""); } catch (e) {}
+			toast("To leave, use Pause → Disconnect");
+		});
+	}
+	function toast(text) {
+		var old = document.getElementById("st-toast");
+		if (old) { old.remove(); }
+		var t = el("div", "st-tip", document.body);
+		t.id = "st-toast";
+		t.textContent = text;
+		setTimeout(function () { if (t.isConnected) { t.remove(); } }, 3000);
 	}
 
 	// ---- portrait: the game is built for landscape; say so once, the first time a world opens upright (CIN-26) ------------
