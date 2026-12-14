@@ -220,8 +220,11 @@ bar = "no cutting corners", CoD-style look and feel (clean bottom-right HUD; pla
   `fps-install`, Server Link #9). Fast suite green.
 
 **Next session (in order):**
-1. `qol/test_guns.py` HUNG after its first screenshot: run one test with `timeout 420 ... pytest -x -s
-   qol/test_guns.py::test_pistol_body_shot_is_server_damage` and find why (rebuild client with PACKS_DIR + `gradlew jar` first).
+1. DONE (same session): `qol/test_guns.py` 4/4 green. The "hang" was a dead target slowing the shared browser
+   (now kept alive with Resistance) + timing-sensitive asserts. Verified: pistol 5.5 damage server-side, semi-auto one
+   shot per click, empty mag stops the client, R reloads, full auto never beats 750 rpm, ADS sight picture lines up
+   (screenshot guns-m4-ads), HUD panel, no block mining. Next small fix: hide the vanilla crosshair while aiming
+   (Gui crosshair hook) and show a blooming hip crosshair. Client needs a rebuild for the bare-sound-name fix.
 2. Visual pass (SMP_GPU=1): ADS sight picture, arms, HUD, flash, reload/inspect on m4a1/ak47/ai_awp.
 3. Feel: `camera` bone shake (GameRenderer hook), impacts + blood, tracers/remote flash (REMOTE_SHOT stubbed), whizz,
    damage direction, shells, blooming crosshair, shell-by-shell shotgun reload, fire-mode key, 3rd-person gun model.
