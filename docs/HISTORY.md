@@ -3,6 +3,24 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Batch I LIVE (the rest of the review's LOW/POLISH/IDEA list):** smp-polish: stale chunk-loader / elevator records
+(a wiped world) go when their chunk loads or a plain block is placed there, loaders in an unloaded world hold no slot,
+`ops.sh wipe` sets the block-keyed plugin files aside (REG-3); `/smppolish finale preview` brings the op's own screen
+veil + voice crackle (per-player signal through the gateway), its own bar, the announced pull and SIGNAL RESTORED
+(EVENTS-14); horse stats never overwrite a fresh hint, no sitting with something in the off hand, light overlay on top
+slabs / upside-down stairs and not rails, special items never feed vanilla recipes or the stonecutter, the loader hint
+says "not crops" (MODS-11..15). museum and kitpvp have their own RCON passwords (`./ops.sh secrets`; REG-13, verified:
+the shared one is refused there). Bot: player mentions show game names, a missing server is left alone for a minute
+(BOT-15). Client: 1.8 block-hit (new Minecraft.handleKeybinds hook `webBlockHit`, COMBAT-11); HUD screen / Skins & Voice
+menu fit small GUIs, minimap ≤ a third of the height (CMAP-15, COVL-14); touch: map waypoints ask twice, hotbar slide,
+joystick off the edge, back gesture stays in the game, portrait hint, iOS tip stops after three (CMAP-17, CIN-9, CIN-26);
+the first mouse click on a touchscreen laptop reaches the game (CIN-22); touch/voice bridges frozen (CIN-15); phone-aware
+perf advice (CIN-20); schematic placement remembered per world, Place here at the crosshair (COVL-15); Overworld
+waypoints on the Nether map (CMAP-20); schematic JSON escaping, materials for fluids/candles/pickles, tooltip "+N more",
+one less full-frame copy per screenshot (COVL-14). Tests: no 21 s gallery wait, furnace by /tick sprint (REV-020).
+Full slow run before it (batch H build): 360 + 7 packs passed, 6 load flakes that all passed on a rerun. Open: COMBAT-12
+(owner call: touch/pad re-hit 550 ms vs the 500 ms window).
+
 **Batch H LIVE (client performance):** the look-at panel joins webcraft's HUD cache key instead of forcing a rebuild
 every tick (new Hud hook `webHudFingerprintExtra`) and is only recomputed when what you look at changes; the world map
 builds its key once per level, its sweep skips chunks read in the last 10 s, the minimap reuses one block position, and
