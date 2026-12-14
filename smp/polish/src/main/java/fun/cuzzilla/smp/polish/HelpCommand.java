@@ -98,7 +98,7 @@ final class HelpCommand {
         for (Map.Entry<String, ConfigurationSection> e : topics(y).entrySet()) {
             if (!e.getKey().equalsIgnoreCase(name.trim())) continue;
             line(to, "help-topic-header", null, Placeholder.unparsed("topic", e.getKey().toLowerCase(Locale.ROOT)),
-                    Placeholder.unparsed("text", e.getValue().getString("shortText", "")));
+                    Placeholder.unparsed("short", e.getValue().getString("shortText", "")));
             for (String l : e.getValue().getString("fullText", "").split("\n")) {
                 if (l.isBlank()) continue;
                 List<String> parts = split(l.trim());

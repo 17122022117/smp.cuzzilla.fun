@@ -393,11 +393,13 @@ def test_the_input_badge_shows_in_the_arena_tab_list(qol, arena, fighters):
     """No TAB plugin on the arena: smp-polish puts the badge in the vanilla player-list name (U+E101 = controller)."""
     g = fighters[FIGHTER].g
     g.js("""() => {
-      window.__pad = {axes: [0, 0, 0.3, 0], buttons: new Array(17).fill(0)};
+      window.__pad = {axes: [0, 0, 0, 0], buttons: new Array(17).fill(0)};
       navigator.getGamepads = function () { const p = window.__pad;
         return [{id: 'test pad', index: 0, connected: true, mapping: 'standard', timestamp: performance.now(),
                  axes: p.axes.slice(), buttons: p.buttons.map(v => ({value: v, pressed: v > 0.5}))}]; };
     }""")
+    time.sleep(0.5)                                    # the pad is seen at rest first: a stick that starts off-centre is drift
+    g.js("() => { window.__pad.axes = [0, 0, 0.8, 0]; }")
     try:
         wait_for(lambda: arena.player(FIGHTER).get("listName", "").startswith("\ue101 "), "the controller badge", 30)
         assert arena.player(FIGHTER)["listName"] == "\ue101 " + FIGHTER

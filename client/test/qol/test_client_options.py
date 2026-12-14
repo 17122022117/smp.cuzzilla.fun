@@ -6,12 +6,11 @@ import time
 
 from PIL import Image
 
-from conftest import SITE, Game
+from conftest import TREE, Game
 from qol_fixtures import MUSEUM_PLAYER, VIEW, stack_mod
 
 OPTIONS_KEY = "mc:/options.txt"
 TOAST_BG = (8, 44, 76)          # the system toast's navy background (top right)
-TREE = SITE.parent              # the webcraft checkout the site was built from
 # draw calls over 20 animation frames (a frozen picture = frames that fail before drawing)
 DRAWS = """async () => { const gl = document.querySelector('canvas').getContext('webgl2'); let n = 0;
   const o = gl.drawElements.bind(gl); gl.drawElements = (...a) => { n++; return o(...a); };

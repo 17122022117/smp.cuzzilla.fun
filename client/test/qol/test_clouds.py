@@ -13,7 +13,7 @@ import os
 import pytest
 from PIL import Image
 
-from conftest import Game
+from conftest import TREE, Game
 from qol_fixtures import MUSEUM_PLAYER, SEASON0_FIXTURE, stack_mod
 
 REGION = SEASON0_FIXTURE / "dimensions/minecraft/overworld/region/r.0.-6.mca"
@@ -133,8 +133,7 @@ def test_vanilla_clouds_are_a_cloud_field_not_one_tile(qol, clouds):
 
 
 def test_built_tree_has_the_cloud_filter():
-    from conftest import SITE
-    gr = (SITE.parent / "port263/java/net/minecraft/client/renderer/GameRenderer.java").read_text()
+    gr = (TREE / "port263/java/net/minecraft/client/renderer/GameRenderer.java").read_text()
     assert "webCloudFilter.apply(options.getCloudStatus())" in gr
-    enc = (SITE.parent / "port263/java/com/mojang/renderpearl/backend/opengl/GlCommandEncoder.java").read_text()
+    enc = (TREE / "port263/java/com/mojang/renderpearl/backend/opengl/GlCommandEncoder.java").read_text()
     assert "GlApi.glBindSampler(utb.samplerIndex(), 0);" in enc

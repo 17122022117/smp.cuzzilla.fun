@@ -772,7 +772,7 @@ messages:
   help-header: "<glow>▚</glow> <text>smp.cuzzilla.fun</text> <iron>· help</iron>"
   help-preamble: "<iron><line></iron>"
   help-line: "<glow><cmd></glow> <iron><text></iron>"
-  help-topic-header: "<glow>▚</glow> <text><topic></text> <iron>· <text></iron>"
+  help-topic-header: "<glow>▚</glow> <text><topic></text> <iron>· <short></iron>"
   help-topic-line: "<iron>·</iron> <text><head></text><iron><rest></iron>"
   help-back: "<iron>‹ /help for the list</iron>"
   help-unknown: "<iron>no help for that · /help for the list</iron>"

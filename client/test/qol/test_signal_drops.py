@@ -61,7 +61,10 @@ def test_it_stays_sealed_then_the_first_take_claims_it(qol, looter):
     time.sleep(2)
     assert "open" in state(qol)["pod"]["label"]
     looter.use()
-    assert qol.con.player(looter.name)["open"] == "BARREL", "the pod didn't open after the seal"
+    deadline = time.time() + 4
+    while qol.con.player(looter.name)["open"] != "BARREL":            # a busy server answers the click late
+        assert time.time() < deadline, "the pod didn't open after the seal"
+        time.sleep(0.3)
     slots = qol.con.container(X, y, Z)["slots"]
     assert slots, "an empty pod"
     first = int(sorted(slots, key=int)[0])
@@ -100,7 +103,7 @@ def test_nothing_goes_in_and_nothing_breaks_it(qol, looter):
     looter.page.wait_for_timeout(2500)
     looter.page.mouse.up()
     assert qol.con.block(X, y, Z)["type"] == "barrel", "mined the pod"
-    assert any(m["key"] == "drop-unbreakable" for m in qol.con.logs("SMPMSG", mark))
+    assert any(m["key"] == "drop-unbreakable-open" for m in qol.con.logs("SMPMSG", mark)), "no reason given"
     # hoppers can only drain it from right below (and the smp runs with Paper's hopper move event off): from a pit
     # next to it, the block under the pod won't mine either
     under = qol.con.block(X, y - 1, Z)["type"]
@@ -113,7 +116,7 @@ def test_nothing_goes_in_and_nothing_breaks_it(qol, looter):
     looter.page.wait_for_timeout(2500)
     looter.page.mouse.up()
     assert qol.con.block(X, y - 1, Z)["type"] == under, "mined the block under the pod"
-    assert any(m["key"] == "drop-unbreakable" for m in qol.con.logs("SMPMSG", mark))
+    assert any(m["key"] == "drop-unbreakable-under" for m in qol.con.logs("SMPMSG", mark)), "no reason given"
 
 
 def test_it_goes_quiet_after_half_an_hour(qol, looter):

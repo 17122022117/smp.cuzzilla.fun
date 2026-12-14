@@ -355,8 +355,10 @@ def test_help_is_in_the_brand_look_with_clickable_topics(qol):
     assert not any("Help: Index" in l["plain"] for l in logs)
     mark = qol.con.mark
     p.chat("/help features")
-    wait(lambda: any(l["key"] == "help-topic-line" and l["plain"].startswith("/help survival") for l in qol.con.logs("SMPHELP", mark)),
+    wait(lambda: any(l["key"] == "help-topic-line" and l["plain"].lstrip("· ").startswith("/help survival") for l in qol.con.logs("SMPHELP", mark)),
          "the features index")
+    head = [l for l in qol.con.logs("SMPHELP", mark) if l["key"] == "help-topic-header"]
+    assert head and "</" not in head[0]["plain"] and "beyond vanilla" in head[0]["plain"], head
     mark2 = qol.con.mark
     p.chat("/help survival")
     wait(lambda: any(l["key"] == "help-topic-line" and "graves keep your things" in l["plain"] for l in qol.con.logs("SMPHELP", mark2)),
