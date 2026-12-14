@@ -29,6 +29,7 @@ public final class SmpWaypoints {
 		int x, y, z, color;
 		boolean on = true;
 		boolean death;                          // the death point: replaced on the next death (a name the player can reuse)
+		int range;                              // the marker shows only within this many blocks (0 = any distance)
 		float sx = Float.NaN, sy = Float.NaN;   // last screen position (tests)
 
 		Wp(final String name, final int x, final int y, final int z, final int color) {
@@ -178,7 +179,7 @@ public final class SmpWaypoints {
 			double dx = p.x + 0.5 - c.x, dy = p.y + 1.0 - c.y, dz = p.z + 0.5 - c.z;
 			double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
 			double depth = dx * fx + dy * fy + dz * fz;
-			if (dist < 4 || depth < 0.5) {
+			if (dist < 4 || depth < 0.5 || p.range > 0 && dist > p.range) {
 				continue;
 			}
 			double sx = w / 2.0 + (dx * rx + dz * rz) / depth * k, sy = h / 2.0 - (dx * ux + dy * uy + dz * uz) / depth * k;
@@ -226,6 +227,7 @@ public final class SmpWaypoints {
 				JsonObject o = el.getAsJsonObject();
 				Wp w = new Wp(o.get("n").getAsString(), o.get("x").getAsInt(), o.get("y").getAsInt(), o.get("z").getAsInt(), o.get("c").getAsInt());
 				w.on = !o.has("on") || o.get("on").getAsBoolean();
+				w.range = o.has("r") ? o.get("r").getAsInt() : 0;
 				// older saves had no flag: their death point is the red "death" one
 				w.death = o.has("d") ? o.get("d").getAsBoolean() : w.name.equals("death") && w.color == 0xE05050;
 				list.add(w);
@@ -250,6 +252,9 @@ public final class SmpWaypoints {
 				if (w.death) {
 					o.addProperty("d", true);
 				}
+				if (w.range > 0) {
+					o.addProperty("r", w.range);
+				}
 				a.add(o);
 			}
 			all.add(loadedKey, a);
@@ -263,9 +268,132 @@ public final class SmpWaypoints {
 		for (int i = 0; i < list.size(); i++) {
 			Wp w = list.get(i);
 			b.append(i > 0 ? "," : "").append("{\"name\":").append(SmpHud.json(w.name)).append(",\"x\":").append(w.x).append(",\"y\":").append(w.y)
-				.append(",\"z\":").append(w.z).append(",\"on\":").append(w.on).append(",\"screen\":")
+				.append(",\"z\":").append(w.z).append(",\"on\":").append(w.on).append(",\"range\":").append(w.range).append(",\"screen\":")
 				.append(Float.isNaN(w.sx) ? "null" : "[" + (int) w.sx + "," + (int) w.sy + "]").append('}');
 		}
 		return b.append(']').toString();
+	}
+
+	static String sharedState() {
+		StringBuilder b = new StringBuilder("[");
+		for (int i = 0; i < shared.size(); i++) {
+			Shared w = shared.get(i);
+			b.append(i > 0 ? "," : "").append("{\"name\":").append(SmpHud.json(w.name)).append(",\"x\":").append(w.x).append(",\"y\":")
+				.append(w.y).append(",\"z\":").append(w.z).append(",\"dim\":").append(SmpHud.json(w.dim)).append('}');
+		}
+		return b.append(']').toString();
+	}
+
+	// ------------------------------------------------------------------ distance + range (review CMAP-20)
+	static final int[] RANGES = {0, 100, 500, 1000};
+
+	static void nextRange(final Wp w) {
+		int i = 0;
+		while (i < RANGES.length && RANGES[i] != w.range) {
+			i++;
+		}
+		w.range = RANGES[(i + 1) % RANGES.length];
+		save();
+	}
+
+	static double distance(final Minecraft mc, final Wp w) {
+		if (mc.player == null) {
+			return 0;
+		}
+		double dx = w.x + 0.5 - mc.player.getX(), dy = w.y - mc.player.getY(), dz = w.z + 0.5 - mc.player.getZ();
+		return Math.sqrt(dx * dx + dy * dy + dz * dz);
+	}
+
+	/** The list, nearest first (the U screen). */
+	static List<Wp> byDistance(final Minecraft mc) {
+		List<Wp> l = new ArrayList<>(list);
+		l.sort((a, b) -> Double.compare(distance(mc, a), distance(mc, b)));
+		return l;
+	}
+
+	// ------------------------------------------------------------------ sharing in chat (review CMAP-20)
+	// "Share" sends a plain chat line "[wp] name: x y z overworld"; every smp.cuzzilla.fun client that sees one keeps it
+	// (newest 5) and the U screen offers it with an Add button. Plain chat: nothing on the server, nothing hidden.
+	static final String TAG = "[wp] ";
+
+	/** A waypoint someone shared in chat. */
+	record Shared(String name, int x, int y, int z, String dim) {}
+
+	private static final List<Shared> shared = new ArrayList<>();
+
+	static List<Shared> shared() {
+		return shared;
+	}
+
+	static String dimName(final Minecraft mc) {
+		String id = mc.level.dimension().identifier().getPath();
+		return id.equals("the_nether") ? "nether" : id.equals("the_end") ? "end" : id;
+	}
+
+	static void share(final Wp w) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || mc.getConnection() == null) {
+			return;
+		}
+		String name = w.name.replace(TAG.trim(), "").strip();
+		mc.getConnection().sendChat(TAG + (name.isEmpty() ? "waypoint" : name) + ": " + w.x + " " + w.y + " " + w.z + " " + dimName(mc));
+	}
+
+	/** "[wp] name: x y z dim" anywhere in a chat line (after the sender's name, flair, …), or null. */
+	static Shared parse(final String line) {
+		int at = line.lastIndexOf(TAG);
+		if (at < 0) {
+			return null;
+		}
+		String rest = line.substring(at + TAG.length()).strip();
+		int colon = rest.lastIndexOf(": ");
+		if (colon < 1 || colon > 32) {
+			return null;
+		}
+		String[] v = rest.substring(colon + 2).strip().split(" ");
+		if (v.length != 4 || !(v[3].equals("overworld") || v[3].equals("nether") || v[3].equals("end"))) {
+			return null;
+		}
+		try {
+			int x = Integer.parseInt(v[0]), y = Integer.parseInt(v[1]), z = Integer.parseInt(v[2]);
+			if (Math.abs(x) > 30_000_000 || Math.abs(z) > 30_000_000 || Math.abs(y) > 4096) {
+				return null;
+			}
+			return new Shared(rest.substring(0, colon).strip(), x, y, z, v[3]);
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	/** Every chat line (ClientPacketListener.webChatSeen). */
+	static void onChat(final net.minecraft.network.chat.Component c) {
+		Shared w = parse(c.getString());
+		if (w == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		boolean mine = mc.level != null && dimName(mc).equals(w.dim)
+			&& list.stream().anyMatch(o -> o.x == w.x && o.y == w.y && o.z == w.z);
+		shared.removeIf(o -> o.x == w.x && o.y == w.y && o.z == w.z && o.dim.equals(w.dim));
+		if (mine) {
+			return;                             // your own share coming back, or one you already have
+		}
+		shared.add(0, w);
+		while (shared.size() > 5) {
+			shared.remove(shared.size() - 1);
+		}
+		mc.gui.hud.setOverlayMessage(net.minecraft.network.chat.Component.literal("waypoint shared: " + w.name + " · "
+			+ SmpHud.keyName(SmpHud.keyScreen) + " to add it"), false);
+	}
+
+	/** Adds a shared waypoint here (same dimension only) and takes it off the shared list. */
+	static boolean addShared(final Shared w) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || !dimName(mc).equals(w.dim)) {
+			return false;
+		}
+		addAt(w.name, w.x, w.y, w.z);
+		shared.remove(w);
+		return true;
 	}
 }

@@ -70,7 +70,19 @@ public final class SmpLock {
 	}
 
 	/** Every frame, after runFrame: never throws (a bad entity name or pack must not break the frame loop). */
+	/** Upstream's chat receive hook (mods are locked out, so it's free): shared waypoints (review CMAP-20). Never
+	 *  swallows a line. Set every frame in case webcraft's mod loader resets its hooks after we installed. */
+	private static final java.util.function.Predicate<net.minecraft.network.chat.Component> CHAT_SEEN = c -> {
+		try {
+			SmpWaypoints.onChat(c);
+		} catch (Throwable t) {
+			System.out.println("[smp] chat hook: " + t);
+		}
+		return false;
+	};
+
 	public static void frame() {
+		net.minecraft.client.multiplayer.ClientPacketListener.webChatReceiveHook = CHAT_SEEN;
 		try {
 			SmpVoice.frame();
 		} catch (Throwable t) {

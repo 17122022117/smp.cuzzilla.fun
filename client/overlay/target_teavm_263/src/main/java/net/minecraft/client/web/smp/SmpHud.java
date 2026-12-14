@@ -56,7 +56,7 @@ public final class SmpHud {
 		Hud.webHudExtra = SmpHud::draw;
 		Hud.webFoodOverlay = (g, p, y, x) -> food && SmpFood.draw(g, p, y, x);
 		// every frame only while waypoint markers are on screen (they follow the camera); the minimap is fine per tick
-		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown();
+		Hud.webHudAlwaysRebuild = () -> waypoints && SmpWaypoints.anyShown() || SmpSchematics.arrow(Minecraft.getInstance()) != null;
 		Hud.webHudFingerprintExtra = () -> lookAt ? SmpLookAt.hash() : 0L;
 	}
 
@@ -69,6 +69,7 @@ public final class SmpHud {
 			if (waypoints) {
 				moving |= SmpWaypoints.draw(g);
 			}
+			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
 			}
@@ -158,6 +159,11 @@ public final class SmpHud {
 				String[] v = a[1].trim().split("\\s+");
 				probe = SmpMinimap.at(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
 			}
+			case "wp-share" -> SmpWaypoints.share(SmpWaypoints.list().get(Integer.parseInt(a[1].trim())));
+			case "wp-range" -> SmpWaypoints.nextRange(SmpWaypoints.list().get(Integer.parseInt(a[1].trim())));
+			case "wp-add-shared" -> SmpWaypoints.addShared(SmpWaypoints.shared().get(Integer.parseInt(a[1].trim())));
+			case "map-forget" -> probe = SmpWorldMap.forget(Minecraft.getInstance(), a.length > 1 && a[1].trim().equals("all"));
+			case "map-size" -> SmpWorldMap.measure();
 			case "mapprobe" -> {                                         // tests: the world map's colour for that column (0: unseen)
 				String[] v = a[1].trim().split("\\s+");
 				int p = SmpWorldMap.get(Integer.parseInt(v[0]), Integer.parseInt(v[1]));
@@ -197,7 +203,7 @@ public final class SmpHud {
 		String zoom = mc.options.keyZoom.saveString();
 		String map = mc.gui.screen() instanceof SmpMapScreen m ? m.state() : "{\"open\":false}";
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
-			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"lookat\":" + SmpLookAt.state()
+			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
 			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "}}");
 	}

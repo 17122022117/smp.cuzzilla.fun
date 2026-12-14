@@ -18,10 +18,22 @@ public final class SmpHudScreen extends Screen {
 	private static final int GREY = -6250336;
 	private final Screen parent;
 	private int page;
+	private int listTop, sharedTop;
+	private long askedAll;
+	private final java.util.List<SmpWaypoints.Wp> rows = new java.util.ArrayList<>();
 
 	public SmpHudScreen(final Screen parent) {
 		super(Component.literal("Map, waypoints & HUD"));
 		this.parent = parent;
+		SmpWorldMap.measure();                    // the storage readout (review CMAP-20)
+	}
+
+	@Override
+	public void tick() {
+		if (this.askedAll != 0 && System.currentTimeMillis() - this.askedAll >= 4000) {
+			this.askedAll = 0;
+			this.rebuild();                       // "Sure?" times out
+		}
 	}
 
 	private static String onOff(final String what, final boolean on) {
@@ -65,29 +77,64 @@ public final class SmpHudScreen extends Screen {
 		this.addRenderableWidget(Button.builder(Component.literal(onOff("Food bar extras", SmpHud.food)), b -> { SmpHud.food = !SmpHud.food; done(); })
 			.bounds(sx(158), y, sw(158, 152), 20).build());
 		y += 30;
-		List<SmpWaypoints.Wp> l = SmpWaypoints.list();
-		int per = Math.max(1, Math.min(5, (this.height - y - 60) / 22));
+		this.listTop = y;
+		// nearest first (review CMAP-20); the order is taken when the screen is built, so rows don't jump while you type
+		List<SmpWaypoints.Wp> l = SmpWaypoints.byDistance(this.minecraft);
+		List<SmpWaypoints.Shared> sh = SmpWaypoints.shared();
+		int sharedRows = Math.min(2, sh.size());
+		int per = Math.max(1, Math.min(5, (this.height - y - 110 - sharedRows * 22) / 22));   // + paging row, readout
 		int pages = Math.max(1, (l.size() + per - 1) / per);
 		this.page = Math.min(this.page, pages - 1);
+		this.rows.clear();
 		for (int i = this.page * per; i < Math.min(l.size(), this.page * per + per); i++) {
 			SmpWaypoints.Wp w = l.get(i);
-			EditBox name = new EditBox(this.font, sx(0), y, sw(0, 150), 20, Component.literal("name"));
+			this.rows.add(w);
+			EditBox name = new EditBox(this.font, sx(0), y, sw(0, 96), 20, Component.literal("name"));
 			name.setMaxLength(32);
 			name.setValue(w.name);
 			name.setResponder(v -> { w.name = v.isBlank() ? "waypoint" : v; SmpWaypoints.save(); });
 			this.addRenderableWidget(name);
+			// (the distance is drawn in 100..142)
 			this.addRenderableWidget(Button.builder(Component.literal(w.on ? "Hide" : "Show"), b -> { w.on = !w.on; SmpWaypoints.save(); this.rebuild(); })
-				.bounds(sx(154), y, sw(154, 50), 20).build());
-			this.addRenderableWidget(Button.builder(Component.literal("Delete"), b -> { SmpWaypoints.delete(w); this.rebuild(); })
-				.bounds(sx(208), y, sw(208, 50), 20).build());
+				.bounds(sx(144), y, sw(144, 38), 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal(w.range == 0 ? "any m" : "≤" + w.range), b -> { SmpWaypoints.nextRange(w); this.rebuild(); })
+				.bounds(sx(184), y, sw(184, 40), 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Share"), b -> { SmpWaypoints.share(w); this.onClose(); })
+				.bounds(sx(226), y, sw(226, 40), 20).build());
+			this.addRenderableWidget(Button.builder(Component.literal("Del"), b -> { SmpWaypoints.delete(w); this.rebuild(); })
+				.bounds(sx(268), y, sw(268, 42), 20).build());
 			y += 22;
 		}
 		if (pages > 1) {
 			this.addRenderableWidget(Button.builder(Component.literal("‹"), b -> { this.page = (this.page + pages - 1) % pages; this.rebuild(); })
-				.bounds(sx(262), y - 22, sw(262, 22), 20).build());
+				.bounds(sx(0), y, sw(0, 22), 20).build());
 			this.addRenderableWidget(Button.builder(Component.literal("›"), b -> { this.page = (this.page + 1) % pages; this.rebuild(); })
-				.bounds(sx(288), y - 22, sw(288, 22), 20).build());
+				.bounds(sx(24), y, sw(24, 22), 20).build());
 		}
+		// waypoints shared in chat by others: Add puts one in your list (same dimension only)
+		int sy = this.height - 88 - sharedRows * 22;
+		this.sharedTop = sy;
+		for (int i = 0; i < sharedRows; i++) {
+			SmpWaypoints.Shared w = sh.get(i);
+			boolean here = this.minecraft.level != null && SmpWaypoints.dimName(this.minecraft).equals(w.dim());
+			Button add = Button.builder(Component.literal(here ? "Add" : "in the " + w.dim()), b -> { SmpWaypoints.addShared(w); this.rebuild(); })
+				.bounds(sx(226), sy, sw(226, 84), 20).build();
+			add.active = here;
+			this.addRenderableWidget(add);
+			sy += 22;
+		}
+		this.addRenderableWidget(Button.builder(Component.literal("Forget map here"), b -> { SmpWorldMap.forget(this.minecraft, false); this.rebuild(); })
+			.bounds(sx(0), this.height - 74, sw(0, 150), 20).build());
+		boolean sure = System.currentTimeMillis() - this.askedAll < 4000;
+		this.addRenderableWidget(Button.builder(Component.literal(sure ? "Sure? Click again" : "Forget this world's map"), b -> {
+			if (System.currentTimeMillis() - this.askedAll < 4000) {
+				SmpWorldMap.forget(this.minecraft, true);
+				this.askedAll = 0;
+			} else {
+				this.askedAll = System.currentTimeMillis();
+			}
+			this.rebuild();
+		}).bounds(sx(160), this.height - 74, sw(160, 150), 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Add a waypoint here"), b -> { SmpWaypoints.addHere(null); this.rebuild(); })
 			.bounds(sx(0), this.height - 50, sw(0, 150), 20).build());
 		this.addRenderableWidget(Button.builder(Component.literal("Open the world map (J)"), b -> this.minecraft.gui.setScreen(new SmpMapScreen(this)))
@@ -100,6 +147,14 @@ public final class SmpHudScreen extends Screen {
 		return "keys: " + SmpHud.keyName(SmpHud.keyWaypoint) + " add waypoint · " + SmpHud.keyName(SmpHud.keyScreen)
 			+ " this screen · " + SmpHud.keyName(SmpHud.keyMinimap) + " minimap · " + SmpHud.keyName(SmpHud.keyWorldMap)
 			+ " world map · " + SmpHud.keyName(this.minecraft.options.keyZoom) + " zoom";
+	}
+
+	private static String dist(final double d) {
+		return d >= 10_000 ? Math.round(d / 1000) + " km" : Math.round(d) + " m";
+	}
+
+	private static String mb(final double bytes) {
+		return bytes < 1_000_000 ? Math.round(bytes / 1000) + " KB" : SmpLookAt.one(bytes / 1_000_000) + " MB";
 	}
 
 	private void done() {
@@ -137,6 +192,20 @@ public final class SmpHudScreen extends Screen {
 		}
 		if (SmpWaypoints.list().isEmpty()) {
 			g.centeredText(this.font, Component.literal("no waypoints here yet: press B where you want one"), this.width / 2, 92, GREY);
+		}
+		for (int i = 0; i < this.rows.size(); i++) {               // each row's distance, between the name and the buttons
+			String d = dist(SmpWaypoints.distance(this.minecraft, this.rows.get(i)));
+			g.text(this.font, d, sx(142) - 2 - this.font.width(d), this.listTop + i * 22 + 6, GREY);
+		}
+		List<SmpWaypoints.Shared> sh = SmpWaypoints.shared();
+		for (int i = 0; i < Math.min(2, sh.size()); i++) {
+			SmpWaypoints.Shared w = sh.get(i);
+			String t = this.font.plainSubstrByWidth("shared: " + w.name() + " · " + w.x() + " " + w.y() + " " + w.z(), sw(0, 220));
+			g.text(this.font, t, sx(0), this.sharedTop + i * 22 + 6, -1);
+		}
+		double bytes = SmpWorldMap.storedBytes();
+		if (bytes >= 0) {
+			g.centeredText(this.font, Component.literal("world map: " + mb(bytes) + " in this browser"), this.width / 2, this.height - 84, GREY);
 		}
 	}
 }

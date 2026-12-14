@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND
+from qol_fixtures import GROUND, chat_lines
 
 X, Z = 3700, 400
 
@@ -56,6 +56,15 @@ def test_the_look_at_panel_names_blocks_and_mobs(qol, player):
     wait(lambda: hud(p).get("lookat", {}).get("title") == "Cow", f"cow: {hud(p).get('lookat')}")
     assert "❤ 7/10" in hud(p)["lookat"]["lines"] and "baby" in hud(p)["lookat"]["lines"], hud(p)["lookat"]
     qol.con.run(f"kill @e[type=cow,x={X},y={GROUND},z={Z},distance=..10]")
+    # review CMAP-20: a note block's note by name, a horse's speed and jump (same numbers as the action bar's)
+    qol.scene.set(X + 2, GROUND, Z, "note_block[note=6]")
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), dy=0.5)
+    wait(lambda: "note C4 (6)" in hud(p).get("lookat", {}).get("lines", []), f"note name: {hud(p).get('lookat')}")
+    qol.con.run(f"summon horse {X + 0.5} {GROUND} {Z + 3.5} {{NoAI:1b,Tame:1b,attributes:["
+                f'{{id:"minecraft:movement_speed",base:0.3}},{{id:"minecraft:jump_strength",base:0.8}}]}}')
+    p.aim(X, GROUND, Z, at=(X, GROUND, Z + 3), dy=1.2)
+    wait(lambda: "12.6 blocks/s · jumps 3.6" in hud(p).get("lookat", {}).get("lines", []), f"horse: {hud(p).get('lookat')}")
+    qol.con.run(f"kill @e[type=horse,x={X},y={GROUND},z={Z},distance=..10]")
 
 
 def test_food_bar_previews_what_you_hold(qol, player):
@@ -261,3 +270,52 @@ def test_j_opens_the_world_map_with_your_waypoints(qol, player):
         p.g.js("() => { window.__smpHudCmd = 'worldmap off'; }")
         qol.con.run(f"execute in minecraft:overworld run tp {p.name} {X + 0.5} {GROUND} {Z + 0.5}")
         qol.con.run("execute in minecraft:the_nether run forceload remove all")
+
+
+def test_waypoints_range_share_and_the_world_map_can_be_forgotten(qol, player):
+    """Review CMAP-20: a waypoint can show only within a range; Share posts it in chat and other players' clients offer
+    it in U (same dimension); the U screen forgets the world map around you or all of it and shows its size."""
+    p = player
+    cmd = lambda c: (p.g.js(f"() => {{ window.__smpHudCmd = {json.dumps(c)}; }}"), time.sleep(0.4))
+    names = lambda: [w["name"] for w in hud(p).get("waypoints", [])]
+    while names():
+        cmd("delete 0")
+    cmd("waypoints")
+    qol.scene.tp(p.name, X + 150.5, GROUND, Z + 0.5)
+    time.sleep(0.5)
+    cmd("waypoint far")
+    qol.scene.tp(p.name, X + 0.5, GROUND, Z + 0.5, facing=(X + 150, GROUND + 1, Z))
+    wait(lambda: hud(p)["waypoints"][0]["screen"] is not None, f"on screen 150 m off: {hud(p)['waypoints']}")
+    cmd("wp-range 0")                                                    # any -> within 100 m
+    wait(lambda: hud(p)["waypoints"][0]["range"] == 100 and hud(p)["waypoints"][0]["screen"] is None,
+         f"hidden beyond its range: {hud(p)['waypoints']}")
+    stored = json.loads(p.g.js("() => localStorage.getItem('smp.waypoints')"))
+    assert any(e.get("r") == 100 for v in stored.values() for e in v), stored
+    for _ in range(3):                                                   # 500, 1000, back to any
+        cmd("wp-range 0")
+    wait(lambda: hud(p)["waypoints"][0]["range"] == 0 and hud(p)["waypoints"][0]["screen"] is not None, "any distance again")
+    # sharing: our own share comes back and is not offered (we have it); someone else's line is
+    smark = qol.con.mark
+    cmd("wp-share 0")
+    wait(lambda: any(f"[wp] far: {X + 150} {GROUND} {Z} overworld" in l for l in qol.con.proc.lines[smark:]), "the share in chat")
+    time.sleep(1)
+    assert hud(p)["shared"] == [], hud(p)["shared"]
+    qol.con.run(f'tellraw {p.name} "smpalt » [wp] Their Base: {X + 5} {GROUND} {Z + 5} overworld"')
+    p.chat(f"[wp] Mine Entrance: {X - 7} {GROUND - 20} {Z} overworld")           # a player chat line, same path
+    wait(lambda: len(hud(p)["shared"]) == 2, f"two shared: {hud(p)['shared']}")
+    assert hud(p)["shared"][1] == {"name": "Their Base", "x": X + 5, "y": GROUND, "z": Z + 5, "dim": "overworld"}, hud(p)["shared"]
+    qol.con.run(f'tellraw {p.name} "[wp] Fake: 1 2 nope overworld"')
+    cmd("screen")
+    time.sleep(1)
+    p.screenshot("client-mods-waypoints-shared")
+    p.close_screen()
+    cmd("wp-add-shared 1")
+    wait(lambda: "Their Base" in names() and len(hud(p)["shared"]) == 1, f"added: {names()} {hud(p)['shared']}")
+    # the world map: forget around you, then all of it; the size readout
+    wait(lambda: hud(p)["worldmap"]["regions"] > 0, "some map")
+    cmd("map-size")
+    wait(lambda: hud(p)["worldmap"]["bytes"] >= 0, f"measured: {hud(p)['worldmap']}")
+    cmd("map-forget all")
+    wait(lambda: hud(p)["probe"] > 0, f"regions forgotten: {hud(p)}")
+    while names():
+        cmd("delete 0")

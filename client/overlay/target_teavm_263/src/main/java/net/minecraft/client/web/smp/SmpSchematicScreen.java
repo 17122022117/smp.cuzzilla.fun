@@ -40,7 +40,7 @@ public final class SmpSchematicScreen extends Screen {
 		int left = this.width / 2 - 155;
 		int y = 34;
 		List<SmpSchematics.Entry> l = SmpSchematics.list;
-		int controls = SmpSchematics.schem != null ? 5 * 22 : 0;              // rows per page: whatever fits (small windows: 1)
+		int controls = SmpSchematics.schem != null ? 6 * 22 : 0;              // rows per page: whatever fits (small windows: 1)
 		int per = Math.max(1, Math.min(4, (this.height - 34 - 26 - controls - 32) / 22));
 		int pages = Math.max(1, (l.size() + per - 1) / per);
 		this.page = Math.min(this.page, pages - 1);
@@ -86,6 +86,9 @@ public final class SmpSchematicScreen extends Screen {
 			y += 22;
 			this.addRenderableWidget(Button.builder(Component.literal(SmpSchematics.layerMaterials ? "Materials: this layer" : "Materials: whole build"),
 				b -> run("layer-materials")).bounds(left, y, 150, 20).build());
+			y += 22;
+			this.addRenderableWidget(Button.builder(Component.literal(SmpSchematics.missingOnly ? "List: still to place" : "List: everything"),
+				b -> run("materials-missing")).bounds(left, y, 150, 20).build());
 		}
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - 100, this.height - 26, 200, 20).build());
@@ -148,22 +151,31 @@ public final class SmpSchematicScreen extends Screen {
 		}
 		g.text(this.font, "to build " + SmpSchematics.missing() + " · wrong " + SmpSchematics.wrong(), right, y, GREEN);
 		y += 11;
-		g.text(this.font, SmpSchematics.layerMaterials ? "materials, this layer:" : "materials, whole build:", right, y, GREY);
+		boolean left = SmpSchematics.missingOnly;
+		g.text(this.font, (left ? "still to place, " : "materials, ") + (SmpSchematics.layerMaterials ? "this layer:" : "whole build:"), right, y, GREY);
 		y += 12;
-		List<Map.Entry<Item, int[]>> rows = new ArrayList<>(SmpSchematics.materials.entrySet());
-		rows.sort((p, q) -> Integer.compare(q.getValue()[0] - q.getValue()[1], p.getValue()[0] - p.getValue()[1]));
+		List<Map.Entry<Item, int[]>> rows = new ArrayList<>();
+		for (Map.Entry<Item, int[]> e : SmpSchematics.materials.entrySet()) {
+			if (!left || e.getValue()[2] > 0) {       // "still to place": only what isn't built yet (review COVL-15)
+				rows.add(e);
+			}
+		}
+		int at = left ? 2 : 0;
+		rows.sort((p, q) -> Integer.compare(q.getValue()[at] - q.getValue()[1], p.getValue()[at] - p.getValue()[1]));
 		int shown = 0;
 		for (Map.Entry<Item, int[]> e : rows) {
 			if (y > this.height - 56) {
 				break;
 			}
-			int need = e.getValue()[0], have = e.getValue()[1];
+			int need = e.getValue()[at], have = e.getValue()[1];
+			// counts in stacks past one ("3 st + 12"); the name gives way to the numbers
+			String n = SmpSchematics.stacks(e.getKey(), Math.min(have, need)) + "/" + SmpSchematics.stacks(e.getKey(), need);
+			int room = 146 - this.font.width(n);
 			String name = e.getKey().getName(e.getKey().getDefaultInstance()).getString();
-			if (this.font.width(name) > 104) {
-				name = this.font.plainSubstrByWidth(name, 98) + "…";
+			if (this.font.width(name) > room) {
+				name = this.font.plainSubstrByWidth(name, Math.max(10, room - 6)) + "…";
 			}
 			g.text(this.font, name, right, y, -1);
-			String n = Math.min(have, need) + "/" + need;
 			g.text(this.font, n, right + 150 - this.font.width(n), y, have >= need ? GREEN : RED);
 			y += 10;
 			shown++;

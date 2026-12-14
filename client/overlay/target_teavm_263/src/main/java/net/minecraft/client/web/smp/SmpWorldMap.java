@@ -229,9 +229,53 @@ public final class SmpWorldMap {
 		}
 	}
 
+	// ------------------------------------------------------------------ forgetting + the storage readout (review CMAP-20)
+	/** Forgets the map of this world: around you (the 3×3 regions you stand in, ~384 blocks) or all of it. What is
+	 *  loaded around you is read again at once: this clears old or unwanted terrain, it doesn't hide where you are. */
+	static int forget(final Minecraft mc, final boolean all) {
+		if (key.isEmpty() || mc.player == null) {
+			return 0;
+		}
+		int n = 0;
+		if (all) {
+			n = regions.size();
+			regions.clear();
+			dirty.clear();
+			idbDeleteRange(key + "|");
+		} else {
+			int prx = Math.floorDiv(mc.player.getBlockX(), R), prz = Math.floorDiv(mc.player.getBlockZ(), R);
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int dz = -1; dz <= 1; dz++) {
+					long k = rkey(prx + dx, prz + dz);
+					if (regions.remove(k) != null) {
+						n++;
+					}
+					dirty.remove(k);
+					idbDelete(key + "|" + (prx + dx) + "|" + (prz + dz));
+				}
+			}
+		}
+		swept.clear();
+		lastKey = Long.MIN_VALUE;
+		lastRegion = null;
+		version++;
+		measure();
+		return n;
+	}
+
+	/** Starts measuring how much the world map takes in this browser (all worlds); read with {@link #storedBytes()}. */
+	static void measure() {
+		idbMeasure();
+	}
+
+	/** Bytes the world map takes in this browser (-1 = not measured yet). */
+	static double storedBytes() {
+		return measured();
+	}
+
 	static String state() {
 		return "{\"regions\":" + regions.size() + ",\"scanned\":" + scanned + ",\"dirty\":" + dirty.size() + ",\"ceiling\":" + ceiling
-			+ ",\"loading\":" + loading + "}";
+			+ ",\"loading\":" + loading + ",\"bytes\":" + (long) measured() + "}";
 	}
 
 	/** Tests: the regions held, as "rx,rz". */
@@ -276,6 +320,27 @@ public final class SmpWorldMap {
 		+ "  } catch (e) { done(); }"
 		+ "});")
 	private static native void idbLoad(String prefix);
+
+	@JSBody(params = "k", script = DB
+		+ "smpDb(function (db) { if (!db) return; try { db.transaction('r', 'readwrite').objectStore('r').delete(k); } catch (e) {} });")
+	private static native void idbDelete(String k);
+
+	@JSBody(params = "prefix", script = DB
+		+ "smpDb(function (db) { if (!db) return; try { db.transaction('r', 'readwrite').objectStore('r')"
+		+ "  .delete(IDBKeyRange.bound(prefix, prefix + '\\uffff')); } catch (e) {} });")
+	private static native void idbDeleteRange(String prefix);
+
+	// the sum of every stored region's size (keys + base64 values, as UTF-16: what the browser roughly keeps)
+	@JSBody(script = DB
+		+ "smpDb(function (db) { if (!db) { window.__smpMapBytes = 0; return; } try { var n = 0;"
+		+ "  var c = db.transaction('r').objectStore('r').openCursor();"
+		+ "  c.onsuccess = function () { var r = c.result; if (r) { n += (r.key.length + r.value.length) * 2; r.continue(); }"
+		+ "    else window.__smpMapBytes = n; };"
+		+ "  c.onerror = function () { window.__smpMapBytes = n; }; } catch (e) { window.__smpMapBytes = 0; } });")
+	private static native void idbMeasure();
+
+	@JSBody(script = "return typeof window.__smpMapBytes === 'number' ? window.__smpMapBytes : -1;")
+	private static native double measured();
 
 	@JSBody(script = "var q = window.__smpMapIn; return q && q.length ? q.shift() : null;")
 	private static native String takeLoaded();

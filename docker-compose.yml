@@ -96,7 +96,7 @@ services:
       EULA: "TRUE"
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}       # bump when Paper/webcraft move to a newer release
-      PAPER_BUILD: ${PAPER_BUILD:-273}
+      PAPER_BUILD: ${PAPER_BUILD:-277}
       MEMORY: ${SMP_MEMORY:-6G}
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"              # Velocity does identity (via our gateway) and forwards it
@@ -182,7 +182,7 @@ services:
       EULA: "TRUE"
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
-      PAPER_BUILD: ${PAPER_BUILD:-273}
+      PAPER_BUILD: ${PAPER_BUILD:-277}
       MEMORY: ${MUSEUM_MEMORY:-1536M}
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"
@@ -235,7 +235,7 @@ services:
       EULA: "TRUE"
       TYPE: PAPER
       VERSION: ${SMP_VERSION:-26.3}
-      PAPER_BUILD: ${PAPER_BUILD:-273}
+      PAPER_BUILD: ${PAPER_BUILD:-277}
       MEMORY: ${KITPVP_MEMORY:-1024M}
       USE_AIKAR_FLAGS: "true"
       ONLINE_MODE: "FALSE"

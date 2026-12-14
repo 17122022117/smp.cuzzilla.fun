@@ -97,6 +97,16 @@ public final class SmpSchematics {
 	static int layer = -1;           // -1 = all, else a y index from the schematic's bottom
 	static boolean hidden;
 	static boolean layerMaterials;
+	/** Materials: only what is still to place (review COVL-15). */
+	static boolean missingOnly;
+	/** The closest block still missing (last full count pass), null = none. */
+	static BlockPos nearest;
+	private static long countNear = Long.MIN_VALUE;
+	private static double countNearD = Double.MAX_VALUE;
+	/** The footprint outline shown while the ghosts are hidden: 12 thin edges (review COVL-15). */
+	private static final List<Display.BlockDisplay> outline = new ArrayList<>();
+	private static String outlineKey;
+	private static final float EDGE = 0.06F;
 	private static String pendingList, pendingFile, pendingName, pendingId;
 	/** The loaded schematic's upload id (for remembering its placement). */
 	private static String loadedId;
@@ -118,7 +128,7 @@ public final class SmpSchematics {
 	private static int ghostAt;
 	private static final Map<Long, long[]> wantNext = new HashMap<>();
 	private static Map<Long, long[]> want = new HashMap<>();
-	static final Map<Item, int[]> materials = new LinkedHashMap<>();    // item -> {needed, carried}
+	static final Map<Item, int[]> materials = new LinkedHashMap<>();    // item -> {needed, carried, still to place}
 
 	private SmpSchematics() {
 	}
@@ -397,6 +407,7 @@ public final class SmpSchematics {
 				status = "";
 			}
 			case "layer-materials" -> layerMaterials = !layerMaterials;
+			case "materials-missing" -> missingOnly = !missingOnly;
 			case "screen" -> mc.gui.setScreen(new SmpSchematicScreen(null));
 			default -> {
 			}
@@ -476,6 +487,8 @@ public final class SmpSchematics {
 	static void restart() {
 		countAt = 0;
 		countMissing = countWrong = 0;
+		countNear = Long.MIN_VALUE;
+		countNearD = Double.MAX_VALUE;
 		counting.clear();
 		ghostBox = null;
 		ticks = 0;
@@ -492,6 +505,8 @@ public final class SmpSchematics {
 		if (mc.level != ghostLevel) {           // left the world / changed server: old ghosts are gone with it
 			ghosts.clear();
 			ghostKind.clear();
+			outline.clear();
+			outlineKey = null;
 			ghostLevel = mc.level;
 		}
 		if (mc.level == null || mc.player == null) {
@@ -504,6 +519,7 @@ public final class SmpSchematics {
 		budget -= countSlice(mc, budget);
 		ghostSlice(mc, budget);
 		sync(mc.level, want);
+		outline(mc);
 		if (--ticks <= 0) {
 			ticks = 10;
 			publish();
@@ -539,9 +555,11 @@ public final class SmpSchematics {
 	private static int countSlice(final Minecraft mc, final int budget) {
 		if (!here(mc)) {
 			missing = wrong = 0;
+			nearest = null;
 			materials.clear();
 			return 0;
 		}
+		BlockPos me = mc.player.blockPosition();
 		int total = schem.cells.length, used = 0;
 		while (used < budget && countAt < total) {
 			int i = countAt++;
@@ -552,19 +570,25 @@ public final class SmpSchematics {
 			}
 			int x = i % schem.sx, z = (i / schem.sx) % schem.sz, y = i / (schem.sx * schem.sz);
 			boolean inLayer = layer < 0 || y == layer;
-			BlockState target = worldState(schem.palette.get(c));
-			if (inLayer || !layerMaterials) {
-				count(target, counting);
-			}
-			if (!inLayer) {
+			boolean counted = inLayer || !layerMaterials;
+			if (!counted) {
 				continue;
 			}
-			BlockState have = mc.level.getBlockState(world(x, y, z));
-			if (same(target, have)) {
+			BlockState target = worldState(schem.palette.get(c));
+			BlockPos at = world(x, y, z);
+			BlockState have = mc.level.getBlockState(at);
+			boolean done = same(target, have);
+			count(target, counting, done);
+			if (!inLayer || done) {
 				continue;
 			}
 			if (have.isAir() || have.canBeReplaced()) {
 				countMissing++;
+				double d = at.distSqr(me);
+				if (d < countNearD) {
+					countNearD = d;
+					countNear = at.asLong();
+				}
 			} else {
 				countWrong++;
 			}
@@ -572,11 +596,14 @@ public final class SmpSchematics {
 		if (countAt >= total) {                 // a full pass: publish it, start the next
 			missing = countMissing;
 			wrong = countWrong;
+			nearest = countNear == Long.MIN_VALUE ? null : BlockPos.of(countNear);
 			materials.clear();
 			materials.putAll(counting);
 			carried(mc);
 			countAt = 0;
 			countMissing = countWrong = 0;
+			countNear = Long.MIN_VALUE;
+			countNearD = Double.MAX_VALUE;
 			counting.clear();
 		}
 		return used;
@@ -651,7 +678,7 @@ public final class SmpSchematics {
 		}
 	}
 
-	private static void count(final BlockState s, final Map<Item, int[]> into) {
+	private static void count(final BlockState s, final Map<Item, int[]> into, final boolean done) {
 		if (s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER) {
 			return;
 		}
@@ -669,7 +696,11 @@ public final class SmpSchematics {
 		int n = s.hasProperty(BlockStateProperties.SLAB_TYPE) && s.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE ? 2
 			: s.hasProperty(BlockStateProperties.CANDLES) ? s.getValue(BlockStateProperties.CANDLES)
 			: s.hasProperty(BlockStateProperties.PICKLES) ? s.getValue(BlockStateProperties.PICKLES) : 1;
-		into.computeIfAbsent(item, k -> new int[2])[0] += n;
+		int[] v = into.computeIfAbsent(item, k -> new int[3]);
+		v[0] += n;
+		if (!done) {
+			v[2] += n;
+		}
 	}
 
 	private static void sync(final ClientLevel level, final Map<Long, long[]> want) {
@@ -705,16 +736,22 @@ public final class SmpSchematics {
 
 	/** A client-only mini block (built from NBT: Display's setters are private; loading is the public way). */
 	private static Display.BlockDisplay ghost(final ClientLevel level, final BlockState s, final boolean wrong) {
-		CompoundTag t = new CompoundTag();
 		// a wrong block: a red glass shell just around it, drawn like any block (walls hide it). It used to be the target
 		// block with a glow outline, which shows through everything: a small x-ray of the client's world (owner 2026-12-13).
 		BlockState shown = wrong ? Blocks.STAINED_GLASS.pick(net.minecraft.world.item.DyeColor.RED).defaultBlockState() : s;
 		float scale = wrong ? WRONG_SCALE : GHOST_SCALE;
+		return display(level, shown, scale, scale, scale, (1 - scale) / 2, 1F);
+	}
+
+	/** A client-only block display: scaled (x, y, z), shifted by off on each axis; viewRange as vanilla's view_range. */
+	private static Display.BlockDisplay display(final ClientLevel level, final BlockState shown, final float sx, final float sy,
+			final float sz, final float off, final float viewRange) {
+		CompoundTag t = new CompoundTag();
 		t.put("block_state", NbtUtils.writeBlockState(shown));
-		float off = (1 - scale) / 2;
+		t.putFloat("view_range", viewRange);
 		CompoundTag tr = new CompoundTag();
 		tr.put("translation", floats(off, off, off));
-		tr.put("scale", floats(scale, scale, scale));
+		tr.put("scale", floats(sx, sy, sz));
 		tr.put("left_rotation", floats(0, 0, 0, 1));
 		tr.put("right_rotation", floats(0, 0, 0, 1));
 		t.put("transformation", tr);
@@ -733,6 +770,85 @@ public final class SmpSchematics {
 			l.add(FloatTag.valueOf(f));
 		}
 		return l;
+	}
+
+	// ------------------------------------------------------------------ footprint outline (ghosts hidden)
+	private static void outline(final Minecraft mc) {
+		boolean show = hidden && here(mc);
+		String key = show ? origin.asLong() + "," + placedW() + "," + schem.sy + "," + placedD() : null;
+		boolean alive = outline.stream().noneMatch(Entity::isRemoved);
+		if (java.util.Objects.equals(key, outlineKey) && alive) {
+			return;
+		}
+		for (Display.BlockDisplay d : outline) {
+			if (!d.isRemoved()) {
+				mc.level.removeEntity(d.getId(), Entity.RemovalReason.DISCARDED);
+			}
+		}
+		outline.clear();
+		outlineKey = key;
+		if (!show) {
+			return;
+		}
+		double x0 = origin.getX(), y0 = origin.getY(), z0 = origin.getZ();
+		float w = placedW(), h = schem.sy, d = placedD(), t = EDGE;
+		BlockState s = Blocks.CONCRETE.pick(net.minecraft.world.item.DyeColor.LIGHT_BLUE).defaultBlockState();
+		for (int a = 0; a < 2; a++) {
+			for (int b = 0; b < 2; b++) {
+				edge(mc.level, s, x0, y0 + a * h, z0 + b * d, w + t, t, t);      // along x
+				edge(mc.level, s, x0 + a * w, y0, z0 + b * d, t, h + t, t);      // along y
+				edge(mc.level, s, x0 + a * w, y0 + b * h, z0, t, t, d + t);      // along z
+			}
+		}
+	}
+
+	private static void edge(final ClientLevel level, final BlockState s, final double x, final double y, final double z,
+			final float sx, final float sy, final float sz) {
+		Display.BlockDisplay e = display(level, s, sx, sy, sz, 0, 4F);
+		e.setId(nextId--);
+		e.setPos(x - EDGE / 2, y - EDGE / 2, z - EDGE / 2);
+		level.addEntity(e);
+		outline.add(e);
+	}
+
+	static int outlineCount() { return outline.size(); }
+
+	// ------------------------------------------------------------------ the way to the nearest missing block (HUD)
+	private static final String[] ARROWS = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
+
+	/** "↗ 7 m (2 up)" while a placed schematic still misses blocks within 64 m; null = nothing to show. */
+	static String arrow(final Minecraft mc) {
+		if (mc.player == null || mc.level == null || nearest == null || !here(mc) || missing == 0) {
+			return null;
+		}
+		double dx = nearest.getX() + 0.5 - mc.player.getX(), dz = nearest.getZ() + 0.5 - mc.player.getZ();
+		int dy = nearest.getY() - mc.player.getBlockY();
+		double dist = Math.sqrt(dx * dx + dz * dz + dy * dy);
+		if (dist > 64 || dist < 1.5) {
+			return null;                        // far: not this build; right next to it: the ghosts say it all
+		}
+		double rel = net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(-dx, dz)) - mc.player.getYRot());
+		String a = ARROWS[Math.floorMod((int) Math.round(rel / 45), 8)];
+		return a + " " + Math.round(dist) + " m to the next block" + (dy >= 2 ? " (" + dy + " up)" : dy <= -2 ? " (" + -dy + " down)" : "");
+	}
+
+	static boolean drawArrow(final net.minecraft.client.gui.GuiGraphicsExtractor g) {
+		Minecraft mc = Minecraft.getInstance();
+		String a = arrow(mc);
+		if (a == null) {
+			return false;
+		}
+		g.centeredText(mc.font, net.minecraft.network.chat.Component.literal(a), g.guiWidth() / 2, g.guiHeight() / 2 + 14, -6250336);
+		return true;
+	}
+
+	/** "3 st + 12" for counts of a stack or more (stack size from the item: 64, 16, 1). */
+	static String stacks(final Item item, final int n) {
+		int st = item.getDefaultMaxStackSize();
+		if (st <= 1 || n < st) {
+			return String.valueOf(n);
+		}
+		return n / st + " st" + (n % st == 0 ? "" : " + " + n % st);
 	}
 
 	private static void clearGhosts() {
@@ -757,7 +873,7 @@ public final class SmpSchematics {
 				m.append(',');
 			}
 			m.append("[\"").append(BuiltInRegistries.ITEM.getKey(e.getKey()).getPath()).append("\",").append(e.getValue()[0])
-				.append(',').append(e.getValue()[1]).append(']');
+				.append(',').append(e.getValue()[1]).append(',').append(e.getValue()[2]).append(']');
 		}
 		m.append(']');
 		// names and the status can hold any character: escaped as JSON, not just quotes (review COVL-14)
@@ -766,6 +882,9 @@ public final class SmpSchematics {
 			+ ",\"placed\":" + (origin != null) + ",\"origin\":" + (origin == null ? "null" : "[" + origin.getX() + "," + origin.getY() + "," + origin.getZ() + "]")
 			+ ",\"rot\":" + rot + ",\"mirror\":" + mirror + ",\"layer\":" + layer + ",\"hidden\":" + hidden
 			+ ",\"ghosts\":" + ghosts.size() + ",\"missing\":" + missing + ",\"wrong\":" + wrong
+			+ ",\"outline\":" + outline.size() + ",\"missingOnly\":" + missingOnly
+			+ ",\"arrow\":" + (arrow(Minecraft.getInstance()) == null ? "null" : "\"" + SmpVoice.json(arrow(Minecraft.getInstance())) + "\"")
+			+ ",\"nearest\":" + (nearest == null ? "null" : "[" + nearest.getX() + "," + nearest.getY() + "," + nearest.getZ() + "]")
 			+ ",\"materials\":" + m + ",\"list\":" + (list.isEmpty() ? "[]" : "[\"" + names + "\"]")
 			+ ",\"status\":\"" + SmpVoice.json(status) + "\"}";
 		if (!out.equals(lastPublished)) {                  // the JS call only when something changed

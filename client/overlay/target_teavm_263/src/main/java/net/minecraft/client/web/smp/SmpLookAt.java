@@ -129,7 +129,7 @@ public final class SmpLookAt {
 					case "bites" -> add((7 - v) + " slices left", WHITE);
 					case "charges" -> add("charges " + v + "/4", WHITE);
 					case "power" -> add("power " + v, v > 0 ? RED : GREY);
-					case "note" -> add("note " + v, WHITE);
+					case "note" -> add("note " + noteName(v) + " (" + v + ")", WHITE);   // review CMAP-20
 					case "delay" -> add("delay " + v + " ticks", WHITE);
 					case "moisture" -> add(v >= 7 ? "wet" : "dry", WHITE);
 					default -> {
@@ -150,7 +150,30 @@ public final class SmpLookAt {
 			if (e instanceof AgeableMob am && am.isBaby()) {
 				add("baby", WHITE);
 			}
+			// horses & co: the attributes are synced to every client already (review CMAP-20; same maths as smp-polish HorseMath)
+			if (e instanceof net.minecraft.world.entity.animal.equine.AbstractHorse h) {
+				double speed = h.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) * 42.157787584;
+				String line = one(speed) + " blocks/s";
+				if (!(e instanceof net.minecraft.world.entity.animal.equine.Llama) && !(e instanceof net.minecraft.world.entity.animal.camel.Camel)) {
+					double s = h.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH);
+					line += " · jumps " + one(Math.max(0, -0.1817584952 * s * s * s + 3.689713992 * s * s + 2.128599134 * s - 0.343930367));
+				}
+				add(line, WHITE);
+			}
 		}
+	}
+
+	private static final String[] NOTES = {"F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F"};
+
+	/** A note block's note as a name: 0 = F#3, 6 = C4, 24 = F#5. */
+	static String noteName(final int v) {
+		return NOTES[Math.floorMod(v, 12)] + (3 + (v + 6) / 12);
+	}
+
+	/** One decimal, dot separator (no String.format: any locale, and lighter in the web build). */
+	static String one(final double v) {
+		long t = Math.round(v * 10);
+		return (t / 10) + "." + Math.abs(t % 10);
 	}
 
 	private static boolean crop(final Block b) {

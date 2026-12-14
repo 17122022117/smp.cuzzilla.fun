@@ -109,7 +109,8 @@ def test_upload_a_schematic_place_it_and_build_along(qol):
     wait(lambda: state(p).get("placed") and state(p).get("ghosts") == 11, f"11 ghosts: {state(p)}")
     s = state(p)
     assert s["origin"] == [X, GROUND, Z] and s["missing"] == 11 and s["wrong"] == 0, s
-    assert ["stone", 9, 0] in s["materials"] and ["oak_stairs", 1, 0] in s["materials"], s["materials"]
+    # [item, needed, carried, still to place]
+    assert ["stone", 9, 0, 9] in s["materials"] and ["oak_stairs", 1, 0, 1] in s["materials"], s["materials"]
     # build one right, one wrong
     qol.scene.tp(p.name, X + 0.5, GROUND + 3, Z - 3.5)                  # out of the way, still close
     qol.scene.set(X + 1, GROUND, Z + 1, "stone")
@@ -117,7 +118,22 @@ def test_upload_a_schematic_place_it_and_build_along(qol):
     wait(lambda: state(p).get("missing") == 9 and state(p).get("wrong") == 1, f"one built, one wrong: {state(p)}")
     assert state(p)["ghosts"] == 10, "the wrong block keeps a (red) ghost, the right one loses its own"
     qol.con.run(f"give {p.name} stone 4")
-    wait(lambda: ["stone", 9, 4] in state(p)["materials"], f"carried stone counted: {state(p)['materials']}")
+    wait(lambda: ["stone", 9, 4, 8] in state(p)["materials"], f"carried stone counted: {state(p)['materials']}")
+    cmd(p, "materials-missing")
+    assert state(p)["missingOnly"] is True
+    cmd(p, "materials-missing")
+    # the way to the next missing block (review COVL-15): from 3 m off, an arrow and a distance
+    s = state(p)
+    assert s["nearest"] is not None and s["arrow"] and " m to the next block" in s["arrow"], s
+    # hidden ghosts leave the footprint as an outline: 12 edges, gone again when shown
+    cmd(p, "hide")
+    wait(lambda: state(p).get("ghosts") == 0 and state(p).get("outline") == 12, f"outline while hidden: {state(p)}")
+    p.page.keyboard.press("F1")
+    time.sleep(1.0)
+    p.screenshot("mods-schematic-outline")
+    p.page.keyboard.press("F1")
+    cmd(p, "show")
+    wait(lambda: state(p).get("outline") == 0 and state(p).get("ghosts") == 10, f"ghosts back, outline gone: {state(p)}")
     # one layer at a time
     cmd(p, "layer 1")
     wait(lambda: state(p).get("layer") == 1 and state(p).get("ghosts") == 2, f"only the top layer: {state(p)}")

@@ -21,8 +21,8 @@ SMP = HERE.parents[1]
 STACK = HERE / "stack"
 JAVA = "/usr/lib/jvm/java-25-openjdk/bin/java"
 JARS = {
-    "paper.jar": ("https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-26.3-273.jar",
-                  "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"),
+    "paper.jar": ("https://fill-data.papermc.io/v1/objects/7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425/paper-26.3-277.jar",
+                  "7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425"),
     "velocity.jar": ("https://fill-data.papermc.io/v1/objects/59c2e8941d008ab43e3974a02fd7f0ec69cb0d5fd1953ce3934faaecce84b7e1/velocity-4.3.2-SNAPSHOT-53.jar",
                      "59c2e8941d008ab43e3974a02fd7f0ec69cb0d5fd1953ce3934faaecce84b7e1"),
     "nanolimbo.jar": ("https://github.com/Nan1t/NanoLimbo/releases/download/v1.14.0/NanoLimbo.jar", None),
