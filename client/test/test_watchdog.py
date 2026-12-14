@@ -20,7 +20,7 @@ class Box:
         self.backups.mkdir()
         Path(str(self.backups) + "-gateway").mkdir()
         self.clock = 1_900_000_000.0
-        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
+        self.down, self.site, self.cert, self.free = set(), {"/": 200, "/healthz": 200, "/season0/": 302, "/kitpvp/": 302, "/fps/": 302, "/map/": 302, "/gallery": 302}, 60.0, 500 * 2**30
         self.rcon_ok, self.dms, self.polish, self.rcon_down = True, [], True, set()
         self.restarts, self.health, self.dm_ok, self.ps_broken = {}, {}, True, False
         self.started = {}                                # service -> epoch seconds it (re)started

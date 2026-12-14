@@ -67,7 +67,7 @@ import org.bukkit.scoreboard.Scoreboard;
  * with /gun.
  */
 final class Deathmatch implements Listener {
-    static final String ARENA_FILE = "fps-arena.txt", STATS_FILE = "fps-stats.json";
+    static final String ARENA_FILE = "fps-arena.txt", SPAWNS_FILE = "fps-spawns.txt";   // the fps server only
     private static final int FLOOR_Y = 64;
 
     private final SmpPolish plugin;
@@ -162,7 +162,7 @@ final class Deathmatch implements Listener {
     /** An installed map lists its spawns in fps-spawns.txt ("x y z" per line, set with /fps spawn add). */
     private List<Point> installedSpawns() {
         List<Point> out = new ArrayList<>();
-        File f = new File(plugin.getDataFolder(), "fps-spawns.txt");
+        File f = new File(plugin.getDataFolder(), SPAWNS_FILE);
         try {
             if (f.isFile()) for (String line : java.nio.file.Files.readAllLines(f.toPath())) {
                 String[] p = line.trim().split("\\s+");
@@ -478,7 +478,7 @@ final class Deathmatch implements Listener {
                     Location l = p.getLocation();
                     String line = String.format(java.util.Locale.ROOT, "%.1f %.1f %.1f%n", l.getBlockX() + 0.5, l.getY(), l.getBlockZ() + 0.5);
                     try {
-                        java.nio.file.Files.writeString(new File(plugin.getDataFolder(), "fps-spawns.txt").toPath(), line,
+                        java.nio.file.Files.writeString(new File(plugin.getDataFolder(), SPAWNS_FILE).toPath(), line,
                                 java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
                     } catch (java.io.IOException ex) {
                         return 0;

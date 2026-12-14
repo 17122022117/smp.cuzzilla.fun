@@ -3,6 +3,10 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Guns, session 1 (WIP, not deployed):** TaCZ guns render in the client (model, animations, arms, HUD, recoil,
+ADS); server hitscan + GunMath (38 guns, balance tests); fps deathmatch server wired + Deathmatch mode. See
+docs/GUNS-PLAN.md § Progress checkpoint.
+
 **Guns: plan approved, Phase 0 spike started.** docs/GUNS-PLAN.md (owner's answers in DECISIONS § Guns). TaCZ's
 default pack checked: Bedrock geo + Bedrock animations baked at 60 fps (no Molang), ≈ 15 MB for an 11-gun roster.
 26.3 drops unknown payload bytes (DiscardedPayload), so `smp:gun` needs a new isolated patch family.

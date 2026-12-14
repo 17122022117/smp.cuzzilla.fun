@@ -171,9 +171,36 @@ def test_kitpvp_server_is_wired_like_season0_and_never_generates():
     page = nginx[nginx.index("location /kitpvp/ {"):]
     assert page.index("auth_request /_auth;") < page.index("}"), "the arena page is behind the login like /game/"
     ops = (SMP / "ops.sh").read_text()
-    assert "cmd_kitpvp_install()" in ops and "season0_void.py \"$work/kitpvp\"" in ops
-    assert ops.index('season0_void.py "$work/kitpvp"') < ops.index('"forceload add $box"'), \
+    assert "cmd_kitpvp_install() { arena_install kitpvp" in ops and 'season0_void.py "$work/$name"' in ops
+    assert ops.index('season0_void.py "$work/$name"') < ops.index('"forceload add $box"'), \
         "void generators BEFORE the arena chunks are loaded"
+
+
+# ---------------------------------------------------------------- FPS deathmatch (docs/GUNS-PLAN.md)
+def test_fps_server_is_wired_like_kitpvp():
+    import re
+    compose = yaml.safe_load((SMP / "docker-compose.yml").read_text())
+    k = compose["services"]["fps"]
+    env = k["environment"]
+    assert env["LEVEL"] == "fps" and env["MODE"] == "adventure" and env["FORCE_GAMEMODE"] == "true"
+    assert env["ONLINE_MODE"] == "FALSE" and env["SPAWN_MONSTERS"] == "false"
+    assert env["RCON_PASSWORD"].startswith("${RCON_PASSWORD_FPS"), "its own RCON password"
+    assert "ports" not in k, "only Velocity talks to it"
+    assert "fps" not in compose["services"]["velocity"].get("depends_on", [])
+    assert any("fps/polish.yml:/private/polish.yml" in v for v in k["volumes"])
+    priv = yaml.safe_load((SMP / "fps" / "polish.yml").read_text())
+    assert priv["fps"]["server"] is True and priv["guns"]["enabled"] is True and priv["voice"]["server"] == "fps"
+    toml = (SMP / "velocity" / "velocity.toml").read_text()
+    assert 'fps = "fps:25565"' in toml and '"fps.arena" = ["fps"]' in toml
+    assert re.search(r'try = \[[^\]]*\]', toml).group(0) == 'try = ["smp", "limbo"]'
+    nginx = (SMP / "nginx" / "mc.conf").read_text()
+    for loc in ("location /fps/ {", "location = /connect/fps {"):
+        assert loc in nginx, loc
+    page = nginx[nginx.index("location /fps/ {"):]
+    assert page.index("auth_request /_auth;") < page.index("}"), "the deathmatch page is behind the login like /game/"
+    ops = (SMP / "ops.sh").read_text()
+    assert "cmd_fps_install() { arena_install fps" in ops and "fps-install) shift; cmd_fps_install" in ops
+    assert "FPS_EVENT_SECRET" in ops and "RCON_PASSWORD_FPS" in ops, "./ops.sh secrets makes its own"
 
 
 def test_env_placeholders_are_only_filled_in_synced_configs():
@@ -607,7 +634,7 @@ def test_every_setting_the_code_reads_is_in_env_example():
         for f in (SMP / d).rglob("*.py"):
             read |= set(re.findall(r'(?:environ\.get|getenv|env\.get|environ\[|env\()\(?\s*"([A-Z][A-Z0-9_]+)"', f.read_text()))
     example = set(re.findall(r"(?m)^#? ?([A-Z][A-Z0-9_]+)=", (SMP / ".env.example").read_text()))
-    internal = {"BACKUP_DIR", "DB_PATH", "BIND_HOST", "BIND_PORT", "GAME_PATH", "FORWARD_HOST", "MUSEUM_HOST", "KITPVP_HOST",
+    internal = {"BACKUP_DIR", "DB_PATH", "BIND_HOST", "BIND_PORT", "GAME_PATH", "FORWARD_HOST", "MUSEUM_HOST", "KITPVP_HOST", "FPS_HOST",
                 "DISCORD_API_BASE", "BOT_PORT", "BOT_STATE_PATH", "RCON_HOST", "RCON_PORT", "GATEWAY_DB", "BOT_URL",
                 "VELOCITY_HOST", "VELOCITY_PORT", "PROXY_PROTOCOL", "SMP_OPENS_AT", "SMP_LEVEL", "SMP_OPS",
                 "SMP_DATA_DIR", "SMP_BACKUP_DIR"}

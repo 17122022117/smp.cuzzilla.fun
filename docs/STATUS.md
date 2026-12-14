@@ -3,9 +3,8 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **GUNS in progress** (owner, 2026-12-14): docs/GUNS-PLAN.md. Phase 0 spike: isolated patch families in
-  apply_smp (DiscardedPayload, ItemInHandRenderer), `smp:gun` payload round trip, first-person TaCZ model + animation,
-  asset size / phone perf. Then core → `fps` deathmatch server (owner tests) → survival crafting → owner sign-off.
+- **GUNS in progress** (2026-12-14, not deployed): docs/GUNS-PLAN.md § Progress checkpoint = done + ordered next
+  steps. First: the gun e2e hung after its first screenshot. Arsenal: 38 TaCZ default guns.
 - **Batches A-F are LIVE** (deployed 2026-12-14 with nobody online: smp-polish on smp/kitpvp/museum, bot, gateway, backup,
   client; watchdog all ok). Gateway data now lives on the data disk (`$SMP_DATA_DIR/gateway`, OPS-5); the old docker
   volume `smp_gateway-data` is kept for rollback: remove it (`docker volume rm smp_gateway-data`) after a quiet week.

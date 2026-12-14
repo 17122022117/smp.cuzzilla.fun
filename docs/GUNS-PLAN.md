@@ -197,3 +197,34 @@ Starting balance targets (tuned on the deathmatch server, pinned in tests):
   there. Only classes in webcraft's `patches/manifest.json` can be patched (292 of them; `ItemInHandRenderer`,
   `DiscardedPayload` are not). webcraft's build supports "isolated" families (decompiled on their own so the others'
   text and checksums don't change), so apply_smp can add new families that way.
+
+## Progress checkpoint (2026-12-14, end of session 1)
+Owner update mid-session: arsenal = **38 guns from TaCZ's default pack** (client/guns.json = config.yml guns.list);
+bar = "no cutting corners", CoD-style look and feel (clean bottom-right HUD; players must feel the weight of shots).
+
+**Done (committed, NOT deployed):**
+- apply_smp adds *isolated* Mojang families (`NEW_FAMILIES`: DiscardedPayload, FirstPersonHandsAndItemsRenderer);
+  patches: smp:* payload bytes both ways, `webGunHands`, `Minecraft.webGunHeld/webGunClicks` (LMB fire, RMB aim).
+  ADS uses webcraft's `Camera.webFovModifier` + `MouseHandler.webTurnSensitivityHook` (re-set every frame).
+- `tools/guns_pack.py`: reproducible smp-guns.zip (32.9 MB, 38 guns, 966 sounds) from the sha1-pinned TaCZ jar;
+  post_stage ships it same-origin; SmpPacks forces it on and hot-loads it after download (`enableGunsNow`).
+- Overlay: SmpGunModel (Bedrock geo in TaCZ's space), SmpGunAnim, SmpGuns (draw/shoot/reload/inspect, movement layer
+  idle/walk/run, sprint-to-fire, skin arms, muzzle flash), SmpGunNet (protocol), SmpGunFx (recoil, view kick,
+  hitmarker + sounds, ammo panel). Keys R reload / I inspect.
+- Verified in a real browser (e2e screenshot): Glock renders with the player's arms, inventory icon, ammo 17 / 999.
+- Server: Guns.java (items, ammo sync, rate bucket, aim/eye checks, server spread, lag-compensated hitscan ≤ 200 ms,
+  GunMath damage, Combat skips bullets, 3p sound, reloads, `/gun give|set|dump|reload`); GunMathTest (20: TTK table,
+  class bands, netherite +15 %, Projectile Protection counters guns, bosses ×0.15); Deathmatch.java +
+  DeathmatchRules (+ tests): placeholder arena, spawns, protection, CoD regen, kill feed, rounds, loadout compass, stats.
+- fps server wired everywhere (compose, velocity, nginx, gateway, guard/voice, velocity-return, bot, watchdog, ops
+  `fps-install`, Server Link #9). Fast suite green.
+
+**Next session (in order):**
+1. `qol/test_guns.py` HUNG after its first screenshot: run one test with `timeout 420 ... pytest -x -s
+   qol/test_guns.py::test_pistol_body_shot_is_server_damage` and find why (rebuild client with PACKS_DIR + `gradlew jar` first).
+2. Visual pass (SMP_GPU=1): ADS sight picture, arms, HUD, flash, reload/inspect on m4a1/ak47/ai_awp.
+3. Feel: `camera` bone shake (GameRenderer hook), impacts + blood, tracers/remote flash (REMOTE_SHOT stubbed), whizz,
+   damage direction, shells, blooming crosshair, shell-by-shell shotgun reload, fire-mode key, 3rd-person gun model.
+4. Touch + gamepad buttons; 5. deathmatch e2e (fps server in the test stack); 6. survival: bench, parts, ammo items
+   (Guns.reserve/takeReserve are stubs), grenades, durability, noise, hints, /help, TaCZ credits;
+7. iPhone memory check, deploy fps (`./ops.sh fps-install`, restart velocity), owner tunes with /gun set, then smp.
