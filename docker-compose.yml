@@ -293,6 +293,7 @@ services:
       ONLINE_MODE: "FALSE"
       MOTD: "smp.cuzzilla.fun fps"
       LEVEL: fps
+      LEVEL_TYPE: minecraft:flat        # no map yet: the plugin builds the placeholder arena up at y 64 (no hills in it)
       ENFORCE_SECURE_PROFILE: "FALSE"
       MODE: adventure
       FORCE_GAMEMODE: "true"
