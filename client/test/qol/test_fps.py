@@ -58,9 +58,8 @@ def test_both_spawn_in_the_arena_with_the_default_loadout(fps, players):
         assert p["gamemode"] == "ADVENTURE" and abs(p["y"] - FLOOR) < 1.5, p
         assert abs(p["x"]) < 30 and abs(p["z"]) < 30, f"inside the arena walls: {p}"
         slots = fps.inv(name)["slots"]
-        comps = {k: v.get("components", {}) for k, v in slots.items()}
-        models = {k: c.get("item_model") or c.get("minecraft:item_model") for k, c in comps.items()}
-        assert models.get("0") == "smp:gun/m4a1" and models.get("1") == "smp:gun/glock_17", models
+        comps = {k: v.get("components", "") for k, v in slots.items()}     # the item's component string
+        assert '"smp:gun/m4a1"' in comps.get("0", "") and '"smp:gun/glock_17"' in comps.get("1", ""), comps
     a, b = fps.player(G), fps.player(S)
     assert math.hypot(a["x"] - b["x"], a["z"] - b["z"]) > 20, "the second spawn is far from the first player"
 
@@ -74,15 +73,16 @@ def face_off(fps, players):
 
 def test_spawn_protection_then_a_real_kill_with_the_feed(fps, players):
     g = players[G]
-    fps.run(f"kill {S}")                                    # S respawns: protected for 2 s
-    g.g.page.wait_for_timeout(400)
-    assert state(fps)["players"][S]["protected"]
+    deaths = state(fps)["players"][S]["deaths"]
+    fps.run(f"kill {S}")                                    # S respawns: protected (6 s on the test stack, 2 s live)
+    wait_for(lambda: (st := state(fps)["players"][S])["deaths"] == deaths + 1 and st["protectedMs"] > 4000 and st,
+             "S died, was respawned by the server and is protected again", 10)
     face_off(fps, players)
     mark = fps.mark
     g.attack_hold(200)                                      # inside the protection: nothing lands
     g.g.page.wait_for_timeout(300)
     assert not [l for l in fps.logs("SMPGUN", mark) if l.get("event") == "hit" and l.get("victim") == S]
-    g.g.page.wait_for_timeout(2500)                         # protection over
+    wait_for(lambda: not state(fps)["players"][S]["protected"], "protection runs out", 10)
     face_off(fps, players)
     mark = fps.mark
     g.page.mouse.down(button="right")                       # aim down sights

@@ -43,6 +43,10 @@ why things are the way they are: docs/DECISIONS.md._
   `qol/test_client_options.py` before `qol/test_season0.py`; 2026-12-14 run: season0 tab swap, two signal-drop timers,
   three touch taps.
 
+- **Later (owner, 2026-12-14):** creative search shows raw keys like `item.minecraft.coast_armor_trim_smithing_template`
+  (trim templates); probably upstream webcraft `adac51e` (translation keys vanishing under a non-en_us language,
+  client/UPSTREAM.md): check the owner's language setting, cherry-pick, add a lockdown test.
+
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-13 phone: clear the site's data once → the voice choice; the Screenshot button; type `/ms` in chat → suggestion chips
 - [ ] 12-13 a 1v1 (victims lift again with 1.8 knockback), a bow boost, an elevator column that includes a friend's elevator

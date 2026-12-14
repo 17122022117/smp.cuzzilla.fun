@@ -108,6 +108,7 @@ final class Deathmatch implements Listener {
                 Streaks.Record r = streaks.get(p.getUniqueId());
                 players.put(p.getName(), Map.of("kills", roundKills.getOrDefault(p.getName(), 0), "deaths",
                         roundDeaths.getOrDefault(p.getName(), 0), "streak", r.streak, "protected", isProtected(p),
+                        "protectedMs", Math.max(0, protectedUntil.getOrDefault(p.getUniqueId(), 0L) - plugin.clock().millis()),
                         "primary", primary.getOrDefault(p.getUniqueId(), ""), "health", p.getHealth()));
             }
             return Map.of("spawns", spawns.size(), "players", players, "roundMs", plugin.clock().millis() - roundStart);
@@ -299,7 +300,8 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
         if (!active() || !(e.getEntity() instanceof Player p)) return;
-        if (isProtected(p)) e.setCancelled(true);
+        // spawn protection stops other players only (bullets, hits); /kill, the void and the border still work
+        if (isProtected(p) && e.getDamageSource().getCausingEntity() instanceof Player atk && !atk.equals(p)) e.setCancelled(true);
         if (e.getCause() == EntityDamageEvent.DamageCause.FALL) e.setDamage(e.getDamage() * 0.5);   // rooftops are fair game
     }
 
@@ -329,6 +331,10 @@ final class Deathmatch implements Listener {
         streaks.seen(p.getUniqueId(), p.getName());
         plugin.testHooks().log("SMPFPS", Map.of("event", "death", "player", p.getName(), "killer", killer == null ? "" : killer.getName(),
                 "gun", gun == null ? "" : gun, "streak", o.killerStreak()));
+        // respawn from the server side: a backgrounded tab or a slow phone never sends its respawn request
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (p.isOnline() && p.isDead()) p.spigot().respawn();
+        }, 2);
         String over = DeathmatchRules.roundOver(roundKills, cfg().getInt("kill-limit", 30), roundStart, plugin.clock().millis(),
                 cfg().getLong("round-minutes", 10) * 60_000L);
         if (over != null) Bukkit.getScheduler().runTask(plugin, () -> endRound(over));

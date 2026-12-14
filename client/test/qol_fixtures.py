@@ -255,7 +255,10 @@ class QolStack(stack_mod.Stack):
         (plugins / "SmpPolish").mkdir(parents=True)
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")
         self.fps_private = stack_mod.STACK / "fps-polish.yml"
-        shutil.copy(SMP / "fps" / "polish.yml", self.fps_private)
+        import yaml as _yaml
+        d = _yaml.safe_load((SMP / "fps" / "polish.yml").read_text()) or {}
+        d.setdefault("fps", {})["spawn-protection-ms"] = 6000   # long enough for a test to aim inside it (production: 2 s)
+        self.fps_private.write_text(_yaml.safe_dump(d, sort_keys=False, allow_unicode=True))
 
     def start_fps(self):
         """Lazily: only the deathmatch tests pay for a fourth Paper. Returns its Console."""
