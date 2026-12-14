@@ -540,7 +540,7 @@ def test_holding_attack_on_a_mob_keeps_hitting(qol, phone, f):
         f.end(3)
         phone.page.wait_for_timeout(300)
         hits = [h for h in qol.con.logs("SMPCOMBAT", since) if h["event"] == "hit" and h["victim"] == "Pig"]
-        assert 2 <= len(hits) <= 4, hits   # one press, then ~every 11 ticks (without the repeat: 1)
+        assert 2 <= len(hits) <= 4, hits   # one press, then every 10 ticks (without the repeat: 1)
     finally:
         qol.con.run("kill @e[type=pig,tag=tp]")
 

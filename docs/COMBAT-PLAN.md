@@ -8,7 +8,7 @@
       rod pushes itself.
 - [x] core/CombatMath + CombatMathTest (every formula), ConfigTest legacy-combat section
 - [x] Combat.java + legacy-combat config + kits + hint/welcome + /help Combat on smp, kitpvp, museum
-- [x] Client: SmpCombat (swing-sound + sweep filter via a ClientPacketListener patch, touch/pad hold re-hits every 550 ms)
+- [x] Client: SmpCombat (swing-sound + sweep filter via a ClientPacketListener patch, touch/pad hold re-hits every 500 ms, the hit window (was 550 until 2026-12-14))
 - [x] e2e: qol/test_combat.py (12 real-server tests), touch + pad hold-repeat tests, sorting test waits for the stamp
 - [x] Deploy (2026-12-09, nobody online): `./ops.sh build-polish`, restart smp + kitpvp + museum, production client (no PACKS_DIR) pushed; watchdog all ok
 - [ ] Owner: try it (PC + phone), tune numbers in legacy-combat (private polish.yml overrides work too)

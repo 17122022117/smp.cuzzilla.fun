@@ -25,7 +25,7 @@ import net.minecraft.world.phys.EntityHitResult;
  * Both only while the server runs 1.8 combat: it raises the player's base attack speed (synced), vanilla is 4.
  */
 public final class SmpCombat {
-	static final long REPEAT_MS = 550;   // just past the server's 10-tick hit window, so jitter never wastes a re-hit
+	static final long REPEAT_MS = 500;   // the server's 10-tick hit window: as fast as a perfect clicker (owner 2026-12-14, COMBAT-12)
 	private static final double LEGACY_SPEED = 20.0;
 
 	private SmpCombat() {
