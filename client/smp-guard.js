@@ -92,14 +92,30 @@
 	// 7. Phone keyboard (iOS): Safari only opens the on-screen keyboard when a field is focused inside the tap itself.
 	//    Upstream's touch layer focuses its hidden field from a timer (Chat) or on pointerup (keyboard button), so the
 	//    keyboard never came up and typing did nothing. Focus it synchronously in the touchend of those buttons.
+	//    The same for a tap on one of the game's own text boxes in a menu (the screenshot caption, a waypoint name, …):
+	//    SmpTouch publishes where they are (window.__smpFields, CSS px from the canvas corner); a tap elsewhere in that
+	//    menu puts the keyboard away again.
 	try {
+		var inField = function (e) {
+			var s = window.__smpFields, c = document.getElementById("game_frame"), p = e.changedTouches && e.changedTouches[0];
+			if (!s || !c || !p) { return null; }
+			var r = c.getBoundingClientRect(), x = p.clientX - r.left, y = p.clientY - r.top;
+			return s.split(";").some(function (q) {
+				var b = q.split(",").map(Number);
+				return b.length === 4 && x >= b[0] && x < b[0] + b[2] && y >= b[1] && y < b[1] + b[3];
+			});
+		};
 		document.addEventListener("touchend", function (e) {
 			var t = e.target && e.target.closest ? e.target.closest(".tc-kb, .tc-t[aria-label='Chat']") : null;
 			var f = document.querySelector(".tc-field");
-			if (t && f) {
+			if (!f) { return; }
+			var menu = !t && e.target && e.target.closest && e.target.closest(".st-screen") ? inField(e) : null;
+			if (t || menu === true) {
 				if (document.activeElement === f) { f.blur(); }   // focused earlier outside a tap = focused without a keyboard
 				f.value = "";
 				f.focus();
+			} else if (menu === false && document.activeElement === f) {
+				f.blur();
 			}
 		}, { capture: true, passive: true });
 	} catch (e) {}

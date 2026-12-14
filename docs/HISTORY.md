@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Phone keyboard for the game's text boxes (client, LIVE):** the owner couldn't type a screenshot caption on the
+iPhone (iOS opens the keyboard only for a page field focused inside the tap). SmpTouch publishes the open screen's
+EditBox / MultiLineEditBox rects (window.__smpFields); smp-guard focuses the hidden field in the touchend of a tap on
+one and blurs it on a tap elsewhere in that menu. Also: the touch toast (#st-toast) is pointer-events none (it sat
+over the top bar for 3 s and ate the Screenshot tap; found by the full touch run). 39 touch/gallery e2e pass.
+
 **Crash tip (client, LIVE, owner's idea):** client/smp-crash.js: each game page keeps a localStorage record (beat
 2 s, hidden flag) and removes it on pagehide; a recent visible record nobody answers for on the next load = the page
 died (nearly always memory) → a card with what helps ("Nx in 15 min" when repeated). Other open tabs answer on a

@@ -609,6 +609,38 @@ def test_the_screenshot_button_takes_one_and_offers_the_gallery(qol, phone, f):
     phone.page.wait_for_timeout(800)
 
 
+def test_tapping_the_caption_box_brings_up_the_keyboard_and_the_caption_is_posted(qol, phone, f):
+    """Owner 2026-12-14 (iPhone): tapping the caption box after a screenshot didn't open the keyboard. iOS only opens it
+    for a page field focused inside the tap: a tap on any of the game's text boxes focuses the hidden field in the
+    touchend (SmpTouch publishes where they are); a tap elsewhere in the menu puts it away."""
+    import sqlite3
+    import stack as stack_mod
+    f.tap(*center(phone, ".st-top [aria-label='Screenshot']"))
+    phone.wait_screen(lambda s: s == "SmpGalleryScreen", 10000)
+    phone.wait_until(lambda: bool(phone.js("() => window.__smpFields || ''")), "the caption box published", 5000)
+    w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+    focused = lambda: phone.js("() => document.activeElement && document.activeElement.classList.contains('tc-field')")  # noqa: E731
+    f.tap(w // 2 * GUI_SCALE, (h - 28 - 16) * GUI_SCALE)            # the caption box
+    assert focused(), "the tap on the caption box focuses the field (the phone keyboard comes up)"
+    phone.page.keyboard.type("from my phone")
+    phone.page.wait_for_timeout(500)
+    f.tap(w // 2 * GUI_SCALE, 12 * GUI_SCALE)                        # the title: not a text box
+    assert not focused(), "a tap elsewhere puts the keyboard away"
+    with sqlite3.connect(stack_mod.STACK / "gateway.db") as c:
+        before = c.execute("SELECT count(*) FROM shots").fetchone()[0]
+    f.tap((w // 2 - 150 + 74) * GUI_SCALE, (h - 28 + 10) * GUI_SCALE)  # "Post to the gallery"
+    deadline = time.time() + 30
+    got = None
+    while time.time() < deadline:
+        with sqlite3.connect(stack_mod.STACK / "gateway.db") as c:
+            rows = c.execute("SELECT caption FROM shots ORDER BY created_at").fetchall()
+        if len(rows) > before:
+            got = rows[-1][0]
+            break
+        phone.page.wait_for_timeout(300)
+    assert got == "from my phone", got
+
+
 IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
 
 

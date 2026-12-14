@@ -23,7 +23,9 @@ why things are the way they are: docs/DECISIONS.md._
   scrolls menus. Owner to try on the phone: Screenshot, Coordinates, scrolling Video Settings.
 - **iPhone screenshot fix LIVE** (client, 2026-12-14): Safari's download preview dropped the connection. On iOS no
   download now; the post window has Post / Save to Photos (share sheet) / Close. Owner: works, stays connected.
-  Follow-up LIVE: touch controls are drawn into the picture; no "taking a screenshot…" line in it.
+  Follow-up LIVE: touch controls are drawn into the picture; no "taking a screenshot…" line in it; tapping a game
+  text box (caption, waypoint name, …) brings up the phone keyboard; the "To leave…" toast no longer eats taps.
+  Owner to try: caption keyboard on the iPhone.
 - **Watch:** right after the first client push the owner's home-screen app crashed on join twice ("A problem repeatedly
   occurred"); removing and re-adding it to the home screen fixed it. If it happens again after a push, investigate
   (stale cache in the home-screen app? first compile of the new wasm over the memory limit?): friends would hit it.

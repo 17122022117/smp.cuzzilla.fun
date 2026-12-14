@@ -129,4 +129,5 @@ html, body { touch-action: none; overscroll-behavior: none; -webkit-text-size-ad
   background: rgba(5, 7, 8, .92); border: 1px solid #4f7a52; border-left: 3px solid #8fd19e; color: #e9ecef;
   font: 13px "JetBrains Mono", ui-monospace, Menlo, monospace; }
 .st-tip b { color: #8fd19e; font-weight: 400; }
+#st-toast { pointer-events: none; }   /* a toast is only text: taps go through to the top bar under it */
 .st-tip-x { flex: none; width: 36px; height: 36px; border: 0; background: transparent; color: #9aa3a8; font-size: 20px; }

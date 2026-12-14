@@ -108,6 +108,40 @@ public final class SmpTouch {
 		return b.append('"').toString();
 	}
 
+	private static String lastFields = "";
+
+	/**
+	 * Where the open screen's text boxes are, in CSS px from the canvas corner ("x,y,w,h;…"): iOS only opens the
+	 * keyboard when a page field is focused inside the tap itself, so smp-guard.js focuses the hidden field in the
+	 * touchend of a tap on one (owner 2026-12-14: the screenshot caption box didn't bring up the keyboard).
+	 */
+	private static String textFields(final Screen screen, final double f) {
+		if (screen == null) {
+			return "";
+		}
+		StringBuilder b = new StringBuilder();
+		try {
+			for (Object c : screen.children()) {
+				if ((c instanceof net.minecraft.client.gui.components.EditBox
+						|| c instanceof net.minecraft.client.gui.components.MultiLineEditBox)
+						&& ((net.minecraft.client.gui.components.AbstractWidget) c).visible) {
+					net.minecraft.client.gui.components.AbstractWidget w = (net.minecraft.client.gui.components.AbstractWidget) c;
+					if (b.length() > 0) {
+						b.append(';');
+					}
+					b.append(Math.round(w.getX() * f)).append(',').append(Math.round(w.getY() * f)).append(',')
+						.append(Math.round(w.getWidth() * f)).append(',').append(Math.round(w.getHeight() * f));
+				}
+			}
+		} catch (Throwable ignored) {
+			return "";
+		}
+		return b.toString();
+	}
+
+	@JSBody(params = "s", script = "window.__smpFields = s;")
+	private static native void publishFields(String s);
+
 	@JSBody(params = "s", script = "window.__smpSuggest = s;")
 	private static native void publishSuggest(String s);
 
@@ -135,6 +169,11 @@ public final class SmpTouch {
 			lastContainer = container;
 			lastF = f;
 			lastFlags = flags;
+		}
+		String fields = textFields(screen, f);
+		if (!fields.equals(lastFields)) {
+			publishFields(fields);
+			lastFields = fields;
 		}
 		Float32Array s = state();
 		long ms = System.nanoTime() / 1_000_000L;
