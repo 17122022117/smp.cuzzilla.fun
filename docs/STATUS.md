@@ -16,9 +16,13 @@ why things are the way they are: docs/DECISIONS.md._
 - **Batch I LIVE** (2026-12-14): the rest of the review list (REG-3/13, EVENTS-14, MODS-11..15, BOT-15, COMBAT-11,
   CMAP-15/17/20, COVL-14/15, CIN-9/15/20/22/26, REV-020 partly). museum + kitpvp now have their own RCON passwords.
 - COMBAT-12 LIVE (2026-12-14): touch/pad held attack re-hits every 500 ms (owner: yes).
-- **Batch J (in progress)**: owner said yes to every leftover idea: /stats autocomplete, smp↔arena chat both ways,
-  schematic footprint box / nearest-missing arrow / missing-only + stacks, waypoint share / sort / range, world map
-  erase + storage readout, look-at note names + horse stats, Paper update, one random-order test run.
+- **Batch J LIVE** (2026-12-14, owner said yes to every leftover idea): smp ↔ arena chat in game, /stats autocomplete,
+  schematic outline / next-missing arrow / still-to-place + stacks, waypoint share / range / nearest first, world map
+  forget + size, look-at note names + horse stats, Paper 26.3 #277 on all three servers. Phone fixes from the owner's
+  testing: Screenshot (it pressed ; instead of F2) and d-pad left capture directly, Coordinates toggles F3, one finger
+  scrolls menus. Owner to try on the phone: Screenshot, Coordinates, scrolling Video Settings.
+- Random-order run (once, 2026-12-14): 156 passed, 4 failed (2 stale tests fixed, 2 flakes), then a browser wait hung.
+- Nothing open from the review. Remove the old volume `smp_gateway-data` on/after 2026-12-21.
 - Known flakes (pass alone, fail under a full run's load): `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot`;
   `qol/test_client_options.py` before `qol/test_season0.py`; 2026-12-14 run: season0 tab swap, two signal-drop timers,
   three touch taps.

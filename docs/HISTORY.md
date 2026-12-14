@@ -3,6 +3,18 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Batch J LIVE (owner said yes to each leftover idea; deployed with nobody online, watchdog all ok):** bot mirrors game
+chat smp ↔ arena (`smppolish fromserver`, tagged, no echo; Season 0 stays in Discord) and `/stats` autocompletes;
+schematics: footprint outline while hidden, an arrow to the next missing block, "still to place" list in stacks;
+waypoints: nearest first in U, a range each, Share in chat ([wp] lines, offered in U via upstream's chat receive hook);
+world map forget (here / all) + size readout; look-at note names + horse speed/jump; Paper 26.3 #277 (smp, kitpvp,
+museum). From the owner's phone testing: the touch Screenshot button pressed `;` (key bindings hold SDL numbers, our
+helper treated them as GLFW) and d-pad left only clicked the binding: both start the capture directly now and say so on
+screen; Coordinates toggles the debug screen directly (F3 only reacts to the key event); one finger up/down scrolls
+menus. One random-order e2e run (pytest-random-order, module buckets): 156 passed, 4 failed (stale pad push-to-talk
+monkeypatch of the frozen voice bridge, a badge test relying on a resting stick that the drift guard rightly ignores;
+both fixed; season0 + trade passed alone), then a browser wait hung after 80 min and was stopped.
+
 **COMBAT-12 LIVE:** the owner chose 500 ms for the touch/pad held-attack re-hit (the server's 10-tick hit window), so phone
 and pad players match a perfect clicker. Test `qol/test_touch_controls.py::test_holding_attack_on_a_mob_keeps_hitting`
 passed; client pushed with nobody online. Owner then said yes to every leftover idea (batch J, see STATUS).
