@@ -383,6 +383,13 @@
 - Discovery: one-time hint on the first trip to the Nether/End or after 45 min of play, the welcome line, /help.
 - Upstream F2 always saved a black picture on WebGL (the main target is invalidated right after present); our layer
   reads the frame at present time instead (SmpGallery + a hook in presentTexture). WebGPU keeps webcraft's own path.
+- iPhone / iPad (owner 2026-12-14, screen recording): the PNG download opened Safari's full-screen preview over the
+  page and the game's connection dropped, so the post window was useless. On iOS, while connected, nothing is
+  downloaded: the window has "Post to gallery", "Save to Photos" (Web Share sheet with the full PNG; Save Image →
+  Photos; the sheet slides over the page) and "Close". The PNG is encoded when the window opens so the share call
+  runs straight from the tap. The game handles a tap a frame late; if iOS refuses that as "no user gesture", the
+  next tap anywhere (15 s) opens the sheet from the touch itself. If sharing isn't available: "post it, then save it
+  from the gallery". Android and desktop keep the download.
 
 ## Animated pictures play at their own speed (owner, 2026-12-07)
 - Vanilla resends a map in an item frame only every 10 ticks (2 frames a second), so moving pictures (/image GIFs and

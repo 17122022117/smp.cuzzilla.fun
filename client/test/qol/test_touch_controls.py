@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS, VIEW, chat_lines
+from qol_fixtures import GROUND, GUI_SCALE, PLAYERS, VIEW, chat_lines
 
 NAME = "smpthird"
 X, Z = 416, 0
@@ -591,6 +591,59 @@ def test_the_screenshot_button_takes_one_and_offers_the_gallery(qol, phone, f):
     assert dl.value.suggested_filename.endswith(".png")
     phone.page.keyboard.press("Escape")
     phone.page.wait_for_timeout(800)
+
+
+IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+
+
+def test_on_an_iphone_the_screenshot_isnt_downloaded_and_save_to_photos_shares_it(qol, phone, f):
+    """Owner 2026-12-14 (video): on iOS the download opened Safari's preview over the page and the connection dropped,
+    so the gallery window never got used. There: no download; the window's "Save to Photos" opens the share sheet with
+    the PNG. A tap reaches the game a frame late: if iOS refuses that (no user gesture), the next tap opens it from the
+    touch itself, once (a sheet already up isn't opened twice)."""
+    phone.js("""(ua) => {
+        const def = (k, v) => Object.defineProperty(navigator, k, { value: v, configurable: true, writable: true });
+        Object.defineProperty(navigator, 'userAgent', { get: () => ua, configurable: true });
+        window.__shares = []; let n = 0;
+        def('canShare', (d) => !!(d && d.files && d.files.length));
+        def('share', (d) => {
+            n++;
+            if (n === 1) { return Promise.reject(new DOMException('no gesture', 'NotAllowedError')); }
+            const x = d.files[0];
+            window.__shares.push([x.name, x.type, x.size, navigator.userActivation.isActive]);
+            return new Promise((ok) => { window.__shareDone = ok; });       // the sheet stays up until "Save Image"
+        });
+    }""", IPHONE_UA)
+    downloads = []
+    seen = lambda d: downloads.append(d)          # noqa: E731 (Playwright can't take a bound builtin)
+    phone.page.on("download", seen)
+    try:
+        f.tap(*center(phone, ".st-top [aria-label='Screenshot']"))
+        phone.wait_screen(lambda s: s == "SmpGalleryScreen", 10000)
+        phone.page.wait_for_timeout(2000)
+        assert downloads == [], "no download on an iPhone: it drops the connection there"
+        assert phone.in_world
+        w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        save = ((w // 2 + 11) * GUI_SCALE, (h - 28 + 10) * GUI_SCALE)    # "Save to Photos", the middle button
+        f.tap(*save)                                  # the game's press is refused (stub: as if too late for iOS)
+        phone.page.wait_for_timeout(500)
+        assert phone.js("() => window.__shares.length") == 0
+        f.tap(*save)                                  # armed: the touch itself opens the sheet, the game's press doesn't
+        phone.wait_until(lambda: phone.js("() => window.__shares.length") >= 1, "the share sheet opens", 5000)
+        phone.page.wait_for_timeout(800)
+        got = phone.js("() => window.__shares")
+        assert len(got) == 1, f"one sheet, not two: {got}"
+        name, kind, size, active = got[0]
+        assert name.endswith(".png") and kind == "image/png" and size > 10000 and active, got
+        phone.js("() => window.__shareDone()")
+        phone.page.wait_for_timeout(500)
+        assert phone.screens[-1] == "SmpGalleryScreen", "the window stays: they can still post it"
+        assert downloads == [] and phone.in_world
+    finally:
+        phone.page.remove_listener("download", seen)
+        phone.js("() => { for (const k of ['userAgent', 'share', 'canShare']) { delete navigator[k]; } }")
+        phone.page.keyboard.press("Escape")
+        phone.page.wait_for_timeout(800)
 
 
 def test_coordinates_in_the_menu_toggles_the_debug_screen(qol, phone, f):

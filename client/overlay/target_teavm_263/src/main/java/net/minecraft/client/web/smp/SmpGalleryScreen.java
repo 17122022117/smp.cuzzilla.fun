@@ -13,7 +13,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.teavm.jso.typedarrays.Int8Array;
 
-/** After F2 in a world: the screenshot, an optional caption, "Post to the gallery" or "Keep it" (Esc = keep it). */
+/** After F2 in a world: the screenshot, an optional caption, "Post to the gallery" or "Keep it" (Esc = keep it).
+ *  iPhone / iPad: "Post to gallery", "Save to Photos" (nothing was downloaded there) and "Close". */
 public final class SmpGalleryScreen extends Screen {
 	private static final int GREY = -6250336;
 	private static final int RED = -43691;
@@ -53,10 +54,24 @@ public final class SmpGalleryScreen extends Screen {
 		this.caption.setValue(this.captionText);
 		this.caption.setResponder(v -> this.captionText = v);
 		this.addRenderableWidget(this.caption);
-		Button post = Button.builder(Component.literal("Post to the gallery"), b -> this.post())
-			.bounds(this.width / 2 - 150, by, 148, 20).build();
-		Button keep = Button.builder(Component.literal("Keep it"), b -> this.onClose())
-			.bounds(this.width / 2 + 2, by, 148, 20).build();
+		Button post;
+		Button keep;
+		if (this.shot.file() != null) {
+			// iPhone / iPad: nothing was downloaded (that drops the connection there), so saving happens here
+			post = Button.builder(Component.literal("Post to gallery"), b -> this.post())
+				.bounds(this.width / 2 - 150, by, 108, 20).build();
+			Button save = Button.builder(Component.literal("Save to Photos"), b -> this.save())
+				.bounds(this.width / 2 - 39, by, 100, 20).build();
+			keep = Button.builder(Component.literal("Close"), b -> this.onClose())
+				.bounds(this.width / 2 + 64, by, 86, 20).build();
+			save.active = !this.busy;
+			this.addRenderableWidget(save);
+		} else {
+			post = Button.builder(Component.literal("Post to the gallery"), b -> this.post())
+				.bounds(this.width / 2 - 150, by, 148, 20).build();
+			keep = Button.builder(Component.literal("Keep it"), b -> this.onClose())
+				.bounds(this.width / 2 + 2, by, 148, 20).build();
+		}
 		post.active = !this.busy;
 		keep.active = !this.busy;
 		this.caption.active = !this.busy;
@@ -91,6 +106,37 @@ public final class SmpGalleryScreen extends Screen {
 	}
 
 	private org.teavm.jso.JSObject job;
+	private org.teavm.jso.JSObject sharing;
+
+	/** "Save to Photos" (iPhone / iPad): the share sheet with the full PNG; Save Image puts it in Photos. */
+	private void save() {
+		this.sharing = SmpGallery.share(this.shot.file());
+	}
+
+	/** The share sheet's answer (and that of a sheet opened by the armed second tap). */
+	private void pollShare() {
+		String late = SmpGallery.lateShare(this.shot.file());
+		if (!late.isEmpty()) {
+			this.shareAnswer(late);
+		}
+		if (this.sharing == null || !SmpGallery.finished(this.sharing)) {
+			return;
+		}
+		String r = SmpGallery.result(this.sharing);
+		this.sharing = null;
+		this.shareAnswer(r);
+	}
+
+	private void shareAnswer(final String r) {
+		switch (r) {
+			case "saved" -> this.setStatus("Done.", false);
+			case "cancel", "busy" -> {
+			}
+			case "wait" -> this.setStatus("One moment, still getting it ready: tap again.", false);
+			case "denied" -> this.setStatus("Tap Save to Photos once more.", false);
+			default -> this.setStatus("Can't save here: post it, then save it from the gallery.", true);
+		}
+	}
 
 	@Override
 	public void tick() {
@@ -100,6 +146,9 @@ public final class SmpGalleryScreen extends Screen {
 
 	/** Checked every tick and every frame (a frame always comes; whether screens tick here wasn't certain). */
 	private void poll() {
+		if (this.shot.file() != null) {
+			this.pollShare();
+		}
 		if (this.job == null || !SmpGallery.finished(this.job)) {
 			return;
 		}
@@ -160,7 +209,8 @@ public final class SmpGalleryScreen extends Screen {
 	@Override
 	public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 		graphics.fill(0, 0, this.width, this.height, 0xC0050607);   // dim the world, chat and HUD behind the window
-		if (this.job != null && SmpGallery.finished(this.job)) {
+		if (this.job != null && SmpGallery.finished(this.job)
+			|| this.sharing != null && SmpGallery.finished(this.sharing)) {
 			this.minecraft.execute(this::poll);                     // handled on the game thread, not mid-render
 		}
 		super.extractRenderState(graphics, mouseX, mouseY, a);

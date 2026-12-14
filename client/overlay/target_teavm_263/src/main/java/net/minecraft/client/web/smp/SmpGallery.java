@@ -18,8 +18,9 @@ public final class SmpGallery {
 	private SmpGallery() {
 	}
 
-	/** One captured screenshot waiting for the player's answer. */
-	record Shot(int width, int height, byte[] rgba, boolean debugShown) {
+	/** One captured screenshot waiting for the player's answer. {@code file}: on iPhone / iPad, the PNG being prepared
+	 *  for the window's "Save to Photos" (null elsewhere: there it was downloaded already). */
+	record Shot(int width, int height, byte[] rgba, boolean debugShown, JSObject file) {
 	}
 
 	// ------------------------------------------------------------------ F2 itself
@@ -126,6 +127,13 @@ public final class SmpGallery {
 		} finally {
 			org.lwjgl.system.MemoryUtil.memFree(buf);
 		}
+		if (Minecraft.getInstance().level != null && ios()) {
+			// iPhone / iPad (owner 2026-12-14, video): a download opens Safari's full-screen preview over the page and
+			// the connection drops before the post window can be used. No download there while connected: the window
+			// offers "Save to Photos" (the iOS share sheet, which slides over the page instead of leaving it).
+			offer(width, height, rgba);
+			return;
+		}
 		saved = error -> {                                  // held until it runs (see SmpGalleryScreen.answer)
 			saved = null;
 			if (done == null) {
@@ -162,6 +170,72 @@ public final class SmpGallery {
 		+ "} catch (e) { done(String(e && e.message ? e.message : e)); }")
 	private static native void download(String name, int width, int height, Int8Array data, Saved done);
 
+	/** iPhone, iPad (iPadOS says "Macintosh" but has a touch screen), and every iOS browser (all WebKit). Read each
+	 *  time, not cached (the e2e test pretends to be an iPhone mid-session). */
+	@JSBody(script = "var u = navigator.userAgent || '';"
+		+ "return /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && (navigator.maxTouchPoints | 0) > 1);")
+	static native boolean ios();
+
+	/** Encode the PNG ahead of time: the share sheet must open straight from the tap (a user gesture), and waiting for
+	 *  toBlob there would use the gesture up. {file, failed, sharing, armed, late}. */
+	@JSBody(params = {"width", "height", "data", "name"}, script = ""
+		+ "var job = { file: null, failed: false, sharing: false, armed: false, late: '' };"
+		+ "try {"
+		+ "  var c = document.createElement('canvas'); c.width = width; c.height = height;"
+		+ "  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength), width, height), 0, 0);"
+		+ "  c.toBlob(function (blob) {"
+		+ "    if (!blob) { job.failed = true; return; }"
+		+ "    try { job.file = new File([blob], name, { type: 'image/png' }); } catch (e) { job.failed = true; }"
+		+ "  }, 'image/png');"
+		+ "} catch (e) { job.failed = true; }"
+		+ "return job;")
+	static native JSObject prepare(int width, int height, Int8Array data, String name);
+
+	/**
+	 * "Save to Photos": open the share sheet with the PNG. The game sees a tap a frame after the browser does; if iOS
+	 * says that was too late (NotAllowedError), the next tap anywhere opens the sheet straight from the touch itself
+	 * (armed for 15 s; the window asks for one more tap). Answers one of wait, saved, cancel, denied, unsupported,
+	 * error, busy (a sheet is already up: that tap was the armed one). Polled: {done, result}.
+	 */
+	@JSBody(params = "job", script = ""
+		+ "var st = { done: false, result: '' };"
+		+ "var fin = function (r) { st.result = r; st.done = true; };"
+		+ "try {"
+		+ "  if (job.sharing) { fin('busy'); return st; }"
+		+ "  if (!job.file) { fin(job.failed ? 'error' : 'wait'); return st; }"
+		+ "  var data = { files: [job.file] };"
+		+ "  if (!navigator.share || !navigator.canShare || !navigator.canShare(data)) { fin('unsupported'); return st; }"
+		+ "  var go = function (done) {"
+		+ "    job.sharing = true;"
+		+ "    navigator.share(data).then(function () { job.sharing = false; done('saved'); }, function (e) {"
+		+ "      job.sharing = false; var n = e && e.name;"
+		+ "      done(n === 'AbortError' ? 'cancel' : n === 'NotAllowedError' ? 'denied' : 'error'); });"
+		+ "  };"
+		+ "  go(function (r) {"
+		+ "    if (r === 'denied') {"
+		+ "      job.armed = true;"
+		+ "      var h = function () {"
+		+ "        document.removeEventListener('pointerup', h, true);"
+		+ "        if (!job.armed) { return; }"
+		+ "        job.armed = false;"
+		+ "        go(function (r2) { job.late = r2; });"
+		+ "      };"
+		+ "      document.addEventListener('pointerup', h, true);"
+		+ "      setTimeout(function () { job.armed = false; document.removeEventListener('pointerup', h, true); }, 15000);"
+		+ "    }"
+		+ "    fin(r);"
+		+ "  });"
+		+ "} catch (e) { fin('error'); }"
+		+ "return st;")
+	static native JSObject share(JSObject job);
+
+	/** A share opened by the armed tap: its answer ('' until then; read once). */
+	@JSBody(params = "job", script = "var r = String(job.late || ''); job.late = ''; return r;")
+	static native String lateShare(JSObject job);
+
+	@JSBody(params = "job", script = "return String(job.result || '');")
+	static native String result(JSObject job);
+
 	/** The post window for a captured frame (also reachable from tests). */
 	public static void offer(final int width, final int height, final byte[] rgba) {
 		Minecraft mc = Minecraft.getInstance();
@@ -175,7 +249,8 @@ public final class SmpGallery {
 		} catch (Throwable t) {
 			debug = false;
 		}
-		Shot shot = new Shot(width, height, rgba, debug);
+		Shot shot = new Shot(width, height, rgba, debug,
+			ios() ? prepare(width, height, Int8Array.copyFromJavaArray(rgba), fileName()) : null);
 		mc.execute(() -> {
 			if (mc.level == null || mc.gui.screen() instanceof SmpGalleryScreen) {
 				return;                                    // left the world meanwhile, or already asking
