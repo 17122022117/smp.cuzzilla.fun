@@ -27,6 +27,10 @@ why things are the way they are: docs/DECISIONS.md._
 - **Watch:** right after the first client push the owner's home-screen app crashed on join twice ("A problem repeatedly
   occurred"); removing and re-adding it to the home screen fixed it. If it happens again after a push, investigate
   (stale cache in the home-screen app? first compile of the new wasm over the memory limit?): friends would hit it.
+- **Crash tip LIVE** (client/smp-crash.js, 2026-12-14): a game page that died in front of the player (record left
+  without pagehide, not hidden, no answer on BroadcastChannel) gets a card on the next load: out of memory + close
+  tabs/apps, lower Render Distance, re-add the home-screen app (iOS) / restart the phone. Client-side only: the owner
+  doesn't hear about crashes (possible next step: count them in the gateway/watchdog).
 - Random-order run (once, 2026-12-14): 156 passed, 4 failed (2 stale tests fixed, 2 flakes), then a browser wait hung.
 - Nothing open from the review. Remove the old volume `smp_gateway-data` on/after 2026-12-21.
 - Next session (small): give the slow e2e run a per-test timeout (the random-order run hung ~50 min in a browser wait,

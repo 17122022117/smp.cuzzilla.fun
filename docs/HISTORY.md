@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Crash tip (client, LIVE, owner's idea):** client/smp-crash.js: each game page keeps a localStorage record (beat
+2 s, hidden flag) and removes it on pagehide; a recent visible record nobody answers for on the next load = the page
+died (nearly always memory) → a card with what helps ("Nx in 15 min" when repeated). Other open tabs answer on a
+BroadcastChannel; pages iOS closed in the background were hidden: neither counts. e2e: live tab, backgrounded, dead,
+clean reload.
+
 **Screenshots, follow-up (client, LIVE):** the owner confirmed the iPhone fix (stays connected). The touch controls
 are now drawn onto the picture (page elements: box, border, shape, opacity, icon paths via Path2D); the "taking a
 screenshot…" line is gone (it was in the captured frame). After the first push the home-screen app crashed on join

@@ -635,9 +635,10 @@ def apply_index_edits(root: Path) -> None:
     touch = (HERE / "smp-touch.js").read_text(encoding="utf-8")   # touch controls (phase 3), same block
     perf = (HERE / "smp-perf.js").read_text(encoding="utf-8")     # browser settings check (owner 2026-12-09), same block
     signal = (HERE / "smp-signal.js").read_text(encoding="utf-8") # season finale on screen (owner 2026-12-10), same block
-    if "</script" in (guard + voice + touch + perf + signal).lower():
-        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js must not contain a closing script tag")
-    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal))
+    crash = (HERE / "smp-crash.js").read_text(encoding="utf-8")   # "the game closed by itself" tip (owner 2026-12-14)
+    if "</script" in (guard + voice + touch + perf + signal + crash).lower():
+        fail("smp-guard.js / smp-voice.js / smp-touch.js / smp-perf.js / smp-signal.js / smp-crash.js must not contain a closing script tag")
+    guard = "\n".join(strip_js_comments(js).strip() for js in (guard, voice, touch, perf, signal, crash))
     brand = (HERE / "smp-brand.css").read_text(encoding="utf-8")
     if "</style" in brand.lower():
         fail("smp-brand.css must not contain a closing style tag")

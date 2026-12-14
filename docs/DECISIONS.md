@@ -664,3 +664,12 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
   "still to place" + stacks; waypoint range + nearest-first list; world map forget (here / all, asks twice) + size
   readout; look-at note names + horse speed/jump (same maths as smp-polish HorseMath).
 - Paper 26.3 #277 (fixes only). One random-order e2e run (pytest-random-order, module buckets); not the default.
+
+## "The game closed by itself" tip (owner, 2026-12-14)
+- Browsers don't tell a page it crashed, so client/smp-crash.js infers it: a localStorage record per game page (beat
+  every 2 s, "hidden" while in the background), removed on pagehide. On load: a record < 3 min old, not hidden, whose
+  page doesn't answer on BroadcastChannel "smp-alive" within 0.7 s = died → card (center, OK button) with the fixes:
+  close tabs/apps, lower Render Distance, iOS home-screen app → remove and add again, else restart the phone.
+- Hidden pages don't count: iOS closing a background app to free memory is normal, not something to fix. Safari
+  < 15.4 (no BroadcastChannel): only records whose beat stopped > 5 s ago count. Off in automated browsers unless a
+  test sets window.__smpCrashTest. Client-side only for now (nothing reported to the server).

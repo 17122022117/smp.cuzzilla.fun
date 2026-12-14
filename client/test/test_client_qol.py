@@ -123,6 +123,48 @@ def test_a_phone_gets_phone_advice_and_big_buttons(browser, server):
         ctx.close()
 
 
+def test_a_page_that_died_gets_the_crash_tip_and_live_or_backgrounded_ones_dont(browser, server):
+    """smp-crash.js (owner 2026-12-14: the iPhone app crashed on join, Safari said "A problem repeatedly occurred"): a
+    game page whose record is still there on the next load (no pagehide), wasn't hidden and doesn't answer = it died.
+    Another open tab answers (no tip); a page iOS closed in the background was hidden (no tip)."""
+    iphone = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+              "Version/18.0 Mobile/15E148 Safari/604.1")
+    ctx = browser.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True, user_agent=iphone)
+    try:
+        ctx.add_init_script("window.__smpCrashTest = true;")
+        a = Game(ctx.new_page(), server).open()
+        a.wait_until(lambda: a.js("() => !!window.__smpCrash"), "the crash check", 20000)
+        b = Game(ctx.new_page(), server).open()                   # a second tab while the first runs: no tip
+        b.page.wait_for_timeout(2000)
+        assert not b.js("() => window.__smpCrash.shown()") and not a.js("() => window.__smpCrash.shown()")
+        records = lambda g: g.js("() => Object.keys(JSON.parse(localStorage.getItem('smp.alive') || '{}')).length")  # noqa: E731
+        assert records(b) == 2, "both live tabs keep a record"
+        # a page iOS closed while it was in the background: hidden, no pagehide
+        b.js("() => { const m = JSON.parse(localStorage.getItem('smp.alive')); m.bg = { t: Date.now(), s: Date.now() - 9000, h: true };"
+             " localStorage.setItem('smp.alive', JSON.stringify(m)); }")
+        b.page.reload()
+        b.wait_until(lambda: b.js("() => !!window.__smpCrash"), "the crash check", 20000)
+        b.page.wait_for_timeout(1500)
+        assert not b.js("() => window.__smpCrash.shown()"), "backgrounded is not a crash"
+        assert records(b) == 2, "the backgrounded record is cleaned up"
+        # a page that died in front of the player: visible, recent, nobody answers for it
+        b.js("() => { const m = JSON.parse(localStorage.getItem('smp.alive')); m.dead = { t: Date.now(), s: Date.now() - 9000, h: false };"
+             " localStorage.setItem('smp.alive', JSON.stringify(m)); }")
+        b.page.reload()
+        b.wait_until(lambda: b.js("() => window.__smpCrash && window.__smpCrash.shown()"), "the crash tip", 20000)
+        text = b.page.locator("#smp-crash").inner_text()
+        assert "closed by itself" in text and "Render Distance" in text and "restart the phone" in text, text
+        assert not a.js("() => window.__smpCrash.shown()"), "only the new page says it"
+        b.page.locator("#smp-crash button").click()
+        assert not b.js("() => window.__smpCrash.shown()")
+        b.page.reload()                                           # a normal reload (pagehide): nothing to say
+        b.wait_until(lambda: b.js("() => !!window.__smpCrash"), "the crash check", 20000)
+        b.page.wait_for_timeout(1500)
+        assert not b.js("() => window.__smpCrash.shown()"), "a clean reload is not a crash"
+    finally:
+        ctx.close()
+
+
 def test_automated_browsers_never_see_the_card(game):
     game.open()
     game.page.wait_for_timeout(5000)

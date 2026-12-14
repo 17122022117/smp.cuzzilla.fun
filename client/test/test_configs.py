@@ -537,7 +537,7 @@ def test_inlined_scripts_lose_their_comments_and_stay_valid(tmp_path):
     assert apply_smp.strip_js_comments('var a = "http://x"; // note\nvar r = /\\/\\//g; /* b */ var c = a / 2 / 1;') == \
         'var a = "http://x";\nvar r = /\\/\\//g;   var c = a / 2 / 1;'
     node = shutil.which("node")
-    for name in ("smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js"):
+    for name in ("smp-guard.js", "smp-voice.js", "smp-touch.js", "smp-perf.js", "smp-signal.js", "smp-crash.js"):
         out = apply_smp.strip_js_comments((SMP / "client" / name).read_text())
         assert "finale" not in out.lower() and "owner 20" not in out, name
         if node:
