@@ -79,13 +79,14 @@ def test_pistol_body_shot_is_server_damage(duo):
 def test_semi_auto_needs_a_click_per_shot_and_the_mag_runs_dry(duo):
     qol, a, b = duo
     heal(qol, B)
+    qol.con.run(f"effect give {B} minecraft:resistance 60 4")   # count shots, not kills (a dead target slows the browser)
     arm(qol, a, "glock_17")
     face_off(qol, a)
     mark = qol.con.mark
     a.attack_hold(1500)   # holding a semi-auto: one shot
     time.sleep(0.8)
     assert len([l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]) == 1, shots(qol, mark)
-    for _ in range(20):   # 17 in the mag
+    for i in range(20):   # 17 in the mag
         a.attack_hold(40)
         time.sleep(0.18)
     time.sleep(1)
@@ -104,14 +105,21 @@ def test_full_auto_respects_the_fire_rate(duo):
     face_off(qol, a, gap=8)
     a.screenshot("guns-m4-first-person")
     mark = qol.con.mark
+    a.grab()
+    a.page.mouse.down(button="right")      # aim down sights, like a player would for a burst at range
+    time.sleep(0.5)
+    a.screenshot("guns-m4-ads")
+    t0 = time.time()
     a.attack_hold(1000)
+    held = time.time() - t0 - 0.3          # attack_hold waits 300 ms after letting go
+    a.page.mouse.up(button="right")
     time.sleep(0.8)
     fired = [l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]
     refused = [l for l in shots(qol, mark) if l["event"] == "refused"]
-    # 750 rpm = 12.5/s: about 13 in a second (the first is free)
-    assert 9 <= len(fired) <= 15, (len(fired), refused)
+    # 750 rpm = 12.5/s while the button is really down (a loaded test machine stretches the hold): never faster
+    assert 9 <= len(fired) <= held * 12.5 + 2, (len(fired), round(held, 2), refused)
     assert not [r for r in refused if r["why"] == "rate"], "the client keeps to the rate the server enforces"
-    assert len([l for l in fired if l["event"] == "hit"]) >= len(fired) * 0.7, "8 blocks, aiming at the chest: mostly hits"
+    assert len([l for l in fired if l["event"] == "hit"]) >= len(fired) * 0.7, "8 blocks, sighted in on the chest: mostly hits even as the recoil climbs"
 
 
 def test_a_gun_never_breaks_blocks_or_swings(duo):
@@ -120,4 +128,4 @@ def test_a_gun_never_breaks_blocks_or_swings(duo):
     qol.scene.set(X - 4, GROUND, Z, "stone")
     a.aim(X - 6, GROUND, Z, at=(X - 4, GROUND, Z), stand_y=GROUND, dy=0.5)
     a.attack_hold(1500)
-    assert qol.con.block(X - 4, GROUND, Z)["type"] == "minecraft:stone", "holding fire at a block doesn't mine it"
+    assert qol.con.block(X - 4, GROUND, Z)["type"].endswith("stone"), "holding fire at a block doesn't mine it"

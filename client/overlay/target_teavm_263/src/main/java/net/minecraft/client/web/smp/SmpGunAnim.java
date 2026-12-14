@@ -122,7 +122,8 @@ final class SmpGunAnim {
 			for (Map.Entry<String, JsonElement> s : o.getAsJsonObject("sound_effects").entrySet()) {
 				JsonElement v = s.getValue();
 				JsonObject fx = v.isJsonArray() ? v.getAsJsonArray().get(0).getAsJsonObject() : v.getAsJsonObject();
-				if (fx.has("effect")) {
+				// bare names ("aa12_drop": 314 in the pack) have no sound file anywhere; TaCZ skips them too
+				if (fx.has("effect") && fx.get("effect").getAsString().indexOf(':') > 0) {
 					a.sounds.put(Float.parseFloat(s.getKey()), fx.get("effect").getAsString().replace("tacz:", "smpguns:"));
 				}
 			}
