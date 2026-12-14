@@ -3,6 +3,13 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Batch H LIVE (client performance):** the look-at panel joins webcraft's HUD cache key instead of forcing a rebuild
+every tick (new Hud hook `webHudFingerprintExtra`) and is only recomputed when what you look at changes; the world map
+builds its key once per level, its sweep skips chunks read in the last 10 s, the minimap reuses one block position, and
+the fullscreen map repaints at most once per block at 4:1 / 8:1; installed curated packs load at once and are re-hashed
+in the background with WebCrypto (was: ~17 MB hashed in wasm on every page load); the season-end veil darkens with a
+black layer (no CSS filter on the WebGL canvas, no blend mode on phones); Deafen in the touch "…" menu.
+
 **Batch G LIVE (client map/overlay LOWs):** the world map no longer overwrites a stored region with a half-read one
 after a reload, flushes when the tab closes or you leave a world, and handles a full disk / schema bump; look-at growth
 only on crops, composter in any language; hints follow rebound keys; waypoint numbering + a flag for the death point;

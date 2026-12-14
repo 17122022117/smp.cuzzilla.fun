@@ -10,8 +10,11 @@ why things are the way they are: docs/DECISIONS.md._
 - **Batch G LIVE** (2026-12-14): world map storage (CMAP-3/4/19), look-at readouts (CMAP-8), key hints (CMAP-16),
   waypoints (CMAP-18), screen focus / schematic refresh / gallery timeout (COVL-8/9/10), apply_smp re-run guard
   (COVL-12), Android install icons (CIN-14), Notch apples stack (COMBAT-10).
-- Still open (LOW/POLISH/IDEA): CMAP-10/11/12/15/17/20, COVL-13/14/15, CIN-9/13/15/20/22/25/26, EVENTS-13/14, MODS-11..15,
-  COMBAT-11/12, BOT-15, REG-3/13, REV-020 (fixed sleeps), TEST-6.
+- **Batch H LIVE** (2026-12-14, client perf): HUD cache no longer defeated by the look-at panel (CMAP-11), map key /
+  sweep / minimap allocations (CMAP-10), deep-zoom repaints (CMAP-12), packs re-checked off the boot path (COVL-13),
+  season-end veil without a canvas filter (EVENTS-13), Deafen in the touch menu (CIN-25).
+- Still open (LOW/POLISH/IDEA): CMAP-15/17/20, COVL-14/15, CIN-9/13/15/20/22/26, EVENTS-14, MODS-11..15, COMBAT-11/12,
+  BOT-15, REG-3/13, REV-020 (fixed sleeps), TEST-6.
 - Known flakes: `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot`; `qol/test_client_options.py` before
   `qol/test_season0.py`.
 
