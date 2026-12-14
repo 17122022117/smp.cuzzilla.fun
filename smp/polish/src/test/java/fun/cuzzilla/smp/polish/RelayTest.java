@@ -43,4 +43,14 @@ class RelayTest {
         assertEquals("[SMP] [D] <bold>evil</bold> » <red>hi</red> <click:run_command:'/op me'>x</click> @everyone", plain);
         assertFalse(c.toString().contains("RUN_COMMAND"), "no click event made it in");
     }
+
+    @Test void otherServerChatIsTaggedAndCannotInjectFormatting() throws Exception {
+        String line = ConfigTest.config().getString("discord.server-line");
+        assertNotNull(line);
+        var c = DiscordRelay.serverLine(line, "arena", "<bold>evil</bold>", "<click:run_command:'/op me'>gg</click>");
+        assertEquals("[SMP] [arena] <bold>evil</bold> » <click:run_command:'/op me'>gg</click>", PLAIN.serialize(c));
+        assertFalse(c.toString().contains("RUN_COMMAND"));
+        assertTrue(c.toString().contains("chat from the arena"), "the hover names the server");
+        assertEquals(java.util.Set.of("smp", "arena"), DiscordRelay.SERVERS);
+    }
 }

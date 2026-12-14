@@ -48,7 +48,8 @@ class SmpBot(discord.Client):
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
                                                   headers={"User-Agent": "smp.cuzzilla.fun-bot"})
         runner = web.AppRunner(make_app(self.cfg.event_secret, self.outbox, self.post, self.notify_owner,
-                                        self.gallery_post, self.gallery_delete, self.cfg.public_url, self.cfg.side_secrets))
+                                        self.gallery_post, self.gallery_delete, self.cfg.public_url, self.cfg.side_secrets,
+                                        self.mirror))
         await runner.setup()
         await web.TCPSite(runner, self.cfg.bind_host, self.cfg.bind_port).start()
         self.tasks = []                          # kept: an unreferenced task can be garbage collected mid-run
@@ -85,6 +86,16 @@ class SmpBot(discord.Client):
             except (aiohttp.ClientError, ValueError, asyncio.TimeoutError):
                 return None
 
+        cached: list = [0.0, None]
+
+        async def summary_cached() -> dict | None:
+            """For autocomplete (a call per keystroke): the summary at most once a minute."""
+            if time.monotonic() - cached[0] > 60 or cached[1] is None:
+                got = await summary()
+                if got is not None:
+                    cached[:] = [time.monotonic(), got]
+            return cached[1]
+
         @self.tree.error
         async def on_command_error(inter: discord.Interaction, error: app_commands.AppCommandError):
             # never leave someone with an endless "thinking…": say something went wrong
@@ -114,6 +125,10 @@ class SmpBot(discord.Client):
         async def stats(inter: discord.Interaction, player: str | None = None):
             await inter.response.defer(ephemeral=True)
             await inter.followup.send(commands.stats_text(await summary(), player), ephemeral=True, allowed_mentions=NONE)
+
+        @stats.autocomplete("player")
+        async def stats_player(_inter: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+            return [app_commands.Choice(name=n, value=n) for n in commands.player_choices(await summary_cached(), current)]
 
         @self.tree.command(name="map", description="links: the map, season 0, stats")
         async def map_(inter: discord.Interaction):
@@ -241,11 +256,19 @@ class SmpBot(discord.Client):
                 content = re.sub(re.escape("@" + u.display_name) + r"(?!\w)", lambda _m, n=found[0]: "@" + n, content)
         return content
 
-    async def relay(self, r: Rcon, who: str, msg: str) -> None:
+    async def mirror(self, where: str | None, name: str, msg: str) -> None:
+        """Game chat between the smp and the arena, both ways (owner 2026-12-14). Season 0 stays out of it. The line is
+        shown with Bukkit.broadcast, which raises no chat event, so it never comes back."""
+        if where is None:
+            await self.relay(self.kitpvp_rcon, name, msg, text.server_command("smp", name, msg))
+        elif where == "kitpvp":
+            await self.relay(self.rcon, name, msg, text.server_command("arena", name, msg))
+
+    async def relay(self, r: Rcon, who: str, msg: str, command: str | None = None) -> None:
         if time.monotonic() < getattr(r, "quiet_until", 0.0):
             return                               # not installed (no such host): tried again in a minute
         try:
-            reply = await r.command(text.rcon_command(who, msg))
+            reply = await r.command(command or text.rcon_command(who, msg))
             if reply.strip():                    # the plugin only answers when it refused the line
                 log.info("%s refused a relayed line from %s: %s", r.host, who, reply.strip()[:200])
         except RconError as e:

@@ -38,6 +38,9 @@ final class DiscordRelay implements Listener {
     private final URI endpoint;
     private final String secret;
     private final String chatLine;
+    private final String serverLine;
+    /** The servers whose game chat the bot mirrors into this one (owner 2026-12-14: smp <-> arena, both ways). */
+    static final java.util.Set<String> SERVERS = java.util.Set.of("smp", "arena");
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final Semaphore inFlight = new Semaphore(MAX_IN_FLIGHT);
     private final AtomicLong lastWarn = new AtomicLong();
@@ -50,6 +53,7 @@ final class DiscordRelay implements Listener {
         this.endpoint = url.isEmpty() || sec.isEmpty() ? null : URI.create(url.replaceAll("/+$", "") + "/event");
         this.secret = sec;
         this.chatLine = plugin.publicConfig().getString("discord.chat-line", "<name> » <msg>");
+        this.serverLine = plugin.publicConfig().getString("discord.server-line", "[<where>] <name> » <msg>");
         log.info(endpoint == null ? "discord relay: off (SMP_BOT_URL / SMP_BOT_SECRET not set)" : "discord relay: on -> " + endpoint);
     }
 
@@ -178,5 +182,17 @@ final class DiscordRelay implements Listener {
 
     void showFromDiscord(String name, String msg) {
         Bukkit.broadcast(discordLine(name, msg));
+    }
+
+    /** Game chat from the other server (bot relay). Values go in unparsed, like Discord lines. */
+    static Component serverLine(String line, String where, String name, String msg) {
+        TagResolver r = TagResolver.resolver(Messenger.BRAND, Placeholder.unparsed("where", where),
+                Placeholder.unparsed("name", name), Placeholder.unparsed("msg", msg));
+        return Brand.tag().append(Component.space()).append(MiniMessage.miniMessage().deserialize(line, r).colorIfAbsent(Brand.TEXT));
+    }
+
+    void showFromServer(String where, String name, String msg) {
+        Bukkit.broadcast(serverLine(serverLine, where, name, msg));
+        plugin.testHooks().log("SMPRELAY", java.util.Map.of("from", where, "name", name, "msg", msg));
     }
 }

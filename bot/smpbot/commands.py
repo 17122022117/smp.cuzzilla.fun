@@ -73,6 +73,18 @@ def stats_text(summary: dict | None, name: str | None) -> str:
             f"{p.get('mobKills', 0)} mobs · {p.get('travelKm', 0):.1f} km · {p.get('diamonds', 0)} diamonds")
 
 
+def player_choices(summary: dict | None, current: str, limit: int = 25) -> list[str]:
+    """/stats player: autocomplete: names from the newest snapshot, prefix matches first, then the rest that contain it;
+    most played first within each group (review BOT-15)."""
+    players = [p for p in ((summary or {}).get("smp") or {}).get("players") or [] if isinstance(p, dict) and p.get("name")]
+    players.sort(key=lambda p: -(p.get("playMinutes") or 0))
+    cur = (current or "").strip().lower()
+    names = [str(p["name"]) for p in players]
+    first = [n for n in names if n.lower().startswith(cur)]
+    rest = [n for n in names if cur and cur in n.lower() and n not in first]
+    return (first + rest)[:limit]
+
+
 def map_text() -> str:
     return (f"map: {SITE}/map/\nseason 0 (last year's world): {SITE}/season0/ · its map: {SITE}/season0-map/\n"
             f"stats: {SITE}/stats")

@@ -76,6 +76,9 @@ def test_discord_bridge_both_ways(player, stack):
     n = len(player.console)
     stack.procs["paper"].send('smppolish discord "disco guy" <bold>hey</bold> @everyone')
     saw(player, "[SMP] [D] disco guy » <bold>hey</bold> @everyone", n)
+    # the other server's chat (bot relay, smp <-> arena, owner 2026-12-14): tagged, unparsed, unknown servers refused
+    stack.procs["paper"].send('smppolish fromserver arena "arena guy" <bold>gg</bold>')
+    saw(player, "[SMP] [arena] arena guy » <bold>gg</bold>", n)
 
 
 def test_flair_is_validated_and_shows_in_chat(player):

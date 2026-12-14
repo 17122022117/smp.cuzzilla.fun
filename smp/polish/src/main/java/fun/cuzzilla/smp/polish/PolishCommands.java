@@ -197,6 +197,22 @@ final class PolishCommands {
                                     plugin.relay().showFromDiscord(name, msg);
                                     return SINGLE_SUCCESS;
                                 }))))
+                // the bot relays the other server's game chat (smp <-> arena): smppolish fromserver <smp|arena> "<name>" <message>
+                .then(Commands.literal("fromserver")
+                        .then(Commands.argument("where", StringArgumentType.word())
+                                .then(Commands.argument("name", StringArgumentType.string())
+                                        .then(Commands.argument("message", StringArgumentType.greedyString()).executes(c -> {
+                                            String where = StringArgumentType.getString(c, "where");
+                                            String name = StringArgumentType.getString(c, "name").strip();
+                                            String msg = StringArgumentType.getString(c, "message").strip();
+                                            if (!DiscordRelay.SERVERS.contains(where) || name.isEmpty() || msg.isEmpty()
+                                                    || name.length() > 32 || msg.length() > 256) {
+                                                say(c.getSource().getSender(), "refused: unknown server, empty or too long.");
+                                                return 0;
+                                            }
+                                            plugin.relay().showFromServer(where, name, msg);
+                                            return SINGLE_SUCCESS;
+                                        })))))
                 .build();
     }
 }

@@ -650,3 +650,56 @@ def test_a_server_that_is_not_installed_is_left_alone_for_a_minute(caplog):
             run(SmpBot.relay(None, g, "bob", "hi"))
     assert g.calls == 1 and g.quiet_until > 0
     assert sum("isn't reachable" in r.getMessage() for r in caplog.records) == 1
+
+
+def test_game_chat_is_mirrored_between_the_smp_and_the_arena_only():
+    """Owner 2026-12-14 (BOT-15): smp chat shows in the arena tagged [smp], arena chat on the smp tagged [arena];
+    Season 0 chat stays in Discord only. The endpoint hands each chat line to the mirror."""
+    from types import SimpleNamespace
+    from smpbot.main import SmpBot
+
+    class Fake:
+        def __init__(self, host):
+            self.host, self.got = host, []
+
+        async def command(self, cmd):
+            self.got.append(cmd)
+            return ""
+
+    smp, kit, museum = Fake("smp"), Fake("kitpvp"), Fake("museum")
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum)
+    bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
+    seen = []
+
+    async def mirror(where, name, msg):
+        seen.append((where, name, msg))
+        await SmpBot.mirror(bot, where, name, msg)
+
+    kit_secret, museum_secret = "k" * 40, "m" * 40
+
+    async def go():
+        async def send(_m): pass
+        async def post(_m, everyone=False): pass
+        app = make_app(SECRET, Outbox(send), post, side_secrets={kit_secret: "kitpvp", museum_secret: "season 0"}, mirror=mirror)
+        async with TestClient(TestServer(app)) as c:
+            chat = {"type": "chat", "name": "bob", "msg": "anyone\nup for a 1v1?"}
+            assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": SECRET})).status == 204
+            assert (await c.post("/event", json={**chat, "name": 'a"l', "msg": "gg"}, headers={"X-SMP-Secret": kit_secret})).status == 204
+            assert (await c.post("/event", json={**chat, "msg": "old world"}, headers={"X-SMP-Secret": museum_secret})).status == 204
+            for _ in range(20):
+                await asyncio.sleep(0.01)
+    run(go())
+    assert len(seen) == 3
+    assert kit.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?']
+    assert smp.got == ['smppolish fromserver arena "a\\"l" gg']
+    assert museum.got == []
+
+
+def test_stats_autocomplete_suggests_names_most_played_first():
+    summary = {"smp": {"players": [{"name": "bob", "playMinutes": 5}, {"name": "Bobby", "playMinutes": 90},
+                                   {"name": "alice", "playMinutes": 50}, {"name": "jimbob", "playMinutes": 1}, "junk"]}}
+    from smpbot import commands
+    assert commands.player_choices(summary, "") == ["Bobby", "alice", "bob", "jimbob"]
+    assert commands.player_choices(summary, "BO") == ["Bobby", "bob", "jimbob"]
+    assert commands.player_choices(None, "x") == []
+    assert len(commands.player_choices({"smp": {"players": [{"name": f"p{i}"} for i in range(40)]}}, "p")) == 25

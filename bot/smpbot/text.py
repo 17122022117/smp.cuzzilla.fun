@@ -94,3 +94,10 @@ def rcon_command(name: str, msg: str) -> str:
     """`smppolish discord "<name>" <message>` (brigadier quoted string + greedy rest)."""
     q = name.replace("\\", "\\\\").replace('"', '\\"')
     return f'smppolish discord "{q}" {msg}'
+
+
+def server_command(where: str, name: str, msg: str) -> str:
+    """`smppolish fromserver <smp|arena> "<name>" <message>`: the other server's game chat (one line, plugin caps 256)."""
+    q = name.replace("\\", "\\\\").replace('"', '\\"')
+    flat = " ".join(msg.split())[:256]
+    return f'smppolish fromserver {where} "{q}" {flat}'

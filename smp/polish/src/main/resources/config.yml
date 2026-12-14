@@ -32,6 +32,8 @@ server-links:
 # are inserted unparsed (no formatting injection). The [SMP] tag is added in front.
 discord:
   chat-line: "<hover:show_text:'<iron>via Discord'><#5865f2>[D]</#5865f2></hover> <name> <iron>»</iron> <msg>"   # Discord blurple: the one non-brand colour
+  # game chat from the other server (smp <-> arena, both ways); <where> is "smp" or "arena"
+  server-line: "<hover:show_text:'<iron>chat from the <where>'><ember>[<where>]</ember></hover> <name> <iron>»</iron> <msg>"
 
 # Pre-season creative test plot lockdown (TestGuard). Only acts in these worlds; the season world is untouched.
 test-guard:
