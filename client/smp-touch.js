@@ -512,17 +512,17 @@
 		root.id = "smp-touch";
 		show(touchOnly());
 		document.addEventListener("touchstart", function () { if (!shown) { show(true); } }, { capture: true, passive: true });
-		var handOn = false;                    // a mouse click that hid the controls still reaches the game (review CIN-22)
+		// a mouse click that hides the controls still reaches the game (review CIN-22): the layer's own handlers would
+		// cancel it (no mousedown follows a cancelled pointerdown), so it goes to the game from here
 		document.addEventListener("pointerdown", function (e) {
-			if (shown && e.pointerType === "mouse" && !touchOnly()) { show(false); handOn = true; }
-		}, true);
-		document.addEventListener("mousedown", function (e) {
-			if (!handOn) { return; }
-			handOn = false;
+			if (!shown || e.pointerType !== "mouse" || touchOnly()) { return; }
+			show(false);
 			var g = document.getElementById("game_frame");
 			if (!g || !root || !root.contains(e.target)) { return; }
 			e.stopPropagation();
-			g.dispatchEvent(new MouseEvent("mousedown", e));
+			g.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY,
+				screenX: e.screenX, screenY: e.screenY, button: e.button, buttons: e.buttons, ctrlKey: e.ctrlKey,
+				shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey }));
 		}, true);
 
 		// world layers: the look zone under everything, the joystick zone over the left of it

@@ -80,12 +80,20 @@ def test_a_ghost_mouse_click_right_after_a_tap_is_dropped(phone):
 def test_on_a_touchscreen_laptop_the_mouse_click_that_hides_the_controls_reaches_the_game(browser, server):
     """Review CIN-22: the first mouse click after a touch hid the controls but never got to the game."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 720}, has_touch=True)
+    # a touchscreen laptop: touch AND a fine pointer (headless Chromium with touch reports only a coarse one)
+    ctx.add_init_script("""(() => { const mm = window.matchMedia.bind(window);
+        window.matchMedia = (q) => /any-pointer:\\s*fine/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {} } : mm(q); })();""")
     try:
         g = Game(ctx.new_page(), server)
         g.open()
-        g.wait_until(lambda: g.js("() => !!document.querySelector('#smp-touch.st-on')") or g.page.touchscreen.tap(640, 360)
-                     or False, "the touch controls after a tap", 240000)
-        g.js("() => { window.__gm = 0; document.getElementById('game_frame').addEventListener('mousedown', () => window.__gm++); }")
+        # booted (the splash gone) and the controls on: the touch layer is what's under the pointer
+        under = "() => { const e = document.elementFromPoint(640, 360); return !!(e && e.closest('#smp-touch.st-on')); }"
+        g.wait_until(lambda: g.js(under) or g.page.touchscreen.tap(640, 360) or False, "the touch controls after a tap", 240000)
+        # reaching the game = a pointerdown or mousedown on its canvas (headless touch emulation sends no mousedown
+        # after a real one; the forwarded first click is a mousedown)
+        g.js("""() => { window.__gm = 0; const c = document.getElementById('game_frame');
+            c.addEventListener('mousedown', (e) => { if (!e.isTrusted) window.__gm++; });
+            c.addEventListener('pointerdown', () => window.__gm++); }""")
         g.page.mouse.click(640, 360)
         assert not g.js("() => !!document.querySelector('#smp-touch.st-on')"), "the mouse didn't hide the touch controls"
         assert g.js("() => window.__gm") == 1, "the click never reached the game"

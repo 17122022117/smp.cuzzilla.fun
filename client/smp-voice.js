@@ -550,6 +550,7 @@
 		document.body.appendChild(box);
 	}
 
+	var pttLog = [];
 	window.__smpVoice = {
 		pose: onPose,
 		state: function () { return myState(); },
@@ -569,6 +570,7 @@
 		muted: function () { return muted; },
 		deafened: function () { return deafened; },
 		ptt: function (down) {                                         // a held talk button (controller, touch)
+			pttLog.push(!!down); if (pttLog.length > 8) { pttLog.shift(); }   // e2e: debug().ptt (the bridge is frozen)
 			if (down && S.on && S.mode === "ptt" && inGame()) { if (!pttDown) { pttDown = true; askMic(); } }
 			else if (!down) { pttDown = false; }
 		},
@@ -605,7 +607,7 @@
 		askMic: askMic,
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, codec: codec, ws: !!(ws && ws.readyState === 1),
-				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons,
+				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(),
 				speakers: Object.keys(speakers).map(function (n) {
 					var a = speakers[n].ac || {};
 					return { name: n, state: speakers[n].state, level: speakers[n].level,

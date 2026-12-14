@@ -469,11 +469,12 @@ def test_talk_button_mutes_when_voice_activated(qol, phone, f):
 
 def test_talk_button_is_push_to_talk(qol, phone, f):
     phone.js("() => window.__smpVoice.set('mode', 'ptt')")
-    phone.js("""() => { window.__ptt = []; const v = window.__smpVoice, o = v.ptt;
-        v.ptt = (d) => { window.__ptt.push(d); return o(d); }; }""")
+    import json
+    n = len(json.loads(phone.js("() => window.__smpVoice.debug()"))["ptt"])
     x, y, _, _ = rect(phone, ".st-talk")
     f.hold(x, y, 400)
-    assert phone.js("() => window.__ptt") == [True, False]
+    log = json.loads(phone.js("() => window.__smpVoice.debug()"))["ptt"]
+    assert log[-2:] == [True, False] and len(log) > n or len(log) == 8, log
 
 
 def test_no_pointer_lock_while_touch_controls_are_on(qol, phone, f):
@@ -551,6 +552,9 @@ def test_a_long_press_on_the_world_map_asks_before_it_adds_a_waypoint(qol, phone
     def hud():
         s = phone.js("() => window.__smpHud || null")
         return json.loads(s) if s else {}
+    phone.js("() => { window.__smpHudCmd = 'minimap'; }")
+    phone.page.keyboard.press("Escape")
+    phone.wait_until(lambda: phone.screens[-1] == "-", "back in the world", 5000)
     phone.wait_until(lambda: hud().get("minimap", {}).get("size", 0) > 0, "the minimap drawn", 10000)
     mm = hud()["minimap"]
     assert mm["size"] <= max(32, mm["guiH"] // 3), f"the minimap covers too much of a short screen: {mm}"   # CMAP-15
