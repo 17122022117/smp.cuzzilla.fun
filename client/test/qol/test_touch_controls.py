@@ -622,10 +622,14 @@ def test_tapping_the_caption_box_brings_up_the_keyboard_and_the_caption_is_poste
     focused = lambda: phone.js("() => document.activeElement && document.activeElement.classList.contains('tc-field')")  # noqa: E731
     f.tap(w // 2 * GUI_SCALE, (h - 28 - 16) * GUI_SCALE)            # the caption box
     assert focused(), "the tap on the caption box focuses the field (the phone keyboard comes up)"
+    assert phone.js("() => document.querySelector('.tc-field').classList.contains('smp-chatbar')"), \
+        "the field shows as the typing bar at the top (iOS ignored the invisible one; the box is under the keyboard)"
     phone.page.keyboard.type("from my phone")
     phone.page.wait_for_timeout(500)
-    f.tap(w // 2 * GUI_SCALE, 12 * GUI_SCALE)                        # the title: not a text box
+    f.tap(w // 2 * GUI_SCALE, h // 2 * GUI_SCALE)                    # the picture: not a text box
     assert not focused(), "a tap elsewhere puts the keyboard away"
+    phone.page.wait_for_timeout(400)
+    assert not phone.js("() => document.querySelector('.tc-field').classList.contains('smp-chatbar')"), "and the bar"
     with sqlite3.connect(stack_mod.STACK / "gateway.db") as c:
         before = c.execute("SELECT count(*) FROM shots").fetchone()[0]
     f.tap((w // 2 - 150 + 74) * GUI_SCALE, (h - 28 + 10) * GUI_SCALE)  # "Post to the gallery"

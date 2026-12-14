@@ -25,7 +25,9 @@ why things are the way they are: docs/DECISIONS.md._
   download now; the post window has Post / Save to Photos (share sheet) / Close. Owner: works, stays connected.
   Follow-up LIVE: touch controls are drawn into the picture; no "taking a screenshot…" line in it; tapping a game
   text box (caption, waypoint name, …) brings up the phone keyboard; the "To leave…" toast no longer eats taps.
-  Owner to try: caption keyboard on the iPhone.
+  First try didn't open the iPhone keyboard (invisible 2 px field); now a tapped game text box shows the field as the
+  chat-style bar at the top. **TEMP diagnostic in smp-guard.js (`__smpDbg`, iPhone/iPad only: one /game/_smpdbg?d=…
+  line per menu tap in the nginx access log): remove once the owner confirms.**
 - **Watch:** right after the first client push the owner's home-screen app crashed on join twice ("A problem repeatedly
   occurred"); removing and re-adding it to the home screen fixed it. If it happens again after a push, investigate
   (stale cache in the home-screen app? first compile of the new wasm over the memory limit?): friends would hit it.
