@@ -3,6 +3,10 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**Caption keyboard, take 2 (client, LIVE, owner confirmed):** the first fix focused the invisible 2 px field and
+iOS didn't open the keyboard. A temporary diagnostic (one access-log line per menu tap, removed again) showed the tap
+and the box matched; with the field shown as the chat-style bar the keyboard opens (visual viewport 390 → 142 px).
+
 **Phone keyboard for the game's text boxes (client, LIVE):** the owner couldn't type a screenshot caption on the
 iPhone (iOS opens the keyboard only for a page field focused inside the tap). SmpTouch publishes the open screen's
 EditBox / MultiLineEditBox rects (window.__smpFields); smp-guard focuses the hidden field in the touchend of a tap on

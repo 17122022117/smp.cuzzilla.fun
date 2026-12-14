@@ -673,3 +673,9 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
 - Hidden pages don't count: iOS closing a background app to free memory is normal, not something to fix. Safari
   < 15.4 (no BroadcastChannel): only records whose beat stopped > 5 s ago count. Off in automated browsers unless a
   test sets window.__smpCrashTest. Client-side only for now (nothing reported to the server).
+
+## Phone keyboard for the game's text boxes (owner, 2026-12-14)
+- iOS opens the keyboard only for a page field focused inside the tap, and not for the invisible 2 px field: SmpTouch
+  publishes the open screen's EditBox / MultiLineEditBox rects (window.__smpFields), and a tap on one shows the hidden
+  field as the chat-style bar at the top, focused in the touchend; a tap elsewhere in the menu puts it away. The bar
+  also keeps what's typed visible (bottom-of-screen boxes are under the keyboard). Signs and books: Keyboard button.

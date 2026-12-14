@@ -92,28 +92,6 @@
 	// 7. Phone keyboard (iOS): Safari only opens the on-screen keyboard when a field is focused inside the tap itself.
 	//    Upstream's touch layer focuses its hidden field from a timer (Chat) or on pointerup (keyboard button), so the
 	//    keyboard never came up and typing did nothing. Focus it synchronously in the touchend of those buttons.
-	// TEMP diagnostic (2026-12-14, the caption keyboard on the owner's iPhone): one line per menu tap to the access log.
-	try {
-		if (/iPhone|iPad/.test(navigator.userAgent || "")) {
-			window.__smpDbg = function (e, menu, f) {
-				var p = e.changedTouches && e.changedTouches[0], c = document.getElementById("game_frame");
-				var r = c ? c.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
-				var send = function (stage) {
-					var a = document.activeElement;
-					var d = [stage, menu, p ? Math.round(p.clientX) + "," + Math.round(p.clientY) : "-",
-						Math.round(r.left) + "," + Math.round(r.top) + "," + Math.round(r.width) + "x" + Math.round(r.height),
-						window.__smpFields || "-", (e.target && e.target.className) || "-",
-						a ? a.tagName + "." + (a.className || "") : "-", f.classList.contains("smp-chatbar"),
-						window.innerWidth + "x" + window.innerHeight,
-						window.visualViewport ? Math.round(window.visualViewport.height) : "-"].join("|");
-					try { new Image().src = "/game/_smpdbg?d=" + encodeURIComponent(d); } catch (x) {}
-				};
-				send("now");
-				setTimeout(function () { send("700ms"); }, 700);
-			};
-		}
-	} catch (e) {}
-
 	//    The same for a tap on one of the game's own text boxes in a menu (the screenshot caption, a waypoint name, …):
 	//    SmpTouch publishes where they are (window.__smpFields, CSS px from the canvas corner); a tap elsewhere in that
 	//    menu puts the keyboard away again.
@@ -142,7 +120,6 @@
 			} else if (menu === false && document.activeElement === f) {
 				f.blur();
 			}
-			if (menu !== null && window.__smpDbg) { window.__smpDbg(e, menu, f); }
 		}, { capture: true, passive: true });
 	} catch (e) {}
 
