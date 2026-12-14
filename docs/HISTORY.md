@@ -3,6 +3,10 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-14
+**COMBAT-12 LIVE:** the owner chose 500 ms for the touch/pad held-attack re-hit (the server's 10-tick hit window), so phone
+and pad players match a perfect clicker. Test `qol/test_touch_controls.py::test_holding_attack_on_a_mob_keeps_hitting`
+passed; client pushed with nobody online. Owner then said yes to every leftover idea (batch J, see STATUS).
+
 **Batch I LIVE (the rest of the review's LOW/POLISH/IDEA list):** smp-polish: stale chunk-loader / elevator records
 (a wiped world) go when their chunk loads or a plain block is placed there, loaders in an unloaded world hold no slot,
 `ops.sh wipe` sets the block-keyed plugin files aside (REG-3); `/smppolish finale preview` brings the op's own screen

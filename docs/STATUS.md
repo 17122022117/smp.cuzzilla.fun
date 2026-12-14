@@ -15,8 +15,10 @@ why things are the way they are: docs/DECISIONS.md._
   season-end veil without a canvas filter (EVENTS-13), Deafen in the touch menu (CIN-25).
 - **Batch I LIVE** (2026-12-14): the rest of the review list (REG-3/13, EVENTS-14, MODS-11..15, BOT-15, COMBAT-11,
   CMAP-15/17/20, COVL-14/15, CIN-9/15/20/22/26, REV-020 partly). museum + kitpvp now have their own RCON passwords.
-- Still open: COMBAT-12 (owner call: should touch/pad held attack re-hit at 500 ms, exactly like perfect clicking, instead
-  of 550 ms?). Partly done ideas (BOT-15, COVL-15, CMAP-20) are noted in docs/REVIEW.local.md.
+- COMBAT-12 LIVE (2026-12-14): touch/pad held attack re-hits every 500 ms (owner: yes).
+- **Batch J (in progress)**: owner said yes to every leftover idea: /stats autocomplete, smp↔arena chat both ways,
+  schematic footprint box / nearest-missing arrow / missing-only + stacks, waypoint share / sort / range, world map
+  erase + storage readout, look-at note names + horse stats, Paper update, one random-order test run.
 - Known flakes (pass alone, fail under a full run's load): `qol/test_gamepad.py::test_holding_y_spreads_one_item_per_slot`;
   `qol/test_client_options.py` before `qol/test_season0.py`; 2026-12-14 run: season0 tab swap, two signal-drop timers,
   three touch taps.
