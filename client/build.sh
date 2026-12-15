@@ -3,7 +3,7 @@
 #   pinned upstream webcraft → TeaVM fixes → SMP lockdown (overlay + anchored edits) → build.py → post-stage
 #   client/build.sh [webcraft-build dir]   (default ~/webcraft-build)
 set -euo pipefail
-WEBCRAFT_COMMIT=c892cb052a23cf2bd599edc8282a9cbeb8c544a3   # bump per client/UPSTREAM.md
+WEBCRAFT_COMMIT="${WEBCRAFT_COMMIT:-c892cb052a23cf2bd599edc8282a9cbeb8c544a3}"   # bump per client/UPSTREAM.md (env override: pin-move trials in a second checkout)
 
 W="${1:-$HOME/webcraft-build}"
 P="${PRISM_DIR:-$HOME/.local/share/PrismLauncher}"
