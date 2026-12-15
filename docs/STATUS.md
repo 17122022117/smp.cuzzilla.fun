@@ -9,7 +9,7 @@ why things are the way they are: docs/DECISIONS.md._
   e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
 - **Round 4 fixes LIVE (2026-12-15, nobody online, watchdog 37/37 ok), from the owner's first test:** thrown grenades
-  were near-invisible (small dark can) → bigger on the ground + a blinking marker light (frag red, flash white, smoke
+  were near-invisible (small dark can) → ~0.6 block tall on the ground (owner: the first fix was too big) + a blinking marker light (frag red, flash white, smoke
   grey; forced, so Minimal particles still show it) + a trail in flight; attachment type tiles and the Attachments
   buttons now use TaCZ icons (were spyglass etc.); a shot cuts the pump-closing animation after a reload. Full slow
   suite: the 26 e2e failures were the first-visit gun pack reload landing mid-test (harness now waits for it), all green
