@@ -3,7 +3,9 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
-**Guns, survival + feel (committed, NOT deployed yet):** the Gunsmith's Bench (any fletching table: parts → guns by
+**Guns test round 3 LIVE** (deployed with nobody online: production client, smp-polish on smp/kitpvp/museum/fps, watchdog 37/37 ok). Before it: an intermittent e2e hang traced to the test machine (two animating game pages overran headless Chromium's software compositor; test pages now capped at ~30 fps), 19 gun/fps tests green.
+
+**Guns, survival + feel (committed; deployed in round 3 below):** the Gunsmith's Bench (any fletching table: parts → guns by
 tier, GunsmithRules pins the progression), gun wear (durability bar, repaired at the bench), gunfire draws monsters,
 grenades (frag / flashbang with a white-out + ringing / smoke, never break blocks, own 3D models), bolt/pump cycles,
 round-by-round tube reloads (interrupted by firing), ejected cases, near-miss crack + whizz, camera-bone shake,

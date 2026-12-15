@@ -8,11 +8,16 @@ why things are the way they are: docs/DECISIONS.md._
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
   e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
-- **Guns session 2 (2026-12-15, committed, not deployed):** Gunsmith's Bench, wear, grenades, bolt/tube reloads, shells,
-  whizz, camera shake, raw item names fixed (adac51e backport). docs/GUNS-PLAN.md § Progress checkpoint (session 2).
-  Next: full gun/fps/arsenal e2e on this build, then deploy fps with nobody online for test round 3.
+- **Guns test round 3 LIVE (2026-12-15, deployed with nobody online, watchdog 37/37 ok):** grenades (1 frag + 1 flash per
+  deathmatch life), bolt/pump cycles, round-by-round shotgun/Kar98 reloads, ejected cases, near-miss whizz, camera
+  shake, 3rd-person gun models, raw item names fixed. Survival side (bench, wear, ammo, noise) is in the plugin but guns
+  stay OFF on the smp until the owner signs off. e2e: 19 gun/fps tests green. Next: owner feedback, fire-mode key,
+  attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] 12-15 fps round 3: grenades (right-click; frag never breaks blocks, look away from a flashbang), Kar98 / M870 bolt +
+      pump, shotgun reload round by round (fire to stop it), shells flying out, bullets whizzing past your head, the
+      view kick on shots; others see your gun in your hands
 - [ ] 12-14 fps deathmatch round 2: gunshots + reload sounds now play; kar98 / Rhino / FAL no longer re-draw; compass
       loadout (right after spawning = at once, later = next spawn); the pack-reload screen in our colours
 - [ ] 12-13 phone: clear the site's data once → the voice choice; the Screenshot button; type `/ms` in chat → suggestion chips
