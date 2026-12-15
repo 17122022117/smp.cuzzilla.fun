@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Correction (slow suite):** both full runs today tested a STALE client: `tools/test-all.sh --slow` runs the e2e
+against ~/webcraft-sites/test (made by `tools/build-sites.sh`, last 2026-12-14 18:18, before the gun pack was in the
+test site), not the ~/webcraft-build/site the single-file reruns used. Most of the "26 failures" were that (no gun
+pack: missing-model guns). The in-world wait for the first-visit gun pack reload is still a real fix (the touch hotbar
+test failed reproducibly on the current build without it). Always `tools/build-sites.sh` before `--slow`.
+
 **Scopes at the hip look like TaCZ (LIVE, client push, nobody online):** TaCZ makes an optic's eyepiece a window
 with a stencil pass the browser engine lacks. Ours: one clean eyepiece shape per optic (a disc inside its ocular_ring
 in the lens plane, or a holo's window face) drawn depth-only first (order -1, vanilla waterMask type) so the scope's
