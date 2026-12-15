@@ -90,7 +90,130 @@ public final class SmpGuns {
 	/** TaCZ bones that aren't drawn as cubes: the arm placeholders (the player's own arms go there), the muzzle flash
 	 *  (only on a shot), ejected shells, attachments we don't have (extended mags, tactical handguard, folded sight). */
 	private static final String[] HIDDEN = {"lefthand_pos", "righthand_pos", "muzzle_flash", "shell", "additional_magazine",
-		"mag_extended_1", "mag_extended_2", "mag_extended_3", "handguard_tactical", "sight_folded", "attachment_adapter"};
+		"attachment_adapter", "scope_pos", "muzzle_pos", "grip_pos", "laser_pos", "stock_pos"};
+	/** Mount types drawn at their `<type>_pos` bone (extended mags switch the gun's own magazine bones instead). */
+	private static final String[] MOUNTS = {"scope", "muzzle", "grip", "laser", "stock"};
+
+	// ------------------------------------------------------------------ attachments (docs/GUNS-PLAN.md § Attachments)
+
+	static final class Attach {
+		final String id, type;
+		final int magLevel;
+		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded
+		Identifier tex;
+
+		Attach(final String id, final String type, final int magLevel) {
+			this.id = id;
+			this.type = type;
+			this.magLevel = magLevel;
+		}
+	}
+
+	private static Map<String, Attach> attachInfo;
+
+	static Attach attach(final String id) {
+		if (attachInfo == null) {
+			attachInfo = new HashMap<>();
+			JsonObject all = json(Identifier.fromNamespaceAndPath("smpguns", "attachments.json"));
+			if (all != null) {
+				for (Map.Entry<String, com.google.gson.JsonElement> e : all.entrySet()) {
+					JsonObject o = e.getValue().getAsJsonObject();
+					int level = o.has("data") && o.getAsJsonObject("data").has("extended_mag_level")
+						? o.getAsJsonObject("data").get("extended_mag_level").getAsInt() : 0;
+					Attach a = new Attach(e.getKey(), o.get("type").getAsString(), level);
+					if (o.has("model") && o.get("model").getAsBoolean()) {
+						a.tex = Identifier.fromNamespaceAndPath("smpguns", "textures/attachment/" + a.id + ".png");
+					}
+					attachInfo.put(a.id, a);
+				}
+			}
+		}
+		Attach a = attachInfo.get(id);
+		if (a != null && a.tex != null && a.parts == null) {
+			JsonObject geo = json(Identifier.fromNamespaceAndPath("smpguns", "geo/attachment/" + a.id + ".json"));
+			if (geo == null) {
+				a.parts = List.of();
+			} else {
+				SmpGunModel model = SmpGunModel.parse(geo);
+				// an optic's stencil geometry (eyepiece mask, reticle, sight line) is never drawn as cubes (TaCZ
+				// BedrockAttachmentModel): until aiming through optics exists it stays hidden
+				for (SmpGunModel.Bone b : model.bones.values()) {
+					if (b.name.startsWith("ocular") || b.name.startsWith("division") || b.name.startsWith("scope_view")
+							|| b.name.startsWith("rangefinder")) {
+						b.hidden = true;
+					}
+				}
+				a.parts = model.snapshot();
+			}
+		}
+		return a;
+	}
+
+	/** The gun item's attachments: the server keeps "type=id;type=id" in its PDC, which reaches us in custom_data. */
+	static Map<String, Attach> attachmentsOf(final ItemStack stack) {
+		net.minecraft.world.item.component.CustomData cd = stack == null ? null : stack.get(DataComponents.CUSTOM_DATA);
+		if (cd == null) {
+			return Map.of();
+		}
+		String raw = cd.copyTag().getCompoundOrEmpty("PublicBukkitValues").getStringOr("smppolish:attachments", "");
+		if (raw.isEmpty()) {
+			return Map.of();
+		}
+		Map<String, Attach> out = new HashMap<>();
+		for (String part : raw.split(";")) {
+			int eq = part.indexOf('=');
+			Attach a = eq > 0 ? attach(part.substring(eq + 1)) : null;
+			if (a != null) {
+				out.put(a.type, a);
+			}
+		}
+		return out;
+	}
+
+	/** TaCZ BedrockGunModel's rules: what the gun shows with these attachments on (sights fold under an optic, ...). */
+	private static void showFor(final SmpGunModel m, final Map<String, Attach> att) {
+		boolean scope = att.containsKey("scope"), under = att.containsKey("grip") || att.containsKey("laser");
+		int mag = att.containsKey("extended_mag") ? att.get("extended_mag").magLevel : 0;
+		show(m, "sight", !scope);
+		show(m, "carry", !scope);
+		show(m, "sight_folded", scope);
+		show(m, "mount", scope);
+		show(m, "handguard_default", !under);
+		show(m, "handguard_tactical", under);
+		show(m, "mag_standard", mag == 0);
+		for (int i = 1; i <= 3; i++) {
+			show(m, "mag_extended_" + i, mag == i);
+		}
+		for (String type : MOUNTS) {
+			show(m, type + "_default", !att.containsKey(type));
+		}
+	}
+
+	private static void show(final SmpGunModel m, final String bone, final boolean visible) {
+		SmpGunModel.Bone b = m.bones.get(bone);
+		if (b != null) {
+			b.hidden = !visible;
+		}
+	}
+
+	/** Each mounted attachment's model at its `<type>_pos` bone (TaCZ AttachmentRender). */
+	private static void drawAttachments(final SmpGunModel m, final Map<String, Attach> att, final PoseStack ps,
+			final SubmitNodeCollector collector, final int light) {
+		for (String type : MOUNTS) {
+			Attach a = att.get(type);
+			List<SmpGunModel.Bone> pos = a == null || a.parts == null || a.parts.isEmpty() ? null : m.path(type + "_pos");
+			if (pos == null) {
+				continue;
+			}
+			ps.pushPose();
+			m.boneTransform(pos, ps);
+			ps.translate(0, -1.5f, 0);
+			List<SmpGunModel.Part> parts = a.parts;
+			collector.submitCustomGeometry(ps, RenderTypes.entityCutout(a.tex),
+				(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+			ps.popPose();
+		}
+	}
 	private static final Map<String, Gun> CACHE = new HashMap<>();
 	private static final Map<String, Boolean> FAILED = new HashMap<>();
 	private static Map<String, String> roster;
@@ -299,6 +422,7 @@ public final class SmpGuns {
 		FAILED.clear();
 		roster = null;
 		meta = null;
+		attachInfo = null;
 		pistolDefaults = rifleDefaults = null;
 		SHELLS.clear();
 		held = null;
@@ -638,9 +762,12 @@ public final class SmpGuns {
 		ps.last().pose().mul(lerpView(SmpGunModel.viewInverse(g.idlePath), SmpGunModel.viewInverse(g.ironPath), a));
 		ps.translate(0, -1.5f, 0);
 		int light = playerState.avatarRenderState.lightCoords;
+		Map<String, Attach> att = Minecraft.getInstance().player != null ? attachmentsOf(Minecraft.getInstance().player.getMainHandItem()) : Map.of();
+		showFor(m, att);
 		List<SmpGunModel.Part> parts = m.snapshot();   // frozen now: the callback runs later in the frame
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+		drawAttachments(m, att, ps, collector, light);
 		muzzleFlash(g, m, ps, collector, now);
 		shells(g, m, ps, collector, light, now);
 		arm(m, "lefthand_pos", false, ps, collector, playerState, light);
@@ -751,6 +878,8 @@ public final class SmpGuns {
 		if (idle != null) {
 			idle.apply(m, 0, 1);
 		}
+		Map<String, Attach> att = attachmentsOf(stack);
+		showFor(m, att);
 		List<SmpGunModel.Part> parts = m.snapshot();
 		ps.pushPose();
 		ps.translate(0, 1.5f, 0);             // vanilla's builtin/entity (-0.5) + TaCZ's (0.5, 2.0, 0.5)
@@ -777,6 +906,7 @@ public final class SmpGuns {
 		ps.translate(0, -1.5f, 0);
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+		drawAttachments(m, att, ps, collector, light);
 		ps.popPose();
 		return true;
 	}

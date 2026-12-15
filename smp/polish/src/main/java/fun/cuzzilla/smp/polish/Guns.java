@@ -82,7 +82,7 @@ final class Guns implements Listener, PluginMessageListener {
     private static boolean inShot;   // a bullet's damage event is being processed (Combat skips its PvP armour)
 
     private final SmpPolish plugin;
-    private final NamespacedKey gunKey, magKey, ammoKey;
+    private final NamespacedKey gunKey, magKey, ammoKey, attachKey;
     private Map<String, Spec> specs = Map.of();
     private Map<String, Map<String, Object>> raw = Map.of();
     private Armour armour;
@@ -107,6 +107,7 @@ final class Guns implements Listener, PluginMessageListener {
         this.gunKey = new NamespacedKey(plugin, "gun");
         this.magKey = new NamespacedKey(plugin, "gun-mag");
         this.ammoKey = new NamespacedKey(plugin, "ammo");
+        this.attachKey = new NamespacedKey(plugin, "attachments");   // "type=id;..." (the client reads it from custom_data)
         load();
         if (on() && !infiniteReserve) Bukkit.getScheduler().runTask(plugin, this::addAmmoRecipes);
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, CHANNEL, this);
@@ -119,6 +120,14 @@ final class Guns implements Listener, PluginMessageListener {
                     : p.length > 1 ? item(p[1]) : null;
             if (pl != null && it != null) pl.getInventory().addItem(it);
             return Map.of("given", pl != null && it != null);
+        });
+        plugin.testHooks().state("gun-attach", a -> {         // `state gun-attach <player> <type=id;...>` on the held gun
+            String[] v = a.trim().split("\\s+", 2);
+            Player pl = Bukkit.getPlayerExact(v[0]);
+            ItemStack it = pl == null ? null : pl.getInventory().getItemInMainHand();
+            boolean ok = it != null && isGun(it);
+            if (ok) setAttachments(it, v.length > 1 ? v[1] : "");
+            return Map.of("ok", ok);
         });
         plugin.testHooks().state("gun-wear", a -> {           // `state gun-wear <player>`: the held gun one shot from worn
             Player pl = Bukkit.getPlayerExact(a.trim());
@@ -251,6 +260,20 @@ final class Guns implements Listener, PluginMessageListener {
 
     private static String fmt(double d) {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(Math.round(d * 10) / 10.0);
+    }
+
+    /** The gun's attachments, "type=id;type=id" (docs/GUNS-PLAN.md § Attachments). */
+    String attachments(ItemStack it) {
+        if (it == null || !it.hasItemMeta()) return "";
+        String s = it.getItemMeta().getPersistentDataContainer().get(attachKey, PersistentDataType.STRING);
+        return s == null ? "" : s;
+    }
+
+    void setAttachments(ItemStack it, String value) {
+        it.editMeta(m -> {
+            if (value == null || value.isEmpty()) m.getPersistentDataContainer().remove(attachKey);
+            else m.getPersistentDataContainer().set(attachKey, PersistentDataType.STRING, value);
+        });
     }
 
     String gunOf(ItemStack it) {

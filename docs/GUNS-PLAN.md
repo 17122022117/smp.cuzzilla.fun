@@ -256,7 +256,12 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
 - Mounting (TaCZ AttachmentRender, decompiled): at the gun's `<type>_pos` bone (scope_pos, muzzle_pos, grip_pos,
   laser_pos, stock_pos; extended mags swap mag_standard for mag_extended_N), translate(0, -1.5, 0), draw the model
   (same as the shells). Slot adapters (rail risers) skipped for v1.
-- Next, in order: (2) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
+- DONE (step 2, 2026-12-15): the gun item's PDC `smppolish:attachments` ("type=id;...", test hook `gun-attach`) reaches
+  the client in custom_data; SmpGuns draws mounted attachments first + third person, hides/shows the gun's parts by
+  TaCZ's rules (sight/sight_folded/carry/mount, handguard_default/tactical, mag_standard/mag_extended_N,
+  <type>_default) and hides optics' stencil bones (ocular*, division*, scope_view*) until step 3. e2e
+  qol/test_attachments.py (screenshots attach-m4-kit / -3p).
+- Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
   data component the client can read: a short "type=id;..." string), first + third person, and hides the default
   parts they replace (TaCZ BedrockGunModel visibility rules: check before coding); (3) ADS through an optic: aim at
   the attachment's `scope_view` bone instead of iron_view, its zoom/fov, reticle (`division`) drawn through the
