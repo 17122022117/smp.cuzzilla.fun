@@ -248,6 +248,25 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
 - Still open: fire-mode key, attachments (below), phone memory check with the 33 MB pack, the owner's tuning rounds,
   then guns on the smp.
 
+## Attachments: build log (2026-12-15, started)
+- DONE (step 1, data): tools/guns_pack.py ships 100 attachments (scope 47 incl. sights, muzzle, grip, laser,
+  extended_mag, stock; +1.5 MB): geo/attachment/<id>.json, textures/attachment/<id>.png, slot icons + item models
+  smp:attachment/<id>, attachments.json (type, sort, zoom, scope, fov, muzzle_flash_offset, idle_scope_height_adjust),
+  and each gun's allow list in meta.json (TaCZ tags opened up; e.g. m4a1 64, kar98 1, db_short 0).
+- Mounting (TaCZ AttachmentRender, decompiled): at the gun's `<type>_pos` bone (scope_pos, muzzle_pos, grip_pos,
+  laser_pos, stock_pos; extended mags swap mag_standard for mag_extended_N), translate(0, -1.5, 0), draw the model
+  (same as the shells). Slot adapters (rail risers) skipped for v1.
+- Next, in order: (2) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
+  data component the client can read: a short "type=id;..." string), first + third person, and hides the default
+  parts they replace (TaCZ BedrockGunModel visibility rules: check before coding); (3) ADS through an optic: aim at
+  the attachment's `scope_view` bone instead of iron_view, its zoom/fov, reticle (`division`) drawn through the
+  ocular (stencil in TaCZ; a depth-off draw is the cheap first version); (4) server: Guns stores attachments in PDC +
+  the client-visible component, validates against the allow list (committed copy of the lists for the server, ids
+  only), stat modifiers in config per type (+ per-id overrides; our own numbers, TaCZ data as a guide: silencer =
+  shorter hearing range + 3p silence sound, extended mag = +mag, slower reload, grips = less recoil, scopes = slower ADS);
+  (5) Gunsmith screen: in the deathmatch compass menu everything is free; in survival at the bench (craft cost per
+  type); (6) e2e: mounted model visible (screenshot diff), scope zoom, silencer range, mag size.
+
 ## Attachments plan (owner asked 2026-12-14; not built yet)
 TaCZ's default pack has 129 attachments with their own models (5.4 MB geo + 2.6 MB textures): optics (red dots,
 holos, ACOGs, sniper scopes with a real zoomed sight picture), muzzles (silencers, brakes, compensators, chokes),

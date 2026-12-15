@@ -32,7 +32,7 @@ SOUND_REF = re.compile(r'"tacz:([a-z0-9_]+)/([a-z0-9_.\-]+)"')
 
 def loose_json(blob: bytes) -> dict:
     """TaCZ's data files carry // and /* */ comments (also after values) and trailing commas."""
-    text = re.sub(r'("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", blob.decode("utf-8"), flags=re.S)
+    text = re.sub(r'("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", blob.decode("utf-8-sig"), flags=re.S)
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 
 
@@ -46,6 +46,71 @@ def jar(source: dict) -> zipfile.ZipFile:
             sys.exit("guns_pack: TaCZ jar checksum mismatch")
         path.write_bytes(data)
     return zipfile.ZipFile(path)
+
+
+ATTACH_TYPES = ("scope", "muzzle", "grip", "laser", "extended_mag", "stock")
+
+
+def attachment_tags(z, names) -> dict[str, list[str]]:
+    """TaCZ attachment tags (data/tacz/tacz_tags/attachments/**): tag name -> attachment ids, nested tags opened."""
+    root = "assets/tacz/custom/tacz_default_gun/data/tacz/tacz_tags/attachments/"
+    raw = {n[len(root):-5]: loose_json(z.read(n)) for n in names if n.startswith(root) and n.endswith(".json")}
+
+    def expand(entries, seen):
+        out = []
+        for e in entries:
+            if e.startswith("#"):
+                tag = e[1:].split(":", 1)[-1]
+                if tag not in seen and tag in raw:
+                    out += expand(raw[tag], seen | {tag})
+            else:
+                out.append(e.split(":", 1)[-1])
+        return out
+    return {k: sorted(set(expand(v, {k}))) for k, v in raw.items()}
+
+
+def attachments(z, names, files, roster, take, meta) -> None:
+    """Attachments (docs/GUNS-PLAN.md § Attachments): models, textures, slot icons and what the client needs to mount and
+    aim through them (attachments.json), each gun's allow list (in meta.json), item models smp:attachment/<id>."""
+    idx_root = "assets/tacz/custom/tacz_default_gun/data/tacz/index/attachments/"
+    tags = attachment_tags(z, names)
+    info = {}
+    for n in sorted(names):
+        if not (n.startswith(idx_root) and n.endswith(".json")):
+            continue
+        aid = n[len(idx_root):-5]
+        index = loose_json(z.read(n))
+        if index.get("type") not in ATTACH_TYPES:
+            continue
+        disp = f"{PACK}display/attachments/{aid}_display.json"
+        if disp not in names:
+            continue
+        d = loose_json(z.read(disp))
+        geo = f"{PACK}geo_models/{d['model'].split(':', 1)[1]}.json" if "model" in d else None
+        tex = f"{PACK}textures/{d['texture'].split(':', 1)[1]}.png" if "texture" in d else None
+        slot = f"{PACK}textures/{d['slot'].split(':', 1)[1]}.png" if "slot" in d else None
+        if not geo or geo not in names or tex not in names:
+            continue
+        take(geo, f"geo/attachment/{aid}.json")
+        take(tex, f"textures/attachment/{aid}.png")
+        if slot in names:
+            take(slot, f"textures/item/attachment/{aid}.png")
+            files[f"assets/smp/items/attachment/{aid}.json"] = json.dumps(
+                {"model": {"type": "minecraft:model", "model": f"smp:item/attachment/{aid}"}}).encode()
+            files[f"assets/smp/models/item/attachment/{aid}.json"] = json.dumps(
+                {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/attachment/{aid}"}}).encode()
+        keep = {k: d[k] for k in ("zoom", "scope", "sight", "fov", "muzzle_flash_offset", "idle_scope_height_adjust",
+                                  "views", "views_fov") if k in d}
+        info[aid] = {"type": index["type"], "sort": index.get("sort", 0), **keep}
+    files["assets/smpguns/attachments.json"] = json.dumps(info, sort_keys=True).encode()
+    allow_root = "assets/tacz/custom/tacz_default_gun/data/tacz/tacz_tags/attachments/allow_attachments/"
+    for tid in set(roster["guns"].values()):
+        if f"{allow_root}{tid}.json" in names:
+            ids = []
+            for e in loose_json(z.read(f"{allow_root}{tid}.json")):
+                ids += tags.get(e[1:].split(":", 1)[-1], []) if e.startswith("#") else [e.split(":", 1)[-1]]
+            meta.setdefault(tid, {})["attachments"] = sorted({i for i in ids if i in info})
+    print(f"guns_pack: {len(info)} attachments")
 
 
 def build(out: Path) -> None:
@@ -117,6 +182,7 @@ def build(out: Path) -> None:
             {"model": {"type": "minecraft:model", "model": f"smp:item/ammo/{kind}"}}).encode()
         files[f"assets/smp/models/item/ammo/{kind}.json"] = json.dumps(
             {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/ammo/{kind}"}}).encode()
+    attachments(z, names, files, roster, take, meta)
     # effects (TaCZ, unmodified): the muzzle flash and the hit marker
     take(f"{PACK}textures/flash/common_muzzle_flash.png", "textures/flash/common_muzzle_flash.png")
     files["assets/smpguns/textures/hud/hit_marker.png"] = z.read("assets/tacz/textures/crosshair/hit/hit_marker.png")
