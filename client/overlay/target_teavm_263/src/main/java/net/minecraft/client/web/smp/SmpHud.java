@@ -38,7 +38,8 @@ public final class SmpHud {
 			keyWorldMap = new KeyMapping("key.smp.worldmap", com.mojang.blaze3d.platform.InputConstants.KEY_J, cat);
 			Options.webExtraKeys = new KeyMapping[] {keyWaypoint, keyScreen, keyMinimap, keyWorldMap,
 					SmpGuns.keyReload = new KeyMapping("key.smp.reload", com.mojang.blaze3d.platform.InputConstants.KEY_R, cat),
-					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat)};
+					SmpGuns.keyInspect = new KeyMapping("key.smp.inspect", com.mojang.blaze3d.platform.InputConstants.KEY_I, cat),
+					SmpGuns.keyFireMode = new KeyMapping("key.smp.firemode", com.mojang.blaze3d.platform.InputConstants.KEY_G, cat)};
 		} catch (Throwable t) {
 			System.out.println("[smp] hud keys: " + t);
 		}

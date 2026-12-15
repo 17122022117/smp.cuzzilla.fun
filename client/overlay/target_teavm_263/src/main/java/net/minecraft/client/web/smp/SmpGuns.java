@@ -37,7 +37,14 @@ import org.joml.Vector3f;
  * (or on a server without guns) the gun still draws and animates but doesn't fire.
  */
 public final class SmpGuns {
-	public static KeyMapping keyReload, keyInspect;
+	public static KeyMapping keyReload, keyInspect, keyFireMode;
+	/** Automatic guns switched to single shots with the fire-mode key (G), per gun id, for this session. */
+	private static final java.util.Set<String> SEMI = new java.util.HashSet<>();
+
+	/** Firing automatically right now: an automatic gun not switched to semi. */
+	static boolean autoNow(final String id) {
+		return SmpGunNet.isAuto(id) && !SEMI.contains(id);
+	}
 
 	static final class Gun {
 		final String id, tid;
@@ -463,7 +470,7 @@ public final class SmpGuns {
 			moveSince = now;
 		}
 		// full auto: held attack keeps firing at the gun's rate (the server re-checks the rate)
-		if (mc.gui.screen() == null && mc.options.keyAttack.isDown() && SmpGunNet.isAuto(g.id)) {
+		if (mc.gui.screen() == null && mc.options.keyAttack.isDown() && autoNow(g.id)) {
 			tryFire(g);
 		}
 		aimHeld = mc.gui.screen() == null && (mc.options.keyUse.isDown() || aimToggle);
@@ -472,6 +479,14 @@ public final class SmpGuns {
 		aim += (target - aim) * Math.min(1, dt * 12);     // ~0.25 s to sight in
 		while (keyReload != null && keyReload.consumeClick()) {
 			reloadNow();
+		}
+		while (keyFireMode != null && keyFireMode.consumeClick()) {
+			if (SmpGunNet.isAuto(g.id) && !busy(now)) {       // only guns that can do both
+				if (!SEMI.remove(g.id)) {
+					SEMI.add(g.id);
+				}
+				sound("smpguns:fire_select");
+			}
 		}
 		while (keyInspect != null && keyInspect.consumeClick()) {
 			if (!busy(now) && aim < 0.1f) {

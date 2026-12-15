@@ -26,7 +26,7 @@ general-topics:
     shortText: guns (crafted, need ammo)
     permission: bukkit.command.help
     fullText: |
-      left-click fires (hold for automatic guns), right-click aims down sights, R reloads, I inspects
+      left-click fires (hold for automatic guns), right-click aims down sights, R reloads, G auto/single, I inspects
       phones: Attack fires, the Aim and Reload buttons appear with a gun in hand; controllers: RT fire, LT aim, X reload
       reloads take rounds from your inventory: pistol, rifle, shotgun shells, sniper rounds
       guns are made at the Gunsmith's Bench: right-click any fletching table (sneak to place a block on it)

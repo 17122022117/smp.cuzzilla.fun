@@ -233,3 +233,24 @@ def test_tube_gun_loads_round_by_round_and_a_shot_ends_it(duo):
     assert stop["mag"] == 5, stop                                         # 4 + the round that went in
     a.page.wait_for_timeout(1500)
     assert not [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "no more rounds after the interrupt"
+
+
+def test_fire_mode_key_switches_an_automatic_gun_to_single_shots(duo):
+    qol, a, b = duo
+    qol.scene.clear_inv(A)
+    qol.con.test("state", "gun-give", f"{A} m4a1")
+    a.key("1")
+    a.page.wait_for_timeout(1500)
+    a.aim(X - 6, GROUND, Z, at=(X - 6, GROUND + 40, Z + 40), stand_y=GROUND, dy=0.5)   # into the sky
+    a.key("g")                                                       # AUTO -> SEMI
+    a.page.wait_for_timeout(400)
+    mark = qol.con.mark
+    a.attack_hold(1200)                                              # held for over a second: one shot on semi
+    a.page.wait_for_timeout(600)
+    assert len([l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]) == 1, shots(qol, mark)
+    a.key("g")                                                       # back to AUTO
+    a.page.wait_for_timeout(400)
+    mark = qol.con.mark
+    a.attack_hold(1000)
+    a.page.wait_for_timeout(600)
+    assert len([l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]) >= 4, shots(qol, mark)
