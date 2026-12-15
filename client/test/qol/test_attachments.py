@@ -92,3 +92,46 @@ def test_the_bench_fits_an_attachment_for_its_cost(qol):
     slots = list(qol.con.inv(A)["slots"].values())
     assert [v["type"] for v in slots] == ["carrot_on_a_stick"], slots          # iron + planks paid
     assert now in slots[0]["components"], slots[0]["components"]
+
+
+def test_a_silencer_quiets_the_gun_and_a_long_mag_holds_more(qol):
+    """In play, not just in the numbers: with a silencer the shot is TaCZ's silenced sound and only carries ~29 blocks
+    (96 × 0.3), so B at 50 blocks hears nothing; bare, B hears the normal one. extended_mag_3 doubles the M4's 30."""
+    import time
+    a, b = qol.player(A), qol.player(B)
+    for p in (a, b):
+        p.close_any_screen()
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"gamemode survival {A}")
+    qol.con.test("state", "gun-give", f"{A} m4a1")
+    qol.con.test("state", "gun-give", f"{A} ammo rifle 64")
+    a.key("1")
+    a.aim(X, GROUND, Z, at=(X, GROUND + 40, Z + 40), stand_y=GROUND, dy=0.5)            # into the sky
+    qol.scene.tp(B, X + 50.5, GROUND, Z + 0.5)
+
+    def shot(attach):
+        assert qol.con.test("state", "gun-attach", f"{A} {attach}")["ok"]
+        a.page.wait_for_timeout(600)
+        mark = qol.con.mark
+        deadline = time.time() + 8
+        while not (h := [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "heard" and l["player"] == A]):
+            assert time.time() < deadline, "no shot"
+            a.attack_hold(40)
+            a.page.wait_for_timeout(400)
+        return h[0]
+
+    quiet = shot("muzzle=muzzle_silencer_ursus")
+    assert quiet["sound"].endswith("_silence_3p") and quiet["range"] < 35 and B not in quiet["by"], quiet
+    loud = shot("")
+    assert loud["sound"].endswith("_shoot_3p") and loud["range"] > 90 and B in loud["by"], loud
+    # the long mag: a reload fills it to 60
+    assert qol.con.test("state", "gun-attach", f"{A} extended_mag=extended_mag_3")["ok"]
+    a.page.wait_for_timeout(600)
+    mark = qol.con.mark
+    a.key("r")
+    deadline = time.time() + 10
+    while not (done := [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"]):
+        assert time.time() < deadline, "no reload"
+        time.sleep(0.2)
+    assert done[0]["mag"] == 60, done[0]

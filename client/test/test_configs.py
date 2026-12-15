@@ -658,3 +658,27 @@ def test_apply_smp_refuses_a_tree_it_already_edited(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         apply_smp.main()
     assert "already has SMP edits" in str(e.value.code)
+
+
+def test_every_gun_sound_exists_in_the_pack_silenced_too():
+    """sound-3p names a pack sound event, and Guns.hearShot swaps _shoot_3p for _silence_3p under a silencer: both must
+    exist, or others hear nothing. The pack zip is a local build input (gitignored), so CI skips this."""
+    import json
+    import zipfile
+    import pytest
+    pack = SMP / "client" / "guns" / "smp-guns.zip"
+    if not pack.exists():
+        pytest.skip("no gun pack built here (tools/guns_pack.py)")
+    with zipfile.ZipFile(pack) as z:
+        events = set(json.loads(z.read("assets/smpguns/sounds.json")))
+    res = SMP / "smp" / "polish" / "src" / "main" / "resources"
+    guns = yaml.safe_load((res / "config.yml").read_text())["guns"]["list"]
+    allow = yaml.safe_load((res / "attachments.yml").read_text())["allow"]
+    takes_silencer = 0
+    for gun, spec in guns.items():
+        snd = spec.get("sound-3p", "").removeprefix("smpguns:")
+        assert snd in events, (gun, snd)
+        if any("silencer" in a for a in allow.get(gun, [])):      # kar98 / db_short take none (and have no such sound)
+            takes_silencer += 1
+            assert snd.replace("_shoot_3p", "_silence_3p") in events, (gun, "no silenced 3p sound")
+    assert takes_silencer >= 20, takes_silencer

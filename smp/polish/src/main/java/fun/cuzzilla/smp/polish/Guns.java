@@ -328,6 +328,12 @@ final class Guns implements Listener, PluginMessageListener {
         return s == null || it == null ? s : GunMath.withMods(s, modsOf(it));
     }
 
+    /** A silencer on the muzzle (muzzle_silencer_*): TaCZ's silenced 3p sound, on top of the shorter hearing range. */
+    boolean silenced(ItemStack it) {
+        String mz = AttachMenu.parse(attachments(it)).get("muzzle");
+        return mz != null && mz.contains("silencer");
+    }
+
     /** The gun's attachments, "type=id;type=id" (docs/GUNS-PLAN.md § Attachments). */
     String attachments(ItemStack it) {
         if (it == null || !it.hasItemMeta()) return "";
@@ -843,11 +849,16 @@ final class Guns implements Listener, PluginMessageListener {
     /** Everyone else in earshot hears the shot (the shooter's client already played its own 1st-person sound). */
     private void hearShot(Player shooter, String gun, Vector end) {
         Object snd = raw.get(gun).get("sound-3p");
+        if (snd != null && silenced(shooter.getInventory().getItemInMainHand())) {
+            snd = String.valueOf(snd).replace("_shoot_3p", "_silence_3p");   // every gun a silencer fits has both (test_configs)
+        }
         Location at = shooter.getLocation();
         double range = hear * modsOf(shooter.getInventory().getItemInMainHand()).getOrDefault("hear-range", 1.0);   // silencers
         float volume = (float) (range / 16.0);   // a sound's range is 16 × volume blocks
+        List<String> heard = new ArrayList<>();
         for (Player o : shooter.getWorld().getPlayers()) {
             if (o.equals(shooter) || o.getLocation().distanceSquared(at) > range * range) continue;
+            heard.add(o.getName());
             if (snd != null) o.playSound(at, String.valueOf(snd), SoundCategory.PLAYERS, volume, 1f);
             if (end != null) msg(o, w -> {      // REMOTE_SHOT: their client draws the tracer + flash
                 w.writeByte(3);
@@ -858,6 +869,8 @@ final class Guns implements Listener, PluginMessageListener {
                 w.writeDouble(end.getZ());
             });
         }
+        plugin.testHooks().log("SMPGUN", Map.of("event", "heard", "player", shooter.getName(), "gun", gun,
+                "sound", String.valueOf(snd), "range", Math.round(range), "by", heard));
     }
 
     private static double blockDist(Location eye, Vector dir, double range) {

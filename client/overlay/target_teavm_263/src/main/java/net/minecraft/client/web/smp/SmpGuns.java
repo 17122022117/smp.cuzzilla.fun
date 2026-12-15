@@ -55,6 +55,7 @@ public final class SmpGuns {
 		final Identifier texture, hud;
 		final List<SmpGunModel.Bone> idlePath, ironPath;
 		final String shootSound;
+		String silenceSound;                    // TaCZ display sounds.silence: with a silencer on the muzzle
 		final float ironZoom;
 		float flashScale = 0.5f;
 		float[] tpScale = {0.6f, 0.6f, 0.6f};   // display transform.scale.thirdperson
@@ -184,6 +185,12 @@ public final class SmpGuns {
 			}
 		}
 		return a;
+	}
+
+	/** A silencer on the muzzle (the id says so: muzzle_silencer_*; brakes and compensators don't quiet a gun). */
+	static boolean silenced(final ItemStack stack) {
+		Attach mz = attachmentsOf(stack).get("muzzle");
+		return mz != null && mz.id.contains("silencer");
 	}
 
 	/** The gun item's attachments: the server keeps "type=id;type=id" in its PDC, which reaches us in custom_data. */
@@ -393,6 +400,9 @@ public final class SmpGuns {
 			}
 			g = new Gun(id, tid, model, SmpGunAnim.parseAll(anim), defaults,
 					Identifier.fromNamespaceAndPath("smpguns", "textures/gun/" + tid + ".png"), shoot, zoom);
+			if (display.has("sounds") && display.getAsJsonObject("sounds").has("silence")) {
+				g.silenceSound = display.getAsJsonObject("sounds").get("silence").getAsString().replace("tacz:", "smpguns:");
+			}
 			try {
 				com.google.gson.JsonArray t = display.getAsJsonObject("transform").getAsJsonObject("scale").getAsJsonArray("thirdperson");
 				g.tpScale = new float[] {t.get(0).getAsFloat(), t.get(1).getAsFloat(), t.get(2).getAsFloat()};
@@ -554,9 +564,13 @@ public final class SmpGuns {
 			return;
 		}
 		play(g, "shoot");
-		flash();
-		if (g.shootSound != null) {
-			sound(g.shootSound);
+		if (silenced(hand) && g.silenceSound != null) {
+			sound(g.silenceSound);             // suppressed: TaCZ's own silenced shot, and no muzzle flash (CoD)
+		} else {
+			flash();
+			if (g.shootSound != null) {
+				sound(g.shootSound);
+			}
 		}
 		SmpGunNet.shoot(g.id, aim > 0.5f, (int) (now ^ (now >>> 17)));
 		SmpGunFx.recoil(g.id, aim);
