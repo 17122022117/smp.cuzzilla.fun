@@ -106,6 +106,8 @@ public final class SmpGuns {
 		float zoom = 1;
 		float heightAdjust;
 		boolean scope;                     // a magnified scope (CoD-style black mask around it), not a red dot
+		int laserColor;                    // lasers: TaCZ "laser" default_color / length (blocks, fades out)
+		float laserLength;
 
 		Attach(final String id, final String type, final int magLevel) {
 			this.id = id;
@@ -130,6 +132,15 @@ public final class SmpGuns {
 						a.zoom = o.getAsJsonArray("zoom").get(0).getAsFloat();
 					}
 					a.scope = o.has("scope") && o.get("scope").getAsBoolean();
+					if (o.has("laser") && o.get("laser").isJsonObject()) {
+						JsonObject l = o.getAsJsonObject("laser");
+						try {
+							a.laserColor = Integer.decode(l.has("default_color") ? l.get("default_color").getAsString() : "0xFF3030");
+						} catch (NumberFormatException bad) {
+							a.laserColor = 0xFF3030;
+						}
+						a.laserLength = Math.min(40, l.has("length") ? l.get("length").getAsFloat() : 30);
+					}
 					if (o.has("idle_scope_height_adjust")) {
 						a.heightAdjust = o.get("idle_scope_height_adjust").getAsFloat() / 16f;
 					}
@@ -230,6 +241,13 @@ public final class SmpGuns {
 			List<SmpGunModel.Part> parts = aimed && a.partsAimed != null ? a.partsAimed : a.parts;
 			collector.submitCustomGeometry(ps, RenderTypes.entityCutout(a.tex),
 				(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+			List<SmpGunModel.Bone> beam = a.laserLength > 0 && a.model != null ? a.model.path("laser_beam") : null;
+			if (beam != null) {                // the laser: a bright line out of the emitter, fading with distance
+				a.model.boneTransform(beam, ps);
+				int rgb = a.laserColor;
+				float len = a.laserLength;
+				collector.submitCustomGeometry(ps, RenderTypes.lightning(), (pose, vc) -> laserBeam(vc, pose, rgb, len));
+			}
 			ps.popPose();
 		}
 	}
@@ -865,6 +883,19 @@ public final class SmpGuns {
 			p.translate(0, -1.5f, 0);
 			List<SmpGunModel.Part> parts = g.shellParts;
 			collector.submitCustomGeometry(p, type, (pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+		}
+	}
+
+	private static void laserBeam(final com.mojang.blaze3d.vertex.VertexConsumer vc, final PoseStack.Pose pose, final int rgb,
+			final float len) {
+		float w = 0.008f;
+		int head = 0xC0 << 24 | rgb & 0xFFFFFF, tail = rgb & 0xFFFFFF;          // alpha fades to nothing
+		for (int k = 0; k < 2; k++) {                                          // two crossed strips along -z
+			float x = k == 0 ? w : 0, y = k == 0 ? 0 : w;
+			vc.addVertex(pose, -x, -y, 0).setColor(head);
+			vc.addVertex(pose, x, y, 0).setColor(head);
+			vc.addVertex(pose, x, y, -len).setColor(tail);
+			vc.addVertex(pose, -x, -y, -len).setColor(tail);
 		}
 	}
 

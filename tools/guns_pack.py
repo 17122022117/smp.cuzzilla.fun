@@ -103,7 +103,7 @@ def attachments(z, names, files, roster, take, meta) -> None:
             files[f"assets/smp/models/item/attachment/{aid}.json"] = json.dumps(
                 {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/attachment/{aid}"}}).encode()
         keep = {k: d[k] for k in ("zoom", "scope", "sight", "fov", "muzzle_flash_offset", "idle_scope_height_adjust",
-                                  "views", "views_fov") if k in d}
+                                  "views", "views_fov", "laser") if k in d}
         info[aid] = {"type": index["type"], "sort": index.get("sort", 0), "model": has_model, **keep}
         data = f"assets/tacz/custom/tacz_default_gun/data/tacz/data/attachments/{aid}_data.json"
         if data in names:

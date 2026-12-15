@@ -9,7 +9,7 @@ from qol_fixtures import GROUND, PLAYERS
 
 A, B = PLAYERS[0][1], PLAYERS[1][1]
 X, Z = 720, 400
-KIT = "scope=scope_acog_ta31;muzzle=muzzle_silencer_ursus;grip=grip_magpul_afg;extended_mag=extended_mag_2;stock=stock_moe"
+KIT = "scope=scope_acog_ta31;muzzle=muzzle_silencer_ursus;grip=grip_magpul_afg;laser=laser_peq15;extended_mag=extended_mag_2;stock=stock_moe"
 
 
 def diff(a, b) -> float:
