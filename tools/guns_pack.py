@@ -80,7 +80,7 @@ def attachments(z, names, files, roster, take, meta) -> None:
             continue
         aid = n[len(idx_root):-5]
         index = loose_json(z.read(n))
-        if index.get("type") not in ATTACH_TYPES:
+        if index.get("type") not in ATTACH_TYPES or aid.startswith("ammo_mod"):   # ammo mods: not in v1
             continue
         disp = f"{PACK}display/attachments/{aid}_display.json"
         if disp not in names:
@@ -89,10 +89,12 @@ def attachments(z, names, files, roster, take, meta) -> None:
         geo = f"{PACK}geo_models/{d['model'].split(':', 1)[1]}.json" if "model" in d else None
         tex = f"{PACK}textures/{d['texture'].split(':', 1)[1]}.png" if "texture" in d else None
         slot = f"{PACK}textures/{d['slot'].split(':', 1)[1]}.png" if "slot" in d else None
-        if not geo or geo not in names or tex not in names:
+        has_model = bool(geo) and geo in names and tex in names
+        if not has_model and index["type"] != "extended_mag":      # extended mags only switch the gun's own mag bones
             continue
-        take(geo, f"geo/attachment/{aid}.json")
-        take(tex, f"textures/attachment/{aid}.png")
+        if has_model:
+            take(geo, f"geo/attachment/{aid}.json")
+            take(tex, f"textures/attachment/{aid}.png")
         if slot in names:
             take(slot, f"textures/item/attachment/{aid}.png")
             files[f"assets/smp/items/attachment/{aid}.json"] = json.dumps(
@@ -101,7 +103,10 @@ def attachments(z, names, files, roster, take, meta) -> None:
                 {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/attachment/{aid}"}}).encode()
         keep = {k: d[k] for k in ("zoom", "scope", "sight", "fov", "muzzle_flash_offset", "idle_scope_height_adjust",
                                   "views", "views_fov") if k in d}
-        info[aid] = {"type": index["type"], "sort": index.get("sort", 0), **keep}
+        info[aid] = {"type": index["type"], "sort": index.get("sort", 0), "model": has_model, **keep}
+        data = f"assets/tacz/custom/tacz_default_gun/data/tacz/data/attachments/{aid}_data.json"
+        if data in names:
+            info[aid]["data"] = loose_json(z.read(data))             # extended_mag_level, modifiers (a guide for ours)
     files["assets/smpguns/attachments.json"] = json.dumps(info, sort_keys=True).encode()
     allow_root = "assets/tacz/custom/tacz_default_gun/data/tacz/tacz_tags/attachments/allow_attachments/"
     for tid in set(roster["guns"].values()):
