@@ -99,8 +99,13 @@ public final class SmpGuns {
 	static final class Attach {
 		final String id, type;
 		final int magLevel;
-		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded
+		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded; hip view
+		List<SmpGunModel.Part> partsAimed; // optics, sighted in: eyepiece ring + reticle shown
+		SmpGunModel model;
 		Identifier tex;
+		float zoom = 1;
+		float heightAdjust;
+		boolean scope;                     // a magnified scope (CoD-style black mask around it), not a red dot
 
 		Attach(final String id, final String type, final int magLevel) {
 			this.id = id;
@@ -121,6 +126,13 @@ public final class SmpGuns {
 					int level = o.has("data") && o.getAsJsonObject("data").has("extended_mag_level")
 						? o.getAsJsonObject("data").get("extended_mag_level").getAsInt() : 0;
 					Attach a = new Attach(e.getKey(), o.get("type").getAsString(), level);
+					if (o.has("zoom") && o.get("zoom").isJsonArray() && o.getAsJsonArray("zoom").size() > 0) {
+						a.zoom = o.getAsJsonArray("zoom").get(0).getAsFloat();
+					}
+					a.scope = o.has("scope") && o.get("scope").getAsBoolean();
+					if (o.has("idle_scope_height_adjust")) {
+						a.heightAdjust = o.get("idle_scope_height_adjust").getAsFloat() / 16f;
+					}
 					if (o.has("model") && o.get("model").getAsBoolean()) {
 						a.tex = Identifier.fromNamespaceAndPath("smpguns", "textures/attachment/" + a.id + ".png");
 					}
@@ -144,6 +156,13 @@ public final class SmpGuns {
 					}
 				}
 				a.parts = model.snapshot();
+				for (SmpGunModel.Bone b : model.bones.values()) {   // sighted in: the eyepiece ring and the reticle
+					if (b.name.startsWith("division")) {   // the reticle (red dots); eyepiece disc + ring are TaCZ
+						b.hidden = false;                      // stencil masks: a scope's sight picture is the HUD's
+					}
+				}
+				a.partsAimed = model.snapshot();
+				a.model = model;
 			}
 		}
 		return a;
@@ -198,7 +217,7 @@ public final class SmpGuns {
 
 	/** Each mounted attachment's model at its `<type>_pos` bone (TaCZ AttachmentRender). */
 	private static void drawAttachments(final SmpGunModel m, final Map<String, Attach> att, final PoseStack ps,
-			final SubmitNodeCollector collector, final int light) {
+			final SubmitNodeCollector collector, final int light, final boolean aimed) {
 		for (String type : MOUNTS) {
 			Attach a = att.get(type);
 			List<SmpGunModel.Bone> pos = a == null || a.parts == null || a.parts.isEmpty() ? null : m.path(type + "_pos");
@@ -208,7 +227,7 @@ public final class SmpGuns {
 			ps.pushPose();
 			m.boneTransform(pos, ps);
 			ps.translate(0, -1.5f, 0);
-			List<SmpGunModel.Part> parts = a.parts;
+			List<SmpGunModel.Part> parts = aimed && a.partsAimed != null ? a.partsAimed : a.parts;
 			collector.submitCustomGeometry(ps, RenderTypes.entityCutout(a.tex),
 				(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
 			ps.popPose();
@@ -709,8 +728,24 @@ public final class SmpGuns {
 		return held == null ? 0 : aim;
 	}
 
+	/** Sighted in through a magnified scope right now (the HUD blacks out around it). */
+	static boolean scoped() {
+		Minecraft mc = Minecraft.getInstance();
+		if (held == null || mc.player == null || aim < 0.92f) {
+			return false;
+		}
+		Attach optic = attachmentsOf(mc.player.getMainHandItem()).get("scope");
+		return optic != null && optic.scope;
+	}
+
+	/** ADS zoom: the optic's (TaCZ attachment "zoom"), else the gun's iron sights. */
 	static float ironZoom() {
-		return held == null ? 1 : held.ironZoom;
+		if (held == null) {
+			return 1;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		Attach optic = mc.player != null ? attachmentsOf(mc.player.getMainHandItem()).get("scope") : null;
+		return optic != null && optic.zoom > 1 ? optic.zoom : held.ironZoom;
 	}
 
 	// ------------------------------------------------------------------ drawing
@@ -759,15 +794,30 @@ public final class SmpGuns {
 		ps.translate(0, 1.5f, 0);
 		ps.rotate(new Quaternionf().rotationZ((float) Math.PI));
 		ps.translate(0, 1.5f, 0);
-		ps.last().pose().mul(lerpView(SmpGunModel.viewInverse(g.idlePath), SmpGunModel.viewInverse(g.ironPath), a));
+		Map<String, Attach> att = Minecraft.getInstance().player != null ? attachmentsOf(Minecraft.getInstance().player.getMainHandItem()) : Map.of();
+		Attach optic = att.get("scope");
+		List<SmpGunModel.Bone> aimPath = g.ironPath;
+		if (optic != null && optic.model != null && m.path("scope_pos") != null && optic.model.path("scope_view") != null) {
+			// TaCZ FirstPersonRenderGunEvent: the gun's scope_pos path, then the optic's own scope_view
+			aimPath = new java.util.ArrayList<>(m.path("scope_pos"));
+			aimPath.addAll(optic.model.path("scope_view"));
+		}
+		Matrix4f view = lerpView(SmpGunModel.viewInverse(g.idlePath), SmpGunModel.viewInverse(aimPath), a);
+		if (optic != null) {
+			view.m31(view.m31() + optic.heightAdjust * (1 - a));   // idle_scope_height_adjust
+		}
+		ps.last().pose().mul(view);
 		ps.translate(0, -1.5f, 0);
 		int light = playerState.avatarRenderState.lightCoords;
-		Map<String, Attach> att = Minecraft.getInstance().player != null ? attachmentsOf(Minecraft.getInstance().player.getMainHandItem()) : Map.of();
+		if (optic != null && optic.scope && a > 0.92f) {
+			ps.popPose();                      // sighted in through a magnified scope: the HUD draws the sight picture
+			return true;
+		}
 		showFor(m, att);
 		List<SmpGunModel.Part> parts = m.snapshot();   // frozen now: the callback runs later in the frame
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
-		drawAttachments(m, att, ps, collector, light);
+		drawAttachments(m, att, ps, collector, light, a > 0.92f);
 		muzzleFlash(g, m, ps, collector, now);
 		shells(g, m, ps, collector, light, now);
 		arm(m, "lefthand_pos", false, ps, collector, playerState, light);
@@ -906,7 +956,7 @@ public final class SmpGuns {
 		ps.translate(0, -1.5f, 0);
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
-		drawAttachments(m, att, ps, collector, light);
+		drawAttachments(m, att, ps, collector, light, false);
 		ps.popPose();
 		return true;
 	}

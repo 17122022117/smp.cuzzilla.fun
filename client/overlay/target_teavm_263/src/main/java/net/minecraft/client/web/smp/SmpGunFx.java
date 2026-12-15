@@ -210,6 +210,32 @@ final class SmpGunFx {
 		return flashStrength * (t < hold ? 1 : 1 - (t - hold) / (secs - hold));
 	}
 
+	/** Sighted in through a scope: black outside a circle (CoD), the eyepiece ring + reticle are the 3D model's. */
+	static boolean scopeMask(final GuiGraphicsExtractor g) {
+		if (!SmpGuns.scoped()) {
+			return false;
+		}
+		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, cy = h / 2;
+		int r = (int) (Math.min(w, h) * 0.40f);
+		g.fill(0, 0, w, Math.max(0, cy - r), 0xFF000000);
+		g.fill(0, Math.min(h, cy + r), w, h, 0xFF000000);
+		for (int y = Math.max(0, cy - r); y < Math.min(h, cy + r); y++) {
+			int half = (int) Math.sqrt(Math.max(0, r * r - (y - cy + 0.5) * (y - cy + 0.5)));
+			g.fill(0, y, cx - half, y + 1, 0xFF000000);
+			g.fill(cx + half, y, w, y + 1, 0xFF000000);
+		}
+		// the reticle: fine black posts that stop short of the centre, a lit dot in the middle (the TaCZ ACOG-ish look)
+		int gap = Math.max(3, r / 12), thick = 1;
+		g.fill(cx - r, cy - thick / 2, cx - gap, cy - thick / 2 + thick, 0xE0101010);
+		g.fill(cx + gap, cy - thick / 2, cx + r, cy - thick / 2 + thick, 0xE0101010);
+		g.fill(cx - thick / 2, cy + gap, cx - thick / 2 + thick, cy + r, 0xE0101010);
+		g.fill(cx - r / 2, cy - 2, cx - gap, cy + 2, 0xE0101010);              // thicker outer posts
+		g.fill(cx + gap, cy - 2, cx + r / 2, cy + 2, 0xE0101010);
+		g.fill(cx - 2, cy + r / 2, cx + 2, cy + r, 0xE0101010);
+		g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3030);                      // the dot
+		return true;
+	}
+
 	static boolean flashOverlay(final GuiGraphicsExtractor g) {
 		float a = flashLevel();
 		if (a <= 0) {

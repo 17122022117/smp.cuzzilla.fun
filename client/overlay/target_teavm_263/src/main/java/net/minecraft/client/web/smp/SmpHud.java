@@ -73,6 +73,7 @@ public final class SmpHud {
 			if (waypoints) {
 				moving |= SmpWaypoints.draw(g);
 			}
+			moving |= SmpGunFx.scopeMask(g);        // guns: sighted in through a scope
 			moving |= SmpGunFx.hud(g);              // guns: hitmarker + ammo
 			moving |= SmpGunFx.hurtArc(g);          // guns: where that shot came from
 			moving |= SmpGunFx.flashOverlay(g);     // a flashbang's white-out

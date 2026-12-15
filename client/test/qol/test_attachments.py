@@ -34,5 +34,16 @@ def test_attachments_are_drawn_first_and_third_person(qol):
     kit_1p, kit_3p = a.screenshot("attach-m4-kit"), b.screenshot("attach-m4-kit-3p")
     assert diff(plain_1p, kit_1p) > 1.0, "first person: the attachments change the gun"
     assert diff(plain_3p, kit_3p) > 0.2, "third person: B sees them on A's gun"
+    # sighted in through the ACOG: the eyepiece ring blacks out the edges, the centre stays clear (the reticle)
+    a.grab()
+    a.page.mouse.down(button="right")
+    a.page.wait_for_timeout(1500)
+    aimed = a.screenshot("attach-m4-acog-ads")
+    a.page.mouse.up(button="right")
+    im = Image.open(aimed).convert("L")
+    w, h = im.size
+    edge = ImageStat.Stat(im.crop((20, h // 2 - 40, 160, h // 2 + 40))).mean[0]
+    centre = ImageStat.Stat(im.crop((w // 2 - 60, h // 2 - 80, w // 2 + 60, h // 2 - 20))).mean[0]
+    assert edge < 40 and centre > 80, f"scope picture: dark edge {edge:.0f}, clear centre {centre:.0f}"
     errors = [c for c in a.g.console if "[smp] gun" in c]
     assert not errors, errors[-3:]

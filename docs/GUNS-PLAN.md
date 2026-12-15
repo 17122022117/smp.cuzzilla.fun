@@ -261,6 +261,11 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   TaCZ's rules (sight/sight_folded/carry/mount, handguard_default/tactical, mag_standard/mag_extended_N,
   <type>_default) and hides optics' stencil bones (ocular*, division*, scope_view*) until step 3. e2e
   qol/test_attachments.py (screenshots attach-m4-kit / -3p).
+- DONE (step 3, 2026-12-15): aiming through an optic follows TaCZ's path (gun scope_pos + the optic's scope_view,
+  idle_scope_height_adjust), zoom = the optic's. Red dots / holos stay 3D with their reticle (division bones). TaCZ's
+  magnified scopes need a stencil pass (eyepiece disc + ring masks) we don't have, so sighted in through a scope the
+  gun isn't drawn and the HUD draws the sight picture (black outside a circle, reticle posts, lit dot): screenshot
+  attach-m4-acog-ads. Later polish: per-scope reticle textures, lens tint.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
   data component the client can read: a short "type=id;..." string), first + third person, and hides the default
   parts they replace (TaCZ BedrockGunModel visibility rules: check before coding); (3) ADS through an optic: aim at
