@@ -3,10 +3,9 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **TODO (owner 2026-12-15): review the new webcraft commits.** Upstream is 46 commits past our pin c892cb0 (up to
-  7852f0e); 21 were reviewed on 12-13 (client/UPSTREAM.md § Held back), so ~25 are new. Go through them and pick what
-  we need (fixes that hit us, performance, phone/Safari), the same way: note each verdict in UPSTREAM.md, backport as
-  PATCH_EDITs or move the pin, then the full slow suite (`tools/build-sites.sh` first).
+- **Webcraft upstream reviewed (2026-12-15, owner asked): worth taking as ONE pin move** to 7852f0e (loading RAM,
+  meshing, WebGL uploads, packet pacing: good for phones). All of it sits on top of the held-back #8, so it's a branch +
+  full slow suite + memory A/B + iPhone round of its own. Verdicts and plan: client/UPSTREAM.md § Held back.
 - **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
   Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. Guns stay OFF on the smp
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.

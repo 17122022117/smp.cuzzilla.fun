@@ -62,8 +62,24 @@ screen that is only reachable from a blocked screen is unreachable. A new screen
 options) is allowed unless added to `isEscape`. Decide per screen.
 
 ## Held back upstream commits
-- **TODO (owner 2026-12-15): upstream moved on a lot** (46 commits past c892cb0 as of 7852f0e; the 12-13 review below
-  covered the first 21). Review the rest and take what's necessary; verdicts go here.
+- **Reviewed 2026-12-15 (the 25 after 0c5fe1c, up to 7852f0e; owner asked): worth taking, as one pin move.** Mostly
+  upstream's performance "waves" (236 files, ~108k lines). Verdicts:
+  - **Worthwhile (phones, joins, memory):** `6d9fc07` + `68825f8` + `7817f73` (loading: batched IndexedDB, lower peak
+    RAM while loading, zero-copy asset transfer: the iPhone memory headroom we care most about); `c11eefe` + `38680ff`
+    + `b8a7b11` (chunk meshing: faster, less garbage: multiplayer meshes every chunk the server sends); `08457c1`
+    (zero-allocation WebGL2 uploads: GC pauses); `9f4fd4d` (paces heavy packet bursts on join, low-end tick cap);
+    `aea045b` + `a3988d7` (SIMD inflate/PNG decode: packet decompression, pack textures); `638dc2f` + `51f0916`
+    (WebSaves: SmpPacks stores the packs and the gun pack through it); `7852f0e` (fixes regressions those caused:
+    required if we take any of them).
+  - **Skip (not shipped / locked out):** `ff699e4`, `1459ad0` (singleplayer mod engine), `784e1e4`, `a159d19` (integrated
+    server worldgen), `2d1a01a`, `c4983ed` (LOD terrain / WebGPU), `779a0aa` (singleplayer saves), bench + docs
+    (`6245aeb`, `629be24`, `ddcf221`, `de264dd`, `6de5024`). They come along with a pin move anyway; harmless while
+    locked out (check the lockdown tests).
+  - **How:** every one sits on top of #8 (below), and they interleave, so cherry-picking is impractical. Plan: a branch
+    with the pin at 7852f0e, our #8 port dropped for upstream's but our two guards kept, apply_smp anchors re-checked
+    (upstream touched 5 files we edit: WebMain, WebProfile, WebMods, ShaderPackRuntime, index.html; and the Minecraft
+    + GameRenderer patches), then the full slow suite (`tools/build-sites.sh` first; the three #8 tests below), a
+    memory A/B on the page, and an iPhone round. A session of its own; not before the guns settle.
 - **19bc3ef (#8, "Open the pause menu on the first Esc…") and everything after it** (pinned at c892cb0, 2026-12-07).
   It injects a synthetic Esc whenever the browser drops pointer lock while the game wants it. In our e2e suite that
   broke warps set right after a dimension change, the kitpvp compass GUI, and the chest-sort perf test (mouse not
