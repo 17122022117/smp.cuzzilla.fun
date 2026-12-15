@@ -28,12 +28,10 @@ general-topics:
     fullText: |
       left-click fires (hold for automatic guns), right-click aims down sights, R reloads, G auto/single, Z scope zoom, I inspects
       phones: Attack fires, the Aim and Reload buttons appear with a gun in hand; controllers: RT fire, LT aim, X reload
-      reloads take rounds from your inventory: pistol, rifle, shotgun shells, sniper rounds
-      guns are made at the Gunsmith's Bench: right-click any fletching table (sneak to place a block on it)
-      parts first (barrel, receiver, stock), then the gun; tier 1 is iron, tier 2 needs the Nether, tier 3 netherite
-      ammo is crafted: copper + gunpowder + iron (creepers are the real cost)
-      guns wear out (the bar under the icon); the bench repairs the one in your hand; gunfire draws monsters
-      grenades from the bench: frag (never breaks blocks), flashbang (don't look at it), smoke; right-click throws
+      made at the Gunsmith's Bench (right-click a fletching table, sneak to place a block on it): parts first, then the gun
+      tier 1 is iron, tier 2 needs the Nether, tier 3 netherite; the bench also repairs the gun in your hand (they wear out)
+      ammo is crafted from copper + gunpowder + iron (creepers are the real cost); reloads take it from your inventory
+      grenades: frag (never breaks blocks), flashbang (don't look at it), smoke; right-click throws; gunfire draws monsters
       armour still matters a lot; Projectile Protection is the anti-gun enchant; bosses shrug bullets off
       try every gun first in the fps deathmatch: pause menu → Server Links → fps deathmatch
       models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
