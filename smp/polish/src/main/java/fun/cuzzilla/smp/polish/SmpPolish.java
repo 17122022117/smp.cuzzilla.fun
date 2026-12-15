@@ -46,6 +46,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Guns guns;
     private Deathmatch deathmatch;
     private Gunsmith gunsmith;
+    private AttachMenu attachMenu;
     private Grenades grenades;
 
     @Override
@@ -79,6 +80,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(guns, this);
         grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
         getServer().getPluginManager().registerEvents(grenades, this);
+        attachMenu = new AttachMenu(this);
+        getServer().getPluginManager().registerEvents(attachMenu, this);
         gunsmith = new Gunsmith(this);                         // the bench (a fletching table): parts + survival guns
         getServer().getPluginManager().registerEvents(gunsmith, this);
         getServer().getPluginManager().registerEvents(new WorldRules(this), this);
@@ -258,6 +261,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
     Gunsmith gunsmith() { return gunsmith; }
+    AttachMenu attachMenu() { return attachMenu; }
     Grenades grenades() { return grenades; }
     Afk afk() { return afk; }
     InputBadges inputs() { return inputs; }

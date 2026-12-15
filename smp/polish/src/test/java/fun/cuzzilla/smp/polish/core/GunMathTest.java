@@ -312,4 +312,39 @@ class GunMathTest {
         assertNull(g("m4a1").tube());
         assertNull(g("db_short").tube());                                              // break-action: both at once
     }
+
+    @Test void attachmentsMultiply() {
+        Spec m4 = g("m4a1");
+        Spec kit = GunMath.withMods(m4, GunMath.combine(java.util.List.of(Map.of("recoil-v", 0.85, "recoil-h", 0.75),
+                Map.of("mag", 1.5, "reload", 1.1), Map.of("recoil-v", 0.9))));
+        assertEquals(45, kit.mag());
+        assertEquals(m4.recoilV() * 0.85 * 0.9, kit.recoilV(), 1e-9);
+        assertEquals(m4.recoilH() * 0.75, kit.recoilH(), 1e-9);
+        assertEquals(Math.round(m4.reloadMs() * 1.1), kit.reloadMs());
+        assertEquals(m4.damage(), kit.damage(), 1e-9);
+        assertSame(m4, GunMath.withMods(m4, Map.of()));
+        assertEquals(1, GunMath.withMods(g("m1911"), Map.of("mag", 0.01)).mag(), "never an empty gun");
+    }
+
+    @Test void attachmentKinds() {
+        assertEquals("scope", GunMath.kind("scope_acog_ta31", "scope"));
+        assertEquals("sight", GunMath.kind("sight_exp3", "scope"));
+        assertEquals("silencer", GunMath.kind("muzzle_silencer_ursus", "muzzle"));
+        assertEquals("bayonet", GunMath.kind("bayonet_m9", "muzzle"));
+        assertEquals("brake", GunMath.kind("muzzle_brake_pioneer", "muzzle"));
+        assertEquals("mag2", GunMath.kind("extended_mag_2", "extended_mag/2"));
+        assertEquals("mag1", GunMath.kind("light_extended_mag_1", "extended_mag"));
+        assertEquals("grip", GunMath.kind("grip_cobra", "grip"));
+    }
+
+    @Test void silencedGunsStillWithinTheirClassBands() {
+        // a silencer costs 5 % damage: an AR still kills bare in the same number of shots or one more
+        Spec m4 = g("m4a1");
+        Spec quiet = GunMath.withMods(m4, Map.of("damage", 0.95));
+        assertTrue(stk(quiet, BARE) - stk(m4, BARE) <= 1);
+    }
+
+    static int stk(Spec s, Target t) {
+        return GunMath.shotsToKill(s, armour, t, 5, false, HP, boss);
+    }
 }

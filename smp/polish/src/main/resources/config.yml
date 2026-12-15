@@ -403,6 +403,30 @@ guns:
     frag:  {name: "Frag Grenade", lore: "damage around it, through nothing solid", fuse-ms: 3000, radius: 6, damage: 18, throw: 1.1, cost: {iron_ingot: 2, gunpowder: 4, copper_ingot: 1}}
     flash: {name: "Flashbang", lore: "blinds whoever looks at it", fuse-ms: 1600, radius: 18, blind-ms: 3500, throw: 1.1, cost: {iron_ingot: 1, gunpowder: 2, glowstone_dust: 4}}
     smoke: {name: "Smoke Grenade", lore: "a thick cloud for 12 seconds", fuse-ms: 1800, radius: 4, duration-ms: 12000, throw: 1.0, cost: {iron_ingot: 1, gunpowder: 1, coal: 2, paper: 1}}
+  # Attachments (docs/GUNS-PLAN.md § Attachments): multipliers on the gun's numbers by kind; an `ids:` entry replaces its
+  # kind's. Our balance (TaCZ's data is only a guide). hear-range: how far others hear the shot (silencers).
+  attachments:
+    kinds:
+      scope:    {spread-ads: 0.85}
+      sight:    {spread-ads: 0.9}
+      silencer: {hear-range: 0.3, damage: 0.95}
+      brake:    {recoil-v: 0.85, recoil-h: 0.85}
+      bayonet:  {}
+      grip:     {recoil-v: 0.85, recoil-h: 0.75}
+      laser:    {spread-hip: 0.7}
+      stock:    {recoil-v: 0.9, spread-ads: 0.9}
+      mag1:     {mag: 1.25, reload: 1.05}
+      mag2:     {mag: 1.5, reload: 1.1}
+      mag3:     {mag: 2.0, reload: 1.2}
+    ids: {}
+    # survival: fitting one at the Gunsmith's Bench (taking one off is free; the deathmatch is free)
+    cost:
+      scope:        {iron_ingot: 2, glass_pane: 2, redstone: 1}
+      muzzle:       {iron_ingot: 3}
+      grip:         {iron_ingot: 1, "#planks": 2}
+      laser:        {redstone: 4, glowstone_dust: 2}
+      stock:        {"#planks": 3, leather: 1}
+      extended_mag: {iron_ingot: 4, redstone: 1}
   # The Gunsmith's Bench = any fletching table (it has no screen of its own in vanilla): right-click it for the menu of
   # parts and guns (sneak with a block in hand still places). A gun = its tier's parts + its class's extras; a gun entry
   # may give its own `cost:` instead. Keys: a part id, a material, or #tag (item tag). Parts can need parts.

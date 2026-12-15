@@ -73,6 +73,8 @@ final class Deathmatch implements Listener {
     private final SmpPolish plugin;
     private final NamespacedKey menuKey;
     private final Map<UUID, String> primary = new HashMap<>(), secondary = new HashMap<>();
+    /** Attachments picked per player per gun ("type=id;..."), put on every spawn's guns. */
+    private final Map<UUID, Map<String, String>> attach = new java.util.HashMap<>();
     private final Map<UUID, Long> protectedUntil = new HashMap<>(), lastHurt = new HashMap<>(), spawnedAt = new HashMap<>();
     private final Map<String, Integer> roundKills = new LinkedHashMap<>(), roundDeaths = new LinkedHashMap<>();
     private Streaks streaks;
@@ -214,6 +216,9 @@ final class Deathmatch implements Listener {
         String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
         String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
         ItemStack one = guns.item(a), two = guns.item(b);
+        Map<String, String> mine = attach.getOrDefault(p.getUniqueId(), Map.of());
+        if (one != null) guns.setAttachments(one, mine.getOrDefault(a, ""));
+        if (two != null) guns.setAttachments(two, mine.getOrDefault(b, ""));
         if (one != null) p.getInventory().setItem(0, one);
         if (two != null) p.getInventory().setItem(1, two);
         for (String g : cfg().getStringList("grenades")) {            // one of each per life (fps.grenades)
@@ -263,6 +268,10 @@ final class Deathmatch implements Listener {
             if (i >= 54) break;
             h.inv.setItem(i++, plugin.guns().item(id));
         }
+        String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
+        String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
+        h.inv.setItem(45, attachButton(a, "primary"));
+        h.inv.setItem(46, attachButton(b, "sidearm"));
         p.openInventory(h.inv);
     }
 
@@ -272,6 +281,11 @@ final class Deathmatch implements Listener {
         if (e.getInventory().getHolder() instanceof Menu) {
             e.setCancelled(true);
             if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != e.getInventory()) return;
+            if (e.getRawSlot() == 45 || e.getRawSlot() == 46) {
+                openAttachments(p, e.getRawSlot() == 45 ? primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"))
+                        : secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17")));
+                return;
+            }
             String id = plugin.guns().gunOf(e.getCurrentItem());
             if (id == null) return;
             boolean side = isSidearm(id);
@@ -285,6 +299,24 @@ final class Deathmatch implements Listener {
             return;
         }
         if (e.getWhoClicked() instanceof Player p && p.getGameMode() != GameMode.CREATIVE) e.setCancelled(true);
+    }
+
+    private ItemStack attachButton(String gun, String slot) {
+        ItemStack it = new ItemStack(Material.SPYGLASS);
+        it.editMeta(m -> {
+            m.itemName(Component.text("Attachments: " + plugin.guns().name(gun), NamedTextColor.WHITE));
+            m.lore(List.of(Component.text(slot + " · all free here", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+        });
+        return it;
+    }
+
+    private void openAttachments(Player p, String gun) {
+        Map<String, String> mine = attach.computeIfAbsent(p.getUniqueId(), u -> new java.util.HashMap<>());
+        plugin.attachMenu().open(p, new AttachMenu.Target(gun, mine.getOrDefault(gun, ""), true, now -> {
+            mine.put(gun, now);
+            for (ItemStack it : p.getInventory().getContents())        // the gun they're holding changes right away
+                if (gun.equals(plugin.guns().gunOf(it))) plugin.guns().setAttachments(it, now);
+        }));
     }
 
     private boolean isSidearm(String id) {

@@ -183,6 +183,38 @@ public final class GunMath {
                 num(m, "recoil-h", 0.4), str(m, "ammo", "pistol"), num(m, "zoom", 1.25), tube(m.get("tube")));
     }
 
+    /**
+     * The gun with its attachments' multipliers applied (docs/GUNS-PLAN.md § Attachments; config guns.attachments). Keys:
+     * damage, recoil-v, recoil-h, spread-hip, spread-ads, mag, reload (both reload times). Missing keys = 1.
+     */
+    public static Spec withMods(Spec s, Map<String, Double> m) {
+        if (m == null || m.isEmpty()) return s;
+        double reload = m.getOrDefault("reload", 1.0);
+        return new Spec(s.id(), s.tier(), s.damage() * m.getOrDefault("damage", 1.0), s.headMult(), s.pellets(), s.rpm(), s.auto(),
+                Math.max(1, (int) Math.round(s.mag() * m.getOrDefault("mag", 1.0))), (int) Math.round(s.reloadMs() * reload),
+                (int) Math.round(s.reloadEmptyMs() * reload), s.pen(), s.falloffStart(), s.falloffEnd(), s.falloffMin(), s.range(),
+                s.spreadHip() * m.getOrDefault("spread-hip", 1.0), s.spreadAds() * m.getOrDefault("spread-ads", 1.0),
+                s.recoilV() * m.getOrDefault("recoil-v", 1.0), s.recoilH() * m.getOrDefault("recoil-h", 1.0), s.ammo(), s.zoom(), s.tube());
+    }
+
+    /** Several attachments: their multipliers multiply. */
+    public static Map<String, Double> combine(java.util.Collection<Map<String, Double>> all) {
+        Map<String, Double> out = new java.util.HashMap<>();
+        for (Map<String, Double> m : all) m.forEach((k, v) -> out.merge(k, v, (a, b) -> a * b));
+        return out;
+    }
+
+    /** Which balance kind an attachment counts as: scope/sight, silencer/brake/bayonet, grip, laser, stock, mag1..3. */
+    public static String kind(String id, String typeAndLevel) {
+        String type = typeAndLevel.contains("/") ? typeAndLevel.substring(0, typeAndLevel.indexOf('/')) : typeAndLevel;
+        return switch (type) {
+            case "scope" -> id.startsWith("scope") ? "scope" : "sight";
+            case "muzzle" -> id.contains("silencer") ? "silencer" : id.startsWith("bayonet") ? "bayonet" : "brake";
+            case "extended_mag" -> "mag" + (typeAndLevel.contains("/") ? typeAndLevel.substring(typeAndLevel.indexOf('/') + 1) : "1");
+            default -> type;
+        };
+    }
+
     /** A gun's {@code tube:} map (null: a magazine gun). */
     static Tube tube(Object o) {
         if (!(o instanceof Map<?, ?> raw)) return null;

@@ -247,6 +247,15 @@ final class Gunsmith implements Listener {
             h.inv.setItem(7, entry(p, fix, repairCost()));
             h.slots.put(7, "repair:");
         }
+        if (plugin.guns().isGun(held) && !plugin.guns().fitting(plugin.guns().gunOf(held)).isEmpty()) {
+            ItemStack mods = new ItemStack(Material.SPYGLASS);
+            mods.editMeta(m -> {
+                m.itemName(Component.text("Attachments: " + plugin.guns().name(plugin.guns().gunOf(held)), NamedTextColor.WHITE));
+                m.lore(List.of(grey("optics, silencers, grips, lasers, stocks, longer mags"), grey("for the gun in your hand")));
+            });
+            h.inv.setItem(6, mods);
+            h.slots.put(6, "attach:");
+        }
         ItemStack help = new ItemStack(Material.BOOK);
         help.editMeta(m -> {
             m.itemName(Component.text("How it works", NamedTextColor.WHITE));
@@ -318,6 +327,18 @@ final class Gunsmith implements Listener {
             repair(p, h);
             return;
         }
+        if (what.equals("attach:")) {
+            String gun = plugin.guns().gunOf(p.getInventory().getItemInMainHand());
+            if (gun == null) return;
+            plugin.attachMenu().open(p, new AttachMenu.Target(gun, plugin.guns().attachments(p.getInventory().getItemInMainHand()), false,
+                    now -> {
+                        ItemStack hand = p.getInventory().getItemInMainHand();
+                        if (!gun.equals(plugin.guns().gunOf(hand))) return;
+                        plugin.guns().setAttachments(hand, now);
+                        p.getInventory().setItemInMainHand(hand);
+                    }));
+            return;
+        }
         boolean isPart = what.startsWith("part:"), isGrenade = what.startsWith("grenade:");
         String id = what.substring(what.indexOf(':') + 1);
         Map<String, Integer> cost = isPart ? parts.get(id) : isGrenade ? grenadeCost(id) : cost(id);
@@ -341,6 +362,20 @@ final class Gunsmith implements Listener {
         plugin.testHooks().log("SMPGUNSMITH", Map.of("event", "made", "player", p.getName(), "item", what));
         if (!isPart && !isGrenade) plugin.hints().offerAfterScreen(p, "gun");
         fill(p, h);
+    }
+
+    /** Take a cost from the player's inventory if it's all there (else say what's missing). */
+    boolean pay(Player p, Map<String, Integer> cost) {
+        Map<String, Integer> missing = GunsmithRules.missing(cost, have(p, cost));
+        if (!missing.isEmpty()) {
+            List<String> names = new ArrayList<>();
+            missing.forEach((k, n) -> names.add(n + " × " + label(k)));
+            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.7f);
+            plugin.messenger().send(p, "gunsmith-missing", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("list", String.join(", ", names)));
+            return false;
+        }
+        take(p, cost);
+        return true;
     }
 
     private Map<String, Integer> repairCost() {

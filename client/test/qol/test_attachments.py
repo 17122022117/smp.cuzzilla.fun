@@ -47,3 +47,37 @@ def test_attachments_are_drawn_first_and_third_person(qol):
     assert edge < 40 and centre > 80, f"scope picture: dark edge {edge:.0f}, clear centre {centre:.0f}"
     errors = [c for c in a.g.console if "[smp] gun" in c]
     assert not errors, errors[-3:]
+
+
+def test_the_bench_fits_an_attachment_for_its_cost(qol):
+    """Survival: Gunsmith's Bench -> Attachments (the gun in hand) -> Grip -> the first grip; it costs iron + planks."""
+    import time
+    a = qol.player(A)
+    a.close_any_screen()
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"gamemode survival {A}")
+    qol.scene.set(X, GROUND, Z + 2, "fletching_table")
+    qol.con.test("state", "gun-give", f"{A} m4a1")
+    qol.scene.give(A, "iron_ingot", 1)
+    qol.scene.give(A, "oak_planks", 2)
+    a.key("1")
+    a.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.5)
+    mark = qol.con.mark
+    a.open_screen(a.use)
+    a.click(a.screen_xy(8 + 6 * 18, 18, h=222))                       # bench slot 6: Attachments
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 3 * 18, 18 + 18, h=168))                  # overview (3 rows): slot 12 = Grip
+    a.page.wait_for_timeout(800)
+    a.screenshot("attach-bench-grips")
+    a.click(a.screen_xy(8, 18 + 18, h=222))                           # the list (6 rows): slot 9 = the first grip
+    deadline = time.time() + 8
+    while not qol.con.logs("SMPATTACH", mark):
+        assert time.time() < deadline, "no attachment fitted"
+        time.sleep(0.2)
+    now = qol.con.logs("SMPATTACH", mark)[-1]["now"]
+    assert now.startswith("grip="), now
+    a.close_screen()
+    slots = list(qol.con.inv(A)["slots"].values())
+    assert [v["type"] for v in slots] == ["carrot_on_a_stick"], slots          # iron + planks paid
+    assert now in slots[0]["components"], slots[0]["components"]

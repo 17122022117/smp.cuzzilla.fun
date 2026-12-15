@@ -109,6 +109,7 @@ final class Guns implements Listener, PluginMessageListener {
         this.ammoKey = new NamespacedKey(plugin, "ammo");
         this.attachKey = new NamespacedKey(plugin, "attachments");   // "type=id;..." (the client reads it from custom_data)
         load();
+        loadAttachments();
         if (on() && !infiniteReserve) Bukkit.getScheduler().runTask(plugin, this::addAmmoRecipes);
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, CHANNEL, this);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, CHANNEL);
@@ -262,6 +263,71 @@ final class Guns implements Listener, PluginMessageListener {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(Math.round(d * 10) / 10.0);
     }
 
+    // ------------------------------------------------------------------ attachments (docs/GUNS-PLAN.md § Attachments)
+
+    private Map<String, String> attachTypes = Map.of();             // id -> "type" or "extended_mag/N"
+    private Map<String, java.util.Set<String>> attachAllow = Map.of(); // our gun id -> attachment ids that fit
+
+    private void loadAttachments() {
+        try (var in = new java.io.InputStreamReader(plugin.getResource("attachments.yml"), StandardCharsets.UTF_8)) {
+            var y = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(in);
+            Map<String, String> types = new HashMap<>();
+            ConfigurationSection ts = y.getConfigurationSection("types");
+            if (ts != null) for (String k : ts.getKeys(false)) types.put(k, ts.getString(k));
+            Map<String, java.util.Set<String>> allow = new HashMap<>();
+            ConfigurationSection as = y.getConfigurationSection("allow");
+            if (as != null) for (String k : as.getKeys(false)) allow.put(k, new java.util.HashSet<>(as.getStringList(k)));
+            attachTypes = types;
+            attachAllow = allow;
+        } catch (Exception e) {
+            plugin.getLogger().warning("attachments.yml: " + e);
+        }
+    }
+
+    /** "scope", "muzzle", ... for an attachment id (null: unknown). */
+    String attachType(String id) {
+        String t = attachTypes.get(id);
+        return t == null ? null : t.contains("/") ? t.substring(0, t.indexOf('/')) : t;
+    }
+
+    boolean fits(String gun, String id) {
+        return attachAllow.getOrDefault(gun, java.util.Set.of()).contains(id);
+    }
+
+    java.util.Set<String> fitting(String gun) {
+        return attachAllow.getOrDefault(gun, java.util.Set.of());
+    }
+
+    /** Multipliers of one attachment: config guns.attachments.ids.<id>, else its kind's. */
+    Map<String, Double> mods(String id) {
+        String t = attachTypes.get(id);
+        if (t == null) return Map.of();
+        var c = plugin.settings().merged();
+        ConfigurationSection s = c.getConfigurationSection("guns.attachments.ids." + id);
+        if (s == null || s.getKeys(false).isEmpty())
+            s = c.getConfigurationSection("guns.attachments.kinds." + GunMath.kind(id, t));
+        if ((s == null || s.getKeys(false).isEmpty()) && c.getDefaults() != null)
+            s = c.getDefaults().getConfigurationSection("guns.attachments.kinds." + GunMath.kind(id, t));
+        Map<String, Double> m = new HashMap<>();
+        if (s != null) for (String k : s.getKeys(false)) m.put(k, s.getDouble(k));
+        return m;
+    }
+
+    private Map<String, Double> modsOf(ItemStack it) {
+        List<Map<String, Double>> all = new ArrayList<>();
+        for (String part : attachments(it).split(";")) {
+            int eq = part.indexOf('=');
+            if (eq > 0) all.add(mods(part.substring(eq + 1)));
+        }
+        return GunMath.combine(all);
+    }
+
+    /** The gun as this item has it: base numbers x its attachments. */
+    Spec spec(String gun, ItemStack it) {
+        Spec s = specs.get(gun);
+        return s == null || it == null ? s : GunMath.withMods(s, modsOf(it));
+    }
+
     /** The gun's attachments, "type=id;type=id" (docs/GUNS-PLAN.md § Attachments). */
     String attachments(ItemStack it) {
         if (it == null || !it.hasItemMeta()) return "";
@@ -387,10 +453,14 @@ final class Guns implements Listener, PluginMessageListener {
     private void syncAmmo(Player p) {
         ItemStack it = p.getInventory().getItemInMainHand();
         String id = gunOf(it);
-        String now = id == null ? "" : p.getInventory().getHeldItemSlot() + "/" + id + "/" + mag(it) + "/" + reserve(p, specs.get(id));
-        if (now.equals(told.get(p.getUniqueId()))) return;
-        told.put(p.getUniqueId(), now);
-        if (id != null) sendAmmo(p);
+        String now = id == null ? "" : p.getInventory().getHeldItemSlot() + "/" + id + "/" + mag(it) + "/" + reserve(p, specs.get(id))
+                + "/" + attachments(it);
+        String before = told.put(p.getUniqueId(), now);
+        if (now.equals(before)) return;
+        if (id != null) {
+            sendHeld(p, id, it);
+            sendAmmo(p);
+        }
     }
 
     private BoundingBox rewound(LivingEntity e, int ticks) {
@@ -459,12 +529,32 @@ final class Guns implements Listener, PluginMessageListener {
         });
     }
 
+    /** 7 HELD(utf gun, int n, json): the held gun's numbers with its attachments (the client's recoil, mag size, ...). */
+    private void sendHeld(Player p, String gun, ItemStack it) {
+        Spec s = spec(gun, it);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("mag", s.mag());
+        m.put("recoil_v", s.recoilV());
+        m.put("recoil_h", s.recoilH());
+        m.put("spread_hip", s.spreadHip());
+        m.put("spread_ads", s.spreadAds());
+        m.put("reload_ms", s.reloadMs());
+        m.put("reload_empty_ms", s.reloadEmptyMs());
+        byte[] json = new com.google.gson.Gson().toJson(m).getBytes(StandardCharsets.UTF_8);
+        msg(p, o -> {
+            o.writeByte(7);
+            o.writeUTF(gun);
+            o.writeInt(json.length);
+            o.write(json);
+        });
+    }
+
     /** The held gun's magazine + reserve (after a switch, a shot the server refused, a reload). */
     void sendAmmo(Player p) {
         ItemStack it = p.getInventory().getItemInMainHand();
         String id = gunOf(it);
         if (id == null) return;
-        Spec s = specs.get(id);
+        Spec s = spec(id, it);
         int mag = mag(it), res = reserve(p, s);
         msg(p, o -> {
             o.writeByte(2);
@@ -505,7 +595,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
                        boolean aiming, int clientSeed) {
         ItemStack it = p.getInventory().getItemInMainHand();
-        Spec s = specs.get(gun);
+        Spec s = spec(gun, it);
         String refused = null;
         long now = plugin.clock().millis();
         dropStaleReload(p, gun);
@@ -754,9 +844,10 @@ final class Guns implements Listener, PluginMessageListener {
     private void hearShot(Player shooter, String gun, Vector end) {
         Object snd = raw.get(gun).get("sound-3p");
         Location at = shooter.getLocation();
-        float volume = (float) (hear / 16.0);   // a sound's range is 16 × volume blocks
+        double range = hear * modsOf(shooter.getInventory().getItemInMainHand()).getOrDefault("hear-range", 1.0);   // silencers
+        float volume = (float) (range / 16.0);   // a sound's range is 16 × volume blocks
         for (Player o : shooter.getWorld().getPlayers()) {
-            if (o.equals(shooter) || o.getLocation().distanceSquared(at) > hear * hear) continue;
+            if (o.equals(shooter) || o.getLocation().distanceSquared(at) > range * range) continue;
             if (snd != null) o.playSound(at, String.valueOf(snd), SoundCategory.PLAYERS, volume, 1f);
             if (end != null) msg(o, w -> {      // REMOTE_SHOT: their client draws the tracer + flash
                 w.writeByte(3);
@@ -778,7 +869,7 @@ final class Guns implements Listener, PluginMessageListener {
 
     private void reload(Player p, String gun) {
         ItemStack it = p.getInventory().getItemInMainHand();
-        Spec s = specs.get(gun);
+        Spec s = spec(gun, it);
         dropStaleReload(p, gun);
         if (s == null || !gun.equals(gunOf(it)) || reloads.containsKey(p.getUniqueId())) return;
         int mag = mag(it);
@@ -809,7 +900,7 @@ final class Guns implements Listener, PluginMessageListener {
         Reload r = reloads.get(p.getUniqueId());
         if (r == null || !p.isOnline() || p.getInventory().getHeldItemSlot() != slot) return;
         ItemStack it = p.getInventory().getItemInMainHand();
-        Spec s = specs.get(gun);
+        Spec s = spec(gun, it);
         if (s == null || !gun.equals(gunOf(it)) || mag(it) >= s.mag() || reserve(p, s) <= 0) return;
         takeReserve(p, s, 1);
         setMag(it, mag(it) + 1);
@@ -821,7 +912,7 @@ final class Guns implements Listener, PluginMessageListener {
         Reload r = reloads.remove(p.getUniqueId());
         if (r == null || !p.isOnline() || p.getInventory().getHeldItemSlot() != slot) return;
         ItemStack it = p.getInventory().getItemInMainHand();
-        Spec s = specs.get(gun);
+        Spec s = spec(gun, it);
         if (s == null || !gun.equals(gunOf(it))) return;
         if (r.tube()) {                                           // the rounds went in one by one
             sendAmmo(p);

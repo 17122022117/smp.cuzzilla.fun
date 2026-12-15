@@ -26,7 +26,7 @@ import net.minecraft.world.entity.player.Player;
  *                  int spreadSeed) · 2 RELOAD(utf gun)
  * server → client: 0 SPEC(int n, n bytes UTF-8 json: {"guns": {id: {rpm, auto, mag, ...}}}) · 1 CONFIRM(int seq, byte kind 0 miss
  *                  1 hit 2 head 3 kill, float damage) · 2 AMMO(utf gun, int mag, int reserve) · 3 REMOTE_SHOT(int
- *                  entity, utf gun, double x y z) · 4 RELOAD_DONE(utf gun, int mag, int reserve) · 5 HURT_FROM(double x z) · 6 FLASH(float strength)
+ *                  entity, utf gun, double x y z) · 4 RELOAD_DONE(utf gun, int mag, int reserve) · 5 HURT_FROM(double x z) · 6 FLASH(float strength) · 7 HELD(utf gun, int n, json: the held gun's numbers with attachments)
  */
 final class SmpGunNet {
 	static final int VERSION = 1;
@@ -70,7 +70,14 @@ final class SmpGunNet {
 		return s != null && s.has("auto") && s.get("auto").getAsBoolean();
 	}
 
+	/** The held gun's numbers with its attachments (server HELD): they win over the plain spec for that gun. */
+	private static String heldGun;
+	private static JsonObject heldNums;
+
 	static float num(final String gun, final String key, final float dflt) {
+		if (gun.equals(heldGun) && heldNums != null && heldNums.has(key)) {
+			return heldNums.get(key).getAsFloat();
+		}
 		JsonObject s = spec(gun);
 		return s != null && s.has(key) ? s.get(key).getAsFloat() : dflt;
 	}
@@ -191,6 +198,12 @@ final class SmpGunNet {
 					case 2, 4 -> AMMO.put(in.readUTF(), new int[] {in.readInt(), in.readInt()});
 					case 5 -> SmpGunFx.hurtFrom(in.readDouble(), in.readDouble());
 					case 6 -> SmpGunFx.flashed(in.readFloat());
+					case 7 -> {
+						heldGun = in.readUTF();
+						byte[] j = new byte[in.readInt()];
+						in.readFully(j);
+						heldNums = JsonParser.parseString(new String(j, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+					}
 					case 3 -> SmpGunFx.remoteShot(in.readInt(), in.readUTF(), in.readDouble(), in.readDouble(), in.readDouble());
 					default -> {
 					}
