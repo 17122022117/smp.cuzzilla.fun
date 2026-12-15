@@ -103,9 +103,11 @@ EDITS = [
     (SHADER_SCREEN, "\t\t\"No shader packs installed - switch to Browse Modrinth or drop a .zip\";",
      "\t\t\"No shader packs are available yet\"; // SmpLock"),
     (SHADER_SCREEN, "\t\tif (this.activeTab == TAB_INSTALLED) {\n\t\t\tthis.initInstalledTab();\n",
-     f"\t\tif ({SMP}.ENABLED) {{\n\t\t\tthis.activeTab = TAB_INSTALLED;\n"
-     "\t\t\tthis.modrinthTabButton.visible = false;\n\t\t\tthis.modrinthTabButton.active = false;\n\t\t}\n"
+     f"\t\tif ({SMP}.ENABLED) {{\n\t\t\tthis.activeTab = TAB_INSTALLED;\n\t\t}}\n"
      "\t\tif (this.activeTab == TAB_INSTALLED) {\n\t\t\tthis.initInstalledTab();\n"),
+    # (7852f0e: tabs are a MenuTabBar now) no Browse Modrinth tab at all
+    (SHADER_SCREEN, "\t\t\t.addTabs(this.installedTabDef, this.modrinthTabDef)\n",
+     f"\t\t\t.addTabs({SMP}.ENABLED ? new Tab[] {{this.installedTabDef}} : new Tab[] {{this.installedTabDef, this.modrinthTabDef}})\n"),
     # (select-all / clear buttons: gone upstream in 7852f0e's layout rework)
     (SHADER_SCREEN, "\t\t\t\t.width(bw3).build());\n\t\tthis.optionsButton = row1.addChild(\n",
      f"\t\t\t\t.width(bw3).build());\n\t\tif ({SMP}.ENABLED) {{ // curated packs only: no Add Pack\n"
