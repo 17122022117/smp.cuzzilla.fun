@@ -10,7 +10,8 @@ why things are the way they are: docs/DECISIONS.md._
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
 - **Guns test round 4 LIVE (2026-12-15, nobody online, watchdog ok): attachments** (deathmatch compass → the two
   spyglass buttons: optics with zoom + scope view, silencers, grips, lasers, stocks, longer mags; free there, costed at
-  the bench in survival), fire-mode key G. docs/GUNS-PLAN.md § Attachments: build log.
+  the bench in survival), fire-mode key G, laser beams, scope reticles by type (client pushed again, nobody online).
+  docs/GUNS-PLAN.md § Attachments: build log.
 - **Guns test round 3 LIVE (2026-12-15, deployed with nobody online, watchdog 37/37 ok):** grenades (1 frag + 1 flash per
   deathmatch life), bolt/pump cycles, round-by-round shotgun/Kar98 reloads, ejected cases, near-miss whizz, camera
   shake, 3rd-person gun models, raw item names fixed. Survival side (bench, wear, ammo, noise) is in the plugin but guns
