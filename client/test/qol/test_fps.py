@@ -92,7 +92,11 @@ def test_spawn_protection_then_a_real_kill_with_the_feed(fps, players):
     death = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "death" and l["player"] == S],
                      "S dies to the M4", 10)[0]
     assert death["killer"] == G and death["gun"] == "m4a1"
-    feed = [line for line in players[S].g.console if f"{G} [M4A1] {S}" in line]
+    for _ in range(40):                                     # page waits, not time.sleep: the console arrives via the pump
+        feed = [line for line in players[S].g.console if f"{G} [M4A1] {S}" in line]
+        if feed:
+            break
+        players[S].g.page.wait_for_timeout(250)
     assert feed, "the kill feed line reached the victim's chat"
     st = state(fps)["players"]
     assert st[G]["kills"] >= 1 and st[S]["deaths"] >= 1
@@ -119,7 +123,12 @@ def test_a_near_miss_cracks_past_the_target(fps, players):
     """A bullet that passes about a block from S's head: S hears the crack + whizz (SmpGunFx.nearMiss, synthesised);
     the shooter doesn't."""
     g, s = players[G], players[S]
-    for p in (g, s):
+    for p in (g, s):                                        # after a round ends both are respawned: wait to be back in
+        for _ in range(80):
+            if p.g.in_world and (p.g.screens[-1] if p.g.screens else "-") == "-":
+                break
+            p.g.page.wait_for_timeout(250)
+        p.g.page.wait_for_timeout(1000)
         p.g.page.evaluate(WHIZZ_JS)
         p.grab()                                            # a gesture on the page: the effects AudioContext exists
     fps.run(f"effect give {S} minecraft:resistance 30 4")

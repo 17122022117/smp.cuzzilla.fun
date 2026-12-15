@@ -38,9 +38,12 @@ def test_every_gun_loads_fires_and_settles(fps, players):
         changes[gun] = moved
         audio_before = g.page.evaluate("() => window.__au.length")
         mark = fps.mark
-        g.attack_hold(60)
-        g.page.wait_for_timeout(700)
-        fired = [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")]
+        for _ in range(2):                 # one retry: a click can land in a slow frame of the software renderer
+            g.attack_hold(60)
+            g.page.wait_for_timeout(700)
+            fired = [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")]
+            if fired:
+                break
         sounds = g.page.evaluate("() => window.__au.length") - audio_before
         g.key("r")
         g.page.wait_for_timeout(400)
