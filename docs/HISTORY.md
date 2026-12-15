@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Guns test round 4 LIVE (attachments):** 112 TaCZ attachments mounted on the guns (first + third person, TaCZ's
+part-visibility rules), aiming through optics (scopes: sniper-style sight picture, the browser has no stencil pass),
+our stat multipliers per kind (silencers cut hearing range, longer mags, less recoil), attachment screen in the
+deathmatch loadout (free) and at the Gunsmith's Bench (costed); fire-mode key G. 22 gun/fps e2e green (3 timing-only
+test fixes). Deployed with nobody online, watchdog ok.
+
 **Guns test round 3 LIVE** (deployed with nobody online: production client, smp-polish on smp/kitpvp/museum/fps, watchdog 37/37 ok). Before it: an intermittent e2e hang traced to the test machine (two animating game pages overran headless Chromium's software compositor; test pages now capped at ~30 fps), 19 gun/fps tests green.
 
 **Guns, survival + feel (committed; deployed in round 3 below):** the Gunsmith's Bench (any fletching table: parts → guns by

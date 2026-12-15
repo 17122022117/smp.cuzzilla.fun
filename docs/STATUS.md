@@ -8,6 +8,9 @@ why things are the way they are: docs/DECISIONS.md._
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
   e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
+- **Guns test round 4 LIVE (2026-12-15, nobody online, watchdog ok): attachments** (deathmatch compass → the two
+  spyglass buttons: optics with zoom + scope view, silencers, grips, lasers, stocks, longer mags; free there, costed at
+  the bench in survival), fire-mode key G. docs/GUNS-PLAN.md § Attachments: build log.
 - **Guns test round 3 LIVE (2026-12-15, deployed with nobody online, watchdog 37/37 ok):** grenades (1 frag + 1 flash per
   deathmatch life), bolt/pump cycles, round-by-round shotgun/Kar98 reloads, ejected cases, near-miss whizz, camera
   shake, 3rd-person gun models, raw item names fixed. Survival side (bench, wear, ammo, noise) is in the plugin but guns
@@ -15,6 +18,8 @@ why things are the way they are: docs/DECISIONS.md._
   attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] 12-15 fps round 4: compass → spyglass buttons → put an ACOG / red dot / silencer / grip / long mag on your gun,
+      aim through the ACOG (sniper-style view), G switches auto/single
 - [ ] 12-15 fps round 3: grenades (right-click; frag never breaks blocks, look away from a flashbang), Kar98 / M870 bolt +
       pump, shotgun reload round by round (fire to stop it), shells flying out, bullets whizzing past your head, the
       view kick on shots; others see your gun in your hands
