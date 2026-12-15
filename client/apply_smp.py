@@ -100,18 +100,17 @@ EDITS = [
      f"\tpublic static void select(final String name) {{\n\t\tif ({SMP}.ENABLED && name != null"
      " && !net.minecraft.client.web.smp.SmpPacks.isShaderAllowed(name)) {\n\t\t\treturn;\n\t\t}\n"),
     # --- shader screen: installed tab only; no Browse Modrinth / Add / Remove / multi-select
-    (SHADER_SCREEN, "\t\t\"Open Browse Modrinth above to install shaders, or drop a .zip\";",
+    (SHADER_SCREEN, "\t\t\"No shader packs installed - switch to Browse Modrinth or drop a .zip\";",
      "\t\t\"No shader packs are available yet\"; // SmpLock"),
     (SHADER_SCREEN, "\t\tif (this.activeTab == TAB_INSTALLED) {\n\t\t\tthis.initInstalledTab();\n",
      f"\t\tif ({SMP}.ENABLED) {{\n\t\t\tthis.activeTab = TAB_INSTALLED;\n"
      "\t\t\tthis.modrinthTabButton.visible = false;\n\t\t\tthis.modrinthTabButton.active = false;\n\t\t}\n"
      "\t\tif (this.activeTab == TAB_INSTALLED) {\n\t\t\tthis.initInstalledTab();\n"),
-    (SHADER_SCREEN, "\t\tint total2 = 74 + 4 + 68 + 4 + 88 + 4 + 62;\n",
-     f"\t\tif ({SMP}.ENABLED) {{\n\t\t\tif (this.selectAllButton != null) {{\n\t\t\t\tthis.selectAllButton.visible = false;\n\t\t\t}}\n"
-     "\t\t\tif (this.clearSelectButton != null) {\n\t\t\t\tthis.clearSelectButton.visible = false;\n\t\t\t}\n\t\t}\n"
-     "\t\tint total2 = 74 + 4 + 68 + 4 + 88 + 4 + 62;\n"),
-    (SHADER_SCREEN, "\t\tthis.addRenderableWidget(\n\t\t\tButton.builder(Component.literal(\"Add Pack...\"),",
-     f"\t\tif (!{SMP}.ENABLED) this.addRenderableWidget(\n\t\t\tButton.builder(Component.literal(\"Add Pack...\"),"),
+    # (select-all / clear buttons: gone upstream in 7852f0e's layout rework)
+    (SHADER_SCREEN, "\t\t\t\t.width(bw3).build());\n\t\tthis.optionsButton = row1.addChild(\n",
+     f"\t\t\t\t.width(bw3).build());\n\t\tif ({SMP}.ENABLED) {{ // curated packs only: no Add Pack\n"
+     "\t\t\tthis.addPackButton.visible = false;\n\t\t\tthis.addPackButton.active = false;\n\t\t}\n"
+     "\t\tthis.optionsButton = row1.addChild(\n"),
     (SHADER_SCREEN, "\t\tthis.updateSelectionState();\n\t}\n\n\tprivate void initModrinthTab() {\n",
      f"\t\tif ({SMP}.ENABLED && this.removeButton != null) {{\n\t\t\tthis.removeButton.visible = false;\n\t\t}}\n"
      "\t\tthis.updateSelectionState();\n\t}\n\n\tprivate void initModrinthTab() {\n"),
@@ -165,8 +164,8 @@ EDITS = [
      '\t\t\tif (uname.startsWith("smp_")) {\n\t\t\t\tcontinue; // SmpGlint: ours, set per draw\n\t\t\t}\n\t\t\tif (isSampler(type) && world && (uname.equals("gtexture") || uname.equals("texture") || uname.equals("tex") || uname.equals("lightmap"))) {\n'),
     #     Translated packs are cached in the browser (IndexedDB) under the translator's schema version: bump it so
     #     caches from before these edits are never reused (bump the -smpN suffix whenever an edit changes translation).
-    (SHADERS, '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6";\n',
-     '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v6-smp3"; // SmpGlint: our translator edits\n'),
+    (SHADERS, '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v8";\n',
+     '\tprivate static final String TRANSLATOR_SCHEMA_VERSION = "mw-sp-v8-smp3"; // SmpGlint: our translator edits\n'),
     (PACK_RUNTIME, "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || loc.contains(\"glint\") || loc.contains(\"beacon_beam\")\n",
      "\t\tif (loc.contains(\"solid\") || loc.contains(\"eyes\") || (loc.contains(\"glint\") && !loc.contains(\"cutout\")) || loc.contains(\"beacon_beam\") // SmpGlint\n"),
     # --- the page keeps its own title (SMP.CUZZILLA.FUN): every window-title path (GLFW + SDL) ends in this one sink,
@@ -182,50 +181,24 @@ EDITS = [
      "\t\tif (pointerLocked && !relativeMode) { // SmpLock: late grant after a screen opened\n"
      "\t\t\texitPointerLock();\n\t\t\treturn;\n\t\t}\n"
      "\t\tif (pointerLocked && !wasLocked) {\n\t\t\tskipLockedMoves = 1;\n"),
-    # --- pointer lock on Chromium (Brave report, owner 2026-12-09): our own port of upstream 19bc3ef (#8), which we hold
-    #     back as a whole (client/UPSTREAM.md). (a) the browser keeps the first Esc for itself: when the lock drops
-    #     while the game still wants it, hand the game an Esc (pause menu) -- but not right after a real Esc (Chrome
-    #     cancelling the re-grab), not for a lock taken back within 300 ms of the grant, not when the page lost focus,
-    #     not within 1 s of the page releasing it itself (smp-guard.js stamps document.exitPointerLock);
-    #     (b) the re-grab after an Esc closed a screen waits 350 ms (Esc still held = lock cancelled); (c) a lock asked
-    #     for too long after the click (entering a world) is refused: any non-Esc key press retries it.
+    # --- pointer lock on Chromium (Brave report, owner 2026-12-09): upstream's #8 (in since the 7852f0e pin move) does
+    #     the synthetic Esc, the Esc de-dupe and the 350 ms re-grab we used to port. We add our two guards to its
+    #     "the lock dropped = Esc" test: not for a lock taken back within 300 ms of the grant, and not when the page
+    #     lost focus or released the lock itself (smp-guard.js stamps document.exitPointerLock).
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
-     "\t\tint scancode = SDLKeymap.scancode(event.getCode());\n\t\tboolean shift = event.isShiftKey();\n",
-     "\t\tint scancode = SDLKeymap.scancode(event.getCode());\n"
-     "\t\tif (scancode == SDLKeymap.SC_ESCAPE && smpNow() - smpSyntheticEscAt < 400) { // SmpLock: already sent\n"
-     "\t\t\tevent.preventDefault();\n\t\t\treturn;\n\t\t}\n"
-     "\t\tif (scancode == SDLKeymap.SC_ESCAPE) {\n\t\t\tsmpRealEscAt = smpNow();\n"
-     "\t\t} else if (relativeMode && !pointerLocked && canvas != null) { // SmpLock: a key press is a fresh gesture\n"
-     "\t\t\trequestPointerLock(canvas);\n\t\t}\n"
-     "\t\tboolean shift = event.isShiftKey();\n"),
+     "\t\t\tdroppedLast = false;\n"
+     "\t\t} else if (wasLocked && !pointerLocked && relativeMode && active && now() - realEscapeAt > ESC_GRACE_MS) {\n",
+     "\t\t\tdroppedLast = false;\n"
+     "\t\t\tsmpLockedAt = now(); // SmpLock\n"
+     "\t\t} else if (wasLocked && !pointerLocked && relativeMode && active && now() - realEscapeAt > ESC_GRACE_MS\n"
+     "\t\t\t\t&& now() - smpLockedAt > 300 && smpPageFocused()) { // SmpLock: our two guards\n"),
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
-     "\t\tif (enabled) {\n\t\t\tif (!pointerLocked) {\n\t\t\t\trequestPointerLock(canvas);\n\t\t\t}\n",
-     "\t\tif (enabled) {\n\t\t\tif (!pointerLocked) {\n"
-     "\t\t\t\tdouble sinceEsc = smpNow() - smpRealEscAt; // SmpLock: Esc probably still held\n"
-     "\t\t\t\tif (sinceEsc < 350) {\n\t\t\t\t\tsmpDefer(() -> smpRetryLock(), (int) (350 - sinceEsc));\n"
-     "\t\t\t\t} else {\n\t\t\t\t\trequestPointerLock(canvas);\n\t\t\t\t}\n\t\t\t}\n"),
-    ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
-     "\t\t\tdroppedLast = false;\n\t\t}\n\t}\n\n\tprivate static void onTouchInput(int kind, double x, double y) {\n",
-     "\t\t\tdroppedLast = false;\n\t\t\tsmpLockedAt = smpNow();\n"
-     "\t\t} else if (wasLocked && !pointerLocked && relativeMode && active && smpLockLossIsEsc()) { // SmpLock\n"
-     "\t\t\tsmpSyntheticEscAt = smpNow();\n"
-     "\t\t\tint smpId = canvasWindowId();\n\t\t\tint smpKey = SDLKeymap.keycode(SDLKeymap.SC_ESCAPE);\n"
-     "\t\t\tSDLEventQueue.pushKey(true, smpId, SDLKeymap.SC_ESCAPE, smpKey, modState(), false);\n"
-     "\t\t\tSDLEventQueue.pushKey(false, smpId, SDLKeymap.SC_ESCAPE, smpKey, modState(), false);\n"
-     "\t\t}\n\t}\n\n"
-     "\t// SmpLock: pointer lock on Chromium (port of upstream #8, client/apply_smp.py)\n"
-     "\tprivate static double smpSyntheticEscAt = -1e9;\n\tprivate static double smpRealEscAt = -1e9;\n"
-     "\tprivate static double smpLockedAt = -1e9;\n\n"
-     "\tprivate static boolean smpLockLossIsEsc() {\n\t\tdouble now = smpNow();\n"
-     "\t\treturn now - smpRealEscAt > 600 && now - smpLockedAt > 300 && smpPageFocused();\n\t}\n\n"
-     "\tprivate static void smpRetryLock() {\n"
-     "\t\tif (active && relativeMode && !pointerLocked && canvas != null) {\n\t\t\trequestPointerLock(canvas);\n\t\t}\n\t}\n\n"
-     "\t@JSBody(script = \"return document.hasFocus() && document.visibilityState === 'visible'\"\n\t\t+ \" && !(window.__smpOwnExitAt && performance.now() - window.__smpOwnExitAt < 1000);\") // smp-guard.js stamps the page's own releases\n"
-     "\tprivate static native boolean smpPageFocused();\n\n"
-     "\t@JSBody(params = {\"cb\", \"ms\"}, script = \"setTimeout(function () { cb(); }, ms);\")\n"
-     "\tprivate static native void smpDefer(Callback cb, int ms);\n\n"
-     "\t@JSBody(script = \"return performance.now();\")\n\tprivate static native double smpNow();\n\n"
-     "\tprivate static void onTouchInput(int kind, double x, double y) {\n"),
+     "\tprivate static final double ESC_RELOCK_DELAY_MS = 350;\n",
+     "\tprivate static final double ESC_RELOCK_DELAY_MS = 350;\n\n"
+     "\tprivate static double smpLockedAt = -1e9; // SmpLock: when the browser last granted the lock\n\n"
+     "\t@JSBody(script = \"return document.hasFocus() && document.visibilityState === 'visible'\"\n"
+     "\t\t+ \" && !(window.__smpOwnExitAt && performance.now() - window.__smpOwnExitAt < 1000);\") // smp-guard.js stamps own releases\n"
+     "\tprivate static native boolean smpPageFocused();\n"),
     # --- requestPointerLock: retry without unadjustedMovement on ANY refusal or throw (upstream only retried on
     #     NotSupportedError, and a synchronous throw skipped the retry); the plain request may still be refused.
     ("target_teavm_263/vendor/lwjgl/org/lwjgl/sdl/SDLBrowser.java",
@@ -290,9 +263,9 @@ EDITS = [
      "        return null; // SmpLock: client/smp-touch.js replaces this layer\n"),
     # --- proximity voice: camera pose + nearby players to client/smp-voice.js every frame
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
-     "\t\t\tminecraft.runFrame();\n\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();",
+     "\t\t\tminecraft.runFrame();\n\t\t\tnet.minecraft.client.renderer.texture.CubeMapTexture.tickDeferredWorldEvict(minecraft);\n",
      "\t\t\tminecraft.runFrame();\n\t\t\tnet.minecraft.client.web.smp.SmpLock.frame(); // SmpLock: voice pose, packs\n"
-     "\t\t\ttry {\n\t\t\t\tnet.minecraft.client.web.mods.WebMods.onFrame();"),
+     "\t\t\tnet.minecraft.client.renderer.texture.CubeMapTexture.tickDeferredWorldEvict(minecraft);\n"),
     # --- V-Sync always on (SmpLock.enforceOptions also keeps the option itself on)
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\t: FRAME_PACER.nextDelayMs(minecraft.options.enableVsync().get(),\n",
@@ -325,8 +298,9 @@ INDEX = "target_teavm_263/wasm-gc/index.html"
 # index.html: (kind, args...). "between" replaces from start-marker through end-marker (both must be unique).
 INDEX_EDITS = [
     # guard first: inlined from client/smp-guard.js (see apply_index_edits)
-    ("once", '\t<link rel="icon" href="favicon.png" />\n\t<script>\n',
-     '\t<link rel="icon" href="favicon.png" />\n\t<script>/*SmpLock guard*/\n@@GUARD@@\n\t</script>\n\t<script>\n'),
+    # (7852f0e: after upstream's auth vault, which snapshots browser natives first, still before any upstream code)
+    ("once", '\t<script src="minecraft-web-auth-vault.js"></script>\n\t<script>\n',
+     '\t<script src="minecraft-web-auth-vault.js"></script>\n\t<script>/*SmpLock guard*/\n@@GUARD@@\n\t</script>\n\t<script>\n'),
     # no upstream update feed / download links
     ("once", '\t<meta name="webcraft-update-feed" content="https://raw.githubusercontent.com/chiikabu/webcraft/main/webcraft-version.json" />\n', ""),
     ("once", '\t<meta name="webcraft-download-url" content="https://github.com/chiikabu/webcraft/releases/latest" />\n', ""),
@@ -432,16 +406,17 @@ PATCH_EDITS = [
          "   public static java.util.function.BooleanSupplier webFrameWanted; // SmpGallery (set via overlay SmpFrameHook)\n"
          "   public static java.util.function.BiConsumer<Integer, Integer> webFrameGrab; // SmpGallery\n\n"
          "   void presentTexture(final long windowHandle, final GpuTextureView textureView, final int swapchainWidth, final int swapchainHeight) {\n"),
-        ("      GlStateManager._colorMask(15);\n      if (net.minecraft.client.renderer.Web263RenderFlags.TBDR_FUSE) {\n",
-         "      GlStateManager._colorMask(15);\n"
+        ("      GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));\n"
+         "      GlStateManager._depthMask(true);\n      GlStateManager._colorMask(15);\n",
+         "      GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));\n"
+         "      GlStateManager._depthMask(true);\n      GlStateManager._colorMask(15);\n"
          "      if (webFrameWanted != null && webFrameGrab != null && webFrameWanted.getAsBoolean()) { // SmpGallery: F2\n"
          "         int smpFbo = this.device.frameBufferCache()\n"
          "            .getFbo(this.device.directStateAccess(), Collections.singletonList((GlTexture)textureView.texture()), null, 0);\n"
          "         GlStateManager._glBindFramebuffer(36008, smpFbo);\n"
          "         webFrameGrab.accept(copyWidth, copyHeight);\n"
          "         GlStateManager._glBindFramebuffer(36008, 0);\n"
-         "      }\n"
-         "      if (net.minecraft.client.renderer.Web263RenderFlags.TBDR_FUSE) {\n"),
+         "      }\n"),
     ]),
     # --- shulker previews (SmpTooltips, owner 2026-12-10): an item may bring its own ready-made tooltip component (the
     #     slot grid) in place of its tooltip image; the hook may also take vanilla's matching text lines out.
@@ -542,20 +517,17 @@ PATCH_EDITS = [
     # ones go to a hook (decoded on the network side; SmpGunNet queues them for the frame), outgoing ones carry webData.
     # ClientCommonPacketListenerImpl ignores DiscardedPayloads, so the decoder is the only place that sees them.
     ("net/minecraft/network/protocol/common/custom/DiscardedPayload", [
-        ("public record DiscardedPayload(Identifier id) implements CustomPacketPayload {\n",
-         "public record DiscardedPayload(Identifier id, byte[] webData) implements CustomPacketPayload {\n"
-         "   public static java.util.function.BiConsumer<Identifier, byte[]> webIncoming; // SmpGunNet\n\n"
-         "   public DiscardedPayload(final Identifier id) {\n      this(id, null);\n   }\n\n"),
-        ("      return CustomPacketPayload.codec((payload, buf) -> {}, buf -> {\n",
-         "      return CustomPacketPayload.codec((payload, buf) -> {\n"
-         "         if (payload.webData != null) { // SmpGunNet\n            buf.writeBytes(payload.webData);\n         }\n"
-         "      }, buf -> {\n"),
-        ("            buf.skipBytes(length);\n            return new DiscardedPayload(id);\n",
-         "            if (\"smp\".equals(id.getNamespace())) { // SmpGunNet\n"
-         "               byte[] data = new byte[length];\n               buf.readBytes(data);\n"
-         "               if (webIncoming != null) {\n                  webIncoming.accept(id, data);\n               }\n"
-         "               return new DiscardedPayload(id, data);\n            }\n"
-         "            buf.skipBytes(length);\n            return new DiscardedPayload(id);\n"),
+        # upstream (7852f0e) now keeps the bytes (`data`) and writes them, so sending needs nothing from us; reading an
+        # smp: channel still has to reach SmpGunNet before the listener drops the payload
+        ("public record DiscardedPayload(Identifier id, byte[] data) implements CustomPacketPayload {\n",
+         "public record DiscardedPayload(Identifier id, byte[] data) implements CustomPacketPayload {\n"
+         "   public static java.util.function.BiConsumer<Identifier, byte[]> webIncoming; // SmpGunNet\n"),
+        ("            buf.skipBytes(length);\n            return new DiscardedPayload(id, EMPTY);\n",
+         "            if (\"smp\".equals(id.getNamespace()) && length > 0) { // SmpGunNet\n"
+         "               byte[] smpData = new byte[length];\n               buf.readBytes(smpData);\n"
+         "               if (webIncoming != null) {\n                  webIncoming.accept(id, smpData);\n               }\n"
+         "               return new DiscardedPayload(id, smpData);\n            }\n"
+         "            buf.skipBytes(length);\n            return new DiscardedPayload(id, EMPTY);\n"),
     ]),
     # Guns: a held gun is drawn by SmpGuns (TaCZ model + animations + arms) instead of vanilla's arm and item
     ("net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer", [
@@ -642,19 +614,7 @@ PATCH_EDITS = [
     # do) the default storage, which already has deprecated.json applied, got it applied again: every renamed key found
     # no old key and was dropped, so items showed raw keys (e.g. coast_armor_trim_smithing_template in creative search,
     # owner screenshot 2026-12-14). Only rename when the old key exists. Drop when the pin moves past adac51e.
-    ("net/minecraft/client/resources/language/ClientLanguage", [
-        ("      Language.web263DefaultDeprecated().applyToMap(translations);\n",
-         "      net.minecraft.locale.DeprecatedTranslationsInfo deprecated = Language.web263DefaultDeprecated(); // SMP: adac51e\n"
-         "      for (String removedKey : deprecated.removed()) {\n"
-         "         translations.remove(removedKey);\n"
-         "      }\n"
-         "      for (Map.Entry<String, String> rename : deprecated.renamed().entrySet()) {\n"
-         "         String value = translations.remove(rename.getKey());\n"
-         "         if (value != null) {\n"
-         "            translations.put(rename.getValue(), value);\n"
-         "         }\n"
-         "      }\n"),
-    ]),
+    # (ClientLanguage: our adac51e backport is upstream now, 7852f0e includes it)
 ]
 
 # Mojang classes webcraft doesn't patch itself (so they're not in its manifest yet): added as "isolated" families, the
