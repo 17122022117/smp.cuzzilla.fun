@@ -279,7 +279,7 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   throughout). A first reading of "+400 MB" was the world still loading 5 s after joining. So guns are not what an
   iPhone would choke on; the base client is (a known webcraft question, not a gun one). Owner to-try keeps the check.
 - Still open: validation on every write path is by construction (menus only offer what fits); attachments as items
-  you can trade; per-scope reticles; laser beam; tests for silencer range + mag size in play.
+  you can trade. DONE since: per-scope reticles, laser beams, silenced sounds, e2e for silencer range + mag size.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
   data component the client can read: a short "type=id;..." string), first + third person, and hides the default
   parts they replace (TaCZ BedrockGunModel visibility rules: check before coding); (3) ADS through an optic: aim at

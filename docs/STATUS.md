@@ -27,6 +27,8 @@ why things are the way they are: docs/DECISIONS.md._
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-15 iPhone: play the fps deathmatch for ~10 min switching guns + attachments; does Safari reload the page
       ("a problem repeatedly occurred")? Desktop: guns add < 60 MB on top of the client (docs/GUNS-PLAN.md § Memory)
+- [ ] 12-15 silencers: fit one (compass → Attachments → Muzzle) and fire: quieter suppressed shot, no flash; a friend
+      ~30+ blocks away hears nothing
 - [ ] 12-15 round 4 fixes: throw a grenade on the ground: big can + blinking light? Attachment menu icons custom now?
 - [ ] 12-15 fps round 4: compass → Attachments buttons → put an ACOG / red dot / silencer / grip / long mag on your gun,
       aim through the ACOG (sniper-style view), G switches auto/single

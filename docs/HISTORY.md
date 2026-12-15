@@ -3,6 +3,12 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Silencers sound silenced (LIVE, nobody online, watchdog 37/37):** TaCZ's *_silence sounds were in the pack but never
+played; now 1st person (no muzzle flash either) and 3rd person (server swaps to *_silence_3p). e2e: silenced shot not
+heard at 50 blocks, bare one is; extended_mag_3 = 60 rounds on the M4. test_configs checks every gun's 3p sound against
+the pack (kar98 / db_short have no silenced sound and take no silencer). One intermittent fps e2e failure (3 tests,
+once, in a guns+fps run; green twice after): watch it in the next full run.
+
 **Round 4 fixes LIVE (owner feedback):** grenades visible (ground model 1.7x, forced blinking marker light by kind,
 trail in flight; e2e checks the frag's light on screen), TaCZ icons for attachment type tiles + buttons, a shot cuts a
 tube gun's reload_end. Slow suite run: 26 e2e failures, all one cause (every test page is a first visit, so the gun pack
