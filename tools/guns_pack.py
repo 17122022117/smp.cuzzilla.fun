@@ -70,6 +70,61 @@ def attachment_tags(z, names) -> dict[str, list[str]]:
     return {k: sorted(set(expand(v, {k}))) for k, v in raw.items()}
 
 
+# What a sound does, from its name (first match wins). TaCZ names them after the CoD rips they came from.
+SOUND_KINDS = [("magout", ("magout", "mag_out")), ("maghit", ("maghit", "mag_hit")), ("magin", ("magin", "mag_in")),
+               ("drop", ("drop", "bounce")),
+               ("bolt", ("bolt", "charge", "chamber", "slide", "pull", "release", "rack", "pump", "breech")),
+               ("shell", ("shell", "insert", "load")), ("raise", ("raise", "start", "up")), ("end", ("end", "rattle")),
+               ("move", ("mvmnt", "movemnt", "movement", "cloth", "foley", "lift", "grab")),
+               ("draw", ("draw",)), ("put_away", ("put_away", "holster"))]
+
+
+def sound_kind(name: str) -> str | None:
+    n = name.rsplit("/", 1)[-1].lower()
+    return next((k for k, words in SOUND_KINDS if any(w in n for w in words)), None)
+
+
+def anim_sounds(blob: bytes) -> list[tuple[str, str]]:
+    """(animation, effect) for every timed sound in a TaCZ animation file."""
+    out = []
+    for name, a in (loose_json(blob).get("animations") or {}).items():
+        for v in (a.get("sound_effects") or {}).values():
+            fx = v[0] if isinstance(v, list) else v
+            if isinstance(fx, dict) and fx.get("effect"):
+                out.append((name, fx["effect"]))
+    return out
+
+
+def sound_aliases(anims: dict, events: dict, roster: dict, meta: dict) -> None:
+    """Some TaCZ animations name sounds the release never shipped (aa12, mk14, ump45, uzi, db_short, rpg7: silent reloads
+    in TaCZ too). We don't touch their files; meta.json gets an alias per missing name -> a real sound of the same kind
+    from a similar gun (client/guns.json sound_donors, else sound_donor_default). SmpGuns plays the alias."""
+    donors = roster.get("sound_donors", {})
+    have = lambda e: e.removeprefix("tacz:") in events
+    for tid, blob in sorted(anims.items()):
+        missing = sorted({e for _, e in anim_sounds(blob) if not have(e)})
+        if not missing:
+            continue
+        pool = {}
+        for donor in [donors.get(tid), roster.get("sound_donor_default")]:
+            if donor in anims:
+                for anim, e in anim_sounds(anims[donor]):
+                    if have(e) and (k := sound_kind(e)):
+                        pool.setdefault((anim, k), e)
+                        pool.setdefault((None, k), e)
+        alias = {}
+        anim_of = {e: a for a, e in anim_sounds(blob)}
+        for e in missing:
+            k = sound_kind(e)
+            pick = pool.get((anim_of.get(e), k)) or pool.get((None, k))
+            if pick:
+                alias[e] = "smpguns:" + pick.removeprefix("tacz:")
+        if alias:
+            meta.setdefault(tid, {})["sound_alias"] = alias
+        quiet = len(missing) - len(alias)
+        print(f"guns_pack: {tid}: {len(alias)} missing sounds aliased" + (f", {quiet} left silent" if quiet else ""))
+
+
 def attachments(z, names, files, roster, take, meta) -> None:
     """Attachments (docs/GUNS-PLAN.md § Attachments): models, textures, slot icons and what the client needs to mount and
     aim through them (attachments.json), each gun's allow list (in meta.json), item models smp:attachment/<id>."""
@@ -145,6 +200,7 @@ def build(out: Path) -> None:
         return data
 
     sound_refs: set[tuple[str, str]] = set()
+    anims: dict[str, bytes] = {}       # TaCZ gun id -> its animation file (for sound aliases below)
     meta: dict[str, dict] = {}         # TaCZ gun id -> what SmpGuns needs beyond the display: shell, action, ejection
     data_dir = "assets/tacz/custom/tacz_default_gun/data/tacz/data/guns/"
     for our, tid in sorted(roster["guns"].items()):
@@ -153,6 +209,7 @@ def build(out: Path) -> None:
         res = lambda rid, folder, ext: f"{PACK}{folder}{rid.split(':', 1)[1]}{ext}"   # tacz:gun/x -> <folder>gun/x<ext>
         take(res(d["model"], "geo_models/", ".json"), f"geo/{tid}.json")
         anim = take(res(d["animation"], "animations/", ".animation.json"), f"anim/{tid}.json")
+        anims[tid] = anim
         take(res(d["texture"], "textures/", ".png"), f"textures/gun/{tid}.png")
         # inventory icon (item atlas: textures/item/) + HUD silhouette; if one is missing, the other stands in
         slot = res(d["slot"], "textures/", ".png") if "slot" in d else None
@@ -220,6 +277,7 @@ def build(out: Path) -> None:
         take(src, f"sounds/{rel}.ogg")
         events[rel] = {"sounds": [{"name": f"smpguns:{rel}"}], "subtitle": None}
         del events[rel]["subtitle"]
+    sound_aliases(anims, events, roster, meta)
     files["assets/smpguns/roster.json"] = json.dumps(roster["guns"], sort_keys=True).encode()   # ours: id -> TaCZ id
     files["assets/smpguns/meta.json"] = json.dumps(meta, sort_keys=True).encode()
     files["assets/smpguns/sounds.json"] = json.dumps(events, indent=0, sort_keys=True).encode()

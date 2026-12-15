@@ -191,8 +191,13 @@ final class Grenades implements Listener {
     // ------------------------------------------------------------------ going off
 
     private void frag(Player thrower, Location at, ConfigurationSection c) {
+        int hit = blast(thrower, at, c.getDouble("radius", 6), c.getDouble("damage", 18));
+        plugin.testHooks().log("SMPGRENADE", Map.of("event", "frag", "player", thrower.getName(), "hit", hit));
+    }
+
+    /** An explosion that hurts what it can see and never touches a block: frags, and launcher rounds (Guns). */
+    int blast(Player thrower, Location at, double r, double max) {
         World w = at.getWorld();
-        double r = c.getDouble("radius", 6), max = c.getDouble("damage", 18);
         w.spawnParticle(Particle.EXPLOSION_EMITTER, at, 1);
         w.spawnParticle(Particle.LARGE_SMOKE, at, 30, 1, 0.6, 1, 0.05);
         w.playSound(at, Sound.ENTITY_GENERIC_EXPLODE, SoundCategory.PLAYERS, 3f, 0.9f);   // no block is ever touched
@@ -212,7 +217,7 @@ final class Grenades implements Listener {
             if (push.lengthSquared() > 1e-4) v.setVelocity(v.getVelocity().add(push.normalize().multiply(0.5 * dmg / max)));
             hit++;
         }
-        plugin.testHooks().log("SMPGRENADE", Map.of("event", "frag", "player", thrower.getName(), "hit", hit));
+        return hit;
     }
 
     private void flash(Player thrower, Location at, ConfigurationSection c) {

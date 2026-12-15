@@ -258,3 +258,50 @@ def test_fire_mode_key_switches_an_automatic_gun_to_single_shots(duo):
     a.attack_hold(1000)
     a.page.wait_for_timeout(600)
     assert len([l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]) >= 4, shots(qol, mark)
+
+
+def test_a_launcher_round_explodes_where_it_lands_and_breaks_nothing(duo):
+    """RPG-7 / M320 (deathmatch only): the round goes off at the wall or floor it hits (config guns.list.<id>.blast),
+    hurting what the blast can see, like a frag; no block is touched (owner rule)."""
+    qol, a, b = duo
+    qol.scene.clear_inv(A)
+    qol.scene.fill(X - 2, GROUND, Z + 6, X + 2, GROUND + 3, Z + 6, "stone")              # a wall 6 blocks ahead
+    qol.con.run(f"summon husk {X + 0.5} {GROUND} {Z + 4.5} {{NoAI:1b,PersistenceRequired:1b,Health:40f,Tags:[\"rpg\"]}}")
+    qol.con.test("state", "gun-give", f"{A} rpg7")
+    qol.con.test("state", "gun-give", f"{A} ammo rocket 4")
+    a.key("1")
+    a.aim(X, GROUND, Z, at=(X + 1.8, GROUND + 1.5, Z + 6), stand_y=GROUND, dy=0.5)          # the wall beside the husk
+    a.page.wait_for_timeout(1500)
+    mark = qol.con.mark
+    deadline = time.time() + 8
+    while not (boom := [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "blast"]):
+        assert time.time() < deadline, "no blast"
+        a.attack_hold(40)
+        a.page.wait_for_timeout(500)
+    assert boom[0]["hit"] >= 1, boom                                                   # the husk next to the impact
+    assert qol.con.block(X + 2, GROUND + 1, Z + 6)["type"].endswith("stone"), "the wall is untouched"
+    qol.con.run("kill @e[type=husk,tag=rpg]")
+
+
+def test_a_gun_never_stays_in_the_off_hand(duo):
+    """A gun in the off-hand drew as a giant flat icon and couldn't fire (owner 2026-12-15): F doesn't move it there, and
+    one put there from the inventory goes back to the main hand / inventory."""
+    qol, a, b = duo
+    qol.scene.clear_inv(A)
+    qol.con.test("state", "gun-give", f"{A} glock_17")
+    a.key("1")
+    a.page.wait_for_timeout(500)
+    a.key("f")                                                                        # swap hands
+    a.page.wait_for_timeout(800)
+    inv = qol.con.inv(A)
+    assert "40" not in inv["slots"] and inv["slots"]["0"]["type"] == "carrot_on_a_stick", inv
+    # straight into the off-hand slot (a menu click / plugin): moved out on the next inventory change
+    qol.con.run(f"item replace entity {A} weapon.offhand from entity {A} hotbar.0")
+    qol.con.run(f"item replace entity {A} hotbar.0 with air")
+    a.open_screen(lambda: a.key("e"), name="InventoryScreen")
+    a.click(a.screen_xy(8 + 4 * 18, 84))                                              # any click in the inventory
+    a.page.wait_for_timeout(800)
+    a.close_screen()
+    inv = qol.con.inv(A)
+    assert "40" not in inv["slots"], inv
+    assert any(v["type"] == "carrot_on_a_stick" for v in inv["slots"].values()), inv

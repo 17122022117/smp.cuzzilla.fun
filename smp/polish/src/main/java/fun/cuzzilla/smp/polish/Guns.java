@@ -185,9 +185,15 @@ final class Guns implements Listener, PluginMessageListener {
                 r.computeIfAbsent(id, k -> new LinkedHashMap<>()).putAll(v);
             }
         }
-        r.forEach((id, m) -> s.put(id, GunMath.spec(id, m)));
+        r.forEach((id, m) -> s.put(id, scaled(GunMath.spec(id, m))));
         specs = s;
         raw = r;
+    }
+
+    /** guns.recoil-scale: one knob over every gun's recoil-v / recoil-h (owner 2026-12-15: all guns +30 %). */
+    private Spec scaled(Spec s) {
+        double k = plugin.getConfig().getDouble("guns.recoil-scale");
+        return k > 0 && k != 1 ? GunMath.withMods(s, Map.of("recoil-v", k, "recoil-h", k)) : s;
     }
 
     Map<String, Spec> specs() {
@@ -200,7 +206,7 @@ final class Guns implements Listener, PluginMessageListener {
         if (m == null) return false;
         m.put(key, value);
         Map<String, Spec> s = new LinkedHashMap<>(specs);
-        s.put(gun, GunMath.spec(gun, m));
+        s.put(gun, scaled(GunMath.spec(gun, m)));
         specs = s;
         for (Player p : Bukkit.getOnlinePlayers()) sendSpec(p);
         return true;
@@ -678,6 +684,16 @@ final class Guns implements Listener, PluginMessageListener {
                     "killed", killed, "rewind", rewind));
         }
         if (hits.isEmpty()) log(p, Map.of("event", "miss", "seq", seq, "gun", gun));
+        if (raw.get(gun).get("blast") instanceof Map<?, ?> blast && tracerEnd != null) {
+            // launchers: the round goes off where it lands (just short of the surface, so line of sight works),
+            // blocks untouched like a frag (owner rule)
+            Vector back = tracerEnd.clone().subtract(eye.toVector());
+            Location at = tracerEnd.clone().subtract(back.lengthSquared() > 0.09 ? back.normalize().multiply(0.3) : new Vector())
+                    .toLocation(p.getWorld());
+            int n = plugin.grenades().blast(p, at, num(blast.get("radius"), 4), num(blast.get("damage"), 18));
+            log(p, Map.of("event", "blast", "seq", seq, "gun", gun, "hit", n));
+            if (n > 0 && best == 0) best = 1;                      // the hit marker for a splash hit
+        }
         confirm(p, seq, best, total);
         hearShot(p, gun, tracerEnd);
         wear(p, it);
@@ -873,6 +889,10 @@ final class Guns implements Listener, PluginMessageListener {
                 "sound", String.valueOf(snd), "range", Math.round(range), "by", heard));
     }
 
+    private static double num(Object o, double def) {
+        return o instanceof Number n ? n.doubleValue() : def;
+    }
+
     private static double blockDist(Location eye, Vector dir, double range) {
         RayTraceResult r = eye.getWorld().rayTraceBlocks(eye, dir, range, FluidCollisionMode.NEVER, true);
         return r == null ? range : r.getHitPosition().distance(eye.toVector());
@@ -964,6 +984,10 @@ final class Guns implements Listener, PluginMessageListener {
 
     @EventHandler
     void onSwap(PlayerSwapHandItemsEvent e) {
+        if (isGun(e.getOffHandItem())) {               // guns fire from the main hand only: F doesn't move one over
+            e.setCancelled(true);
+            return;
+        }
         cancelReload(e.getPlayer());
         Bukkit.getScheduler().runTask(plugin, () -> sendAmmo(e.getPlayer()));
     }
@@ -971,6 +995,40 @@ final class Guns implements Listener, PluginMessageListener {
     @EventHandler
     void onJoin(PlayerJoinEvent e) {
         buckets.remove(e.getPlayer().getUniqueId());
+        offHandOut(e.getPlayer());
+    }
+
+    // Off-hand: a gun there would draw as a giant flat icon and can't fire (owner 2026-12-15). Rather than filter every
+    // click type (shift, number keys, drags, the off-hand key in a menu), look once the click has landed.
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+        if (e.getWhoClicked() instanceof Player p) Bukkit.getScheduler().runTask(plugin, () -> offHandOut(p));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onDrag(org.bukkit.event.inventory.InventoryDragEvent e) {
+        if (e.getWhoClicked() instanceof Player p) Bukkit.getScheduler().runTask(plugin, () -> offHandOut(p));
+    }
+
+    /** A gun in the off-hand goes to the main hand if that's empty, else the inventory, else swaps with the main hand. */
+    void offHandOut(Player p) {
+        if (!p.isOnline()) return;
+        org.bukkit.inventory.PlayerInventory inv = p.getInventory();
+        ItemStack off = inv.getItemInOffHand();
+        if (!isGun(off)) return;
+        inv.setItemInOffHand(null);
+        if (inv.getItemInMainHand().getType().isAir()) {
+            inv.setItemInMainHand(off);
+        } else if (!inv.addItem(off).isEmpty()) {               // a full inventory
+            if (isGun(inv.getItemInMainHand())) {
+                p.getWorld().dropItem(p.getLocation(), off);        // two guns, no room: at their feet, never lost
+            } else {
+                inv.setItemInOffHand(inv.getItemInMainHand());
+                inv.setItemInMainHand(off);
+            }
+        }
+        plugin.testHooks().log("SMPGUN", Map.of("event", "offhand-out", "player", p.getName()));
+        Bukkit.getScheduler().runTask(plugin, () -> sendAmmo(p));
     }
 
     @EventHandler

@@ -231,6 +231,30 @@ final class SmpGunModel {
 		return out;
 	}
 
+	/** Only the bones `take` accepts (and their children), whatever is hidden: e.g. an optic's eyepiece discs. */
+	java.util.List<Part> snapshotOnly(final java.util.function.Predicate<Bone> take) {
+		java.util.List<Part> out = new ArrayList<>();
+		PoseStack ps = new PoseStack();
+		for (Bone b : roots) {
+			snapshotOnly(b, ps, out, take, false);
+		}
+		return out;
+	}
+
+	private static void snapshotOnly(final Bone b, final PoseStack ps, final java.util.List<Part> out,
+			final java.util.function.Predicate<Bone> take, final boolean under) {
+		boolean in = under || take.test(b);
+		ps.pushPose();
+		b.apply(ps);
+		if (in && b.quads.length > 0) {
+			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
+		}
+		for (Bone c : b.children) {
+			snapshotOnly(c, ps, out, take, in);
+		}
+		ps.popPose();
+	}
+
 	private static void snapshot(final Bone b, final PoseStack ps, final java.util.List<Part> out) {
 		if (b.hidden) {
 			return;

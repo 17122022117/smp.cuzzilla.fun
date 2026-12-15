@@ -122,9 +122,11 @@ final class SmpGunAnim {
 			for (Map.Entry<String, JsonElement> s : o.getAsJsonObject("sound_effects").entrySet()) {
 				JsonElement v = s.getValue();
 				JsonObject fx = v.isJsonArray() ? v.getAsJsonArray().get(0).getAsJsonObject() : v.getAsJsonObject();
-				// bare names ("aa12_drop": 314 in the pack) have no sound file anywhere; TaCZ skips them too
-				if (fx.has("effect") && fx.get("effect").getAsString().indexOf(':') > 0) {
-					a.sounds.put(Float.parseFloat(s.getKey()), fx.get("effect").getAsString().replace("tacz:", "smpguns:"));
+				// bare names ("aa12_reload_fast_magout") have no file in TaCZ's release: kept as written, SmpGuns plays the
+				// pack's alias for them (meta.json sound_alias, tools/guns_pack.py) or nothing
+				if (fx.has("effect")) {
+					String e = fx.get("effect").getAsString();
+					a.sounds.put(Float.parseFloat(s.getKey()), e.startsWith("tacz:") ? e.replace("tacz:", "smpguns:") : e);
 				}
 			}
 		}

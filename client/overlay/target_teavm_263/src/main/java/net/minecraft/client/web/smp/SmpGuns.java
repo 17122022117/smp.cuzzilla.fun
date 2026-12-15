@@ -1,5 +1,6 @@
 package net.minecraft.client.web.smp;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.stream.JsonReader;
@@ -56,6 +57,7 @@ public final class SmpGuns {
 		final List<SmpGunModel.Bone> idlePath, ironPath;
 		final String shootSound;
 		String silenceSound;                    // TaCZ display sounds.silence: with a silencer on the muzzle
+		Map<String, String> soundAlias = Map.of();   // a sound TaCZ never shipped -> a real one (meta.json sound_alias)
 		final float ironZoom;
 		float flashScale = 0.5f;
 		float[] tpScale = {0.6f, 0.6f, 0.6f};   // display transform.scale.thirdperson
@@ -102,6 +104,7 @@ public final class SmpGuns {
 		final String id, type;
 		final int magLevel;
 		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded; hip view
+		List<SmpGunModel.Part> lens = List.of();   // the eyepiece discs (ocular*): a depth-only window, see drawAttachments
 		List<SmpGunModel.Part> partsAimed; // optics, sighted in: eyepiece ring + reticle shown
 		SmpGunModel model;
 		Identifier tex;
@@ -175,6 +178,7 @@ public final class SmpGuns {
 					}
 				}
 				a.parts = model.snapshot();
+				a.lens = model.snapshotOnly(b -> b.name.startsWith("ocular") && !b.name.contains("ring"));
 				for (SmpGunModel.Bone b : model.bones.values()) {   // sighted in: the eyepiece ring and the reticle
 					if (b.name.startsWith("division")) {   // the reticle (red dots); eyepiece disc + ring are TaCZ
 						b.hidden = false;                      // stencil masks: a scope's sight picture is the HUD's
@@ -242,7 +246,7 @@ public final class SmpGuns {
 
 	/** Each mounted attachment's model at its `<type>_pos` bone (TaCZ AttachmentRender). */
 	private static void drawAttachments(final SmpGunModel m, final Map<String, Attach> att, final PoseStack ps,
-			final SubmitNodeCollector collector, final int light, final boolean aimed) {
+			final SubmitNodeCollector collector, final int light, final boolean aimed, final boolean firstPerson) {
 		for (String type : MOUNTS) {
 			Attach a = att.get(type);
 			List<SmpGunModel.Bone> pos = a == null || a.parts == null || a.parts.isEmpty() ? null : m.path(type + "_pos");
@@ -253,7 +257,17 @@ public final class SmpGuns {
 			m.boneTransform(pos, ps);
 			ps.translate(0, -1.5f, 0);
 			List<SmpGunModel.Part> parts = aimed && a.partsAimed != null ? a.partsAimed : a.parts;
-			collector.submitCustomGeometry(ps, RenderTypes.entityCutout(a.tex),
+			if (firstPerson && !a.lens.isEmpty()) {
+				// TaCZ makes the eyepiece a window with a stencil pass (which we don't have): the disc goes down first as
+				// depth only, so the scope's dark insides behind it fail the depth test and the world shows through, as
+				// in TaCZ (at full aim the FOV zoom does the magnifying). Owner 2026-12-15.
+				final List<SmpGunModel.Part> lens = a.lens;
+				collector.order(-1).submitCustomGeometry(ps, RenderTypes.waterMask(),
+					(pose, vc) -> SmpGunModel.draw(lens, pose, vc, light, OverlayTexture.NO_OVERLAY));
+			}
+			// translucent: optics' lenses are semi-transparent pixels (tinted glass); cutout drew them solid black, a dark
+			// disc filling the view at the hip (owner 2026-12-15)
+			collector.submitCustomGeometry(ps, RenderTypes.entityTranslucent(a.tex),
 				(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
 			List<SmpGunModel.Bone> beam = a.laserLength > 0 && a.model != null ? a.model.path("laser_beam") : null;
 			if (beam != null) {                // the laser: a bright line out of the emitter, fading with distance
@@ -445,6 +459,13 @@ public final class SmpGuns {
 
 	/** The ejected case: TaCZ's display "shell" physics + the shell model the pack ships for this gun (meta.json). */
 	private static void loadShell(final Gun g, final JsonObject display, final JsonObject m) {
+		if (m.has("sound_alias")) {
+			Map<String, String> al = new HashMap<>();
+			for (Map.Entry<String, JsonElement> e : m.getAsJsonObject("sound_alias").entrySet()) {
+				al.put(e.getKey(), e.getValue().getAsString());
+			}
+			g.soundAlias = al;
+		}
 		g.manual = m.has("bolt") && "manual_action".equals(m.get("bolt").getAsString());
 		g.eject = m.has("eject") ? m.get("eject").getAsString() : "shot";
 		g.ejectS = m.has("eject_s") ? m.get("eject_s").getAsFloat() : 0;
@@ -698,7 +719,14 @@ public final class SmpGuns {
 			float t = (now - actionStart) / 1000f;
 			if (a != null) {
 				for (Map.Entry<Float, String> e : a.sounds.subMap(soundCursor, false, t, true).entrySet()) {
-					sound(e.getValue());
+					String id = e.getValue();
+					String key = id.startsWith("smpguns:") ? id.replace("smpguns:", "tacz:") : id;
+					String alias = g.soundAlias.get(key);
+					if (alias != null) {
+						sound(alias);
+					} else if (id.indexOf(':') > 0) {
+						sound(id);
+					}
 				}
 				soundCursor = t;
 				if (a.done(t)) {
@@ -891,7 +919,7 @@ public final class SmpGuns {
 		List<SmpGunModel.Part> parts = m.snapshot();   // frozen now: the callback runs later in the frame
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
-		drawAttachments(m, att, ps, collector, light, a > 0.92f);
+		drawAttachments(m, att, ps, collector, light, a > 0.92f, true);
 		muzzleFlash(g, m, ps, collector, now);
 		shells(g, m, ps, collector, light, now);
 		arm(m, "lefthand_pos", false, ps, collector, playerState, light);
@@ -1043,7 +1071,7 @@ public final class SmpGuns {
 		ps.translate(0, -1.5f, 0);
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
-		drawAttachments(m, att, ps, collector, light, false);
+		drawAttachments(m, att, ps, collector, light, false, false);
 		ps.popPose();
 		return true;
 	}

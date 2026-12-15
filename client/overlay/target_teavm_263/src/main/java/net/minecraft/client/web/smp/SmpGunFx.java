@@ -133,7 +133,7 @@ final class SmpGunFx {
 	 */
 	private static void ammoPanel(final GuiGraphicsExtractor g, final Minecraft mc, final SmpGuns.Gun gun, final int w, final int h) {
 		int mag = SmpGunNet.ammo(gun.id), max = (int) SmpGunNet.num(gun.id, "mag", 30), res = SmpGunNet.reserve(gun.id);
-		boolean low = mag <= Math.max(1, max / 4);
+		boolean low = max > 2 && mag <= Math.max(1, max / 4);   // a launcher / double-barrel is "1 of 1", never "low"
 		int right = w - 10, base = h - 12;
 		// magazine: 3 digits at 2x, dimmed leading zeros
 		String digits = String.format(java.util.Locale.ROOT, "%03d", Math.min(999, Math.max(0, mag)));
@@ -152,7 +152,7 @@ final class SmpGunFx {
 		g.pose().popMatrix();
 		// reserve above the number's right end, fire mode + gun name under it
 		String r = res >= 999 ? "∞" : String.valueOf(res);
-		g.text(mc.font, r, right - mc.font.width(r), ny - 9, 0xFFB8B8B8, false);
+		g.text(mc.font, r, right - mc.font.width(r), ny - 12, 0xFFB8B8B8, false);   // 3 px clear of the digits ("∞" sits low)
 		String mode = (SmpGuns.autoNow(gun.id) ? "AUTO" : "SEMI") + SmpGuns.zoomLabel() + "  " + SmpGunNet.name(gun.id).toUpperCase(java.util.Locale.ROOT);
 		g.pose().pushMatrix();
 		g.pose().translate(right - mc.font.width(mode) * 0.6f, base + 2);
@@ -161,7 +161,7 @@ final class SmpGunFx {
 		g.pose().popMatrix();
 		// divider + the gun's silhouette (TaCZ hud picture, 180 x 60)
 		int dx = nx - 6;
-		g.fill(dx, ny - 9, dx + 1, base + 6, 0x90FFFFFF);
+		g.fill(dx, ny - 12, dx + 1, base + 6, 0x90FFFFFF);
 		int iw = 66, ih = 22;
 		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, gun.hud, dx - 6 - iw, ny - 2, 0f, 0f, iw, ih, 180, 60, 180, 60);
 		if (mag == 0) {

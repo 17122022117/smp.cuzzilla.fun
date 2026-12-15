@@ -135,3 +135,22 @@ def test_a_silencer_quiets_the_gun_and_a_long_mag_holds_more(qol):
         assert time.time() < deadline, "no reload"
         time.sleep(0.2)
     assert done[0]["mag"] == 60, done[0]
+
+
+def test_a_scope_eyepiece_is_a_window_at_the_hip(qol):
+    """TaCZ makes an optic's eyepiece a window (stencil); we draw the eyepiece disc depth-only first so the scope's dark
+    insides behind it don't draw (owner 2026-12-15: an 8x scope at the hip was a black disc filling the view). Where that
+    disc was (M700 + 8x, looking at a grass horizon), the world shows through."""
+    a = qol.player(A)
+    a.close_any_screen()
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(A)
+    qol.con.test("state", "gun-give", f"{A} m700")
+    a.key("1")
+    a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 40), stand_y=GROUND, dy=0.5)
+    assert qol.con.test("state", "gun-attach", f"{A} scope=scope_standard_8x")["ok"]
+    a.page.wait_for_timeout(2500)
+    im = Image.open(a.screenshot("attach-m700-8x-hip")).convert("RGB")
+    box = [im.getpixel((x, y)) for x in range(880, 940) for y in range(410, 470)]
+    dark = sum(1 for c in box if max(c) < 25)
+    assert dark < len(box) // 10, f"the eyepiece is a dark disc again ({dark} of {len(box)} near-black)"

@@ -682,3 +682,31 @@ def test_every_gun_sound_exists_in_the_pack_silenced_too():
             takes_silencer += 1
             assert snd.replace("_shoot_3p", "_silence_3p") in events, (gun, "no silenced 3p sound")
     assert takes_silencer >= 20, takes_silencer
+
+
+def test_every_reload_makes_a_sound():
+    """Some TaCZ animations name sounds its release never shipped (aa12 / mk14 / ump45 / uzi reloaded in silence, owner
+    2026-12-15). tools/guns_pack.py aliases them to a similar gun's sound of the same kind (meta.json sound_alias):
+    every reload animation of every gun must end up with at least one playable sound. Local pack only (CI skips)."""
+    import json
+    import sys
+    import zipfile
+    import pytest
+    pack = SMP / "client" / "guns" / "smp-guns.zip"
+    if not pack.exists():
+        pytest.skip("no gun pack built here (tools/guns_pack.py)")
+    sys.path.insert(0, str(SMP / "tools"))
+    import guns_pack
+    with zipfile.ZipFile(pack) as z:
+        events = set(json.loads(z.read("assets/smpguns/sounds.json")))
+        meta = json.loads(z.read("assets/smpguns/meta.json"))
+        roster = json.loads(z.read("assets/smpguns/roster.json"))
+        for gun, tid in roster.items():
+            alias = meta.get(tid, {}).get("sound_alias", {})
+            by_anim = {}
+            for anim, e in guns_pack.anim_sounds(z.read(f"assets/smpguns/anim/{tid}.json")):
+                ok = e.removeprefix("tacz:") in events or e in alias
+                by_anim[anim] = by_anim.get(anim, False) or ok
+            for anim, ok in by_anim.items():
+                if anim in ("reload_tactical", "reload_empty"):
+                    assert ok, (gun, anim, "silent")
