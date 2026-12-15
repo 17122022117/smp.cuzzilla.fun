@@ -816,7 +816,11 @@ class QolEnv:
     def player(self, name: str) -> Driver:
         """A logged-in browser player, in the world (booted once per session)."""
         if name in self._drivers:
-            return self._drivers[name]
+            try:
+                self.con.player(name)               # still on the server? (a kick would fail every later test)
+                return self._drivers[name]
+            except HarnessError:
+                self.forget(name)                   # dropped (timed out, kicked): boot them again
         from conftest import Game
         uid = next(u for u, n in PLAYERS if n == name)
         # software-rendered clients sometimes stall while booting next to two others: one retry in a fresh context
@@ -837,6 +841,12 @@ class QolEnv:
         d = Driver(g, name, self.con)
         self._drivers[name] = d
         return d
+
+    def park_all(self) -> None:
+        """Close every booted smp player (they come back on the next player(name)): the deathmatch tests boot their
+        own browsers, and five game pages on one software compositor starved a gun pack reload into a time-out kick."""
+        for name in list(self._drivers):
+            self.forget(name)
 
     def forget(self, name: str) -> None:
         """Close a booted player's browser (a test that logs the same account in elsewhere, e.g. as a phone, takes the

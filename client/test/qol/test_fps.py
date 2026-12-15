@@ -31,6 +31,7 @@ def fps(qol):
 
 @pytest.fixture(scope="module")
 def players(qol, fps):
+    qol.park_all()                 # the smp players wait closed: fewer game pages on the one software compositor
     out, ctxs = {}, []
     for uid, name in FPS_PLAYERS:
         ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
@@ -83,12 +84,18 @@ def test_spawn_protection_then_a_real_kill_with_the_feed(fps, players):
     g.g.page.wait_for_timeout(300)
     assert not [l for l in fps.logs("SMPGUN", mark) if l.get("event") == "hit" and l.get("victim") == S]
     wait_for(lambda: not state(fps)["players"][S]["protected"], "protection runs out", 10)
-    face_off(fps, players)
     mark = fps.mark
-    g.page.mouse.down(button="right")                       # aim down sights
-    g.g.page.wait_for_timeout(400)
-    g.attack_hold(1500)
-    g.page.mouse.up(button="right")
+    # short aimed bursts, back on target between them, like a player pulling against the recoil (one long hold
+    # climbs off the target since the owner's +30 % recoil, 2026-12-15)
+    for _ in range(8):
+        if [l for l in fps.logs("SMPFPS", mark) if l["event"] == "death" and l["player"] == S]:
+            break
+        face_off(fps, players)
+        g.page.mouse.down(button="right")                   # aim down sights
+        g.g.page.wait_for_timeout(400)
+        g.attack_hold(350)
+        g.page.mouse.up(button="right")
+        g.g.page.wait_for_timeout(300)
     death = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "death" and l["player"] == S],
                      "S dies to the M4", 10)[0]
     assert death["killer"] == G and death["gun"] == "m4a1"

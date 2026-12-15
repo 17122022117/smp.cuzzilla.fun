@@ -3,6 +3,10 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **TODO (owner 2026-12-15): review the new webcraft commits.** Upstream is 46 commits past our pin c892cb0 (up to
+  7852f0e); 21 were reviewed on 12-13 (client/UPSTREAM.md § Held back), so ~25 are new. Go through them and pick what
+  we need (fixes that hit us, performance, phone/Safari), the same way: note each verdict in UPSTREAM.md, backport as
+  PATCH_EDITs or move the pin, then the full slow suite (`tools/build-sites.sh` first).
 - **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
   Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. Guns stay OFF on the smp
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
@@ -11,9 +15,10 @@ why things are the way they are: docs/DECISIONS.md._
 - **Round 4 fixes LIVE (2026-12-15, nobody online, watchdog 37/37 ok), from the owner's first test:** thrown grenades
   were near-invisible (small dark can) → ~0.6 block tall on the ground (owner: the first fix was too big) + a blinking marker light (frag red, flash white, smoke
   grey; forced, so Minimal particles still show it) + a trail in flight; attachment type tiles and the Attachments
-  buttons now use TaCZ icons (were spyglass etc.); a shot cuts the pump-closing animation after a reload. Full slow
-  suite: the 26 e2e failures were the first-visit gun pack reload landing mid-test (harness now waits for it), all green
-  on rerun; CI was red since the bench commit (guns /help page 11 lines > 9), fixed.
+  buttons now use TaCZ icons (were spyglass etc.); a shot cuts the pump-closing animation after a reload. Slow suite:
+  ran against a stale test site twice (run `tools/build-sites.sh` first); harness now waits out the first-visit gun
+  pack reload, re-boots a dropped player and parks the smp players during the deathmatch tests. CI was red since the
+  bench commit (guns /help page 11 lines > 9), fixed.
 - **Guns test round 4 LIVE (2026-12-15, nobody online, watchdog ok): attachments** (deathmatch compass → the two
   spyglass buttons: optics with zoom + scope view, silencers, grips, lasers, stocks, longer mags; free there, costed at
   the bench in survival), fire-mode key G, laser beams, scope reticles by type (client pushed again, nobody online).
@@ -26,7 +31,9 @@ why things are the way they are: docs/DECISIONS.md._
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-15 iPhone: play the fps deathmatch for ~10 min switching guns + attachments; does Safari reload the page
-      ("a problem repeatedly occurred")? Desktop: guns add < 60 MB on top of the client (docs/GUNS-PLAN.md § Memory)
+      ("a problem repeatedly occurred")? Also on a FIRST visit (or after clearing site data): applying the 34 MB gun
+      pack freezes the game ~12 s on desktop; if it lands after joining and a phone takes 30 s+, the server kicks
+      ("Timed out"). If that happens: hold the auto-join until the pack is in. Desktop: guns add < 60 MB on top of the client (docs/GUNS-PLAN.md § Memory)
 - [ ] 12-15 owner test fixes: recoil +30 % (feel right?), scope at the hip is see-through, no LOW AMMO on RPG/M320
       and their rounds explode on walls/floors, MK14 / AA-12 / UMP / Uzi reload sounds, a gun won't go in the off-hand
 - [ ] 12-15 silencers: fit one (compass → Attachments → Muzzle) and fire: quieter suppressed shot, no flash; a friend

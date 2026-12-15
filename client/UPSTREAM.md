@@ -62,6 +62,8 @@ screen that is only reachable from a blocked screen is unreachable. A new screen
 options) is allowed unless added to `isEscape`. Decide per screen.
 
 ## Held back upstream commits
+- **TODO (owner 2026-12-15): upstream moved on a lot** (46 commits past c892cb0 as of 7852f0e; the 12-13 review below
+  covered the first 21). Review the rest and take what's necessary; verdicts go here.
 - **19bc3ef (#8, "Open the pause menu on the first Esc…") and everything after it** (pinned at c892cb0, 2026-12-07).
   It injects a synthetic Esc whenever the browser drops pointer lock while the game wants it. In our e2e suite that
   broke warps set right after a dimension change, the kitpvp compass GUI, and the chest-sort perf test (mouse not
