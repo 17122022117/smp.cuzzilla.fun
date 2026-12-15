@@ -3,6 +3,14 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Round 4 fixes LIVE (owner feedback):** grenades visible (ground model 1.7x, forced blinking marker light by kind,
+trail in flight; e2e checks the frag's light on screen), TaCZ icons for attachment type tiles + buttons, a shot cuts a
+tube gun's reload_end. Slow suite run: 26 e2e failures, all one cause (every test page is a first visit, so the gun pack
+downloads and reloads resources mid-test on a loaded machine); `Game.in_world` now waits for that reload, the
+reload-screen test waits on the overlay itself; all green on rerun (packs section needs the production build, as
+designed). CI had been red since the bench commit: the guns /help page was 11 lines (max 9). Deployed with nobody
+online, watchdog 37/37 ok.
+
 **Guns test round 4 LIVE (attachments):** 112 TaCZ attachments mounted on the guns (first + third person, TaCZ's
 part-visibility rules), aiming through optics (scopes: sniper-style sight picture, the browser has no stencil pass),
 our stat multipliers per kind (silencers cut hearing range, longer mags, less recoil), attachment screen in the

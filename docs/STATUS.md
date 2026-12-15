@@ -8,6 +8,12 @@ why things are the way they are: docs/DECISIONS.md._
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
   e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
+- **Round 4 fixes LIVE (2026-12-15, nobody online, watchdog 37/37 ok), from the owner's first test:** thrown grenades
+  were near-invisible (small dark can) → bigger on the ground + a blinking marker light (frag red, flash white, smoke
+  grey; forced, so Minimal particles still show it) + a trail in flight; attachment type tiles and the Attachments
+  buttons now use TaCZ icons (were spyglass etc.); a shot cuts the pump-closing animation after a reload. Full slow
+  suite: the 26 e2e failures were the first-visit gun pack reload landing mid-test (harness now waits for it), all green
+  on rerun; CI was red since the bench commit (guns /help page 11 lines > 9), fixed.
 - **Guns test round 4 LIVE (2026-12-15, nobody online, watchdog ok): attachments** (deathmatch compass → the two
   spyglass buttons: optics with zoom + scope view, silencers, grips, lasers, stocks, longer mags; free there, costed at
   the bench in survival), fire-mode key G, laser beams, scope reticles by type (client pushed again, nobody online).
@@ -21,7 +27,8 @@ why things are the way they are: docs/DECISIONS.md._
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-15 iPhone: play the fps deathmatch for ~10 min switching guns + attachments; does Safari reload the page
       ("a problem repeatedly occurred")? Desktop: guns add < 60 MB on top of the client (docs/GUNS-PLAN.md § Memory)
-- [ ] 12-15 fps round 4: compass → spyglass buttons → put an ACOG / red dot / silencer / grip / long mag on your gun,
+- [ ] 12-15 round 4 fixes: throw a grenade on the ground: big can + blinking light? Attachment menu icons custom now?
+- [ ] 12-15 fps round 4: compass → Attachments buttons → put an ACOG / red dot / silencer / grip / long mag on your gun,
       aim through the ACOG (sniper-style view), G switches auto/single
 - [ ] 12-15 fps round 3: grenades (right-click; frag never breaks blocks, look away from a flashbang), Kar98 / M870 bolt +
       pump, shotgun reload round by round (fire to stop it), shells flying out, bullets whizzing past your head, the
