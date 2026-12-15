@@ -690,6 +690,11 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
   picks a downloaded deathmatch map (scripted arena until then); grenades yes but never break blocks; rocket launcher
   deathmatch-only. Not on kitpvp (keeps its 1.8 identity) or the museum.
 - Plan and spike notes: docs/GUNS-PLAN.md.
+- 2026-12-15: owner signed off the balance on the deathmatch (recoil +30 % over the first numbers: guns.recoil-scale
+  1.3) and guns are ON on the smp: `guns.enabled: true` is the default (the smp's own polish.yml is private), the museum
+  and KitPvP switch it off in their public polish.yml (test_configs pins all four). Survival crafting as built: the
+  Gunsmith's Bench (any fletching table), parts by tier, ammo + grenades from it, wear + bench repair, gunfire draws
+  monsters. The RPG-7 / M320 stay deathmatch-only (tier dm). Owner review of the survival side next.
 - Survival crafting (2026-12-15): the Gunsmith's Bench is ANY fletching table (vanilla gives it no screen, so nothing
   is lost and no custom block has to be tracked). Its menu makes parts (barrel, receiver, stock, precision parts,
   netherite mechanism) and guns; a gun = its tier's parts + its class's extras (config `guns.gunsmith`, pinned by

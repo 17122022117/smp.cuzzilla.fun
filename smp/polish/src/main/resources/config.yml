@@ -374,7 +374,7 @@ legacy-combat:
 # client's gun pack. Every number here is live-tunable on the fps server (/gun set, /gun reload) and is sent to the
 # clients on join (fire rate, recoil, zoom). GunMathTest pins the balance targets against these values.
 guns:
-  enabled: false            # per server: fps + smp turn it on in their polish.yml
+  enabled: true             # on from day 1 on the smp (owner); fps on; museum + kitpvp switch it off in their polish.yml
   # how a bullet meets armour: armour part = min(cap, per-point × armour + per-toughness × toughness) × (1 - pen);
   # enchant part = min(epf-cap, per-epf × (Protection + 2 × Projectile Protection)), summed over the worn pieces
   armour: {per-point: 0.0165, per-toughness: 0.0238, cap: 0.7, per-epf: 0.025, epf-cap: 0.6, projectile-epf-weight: 2}

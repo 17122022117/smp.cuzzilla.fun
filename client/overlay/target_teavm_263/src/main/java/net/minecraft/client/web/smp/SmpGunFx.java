@@ -127,6 +127,18 @@ final class SmpGunFx {
 		}
 	}
 
+	/** A 0.6-scale grey label: right-aligned at x (or centred on it), shrunk further to fit maxW GUI px. */
+	private static void smallText(final GuiGraphicsExtractor g, final Minecraft mc, final String t, final int x, final int y,
+			final int maxW, final boolean rightAligned) {
+		float k = Math.min(0.6f, maxW / (float) Math.max(1, mc.font.width(t)));
+		float w = mc.font.width(t) * k;
+		g.pose().pushMatrix();
+		g.pose().translate(rightAligned ? x - w : x - w / 2, y);
+		g.pose().scale(k, k);
+		g.text(mc.font, t, 0, 0, 0xFFB8B8B8, false);
+		g.pose().popMatrix();
+	}
+
 	/**
 	 * The ammo panel, bottom right (CoD-style): the gun's silhouette, a thin divider, the magazine as a big
 	 * three-digit number (leading zeros dimmed, red when low), the reserve small above it, the fire mode below.
@@ -153,17 +165,16 @@ final class SmpGunFx {
 		// reserve above the number's right end, fire mode + gun name under it
 		String r = res >= 999 ? "∞" : String.valueOf(res);
 		g.text(mc.font, r, right - mc.font.width(r), ny - 12, 0xFFB8B8B8, false);   // 3 px clear of the digits ("∞" sits low)
-		String mode = (SmpGuns.autoNow(gun.id) ? "AUTO" : "SEMI") + SmpGuns.zoomLabel() + "  " + SmpGunNet.name(gun.id).toUpperCase(java.util.Locale.ROOT);
-		g.pose().pushMatrix();
-		g.pose().translate(right - mc.font.width(mode) * 0.6f, base + 2);
-		g.pose().scale(0.6f, 0.6f);
-		g.text(mc.font, mode, 0, 0, 0xFFB8B8B8, false);
-		g.pose().popMatrix();
-		// divider + the gun's silhouette (TaCZ hud picture, 180 x 60)
+		// under the digits: fire mode (+ zoom), never wider than the digits; the gun's name goes under its picture
+		// (one right-aligned line of both ran left over the divider and the picture: owner 2026-12-15)
+		String mode = (SmpGuns.autoNow(gun.id) ? "AUTO" : "SEMI") + SmpGuns.zoomLabel();
+		smallText(g, mc, mode, right, base + 3, numW, true);
 		int dx = nx - 6;
-		g.fill(dx, ny - 12, dx + 1, base + 6, 0x90FFFFFF);
+		g.fill(dx, ny - 12, dx + 1, base + 8, 0x90FFFFFF);
 		int iw = 66, ih = 22;
 		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, gun.hud, dx - 6 - iw, ny - 2, 0f, 0f, iw, ih, 180, 60, 180, 60);
+		String name = SmpGunNet.name(gun.id).toUpperCase(java.util.Locale.ROOT);
+		smallText(g, mc, name, dx - 6 - iw / 2, base + 3, iw, false);
 		if (mag == 0) {
 			String t = "RELOAD";
 			g.text(mc.font, t, (w - mc.font.width(t)) / 2, h / 2 + 14, 0xFFFF5A4A, true);

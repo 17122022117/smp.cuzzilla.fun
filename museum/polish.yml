@@ -8,3 +8,5 @@ hints:
   enabled: false
 voice:
   server: museum
+guns:
+  enabled: false          # guns are for the smp + the fps deathmatch (docs/GUNS-PLAN.md)

@@ -3,6 +3,9 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Guns ON on the smp (owner 2026-12-15: balance signed off, "on from day 1")**: default `guns.enabled: true`,
+  museum + kitpvp off. Survival side (bench, parts, ammo, grenades, wear, noise) as built: owner to try it in survival
+  next and say what to change. Deploy pending the slow suite (with the ammo-panel label fix).
 - **Webcraft upstream reviewed (2026-12-15, owner asked): worth taking as ONE pin move** to 7852f0e (loading RAM,
   meshing, WebGL uploads, packet pacing: good for phones). All of it sits on top of the held-back #8, so it's a branch +
   full slow suite + memory A/B + iPhone round of its own. Verdicts and plan: client/UPSTREAM.md § Held back.

@@ -710,3 +710,12 @@ def test_every_reload_makes_a_sound():
             for anim, ok in by_anim.items():
                 if anim in ("reload_tactical", "reload_empty"):
                     assert ok, (gun, anim, "silent")
+
+
+def test_guns_are_on_for_the_smp_and_fps_only():
+    """Owner: guns in survival from day 1 (2026-12-14), on the fps deathmatch, never in the museum or the 1.8 arena."""
+    res = SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml"
+    assert yaml.safe_load(res.read_text())["guns"]["enabled"] is True, "default (= the smp, whose polish.yml is private)"
+    for side in ("museum", "kitpvp"):
+        assert yaml.safe_load((SMP / side / "polish.yml").read_text())["guns"]["enabled"] is False, side
+    assert yaml.safe_load((SMP / "fps" / "polish.yml").read_text())["guns"]["enabled"] is True
