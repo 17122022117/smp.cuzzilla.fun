@@ -3,6 +3,9 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Owner iPhone check:** the client loads fast and the guns work as on PC (first visit included, so the gun pack
+download + apply didn't time out on the phone). Longer-play memory still to keep an eye on.
+
 **Correction (slow suite):** both full runs today tested a STALE client: `tools/test-all.sh --slow` runs the e2e
 against ~/webcraft-sites/test (made by `tools/build-sites.sh`, last 2026-12-14 18:18, before the gun pack was in the
 test site), not the ~/webcraft-build/site the single-file reruns used. Most of the "26 failures" were that (no gun

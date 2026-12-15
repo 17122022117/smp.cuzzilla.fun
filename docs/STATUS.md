@@ -30,10 +30,9 @@ why things are the way they are: docs/DECISIONS.md._
   attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
 
 ## Owner to-do / to-try (tick when confirmed)
-- [ ] 12-15 iPhone: play the fps deathmatch for ~10 min switching guns + attachments; does Safari reload the page
-      ("a problem repeatedly occurred")? Also on a FIRST visit (or after clearing site data): applying the 34 MB gun
-      pack freezes the game ~12 s on desktop; if it lands after joining and a phone takes 30 s+, the server kicks
-      ("Timed out"). If that happens: hold the auto-join until the pack is in. Desktop: guns add < 60 MB on top of the client (docs/GUNS-PLAN.md § Memory)
+- [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
+      noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
+      switching guns + attachments?
 - [ ] 12-15 owner test fixes: recoil +30 % (feel right?), scope at the hip is see-through, no LOW AMMO on RPG/M320
       and their rounds explode on walls/floors, MK14 / AA-12 / UMP / Uzi reload sounds, a gun won't go in the off-hand
 - [ ] 12-15 silencers: fit one (compass → Attachments → Muzzle) and fire: quieter suppressed shot, no flash; a friend
