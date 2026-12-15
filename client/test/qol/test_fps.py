@@ -7,7 +7,7 @@ import math
 import pytest
 
 from conftest import Game
-from qol_fixtures import FPS_PLAYERS, VIEW, Driver
+from qol_fixtures import FPS_PLAYERS, VIEW, Driver, cap_frames
 
 G, S = FPS_PLAYERS[0][1], FPS_PLAYERS[1][1]   # gunner, target
 FLOOR = 64
@@ -33,7 +33,7 @@ def fps(qol):
 def players(qol, fps):
     out, ctxs = {}, []
     for uid, name in FPS_PLAYERS:
-        ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+        ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
         ctx.add_cookies([qol.stack.cookie(uid)])
         g = Game(ctx.new_page(), qol.stack.base)
         g.open("/fps/")

@@ -788,6 +788,20 @@ class Driver:
         return p
 
 
+# Test pages draw at most ~30 frames a second. Headless Chromium composites every page's frames in software in its one
+# browser process: two game pages animating at full rate (a gun in hand animates every frame) outran it, the frame
+# backlog grew by ~15 MB/s and the browsers stopped answering input (found 2026-12-15, bisected with a rAF throttle).
+# Players never run two game pages on a software compositor, so this is a test-machine limit, not a game one.
+FRAME_CAP_JS = """(() => { const raf = window.requestAnimationFrame.bind(window); let last = 0;
+  const capped = cb => raf(t => { if (t - last < 30) { capped(cb); return; } last = t; cb(t); });
+  window.requestAnimationFrame = capped; })();"""
+
+
+def cap_frames(ctx):
+    ctx.add_init_script(FRAME_CAP_JS)
+    return ctx
+
+
 class QolEnv:
     """What a QoL test gets: the stack, console, scene builder, brand checker, and players booted on first use."""
 
@@ -807,7 +821,7 @@ class QolEnv:
         uid = next(u for u, n in PLAYERS if n == name)
         # software-rendered clients sometimes stall while booting next to two others: one retry in a fresh context
         for attempt in (1, 2):
-            ctx = self.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+            ctx = cap_frames(self.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
             ctx.add_cookies([self.stack.cookie(uid)])
             g = Game(ctx.new_page(), self.stack.base)
             g.open()

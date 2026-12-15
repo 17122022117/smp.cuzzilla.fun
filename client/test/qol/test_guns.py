@@ -170,9 +170,14 @@ def test_survival_reload_takes_rounds_from_the_inventory(duo):
     a.key("1")
     a.page.wait_for_timeout(1500)
     a.aim(X - 6, GROUND, Z, at=(X - 6, GROUND + 40, Z + 40), stand_y=GROUND, dy=0.5)   # into the sky
-    for _ in range(3):
+    fmark = qol.con.mark
+    for _ in range(6):                  # 3 shots (a click right after the previous test's pack reload can be swallowed)
+        if len(shots(qol, fmark)) >= 3:
+            break
         a.attack_hold(40)
         a.page.wait_for_timeout(350)
+    fired = len([l for l in shots(qol, fmark) if l["event"] in ("hit", "miss")])
+    assert fired == 3, shots(qol, fmark)
     mark = qol.con.mark
     a.key("r")
     done = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "reloaded", 8)[0]
