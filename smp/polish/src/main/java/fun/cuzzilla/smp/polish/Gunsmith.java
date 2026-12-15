@@ -248,7 +248,7 @@ final class Gunsmith implements Listener {
             h.slots.put(7, "repair:");
         }
         if (plugin.guns().isGun(held) && !plugin.guns().fitting(plugin.guns().gunOf(held)).isEmpty()) {
-            ItemStack mods = new ItemStack(Material.SPYGLASS);
+            ItemStack mods = AttachMenu.button();
             mods.editMeta(m -> {
                 m.itemName(Component.text("Attachments: " + plugin.guns().name(plugin.guns().gunOf(held)), NamedTextColor.WHITE));
                 m.lore(List.of(grey("optics, silencers, grips, lasers, stocks, longer mags"), grey("for the gun in your hand")));

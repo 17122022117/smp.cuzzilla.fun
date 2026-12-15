@@ -583,7 +583,8 @@ public final class SmpGuns {
 
 	/** Reload / draw / inspect lock firing; a running shoot animation doesn't (the fire rate does). */
 	private static boolean busy(final long now) {
-		if (action == null || "shoot".equals(action) || "inspect".equals(action)) {
+		// closing a tube (pump / bolt forward after the last shell) is cosmetic: every round is already in, so a shot cuts it
+		if (action == null || "shoot".equals(action) || "inspect".equals(action) || "reload_end".equals(action)) {
 			return false;
 		}
 		SmpGunAnim a = held != null ? held.anim(action) : null;

@@ -37,8 +37,16 @@ final class AttachMenu implements Listener {
     static final List<String> TYPES = List.of("scope", "muzzle", "grip", "laser", "stock", "extended_mag");
     private static final Map<String, String> LABEL = Map.of("scope", "Optic", "muzzle", "Muzzle", "grip", "Grip",
             "laser", "Laser", "stock", "Stock", "extended_mag", "Magazine");
-    private static final Map<String, Material> ICON = Map.of("scope", Material.SPYGLASS, "muzzle", Material.LIGHTNING_ROD,
-            "grip", Material.TRIPWIRE_HOOK, "laser", Material.REDSTONE_TORCH, "stock", Material.STICK, "extended_mag", Material.IRON_NUGGET);
+    /** The tile for an empty slot of each type: a typical TaCZ attachment of that kind (its own slot icon). */
+    private static final Map<String, String> ICON = Map.of("scope", "scope_acog_ta31", "muzzle", "muzzle_silencer_ursus",
+            "grip", "grip_vertical_military", "laser", "laser_peq15", "stock", "stock_heavy_ctr", "extended_mag", "extended_mag_2");
+
+    /** The "Attachments" button on the bench and in the deathmatch loadout menu. */
+    static ItemStack button() {
+        ItemStack it = new ItemStack(Material.IRON_NUGGET);
+        it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "attachment/" + ICON.get("scope")));
+        return it;
+    }
     private final SmpPolish plugin;
 
     AttachMenu(SmpPolish plugin) {
@@ -97,6 +105,12 @@ final class AttachMenu implements Listener {
         p.openInventory(h.inv);
     }
 
+    private static ItemStack iconOf(String type) {
+        ItemStack it = new ItemStack(Material.IRON_NUGGET);
+        it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "attachment/" + ICON.get(type)));
+        return it;
+    }
+
     private ItemStack attachmentItem(String id, List<Component> lore) {
         ItemStack it = new ItemStack(Material.IRON_NUGGET);
         it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "attachment/" + id));
@@ -119,7 +133,7 @@ final class AttachMenu implements Listener {
         int slot = 10;
         for (String type : TYPES) {
             long n = plugin.guns().fitting(h.target.gun()).stream().filter(id -> type.equals(plugin.guns().attachType(id))).count();
-            ItemStack icon = cur.containsKey(type) ? attachmentItem(cur.get(type), List.of()) : new ItemStack(ICON.get(type));
+            ItemStack icon = cur.containsKey(type) ? attachmentItem(cur.get(type), List.of()) : iconOf(type);
             icon.editMeta(m -> {
                 m.itemName(Component.text(LABEL.get(type) + (cur.containsKey(type) ? ": " + name(cur.get(type)) : ""),
                         n == 0 ? NamedTextColor.DARK_GRAY : NamedTextColor.WHITE));

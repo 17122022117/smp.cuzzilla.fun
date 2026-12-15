@@ -36,7 +36,19 @@ def test_frag_hurts_but_never_breaks_blocks(qol):
     mark = qol.con.mark
     a.use()
     wait_for(lambda: events(qol, mark, "thrown"), "thrown")
-    a.screenshot("grenade-frag-thrown")
+    wait_for(lambda: events(qol, mark, "landed"), "it lands", 4)
+    from PIL import Image
+    best = 0
+    for i in range(8):                                    # it blinks: a few frames ~0.15 s apart catch a lit one
+        im = Image.open(a.screenshot("grenade-frag-landed" if i == 0 else "grenade-frag-blink")).convert("RGB")
+        w, h = im.size
+        red = sum(1 for x in range(w // 4, 3 * w // 4) for y in range(h // 4, 3 * h // 4)
+                  if (c := im.getpixel((x, y)))[0] > 190 and c[1] < 90 and c[2] < 90)
+        best = max(best, red)
+        if best >= 12:
+            break
+        a.page.wait_for_timeout(150)
+    assert best >= 12, "a live frag on the ground shows its red marker light"
     boom = wait_for(lambda: events(qol, mark, "frag"), "it goes off after its fuse", 8)[0]
     assert boom["hit"] >= 1, boom
     for x in range(X + 4, X + 9):

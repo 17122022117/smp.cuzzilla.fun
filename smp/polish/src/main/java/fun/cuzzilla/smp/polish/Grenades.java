@@ -8,6 +8,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -134,6 +135,30 @@ final class Grenades implements Listener {
         p.getWorld().playSound(eye, Sound.ENTITY_SNOWBALL_THROW, SoundCategory.PLAYERS, 0.7f, 0.6f);
         plugin.testHooks().log("SMPGRENADE", Map.of("event", "thrown", "player", p.getName(), "kind", kind));
         long fuse = Math.max(1, c.getLong("fuse-ms", 3000) / 50);
+        // a live grenade is easy to lose on grass: a faint trail in flight, then a blinking marker light (CoD-style),
+        // faster in the last second. Colour by kind: frag red, flash white, smoke grey.
+        Particle.DustOptions mark = new Particle.DustOptions(switch (kind) {
+            case "frag" -> Color.fromRGB(0xFF, 0x2A, 0x1E);
+            case "flash" -> Color.WHITE;
+            default -> Color.fromRGB(0xB0, 0xB0, 0xB0);
+        }, 1.8f);
+        Particle.DustOptions trail = new Particle.DustOptions(mark.getColor(), 0.7f);
+        long[] age = {0, 0};                                   // runs, runs on the ground
+        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            if (!g.isValid()) { task.cancel(); return; }
+            long t = age[0]++;                                  // runs every 2 ticks
+            if (!g.isOnGround()) {
+                g.getWorld().spawnParticle(Particle.DUST, g.getLocation().add(0, 0.3, 0), 1, 0, 0, 0, 0, trail, true);   // forced: shows on Minimal particles
+                return;
+            }
+            if (age[1]++ == 0) {
+                plugin.testHooks().log("SMPGRENADE", Map.of("event", "landed", "player", p.getName(), "kind", kind));
+            }
+            boolean last = fuse - 2 * t < 20;                   // the last second blinks twice as fast
+            if ((last ? t % 2 : t / 3 % 2) == 0) {
+                g.getWorld().spawnParticle(Particle.DUST, g.getLocation().add(0, 1.15, 0), 1, 0, 0, 0, 0, mark, true);   // above the can (ground model ~0.9 tall)
+            }
+        }, 1, 2);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!g.isValid()) return;
             Location at = g.getLocation().add(0, 0.2, 0);

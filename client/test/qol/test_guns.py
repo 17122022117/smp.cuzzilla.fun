@@ -150,16 +150,20 @@ def test_resource_reload_screen_is_branded(duo):
     a.page.keyboard.down("F3")
     a.page.keyboard.press("t")
     a.page.keyboard.up("F3")
-    a.page.wait_for_timeout(700)
-    shot = a.screenshot("reload-screen")
-    from PIL import Image
-    im = Image.open(shot).convert("RGB")
-    w, h = im.size
-    corners = [im.getpixel((5, 5)), im.getpixel((w - 6, 5)), im.getpixel((5, h - 6))]
-    for c in corners:
-        assert not (c[0] > 180 and c[1] < 90 and c[2] < 90), f"Mojang red on the reload screen: {c}"
-        assert max(c) < 40, f"the brand void (#050607) behind the reload: {c}"
-    a.page.wait_for_timeout(6000)                       # let the reload finish before the next test
+    a.g.wait_until(lambda: a.g.overlay, "the reload screen", 10000)
+    try:
+        a.page.wait_for_timeout(1200)                    # the overlay fades in over ~0.5 s (covers toasts once opaque)
+        shot = a.screenshot("reload-screen")
+        from PIL import Image
+        im = Image.open(shot).convert("RGB")
+        w, h = im.size
+        corners = [im.getpixel((5, 5)), im.getpixel((w - 6, 5)), im.getpixel((5, h - 6))]
+        for c in corners:
+            assert not (c[0] > 180 and c[1] < 90 and c[2] < 90), f"Mojang red on the reload screen: {c}"
+            assert max(c) < 40, f"the brand void (#050607) behind the reload: {c}"
+    finally:
+        a.g.wait_until(lambda: not a.g.overlay, "the reload finishing", 120000)   # before the next test
+        a.page.wait_for_timeout(500)
 
 
 def test_survival_reload_takes_rounds_from_the_inventory(duo):

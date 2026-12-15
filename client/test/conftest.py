@@ -61,9 +61,20 @@ class Game:
         self.in_world = False
         self.in_world_ever = False
         self.dialogs: list[str] = []
+        # A fresh browser profile is a first visit: the gun pack (~35 MB) downloads after boot and, once stored, reloads
+        # resources while the player is already in the world. Players see that once; every test page is a first visit,
+        # so "in the world" waits for it (a slow machine otherwise lands the reload in the middle of a test).
+        self.guns_state = ""                       # "" | "fetching" | "installed" | "reloading" | "done"
+        self._last_frame = ""
+        self.overlay = False                       # a loading overlay (resource reload) is up
         page.on("console", self._on_console)
         page.on("dialog", self._on_dialog)
-        page.on("request", lambda r: self.requests.append(r.url))
+        page.on("request", self._on_request)
+
+    def _on_request(self, r):
+        self.requests.append(r.url)
+        if "smp-guns" in r.url and not self.guns_state:
+            self.guns_state = "fetching"
 
     def _on_console(self, msg):
         text = msg.text
@@ -71,9 +82,23 @@ class Game:
         m = SCREEN_RE.search(text)
         if m and (not self.screens or self.screens[-1] != m.group(1)):
             self.screens.append(m.group(1))
+        if "[smp] installed " in text and "smp-guns" in text:
+            self.guns_state = "installed"
+        elif "[smp] gun pack:" in text:          # enabling it failed: nothing more is coming
+            self.guns_state = "done"
         if " frame " in text and " screen=" in text:
-            self.in_world = " level=true player=true" in text
-            self.in_world_ever = self.in_world_ever or self.in_world
+            self._last_frame = text
+        else:
+            return
+        overlay = " overlay=-" not in text
+        self.overlay = overlay
+        if overlay and self.guns_state == "installed":
+            self.guns_state = "reloading"
+        elif not overlay and self.guns_state == "reloading":
+            self.guns_state = "done"
+        settled = not overlay and self.guns_state in ("", "done")
+        self.in_world = " level=true player=true" in text and settled
+        self.in_world_ever = self.in_world_ever or self.in_world
 
     def _on_dialog(self, dialog):
         # record every dialog; let a leave-page (beforeunload) prompt through so reloads/navigations still work
@@ -98,7 +123,9 @@ class Game:
             if cond():
                 return
             self.page.wait_for_timeout(250)
-        raise AssertionError(f"timed out waiting for {what}; screens: {self.screens[-15:]}; console: {self.console[-10:]}")
+        frames = [c for c in self.console if " frame " in c or "[smp] " in c][-12:]
+        raise AssertionError(f"timed out waiting for {what}; screens: {self.screens[-15:]}; gun pack: {self.guns_state!r}; "
+                             f"frames/packs: {frames}; console: {self.console[-10:]}")
 
     def wait_booted(self):
         # any rendered screen (the shell's frame log) means the engine is up

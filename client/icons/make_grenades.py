@@ -77,7 +77,7 @@ def elements(shape):
 
 DISPLAY = {
     "gui": {"rotation": [25, -40, 0], "translation": [0, 1, 0], "scale": [1.45, 1.45, 1.45]},
-    "ground": {"rotation": [0, 0, 0], "translation": [0, 2, 0], "scale": [0.9, 0.9, 0.9]},
+    "ground": {"rotation": [0, 0, 0], "translation": [0, 3, 0], "scale": [1.7, 1.7, 1.7]},
     "fixed": {"rotation": [0, 0, 0], "translation": [0, 0, 0], "scale": [1.2, 1.2, 1.2]},
     "thirdperson_righthand": {"rotation": [0, 0, 0], "translation": [0, 2, 1], "scale": [0.75, 0.75, 0.75]},
     "thirdperson_lefthand": {"rotation": [0, 0, 0], "translation": [0, 2, 1], "scale": [0.75, 0.75, 0.75]},

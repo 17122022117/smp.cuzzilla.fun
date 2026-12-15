@@ -302,7 +302,7 @@ final class Deathmatch implements Listener {
     }
 
     private ItemStack attachButton(String gun, String slot) {
-        ItemStack it = new ItemStack(Material.SPYGLASS);
+        ItemStack it = AttachMenu.button();
         it.editMeta(m -> {
             m.itemName(Component.text("Attachments: " + plugin.guns().name(gun), NamedTextColor.WHITE));
             m.lore(List.of(Component.text(slot + " · all free here", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
