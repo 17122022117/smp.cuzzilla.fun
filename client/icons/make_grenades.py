@@ -77,7 +77,6 @@ def elements(shape):
 
 DISPLAY = {
     "gui": {"rotation": [25, -40, 0], "translation": [0, 1, 0], "scale": [1.45, 1.45, 1.45]},
-    "ground": {"rotation": [0, 0, 0], "translation": [0, 3, 0], "scale": [1.7, 1.7, 1.7]},
     "fixed": {"rotation": [0, 0, 0], "translation": [0, 0, 0], "scale": [1.2, 1.2, 1.2]},
     "thirdperson_righthand": {"rotation": [0, 0, 0], "translation": [0, 2, 1], "scale": [0.75, 0.75, 0.75]},
     "thirdperson_lefthand": {"rotation": [0, 0, 0], "translation": [0, 2, 1], "scale": [0.75, 0.75, 0.75]},
@@ -86,11 +85,21 @@ DISPLAY = {
 }
 
 
+# On the ground every kind stands ~0.6 block tall (a dropped vanilla item is ~0.5 wide): big enough to spot with the
+# server's blinking marker light (Grenades.java), not a block-sized can. Frag is 10 px tall, the cans 12 px.
+GROUND_HEIGHT = 0.6
+
+
+def ground(shape):
+    s = round(GROUND_HEIGHT * 16 / (10 if shape == "frag" else 12), 2)
+    return {"rotation": [0, 0, 0], "translation": [0, 2, 0], "scale": [s, s, s]}
+
+
 def main():
     for name, (body, accent, shape) in KINDS.items():
         texture(body, accent, shape == "frag").save(TEX / f"grenade_{name}.png")
         model = {"textures": {"t": f"smp:item/grenade_{name}", "particle": f"smp:item/grenade_{name}"},
-                 "elements": elements(shape), "display": DISPLAY}
+                 "elements": elements(shape), "display": {**DISPLAY, "ground": ground(shape)}}
         (MODELS / f"grenade_{name}.json").write_text(json.dumps(model, indent=1) + "\n")
         (ITEMS / f"grenade_{name}.json").write_text(json.dumps(
             {"model": {"type": "minecraft:model", "model": f"smp:item/grenade_{name}"}}, indent=2) + "\n")

@@ -156,7 +156,7 @@ final class Grenades implements Listener {
             }
             boolean last = fuse - 2 * t < 20;                   // the last second blinks twice as fast
             if ((last ? t % 2 : t / 3 % 2) == 0) {
-                g.getWorld().spawnParticle(Particle.DUST, g.getLocation().add(0, 1.15, 0), 1, 0, 0, 0, 0, mark, true);   // above the can (ground model ~0.9 tall)
+                g.getWorld().spawnParticle(Particle.DUST, g.getLocation().add(0, 0.95, 0), 1, 0, 0, 0, 0, mark, true);   // just above the can (ground model 0.6 tall + bob)
             }
         }, 1, 2);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
