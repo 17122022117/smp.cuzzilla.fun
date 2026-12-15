@@ -18,6 +18,8 @@ why things are the way they are: docs/DECISIONS.md._
   attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] 12-15 iPhone: play the fps deathmatch for ~10 min switching guns + attachments; does Safari reload the page
+      ("a problem repeatedly occurred")? Desktop measured +400 MB with guns (docs/GUNS-PLAN.md § Memory)
 - [ ] 12-15 fps round 4: compass → spyglass buttons → put an ACOG / red dot / silencer / grip / long mag on your gun,
       aim through the ACOG (sniper-style view), G switches auto/single
 - [ ] 12-15 fps round 3: grenades (right-click; frag never breaks blocks, look away from a flashbang), Kar98 / M870 bolt +
