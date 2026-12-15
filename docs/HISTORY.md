@@ -3,6 +3,14 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Guns LIVE on the smp (late evening, nobody online, watchdog 37/37):** owner signed off the balance (recoil +30 %,
+launchers, iPhone fine) and guns are on from day 1: `guns.enabled: true` default, museum + kitpvp off (checked live:
+`/gun dump` answers on smp + fps only). Same deploy: ammo-panel labels split (fire mode under the digits within their
+width, gun name under its picture), saturation as gold outlines hugging the drumsticks (make_saturation.py), crash tip
+with one localStorage key per page. Before it: all 47 optics screenshotted at the hip (43 clean, 3 fit no gun, the
+C79's star of lines left as known), slow suite on fresh sites 405/411 (6 load flakes, all pass alone), test harness
+now revives dead / dropped players and parks the smp players during the deathmatch tests.
+
 **Owner iPhone check:** the client loads fast and the guns work as on PC (first visit included, so the gun pack
 download + apply didn't time out on the phone). Longer-play memory still to keep an eye on.
 

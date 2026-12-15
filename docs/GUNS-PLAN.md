@@ -281,6 +281,7 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
 - Scopes at the hip (2026-12-15): eyepiece = depth-only window + dark glass disc (SmpGuns.lensShape / clearTunnel), see
   HISTORY. Fully sighted in, magnified scopes still use the HUD sight picture (a real 3D one needs the reticle
   clipped to the lens: the same trick could do it, not tried).
+- 2026-12-15: LIVE on the smp (owner sign-off). Survival side next from owner feedback.
 - Still open: validation on every write path is by construction (menus only offer what fits); attachments as items
   you can trade. DONE since: per-scope reticles, laser beams, silenced sounds, e2e for silencer range + mag size.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
