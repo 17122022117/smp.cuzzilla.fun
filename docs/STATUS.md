@@ -13,8 +13,8 @@ why things are the way they are: docs/DECISIONS.md._
   in inventory/menu screens don't land** (4 tests, one cause; lead in client/UPSTREAM.md). Fix that, full slow suite,
   iPhone round, then the owner decides on moving the pin.
 - **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
-  Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. Guns stay OFF on the smp
-  (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
+  Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. (Guns are on on the smp
+  too since 2026-12-15, see above.) Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
   e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
 - **Round 4 fixes LIVE (2026-12-15, nobody online, watchdog 37/37 ok), from the owner's first test:** thrown grenades
