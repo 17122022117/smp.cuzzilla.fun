@@ -54,6 +54,9 @@ def arm(qol, a, gun):
 
 
 def face_off(qol, a, gap=6):
+    if qol.con.player(B).get("dead"):      # killed in between (full-suite order): respawn + heal before aiming at B
+        qol.player(B)
+        heal(qol, B)
     qol.scene.tp(B, X + 0.5, GROUND, Z + 0.5, facing=(X - 10, GROUND + 1, Z + 0.5))
     a.aim(X - gap, GROUND, Z, at=(X, GROUND, Z), stand_y=GROUND, dy=1.0)   # chest height
     time.sleep(0.6)
