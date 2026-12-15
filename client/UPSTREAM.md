@@ -75,6 +75,22 @@ options) is allowed unless added to `isEscape`. Decide per screen.
     server worldgen), `2d1a01a`, `c4983ed` (LOD terrain / WebGPU), `779a0aa` (singleplayer saves), bench + docs
     (`6245aeb`, `629be24`, `ddcf221`, `de264dd`, `6de5024`). They come along with a pin move anyway; harmless while
     locked out (check the lockdown tests).
+  - **Trial 2026-12-16 (branch `webcraft-7852f0e`, NOT deployed; production stays on c892cb0):**
+    - Our layer re-anchored (tools/check_anchors.py: 0 broken of 57 edits / 16 index / 16 patch families):
+      DiscardedPayload keeps only our smp: read hook (upstream keeps + writes the bytes now), the ClientLanguage
+      backport dropped (adac51e is in), F2 frame grab + frame hook moved, our guard placed after upstream's new
+      auth-vault script, our #8 port replaced by two guards on upstream's #8, shader screen edits for its MenuTabBar
+      rework (no Modrinth tab), translator schema v8. Builds with `WEBCRAFT_COMMIT=7852f0e client/build.sh
+      ~/webcraft-next`.
+    - e2e on the trial site: **79/83**: lockdown, branding, the three #8 tests (warps, kitpvp compass, perf
+      setup), guns, attachments drawing, touch all pass. **4 fail, one cause: clicks in container/menu screens don't
+      land** (pointer moves, tooltips follow): `test_zy_perf` chest sort, `test_attachments` bench button,
+      `test_touch_controls` inventory tap + caption box. Lead: upstream's auth vault snapshots browser natives
+      before our guard runs, so smp-guard.js may no longer stamp the page's own `exitPointerLock` (our #8 guard), or
+      upstream's #8 / input changes eat GUI clicks. Next session: reproduce with one click test + console probe.
+    - Memory (one page in the world, test site, renderer RSS after 60 s): **734 MB → 629 MB (−105 MB, −14 %)**, JS
+      heap 290 → 257 MB. The phone headroom this update is for.
+    - Owner decision after the click bug is fixed: move the pin (full slow suite + an iPhone round first).
   - **How:** every one sits on top of #8 (below), and they interleave, so cherry-picking is impractical. Plan: a branch
     with the pin at 7852f0e, our #8 port dropped for upstream's but our two guards kept, apply_smp anchors re-checked
     (upstream touched 5 files we edit: WebMain, WebProfile, WebMods, ShaderPackRuntime, index.html; and the Minecraft

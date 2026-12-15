@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-16
+**Webcraft 7852f0e trial (unattended queue, step 6; not deployed):** second checkout ~/webcraft-next, `WEBCRAFT_COMMIT`
+override in build.sh (default unchanged), tools/check_anchors.py to dry-run our edits against any commit; 14 broken
+anchors ported on branch `webcraft-7852f0e` (details client/UPSTREAM.md). Trial e2e 79/83 (container/menu clicks don't
+land: the one blocker), memory −105 MB (−14 %) per page.
+
 ## 2026-12-15
 **Guns LIVE on the smp (late evening, nobody online, watchdog 37/37):** owner signed off the balance (recoil +30 %,
 launchers, iPhone fine) and guns are on from day 1: `guns.enabled: true` default, museum + kitpvp off (checked live:

@@ -8,9 +8,10 @@ why things are the way they are: docs/DECISIONS.md._
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for
   the owner: try the survival side (fletching table = Gunsmith's Bench, parts by tier, ammo + grenades, wear + repair,
   gunfire draws monsters) and say what to change.
-- **Webcraft upstream reviewed (2026-12-15, owner asked): worth taking as ONE pin move** to 7852f0e (loading RAM,
-  meshing, WebGL uploads, packet pacing: good for phones). All of it sits on top of the held-back #8, so it's a branch +
-  full slow suite + memory A/B + iPhone round of its own. Verdicts and plan: client/UPSTREAM.md § Held back.
+- **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** our layer ports cleanly (re-anchored,
+  builds), the page uses **~105 MB less memory** (734 → 629 MB renderer, −14 %), 79/83 key e2e pass; **blocker: clicks
+  in inventory/menu screens don't land** (4 tests, one cause; lead in client/UPSTREAM.md). Fix that, full slow suite,
+  iPhone round, then the owner decides on moving the pin.
 - **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
   Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. Guns stay OFF on the smp
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
