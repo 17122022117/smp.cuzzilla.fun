@@ -45,6 +45,14 @@ def test_attachments_are_drawn_first_and_third_person(qol):
     edge = ImageStat.Stat(im.crop((20, h // 2 - 40, 160, h // 2 + 40))).mean[0]
     centre = ImageStat.Stat(im.crop((w // 2 - 60, h // 2 - 80, w // 2 + 60, h // 2 - 20))).mean[0]
     assert edge < 40 and centre > 80, f"scope picture: dark edge {edge:.0f}, clear centre {centre:.0f}"
+    # a sniper scope gets the duplex reticle instead of the ACOG chevron
+    assert qol.con.test("state", "gun-attach", f"{A} scope=scope_standard_8x")["ok"]
+    a.page.wait_for_timeout(1000)
+    a.grab()
+    a.page.mouse.down(button="right")
+    a.page.wait_for_timeout(1500)
+    a.screenshot("attach-m4-8x-ads")
+    a.page.mouse.up(button="right")
     errors = [c for c in a.g.console if "[smp] gun" in c]
     assert not errors, errors[-3:]
 

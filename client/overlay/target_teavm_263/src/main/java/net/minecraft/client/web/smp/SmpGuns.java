@@ -756,6 +756,17 @@ public final class SmpGuns {
 		return optic != null && optic.scope;
 	}
 
+	/** The fitted scope's reticle style for the HUD sight picture: chevron (prism scopes), post (old glass), duplex. */
+	static String reticle() {
+		Minecraft mc = Minecraft.getInstance();
+		Attach optic = mc.player != null ? attachmentsOf(mc.player.getMainHandItem()).get("scope") : null;
+		String id = optic == null ? "" : optic.id;
+		if (id.matches(".*(acog|hamr|elcan|c79|pso).*")) {
+			return "chevron";
+		}
+		return id.matches(".*(1866|1873|98k|retro).*") ? "post" : "duplex";
+	}
+
 	/** ADS zoom: the optic's (TaCZ attachment "zoom"), else the gun's iron sights. */
 	static float ironZoom() {
 		if (held == null) {

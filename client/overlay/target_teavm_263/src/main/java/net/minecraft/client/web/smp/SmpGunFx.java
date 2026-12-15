@@ -224,15 +224,35 @@ final class SmpGunFx {
 			g.fill(0, y, cx - half, y + 1, 0xFF000000);
 			g.fill(cx + half, y, w, y + 1, 0xFF000000);
 		}
-		// the reticle: fine black posts that stop short of the centre, a lit dot in the middle (the TaCZ ACOG-ish look)
-		int gap = Math.max(3, r / 12), thick = 1;
-		g.fill(cx - r, cy - thick / 2, cx - gap, cy - thick / 2 + thick, 0xE0101010);
-		g.fill(cx + gap, cy - thick / 2, cx + r, cy - thick / 2 + thick, 0xE0101010);
-		g.fill(cx - thick / 2, cy + gap, cx - thick / 2 + thick, cy + r, 0xE0101010);
-		g.fill(cx - r / 2, cy - 2, cx - gap, cy + 2, 0xE0101010);              // thicker outer posts
-		g.fill(cx + gap, cy - 2, cx + r / 2, cy + 2, 0xE0101010);
-		g.fill(cx - 2, cy + r / 2, cx + 2, cy + r, 0xE0101010);
-		g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3030);                      // the dot
+		int ink = 0xE0101010;
+		switch (SmpGuns.reticle()) {
+			case "chevron" -> {                                  // ACOG-style: an inverted V under the aim point, a thin stadia
+				for (int k = 0; k < Math.max(4, r / 10); k++) {
+					g.fill(cx - k - 1, cy + k, cx - k + 1, cy + k + 2, 0xFFFF5030);
+					g.fill(cx + k - 1, cy + k, cx + k + 1, cy + k + 2, 0xFFFF5030);
+				}
+				g.fill(cx, cy + r / 6, cx + 1, cy + r / 2, ink);
+				for (int k = 1; k <= 4; k++) {
+					g.fill(cx - 3, cy + r / 6 + k * r / 12, cx + 4, cy + r / 6 + k * r / 12 + 1, ink);
+				}
+			}
+			case "post" -> {                                     // the old German post: a thick post from below, a thin bar
+				g.fill(cx - 2, cy, cx + 2, cy + r, ink);
+				g.fill(cx - r, cy - 1, cx - r / 6, cy + 2, ink);
+				g.fill(cx + r / 6, cy - 1, cx + r, cy + 2, ink);
+			}
+			default -> {                                         // duplex: fine centre lines, thick outer posts, a lit dot
+				int gap = Math.max(3, r / 12);
+				g.fill(cx - r, cy, cx - gap, cy + 1, ink);
+				g.fill(cx + gap, cy, cx + r, cy + 1, ink);
+				g.fill(cx, cy + gap, cx + 1, cy + r, ink);
+				g.fill(cx, cy - r, cx + 1, cy - gap, ink);
+				g.fill(cx - r, cy - 2, cx - r / 2, cy + 2, ink);
+				g.fill(cx + r / 2, cy - 2, cx + r, cy + 2, ink);
+				g.fill(cx - 2, cy + r / 2, cx + 2, cy + r, ink);
+				g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3030);
+			}
+		}
 		return true;
 	}
 
