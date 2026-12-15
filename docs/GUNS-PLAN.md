@@ -232,6 +232,22 @@ bar = "no cutting corners", CoD-style look and feel (clean bottom-right HUD; pla
    (Guns.reserve/takeReserve are stubs), grenades, durability, noise, hints, /help, TaCZ credits;
 7. iPhone memory check, deploy fps (`./ops.sh fps-install`, restart velocity), owner tunes with /gun set, then smp.
 
+## Progress checkpoint (2026-12-15, session 2)
+Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, branded reload screen. Since then:
+- DONE: 3rd-person gun models (rifle pose); survival ammo (items, recipes, inventory reserve); /help guns + credits;
+  the Gunsmith's Bench (any fletching table: parts → guns by tier, GunsmithRules + test, e2e qol/test_gunsmith.py,
+  hints `gunsmith` on the first gunpowder, `gun` on first holding one); bolt/pump cycle after each shot; tube reloads
+  round by round on both ends (GunMath.Tube, interrupt by firing); ejected cases (TaCZ shell models, pack meta.json);
+  near-miss crack/whizz; camera-bone shake (GameRenderer.webCameraShake in bobHurt); stale-reload fix (a reload no
+  longer blocks the next gun put in the same slot); raw translation keys fixed (adac51e backport).
+- DONE later the same session: wear (vanilla durability bar, 800/1200/1600 shots by tier, a worn gun dry-clicks until
+  the bench repairs it; no anvil/grindstone/enchanting), gunfire draws idle monsters (24 blocks), grenades (Grenades +
+  GrenadeMath: frag / flash with a client white-out + ringing, protocol 6 FLASH / smoke; own 3D models
+  client/icons/make_grenades.py; bench slots 51-53; one frag + one flash per deathmatch life), right-click with a gun
+  still opens chests/doors/the bench (SmpGuns.interact).
+- Still open: fire-mode key, attachments (below), phone memory check with the 33 MB pack, the owner's tuning rounds,
+  then guns on the smp.
+
 ## Attachments plan (owner asked 2026-12-14; not built yet)
 TaCZ's default pack has 129 attachments with their own models (5.4 MB geo + 2.6 MB textures): optics (red dots,
 holos, ACOGs, sniper scopes with a real zoomed sight picture), muzzles (silencers, brakes, compensators, chokes),

@@ -99,7 +99,8 @@ final class Guns implements Listener, PluginMessageListener {
     /** Deathmatch: a kill by a gun (shooter, victim, gun id). */
     java.util.function.BiConsumer<Player, Player> onKill = (a, b) -> {};
 
-    private record Reload(String gun, int slot, int taskId) {}
+    /** A running reload: its scheduled tasks (one for a magazine; one per round + the end for a tube). */
+    private record Reload(String gun, int slot, int[] tasks, boolean tube) {}
 
     Guns(SmpPolish plugin) {
         this.plugin = plugin;
@@ -119,10 +120,22 @@ final class Guns implements Listener, PluginMessageListener {
             if (pl != null && it != null) pl.getInventory().addItem(it);
             return Map.of("given", pl != null && it != null);
         });
+        plugin.testHooks().state("gun-wear", a -> {           // `state gun-wear <player>`: the held gun one shot from worn
+            Player pl = Bukkit.getPlayerExact(a.trim());
+            ItemStack it = pl == null ? null : pl.getInventory().getItemInMainHand();
+            Integer max = it == null ? null : it.getData(DataComponentTypes.MAX_DAMAGE);
+            if (max != null) it.setData(DataComponentTypes.DAMAGE, max - 2);
+            return Map.of("max", max == null ? 0 : max);
+        });
     }
 
     boolean on() {
         return plugin.settings().on("guns.enabled");
+    }
+
+    /** Survival guns: on, and ammo is real (not the deathmatch server): the Gunsmith's Bench and ammo recipes. */
+    boolean survival() {
+        return on() && !infiniteReserve;
     }
 
     static boolean inShot() {
@@ -157,7 +170,9 @@ final class Guns implements Listener, PluginMessageListener {
             for (String id : list.getKeys(false)) {
                 ConfigurationSection one = list.getConfigurationSection(id);
                 if (one == null) continue;
-                r.computeIfAbsent(id, k -> new LinkedHashMap<>()).putAll(one.getValues(false));
+                Map<String, Object> v = new LinkedHashMap<>(one.getValues(false));   // nested maps (tube:, cost:) as plain maps
+                v.replaceAll((k, x) -> x instanceof ConfigurationSection cs ? cs.getValues(false) : x);
+                r.computeIfAbsent(id, k -> new LinkedHashMap<>()).putAll(v);
             }
         }
         r.forEach((id, m) -> s.put(id, GunMath.spec(id, m)));
@@ -204,6 +219,11 @@ final class Guns implements Listener, PluginMessageListener {
         it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "gun/" + id));
         it.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
         it.unsetData(DataComponentTypes.MAX_DAMAGE);
+        int dur = durability(id);
+        if (dur > 0) {                                      // survival: the bar shows the wear (deathmatch: none)
+            it.setData(DataComponentTypes.MAX_DAMAGE, dur);
+            it.setData(DataComponentTypes.DAMAGE, 0);
+        }
         it.setData(DataComponentTypes.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.itemAttributes().build());
         String name = String.valueOf(raw.get(id).getOrDefault("name", id));
         it.editMeta(m -> {
@@ -262,14 +282,16 @@ final class Guns implements Listener, PluginMessageListener {
 
     private void takeReserve(Player p, Spec s, int n) {
         if (infiniteReserve || p.getGameMode() == GameMode.CREATIVE) return;
-        ItemStack[] inv = p.getInventory().getStorageContents();
-        for (int i = 0; i < inv.length && n > 0; i++) {
-            if (!s.ammo().equals(ammoOf(inv[i]))) continue;
-            int take = Math.min(n, inv[i].getAmount());
-            inv[i].setAmount(inv[i].getAmount() - take);
+        // slot by slot: rewriting the whole inventory would detach the held gun the caller is about to update
+        var inv = p.getInventory();
+        for (int i = 0; i < inv.getStorageContents().length && n > 0; i++) {
+            ItemStack it = inv.getItem(i);
+            if (!s.ammo().equals(ammoOf(it))) continue;
+            int take = Math.min(n, it.getAmount());
+            it.setAmount(it.getAmount() - take);
+            inv.setItem(i, it.getAmount() > 0 ? it : null);
             n -= take;
         }
-        p.getInventory().setStorageContents(inv);
     }
 
     // ------------------------------------------------------------------ ammo items
@@ -285,7 +307,8 @@ final class Guns implements Listener, PluginMessageListener {
 
     ItemStack ammo(String kind, int n) {
         var c = plugin.settings().merged();
-        String name = c.getString("guns.ammo." + kind + ".name", kind + " rounds");
+        String set = c.getString("guns.ammo." + kind + ".name");    // no inline default: it would skip the shipped layer
+        String name = set != null ? set : kind + " rounds";
         ItemStack it = new ItemStack(Material.IRON_NUGGET, Math.max(1, Math.min(64, n)));
         it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "ammo/" + kind));
         it.editMeta(m -> {
@@ -306,7 +329,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void addAmmoRecipes() {
         var c = plugin.settings().merged();
         for (String kind : new String[] {"pistol", "rifle", "shell", "sniper"}) {
-            int yield = c.getInt("guns.ammo." + kind + ".yield", 0);
+            int yield = c.getInt("guns.ammo." + kind + ".yield");
             List<String> mats = c.getStringList("guns.ammo." + kind + ".recipe");
             if (yield <= 0 || mats.isEmpty()) continue;
             NamespacedKey key = new NamespacedKey(plugin, "ammo_" + kind);
@@ -401,6 +424,8 @@ final class Guns implements Listener, PluginMessageListener {
             m.put("zoom", s.zoom());
             m.put("reload_ms", s.reloadMs());
             m.put("reload_empty_ms", s.reloadEmptyMs());
+            if (s.tube() != null) m.put("tube", Map.of("intro", s.tube().introMs(), "intro_empty", s.tube().introEmptyMs(),
+                    "chambers", s.tube().chambers(), "shell", s.tube().shellMs(), "end", s.tube().endMs()));
             guns.put(s.id(), m);
         }
         byte[] json = new com.google.gson.Gson().toJson(Map.of("guns", guns)).getBytes(StandardCharsets.UTF_8);
@@ -426,6 +451,18 @@ final class Guns implements Listener, PluginMessageListener {
         });
     }
 
+    /** 6 FLASH(float strength 0..1): a flashbang's white-out + ringing on that player's screen (Grenades). */
+    void sendFlash(Player p, float strength) {
+        msg(p, o -> {
+            o.writeByte(6);
+            o.writeFloat(strength);
+        });
+    }
+
+    double bossMultiplier() {
+        return bossMult;
+    }
+
     private interface Writer {
         void write(DataOutputStream o) throws IOException;
     }
@@ -448,10 +485,12 @@ final class Guns implements Listener, PluginMessageListener {
         Spec s = specs.get(gun);
         String refused = null;
         long now = plugin.clock().millis();
+        dropStaleReload(p, gun);
         if (s == null || !gun.equals(gunOf(it))) refused = "not-held";
         else if (p.isDead() || p.getGameMode() == GameMode.SPECTATOR) refused = "dead";
-        else if (reloads.containsKey(p.getUniqueId())) refused = "reloading";
+        else if (reloads.containsKey(p.getUniqueId()) && !(reloads.get(p.getUniqueId()).tube() && mag(it) > 0)) refused = "reloading";
         else if (mag(it) <= 0) refused = "empty";
+        else if (worn(it)) refused = "worn";
         else if (!mayShoot.test(p)) refused = "not-allowed";
         else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
         else if (p.getEyeLocation().toVector().distance(new Vector(ex, ey, ez)) > eyeTol) refused = "eye";
@@ -465,6 +504,10 @@ final class Guns implements Listener, PluginMessageListener {
             confirm(p, seq, (byte) 0, 0);
             sendAmmo(p);
             return;
+        }
+        if (reloads.containsKey(p.getUniqueId())) {               // a tube reload: the shot ends it, the rounds in stay
+            cancelReload(p);
+            log(p, Map.of("event", "reload-interrupted", "gun", gun, "mag", mag(it)));
         }
         setMag(it, mag(it) - 1);
         // the server picks the spread (a client choosing its own seed could pick a perfect one)
@@ -518,6 +561,55 @@ final class Guns implements Listener, PluginMessageListener {
         if (hits.isEmpty()) log(p, Map.of("event", "miss", "seq", seq, "gun", gun));
         confirm(p, seq, best, total);
         hearShot(p, gun, tracerEnd);
+        wear(p, it);
+        noise(p, now);
+    }
+
+    // ------------------------------------------------------------------ wear + noise (survival)
+
+    /** Shots a gun of this tier lasts before it needs the bench (config guns.durability; 0 = never wears). */
+    int durability(String gun) {
+        Spec s = specs.get(gun);
+        return s == null || !survival() ? 0 : plugin.settings().merged().getInt("guns.durability." + s.tier());
+    }
+
+    /** Vanilla's durability bar shows the wear; at the last point the gun stops firing until repaired (never breaks). */
+    boolean worn(ItemStack it) {
+        Integer max = it.getData(DataComponentTypes.MAX_DAMAGE), dmg = it.getData(DataComponentTypes.DAMAGE);
+        return max != null && dmg != null && dmg >= max - 1;
+    }
+
+    private void wear(Player p, ItemStack it) {
+        Integer max = it.getData(DataComponentTypes.MAX_DAMAGE);
+        if (max == null || p.getGameMode() == GameMode.CREATIVE) return;
+        int d = Math.min(max - 1, (it.hasData(DataComponentTypes.DAMAGE) ? it.getData(DataComponentTypes.DAMAGE) : 0) + 1);
+        it.setData(DataComponentTypes.DAMAGE, d);
+        if (d >= max - 1) {
+            plugin.messenger().send(p, "gun-worn", Messenger.Channel.ACTIONBAR);
+            log(p, Map.of("event", "worn", "gun", String.valueOf(gunOf(it))));
+        }
+    }
+
+    /** Back to new (the bench's repair). */
+    void repair(ItemStack it) {
+        if (it.hasData(DataComponentTypes.MAX_DAMAGE)) it.setData(DataComponentTypes.DAMAGE, 0);
+    }
+
+    private final Map<UUID, Long> lastNoise = new HashMap<>();
+
+    /** Gunfire is loud: idle monsters nearby come to see (once a second per shooter; survival only). */
+    private void noise(Player p, long now) {
+        double r = plugin.settings().merged().getDouble("guns.noise-range");
+        if (r <= 0 || !survival() || now - lastNoise.getOrDefault(p.getUniqueId(), 0L) < 1000) return;
+        lastNoise.put(p.getUniqueId(), now);
+        int n = 0;
+        for (Entity e : p.getNearbyEntities(r, r / 2, r)) {
+            if (e instanceof org.bukkit.entity.Monster m && m.getTarget() == null && !(m instanceof org.bukkit.entity.Enderman)) {
+                m.getPathfinder().moveTo(p.getLocation(), 1.0);
+                n++;
+            }
+        }
+        if (n > 0) log(p, Map.of("event", "noise", "drawn", n));
     }
 
     private record Hit(LivingEntity victim, double dist, boolean head) {}
@@ -664,6 +756,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void reload(Player p, String gun) {
         ItemStack it = p.getInventory().getItemInMainHand();
         Spec s = specs.get(gun);
+        dropStaleReload(p, gun);
         if (s == null || !gun.equals(gunOf(it)) || reloads.containsKey(p.getUniqueId())) return;
         int mag = mag(it);
         if (mag >= s.mag() || reserve(p, s) <= 0) {
@@ -671,10 +764,34 @@ final class Guns implements Listener, PluginMessageListener {
             return;
         }
         int slot = p.getInventory().getHeldItemSlot();
+        if (s.tube() != null) {                                   // round by round; a shot ends it (shoot())
+            long[] in = s.tube().inserts(mag, s.mag(), reserve(p, s));
+            long ms = s.tube().totalMs(mag, s.mag(), reserve(p, s));
+            int[] tasks = new int[in.length + 1];
+            for (int i = 0; i < in.length; i++)
+                tasks[i] = Bukkit.getScheduler().runTaskLater(plugin, () -> insertRound(p, gun, slot), Math.max(1, in[i] / 50)).getTaskId();
+            tasks[in.length] = Bukkit.getScheduler().runTaskLater(plugin, () -> finishReload(p, gun, slot), Math.max(1, ms / 50)).getTaskId();
+            reloads.put(p.getUniqueId(), new Reload(gun, slot, tasks, true));
+            log(p, Map.of("event", "reload", "gun", gun, "ms", ms, "rounds", in.length));
+            return;
+        }
         long ms = mag == 0 ? s.reloadEmptyMs() : s.reloadMs();
         int task = Bukkit.getScheduler().runTaskLater(plugin, () -> finishReload(p, gun, slot), Math.max(1, ms / 50)).getTaskId();
-        reloads.put(p.getUniqueId(), new Reload(gun, slot, task));
+        reloads.put(p.getUniqueId(), new Reload(gun, slot, new int[] {task}, false));
         log(p, Map.of("event", "reload", "gun", gun, "ms", ms));
+    }
+
+    /** A tube gun: one round from the inventory into the gun. */
+    private void insertRound(Player p, String gun, int slot) {
+        Reload r = reloads.get(p.getUniqueId());
+        if (r == null || !p.isOnline() || p.getInventory().getHeldItemSlot() != slot) return;
+        ItemStack it = p.getInventory().getItemInMainHand();
+        Spec s = specs.get(gun);
+        if (s == null || !gun.equals(gunOf(it)) || mag(it) >= s.mag() || reserve(p, s) <= 0) return;
+        takeReserve(p, s, 1);
+        setMag(it, mag(it) + 1);
+        sendAmmo(p);
+        log(p, Map.of("event", "round-in", "gun", gun, "mag", mag(it)));
     }
 
     private void finishReload(Player p, String gun, int slot) {
@@ -683,6 +800,11 @@ final class Guns implements Listener, PluginMessageListener {
         ItemStack it = p.getInventory().getItemInMainHand();
         Spec s = specs.get(gun);
         if (s == null || !gun.equals(gunOf(it))) return;
+        if (r.tube()) {                                           // the rounds went in one by one
+            sendAmmo(p);
+            log(p, Map.of("event", "reloaded", "gun", gun, "mag", mag(it)));
+            return;
+        }
         int want = s.mag() - mag(it);
         int got = Math.min(want, reserve(p, s));
         takeReserve(p, s, got);
@@ -691,9 +813,20 @@ final class Guns implements Listener, PluginMessageListener {
         log(p, Map.of("event", "reloaded", "gun", gun, "mag", mag(it)));
     }
 
+    /**
+     * A reload belongs to one gun in one slot. If that gun isn't what's in hand any more (dropped, cleared, swapped by
+     * a command or an inventory click: no held-slot change), the reload is over: it must not block the gun now held
+     * (found by the all-guns e2e: a Kar98 reload kept the next gun from firing for 5 s).
+     */
+    private void dropStaleReload(Player p, String gun) {
+        Reload r = reloads.get(p.getUniqueId());
+        if (r != null && (!r.gun().equals(gun) || r.slot() != p.getInventory().getHeldItemSlot()
+                || !r.gun().equals(gunOf(p.getInventory().getItemInMainHand())))) cancelReload(p);
+    }
+
     private void cancelReload(Player p) {
         Reload r = reloads.remove(p.getUniqueId());
-        if (r != null) Bukkit.getScheduler().cancelTask(r.taskId());
+        if (r != null) for (int task : r.tasks()) Bukkit.getScheduler().cancelTask(task);
     }
 
     @EventHandler

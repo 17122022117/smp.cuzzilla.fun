@@ -57,6 +57,7 @@
   "head_hit",
   "kill"
  ],
+ "no_eject": ["rhino357"],
  "ammo": {
   "pistol": "9mm",
   "rifle": "556x45",

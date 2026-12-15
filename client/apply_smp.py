@@ -629,9 +629,31 @@ PATCH_EDITS = [
     ("net/minecraft/client/renderer/GameRenderer", [
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
-         "   public static java.util.function.@Nullable UnaryOperator<net.minecraft.client.CloudStatus> webCloudFilter; // SmpLock\n"),
+         "   public static java.util.function.@Nullable UnaryOperator<net.minecraft.client.CloudStatus> webCloudFilter; // SmpLock\n"
+         "   public static java.util.function.@Nullable Consumer<PoseStack> webCameraShake; // SmpGuns: the animation's camera bone\n"),
+        # world and hand both go through bobHurt: the gun animation's camera shake (TaCZ "camera" bone) moves both
+        ("   private void bobHurt(final CameraRenderState cameraState, final PoseStack poseStack) {\n",
+         "   private void bobHurt(final CameraRenderState cameraState, final PoseStack poseStack) {\n"
+         "      if (webCameraShake != null) {\n         webCameraShake.accept(poseStack);\n      }\n\n"),
         ("      optionsState.cloudStatus = options.getCloudStatus();\n",
          "      optionsState.cloudStatus = webCloudFilter != null ? webCloudFilter.apply(options.getCloudStatus()) : options.getCloudStatus(); // SmpLock\n"),
+    ]),
+    # Backport of upstream adac51e (#10, after our pin): with any pack adding lang entries (our icons/guns packs always
+    # do) the default storage, which already has deprecated.json applied, got it applied again: every renamed key found
+    # no old key and was dropped, so items showed raw keys (e.g. coast_armor_trim_smithing_template in creative search,
+    # owner screenshot 2026-12-14). Only rename when the old key exists. Drop when the pin moves past adac51e.
+    ("net/minecraft/client/resources/language/ClientLanguage", [
+        ("      Language.web263DefaultDeprecated().applyToMap(translations);\n",
+         "      net.minecraft.locale.DeprecatedTranslationsInfo deprecated = Language.web263DefaultDeprecated(); // SMP: adac51e\n"
+         "      for (String removedKey : deprecated.removed()) {\n"
+         "         translations.remove(removedKey);\n"
+         "      }\n"
+         "      for (Map.Entry<String, String> rename : deprecated.renamed().entrySet()) {\n"
+         "         String value = translations.remove(rename.getKey());\n"
+         "         if (value != null) {\n"
+         "            translations.put(rename.getValue(), value);\n"
+         "         }\n"
+         "      }\n"),
     ]),
 ]
 

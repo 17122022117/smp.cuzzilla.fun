@@ -180,6 +180,8 @@ def test_survival_reload_takes_rounds_from_the_inventory(duo):
     def pistol_rounds():
         return sum(v["amount"] for v in qol.con.inv(A)["slots"].values() if v["type"] == "iron_nugget")
     assert pistol_rounds() == 2, "3 rounds went from the inventory into the mag"
+    gun = next(v for v in qol.con.inv(A)["slots"].values() if v["type"] == "carrot_on_a_stick")
+    assert '"smppolish:gun-mag": 8' in gun["components"], f"the gun in hand really holds 8: {gun['components']}"
     for _ in range(8):                                                  # empty the mag, then the last 2 go in
         a.attack_hold(40)
         a.page.wait_for_timeout(350)
@@ -187,3 +189,42 @@ def test_survival_reload_takes_rounds_from_the_inventory(duo):
     a.key("r")
     done = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "reloaded", 8)[0]
     assert done["mag"] == 2 and pistol_rounds() == 0, (done, pistol_rounds())
+
+
+def test_tube_gun_loads_round_by_round_and_a_shot_ends_it(duo):
+    """Pump shotgun: R puts the rounds in one by one (server: GunMath.Tube, client: intro / loop / end animations), the
+    pump cycles after every shot, and firing with rounds in the tube ends the reload with those rounds kept (CoD)."""
+    qol, a, b = duo
+    qol.scene.clear_inv(A)
+    qol.con.test("state", "gun-give", f"{A} m870")                    # 6 in the tube
+    qol.con.test("state", "gun-give", f"{A} ammo shell 20")
+    a.key("1")
+    a.page.wait_for_timeout(1500)
+    a.aim(X - 6, GROUND, Z, at=(X - 6, GROUND + 40, Z + 40), stand_y=GROUND, dy=0.5)   # into the sky
+    mark = qol.con.mark
+    for _ in range(3):
+        a.attack_hold(40)
+        a.page.wait_for_timeout(1300)                                     # the pump between shots
+    fired = [l for l in shots(qol, mark) if l["event"] in ("hit", "miss")]
+    assert len(fired) == 3, shots(qol, mark)
+    a.screenshot("guns-m870-pump")
+    mark = qol.con.mark
+    a.key("r")
+    started = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reload"], "reload starts")[0]
+    assert started["rounds"] == 3, started
+    wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "round-in"], "the first round goes in", 4)
+    a.screenshot("guns-m870-tube-reload")
+    done = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "reloaded", 8)[0]
+    assert done["mag"] == 6 and len([l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "round-in"]) == 3, done
+    # interrupt: empty 2, reload, fire after the first round is in
+    for _ in range(2):
+        a.attack_hold(40)
+        a.page.wait_for_timeout(1300)
+    mark = qol.con.mark
+    a.key("r")
+    wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "round-in"], "a round goes in", 4)
+    a.attack_hold(40)
+    stop = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reload-interrupted"], "the shot ends the reload", 4)[0]
+    assert stop["mag"] == 5, stop                                         # 4 + the round that went in
+    a.page.wait_for_timeout(1500)
+    assert not [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "no more rounds after the interrupt"

@@ -15,9 +15,37 @@ public final class GunMath {
     public record Spec(String id, String tier, double damage, double headMult, int pellets, int rpm, boolean auto, int mag,
                        int reloadMs, int reloadEmptyMs, double pen, double falloffStart, double falloffEnd,
                        double falloffMin, double range, double spreadHip, double spreadAds, double recoilV,
-                       double recoilH, String ammo, double zoom) {
+                       double recoilH, String ammo, double zoom, Tube tube) {
         public long intervalMs() {
             return rpm <= 0 ? Long.MAX_VALUE / 4 : 60000L / rpm;
+        }
+    }
+
+    /**
+     * A tube-fed gun (pump/semi shotguns, the Kar98k): rounds go in one by one, timed like its animations (intro, one
+     * loop per round, end), and a shot with rounds in the tube ends the reload (CoD). Empty + {@code chambers}: the
+     * longer empty intro puts the first round straight into the chamber.
+     */
+    public record Tube(int introMs, int introEmptyMs, boolean chambers, int shellMs, int endMs) {
+        /** When (ms after the start) each round goes in: as many as fit and are carried. */
+        public long[] inserts(int mag, int cap, int reserve) {
+            int n = Math.max(0, Math.min(cap - mag, reserve));
+            long[] out = new long[n];
+            boolean empty = mag == 0;
+            long t = empty ? introEmptyMs : introMs;
+            int i = 0;
+            if (n > 0 && empty && chambers) out[i++] = t;
+            for (; i < n; i++) {
+                t += shellMs;
+                out[i] = t;
+            }
+            return out;
+        }
+
+        /** The whole reload: the last round, then the end animation. */
+        public long totalMs(int mag, int cap, int reserve) {
+            long[] in = inserts(mag, cap, reserve);
+            return (in.length == 0 ? (mag == 0 ? introEmptyMs : introMs) : in[in.length - 1]) + endMs;
         }
     }
 
@@ -152,7 +180,15 @@ public final class GunMath {
                 (int) num(m, "reload-empty-ms", (int) num(m, "reload-ms", 2000)), num(m, "pen", 0.2),
                 num(m, "falloff-start", 20), num(m, "falloff-end", 40), num(m, "falloff-min", 0.6),
                 num(m, "range", 120), num(m, "spread-hip", 1.5), num(m, "spread-ads", 0.3), num(m, "recoil-v", 1.2),
-                num(m, "recoil-h", 0.4), str(m, "ammo", "pistol"), num(m, "zoom", 1.25));
+                num(m, "recoil-h", 0.4), str(m, "ammo", "pistol"), num(m, "zoom", 1.25), tube(m.get("tube")));
+    }
+
+    /** A gun's {@code tube:} map (null: a magazine gun). */
+    static Tube tube(Object o) {
+        if (!(o instanceof Map<?, ?> raw)) return null;
+        @SuppressWarnings("unchecked") Map<String, Object> m = (Map<String, Object>) raw;
+        int intro = (int) num(m, "intro", 500);
+        return new Tube(intro, (int) num(m, "intro-empty", intro), bool(m, "chambers"), (int) num(m, "shell", 650), (int) num(m, "end", 700));
     }
 
     private static double num(Map<String, Object> m, String k, double d) {

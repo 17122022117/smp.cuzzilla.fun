@@ -50,6 +50,14 @@ public final class SmpGuns {
 		final float ironZoom;
 		float flashScale = 0.5f;
 		float[] tpScale = {0.6f, 0.6f, 0.6f};   // display transform.scale.thirdperson
+		// TaCZ meta (pack meta.json): the bolt/pump cycles after each shot; when a case flies out; the shell itself
+		boolean manual;
+		String eject = "shot";
+		float ejectS;
+		List<SmpGunModel.Part> shellParts;
+		Identifier shellTex;
+		float[] shellV = {5, 2, 1}, shellR = {1, 1, 0.25f}, shellA = {0, -10, 0}, shellW = {360, -1200, 90};
+		float shellLife = 1f;
 
 		Gun(final String id, final String tid, final SmpGunModel model, final Map<String, SmpGunAnim> anims,
 				final Map<String, SmpGunAnim> defaults, final Identifier texture, final String shootSound, final float ironZoom) {
@@ -79,6 +87,7 @@ public final class SmpGuns {
 	private static final Map<String, Gun> CACHE = new HashMap<>();
 	private static final Map<String, Boolean> FAILED = new HashMap<>();
 	private static Map<String, String> roster;
+	private static JsonObject meta;
 	private static Map<String, SmpGunAnim> pistolDefaults, rifleDefaults;
 
 	// state
@@ -95,6 +104,26 @@ public final class SmpGuns {
 	private static String move = "idle", movePrev = "idle";
 	private static long moveSince;
 	private static long sprintStop;          // sprint-to-fire: the gun comes up before it fires
+	// manual action (bolt / pump): the cycle starts a moment after the shot; the case flies out during it
+	private static long boltAt, ejectAt;
+	// tube reload (shotguns, the Kar98k): intro, a loop per round, end; a shot with rounds in ends it
+	private static boolean tubeReload;
+	private static int tubeLoops;
+	/** Ejected cases in flight (first person): spawn time, random part of the throw, pose frozen at the port. */
+	private static final class Shell {
+		final long t;
+		final float rx, ry, rz;
+		Matrix4f pose;
+		org.joml.Matrix3f normal;
+
+		Shell(final long t, final float[] r) {
+			this.t = t;
+			this.rx = (float) Math.random() * r[0];
+			this.ry = (float) Math.random() * r[1];
+			this.rz = (float) Math.random() * r[2];
+		}
+	}
+	private static final java.util.ArrayDeque<Shell> SHELLS = new java.util.ArrayDeque<>();
 
 	private SmpGuns() {
 	}
@@ -106,6 +135,19 @@ public final class SmpGuns {
 		net.minecraft.client.renderer.entity.layers.ItemInHandLayer.webGunItem = SmpGuns::thirdPerson;
 		net.minecraft.client.renderer.entity.player.AvatarRenderer.webGunPose = s -> gunId(s) != null;
 		SmpGunNet.install();
+		SmpGunFx.audioInit();
+		net.minecraft.client.renderer.GameRenderer.webCameraShake = SmpGuns::cameraShake;
+	}
+
+	// the animation's "camera" bone (TaCZ CameraAnimationObject): shots and reloads move the view a little
+	private static float camX, camY, camZ;
+	private static long camAt;
+
+	private static void cameraShake(final PoseStack ps) {
+		if (System.currentTimeMillis() - camAt > 150 || camX == 0 && camY == 0 && camZ == 0) {
+			return;                            // no gun drawn in first person lately (F5, a screen, no gun)
+		}
+		ps.rotate(new Quaternionf().rotationXYZ(camX, camY, -camZ));   // TaCZ CameraRotateListener: z negated
 	}
 
 	// ------------------------------------------------------------------ what's held
@@ -150,6 +192,12 @@ public final class SmpGuns {
 				FAILED.put(id, true);
 				return null;
 			}
+			if (meta == null) {
+				meta = json(Identifier.fromNamespaceAndPath("smpguns", "meta.json"));
+				if (meta == null) {
+					meta = new JsonObject();
+				}
+			}
 			JsonObject display = json(Identifier.fromNamespaceAndPath("smpguns", "display/" + tid + ".json"));
 			JsonObject geo = json(Identifier.fromNamespaceAndPath("smpguns", "geo/" + tid + ".json"));
 			JsonObject anim = json(Identifier.fromNamespaceAndPath("smpguns", "anim/" + tid + ".json"));
@@ -180,6 +228,7 @@ public final class SmpGuns {
 			if (display.has("muzzle_flash") && display.getAsJsonObject("muzzle_flash").has("scale")) {
 				g.flashScale = display.getAsJsonObject("muzzle_flash").get("scale").getAsFloat();
 			}
+			loadShell(g, display, meta.has(tid) ? meta.getAsJsonObject(tid) : new JsonObject());
 			CACHE.put(id, g);
 			return g;
 		} catch (Throwable t) {
@@ -202,12 +251,49 @@ public final class SmpGuns {
 		return pistol ? pistolDefaults : rifleDefaults;
 	}
 
+	private static float[] vec3(final JsonObject o, final String key, final float[] dflt) {
+		if (o == null || !o.has(key) || !o.get(key).isJsonArray()) {
+			return dflt;
+		}
+		com.google.gson.JsonArray a = o.getAsJsonArray(key);
+		return new float[] {a.get(0).getAsFloat(), a.get(1).getAsFloat(), a.get(2).getAsFloat()};
+	}
+
+	/** The ejected case: TaCZ's display "shell" physics + the shell model the pack ships for this gun (meta.json). */
+	private static void loadShell(final Gun g, final JsonObject display, final JsonObject m) {
+		g.manual = m.has("bolt") && "manual_action".equals(m.get("bolt").getAsString());
+		g.eject = m.has("eject") ? m.get("eject").getAsString() : "shot";
+		g.ejectS = m.has("eject_s") ? m.get("eject_s").getAsFloat() : 0;
+		JsonObject d = display.has("shell") && display.get("shell").isJsonObject() ? display.getAsJsonObject("shell") : null;
+		if (d == null || !m.has("shell")) {
+			g.eject = "none";
+			return;
+		}
+		g.shellV = vec3(d, "initial_velocity", g.shellV);
+		g.shellR = vec3(d, "random_velocity", g.shellR);
+		g.shellA = vec3(d, "acceleration", g.shellA);
+		g.shellW = vec3(d, "angular_velocity", g.shellW);
+		if (d.has("living_time")) {
+			g.shellLife = Math.min(3, d.get("living_time").getAsFloat());
+		}
+		JsonObject s = m.getAsJsonObject("shell");
+		JsonObject geo = json(Identifier.fromNamespaceAndPath("smpguns", "geo/shell/" + s.get("geo").getAsString() + ".json"));
+		if (geo == null) {
+			g.eject = "none";
+			return;
+		}
+		g.shellParts = SmpGunModel.parse(geo).snapshot();
+		g.shellTex = Identifier.fromNamespaceAndPath("smpguns", "textures/shell/" + s.get("texture").getAsString() + ".png");
+	}
+
 	/** After a resource reload (the gun pack arrived or changed). */
 	public static void reset() {
 		CACHE.clear();
 		FAILED.clear();
 		roster = null;
+		meta = null;
 		pistolDefaults = rifleDefaults = null;
+		SHELLS.clear();
 		held = null;
 	}
 
@@ -235,9 +321,40 @@ public final class SmpGuns {
 		if (g == null) {
 			return;
 		}
+		if (uses > 0 && interact()) {
+			return;
+		}
 		if (attacks > 0) {
 			tryFire(g);
 		}
+	}
+
+	/**
+	 * Right-click with a gun aims, except at something you open or press (a chest, a door, the Gunsmith's Bench, a
+	 * button): that still works, so nobody has to put the gun away to open a door or to get it repaired. Sneaking keeps
+	 * vanilla's sneak rule (no block use).
+	 */
+	private static boolean interact() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || mc.level == null || mc.gameMode == null || mc.player.isShiftKeyDown()
+				|| !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult bh)
+				|| bh.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK) {
+			return false;
+		}
+		net.minecraft.world.level.block.state.BlockState st = mc.level.getBlockState(bh.getBlockPos());
+		net.minecraft.world.level.block.Block b = st.getBlock();
+		boolean opens = st.getMenuProvider(mc.level, bh.getBlockPos()) != null
+			|| b == net.minecraft.world.level.block.Blocks.FLETCHING_TABLE
+			|| b instanceof net.minecraft.world.level.block.DoorBlock || b instanceof net.minecraft.world.level.block.TrapDoorBlock
+			|| b instanceof net.minecraft.world.level.block.FenceGateBlock || b instanceof net.minecraft.world.level.block.ButtonBlock
+			|| b instanceof net.minecraft.world.level.block.LeverBlock || b instanceof net.minecraft.world.level.block.ChestBlock
+			|| b instanceof net.minecraft.world.level.block.BarrelBlock || b instanceof net.minecraft.world.level.block.ShulkerBoxBlock
+			|| b instanceof net.minecraft.world.level.block.EnderChestBlock || b instanceof net.minecraft.world.level.block.BedBlock;
+		if (!opens) {
+			return false;
+		}
+		mc.gameMode.useItemOn(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, bh);
+		return true;
 	}
 
 	private static void tryFire(final Gun g) {
@@ -247,11 +364,17 @@ public final class SmpGuns {
 			mc.player.setSprinting(false);     // firing ends the sprint; the gun needs a moment to come up
 			sprintStop = now;
 		}
-		if (now - sprintStop < 160 || busy(now) || !SmpGunNet.ready(g.id) || now - lastShot < SmpGunNet.fireIntervalMs(g.id)) {
+		if (tubeReload && SmpGunNet.ammo(g.id) > 0 && now - lastShot >= SmpGunNet.fireIntervalMs(g.id)) {
+			tubeReload = false;                // a shot ends a tube reload; the rounds already in stay (the server agrees)
+			action = null;
+		}
+		if (now - sprintStop < 160 || busy(now) || boltAt != 0 || !SmpGunNet.ready(g.id) || now - lastShot < SmpGunNet.fireIntervalMs(g.id)) {
 			return;
 		}
 		lastShot = now;
-		if (SmpGunNet.ammo(g.id) == 0) {
+		ItemStack hand = mc.player != null ? mc.player.getMainHandItem() : ItemStack.EMPTY;
+		if (SmpGunNet.ammo(g.id) == 0 || hand.isDamageableItem() && hand.getDamageValue() >= hand.getMaxDamage() - 1) {
+			// empty, or worn out (survival: the server says so too; the bench repairs it)
 			sound("smpguns:dry_fire");
 			return;
 		}
@@ -262,6 +385,25 @@ public final class SmpGuns {
 		}
 		SmpGunNet.shoot(g.id, aim > 0.5f, (int) (now ^ (now >>> 17)));
 		SmpGunFx.recoil(g.id, aim);
+		if (g.manual && g.anim("bolt") != null) {
+			boltAt = now + 250;                // TaCZ: the bolt/pump comes after the shot's kick
+			if ("bolt".equals(g.eject)) {
+				ejectAt = boltAt + (long) (g.ejectS * 1000);
+			}
+		} else if ("shot".equals(g.eject)) {
+			eject(now);
+		}
+	}
+
+	private static void eject(final long now) {
+		Gun g = held;
+		if (g == null || g.shellParts == null) {
+			return;
+		}
+		if (SHELLS.size() > 24) {
+			SHELLS.pollFirst();
+		}
+		SHELLS.addLast(new Shell(now, g.shellR));
 	}
 
 	/** Reload / draw / inspect lock firing; a running shoot animation doesn't (the fire rate does). */
@@ -302,6 +444,9 @@ public final class SmpGuns {
 			heldSlot = slot;
 			aim = aimPrev = 0;
 			aimHeld = aimToggle = false;
+			boltAt = ejectAt = 0;
+			tubeReload = false;
+			SHELLS.clear();
 			if (g != null) {
 				play(g, "draw");
 			} else {
@@ -333,6 +478,14 @@ public final class SmpGuns {
 				play(g, SmpGunNet.ammo(g.id) == 0 ? "inspect_empty" : "inspect");
 			}
 		}
+		if (boltAt != 0 && now >= boltAt) {
+			boltAt = 0;
+			play(g, aim > 0.5f && g.anim("bolt_scope") != null ? "bolt_scope" : "bolt");
+		}
+		if (ejectAt != 0 && now >= ejectAt) {
+			ejectAt = 0;
+			eject(now);
+		}
 		// timed sounds of the running animation (mag out, mag in, bolt ...)
 		if (action != null) {
 			SmpGunAnim a = g.anim(action);
@@ -344,6 +497,9 @@ public final class SmpGuns {
 				soundCursor = t;
 				if (a.done(t)) {
 					action = null;
+					if (tubeReload) {
+						tubeNext(g);
+					}
 				}
 			}
 		}
@@ -380,8 +536,33 @@ public final class SmpGuns {
 			return;
 		}
 		aimToggle = false;
-		play(g, SmpGunNet.ammo(g.id) == 0 ? "reload_empty" : "reload_tactical");
+		boltAt = 0;
+		JsonObject tube = SmpGunNet.tube(g.id);
+		if (tube != null && g.anim("reload_loop") != null) {
+			// the same count the server works out (GunMath.Tube): as many as fit and are carried
+			int mag = Math.max(0, SmpGunNet.ammo(g.id)), cap = (int) SmpGunNet.num(g.id, "mag", 1);
+			int n = Math.max(0, Math.min(cap - mag, SmpGunNet.reserve(g.id)));
+			boolean chambers = mag == 0 && tube.has("chambers") && tube.get("chambers").getAsBoolean();
+			tubeLoops = n - (chambers && n > 0 ? 1 : 0);
+			tubeReload = true;
+			String intro = mag == 0 ? (g.anim("reload_intro_empty") != null ? "reload_intro_empty"
+				: g.anim("reload_empty_intro") != null ? "reload_empty_intro" : "reload_intro") : "reload_intro";
+			play(g, intro);
+		} else {
+			play(g, SmpGunNet.ammo(g.id) == 0 ? "reload_empty" : "reload_tactical");
+		}
 		SmpGunNet.reload(g.id);
+	}
+
+	/** Tube reload: after the intro / a loop, the next loop or the end. */
+	private static void tubeNext(final Gun g) {
+		if (tubeLoops > 0) {
+			tubeLoops--;
+			play(g, "reload_loop");
+		} else {
+			tubeReload = false;
+			play(g, "reload_end");
+		}
 	}
 
 	/** Aim progress for the FOV hook (0 hip, 1 sighted in). */
@@ -425,6 +606,14 @@ public final class SmpGuns {
 				a.apply(m, (now - actionStart) / 1000f, 1);
 			}
 		}
+		SmpGunModel.Bone cam = m.bones.get("camera");
+		if (cam != null) {
+			float k = 1 - 0.5f * aim;          // sighted in: half the shake (it would throw the sight picture off)
+			camX = cam.ex * k;
+			camY = cam.ey * k;
+			camZ = cam.ez * k;
+			camAt = now;
+		}
 		float a = aimPrev + (aim - aimPrev) * partialTicks;
 		ps.pushPose();
 		SmpGunFx.applyViewModel(ps);               // recoil kick + sway on the model
@@ -438,10 +627,53 @@ public final class SmpGuns {
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
 		muzzleFlash(g, m, ps, collector, now);
+		shells(g, m, ps, collector, light, now);
 		arm(m, "lefthand_pos", false, ps, collector, playerState, light);
 		arm(m, "righthand_pos", true, ps, collector, playerState, light);
 		ps.popPose();
 		return true;
+	}
+
+	/**
+	 * Ejected cases (TaCZ ShellRender): each takes the ejection port's pose the first frame it's drawn and then flies on
+	 * its own, thrown sideways and up, spinning, falling: v·t + ½·a·t² in the port's frame.
+	 */
+	private static void shells(final Gun g, final SmpGunModel m, final PoseStack ps, final SubmitNodeCollector collector,
+			final int light, final long now) {
+		if (g.shellParts == null || SHELLS.isEmpty()) {
+			return;
+		}
+		long life = (long) (g.shellLife * 1000);
+		while (!SHELLS.isEmpty() && now - SHELLS.peekFirst().t > life) {
+			SHELLS.pollFirst();
+		}
+		List<SmpGunModel.Bone> port = m.path("shell");
+		final var type = RenderTypes.entityCutout(g.shellTex);
+		for (Shell s : SHELLS) {
+			if (s.pose == null) {
+				ps.pushPose();
+				if (port != null) {
+					m.boneTransform(port, ps);
+				}
+				s.pose = new Matrix4f(ps.last().pose());
+				s.normal = new org.joml.Matrix3f(ps.last().normal());
+				ps.popPose();
+			}
+			float t = (now - s.t) / 1000f;
+			float x = (g.shellV[0] + s.rx) * t + 0.5f * g.shellA[0] * t * t;
+			float y = (g.shellV[1] + s.ry) * t + 0.5f * g.shellA[1] * t * t;
+			float z = (g.shellV[2] + s.rz) * t + 0.5f * g.shellA[2] * t * t;
+			PoseStack p = new PoseStack();
+			p.last().pose().set(s.pose);
+			p.last().normal().set(s.normal);
+			p.translate(-x, -y, z);
+			p.rotate(new Quaternionf().rotationX((float) Math.toRadians(-t * g.shellW[0])));
+			p.rotate(new Quaternionf().rotationY((float) Math.toRadians(-t * g.shellW[1])));
+			p.rotate(new Quaternionf().rotationZ((float) Math.toRadians(t * g.shellW[2])));
+			p.translate(0, -1.5f, 0);
+			List<SmpGunModel.Part> parts = g.shellParts;
+			collector.submitCustomGeometry(p, type, (pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
+		}
 	}
 
 	private static final Identifier FLASH = Identifier.fromNamespaceAndPath("smpguns", "textures/flash/common_muzzle_flash.png");

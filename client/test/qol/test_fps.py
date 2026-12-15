@@ -108,3 +108,30 @@ def test_a_round_ends_with_a_ranking(fps, players):
     r = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "round"], "the round ends", 10)[0]
     assert r["ranking"][0] == G, r
     assert state(fps)["players"][G]["kills"] == 0, "scores reset for the next round"
+
+
+WHIZZ_JS = """() => { if (window.__wz) return; window.__wz = []; const B = window.AudioBufferSourceNode.prototype; const st = B.start;
+    B.start = function () { if (this.context === window.__smpFxCtx && this.buffer) window.__wz.push(this.buffer.duration);
+      return st.apply(this, arguments); }; }"""
+
+
+def test_a_near_miss_cracks_past_the_target(fps, players):
+    """A bullet that passes about a block from S's head: S hears the crack + whizz (SmpGunFx.nearMiss, synthesised);
+    the shooter doesn't."""
+    g, s = players[G], players[S]
+    for p in (g, s):
+        p.g.page.evaluate(WHIZZ_JS)
+        p.grab()                                            # a gesture on the page: the effects AudioContext exists
+    fps.run(f"effect give {S} minecraft:resistance 30 4")
+    face_off(fps, players)
+    g.aim(6, FLOOR, -10, at=(14, FLOOR + 1, -11), stand_y=FLOOR, dy=0.9)   # beside S's head, on to the far wall
+    g.key("1")
+    g.g.page.wait_for_timeout(600)
+    mark = fps.mark
+    g.attack_hold(60)
+    wait_for(lambda: [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")],
+             "the shot went off")
+    wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 5)
+    durations = s.g.page.evaluate("() => window.__wz")
+    assert any(abs(d - 0.24) < 0.02 for d in durations) and any(d < 0.01 for d in durations), durations
+    assert g.g.page.evaluate("() => window.__wz.length") == 0, "the shooter hears no whizz of their own bullet"

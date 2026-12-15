@@ -3,6 +3,16 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Guns, survival + feel (committed, NOT deployed yet):** the Gunsmith's Bench (any fletching table: parts → guns by
+tier, GunsmithRules pins the progression), gun wear (durability bar, repaired at the bench), gunfire draws monsters,
+grenades (frag / flashbang with a white-out + ringing / smoke, never break blocks, own 3D models), bolt/pump cycles,
+round-by-round tube reloads (interrupted by firing), ejected cases, near-miss crack + whizz, camera-bone shake,
+right-click with a gun still opens chests/doors/the bench. Raw item names (owner screenshot) fixed by backporting
+upstream webcraft adac51e. Bugs found by the e2e: a reload blocked the next gun put in the same slot; the bench and the
+ammo recipes read nothing once the private config has its own `guns:` (Bukkit defaults quirk: no inline defaults);
+taking materials rewrote the inventory and detached the held gun (repair / reload refill lost). Deathmatch + all-guns
+rerun: 3/4 green, the 4th found the stale-reload bug (fixed).
+
 **Guns, after test round 2 (committed, NOT deployed yet):** other players see the TaCZ gun in your hands (ItemInHandLayer
 hook, TaCZ third-person transform, frozen bone snapshots so first- and third-person poses don't bleed into each other)
 and hold it up like a rifle (crossbow-hold arm pose); survival ammo (pistol / rifle / shells / sniper: crafted from

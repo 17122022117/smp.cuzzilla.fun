@@ -690,3 +690,19 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
   picks a downloaded deathmatch map (scripted arena until then); grenades yes but never break blocks; rocket launcher
   deathmatch-only. Not on kitpvp (keeps its 1.8 identity) or the museum.
 - Plan and spike notes: docs/GUNS-PLAN.md.
+- Survival crafting (2026-12-15): the Gunsmith's Bench is ANY fletching table (vanilla gives it no screen, so nothing
+  is lost and no custom block has to be tracked). Its menu makes parts (barrel, receiver, stock, precision parts,
+  netherite mechanism) and guns; a gun = its tier's parts + its class's extras (config `guns.gunsmith`, pinned by
+  GunsmithRulesTest: tier 1 overworld iron, tier 2 needs the Nether, tier 3 netherite, a higher tier of a class
+  always costs more). Parts are tagged iron nuggets with a vanilla item look (no client change), guarded like guns and
+  ammo; only untagged items count as materials. Ammo stays a crafting-table recipe (gunpowder is the gate).
+- Feel (2026-12-15): manual-action guns cycle their bolt/pump after each shot (TaCZ "bolt" animation), tube-fed guns
+  (M870, SPAS-12, M1014, Kar98k) load round by round on the server too (GunMath.Tube, timed from the animations) and a
+  shot with rounds in ends the reload (CoD). Cases eject in first person (TaCZ shell models + physics; the revolver
+  doesn't eject). Near misses crack and whizz past you (synthesised: TaCZ has no fly-by sound). The animations'
+  camera bone shakes the view (half while aiming).
+- Wear + grenades (2026-12-15): guns wear (vanilla's durability bar, never break, repaired only at the bench: a barrel
+  + 2 iron) so ammo isn't the only running cost; grenades never touch blocks (our own damage, not a vanilla explosion),
+  the flashbang is a client white-out sized by facing + distance (GrenadeMath), with Blindness as the vanilla fallback.
+- The client backports upstream webcraft `adac51e` (renamed translation keys vanishing once any pack adds lang
+  entries: raw item names in creative search, owner screenshot 2026-12-14) instead of moving the pin.

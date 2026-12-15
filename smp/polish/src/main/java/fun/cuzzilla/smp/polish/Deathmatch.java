@@ -216,6 +216,10 @@ final class Deathmatch implements Listener {
         ItemStack one = guns.item(a), two = guns.item(b);
         if (one != null) p.getInventory().setItem(0, one);
         if (two != null) p.getInventory().setItem(1, two);
+        for (String g : cfg().getStringList("grenades")) {            // one of each per life (fps.grenades)
+            ItemStack it = plugin.grenades().item(g, 1);
+            if (it != null) p.getInventory().addItem(it);
+        }
         p.getInventory().setItem(8, menuItem());
         p.getInventory().setHeldItemSlot(0);
     }

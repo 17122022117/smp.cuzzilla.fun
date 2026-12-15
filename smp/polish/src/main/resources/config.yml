@@ -388,6 +388,8 @@ guns:
   knockback: 0.15           # of a melee hit's knockback, per bullet
   hear-range: 96            # others hear a shot this far (blocks)
   infinite-reserve: false   # fps: true (loadouts never run dry); survival: ammo items
+  durability: {t1: 800, t2: 1200, t3: 1600}   # survival: shots before a gun needs the Gunsmith's Bench (it never breaks)
+  noise-range: 24           # survival: idle monsters this close come toward a shot (0 = off)
   # survival ammo: crafted, stacks to 64; a reload takes rounds from the inventory. yield = rounds per craft.
   # Gunpowder is the gate (creepers): 1 gunpowder makes 6 pistol, 4 rifle, 2 shells or 1 sniper round.
   ammo:
@@ -396,10 +398,45 @@ guns:
     shell:  {name: "Shotgun shells", yield: 2, recipe: [paper, gunpowder, iron_nugget, iron_nugget, iron_nugget]}
     sniper: {name: "Sniper rounds", yield: 2, recipe: [copper_ingot, copper_ingot, gunpowder, gunpowder, iron_ingot]}
     rocket: {name: "Rocket", yield: 0, recipe: []}   # deathmatch only
+  # Grenades: never break blocks. Made at the Gunsmith's Bench (cost); the deathmatch hands out one frag + one flash per life.
+  grenades:
+    frag:  {name: "Frag Grenade", lore: "damage around it, through nothing solid", fuse-ms: 3000, radius: 6, damage: 18, throw: 1.1, cost: {iron_ingot: 2, gunpowder: 4, copper_ingot: 1}}
+    flash: {name: "Flashbang", lore: "blinds whoever looks at it", fuse-ms: 1600, radius: 18, blind-ms: 3500, throw: 1.1, cost: {iron_ingot: 1, gunpowder: 2, glowstone_dust: 4}}
+    smoke: {name: "Smoke Grenade", lore: "a thick cloud for 12 seconds", fuse-ms: 1800, radius: 4, duration-ms: 12000, throw: 1.0, cost: {iron_ingot: 1, gunpowder: 1, coal: 2, paper: 1}}
+  # The Gunsmith's Bench = any fletching table (it has no screen of its own in vanilla): right-click it for the menu of
+  # parts and guns (sneak with a block in hand still places). A gun = its tier's parts + its class's extras; a gun entry
+  # may give its own `cost:` instead. Keys: a part id, a material, or #tag (item tag). Parts can need parts.
+  # Progression (docs/GUNS-PLAN.md): t1 iron + redstone, t2 the Nether (blaze rods, quartz), t3 netherite + diamonds.
+  gunsmith:
+    parts:
+      barrel:    {name: "Gun Barrel", model: "minecraft:lightning_rod", cost: {iron_ingot: 4}}
+      receiver:  {name: "Receiver", model: "minecraft:iron_trapdoor", cost: {iron_ingot: 3, gold_ingot: 1, redstone: 2}}
+      stock:     {name: "Gun Stock", model: "minecraft:stripped_spruce_log", cost: {"#planks": 4, leather: 1}}
+      precision: {name: "Precision Parts", model: "minecraft:clock", cost: {blaze_rod: 1, quartz: 4, redstone: 2}}
+      mechanism: {name: "Netherite Mechanism", model: "minecraft:heavy_core", cost: {netherite_scrap: 1, diamond: 2, precision: 1}}
+    repair: {barrel: 1, iron_ingot: 2}   # the gun in your hand back to new
+    tiers:
+      t1: {barrel: 1, receiver: 1}
+      t2: {barrel: 1, receiver: 1, precision: 1}
+      t3: {barrel: 1, receiver: 1, mechanism: 1}
+    classes:
+      pistol:   {}
+      hand:     {iron_ingot: 2}
+      smg:      {stock: 1}
+      ar:       {stock: 1}
+      battle:   {stock: 1, barrel: 1}
+      dmr:      {stock: 1, spyglass: 1}
+      bolt:     {stock: 1, spyglass: 1}
+      sniper:   {stock: 1, barrel: 1, spyglass: 1, diamond: 2}
+      lmg:      {stock: 1, barrel: 1, iron_block: 2}
+      pump:     {stock: 1}
+      semishot: {stock: 1, precision: 1}
+      autoshot: {stock: 1, barrel: 1}
   list:
     # class = the template it was tuned from (pistol, hand cannon, smg, ar, battle rifle, dmr, bolt, sniper, lmg, shotguns,
     # launcher); tier = survival progression (t1 iron, t2 nether, t3 netherite/end, dm = deathmatch only). Reload times
-    # are the gun's own animation lengths (shotguns: a full tube, shell by shell).
+    # are the gun's own animation lengths;
+    # tube-fed guns (tube:) load round by round, timed like their intro / loop / end animations, and a shot ends it.
     glock_17:     {name: "Glock 17", sound-3p: "smpguns:glock_17/glock17_shoot_3p", class: pistol, tier: t1, damage: 5.5, head: 2, rpm: 400, mag: 17, reload-ms: 1933, reload-empty-ms: 2283, pen: 0.2, falloff-start: 20, falloff-end: 40, falloff-min: 0.6, range: 90, spread-hip: 1.6, spread-ads: 0.35, recoil-v: 1.5, recoil-h: 0.45, ammo: pistol, zoom: 1.2}
     m1911:        {name: "M1911", sound-3p: "smpguns:m1911/m1911_shoot_3p", class: pistol, tier: t1, damage: 6.5, head: 2, rpm: 330, mag: 8, reload-ms: 2067, reload-empty-ms: 2500, pen: 0.2, falloff-start: 20, falloff-end: 40, falloff-min: 0.6, range: 90, spread-hip: 1.6, spread-ads: 0.35, recoil-v: 2, recoil-h: 0.45, ammo: pistol, zoom: 1.2}
     cz75:         {name: "CZ 75", sound-3p: "smpguns:cz75/cz75_shoot_3p", class: pistol, tier: t1, damage: 5, head: 2, rpm: 450, mag: 16, reload-ms: 1800, reload-empty-ms: 2450, pen: 0.2, falloff-start: 20, falloff-end: 40, falloff-min: 0.6, range: 90, spread-hip: 1.6, spread-ads: 0.35, recoil-v: 1.3, recoil-h: 0.45, ammo: pistol, zoom: 1.2}
@@ -424,17 +461,17 @@ guns:
     fn_fal:       {name: "FN FAL", sound-3p: "smpguns:fn_fal/fn_fal_shoot_3p", class: dmr, tier: t2, damage: 7.5, head: 2, rpm: 360, mag: 20, reload-ms: 2467, reload-empty-ms: 3033, pen: 0.35, falloff-start: 40, falloff-end: 80, falloff-min: 0.75, range: 180, spread-hip: 2.5, spread-ads: 0.1, recoil-v: 2.1, recoil-h: 0.5, ammo: rifle, zoom: 1.6}
     mk14:         {name: "Mk 14", sound-3p: "smpguns:mk14/mk14_shoot_3p", class: dmr, tier: t3, damage: 8, head: 2, rpm: 300, mag: 20, reload-ms: 2450, reload-empty-ms: 2700, pen: 0.35, falloff-start: 40, falloff-end: 80, falloff-min: 0.75, range: 180, spread-hip: 2.5, spread-ads: 0.1, recoil-v: 2.4, recoil-h: 0.5, ammo: rifle, zoom: 1.6}
     sks_tactical: {name: "SKS", sound-3p: "smpguns:sks/sks_shoot_3p", class: dmr, tier: t1, damage: 7.5, head: 2, rpm: 330, mag: 10, reload-ms: 2467, reload-empty-ms: 3100, pen: 0.35, falloff-start: 40, falloff-end: 80, falloff-min: 0.75, range: 180, spread-hip: 2.5, spread-ads: 0.1, recoil-v: 2.4, recoil-h: 0.5, ammo: rifle, zoom: 1.6}
-    kar98:        {name: "Kar98k", sound-3p: "smpguns:kar98/kar98_shoot_3p", class: bolt, tier: t1, damage: 20, head: 2, rpm: 45, mag: 5, reload-ms: 5150, reload-empty-ms: 5150, pen: 0.45, falloff-start: 80, falloff-end: 140, falloff-min: 0.8, range: 220, spread-hip: 6, spread-ads: 0, recoil-v: 5, recoil-h: 0.8, ammo: sniper, zoom: 3}
+    kar98:        {name: "Kar98k", sound-3p: "smpguns:kar98/kar98_shoot_3p", class: bolt, tier: t1, damage: 20, head: 2, rpm: 45, mag: 5, reload-ms: 5150, reload-empty-ms: 5150, pen: 0.45, falloff-start: 80, falloff-end: 140, falloff-min: 0.8, range: 220, spread-hip: 6, spread-ads: 0, recoil-v: 5, recoil-h: 0.8, ammo: sniper, zoom: 3, tube: {intro: 750, intro-empty: 750, shell: 683, end: 983}}
     m700:         {name: "M700", sound-3p: "smpguns:m700/m700_shoot_3p", class: bolt, tier: t2, damage: 21, head: 2, rpm: 45, mag: 5, reload-ms: 2600, reload-empty-ms: 3700, pen: 0.45, falloff-start: 80, falloff-end: 140, falloff-min: 0.8, range: 220, spread-hip: 6, spread-ads: 0, recoil-v: 5, recoil-h: 0.8, ammo: sniper, zoom: 3}
     ai_awp:       {name: "AWP", sound-3p: "smpguns:ai_awp/awp_shoot_3p", class: sniper, tier: t3, damage: 25, head: 2, rpm: 40, mag: 5, reload-ms: 3000, reload-empty-ms: 3717, pen: 0.5, falloff-start: 100, falloff-end: 160, falloff-min: 0.8, range: 250, spread-hip: 6, spread-ads: 0, recoil-v: 6, recoil-h: 0.8, ammo: sniper, zoom: 4}
     m107:         {name: "M107", sound-3p: "smpguns:m107/m107_shoot_3p", class: sniper, tier: t3, damage: 22, head: 2, rpm: 90, mag: 10, reload-ms: 4350, reload-empty-ms: 5250, pen: 0.6, falloff-start: 100, falloff-end: 160, falloff-min: 0.8, range: 250, spread-hip: 6, spread-ads: 0, recoil-v: 7, recoil-h: 0.8, ammo: sniper, zoom: 4}
     m249:         {name: "M249", sound-3p: "smpguns:m249/m249_shoot_3p", class: lmg, tier: t3, damage: 3.8, head: 1.6, rpm: 750, auto: true, mag: 100, reload-ms: 5933, reload-empty-ms: 7600, pen: 0.25, falloff-start: 30, falloff-end: 60, falloff-min: 0.7, range: 140, spread-hip: 3, spread-ads: 0.6, recoil-v: 0.67, recoil-h: 0.7, ammo: rifle, zoom: 1.3}
     rpk:          {name: "RPK", sound-3p: "smpguns:rpk/rpk_shoot_3p", class: lmg, tier: t3, damage: 4.2, head: 1.6, rpm: 600, auto: true, mag: 75, reload-ms: 3200, reload-empty-ms: 4033, pen: 0.25, falloff-start: 30, falloff-end: 60, falloff-min: 0.7, range: 140, spread-hip: 3, spread-ads: 0.6, recoil-v: 0.8, recoil-h: 0.7, ammo: rifle, zoom: 1.3}
     pkm:          {name: "PKM", sound-3p: "smpguns:pkm/pkm_shoot_3p", class: lmg, tier: t3, damage: 4.6, head: 1.6, rpm: 650, auto: true, mag: 100, reload-ms: 9400, reload-empty-ms: 10900, pen: 0.3, falloff-start: 30, falloff-end: 60, falloff-min: 0.7, range: 140, spread-hip: 3, spread-ads: 0.6, recoil-v: 0.94, recoil-h: 0.7, ammo: rifle, zoom: 1.3}
-    m870:         {name: "M870", sound-3p: "smpguns:m870/m870_shoot_3p", class: pump, tier: t1, damage: 2.6, head: 1.5, pellets: 8, rpm: 70, mag: 6, reload-ms: 5400, reload-empty-ms: 5400, pen: 0.1, falloff-start: 6, falloff-end: 16, falloff-min: 0.3, range: 40, spread-hip: 4.5, spread-ads: 3.4, recoil-v: 5, recoil-h: 1.2, ammo: shell, zoom: 1.15}
+    m870:         {name: "M870", sound-3p: "smpguns:m870/m870_shoot_3p", class: pump, tier: t1, damage: 2.6, head: 1.5, pellets: 8, rpm: 70, mag: 6, reload-ms: 5400, reload-empty-ms: 5400, pen: 0.1, falloff-start: 6, falloff-end: 16, falloff-min: 0.3, range: 40, spread-hip: 4.5, spread-ads: 3.4, recoil-v: 5, recoil-h: 1.2, ammo: shell, zoom: 1.15, tube: {intro: 467, intro-empty: 2167, chambers: true, shell: 700, end: 733}}
     db_short:     {name: "Sawed-off", sound-3p: "smpguns:db_short/db_shoot_3p", class: pump, tier: t1, damage: 3.2, head: 1.5, pellets: 8, rpm: 240, mag: 2, reload-ms: 1800, reload-empty-ms: 2467, pen: 0.1, falloff-start: 4, falloff-end: 10, falloff-min: 0.3, range: 40, spread-hip: 6, spread-ads: 5.5, recoil-v: 6, recoil-h: 1.2, ammo: shell, zoom: 1.15}
-    spas_12:      {name: "SPAS-12", sound-3p: "smpguns:m870/m870_shoot_3p", class: pump, tier: t2, damage: 2.8, head: 1.5, pellets: 8, rpm: 80, mag: 8, reload-ms: 6900, reload-empty-ms: 6900, pen: 0.1, falloff-start: 6, falloff-end: 16, falloff-min: 0.3, range: 40, spread-hip: 4.5, spread-ads: 3.4, recoil-v: 5, recoil-h: 1.2, ammo: shell, zoom: 1.15}
-    m1014:        {name: "M1014", sound-3p: "smpguns:m1014/m1014_shoot_3p", class: semishot, tier: t2, damage: 2.3, head: 1.5, pellets: 8, rpm: 180, mag: 7, reload-ms: 5884, reload-empty-ms: 5884, pen: 0.1, falloff-start: 6, falloff-end: 15, falloff-min: 0.3, range: 38, spread-hip: 4.8, spread-ads: 3.8, recoil-v: 3.6, recoil-h: 1, ammo: shell, zoom: 1.15}
+    spas_12:      {name: "SPAS-12", sound-3p: "smpguns:m870/m870_shoot_3p", class: pump, tier: t2, damage: 2.8, head: 1.5, pellets: 8, rpm: 80, mag: 8, reload-ms: 6900, reload-empty-ms: 6900, pen: 0.1, falloff-start: 6, falloff-end: 16, falloff-min: 0.3, range: 40, spread-hip: 4.5, spread-ads: 3.4, recoil-v: 5, recoil-h: 1.2, ammo: shell, zoom: 1.15, tube: {intro: 700, intro-empty: 2433, chambers: true, shell: 667, end: 867}}
+    m1014:        {name: "M1014", sound-3p: "smpguns:m1014/m1014_shoot_3p", class: semishot, tier: t2, damage: 2.3, head: 1.5, pellets: 8, rpm: 180, mag: 7, reload-ms: 5884, reload-empty-ms: 5884, pen: 0.1, falloff-start: 6, falloff-end: 15, falloff-min: 0.3, range: 38, spread-hip: 4.8, spread-ads: 3.8, recoil-v: 3.6, recoil-h: 1, ammo: shell, zoom: 1.15, tube: {intro: 500, intro-empty: 1800, chambers: true, shell: 667, end: 717}}
     aa12:         {name: "AA-12", sound-3p: "smpguns:aa12/aa12_shoot_3p", class: autoshot, tier: t3, damage: 2, head: 1.5, pellets: 8, rpm: 300, auto: true, mag: 8, reload-ms: 3250, reload-empty-ms: 4050, pen: 0.1, falloff-start: 6, falloff-end: 14, falloff-min: 0.3, range: 35, spread-hip: 5, spread-ads: 4, recoil-v: 2.01, recoil-h: 1, ammo: shell, zoom: 1.15}
     rpg7:         {name: "RPG-7", sound-3p: "smpguns:rpg7/rpg7_shoot", class: launcher, tier: dm, damage: 30, head: 1, rpm: 20, mag: 1, reload-ms: 2400, reload-empty-ms: 3533, pen: 0.6, falloff-start: 200, falloff-end: 300, falloff-min: 1, range: 150, spread-hip: 1, spread-ads: 0.2, recoil-v: 5, recoil-h: 1, ammo: rocket, zoom: 1.3}
     m320:         {name: "M320", sound-3p: "smpguns:m320/m320_shoot", class: launcher, tier: dm, damage: 22, head: 1, rpm: 30, mag: 1, reload-ms: 2400, reload-empty-ms: 3040, pen: 0.6, falloff-start: 200, falloff-end: 300, falloff-min: 1, range: 150, spread-hip: 1, spread-ads: 0.2, recoil-v: 5, recoil-h: 1, ammo: rocket, zoom: 1.2}
@@ -450,6 +487,7 @@ fps:
   regen-per-second: 6         # ... then this many HP a second
   default-primary: m4a1
   default-secondary: glock_17
+  grenades: [frag, flash]   # handed out every life
   time: 6000
 
 trade:
@@ -823,6 +861,12 @@ messages:
   fps-welcome: "<glow>▚</glow> <text>deathmatch.</text> <iron>everyone for themselves · left-click fires, right-click aims, R reloads, I inspects · right-click the compass for your loadout · first to 30 or 10 minutes · your numbers are on the stats page</iron>"
   fps-loadout: "<glow><gun></glow> <iron>· <slot> · yours from your next spawn</iron>"
   fps-loadout-now: "<glow><gun></glow> <iron>· <slot> · equipped</iron>"
+  gunsmith-made: "<glow>▚</glow> <text>made: <item></text>"
+  gunsmith-repaired: "<glow>▚</glow> <text>repaired: <item></text>"
+  gun-worn: "<text>this gun is worn out</text> <iron>· repair it at a fletching table (the Gunsmith's Bench)</iron>"
+  gunsmith-missing: "<text>missing</text> <iron><list></iron>"
+  hint-gunsmith: "<glow>▚</glow> <text>gunpowder: guns are made at a fletching table</text> <iron>· it's the Gunsmith's Bench · /help guns</iron>"
+  hint-gun: "<glow>▚</glow> <text>right-click aims, R reloads</text> <iron>· ammo is crafted from gunpowder · /help guns</iron>"
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
   fps-streak: "<glow><player></glow> <text>is on a <n> kill streak</text>"
   fps-round-over: "<glow>▚ round over</glow> <text><winner> wins with <n> kills</text>"

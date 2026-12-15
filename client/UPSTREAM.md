@@ -39,7 +39,9 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync
      button; it's forced on). `GlCommandEncoder` (unbind the sampler object on the emulated texture-buffer unit, else vanilla
      clouds read all zeros on WebGL: check whether upstream fixed it), `GameRenderer` (`webCloudFilter`, set by overlay `SmpClouds`: no raw vanilla clouds
-     under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds).
+     under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds;
+     and `webCameraShake`, called at the start of `bobHurt` so world and hand both get the gun animation's camera bone),
+     `ClientLanguage` (backport of upstream adac51e: renamed translation keys survive a pack's lang entries).
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and
@@ -72,7 +74,8 @@ options) is allowed unless added to `isEscape`. Decide per screen.
   the pin moves past #8, drop our edits for upstream's (keep the guards if the three tests above need them).
 - **Reviewed 2026-12-13 (21 commits after c892cb0, up to 0c5fe1c): nothing necessary.** Most are the singleplayer
   mod runtime, LOD terrain, WebGPU and compression (we lock those out or don't ship them). Candidates if a need shows up:
-  `adac51e` (translation keys vanishing under a non-en_us language: small patch-file fix, cherry-pickable) and the chat
+  `adac51e` (translation keys vanishing under a non-en_us language: **backported 2026-12-15** as a ClientLanguage PATCH_EDIT,
+  it also hit us since our packs add lang entries: raw keys like coast_armor_trim_smithing_template) and the chat
   part of `9d941f1` (chat not redrawn while webcraft's HUD cache holds; our HUD panels rebuild the HUD most frames, which
   hides it). Their touch-chat fix is in upstream's touch layer, which we replace. `25f3ee0`'s "Auth Vault & LAN" hardening is
   singleplayer/LAN only.

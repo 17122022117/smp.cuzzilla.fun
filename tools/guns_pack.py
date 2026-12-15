@@ -30,6 +30,12 @@ FIXED = (1980, 1, 1, 0, 0, 0)
 SOUND_REF = re.compile(r'"tacz:([a-z0-9_]+)/([a-z0-9_.\-]+)"')
 
 
+def loose_json(blob: bytes) -> dict:
+    """TaCZ's data files carry // and /* */ comments (also after values) and trailing commas."""
+    text = re.sub(r'("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or "", blob.decode("utf-8"), flags=re.S)
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
+
+
 def jar(source: dict) -> zipfile.ZipFile:
     path = CACHE / source["url"].rsplit("/", 1)[-1]
     if not path.is_file() or hashlib.sha1(path.read_bytes()).hexdigest() != source["sha1"]:
@@ -56,6 +62,8 @@ def build(out: Path) -> None:
         return data
 
     sound_refs: set[tuple[str, str]] = set()
+    meta: dict[str, dict] = {}         # TaCZ gun id -> what SmpGuns needs beyond the display: shell, action, ejection
+    data_dir = "assets/tacz/custom/tacz_default_gun/data/tacz/data/guns/"
     for our, tid in sorted(roster["guns"].items()):
         display = take(f"{PACK}display/guns/{tid}_display.json", f"display/{tid}.json")
         d = json.loads(re.sub(r"(?m)^\s*//.*$", "", display.decode("utf-8")))
@@ -73,6 +81,30 @@ def build(out: Path) -> None:
         take(hud or slot, f"textures/gun/hud/{tid}.png")
         for blob in (display, anim):
             sound_refs |= set(SOUND_REF.findall(blob.decode("utf-8")))
+        data = loose_json(z.read(f"{data_dir}{tid}_data.json")) if f"{data_dir}{tid}_data.json" in names else {}
+        m = meta.setdefault(tid, {})
+        m["bolt"] = data.get("bolt", "closed_bolt")            # manual_action: the bolt/pump cycles after each shot
+        params = d.get("state_machine_param") or {}
+        if m["bolt"] == "manual_action" and "bolt_shell_ejecting_time" in params:
+            m["eject"], m["eject_s"] = "bolt", params["bolt_shell_ejecting_time"]   # the case flies out mid-cycle
+        else:
+            m["eject"] = "none" if tid in roster.get("no_eject", []) else "shot"
+        # the ejected shell: the gun's own shell model, else its ammo's (TaCZ ShellRender's order)
+        if isinstance(d.get("shell"), dict):
+            model, texture = d["shell"].get("model"), d["shell"].get("texture")
+            if not (model and texture):
+                ammo = data.get("ammo")
+                ad = f"{PACK}display/ammo/{ammo.split(':', 1)[1]}_display.json" if ammo else None
+                if ad in names:
+                    sh = loose_json(z.read(ad)).get("shell") or {}
+                    model, texture = sh.get("model"), sh.get("texture")
+            if model and texture:
+                gm, tx = res(model, "geo_models/", ".json"), res(texture, "textures/", ".png")
+                if gm in names and tx in names:
+                    gname, tname = model.split(":", 1)[1].rsplit("/", 1)[-1], texture.split(":", 1)[1].rsplit("/", 1)[-1]
+                    take(gm, f"geo/shell/{gname}.json")
+                    take(tx, f"textures/shell/{tname}.png")
+                    m["shell"] = {"geo": gname, "texture": tname}
         # inventory icon: TaCZ's slot picture as a flat item (ours: model + item definition)
         files[f"assets/smp/items/gun/{our}.json"] = json.dumps(
             {"model": {"type": "minecraft:model", "model": f"smp:item/gun/{our}"}}).encode()
@@ -105,6 +137,7 @@ def build(out: Path) -> None:
         events[rel] = {"sounds": [{"name": f"smpguns:{rel}"}], "subtitle": None}
         del events[rel]["subtitle"]
     files["assets/smpguns/roster.json"] = json.dumps(roster["guns"], sort_keys=True).encode()   # ours: id -> TaCZ id
+    files["assets/smpguns/meta.json"] = json.dumps(meta, sort_keys=True).encode()
     files["assets/smpguns/sounds.json"] = json.dumps(events, indent=0, sort_keys=True).encode()
     files["pack.mcmeta"] = json.dumps({"pack": {
         "description": "smp.cuzzilla.fun guns (models, animations, sounds: TaCZ, CC BY-NC-ND 4.0)",

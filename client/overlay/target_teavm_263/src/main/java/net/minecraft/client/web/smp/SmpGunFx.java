@@ -184,6 +184,52 @@ final class SmpGunFx {
 	}
 
 	/** Drawn with the HUD whether or not we hold a gun. True while fading (the HUD redraws). */
+	private static long flashAt;
+	private static float flashStrength;
+
+	/** A flashbang went off in view (server FLASH): white-out for up to ~4 s and a ringing that fades with it. */
+	static void flashed(final float strength) {
+		flashAt = System.currentTimeMillis();
+		flashStrength = Math.max(0, Math.min(1, strength));
+		float vol;
+		try {
+			vol = Minecraft.getInstance().options.getFinalSoundSourceVolume(net.minecraft.sounds.SoundSource.PLAYERS);
+		} catch (Throwable t) {
+			vol = 1;
+		}
+		ring(0.22f * flashStrength * vol, 0.8f + 3.2f * flashStrength);
+	}
+
+	static float flashLevel() {
+		float secs = 0.6f + 3.4f * flashStrength;                   // how long it takes to see again
+		float t = (System.currentTimeMillis() - flashAt) / 1000f;
+		if (flashAt == 0 || t > secs) {
+			return 0;
+		}
+		float hold = 0.35f * secs;                                  // full white first, then it clears
+		return flashStrength * (t < hold ? 1 : 1 - (t - hold) / (secs - hold));
+	}
+
+	static boolean flashOverlay(final GuiGraphicsExtractor g) {
+		float a = flashLevel();
+		if (a <= 0) {
+			return false;
+		}
+		g.fill(0, 0, g.guiWidth(), g.guiHeight(), ((int) (Math.min(1, a * 1.05f) * 255) << 24) | 0xFFFFFF);
+		return true;
+	}
+
+	/** Tinnitus: a high sine that fades out over `secs`. */
+	@org.teavm.jso.JSBody(params = {"vol", "secs"}, script = "try {"
+		+ " var C = window.__smpFxCtx; if (!C || vol <= 0) return; if (C.state === 'suspended') C.resume();"
+		+ " var t = C.currentTime + 0.01, o = C.createOscillator(), g = C.createGain();"
+		+ " o.type = 'sine'; o.frequency.setValueAtTime(3300, t); o.frequency.linearRampToValueAtTime(3150, t + secs);"
+		+ " g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.05);"
+		+ " g.gain.exponentialRampToValueAtTime(0.0001, t + secs);"
+		+ " o.connect(g); g.connect(C.destination); o.start(t); o.stop(t + secs + 0.05);"
+		+ "} catch (e) {}")
+	private static native void ring(float vol, float secs);
+
 	static boolean hurtArc(final GuiGraphicsExtractor g) {
 		long age = System.currentTimeMillis() - hurtAt;
 		Minecraft mc = Minecraft.getInstance();
@@ -232,7 +278,71 @@ final class SmpGunFx {
 		}
 		// a puff of smoke at the muzzle
 		mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.SMOKE, from.x, from.y, from.z, 0, 0.01, 0);
+		nearMiss(mc, shooter, from, d, len);
 	}
+
+	/** Bullets that pass within this many blocks of your head crack past you. */
+	static final double WHIZZ_RANGE = 3.0;
+
+	/**
+	 * A bullet that passed close (not one that hit you: the hurt sound does that): a supersonic crack and a whizz from
+	 * the side it went by, louder the closer it was. TaCZ has no fly-by sound, so it's made here (band-passed noise
+	 * sweeping down, a 6 ms crack), panned left/right in the listener's view.
+	 */
+	static void nearMiss(final Minecraft mc, final net.minecraft.world.entity.Entity shooter, final net.minecraft.world.phys.Vec3 from,
+			final net.minecraft.world.phys.Vec3 d, final double len) {
+		if (mc.player == null || shooter == mc.player) {
+			return;
+		}
+		net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition();
+		double u = eye.subtract(from).dot(d) / (len * len);
+		if (u <= 0.02 || u >= 0.97) {                 // behind the shooter, or it stopped at / near us (a hit)
+			return;
+		}
+		net.minecraft.world.phys.Vec3 at = from.add(d.scale(u));
+		net.minecraft.world.phys.Vec3 off = at.subtract(eye);
+		double dist = off.length();
+		if (dist > WHIZZ_RANGE || dist < 0.35) {
+			return;
+		}
+		double yaw = Math.toRadians(mc.player.getYRot());
+		double pan = (off.x * -Math.cos(yaw) + off.z * -Math.sin(yaw)) / Math.max(dist, 0.5);   // + = the right
+		float vol;
+		try {
+			vol = mc.options.getFinalSoundSourceVolume(net.minecraft.sounds.SoundSource.PLAYERS);
+		} catch (Throwable t) {
+			vol = 1;
+		}
+		whizz((float) (0.55 * (1 - dist / WHIZZ_RANGE) + 0.1) * vol, (float) Math.max(-1, Math.min(1, pan)));
+	}
+
+	@org.teavm.jso.JSBody(params = {"vol", "pan"}, script = "try {"
+		+ " var C = window.__smpFxCtx; if (!C || vol <= 0) return; if (C.state === 'suspended') C.resume();"
+		+ " var t = C.currentTime + 0.01, dur = 0.24, sr = C.sampleRate;"
+		+ " var out = C.destination;"
+		+ " if (C.createStereoPanner) { var p = C.createStereoPanner(); p.pan.setValueAtTime(pan, t);"
+		+ "   p.pan.linearRampToValueAtTime(pan * 0.35, t + dur); p.connect(C.destination); out = p; }"
+		+ " var nb = C.createBuffer(1, Math.floor(sr * dur), sr), nd = nb.getChannelData(0);"
+		+ " for (var i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;"
+		+ " var src = C.createBufferSource(); src.buffer = nb;"
+		+ " var bp = C.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;"
+		+ " bp.frequency.setValueAtTime(4200, t); bp.frequency.exponentialRampToValueAtTime(650, t + dur);"
+		+ " var g = C.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.025);"
+		+ " g.gain.exponentialRampToValueAtTime(0.0001, t + dur);"
+		+ " src.connect(bp); bp.connect(g); g.connect(out); src.start(t); src.stop(t + dur);"
+		+ " var cb = C.createBuffer(1, Math.floor(sr * 0.006), sr), cd = cb.getChannelData(0);"
+		+ " for (var j = 0; j < cd.length; j++) cd[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / cd.length, 3);"
+		+ " var cs = C.createBufferSource(); cs.buffer = cb; var cg = C.createGain(); cg.gain.value = vol * 0.9;"
+		+ " cs.connect(cg); cg.connect(out); cs.start(t);"
+		+ "} catch (e) {}")
+	private static native void whizz(float vol, float pan);
+
+	/** Our small effects AudioContext, made on the first user gesture (phones only allow audio after one). */
+	@org.teavm.jso.JSBody(script = "if (window.__smpFxInit) return; window.__smpFxInit = 1;"
+		+ " var mk = function () { try { if (!window.__smpFxCtx) window.__smpFxCtx = new (window.AudioContext || window.webkitAudioContext)();"
+		+ "   if (window.__smpFxCtx.state === 'suspended') window.__smpFxCtx.resume(); } catch (e) {} };"
+		+ " ['pointerdown', 'keydown', 'touchend'].forEach(function (ev) { window.addEventListener(ev, mk, true); });")
+	static native void audioInit();
 
 	/** The ammo counter's content, for the HUD cache fingerprint (redraw when it changes, not every tick). */
 	static long hash() {

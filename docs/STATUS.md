@@ -8,9 +8,9 @@ why things are the way they are: docs/DECISIONS.md._
   (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
   e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
   docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
-- **Later (owner, 2026-12-14):** creative search shows raw keys like `item.minecraft.coast_armor_trim_smithing_template`
-  (trim templates); probably upstream webcraft `adac51e` (translation keys vanishing under a non-en_us language,
-  client/UPSTREAM.md): check the owner's language setting, cherry-pick, add a lockdown test.
+- **Guns session 2 (2026-12-15, committed, not deployed):** Gunsmith's Bench, wear, grenades, bolt/tube reloads, shells,
+  whizz, camera shake, raw item names fixed (adac51e backport). docs/GUNS-PLAN.md § Progress checkpoint (session 2).
+  Next: full gun/fps/arsenal e2e on this build, then deploy fps with nobody online for test round 3.
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-14 fps deathmatch round 2: gunshots + reload sounds now play; kar98 / Rhino / FAL no longer re-draw; compass

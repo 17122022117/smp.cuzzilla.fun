@@ -26,7 +26,7 @@ import net.minecraft.world.entity.player.Player;
  *                  int spreadSeed) · 2 RELOAD(utf gun)
  * server → client: 0 SPEC(int n, n bytes UTF-8 json: {"guns": {id: {rpm, auto, mag, ...}}}) · 1 CONFIRM(int seq, byte kind 0 miss
  *                  1 hit 2 head 3 kill, float damage) · 2 AMMO(utf gun, int mag, int reserve) · 3 REMOTE_SHOT(int
- *                  entity, utf gun, double x y z) · 4 RELOAD_DONE(utf gun, int mag, int reserve) · 5 HURT_FROM(double x z)
+ *                  entity, utf gun, double x y z) · 4 RELOAD_DONE(utf gun, int mag, int reserve) · 5 HURT_FROM(double x z) · 6 FLASH(float strength)
  */
 final class SmpGunNet {
 	static final int VERSION = 1;
@@ -79,6 +79,12 @@ final class SmpGunNet {
 	static String name(final String gun) {
 		JsonObject s = spec(gun);
 		return s != null && s.has("name") ? s.get("name").getAsString() : gun;
+	}
+
+	/** A tube-fed gun's reload timing (server spec: intro, intro_empty, chambers, shell, end), or null. */
+	static JsonObject tube(final String gun) {
+		JsonObject s = spec(gun);
+		return s != null && s.has("tube") && s.get("tube").isJsonObject() ? s.getAsJsonObject("tube") : null;
 	}
 
 	static int ammo(final String gun) {
@@ -184,6 +190,7 @@ final class SmpGunNet {
 					case 1 -> SmpGunFx.confirm(in.readInt(), in.readByte(), in.readFloat());
 					case 2, 4 -> AMMO.put(in.readUTF(), new int[] {in.readInt(), in.readInt()});
 					case 5 -> SmpGunFx.hurtFrom(in.readDouble(), in.readDouble());
+					case 6 -> SmpGunFx.flashed(in.readFloat());
 					case 3 -> SmpGunFx.remoteShot(in.readInt(), in.readUTF(), in.readDouble(), in.readDouble(), in.readDouble());
 					default -> {
 					}

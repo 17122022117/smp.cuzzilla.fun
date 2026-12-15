@@ -45,6 +45,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private ImageMaps images;
     private Guns guns;
     private Deathmatch deathmatch;
+    private Gunsmith gunsmith;
+    private Grenades grenades;
 
     @Override
     public void onEnable() {
@@ -75,6 +77,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Combat(this), this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
+        grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
+        getServer().getPluginManager().registerEvents(grenades, this);
+        gunsmith = new Gunsmith(this);                         // the bench (a fletching table): parts + survival guns
+        getServer().getPluginManager().registerEvents(gunsmith, this);
         getServer().getPluginManager().registerEvents(new WorldRules(this), this);
         fishing = new Fishing(this);
         getServer().getPluginManager().registerEvents(fishing, this);
@@ -103,7 +109,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
-        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || guns.isGun(s) || guns.isAmmo(s)
+        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
@@ -251,6 +257,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     TestHooks testHooks() { return testHooks; }
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
+    Gunsmith gunsmith() { return gunsmith; }
+    Grenades grenades() { return grenades; }
     Afk afk() { return afk; }
     InputBadges inputs() { return inputs; }
     VoiceTags voiceTags() { return voiceTags; }
