@@ -27,6 +27,8 @@ why things are the way they are: docs/DECISIONS.md._
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-15 iPhone: play the fps deathmatch for ~10 min switching guns + attachments; does Safari reload the page
       ("a problem repeatedly occurred")? Desktop: guns add < 60 MB on top of the client (docs/GUNS-PLAN.md § Memory)
+- [ ] 12-15 owner test fixes: recoil +30 % (feel right?), scope at the hip is see-through, no LOW AMMO on RPG/M320
+      and their rounds explode on walls/floors, MK14 / AA-12 / UMP / Uzi reload sounds, a gun won't go in the off-hand
 - [ ] 12-15 silencers: fit one (compass → Attachments → Muzzle) and fire: quieter suppressed shot, no flash; a friend
       ~30+ blocks away hears nothing
 - [ ] 12-15 round 4 fixes: throw a grenade on the ground: big can + blinking light? Attachment menu icons custom now?

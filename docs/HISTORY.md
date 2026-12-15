@@ -3,6 +3,15 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Owner test round 4 fixes LIVE (nobody online, watchdog 37/37):** recoil +30 % on every gun (one knob,
+guns.recoil-scale); scope eyepieces are windows at the hip (the eyepiece disc drawn depth-only first, order -1 with
+vanilla's waterMask type, so the scope's dark insides behind it fail the depth test: TaCZ's stencil look without a
+stencil; e2e checks the spot); guns never stay in the off-hand (F cancelled, any click/drag moves one out); RPG-7 / M320
+explode where the round lands (config blast:, Grenades.blast shared with the frag, no block touched; e2e); no LOW AMMO
+on 1-2 round guns; the reserve count clear of the digits; silent reloads: TaCZ's release names sounds it never shipped
+(aa12, mk14, ump45, uzi, db_short, rpg7, rpk ...), guns_pack aliases each to a similar gun's sound of the same kind
+(client/guns.json sound_donors), test_configs checks every reload makes a sound. Owner de-opped, XP 0, items cleared.
+
 **Silencers sound silenced (LIVE, nobody online, watchdog 37/37):** TaCZ's *_silence sounds were in the pack but never
 played; now 1st person (no muzzle flash either) and 3rd person (server swaps to *_silence_3p). e2e: silenced shot not
 heard at 50 blocks, bare one is; extended_mag_3 = 60 rounds on the M4. test_configs checks every gun's 3p sound against
