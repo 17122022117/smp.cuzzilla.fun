@@ -153,7 +153,7 @@ final class SmpGunFx {
 		// reserve above the number's right end, fire mode + gun name under it
 		String r = res >= 999 ? "∞" : String.valueOf(res);
 		g.text(mc.font, r, right - mc.font.width(r), ny - 9, 0xFFB8B8B8, false);
-		String mode = (SmpGuns.autoNow(gun.id) ? "AUTO" : "SEMI") + "  " + SmpGunNet.name(gun.id).toUpperCase(java.util.Locale.ROOT);
+		String mode = (SmpGuns.autoNow(gun.id) ? "AUTO" : "SEMI") + SmpGuns.zoomLabel() + "  " + SmpGunNet.name(gun.id).toUpperCase(java.util.Locale.ROOT);
 		g.pose().pushMatrix();
 		g.pose().translate(right - mc.font.width(mode) * 0.6f, base + 2);
 		g.pose().scale(0.6f, 0.6f);
@@ -397,7 +397,7 @@ final class SmpGunFx {
 			return 0;
 		}
 		long cross = SmpGuns.aimProgress() > 0.6f ? 99 : Math.round(bloom * 12) * 7L + Math.round(SmpGuns.aimProgress() * 6);
-		return gun.id.hashCode() * 31L + SmpGunNet.ammo(gun.id) * 1009L + SmpGunNet.reserve(gun.id) + (SmpGunNet.ready(gun.id) ? 7 : 0) + (SmpGuns.autoNow(gun.id) ? 13 : 0)
+		return gun.id.hashCode() * 31L + SmpGunNet.ammo(gun.id) * 1009L + SmpGunNet.reserve(gun.id) + (SmpGunNet.ready(gun.id) ? 7 : 0) + (SmpGuns.autoNow(gun.id) ? 13 : 0) + SmpGuns.zoomLabel().hashCode() * 17L
 			+ cross * 100_003L;
 	}
 

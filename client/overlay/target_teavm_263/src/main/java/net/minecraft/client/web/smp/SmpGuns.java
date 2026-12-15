@@ -37,7 +37,8 @@ import org.joml.Vector3f;
  * (or on a server without guns) the gun still draws and animates but doesn't fire.
  */
 public final class SmpGuns {
-	public static KeyMapping keyReload, keyInspect, keyFireMode;
+	public static KeyMapping keyReload, keyInspect, keyFireMode, keyZoom;
+	private static int zoomStep;            // which of the optic's zoom levels (TaCZ "zoom": [..]), Z cycles
 	/** Automatic guns switched to single shots with the fire-mode key (G), per gun id, for this session. */
 	private static final java.util.Set<String> SEMI = new java.util.HashSet<>();
 
@@ -104,6 +105,7 @@ public final class SmpGuns {
 		SmpGunModel model;
 		Identifier tex;
 		float zoom = 1;
+		float[] zooms = {1};
 		float heightAdjust;
 		boolean scope;                     // a magnified scope (CoD-style black mask around it), not a red dot
 		int laserColor;                    // lasers: TaCZ "laser" default_color / length (blocks, fades out)
@@ -129,7 +131,12 @@ public final class SmpGuns {
 						? o.getAsJsonObject("data").get("extended_mag_level").getAsInt() : 0;
 					Attach a = new Attach(e.getKey(), o.get("type").getAsString(), level);
 					if (o.has("zoom") && o.get("zoom").isJsonArray() && o.getAsJsonArray("zoom").size() > 0) {
-						a.zoom = o.getAsJsonArray("zoom").get(0).getAsFloat();
+						com.google.gson.JsonArray z = o.getAsJsonArray("zoom");
+						a.zooms = new float[z.size()];
+						for (int i = 0; i < z.size(); i++) {
+							a.zooms[i] = z.get(i).getAsFloat();
+						}
+						a.zoom = a.zooms[0];
 					}
 					a.scope = o.has("scope") && o.get("scope").getAsBoolean();
 					if (o.has("laser") && o.get("laser").isJsonObject()) {
@@ -613,6 +620,7 @@ public final class SmpGuns {
 			aim = aimPrev = 0;
 			aimHeld = aimToggle = false;
 			boltAt = ejectAt = 0;
+			zoomStep = 0;
 			tubeReload = false;
 			SHELLS.clear();
 			if (g != null) {
@@ -640,6 +648,13 @@ public final class SmpGuns {
 		aim += (target - aim) * Math.min(1, dt * 12);     // ~0.25 s to sight in
 		while (keyReload != null && keyReload.consumeClick()) {
 			reloadNow();
+		}
+		while (keyZoom != null && keyZoom.consumeClick()) {          // optics with several zoom levels
+			Attach optic = mc.player != null ? attachmentsOf(mc.player.getMainHandItem()).get("scope") : null;
+			if (optic != null && optic.zooms.length > 1) {
+				zoomStep = (zoomStep + 1) % optic.zooms.length;
+				sound("smpguns:fire_select");
+			}
 		}
 		while (keyFireMode != null && keyFireMode.consumeClick()) {
 			if (SmpGunNet.isAuto(g.id) && !busy(now)) {       // only guns that can do both
@@ -767,6 +782,17 @@ public final class SmpGuns {
 		return id.matches(".*(1866|1873|98k|retro).*") ? "post" : "duplex";
 	}
 
+	/** "  4.25x" for the ammo panel when a magnified optic is fitted (Z cycles levels), else "". */
+	static String zoomLabel() {
+		Minecraft mc = Minecraft.getInstance();
+		Attach optic = held != null && mc.player != null ? attachmentsOf(mc.player.getMainHandItem()).get("scope") : null;
+		if (optic == null || optic.zooms.length == 0) {
+			return "";
+		}
+		float z = optic.zooms[Math.floorMod(zoomStep, optic.zooms.length)];
+		return z <= 1 ? "" : "  " + (Math.round(z * 100) / 100f) + "x";
+	}
+
 	/** ADS zoom: the optic's (TaCZ attachment "zoom"), else the gun's iron sights. */
 	static float ironZoom() {
 		if (held == null) {
@@ -774,7 +800,11 @@ public final class SmpGuns {
 		}
 		Minecraft mc = Minecraft.getInstance();
 		Attach optic = mc.player != null ? attachmentsOf(mc.player.getMainHandItem()).get("scope") : null;
-		return optic != null && optic.zoom > 1 ? optic.zoom : held.ironZoom;
+		if (optic == null) {
+			return held.ironZoom;
+		}
+		float z = optic.zooms[Math.floorMod(zoomStep, optic.zooms.length)];
+		return z > 1 ? z : held.ironZoom;
 	}
 
 	// ------------------------------------------------------------------ drawing

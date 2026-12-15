@@ -6,5 +6,6 @@
  "key.smp.worldmap": "World map (fullscreen)",
  "key.smp.reload": "Reload (gun)",
  "key.smp.inspect": "Inspect (gun)",
- "key.smp.firemode": "Fire mode (gun): auto / single"
+ "key.smp.firemode": "Fire mode (gun): auto / single",
+ "key.smp.zoom": "Scope zoom (gun): next level"
 }

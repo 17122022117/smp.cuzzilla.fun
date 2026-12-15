@@ -52,6 +52,9 @@ def test_attachments_are_drawn_first_and_third_person(qol):
     a.page.mouse.down(button="right")
     a.page.wait_for_timeout(1500)
     a.screenshot("attach-m4-8x-ads")
+    a.key("z")                                                       # the 8x scope's second level: 10x
+    a.page.wait_for_timeout(800)
+    a.screenshot("attach-m4-10x-ads")
     a.page.mouse.up(button="right")
     errors = [c for c in a.g.console if "[smp] gun" in c]
     assert not errors, errors[-3:]
