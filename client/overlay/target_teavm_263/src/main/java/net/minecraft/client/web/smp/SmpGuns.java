@@ -104,7 +104,8 @@ public final class SmpGuns {
 		final String id, type;
 		final int magLevel;
 		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded; hip view
-		List<SmpGunModel.Part> lens = List.of();   // the eyepiece discs (ocular*): a depth-only window, see drawAttachments
+		List<SmpGunModel.Part> lens = List.of();   // the eyepiece shape: a depth-only window, see drawAttachments
+		boolean lensGlass;                         // a ringed eyepiece gets dark glass; a holo window is clear already
 		List<SmpGunModel.Part> partsAimed; // optics, sighted in: eyepiece ring + reticle shown
 		SmpGunModel model;
 		Identifier tex;
@@ -128,6 +129,166 @@ public final class SmpGuns {
 	 *  rear housing is ordinary geometry: a prefix rule hid it and cut a window through it, owner 2026-12-15). */
 	private static final Identifier LENS_TEX = Identifier.withDefaultNamespace("textures/block/white_concrete.png");   // ~flat white, tinted
 	private static final int LENS_TINT = 0x7318222E;   // ARGB: ~45 % dark blue-grey glass
+
+	/**
+	 * One clean shape for an eyepiece, in the optic's model space. TaCZ's eyepiece masks are stencil-only geometry:
+	 * overlapping slices (8x: 8 of them) or a square bigger than the eyepiece (retro 2x), clipped by the stencil. Drawn
+	 * as they are, the tint stacked unevenly (streaks) and the square floated outside the scope (owner 2026-12-15). So:
+	 * the plane of the largest lens face, centred on the lens; with an eyepiece ring, a disc filling the ring's inside;
+	 * without one (holo windows), that largest face alone.
+	 */
+	/** The last ringed lens lensShape built: centre, plane normal, radius (model space), for clearTunnel. */
+	private static org.joml.Vector3f lensC, lensN;
+	private static float lensR;
+
+	/**
+	 * Faces inside the eyepiece's cylinder near the lens plane go: TaCZ's stencil covered them (the C79 paints solid
+	 * black ones in the eyepiece tunnel, a black disc at the hip). Behind the lens the window mask hides things anyway.
+	 */
+	static List<SmpGunModel.Part> clearTunnel(final List<SmpGunModel.Part> parts) {
+		if (lensC == null) {
+			return parts;
+		}
+		List<SmpGunModel.Part> out = new java.util.ArrayList<>();
+		for (SmpGunModel.Part p : parts) {
+			float[] q = p.quads();
+			float[] keep = new float[q.length];
+			int n = 0;
+			for (int i = 0; i + 31 < q.length; i += 32) {
+				boolean inside = true;
+				org.joml.Vector3f[] v = new org.joml.Vector3f[4];
+				org.joml.Vector3f mid = new org.joml.Vector3f();
+				for (int k = 0; k < 4; k++) {
+					v[k] = p.pose().transformPosition(q[i + k * 8], q[i + k * 8 + 1], q[i + k * 8 + 2], new org.joml.Vector3f());
+					mid.add(v[k]);
+					inside &= inTunnel(v[k], 1.5f);
+				}
+				mid.div(4);
+				if (!inside && inTunnel(mid, 3f)) {
+					// a cap across the eyepiece (bigger than the ring, so its corners are outside): parallel to the lens
+					org.joml.Vector3f fn = new org.joml.Vector3f(v[2]).sub(v[0]).cross(new org.joml.Vector3f(v[3]).sub(v[1]));
+					inside = fn.lengthSquared() > 1e-8f && Math.abs(fn.normalize().dot(lensN)) > 0.9f;
+				}
+				if (!inside) {
+					System.arraycopy(q, i, keep, n, 32);
+					n += 32;
+				}
+			}
+			out.add(n == q.length ? p : new SmpGunModel.Part(p.pose(), p.normal(), java.util.Arrays.copyOf(keep, n)));
+		}
+		return out;
+	}
+
+	/** Within the eyepiece's radius, and at most `depth` radii in front of / behind the lens plane. */
+	private static boolean inTunnel(final org.joml.Vector3f p, final float depth) {
+		org.joml.Vector3f v = new org.joml.Vector3f(p).sub(lensC);
+		float along = v.dot(lensN);
+		v.sub(new org.joml.Vector3f(lensN).mul(along));
+		return v.length() < lensR * 0.97f && Math.abs(along) < lensR * depth;
+	}
+
+	static List<SmpGunModel.Part> lensShape(final List<SmpGunModel.Part> lens, final List<SmpGunModel.Part> ring) {
+		lensC = null;
+		List<org.joml.Vector3f> pts = new java.util.ArrayList<>();
+		float[] best = null;
+		float bestArea = 0;
+		org.joml.Vector3f bestN = null;
+		for (SmpGunModel.Part p : lens) {
+			float[] q = p.quads();
+			for (int i = 0; i + 31 < q.length; i += 32) {
+				org.joml.Vector3f[] v = new org.joml.Vector3f[4];
+				for (int k = 0; k < 4; k++) {
+					v[k] = p.pose().transformPosition(q[i + k * 8], q[i + k * 8 + 1], q[i + k * 8 + 2], new org.joml.Vector3f());
+					pts.add(v[k]);
+				}
+				org.joml.Vector3f n = new org.joml.Vector3f(v[2]).sub(v[0]).cross(new org.joml.Vector3f(v[3]).sub(v[1]));
+				float area = n.length() / 2;
+				if (area > bestArea) {
+					bestArea = area;
+					bestN = n.normalize();
+					best = new float[32];
+					for (int k = 0; k < 4; k++) {
+						best[k * 8] = v[k].x;
+						best[k * 8 + 1] = v[k].y;
+						best[k * 8 + 2] = v[k].z;
+						best[k * 8 + 3] = 0.5f;
+						best[k * 8 + 4] = 0.5f;
+						best[k * 8 + 5] = bestN.x;
+						best[k * 8 + 6] = bestN.y;
+						best[k * 8 + 7] = bestN.z;
+					}
+				}
+			}
+		}
+		if (best == null) {
+			return List.of();
+		}
+		org.joml.Matrix4f id = new org.joml.Matrix4f();
+		org.joml.Matrix3f idN = new org.joml.Matrix3f();
+		if (ring.isEmpty()) {
+			return List.of(new SmpGunModel.Part(id, idN, twoSided(best)));
+		}
+		// centre: the lens points' middle, on the plane; radius: the ring's nearest point to it, in the plane
+		org.joml.Vector3f c = new org.joml.Vector3f();
+		for (org.joml.Vector3f v : pts) {
+			c.add(v);
+		}
+		c.div(pts.size());
+		float r = Float.MAX_VALUE;
+		for (SmpGunModel.Part p : ring) {
+			float[] q = p.quads();
+			for (int i = 0; i + 7 < q.length; i += 8) {
+				org.joml.Vector3f v = p.pose().transformPosition(q[i], q[i + 1], q[i + 2], new org.joml.Vector3f()).sub(c);
+				v.sub(new org.joml.Vector3f(bestN).mul(v.dot(bestN)));   // into the lens plane
+				r = Math.min(r, v.length());
+			}
+		}
+		if (r == Float.MAX_VALUE || r < 1e-3f) {
+			return List.of(new SmpGunModel.Part(id, idN, twoSided(best)));
+		}
+		lensC = new org.joml.Vector3f(c);
+		lensN = new org.joml.Vector3f(bestN);
+		lensR = r;
+		org.joml.Vector3f u = new org.joml.Vector3f(Math.abs(bestN.x) < 0.9f ? 1 : 0, Math.abs(bestN.x) < 0.9f ? 0 : 1, 0)
+			.cross(bestN).normalize();
+		org.joml.Vector3f w = new org.joml.Vector3f(bestN).cross(u).normalize();
+		int seg = 32;
+		float[] disc = new float[seg * 32];
+		for (int i = 0; i < seg; i++) {
+			double a0 = Math.PI * 2 * i / seg, a1 = Math.PI * 2 * (i + 1) / seg;
+			org.joml.Vector3f p0 = new org.joml.Vector3f(c).add(new org.joml.Vector3f(u).mul((float) Math.cos(a0) * r))
+				.add(new org.joml.Vector3f(w).mul((float) Math.sin(a0) * r));
+			org.joml.Vector3f p1 = new org.joml.Vector3f(c).add(new org.joml.Vector3f(u).mul((float) Math.cos(a1) * r))
+				.add(new org.joml.Vector3f(w).mul((float) Math.sin(a1) * r));
+			org.joml.Vector3f[] quad = {c, p0, p1, c};   // a fan slice as a (degenerate) quad
+			for (int k = 0; k < 4; k++) {
+				int o = i * 32 + k * 8;
+				disc[o] = quad[k].x;
+				disc[o + 1] = quad[k].y;
+				disc[o + 2] = quad[k].z;
+				disc[o + 3] = 0.5f;
+				disc[o + 4] = 0.5f;
+				disc[o + 5] = bestN.x;
+				disc[o + 6] = bestN.y;
+				disc[o + 7] = bestN.z;
+			}
+		}
+		return List.of(new SmpGunModel.Part(id, idN, twoSided(disc)));
+	}
+
+	/** Each quad again with its vertices reversed: seen from either side. */
+	private static float[] twoSided(final float[] q) {
+		float[] out = java.util.Arrays.copyOf(q, q.length * 2);
+		for (int i = 0; i < q.length; i += 32) {
+			for (int k = 0; k < 4; k++) {
+				System.arraycopy(q, i + (3 - k) * 8, out, q.length + i + k * 8, 8);
+				for (int n = 5; n < 8; n++) {
+					out[q.length + i + k * 8 + n] = -out[q.length + i + k * 8 + n];
+				}
+			}
+		}
+		return out;
+	}
 
 	static boolean lensBone(final String name) {
 		return name.equals("ocular") || name.equals("oculars") || name.startsWith("ocular_");
@@ -187,7 +348,13 @@ public final class SmpGuns {
 					}
 				}
 				a.parts = model.snapshot();
-				a.lens = model.snapshotOnly(b -> lensBone(b.name) && !b.name.contains("ring") && !b.name.startsWith("ocular_sight"));
+				List<SmpGunModel.Part> ring = model.snapshotOnly(b -> b.name.equals("ocular_ring"), true);
+				a.lens = lensShape(model.snapshotOnly(b -> lensBone(b.name) && !b.name.contains("ring")
+						&& !b.name.startsWith("ocular_sight")), ring);
+				a.lensGlass = !ring.isEmpty();   // (a tint on a holo's own glass plane z-fought into a grid)
+				if (a.lensGlass) {
+					a.parts = clearTunnel(a.parts);
+				}
 				for (SmpGunModel.Bone b : model.bones.values()) {   // sighted in: the eyepiece ring and the reticle
 					if (b.name.startsWith("division")) {   // the reticle (red dots); eyepiece disc + ring are TaCZ
 						b.hidden = false;                      // stencil masks: a scope's sight picture is the HUD's
@@ -274,7 +441,7 @@ public final class SmpGuns {
 				collector.order(-1).submitCustomGeometry(ps, RenderTypes.waterMask(),
 					(pose, vc) -> SmpGunModel.draw(lens, pose, vc, light, OverlayTexture.NO_OVERLAY));
 				// ...and the disc itself as dark glass on top (a plain window read as a hollow tube end)
-				collector.order(1).submitCustomGeometry(ps, RenderTypes.entityTranslucent(LENS_TEX),
+				if (a.lensGlass) collector.order(1).submitCustomGeometry(ps, RenderTypes.entityTranslucent(LENS_TEX),
 					(pose, vc) -> SmpGunModel.draw(lens, pose, vc, light, OverlayTexture.NO_OVERLAY, LENS_TINT));
 			}
 			// translucent: optics' lenses are semi-transparent pixels (tinted glass); cutout drew them solid black, a dark

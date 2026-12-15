@@ -234,24 +234,29 @@ final class SmpGunModel {
 	/** Only the bones `take` accepts (each by its own name, not via a parent group), whatever is hidden: e.g. an
 	 *  optic's eyepiece discs (the 8x's "oculars" group also holds its piggyback sight's lens). */
 	java.util.List<Part> snapshotOnly(final java.util.function.Predicate<Bone> take) {
+		return snapshotOnly(take, false);
+	}
+
+	/** ..., or with `withChildren` every bone under an accepted one too (an eyepiece ring's segments). */
+	java.util.List<Part> snapshotOnly(final java.util.function.Predicate<Bone> take, final boolean withChildren) {
 		java.util.List<Part> out = new ArrayList<>();
 		PoseStack ps = new PoseStack();
 		for (Bone b : roots) {
-			snapshotOnly(b, ps, out, take, false);
+			snapshotOnly(b, ps, out, take, false, withChildren);
 		}
 		return out;
 	}
 
 	private static void snapshotOnly(final Bone b, final PoseStack ps, final java.util.List<Part> out,
-			final java.util.function.Predicate<Bone> take, final boolean under) {
-		boolean in = take.test(b);
+			final java.util.function.Predicate<Bone> take, final boolean under, final boolean withChildren) {
+		boolean in = (withChildren && under) || take.test(b);
 		ps.pushPose();
 		b.apply(ps);
 		if (in && b.quads.length > 0) {
 			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
 		}
 		for (Bone c : b.children) {
-			snapshotOnly(c, ps, out, take, in);
+			snapshotOnly(c, ps, out, take, in, withChildren);
 		}
 		ps.popPose();
 	}
