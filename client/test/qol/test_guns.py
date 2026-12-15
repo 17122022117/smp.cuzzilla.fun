@@ -36,6 +36,7 @@ def duo(qol):
 
 
 def heal(qol, name):
+    qol.con.food(name, 17)            # below 18: no natural regen between the shot and the health check
     qol.con.run(f"effect clear {name}")
     qol.con.run(f"attribute {name} minecraft:max_health base set 20")
     qol.con.run(f"effect give {name} minecraft:instant_health 1 5")
@@ -265,6 +266,7 @@ def test_a_launcher_round_explodes_where_it_lands_and_breaks_nothing(duo):
     hurting what the blast can see, like a frag; no block is touched (owner rule)."""
     qol, a, b = duo
     qol.scene.clear_inv(A)
+    qol.scene.tp(B, X - 6.5, GROUND, Z - 6.5)                                         # behind A: out of the blast
     qol.scene.fill(X - 2, GROUND, Z + 6, X + 2, GROUND + 3, Z + 6, "stone")              # a wall 6 blocks ahead
     qol.con.run(f"summon husk {X + 0.5} {GROUND} {Z + 4.5} {{NoAI:1b,PersistenceRequired:1b,Health:40f,Tags:[\"rpg\"]}}")
     qol.con.test("state", "gun-give", f"{A} rpg7")

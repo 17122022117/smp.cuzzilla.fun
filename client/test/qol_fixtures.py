@@ -817,10 +817,12 @@ class QolEnv:
         """A logged-in browser player, in the world (booted once per session)."""
         if name in self._drivers:
             try:
-                self.con.player(name)               # still on the server? (a kick would fail every later test)
+                st = self.con.player(name)          # still on the server? (a kick would fail every later test)
+                if st.get("dead"):
+                    self._respawn(name)             # killed by an earlier test (a stray shot, a blast)
                 return self._drivers[name]
-            except HarnessError:
-                self.forget(name)                   # dropped (timed out, kicked): boot them again
+            except (HarnessError, AssertionError):
+                self.forget(name)                   # dropped (timed out, kicked) or stuck dead: boot them again
         from conftest import Game
         uid = next(u for u, n in PLAYERS if n == name)
         # software-rendered clients sometimes stall while booting next to two others: one retry in a fresh context
@@ -841,6 +843,18 @@ class QolEnv:
         d = Driver(g, name, self.con)
         self._drivers[name] = d
         return d
+
+    def _respawn(self, name: str) -> None:
+        """Press Respawn on the death screen (vanilla: it enables after a second), then wait until they're alive."""
+        d = self._drivers[name]
+        gw, gh = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        deadline = time.time() + 15
+        while self.con.player(name).get("dead"):
+            if time.time() > deadline:
+                raise AssertionError(f"{name} stayed dead")
+            d.page.mouse.click(gw / 2 * GUI_SCALE, (gh / 4 + 72 + 10) * GUI_SCALE)
+            d.page.wait_for_timeout(700)
+        d.page.wait_for_timeout(1500)
 
     def park_all(self) -> None:
         """Close every booted smp player (they come back on the next player(name)): the deathmatch tests boot their

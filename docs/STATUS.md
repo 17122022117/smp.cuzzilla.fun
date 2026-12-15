@@ -32,6 +32,10 @@ why things are the way they are: docs/DECISIONS.md._
   attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner picked it over the boxes)
+- Known cosmetic (12-15): the C79 scope keeps a thin star of lines in its eyepiece at the hip (two bone guesses
+  didn't find it; `client/guns.json` optic_hide_bones takes a per-optic fix once the bone is known). 43 of the 47
+  optics are clean at the hip; 3 (scope_1866_4x, scope_1873_6x, scope_pso_1) fit no gun we ship.
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
       noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
       switching guns + attachments?

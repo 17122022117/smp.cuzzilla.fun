@@ -57,6 +57,7 @@
   "head_hit",
   "kill"
  ],
+ "optic_hide_bones": {},
  "sound_donors": {"aa12": "ak47", "mk14": "hk_g3", "ump45": "hk_mp5a5", "uzi": "hk_mp7a1", "db_short": "m870",
   "rpg7": "m320", "rpk": "ak47", "deagle": "glock_17"},
  "sound_donor_default": "m4a1",

@@ -12,13 +12,15 @@ import net.minecraft.world.item.ItemStack;
 
 /**
  * Over vanilla's hunger icons (Hud.webFoodOverlay, right after extractFood, same layout: icon i at xRight - i*8 - 9):
- * your saturation as a gold frame around the icons it covers; holding a food, the hunger it would restore flashes in
- * and its saturation frame flashes too (capped at 20, like eating).
+ * your saturation as a gold outline hugging the icons it covers (AppleSkin-style, client/icons/make_saturation.py; the
+ * owner found the old square frames ugly, 2026-12-15); holding a food, the hunger it would restore flashes in and its
+ * saturation outline flashes too (capped at 20, like eating).
  */
 public final class SmpFood {
 	private static final Identifier FULL = Identifier.withDefaultNamespace("hud/food_full");
 	private static final Identifier HALF = Identifier.withDefaultNamespace("hud/food_half");
-	private static final int GOLD = 0xE8C030;
+	private static final Identifier SAT_FULL = Identifier.fromNamespaceAndPath("smp", "hud/saturation_full");
+	private static final Identifier SAT_HALF = Identifier.fromNamespaceAndPath("smp", "hud/saturation_half");
 	private static float lastSat;
 	private static int lastPreview;
 
@@ -36,7 +38,7 @@ public final class SmpFood {
 		lastPreview = f == null ? 0 : Math.min(20, food + f.nutrition()) - food;
 		long t = System.currentTimeMillis();
 		int pulse = (int) (128 + 110 * Math.sin(t / 160.0));              // 18..238 alpha
-		frame(g, xRight, y, sat, 0xFF000000 | GOLD);
+		frame(g, xRight, y, sat, 0xFFFFFFFF);
 		if (f != null) {
 			int to = Math.min(20, food + f.nutrition());
 			for (int i = 0; i < 10; i++) {
@@ -50,28 +52,22 @@ public final class SmpFood {
 			}
 			float newSat = Math.min(to, sat + f.saturation());
 			if (newSat > sat) {
-				frame(g, xRight, y, newSat, (pulse << 24) | GOLD);
+				frame(g, xRight, y, newSat, (pulse << 24) | 0xFFFFFF);
 			}
 			return true;                                                       // flashing: rebuild every tick
 		}
 		return false;
 	}
 
-	/** Gold frames around the icons covered by `sat` points (the last one partly: a shorter top edge). */
+	/** Gold outlines on the icons covered by `sat` points (a half outline on the last one when it covers 1 point). */
 	private static void frame(final GuiGraphicsExtractor g, final int xRight, final int y, final float sat, final int color) {
 		for (int i = 0; i < 10; i++) {
-			float part = Math.min(2F, sat - i * 2) / 2F;
-			if (part <= 0) {
+			float part = Math.min(2F, sat - i * 2);
+			if (part < 0.5F) {
 				break;
 			}
 			int x = xRight - i * 8 - 9;
-			int w = Math.max(1, Math.round(9 * part));
-			g.fill(x + 9 - w, y, x + 9, y + 1, color);                       // top (from the right, like the bar fills)
-			g.fill(x + 9 - w, y + 8, x + 9, y + 9, color);                   // bottom
-			if (part >= 1F) {
-				g.fill(x, y, x + 1, y + 9, color);
-				g.fill(x + 8, y, x + 9, y + 9, color);
-			}
+			g.blitSprite(RenderPipelines.GUI_TEXTURED, part >= 1.5F ? SAT_FULL : SAT_HALF, x, y, 9, 9, color);
 		}
 	}
 

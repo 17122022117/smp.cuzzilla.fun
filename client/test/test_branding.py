@@ -43,9 +43,15 @@ def test_splash_covers_the_mojang_loading_overlay(game):
     game.open()
     game.wait_until(lambda: "[smptest] splash gone" in game.console, "the splash to hide", 180000)
     before = game.console[:game.console.index("[smptest] splash gone")]
+    # a first visit installs the gun pack and reloads resources right after boot: that overlay is our branded reload
+    # screen (qol/test_guns.py::test_resource_reload_screen_is_branded), not Mojang's; judge the boot one before it
+    guns = next((i for i, c in enumerate(before) if "[smp] installed " in c and "smp-guns" in c), None)
+    if guns is not None:
+        before = before[:guns]
     status = [c for c in before if " frame " in c and " overlay=" in c]
     assert status, "no frame status before the splash hid"
-    assert any("overlay=LoadingOverlay" in c for c in status), "test didn't observe the loading overlay at all"
+    if guns is None:   # (with the gun pack, its reload can be the first overlay this page logs)
+        assert any("overlay=LoadingOverlay" in c for c in status), "test didn't observe the loading overlay at all"
     assert "overlay=LoadingOverlay" not in status[-1], f"splash hid while the Mojang overlay was still up: {status[-1]}"
 
 

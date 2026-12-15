@@ -106,6 +106,7 @@ public final class SmpGuns {
 		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded; hip view
 		List<SmpGunModel.Part> lens = List.of();   // the eyepiece shape: a depth-only window, see drawAttachments
 		boolean lensGlass;                         // a ringed eyepiece gets dark glass; a holo window is clear already
+		List<String> hideBones = List.of();        // per-optic fix (client/guns.json optic_hide_bones: the C79's reticle)
 		List<SmpGunModel.Part> partsAimed; // optics, sighted in: eyepiece ring + reticle shown
 		SmpGunModel model;
 		Identifier tex;
@@ -322,6 +323,11 @@ public final class SmpGuns {
 						}
 						a.laserLength = Math.min(40, l.has("length") ? l.get("length").getAsFloat() : 30);
 					}
+					if (o.has("hide_bones") && o.get("hide_bones").isJsonArray()) {
+						List<String> hb = new java.util.ArrayList<>();
+						o.getAsJsonArray("hide_bones").forEach(bone -> hb.add(bone.getAsString()));
+						a.hideBones = hb;
+					}
 					if (o.has("idle_scope_height_adjust")) {
 						a.heightAdjust = o.get("idle_scope_height_adjust").getAsFloat() / 16f;
 					}
@@ -341,8 +347,9 @@ public final class SmpGuns {
 				SmpGunModel model = SmpGunModel.parse(geo);
 				// an optic's stencil geometry (eyepiece mask, reticle, sight line) is never drawn as cubes (TaCZ
 				// BedrockAttachmentModel): until aiming through optics exists it stays hidden
+				java.util.Set<String> hide = new java.util.HashSet<>(a.hideBones);
 				for (SmpGunModel.Bone b : model.bones.values()) {
-					if (lensBone(b.name) || b.name.startsWith("division") || b.name.startsWith("scope_view")
+					if (hide.contains(b.name) || lensBone(b.name) || b.name.startsWith("division") || b.name.startsWith("scope_view")
 							|| b.name.startsWith("rangefinder")) {
 						b.hidden = true;
 					}

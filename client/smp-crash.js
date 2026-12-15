@@ -10,7 +10,9 @@
 	if (window.__smpCrash) { return; }
 	// automated browsers (e2e closes pages without pagehide all the time) only get it when a test asks for it
 	if (navigator.webdriver && !window.__smpCrashTest) { window.__smpCrash = { shown: function () { return false; }, hide: function () {} }; return; }
-	var KEY = "smp.alive", LOG = "smp.crashes", RECENT = 180000, card = null;
+	// one localStorage key per page (smp.alive:<id>): a shared map rewritten by every tab's heartbeat lost entries when a
+	// tab wrote back a slightly stale copy (Chromium syncs storage between tabs asynchronously)
+	var PFX = "smp.alive:", LOG = "smp.crashes", RECENT = 180000, card = null;
 	var id = Math.random().toString(36).slice(2) + Date.now().toString(36), start = Date.now();
 	var ua = navigator.userAgent || "";
 	var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (navigator.maxTouchPoints | 0) > 1);
@@ -22,17 +24,25 @@
 	function read(k, d) { try { return JSON.parse(localStorage.getItem(k) || "null") || d; } catch (e) { return d; } }
 	function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 	var hidden = document.hidden, closed = false;
+	function records() {
+		var m = {};
+		try {
+			for (var i = 0; i < localStorage.length; i++) {
+				var k = localStorage.key(i);
+				if (k && k.indexOf(PFX) === 0) { m[k.slice(PFX.length)] = read(k, null); }
+			}
+		} catch (e) {}
+		return m;
+	}
+	function drop(k) { try { localStorage.removeItem(PFX + k); } catch (e) {} }
+	try { localStorage.removeItem("smp.alive"); } catch (e) {}    // the old shared map (before 2026-12-15)
 	function beat() {
 		if (closed) { return; }
-		var m = read(KEY, {});
-		m[id] = { t: Date.now(), s: start, h: hidden };
-		write(KEY, m);
+		write(PFX + id, { t: Date.now(), s: start, h: hidden });
 	}
 	function gone() {
 		closed = true;
-		var m = read(KEY, {});
-		delete m[id];
-		write(KEY, m);
+		drop(id);
 	}
 
 	// ---------------------------------------------------------------- who is still alive
@@ -45,20 +55,19 @@
 	}
 
 	function check() {
-		var m = read(KEY, {}), now = Date.now(), maybe = [];
+		var m = records(), now = Date.now(), maybe = [];
 		Object.keys(m).forEach(function (k) {
 			var r = m[k];
 			if (k === id || !r) { return; }
 			if (!r.h && now - r.t < RECENT) { maybe.push(k); }
 		});
 		var decide = function (alive) {
-			var mm = read(KEY, {}), dead = [];
+			var mm = records(), dead = [];
 			Object.keys(mm).forEach(function (k) {
 				if (k === id || alive[k]) { return; }
 				if (maybe.indexOf(k) >= 0) { dead.push(k); }
-				delete mm[k];                          // dead, hidden or old: never looked at again
+				drop(k);                               // dead, hidden or old: never looked at again
 			});
-			write(KEY, mm);
 			if (!dead.length) { return; }
 			var log = read(LOG, []).filter(function (t) { return now - t < 15 * 60000; });
 			log.push(now);

@@ -137,19 +137,17 @@ def test_a_page_that_died_gets_the_crash_tip_and_live_or_backgrounded_ones_dont(
         b = Game(ctx.new_page(), server).open()                   # a second tab while the first runs: no tip
         b.page.wait_for_timeout(2000)
         assert not b.js("() => window.__smpCrash.shown()") and not a.js("() => window.__smpCrash.shown()")
-        records = lambda g: g.js("() => Object.keys(JSON.parse(localStorage.getItem('smp.alive') || '{}')).length")  # noqa: E731
+        records = lambda g: g.js("() => Object.keys(localStorage).filter(k => k.startsWith('smp.alive:')).length")  # noqa: E731
         assert records(b) == 2, "both live tabs keep a record"
         # a page iOS closed while it was in the background: hidden, no pagehide
-        b.js("() => { const m = JSON.parse(localStorage.getItem('smp.alive')); m.bg = { t: Date.now(), s: Date.now() - 9000, h: true };"
-             " localStorage.setItem('smp.alive', JSON.stringify(m)); }")
+        b.js("() => localStorage.setItem('smp.alive:bg', JSON.stringify({ t: Date.now(), s: Date.now() - 9000, h: true }))")
         b.page.reload()
         b.wait_until(lambda: b.js("() => !!window.__smpCrash"), "the crash check", 20000)
-        b.page.wait_for_timeout(1500)
+        # the check answers after a 700 ms timer, which a page busy booting the game (and its gun pack) runs late
+        b.wait_until(lambda: records(b) == 2, "the backgrounded record is cleaned up", 15000)
         assert not b.js("() => window.__smpCrash.shown()"), "backgrounded is not a crash"
-        assert records(b) == 2, "the backgrounded record is cleaned up"
         # a page that died in front of the player: visible, recent, nobody answers for it
-        b.js("() => { const m = JSON.parse(localStorage.getItem('smp.alive')); m.dead = { t: Date.now(), s: Date.now() - 9000, h: false };"
-             " localStorage.setItem('smp.alive', JSON.stringify(m)); }")
+        b.js("() => localStorage.setItem('smp.alive:dead', JSON.stringify({ t: Date.now(), s: Date.now() - 9000, h: false }))")
         b.page.reload()
         b.wait_until(lambda: b.js("() => window.__smpCrash && window.__smpCrash.shown()"), "the crash tip", 20000)
         text = b.page.locator("#smp-crash").inner_text()
