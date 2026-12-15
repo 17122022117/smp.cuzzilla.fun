@@ -278,6 +278,9 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   firing + reloading, switching through 4 guns and fitting 4 attachments moves it by < ±60 MB (JS heap ~250-260 MB
   throughout). A first reading of "+400 MB" was the world still loading 5 s after joining. So guns are not what an
   iPhone would choke on; the base client is (a known webcraft question, not a gun one). Owner to-try keeps the check.
+- Scopes at the hip (2026-12-15): eyepiece = depth-only window + dark glass disc (SmpGuns.lensShape / clearTunnel), see
+  HISTORY. Fully sighted in, magnified scopes still use the HUD sight picture (a real 3D one needs the reticle
+  clipped to the lens: the same trick could do it, not tried).
 - Still open: validation on every write path is by construction (menus only offer what fits); attachments as items
   you can trade. DONE since: per-scope reticles, laser beams, silenced sounds, e2e for silencer range + mag size.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom

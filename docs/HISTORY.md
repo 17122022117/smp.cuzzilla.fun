@@ -3,6 +3,15 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-15
+**Scopes at the hip look like TaCZ (LIVE, client push, nobody online):** TaCZ makes an optic's eyepiece a window
+with a stencil pass the browser engine lacks. Ours: one clean eyepiece shape per optic (a disc inside its ocular_ring
+in the lens plane, or a holo's window face) drawn depth-only first (order -1, vanilla waterMask type) so the scope's
+insides behind it fail the depth test, then ~45 % dark glass on top (ringed eyepieces only; a holo's own glass
+z-fought a tint); faces blocking the eyepiece tunnel dropped (the C79's black cap). Owner-reported along the way: the
+ACOG's ocular0 is its rear housing (lens bones now matched exactly), overlapping stencil slices streaked, the retro
+2x's oversized mask square floated. Known: the C79 keeps a thin star of lines (internal slats). e2e: the 8x eyepiece
+spot shows the world.
+
 **Owner test round 4 fixes LIVE (nobody online, watchdog 37/37):** recoil +30 % on every gun (one knob,
 guns.recoil-scale); scope eyepieces are windows at the hip (the eyepiece disc drawn depth-only first, order -1 with
 vanilla's waterMask type, so the scope's dark insides behind it fail the depth test: TaCZ's stencil look without a
