@@ -273,11 +273,11 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   buttons (primary / sidearm, free, kept per player per gun, applied every spawn); the bench's Attachments button for
   the gun in hand (config guns.attachments.cost per type; removing is free). e2e: bench fits a grip for its cost.
 - DONE: laser beams (TaCZ laser colour/length, additive line from the laser_beam bone).
-- Memory (2026-12-15, desktop Chromium, software GL): JS heap ~250-340 MB either way; the page's renderer process
-  ~930 MB idle in the world -> ~1330 MB after drawing + firing 4 guns with attachments (+~400 MB: gun/attachment
-  models + textures, decoded sounds up to the 160-buffer SmpAudio cache, the 34 MB pack). iOS Safari kills a tab around
-  1.5 GB but counts differently: needs a real iPhone check (owner to-try); if tight, lower SmpAudio's CACHE and drop
-  first-person LOD-free models for far third-person players.
+- Memory (2026-12-15, desktop Chromium, software GL, measured step by step once the world had loaded): the page's
+  renderer is ~1.29-1.36 GB idle in the world (the base client: world, chunks, vanilla assets), and drawing a gun,
+  firing + reloading, switching through 4 guns and fitting 4 attachments moves it by < ±60 MB (JS heap ~250-260 MB
+  throughout). A first reading of "+400 MB" was the world still loading 5 s after joining. So guns are not what an
+  iPhone would choke on; the base client is (a known webcraft question, not a gun one). Owner to-try keeps the check.
 - Still open: validation on every write path is by construction (menus only offer what fits); attachments as items
   you can trade; per-scope reticles; laser beam; tests for silencer range + mag size in play.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
