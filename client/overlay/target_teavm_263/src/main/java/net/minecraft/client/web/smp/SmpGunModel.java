@@ -231,7 +231,8 @@ final class SmpGunModel {
 		return out;
 	}
 
-	/** Only the bones `take` accepts (and their children), whatever is hidden: e.g. an optic's eyepiece discs. */
+	/** Only the bones `take` accepts (each by its own name, not via a parent group), whatever is hidden: e.g. an
+	 *  optic's eyepiece discs (the 8x's "oculars" group also holds its piggyback sight's lens). */
 	java.util.List<Part> snapshotOnly(final java.util.function.Predicate<Bone> take) {
 		java.util.List<Part> out = new ArrayList<>();
 		PoseStack ps = new PoseStack();
@@ -243,7 +244,7 @@ final class SmpGunModel {
 
 	private static void snapshotOnly(final Bone b, final PoseStack ps, final java.util.List<Part> out,
 			final java.util.function.Predicate<Bone> take, final boolean under) {
-		boolean in = under || take.test(b);
+		boolean in = take.test(b);
 		ps.pushPose();
 		b.apply(ps);
 		if (in && b.quads.length > 0) {
@@ -273,13 +274,19 @@ final class SmpGunModel {
 	/** Emit a snapshot under the submit-time pose. */
 	static void draw(final java.util.List<Part> parts, final PoseStack.Pose base, final VertexConsumer vc, final int light,
 			final int overlay) {
+		draw(parts, base, vc, light, overlay, -1);
+	}
+
+	/** The same, tinted (ARGB multiplier: e.g. an eyepiece as dark glass). */
+	static void draw(final java.util.List<Part> parts, final PoseStack.Pose base, final VertexConsumer vc, final int light,
+			final int overlay, final int argb) {
 		PoseStack.Pose pose = new PoseStack().last();
 		for (Part p : parts) {
 			pose.pose().set(base.pose()).mul(p.pose());
 			pose.normal().set(base.normal()).mul(p.normal());
 			float[] q = p.quads();
 			for (int i = 0; i < q.length; i += 8) {
-				vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(-1).setUv(q[i + 3], q[i + 4]).setOverlay(overlay)
+				vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(argb).setUv(q[i + 3], q[i + 4]).setOverlay(overlay)
 						.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
 			}
 		}

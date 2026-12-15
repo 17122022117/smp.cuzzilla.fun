@@ -124,6 +124,15 @@ public final class SmpGuns {
 
 	private static Map<String, Attach> attachInfo;
 
+	/** TaCZ's eyepiece bones: ocular, oculars, ocular_ring, ocular_scope*, ocular_sight*. Not "ocular0" (the ACOG's
+	 *  rear housing is ordinary geometry: a prefix rule hid it and cut a window through it, owner 2026-12-15). */
+	private static final Identifier LENS_TEX = Identifier.withDefaultNamespace("textures/block/white_concrete.png");   // ~flat white, tinted
+	private static final int LENS_TINT = 0x7318222E;   // ARGB: ~45 % dark blue-grey glass
+
+	static boolean lensBone(final String name) {
+		return name.equals("ocular") || name.equals("oculars") || name.startsWith("ocular_");
+	}
+
 	static Attach attach(final String id) {
 		if (attachInfo == null) {
 			attachInfo = new HashMap<>();
@@ -172,13 +181,13 @@ public final class SmpGuns {
 				// an optic's stencil geometry (eyepiece mask, reticle, sight line) is never drawn as cubes (TaCZ
 				// BedrockAttachmentModel): until aiming through optics exists it stays hidden
 				for (SmpGunModel.Bone b : model.bones.values()) {
-					if (b.name.startsWith("ocular") || b.name.startsWith("division") || b.name.startsWith("scope_view")
+					if (lensBone(b.name) || b.name.startsWith("division") || b.name.startsWith("scope_view")
 							|| b.name.startsWith("rangefinder")) {
 						b.hidden = true;
 					}
 				}
 				a.parts = model.snapshot();
-				a.lens = model.snapshotOnly(b -> b.name.startsWith("ocular") && !b.name.contains("ring"));
+				a.lens = model.snapshotOnly(b -> lensBone(b.name) && !b.name.contains("ring") && !b.name.startsWith("ocular_sight"));
 				for (SmpGunModel.Bone b : model.bones.values()) {   // sighted in: the eyepiece ring and the reticle
 					if (b.name.startsWith("division")) {   // the reticle (red dots); eyepiece disc + ring are TaCZ
 						b.hidden = false;                      // stencil masks: a scope's sight picture is the HUD's
@@ -264,6 +273,9 @@ public final class SmpGuns {
 				final List<SmpGunModel.Part> lens = a.lens;
 				collector.order(-1).submitCustomGeometry(ps, RenderTypes.waterMask(),
 					(pose, vc) -> SmpGunModel.draw(lens, pose, vc, light, OverlayTexture.NO_OVERLAY));
+				// ...and the disc itself as dark glass on top (a plain window read as a hollow tube end)
+				collector.order(1).submitCustomGeometry(ps, RenderTypes.entityTranslucent(LENS_TEX),
+					(pose, vc) -> SmpGunModel.draw(lens, pose, vc, light, OverlayTexture.NO_OVERLAY, LENS_TINT));
 			}
 			// translucent: optics' lenses are semi-transparent pixels (tinted glass); cutout drew them solid black, a dark
 			// disc filling the view at the hip (owner 2026-12-15)
