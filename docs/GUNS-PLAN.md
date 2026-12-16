@@ -282,6 +282,10 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   HISTORY. Fully sighted in, magnified scopes still use the HUD sight picture (a real 3D one needs the reticle
   clipped to the lens: the same trick could do it, not tried).
 - 2026-12-15: LIVE on the smp (owner sign-off). Survival side next from owner feedback.
+- TODO (owner 2026-12-16, can wait): switch sights on optics that carry two (CoD-style), e.g. the 8x with its
+  piggyback red dot. TaCZ data has it: attachments.json `views` / `views_fov` and the model's `scope_view_2` bone
+  (ocular_sight_* for its lens). Needs a key (and a touch/pad binding) that cycles the view: aim path via
+  scope_view_N, zoom from views_fov, the HUD sight picture only for a magnified view.
 - Still open: validation on every write path is by construction (menus only offer what fits); attachments as items
   you can trade. DONE since: per-scope reticles, laser beams, silenced sounds, e2e for silencer range + mag size.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom
