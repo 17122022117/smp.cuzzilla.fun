@@ -147,7 +147,7 @@ def test_a_near_miss_cracks_past_the_target(fps, players):
     g.attack_hold(60)
     wait_for(lambda: [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")],
              "the shot went off")
-    wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 5)
+    wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 12)
     durations = s.g.page.evaluate("() => window.__wz")
     assert any(abs(d - 0.24) < 0.02 for d in durations) and any(d < 0.01 for d in durations), durations
     assert g.g.page.evaluate("() => window.__wz.length") == 0, "the shooter hears no whizz of their own bullet"

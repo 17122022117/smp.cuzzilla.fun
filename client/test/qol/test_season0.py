@@ -45,11 +45,23 @@ def where(museum):
     return museum.player(NAME)
 
 
-def wait_for(cond, what, timeout=15):
+def wait_for(cond, what, timeout=30):     # 30 s: the full suite runs this on a busy machine (12-16 flakes at 15 s)
     deadline = time.time() + timeout
     while not cond():
         assert time.time() < deadline, what
         time.sleep(0.3)
+
+
+def chat_until(visitor, line, cond, what, tries=2, timeout=15):
+    """Type a command and wait for its effect; type it once more if a loaded client dropped it."""
+    for i in range(tries):
+        chat(visitor, line)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if cond():
+                return
+            time.sleep(0.3)
+    raise AssertionError(what)
 
 
 def test_the_page_lands_on_the_museum_server_not_the_smp(qol, museum, visitor):
@@ -84,8 +96,7 @@ def test_go_landmarks_labels_and_the_nether(museum, visitor):
     m = museum.run("execute in minecraft:overworld if entity @e[type=text_display,tag=smp-season0-label,"
                    "x=290,y=60,z=-310,dx=30,dy=40,dz=20]", expect=r"Test (?:passed\. Count: (\d+)|failed)")
     assert m.group(1) == "1", "one label for the merged farm landmark"
-    chat(visitor, "/go netherhub")
-    wait_for(lambda: where(museum)["world"].endswith("nether"), f"in the nether: {where(museum)}")
+    chat_until(visitor, "/go netherhub", lambda: where(museum)["world"].endswith("nether"), f"in the nether: {where(museum)}")
     chat(visitor, "/go nope")
     wait_for(lambda: any(x["key"] == "season0-unknown" for x in museum.logs("SMPMSG", mark)), "unknown place message")
     chat(visitor, "/go")
@@ -98,8 +109,7 @@ def test_smp_commands_are_gone_here(museum, visitor):
     assert tree == vanilla | {"go"}, sorted(tree ^ (vanilla | {"go"}))   # no about/version/plugins/namespaced
     assert not tree & {"flair", "stats", "warp", "vault", "trade", "image"}, tree & {"flair", "stats", "warp", "vault", "trade", "image"}
     mark = museum.mark
-    chat(visitor, "/vault")
-    wait_for(lambda: any(x["key"] == "season0-not-here" for x in museum.logs("SMPMSG", mark)), "not-here message")
+    chat_until(visitor, "/vault", lambda: any(x["key"] == "season0-not-here" for x in museum.logs("SMPMSG", mark)), "not-here message")
 
 
 def test_missing_chunks_stay_empty(museum, visitor):

@@ -123,8 +123,19 @@ def test_vanilla_clouds_are_a_cloud_field_not_one_tile(qol, clouds):
         shots = stack_mod.STACK / "shots"
         shots.mkdir(exist_ok=True)
         p = shots / f"clouds-vanilla-{clouds}.png"
-        g.page.screenshot(path=str(p))
-        n = cloud_blobs(p)
+        n = 0
+        # vanilla clouds scroll with the total game time (not the pinned time of day), so the sky straight ahead can be
+        # a gap in the cloud field at some moments (scored 0 on 12-16, 19-20 the night before on the same build): look
+        # round the compass. The original bug (one tile following the player) scores 2-4 whichever way you look.
+        for yaw in (0, 90, 180, 270):
+            if yaw:
+                qol.stack.museum.run(f"execute in minecraft:overworld run tp {MUSEUM_PLAYER[1]} 160.5 150 -175.5 {yaw} -35",
+                                     expect="Teleported")
+                g.page.wait_for_timeout(3000)
+            g.page.screenshot(path=str(p))
+            n = max(n, cloud_blobs(p))
+            if n >= 10:
+                break
         assert n >= 10, f"{n} cloud patch(es) in the sky: not a cloud field (see {p}; the bug scored 2-4, real clouds 18-22)"
     finally:
         qol.stack.museum.run(f"execute in minecraft:overworld run tp {MUSEUM_PLAYER[1]} 160.5 120 -175.5", expect="Teleported")

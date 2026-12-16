@@ -40,8 +40,11 @@ why things are the way they are: docs/DECISIONS.md._
 - [ ] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner picked it over the boxes)
 - Flaky tests (12-15, slow suite after build-sites: 405 passed / 6 failed, all 6 pass alone = load): test_fps near
   miss, test_season0 x3, test_signal_drops sealed pod, test_guns full auto (B found dead mid-run: face_off now revives).
-  `qol/test_clouds.py::...cloud_field...[true]` scores 0 when run after `[fast]` in the same session; alone (probe,
-  two boots, with and without the gun pack reload) the sky has 19-20 cloud patches: test-order state, not a player bug.
+  `qol/test_clouds.py::...cloud_field...[true]` (fancy clouds): REAL, not order: at a 960x540 window no clouds are drawn
+  (0 patches, any direction), at 1280x720 they are (17); fast clouds fine at both. Reproduced alone 12-16. Nothing of
+  ours is size-dependent (SmpClouds only hides clouds under a shader pack); it passed at 960x540 before the gun pack, so
+  suspect the first-visit resource reload x small viewport, or upstream. Cosmetic (fancy clouds, small windows,
+  i.e. phones in landscape); next: boot a 960x540 page twice in one profile (with / without the reload).
 - Known cosmetic (12-15): the C79 scope keeps a thin star of lines in its eyepiece at the hip (two bone guesses
   didn't find it; `client/guns.json` optic_hide_bones takes a per-optic fix once the bone is known). 43 of the 47
   optics are clean at the hip; 3 (scope_1866_4x, scope_1873_6x, scope_pso_1) fit no gun we ship.
