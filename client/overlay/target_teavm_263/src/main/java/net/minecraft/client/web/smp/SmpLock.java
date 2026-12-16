@@ -83,6 +83,10 @@ public final class SmpLock {
 
 	public static void frame() {
 		net.minecraft.client.multiplayer.ClientPacketListener.webChatReceiveHook = CHAT_SEEN;
+		// mods are locked out: upstream's mod input hooks (7852f0e) must never take a click (they ate every GUI click
+		// in the pin-move trial: inventories, the bench, menus)
+		net.minecraft.client.MouseHandler.webMouseButtonHook = null;
+		net.minecraft.client.MouseHandler.webModOverlayMouseButtonHook = null;
 		try {
 			SmpVoice.frame();
 		} catch (Throwable t) {
