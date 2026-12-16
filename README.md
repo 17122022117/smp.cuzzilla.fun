@@ -63,11 +63,11 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | 4.4 million+ |
-| Tokens read (the context is re-read every step) | 1.28 billion+, ~99% of it from cache |
-| …of which subagents (research, reviews) | ~0.8M written, ~110M read |
-| Model responses | 4,700+ |
-| Lines in the repo | ~21.0k Python · ~22.7k Java · ~2.3k JavaScript · ~1.1k Bash · ~0.5k CSS |
+| Tokens written (code, tests, docs, commands) | 9.8 million+ |
+| Tokens read (the context is re-read every step) | 3.69 billion+, ~99% of it from cache |
+| …of which subagents (research, reviews) | ~1.5M written, ~171M read |
+| Model responses | 11,500+ |
+| Lines in the repo | ~25.2k Python · ~31.6k Java · ~2.7k JavaScript · ~1.2k Bash · ~0.5k CSS |
 
 _Updated as the project goes. The "+" is honest: a few days of session logs weren't kept, so those sessions aren't counted._
 
