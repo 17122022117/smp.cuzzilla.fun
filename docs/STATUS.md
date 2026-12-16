@@ -32,6 +32,9 @@ why things are the way they are: docs/DECISIONS.md._
   ours is size-dependent (SmpClouds only hides clouds under a shader pack); it passed at 960x540 before the gun pack, so
   suspect the first-visit resource reload x small viewport, or upstream. Cosmetic (fancy clouds, small windows,
   i.e. phones in landscape); next: boot a 960x540 page twice in one profile (with / without the reload).
+- **Next week (owner 12-16): port TaCZ's stencil lens rendering** and drop our eyepiece approximations; includes TaCZ's
+  rules for folding iron sights under an optic (the M4's front post sits in the red dot's line). Plan: docs/GUNS-PLAN.md
+  § Attachments (NEXT). The see-through reticle idea is superseded by it.
 - Later (owner 12-16): optics with a second sight (8x + piggyback dot) should switch between them like CoD
   (docs/GUNS-PLAN.md § Attachments, TODO).
 - Known cosmetic: the C79 scope renders one part rotated wrong at the hip, so its eyepiece glass floats (its star of

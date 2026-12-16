@@ -282,6 +282,15 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   HISTORY. Fully sighted in, magnified scopes still use the HUD sight picture (a real 3D one needs the reticle
   clipped to the lens: the same trick could do it, not tried).
 - 2026-12-15: LIVE on the smp (owner sign-off). Survival side next from owner feedback.
+- NEXT (owner 2026-12-16, after the usage-limit week): scrap our eyepiece approximations and port TaCZ's stencil
+  lens rendering faithfully. Ours (depth-only window + tint, optic_own_glass, HUD sight picture when aimed) is a guess
+  at the result without the mechanism: every optic broke differently (C79 half gone, red dots hidden, slivers). TaCZ:
+  the ocular is written to the stencil, then the reticle/sight view is drawn only inside it, so aiming shows the zoomed
+  world framed by the real 3D scope (Modrinth gallery "Scope view"). Plan: (1) spike: does webcraft's main target have
+  a stencil (WebGL2 context attribute) and does 26.3's RenderPipeline expose stencil ops (else a patch); (2) port
+  TaCZ's ocular / ocular_ring / division rendering + its part visibility rules exactly (owner: on the M4 the front iron
+  sight stays up and sits in the red dot's line: TaCZ's rules for which sight parts fold with an optic); (3) delete our
+  window/tint/own-glass/HUD-sight code; (4) every optic screenshotted hip + aimed, shader-pack pass.
 - TODO (owner 2026-12-16, can wait): switch sights on optics that carry two (CoD-style), e.g. the 8x with its
   piggyback red dot. TaCZ data has it: attachments.json `views` / `views_fov` and the model's `scope_view_2` bone
   (ocular_sight_* for its lens). Needs a key (and a touch/pad binding) that cycles the view: aim path via
