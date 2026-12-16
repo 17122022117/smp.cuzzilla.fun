@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-SMP = Path.home() / "smp" / "client"
+SMP = Path(__file__).resolve().parents[1] / "client"   # this checkout's layer (a worktree too)
 sys.path.insert(0, str(SMP))
 import apply_smp as A  # noqa: E402
 
