@@ -354,21 +354,6 @@ INDEX_EDITS = [
 
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 PATCH_EDITS = [
-    # TEMPORARY (7852f0e trial diagnosis): where do GUI clicks get lost?
-    ("net/minecraft/client/MouseHandler", [
-        ("   public void onButton(final long handle, final MouseButtonInfo rawButtonInfo, final @Action int action) {\n"
-         "      Window window = this.minecraft.getWindow();\n",
-         "   public void onButton(final long handle, final MouseButtonInfo rawButtonInfo, final @Action int action) {\n"
-         "      Window window = this.minecraft.getWindow();\n"
-         "      System.out.println(\"[smpdebug] onButton handle=\" + handle + \" window=\" + window.handle() + \" button=\" + rawButtonInfo.button() + \" action=\" + action + \" screen=\" + this.minecraft.gui.screen());\n"),
-        ("                     if (screen.mouseClicked(event, doubleClick)) {\n",
-         "                     boolean smpHandled = screen.mouseClicked(event, doubleClick);\n"
-         "                     System.out.println(\"[smpdebug] mouseClicked x=\" + xm + \" y=\" + ym + \" button=\" + event.button() + \" handled=\" + smpHandled);\n"
-         "                     if (smpHandled) {\n"),
-        ("            if (pressed && this.minecraft.handleGlobalKeyPress(Type.MOUSE.getOrCreate(rawButtonInfo.button()), rawButtonInfo.hasControlDownWithQuirk())) {\n",
-         "            if (pressed && this.minecraft.handleGlobalKeyPress(Type.MOUSE.getOrCreate(rawButtonInfo.button()), rawButtonInfo.hasControlDownWithQuirk())) {\n"
-         "               System.out.println(\"[smpdebug] eaten by a global key\");\n"),
-    ]),
     ("net/minecraft/client/gui/Gui", [
         ("   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n",
          "   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n"
