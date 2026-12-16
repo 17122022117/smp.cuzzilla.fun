@@ -3,6 +3,11 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-16
+**C79 + red dots LIVE (client push, nobody online, watchdog 37/37):** the C79 shows its own glass (optic_own_glass:
+our eyepiece window had cut its back half away and the tinted disc floated beside it, from the owner's recording);
+the eyepiece window is hip-only, so red-dot reticles stay when aimed (the RMR on the M4 still hides behind the front
+post: for the TaCZ stencil port next week).
+
 **Queue 3 (owner away, then back):** the webcraft trial's "click bug" was our test harness (fixed GUI scale vs a weak
 GPU's smaller canvas; the game was right) → harness reads the live canvas (main); trial full e2e 361/30/24, mostly a
 cascade from the book-size guard test (UPSTREAM.md). C79 scope: its star of lines = five slats, hidden per cube
