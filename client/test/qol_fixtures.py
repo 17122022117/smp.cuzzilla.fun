@@ -660,11 +660,10 @@ class Driver:
         self.page.wait_for_timeout(400)
 
     # ---- inventory geometry (vanilla layout, GUI pixels → screen pixels)
-    @staticmethod
-    def container_slot_xy(rows: int, slot: int) -> tuple[float, float]:
+    def container_slot_xy(self, rows: int, slot: int) -> tuple[float, float]:
         """Screen centre of a slot in a chest-style screen with `rows` container rows.
         Slots 0..rows*9-1 = container, then 27 player main slots, then 9 hotbar slots."""
-        w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        _, _, w, h = self.gui()
         img_h = 114 + rows * 18
         left, top = (w - 176) // 2, (h - img_h) // 2
         if slot < rows * 9:
@@ -675,12 +674,11 @@ class Driver:
         else:
             s = slot - rows * 9 - 27
             sx, sy = 8 + s * 18, rows * 18 + 89
-        return ((left + sx + 8) * GUI_SCALE, (top + sy + 8) * GUI_SCALE)
+        return self.gui_xy(left + sx + 8, top + sy + 8)
 
-    @staticmethod
-    def player_inv_slot_xy(slot: int) -> tuple[float, float]:
+    def player_inv_slot_xy(self, slot: int) -> tuple[float, float]:
         """Screen centre of a slot in the player's own inventory screen (E). Slots: 9..35 main, 0..8 hotbar."""
-        w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        _, _, w, h = self.gui()
         left, top = (w - 176) // 2, (h - 166) // 2
         if 9 <= slot <= 35:
             s = slot - 9
@@ -689,7 +687,7 @@ class Driver:
             sx, sy = 8 + slot * 18, 142
         else:
             raise ValueError(slot)
-        return ((left + sx + 8) * GUI_SCALE, (top + sy + 8) * GUI_SCALE)
+        return self.gui_xy(left + sx + 8, top + sy + 8)
 
     def open_screen(self, action, name="ContainerScreen", timeout=10):
         """Run `action` (e.g. a chat command or use()) and wait until the CLIENT shows a new `name` screen: an older
@@ -720,12 +718,19 @@ class Driver:
                 self.page.wait_for_timeout(100)
         raise AssertionError(f"{self.name}: click at {xy} had no effect after {tries} tries")
 
-    @staticmethod
-    def screen_xy(px, py, w=176, h=166) -> tuple[float, float]:
+    def gui(self) -> tuple[int, float, int, int]:
+        return gui_geometry(self.g)
+
+    def gui_xy(self, gx, gy) -> tuple[float, float]:
+        """Page (CSS) coordinates of GUI pixel (gx, gy)."""
+        scale, density, _, _ = self.gui()
+        return (gx * scale / density, gy * scale / density)
+
+    def screen_xy(self, px, py, w=176, h=166) -> tuple[float, float]:
         """Screen centre of the slot whose top-left is (px, py) in a w×h vanilla container screen."""
-        gw, gh = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        _, _, gw, gh = self.gui()
         left, top = (gw - w) // 2, (gh - h) // 2
-        return ((left + px + 8) * GUI_SCALE, (top + py + 8) * GUI_SCALE)
+        return self.gui_xy(left + px + 8, top + py + 8)
 
     ANVIL_SLOTS = {0: (27, 47), 1: (76, 47), 2: (134, 47)}          # first, second, result
 
@@ -802,6 +807,20 @@ def cap_frames(ctx):
     return ctx
 
 
+def gui_geometry(g) -> tuple[int, float, int, int]:
+    """(GUI scale, canvas pixels per CSS px, GUI width, GUI height) from a page's live canvas. Vanilla's automatic GUI
+    scale is picked from the canvas' real pixels, and webcraft draws a weak GPU's canvas below 1 px per CSS px
+    (7852f0e: 1182x665 for a 1280x720 page, so GUI scale 2): fixed GUI_SCALE maths clicked the wrong slots."""
+    cw, ch, css = g.js("() => { const c = document.getElementById('game_frame');"
+                       " return c ? [c.width, c.height, c.clientWidth || c.width] : [0, 0, 0]; }")
+    if not cw:
+        return GUI_SCALE, 1.0, VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+    scale = 1
+    while scale < cw and scale < ch and cw // (scale + 1) >= 320 and ch // (scale + 1) >= 240:
+        scale += 1
+    return scale, cw / css, -(-cw // scale), -(-ch // scale)
+
+
 class QolEnv:
     """What a QoL test gets: the stack, console, scene builder, brand checker, and players booted on first use."""
 
@@ -847,12 +866,12 @@ class QolEnv:
     def _respawn(self, name: str) -> None:
         """Press Respawn on the death screen (vanilla: it enables after a second), then wait until they're alive."""
         d = self._drivers[name]
-        gw, gh = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+        scale, dens, gw, gh = gui_geometry(d.g)
         deadline = time.time() + 15
         while self.con.player(name).get("dead"):
             if time.time() > deadline:
                 raise AssertionError(f"{name} stayed dead")
-            d.page.mouse.click(gw / 2 * GUI_SCALE, (gh / 4 + 72 + 10) * GUI_SCALE)
+            d.page.mouse.click(gw / 2 * scale / dens, (gh / 4 + 72 + 10) * scale / dens)
             d.page.wait_for_timeout(700)
         d.page.wait_for_timeout(1500)
 
