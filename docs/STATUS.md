@@ -32,9 +32,11 @@ why things are the way they are: docs/DECISIONS.md._
   ours is size-dependent (SmpClouds only hides clouds under a shader pack); it passed at 960x540 before the gun pack, so
   suspect the first-visit resource reload x small viewport, or upstream. Cosmetic (fancy clouds, small windows,
   i.e. phones in landscape); next: boot a 960x540 page twice in one profile (with / without the reload).
-- Known cosmetic (12-15): the C79 scope keeps a thin star of lines in its eyepiece at the hip (two bone guesses
-  didn't find it; `client/guns.json` optic_hide_bones takes a per-optic fix once the bone is known). 43 of the 47
-  optics are clean at the hip; 3 (scope_1866_4x, scope_1873_6x, scope_pso_1) fit no gun we ship.
+- Known cosmetic: the C79 scope renders one part rotated wrong at the hip, so its eyepiece glass floats (its star of
+  lines is fixed, 12-16). Likely our Bedrock geo rotation handling for that model: compare with TaCZ's pose. Lens
+  reshaping was tried and reverted (owner preferred the live look).
+- Known cosmetic: fancy clouds missing after the first-visit gun-pack reload in a small window (960x540: 0 vs 19
+  patches); owner to check on PC (private window, half-size window, Clouds: Fancy).
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
       noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
       switching guns + attachments?

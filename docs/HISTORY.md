@@ -3,6 +3,16 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-16
+**Queue 3 (owner away, then back):** the webcraft trial's "click bug" was our test harness (fixed GUI scale vs a weak
+GPU's smaller canvas; the game was right) → harness reads the live canvas (main); trial full e2e 361/30/24, mostly a
+cascade from the book-size guard test (UPSTREAM.md). C79 scope: its star of lines = five slats, hidden per cube
+(client/guns.json optic_hide_bones `scope_body#33-37`), LIVE (client push, nobody online, watchdog 37/37). Lens
+reshaping tried (ring-centred, capped, octagon outline from the lens hull, per-optic scale): the owner preferred the
+live look, all reverted; the C79 also renders one part rotated wrong (our geo rotation handling: to investigate).
+Clouds: fancy clouds vanish after the first-visit gun-pack reload in small windows (0 vs 19 patches, one profile, two
+boots); a status-flip rebuild didn't help, removed; documented. Season0 tests: parked smp pages + frame cap + a chat
+helper that waits for the chat screen (green).
+
 **Queue 2, steps B + C:** webcraft trial click bug narrowed (the click reaches MouseHandler.onButton as `button=1`, the
 screen ignores it; auth vault, overlays, timing and WebMods' click hooks ruled out; WebMods' hooks now never installed
 under SmpLock on the branch; details client/UPSTREAM.md). Flaky tests: season0 / signal drops / near miss / clouds got
