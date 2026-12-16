@@ -290,7 +290,8 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   a stencil (WebGL2 context attribute) and does 26.3's RenderPipeline expose stencil ops (else a patch); (2) port
   TaCZ's ocular / ocular_ring / division rendering + its part visibility rules exactly (owner: on the M4 the front iron
   sight stays up and sits in the red dot's line: TaCZ's rules for which sight parts fold with an optic); (3) delete our
-  window/tint/own-glass/HUD-sight code; (4) every optic screenshotted hip + aimed, shader-pack pass.
+  window/tint/own-glass/HUD-sight code; (4) every optic screenshotted hip + aimed AND from the side (a check from behind missed the C79's missing side,
+  owner 12-16), shader-pack pass.
 - TODO (owner 2026-12-16, can wait): switch sights on optics that carry two (CoD-style), e.g. the 8x with its
   piggyback red dot. TaCZ data has it: attachments.json `views` / `views_fov` and the model's `scope_view_2` bone
   (ocular_sight_* for its lens). Needs a key (and a touch/pad binding) that cycles the view: aim path via

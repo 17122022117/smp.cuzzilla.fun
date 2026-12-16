@@ -37,7 +37,8 @@ why things are the way they are: docs/DECISIONS.md._
   § Attachments (NEXT). The see-through reticle idea is superseded by it.
 - Later (owner 12-16): optics with a second sight (8x + piggyback dot) should switch between them like CoD
   (docs/GUNS-PLAN.md § Attachments, TODO).
-- Known cosmetic: the C79 scope renders one part rotated wrong at the hip, so its eyepiece glass floats (its star of
+- Known cosmetic: the C79 is still NOT whole (owner 12-16: seen from the side part of the body is missing even with
+  optic_own_glass; my check only looked from behind). Fold into the stencil port; also: renders one part rotated wrong at the hip, so its eyepiece glass floats (its star of
   lines is fixed, 12-16). Likely our Bedrock geo rotation handling for that model: compare with TaCZ's pose. Lens
   reshaping was tried and reverted (owner preferred the live look).
 - Known cosmetic: fancy clouds missing after the first-visit gun-pack reload in a small window (960x540: 0 vs 19
