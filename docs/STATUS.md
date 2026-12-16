@@ -10,7 +10,9 @@ why things are the way they are: docs/DECISIONS.md._
   gunfire draws monsters) and say what to change.
 - **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** our layer ports cleanly (re-anchored,
   builds), the page uses **~105 MB less memory** (734 → 629 MB renderer, −14 %), 79/83 key e2e pass; **blocker: clicks
-  in inventory/menu screens don't land** (4 tests, one cause; lead in client/UPSTREAM.md). Fix that, full slow suite,
+  in inventory/menu screens don't land** (4 tests, one cause). 12-16: narrowed down: the click reaches
+  MouseHandler.onButton as `button=1` and the screen ignores it; vault, overlay, timing, mod hooks ruled out
+  (client/UPSTREAM.md § Trial). Fix that, full slow suite,
   iPhone round, then the owner decides on moving the pin.
 - **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
   Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. (Guns are on on the smp

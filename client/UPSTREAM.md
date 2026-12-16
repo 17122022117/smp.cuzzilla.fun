@@ -87,7 +87,17 @@ options) is allowed unless added to `isEscape`. Decide per screen.
       land** (pointer moves, tooltips follow): `test_zy_perf` chest sort, `test_attachments` bench button,
       `test_touch_controls` inventory tap + caption box. Lead: upstream's auth vault snapshots browser natives
       before our guard runs, so smp-guard.js may no longer stamp the page's own `exitPointerLock` (our #8 guard), or
-      upstream's #8 / input changes eat GUI clicks. Next session: reproduce with one click test + console probe.
+      upstream's #8 / input changes eat GUI clicks.
+    - **Click diagnosis (2026-12-16, unattended queue 2):** the canvas gets the mousedown (webcraft calls
+      preventDefault: handled) and `MouseHandler.onButton` IS called, on the right window handle, as `button=1
+      action=1` then `action=0` (a TEMPORARY log patch on the branch shows it), yet the screen never acts: neither a
+      pickup nor half a stack (server: cursor empty, client: the slot unchanged). Ruled out: the auth vault (our
+      exitPointerLock wrapper + own-exit stamp still work), an overlay (`overlay=-`), click timing (a 150 ms hold
+      fails too), WebMods' click hooks (never installed now, branch commit; they were re-installed every frame after
+      SmpLock.frame cleared them, so that first try couldn't work). Next leads: the button numbering (`button=1` for
+      a left click: GLFW left is 0; check what MouseButtonInfo means in 26.x and what upstream's SDL→MouseButtonInfo
+      path produces), then `screen.mouseClicked` itself (a log in AbstractContainerScreen.mouseClicked). Probe:
+      `scratchpad` copy of qol/test_zz_probe_click.py (not committed).
     - Memory (one page in the world, test site, renderer RSS after 60 s): **734 MB → 629 MB (−105 MB, −14 %)**, JS
       heap 290 → 257 MB. The phone headroom this update is for.
     - Owner decision after the click bug is fixed: move the pin (full slow suite + an iPhone round first).
