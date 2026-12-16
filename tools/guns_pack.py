@@ -166,6 +166,9 @@ def attachments(z, names, files, roster, take, meta) -> None:
     for aid, bones in (roster.get("optic_hide_bones") or {}).items():   # ours: per-optic fixes for the missing stencil
         if aid in info:
             info[aid]["hide_bones"] = bones
+    for aid in roster.get("optic_own_glass") or []:                    # ours: draw no added eyepiece for these
+        if aid in info:
+            info[aid]["own_glass"] = True
     files["assets/smpguns/attachments.json"] = json.dumps(info, sort_keys=True).encode()
     allow_root = "assets/tacz/custom/tacz_default_gun/data/tacz/tacz_tags/attachments/allow_attachments/"
     for tid in set(roster["guns"].values()):

@@ -106,7 +106,8 @@ public final class SmpGuns {
 		List<SmpGunModel.Part> parts;      // null: no model (extended mags) or not loaded; hip view
 		List<SmpGunModel.Part> lens = List.of();   // the eyepiece shape: a depth-only window, see drawAttachments
 		boolean lensGlass;                         // a ringed eyepiece gets dark glass; a holo window is clear already
-		List<String> hideBones = List.of();        // per-optic fix (client/guns.json optic_hide_bones: the C79's reticle)
+		List<String> hideBones = List.of();        // per-optic fix (client/guns.json optic_hide_bones: the C79's slats)
+		boolean ownGlass;                          // optic_own_glass: no added eyepiece (window + tint) for this optic
 		List<SmpGunModel.Part> partsAimed; // optics, sighted in: eyepiece ring + reticle shown
 		SmpGunModel model;
 		Identifier tex;
@@ -323,6 +324,7 @@ public final class SmpGuns {
 						}
 						a.laserLength = Math.min(40, l.has("length") ? l.get("length").getAsFloat() : 30);
 					}
+					a.ownGlass = o.has("own_glass") && o.get("own_glass").getAsBoolean();
 					if (o.has("hide_bones") && o.get("hide_bones").isJsonArray()) {
 						List<String> hb = new java.util.ArrayList<>();
 						o.getAsJsonArray("hide_bones").forEach(bone -> hb.add(bone.getAsString()));
@@ -362,14 +364,19 @@ public final class SmpGuns {
 				// BedrockAttachmentModel): until aiming through optics exists it stays hidden
 				java.util.Set<String> hide = new java.util.HashSet<>(a.hideBones);
 				for (SmpGunModel.Bone b : model.bones.values()) {
-					if (hide.contains(b.name) || lensBone(b.name) || b.name.startsWith("division") || b.name.startsWith("scope_view")
+					if (hide.contains(b.name) || (lensBone(b.name) && !a.ownGlass) || b.name.startsWith("division") || b.name.startsWith("scope_view")
 							|| b.name.startsWith("rangefinder")) {
 						b.hidden = true;
 					}
 				}
 				a.parts = model.snapshot();
 				List<SmpGunModel.Part> ring = model.snapshotOnly(b -> b.name.equals("ocular_ring"), true);
-				a.lens = lensShape(model.snapshotOnly(b -> lensBone(b.name) && !b.name.contains("ring")
+				if (a.ownGlass) {
+					// the C79: TaCZ's eyepiece mask isn't where its eyepiece is, so our window cut the back half of the
+					// scope away and the tinted disc floated beside it (owner's recording, 2026-12-16); it has its own glass
+					ring = List.of();
+				}
+				a.lens = a.ownGlass ? List.of() : lensShape(model.snapshotOnly(b -> lensBone(b.name) && !b.name.contains("ring")
 						&& !b.name.startsWith("ocular_sight")), ring);
 				a.lensGlass = !ring.isEmpty();   // (a tint on a holo's own glass plane z-fought into a grid)
 				if (a.lensGlass) {
@@ -453,7 +460,9 @@ public final class SmpGuns {
 			m.boneTransform(pos, ps);
 			ps.translate(0, -1.5f, 0);
 			List<SmpGunModel.Part> parts = aimed && a.partsAimed != null ? a.partsAimed : a.parts;
-			if (firstPerson && !a.lens.isEmpty()) {
+			// not while sighted in: the window would hide what sits behind the glass, i.e. a red dot's reticle (it
+			// vanished as the aim finished, owner 2026-12-16); magnified scopes hand over to the HUD picture there anyway
+			if (firstPerson && !aimed && !a.lens.isEmpty()) {
 				// TaCZ makes the eyepiece a window with a stencil pass (which we don't have): the disc goes down first as
 				// depth only, so the scope's dark insides behind it fail the depth test and the world shows through, as
 				// in TaCZ (at full aim the FOV zoom does the magnifying). Owner 2026-12-15.
