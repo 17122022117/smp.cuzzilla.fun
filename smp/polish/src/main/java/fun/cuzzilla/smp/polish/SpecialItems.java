@@ -10,12 +10,15 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.event.block.CrafterCraftEvent;
 
 /**
  * Our special items sit on vanilla bases (glider: paper, elevator: smooth stone, chunk loader: lodestone), and vanilla
  * recipes only look at the material: a glider in a crafting grid worked as paper, an elevator in the stonecutter became
  * two slabs. An expensive item gone without a word (review MODS-14). The crafting result is blanked and the stonecutter
  * output can't be taken while one of them is an ingredient; our own recipes never take them, so nothing real is lost.
+ * The redstone Crafter skips PrepareItemCraftEvent: it gets its own check (2026-12-16 audit: 9 rounds of ammo or gun
+ * parts, iron-nugget based, became an iron ingot; a grenade, a firework star, went into a rocket).
  */
 final class SpecialItems implements Listener {
     private final SmpPolish plugin;
@@ -47,6 +50,19 @@ final class SpecialItems implements Listener {
             e.setCancelled(true);
             if (e.getWhoClicked() instanceof Player p)
                 plugin.testHooks().log("SMPSPECIAL", Map.of("event", "cut-blocked", "player", p.getName()));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onCrafter(CrafterCraftEvent e) {
+        if (!(e.getBlock().getState() instanceof org.bukkit.block.Crafter c)) return;
+        for (ItemStack s : c.getInventory().getContents()) {
+            if (s != null && special.test(s)) {
+                e.setCancelled(true);
+                plugin.testHooks().log("SMPSPECIAL", Map.of("event", "crafter-blocked",
+                        "at", e.getBlock().getX() + "," + e.getBlock().getY() + "," + e.getBlock().getZ()));
+                return;
+            }
         }
     }
 }
