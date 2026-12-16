@@ -21,7 +21,7 @@ why things are the way they are: docs/DECISIONS.md._
   failures are order-dependent (pass alone), listed under Owner to-do below.
 
 ## Owner to-do / to-try (tick when confirmed)
-- [ ] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner picked it over the boxes)
+- [x] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner 12-16 on phone: "way better")
 - Slow suite 12-16 morning (fresh sites): **407 passed / 7 failed**. Still failing in full-run order only (pass alone):
   `test_season0` x3 (after the first `/go`, the visitor's chat commands aren't processed: leftover state, not time:
   30 s waits + a re-send didn't help; look at what the earlier modules leave in the museum / that page),
