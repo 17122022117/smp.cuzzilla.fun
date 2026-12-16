@@ -100,7 +100,16 @@ options) is allowed unless added to `isEscape`. Decide per screen.
       `scratchpad` copy of qol/test_zz_probe_click.py (not committed).
     - Memory (one page in the world, test site, renderer RSS after 60 s): **734 MB → 629 MB (−105 MB, −14 %)**, JS
       heap 290 → 257 MB. The phone headroom this update is for.
-    - Owner decision after the click bug is fixed: move the pin (full slow suite + an iPhone round first).
+    - **Resolved 2026-12-16: there was no click bug.** Upstream now caps a weak GPU's canvas pixels harder
+      (WEAK_GPU_PIXEL_BUDGET 921600 → 786432): a 1280x720 page draws at 1182x665, vanilla then picks GUI scale 2,
+      and our test harness assumed scale 3 (the game was right: the click landed exactly where scale 2 puts it).
+      Harness fixed on main (gui_geometry / Driver.gui / gui_xy from the live canvas). The live client handles a
+      scaled canvas too (checked: 1920x1080 on a weak GPU = a 1280x720 canvas, clicks land).
+    - Full e2e on the trial (12-16, from ~/smp with SMP_SITE=~/webcraft-sites/next): 361 passed / 30 failed / 24
+      errors, mostly one cascade: `test_guard::test_an_oversized_book_is_not_saved` fails on the trial and leaves the
+      book editor open, then 47 "didn't capture the mouse". Real trial items left: the book guard, and the player's
+      cloud setting reset at boot (`test_client_options`: upstream's option defaults). Next: fix those two, rerun.
+    - Owner decision after that: move the pin (full slow suite + an iPhone round first).
   - **How:** every one sits on top of #8 (below), and they interleave, so cherry-picking is impractical. Plan: a branch
     with the pin at 7852f0e, our #8 port dropped for upstream's but our two guards kept, apply_smp anchors re-checked
     (upstream touched 5 files we edit: WebMain, WebProfile, WebMods, ShaderPackRuntime, index.html; and the Minecraft

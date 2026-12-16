@@ -243,6 +243,7 @@ def test_j_opens_the_world_map_with_your_waypoints(qol, player):
         p.screenshot("client-mods-world-map")
         # right-click 20 GUI px east of you = a waypoint 20 blocks east at 1:1
         _, _, gw, gh = p.gui()
+        cx, cy = p.gui_xy(gw / 2, gh / 2)                                  # the page centre, in page px
         p.page.mouse.click(*p.gui_xy(gw / 2 + 20, gh / 2), button="right")
         wait(lambda: len(hud(p).get("waypoints", [])) == 2, f"right-click added a waypoint: {hud(p).get('waypoints')}")
         w = hud(p)["waypoints"][1]

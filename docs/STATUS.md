@@ -8,12 +8,10 @@ why things are the way they are: docs/DECISIONS.md._
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for
   the owner: try the survival side (fletching table = Gunsmith's Bench, parts by tier, ammo + grenades, wear + repair,
   gunfire draws monsters) and say what to change.
-- **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** our layer ports cleanly (re-anchored,
-  builds), the page uses **~105 MB less memory** (734 → 629 MB renderer, −14 %), 79/83 key e2e pass; **blocker: clicks
-  in inventory/menu screens don't land** (4 tests, one cause). 12-16: narrowed down: the click reaches
-  MouseHandler.onButton as `button=1` and the screen ignores it; vault, overlay, timing, mod hooks ruled out
-  (client/UPSTREAM.md § Trial). Fix that, full slow suite,
-  iPhone round, then the owner decides on moving the pin.
+- **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** ports cleanly, **~105 MB less memory
+  per page** (−14 %). The "click bug" was our test harness (fixed scale; the game is right). Full e2e on the trial:
+  361 passed / 30 failed / 24 errors, mostly a cascade from the book-size guard test; left: that guard + the cloud
+  setting reset at boot (client/UPSTREAM.md § Trial). Then a full slow suite, an iPhone round, and the owner decides.
 - **Guns, where they stand** (rounds 2-5 and every fix: docs/HISTORY.md 12-14 to 12-16; plan + build logs:
   docs/GUNS-PLAN.md): 38 TaCZ guns with attachments, grenades and launchers (deathmatch only), balance signed off.
   The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
