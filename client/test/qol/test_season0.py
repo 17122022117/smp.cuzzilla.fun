@@ -18,7 +18,9 @@ NAME = MUSEUM_PLAYER[1]
 @pytest.fixture(scope="module")
 def visitor(qol):
     """A real browser on /season0/ (the same client files as /game/; its page guard connects to /connect/season0)."""
-    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+    qol.park_all()                 # the smp pages wait closed: a starved visitor page dropped its chat keys
+    from qol_fixtures import cap_frames
+    ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
     ctx.add_cookies([qol.stack.cookie(MUSEUM_PLAYER[0])])
     g = Game(ctx.new_page(), qol.stack.base)
     g.open("/season0/")
@@ -34,11 +36,23 @@ def museum(qol):
 
 
 def chat(g, text):
-    g.page.keyboard.press("t")
-    g.page.wait_for_timeout(400)
+    """Open chat, type, send: waiting for the chat screen to open and to close again (a busy page that missed the
+    `t` or the Enter left every later command typed into the wrong place)."""
+    for _ in range(3):
+        n = len(g.screens)
+        g.page.keyboard.press("t")
+        deadline = time.time() + 5
+        while time.time() < deadline and "ChatScreen" not in g.screens[n:]:
+            g.page.wait_for_timeout(100)
+        if "ChatScreen" in g.screens[n:]:
+            break
+    g.page.wait_for_timeout(200)
     g.page.keyboard.type(text)
     g.page.keyboard.press("Enter")
-    g.page.wait_for_timeout(600)
+    deadline = time.time() + 5
+    while time.time() < deadline and g.screens and g.screens[-1] == "ChatScreen":
+        g.page.wait_for_timeout(100)
+    g.page.wait_for_timeout(300)
 
 
 def where(museum):

@@ -344,7 +344,20 @@ public final class SmpGuns {
 			if (geo == null) {
 				a.parts = List.of();
 			} else {
-				SmpGunModel model = SmpGunModel.parse(geo);
+				// per-optic fixes: "bone" hides a bone, "bone#a-b" single cubes (client/guns.json optic_hide_bones)
+				java.util.Set<String> skip = new java.util.HashSet<>();
+				for (String h : a.hideBones) {
+					int at = h.indexOf('#');
+					if (at < 0) {
+						continue;
+					}
+					String[] r = h.substring(at + 1).split("-");
+					int lo = Integer.parseInt(r[0].trim()), hi = r.length > 1 ? Integer.parseInt(r[1].trim()) : lo;
+					for (int i = lo; i <= hi; i++) {
+						skip.add(h.substring(0, at) + "#" + i);
+					}
+				}
+				SmpGunModel model = SmpGunModel.parse(geo, skip);
 				// an optic's stencil geometry (eyepiece mask, reticle, sight line) is never drawn as cubes (TaCZ
 				// BedrockAttachmentModel): until aiming through optics exists it stays hidden
 				java.util.Set<String> hide = new java.util.HashSet<>(a.hideBones);

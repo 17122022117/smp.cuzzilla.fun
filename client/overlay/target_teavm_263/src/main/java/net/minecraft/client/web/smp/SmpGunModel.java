@@ -75,6 +75,7 @@ final class SmpGunModel {
 
 	final int texW, texH;
 	final List<Bone> roots = new ArrayList<>();
+	private java.util.Set<String> skipCubes = java.util.Set.of();
 	final Map<String, Bone> bones = new HashMap<>();
 
 	private SmpGunModel(final int texW, final int texH) {
@@ -83,9 +84,15 @@ final class SmpGunModel {
 	}
 
 	static SmpGunModel parse(final JsonObject root) {
+		return parse(root, java.util.Set.of());
+	}
+
+	/** ..., leaving out single cubes ("bone#index", client/guns.json optic_hide_bones: the C79's eyepiece slats). */
+	static SmpGunModel parse(final JsonObject root, final java.util.Set<String> skipCubes) {
 		JsonObject geo = root.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
 		JsonObject desc = geo.getAsJsonObject("description");
 		SmpGunModel m = new SmpGunModel(desc.get("texture_width").getAsInt(), desc.get("texture_height").getAsInt());
+		m.skipCubes = skipCubes;
 		Map<String, JsonObject> byName = new HashMap<>();
 		List<String> order = new ArrayList<>();
 		for (JsonElement e : geo.getAsJsonArray("bones")) {
@@ -129,8 +136,11 @@ final class SmpGunModel {
 		}
 		if (b.has("cubes")) {
 			List<float[]> verts = new ArrayList<>();
+			int index = 0;
 			for (JsonElement c : b.getAsJsonArray("cubes")) {
-				cube(p, c.getAsJsonObject(), verts);
+				if (!skipCubes.contains(name + "#" + index++)) {
+					cube(p, c.getAsJsonObject(), verts);
+				}
 			}
 			float[] flat = new float[verts.size() * 8];
 			for (int i = 0; i < verts.size(); i++) {
