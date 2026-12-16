@@ -3,6 +3,14 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-16
+**Survival guns audit (queue 2, step A; LIVE, nobody online, watchdog 37/37):** guns vs every smp feature read through.
+One real hole, fixed: the redstone Crafter skips PrepareItemCraftEvent, so special items on vanilla bases could be
+crafted away (9 rounds of ammo / gun parts = an iron ingot, a grenade into a rocket; elevators, gliders, loaders the
+same). SpecialItems now cancels CrafterCraftEvent. Fine as is: graves keep whole items (serializeAsBytes), guns stack
+to 1, Combat skips bullets, grenades never break blocks, inventories are per server. Cosmetic: pigs follow a gun holder
+(carrot-on-a-stick base). New e2e qol/test_guns_survival.py (ammo from a crafting grid, a pistol kills a husk and the
+gunfire draws an idle one, Crafter control + guard): 3/3.
+
 **Webcraft 7852f0e trial (unattended queue, step 6; not deployed):** second checkout ~/webcraft-next, `WEBCRAFT_COMMIT`
 override in build.sh (default unchanged), tools/check_anchors.py to dry-run our edits against any commit; 14 broken
 anchors ported on branch `webcraft-7852f0e` (details client/UPSTREAM.md). Trial e2e 79/83 (container/menu clicks don't
