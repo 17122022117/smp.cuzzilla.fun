@@ -3,6 +3,13 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-16
+**Queue 2, steps B + C:** webcraft trial click bug narrowed (the click reaches MouseHandler.onButton as `button=1`, the
+screen ignores it; auth vault, overlays, timing and WebMods' click hooks ruled out; WebMods' hooks now never installed
+under SmpLock on the branch; details client/UPSTREAM.md). Flaky tests: season0 / signal drops / near miss / clouds got
+condition waits; clouds[true] turned out REAL (fancy clouds not drawn in a 960x540 window, drawn at 1280x720; STATUS).
+Slow suite on fresh sites: 407 passed / 7 failed (order-dependent leftovers, listed in STATUS); the new survival-guns
+kill test's aim fixed (4/4).
+
 **Survival guns audit (queue 2, step A; LIVE, nobody online, watchdog 37/37):** guns vs every smp feature read through.
 One real hole, fixed: the redstone Crafter skips PrepareItemCraftEvent, so special items on vanilla bases could be
 crafted away (9 rounds of ammo / gun parts = an iron ingot, a grenade into a rocket; elevators, gliders, loaders the

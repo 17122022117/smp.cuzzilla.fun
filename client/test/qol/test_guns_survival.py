@@ -57,20 +57,26 @@ def test_a_pistol_kills_a_mob_and_the_gunfire_draws_another(qol):
     qol.scene.clear_inv(A)
     qol.con.run(f"gamemode survival {A}")
     qol.con.run("kill @e[type=husk]")
+    qol.con.run(f"effect give {A} minecraft:resistance 60 4")      # the drawn husk really comes for you
+    qol.con.run(f"effect give {A} minecraft:instant_health 1 3")
     qol.con.test("state", "gun-give", f"{A} glock_17")
     qol.con.test("state", "gun-give", f"{A} ammo pistol 34")
     p.key("1")
     p.page.wait_for_timeout(1500)
     qol.con.run(f"summon husk {X + 6.5} {GROUND} {Z + 0.5} {{NoAI:1b,PersistenceRequired:1b,Tags:[\"target\"]}}")
     qol.con.run(f"summon husk {X - 14.5} {GROUND} {Z + 0.5} {{PersistenceRequired:1b,Tags:[\"idle\"]}}")
+    for slot in ("armor.head", "armor.chest", "armor.legs", "armor.feet"):   # a summoned husk can spawn armoured
+        qol.con.run(f"item replace entity @e[type=husk,tag=target] {slot} with air")
     mark = qol.con.mark
-    for _ in range(12):                                               # aimed single shots, like a player
+    for _ in range(16):                                               # aimed single shots, like a player
         if husks(qol, "target") == 0:
             break
-        p.aim(X + 0.5, GROUND, Z + 0.5, at=(X + 6.5, GROUND + 1.1, Z + 0.5), stand_y=GROUND, dy=0.5)
+        p.aim(X, GROUND, Z, at=(X + 6, GROUND, Z), stand_y=GROUND, dy=1.1)   # block coords: aim() centres them
         p.attack_hold(40)
         p.page.wait_for_timeout(450)
-    assert husks(qol, "target") == 0, "a husk dies to the pistol (5.5 a shot, 20 health)"
+    shots = [(l["event"], l.get("why") or l.get("victim") or "") for l in qol.con.logs("SMPGUN", mark)
+             if l.get("player") == A and l["event"] in ("hit", "miss", "refused")]
+    assert husks(qol, "target") == 0, ("a husk dies to the pistol (5.5 a shot, 20 health)", shots)
     noise = [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "noise"]
     assert noise and noise[0]["drawn"] >= 1, "gunfire draws the idle husk 15 blocks away (guns.noise-range 24)"
     qol.con.run("kill @e[type=husk]")

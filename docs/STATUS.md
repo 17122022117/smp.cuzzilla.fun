@@ -38,8 +38,11 @@ why things are the way they are: docs/DECISIONS.md._
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner picked it over the boxes)
-- Flaky tests (12-15, slow suite after build-sites: 405 passed / 6 failed, all 6 pass alone = load): test_fps near
-  miss, test_season0 x3, test_signal_drops sealed pod, test_guns full auto (B found dead mid-run: face_off now revives).
+- Slow suite 12-16 morning (fresh sites): **407 passed / 7 failed**. Still failing in full-run order only (pass alone):
+  `test_season0` x3 (after the first `/go`, the visitor's chat commands aren't processed: leftover state, not time:
+  30 s waits + a re-send didn't help; look at what the earlier modules leave in the museum / that page),
+  `test_signal_drops` sealed pod (re-clicks for 12 s don't open it), `test_kitpvp` phone hop (a count 4 vs 3),
+  `test_mods` felled tree (51 of 52 leaves). Fixed: `test_guns_survival` (my aim was half a block off; 4/4 green).
   `qol/test_clouds.py::...cloud_field...[true]` (fancy clouds): REAL, not order: at a 960x540 window no clouds are drawn
   (0 patches, any direction), at 1280x720 they are (17); fast clouds fine at both. Reproduced alone 12-16. Nothing of
   ours is size-dependent (SmpClouds only hides clouds under a shader pack); it passed at 960x540 before the gun pack, so
