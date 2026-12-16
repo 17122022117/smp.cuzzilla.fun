@@ -46,15 +46,16 @@ def test_f2_offers_the_gallery_and_post_uploads_with_the_caption(qol):
     dl.value.save_as(str(stack_mod.STACK / "shots" / "f2-download.png"))
     assert not black(stack_mod.STACK / "shots" / "f2-download.png"), "F2 saved a black picture (upstream bug, fixed)"
     p.page.keyboard.type("our base at night")                   # the caption box has the focus
-    w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
-    p.page.mouse.click(*gui(w // 2 - 150 + 74, h - 28 + 10))   # "Post to the gallery"
+    _, _, w, h = p.gui()
+    p.page.mouse.click(*p.gui_xy(w // 2 - 150 + 74, h - 28 + 10))   # "Post to the gallery"
     deadline = time.time() + 20
     while time.time() < deadline and len(shots()) == before:
         time.sleep(0.3)
     uid = next(u for u, n in PLAYERS if n == ME)
     newest = max((stack_mod.STACK / "gallery").glob("*.thumb.jpg"), key=lambda f: f.stat().st_mtime)
     assert not black(newest), "the gallery got a black picture"
-    assert shots()[-1] == (uid, "our base at night", "smp", min(1920, VIEW[0])), shots()
+    canvas_w = p.g.js("() => document.getElementById('game_frame').width")   # the picture is the canvas' real pixels
+    assert shots()[-1] == (uid, "our base at night", "smp", min(1920, canvas_w)), shots()
     deadline = time.time() + 60                    # software rendering: the game loop crawls while it waits, keep the page busy
     while time.time() < deadline and not any("posted to the gallery" in l for l in chat_lines(p.g, since)):
         p.page.evaluate("() => 0")

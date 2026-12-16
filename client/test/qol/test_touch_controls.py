@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, GUI_SCALE, PLAYERS, VIEW, chat_lines
+from qol_fixtures import GROUND, GUI_SCALE, PLAYERS, VIEW, Driver, chat_lines
 
 NAME = "smpthird"
 X, Z = 416, 0
@@ -311,8 +311,9 @@ def test_inventory_tap_moves_and_long_press_splits(qol, phone, f):
     f.tap(x, y)
     phone.wait_until(lambda: "InventoryScreen" in phone.screens[n:], "the inventory", 5000)
     phone.page.wait_for_timeout(400)
-    s0 = Driver.player_inv_slot_xy(0)
-    s20 = Driver.player_inv_slot_xy(20)
+    geo = Driver(phone, NAME, qol.con)                   # slot geometry from the live canvas (GUI scale may not be 3)
+    s0 = geo.player_inv_slot_xy(0)
+    s20 = geo.player_inv_slot_xy(20)
     f.hold(*s0, 700)                                       # long-press = right click: half the stack on the cursor
     f.tap(*s20)                                            # put it down
     phone.page.wait_for_timeout(300)
@@ -618,21 +619,23 @@ def test_tapping_the_caption_box_brings_up_the_keyboard_and_the_caption_is_poste
     f.tap(*center(phone, ".st-top [aria-label='Screenshot']"))
     phone.wait_screen(lambda s: s == "SmpGalleryScreen", 10000)
     phone.wait_until(lambda: bool(phone.js("() => window.__smpFields || ''")), "the caption box published", 5000)
-    w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
+    from qol_fixtures import gui_geometry
+    gs, dens, w, h = gui_geometry(phone)
+    k = gs / dens                                                    # GUI px -> page px
     focused = lambda: phone.js("() => document.activeElement && document.activeElement.classList.contains('tc-field')")  # noqa: E731
-    f.tap(w // 2 * GUI_SCALE, (h - 28 - 16) * GUI_SCALE)            # the caption box
+    f.tap(w // 2 * k, (h - 28 - 16) * k)                             # the caption box
     assert focused(), "the tap on the caption box focuses the field (the phone keyboard comes up)"
     assert phone.js("() => document.querySelector('.tc-field').classList.contains('smp-chatbar')"), \
         "the field shows as the typing bar at the top (iOS ignored the invisible one; the box is under the keyboard)"
     phone.page.keyboard.type("from my phone")
     phone.page.wait_for_timeout(500)
-    f.tap(w // 2 * GUI_SCALE, h // 2 * GUI_SCALE)                    # the picture: not a text box
+    f.tap(w // 2 * k, h // 2 * k)                                    # the picture: not a text box
     assert not focused(), "a tap elsewhere puts the keyboard away"
     phone.page.wait_for_timeout(400)
     assert not phone.js("() => document.querySelector('.tc-field').classList.contains('smp-chatbar')"), "and the bar"
     with sqlite3.connect(stack_mod.STACK / "gateway.db") as c:
         before = c.execute("SELECT count(*) FROM shots").fetchone()[0]
-    f.tap((w // 2 - 150 + 74) * GUI_SCALE, (h - 28 + 10) * GUI_SCALE)  # "Post to the gallery"
+    f.tap((w // 2 - 150 + 74) * k, (h - 28 + 10) * k)               # "Post to the gallery"
     deadline = time.time() + 30
     got = None
     while time.time() < deadline:
@@ -675,8 +678,9 @@ def test_on_an_iphone_the_screenshot_isnt_downloaded_and_save_to_photos_shares_i
         phone.page.wait_for_timeout(2000)
         assert downloads == [], "no download on an iPhone: it drops the connection there"
         assert phone.in_world
-        w, h = VIEW[0] // GUI_SCALE, VIEW[1] // GUI_SCALE
-        save = ((w // 2 + 11) * GUI_SCALE, (h - 28 + 10) * GUI_SCALE)    # "Save to Photos", the middle button
+        from qol_fixtures import gui_geometry
+        gs, dens, w, h = gui_geometry(phone)
+        save = ((w // 2 + 11) * gs / dens, (h - 28 + 10) * gs / dens)   # "Save to Photos", the middle button
         f.tap(*save)                                  # the game's press is refused (stub: as if too late for iOS)
         phone.page.wait_for_timeout(500)
         assert phone.js("() => window.__shares.length") == 0

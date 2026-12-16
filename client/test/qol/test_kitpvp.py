@@ -116,7 +116,7 @@ def give_kit(arena, d, slot=0):
     d.page.keyboard.press("1")
     d.page.wait_for_timeout(200)
     d.open_screen(d.use)
-    d.click(Driver.container_slot_xy(1, slot))
+    d.click(d.container_slot_xy(1, slot))
     wait_for(lambda: me(arena, d.name)["kit"] != "", f"{d.name} got a kit", 10)
     d.page.wait_for_timeout(400)
 

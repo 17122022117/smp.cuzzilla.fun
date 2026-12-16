@@ -221,9 +221,7 @@ def test_a_furnace_is_not_sorted(qol, sorter):
     assert qol.con.player(sorter.name)["open"] == "FURNACE"
     mark = qol.con.mark
     # furnace fuel slot (vanilla layout: 56,53 in a 176x166 screen)
-    from qol_fixtures import GUI_SCALE, VIEW
-    left, top = (VIEW[0] // GUI_SCALE - 176) // 2, (VIEW[1] // GUI_SCALE - 166) // 2
-    sorter.click(((left + 56 + 8) * GUI_SCALE, (top + 53 + 8) * GUI_SCALE), button="right")
+    sorter.click(sorter.screen_xy(56, 53), button="right")
     sorter.close_screen()
     assert not sorts_since(qol, mark)
 
