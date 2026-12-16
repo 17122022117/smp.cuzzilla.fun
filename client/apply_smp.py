@@ -30,6 +30,14 @@ SMP_TEXMAT = ('uniform int smp_NoTexMat;\\n'
 
 # (file relative to repo, anchor, replacement). A re-run is detected by RERUN_MARKER in EDITS[0]'s file (main()).
 EDITS = [
+    # (7852f0e trial) mods are locked out: WebMods never installs its click hooks (it re-installed them every frame
+    # after SmpLock.frame cleared them; one of them ate every GUI click)
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/mods/WebMods.java",
+     "\t\tnet.minecraft.client.MouseHandler.webMouseButtonHook = (driveMouseBtn || virtualScreenOpen) ? WebMods::onMouseButton : null;\n",
+     "\t\tnet.minecraft.client.MouseHandler.webMouseButtonHook = !net.minecraft.client.web.smp.SmpLock.ENABLED && (driveMouseBtn || virtualScreenOpen) ? WebMods::onMouseButton : null;\n"),
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/mods/WebMods.java",
+     "\t\tnet.minecraft.client.MouseHandler.webModOverlayMouseButtonHook = hasNativeScreenOverlays ? WebMods::onModOverlayMouseButton : null;\n",
+     "\t\tnet.minecraft.client.MouseHandler.webModOverlayMouseButtonHook = !net.minecraft.client.web.smp.SmpLock.ENABLED && hasNativeScreenOverlays ? WebMods::onModOverlayMouseButton : null;\n"),
     # --- screenshot gallery (owner, 2026-12-07): F2 still downloads the PNG; in a world it also asks "post this to the
     #     gallery?" (overlay SmpGallery / SmpGalleryScreen). Nothing leaves the browser unless they press Post.
     #     F2 itself was broken upstream (always black: the main target is invalidated after present), so the save is
