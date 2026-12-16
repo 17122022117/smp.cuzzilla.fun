@@ -14,27 +14,13 @@ why things are the way they are: docs/DECISIONS.md._
   MouseHandler.onButton as `button=1` and the screen ignores it; vault, overlay, timing, mod hooks ruled out
   (client/UPSTREAM.md § Trial). Fix that, full slow suite,
   iPhone round, then the owner decides on moving the pin.
-- **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
-  Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. (Guns are on on the smp
-  too since 2026-12-15, see above.) Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
-  e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
-  docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
-- **Round 4 fixes LIVE (2026-12-15, nobody online, watchdog 37/37 ok), from the owner's first test:** thrown grenades
-  were near-invisible (small dark can) → ~0.6 block tall on the ground (owner: the first fix was too big) + a blinking marker light (frag red, flash white, smoke
-  grey; forced, so Minimal particles still show it) + a trail in flight; attachment type tiles and the Attachments
-  buttons now use TaCZ icons (were spyglass etc.); a shot cuts the pump-closing animation after a reload. Slow suite:
-  ran against a stale test site twice (run `tools/build-sites.sh` first); harness now waits out the first-visit gun
-  pack reload, re-boots a dropped player and parks the smp players during the deathmatch tests. CI was red since the
-  bench commit (guns /help page 11 lines > 9), fixed.
-- **Guns test round 4 LIVE (2026-12-15, nobody online, watchdog ok): attachments** (deathmatch compass → the two
-  spyglass buttons: optics with zoom + scope view, silencers, grips, lasers, stocks, longer mags; free there, costed at
-  the bench in survival), fire-mode key G, laser beams, scope reticles by type (client pushed again, nobody online).
-  docs/GUNS-PLAN.md § Attachments: build log.
-- **Guns test round 3 LIVE (2026-12-15, deployed with nobody online, watchdog 37/37 ok):** grenades (1 frag + 1 flash per
-  deathmatch life), bolt/pump cycles, round-by-round shotgun/Kar98 reloads, ejected cases, near-miss whizz, camera
-  shake, 3rd-person gun models, raw item names fixed. Survival side (bench, wear, ammo, noise) is in the plugin but guns
-  stay OFF on the smp until the owner signs off. e2e: 19 gun/fps tests green. Next: owner feedback, fire-mode key,
-  attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
+- **Guns, where they stand** (rounds 2-5 and every fix: docs/HISTORY.md 12-14 to 12-16; plan + build logs:
+  docs/GUNS-PLAN.md): 38 TaCZ guns with attachments, grenades and launchers (deathmatch only), balance signed off.
+  The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
+  Survival audit 12-16: one hole fixed (the redstone Crafter ate special items), qol/test_guns_survival.py added.
+  Next: the owner's survival feedback (recipes, costs, tiers).
+- **Slow suite:** `tools/build-sites.sh` first, then `tools/test-all.sh --slow`. Latest: 407 passed / 7 failed; the
+  failures are order-dependent (pass alone), listed under Owner to-do below.
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner picked it over the boxes)
