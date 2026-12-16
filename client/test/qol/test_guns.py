@@ -161,7 +161,8 @@ def test_resource_reload_screen_is_branded(duo):
         from PIL import Image
         im = Image.open(shot).convert("RGB")
         w, h = im.size
-        corners = [im.getpixel((5, 5)), im.getpixel((w - 6, 5)), im.getpixel((5, h - 6))]
+        # not the top right: vanilla draws toasts (the tutorial's "Move with WASD") above the loading overlay
+        corners = [im.getpixel((5, 5)), im.getpixel((5, h - 6)), im.getpixel((w - 6, h - 6))]
         for c in corners:
             assert not (c[0] > 180 and c[1] < 90 and c[2] < 90), f"Mojang red on the reload screen: {c}"
             assert max(c) < 40, f"the brand void (#050607) behind the reload: {c}"
