@@ -189,7 +189,8 @@ def test_a_near_miss_cracks_past_the_target(fps, players):
         p.grab()                                            # a gesture on the page: the effects AudioContext exists
     fps.run(f"effect give {S} minecraft:resistance 30 4")
     face_off(fps, players)
-    g.aim(6, FLOOR, -10, at=(14, FLOOR + 1, -11), stand_y=FLOOR, dy=0.9)   # beside S's head, on to the far wall
+    # just over S's head: beside it, the line grazes the doorway and hip-fire spread put some shots into its frame
+    g.aim(6, FLOOR, -10, at=(14, FLOOR + 2, -10), stand_y=FLOOR, dy=0.6)
     g.key("1")
     g.g.page.wait_for_timeout(600)
     mark = fps.mark

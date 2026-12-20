@@ -84,6 +84,18 @@ EDITS = [
     ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
      "\t\t\t\t\tgl.texImage2D(3553, 0, 33329, width, height, 0, 36244, 5120, (org.teavm.jso.typedarrays.ArrayBufferView) null);\n",
      "\t\t\t\t\tgl.texImage2D(3553, 0, 33329, width, height, 0, 36244, 5120, null); // SmpLock: no JS cast check (clouds)\n"),
+    # these two refreshed webcraft's cached memory view and marked the other views fresh too: after the wasm memory
+    # grew, the next upload of another type read a dead (length 0) view and uploaded nothing (clouds after the first
+    # visit's gun-pack reload). Upstream has the same fix later (gone once the pin moves past it).
+    ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
+     '\t\t+ " if (gl.__web263U8Buffer !== m) { gl.__web263U8Buffer = m; gl.__web263U8 = new Uint8Array(m); }"\n\t\t+ " gl.bufferSubData(target, dstOffset, gl.__web263U8, srcAddress >>> 0, length);")\n',
+     '\t\t+ " if (gl.__web263U8Buffer !== m) { gl.__web263U8Buffer = m; gl.__web263U8 = new Uint8Array(m); gl.__web263I8 = null; gl.__web263U16 = null; gl.__web263I16 = null; gl.__web263U32 = null; gl.__web263I32 = null; gl.__web263F32 = null; }"\n\t\t+ " gl.bufferSubData(target, dstOffset, gl.__web263U8, srcAddress >>> 0, length);")\n'),
+    ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
+     '\t\t+ " if (gl.__web263U8Buffer !== m) { gl.__web263U8Buffer = m; gl.__web263U8 = new Uint8Array(m); }"\n\t\t+ " gl.bufferData(target, gl.__web263U8, usage, srcAddress >>> 0, length);")\n',
+     '\t\t+ " if (gl.__web263U8Buffer !== m) { gl.__web263U8Buffer = m; gl.__web263U8 = new Uint8Array(m); gl.__web263I8 = null; gl.__web263U16 = null; gl.__web263I16 = null; gl.__web263U32 = null; gl.__web263I32 = null; gl.__web263F32 = null; }"\n\t\t+ " gl.bufferData(target, gl.__web263U8, usage, srcAddress >>> 0, length);")\n'),
+    ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
+     'gl.__web263I32Buffer !== m) {',
+     'gl.__web263I32Buffer !== m || !gl.__web263I32) {'),
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tif (!com.mojang.blaze3d.webgpu.WebGpuBackend.live()) {\n"
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);\n\t\t\t}\n",

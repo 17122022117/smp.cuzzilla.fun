@@ -37,7 +37,8 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      `WebRemoteSkins`, `GlApi` (clouds on WebGL: an `(ArrayBufferView) null` cast threw "ArrayBufferView is not
      defined" and froze every frame; check whether upstream fixed it), `index.html`, and the Mojang-class patches
      `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync
-     button; it's forced on). `GlCommandEncoder` (unbind the sampler object on the emulated texture-buffer unit, else vanilla
+     button; it's forced on). `GlApi` (two uploads left webcraft's other cached memory views dead after the memory
+     grew, so later uploads sent nothing: the clouds bug; backport, upstream fixed it by 7852f0e). `GlCommandEncoder` (unbind the sampler object on the emulated texture-buffer unit, else vanilla
      clouds read all zeros on WebGL: check whether upstream fixed it), `GameRenderer` (`webCloudFilter`, set by overlay `SmpClouds`: no raw vanilla clouds
      under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds;
      and `webCameraShake`, called at the start of `bobHurt` so world and hand both get the gun animation's camera bone),
@@ -108,7 +109,10 @@ options) is allowed unless added to `isEscape`. Decide per screen.
     - Full e2e on the trial (12-16, from ~/smp with SMP_SITE=~/webcraft-sites/next): 361 passed / 30 failed / 24
       errors, mostly one cascade: `test_guard::test_an_oversized_book_is_not_saved` fails on the trial and leaves the
       book editor open, then 47 "didn't capture the mouse". Real trial items left: the book guard, and the player's
-      cloud setting reset at boot (`test_client_options`: upstream's option defaults). Next: fix those two, rerun.
+      cloud setting reset at boot (`test_client_options`: upstream's option defaults).
+      **2026-12-20: both were the tests.** The book test clicked "Done" at a fixed GUI scale; the options test used a
+      profile without webcraft's `minecraft_web:defaults` mark, so the one-time starting defaults ran (clouds off on weak
+      GPUs since 7852f0e). Real players have the mark. Next: rerun the whole suite on the trial.
     - Owner decision after that: move the pin (full slow suite + an iPhone round first).
   - **How:** every one sits on top of #8 (below), and they interleave, so cherry-picking is impractical. Plan: a branch
     with the pin at 7852f0e, our #8 port dropped for upstream's but our two guards kept, apply_smp anchors re-checked

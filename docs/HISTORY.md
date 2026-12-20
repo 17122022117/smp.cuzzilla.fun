@@ -13,6 +13,10 @@ every gun from every side (`qol/test_gun_sheets.py`). Found by them: putting som
 script, inspect kept playing while running, the AUG had no scope, two cut-off sound names on the MP7, a black 8x scope
 (unfinished in TaCZ: `attachment_fixes`), the M4's front post over the dot (ours: the dot is drawn over it). A second
 test stack can run beside the first: `SMP_STACK=stack-b`.
+Clouds missing on a first visit: not the window size. When the wasm memory grew (the gun-pack reload), two upload
+functions refreshed one cached memory view and marked all as fresh, so the cloud data went up from a dead view: all
+zeros, no error shown. Could hit other uploads too; upstream's later fix backported (`GlApi`, apply_smp.py). The
+webcraft trial's last two failures were the tests (UPSTREAM.md).
 
 **Stencil lens spike: works (NOT live; waits for the owner's OK before the full port).** The hand pass gets its own depth +
 stencil target while an optic is held; the ACOG is drawn in TaCZ's order (`SmpStencil`, `SmpRenderTypes`, `SmpOptic`):

@@ -14,8 +14,8 @@ why things are the way they are: docs/DECISIONS.md._
   gunfire draws monsters) and say what to change.
 - **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** ports cleanly, **~105 MB less memory
   per page** (−14 %). The "click bug" was our test harness (fixed scale; the game is right). Full e2e on the trial:
-  361 passed / 30 failed / 24 errors, mostly a cascade from the book-size guard test; left: that guard + the cloud
-  setting reset at boot (client/UPSTREAM.md § Trial). Then a full slow suite, an iPhone round, and the owner decides.
+  361 passed / 30 failed / 24 errors, mostly a cascade from the book-size guard test. Both leftovers (that guard, the
+  cloud setting at boot) were the tests, fixed 12-20 (client/UPSTREAM.md § Trial). Next: a full slow suite, an iPhone round, and the owner decides.
 - **Guns, where they stand** (rounds 2-5 and every fix: docs/HISTORY.md 12-14 to 12-16; plan + build logs:
   docs/GUNS-PLAN.md): 38 TaCZ guns with attachments, grenades and launchers (deathmatch only), balance signed off.
   The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
@@ -31,13 +31,7 @@ why things are the way they are: docs/DECISIONS.md._
   30 s waits + a re-send didn't help; look at what the earlier modules leave in the museum / that page),
   `test_signal_drops` sealed pod (re-clicks for 12 s don't open it), `test_kitpvp` phone hop (a count 4 vs 3),
   `test_mods` felled tree (51 of 52 leaves). Fixed: `test_guns_survival` (my aim was half a block off; 4/4 green).
-  `qol/test_clouds.py::...cloud_field...[true]` (fancy clouds): REAL, not order: at a 960x540 window no clouds are drawn
-  (0 patches, any direction), at 1280x720 they are (17); fast clouds fine at both. Reproduced alone 12-16. Nothing of
-  ours is size-dependent (SmpClouds only hides clouds under a shader pack); it passed at 960x540 before the gun pack, so
-  suspect the first-visit resource reload x small viewport, or upstream. Cosmetic (fancy clouds, small windows,
-  i.e. phones in landscape); next: boot a 960x540 page twice in one profile (with / without the reload).
-- Known cosmetic: fancy clouds missing after the first-visit gun-pack reload in a small window (960x540: 0 vs 19
-  patches); owner to check on PC (private window, half-size window, Clouds: Fancy).
+  `test_clouds` [true] was a real bug, fixed 12-20 (a first visit lost the clouds; HISTORY).
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
       noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
       switching guns + attachments?
