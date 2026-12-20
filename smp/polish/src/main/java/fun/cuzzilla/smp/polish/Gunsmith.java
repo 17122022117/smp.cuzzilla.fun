@@ -331,6 +331,10 @@ final class Gunsmith implements Listener {
             String gun = plugin.guns().gunOf(p.getInventory().getItemInMainHand());
             if (gun == null) return;
             plugin.attachMenu().open(p, new AttachMenu.Target(gun, plugin.guns().attachments(p.getInventory().getItemInMainHand()), false,
+                    () -> {
+                        ItemStack hand = p.getInventory().getItemInMainHand();
+                        return gun.equals(plugin.guns().gunOf(hand)) ? plugin.guns().attachments(hand) : null;
+                    },
                     now -> {
                         ItemStack hand = p.getInventory().getItemInMainHand();
                         if (!gun.equals(plugin.guns().gunOf(hand))) return;
@@ -376,6 +380,18 @@ final class Gunsmith implements Listener {
         }
         take(p, cost);
         return true;
+    }
+
+    /** Materials back into the inventory (what doesn't fit drops at their feet); "any planks" come back as oak. */
+    void give(Player p, Map<String, Integer> items) {
+        items.forEach((key, n) -> {
+            Material m = key.equals("#planks") ? Material.OAK_PLANKS : Material.matchMaterial(key);
+            if (m == null) {
+                plugin.getLogger().warning("gunsmith: can't give back " + key);
+                return;
+            }
+            for (ItemStack left : p.getInventory().addItem(new ItemStack(m, n)).values()) p.getWorld().dropItem(p.getLocation(), left);
+        });
     }
 
     private Map<String, Integer> repairCost() {

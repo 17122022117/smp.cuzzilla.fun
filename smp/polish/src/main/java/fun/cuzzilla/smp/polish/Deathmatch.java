@@ -334,7 +334,7 @@ final class Deathmatch implements Listener {
 
     private void openAttachments(Player p, String gun) {
         Map<String, String> mine = attach.computeIfAbsent(p.getUniqueId(), u -> new java.util.HashMap<>());
-        plugin.attachMenu().open(p, new AttachMenu.Target(gun, mine.getOrDefault(gun, ""), true, now -> {
+        plugin.attachMenu().open(p, new AttachMenu.Target(gun, mine.getOrDefault(gun, ""), true, () -> mine.getOrDefault(gun, ""), now -> {
             mine.put(gun, now);
             for (ItemStack it : p.getInventory().getContents())        // the gun they're holding changes right away
                 if (gun.equals(plugin.guns().gunOf(it))) plugin.guns().setAttachments(it, now);

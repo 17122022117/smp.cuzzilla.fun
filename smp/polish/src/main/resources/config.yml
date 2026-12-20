@@ -424,6 +424,7 @@ guns:
       mag3:     {mag: 2.0}
     ids: {}
     # survival: fitting one at the Gunsmith's Bench (taking one off is free; the deathmatch is free)
+    refund: 0.5               # taking one off (or swapping it) gives back this share of its cost, each material rounded down
     cost:
       scope:        {iron_ingot: 2, glass_pane: 2, redstone: 1}
       muzzle:       {iron_ingot: 3}

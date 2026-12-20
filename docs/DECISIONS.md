@@ -735,3 +735,7 @@ The client runs TaCZ's animation scripts and timings instead of our reading of t
 interrupt what (docs/GUNS-PLAN.md § Actions). Reload, draw, aim and bolt times are therefore TaCZ's per gun (generated
 `gun-actions.yml`); damage, rate of fire, magazine sizes and recoil stay ours (config.yml). The Lua scripts and all art
 stay in the private gun pack, never in this repo.
+
+## Scope glass is see-through at the hip; attachments give half back (owner, 2026-12-20)
+The one place the optics leave TaCZ on purpose: its scopes are solid dark glass until you aim, ours are lightly tinted.
+Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).

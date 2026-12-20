@@ -46,11 +46,13 @@ EDITS = [
      "\tpublic static void glStencilFunc(int func, int ref, int mask) { gl.stencilFunc(func, ref, mask); } // SmpStencil\n"
      "\tpublic static void glStencilOp(int sfail, int dpfail, int dppass) { gl.stencilOp(sfail, dpfail, dppass); }\n"
      "\tpublic static void glStencilMask(int mask) { gl.stencilMask(mask); }\n"
-     "\tpublic static void glClearStencil(int s) { gl.clearStencil(s); }\n"),
+     "\tpublic static void glClearStencil(int s) { gl.clearStencil(s); }\n"
+     "\tpublic static void glBlendColor(float r, float g, float b, float a) { gl.blendColor(r, g, b, a); }\n"),
     ("game263-teavm/src/main/java/com/mojang/blaze3d/webgl/WebGL2RenderingContext.java",
      "\tvoid depthFunc(int func);\n",
      "\tvoid depthFunc(int func);\n\tvoid stencilFunc(int func, int ref, int mask);\n\tvoid stencilOp(int sfail, int dpfail, int dppass);\n"
-     "\tvoid stencilMask(int mask);\n\tvoid clearStencil(int s);\n"),
+     "\tvoid stencilMask(int mask);\n\tvoid clearStencil(int s);\n"
+     "\tvoid blendColor(float red, float green, float blue, float alpha);\n"),
     # --- sounds: when every slot is taken, a new sound that matters more takes the least important one (SmpSounds)
     ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Library.java",
      "		if (this.used(pool) >= limit(pool)) {\n			return null;\n		}\n		Channel channel = Channel.create();\n",

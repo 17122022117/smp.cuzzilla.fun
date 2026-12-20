@@ -70,6 +70,28 @@ def test_the_bench_fits_an_attachment_for_its_cost(qol):
     slots = list(qol.con.inv(A)["slots"].values())
     assert [v["type"] for v in slots] == ["carrot_on_a_stick"], slots          # iron + planks paid
     assert now in slots[0]["components"], slots[0]["components"]
+    # and off again: half the cost back, rounded down (1 iron + 2 planks -> 1 plank); a second click gives nothing
+    mark = qol.con.mark
+    a.open_screen(a.use)
+    a.click(a.screen_xy(8 + 6 * 18, 18, h=222))
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 3 * 18, 18 + 18, h=168))
+    a.page.wait_for_timeout(800)
+    a.screenshot("attach-bench-remove")
+    a.click(a.screen_xy(8 + 18, 18, h=222))                           # the list's slot 1: Remove
+    deadline = time.time() + 8
+    while not qol.con.logs("SMPATTACH", mark):
+        assert time.time() < deadline, "nothing removed"
+        time.sleep(0.2)
+    assert qol.con.logs("SMPATTACH", mark)[-1]["now"] == ""
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 3 * 18, 18 + 18, h=168))
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 18, 18, h=222))
+    a.page.wait_for_timeout(600)
+    a.close_screen()
+    slots = {v["type"]: v.get("count", v.get("amount", 1)) for v in qol.con.inv(A)["slots"].values()}
+    assert slots == {"carrot_on_a_stick": 1, "oak_planks": 1}, slots
 
 
 def test_a_silencer_quiets_the_gun_and_a_long_mag_holds_more(qol):

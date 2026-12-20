@@ -50,6 +50,16 @@ public final class GunsmithRules {
         return out;
     }
 
+    /** What taking something off gives back: this share of its cost, each material rounded down (never more than paid). */
+    public static Map<String, Integer> refund(Map<String, Integer> cost, double share) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        cost.forEach((k, n) -> {
+            int back = (int) Math.floor(n * Math.max(0, Math.min(1, share)) + 1e-9);
+            if (back > 0) out.put(k, back);
+        });
+        return out;
+    }
+
     /** "iron_ingot" -> "Iron Ingot", "#planks" -> "Any Planks" (menu lore when no nicer name is known). */
     public static String label(String key) {
         boolean tag = key.startsWith("#");

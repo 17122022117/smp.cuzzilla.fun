@@ -271,7 +271,7 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   multiplied by GunMath.withMods (tested), silencers shrink the hearing range; protocol 7 HELD sends the held gun's
   numbers (recoil, mag, spreads) to the client. AttachMenu: slot overview -> everything that fits; deathmatch compass
   buttons (primary / sidearm, free, kept per player per gun, applied every spawn); the bench's Attachments button for
-  the gun in hand (config guns.attachments.cost per type; removing is free). e2e: bench fits a grip for its cost.
+  the gun in hand (config guns.attachments.cost per type; removing or swapping gives back `refund`, half, rounded down). e2e: bench fits a grip for its cost.
 - DONE: laser beams (TaCZ laser colour/length, additive line from the laser_beam bone).
 - Memory (2026-12-15, desktop Chromium, software GL, measured step by step once the world had loaded): the page's
   renderer is ~1.29-1.36 GB idle in the world (the base client: world, chunks, vanilla assets), and drawing a gun,
@@ -283,9 +283,12 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   submit order per step, all before the gun:
   - scope: eyepiece ring → eyepieces into the stencil → body outside them → a circle that opens with the aim (radius
     80 · aim at 90 in front of the eye) flips their bits → dark glass where it hasn't opened → reticle inside it → rest.
-    The gun and the arms stay out of the open lens (stencil > 127). So at the hip the glass is dark, sighted in it shows
+    The gun and the arms stay out of the open lens (stencil > 127). Sighted in it shows
     the (really zoomed) world, and the reticle can't leave the glass.
   - sight: eyepiece into the stencil → reticle inside it, depth test off → body → rest. Both kinds in one: both.
+  - Ours: a scope's glass is a 22 % tint instead of TaCZ's solid dark glass (owner 2026-12-20, after seeing the sheets), so
+    at the hip you see the world through it. It writes depth: the gun behind the glass stays out of the view, a hand in
+    front covers it (`SmpStencil` step `glass`).
   - Ours on top: a sight's dot is drawn once more after the gun where nothing covers its glass, so a front post that
     doesn't fold (the M4's) stands behind the dot; in TaCZ it hides it (owner's complaint).
   - Render types named `smp_stencil/<step>/<ref>` (SmpRenderTypes) carry the state; `SmpStencil` applies it after

@@ -17,6 +17,8 @@ Clouds missing on a first visit: not the window size. When the wasm memory grew 
 functions refreshed one cached memory view and marked all as fresh, so the cloud data went up from a dead view: all
 zeros, no error shown. Could hit other uploads too; upstream's later fix backported (`GlApi`, apply_smp.py). The
 webcraft trial's last two failures were the tests (UPSTREAM.md).
+**Owner on the sheets:** scopes must be see-through at the hip (TaCZ's glass is solid) → a light tint instead; taking an
+attachment off in survival gives half its materials back; lucky block later, guns first.
 
 **Stencil lens spike: works (NOT live; waits for the owner's OK before the full port).** The hand pass gets its own depth +
 stencil target while an optic is held; the ACOG is drawn in TaCZ's order (`SmpStencil`, `SmpRenderTypes`, `SmpOptic`):

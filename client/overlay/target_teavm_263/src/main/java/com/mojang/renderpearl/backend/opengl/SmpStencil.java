@@ -15,6 +15,9 @@ public final class SmpStencil {
 	private static final int TEST = 2960, KEEP = 7680, REPLACE = 7681, INVERT = 5386;
 	private static final int EQUAL = 514, GREATER = 516, ALWAYS = 519;
 
+	private static final int CONSTANT_ALPHA = 32771, ONE_MINUS_CONSTANT_ALPHA = 32772;
+	private static final float GLASS = 0.22f;      // how much of the glass' own colour shows
+
 	private static boolean active, scope, cleared;
 	private static String applied;
 
@@ -85,6 +88,13 @@ public final class SmpStencil {
 			case "equal" -> {
 				GlApi.glStencilFunc(EQUAL, ref, 255);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
+			}
+			case "glass" -> {                      // a scope's glass, not (fully) open: a light tint over the world. It writes
+				GlApi.glStencilFunc(EQUAL, ref, 255);  // depth, so the gun behind it stays out and a hand in front covers it;
+				GlApi.glStencilOp(KEEP, KEEP, 0);      // ZERO: its pieces overlap, each pixel is tinted once
+				GlStateManager._enableBlend(0);
+				GlStateManager._blendFuncSeparate(CONSTANT_ALPHA, ONE_MINUS_CONSTANT_ALPHA, 0, 1);
+				GlApi.glBlendColor(0, 0, 0, GLASS);
 			}
 			case "over" -> {                       // a red dot on its glass, over what stands behind it (a front post)
 				GlApi.glStencilFunc(EQUAL, ref, 255);

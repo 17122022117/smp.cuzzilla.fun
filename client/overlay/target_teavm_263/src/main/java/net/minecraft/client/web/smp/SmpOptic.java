@@ -17,8 +17,8 @@ import org.joml.Vector3f;
 
 /**
  * An optic in first person, drawn the way TaCZ does it (BedrockAttachmentModel): the eyepiece ("ocular") goes into the
- * stencil, the body is drawn around it, a circle that grows with the aim opens a scope's dark glass, and the reticle
- * ("division") only shows inside. Everything is submitted before the gun, which then can't cover the lens.
+ * stencil, the body is drawn around it, a circle that grows with the aim opens a scope's glass, and the reticle
+ * ("division") only shows inside. Ours: the glass is a light tint you see the world through (TaCZ: solid dark). Everything is submitted before the gun, which then can't cover the lens.
  */
 final class SmpOptic {
 	static final Pattern OCULAR = Pattern.compile("^(ocular|ocular_sight|ocular_scope)(_(\\d+))?$");
@@ -148,7 +148,7 @@ final class SmpOptic {
 			if (selective && !scopeOcular.get(i)) {
 				s.draw("equal", i + 1, divisionParts.get(i));
 			} else {
-				s.draw("equal", i + 1, ocularParts.get(i));                  // dark glass outside the circle
+				s.draw("glass", i + 1, ocularParts.get(i));                  // glass outside the circle, see SmpStencil
 				s.draw("equal", ~(i + 1) & 255, divisionParts.get(i));       // the reticle inside it
 			}
 		}
