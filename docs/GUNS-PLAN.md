@@ -286,8 +286,11 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
     The gun and the arms stay out of the open lens (stencil > 127). Sighted in it shows
     the (really zoomed) world, and the reticle can't leave the glass.
   - sight: eyepiece into the stencil → reticle inside it, depth test off → body → rest. Both kinds in one: both.
-  - Ours: a scope's glass is a 22 % tint instead of TaCZ's solid dark glass (owner 2026-12-20, after seeing the sheets), so
-    at the hip you see the world through it. It writes depth: the gun behind the glass stays out of the view, a hand in
+  - Ours: a scope's glass is a 22 % tint instead of TaCZ's solid dark glass, and shows where the gun points (owner
+    2026-12-20): `SmpLens` copies the world around the crosshair before the hand is drawn and paints it into the eyepiece,
+    magnified up to 2x (it is the screen's own picture; more would be mush, a second world pass too dear on phones),
+    blending into plain see-through as you sight in, so the reticle stays true. Under a shader pack every colour target
+    is copied and painted, integer ones aside. The tint writes depth: the gun behind the glass stays out of the view, a hand in
     front covers it (`SmpStencil` step `glass`).
   - Ours on top: a sight's dot is drawn once more after the gun where nothing covers its glass, so a front post that
     doesn't fold (the M4's) stands behind the dot; in TaCZ it hides it (owner's complaint).

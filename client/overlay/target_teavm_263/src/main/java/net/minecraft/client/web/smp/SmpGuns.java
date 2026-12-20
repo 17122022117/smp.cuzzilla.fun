@@ -515,10 +515,18 @@ public final class SmpGuns {
 		return SmpGunView.worldZoom(h == null || h.gun.renew, h == null ? 0 : aim, h == null ? 1 : h.zoom(), System.currentTimeMillis());
 	}
 
+	/** How much of the optic's zoom the view itself hasn't done yet (1 = all done, sighted in). */
+	static float zoomLeft() {
+		SmpGunHold h = shown();
+		return h == null ? 1 : h.zoom() / Math.max(1, zoomNow());
+	}
+
+	static double lastHandFov = 70;
+
 	/** The gun model's own field of view. */
 	private static double handFov(final double fov) {
 		SmpGunHold h = shown();
-		return h == null ? fov : fov / 70 * SmpGunView.modelFov(h.gun.renew, aim, h.gun.modelFov, h.aimedFov(), System.currentTimeMillis());
+		return lastHandFov = h == null ? fov : fov / 70 * SmpGunView.modelFov(h.gun.renew, aim, h.gun.modelFov, h.aimedFov(), System.currentTimeMillis());
 	}
 
 	/** GameRenderer, around the hand pass: 0 = as always, 1 = a sight, 2 = a scope (needs depth + stencil). */

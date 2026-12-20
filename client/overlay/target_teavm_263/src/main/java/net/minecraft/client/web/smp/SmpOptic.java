@@ -18,11 +18,12 @@ import org.joml.Vector3f;
 /**
  * An optic in first person, drawn the way TaCZ does it (BedrockAttachmentModel): the eyepiece ("ocular") goes into the
  * stencil, the body is drawn around it, a circle that grows with the aim opens a scope's glass, and the reticle
- * ("division") only shows inside. Ours: the glass is a light tint you see the world through (TaCZ: solid dark). Everything is submitted before the gun, which then can't cover the lens.
+ * ("division") only shows inside. Ours: the glass shows where the gun points (SmpLens), lightly tinted (TaCZ: solid dark). Everything is submitted before the gun, which then can't cover the lens.
  */
 final class SmpOptic {
 	static final Pattern OCULAR = Pattern.compile("^(ocular|ocular_sight|ocular_scope)(_(\\d+))?$");
 	private static final int FIRST_ORDER = -64;    // the gun and arms are order 0
+	private static final float HIP_ZOOM = 2;       // the most a scope magnifies at the hip: its picture comes from the screen's
 	private static final int AFTER_GUN = 32, AGAIN = 64;
 
 	private final List<SmpGunModel.Part> ring, body, rest;
@@ -144,6 +145,12 @@ final class SmpOptic {
 				s.circle(i + 1, model.path(oculars.get(i).name), aim);
 			}
 		}
+		for (int i = 0; i < ocularParts.size(); i++) {
+			if (!selective || scopeOcular.get(i)) {
+				lookThrough(s, ocularParts.get(i), aim);
+				s.draw("view", i + 1, ocularParts.get(i));
+			}
+		}
 		for (int i = 0; i < ocularParts.size() && i < divisionParts.size(); i++) {
 			if (selective && !scopeOcular.get(i)) {
 				s.draw("equal", i + 1, divisionParts.get(i));
@@ -152,6 +159,35 @@ final class SmpOptic {
 				s.draw("equal", ~(i + 1) & 255, divisionParts.get(i));       // the reticle inside it
 			}
 		}
+	}
+
+	/**
+	 * Tells SmpLens where this eyepiece is on the screen and what it shows: at the hip the world around the crosshair,
+	 * magnified; sighted in exactly what is behind it, because then the whole view is zoomed (the reticle must be true).
+	 */
+	private static void lookThrough(final Step s, final List<SmpGunModel.Part> eyepiece, final float aim) {
+		float minX = 9, minY = 9, maxX = -9, maxY = -9;
+		float f = 1 / (float) Math.tan(Math.toRadians(SmpGuns.lastHandFov) / 2);
+		Vector3f v = new Vector3f();
+		for (SmpGunModel.Part p : eyepiece) {
+			float[] q = p.quads();
+			for (int i = 0; i < q.length; i += 8) {
+				p.pose().transformPosition(v.set(q[i], q[i + 1], q[i + 2]));
+				Vector3f e = SmpGuns.toView(s.ps.last().pose().transformPosition(v));
+				if (e.z > -0.01f) {
+					com.mojang.renderpearl.backend.opengl.SmpLens.off();       // beside or behind the eye: plain glass
+					return;
+				}
+				float x = e.x / -e.z * f, y = e.y / -e.z * f;
+				minX = Math.min(minX, x);
+				maxX = Math.max(maxX, x);
+				minY = Math.min(minY, y);
+				maxY = Math.max(maxY, y);
+			}
+		}
+		float x = (minX + maxX) / 2, y = (minY + maxY) / 2, k = aim * aim * (3 - 2 * aim);
+		com.mojang.renderpearl.backend.opengl.SmpLens.aim(x, y, (float) Math.hypot(maxX - minX, maxY - minY) / 2, x * k, y * k,
+			Math.max(1, Math.min(HIP_ZOOM, SmpGuns.zoomLeft())));
 	}
 
 	private final class Step {

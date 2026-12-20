@@ -13,7 +13,7 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 public final class SmpStencil {
 	public static final String PREFIX = "smp_stencil/";
 	private static final int TEST = 2960, KEEP = 7680, REPLACE = 7681, INVERT = 5386;
-	private static final int EQUAL = 514, GREATER = 516, ALWAYS = 519;
+	private static final int NEVER = 512, EQUAL = 514, GREATER = 516, ALWAYS = 519;
 
 	private static final int CONSTANT_ALPHA = 32771, ONE_MINUS_CONSTANT_ALPHA = 32772;
 	private static final float GLASS = 0.22f;      // how much of the glass' own colour shows
@@ -35,6 +35,7 @@ public final class SmpStencil {
 	public static void end() {
 		if (active) {
 			active = false;
+			SmpLens.off();
 			GlApi.glStencilMask(255);
 			GlApi.glDisable(TEST);
 		}
@@ -64,6 +65,7 @@ public final class SmpStencil {
 			GlApi.glStencilMask(255);
 			GlApi.glClearStencil(0);
 			GlStateManager._clear(1024);
+			SmpLens.copy();
 		}
 		GlApi.glEnable(TEST);
 		if (w.equals("other")) {                   // the gun, arms, flash, other attachments
@@ -88,6 +90,20 @@ public final class SmpStencil {
 			case "equal" -> {
 				GlApi.glStencilFunc(EQUAL, ref, 255);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
+			}
+			case "view" -> {                       // what the glass shows (both halves: not yet and already open)
+				for (int i = 0; i < 8; i++) {
+					GlStateManager._disableBlend(i);
+				}
+				GlStateManager._depthFunc(ALWAYS);
+				GlStateManager._depthMask(false);
+				GlApi.glStencilOp(KEEP, KEEP, KEEP);
+				GlApi.glStencilFunc(EQUAL, ref, 255);
+				SmpLens.paint();
+				GlApi.glStencilFunc(EQUAL, ~ref & 255, 255);
+				SmpLens.paint();
+				GlApi.glStencilFunc(NEVER, 0, 255);     // the draw that brought us here has nothing to add
+				hide();
 			}
 			case "glass" -> {                      // a scope's glass, not (fully) open: a light tint over the world. It writes
 				GlApi.glStencilFunc(EQUAL, ref, 255);  // depth, so the gun behind it stays out and a hand in front covers it;

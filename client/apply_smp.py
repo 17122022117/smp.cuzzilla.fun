@@ -47,6 +47,7 @@ EDITS = [
      "\tpublic static void glStencilOp(int sfail, int dpfail, int dppass) { gl.stencilOp(sfail, dpfail, dppass); }\n"
      "\tpublic static void glStencilMask(int mask) { gl.stencilMask(mask); }\n"
      "\tpublic static void glClearStencil(int s) { gl.clearStencil(s); }\n"
+     "\tpublic static WebGL2RenderingContext smpGl() { return gl; } // SmpLens\n"
      "\tpublic static void glBlendColor(float r, float g, float b, float a) { gl.blendColor(r, g, b, a); }\n"),
     ("game263-teavm/src/main/java/com/mojang/blaze3d/webgl/WebGL2RenderingContext.java",
      "\tvoid depthFunc(int func);\n",
