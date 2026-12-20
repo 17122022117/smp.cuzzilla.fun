@@ -702,7 +702,7 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
   always costs more). Parts are tagged iron nuggets with a vanilla item look (no client change), guarded like guns and
   ammo; only untagged items count as materials. Ammo stays a crafting-table recipe (gunpowder is the gate).
 - Feel (2026-12-15): manual-action guns cycle their bolt/pump after each shot (TaCZ "bolt" animation), tube-fed guns
-  (M870, SPAS-12, M1014, Kar98k) load round by round on the server too (GunMath.Tube, timed from the animations) and a
+  (M870, SPAS-12, M1014, Kar98k) load round by round on the server too (core/ReloadPlan, TaCZ's timings) and a
   shot with rounds in ends the reload (CoD). Cases eject in first person (TaCZ shell models + physics; the revolver
   doesn't eject). Near misses crack and whizz past you (synthesised: TaCZ has no fly-by sound). The animations'
   camera bone shakes the view (half while aiming).
@@ -729,3 +729,9 @@ Mending count; worn-out wings stop flying until repaired. A broken chestplate gi
 ## No quality shortcuts (owner, 2026-12-20)
 Our own approximation of scope rendering wasn't usable and ended up replaced by a port of TaCZ's. From now on a feature is
 built in full the first time; if a part can't be, that is said before a substitute is built, not after.
+
+## Gun actions are TaCZ's own (2026-12-20)
+The client runs TaCZ's animation scripts and timings instead of our reading of them, with one rule book for what may
+interrupt what (docs/GUNS-PLAN.md § Actions). Reload, draw, aim and bolt times are therefore TaCZ's per gun (generated
+`gun-actions.yml`); damage, rate of fire, magazine sizes and recoil stay ours (config.yml). The Lua scripts and all art
+stay in the private gun pack, never in this repo.

@@ -10,6 +10,7 @@ CREDITS.txt) are ours. The zip is reproducible (fixed order and timestamps), so 
 Pack layout (all under assets/smpguns/):
   geo/<tacz id>.json        Bedrock geometry          anim/<name>.json     Bedrock animations (+ the two defaults)
   display/<tacz id>.json    TaCZ display config       textures/gun/<id>.png, textures/item/gun/<id>.png (slot icon), hud/<id>.png
+  lua/<module>.lua          TaCZ's animation scripts (what plays when): SmpGunMachine runs them
   sounds/<dir>/<name>.ogg   + sounds.json: event "smpguns:<dir>/<name>" for every "tacz:<dir>/<name>" the guns use
 and assets/smp/items/gun/<our id>.json + models/item/gun/<our id>.json (inventory icon = TaCZ's slot texture).
 """
@@ -25,6 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ROSTER = ROOT / "client" / "guns.json"
 SERVER_DATA = ROOT / "smp" / "polish" / "src" / "main" / "resources" / "attachments.yml"
+SERVER_ACTIONS = ROOT / "smp" / "polish" / "src" / "main" / "resources" / "gun-actions.yml"
 CACHE = Path.home() / ".cache" / "smp-guns"
 PACK = "assets/tacz/custom/tacz_default_gun/assets/tacz/"
 FIXED = (1980, 1, 1, 0, 0, 0)
@@ -98,7 +100,8 @@ def anim_sounds(blob: bytes) -> list[tuple[str, str]]:
 def sound_aliases(anims: dict, events: dict, roster: dict, meta: dict) -> None:
     """Some TaCZ animations name sounds the release never shipped (aa12, mk14, ump45, uzi, db_short, rpg7: silent reloads
     in TaCZ too). We don't touch their files; meta.json gets an alias per missing name -> a real sound of the same kind
-    from a similar gun (client/guns.json sound_donors, else sound_donor_default). SmpGuns plays the alias."""
+    from a similar gun (client/guns.json sound_donors, else sound_donor_default). A name that is only cut short (the MP7's
+    "..._rel ") gets the gun's own sound it stands for (sound_typos). SmpGuns plays the alias."""
     donors = roster.get("sound_donors", {})
     have = lambda e: e.removeprefix("tacz:") in events
     for tid, blob in sorted(anims.items()):
@@ -112,9 +115,11 @@ def sound_aliases(anims: dict, events: dict, roster: dict, meta: dict) -> None:
                     if have(e) and (k := sound_kind(e)):
                         pool.setdefault((anim, k), e)
                         pool.setdefault((None, k), e)
-        alias = {}
+        alias = {e: "smpguns:" + v for e, v in roster.get("sound_typos", {}).get(tid, {}).items() if e in missing}
         anim_of = {e: a for a, e in anim_sounds(blob)}
         for e in missing:
+            if e in alias:
+                continue
             k = sound_kind(e)
             pick = pool.get((anim_of.get(e), k)) or pool.get((None, k))
             if pick:
@@ -123,6 +128,47 @@ def sound_aliases(anims: dict, events: dict, roster: dict, meta: dict) -> None:
             meta.setdefault(tid, {})["sound_alias"] = alias
         quiet = len(missing) - len(alias)
         print(f"guns_pack: {tid}: {len(alias)} missing sounds aliased" + (f", {quiet} left silent" if quiet else ""))
+
+
+# reload_xmag_1_feed -> feed_1, empty_cooldown -> empty_cool_0 (core/ReloadPlan's keys, level 0 = the standard magazine)
+def reload_times(data: dict) -> dict[str, float]:
+    """The gun's reload timeline in seconds (core/ReloadPlan): a magazine (feed_N = the rounds are in, cool_N = it may fire
+    again, empty_ = with an empty chamber, N = extended magazine level) or a tube (TaCZ's script_param, as it is)."""
+    p = data.get("script_param") or {}
+    if "loop" in p:
+        return {k: float(p[k]) for k in ("intro", "intro_empty", "intro_empty_feed", "loop", "loop_feed", "loop_2",
+                                         "loop_feed_2", "ending", "clip_load", "clip_load_feed") if k in p and not (
+                k == "intro_empty_feed" and "clip_load" in p)}      # (the Kar98k's script never reads that one)
+    r = data["reload"]
+    out = {}
+    for n in range(4):
+        for kind, ours in (("tactical", "reload"), ("empty", "empty")):
+            pre = "empty_" if kind == "empty" else ""
+            stem = ours if n == 0 else f"{ours}_xmag_{n}"
+            for what, short in (("feed", "feed"), ("cooldown", "cool")):
+                # (the M320 has no tactical time: one round, it is either loaded or empty)
+                plain = r[what].get(kind, r[what]["empty"])
+                out[f"{pre}{short}_{n}"] = float(p.get(f"{stem}_{what}", plain) if "xmag" in data.get("script", "") else plain)
+    return out
+
+
+def actions(data: dict) -> dict:
+    """What the gun's actions take (ms) and which rules it follows, from TaCZ's data file. Balance (damage, rate of fire,
+    magazine sizes) stays ours: config.yml."""
+    p = data.get("script_param") or {}
+    ms = lambda s: round(float(s) * 1000)
+    a = {"bolt": data.get("bolt", "closed_bolt"), "draw": ms(data["draw_time"]), "put_away": ms(data["put_away_time"]),
+         "aim": ms(data["aim_time"]), "sprint": ms(data["sprint_time"])}
+    if a["bolt"] == "manual_action":
+        a["kick"] = round(60000 / data["rpm"])                     # the bolt/pump starts when the shot's kick is over
+        a["bolt_ms"] = ms(p.get("bolt_time", data.get("bolt_action_time", 0.8)))
+        a["bolt_feed"] = ms(p.get("bolt_feed_time", p.get("bolt_time", data.get("bolt_action_time", 0.8))))
+    if data.get("force_aim_exit_on_reload"):
+        a["exit_aim_on_reload"] = True
+    if c := (data.get("charging") or {}).get("semi"):             # the revolver's hammer: held this long before it falls
+        a["charge"] = round(c["fire_threshold"] / c["increase_per_tick"]) * 50
+    a["reload"] = reload_times(data)
+    return a
 
 
 def attachments(z, names, files, roster, take, meta) -> None:
@@ -146,7 +192,8 @@ def attachments(z, names, files, roster, take, meta) -> None:
         tex = f"{PACK}textures/{d['texture'].split(':', 1)[1]}.png" if "texture" in d else None
         slot = f"{PACK}textures/{d['slot'].split(':', 1)[1]}.png" if "slot" in d else None
         has_model = bool(geo) and geo in names and tex in names
-        if not has_model and index["type"] != "extended_mag":      # extended mags only switch the gun's own mag bones
+        # extended mags only switch the gun's own mag bones; a stock or cover can be one of the gun's own parts ("adapter")
+        if not has_model and index["type"] != "extended_mag" and "adapter" not in d:
             continue
         if has_model:
             take(geo, f"geo/attachment/{aid}.json")
@@ -158,17 +205,12 @@ def attachments(z, names, files, roster, take, meta) -> None:
             files[f"assets/smp/models/item/attachment/{aid}.json"] = json.dumps(
                 {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/attachment/{aid}"}}).encode()
         keep = {k: d[k] for k in ("zoom", "scope", "sight", "fov", "muzzle_flash_offset", "idle_scope_height_adjust",
-                                  "views", "views_fov", "laser") if k in d}
+                                  "views", "views_fov", "laser", "adapter", "show_mount", "show_muzzle", "scope_lens",
+                                  "text_show") if k in d}
         info[aid] = {"type": index["type"], "sort": index.get("sort", 0), "model": has_model, **keep}
         data = f"assets/tacz/custom/tacz_default_gun/data/tacz/data/attachments/{aid}_data.json"
         if data in names:
             info[aid]["data"] = loose_json(z.read(data))             # extended_mag_level, modifiers (a guide for ours)
-    for aid, bones in (roster.get("optic_hide_bones") or {}).items():   # ours: per-optic fixes for the missing stencil
-        if aid in info:
-            info[aid]["hide_bones"] = bones
-    for aid in roster.get("optic_own_glass") or []:                    # ours: draw no added eyepiece for these
-        if aid in info:
-            info[aid]["own_glass"] = True
     files["assets/smpguns/attachments.json"] = json.dumps(info, sort_keys=True).encode()
     allow_root = "assets/tacz/custom/tacz_default_gun/data/tacz/tacz_tags/attachments/allow_attachments/"
     for tid in set(roster["guns"].values()):
@@ -176,13 +218,17 @@ def attachments(z, names, files, roster, take, meta) -> None:
             ids = []
             for e in loose_json(z.read(f"{allow_root}{tid}.json")):
                 ids += tags.get(e[1:].split(":", 1)[-1], []) if e.startswith("#") else [e.split(":", 1)[-1]]
-            meta.setdefault(tid, {})["attachments"] = sorted({i for i in ids if i in info})
+            # parts of the gun itself (its OEM stocks, covers) show by default, they aren't picked in the menu
+            meta.setdefault(tid, {})["attachments"] = sorted({i for i in ids if i in info and not (
+                info[i].get("adapter") and not info[i]["model"])})
     # the server's copy (ids, types, extended-mag levels, allow lists: no art), committed so the plugin builds without
     # the TaCZ jar; ours = theirs is checked by GunsmithRulesTest-style tests
     ours = {tid: our for our, tid in roster["guns"].items()}
     lines = ["# GENERATED by tools/guns_pack.py from the pinned TaCZ jar: attachment ids/types and which fit which gun.",
              "# Don't edit by hand (rerun the tool). Stats are ours: config.yml guns.attachments.", "types:"]
     for aid in sorted(info):
+        if info[aid].get("adapter") and not info[aid]["model"]:
+            continue
         lvl = (info[aid].get("data") or {}).get("extended_mag_level", 0)
         lines.append(f"  {aid}: {info[aid]['type']}" + (f"/{lvl}" if lvl else ""))
     lines.append("allow:")
@@ -209,6 +255,8 @@ def build(out: Path) -> None:
     anims: dict[str, bytes] = {}       # TaCZ gun id -> its animation file (for sound aliases below)
     meta: dict[str, dict] = {}         # TaCZ gun id -> what SmpGuns needs beyond the display: shell, action, ejection
     data_dir = "assets/tacz/custom/tacz_default_gun/data/tacz/data/guns/"
+    acts: dict[str, dict] = {}         # our gun id -> its action timings (the server's copy; it tells the client)
+    scripts = {"default_state_machine_v2"}
     for our, tid in sorted(roster["guns"].items()):
         display = take(f"{PACK}display/guns/{tid}_display.json", f"display/{tid}.json")
         d = json.loads(re.sub(r"(?m)^\s*//.*$", "", display.decode("utf-8")))
@@ -231,6 +279,14 @@ def build(out: Path) -> None:
         m = meta.setdefault(tid, {})
         m["bolt"] = data.get("bolt", "closed_bolt")            # manual_action: the bolt/pump cycles after each shot
         params = d.get("state_machine_param") or {}
+        acts[our] = actions(data)
+        m["script"] = d.get("state_machine", "tacz:default_state_machine_v2").split(":", 1)[1]
+        scripts.add(m["script"])
+        m["params"] = params
+        m["can_slide"] = data.get("can_slide", True)
+        builtin = data.get("builtin_attachments") or {}       # parts shown while their slot is empty
+        part = lambda v: v if isinstance(v, str) else v.get("display_attachment") or v.get("default_attached")
+        m["default_parts"] = {k: part(v).split(":", 1)[1] for k, v in builtin.items() if part(v)}
         if m["bolt"] == "manual_action" and "bolt_shell_ejecting_time" in params:
             m["eject"], m["eject_s"] = "bolt", params["bolt_shell_ejecting_time"]   # the case flies out mid-cycle
         else:
@@ -264,6 +320,19 @@ def build(out: Path) -> None:
         files[f"assets/smp/models/item/ammo/{kind}.json"] = json.dumps(
             {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/ammo/{kind}"}}).encode()
     attachments(z, names, files, roster, take, meta)
+    todo = sorted(scripts)
+    while todo:                        # the scripts, and every one they `require`
+        name = todo.pop()
+        src = take(f"{PACK}scripts/{name}.lua", f"lua/{name}.lua").decode("utf-8")
+        for dep in re.findall(r'require\("tacz_([a-z0-9_]+)"\)', src):
+            if f"assets/smpguns/lua/{dep}.lua" not in files:
+                todo.append(dep)
+    files["assets/smpguns/ads.json"] = z.read(f"{PACK}ads_presets/renew.json") if f"{PACK}ads_presets/renew.json" in names else b"{}"
+    lines = ["# GENERATED by tools/guns_pack.py from the pinned TaCZ jar: what each gun's actions take (ms; reload: s) and",
+             "# which rules it follows (docs/GUNS-PLAN.md § Actions). Don't edit by hand. Balance is ours: config.yml.", "guns:"]
+    for our in sorted(acts):
+        lines.append(f"  {our}: {json.dumps(acts[our])}")
+    SERVER_ACTIONS.write_text("\n".join(lines) + "\n")
     # effects (TaCZ, unmodified): the muzzle flash and the hit marker
     take(f"{PACK}textures/flash/common_muzzle_flash.png", "textures/flash/common_muzzle_flash.png")
     files["assets/smpguns/textures/hud/hit_marker.png"] = z.read("assets/tacz/textures/crosshair/hit/hit_marker.png")

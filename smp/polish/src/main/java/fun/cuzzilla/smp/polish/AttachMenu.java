@@ -187,7 +187,7 @@ final class AttachMenu implements Listener {
         p.openInventory(next.inv);
     }
 
-    /** "recoil -15% · reload +10%": what the config's multipliers do. */
+    /** "recoil -15%": what the config's multipliers do. */
     private String effects(String id) {
         List<String> out = new ArrayList<>();
         plugin.guns().mods(id).forEach((k, v) -> {

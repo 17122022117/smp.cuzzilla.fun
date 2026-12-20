@@ -6,50 +6,26 @@ the middle of running and reloading. For eyes, not for asserts, so it only runs 
 
 Frames come from a DevTools screencast: a screenshot takes longer than the whole aim does.
 """
-import base64
-import io
+import math
 import os
 import re
 import time
 
 import pytest
-from PIL import Image, ImageDraw
 
 from qol_fixtures import GROUND, PLAYERS
+from gun_sheets import Cast, crop, grid, look
 from stack import SMP, STACK
 
 WANT = os.environ.get("SMP_SHEETS", "")
 pytestmark = pytest.mark.skipif(not WANT, reason="SMP_SHEETS not set")
-A = PLAYERS[0][1]
+A, B = PLAYERS[0][1], PLAYERS[1][1]
 X, Z = 760, 400
 OUT = STACK / "shots" / "optics"
 
 
-class Cast:
-    """The page's frames with the time each was shown."""
-
-    def __init__(self, page):
-        self.page, self.frames = page, []
-        self.cdp = page.context.new_cdp_session(page)
-        self.cdp.on("Page.screencastFrame", self._got)
-
-    def _got(self, e):
-        self.frames.append((e["metadata"]["timestamp"], e["data"]))
-        self.cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
-
-    def __enter__(self):
-        self.frames.clear()
-        self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "everyNthFrame": 1})
-        self.page.wait_for_timeout(150)
-        self.start = time.time()
-        return self
-
-    def __exit__(self, *a):
-        self.cdp.send("Page.stopScreencast")
-
-    def at(self, secs):
-        t, data = min(self.frames, key=lambda f: abs(f[0] - self.start - secs))
-        return Image.open(io.BytesIO(base64.b64decode(data))).convert("RGB"), t - self.start
+ZOOMS = {"scope_amg_10", "scope_hamr", "scope_mk5hd", "scope_vudu", "scope_xm157", "scope_elcan_4x", "scope_lpvo_1_6",
+         "scope_standard_8x", "scope_reap_ir", "scope_xl50"}
 
 
 def optics():
@@ -63,7 +39,9 @@ def optics():
 
 
 def test_sheets(qol):
-    a = qol.player(A)
+    a, b = qol.player(A), qol.player(B)
+    b.close_any_screen()
+    qol.con.run(f"gamemode spectator {B}")
     a.close_any_screen()
     qol.scene.clear_area(X, Z, r=12)
     qol.con.run(f"gamemode survival {A}")
@@ -92,6 +70,16 @@ def test_sheets(qol):
             page.wait_for_timeout(500)
         shots += [(n, *c.at(t0 + d)) for n, d in (("hip", -0.1), ("aim +0.08", 0.08), ("aim +0.14", 0.14), ("aim +0.22", 0.22),
                                                   ("sighted in", 1.3))]
+        if optic in ZOOMS:                                       # its other sight / the next level
+            page.mouse.down(button="right")
+            page.wait_for_timeout(900)
+            with Cast(page) as c:
+                page.keyboard.press("z")
+                page.wait_for_timeout(1500)
+            shots += [("Z +0.2", *c.at(0.2)), ("Z +1.4", *c.at(1.4))]
+            page.keyboard.press("z")
+            page.mouse.up(button="right")
+            page.wait_for_timeout(900)
         a.attack_hold(60)                                        # one round gone, so there's something to reload
         page.wait_for_timeout(700)
         with Cast(page) as c:
@@ -100,25 +88,22 @@ def test_sheets(qol):
         shots += [("reload +0.5", *c.at(0.5)), ("reload +1.2", *c.at(1.2))]
         page.wait_for_timeout(1500)
         with Cast(page) as c:
+            page.keyboard.down("x")
             page.keyboard.down("w")
-            page.wait_for_timeout(60)
-            page.keyboard.up("w")
-            page.wait_for_timeout(60)
-            page.keyboard.down("w")                              # double tap: sprint
             page.wait_for_timeout(1300)
             page.keyboard.up("w")
+            page.keyboard.up("x")
         shots += [("run +0.8", *c.at(0.8)), ("run +1.2", *c.at(1.2))]
-        w, h = 560, 350
-        sheet = Image.new("RGB", (w * 3, (h + 16) * 3), "black")
-        draw = ImageDraw.Draw(sheet)
-        for i, (name, im, t) in enumerate(shots):
-            iw, ih = im.size                                     # the middle and the bottom right, where the gun is
-            k = min(iw / 16, ih / 10) * 0.82
-            cx, cy = iw * 0.56, ih * 0.56
-            crop = im.crop((int(cx - 8 * k), int(cy - 5 * k), int(cx + 8 * k), int(cy + 5 * k))).resize((w, h))
-            x, y = i % 3 * w, i // 3 * (h + 16)
-            sheet.paste(crop, (x, y + 16))
-            draw.text((x + 4, y + 2), f"{optic} · {gun} · {name} ({t:.2f} s)", fill="white")
-        sheet.save(OUT / f"{optic}.png")
+        shots = [(n, crop(im), t) for n, im, t in shots]
+        a.aim(X, GROUND, Z, at=(X, GROUND + 1.62, Z + 14), stand_y=GROUND, dy=0)
+        for i, deg in enumerate((90, 45, 180, 225, 270, 315)):   # the model from the sides, in A's hands, close up
+            t = math.radians(deg)
+            mid = (X + 0.2, GROUND + 1.5, Z + 1.2)
+            look(qol, B, (mid[0] + 0.8 * math.sin(t), mid[1] + 0.15, mid[2] + 0.8 * math.cos(t)), mid)
+            b.page.wait_for_timeout(700 if i == 0 else 260)
+            with Cast(b.page) as c:
+                b.page.wait_for_timeout(120)
+            shots.append((f"from {deg} deg", crop(c.at(9)[0], 0.5, 0.5, 0.9), 0))
+        grid([(f"{optic} · {gun} · {name} ({t:.2f} s)", im) for name, im, t in shots], OUT / f"{optic}.png", 4)
     errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
     assert not errors, errors[-3:]

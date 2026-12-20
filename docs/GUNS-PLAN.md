@@ -237,7 +237,7 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
 - DONE: 3rd-person gun models (rifle pose); survival ammo (items, recipes, inventory reserve); /help guns + credits;
   the Gunsmith's Bench (any fletching table: parts → guns by tier, GunsmithRules + test, e2e qol/test_gunsmith.py,
   hints `gunsmith` on the first gunpowder, `gun` on first holding one); bolt/pump cycle after each shot; tube reloads
-  round by round on both ends (GunMath.Tube, interrupt by firing); ejected cases (TaCZ shell models, pack meta.json);
+  round by round on both ends (now core/ReloadPlan, § Actions; interrupt by firing); ejected cases (TaCZ shell models, pack meta.json);
   near-miss crack/whizz; camera-bone shake (GameRenderer.webCameraShake in bobHurt); stale-reload fix (a reload no
   longer blocks the next gun put in the same slot); raw translation keys fixed (adac51e backport).
 - DONE later the same session: wear (vanilla durability bar, 800/1200/1600 shots by tier, a worn gun dry-clicks until
@@ -278,24 +278,49 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   firing + reloading, switching through 4 guns and fitting 4 attachments moves it by < ±60 MB (JS heap ~250-260 MB
   throughout). A first reading of "+400 MB" was the world still loading 5 s after joining. So guns are not what an
   iPhone would choke on; the base client is (a known webcraft question, not a gun one). Owner to-try keeps the check.
-- Scopes at the hip (2026-12-15): eyepiece = depth-only window + dark glass disc (SmpGuns.lensShape / clearTunnel), see
-  HISTORY. Fully sighted in, magnified scopes still use the HUD sight picture (a real 3D one needs the reticle
-  clipped to the lens: the same trick could do it, not tried).
-- 2026-12-15: LIVE on the smp (owner sign-off). Survival side next from owner feedback.
-- NEXT (owner 2026-12-16, after the usage-limit week): scrap our eyepiece approximations and port TaCZ's stencil
-  lens rendering faithfully. Ours (depth-only window + tint, optic_own_glass, HUD sight picture when aimed) is a guess
-  at the result without the mechanism: every optic broke differently (C79 half gone, red dots hidden, slivers). TaCZ:
-  the ocular is written to the stencil, then the reticle/sight view is drawn only inside it, so aiming shows the zoomed
-  world framed by the real 3D scope (Modrinth gallery "Scope view"). Plan: (1) spike: does webcraft's main target have
-  a stencil (WebGL2 context attribute) and does 26.3's RenderPipeline expose stencil ops (else a patch); (2) port
-  TaCZ's ocular / ocular_ring / division rendering + its part visibility rules exactly (owner: on the M4 the front iron
-  sight stays up and sits in the red dot's line: TaCZ's rules for which sight parts fold with an optic); (3) delete our
-  window/tint/own-glass/HUD-sight code; (4) every optic screenshotted hip + aimed AND from the side (a check from behind missed the C79's missing side,
-  owner 12-16), shader-pack pass.
-- TODO (owner 2026-12-16, can wait): switch sights on optics that carry two (CoD-style), e.g. the 8x with its
-  piggyback red dot. TaCZ data has it: attachments.json `views` / `views_fov` and the model's `scope_view_2` bone
-  (ocular_sight_* for its lens). Needs a key (and a touch/pad binding) that cycles the view: aim path via
-  scope_view_N, zoom from views_fov, the HUD sight picture only for a magnified view.
+- **Optics = TaCZ's stencil lens (2026-12-20; replaces our windows, tints, per-optic exceptions and HUD sight picture).**
+  `SmpOptic` draws every optic in TaCZ's order (BedrockAttachmentModel.renderScope / renderSight / renderBoth), one
+  submit order per step, all before the gun:
+  - scope: eyepiece ring → eyepieces into the stencil → body outside them → a circle that opens with the aim (radius
+    80 · aim at 90 in front of the eye) flips their bits → dark glass where it hasn't opened → reticle inside it → rest.
+    The gun and the arms stay out of the open lens (stencil > 127). So at the hip the glass is dark, sighted in it shows
+    the (really zoomed) world, and the reticle can't leave the glass.
+  - sight: eyepiece into the stencil → reticle inside it, depth test off → body → rest. Both kinds in one: both.
+  - Render types named `smp_stencil/<step>/<ref>` (SmpRenderTypes) carry the state; `SmpStencil` applies it after
+    GlCommandEncoder bound the pipeline, only during the hand pass, which gets its own depth+stencil target then
+    (client/UPSTREAM.md § Guns).
+  - Guns and parts draw with back faces culled (`entityCutoutCull`), as 1.21.1's entityCutout did: 26.3's doesn't cull.
+  - `SmpGunParts`: TaCZ's visibility rules (iron sights fold or go under an optic, covers, adapters, magazine sizes,
+    the parts a gun comes with), lasers, the ammo / range displays on an optic. Optics with several zoom levels or two
+    sights: Z steps through TaCZ's `views` / `views_fov` / `zoom`, the view swings over.
+  - A gun's built-in sight (the AUG's scope) comes from TaCZ's `display_attachment` and gives way to a fitted optic.
+  - The zoom is the optic's own; without one, the snipers' iron sights have TaCZ's values (kar98 2x, m700 / ai_awp /
+    m107 1.5x; they were 3-4x while the optic's zoom didn't apply).
+  - Not ported: the lens edge effect (`scope_lens`: distortion, vignette) and thermal sights (their displays show a
+    normal picture).
+  - Sheets: `SMP_SHEETS=all qol/test_optic_sheets.py` (every optic, also mid-animation), `qol/test_gun_sheets.py` (every
+    gun in first person through all actions, and in the world from eight sides, bare and fitted, framed, dropped).
+
+## Actions (2026-12-20: TaCZ's own, ported whole)
+What a gun does when is no longer our guess at TaCZ's animations: it runs TaCZ's animation scripts.
+- `SmpLua` (a small Lua runner) + `SmpGunMachine` (their animation engine: tracks, blending, transitions) play the
+  pack's `lua/*.lua` state machines; `SmpGunAnim` the keyframes; `SmpGunView` their first-person transform (idle / iron /
+  optic view with the "renew" sight-in curves, springs, turn / jump / shot sway, the constraint that keeps a sight on the
+  target while an animation plays, model and world field of view).
+- `SmpGunActions` = the rules between actions, one place: what may start, what ends what. A reload never loses to a
+  sprint (it ends the sprint; sprinting again waits for it), a shot out of a sprint waits for the gun to come up once, a
+  press during a busy moment is kept and happens right after, a shot cuts a shell-by-shell reload and keeps its rounds,
+  aiming survives what TaCZ lets it survive, a switch puts the old gun away first.
+- `SmpGunHold` = one gun in hand (rules + animation + server + sounds). `SmpGunParts` / `SmpOptic` = what hangs on it.
+- Timings come from TaCZ's data (`gun-actions.yml`, generated by tools/guns_pack.py; the server sends them to the client
+  in the spec); balance (damage, rpm, magazine sizes, recoil) stays ours in config.yml. `ReloadPlan` (which rounds go in
+  when) is the same file on both ends (test_configs checks). AMMO carries the last shot and the rounds fed the server
+  counted, so the client's own count never jumps back.
+- `client/test/gunlab` (test_gunlab.py, in tools/test-all.sh): every gun without a browser: our Lua runner against TaCZ's
+  own, and every action followed by every other at several moments.
+- Guns lie on the ground and hang in item frames as their models too (TaCZ's `ground` / `fixed` transforms).
+
+## Attachments: still open
 - Still open: validation on every write path is by construction (menus only offer what fits); attachments as items
   you can trade. DONE since: per-scope reticles, laser beams, silenced sounds, e2e for silencer range + mag size.
 - Next, in order: (2, done above) client draws attachments from the held gun's item data (server puts `smp:attachments` in a custom

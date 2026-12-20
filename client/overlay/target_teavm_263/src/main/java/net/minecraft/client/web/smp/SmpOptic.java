@@ -21,7 +21,7 @@ import org.joml.Vector3f;
  * ("division") only shows inside. Everything is submitted before the gun, which then can't cover the lens.
  */
 final class SmpOptic {
-	private static final Pattern OCULAR = Pattern.compile("^(ocular|ocular_sight|ocular_scope)(_(\\d+))?$");
+	static final Pattern OCULAR = Pattern.compile("^(ocular|ocular_sight|ocular_scope)(_(\\d+))?$");
 	private static final int FIRST_ORDER = -64;    // the gun and arms are order 0
 
 	private final List<SmpGunModel.Part> ring, body, rest;
@@ -75,6 +75,14 @@ final class SmpOptic {
 		b.hidden = false;
 		List<SmpGunModel.Part> out = model.snapshotUnder(b);
 		b.hidden = true;
+		return out;
+	}
+
+	/** Third person, dropped, in a frame: body and eyepiece ring, no lens (TaCZ BedrockAttachmentModel.render). */
+	List<SmpGunModel.Part> worldParts() {
+		List<SmpGunModel.Part> out = new ArrayList<>(body);
+		out.addAll(ring);
+		out.addAll(rest);
 		return out;
 	}
 

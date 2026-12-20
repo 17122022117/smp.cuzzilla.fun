@@ -17,24 +17,14 @@ import org.joml.Quaternionf;
 final class SmpGunFx {
 	private static float kickLeftPitch, kickLeftYaw;   // degrees still to apply to the camera this burst
 	private static float recoverPitch;                 // degrees to give back once firing stops
-	private static float modelKick;                    // 0..1, decays
 	private static long lastShot;
 	private static long markerUntil;
 	private static int markerKind;                     // 1 hit, 2 head, 3 kill
-	/** ADS: the view zooms by the gun's zoom (server spec, else TaCZ's iron_zoom) ... */
-	private static final java.util.function.DoubleUnaryOperator FOV = fov -> fov / zoomNow();
+	/** ADS: the world is magnified (TaCZ MathUtil.magnificationToFov) ... */
+	private static final java.util.function.DoubleUnaryOperator FOV =
+		fov -> Math.toDegrees(Math.atan(Math.tan(Math.toRadians(fov / 2)) / SmpGuns.zoomNow())) * 2;
 	/** ... and the mouse slows by the same factor, so a flick covers the same part of the screen (CoD's 1:1 ADS). */
-	private static final java.util.function.DoubleUnaryOperator SENS = sens -> sens / zoomNow();
-
-	private static double zoomNow() {
-		float a = SmpGuns.aimProgress();
-		if (a <= 0) {
-			return 1;
-		}
-		SmpGuns.Gun g = SmpGuns.current();
-		double z = g != null ? SmpGunNet.num(g.id, "zoom", SmpGuns.ironZoom()) : 1;
-		return 1 + (z - 1) * a;
-	}
+	private static final java.util.function.DoubleUnaryOperator SENS = sens -> sens / SmpGuns.zoomNow();
 
 	private SmpGunFx() {
 	}
@@ -45,7 +35,6 @@ final class SmpGunFx {
 		float h = SmpGunNet.num(gun, "recoil_h", 0.4f) * (1 - 0.5f * aim);
 		kickLeftPitch += v;
 		kickLeftYaw += (float) ((Math.random() * 2 - 1) * h);
-		modelKick = Math.min(1, modelKick + 0.6f);
 		bloom = Math.min(1, bloom + 0.25f);
 		lastShot = System.currentTimeMillis();
 	}
@@ -72,7 +61,6 @@ final class SmpGunFx {
 		if (dp != 0 || dy != 0) {
 			mc.player.turn(dy / 0.15, -dp / 0.15);   // Entity.turn scales by 0.15 (mouse units)
 		}
-		modelKick *= (float) Math.pow(0.0005, dt);  // gone in ~0.3 s
 		double speed = mc.player.getDeltaMovement().horizontalDistance();
 		float moveBloom = mc.player.onGround() ? (float) Math.min(0.5, speed * 2.5) : 0.7f;
 		bloom = Math.max(moveBloom, bloom * (float) Math.pow(0.02, dt));
@@ -87,8 +75,8 @@ final class SmpGunFx {
 			return false;
 		}
 		float a = SmpGuns.aimProgress();
-		if (a > 0.6f) {
-			return true;                    // sighted in: the sight is the crosshair
+		if (a > 0.6f || SmpGuns.hideCrosshair()) {
+			return true;                    // sighted in: the sight is the crosshair; or a look at the gun
 		}
 		int alpha = (int) (230 * (1 - a / 0.6f));
 		float spread = SmpGunNet.num(gun.id, "spread_hip", 2f);
@@ -101,14 +89,6 @@ final class SmpGunFx {
 			g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], c);
 		}
 		return true;
-	}
-
-	/** The view model's kick: back and up, then home. */
-	static void applyViewModel(final PoseStack ps) {
-		if (modelKick > 0.001f) {
-			ps.translate(0, 0, 0.06f * modelKick);
-			ps.rotate(new Quaternionf().rotationX((float) Math.toRadians(2.5f * modelKick)));
-		}
 	}
 
 	/** Server answer to one of our shots: 0 miss, 1 hit, 2 headshot, 3 kill. */
@@ -222,52 +202,6 @@ final class SmpGunFx {
 		}
 		float hold = 0.35f * secs;                                  // full white first, then it clears
 		return flashStrength * (t < hold ? 1 : 1 - (t - hold) / (secs - hold));
-	}
-
-	/** Sighted in through a scope: black outside a circle (CoD), the eyepiece ring + reticle are the 3D model's. */
-	static boolean scopeMask(final GuiGraphicsExtractor g) {
-		if (!SmpGuns.scoped()) {
-			return false;
-		}
-		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, cy = h / 2;
-		int r = (int) (Math.min(w, h) * 0.40f);
-		g.fill(0, 0, w, Math.max(0, cy - r), 0xFF000000);
-		g.fill(0, Math.min(h, cy + r), w, h, 0xFF000000);
-		for (int y = Math.max(0, cy - r); y < Math.min(h, cy + r); y++) {
-			int half = (int) Math.sqrt(Math.max(0, r * r - (y - cy + 0.5) * (y - cy + 0.5)));
-			g.fill(0, y, cx - half, y + 1, 0xFF000000);
-			g.fill(cx + half, y, w, y + 1, 0xFF000000);
-		}
-		int ink = 0xE0101010;
-		switch (SmpGuns.reticle()) {
-			case "chevron" -> {                                  // ACOG-style: an inverted V under the aim point, a thin stadia
-				for (int k = 0; k < Math.max(4, r / 10); k++) {
-					g.fill(cx - k - 1, cy + k, cx - k + 1, cy + k + 2, 0xFFFF5030);
-					g.fill(cx + k - 1, cy + k, cx + k + 1, cy + k + 2, 0xFFFF5030);
-				}
-				g.fill(cx, cy + r / 6, cx + 1, cy + r / 2, ink);
-				for (int k = 1; k <= 4; k++) {
-					g.fill(cx - 3, cy + r / 6 + k * r / 12, cx + 4, cy + r / 6 + k * r / 12 + 1, ink);
-				}
-			}
-			case "post" -> {                                     // the old German post: a thick post from below, a thin bar
-				g.fill(cx - 2, cy, cx + 2, cy + r, ink);
-				g.fill(cx - r, cy - 1, cx - r / 6, cy + 2, ink);
-				g.fill(cx + r / 6, cy - 1, cx + r, cy + 2, ink);
-			}
-			default -> {                                         // duplex: fine centre lines, thick outer posts, a lit dot
-				int gap = Math.max(3, r / 12);
-				g.fill(cx - r, cy, cx - gap, cy + 1, ink);
-				g.fill(cx + gap, cy, cx + r, cy + 1, ink);
-				g.fill(cx, cy + gap, cx + 1, cy + r, ink);
-				g.fill(cx, cy - r, cx + 1, cy - gap, ink);
-				g.fill(cx - r, cy - 2, cx - r / 2, cy + 2, ink);
-				g.fill(cx + r / 2, cy - 2, cx + r, cy + 2, ink);
-				g.fill(cx - 2, cy + r / 2, cx + 2, cy + r, ink);
-				g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3030);
-			}
-		}
-		return true;
 	}
 
 	static boolean flashOverlay(final GuiGraphicsExtractor g) {

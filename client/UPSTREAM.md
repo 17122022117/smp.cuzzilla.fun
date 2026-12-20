@@ -169,5 +169,7 @@ handlers instead.
   (`SmpStencil`) and `GameRenderer` (`webHandStencil`, `webHandPass`, `webNoBob`); `GlApi` + `WebGL2RenderingContext` get
   the stencil calls.
 - `LocalPlayer` (new isolated family): `webNoSprint`.
+- Guns on the ground and in item frames are drawn as the real model: `ItemEntityRenderer` and `ItemFrameRenderer`
+  (`webGunItem`), with the stack carried in `ItemClusterRenderState` / `ItemFrameRenderState` (`webStack`).
 - `SoundEngine` `webBeforePlay` + `Library.webSteal` + `Channel.webRank/webStolen` (`SmpSounds`): when all 30 slots are
   taken, the least important sound gives way.

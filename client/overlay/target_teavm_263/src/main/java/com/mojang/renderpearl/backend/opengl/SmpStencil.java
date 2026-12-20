@@ -44,6 +44,9 @@ public final class SmpStencil {
 
 	private static String want() {
 		String name = PreparedRenderType.webDrawing;
+		if (name != null && name.startsWith("text")) {     // an optic's own display: not part of the gun, never cut by its lens
+			return PREFIX + "always/0";
+		}
 		return name != null && name.startsWith(PREFIX) ? name : "other";
 	}
 

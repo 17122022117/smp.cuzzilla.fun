@@ -707,6 +707,36 @@ PATCH_EDITS = [
          "      boolean submit(ItemStack itemStack, PoseStack poseStack, SubmitNodeCollector collector, int lightCoords);\n   }\n\n"
          "   protected void submitArmWithItem(\n"),
     ]),
+    # guns lying around and in item frames: the same model (TaCZ's ground / fixed transforms)
+    ("net/minecraft/client/renderer/entity/state/ItemClusterRenderState", [
+        ("   public int count;\n", "   public int count;\n   public ItemStack webStack = ItemStack.EMPTY; // SmpGuns\n"),
+        ("      itemModelResolver.updateForNonLiving(this.item, stack, ItemDisplayContext.GROUND, entity);\n",
+         "      itemModelResolver.updateForNonLiving(this.item, stack, ItemDisplayContext.GROUND, entity);\n      this.webStack = stack; // SmpGuns\n"),
+    ]),
+    ("net/minecraft/client/renderer/entity/ItemEntityRenderer", [
+        ("   private static final float ITEM_BUNDLE_OFFSET_SCALE = 0.15F;\n",
+         "   public static net.minecraft.client.renderer.entity.layers.ItemInHandLayer.WebGunItem webGunItem; // SmpGuns\n"
+         "   private static final float ITEM_BUNDLE_OFFSET_SCALE = 0.15F;\n"),
+        ("         float minOffsetY = -((float)boundingBox.minY) + 0.0625F;\n",
+         "         boolean gun = webGunItem != null && webGunItem.submit(state.webStack, null, null, 0); // SmpGuns\n"
+         "         float minOffsetY = gun ? 0.25F : -((float)boundingBox.minY) + 0.0625F;\n"),
+        ("         submitMultipleFromCount(poseStack, submitNodeCollector, state.lightCoords, state, this.random, boundingBox);\n         poseStack.popPose();\n",
+         "         if (!gun || !webGunItem.submit(state.webStack, poseStack, submitNodeCollector, state.lightCoords)) {\n"
+         "            submitMultipleFromCount(poseStack, submitNodeCollector, state.lightCoords, state, this.random, boundingBox);\n         }\n\n"
+         "         poseStack.popPose();\n"),
+    ]),
+    ("net/minecraft/client/renderer/entity/state/ItemFrameRenderState", [
+        ("   public int rotation;\n", "   public int rotation;\n   public net.minecraft.world.item.ItemStack webStack = net.minecraft.world.item.ItemStack.EMPTY; // SmpGuns\n"),
+    ]),
+    ("net/minecraft/client/renderer/entity/ItemFrameRenderer", [
+        ("         state.item.submit(poseStack, submitNodeCollector, lightVal, OverlayTexture.NO_OVERLAY, state.outlineColor);\n",
+         "         if (webGunItem == null || !webGunItem.submit(state.webStack, poseStack, submitNodeCollector, lightVal)) { // SmpGuns\n"
+         "            state.item.submit(poseStack, submitNodeCollector, lightVal, OverlayTexture.NO_OVERLAY, state.outlineColor);\n         }\n"),
+        ("      state.rotation = entity.getRotation();\n", "      state.rotation = entity.getRotation();\n      state.webStack = itemStack; // SmpGuns\n"),
+        ("   public ItemFrameRenderState createRenderState() {\n",
+         "   public static net.minecraft.client.renderer.entity.layers.ItemInHandLayer.WebGunItem webGunItem; // SmpGuns\n\n"
+         "   public ItemFrameRenderState createRenderState() {\n"),
+    ]),
     # someone holding a gun holds it up, both hands forward (vanilla's charged-crossbow pose), not hanging like a sword
     ("net/minecraft/client/renderer/entity/player/AvatarRenderer", [
         ("      } else if (!avatar.isSwinging() && itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand)) {\n",
@@ -780,6 +810,10 @@ NEW_FAMILIES = [
     "net/minecraft/client/gui/screens/LoadingOverlay",                 # the resource-reload screen in our brand
     "net/minecraft/client/renderer/entity/layers/ItemInHandLayer",     # guns in other players' hands
     "net/minecraft/client/renderer/entity/player/AvatarRenderer",      # ... held up like a rifle
+    "net/minecraft/client/renderer/entity/ItemEntityRenderer",         # guns on the ground
+    "net/minecraft/client/renderer/entity/state/ItemClusterRenderState",
+    "net/minecraft/client/renderer/entity/ItemFrameRenderer",          # guns in item frames
+    "net/minecraft/client/renderer/entity/state/ItemFrameRenderState",
     "net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer",  # first-person gun model + animations
     "net/minecraft/client/player/LocalPlayer",                         # firing / reloading holds a sprint off
 ]

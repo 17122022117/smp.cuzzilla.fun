@@ -135,7 +135,6 @@ class GunMathTest {
             assertTrue(s.spreadAds() <= s.spreadHip(), s.id() + ": aiming must tighten the spread");
             assertTrue(s.falloffMin() > 0 && s.falloffMin() <= 1, s.id());
             assertTrue(s.pen() >= 0 && s.pen() <= 1, s.id());
-            assertTrue(s.reloadEmptyMs() >= s.reloadMs(), s.id() + ": an empty reload is never faster");
         }
     }
 
@@ -280,47 +279,18 @@ class GunMathTest {
         assertEquals("t1", d.tier());
         assertEquals(1, d.pellets());
         assertFalse(d.auto());
-        assertEquals(d.reloadMs(), d.reloadEmptyMs());
-        Spec s = GunMath.spec("y", Map.of("auto", true, "ammo", "rifle", "reload-ms", 1000, "reload-empty-ms", 1500));
+        Spec s = GunMath.spec("y", Map.of("auto", true, "ammo", "rifle"));
         assertTrue(s.auto());
         assertEquals("rifle", s.ammo());
-        assertEquals(1500, s.reloadEmptyMs());
-        assertNull(s.tube());
-    }
-
-    @Test void tubeLoadsRoundByRound() {
-        GunMath.Tube t = new GunMath.Tube(500, 2000, true, 700, 800);
-        assertArrayEquals(new long[] {1200, 1900}, t.inserts(4, 6, 64));            // 2 missing: intro, then a loop each
-        assertEquals(2700, t.totalMs(4, 6, 64));
-        assertArrayEquals(new long[] {2000, 2700, 3400}, t.inserts(0, 3, 64));       // empty: the long intro chambers one
-        assertArrayEquals(new long[] {2000}, t.inserts(0, 6, 1));                    // carrying only one round
-        assertArrayEquals(new long[0], t.inserts(6, 6, 64));
-        assertEquals(500 + 800, t.totalMs(6, 6, 64));
-        GunMath.Tube k = new GunMath.Tube(750, 750, false, 683, 983);                 // the kar98: no chambering
-        assertArrayEquals(new long[] {1433, 2116}, k.inserts(0, 5, 2));
-        assertEquals(750 + 983, k.totalMs(0, 5, 0));
-    }
-
-    @Test void shippedTubeGunsMatchTheirAnimations() {
-        for (String id : new String[] {"kar98", "m870", "spas_12", "m1014"}) {
-            GunMath.Tube t = g(id).tube();
-            assertNotNull(t, id + " is tube-fed");
-            long full = t.totalMs(0, g(id).mag(), 999);
-            assertTrue(full > 3000 && full < 9000, id + " full reload " + full + " ms");
-            assertTrue(t.totalMs(g(id).mag() - 1, g(id).mag(), 999) < 2500, id + ": topping up one round is quick");
-        }
-        assertNull(g("m4a1").tube());
-        assertNull(g("db_short").tube());                                              // break-action: both at once
     }
 
     @Test void attachmentsMultiply() {
         Spec m4 = g("m4a1");
         Spec kit = GunMath.withMods(m4, GunMath.combine(java.util.List.of(Map.of("recoil-v", 0.85, "recoil-h", 0.75),
-                Map.of("mag", 1.5, "reload", 1.1), Map.of("recoil-v", 0.9))));
+                Map.of("mag", 1.5), Map.of("recoil-v", 0.9))));
         assertEquals(45, kit.mag());
         assertEquals(m4.recoilV() * 0.85 * 0.9, kit.recoilV(), 1e-9);
         assertEquals(m4.recoilH() * 0.75, kit.recoilH(), 1e-9);
-        assertEquals(Math.round(m4.reloadMs() * 1.1), kit.reloadMs());
         assertEquals(m4.damage(), kit.damage(), 1e-9);
         assertSame(m4, GunMath.withMods(m4, Map.of()));
         assertEquals(1, GunMath.withMods(g("m1911"), Map.of("mag", 0.01)).mag(), "never an empty gun");

@@ -3,6 +3,15 @@ Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated s
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
 ## 2026-12-20
+**Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
+the stencil renderer; the eyepiece windows, tints, per-optic exceptions and the HUD sight picture are gone. The guns run
+TaCZ's state-machine scripts (`SmpGunMachine`, `SmpLua`, `SmpGunActions`), with the server holding the same reload
+timeline (`ReloadPlan`): sprinting, reloading, aiming, firing, inspecting and switching interrupt each other by one set
+of rules instead of our special cases. Z switches the sight or zoom of optics that have two. Guns on the ground and in
+item frames are the real model. Checked: `test_gunlab.py` (every pair of actions, all 38 guns, no browser) and sheets of
+every gun from every side (`qol/test_gun_sheets.py`). Found by them: putting some pistols away mid-action crashed the
+script, inspect kept playing while running, the AUG had no scope, two cut-off sound names on the MP7.
+
 **Stencil lens spike: works (NOT live; waits for the owner's OK before the full port).** The hand pass gets its own depth +
 stencil target while an optic is held; the ACOG is drawn in TaCZ's order (`SmpStencil`, `SmpRenderTypes`, `SmpOptic`):
 dark glass at the hip, opening with the aim, reticle clipped to the glass. Sheets for every optic come from

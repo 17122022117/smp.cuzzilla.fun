@@ -3,10 +3,10 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **In the repo, NOT deployed (2026-12-20):** the owner's play-test fixes, armored elytra and the stencil lens spike (ACOG
-  only: `SmpGuns.STENCIL_SPIKE`). The spike must be OK'd or switched off before a client push. Then: port every optic
-  (docs/GUNS-PLAN.md § Attachments), sheets to the owner, full slow suite, deploy with nobody online.
-- **Waiting for the owner:** the ACOG sheet; `docs/LUCKY-PLAN.md` (recipe + drop table); `docs/TV-PLAN.md`.
+- **In the repo, NOT deployed (2026-12-20):** the owner's play-test fixes, armored elytra, TaCZ's stencil optics for every
+  scope and sight, and TaCZ's own gun actions (draw, reload, inspect, run, put away and what may interrupt what:
+  docs/GUNS-PLAN.md § Actions). Next: the owner's OK on the sheets, full slow suite, deploy with nobody online.
+- **Waiting for the owner:** the gun + optic sheets; `docs/LUCKY-PLAN.md` (recipe + drop table); `docs/TV-PLAN.md`.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for
@@ -36,15 +36,6 @@ why things are the way they are: docs/DECISIONS.md._
   ours is size-dependent (SmpClouds only hides clouds under a shader pack); it passed at 960x540 before the gun pack, so
   suspect the first-visit resource reload x small viewport, or upstream. Cosmetic (fancy clouds, small windows,
   i.e. phones in landscape); next: boot a 960x540 page twice in one profile (with / without the reload).
-- **Next week (owner 12-16): port TaCZ's stencil lens rendering** and drop our eyepiece approximations; includes TaCZ's
-  rules for folding iron sights under an optic (the M4's front post sits in the red dot's line). Plan: docs/GUNS-PLAN.md
-  § Attachments (NEXT). The see-through reticle idea is superseded by it.
-- Later (owner 12-16): optics with a second sight (8x + piggyback dot) should switch between them like CoD
-  (docs/GUNS-PLAN.md § Attachments, TODO).
-- Known cosmetic: the C79 is still NOT whole (owner 12-16: seen from the side part of the body is missing even with
-  optic_own_glass; my check only looked from behind). Fold into the stencil port; also: renders one part rotated wrong at the hip, so its eyepiece glass floats (its star of
-  lines is fixed, 12-16). Likely our Bedrock geo rotation handling for that model: compare with TaCZ's pose. Lens
-  reshaping was tried and reverted (owner preferred the live look).
 - Known cosmetic: fancy clouds missing after the first-visit gun-pack reload in a small window (960x540: 0 vs 19
   patches); owner to check on PC (private window, half-size window, Clouds: Fancy).
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
