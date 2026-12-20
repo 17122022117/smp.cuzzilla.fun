@@ -11,6 +11,18 @@ from PIL import Image, ImageDraw
 from stack import SMP
 
 
+def past_tutorial(p):
+    """Walk, jump and look around once, in survival: Minecraft's tutorial pop-up would sit in the pictures."""
+    p.grab()
+    page = p.g.page
+    page.keyboard.down("w")
+    for i in range(6):
+        page.keyboard.press("Space")
+        page.mouse.move(300 + 80 * (i % 2), 250 + 30 * (i % 2))
+        page.wait_for_timeout(500)
+    page.keyboard.up("w")
+
+
 class Cast:
     """The page's frames with the time each was shown."""
 
@@ -29,6 +41,12 @@ class Cast:
         self.page.wait_for_timeout(150)
         self.start = time.time()
         return self
+
+    def some(self, timeout_s=10):
+        """A heavy shader pack may take a while for its next frame."""
+        end = time.time() + timeout_s
+        while not self.frames and time.time() < end:
+            self.page.wait_for_timeout(50)
 
     def __exit__(self, *a):
         self.cdp.send("Page.stopScreencast")

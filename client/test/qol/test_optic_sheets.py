@@ -2,7 +2,8 @@
 the middle of running and reloading. For eyes, not for asserts, so it only runs when asked:
 
     SMP_SHEETS=all SMP_GPU=1 SMP_SITE=... .venv/bin/python -m pytest -q qol/test_optic_sheets.py
-    SMP_SHEETS=scope_acog_ta31,sight_rmr ...
+    SMP_SHEETS=scope_acog_ta31,sight_rmr_dot ...
+    SMP_SHADER=MakeUp-UltraFast-9.6b.zip SMP_SHEETS=...    (needs a site with the real packs)
 
 Frames come from a DevTools screencast: a screenshot takes longer than the whole aim does.
 """
@@ -14,14 +15,15 @@ import time
 import pytest
 
 from qol_fixtures import GROUND, PLAYERS
-from gun_sheets import Cast, crop, grid, look
+from gun_sheets import Cast, crop, grid, look, past_tutorial
 from stack import SMP, STACK
 
 WANT = os.environ.get("SMP_SHEETS", "")
 pytestmark = pytest.mark.skipif(not WANT, reason="SMP_SHEETS not set")
 A, B = PLAYERS[0][1], PLAYERS[1][1]
 X, Z = 760, 400
-OUT = STACK / "shots" / "optics"
+SHADER = os.environ.get("SMP_SHADER", "")
+OUT = STACK / "shots" / ("optics-" + SHADER.split("-")[0].split("_")[0] if SHADER else "optics")
 
 
 ZOOMS = {"scope_amg_10", "scope_hamr", "scope_mk5hd", "scope_vudu", "scope_xm157", "scope_elcan_4x", "scope_lpvo_1_6",
@@ -40,9 +42,11 @@ def optics():
 
 def test_sheets(qol):
     a, b = qol.player(A), qol.player(B)
-    b.close_any_screen()
+    for p, name in ((a, A), (b, B)):
+        p.close_any_screen()
+        qol.con.run(f"gamemode survival {name}")
+        past_tutorial(p)
     qol.con.run(f"gamemode spectator {B}")
-    a.close_any_screen()
     qol.scene.clear_area(X, Z, r=12)
     qol.con.run(f"gamemode survival {A}")
     qol.con.run("time set 6000")
@@ -50,6 +54,10 @@ def test_sheets(qol):
         for y in range(4):
             qol.scene.set(X + i * 3, GROUND + y, Z + 14, ["red_concrete", "white_concrete", "blue_concrete"][(i + y) % 3])
     OUT.mkdir(parents=True, exist_ok=True)
+    for p in (a, b) if SHADER else ():
+        p.g.js("(n) => window.__shaderPack(n)", SHADER)
+        p.g.wait_until(lambda: (p.g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active",
+                       "the shader pack active", 90000)
     page = a.g.page
     for optic, gun in optics():
         qol.scene.clear_inv(A)
@@ -103,6 +111,7 @@ def test_sheets(qol):
             b.page.wait_for_timeout(700 if i == 0 else 260)
             with Cast(b.page) as c:
                 b.page.wait_for_timeout(120)
+                c.some()
             shots.append((f"from {deg} deg", crop(c.at(9)[0], 0.5, 0.5, 0.9), 0))
         grid([(f"{optic} · {gun} · {name} ({t:.2f} s)", im) for name, im, t in shots], OUT / f"{optic}.png", 4)
     errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]

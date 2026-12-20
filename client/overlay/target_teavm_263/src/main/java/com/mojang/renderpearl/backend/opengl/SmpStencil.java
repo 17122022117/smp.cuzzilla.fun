@@ -86,6 +86,12 @@ public final class SmpStencil {
 				GlApi.glStencilFunc(EQUAL, ref, 255);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
 			}
+			case "over" -> {                       // a red dot on its glass, over what stands behind it (a front post)
+				GlApi.glStencilFunc(EQUAL, ref, 255);
+				GlApi.glStencilOp(KEEP, KEEP, KEEP);
+				GlStateManager._depthFunc(ALWAYS);
+				GlStateManager._depthMask(false);
+			}
 			default -> {
 				GlApi.glStencilFunc(ALWAYS, 0, 255);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);

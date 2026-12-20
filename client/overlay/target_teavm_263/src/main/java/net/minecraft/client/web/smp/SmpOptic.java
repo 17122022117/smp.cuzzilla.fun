@@ -23,6 +23,7 @@ import org.joml.Vector3f;
 final class SmpOptic {
 	static final Pattern OCULAR = Pattern.compile("^(ocular|ocular_sight|ocular_scope)(_(\\d+))?$");
 	private static final int FIRST_ORDER = -64;    // the gun and arms are order 0
+	private static final int AFTER_GUN = 32, AGAIN = 64;
 
 	private final List<SmpGunModel.Part> ring, body, rest;
 	private final List<SmpGunModel.Bone> oculars = new ArrayList<>(), divisions = new ArrayList<>();
@@ -107,6 +108,24 @@ final class SmpOptic {
 			s.draw("always", 0, ring);             // (no sight in the pack has one; TaCZ wouldn't draw it either)
 		}
 		s.draw("always", 0, rest);
+		if (sight) {
+			dotOverGun(s);
+		}
+	}
+
+	/**
+	 * Ours, not TaCZ's: a dot is light on its glass, so it shows over what stands behind the glass. TaCZ draws it before the
+	 * gun, and a front post that doesn't fold (M4, Vector) hides it. The glass is marked again where nothing is in front
+	 * of it (a hand, the optic's own hood), and the dot drawn there.
+	 */
+	private void dotOverGun(final Step s) {
+		s.order = AFTER_GUN;
+		for (int i = 0; i < ocularParts.size() && i < divisionParts.size(); i++) {
+			if (!scopeOcular.get(i)) {
+				s.draw("mark", AGAIN + i + 1, ocularParts.get(i));
+				s.draw("over", AGAIN + i + 1, divisionParts.get(i));
+			}
+		}
 	}
 
 	/** TaCZ renderOcularStencil: each eyepiece's number where it's visible, the last one first. */

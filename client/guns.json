@@ -62,6 +62,9 @@
  "sound_donor_default": "m4a1",
  "sound_typos": {"hk_mp7a1": {"tacz:hk_mp7a1/hk_mp7a1_rel ": "hk_mp7a1/hk_mp7a1_reload_empty_turn",
   "tacz:hk_mp7a1/tacz:hk_mp7a1/hk_mp7a1_reload_maghit": "hk_mp7a1/hk_mp7a1_reload_maghit"}},
+ "attachment_fixes": {"scope_standard_8x": {
+  "why": "TaCZ removed its second sight but left that one's glass, dot and ammo readout, and the eyepiece's name is only marked on optics with two sights",
+  "rename_bones": {"ocular_scope": "ocular"}, "drop_bones": ["ocular_sight_2", "division_2"], "drop_keys": ["text_show"]}},
  "no_eject": ["rhino357"],
  "ammo": {
   "pistol": "9mm",

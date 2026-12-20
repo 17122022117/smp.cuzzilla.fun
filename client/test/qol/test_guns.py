@@ -241,7 +241,7 @@ def test_tube_gun_loads_round_by_round_and_a_shot_ends_it(duo):
     stop = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reload-interrupted"], "the shot ends the reload", 4)[0]
     assert stop["mag"] == 5, stop                                         # 4 + the round that went in
     a.page.wait_for_timeout(1500)
-    assert not [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "no more rounds after the interrupt"
+    assert len([l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "round-in"]) == 1, "no more rounds after the interrupt"
 
 
 def test_fire_mode_key_switches_an_automatic_gun_to_single_shots(duo):

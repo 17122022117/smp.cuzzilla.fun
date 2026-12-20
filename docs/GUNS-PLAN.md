@@ -286,6 +286,8 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
     The gun and the arms stay out of the open lens (stencil > 127). So at the hip the glass is dark, sighted in it shows
     the (really zoomed) world, and the reticle can't leave the glass.
   - sight: eyepiece into the stencil → reticle inside it, depth test off → body → rest. Both kinds in one: both.
+  - Ours on top: a sight's dot is drawn once more after the gun where nothing covers its glass, so a front post that
+    doesn't fold (the M4's) stands behind the dot; in TaCZ it hides it (owner's complaint).
   - Render types named `smp_stencil/<step>/<ref>` (SmpRenderTypes) carry the state; `SmpStencil` applies it after
     GlCommandEncoder bound the pipeline, only during the hand pass, which gets its own depth+stencil target then
     (client/UPSTREAM.md § Guns).
@@ -296,6 +298,9 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   - A gun's built-in sight (the AUG's scope) comes from TaCZ's `display_attachment` and gives way to a fitted optic.
   - The zoom is the optic's own; without one, the snipers' iron sights have TaCZ's values (kar98 2x, m700 / ai_awp /
     m107 1.5x; they were 3-4x while the optic's zoom didn't apply).
+  - The 8x (`scope_standard_8x`) is half done in TaCZ's release: a removed second sight left its glass, dot and ammo
+    readout, and its eyepiece has a name only two-sight optics mark, so it is black. `client/guns.json`
+    `attachment_fixes` finishes it when the pack is built.
   - Not ported: the lens edge effect (`scope_lens`: distortion, vignette) and thermal sights (their displays show a
     normal picture).
   - Sheets: `SMP_SHEETS=all qol/test_optic_sheets.py` (every optic, also mid-animation), `qol/test_gun_sheets.py` (every

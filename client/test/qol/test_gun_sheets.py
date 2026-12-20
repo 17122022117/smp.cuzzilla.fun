@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from qol_fixtures import GROUND, PLAYERS
-from gun_sheets import Cast, crop, grid, look, server_table
+from gun_sheets import past_tutorial, Cast, crop, grid, look, server_table
 from stack import SMP, STACK
 
 WANT = os.environ.get("SMP_SHEETS", "")
@@ -47,6 +47,8 @@ def stage(qol):
     a, b = qol.player(A), qol.player(B)
     for p in (a, b):
         p.close_any_screen()
+        qol.con.run(f"gamemode survival {A if p is a else B}")
+        past_tutorial(p)
         qol.con.run(f"gamemode {'survival' if p is a else 'spectator'} {A if p is a else B}")
     qol.scene.clear_area(X, Z, r=12)
     qol.con.run("time set 6000")

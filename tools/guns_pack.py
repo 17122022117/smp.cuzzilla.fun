@@ -171,6 +171,22 @@ def actions(data: dict) -> dict:
     return a
 
 
+def finish_model(blob: bytes, fix: dict) -> bytes:
+    """An optic TaCZ ships half done (client/guns.json attachment_fixes): bones renamed, or dropped with all under them."""
+    geo = loose_json(blob)
+    g = geo["minecraft:geometry"][0]
+    gone = set(fix.get("drop_bones", []))
+    missing = (gone | set(fix.get("rename_bones", {}))) - {b["name"] for b in g["bones"]}
+    if missing:
+        sys.exit(f"guns_pack: attachment_fixes names bones that aren't there: {sorted(missing)}")
+    while more := {b["name"] for b in g["bones"] if b.get("parent") in gone} - gone:
+        gone |= more
+    name = lambda n: fix.get("rename_bones", {}).get(n, n)
+    g["bones"] = [{**b, "name": name(b["name"]), **({"parent": name(b["parent"])} if "parent" in b else {})}
+                  for b in g["bones"] if b["name"] not in gone]
+    return json.dumps(geo, separators=(",", ":")).encode()
+
+
 def attachments(z, names, files, roster, take, meta) -> None:
     """Attachments (docs/GUNS-PLAN.md § Attachments): models, textures, slot icons and what the client needs to mount and
     aim through them (attachments.json), each gun's allow list (in meta.json), item models smp:attachment/<id>."""
@@ -188,6 +204,7 @@ def attachments(z, names, files, roster, take, meta) -> None:
         if disp not in names:
             continue
         d = loose_json(z.read(disp))
+        fix = roster.get("attachment_fixes", {}).get(aid, {})
         geo = f"{PACK}geo_models/{d['model'].split(':', 1)[1]}.json" if "model" in d else None
         tex = f"{PACK}textures/{d['texture'].split(':', 1)[1]}.png" if "texture" in d else None
         slot = f"{PACK}textures/{d['slot'].split(':', 1)[1]}.png" if "slot" in d else None
@@ -198,6 +215,8 @@ def attachments(z, names, files, roster, take, meta) -> None:
         if has_model:
             take(geo, f"geo/attachment/{aid}.json")
             take(tex, f"textures/attachment/{aid}.png")
+            if fix:
+                files[f"assets/smpguns/geo/attachment/{aid}.json"] = finish_model(z.read(geo), fix)
         if slot in names:
             take(slot, f"textures/item/attachment/{aid}.png")
             files[f"assets/smp/items/attachment/{aid}.json"] = json.dumps(
@@ -206,7 +225,7 @@ def attachments(z, names, files, roster, take, meta) -> None:
                 {"parent": "minecraft:item/generated", "textures": {"layer0": f"smpguns:item/attachment/{aid}"}}).encode()
         keep = {k: d[k] for k in ("zoom", "scope", "sight", "fov", "muzzle_flash_offset", "idle_scope_height_adjust",
                                   "views", "views_fov", "laser", "adapter", "show_mount", "show_muzzle", "scope_lens",
-                                  "text_show") if k in d}
+                                  "text_show") if k in d and k not in fix.get("drop_keys", [])}
         info[aid] = {"type": index["type"], "sort": index.get("sort", 0), "model": has_model, **keep}
         data = f"assets/tacz/custom/tacz_default_gun/data/tacz/data/attachments/{aid}_data.json"
         if data in names:
