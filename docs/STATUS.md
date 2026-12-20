@@ -5,7 +5,8 @@ why things are the way they are: docs/DECISIONS.md._
 ## NEXT SESSION
 - **In the repo, NOT deployed (2026-12-20):** the owner's play-test fixes, armored elytra, TaCZ's stencil optics for every
   scope and sight, and TaCZ's own gun actions (draw, reload, inspect, run, put away and what may interrupt what:
-  docs/GUNS-PLAN.md § Actions). Next: the owner's OK on the sheets, full slow suite, deploy with nobody online.
+  docs/GUNS-PLAN.md § Actions), scope glass that shows where the gun points (`SmpLens`), half the materials back for a
+  removed attachment. Next: the owner's OK on the pictures, full slow suite, deploy with nobody online.
 - **Waiting for the owner:** the gun + optic sheets; `docs/LUCKY-PLAN.md` (recipe + drop table); `docs/TV-PLAN.md`.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
