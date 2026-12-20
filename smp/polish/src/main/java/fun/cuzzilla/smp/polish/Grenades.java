@@ -191,12 +191,13 @@ final class Grenades implements Listener {
     // ------------------------------------------------------------------ going off
 
     private void frag(Player thrower, Location at, ConfigurationSection c) {
-        int hit = blast(thrower, at, c.getDouble("radius", 6), c.getDouble("damage", 18));
+        int hit = blast(thrower, at, c.getDouble("radius", 7), c.getDouble("damage", 26), c.getDouble("full-damage", 0.5));
         plugin.testHooks().log("SMPGRENADE", Map.of("event", "frag", "player", thrower.getName(), "hit", hit));
     }
 
-    /** An explosion that hurts what it can see and never touches a block: frags, and launcher rounds (Guns). */
-    int blast(Player thrower, Location at, double r, double max) {
+    /** An explosion that hurts what it can see and never touches a block: frags, and launcher rounds (Guns). `full`:
+     *  the part of the radius with all of the damage. */
+    int blast(Player thrower, Location at, double r, double max, double full) {
         World w = at.getWorld();
         w.spawnParticle(Particle.EXPLOSION_EMITTER, at, 1);
         w.spawnParticle(Particle.LARGE_SMOKE, at, 30, 1, 0.6, 1, 0.05);
@@ -207,7 +208,7 @@ final class Grenades implements Listener {
             if (v instanceof Player vp && (vp.getGameMode() == GameMode.SPECTATOR || vp.getGameMode() == GameMode.CREATIVE)) continue;
             if (v instanceof Player vp && vp != thrower && !plugin.guns().mayHit.test(thrower, vp)) continue;
             double dist = v.getLocation().add(0, v.getHeight() * 0.5, 0).distance(at);
-            double dmg = GrenadeMath.frag(max, dist, r);
+            double dmg = GrenadeMath.frag(max, dist, r, full);
             if (dmg <= 0) continue;
             boolean boss = v instanceof Wither || v instanceof EnderDragon || v instanceof Warden || v instanceof ElderGuardian;
             if (boss) dmg *= plugin.guns().bossMultiplier();

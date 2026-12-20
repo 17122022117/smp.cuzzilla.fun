@@ -690,7 +690,7 @@ final class Guns implements Listener, PluginMessageListener {
             Vector back = tracerEnd.clone().subtract(eye.toVector());
             Location at = tracerEnd.clone().subtract(back.lengthSquared() > 0.09 ? back.normalize().multiply(0.3) : new Vector())
                     .toLocation(p.getWorld());
-            int n = plugin.grenades().blast(p, at, num(blast.get("radius"), 4), num(blast.get("damage"), 18));
+            int n = plugin.grenades().blast(p, at, num(blast.get("radius"), 4), num(blast.get("damage"), 18), 1 / 3.0);
             log(p, Map.of("event", "blast", "seq", seq, "gun", gun, "hit", n));
             if (n > 0 && best == 0) best = 1;                      // the hit marker for a splash hit
         }
@@ -781,8 +781,22 @@ final class Guns implements Listener, PluginMessageListener {
         Location at = r.getHitPosition().toLocation(eye.getWorld());
         if (r.getHitBlockFace() != null) at.add(r.getHitBlockFace().getDirection().multiply(0.05));
         var data = r.getHitBlock().getBlockData();
-        eye.getWorld().spawnParticle(org.bukkit.Particle.BLOCK, at, 6, 0.04, 0.04, 0.04, 0.15, data);
-        eye.getWorld().spawnParticle(org.bukkit.Particle.SMOKE, at, 2, 0.02, 0.02, 0.02, 0.01);
+        eye.getWorld().spawnParticle(org.bukkit.Particle.BLOCK, at, 10, 0.05, 0.05, 0.05, 0.15, data);
+        if (r.getHitBlockFace() != null) {          // IMPACT: the client draws the spark, the dust and the hole
+            int face = switch (r.getHitBlockFace()) {
+                case DOWN -> 0; case UP -> 1; case NORTH -> 2; case SOUTH -> 3; case WEST -> 4; default -> 5;
+            };
+            for (Player o : eye.getWorld().getPlayers()) {
+                if (o.getLocation().distanceSquared(at) > 96 * 96) continue;
+                msg(o, w -> {
+                    w.writeByte(8);
+                    w.writeDouble(at.getX());
+                    w.writeDouble(at.getY());
+                    w.writeDouble(at.getZ());
+                    w.writeByte(face);
+                });
+            }
+        }
         eye.getWorld().playSound(at, data.getSoundGroup().getHitSound(), SoundCategory.BLOCKS, 0.6f, 1.3f);
     }
 
@@ -872,21 +886,27 @@ final class Guns implements Listener, PluginMessageListener {
         double range = hear * modsOf(shooter.getInventory().getItemInMainHand()).getOrDefault("hear-range", 1.0);   // silencers
         float volume = (float) (range / 16.0);   // a sound's range is 16 × volume blocks
         List<String> heard = new ArrayList<>();
+        if (end != null) tracer(shooter, shooter, gun, end);   // your own: just the path
         for (Player o : shooter.getWorld().getPlayers()) {
             if (o.equals(shooter) || o.getLocation().distanceSquared(at) > range * range) continue;
             heard.add(o.getName());
             if (snd != null) o.playSound(at, String.valueOf(snd), SoundCategory.PLAYERS, volume, 1f);
-            if (end != null) msg(o, w -> {      // REMOTE_SHOT: their client draws the tracer + flash
-                w.writeByte(3);
-                w.writeInt(shooter.getEntityId());
-                w.writeUTF(gun);
-                w.writeDouble(end.getX());
-                w.writeDouble(end.getY());
-                w.writeDouble(end.getZ());
-            });
+            if (end != null) tracer(o, shooter, gun, end);
         }
         plugin.testHooks().log("SMPGUN", Map.of("event", "heard", "player", shooter.getName(), "gun", gun,
                 "sound", String.valueOf(snd), "range", Math.round(range), "by", heard));
+    }
+
+    /** REMOTE_SHOT: the client draws the tracer (+ the near miss). */
+    private void tracer(Player to, Player shooter, String gun, Vector end) {
+        msg(to, w -> {
+            w.writeByte(3);
+            w.writeInt(shooter.getEntityId());
+            w.writeUTF(gun);
+            w.writeDouble(end.getX());
+            w.writeDouble(end.getY());
+            w.writeDouble(end.getZ());
+        });
     }
 
     private static double num(Object o, double def) {

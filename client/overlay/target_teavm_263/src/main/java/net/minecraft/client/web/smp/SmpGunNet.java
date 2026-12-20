@@ -205,6 +205,7 @@ final class SmpGunNet {
 						heldNums = JsonParser.parseString(new String(j, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
 					}
 					case 3 -> SmpGunFx.remoteShot(in.readInt(), in.readUTF(), in.readDouble(), in.readDouble(), in.readDouble());
+					case 8 -> SmpGunFx.impact(in.readDouble(), in.readDouble(), in.readDouble(), in.readByte());
 					default -> {
 					}
 				}

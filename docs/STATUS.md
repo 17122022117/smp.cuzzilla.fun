@@ -3,6 +3,10 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **In the repo, NOT deployed (2026-12-20):** the owner's play-test fixes, armored elytra and the stencil lens spike (ACOG
+  only: `SmpGuns.STENCIL_SPIKE`). The spike must be OK'd or switched off before a client push. Then: port every optic
+  (docs/GUNS-PLAN.md § Attachments), sheets to the owner, full slow suite, deploy with nobody online.
+- **Waiting for the owner:** the ACOG sheet; `docs/LUCKY-PLAN.md` (recipe + drop table); `docs/TV-PLAN.md`.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for

@@ -184,6 +184,9 @@ final class SmpGunFx {
 		}
 	}
 
+	private static double nearX, nearZ;
+	private static long nearAt;
+
 	private static double hurtX, hurtZ;
 	private static long hurtAt;
 
@@ -288,23 +291,35 @@ final class SmpGunFx {
 	private static native void ring(float vol, float secs);
 
 	static boolean hurtArc(final GuiGraphicsExtractor g) {
-		long age = System.currentTimeMillis() - hurtAt;
 		Minecraft mc = Minecraft.getInstance();
-		if (age > 1000 || mc.player == null) {
+		if (mc.player == null) {
 			return false;
 		}
-		double ang = Math.toDegrees(Math.atan2(hurtZ - mc.player.getZ(), hurtX - mc.player.getX())) - 90 - mc.player.getYRot();
+		long now = System.currentTimeMillis();
+		int half = Math.min(g.guiWidth(), g.guiHeight()) / 2;
+		// a bullet that only just missed: a pale streak near the screen's edge, gone in half a second
+		boolean near = arc(g, mc, nearX, nearZ, now - nearAt, 550, 190, half * 4 / 5, 0xFFE9B0, 10);
+		return arc(g, mc, hurtX, hurtZ, now - hurtAt, 1000, 200, half / 2, 0xD01010, 6) || near;
+	}
+
+	/** A short curved bar at radius r on the side (x, z) is on. */
+	private static boolean arc(final GuiGraphicsExtractor g, final Minecraft mc, final double x, final double z, final long age,
+			final int lasts, final int strength, final int r, final int rgb, final int wide) {
+		if (age > lasts) {
+			return false;
+		}
+		double ang = Math.toDegrees(Math.atan2(z - mc.player.getZ(), x - mc.player.getX())) - 90 - mc.player.getYRot();
 		float rad = (float) Math.toRadians(ang);
-		int alpha = (int) (200 * (1 - age / 1000f));
-		int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2, r = Math.min(cx, cy) / 2;
+		int alpha = (int) (strength * (1 - age / (float) lasts));
+		int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2;
 		g.pose().pushMatrix();
 		g.pose().translate(cx, cy);
 		g.pose().rotate(rad);
-		for (int i = -6; i <= 6; i++) {          // a short curved bar at radius r, pointing at the shooter
+		for (int i = -wide; i <= wide; i++) {
 			float a = (float) Math.toRadians(i * 3);
 			int px = (int) (Math.sin(a) * r), py = (int) (-Math.cos(a) * r);
-			int th = 3 - Math.abs(i) / 3;
-			g.fill(px - 2, py - th, px + 2, py + th, (alpha << 24) | 0xD01010);
+			int th = 3 - Math.abs(i) * 2 / wide;
+			g.fill(px - 2, py - th, px + 2, py + th, (alpha << 24) | rgb);
 		}
 		g.pose().popMatrix();
 		return true;
@@ -318,6 +333,10 @@ final class SmpGunFx {
 		}
 		net.minecraft.world.entity.Entity shooter = mc.level.getEntity(entity);
 		if (shooter == null) {
+			return;
+		}
+		if (shooter == mc.player) {
+			ownTracer(mc, new net.minecraft.world.phys.Vec3(x, y, z));
 			return;
 		}
 		// tracer: bright specks from just in front of the shooter's eyes to where the bullet stopped
@@ -336,6 +355,76 @@ final class SmpGunFx {
 		// a puff of smoke at the muzzle
 		mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.SMOKE, from.x, from.y, from.z, 0, 0.01, 0);
 		nearMiss(mc, shooter, from, d, len);
+	}
+
+	/** Your own bullet's path: small specks from the gun's side of the view to where it stopped (never over the sight). */
+	private static void ownTracer(final Minecraft mc, final net.minecraft.world.phys.Vec3 to) {
+		net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition();
+		net.minecraft.world.phys.Vec3 look = mc.player.getLookAngle();
+		net.minecraft.world.phys.Vec3 right = look.cross(new net.minecraft.world.phys.Vec3(0, 1, 0)).normalize();
+		float a = SmpGuns.aimProgress();
+		net.minecraft.world.phys.Vec3 from = eye.add(right.scale(0.22 * (1 - a))).add(0, -0.16 - 0.05 * a, 0);
+		net.minecraft.world.phys.Vec3 d = to.subtract(from);
+		double len = d.length();
+		if (len < 4) {
+			return;
+		}
+		net.minecraft.world.phys.Vec3 step = d.scale(1 / len);
+		for (double t = 3.5; t < Math.min(len, 90); t += Math.max(1.6, t * 0.12)) {
+			net.minecraft.client.particle.Particle p = mc.particleEngine.createParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,
+				from.x + step.x * t, from.y + step.y * t, from.z + step.z * t, step.x * 0.3, step.y * 0.3, step.z * 0.3);
+			if (p != null) {
+				p.scale(0.45f);
+				p.setLifetime(3);
+			}
+		}
+	}
+
+	private static final java.util.ArrayDeque<SmpBulletHole> HOLES = new java.util.ArrayDeque<>();
+	private static final int MAX_HOLES = 80;
+	/** Tests: holes made this session. */
+	static int holesMade;
+
+	/** A bullet went into a block (server IMPACT): a spark, dust in the block's own colour, and a hole for a few seconds. */
+	static void impact(final double x, final double y, final double z, final int face) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || face < 0 || face > 5) {
+			return;
+		}
+		net.minecraft.core.Direction dir = net.minecraft.core.Direction.from3DDataValue(face);
+		double nx = dir.getStepX(), ny = dir.getStepY(), nz = dir.getStepZ();
+		net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(x - nx * 0.05, y - ny * 0.05, z - nz * 0.05);
+		net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(pos);
+		if (state.isAir()) {
+			return;
+		}
+		java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+		double px = x + nx * 0.04, py = y + ny * 0.04, pz = z + nz * 0.04;
+		int rgb = state.getMapColor(mc.level, pos).col;
+		net.minecraft.core.particles.DustParticleOptions dust = new net.minecraft.core.particles.DustParticleOptions(
+			rgb == 0 ? 0x9A9A9A : rgb, 1.3f);
+		for (int i = 0; i < 5; i++) {              // the puff: thrown off the surface, big enough to see from far away
+			double s = 0.12 + i * 0.07;
+			mc.level.addParticle(dust, true, true, px + nx * s + r.nextDouble(-0.07, 0.07), py + ny * s + r.nextDouble(-0.07, 0.07),
+				pz + nz * s + r.nextDouble(-0.07, 0.07), 0, 0, 0);
+		}
+		mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.SMOKE, true, true, px, py, pz, nx * 0.06, ny * 0.06 + 0.02, nz * 0.06);
+		for (int i = 0; i < 4; i++) {              // sparks
+			mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK, true, true, px, py, pz,
+				nx * 0.9 + r.nextDouble(-0.6, 0.6), ny * 0.9 + r.nextDouble(-0.6, 0.6), nz * 0.9 + r.nextDouble(-0.6, 0.6));
+		}
+		if (state.isCollisionShapeFullBlock(mc.level, pos)) {      // a hole in a fence or a flower would float
+			HOLES.removeIf(h -> !h.isAlive());
+			if (HOLES.size() >= MAX_HOLES) {
+				HOLES.pollFirst().remove();
+			}
+			SmpBulletHole h = SmpBulletHole.make(mc, pos, state, dir, x, y, z);
+			if (h != null) {
+				mc.particleEngine.add(h);
+				HOLES.addLast(h);
+				holesMade++;
+			}
+		}
 	}
 
 	/** Bullets that pass within this many blocks of your head crack past you. */
@@ -370,6 +459,9 @@ final class SmpGunFx {
 		} catch (Throwable t) {
 			vol = 1;
 		}
+		nearX = shooter.getX();
+		nearZ = shooter.getZ();
+		nearAt = System.currentTimeMillis();
 		whizz((float) (0.55 * (1 - dist / WHIZZ_RANGE) + 0.1) * vol, (float) Math.max(-1, Math.min(1, pan)));
 	}
 
@@ -389,7 +481,7 @@ final class SmpGunFx {
 		+ " src.connect(bp); bp.connect(g); g.connect(out); src.start(t); src.stop(t + dur);"
 		+ " var cb = C.createBuffer(1, Math.floor(sr * 0.006), sr), cd = cb.getChannelData(0);"
 		+ " for (var j = 0; j < cd.length; j++) cd[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / cd.length, 3);"
-		+ " var cs = C.createBufferSource(); cs.buffer = cb; var cg = C.createGain(); cg.gain.value = vol * 0.9;"
+		+ " var cs = C.createBufferSource(); cs.buffer = cb; var cg = C.createGain(); cg.gain.value = Math.min(1, vol * 1.8);"
 		+ " cs.connect(cg); cg.connect(out); cs.start(t);"
 		+ "} catch (e) {}")
 	private static native void whizz(float vol, float pan);

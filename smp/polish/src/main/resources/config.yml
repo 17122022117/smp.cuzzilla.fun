@@ -175,6 +175,9 @@ mods:
     range: 8
   sit:                   # Seats: right-click a bottom stair/slab with an empty hand, sneak to get up
     enabled: true
+  armored-elytra:        # ArmoredElytra: chestplate + elytra + netherite ingot in a smithing table; a grindstone splits them
+    enabled: true
+    split-levels: 5      # XP levels to take them apart (both come back as they were)
   glider:                # HangGlider: off-hand glider item (vanilla elytra flight), no rocket boosts
     enabled: true
     seconds: 180         # durability = seconds of flight (elytra: 432)
@@ -401,7 +404,7 @@ guns:
     rocket: {name: "Rocket", yield: 0, recipe: []}   # deathmatch only
   # Grenades: never break blocks. Made at the Gunsmith's Bench (cost); the deathmatch hands out one frag + one flash per life.
   grenades:
-    frag:  {name: "Frag Grenade", lore: "damage around it, through nothing solid", fuse-ms: 3000, radius: 6, damage: 18, throw: 1.1, cost: {iron_ingot: 2, gunpowder: 4, copper_ingot: 1}}
+    frag:  {name: "Frag Grenade", lore: "damage around it, through nothing solid", fuse-ms: 3000, radius: 7, damage: 26, full-damage: 0.5, throw: 1.1, cost: {iron_ingot: 2, gunpowder: 4, copper_ingot: 1}}
     flash: {name: "Flashbang", lore: "blinds whoever looks at it", fuse-ms: 1600, radius: 18, blind-ms: 3500, throw: 1.1, cost: {iron_ingot: 1, gunpowder: 2, glowstone_dust: 4}}
     smoke: {name: "Smoke Grenade", lore: "a thick cloud for 12 seconds", fuse-ms: 1800, radius: 4, duration-ms: 12000, throw: 1.0, cost: {iron_ingot: 1, gunpowder: 1, coal: 2, paper: 1}}
   # Attachments (docs/GUNS-PLAN.md § Attachments): multipliers on the gun's numbers by kind; an `ids:` entry replaces its
@@ -506,6 +509,7 @@ fps:
   server: false
   round-minutes: 10
   kill-limit: 30
+  round-end-seconds: 10       # the result on screen: no guns, no damage, the loadout menu works
   spawn-protection-ms: 2000   # ends early the moment you fire
   loadout-swap-ms: 6000       # a loadout picked this soon after spawning is equipped at once; later: next spawn
   regen-delay-ms: 4000        # CoD-style health: nothing for this long after a hit ...
@@ -895,6 +899,10 @@ messages:
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
   fps-streak: "<glow><player></glow> <text>is on a <n> kill streak</text>"
   fps-round-over: "<glow>▚ round over</glow> <text><winner> wins with <n> kills</text>"
+  fps-end-title: "<glow><winner> wins</glow>"
+  fps-end-win: "<glow>you win</glow>"
+  fps-end-you: "<text><place> · <kills> kills · <deaths> deaths</text>"
+  fps-end-next: "<iron>next round in <s> · pick your loadout with the compass</iron>"
   fps-not-here: "<iron>▚ that's an smp thing · here it's just guns</iron>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
@@ -919,11 +927,14 @@ messages:
   hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
-  hint-schematics: "<glow>▚</glow> <text>building something big? upload a .litematic on the site (Server Links)</text> <iron>· Options › Skins & Voice › Schematics shows it as a guide</iron>"
+  hint-schematics: "<glow>▚</glow> <text>building something big? upload a .litematic on the site (Server Links)</text> <iron>· Options › SMP Settings › Schematics shows it as a guide</iron>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"
   horse-stats: "<glow>♞</glow> <text><speed> blocks/s</text> <iron>·</iron> <text>jumps <jump> blocks</text> <iron>·</iron> <text><hearts> ❤</text><iron><extra></iron>"
+  hint-armored-elytra: "<glow>▚</glow> <text>armour and wings in one</text> <iron>· flying wears the wings, not the plate · a grindstone splits them again for <levels> levels</iron>"
+  armored-elytra-levels: "<blood>▚</blood> <text>taking it apart costs <levels> levels</text>"
+  armored-elytra-worn: "<blood>▚</blood> <text>the wings are worn out</text> <iron>· split them off at a grindstone and repair the elytra</iron>"
   hint-glider: "<glow>▚</glow> <text>hang glider: hold it in your off hand, jump, then press Space in the air</text> <iron>· rockets don't boost it</iron>"
   glider-no-rockets: "<iron>▚ rockets don't boost a hang glider · that's what an elytra is for</iron>"
   hint-sit: "<glow>▚</glow> <text>an empty hand sits you on a stair or slab</text> <iron>· sneak to get up</iron>"

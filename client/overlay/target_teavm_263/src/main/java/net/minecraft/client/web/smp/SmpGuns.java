@@ -60,6 +60,7 @@ public final class SmpGuns {
 		Map<String, String> soundAlias = Map.of();   // a sound TaCZ never shipped -> a real one (meta.json sound_alias)
 		final float ironZoom;
 		float flashScale = 0.5f;
+		float modelFov = 70;                    // TaCZ display model_fov: first person at the hip
 		float[] tpScale = {0.6f, 0.6f, 0.6f};   // display transform.scale.thirdperson
 		// TaCZ meta (pack meta.json): the bolt/pump cycles after each shot; when a case flies out; the shell itself
 		boolean manual;
@@ -110,6 +111,8 @@ public final class SmpGuns {
 		boolean ownGlass;                          // optic_own_glass: no added eyepiece (window + tint) for this optic
 		List<SmpGunModel.Part> partsAimed; // optics, sighted in: eyepiece ring + reticle shown
 		SmpGunModel model;
+		SmpOptic optic;                    // TaCZ's own eyepiece drawing (stencil), else null
+		float fov = 70;                    // TaCZ: the gun model's FOV once aimed
 		Identifier tex;
 		float zoom = 1;
 		float[] zooms = {1};
@@ -126,6 +129,43 @@ public final class SmpGuns {
 	}
 
 	private static Map<String, Attach> attachInfo;
+	private static final java.util.Set<String> STENCIL_SPIKE = java.util.Set.of("scope_acog_ta31");
+	static final Identifier WHITE = Identifier.withDefaultNamespace("textures/block/white_concrete.png");
+
+	/** The held gun's optic when it's drawn with the stencil, else null. */
+	private static Attach stencilOptic() {
+		Minecraft mc = Minecraft.getInstance();
+		if (held == null || mc.player == null || held.model.bones.get("scope_pos") == null) {
+			return null;
+		}
+		Attach o = attachmentsOf(mc.player.getMainHandItem()).get("scope");
+		return o != null && o.optic != null ? o : null;
+	}
+
+	/** GameRenderer, around the hand pass: 0 = as always, 1 = a sight, 2 = a scope (needs depth + stencil). */
+	private static int handStencil() {
+		Attach o = stencilOptic();
+		return o == null ? 0 : o.scope ? 2 : 1;
+	}
+
+	/** Submit space (the hand's pose stack) to view space and back: the model view matrix holds the camera rotation. */
+	static Vector3f toView(final Vector3f p) {
+		return com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrixCopy().transformPosition(p);
+	}
+
+	static Matrix4f viewToSubmit() {
+		return com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrixCopy().invert();
+	}
+
+	/** TaCZ applyGunModelFovModifying: the gun model's own FOV at the hip and aimed, eased in. */
+	private static double handFov(final double fov) {
+		Attach o = stencilOptic();
+		if (o == null) {
+			return fov;
+		}
+		double k = aim <= 0 ? 0 : aim >= 1 ? 1 : Math.pow(2, 10 * aim - 10);
+		return fov / 70 * (held.modelFov + (o.fov - held.modelFov) * k);
+	}
 
 	/** TaCZ's eyepiece bones: ocular, oculars, ocular_ring, ocular_scope*, ocular_sight*. Not "ocular0" (the ACOG's
 	 *  rear housing is ordinary geometry: a prefix rule hid it and cut a window through it, owner 2026-12-15). */
@@ -315,6 +355,7 @@ public final class SmpGuns {
 						a.zoom = a.zooms[0];
 					}
 					a.scope = o.has("scope") && o.get("scope").getAsBoolean();
+					a.fov = o.has("fov") ? o.get("fov").getAsFloat() : 70;
 					if (o.has("laser") && o.get("laser").isJsonObject()) {
 						JsonObject l = o.getAsJsonObject("laser");
 						try {
@@ -389,6 +430,9 @@ public final class SmpGuns {
 				}
 				a.partsAimed = model.snapshot();
 				a.model = model;
+				if (STENCIL_SPIKE.contains(a.id)) {
+					a.optic = new SmpOptic(SmpGunModel.parse(geo), a.scope, false);
+				}
 			}
 		}
 		return a;
@@ -453,7 +497,7 @@ public final class SmpGuns {
 		for (String type : MOUNTS) {
 			Attach a = att.get(type);
 			List<SmpGunModel.Bone> pos = a == null || a.parts == null || a.parts.isEmpty() ? null : m.path(type + "_pos");
-			if (pos == null) {
+			if (pos == null || firstPerson && a.optic != null && type.equals("scope")) {
 				continue;
 			}
 			ps.pushPose();
@@ -506,6 +550,8 @@ public final class SmpGuns {
 	// movement track (TaCZ's default rigs): idle / walk_* / run, cross-faded under the action
 	private static String move = "idle", movePrev = "idle";
 	private static long moveSince;
+	/** Until then a held sprint key doesn't start a sprint (LocalPlayer.webNoSprint): firing, reloading. */
+	private static long noSprintUntil;
 	private static long sprintStop;          // sprint-to-fire: the gun comes up before it fires
 	// manual action (bolt / pump): the cycle starts a moment after the shot; the case flies out during it
 	private static long boltAt, ejectAt;
@@ -540,6 +586,16 @@ public final class SmpGuns {
 		SmpGunNet.install();
 		SmpGunFx.audioInit();
 		net.minecraft.client.renderer.GameRenderer.webCameraShake = SmpGuns::cameraShake;
+		net.minecraft.client.renderer.GameRenderer.webHandStencil = SmpGuns::handStencil;
+		net.minecraft.client.renderer.GameRenderer.webHandPass = kind -> {
+			if (kind > 0) {
+				com.mojang.renderpearl.backend.opengl.SmpStencil.begin(kind == 2);
+			} else {
+				com.mojang.renderpearl.backend.opengl.SmpStencil.end();
+			}
+		};
+		net.minecraft.client.renderer.GameRenderer.webNoBob = () -> stencilOptic() != null;
+		net.minecraft.client.Camera.webHudFov = SmpGuns::handFov;
 	}
 
 	// the animation's "camera" bone (TaCZ CameraAnimationObject): shots and reloads move the view a little
@@ -630,6 +686,9 @@ public final class SmpGuns {
 				g.tpScale = new float[] {t.get(0).getAsFloat(), t.get(1).getAsFloat(), t.get(2).getAsFloat()};
 			} catch (Throwable ignored) {
 				// no transform block: TaCZ's default 0.6
+			}
+			if (display.has("model_fov")) {
+				g.modelFov = display.get("model_fov").getAsFloat();
 			}
 			if (display.has("muzzle_flash") && display.getAsJsonObject("muzzle_flash").has("scale")) {
 				g.flashScale = display.getAsJsonObject("muzzle_flash").get("scale").getAsFloat();
@@ -778,6 +837,7 @@ public final class SmpGuns {
 			mc.player.setSprinting(false);     // firing ends the sprint; the gun needs a moment to come up
 			sprintStop = now;
 		}
+		noSprintUntil = Math.max(noSprintUntil, now + 350);   // a held sprint key waits (it used to restart the delay)
 		if (tubeReload && SmpGunNet.ammo(g.id) > 0 && now - lastShot >= SmpGunNet.fireIntervalMs(g.id)) {
 			tubeReload = false;                // a shot ends a tube reload; the rounds already in stay (the server agrees)
 			action = null;
@@ -890,6 +950,9 @@ public final class SmpGuns {
 		aimPrev = aim;
 		float target = aimHeld && !busy(now) ? 1 : 0;
 		aim += (target - aim) * Math.min(1, dt * 12);     // ~0.25 s to sight in
+		if (Math.abs(target - aim) < 0.004f) {
+			aim = target;                  // all the way: a scope's lens opens with it
+		}
 		while (keyReload != null && keyReload.consumeClick()) {
 			reloadNow();
 		}
@@ -948,6 +1011,12 @@ public final class SmpGuns {
 		SmpGunFx.frame(dt);
 	}
 
+	/** LocalPlayer.canStartSprinting: not while a shot or a reload is going on (with a gun in hand). */
+	static boolean noSprint() {
+		long now = System.currentTimeMillis();
+		return held != null && (now < noSprintUntil || action != null && action.startsWith("reload") && busy(now));
+	}
+
 	private static String movement(final Minecraft mc) {
 		if (mc.player == null) {
 			return "idle";
@@ -979,6 +1048,9 @@ public final class SmpGuns {
 		}
 		aimToggle = false;
 		boltAt = 0;
+		if (Minecraft.getInstance().player != null) {
+			Minecraft.getInstance().player.setSprinting(false);   // a reload ends the sprint and holds it until it's done
+		}
 		JsonObject tube = SmpGunNet.tube(g.id);
 		if (tube != null && g.anim("reload_loop") != null) {
 			// the same count the server works out (GunMath.Tube): as many as fit and are carried
@@ -1019,7 +1091,7 @@ public final class SmpGuns {
 			return false;
 		}
 		Attach optic = attachmentsOf(mc.player.getMainHandItem()).get("scope");
-		return optic != null && optic.scope;
+		return optic != null && optic.scope && optic.optic == null;
 	}
 
 	/** The fitted scope's reticle style for the HUD sight picture: chevron (prism scopes), post (old glass), duplex. */
@@ -1119,11 +1191,18 @@ public final class SmpGuns {
 		ps.last().pose().mul(view);
 		ps.translate(0, -1.5f, 0);
 		int light = playerState.avatarRenderState.lightCoords;
-		if (optic != null && optic.scope && a > 0.92f) {
+		if (optic != null && optic.scope && optic.optic == null && a > 0.92f) {
 			ps.popPose();                      // sighted in through a magnified scope: the HUD draws the sight picture
 			return true;
 		}
 		showFor(m, att);
+		if (optic != null && optic.optic != null && m.path("scope_pos") != null) {
+			ps.pushPose();
+			m.boneTransform(m.path("scope_pos"), ps);
+			ps.translate(0, -1.5f, 0);
+			optic.optic.submit(ps, collector, optic.tex, light, a);
+			ps.popPose();
+		}
 		List<SmpGunModel.Part> parts = m.snapshot();   // frozen now: the callback runs later in the frame
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutout(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));

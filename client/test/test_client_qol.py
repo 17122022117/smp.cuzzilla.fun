@@ -27,14 +27,54 @@ def boot(ctx, base) -> Game:
     return g
 
 
-def test_fresh_browser_gets_vsync_and_sprint_on_r(shared_context):
+def test_fresh_browser_gets_vsync_and_sprint_off_ctrl(shared_context):
     ctx, base = shared_context
     g = boot(ctx, base)
     o = options(g)
     assert o.get("enableVsync") == "true", o.get("enableVsync")
-    assert o.get("key_key.sprint") == "key.keyboard.r", o.get("key_key.sprint")
+    assert o.get("key_key.sprint") == "key.keyboard.x", o.get("key_key.sprint")   # not R: that's reload
     assert int(o.get("maxFps", "120")) >= 60
-    assert g.js("() => localStorage.getItem('smp.sprint-moved')") == "1"
+    assert g.js("() => localStorage.getItem('smp.sprint-key')") == "key.keyboard.x"
+
+
+def with_options(ctx, base, g, changes: dict, marks: dict) -> Game:
+    """The same browser again, with these options and localStorage marks already there."""
+    o = options(g)
+    o.update(changes)
+    text = "".join(f"{k}:{v}\n" for k, v in o.items())
+    g.page.close()   # first, so the running game can't write its own copy back over ours
+    probe = ctx.new_page()
+    probe.goto(base + "/")   # same origin, no game: just write the file
+    probe.evaluate("([k, t]) => localStorage.setItem(k, t)", [OPTIONS_KEY, text])
+    for k, v in marks.items():
+        probe.evaluate("([k, v]) => v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)", [k, v])
+    probe.close()
+    return boot(ctx, base)
+
+
+def test_players_on_our_old_r_move_once(shared_context):
+    ctx, base = shared_context
+    g = with_options(ctx, base, boot(ctx, base), {"key_key.sprint": "key.keyboard.r"},
+                     {"smp.sprint-moved": "1", "smp.sprint-key": None})
+    g.wait_until(lambda: options(g).get("key_key.sprint") == "key.keyboard.x", "moved off R", 20000)
+    g = with_options(ctx, base, g, {"key_key.sprint": "key.keyboard.r"}, {})           # set back by hand: theirs
+    assert options(g).get("key_key.sprint") == "key.keyboard.r"
+    assert g.js("() => localStorage.getItem('smp.sprint-key')") == "own"
+
+
+def test_sprint_is_ctrl_in_fullscreen_where_the_game_gets_every_key(shared_context):
+    ctx, base = shared_context
+    g = with_options(ctx, base, boot(ctx, base), {"key_key.sprint": "key.keyboard.x"}, {"smp.sprint-key": "key.keyboard.x"})
+    if not g.js("() => !!(navigator.keyboard && navigator.keyboard.lock)"):
+        pytest.skip("this browser has no Keyboard Lock API")
+    g.js("() => document.addEventListener('mousedown', () => document.documentElement.requestFullscreen(), {once: true})")
+    g.page.mouse.click(10, 10)
+    g.page.wait_for_timeout(1500)
+    assert g.js("() => !!document.fullscreenElement")
+    assert options(g).get("key_key.sprint") == "key.keyboard.left.control"
+    g.js("() => document.exitFullscreen()")
+    g.page.wait_for_timeout(1500)
+    assert options(g).get("key_key.sprint") == "key.keyboard.x"
 
 
 def test_vsync_comes_back_but_a_chosen_sprint_key_is_respected(shared_context):

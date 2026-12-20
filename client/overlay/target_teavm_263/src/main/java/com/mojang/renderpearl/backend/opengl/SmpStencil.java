@@ -1,0 +1,98 @@
+// SMP lockdown for webcraft (https://github.com/chiikabu/webcraft). Part of the smp overlay, not upstream.
+
+package com.mojang.renderpearl.backend.opengl;
+
+import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+
+/**
+ * Stencil for the first-person hand (gun optics, docs/GUNS-PLAN.md § Attachments). 26.3's pipelines carry no stencil
+ * state, so a render type says what it wants in its name, "smp_stencil/&lt;step&gt;/&lt;ref&gt;", and GlCommandEncoder calls
+ * apply() right after it bound the pipeline. Only between begin() and end(), i.e. while the hand is drawn into the
+ * depth+stencil target; the steps and their order are TaCZ's (BedrockAttachmentModel.renderScope / renderSight).
+ */
+public final class SmpStencil {
+	public static final String PREFIX = "smp_stencil/";
+	private static final int TEST = 2960, KEEP = 7680, REPLACE = 7681, INVERT = 5386;
+	private static final int EQUAL = 514, GREATER = 516, ALWAYS = 519;
+
+	private static boolean active, scope, cleared;
+	private static String applied;
+
+	private SmpStencil() {
+	}
+
+	/** The hand pass starts; `magnified`: gun and arms stay out of the open lens (TaCZ: GREATER 127). */
+	public static void begin(final boolean magnified) {
+		active = true;
+		scope = magnified;
+		cleared = false;
+		applied = "";
+	}
+
+	public static void end() {
+		if (active) {
+			active = false;
+			GlApi.glStencilMask(255);
+			GlApi.glDisable(TEST);
+		}
+	}
+
+	/** GlCommandEncoder: this draw wants another stencil state than the last one (the pipeline may be the same). */
+	static boolean changed() {
+		return active && !want().equals(applied);
+	}
+
+	private static String want() {
+		String name = PreparedRenderType.webDrawing;
+		return name != null && name.startsWith(PREFIX) ? name : "other";
+	}
+
+	static void apply() {
+		if (!active) {
+			return;
+		}
+		String w = want();
+		applied = w;
+		if (!cleared) {
+			cleared = true;
+			GlApi.glStencilMask(255);
+			GlApi.glClearStencil(0);
+			GlStateManager._clear(1024);
+		}
+		GlApi.glEnable(TEST);
+		if (w.equals("other")) {                   // the gun, arms, flash, other attachments
+			GlApi.glStencilFunc(scope ? GREATER : ALWAYS, scope ? 127 : 0, 255);
+			GlApi.glStencilOp(KEEP, KEEP, KEEP);
+			return;
+		}
+		int slash = w.lastIndexOf('/');
+		int ref = Integer.parseInt(w.substring(slash + 1));
+		switch (w.substring(PREFIX.length(), slash)) {
+			case "mark" -> {                       // an eyepiece into the stencil, nothing visible
+				GlApi.glStencilFunc(GREATER, ref, 255);
+				GlApi.glStencilOp(KEEP, KEEP, REPLACE);
+				hide();
+			}
+			case "circle" -> {                     // the open part of a scope's eyepiece: its bits flip
+				GlApi.glStencilFunc(EQUAL, ref, 255);
+				GlApi.glStencilOp(KEEP, KEEP, INVERT);
+				hide();
+				GlStateManager._depthFunc(ALWAYS);
+			}
+			case "equal" -> {
+				GlApi.glStencilFunc(EQUAL, ref, 255);
+				GlApi.glStencilOp(KEEP, KEEP, KEEP);
+			}
+			default -> {
+				GlApi.glStencilFunc(ALWAYS, 0, 255);
+				GlApi.glStencilOp(KEEP, KEEP, KEEP);
+			}
+		}
+	}
+
+	/** Neither colour nor depth (the next pipeline bind sets both again; changed() makes sure there is one). */
+	private static void hide() {
+		GlStateManager._colorMask(0);
+		GlStateManager._depthMask(false);
+	}
+}

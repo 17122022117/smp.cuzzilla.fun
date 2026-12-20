@@ -162,3 +162,12 @@ No patch: SmpLock.frame sets upstream's `ClientPacketListener.webChatReceiveHook
 a predicate that hands every chat line to SmpWaypoints.onChat and returns false (never swallows). It's re-set every
 frame in case WebMods resets its hooks. If upstream drops or renames that hook, add a PATCH_EDIT on the three chat
 handlers instead.
+
+## Guns: stencil lens, sprint hold, sound slots (2026-12-20)
+- Stencil for the hand pass: `FrameBufferCache` (attach depth + stencil for D24_UNORM_S8_UINT), `PreparedRenderType`
+  (`webDrawing`), `Camera` (`webHudFov`), and in the browser twin only (`TWIN` in apply_smp.py) `GlCommandEncoder`
+  (`SmpStencil`) and `GameRenderer` (`webHandStencil`, `webHandPass`, `webNoBob`); `GlApi` + `WebGL2RenderingContext` get
+  the stencil calls.
+- `LocalPlayer` (new isolated family): `webNoSprint`.
+- `SoundEngine` `webBeforePlay` + `Library.webSteal` + `Channel.webRank/webStolen` (`SmpSounds`): when all 30 slots are
+  taken, the least important sound gives way.

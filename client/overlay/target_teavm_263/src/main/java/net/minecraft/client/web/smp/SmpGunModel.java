@@ -33,6 +33,7 @@ final class SmpGunModel {
 		// this frame's animation (TaCZ: offset = translation, extra = additionalQuaternion as euler, scale)
 		float ox, oy, oz, ex, ey, ez, sx = 1, sy = 1, sz = 1;
 		boolean hidden;
+		final boolean glow;               // TaCZ: "..._illuminated" bones (and what hangs on them) are full bright
 
 		Bone(final String name, final Bone parent, final float x, final float y, final float z, final float xRot,
 				final float yRot, final float zRot) {
@@ -44,6 +45,7 @@ final class SmpGunModel {
 			this.xRot = xRot;
 			this.yRot = yRot;
 			this.zRot = zRot;
+			this.glow = name.endsWith("_illuminated") || parent != null && parent.glow;
 		}
 
 		void resetAnim() {
@@ -226,7 +228,11 @@ final class SmpGunModel {
 	}
 
 	/** One bone's pose at submit time (relative to the submit pose) and its baked vertices. */
-	record Part(org.joml.Matrix4f pose, org.joml.Matrix3f normal, float[] quads) {}
+	record Part(org.joml.Matrix4f pose, org.joml.Matrix3f normal, float[] quads, boolean glow) {
+		Part(final org.joml.Matrix4f pose, final org.joml.Matrix3f normal, final float[] quads) {
+			this(pose, normal, quads, false);
+		}
+	}
 
 	/**
 	 * The model as posed right now, frozen: the geometry callbacks run later in the frame, after other submits (another
@@ -238,6 +244,16 @@ final class SmpGunModel {
 		for (Bone b : roots) {
 			snapshot(b, ps, out);
 		}
+		return out;
+	}
+
+	/** One bone with its children (hidden ones left out), wherever it hangs, hidden parents or not. */
+	java.util.List<Part> snapshotUnder(final Bone b) {
+		java.util.List<Part> out = new ArrayList<>();
+		PoseStack ps = new PoseStack();
+		List<Bone> path = path(b.name);
+		boneTransform(path.subList(0, path.size() - 1), ps);
+		snapshot(b, ps, out);
 		return out;
 	}
 
@@ -263,7 +279,7 @@ final class SmpGunModel {
 		ps.pushPose();
 		b.apply(ps);
 		if (in && b.quads.length > 0) {
-			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
+			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads, b.glow));
 		}
 		for (Bone c : b.children) {
 			snapshotOnly(c, ps, out, take, in, withChildren);
@@ -278,7 +294,7 @@ final class SmpGunModel {
 		ps.pushPose();
 		b.apply(ps);
 		if (b.quads.length > 0) {
-			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
+			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads, b.glow));
 		}
 		for (Bone c : b.children) {
 			snapshot(c, ps, out);
@@ -301,8 +317,12 @@ final class SmpGunModel {
 			pose.normal().set(base.normal()).mul(p.normal());
 			float[] q = p.quads();
 			for (int i = 0; i < q.length; i += 8) {
-				vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(argb).setUv(q[i + 3], q[i + 4]).setOverlay(overlay)
-						.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
+				VertexConsumer v = vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(argb).setUv(q[i + 3], q[i + 4]).setOverlay(overlay);
+				if (p.glow()) {                // unshaded: straight up is full light in every dimension
+					v.setLight(0xF000F0).setNormal(0, 1, 0);
+				} else {
+					v.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
+				}
 			}
 		}
 	}

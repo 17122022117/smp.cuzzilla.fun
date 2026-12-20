@@ -118,6 +118,28 @@ def test_push_to_talk_only_while_held(qol, pair):
     wait(lambda: tag(qol, A).get("mark") == "", f"mic gone from A's name tag: {tag(qol, A)}", timeout=5)
 
 
+def test_push_to_talk_with_the_inventory_open_but_not_while_typing(qol, pair):
+    pa, _ = pair
+    setv(pa, "mode", "ptt")
+    pa.open_screen(lambda: pa.page.keyboard.press("e"), name="InventoryScreen")
+    time.sleep(0.5)
+    n = dbg(pa)["sent"]
+    pa.page.keyboard.down("v")
+    wait(lambda: dbg(pa)["sent"] > n + 20, "V talks with the inventory open")
+    pa.page.keyboard.up("v")
+    pa.close_screen()
+    pa.page.keyboard.press("t")
+    time.sleep(1)
+    n = dbg(pa)["sent"]
+    pa.page.keyboard.down("v")
+    time.sleep(1.5)
+    pa.page.keyboard.up("v")
+    sent = dbg(pa)["sent"]
+    pa.page.keyboard.press("Escape")                          # close the chat before judging: the next tests need the mouse
+    time.sleep(0.6)
+    assert sent <= n + 2, "a V typed into chat isn't push-to-talk"
+
+
 def test_mute_and_deafen_keys_and_their_icons(qol, pair):
     pa, pb = pair
     setv(pa, "mode", "always")

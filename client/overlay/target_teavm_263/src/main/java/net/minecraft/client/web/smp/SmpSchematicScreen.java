@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
 
 /**
- * Options › Skins & Voice › Schematics…: your uploads (from the site, /schematics), load one, "Place here" (its corner at
+ * Options › SMP Settings › Schematics…: your uploads (from the site, /schematics), load one, "Place here" (its corner at
  * the block you stand in), nudge / rotate / mirror, all layers or one at a time, hide; the materials: needed, carried,
  * missing. A building guide only (see SmpSchematics).
  */

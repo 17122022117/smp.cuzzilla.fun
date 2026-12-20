@@ -120,7 +120,7 @@ brand/               login + error pages (the gateway serves them)      .github/
   then `./ops.sh push-client <site> <user@homelab>`. Build-machine paths, quirks and logs: **CLAUDE.local.md** (gitignored).
 
 ## Skins & packs (client)
-- Skins: overlay SmpSkins/SmpSkinScreen (Options → Skins & Voice… → Skins…, the hub replaces "Online…" via OptionsScreen.webOnlineButtonOverride);
+- Skins: overlay SmpSkins/SmpSkinScreen (Options → SMP Settings… → Skins…, the hub replaces "Online…" via OptionsScreen.webOnlineButtonOverride);
   gateway smpgate/skins.py stores PNGs next to the DB (/data/skins/<discord id>.png); clients load /skins/<offline uuid>.png
   (WebRemoteSkins hooks). Moderation: `./ops.sh players skin-reset <who>`.
 - Packs: client/packs.json pins Modrinth files (sha1); SmpPacks downloads from cdn.modrinth.com (the only external
@@ -152,6 +152,9 @@ brand/               login + error pages (the gateway serves them)      .github/
   QoL e2e: `cd client/test && .venv/bin/python -m pytest -q qol` (harness: `qol_fixtures.py`; venv: requirements.txt).
   Player-facing QoL text goes through `Messenger` (config.yml `messages:`, brand colour tags only) and one-time hints
   through `Hints`; time through `plugin.clock()` (tests jump it). Test hooks (`TestHooks`) need SMP_POLISH_TEST=1.
+- **No quality shortcuts (owner rule, 2026-12-20):** if a shortcut could make a feature feel worse or behave unpredictably,
+  don't take it; build it fully, the way it was meant to be (ports: the original's whole behaviour, not an approximation).
+- Gun changes: look at every gun from every angle, in first person and as a world model, and check every pair of actions.
 - Every player-facing feature gets a light discovery path (owner rule, DECISIONS.md § Season QoL): one-time hint per
   player in the brand voice + /help (`smp/config/help.yml`, Features). The first-join welcome stays short (3-4 items) and
   points to /help features (owner 2026-12-13). Never in their face, never repeated.

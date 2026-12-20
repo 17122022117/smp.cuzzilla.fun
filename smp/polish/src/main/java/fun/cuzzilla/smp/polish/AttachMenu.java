@@ -97,6 +97,12 @@ final class AttachMenu implements Listener {
         return b.toString();
     }
 
+    /** The page `holder` shows, as something that opens it again (the deathmatch: died with it open); null: not ours. */
+    Consumer<Player> reopener(InventoryHolder holder) {
+        if (!(holder instanceof Menu h)) return null;
+        return h.type == null ? p -> open(p, h.target) : p -> list(p, h, h.type);
+    }
+
     void open(Player p, Target t) {
         Menu h = new Menu();
         h.target = t;

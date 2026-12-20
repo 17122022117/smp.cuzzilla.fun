@@ -2,6 +2,19 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-20
+**Stencil lens spike: works (NOT live; waits for the owner's OK before the full port).** The hand pass gets its own depth +
+stencil target while an optic is held; the ACOG is drawn in TaCZ's order (`SmpStencil`, `SmpRenderTypes`, `SmpOptic`):
+dark glass at the hip, opening with the aim, reticle clipped to the glass. Sheets for every optic come from
+`qol/test_optic_sheets.py` (`SMP_SHEETS=all SMP_GPU=1`).
+
+**Owner's play-test list (NOT live yet):** round end stuck (reproduced: `endRound` healed a player who was already dead,
+so the server ignored the respawn) → dead players respawn first, then a 10 s result phase without guns or damage;
+loadout menu returns after a death; sprint + fire (a held key restarted the delay), reload ends the sprint; sprint key
+X, Ctrl in Chromium fullscreen; push-to-talk in inventories; frag 26 damage / 7 blocks; bullet holes, sparks, own
+tracer; near-miss streak; gun sounds outrank others when all slots are taken; "Skins & Voice" is now "SMP Settings".
+**New:** armored elytra (`ArmoredElytra`). **Designs only:** `docs/LUCKY-PLAN.md`, `docs/TV-PLAN.md`.
+
 ## 2026-12-16
 **C79 + red dots LIVE (client push, nobody online, watchdog 37/37):** the C79 shows its own glass (optic_own_glass:
 our eyepiece window had cut its back half away and the tinted disc floated beside it, from the owner's recording);

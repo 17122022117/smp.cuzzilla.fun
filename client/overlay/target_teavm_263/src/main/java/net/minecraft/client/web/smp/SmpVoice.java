@@ -55,6 +55,7 @@ public final class SmpVoice {
 			.append(",\"fov\":").append(mc.options.fov().get())
 			.append(",\"hidden\":").append(mc.gui.hud.isHidden())
 			.append(",\"screen\":").append(mc.gui.screen() != null)
+			.append(",\"typing\":").append(typing(mc))
 			.append(",\"dead\":").append(mc.player.isDeadOrDying())
 			.append(",\"lw\":").append(cam.getFluidInCamera() == FogType.WATER)
 			.append(",\"lc\":").append(cave(mc, BlockPos.containing(c)))
@@ -81,6 +82,16 @@ public final class SmpVoice {
 		}
 		sb.append("]}");
 		pose(sb.toString());
+	}
+
+	/** Keys are text right now (chat, a sign, a book, an anvil or search box) or a key is being picked: no push-to-talk. */
+	private static boolean typing(final Minecraft mc) {
+		net.minecraft.client.gui.screens.Screen s = mc.gui.screen();
+		return s != null && (s instanceof net.minecraft.client.gui.screens.ChatScreen
+			|| s instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
+			|| s instanceof net.minecraft.client.gui.screens.inventory.BookEditScreen
+			|| s instanceof net.minecraft.client.gui.screens.options.controls.KeyBindsScreen
+			|| org.lwjgl.sdl.SDLKeyboard.SDL_TextInputActive(mc.getWindow().handle()));
 	}
 
 	/** Deep and dark enough to echo: below sea level with (almost) no sky light. A house is not a cave. */
@@ -135,9 +146,9 @@ public final class SmpVoice {
 	@JSBody(script = "if (window.__smpVoice) { window.__smpVoice.askMic(); }")
 	static native void askMic();
 
-	/** Options: "Skins & Voice..." opens a small hub (one button slot in the vanilla Options grid). */
+	/** Options: "SMP Settings..." opens a small hub (one button slot in the vanilla Options grid). */
 	public static LayoutElement optionsButton(final Screen parent) {
-		return Button.builder(Component.literal("Skins & Voice..."),
+		return Button.builder(Component.literal("SMP Settings..."),
 			b -> Minecraft.getInstance().gui.setScreen(new SmpVoiceScreen.Hub(parent))).width(150).build();
 	}
 

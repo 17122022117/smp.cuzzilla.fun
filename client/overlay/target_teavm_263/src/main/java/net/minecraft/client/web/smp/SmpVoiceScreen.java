@@ -10,7 +10,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * Options → Skins & Voice... → Voice...: how this player talks (owner: players choose). Settings live in this browser
+ * Options → SMP Settings... → Voice...: how this player talks (owner: players choose). Settings live in this browser
  * (localStorage, through client/smp-voice.js): on/off, mode (push-to-talk / voice activation / always on), the
  * push-to-talk, mute and deafen keys, mic + voice volume, the activation threshold (with a live mic meter).
  */
@@ -27,12 +27,12 @@ public final class SmpVoiceScreen extends Screen {
 		this.parent = parent;
 	}
 
-	/** The "Skins & Voice..." hub. */
+	/** The "SMP Settings..." hub. */
 	public static final class Hub extends Screen {
 		private final Screen parent;
 
 		public Hub(final Screen parent) {
-			super(Component.literal("Skins & Voice"));
+			super(Component.literal("SMP Settings"));
 			this.parent = parent;
 		}
 

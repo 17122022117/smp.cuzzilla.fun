@@ -2,6 +2,7 @@
 sit on stairs/slabs, fast leaf decay after felling a tree, the durability warning, horse stats on the action bar and
 the light level overlay while holding a torch.
 """
+import re
 import time
 
 import pytest
@@ -411,3 +412,84 @@ def test_help_is_in_the_brand_look_with_clickable_topics(qol):
     time.sleep(1)
     p.screenshot("mods-help")
     p.page.keyboard.press("Escape")
+
+
+# ------------------------------------------------------------------ armored elytra
+def test_an_armored_elytra_combines_flies_and_splits_without_losing_anything(qol, modder):
+    p = modder
+    n = p.name
+    qol.scene.clear_inv(n)
+    qol.con.run(f"item replace entity {n} inventory.0 with netherite_ingot")
+    qol.con.run(f"item replace entity {n} inventory.1 with diamond_chestplate[enchantments={{protection:4}},damage=30]")
+    qol.con.run(f"item replace entity {n} inventory.2 with elytra[enchantments={{unbreaking:1,mending:1}},damage=100]")
+    qol.scene.set(X + 2, GROUND, Z, "smithing_table")
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), stand_y=GROUND, dy=0.5)
+    mark = qol.con.mark
+    p.open_screen(p.use, name="SmithingScreen")
+    for i in range(3):                                                   # shift-click: each goes to its own slot
+        p.click(p.screen_xy(8 + i * 18, 84), shift=True)
+        p.page.wait_for_timeout(250)
+    p.page.wait_for_timeout(400)
+    p.screenshot("armored-smithing")
+    p.click(p.screen_xy(98, 48), shift=True)                             # the result
+    wait(lambda: qol.con.logs("SMPARMORED", mark), "combined")
+    p.close_screen()
+    slots = qol.con.inv(n)["slots"]
+    assert [v["type"] for v in slots.values()] == ["diamond_chestplate"], slots   # one item; ingot + elytra used
+    at = next(iter(slots))
+    where = f"hotbar.{at}" if int(at) < 9 else f"inventory.{int(at) - 9}"
+    qol.con.run(f"item replace entity {n} armor.chest from entity {n} {where}")
+    qol.con.run(f"item replace entity {n} {where} with air")
+    st = qol.con.test("state", "armored", n)
+    assert st["armored"] and st["canGlide"] and st["wingsDamage"] == 100 and st["chestDamage"] == 30, st
+    # it flies, and flying wears the wings, not the plate
+    qol.con.run(f"effect give {n} resistance 60 4 true")
+    qol.scene.tp(n, X + 0.5, GROUND + 60, Z + 0.5)
+    p.grab()
+    p.page.wait_for_timeout(400)
+    for _ in range(6):
+        p.page.keyboard.down("Space")
+        p.page.wait_for_timeout(200)
+        p.page.keyboard.up("Space")
+        p.page.wait_for_timeout(100)
+        if qol.con.test("state", "armored", n)["gliding"]:
+            break
+    assert qol.con.test("state", "armored", n)["gliding"], "not gliding"
+    p.page.keyboard.press("F5")
+    p.page.wait_for_timeout(700)
+    p.screenshot("armored-gliding")
+    p.page.keyboard.press("F5")
+    p.page.keyboard.press("F5")
+    wait(lambda: qol.con.test("state", "armored", n)["wingsDamage"] > 100, "the wings wear", 15)
+    worn = qol.con.test("state", "armored", n)
+    assert worn["chestDamage"] == 30, worn
+    # apart again at a grindstone: too few levels does nothing, then both come back as they were
+    qol.scene.set(X + 2, GROUND, Z, "grindstone[face=floor]")
+    qol.scene.tp(n, X + 0.5, GROUND, Z + 0.5)
+    p.page.wait_for_timeout(1500)                                        # landed, standing again
+    p.aim(X, GROUND, Z, at=(X + 2, GROUND, Z), stand_y=GROUND, dy=0.4)
+    qol.con.run(f"item replace entity {n} inventory.0 from entity {n} armor.chest")
+    qol.con.run(f"item replace entity {n} armor.chest with air")
+    worn = worn["wingsDamage"]
+    qol.con.run(f"xp set {n} 0 points")
+    qol.con.run(f"xp set {n} 2 levels")
+    mark = qol.con.mark
+    p.open_screen(p.use, name="GrindstoneScreen")
+    p.click(p.screen_xy(8, 84), shift=True)
+    p.page.wait_for_timeout(500)
+    p.click(p.screen_xy(129, 34))
+    wait(lambda: any(m["key"] == "armored-elytra-levels" for m in qol.con.logs("SMPMSG", mark)), "too few levels")
+    assert not qol.con.logs("SMPARMORED", mark)
+    qol.con.run(f"xp set {n} 7 levels")
+    p.page.wait_for_timeout(300)
+    p.click(p.screen_xy(129, 34))
+    wait(lambda: qol.con.logs("SMPARMORED", mark), "split")
+    p.close_screen()
+    items = {v["type"]: v["components"] for v in qol.con.inv(n)["slots"].values()}
+    assert set(items) == {"diamond_chestplate", "elytra"}, items
+    assert "protection" in items["diamond_chestplate"] and "glider" not in items["diamond_chestplate"], items
+    assert "smp:winged" not in items["diamond_chestplate"] and "inside" not in items["diamond_chestplate"], items
+    assert "unbreaking" in items["elytra"] and "mending" in items["elytra"], items
+    assert re.search(rf"damage\W+{worn}\b|damage\W+{worn + 1}\b", items["elytra"]), items["elytra"]
+    qol.scene.set(X + 2, GROUND, Z, "air")
+    qol.scene.clear_inv(n)
