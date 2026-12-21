@@ -21,7 +21,7 @@ public final class Cars {
         switch (id) {
             //            id, tier, road, grass, 0→top s, tank, kg, wheelbase, track, wheel r, CoM h, clearance, front/rear
             //            overhang, width, roof, drive, tcs, mu, torque scale (calibrated to 0→top), front weight share
-            case "quad": return car(id, 1, 18, 17, 6.0, 16, 380, 1.45, 1.15, 0.33, 0.45, 0.30, 0.30, 0.30, 1.15, 1.20,
+            case "quad": return car(id, 1, 18, 17, 6.0, 16, 380, 1.45, 1.15, 0.33, 0.38, 0.30, 0.30, 0.30, 1.15, 1.20,
                     AWD, 0, 1.25, 0.39, 0.45);
             case "cagouille": return car(id, 1, 22, 16, 6.0, 16, 1000, 2.45, 1.40, 0.32, 0.52, 0.18, 0.80, 0.80, 1.70,
                     1.45, RWD, 0.25, 1.05, 0.76, 0.52);
@@ -38,7 +38,7 @@ public final class Cars {
             case "highwayman": return car(id, 2, 27, 18, 4.5, 24, 1400, 2.70, 1.50, 0.33, 0.46, 0.15, 0.90, 0.90, 1.80,
                     1.30, RWD, 0.40, 1.15, 1.91, 0.50);
             case "thunderclap": return car(id, 3, 30, 17, 3.0, 32, 1600, 2.80, 1.55, 0.35, 0.50, 0.15, 1.00, 1.05, 1.90,
-                    1.35, RWD, 0.40, 1.25, 6.76, 0.42);
+                    1.35, RWD, 0.40, 1.35, 6.76, 0.42);
             case "vandal": return car(id, 3, 30, 16, 3.5, 32, 1350, 2.50, 1.60, 0.33, 0.42, 0.11, 0.95, 0.85, 1.95,
                     1.20, RWD, 0.50, 1.30, 3.10, 0.45);
             case "longhauler": return longhauler();
@@ -110,20 +110,41 @@ public final class Cars {
                 new CarSpec.Axle(2, 3, ar * 0.67, drive == RWD || drive == AWD ? 40 : 0)};
         // body, in the car frame: the hull between the axles at the ground clearance, the overhangs (bumpers) higher
         // (a car's approach and departure angles: a half-slab step passes under them), a cabin over the middle
-        double belly = clearance - comH, front = fz + frontOh, back = rz - rearOh, hw = width / 2;
-        double bumper = Math.max(clearance + 0.25, 0.55) - comH, waist = belly + (roof - clearance) * 0.5;
-        double cabBack = back + (front - back) * 0.12, cabFront = back + (front - back) * 0.62;
-        s.body = new double[]{
-                -hw, belly, rz, hw, waist, fz,                              // between the axles
-                -hw, bumper, fz, hw, waist, front,                          // nose
-                -hw, bumper, back, hw, waist, rz,                           // tail
-                -hw * 0.95, waist, cabBack, hw * 0.95, roof - comH, cabFront};
+        double front = fz + frontOh, back = rz - rearOh, hw = width / 2;
+        double bumper = Math.max(clearance + 0.25, 0.55), waist = clearance + (roof - clearance) * 0.5;
+        s.body = hull(hw, clearance, bumper, waist, roof, rz, fz, back, front, back + (front - back) * 0.12,
+                back + (front - back) * 0.62, 0, -comH, 0);
         // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
         s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
         // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
         if (drive == AWD) s.gears = new double[]{8.0, 4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
         s.finish();
         return s;
+    }
+
+    /**
+     * A body of boxes from a car's dimensions (heights above the ground, lengths along the model z): the floor between
+     * the axles at the clearance; each overhang in two halves, the inner at bumper height and the outer higher (a
+     * car's nose and tail rise toward the tip: its approach and departure angles); a cabin over the middle. Returned in
+     * the car frame: x − cx, height + gy (the ground's y in the car frame), z − cz.
+     */
+    static double[] hull(double hw, double clear, double bumper, double waist, double roof, double rearAxle,
+                         double frontAxle, double back, double front, double cabBack, double cabFront,
+                         double cx, double gy, double cz) {
+        double fMid = (frontAxle + front) / 2, bMid = (rearAxle + back) / 2;
+        double tipF = Math.min(waist - 0.05, bumper + 0.3 * (front - frontAxle));
+        double tipB = Math.min(waist - 0.05, bumper + 0.3 * (rearAxle - back));
+        double[][] b = {
+                {-hw, clear, rearAxle, hw, waist, frontAxle},
+                {-hw, bumper, frontAxle, hw, waist, fMid}, {-hw, tipF, fMid, hw, waist, front},
+                {-hw, bumper, bMid, hw, waist, rearAxle}, {-hw, tipB, back, hw, waist, bMid},
+                {-hw * 0.95, waist, cabBack, hw * 0.95, roof, cabFront}};
+        double[] out = new double[b.length * 6];
+        for (int i = 0; i < b.length; i++) {
+            out[i * 6] = b[i][0] - cx; out[i * 6 + 1] = b[i][1] + gy; out[i * 6 + 2] = b[i][2] - cz;
+            out[i * 6 + 3] = b[i][3] - cx; out[i * 6 + 4] = b[i][4] + gy; out[i * 6 + 5] = b[i][5] - cz;
+        }
+        return out;
     }
 
     /** The heavy truck: 3 axles, dual rear tyres, 6×4. */

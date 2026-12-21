@@ -27,6 +27,9 @@ public final class CarSim {
     private final Terrain.Contact contactOut = new Terrain.Contact();
     private final int n;
     private final double wheelbase, bodyRadius, bodyHeight, driveRadius;
+    /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
+     * roll before their tyres slide (infinite for the others). */
+    private final double cornerLimit;
     private final Vec3[] boxCentre, boxHalf;
     private final double bodyBottom;   // lowest body point, car frame y
 
@@ -63,6 +66,13 @@ public final class CarSim {
         for (CarSpec.Wheel w : spec.wheels) dr += w.drive * w.radius;
         driveRadius = dr;
         wheelbase = wb > 0.5 ? wb : 2.6;
+        // static stability: half the narrowest track over the centre of mass height above the ground; a narrow, tall
+        // car (the quad) would roll before its tyres slide, so the assist keeps its steady cornering under that
+        double halfTrack = Double.POSITIVE_INFINITY, comH = 0;
+        for (CarSpec.Axle a : spec.axles) halfTrack = Math.min(halfTrack, Math.abs(spec.wheels[a.left].x - spec.wheels[a.right].x) / 2);
+        for (CarSpec.Wheel w : spec.wheels) comH += (w.restLength - spec.mass * spec.gravity / n / w.spring + w.radius - w.y) / n;
+        double ssf = halfTrack == Double.POSITIVE_INFINITY ? 2 : halfTrack / Math.max(0.2, comH);
+        cornerLimit = 0.85 * ssf < spec.mu * 1.1 ? 0.85 * ssf * spec.gravity : Double.POSITIVE_INFINITY;
         int nb = spec.body.length / 6;
         boxCentre = new Vec3[nb];
         boxHalf = new Vec3[nb];
@@ -169,6 +179,9 @@ public final class CarSim {
         double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
         double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
         double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
+        // and never more lock than a steady turn at this speed can take without rolling (v² tan / L ≤ limit)
+        double vv = fwdSpeed * fwdSpeed;
+        if (vv > 1) tmax = Math.min(tmax, Math.max(tmax * slide, cornerLimit * wheelbase / vv));
         double ds = spec.steerRate * DT;
         s.steer += clamp(in.steer11() * tmax - s.steer, -ds, ds);
 

@@ -5,9 +5,10 @@ import java.util.Map;
 /**
  * Everything that makes one car model drive the way it does. Units: blocks = metres, kg, seconds, N, N·m, rad.
  *
- * <p>Car-local frame (Minecraft's handedness): z = forward, y = up, x = LEFT; origin = centre of mass. The pack's
- * model space (+z forward, +y up, +x left; origin near the rear axle on the ground) maps to it by
- * subtracting {@link #comOffset}: local = model - comOffset (docs/CARS-PLAN.md § Frames).
+ * <p>Car-local frame (Minecraft's handedness): z = forward, y = up, x = LEFT; origin = centre of mass. The model space
+ * (+z forward, +y up, +x left; for the pack: origin at the rear axle's centre at hub height, {@link #originHeight}
+ * above the ground; for the generic {@link Cars} specs: on the ground) maps to it by subtracting {@link #comOffset}:
+ * local = model - comOffset (docs/CARS-PLAN.md § Frames).
  *
  * <p>One spec per car model: geometry (wheels, body boxes, mass) generated from the pack, tuning (engine, grip, tier)
  * from the car config ({@link #load}). The server sends the final spec to clients as exact bits ({@link #encode}), so
@@ -87,8 +88,13 @@ public final class CarSpec {
             -0.9, -0.15, -1.45, 0.9, 0.85, 1.45,
             -0.9, 0.12, 1.45, 0.9, 0.55, 2.1,
             -0.9, 0.12, -2.1, 0.9, 0.65, -1.45};
-    /** Model origin (centre on the ground) to the centre of mass, in model space. */
+    /** Model origin to the centre of mass, in model space. */
     public double comX, comY = 0.52, comZ;
+    /**
+     * How high the model origin sits above the ground with the car at rest: 0 for an origin on the ground (the generic
+     * specs), the wheel radius for the pack's origin at hub height. {@link CarState#spawn} takes the ground point.
+     */
+    public double originHeight;
     /** Principal moments of inertia about the car's x (pitch), y (yaw), z (roll) axes; 0 = from the body boxes. */
     public double inertiaX, inertiaY, inertiaZ;
     /** Angular velocity safety bound (rad/s) and a small angular damping (N·m per rad/s). */
@@ -301,6 +307,7 @@ public final class CarSpec {
         id = f.s("id", id);
         mass = f.d("mass", mass); gravity = f.d("gravity", gravity); body = f.da("body", body);
         comX = f.d("comX", comX); comY = f.d("comY", comY); comZ = f.d("comZ", comZ);
+        originHeight = f.d("originHeight", originHeight);
         inertiaX = f.d("inertiaX", inertiaX); inertiaY = f.d("inertiaY", inertiaY); inertiaZ = f.d("inertiaZ", inertiaZ);
         maxAngularSpeed = f.d("maxAngularSpeed", maxAngularSpeed); angularDamping = f.d("angularDamping", angularDamping);
         int n = f.list("wheels", wheels.length);

@@ -108,13 +108,13 @@ public final class CarState {
     public void wake() { asleep = false; sleepTimer = 0; }
 
     /**
-     * A parked car whose model origin (centre on the ground) is at a world point, facing a yaw (Minecraft degrees),
-     * with fuel. The centre of mass lands at origin + comOffset rotated.
+     * A parked car standing on a world point (the ground right below its model origin), facing a yaw (Minecraft
+     * degrees), with fuel. The centre of mass lands at origin + (comOffset + originHeight up) rotated.
      */
     public static CarState spawn(CarSpec spec, Vec3 origin, double yawDegrees, double fuel) {
         CarState s = new CarState(spec.wheelCount());
         Quat q = Quat.fromYawDegrees(yawDegrees);
-        s.setPosition(origin.add(q.rotate(spec.comOffset())));
+        s.setPosition(origin.add(q.rotate(spec.comOffset().add(new Vec3(0, spec.originHeight, 0)))));
         s.setRotation(q);
         s.fuel = fuel;
         s.engineSpeed = spec.idleRpm * 6.283185307179586 / 60;
