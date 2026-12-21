@@ -92,7 +92,9 @@ def arm(qol, a, gun, rounds, spare_rounds, slot=0):
     assert qol.con.test("state", "gun-mag", f"{A} {rounds}")["ok"]
     if spare_rounds:
         qol.con.run(f"item replace entity {A} hotbar.8 with air")
-        qol.con.test("state", "gun-give", f"{A} ammo {CFG[gun]['ammo']} {spare_rounds}")
+        for n in [64] * (spare_rounds // 64) + [spare_rounds % 64]:           # the hook gives one stack at a time
+            if n:
+                qol.con.test("state", "gun-give", f"{A} ammo {CFG[gun]['ammo']} {n}")
     a.page.wait_for_timeout(ACT[gun]["draw"] + 900)
     assert guns_in(qol) == {0: (gun, rounds)}, guns_in(qol)
     assert spare(qol) == spare_rounds
@@ -237,6 +239,7 @@ def test_a_gun_dropped_while_reloading_and_picked_up_fires_at_once(duo):
     wait_for(lambda: ev(qol, mark, "reload"), "reload starts", 6)
     a.key("q")
     wait_for(lambda: not guns_in(qol), "the gun is on the ground", 5)
+    a.page.wait_for_timeout(2100)                                   # a thrown item can't be picked up for 2 s
     a.page.keyboard.down("w")
     wait_for(lambda: guns_in(qol), "picked up again", 8)
     a.page.keyboard.up("w")
@@ -376,3 +379,311 @@ def test_the_wheel_spun_through_nine_guns(duo):
     errors = [c for c in a.g.console[seen:] if ("[smp] gun" in c and "[smp] gun pack" not in c) or "Exception" in c]
     assert not errors, errors[-3:]
     a.screenshot("sk-sa-wheel")
+
+
+@pytest.mark.parametrize("gun", ["glock_17", "m870"])
+def test_a_frame_hitch_at_the_moment_the_rounds_go_in_counts_them_once(duo, gun):
+    """The client puts the rounds in on its own clock and the server on its own; AMMO tells the client what the server
+    counted. When the client's frame is late at that moment (a hitch: a chunk loading, a phone), the server's count is
+    there first: the rounds must not be counted a second time when the client's own step follows (the HUD showed 4 for
+    a magazine of 2 and the next clicks were shots the server refused: sound and recoil, no bullet)."""
+    qol, a = duo
+    r = ACT[gun]["reload"]
+    at = r["empty_feed_0"] if "empty_feed_0" in r else r.get("intro_empty_feed", r.get("intro", 0.5))
+    for go in range(3):
+        arm(qol, a, gun, 0, 2)
+        mark = qol.con.mark
+        a.page.keyboard.press("r")
+        wait_for(lambda: ev(qol, mark, "reload"), "reload starts", 6)
+        a.page.wait_for_timeout(max(0, int(at * 1000) - 350))
+        a.g.js("() => { const t = performance.now(); while (performance.now() - t < 700) {} }")   # the hitch
+        wait_for(lambda: ev(qol, mark, "reloaded"), "reloaded", 12)
+        a.page.wait_for_timeout(300)
+        assert mag(qol) == 2
+        empty_it(qol, a, gun, 2)
+
+
+def beam_pixels(a, name):
+    """How many pixels of the picture are laser green (far brighter and purer than grass or leaves)."""
+    from PIL import Image
+    im = Image.open(a.screenshot(name)).convert("RGB")
+    w, h = im.size
+    px = list(im.crop((0, 0, w, int(h * 0.8))).get_flattened_data())                # (not the hotbar)
+    return sum(1 for r, g, b in px if g > 200 and g - max(r, b) > 110)
+
+
+def test_a_laser_is_off_when_nobody_holds_the_gun(duo):
+    """TaCZ draws the beam in first person and in a player's hand only (BeamRenderer.renderLaserBeam: firstPerson() or
+    THIRD_PERSON_RIGHT_HAND). A gun lying on the ground or hanging in an item frame is switched off: no beam out of it."""
+    qol, a = duo
+    arm(qol, a, "m4a1", 30, 0)
+    assert qol.con.test("state", "gun-attach", f"{A} laser=laser_compact")["ok"]
+    a.aim(X, GROUND, Z, at=(X + 0.5, GROUND + 1.62, Z + 30), stand_y=GROUND, dy=0.5)
+    a.page.wait_for_timeout(500)
+    a.page.keyboard.press("F5")
+    a.page.keyboard.press("F5")                                    # from the front: the beam of the gun in our hand
+    a.page.wait_for_timeout(600)
+    held = beam_pixels(a, "sk-laser-held")
+    a.page.keyboard.press("F5")
+    a.page.wait_for_timeout(300)
+    assert held > 40, f"no beam on the gun in the hand ({held} px): the check can't see a laser"
+    a.key("q")
+    wait_for(lambda: not guns_in(qol), "the gun is on the ground", 5)
+    a.aim(X, GROUND, Z, at=(X + 0.5, GROUND, Z + 3.5), stand_y=GROUND, dy=0.5)
+    a.page.wait_for_timeout(1200)                                  # (it has landed; pickup needs us to walk there)
+    lying = beam_pixels(a, "sk-laser-dropped")
+    assert lying < 10, f"a beam shines out of the gun on the ground ({lying} px; {held} px in the hand)"
+
+
+PAD_STUB = """() => {
+  if (!window.__smpRealPads) window.__smpRealPads = navigator.getGamepads.bind(navigator);
+  window.__pad = {axes: [0, 0, 0, 0], buttons: new Array(17).fill(0), on: true};
+  navigator.getGamepads = function () {
+    var p = window.__pad;
+    if (!p.on) return [null];
+    return [{id: 'test pad', index: 0, connected: true, mapping: 'standard', axes: p.axes.slice(),
+             buttons: p.buttons.map(function (v) { return {value: v, pressed: v > 0.5, touched: v > 0}; })}];
+  };
+}"""
+PAD_X, PAD_LT, PAD_RT, PAD_RB = 2, 6, 7, 5
+
+
+@pytest.fixture
+def pad(duo):
+    qol, a = duo
+
+    def button(b, v=1):
+        a.g.js("([b, v]) => { window.__pad.buttons[b] = v; }", [b, v])
+    a.g.js(PAD_STUB)
+    a.page.wait_for_timeout(300)
+    yield button
+    a.g.js("() => { window.__pad.buttons = new Array(17).fill(0); }")
+    a.page.wait_for_timeout(200)
+    a.g.js("() => { if (window.__smpRealPads) navigator.getGamepads = window.__smpRealPads; }")
+    a.page.wait_for_timeout(200)
+
+
+def test_a_controller_fires_reloads_and_keeps_a_pistol_semi_automatic(duo, pad):
+    """RT is the trigger, X reloads (a tap; it must not throw the gun away), and a held RT on a semi-automatic is one
+    shot, like a held mouse button: the 1.8 hit-repeat for held attacks is for swords, not for triggers."""
+    qol, a = duo
+    arm(qol, a, "glock_17", 5, 20)
+    mark = qol.con.mark
+    pad(PAD_RT, 1)
+    a.page.wait_for_timeout(2000)
+    pad(PAD_RT, 0)
+    a.page.wait_for_timeout(400)
+    assert len(fired(qol, mark)) == 1 and not refused(qol, mark), (fired(qol, mark), refused(qol, mark))
+    mark = qol.con.mark
+    pad(PAD_X, 1)
+    a.page.wait_for_timeout(120)
+    pad(PAD_X, 0)
+    done = wait_for(lambda: ev(qol, mark, "reloaded"), "X reloads", 8)[0]
+    assert guns_in(qol) == {0: ("glock_17", done["mag"])} and spare(qol) == 20 - (done["mag"] - 4), (guns_in(qol), spare(qol))
+    a.page.wait_for_timeout(300)
+    empty_with = qol.con.mark
+    for _ in range(done["mag"] + 2):
+        pad(PAD_RT, 1)
+        a.page.wait_for_timeout(70)
+        pad(PAD_RT, 0)
+        a.page.wait_for_timeout(int(60000 / CFG["glock_17"]["rpm"]) + 150)
+    a.page.wait_for_timeout(500)
+    assert len(fired(qol, empty_with)) == done["mag"] and not refused(qol, empty_with), (
+        len(fired(qol, empty_with)), refused(qol, empty_with))
+
+
+def test_a_controller_holds_an_automatic_and_switching_guns_stops_it(duo, pad):
+    qol, a = duo
+    arm(qol, a, "m4a1", 30, 0)
+    qol.con.run(f"item replace entity {A} hotbar.1 with stone")
+    mark = qol.con.mark
+    pad(PAD_RT, 1)
+    a.page.wait_for_timeout(600)
+    pad(PAD_RB, 1)                                                  # next slot, trigger still held
+    a.page.wait_for_timeout(150)
+    pad(PAD_RB, 0)
+    a.page.wait_for_timeout(900)
+    pad(PAD_RT, 0)
+    a.page.wait_for_timeout(400)
+    n = len(fired(qol, mark))
+    assert 3 <= n <= 12, f"{n} shots in 0.6 s of held trigger at {CFG['m4a1']['rpm']} rpm"
+    assert not refused(qol, mark), refused(qol, mark)
+    assert qol.con.inv(A)["held"] == 1 and guns_in(qol) == {0: ("m4a1", 30 - n)}, (qol.con.inv(A)["held"], guns_in(qol))
+    a.key("1")
+    a.page.wait_for_timeout(ACT["m4a1"]["draw"] + 300)
+    empty_it(qol, a, "m4a1", 30 - n)
+
+
+SOUND_HOOK = """() => { if (window.__snd) return; const s = window.__snd = {live: 0, peak: 0, started: 0};
+  const P = AudioBufferSourceNode.prototype, start = P.start;
+  P.start = function (...a) { s.live++; s.started++; if (s.live > s.peak) s.peak = s.live;
+    this.addEventListener('ended', () => { s.live--; }, {once: true}); return start.apply(this, a); }; }"""
+
+
+def snd(p, reset=False):
+    return p.g.js("(r) => { const s = window.__snd; if (r) { s.peak = s.live; s.started = 0; } return {live: s.live, peak: s.peak, started: s.started}; }", reset)
+
+
+def test_three_machine_guns_at_once_and_then_silence(duo):
+    """Everybody on full auto next to each other: the listener's sound sources stay bounded (the engine has ~30 voices),
+    and when the firing stops nothing is left playing: no stuck loop, no voice that never ends. Then a reload cut by a
+    switch: its sound stops with it instead of playing its clicks on over the next item."""
+    qol, a = duo
+    C = PLAYERS[2][1]
+    others = [qol.player(B), qol.player(C)]
+    arm(qol, a, "m249", 100, 0)
+    for i, (name, p) in enumerate(zip((B, C), others)):
+        p.close_any_screen()
+        qol.con.run(f"gamemode survival {name}")
+        qol.scene.clear_inv(name)
+        p.aim(X + 3 + 2 * i, GROUND, Z, at=(X + 3 + 2 * i, GROUND + 40, Z + 40), stand_y=GROUND, dy=0.5)
+        p.key("5")
+        assert qol.con.test("state", "gun-give", f"{name} m249")["given"]
+        p.key("1")
+        assert qol.con.test("state", "gun-mag", f"{name} 100")["ok"]
+    a.g.js(SOUND_HOOK)
+    a.page.wait_for_timeout(ACT["m249"]["draw"] + 1500)
+    base = snd(a, True)["live"]
+    mark = qol.con.mark
+    for p in others + [a]:
+        p.grab()
+        p.page.mouse.down()
+    a.page.wait_for_timeout(4000)
+    during = snd(a)
+    for p in others + [a]:
+        p.page.mouse.up()
+    shots = {n: len(fired(qol, mark, who=n)) for n in (A, B, C)}
+    assert all(v >= 20 for v in shots.values()), f"not everyone fired: {shots}"
+    assert during["started"] >= 60, f"the listener played {during['started']} sounds for {sum(shots.values())} shots"
+    assert during["peak"] - base <= 34, f"{during['peak']} sounds at once (before: {base}): the voice limit doesn't hold"
+    quiet = wait_for(lambda: snd(a)["live"] <= base + 1, "silence 8 s after the last shot", 8, lambda: (snd(a), base))
+    assert quiet
+    for name in (B, C):
+        qol.scene.clear_inv(name)
+        qol.con.run(f"gamemode spectator {name}")
+    # a reload's sound ends with the reload
+    arm(qol, a, "m249", 5, 100)
+    a.page.wait_for_timeout(2500)                                   # (the draw sound is over)
+    base = snd(a)["live"]
+    mark = qol.con.mark
+    a.key("r")
+    wait_for(lambda: ev(qol, mark, "reload"), "reload starts", 6)
+    a.page.wait_for_timeout(700)
+    assert snd(a)["live"] > base, "no reload sound is playing 0.7 s into a 6 s reload: the check can't hear it"
+    a.key("5")                                                      # an empty slot
+    a.page.wait_for_timeout(ACT["m249"]["put_away"] + 1500)         # (the put-away sound takes the reload's place)
+    left = snd(a)["live"]
+    assert left <= base, f"{left - base} sound(s) of the cancelled reload still playing after the gun was put away"
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("SMP_SHADER"), reason="SMP_SHADER=<pack zip> (a site with shader packs, e.g. finalreal)")
+@pytest.mark.parametrize("gun", ["m4a1", "glock_17", "m870", "rpg7"])
+def test_pictures_of_a_gun_under_a_shader_pack(duo, gun):
+    """For eyes: the gun in the hand, the flash and the tracer with a real shader pack on, and the same gun without.
+    One sheet per gun in <stack>/shots/shader/. The only assert: the gun is not a black shape under the pack."""
+    import os
+    from gun_sheets import Cast, crop, grid
+    from stack import STACK
+    qol, a = duo
+    page = a.page
+    qol.scene.clear_area(X, Z + 16, r=3)
+    for i in range(-3, 4):
+        for y in range(4):
+            qol.scene.set(X + i * 2, GROUND + y, Z + 14, ["red_concrete", "white_concrete", "blue_concrete"][(i + y) % 3])
+    shots, lum = [], {}
+    for pack in (None, os.environ["SMP_SHADER"]):
+        page.evaluate("(n) => window.__shaderPack(n)", pack)
+        if pack:
+            a.g.wait_until(lambda: (page.evaluate("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip()
+                           == "Active", "the shader pack active", 180000)
+        page.wait_for_timeout(4000)
+        arm(qol, a, gun, CFG[gun]["mag"], 0)
+        a.aim(X, GROUND, Z, at=(X + 0.5, GROUND + 1.7, Z + 14), stand_y=GROUND, dy=0.5)
+        a.grab()
+        page.wait_for_timeout(1500)
+        name = "pack" if pack else "plain"
+        with Cast(page) as c:
+            c.some()
+            page.wait_for_timeout(300)
+            idle = c.at(c.now())[0]
+        shots.append((f"{gun} · {name} · held", crop(idle)))
+        # the gun's own pixels: the lower right quarter of the picture, where every viewmodel sits
+        w, h = idle.size
+        part = idle.crop((int(w * 0.62), int(h * 0.62), int(w * 0.95), int(h * 0.9))).convert("L")
+        lum[name] = sum(part.getdata()) / (part.width * part.height)
+        for aimed in (False, True):
+            if aimed:
+                page.mouse.down(button="right")
+                page.wait_for_timeout(900)
+            with Cast(page) as c:
+                c.some()
+                t = c.now()
+                page.mouse.down()
+                page.wait_for_timeout(60)
+                page.mouse.up()
+                page.wait_for_timeout(900)
+            for dt in (0.03, 0.07, 0.12, 0.25):
+                im, at = c.at(t + dt)
+                shots.append((f"{gun} · {name} · fire{', aimed' if aimed else ''} {at - t:+.2f} s", crop(im)))
+            if aimed:
+                page.mouse.up(button="right")
+            page.wait_for_timeout(ACT[gun].get("bolt_ms", 0) + 700)
+        page.keyboard.press("F5")
+        page.wait_for_timeout(1200)
+        with Cast(page) as c:
+            c.some()
+            page.wait_for_timeout(300)
+            shots.append((f"{gun} · {name} · third person", crop(c.at(c.now())[0], 0.5, 0.5, 0.9)))
+        page.keyboard.press("F5")
+        page.keyboard.press("F5")
+        page.wait_for_timeout(500)
+    page.evaluate("() => window.__shaderPack(null)")
+    page.wait_for_timeout(3000)
+    grid(shots, STACK / "shots" / "shader" / f"{gun}.png", 10, 400, 250)
+    assert lum["pack"] > 0.35 * lum["plain"], f"{gun} under the pack is far darker than without: {lum}"
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("SMP_LAG_MS"), reason="SMP_LAG_MS=<ms each way> (browser network emulation)")
+def test_a_laggy_player_reloads_and_empties_the_gun_without_a_refusal(duo):
+    """The same cycle with the browser holding every packet back (Chromium's network emulation). First the proof that
+    the emulation reaches the game socket at all: the server sees the ping and rewinds the target for the shot."""
+    import os
+    qol, a = duo
+    lag = int(os.environ["SMP_LAG_MS"])
+    b = qol.player(B)
+    b.close_any_screen()
+    qol.con.run(f"gamemode survival {B}")
+    cdp = a.page.context.new_cdp_session(a.page)
+    cdp.send("Network.enable")
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": lag, "downloadThroughput": -1, "uploadThroughput": -1})
+    try:
+        arm(qol, a, "m4a1", 3, 90)
+        a.page.wait_for_timeout(12000)                              # (the server's ping is an average over keep-alives)
+        qol.scene.tp(B, X + 0.5, GROUND, Z + 6.5, facing=(X + 0.5, GROUND + 1, Z))
+        qol.con.run(f"effect give {B} minecraft:resistance 20 4 true")
+        a.aim(X, GROUND, Z, at=(X + 0.5, GROUND + 1, Z + 6.5), stand_y=GROUND, dy=0.5)
+        a.page.wait_for_timeout(1500)
+        mark = qol.con.mark
+        a.attack_hold(40)
+        hit = wait_for(lambda: ev(qol, mark, "hit"), "a hit on the target", 6, lambda: ev(qol, mark))[0]
+        assert hit["rewind"] >= max(1, lag // 50 - 1), f"the server doesn't see the lag (rewind {hit['rewind']} ticks): the emulation doesn't reach the game socket"
+        qol.con.run(f"gamemode spectator {B}")
+        a.aim(X, GROUND, Z, at=(X, GROUND + 40, Z + 40), stand_y=GROUND, dy=0.5)
+        left = mag(qol)
+        mark = qol.con.mark
+        a.key("r")
+        done = wait_for(lambda: ev(qol, mark, "reloaded"), "the reload finishes", 12)[0]
+        assert done["mag"] == CFG["m4a1"]["mag"] and spare(qol) == 90 - (done["mag"] - left)
+        a.page.wait_for_timeout(600)
+        empty_it(qol, a, "m4a1", done["mag"])
+        mark = qol.con.mark
+        a.key("r")
+        a.page.wait_for_timeout(500)
+        a.key("5")                                                  # cut it, come back, and the counts still agree
+        a.page.wait_for_timeout(700)
+        a.key("1")
+        a.page.wait_for_timeout(ACT["m4a1"]["draw"] + 600 + 2 * lag)
+        empty_it(qol, a, "m4a1", mag(qol))
+    finally:
+        cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
+        cdp.detach()
