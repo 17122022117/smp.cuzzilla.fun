@@ -750,7 +750,7 @@
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, codec: codec, ws: !!(ws && ws.readyState === 1),
 				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(),
-				speakers: Object.keys(speakers).map(function (n) {
+				speakers: Object.keys(speakers).filter(function (n) { return !speakers[n].radio; }).map(function (n) {
 					var a = speakers[n].ac || {};
 					return { name: n, state: speakers[n].state, level: speakers[n].level,
 						gain: speakers[n].gain ? speakers[n].gain.gain.value : null,
