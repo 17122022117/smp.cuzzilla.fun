@@ -288,6 +288,7 @@ final class Guns implements Listener, PluginMessageListener {
     // ------------------------------------------------------------------ attachments (docs/GUNS-PLAN.md § Attachments)
 
     private Map<String, String> attachTypes = Map.of();             // id -> "type" or "extended_mag/N"
+    private Map<String, String> attachVision = Map.of();            // id -> TaCZ vision mode (thermal sights)
     private Map<String, java.util.Set<String>> attachAllow = Map.of(); // our gun id -> attachment ids that fit
 
     /** gun-actions.yml (TaCZ's timings, written by tools/guns_pack.py): what each action takes. The client gets it too. */
@@ -324,11 +325,20 @@ final class Guns implements Listener, PluginMessageListener {
             Map<String, java.util.Set<String>> allow = new HashMap<>();
             ConfigurationSection as = y.getConfigurationSection("allow");
             if (as != null) for (String k : as.getKeys(false)) allow.put(k, new java.util.HashSet<>(as.getStringList(k)));
+            Map<String, String> vision = new HashMap<>();
+            ConfigurationSection vs = y.getConfigurationSection("vision");
+            if (vs != null) for (String k : vs.getKeys(false)) vision.put(k, vs.getString(k));
             attachTypes = types;
             attachAllow = allow;
+            attachVision = vision;
         } catch (Exception e) {
             plugin.getLogger().warning("attachments.yml: " + e);
         }
+    }
+
+    /** TaCZ's vision mode of an optic ("THERMAL_WHITE_HOT", ...), null for an ordinary lens. */
+    String attachVision(String id) {
+        return attachVision.get(id);
     }
 
     /** "scope", "muzzle", ... for an attachment id (null: unknown). */
@@ -393,6 +403,18 @@ final class Guns implements Listener, PluginMessageListener {
             if (value == null || value.isEmpty()) m.getPersistentDataContainer().remove(attachKey);
             else m.getPersistentDataContainer().set(attachKey, PersistentDataType.STRING, value);
         });
+    }
+
+    /** Thermal sights' one-time hint (owner 2026-12-21): the first time a gun with one is in hand. */
+    void thermalHint(Player p, ItemStack it) {
+        if (gunOf(it) == null || plugin.hints().seen(p, "thermal")) return;
+        String optic = AttachMenu.parse(attachments(it)).get("scope");
+        if (optic != null && AttachMenu.thermal(attachVision(optic)) != null) plugin.hints().offer(p, "thermal");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onHeldThermal(org.bukkit.event.player.PlayerItemHeldEvent e) {
+        thermalHint(e.getPlayer(), e.getPlayer().getInventory().getItem(e.getNewSlot()));
     }
 
     String gunOf(ItemStack it) {
@@ -652,6 +674,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
                        boolean aiming, int clientSeed) {
         ItemStack it = p.getInventory().getItemInMainHand();
+        thermalHint(p, it);
         Spec s = spec(gun, it);
         String refused = null;
         long now = plugin.clock().millis();

@@ -46,6 +46,8 @@ final class SmpGunParts {
 		int laserColor;
 		float flashOffset;                         // how much further out the muzzle flash is, blocks
 		float laserLength, laserWidth, laserLength3, laserWidth3;    // length 0: no laser
+		int vision;                                // scope_lens.vision_mode (SmpThermal.MODES), 0 = an ordinary lens
+		float visionGain = 3, visionNoise = 0.025f;
 		final Map<String, Text> texts = new HashMap<>();
 		Identifier tex;
 		// loaded with the model
@@ -154,6 +156,12 @@ final class SmpGunParts {
 			a.laserWidth = num(l, "width", 0.008f);
 			a.laserLength3 = num(l, "third_person_length", 2);
 			a.laserWidth3 = num(l, "third_person_width", 0.008f);
+		}
+		if (o.has("scope_lens") && o.get("scope_lens").isJsonObject()) {    // ScopeLensConfig: its defaults and ranges
+			JsonObject l = o.getAsJsonObject("scope_lens");
+			a.vision = l.has("vision_mode") && l.get("vision_mode").isJsonPrimitive() ? SmpThermal.mode(l.get("vision_mode").getAsString()) : 0;
+			a.visionGain = Math.max(1, Math.min(12, num(l, "vision_gain", 3)));
+			a.visionNoise = Math.max(0, Math.min(0.2f, num(l, "vision_noise", 0.025f)));
 		}
 		if (o.has("text_show")) {
 			texts(o.getAsJsonObject("text_show"), a.texts);
@@ -310,6 +318,8 @@ final class SmpGunParts {
 		ps.pushPose();
 		m.boneTransform(pos, ps);
 		ps.translate(0, -1.5f, 0);
+		SmpThermal.seen(a.vision);
+		com.mojang.renderpearl.backend.opengl.SmpLens.vision(a.vision, a.visionGain, a.visionNoise, SmpThermal.mask());
 		a.optic.submit(ps, collector, a.tex, light, aim);
 		beam(a, ps, collector, true);
 		drawTexts(a.model, a.texts, ps, collector, aim);

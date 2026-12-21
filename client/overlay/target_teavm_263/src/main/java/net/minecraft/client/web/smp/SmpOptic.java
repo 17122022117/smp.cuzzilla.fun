@@ -175,7 +175,12 @@ final class SmpOptic {
 				p.pose().transformPosition(v.set(q[i], q[i + 1], q[i + 2]));
 				Vector3f e = SmpGuns.toView(s.ps.last().pose().transformPosition(v));
 				if (e.z > -0.01f) {
-					com.mojang.renderpearl.backend.opengl.SmpLens.off();       // beside or behind the eye: plain glass
+					if (com.mojang.renderpearl.backend.opengl.SmpLens.sensor()) {
+						// a thermal sight's screen stays a screen: the whole view, unshifted (the stencil says where)
+						com.mojang.renderpearl.backend.opengl.SmpLens.aim(0, 0, 4, 0, 0, 1);
+					} else {
+						com.mojang.renderpearl.backend.opengl.SmpLens.off();   // beside or behind the eye: plain glass
+					}
 					return;
 				}
 				float x = e.x / -e.z * f, y = e.y / -e.z * f;

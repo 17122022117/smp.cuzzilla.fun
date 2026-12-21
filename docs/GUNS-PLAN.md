@@ -321,8 +321,24 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   - The 8x (`scope_standard_8x`) is half done in TaCZ's release: a removed second sight left its glass, dot and ammo
     readout, and its eyepiece has a name only two-sight optics mark, so it is black. `client/guns.json`
     `attachment_fixes` finishes it when the pack is built.
-  - Not ported: the lens edge effect (`scope_lens`: distortion, vignette) and thermal sights (their displays show a
-    normal picture).
+  - Thermal sights (2026-12-21, `SmpThermal`): TaCZ's REAP-IR and XL50 (white hot) and FMP13 (ironbow), ported from its
+    ScopeThermalRenderer + the sensor half of `scope_lens.fsh` (palettes, `vision_gain`, `vision_noise` grain at 30 fps;
+    the night-vision modes come along, no optic of ours uses them). Heat sources = TaCZ's ThermalImagingHelper: living,
+    alive, visible, not an armour stand, not yourself. They are drawn as white silhouettes over the world's depth (walls
+    hide them) on 26.3's outline path: EntityRenderer marks a heat source in its outline colour's alpha byte (0x01 hot,
+    0xFE glowing + hot; vanilla's glow is always opaque), SubmitNodeCollection gives those their own phase, LevelRenderer
+    draws it into a screen mask right after the glow outlines. SmpLens paints the eyepiece with the palette (the mask read
+    at the same shifted point as the picture), before the reticle, so a reticle keeps its colour; the glass tint is off.
+    Ours: the sensor picture shows at the hip too (TaCZ: dark glass, mask only while aiming). Cost: one more draw of the
+    visible living things into an RGBA8 screen target, only while a thermal optic is held. Measured (desktop GPU,
+    headless, 30 villagers in view, sighted in): 33.6 → 36.9 ms a frame vs an ACOG (+3.3 ms), JS heap flat; the 4x
+    CPU-throttled numbers weren't usable (machine under load). Not yet measured on a real phone.
+    Discovery: the menu shows TaCZ's tooltip ("+ White Hot Thermal Imaging"; `attachments.yml` `vision:`, generated)
+    plus "thermal: shows living things"; one-time hint `thermal` the first time one is fitted, switched to or fired
+    (the server never hears about aiming alone); /help features → guns.
+    Test: `qol/test_thermal.py` (the villager under the crosshair hot, beside it cold, day and night, all three shader
+    packs; sheets for the rest; the hint once; `SMP_PERF=1 -k cost` frame time vs an ACOG with 30 villagers in view).
+  - Not ported: the lens edge effect (`scope_lens`: distortion, vignette).
   - Sheets: `SMP_SHEETS=all qol/test_optic_sheets.py` (every optic, also mid-animation), `qol/test_gun_sheets.py` (every
     gun in first person through all actions, and in the world from eight sides, bare and fitted, framed, dropped).
 
