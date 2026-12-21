@@ -125,9 +125,14 @@ def test_a_full_inventory_drops_the_new_part_at_your_feet(qol):
 
 
 def displays(qol, x, y, z):
-    m = qol.con.run(f"execute at {A} if entity @e[type=item_display,x={x + 0.5},y={y + 0.5},z={z + 0.5},distance=..1]",
-                    expect=r"Test (?:passed, count: (\d+)|failed)")
+    m = qol.con.run(f"execute if entity @e[type=item_display,x={x + 0.5},y={y + 0.5},z={z + 0.5},distance=..1]",
+                    expect=r"Test (?:passed\. Count: (\d+)|failed)")
     return int(m.group(1) or 0)
+
+
+def qol_world():
+    from qol_fixtures import WORLD
+    return WORLD
 
 
 def test_a_bench_is_still_one_bench_after_a_restart(qol):
@@ -139,6 +144,13 @@ def test_a_bench_is_still_one_bench_after_a_restart(qol):
     qol.con.test("state", "gun-bench-at", f"{bx} {by} {bz}")
     assert displays(qol, bx, by, bz) == 1
     qol.restart_server()
+
+    def back():
+        try:
+            return qol.con.player(A)["world"] == qol_world()
+        except AssertionError:
+            return False
+    wait_for(back, "the player is back after the restart", timeout=120)
     p = qol.player(A)
     qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z + 0.5} 0 0")
     time.sleep(4)
@@ -394,8 +406,6 @@ def test_the_recipe_book_makes_ammo_from_real_nuggets_not_from_ammo(qol):
     showed no result. It has to take the real nuggets."""
     p = qol.player(A)
     fresh(qol, p)
-    qol.con.run(f"recipe take {A} *")
-    qol.con.run(f"recipe give {A} smppolish:ammo_pistol")
     qol.con.test("state", "gun-give", f"{A} ammo pistol 10")           # hotbar 0: looks like an iron nugget to vanilla
     qol.con.test("state", "gun-part", f"{A} barrel 1")                 # hotbar 1: so does a part
     qol.scene.give(A, "copper_ingot", 1)
@@ -409,6 +419,9 @@ def test_the_recipe_book_makes_ammo_from_real_nuggets_not_from_ammo(qol):
     p.click(p.gui_xy(left + 5 + 10, gh // 2 - 49 + 9))                 # the book button
     p.page.wait_for_timeout(800)
     bleft, btop = (gw - 147) // 2 - 86, (gh - 166) // 2               # the book panel; the grid moved 77 px right
+    p.click(p.gui_xy(bleft + 25 + 30, btop + 13 + 6))                  # the search box
+    p.page.keyboard.type("pistol rounds")
+    p.page.wait_for_timeout(1000)
     p.screenshot("abuse-recipe-book")
     mark = qol.con.mark
     p.click(p.gui_xy(bleft + 11 + 12, btop + 31 + 12))                 # the only recipe they know
@@ -426,4 +439,3 @@ def test_the_recipe_book_makes_ammo_from_real_nuggets_not_from_ammo(qol):
     p.close_screen()
     time.sleep(0.6)
     assert bag(qol, A) == {"ammo:pistol": 16, "gun-part:barrel": 1}, bag(qol, A)
-    qol.con.run(f"recipe give {A} *")

@@ -34,7 +34,7 @@ def test_attachments_are_drawn_first_and_third_person(qol):
     kit_1p, kit_3p = a.screenshot("attach-m4-kit"), b.screenshot("attach-m4-kit-3p")
     assert diff(plain_1p, kit_1p) > 1.0, "first person: the attachments change the gun"
     assert diff(plain_3p, kit_3p) > 0.2, "third person: B sees them on A's gun"
-    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
+    errors = [c for c in a.g.console if ("[smp] gun" in c and "[smp] gun pack ready" not in c) or "INVALID" in c]   # (the pack-ready line is news, not an error)
     assert not errors, errors[-3:]
 
 
@@ -171,5 +171,5 @@ def test_a_scope_is_dark_glass_until_it_is_at_the_eye(qol):
     a.page.mouse.up(button="right")
     a.page.wait_for_timeout(900)
     qol.scene.fill(X - 6, GROUND, Z + 7, X + 6, GROUND + 7, Z + 7, "air")
-    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
+    errors = [c for c in a.g.console if ("[smp] gun" in c and "[smp] gun pack ready" not in c) or "INVALID" in c]   # (the pack-ready line is news, not an error)
     assert not errors, errors[-3:]
