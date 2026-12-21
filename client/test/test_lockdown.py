@@ -57,6 +57,19 @@ IDB_PUT_JS = """(entries) => new Promise((res, rej) => {
     tx.oncomplete = () => { db.close(); res(true); }; tx.onerror = () => rej(tx.error); };
 })"""
 
+IDB_FLIP_JS = """(name) => new Promise((res, rej) => {
+  const rq = indexedDB.open('minecraft_web263');
+  rq.onerror = () => rej(rq.error);
+  rq.onsuccess = () => { const db = rq.result; const tx = db.transaction('files', 'readwrite');
+    const os = tx.objectStore('files'); let done = false;
+    const c = os.openCursor(); c.onsuccess = () => { const cur = c.result; if (!cur || done) return;
+      if (String(cur.key).includes('/shaderpacks/' + name)) {
+        const v = cur.value; const a = new Uint8Array(v instanceof ArrayBuffer ? v.slice(0) : v.buffer.slice(0));
+        a[a.length >> 1] ^= 0x5a; cur.update(a.buffer); done = true; }
+      cur.continue(); };
+    tx.oncomplete = () => { db.close(); res(done); }; tx.onerror = () => rej(tx.error); };
+})"""
+
 
 def assert_no_forbidden(game):
     bad = [s for s in game.screens if s in FORBIDDEN]
@@ -287,6 +300,19 @@ def test_modrinth_pack_is_downloaded_and_tampered_pack_rejected(browser, tmp_pat
             assert time.time() < deadline, g.console[-20:]
             g.page.wait_for_timeout(500)
         assert not any("didn't match" in c for c in g.console), g.console
+        # the background check reads the stored pack in pieces, a few ms a frame (phone memory, 2026-12-21): bytes
+        # changed in storage are still caught, the pack removed and downloaded again
+        flipped = g.js(IDB_FLIP_JS, mini["file"])
+        assert flipped, "no stored entry for the pack"
+        g.console.clear()
+        g.open()
+        g.wait_booted()
+        deadline = time.time() + 40
+        while not any("didn't match" in c and mini["file"] in c for c in g.console):
+            assert time.time() < deadline, g.console[-20:]
+            g.page.wait_for_timeout(500)
+        g.page.wait_for_timeout(8000)
+        assert "/config/shaderpacks/" + mini["file"] in g.js(IDB_KEYS_JS)
         ctx.close()
     finally:
         proc.terminate()

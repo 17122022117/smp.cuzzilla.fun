@@ -123,6 +123,15 @@ EDITS = [
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\tWebMemProbe.install();\n",
      f"\t\tif (!{SMP}.ENABLED) {{\n\t\t\tWebMemProbe.install();\n\t\t}}\n"),
+    # --- memory: a whole-file write gets an array of the file's size. TeaVM's in-memory file grows by 1.5x on every
+    # resize, so writing 35 MB into an empty file kept a 53 MB array (the gun pack: 18 MB of nothing, for the whole
+    # session). Asking first for the size whose 1.5x is just enough leaves the array exactly as big as the file.
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebSaves.java",
+     "\t\t\taccessor.resize(0);\n\t\t\taccessor.seek(0);\n\t\t\taccessor.write(bytes, 0, bytes.length);\n",
+     "\t\t\taccessor.resize(0);\n\t\t\tint first = (int) ((bytes.length * 2L + 2) / 3);\n"
+     "\t\t\twhile (first > 0 && (first - 1) * 3 / 2 >= bytes.length) {\n\t\t\t\tfirst--;\n\t\t\t}\n"
+     "\t\t\tif (bytes.length > 0) {\n\t\t\t\taccessor.resize(first);\n\t\t\t}\n"
+     "\t\t\taccessor.seek(0);\n\t\t\taccessor.write(bytes, 0, bytes.length);\n"),
     # --- profile/skin upload, relays (+ Open to LAN hook), LAN discovery: none
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebProfile.java",
      "\tpublic static void install() {\n\t\tTitleScreen.profileScreen = ProfileScreen::new;\n",

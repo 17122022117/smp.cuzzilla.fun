@@ -292,6 +292,14 @@ public final class SmpPacks {
 		}
 	}
 
+	// the background check reads the file in pieces and hashes them a few ms per frame: no copy of the whole pack
+	// (it was read into a Java array and copied again for WebCrypto, ~70 MB for the gun pack, 5 s after boot: in the
+	// middle of joining, when a phone has the least room)
+	private static java.io.InputStream verifyIn;
+	private static com.google.common.hash.Hasher verifyHash;
+	private static final byte[] VERIFY_BUF = new byte[256 << 10];
+	private static final long VERIFY_SLICE_NS = 3_000_000L;     // per frame
+
 	private static void verify() {
 		if (VERIFY.isEmpty() || System.currentTimeMillis() < verifyAt) {
 			return;
@@ -299,22 +307,42 @@ public final class SmpPacks {
 		if (verifying == null) {
 			verifying = VERIFY.keySet().iterator().next();
 			Pending p = VERIFY.get(verifying);
-			byte[] have = WebSaves.readFile(p.dir() + "/" + p.file());
-			if (have == null) {
-				startDigest(verifying, null);
-			} else {
-				startDigest(verifying, Int8Array.copyFromJavaArray(have));
+			try {
+				verifyIn = new java.io.FileInputStream(p.dir() + "/" + p.file());
+				verifyHash = com.google.common.hash.Hashing.sha1().newHasher();
+			} catch (java.io.IOException e) {
+				verified("");                                     // gone
 			}
 			return;
 		}
-		String got = digest(verifying);
-		if (got == null) {
-			return;                                              // still hashing
+		long until = System.nanoTime() + VERIFY_SLICE_NS;
+		try {
+			do {
+				int n = verifyIn.read(VERIFY_BUF);
+				if (n < 0) {
+					verified(verifyHash.hash().toString());
+					return;
+				}
+				verifyHash.putBytes(VERIFY_BUF, 0, n);
+			} while (System.nanoTime() < until);
+		} catch (java.io.IOException e) {
+			verified("");
 		}
+	}
+
+	private static void verified(final String got) {
+		if (verifyIn != null) {
+			try {
+				verifyIn.close();
+			} catch (java.io.IOException ignored) {
+			}
+		}
+		verifyIn = null;
+		verifyHash = null;
 		Pending p = VERIFY.remove(verifying);
 		String key = verifying;
 		verifying = null;
-		if (got.equals(p.sha1()) || got.equals("?")) {            // "?": no crypto.subtle here: nothing to check with
+		if (got.equals(p.sha1())) {
 			System.out.println("[smp] checked " + key);
 			return;
 		}
@@ -325,18 +353,6 @@ public final class SmpPacks {
 		PENDING.put(key, p);
 		startFetch(key, URLS.get(p.file()));
 	}
-
-	/** SHA-1 off the game thread (WebCrypto); digest() answers null while it runs, "" when the file is gone. */
-	@JSBody(params = {"key", "data"}, script = "var m = window.__smpPackSha || (window.__smpPackSha = {}); m[key] = null;"
-		+ " if (!data) { m[key] = ''; return; }"
-		+ " if (!(window.crypto && crypto.subtle)) { m[key] = '?'; return; }"
-		+ " crypto.subtle.digest('SHA-1', data).then(function (h) {"
-		+ "   m[key] = Array.prototype.map.call(new Uint8Array(h), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');"
-		+ " }, function () { m[key] = '?'; });")
-	private static native void startDigest(String key, Int8Array data);
-
-	@JSBody(params = "key", script = "var m = window.__smpPackSha; var v = m ? m[key] : null; return v == null ? null : v;")
-	private static native String digest(String key);
 
 	private static void fixShaderSelection() {
 		String sel = SHADER_DIR + "/selected.txt";
