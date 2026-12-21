@@ -861,7 +861,7 @@ messages:
   lucky-pearls: "<glow>▚ lucky</glow> <text>ender pearls and golden apples</text>"
   lucky-discs: "<glow>▚ lucky</glow> <text>music and trim templates</text>"
   lucky-tool: "<glow>▚ lucky</glow> <text>an enchanted <item></text>"
-  lucky-guns-parts: "<glow>▚ lucky</glow> <text>gun parts, tier <tier></text> <iron>· the Gunsmith's Bench (fletching table) turns them into a gun</iron>"
+  lucky-guns-parts: "<glow>▚ lucky</glow> <text>gun parts, tier <tier></text> <iron>· a Gunsmith's Bench turns them into a gun</iron>"
   lucky-guns-ammo: "<glow>▚ lucky</glow> <text><n> <kind></text>"
   lucky-guns-grenades: "<glow>▚ lucky</glow> <text><n> grenades</text>"
   lucky-sheep: "<glow>▚ lucky?</glow> <text>a sheep in every colour</text>"
