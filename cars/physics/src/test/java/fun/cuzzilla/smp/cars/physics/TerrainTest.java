@@ -18,6 +18,13 @@ class TerrainTest {
                 : CarInput.of(0, Math.min(1, (v - speed) * 0.3), 0, false);
     }
 
+    /** {@link #hold} plus a driver who keeps the car pointing +z (steers against heading error and yaw rate). */
+    static CarInput drive(Rig r, double speed) {
+        CarInput h = hold(r, speed);
+        double steer = Math.max(-1, Math.min(1, -r.yaw() / 20 + r.s.wy * 0.6));
+        return CarInput.of(h.throttle01(), h.brake01(), steer, false);
+    }
+
     static void cruise(Rig r, double speed, int ticks) { r.run(ticks, t -> hold(r, speed)); }
 
     @Test

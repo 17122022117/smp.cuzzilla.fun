@@ -182,11 +182,13 @@ public final class CarSim {
             contact[i] = probe(mountW[i], down, up, fwd, w.restLength + w.radius, w.radius, i);
             if (contact[i]) {
                 grounded++;
-                speedFactor += surfaces.get(surf[i]).topSpeedFactor;
+                Surfaces.Surface sf = surfaces.get(surf[i]);
+                speedFactor += sf.road ? spec.topSpeed : spec.offRoadTopSpeed * sf.topSpeedFactor;
             }
             if (flat(s, i)) anyFlat = true;
         }
-        speedFactor = grounded > 0 ? speedFactor / grounded : 1;
+        speedFactor = grounded > 0 ? speedFactor / grounded : spec.topSpeed;     // the surfaces' mean speed cap
+        if (fluidKind[0] != World.FLUID_NONE && groundDepth > 0.05) speedFactor *= spec.wadingTopSpeed;
 
         // --- pass 2: spring + damper → wheel loads; anti-roll bars
         for (int i = 0; i < n; i++) {
@@ -222,7 +224,7 @@ public final class CarSim {
         }
 
         // --- governor
-        double vcap = (s.gear < 0 ? spec.reverseTopSpeed : spec.topSpeed * speedFactor) * s.topSpeedScale;
+        double vcap = (s.gear < 0 ? spec.reverseTopSpeed : speedFactor) * s.topSpeedScale;
         if (anyFlat) vcap = Math.min(vcap, spec.flatTopSpeed);
         double over = Math.abs(fwdSpeed) - (vcap - spec.governorBand);
         if (over > 0) drive *= Math.max(0, 1 - over / spec.governorBand);
@@ -353,6 +355,8 @@ public final class CarSim {
         s.setAngularVelocity(ang);
 
         collide(s, prev);
+        s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 0.5
+                && (fwd.y > 0.25 || s.impact > 0);
         sleepCheck(s, in);
     }
 

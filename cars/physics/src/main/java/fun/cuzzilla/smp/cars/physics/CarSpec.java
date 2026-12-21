@@ -144,11 +144,15 @@ public final class CarSpec {
 
     // --- speed (owner 2026-12-21: top speed near elytra cruise; roads make cars faster)
     /**
-     * Governor speed on a road (blocks/s); off-road surfaces allow a fraction ({@link Surfaces.Surface#topSpeedFactor}).
+     * Governor speed on a road (blocks/s); off the road the car's own {@link #offRoadTopSpeed} (× the surface's factor).
      * Tiers 22 / 27 / 30: the fastest stays at rocket-boosted elytra cruise (~30-34 blocks/s), so a car never
      * outruns chunk generation faster than an elytra already does.
      */
     public double topSpeed = 27, reverseTopSpeed = 8, governorBand = 2;
+    /** Governor speed on grass/dirt (blocks/s; 0 = 82 % of {@link #topSpeed}); off-roaders lose little off the road. */
+    public double offRoadTopSpeed;
+    /** Top speed factor with the wheels in shallow water (C0: ×0.5). */
+    public double wadingTopSpeed = 0.5;
     /** Aerodynamic drag (N per (m/s)²) and the extra drag beyond 108 % of the allowed speed (N per m/s), for downhills. */
     public double drag = 0.42, overspeedDrag = 600;
 
@@ -209,6 +213,7 @@ public final class CarSpec {
 
     /** Fills derived values (inertia from the body boxes) and validates. */
     public CarSpec finish() {
+        if (offRoadTopSpeed <= 0) offRoadTopSpeed = topSpeed * 0.82;
         if (inertiaX <= 0 || inertiaY <= 0 || inertiaZ <= 0) {
             double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
             for (int b = 0; b < body.length; b += 6) {
@@ -328,6 +333,7 @@ public final class CarSpec {
         shiftTime = f.d("shiftTime", shiftTime);
         handbrakeNm = f.d("handbrakeNm", handbrakeNm); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
+        offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
         overspeedDrag = f.d("overspeedDrag", overspeedDrag);
         fuelCapacity = f.d("fuelCapacity", fuelCapacity); fuelIdle = f.d("fuelIdle", fuelIdle);
