@@ -88,8 +88,9 @@ def models():
             "ground": {"translation": [0, 2, 0], "scale": [0.5, 0.5, 0.5]},
             "fixed": {"rotation": [0, 0, 0], "scale": [0.9, 0.9, 0.9]},
             "head": {"translation": [0, 13, 7], "scale": [1, 1, 1]},
-            "thirdperson_righthand": {"rotation": [0, 180, 0], "translation": [0, 2, 1], "scale": [0.45, 0.45, 0.45]},
-            "thirdperson_lefthand": {"rotation": [0, 180, 0], "translation": [0, 2, 1], "scale": [0.45, 0.45, 0.45]},
+            # third person: stood up in the fist like a held block (vanilla blocks tilt 75° on x), not lying along the arm
+            "thirdperson_righthand": {"rotation": [75, 180, 0], "translation": [0, 2.5, 0], "scale": [0.45, 0.45, 0.45]},
+            "thirdperson_lefthand": {"rotation": [75, 180, 0], "translation": [0, 2.5, 0], "scale": [0.45, 0.45, 0.45]},
             # first person: held low and a little turned, display towards you, about the size of a held block
             "firstperson_righthand": {"rotation": [-8, 165, 6], "translation": [-0.5, 4.75, 0.5], "scale": [0.42, 0.42, 0.42]},
             "firstperson_lefthand": {"rotation": [-8, 165, -6], "translation": [-0.5, 4.75, 0.5], "scale": [0.42, 0.42, 0.42]},
