@@ -48,7 +48,7 @@ only (the smp, not deathmatch, KitPvP or the museum).
 | | 3 % | blind | Blindness + Slowness II for 15 s |
 | | 3 % | launch | thrown 12 blocks up; slow falling once past half the fall |
 | | 2 % | creeper | a charged creeper 3 blocks ahead; its blast breaks no blocks |
-| | 2 % | lava | a 5x5 ring of lava at your feet, one gap where you look |
+| | 2 % | lava | a 5x5 ring of lava sunk into the ground around you, one gap where you look (it never spreads) |
 | | 2 % | cage | iron bars around you and over your head (16 + 9) |
 | | 2 % | pit | a 3x3 shaft 10 deep under you, water at the bottom |
 | | 1 % | tnt | primed TNT at your feet (2.5 s, real block damage) |

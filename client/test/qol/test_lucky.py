@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND
+from qol_fixtures import GROUND, WORLD
 
 X, Z = 4200, 600                 # its own chunks, far from every other QoL scene
 RECIPE = ["gold_block", "diamond", "gold_block",
@@ -68,7 +68,7 @@ def around(qol, x, y, z, r=6, who=""):
 
 
 def count(qol, x1, y1, z1, x2, y2, z2, match):
-    return qol.con.test("count", "world", x1, y1, z1, x2, y2, z2, match)["total"]
+    return qol.con.test("count", WORLD, x1, y1, z1, x2, y2, z2, match)["total"]
 
 
 def site(qol, i, platform=0):
@@ -165,7 +165,7 @@ def test_each_hint_comes_once_at_its_moment(qol, opener):
         p.close_screen()
         time.sleep(0.5)
     rec = hints(qol, mark, "hint-lucky-recipe", p.name)
-    assert len(rec) == 1 and "4 in the corners" in rec[0]["plain"] and "recipe book" in rec[0]["plain"], rec
+    assert len(rec) == 1 and "in the corners" in rec[0]["plain"] and rec[0]["channel"] == "CHAT" and "recipe book" in rec[0]["plain"], rec
     # 2. near someone's placed one: what it is (the bystander; within 6 blocks, in sight)
     mark = qol.con.mark
     qol.scene.tp(alt.name, bx - 4, y, bz, facing=(bx, y, bz))
@@ -216,8 +216,9 @@ def test_a_placed_block_wears_its_look_and_breaks_into_nothing_but_the_outcome(q
     p.aim(bx - 2, GROUND, bz, at=(bx, GROUND, bz), dy=0.5)
     p.mine_until_gone((bx, GROUND, bz))
     time.sleep(3)
-    left = around(qol, bx, GROUND, bz, r=4)
-    assert "yellow_wool" not in left["items"] and left["items"].get("coal") == 2, left
+    left = around(qol, bx, GROUND, bz, r=4, who=p.name)
+    coal = left["items"].get("coal", 0) + left["inv"].get("coal", 0)
+    assert "yellow_wool" not in left["items"] and "yellow_wool" not in left["inv"] and coal == 2, left
     assert not lucky(qol)["blocks"]
     assert around(qol, bx, GROUND, bz, r=2)["entities"].get("item_display", 0) == 0, "the look stayed behind"
 
@@ -259,7 +260,11 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
     # what it did
     time.sleep(0.6)
     got = around(qol, bx, y, bz, r=6, who=p.name)
-    items, ents = got["items"], got["entities"]
+    ents = got["entities"]
+    items = dict(got["items"])                                        # on the ground + what the opener picked up
+    for k, v in got["inv"].items():
+        if k != "shears":
+            items[k] = items.get(k, 0) + v
     mobs = lucky(qol)["mobs"]
     if oid == "metals":
         assert 32 <= items.get("iron_ingot", 0) <= 48 and 24 <= items.get("gold_ingot", 0) <= 40, items
@@ -310,10 +315,14 @@ def test_every_outcome_opens_reveals_and_does_what_it_says(qol, opener, pick):
         pl = qol.con.player(p.name)
         fx, fz = int(pl["x"] // 1), int(pl["z"] // 1)
         if oid == "lava":
-            assert count(qol, fx - 2, y, fz - 2, fx + 2, y, fz + 2, "lava") == 15
-            assert qol.con.block(fx, y, fz)["type"].endswith("air"), "the player's own spot stays free"
+            assert count(qol, fx - 2, y - 1, fz - 2, fx + 2, y - 1, fz + 2, "lava") == 15, "a sunk ring, one gap"
+            time.sleep(3)                                              # lava flows every 30 ticks: it must stay put
+            assert count(qol, fx - 3, y - 2, fz - 3, fx + 3, y + 1, fz + 3, "lava") == 15, "the lava spread"
+            assert qol.con.block(fx, y - 1, fz)["type"] == "grass_block", "the player's own floor stays"
+            p.aim(fx, y, fz, at=(fx + 2, y - 1, fz + 2), dy=0.2)
+            p.page.wait_for_timeout(600)
             picture(p, "trap-lava")
-            qol.scene.fill(fx - 2, y, fz - 2, fx + 2, y, fz + 2, "air")
+            qol.scene.fill(fx - 2, y - 1, fz - 2, fx + 2, y - 1, fz + 2, "grass_block")
         else:
             assert count(qol, fx - 1, y, fz - 1, fx + 1, y + 2, fz + 1, "iron_bars") == 25
             p.page.wait_for_timeout(500)
@@ -467,9 +476,12 @@ def test_ops_read_the_honest_odds_and_every_tally(qol, opener):
 
 
 def test_the_side_servers_have_no_lucky_blocks(qol):
-    for con in (qol.kitpvp, qol.museum):
-        if con is not None:
-            assert con.test("state", "lucky")["recipe"] is False
+    cons = [c for c in (getattr(qol.stack, "kitpvp", None), getattr(qol.stack, "museum", None)) if c is not None]
+    if not cons:
+        pytest.skip("no side servers in this run")
+    for con in cons:
+        st = con.test("state", "lucky")
+        assert st["recipe"] is False and st["blocks"] == [], st
 
 
 def test_lucky_blocks_and_tallies_survive_a_restart(qol, opener):

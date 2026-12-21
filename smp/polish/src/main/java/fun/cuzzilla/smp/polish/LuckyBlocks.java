@@ -212,8 +212,13 @@ final class LuckyBlocks implements Listener {
             }
             List<String> fx = new ArrayList<>();
             Player p = v.length > 4 ? Bukkit.getPlayerExact(v[4]) : null;
-            if (p != null) for (PotionEffect pe : p.getActivePotionEffects()) fx.add(pe.getType().getKey().getKey() + ":" + pe.getAmplifier());
-            return Map.of("items", items, "entities", ents, "effects", fx);
+            Map<String, Integer> inv = new java.util.TreeMap<>();
+            if (p != null) {
+                for (PotionEffect pe : p.getActivePotionEffects()) fx.add(pe.getType().getKey().getKey() + ":" + pe.getAmplifier());
+                for (ItemStack it : p.getInventory().getContents())
+                    if (it != null && !it.getType().isAir()) inv.merge(it.getType().getKey().getKey(), it.getAmount(), Integer::sum);
+            }
+            return Map.of("items", items, "entities", ents, "effects", fx, "inv", inv);
         });
         t.reset("lucky", () -> {
             for (String k : List.copyOf(blocks)) {
@@ -310,19 +315,32 @@ final class LuckyBlocks implements Listener {
         if (on() && e.getInventory().getType() == org.bukkit.event.inventory.InventoryType.WORKBENCH
                 && e.getPlayer() instanceof Player p && plugin.settings().qol(p.getWorld())
                 && p.getInventory().contains(Material.GOLD_BLOCK))
-            plugin.hints().offer(p, "lucky-recipe");
+            plugin.hints().offerChat(p, "lucky-recipe", "hint-lucky-recipe");   // too long for the action bar: chat wraps
     }
 
     // 2. near someone's placed lucky block: what it is and where the recipe is
     private void seen() {
-        if (blocks.isEmpty() || !on()) return;
+        if (blocks.isEmpty()) return;
         for (String k : blocks) {
             Block b = block(k);
             if (b == null || !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) continue;
             Location c = b.getLocation().add(0.5, 0.5, 0.5);
+            ItemDisplay d = findLook(b);
+            if (d != null) d.setBrightness(light(b));
+            if (!on()) continue;
             for (Player p : b.getWorld().getNearbyPlayers(c, 6))
-                if (!plugin.hints().seen(p, "lucky-block") && p.hasLineOfSight(c)) plugin.hints().offer(p, "lucky-seen");
+                if (!plugin.hints().seen(p, "lucky-block") && !plugin.hints().seen(p, "lucky-seen") && sees(p, b))
+                    plugin.hints().offer(p, "lucky-seen");
         }
+    }
+
+    /** Can the player see a face of it? (A ray to its centre would stop at the block itself.) */
+    private static boolean sees(Player p, Block b) {
+        Location c = b.getLocation().add(0.5, 0.5, 0.5);
+        for (Vector off : new Vector[]{new Vector(0, 0.52, 0), new Vector(0.52, 0, 0), new Vector(-0.52, 0, 0),
+                new Vector(0, 0, 0.52), new Vector(0, 0, -0.52)})
+            if (p.hasLineOfSight(c.clone().add(off))) return true;
+        return false;
     }
 
     private TagResolver seconds() {
@@ -483,7 +501,7 @@ final class LuckyBlocks implements Listener {
             Component head = plugin.messenger().render("lucky-tier-" + tier.name().toLowerCase(), Messenger.Channel.ACTIONBAR);
             // the tier alone, big, in its colour; what it was follows in chat a moment later
             if (head != null) p.showTitle(Title.title(head, Component.empty(),
-                    Title.Times.times(Duration.ZERO, Duration.ofMillis(1600), Duration.ofMillis(500))));
+                    Title.Times.times(Duration.ZERO, Duration.ofMillis(2500), Duration.ofMillis(600))));
             plugin.testHooks().log("SMPLUCKY", Map.of("event", "reveal", "player", p.getName(), "tier", tier.name().toLowerCase(),
                     "title", head == null ? "" : plain(head), "sound", sound.key().value(), "heard", heard));
         }
@@ -638,8 +656,10 @@ final class LuckyBlocks implements Listener {
                 Block feet = p.getLocation().getBlock();
                 int changed = switch (id) {
                     case "lava" -> {
+                        // sunk into the ground around you: at foot level it would flow in and flood the gap too
                         BlockFace f = p.getFacing();
-                        yield fill(feet, LuckyTable.lavaRing(f.getModX(), f.getModZ()), Material.LAVA, false);
+                        Block floor = feet.getRelative(BlockFace.DOWN);
+                        yield fill(floor, contained(floor, LuckyTable.lavaRing(f.getModX(), f.getModZ())), Material.LAVA, true);
                     }
                     case "cage" -> fill(feet, LuckyTable.cage(), Material.IRON_BARS, false);
                     default -> {
@@ -851,6 +871,28 @@ final class LuckyBlocks implements Listener {
         return n;
     }
 
+    /**
+     * The ring cells where lava stays put: the cell itself solid (it is dug out), solid under it, and every side
+     * solid or another ring cell, so nothing ever flows out into the world or in onto the player's floor.
+     */
+    private static List<Cell> contained(Block floor, List<Cell> ring) {
+        Set<String> in = new HashSet<>();
+        for (Cell c : ring) in.add(c.dx() + ":" + c.dz());
+        List<Cell> out = new ArrayList<>();
+        for (Cell c : ring) {
+            Block b = floor.getRelative(c.dx(), c.dy(), c.dz());
+            if (!b.getType().isSolid() || !b.getRelative(BlockFace.DOWN).getType().isSolid()
+                    || !b.getRelative(BlockFace.UP).isPassable()) continue;
+            boolean sealed = true;
+            for (BlockFace f : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
+                boolean ringCell = in.contains((c.dx() + f.getModX()) + ":" + (c.dz() + f.getModZ()));
+                if (!ringCell && !b.getRelative(f).getType().isSolid()) { sealed = false; break; }
+            }
+            if (sealed) out.add(c);
+        }
+        return out;
+    }
+
     /** Thrown up launch-height blocks; slow falling once the fall has passed its first half, so it scares, not kills. */
     private void launch(Player p) {
         double h = Math.max(2, num("launch-height", 12));
@@ -931,8 +973,23 @@ final class LuckyBlocks implements Listener {
             d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
             d.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(1.004f, 1.004f, 1.004f), new AxisAngle4f()));
             d.setPersistent(true);
+            d.setBrightness(light(b));
             d.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, key(b));
         });
+    }
+
+    /**
+     * The look sits inside the wool, where the light is 0 (it would render black): it takes the light of its brightest
+     * open neighbour instead, like a real block's faces, so it is dark at night and in caves and bright by a torch.
+     */
+    private static org.bukkit.entity.Display.Brightness light(Block b) {
+        int block = 0, sky = 0;
+        for (BlockFace f : new BlockFace[]{BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
+            Block n = b.getRelative(f);
+            block = Math.max(block, n.getLightFromBlocks());
+            sky = Math.max(sky, n.getLightFromSky());
+        }
+        return new org.bukkit.entity.Display.Brightness(block, sky);
     }
 
     private ItemDisplay findLook(Block b) {
