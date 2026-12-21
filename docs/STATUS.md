@@ -28,6 +28,12 @@ why things are the way they are: docs/DECISIONS.md._
   failures are order-dependent (pass alone), listed under Owner to-do below.
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
+      the middle of the glass; 2) aim in/out, reload, run with a few scopes, red dots stay on the sight; 3) HAMR/Vudu: Z
+      switches sights; 4) remove an attachment in survival: half the materials back; 5) shoot while running, reload while
+      running; 6) deathmatch: a round to the end (10 s results), change the loadout after dying; 7) a frag right next to
+      someone at full health kills; 8) push-to-talk with the inventory open; 9) elytra + chestplate at a smithing table,
+      split at a grindstone; 10) a scope on the phone still runs smoothly
 - [x] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner 12-16 on phone: "way better")
 - Slow suite 12-16 morning (fresh sites): **407 passed / 7 failed**. Still failing in full-run order only (pass alone):
   `test_season0` x3 (after the first `/go`, the visitor's chat commands aren't processed: leftover state, not time:
