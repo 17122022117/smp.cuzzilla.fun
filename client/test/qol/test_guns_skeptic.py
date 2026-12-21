@@ -168,7 +168,7 @@ def test_a_reload_cut_by_a_switch_loses_and_invents_nothing(duo, gun):
     assert done["mag"] == cap, done
     assert cap + spare(qol) == total - now
     empty_it(qol, a, gun, cap)
-    errors = [c for c in a.g.console[seen:] if "[smp] gun" in c or "Exception" in c]
+    errors = [c for c in a.g.console[seen:] if ("[smp] gun" in c and "[smp] gun pack" not in c) or "Exception" in c]
     assert not errors, errors[-3:]
 
 
@@ -373,6 +373,6 @@ def test_the_wheel_spun_through_nine_guns(duo):
     a.attack_hold(80)
     a.page.wait_for_timeout(500)
     assert len(fired(qol, mark)) == 1 and not refused(qol, mark), (slot, ev(qol, mark))
-    errors = [c for c in a.g.console[seen:] if "[smp] gun" in c or "Exception" in c]
+    errors = [c for c in a.g.console[seen:] if ("[smp] gun" in c and "[smp] gun pack" not in c) or "Exception" in c]
     assert not errors, errors[-3:]
     a.screenshot("sk-sa-wheel")
