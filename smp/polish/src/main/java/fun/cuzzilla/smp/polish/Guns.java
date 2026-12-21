@@ -534,6 +534,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void record() {
         tick++;
         if (!on()) return;
+        if (!reloads.isEmpty()) endLostReloads();
         boolean sync = tick % 5 == 0;
         for (Player p : Bukkit.getOnlinePlayers()) {
             BoundingBox[] h = history.computeIfAbsent(p.getUniqueId(), k -> new BoundingBox[20]);
@@ -1102,6 +1103,23 @@ final class Guns implements Listener, PluginMessageListener {
         Reload r = reloads.get(p.getUniqueId());
         if (r != null && (!r.gun().equals(gun) || r.slot() != p.getInventory().getHeldItemSlot()
                 || !r.gun().equals(gunOf(p.getInventory().getItemInMainHand())))) cancelReload(p);
+    }
+
+    /**
+     * A reload ends the moment its gun leaves the hand by any route (thrown with Q, a death, an inventory click, a
+     * command), not only on a held-slot change. Otherwise it ran on unseen: a gun thrown in the middle of a long reload
+     * (an LMG's takes 6-10 s) and picked up again came back into the same slot, the server went on loading it and
+     * refused every shot as "reloading" until the old reload's end, while the client showed a gun ready to fire.
+     */
+    private void endLostReloads() {
+        for (UUID id : List.copyOf(reloads.keySet())) {
+            Player p = Bukkit.getPlayer(id);
+            Reload r = reloads.get(id);
+            if (p != null && !p.isDead() && p.getInventory().getHeldItemSlot() == r.slot()
+                    && r.gun().equals(gunOf(p.getInventory().getItemInMainHand()))) continue;
+            for (int task : reloads.remove(id).tasks()) Bukkit.getScheduler().cancelTask(task);
+            if (p != null) log(p, Map.of("event", "reload-lost", "gun", r.gun()));
+        }
     }
 
     private void cancelReload(Player p) {
