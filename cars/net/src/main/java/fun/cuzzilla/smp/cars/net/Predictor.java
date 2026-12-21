@@ -28,6 +28,8 @@ public final class Predictor {
     private final int[] inputs = new int[HIST];
     private final CarView cur = new CarView(), prev = new CarView();
     private final CarView a = new CarView(), b = new CarView(), other = new CarView();
+    /** A velocity change in one step (m/s) that only a hit can make. */
+    private static final double HIT = 1.5;
     private final Collide.Contact contact = new Collide.Contact();
     private final CarCodec.StateMsg msg = new CarCodec.StateMsg();
     private final double[] q = new double[4];
@@ -131,6 +133,10 @@ public final class Predictor {
         cur.input = input;
         if (others != null) {
             bump();
+        }
+        double dvx = cur.vx - prev.vx, dvy = cur.vy - prev.vy, dvz = cur.vz - prev.vz;
+        if (dvx * dvx + dvy * dvy + dvz * dvz > HIT * HIT) {
+            forceSend = true;                            // a hit: the watchers hear of it this frame, not at the next report
         }
         inputs[cur.seq & HIST - 1] = input;
         states[cur.seq & HIST - 1].set(cur);

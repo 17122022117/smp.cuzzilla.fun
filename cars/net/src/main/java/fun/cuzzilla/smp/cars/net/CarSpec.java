@@ -7,8 +7,11 @@ package fun.cuzzilla.smp.cars.net;
 public final class CarSpec {
     /** kg; {@link Double#POSITIVE_INFINITY} = immovable. */
     public double mass = 1200;
-    /** Half extents of the body box (x = left, y = up, z = forward) and how far its centre sits above the car's origin. */
-    public double hx = 0.9, hy = 0.7, hz = 2.1, cy = 0.7;
+    /**
+     * Half extents of the hull box (x = left, y = up, z = forward) and where its centre sits from the car's position
+     * (the centre of mass), in the car's frame.
+     */
+    public double hx = 0.9, hy = 0.7, hz = 2.1, cx, cy = 0.7, cz;
     /** The fastest the car can go on its best surface, m/s (the server allows a little more: downhill, a shove). */
     public double maxSpeed = 32;
     /** The hardest it can speed up or slow down without hitting something, m/s². */
@@ -24,7 +27,9 @@ public final class CarSpec {
         s.hx = hx;
         s.hy = hy;
         s.hz = hz;
+        s.cx = cx;
         s.cy = cy;
+        s.cz = cz;
         s.maxSpeed = maxSpeed;
         s.maxAccel = maxAccel;
         s.maxAngVel = maxAngVel;

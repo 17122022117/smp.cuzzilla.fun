@@ -36,4 +36,10 @@ public interface CarSim {
      * It overwrites this simulation's copy from the next step on.
      */
     void mods(byte[] blob);
+
+    /**
+     * Server only: someone took the wheel (the engine starts, if it can) or the car lost its driver (the engine goes
+     * off, so the car rolls out and can sleep). The driver's client learns it through the exact state it is handed.
+     */
+    void engine(boolean on);
 }

@@ -71,6 +71,10 @@ final class ToyCar implements CarSim {
     }
 
     @Override
+    public void engine(boolean on) {
+    }
+
+    @Override
     public void view(CarView out) {
         int seq = out.seq, input = out.input;
         out.set(s);

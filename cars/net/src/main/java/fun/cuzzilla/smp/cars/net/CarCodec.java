@@ -266,19 +266,22 @@ public final class CarCodec {
         public int car, entity, paint, track;
         public String model = "";
         public CarSpec spec = new CarSpec();
+        /** The physics core's CarSpec.encode(): exact, opaque here. The client builds its simulation from it. */
+        public byte[] physSpec = new byte[0];
         public final CarView state = new CarView();
     }
 
     public static byte[] add(Add m) {
         Wire.Out o = new Wire.Out().u8(Net.S_ADD).varint(m.car).i32(m.entity).text(m.model).i32(m.paint);
         CarSpec c = m.spec;
-        float[] f = {(float) c.mass, (float) c.hx, (float) c.hy, (float) c.hz, (float) c.cy, (float) c.maxSpeed,
-                (float) c.maxAccel, (float) c.restitution, (float) c.friction};
+        float[] f = {(float) c.mass, (float) c.hx, (float) c.hy, (float) c.hz, (float) c.cx, (float) c.cy, (float) c.cz, (float) c.maxSpeed,
+                (float) c.maxAccel, (float) c.maxAngVel, (float) c.restitution, (float) c.friction};
         for (float v : f) {
             o.i32(Float.floatToIntBits(v));
         }
         o.u8(m.track).i32(m.state.seq).i32(m.state.input);
         writeView(o, m.state);
+        o.blob(m.physSpec);
         return o.bytes();
     }
 
@@ -292,9 +295,12 @@ public final class CarCodec {
         c.hx = Float.intBitsToFloat(in.i32());
         c.hy = Float.intBitsToFloat(in.i32());
         c.hz = Float.intBitsToFloat(in.i32());
+        c.cx = Float.intBitsToFloat(in.i32());
         c.cy = Float.intBitsToFloat(in.i32());
+        c.cz = Float.intBitsToFloat(in.i32());
         c.maxSpeed = Float.intBitsToFloat(in.i32());
         c.maxAccel = Float.intBitsToFloat(in.i32());
+        c.maxAngVel = Float.intBitsToFloat(in.i32());
         c.restitution = Float.intBitsToFloat(in.i32());
         c.friction = Float.intBitsToFloat(in.i32());
         m.track = in.u8();
@@ -302,6 +308,7 @@ public final class CarCodec {
         readView(in, m.state);
         m.state.seq = seq;
         m.state.input = input;
+        m.physSpec = in.blob(Net.MAX_SPEC);
     }
 
     public static byte[] remove(int car) {

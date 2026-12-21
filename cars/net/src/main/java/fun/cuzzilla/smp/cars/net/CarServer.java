@@ -94,6 +94,8 @@ public final class CarServer {
         /** For ADD: the vanilla root entity's id, the model and the paint. */
         public int entity, paint;
         public String model = "";
+        /** For ADD: the physics core's CarSpec.encode() (the client builds its simulation from these exact bytes). */
+        public byte[] physSpec = new byte[0];
         public long driver;
         public int mode = ASLEEP;
         /** The authoritative state right now, as a view; {@link #sim} holds the same state exactly. */
@@ -222,6 +224,7 @@ public final class CarServer {
         a.model = c.model;
         a.paint = c.paint;
         a.spec = c.spec;
+        a.physSpec = c.physSpec;
         a.track = c.track;
         a.state.set(c.now);
         host.send(player, CarCodec.add(a));
@@ -273,6 +276,7 @@ public final class CarServer {
         c.epoch = c.epoch + 1 & 0xff;
         c.pending = 0;
         if (player == 0) {
+            c.sim.engine(false);
             c.mode = FREE;
             c.restSinceMs = -1;
             return;
@@ -282,6 +286,7 @@ public final class CarServer {
         } else if (c.mode != DRIVEN) {
             simulate(c, nowMs);                          // up to this instant
         }
+        c.sim.engine(true);
         c.mode = DRIVEN;
         c.base.set(c.now);
         c.baseExact = c.sim.save();

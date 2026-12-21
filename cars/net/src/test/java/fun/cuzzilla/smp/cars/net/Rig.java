@@ -8,7 +8,7 @@ import java.util.function.DoubleToIntFunction;
 
 /**
  * The whole thing on the simulated network: real {@link CarServer}, real {@link Predictor}s and {@link RemoteCar}s,
- * ToyCar physics, clients that render at their own frame rate. Records what every client draws each frame.
+ * the real physics core ({@link Bench}), clients that render at their own frame rate. Records what every client draws each frame.
  */
 final class Rig implements CarServer.Host {
     /** One rendered frame of one car on one client. */
@@ -23,8 +23,9 @@ final class Rig implements CarServer.Host {
         double fps = 60;
         double hitchAt = -1, hitchLen;
         final NetSim.Link up, down;
-        ToyCar.World world;
-        ToyCar sim;
+        Bench.World world;
+        PhysCar sim;
+        final Map<Integer, byte[]> specs = new HashMap<>();
         Predictor pred;
         DoubleToIntFunction script = t -> 0;
         final Map<Integer, RemoteCar> remotes = new HashMap<>();
@@ -39,7 +40,7 @@ final class Rig implements CarServer.Host {
         private double lastFrame;
         private int bodySeq = Integer.MAX_VALUE;
 
-        Client(long id, NetSim.Link up, NetSim.Link down, ToyCar.World world) {
+        Client(long id, NetSim.Link up, NetSim.Link down, Bench.World world) {
             this.id = id;
             this.up = up;
             this.down = down;
@@ -115,6 +116,11 @@ final class Rig implements CarServer.Host {
                     CarCodec.Add a = new CarCodec.Add();
                     CarCodec.readAdd(in, a);
                     RemoteCar r = new RemoteCar(a.car, a.spec, a.state, a.track, net.now);
+                    specs.put(a.car, a.physSpec);
+                    r.way = (x, y, z, dx, dy, dz, dist) -> {
+                        terrain.use(world);
+                        return terrain.raycast(x, y, z, dx, dy, dz, dist, hit) ? hit.distance : dist;
+                    };
                     remotes.put(a.car, r);
                     others.add(r);
                 }
@@ -144,11 +150,15 @@ final class Rig implements CarServer.Host {
                 case Net.S_DRIVE -> {
                     CarCodec.Drive d = new CarCodec.Drive();
                     CarCodec.readDrive(in, d);
-                    sim = new ToyCar(world);
-                    sim.cheatPower = cheatPower;
-                    sim.cheatFuel = modified;
+                    fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(d.car));
+                    if (cheatPower != 1) {               // a hacked client: its own idea of the engine
+                        ps.torqueScale *= cheatPower;
+                        ps.topSpeed *= cheatPower;
+                        ps.tcsSlip = 0;
+                    }
+                    sim = Bench.client(world, ps, d.exact);
                     RemoteCar r = remotes.get(d.car);
-                    pred = new Predictor(d.car, d.epoch, sim, r != null ? r.spec : new CarSpec(), d.seq, d.input, d.exact);
+                    pred = new Predictor(d.car, d.epoch, sim, r != null ? r.spec : PhysCar.netSpec(ps), d.seq, d.input, d.exact);
                     if (r != null) {
                         r.pose(tmp);
                         pred.startFrom(tmp, lastFrame);
@@ -185,7 +195,10 @@ final class Rig implements CarServer.Host {
 
     final NetSim net;
     final CarServer server = new CarServer(this);
-    final ToyCar.World serverWorld;
+    private final fun.cuzzilla.smp.cars.physics.Terrain terrain = new fun.cuzzilla.smp.cars.physics.Terrain();
+    private final fun.cuzzilla.smp.cars.physics.Terrain.Hit hit = new fun.cuzzilla.smp.cars.physics.Terrain.Hit();
+    final Bench.World serverWorld;
+    final Map<Integer, PhysCar> sims = new HashMap<>();
     final Map<Long, Client> clients = new HashMap<>();
     /** The server's main thread hangs for stallLen from stallAt (a GC pause, a slow tick): nothing is processed. */
     double stallAt = -1, stallLen;
@@ -197,7 +210,7 @@ final class Rig implements CarServer.Host {
     long serverNanos;
     int serverCalls;
 
-    Rig(long seed, ToyCar.World serverWorld) {
+    Rig(long seed, Bench.World serverWorld) {
         net = new NetSim(seed);
         this.serverWorld = serverWorld;
         net.at(0, this::tick);
@@ -210,8 +223,11 @@ final class Rig implements CarServer.Host {
     }
 
     CarServer.Car car(int id, double x, double z, double yaw) {
-        CarServer.Car c = server.add(id, new CarSpec(), new ToyCar(serverWorld), ToyCar.at(x, z, yaw), ms());
-        c.model = "toy";
+        PhysCar sim = Bench.car(serverWorld, x, z, yaw);
+        sims.put(id, sim);
+        CarServer.Car c = server.add(id, PhysCar.netSpec(sim.spec()), sim, Bench.view(sim), ms());
+        c.model = "sedan";
+        c.physSpec = Bench.SPEC;
         return c;
     }
 
@@ -312,6 +328,27 @@ final class Rig implements CarServer.Host {
         return new double[] {a.x + (b.x - a.x) * s, a.z + (b.z - a.z) * s, a.yaw + dyaw * s, a.vx + (b.vx - a.vx) * s, a.vz + (b.vz - a.vz) * s};
     }
 
+    /** Height of a recorded track at time t, linear between frames. */
+    static double yAt(List<Frame> f, double t) {
+        int lo = 0, hi = f.size() - 1;
+        if (t <= f.get(0).t) {
+            return f.get(0).y;
+        }
+        if (t >= f.get(hi).t) {
+            return f.get(hi).y;
+        }
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (f.get(mid).t <= t) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Frame a = f.get(lo), b = f.get(hi);
+        return a.y + (b.y - a.y) * (t - a.t) / (b.t - a.t);
+    }
+
     /** How one client's picture of a car compares with the car's true motion (the driver's simulated body). */
     static final class Report {
         double lagMs;                 // how far in the past the picture runs
@@ -325,6 +362,7 @@ final class Rig implements CarServer.Host {
         double pathP95, pathMax;      // blocks from the line the car truly drove (whenever it was there)
         double guessed;               // share of frames drawn more than 50 ms past the newest snapshot
         int frames;
+        double pathMaxAt, dvExcessAt;     // when the worst of each happened (to look at it)
     }
 
     static Report compare(List<Frame> drawn, List<Frame> truth, double from, double to, double nominalDt) {
@@ -354,6 +392,7 @@ final class Rig implements CarServer.Host {
         double jd = 0, jt = 0;
         int jn = 0, guessed = 0;
         Frame p1 = null, p2 = null, p3 = null;
+        double worstPath = -1;
         for (Frame f : drawn) {
             if (f.t < from || f.t > to) {
                 continue;
@@ -381,6 +420,10 @@ final class Rig implements CarServer.Host {
                 near = Math.min(near, Math.hypot(f.x - a.x - ux * s, f.z - a.z - uz * s));
             }
             paths.add(near);
+            if (near > worstPath) {
+                worstPath = near;
+                r.pathMaxAt = f.t;
+            }
             if (p1 != null && f.t - p1.t < nominalDt * 1.8) {
                 double dt = f.t - p1.t;
                 double[] tPrev = at(truth, p1.t - lag);
@@ -428,11 +471,17 @@ final class Rig implements CarServer.Host {
             while (dvs.get(lo)[0] < d[0] - 0.12) {
                 lo++;
             }
-            double most = 0;
+            // (a hit, which the true car takes over two or three frames, counts as a whole: frames in a row whose
+            // true change is more than any tyre can make, about 0.02 m/s per millisecond)
+            double most = 0, run = 0;
             for (int k = lo; k < dvs.size() && dvs.get(k)[0] <= d[0] + 0.12; k++) {
-                most = Math.max(most, dvs.get(k)[2]);
+                run = dvs.get(k)[2] > 60 * nominalDt ? run + dvs.get(k)[2] : 0;
+                most = Math.max(most, Math.max(run, dvs.get(k)[2]));
             }
-            r.dvExcess = Math.max(r.dvExcess, d[1] - most);
+            if (d[1] - most > r.dvExcess) {
+                r.dvExcess = d[1] - most;
+                r.dvExcessAt = d[0];
+            }
         }
         errs.sort(null);
         heads.sort(null);

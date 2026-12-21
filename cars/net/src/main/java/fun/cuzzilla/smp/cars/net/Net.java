@@ -24,7 +24,7 @@ public final class Net {
     /** The most physics wheels a car can have (the count itself comes from the car's spec and rides in every view). */
     public static final int MAX_WHEELS = 16;
     /** The longest exact state the physics core may hand us, bytes. */
-    public static final int MAX_EXACT = 1024;
+    public static final int MAX_EXACT = 1024, MAX_SPEC = 8192;
 
     // client → server
     public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3;

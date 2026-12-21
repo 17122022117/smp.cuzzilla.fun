@@ -21,6 +21,19 @@ public final class RemoteCar {
     /** ... then ease to a standstill over this long. */
     public static final double EASE_OUT = 0.4;
 
+    /** The blocks as this client sees them, for the guesses (the renderer provides it; null = guesses ignore blocks). */
+    public interface Way {
+        /**
+         * How far a ray from (x, y, z) along the unit direction (dx, dy, dz) gets before it meets a block's collision
+         * shape, at most {@code dist}; {@code dist} when nothing is in the way. Unloaded = a block.
+         */
+        double free(double x, double y, double z, double dx, double dy, double dz, double dist);
+    }
+
+    /** The ray runs this far above the centre of mass: over a one-block step (cars climb those), into anything taller. */
+    public static final double SHOULDER = 0.6;
+    public Way way;
+
     public final int id;
     public CarSpec spec;
     public final Blend blend = new Blend();
@@ -30,6 +43,7 @@ public final class RemoteCar {
     private final CarView[] buf = new CarView[CAP];
     private final boolean[] standIn = new boolean[CAP]; // buf[i] is the server's stand-in for a silent driver
     private final boolean[] cut = new boolean[CAP];     // buf[i] does not follow from buf[i-1]: the server moved the car
+    private boolean falling;                            // after a handover: playback is still falling back to its delay
     private boolean seeded;                             // buf[0] is our own last prediction (we just stopped driving)
     private int n;                                       // snapshots held, oldest first
     private int track;
@@ -183,7 +197,13 @@ public final class RemoteCar {
         } else {
             // slew, never jump: up to 10 % fast or slow is invisible on a moving car, as long as the speed-up itself
             // comes on gently
-            double want = 1 + M.clamp((target - play - dt) * 2.5, -0.1, 0.1);
+            // (after a handover the picture starts with no delay at all and has to fall back by all of it while every
+            // frame is a guess: twice the slew then, so that lasts half as long)
+            double off = target - play - dt;
+            if (falling && off > -0.02) {
+                falling = false;
+            }
+            double want = 1 + M.clamp(off * 2.5, falling ? -0.2 : -0.1, 0.1);
             rate += (want - rate) * (1 - Math.exp(-dt / 0.25));
             double was = play;
             play += dt * rate;
@@ -239,6 +259,7 @@ public final class RemoteCar {
         standIn[0] = false;
         cut[0] = false;
         seeded = true;
+        falling = true;
         buf[n++].set(drawn);
         base = now - drawn.seq * Net.STEP;
         late = Math.max(late, 0.05);
@@ -288,6 +309,9 @@ public final class RemoteCar {
             return;
         }
         double ta = a.seq * Net.STEP, span = b.seq * Net.STEP - ta, s = (t - ta) / span;
+        if (impulse(a, b, span, t - ta, out)) {
+            return;
+        }
         double s2 = s * s, s3 = s2 * s;
         double h00 = 2 * s3 - 3 * s2 + 1, h10 = (s3 - 2 * s2 + s) * span, h01 = -2 * s3 + 3 * s2, h11 = (s3 - s2) * span;
         out.set(s < 0.5 ? a : b);
@@ -322,6 +346,47 @@ public final class RemoteCar {
         }
     }
 
+    /**
+     * A velocity change between two snapshots that no tyre could make is a hit (a wall, another car): an instant, not a
+     * curve. Draw what happened: the car runs on at its old velocity up to the instant the two straight lines meet, then
+     * leaves at its new one. A smooth curve through the two would brake the car gently into the wall it slammed into.
+     */
+    private boolean impulse(CarView a, CarView b, double span, double t, CarView out) {
+        double dvx = a.vx - b.vx, dvy = a.vy - b.vy, dvz = a.vz - b.vz, dv2 = dvx * dvx + dvy * dvy + dvz * dvz;
+        double most = spec.maxAccel * span * 1.5 + 1.5;
+        if (dv2 <= most * most) {
+            return false;
+        }
+        // the instant the line from a and the line back from b are closest
+        double ex = b.px - b.vx * span - a.px, ey = b.py - b.vy * span - a.py, ez = b.pz - b.vz * span - a.pz;
+        double tau = M.clamp((ex * dvx + ey * dvy + ez * dvz) / dv2, 0, span);
+        // what is left between them there (the hit was not quite an instant) is spread evenly over the span
+        double gx = ex - dvx * tau, gy = ey - dvy * tau, gz = ez - dvz * tau;
+        double s = t / span;
+        boolean pre = t < tau;
+        out.set(pre ? a : b);
+        if (pre) {
+            out.px = a.px + a.vx * t + gx * s;
+            out.py = a.py + a.vy * t + gy * s;
+            out.pz = a.pz + a.vz * t + gz * s;
+        } else {
+            out.px = b.px + b.vx * (t - span) - gx * (1 - s);
+            out.py = b.py + b.vy * (t - span) - gy * (1 - s);
+            out.pz = b.pz + b.vz * (t - span) - gz * (1 - s);
+        }
+        out.vx = (pre ? a.vx : b.vx) + gx / span;
+        out.vy = (pre ? a.vy : b.vy) + gy / span;
+        out.vz = (pre ? a.vz : b.vz) + gz / span;
+        // the turn is the hit's doing too: hold the old heading up to it, then turn into the new one
+        double r = pre || span - tau < 1e-9 ? 0 : (t - tau) / (span - tau);
+        M.nlerp(a.qx, a.qy, a.qz, a.qw, b.qx, b.qy, b.qz, b.qw, r, q);
+        out.qx = q[0];
+        out.qy = q[1];
+        out.qz = q[2];
+        out.qw = q[3];
+        return true;
+    }
+
     /** Past the newest snapshot: carry on along its velocity and turn rate, then ease to a stop. */
     private void guess(CarView s, double over, CarView out) {
         out.set(s);
@@ -340,7 +405,26 @@ public final class RemoteCar {
         M.fromRotVec(s.wx * h, s.wy * h, s.wz * h, q);
         double rx = q[0], ry = q[1], rz = q[2], rw = q[3];
         double[] m = new double[4];
+        double nose = spec.hz + spec.cz;
         for (int i = 0; i < steps; i++) {
+            if (way != null) {
+                // a guess never drives into a block this client can see: stop at it (the news will say what happened)
+                double sp = M.len(vx, 0, vz), d = sp * h;    // level: the ray must not find the road on a bounce
+                if (sp > 0.5) {
+                    double free = way.free(out.px, out.py + SHOULDER, out.pz, vx / sp, 0, vz / sp, d + nose);
+                    if (free < d + nose - 1e-6) {
+                        free -= nose;
+                        double k = Math.max(0, free) / d;
+                        out.px += vx * h * k;
+                        out.py += vy * h * k;
+                        out.pz += vz * h * k;
+                        vx = 0;
+                        vy = 0;
+                        vz = 0;
+                        break;
+                    }
+                }
+            }
             out.px += vx * h;
             out.py += vy * h;
             out.pz += vz * h;

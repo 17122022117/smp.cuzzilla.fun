@@ -31,8 +31,10 @@ public final class Collide {
         axes(a, A);
         axes(b, B);
         double[] ha = {sa.hx, sa.hy, sa.hz}, hb = {sb.hx, sb.hy, sb.hz};
-        double cax = a.px + A[3] * sa.cy, cay = a.py + A[4] * sa.cy, caz = a.pz + A[5] * sa.cy;
-        double cbx = b.px + B[3] * sb.cy, cby = b.py + B[4] * sb.cy, cbz = b.pz + B[5] * sb.cy;
+        double cax = a.px + A[0] * sa.cx + A[3] * sa.cy + A[6] * sa.cz, cay = a.py + A[1] * sa.cx + A[4] * sa.cy + A[7] * sa.cz,
+                caz = a.pz + A[2] * sa.cx + A[5] * sa.cy + A[8] * sa.cz;
+        double cbx = b.px + B[0] * sb.cx + B[3] * sb.cy + B[6] * sb.cz, cby = b.py + B[1] * sb.cx + B[4] * sb.cy + B[7] * sb.cz,
+                cbz = b.pz + B[2] * sb.cx + B[5] * sb.cy + B[8] * sb.cz;
         double dx = cbx - cax, dy = cby - cay, dz = cbz - caz;
         double r = M.len(sa.hx, sa.hy, sa.hz) + M.len(sb.hx, sb.hy, sb.hz);
         if (dx * dx + dy * dy + dz * dz > r * r) {
@@ -132,11 +134,9 @@ public final class Collide {
      * {@code scale} applies only that share of it (the server's "what this driver still owes").
      */
     public static double resolve(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c, boolean applyA, boolean applyB, double scale) {
-        double[] up = new double[3];
-        M.rotate(a.qx, a.qy, a.qz, a.qw, 0, 1, 0, up);
-        double rax = c.px - (a.px + up[0] * sa.cy), ray = c.py - (a.py + up[1] * sa.cy), raz = c.pz - (a.pz + up[2] * sa.cy);
-        M.rotate(b.qx, b.qy, b.qz, b.qw, 0, 1, 0, up);
-        double rbx = c.px - (b.px + up[0] * sb.cy), rby = c.py - (b.py + up[1] * sb.cy), rbz = c.pz - (b.pz + up[2] * sb.cy);
+        // lever arms from the centres of mass (a view's position is the centre of mass)
+        double rax = c.px - a.px, ray = c.py - a.py, raz = c.pz - a.pz;
+        double rbx = c.px - b.px, rby = c.py - b.py, rbz = c.pz - b.pz;
         // velocity of B's contact point relative to A's
         double rvx = b.vx + (b.wy * rbz - b.wz * rby) - a.vx - (a.wy * raz - a.wz * ray);
         double rvy = b.vy + (b.wz * rbx - b.wx * rbz) - a.vy - (a.wz * rax - a.wx * raz);
