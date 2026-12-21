@@ -493,7 +493,10 @@ final class Mailboxes implements Listener {
         ParcelHolder h = new ParcelHolder(s.getUniqueId(), b.owner(), b.key(), letter);
         Component title = plugin.messenger().render("mailbox-title-to", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("owner", b.ownerName()));
         h.inv = Bukkit.createInventory(h, 18, title == null ? Component.text("mail for " + b.ownerName()) : title);
-        ItemStack pane = button(Material.GRAY_STAINED_GLASS_PANE, Component.text(" "), List.of());
+        // what to do, on every pane of the button row (the window title only has room for whose mail it is)
+        ItemStack pane = button(Material.GRAY_STAINED_GLASS_PANE,
+                Component.text("put items in the row above", Brand.TEXT).decoration(TextDecoration.ITALIC, false),
+                List.of(Component.text("then press the green Send", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
         for (int i = PARCEL; i < 18; i++) h.inv.setItem(i, pane);
         List<Component> lore = new ArrayList<>();
         lore.add(Component.text("the items above" + (letter == null ? "" : " + your letter"), Brand.IRON).decoration(TextDecoration.ITALIC, false));

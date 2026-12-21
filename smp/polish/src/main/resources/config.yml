@@ -917,8 +917,8 @@ messages:
   mailbox-placed: "<glow>✉</glow> <text>your mailbox is up</text> <iron>· only you can open it or take it down · break it to move it, your mail comes along</iron>"
   mailbox-placed-waiting: "<glow>✉</glow> <text>your mailbox is up, and your mail is in it</text> <iron>· right-click it</iron>"
   mailbox-label: "<glow>✉</glow> <text><owner>'s mailbox</text>"
-  mailbox-title-own: "your mailbox · take what's yours"
-  mailbox-title-to: "mail for <owner> · put items in, then Send"
+  mailbox-title-own: "<doom>✉ your mailbox</doom>"                # window titles: dark (readable on the panel) and at most 160 px
+  mailbox-title-to: "<doom>✉ mail for <owner></doom>"
   mailbox-world: "<iron>✉ mailboxes only work in the season worlds</iron>"
   mailbox-own-limit: "<iron>✉ you already have a mailbox at</iron> <ember><x> <y> <z></ember> <iron>· break it to move it</iron>"
   mailbox-not-yours: "<iron>✉ this is <owner>'s mailbox · only they can take it down</iron>"

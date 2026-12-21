@@ -355,10 +355,13 @@ def test_kicked_and_stopped_with_a_parcel_open(qol, mb):
     open_parcel(qol, pb)
     pb.click(pb.container_slot_xy(P_ROWS, P_HOT), shift=True)
     wait_for(lambda: inv_count(qol, B, "diamond") == 0, "the diamonds went into the parcel")
-    qol.restart_server()
+    led = qol.ledger(AREA)
+    diamonds = led.totals().get("diamond", 0)
+    qol.restart_server()                                               # a real stop of the server, parcel screen open
     for n in (A, B, C):
         qol.player(n)
-    assert inv_count(qol, B, "diamond") == 20, qol.con.inv(B)
+    assert inv_count(qol, B, "diamond") == 20, qol.con.inv(B)         # back with the sender...
+    assert qol.ledger(AREA).totals().get("diamond", 0) == diamonds, "...exactly once: none left behind, none doubled"
     after = mail(qol)["slots"]
     key = lambda s: (s["type"], json.dumps(s, sort_keys=True))
     assert sorted(after, key=key) == sorted(sent, key=key), "the mail came through the restart exactly as it was"
