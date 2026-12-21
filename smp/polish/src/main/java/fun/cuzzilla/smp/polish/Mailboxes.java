@@ -745,11 +745,14 @@ final class Mailboxes implements Listener {
                 nd.setItemDisplayTransform(org.bukkit.entity.ItemDisplay.ItemDisplayTransform.NONE);
                 nd.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
                         new org.joml.Vector3f(1.004f, 1.004f, 1.004f), new org.joml.AxisAngle4f()));
+                // the display sits inside a solid block, where the light level is 0: without its own light it's black
+                nd.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
                 nd.setPersistent(true);
                 nd.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, b.key());
             });
         } else {
             if (!model.equals(d.getItemStack())) d.setItemStack(model);
+            if (d.getBrightness() == null) d.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
             if (d.getLocation().getYaw() != yaw) d.setRotation(yaw, 0);
         }
         label(b);
