@@ -1,0 +1,333 @@
+// SMP cars (docs/CARS-PLAN.md § Client). Part of the smp overlay, not upstream. Plain Java (no Minecraft classes):
+// unit-tested by client/test/carlab.
+
+package net.minecraft.client.web.smp;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.joml.Matrix4f;
+
+/** One car of the private car pack: car.json and its binary meshes, parsed (CARS-PLAN § Pack). */
+final class SmpCarDef {
+	static final int SOLID = 0, TRANSLUCENT = 1, WINDOW = 2;
+
+	/** An object's triangles, stored layer by layer: layer k (a decal) is drawn with polygon offset k. */
+	static final class Mesh {
+		float[] pos, uv, n;        // per vertex; uv already top-down (v = 1 - OBJ v)
+		char[] tri;                // 3 vertex indices per triangle
+		int[] layers;              // triangles per layer
+	}
+
+	static final class Light {
+		int id;                    // index in its car's light list
+		float[] rgb;
+		boolean emissive, covered, electric, beam;
+		SmpCarAnim.Op[] ops;
+		Component[] comps;
+	}
+
+	/** One blendable component: a flare (width x height), a classic beam cone, or IV's dynamic light. */
+	static final class Component {
+		float[] pos, axis;         // object space; the axis is normalised
+		float flareW, flareH, beamD, beamL;
+		boolean dynamic;
+		float reach, angle, intensity;
+	}
+
+	static final class Obj {
+		String name;
+		int kind;                  // SOLID (also glass and lights: alpha cut-out), TRANSLUCENT, WINDOW
+		boolean glass;             // the packs' own glass
+		Mesh mesh;
+		SmpCarAnim.Op[] ops;
+		boolean blend;
+		int after = -1;            // index of the parent object in the same list
+		Light light;
+	}
+
+	static final class Part {
+		String key, type, texture;                    // texture: a pack path, or "paint" = the car's
+		Obj[] objects;
+		SmpCarAnim.Op[] movement;
+		SmpCarAnim.Mod[] mods;
+		float height, flatHeight;                     // wheels
+		JsonObject engine;
+	}
+
+	static final class Slot {
+		int slot;                                     // 1-based, IV's number
+		String type;
+		float[] pos;
+		Matrix4f place;                               // pos · rotY · rotX · rotZ · scale
+		Matrix4f seat;                                // the same without the scale: where a rider sits
+		SmpCarAnim.Op[] ops;
+		int after = -1;                               // body object
+		boolean spare, mirrored, front, driver, steers;
+		float scaleY = 1;
+		Part part;
+		int wheel = -1, seatIndex = -1;               // index into wheels / seats
+		float steer;                                  // degrees to the right per unit of rudder
+	}
+
+	String id, display;
+	Obj[] body;
+	Slot[] slots;
+	Slot[] wheels, seats;                             // in car.json's order (seats: the driver's first)
+	final Map<String, Part> parts = new HashMap<>();
+	SmpCarAnim.Mod[] mods;
+	String[][] paints;                                // paint k: [texture, burnt texture...]
+	String[] paintNames;
+	JsonObject engine;                                // IV's figures of the first engine
+	double axleRatio = 1;
+	String[] initial;                                 // variables IV sets to 1 on a new car (doors: 1 = open)
+	int lights, opCount, slotCount;                   // slotCount: highest slot number + 1
+	float[] min = {1e9f, 1e9f, 1e9f}, max = {-1e9f, -1e9f, -1e9f};   // rest pose, blocks
+
+	/** Reads a pack file (a path under assets/smpcars/). */
+	interface Files {
+		byte[] get(String path);
+	}
+
+	/** The files a car needs before it can be drawn, its paints excepted. */
+	static List<String> needs(final byte[] carJson) {
+		JsonObject c = JsonParser.parseString(text(carJson)).getAsJsonObject();
+		List<String> out = new ArrayList<>();
+		out.add(c.getAsJsonObject("mesh").get("bin").getAsString());
+		for (Map.Entry<String, JsonElement> e : c.getAsJsonObject("parts").entrySet()) {
+			JsonObject p = e.getValue().getAsJsonObject();
+			out.add(p.getAsJsonObject("mesh").get("bin").getAsString());
+			if (p.has("texture") && !p.get("texture").isJsonNull() && !"paint".equals(p.get("texture").getAsString())) {
+				out.add(p.get("texture").getAsString());
+			}
+		}
+		return out;
+	}
+
+	static String text(final byte[] b) {
+		return new String(b, java.nio.charset.StandardCharsets.UTF_8);
+	}
+
+	static SmpCarDef parse(final byte[] carJson, final Files files) {
+		JsonObject c = JsonParser.parseString(text(carJson)).getAsJsonObject();
+		SmpCarDef d = new SmpCarDef();
+		SmpCarAnim.Ids ids = new SmpCarAnim.Ids();
+		d.id = c.get("id").getAsString();
+		d.display = c.has("display") ? c.get("display").getAsString() : c.get("name").getAsString();
+		d.body = d.objects(c, files, ids);
+		for (Map.Entry<String, JsonElement> e : c.getAsJsonObject("parts").entrySet()) {
+			JsonObject j = e.getValue().getAsJsonObject();
+			Part p = new Part();
+			p.key = e.getKey();
+			p.type = j.get("type").getAsString();
+			p.texture = j.has("texture") && !j.get("texture").isJsonNull() ? j.get("texture").getAsString() : "paint";
+			p.objects = d.objects(j, files, ids);
+			p.movement = SmpCarAnim.ops(j.get("movement"), ids);
+			p.mods = SmpCarAnim.mods(j.get("modifiers"), ids);
+			if (j.has("ground")) {
+				p.height = (float) SmpCarAnim.num(j.getAsJsonObject("ground"), "height");
+				p.flatHeight = (float) SmpCarAnim.num(j.getAsJsonObject("ground"), "flatHeight");
+			}
+			if (j.has("engine")) {
+				p.engine = j.getAsJsonObject("engine");
+				if (d.engine == null) {
+					d.engine = p.engine;
+				}
+			}
+			d.parts.put(p.key, p);
+		}
+		Map<Integer, Slot> byNumber = new HashMap<>();
+		JsonArray sa = c.getAsJsonArray("slots");
+		d.slots = new Slot[sa.size()];
+		for (int i = 0; i < d.slots.length; i++) {
+			Slot s = d.slots[i] = d.slot(sa.get(i).getAsJsonObject(), ids);
+			byNumber.put(s.slot, s);
+			d.slotCount = Math.max(d.slotCount, s.slot + 1);
+		}
+		d.wheels = pick(c.getAsJsonArray("wheels"), byNumber);
+		for (int i = 0; i < d.wheels.length; i++) {
+			d.wheels[i].wheel = i;
+		}
+		d.seats = pick(c.getAsJsonArray("seats"), byNumber);
+		for (int i = 0; i < d.seats.length; i++) {
+			d.seats[i].seatIndex = i;
+		}
+		d.mods = SmpCarAnim.mods(c.get("modifiers"), ids);
+		JsonArray va = c.getAsJsonArray("variants");
+		d.paints = new String[va.size()][];
+		d.paintNames = new String[va.size()];
+		for (int i = 0; i < d.paints.length; i++) {
+			JsonObject v = va.get(i).getAsJsonObject();
+			JsonArray t = v.getAsJsonArray("textures");
+			d.paints[i] = new String[t.size()];
+			for (int k = 0; k < t.size(); k++) {
+				d.paints[i][k] = t.get(k).getAsString();
+			}
+			d.paintNames[i] = v.get("paint").getAsString();
+		}
+		if (c.getAsJsonObject("physics").has("axleRatio")) {
+			d.axleRatio = SmpCarAnim.num(c.getAsJsonObject("physics"), "axleRatio");
+		}
+		JsonArray ia = c.has("initial") ? c.getAsJsonArray("initial") : new JsonArray();
+		d.initial = new String[ia.size()];
+		for (int i = 0; i < d.initial.length; i++) {
+			d.initial[i] = ia.get(i).getAsString();
+		}
+		d.opCount = ids.next;
+		return d;
+	}
+
+	private static Slot[] pick(final JsonArray a, final Map<Integer, Slot> byNumber) {
+		Slot[] out = new Slot[a.size()];
+		for (int i = 0; i < out.length; i++) {
+			out[i] = byNumber.get(a.get(i).getAsJsonObject().get("slot").getAsInt());
+		}
+		return out;
+	}
+
+	private Slot slot(final JsonObject j, final SmpCarAnim.Ids ids) {
+		Slot s = new Slot();
+		s.slot = j.get("slot").getAsInt();
+		s.type = j.get("type").getAsString();
+		s.pos = SmpCarAnim.vec(j, "pos");
+		float[] r = SmpCarAnim.vec(j, "rot");
+		s.seat = new Matrix4f().translation(s.pos[0], s.pos[1], s.pos[2]).rotateY((float) Math.toRadians(r[1]))
+			.rotateX((float) Math.toRadians(r[0])).rotateZ((float) Math.toRadians(r[2]));
+		s.place = new Matrix4f(s.seat);
+		if (j.has("scale")) {
+			float[] k = SmpCarAnim.vec(j, "scale");
+			s.place.scale(k[0], k[1], k[2]);
+			s.scaleY = k[1];
+		}
+		s.ops = SmpCarAnim.ops(j.get("ops"), ids);
+		s.after = j.has("after") ? index(body, j.get("after").getAsString()) : -1;
+		s.spare = SmpCarAnim.flag(j, "spare");
+		s.driver = SmpCarAnim.flag(j, "driver");
+		s.steers = SmpCarAnim.flag(j, "steers");
+		s.mirrored = (s.pos[0] < 0 || SmpCarAnim.flag(j, "mirrored")) != SmpCarAnim.flag(j, "inverse_mirroring");
+		s.front = s.pos[2] > 0;
+		s.part = j.has("part") ? parts.get(j.get("part").getAsString()) : null;
+		for (SmpCarAnim.Op o : s.ops) {
+			if (o.type == SmpCarAnim.ROT && "rudder".equals(o.var)) {
+				s.steer -= Math.signum(o.ay) * o.len;     // +y turns towards +x, the car's left
+			}
+		}
+		return s;
+	}
+
+	static int index(final Obj[] objects, final String name) {
+		for (int i = 0; i < objects.length; i++) {
+			if (objects[i].name.equals(name)) {
+				return i;
+			}
+		}
+		return -1;                                    // not in this build: identity, as for an object without ops
+	}
+
+	/** The objects, lights and meshes of the body (car.json itself) or of a part. */
+	private Obj[] objects(final JsonObject j, final Files files, final SmpCarAnim.Ids ids) {
+		JsonObject mesh = j.getAsJsonObject("mesh");
+		byte[] bin = files.get(mesh.get("bin").getAsString());
+		JsonObject heads = mesh.getAsJsonObject("objects");
+		JsonArray a = j.getAsJsonArray("objects");
+		Obj[] out = new Obj[a.size()];
+		for (int i = 0; i < out.length; i++) {
+			JsonObject o = a.get(i).getAsJsonObject();
+			Obj x = out[i] = new Obj();
+			x.name = o.get("name").getAsString();
+			String kind = o.get("kind").getAsString();
+			x.kind = kind.equals("translucent") ? TRANSLUCENT : kind.equals("window") ? WINDOW : SOLID;
+			x.glass = kind.equals("glass");
+			x.blend = SmpCarAnim.flag(o, "blend");
+			x.ops = SmpCarAnim.ops(o.get("ops"), ids);
+			JsonObject h = heads.getAsJsonObject(o.get("mesh").getAsString());
+			x.mesh = h == null ? null : mesh(h, bin);
+		}
+		for (int i = 0; i < out.length; i++) {
+			JsonObject o = a.get(i).getAsJsonObject();
+			String after = o.has("after") ? o.get("after").getAsString() : null;
+			out[i].after = after == null || after.equals(out[i].name) ? -1 : index(out, after);
+		}
+		for (JsonElement e : j.getAsJsonArray("lights")) {
+			JsonObject l = e.getAsJsonObject();
+			int at = index(out, l.get("object").getAsString());
+			if (at < 0) {
+				continue;
+			}
+			Light x = new Light();
+			x.id = lights++;
+			x.rgb = colour(l.has("color") ? l.get("color").getAsString() : "FFFFFF");
+			x.emissive = SmpCarAnim.flag(l, "emissive");
+			x.covered = SmpCarAnim.flag(l, "covered");
+			x.electric = SmpCarAnim.flag(l, "isElectric");
+			x.beam = SmpCarAnim.flag(l, "isBeam");
+			x.ops = SmpCarAnim.ops(l.get("brightness"), ids);
+			JsonArray ca = l.has("components") ? l.getAsJsonArray("components") : new JsonArray();
+			x.comps = new Component[ca.size()];
+			for (int k = 0; k < x.comps.length; k++) {
+				JsonObject cj = ca.get(k).getAsJsonObject();
+				Component c = x.comps[k] = new Component();
+				c.pos = SmpCarAnim.vec(cj, "pos");
+				c.axis = cj.has("axis") ? SmpCarAnim.vec(cj, "axis") : new float[] {0, 0, 1};
+				float len = (float) Math.sqrt(c.axis[0] * c.axis[0] + c.axis[1] * c.axis[1] + c.axis[2] * c.axis[2]);
+				for (int q = 0; q < 3 && len > 0; q++) {
+					c.axis[q] /= len;
+				}
+				c.flareW = (float) SmpCarAnim.num(cj, "flareWidth");
+				c.flareH = (float) SmpCarAnim.num(cj, "flareHeight");
+				c.beamD = (float) SmpCarAnim.num(cj, "beamDiameter");
+				c.beamL = (float) SmpCarAnim.num(cj, "beamLength");
+				c.dynamic = SmpCarAnim.flag(cj, "isDynamicLight");
+				c.reach = (float) SmpCarAnim.num(cj, "lightReach");
+				c.angle = (float) SmpCarAnim.num(cj, "lightAngle");
+				c.intensity = (float) SmpCarAnim.num(cj, "beamIntensity");
+			}
+			out[at].light = x;
+		}
+		return out;
+	}
+
+	private static float[] colour(final String hex) {
+		int v = Integer.parseInt(hex.startsWith("#") ? hex.substring(1) : hex, 16);
+		return new float[] {(v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f};
+	}
+
+	private static Mesh mesh(final JsonObject h, final byte[] b) {
+		int verts = h.get("verts").getAsInt(), tris = h.get("tris").getAsInt();
+		Mesh m = new Mesh();
+		m.pos = floats(b, h.get("pos").getAsInt(), verts * 3);
+		m.uv = floats(b, h.get("uv").getAsInt(), verts * 2);
+		for (int i = 1; i < m.uv.length; i += 2) {
+			m.uv[i] = 1 - m.uv[i];
+		}
+		m.n = floats(b, h.get("n").getAsInt(), verts * 3);
+		m.tri = new char[tris * 3];
+		int at = h.get("i").getAsInt();
+		for (int i = 0; i < m.tri.length; i++, at += 2) {
+			m.tri[i] = (char) (b[at] & 255 | (b[at + 1] & 255) << 8);
+		}
+		if (h.has("layers")) {
+			JsonArray l = h.getAsJsonArray("layers");
+			m.layers = new int[l.size()];
+			for (int i = 0; i < m.layers.length; i++) {
+				m.layers[i] = l.get(i).getAsInt();
+			}
+		} else {
+			m.layers = new int[] {tris};
+		}
+		return m;
+	}
+
+	private static float[] floats(final byte[] b, final int at, final int n) {
+		float[] out = new float[n];
+		for (int i = 0, p = at; i < n; i++, p += 4) {
+			out[i] = Float.intBitsToFloat(b[p] & 255 | (b[p + 1] & 255) << 8 | (b[p + 2] & 255) << 16 | b[p + 3] << 24);
+		}
+		return out;
+	}
+}

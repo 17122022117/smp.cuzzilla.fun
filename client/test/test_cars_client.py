@@ -5,6 +5,7 @@
             hand-computed values (carlab/CarLab.java), and every car of the real pack assembled at rest and posed"""
 import gzip
 import importlib.util
+import json
 import subprocess
 import zipfile
 from pathlib import Path
@@ -87,7 +88,7 @@ def carlab(tmp_path_factory):
 def _run(cp, *args):
     r = subprocess.run(["java", "-Xmx1g", "-XX:+UseSerialGC", "-cp", cp, "net.minecraft.client.web.smp.CarLab", *map(str, args)],
                        capture_output=True, text=True, timeout=300)
-    return r.returncode, r.stdout + r.stderr
+    return r.returncode, r.stdout if r.returncode == 0 else r.stderr + r.stdout
 
 
 def test_carlab_unit(carlab):
@@ -95,7 +96,43 @@ def test_carlab_unit(carlab):
     assert rc == 0 and out.strip().endswith("OK"), out[-4000:]
 
 
+def _reference_poses(path):
+    """Every car assembled by the pack tool's own `scene` (tools/cars_pack.py, the reference in § Pack "Assembly") in a few
+    poses, before any modifier tick: item = [slot, object, the 3x4 matrix row by row]."""
+    import importlib.util as iu
+    spec = iu.spec_from_file_location("cars_pack", SMP / "tools/cars_pack.py")
+    cp = iu.module_from_spec(spec)
+    spec.loader.exec_module(cp)
+    cp.eval_modifiers = lambda mods, values: dict(values)          # poses, not a tick of the modifiers
+    out = {}
+    with zipfile.ZipFile(PACK) as z:
+        read = lambda p: z.read(f"assets/smpcars/{p}")
+        for c in json.loads(read("index.json"))["cars"]:
+            j = json.loads(read(c["car"]))
+            meshes = {k: cp.mesh_from_bin(p["mesh"]["objects"], read(p["mesh"]["bin"])) for k, p in j["parts"].items()}
+            body = cp.mesh_from_bin(j["mesh"]["objects"], read(j["mesh"]["bin"]))
+            doors = sorted({v for v in j["initial"] if v.startswith("door_")})
+            on = {v: 1.0 for v in j["initial"] if not v.startswith("door_")}
+            poses = []
+            for name, open_, rudder, lit in (("rest", 0.0, 0.0, False), ("doors open", 1.0, 0.0, False),
+                                             ("full lock, lights", 0.0, 40.0, True)):
+                values = {**on, **{d: open_ for d in doors}, "rudder": rudder, "electric_power": 12.0,
+                          "engine_temp_ambient": 20.0, "engine_temp": 20.0, "fuel": 1.0, "fuel_percent": 1.0, "engine_cos": 1.0,
+                          **{k: float(lit) for k in ("headlight", "left_turn_signal", "right_turn_signal", "brake", "engine_magneto")}}
+                items = []
+                for s in [None] + [s for s in j["slots"] if s.get("part")]:       # slot by slot: scene() names parts, not slots
+                    one = {**j, "slots": [s] if s else [], "objects": j["objects"]}
+                    for w in cp.scene(one, body, meshes, values):
+                        if (w["src"] == "body") == (s is None):
+                            items.append([s["slot"] if s else 0, w["obj"], *[float(x) for x in w["M"][:3].ravel()]])
+                poses.append({"name": name, "doors": {d: open_ for d in doors}, "rudder": rudder, "lights": lit, "items": items})
+            out[c["id"]] = poses
+    path.write_text(json.dumps(out))
+
+
 @pytest.mark.skipif(not PACK.exists(), reason="no car pack here (tools/cars_pack.py, private)")
-def test_carlab_every_car(carlab):
-    rc, out = _run(carlab, "pack", PACK)
+def test_carlab_every_car(carlab, tmp_path):
+    """Every car: wheels roll forwards, steer to the asked angle, travel; and the assembly equals the pack tool's."""
+    _reference_poses(tmp_path / "poses.json")
+    rc, out = _run(carlab, "pack", PACK, tmp_path / "poses.json")
     assert rc == 0 and out.strip().endswith("OK"), out[-4000:]

@@ -1,0 +1,388 @@
+package net.minecraft.client.web.smp;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.zip.ZipFile;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+
+/** The car animation core without a browser. "unit": every op, clock, easing, modifier and light rule against values
+ *  worked out by hand; "pack <zip> [poses.json]": every car parsed and posed, wheels, doors and lights checked, and the
+ *  matrices compared with the reference assembly of tools/cars_pack.py. Ends with OK. */
+public final class CarLab {
+	static int checks, bad;
+
+	static void near(final String what, final double got, final double want) {
+		near(what, got, want, 1e-4);
+	}
+
+	static void near(final String what, final double got, final double want, final double tol) {
+		checks++;
+		if (!(Math.abs(got - want) <= tol)) {
+			bad++;
+			System.out.println("PROBLEM " + what + ": got " + got + ", want " + want);
+		}
+	}
+
+	static void is(final String what, final boolean ok) {
+		near(what, ok ? 1 : 0, 1);
+	}
+
+	/** Fixed values, for the op tests. */
+	static final class Fake implements SmpCarAnim.Vals, SmpCarAnim.Store {
+		final Map<String, Double> v = new HashMap<>();
+		final Map<Integer, SmpCarAnim.Clock> clocks = new HashMap<>();
+		double now;
+
+		Fake with(final String k, final double x) {
+			v.put(k, x);
+			return this;
+		}
+
+		@Override public double get(final SmpCarAnim.Op op, final int slot) { return v.getOrDefault(op.var, 0.0); }
+		@Override public double now() { return now; }
+		@Override public SmpCarAnim.Clock clock(final int slot, final int id) { return clocks.computeIfAbsent(id, k -> new SmpCarAnim.Clock()); }
+		@Override public double current(final String var) { return v.getOrDefault(var, 0.0); }
+		@Override public void put(final String var, final double x) { v.put(var, x); }
+	}
+
+	static SmpCarAnim.Op[] ops(final String json) {
+		return SmpCarAnim.ops(JsonParser.parseString(json.replace('\'', '"')), new SmpCarAnim.Ids());
+	}
+
+	static void point(final String what, final String json, final Fake f, final float[] in, final double... want) {
+		Matrix4f m = new Matrix4f();
+		is(what + " visible", SmpCarAnim.apply(ops(json), f, 0, m, false, null));
+		Vector3f p = m.transformPosition(new Vector3f(in[0], in[1], in[2]));
+		near(what + " x", p.x, want[0]);
+		near(what + " y", p.y, want[1]);
+		near(what + " z", p.z, want[2]);
+	}
+
+	static boolean shown(final String json, final Fake f) {
+		return SmpCarAnim.apply(ops(json), f, 0, new Matrix4f(), false, null);
+	}
+
+	static double lamp(final String json, final Fake f, final boolean electric, final double power, final float[] rgb) {
+		return SmpCarAnim.light(ops(json), f, 0, new float[] {1, 0.5f, 0}, electric, power, rgb);
+	}
+
+	static void unit() {
+		float[] x = {1, 0, 0}, y = {0, 1, 0}, z = {0, 0, 1};
+		double c30 = Math.cos(Math.toRadians(30)), s30 = 0.5;
+		// rot: value × |axis| degrees, right-hand rule, around the centre
+		point("rot y 90", "[{'op':'rot','var':'a','axis':[0,90,0]}]", new Fake().with("a", 1), z, 1, 0, 0);
+		point("rot y -30", "[{'op':'rot','var':'a','axis':[0,-60,0]}]", new Fake().with("a", 0.5), z, -s30, 0, c30);
+		point("rot centre", "[{'op':'rot','var':'a','axis':[90,0,0],'center':[0,1,0]}]", new Fake().with("a", 1), z, 0, 0, -1);
+		point("rot offset + clamp", "[{'op':'rot','var':'a','axis':[0,0,10],'offset':5,'min':-90,'max':30}]", new Fake().with("a", 9), x, c30, s30, 0);
+		point("rot skew axis", "[{'op':'rot','var':'a','axis':[0,3,4]}]", new Fake().with("a", 36), y,          // 180° about (0,.6,.8)
+			0, 2 * 0.36 - 1, 2 * 0.48);
+		point("rot abs", "[{'op':'rot','var':'a','axis':[0,90,0],'abs':true}]", new Fake().with("a", -1), z, 1, 0, 0);
+		point("rot inv", "[{'op':'rot','var':'a','axis':[0,90,0],'inv':true}]", new Fake().with("a", 0), z, 1, 0, 0);
+		point("rot inv off", "[{'op':'rot','var':'a','axis':[0,90,0],'inv':true}]", new Fake().with("a", 7), z, 0, 0, 1);
+		// move: along the axis, value × |axis| + offset
+		point("move", "[{'op':'move','var':'a','axis':[0,3,4],'offset':1}]", new Fake().with("a", 2), new float[3], 0, 6.6, 8.8);
+		point("move clamp", "[{'op':'move','var':'a','axis':[0,2,0],'max':3}]", new Fake().with("a", 9), new float[3], 0, 3, 0);
+		point("move clamp low", "[{'op':'move','var':'a','axis':[0,2,0],'max':3}]", new Fake().with("a", -9), new float[3], 0, 0, 0);
+		// scale: axis × value + offset, an axis of 0 stays 1
+		point("scale", "[{'op':'scale','var':'a','axis':[0,0.5,0],'offset':1,'center':[0,1,0]}]", new Fake().with("a", 2),
+			new float[] {3, 2, 5}, 3, 3, 5);
+		// order: the first op is the outermost
+		point("order", "[{'op':'move','var':'a','axis':[1,0,0]},{'op':'rot','var':'a','axis':[0,90,0]}]", new Fake().with("a", 1), z, 2, 0, 0);
+		point("order 2", "[{'op':'rot','var':'a','axis':[0,90,0]},{'op':'move','var':'a','axis':[1,0,0]}]", new Fake().with("a", 1), z, 1, 0, -1);
+		point("const", "[{'op':'move','const':2,'axis':[1,0,0]}]", new Fake(), new float[3], 2, 0, 0);
+		// show / stop / go
+		String show = "[{'op':'show','var':'a','min':1,'max':2}]";
+		is("show below", !shown(show, new Fake().with("a", 0.9)));
+		is("show in", shown(show, new Fake().with("a", 2)));
+		is("show above", !shown(show, new Fake().with("a", 2.1)));
+		String gate = "[{'op':'stop','var':'s','min':1,'max':1},{'op':'move','var':'a','axis':[1,0,0]},"
+			+ "{'op':'go','var':'g','min':1,'max':1},{'op':'move','var':'a','axis':[0,1,0]}]";
+		point("not stopped", gate, new Fake().with("a", 1), new float[3], 1, 1, 0);
+		point("stopped", gate, new Fake().with("a", 1).with("s", 1), new float[3], 0, 0, 0);
+		point("stopped, then go", gate, new Fake().with("a", 1).with("s", 1).with("g", 1), new float[3], 0, 1, 0);
+		is("a stopped show does nothing", shown("[{'op':'stop','const':1,'min':1,'max':1},{'op':'show','const':0,'min':1,'max':1}]", new Fake()));
+		// blended visibility
+		float[] fade = new float[1];
+		String blend = "[{'op':'show','var':'a','min':20,'max':100}]";
+		is("blend half", SmpCarAnim.apply(ops(blend), new Fake().with("a", 60), 0, new Matrix4f(), true, fade));
+		near("blend half alpha", fade[0], 0.5);
+		is("blend over", SmpCarAnim.apply(ops(blend), new Fake().with("a", 200), 0, new Matrix4f(), true, fade));
+		near("blend over alpha", fade[0], 1);
+		is("blend at min", !SmpCarAnim.apply(ops(blend), new Fake().with("a", 20), 0, new Matrix4f(), true, fade));
+		clocks();
+		easing();
+		modifiers();
+		lights();
+	}
+
+	static double at(final SmpCarAnim.Op[] o, final Fake f, final double now) {
+		f.now = now;
+		return SmpCarAnim.value(o[0], f, 0);
+	}
+
+	static void clocks() {
+		SmpCarAnim.Op[] o = ops("[{'op':'move','var':'d','axis':[1,0,0],'dur':10,'fdelay':4,'rdelay':6}]");
+		Fake f = new Fake().with("d", 0);
+		near("settled", at(o, f, 0), 0);
+		f.with("d", 1);
+		near("commanded", at(o, f, 100), 0);
+		near("in the delay", at(o, f, 103.9), 0);
+		near("a quarter", at(o, f, 106.5), 0.25);
+		near("done", at(o, f, 114), 1);
+		near("stays", at(o, f, 900), 1);
+		f.with("d", 0);
+		near("back: commanded", at(o, f, 1000), 1);
+		near("back: in the delay", at(o, f, 1006), 1);
+		near("back: 0.6 left", at(o, f, 1010), 0.6);
+		f.with("d", 1);
+		near("turned round mid-way", at(o, f, 1010), 0.6);
+		near("holds through the delay", at(o, f, 1014), 0.6);
+		near("goes on from there", at(o, f, 1016), 0.8);
+		// already on when first seen: no movement
+		near("starts settled", at(ops("[{'op':'move','var':'d','axis':[1,0,0],'dur':10}]"), new Fake().with("d", 1), 5), 1);
+		// skips jump after the delay, and void the other direction's delay
+		o = ops("[{'op':'move','var':'d','axis':[1,0,0],'dur':10,'fdelay':4,'rdelay':6,'skip_f':true}]");
+		f = new Fake().with("d", 0);
+		at(o, f, 0);
+		f.with("d", 1);
+		near("skip: commanded", at(o, f, 10), 0);
+		near("skip: jumps", at(o, f, 14), 1);
+		f.with("d", 0);
+		at(o, f, 50);
+		near("skip: no reverse delay", at(o, f, 55), 0.5);
+		// the easing of each direction
+		o = ops("[{'op':'move','var':'d','axis':[1,0,0],'dur':10,'ease_f':'easeinquad','ease_r':'easeoutcubic'}]");
+		f = new Fake().with("d", 0);
+		at(o, f, 0);
+		f.with("d", 1);
+		at(o, f, 0);
+		near("eased forwards", at(o, f, 5), 0.25);
+		near("eased end", at(o, f, 10), 1);
+		f.with("d", 0);
+		at(o, f, 20);
+		near("eased back", at(o, f, 25), 1 - 0.875);
+	}
+
+	static void easing() {
+		String[] names = {"linear", "easeinsine", "easeoutsine", "easeinoutsine", "easeinquad", "easeoutquad", "easeinoutquad",
+			"easeincubic", "easeoutcubic", "easeinoutcubic", "easeinquart", "easeoutquart", "easeinoutquart", "easeinquint",
+			"easeoutquint", "easeinoutquint", "easeincirc", "easeoutcirc", "easeinoutcirc", "easeinback", "easeoutback",
+			"easeinoutback", "easeinelastic", "easeoutelastic", "easeinoutelastic", "easeinbounce", "easeoutbounce", "easeinoutbounce",
+			"easeinexpo", "easeoutexpo", "easeinoutexpo"};
+		for (int k = 0; k < names.length; k++) {
+			int kind = ops("[{'op':'move','var':'a','axis':[1,0,0],'dur':1,'ease_f':'" + names[k] + "'}]")[0].easeF;
+			is(names[k] + " parsed", kind == k);
+			near(names[k] + " start", SmpCarAnim.ease(kind, 0), 0);
+			near(names[k] + " end", SmpCarAnim.ease(kind, 1), 1);
+			near(names[k] + " start limit", SmpCarAnim.ease(kind, 1e-7), 0, 2e-3);
+			near(names[k] + " end limit", SmpCarAnim.ease(kind, 1 - 1e-7), 1, 2e-3);
+			if (k % 3 == 1) {                                       // in and out mirror each other; inout is made of both
+				for (double t = 0.05; t < 1; t += 0.05) {
+					near(names[k] + " mirrors out", SmpCarAnim.ease(k, t), 1 - SmpCarAnim.ease(k + 1, 1 - t), 1e-9);
+					near(names[k + 2] + " symmetric", SmpCarAnim.ease(k + 2, t), 1 - SmpCarAnim.ease(k + 2, 1 - t), 1e-7);   // (circ is vertical at the middle)
+				}
+			}
+		}
+		near("easeinback dips", SmpCarAnim.ease(19, 0.5), 2.70158 * 0.125 - 1.70158 * 0.25);
+		near("easeoutcubic half", SmpCarAnim.ease(8, 0.5), 0.875);
+		near("easeoutbounce half", SmpCarAnim.ease(26, 0.5), 7.5625 * Math.pow(0.5 - 1.5 / 2.75, 2) + 0.75);
+		near("easeoutelastic", SmpCarAnim.ease(23, 0.5), Math.pow(2, -5) * Math.sin(4.25 * 2 * Math.PI / 3) + 1);
+		near("easeinoutquad", SmpCarAnim.ease(6, 0.25), 0.125);
+	}
+
+	static double mod(final String json, final Fake f, final String var) {
+		SmpCarAnim.tick(SmpCarAnim.mods(JsonParser.parseString(json.replace('\'', '"')), new SmpCarAnim.Ids()), f, 0, f);
+		return f.current(var);
+	}
+
+	static void modifiers() {
+		near("adds to itself", mod("[{'var':'m','add':1,'ops':[{'op':'move','var':'a','axis':[0,2,0]}]}]", new Fake().with("m", 3).with("a", 5), "m"), 14);
+		near("set, x multiplies", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[0.5,0,0],'offset':1}]}]", new Fake().with("m", 3).with("a", 2), "m"), 8);
+		near("z replaces", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[0,0,3]}]}]", new Fake().with("a", 2), "m"), 6);
+		near("xy power", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[3,2,0]}]}]", new Fake().with("a", 2), "m"), 144);
+		near("yz power", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[0,3,2]}]}]", new Fake().with("a", 2), "m"), 40);
+		near("clamped", mod("[{'var':'m','max':12,'min':-12,'ops':[{'op':'move','var':'a','axis':[0,9,0]}]}]", new Fake().with("a", 2), "m"), 12);
+		near("op clamp", mod("[{'var':'m','ops':[{'op':'move','var':'a','axis':[0,9,0],'min':0,'max':5}]}]", new Fake().with("a", 2), "m"), 5);
+		near("hidden: skipped", mod("[{'var':'m','set':9,'ops':[{'op':'show','var':'a','min':1,'max':1}]}]", new Fake().with("m", 3), "m"), 3);
+		near("stop", mod("[{'var':'m','ops':[{'op':'stop','var':'a','min':0,'max':5},{'op':'move','const':1,'axis':[0,1,0]}]}]", new Fake().with("m", 3), "m"), 3);
+		near("rot", mod("[{'var':'m','set':4,'ops':[{'op':'rot','var':'a','axis':[1,2,0],'center':[30,60,0]}]}]", new Fake(), "m"), 4 * (0.5 + 1));
+		near("in order", mod("[{'var':'m','set':4},{'var':'n','ops':[{'op':'move','var':'m','axis':[0,0,2]}]}]", new Fake(), "n"), 8);
+	}
+
+	static void lights() {
+		float[] c = new float[3];
+		near("no ops: on", lamp("[]", new Fake(), false, 0, c), 1);
+		near("base colour", c[1], 0.5);
+		String signal = "[{'op':'show','var':'s','min':1,'max':1}]";
+		near("only a show: on", lamp(signal, new Fake().with("s", 1), true, 12, c), 1);
+		near("only a show: off", lamp(signal, new Fake(), true, 12, c), 0);
+		near("weak battery", lamp(signal, new Fake().with("s", 1), true, 3, c), 0.25);
+		near("over 12 V", lamp(signal, new Fake().with("s", 1), true, 14, c), 1);
+		String tail = "[{'op':'move','var':'m','axis':[0,0.5,0]},{'op':'move','var':'b','axis':[0,0.75,0]}]";
+		near("dim", lamp(tail, new Fake().with("m", 1), true, 12, c), 0.5);
+		near("braking", lamp(tail, new Fake().with("m", 1).with("b", 1), true, 12, c), 1.25);
+		near("x multiplies", lamp("[{'op':'move','const':1,'axis':[0,0.8,0]},{'op':'move','var':'m','axis':[0.5,0,0]}]", new Fake().with("m", 1), false, 0, c), 0.4);
+		near("z sets", lamp("[{'op':'move','const':1,'axis':[0,0.8,0]},{'op':'move','var':'m','axis':[0,0,0.3]}]", new Fake().with("m", 1), false, 0, c), 0.3);
+		lamp("[{'op':'rot','var':'m','axis':[0.2,1,0]},{'op':'rot','var':'m','axis':[0,1,0.4]}]", new Fake().with("m", 1), false, 0, c);
+		near("rot red", c[0], 0.2);
+		near("rot green clamps", c[1], 1);
+		near("rot blue", c[2], 0.4);
+	}
+
+	// ------------------------------------------------------------------------------------------------- the real pack
+	static SmpCarDef load(final ZipFile z, final String id) {
+		SmpCarDef.Files files = p -> {
+			try {
+				return z.getInputStream(z.getEntry("assets/smpcars/" + p)).readAllBytes();
+			} catch (Exception e) {
+				throw new IllegalStateException(p, e);
+			}
+		};
+		byte[] car = files.get("cars/" + id + "/car.json");
+		for (String need : SmpCarDef.needs(car)) {
+			files.get(need);
+		}
+		return SmpCarDef.parse(car, files);
+	}
+
+	static SmpCarScene.Item item(final SmpCarScene s, final String name) {
+		for (SmpCarScene.Item i : s.items) {
+			if (i.obj.name.equals(name)) {
+				return i;
+			}
+		}
+		return null;
+	}
+
+	static void pack(final String zip, final String poses) throws Exception {
+		try (ZipFile z = new ZipFile(zip)) {
+			JsonObject index = JsonParser.parseString(new String(z.getInputStream(z.getEntry("assets/smpcars/index.json")).readAllBytes())).getAsJsonObject();
+			JsonObject ref = poses == null ? null : JsonParser.parseString(java.nio.file.Files.readString(java.nio.file.Path.of(poses))).getAsJsonObject();
+			for (var e : index.getAsJsonArray("cars")) {
+				String id = e.getAsJsonObject().get("id").getAsString();
+				SmpCarDef d = load(z, id);
+				SmpCarScene.bounds(d);
+				System.out.printf("%s: %d body objects, %d slots, %d wheels, %d seats, %d lights, %d ops, box %.2f x %.2f x %.2f%n", id, d.body.length,
+					d.slots.length, d.wheels.length, d.seats.length, d.lights, d.opCount, d.max[0] - d.min[0], d.max[1] - d.min[1], d.max[2] - d.min[2]);
+				behaviour(id, d);
+				if (ref != null) {
+					compare(id, d, ref.getAsJsonArray(id));
+				}
+			}
+		}
+	}
+
+	/** What a car must do whatever its pack says: wheels roll forwards, steer to the asked angle and travel. */
+	static void behaviour(final String id, final SmpCarDef d) {
+		SmpCarVars v = new SmpCarVars(d);
+		SmpCarScene s = new SmpCarScene(d);
+		v.advance(0);
+		s.pose(v);
+		Vector3f[] top = new Vector3f[d.wheels.length], hub = new Vector3f[top.length];
+		Matrix4f[] rest = new Matrix4f[top.length];
+		for (int i = 0; i < top.length; i++) {
+			rest[i] = new Matrix4f(wheel(s, d.wheels[i].slot).m);
+			hub[i] = rest[i].transformPosition(new Vector3f());
+			near(id + " hub height " + i, hub[i].y, d.wheels[i].pos[1]);
+			top[i] = rest[i].invert(new Matrix4f()).transformPosition(new Vector3f(hub[i]).add(0, 0.4f, 0));
+		}
+		for (int i = 0; i < top.length; i++) {
+			v.wheelSpin[i] = 10;
+			v.wheelTravel[i] = 0.1 * (i + 1);
+		}
+		s.pose(v);
+		for (int i = 0; i < top.length; i++) {
+			Vector3f t = wheel(s, d.wheels[i].slot).m.transformPosition(new Vector3f(top[i]));
+			is(id + " wheel " + i + " rolls forwards: its top moves to the front (" + (t.z - hub[i].z) + ")", t.z - hub[i].z > 0.05);
+			near(id + " wheel " + i + " travel", wheel(s, d.wheels[i].slot).m.transformPosition(new Vector3f()).y, hub[i].y + 0.1 * (i + 1));
+			v.wheelSpin[i] = 0;
+			v.wheelTravel[i] = 0;
+		}
+		// steering: the angle asked for, wheel by wheel
+		for (double deg : new double[] {-35, 0, 20, 35}) {
+			for (int i = 0; i < top.length; i++) {
+				v.wheelSteer[i] = deg + i;
+			}
+			s.pose(v);
+			for (int i = 0; i < top.length; i++) {
+				if (d.wheels[i].steer != 0) {
+					Matrix4f turn = new Matrix4f(wheel(s, d.wheels[i].slot).m).mul(rest[i].invert(new Matrix4f()));
+					Vector3f nose = turn.transformDirection(new Vector3f(0, 0, 1));
+					near(id + " wheel " + i + " steers " + (deg + i) + " to the right", Math.toDegrees(Math.atan2(-nose.x, nose.z)), deg + i, 1e-2);
+				}
+			}
+		}
+		// a flat tyre lets its rim down
+		v.wheelFlat[0] = true;
+		s.pose(v);
+		is(id + " flat", wheel(s, d.wheels[0].slot).m.transformPosition(new Vector3f()).y < hub[0].y - 0.1);
+		// the driver sits on the left, ahead of the back axle, below the roof
+		Matrix4f seat = new Matrix4f();
+		s.seat(0, v, seat);
+		Vector3f at = seat.transformPosition(new Vector3f());
+		is(id + " driver inside", d.seats[0].driver && at.x >= -0.01 && at.x < d.max[0] && at.z > 0 && at.y < d.max[1]);
+	}
+
+	static SmpCarScene.Item wheel(final SmpCarScene s, final int slot) {
+		for (SmpCarScene.Item i : s.items) {
+			if (i.slot == slot && i.obj.kind == SmpCarDef.SOLID) {
+				return i;
+			}
+		}
+		throw new IllegalStateException("no wheel in slot " + slot);
+	}
+
+	/** Reference poses from cars_pack.scene: [{set: {input: value}, items: [[slot, object, 12 matrix numbers]], lights: [...]}]. */
+	static void compare(final String id, final SmpCarDef d, final JsonArray poses) {
+		for (var pe : poses) {
+			JsonObject pose = pe.getAsJsonObject();
+			SmpCarVars v = new SmpCarVars(d);
+			for (var x : pose.getAsJsonObject("doors").entrySet()) {
+				v.switches.put(x.getKey(), x.getValue().getAsDouble());
+			}
+			v.rudder = pose.get("rudder").getAsDouble();
+			v.headlight = v.leftSignal = v.rightSignal = pose.get("lights").getAsBoolean();
+			v.ignition = pose.get("lights").getAsBoolean();
+			v.brake = v.headlight ? 1 : 0;
+			SmpCarScene s = new SmpCarScene(d);
+			s.pose(v);                              // before any tick: no modifier has run, as in the reference
+			Map<String, SmpCarScene.Item> got = new HashMap<>();
+			for (SmpCarScene.Item i : s.items) {
+				got.put(i.slot + " " + i.obj.name, i);
+			}
+			String at = id + " " + pose.get("name").getAsString() + " ";
+			int seen = 0;
+			for (var ie : pose.getAsJsonArray("items")) {
+				JsonArray a = ie.getAsJsonArray();
+				String key = a.get(0).getAsInt() + " " + a.get(1).getAsString();
+				SmpCarScene.Item i = got.get(key);
+				is(at + key + " drawn", i != null);
+				if (i == null) {
+					continue;
+				}
+				seen++;
+				for (int r = 0; r < 3; r++) {
+					for (int c = 0; c < 4; c++) {
+						near(at + key + " m" + r + c, i.m.get(c, r), a.get(2 + r * 4 + c).getAsDouble(), 2e-4);
+					}
+				}
+			}
+			is(at + "nothing extra drawn: " + got.size() + " / " + seen, got.size() == seen);
+		}
+	}
+
+	public static void main(final String[] args) throws Exception {
+		if (args[0].equals("unit")) {
+			unit();
+		} else {
+			pack(args[1], args.length > 2 ? args[2] : null);
+		}
+		System.out.println(checks + " checks, " + bad + " bad");
+		System.out.println(bad == 0 ? "OK" : "FAILED");
+		System.exit(bad == 0 ? 0 : 1);
+	}
+}
