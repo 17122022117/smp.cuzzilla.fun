@@ -131,6 +131,7 @@ final class Mailboxes implements Listener {
     private final Map<UUID, ParcelHolder> parcels = new HashMap<>();
     private final Map<UUID, Writing> writing = new HashMap<>();
     private final Set<UUID> takeOwners = new HashSet<>();     // owners whose takes wait for the debounced save
+    private final Map<UUID, Long> justPlaced = new HashMap<>();  // the placing click's repeat must not open it
     private boolean saveQueued, broken;
 
     Mailboxes(SmpPolish plugin) {
@@ -253,6 +254,7 @@ final class Mailboxes implements Listener {
         if (!on() || broken || !plugin.settings().qol(bl.getWorld())) {
             e.setCancelled(true);
             plugin.messenger().send(p, "mailbox-world", Messenger.Channel.ACTIONBAR);
+            plugin.testHooks().log("SMPMAIL", Map.of("event", "refused", "player", p.getName(), "why", "WORLD"));
             return;
         }
         if (MailRules.place(boxes.values(), p.getUniqueId(), perPlayer()) != MailRules.Verdict.OK) {
@@ -267,6 +269,7 @@ final class Mailboxes implements Listener {
         Box b = new Box(p.getUniqueId(), p.getName(), bl.getWorld().getName(), bl.getX(), bl.getY(), bl.getZ(),
                 MailRules.facing(p.getLocation().getYaw()));
         boxes.put(b.key(), b);
+        justPlaced.put(p.getUniqueId(), plugin.clock().millis());
         look(b);
         save();
         List<Delivery> u = unseen.get(p.getUniqueId());
@@ -359,6 +362,9 @@ final class Mailboxes implements Listener {
         if (p.isSneaking() && e.getItem() != null && e.getItem().getType().isBlock()) return;
         e.setCancelled(true);
         if (e.getHand() != EquipmentSlot.HAND) return;                  // one open per click, not one per hand
+        Long placed = justPlaced.get(p.getUniqueId());
+        // the click that placed it repeats while held (and a slow client repeats it late): only a new click opens it
+        if (placed != null && plugin.clock().millis() - placed < 1500) return;
         if (broken || !on()) { plugin.messenger().send(p, "mailbox-off", Messenger.Channel.ACTIONBAR); return; }
         if (p.getUniqueId().equals(b.owner())) openOwn(p);
         else startLetter(p, b);
@@ -420,18 +426,18 @@ final class Mailboxes implements Listener {
         Component body = text("mail-dialog-body", owner);
         ClickCallback.Options once = ClickCallback.Options.builder().uses(1).lifetime(Duration.ofMinutes(10)).build();
         UUID sender = p.getUniqueId();
-        ActionButton items = ActionButton.builder(text("mail-dialog-items", owner)).width(150)
+        ActionButton items = ActionButton.builder(text("mail-dialog-items", owner)).width(122)
                 .action(DialogAction.customClick((view, who) -> answer(sender, view.getText("letter"), true), once)).build();
-        ActionButton letterOnly = ActionButton.builder(text("mail-dialog-letter-only", owner)).width(150)
+        ActionButton letterOnly = ActionButton.builder(text("mail-dialog-letter-only", owner)).width(122)
                 .action(DialogAction.customClick((view, who) -> answer(sender, view.getText("letter"), false), once)).build();
         ActionButton cancel = ActionButton.builder(text("mail-dialog-cancel", owner)).width(100)
                 .action(DialogAction.customClick((view, who) -> answer(sender, null, null), once)).build();
-        TextDialogInput letter = DialogInput.text("letter", text("mail-dialog-letter", owner)).width(300)
-                .maxLength(letterMax()).multiline(TextDialogInput.MultilineOptions.create(letterLines(), 100)).build();
+        TextDialogInput letter = DialogInput.text("letter", text("mail-dialog-letter", owner)).width(250)
+                .maxLength(letterMax()).multiline(TextDialogInput.MultilineOptions.create(letterLines(), 64)).build();
         return Dialog.create(f -> f.empty()
                 .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
                         .afterAction(DialogBase.DialogAfterAction.CLOSE)
-                        .body(List.of(DialogBody.plainMessage(body, 300))).inputs(List.of(letter)).build())
+                        .body(List.of(DialogBody.plainMessage(body, 250))).inputs(List.of(letter)).build())
                 .type(DialogType.multiAction(List.of(items, letterOnly), cancel, 2)));
     }
 
@@ -705,6 +711,7 @@ final class Mailboxes implements Listener {
     @EventHandler
     void onQuit(PlayerQuitEvent e) {
         writing.remove(e.getPlayer().getUniqueId());
+        justPlaced.remove(e.getPlayer().getUniqueId());
     }
 
     private void syncTake(OwnerHolder h) {
@@ -951,15 +958,6 @@ final class Mailboxes implements Listener {
             Player p = Bukkit.getPlayerExact(name);
             if (p != null) p.getInventory().addItem(item());
             return Map.of("given", p != null);
-        });
-        // `state mail-answer <sender> <items|letter|cancel> [text]`: what the dialog's buttons do (the UI test presses them)
-        t.state("mail-answer", a -> {
-            String[] v = a.split(" ", 3);
-            Player p = Bukkit.getPlayerExact(v[0]);
-            if (p == null) return Map.of("error", "no such player");
-            Boolean mode = switch (v[1]) { case "items" -> true; case "letter" -> false; default -> null; };
-            answer(p.getUniqueId(), v.length > 2 ? v[2].replace("\\n", "\n") : "", mode);
-            return Map.of("ok", true);
         });
         t.state("mail-playtime", a -> {                             // `state mail-playtime <player> <minutes>`
             String[] v = a.split(" ");

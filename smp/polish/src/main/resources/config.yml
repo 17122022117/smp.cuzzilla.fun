@@ -815,7 +815,7 @@ messages:
   mailbox-off: "<iron>✉ this mailbox is closed for now</iron>"
   mailbox-take-only: "<iron>✉ your mailbox only gives · nothing goes in from your side</iron>"
   mail-dialog-title: "mail for <owner>"
-  mail-dialog-body: "<text>write <owner> a letter if you like (it arrives as a book), then add items, or send the letter on its own.</text>"
+  mail-dialog-body: "<text>a letter for <owner> (optional, it arrives as a book), then add items or send it on its own</text>"
   mail-dialog-letter: "letter"
   mail-dialog-items: "add items…"
   mail-dialog-letter-only: "send the letter"

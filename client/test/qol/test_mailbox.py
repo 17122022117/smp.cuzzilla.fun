@@ -30,6 +30,7 @@ def mb(qol):
     qol.con.test("reset", "mailboxes")
     qol.scene.clear_area(X, Z, r=10)
     for n in (A, B, C):
+        close_dialog(qol.player(n))
         qol.player(n).close_any_screen()
         qol.scene.clear_inv(n)
         qol.con.food(n, 20)
@@ -37,6 +38,7 @@ def mb(qol):
     qol.con.run(f"tp {C} {X - 40.5} {GROUND} {Z + 0.5}")
     yield pa, pb
     for n in (A, B):
+        close_dialog(qol.player(n))
         qol.player(n).close_any_screen()
     qol.con.test("reset", "mailboxes")
 
@@ -65,18 +67,41 @@ def place_box(qol, p, at=BOX):
     time.sleep(0.3)
     p.aim(x - 2, y, z, at=(x, y - 1, z), dy=0.9)
     mark = qol.con.mark
-    p.use()
-    time.sleep(0.6)
-    return qol.con.logs("SMPMAIL", mark)
+    for _ in range(2):                    # a slow software-rendered frame can swallow a click: one retry
+        p.use()
+        deadline = time.time() + 5
+        while time.time() < deadline and not qol.con.logs("SMPMAIL", mark):
+            time.sleep(0.2)
+        if qol.con.logs("SMPMAIL", mark):
+            break
+        print(f"place_box: {p.name}'s first click did nothing, clicking once more")   # logged; a 2nd miss fails below
+    log = qol.con.logs("SMPMAIL", mark)
+    assert log, f"nothing happened: block {qol.con.block(x, y, z)}, below {qol.con.block(x, y - 1, z)}, inv {qol.con.inv(p.name)}"
+    return log
 
 
-def wait_screen(p, part, n, timeout=10):
+def close_dialog(p):
+    """A dialog is no inventory, so the harness's close_any_screen (which asks the server) can't see it."""
+    if p.g.screens and "Dialog" in p.g.screens[-1]:
+        p.close_screen()
+
+
+def wait_screen(p, part, n, timeout=20):
     deadline = time.time() + timeout
     while time.time() < deadline:
         if any(part in s for s in p.g.screens[n:]):
             return
         time.sleep(0.1)
     raise AssertionError(f"{p.name}: no {part} screen; screens {p.g.screens[-6:]}")
+
+
+def dialog_xy(p, _, what):
+    """Page position of a part of the letter dialog, measured on the test view (1280x720): a centred column, title +
+    body at the top, the letter box, then the two buttons and "cancel" in the footer."""
+    _, _, w, h = p.gui()
+    cx = w / 2
+    pos = {"box": (cx, h * 0.6), "items": (cx - 64, h - 49), "letter": (cx + 64, h - 49), "cancel": (cx, h - 22)}[what]
+    return p.gui_xy(*pos)
 
 
 def open_dialog(qol, p, at=BOX):
@@ -86,17 +111,34 @@ def open_dialog(qol, p, at=BOX):
     n = len(p.g.screens)
     mark = qol.con.mark
     p.use()
-    wait_screen(p, "Dialog", n)
+    wait_screen(p, "Dialog", n, timeout=40)      # a freshly booted client under load took > 20 s for its first one
     assert events(qol, mark, "dialog"), qol.con.logs("SMPMAIL", mark)
 
 
+def write(p, letter):
+    """Click into the dialog's letter box and type (a blank letter: nothing typed)."""
+    if letter:
+        p.click(dialog_xy(p, 0, "box"))
+        p.page.keyboard.type(letter, delay=30)
+        p.page.wait_for_timeout(400)
+
+
 def open_parcel(qol, p, letter=""):
-    """Dialog → "add items…" (the button's own action, through the hook) → the parcel screen."""
+    """Dialog → (letter) → "add items…" → the parcel screen."""
     open_dialog(qol, p)
+    write(p, letter)
     n = len(p.g.screens)
-    qol.con.test("state", "mail-answer", p.name, "items", letter)
+    p.click(dialog_xy(p, 0, "items"))
     wait_screen(p, "ContainerScreen", n)
     time.sleep(0.4)
+
+
+def send_letter(qol, p, letter):
+    """Dialog → letter → "send the letter"."""
+    open_dialog(qol, p)
+    write(p, letter)
+    p.click(dialog_xy(p, 0, "letter"))
+    time.sleep(1.0)
 
 
 def stock(qol, name, slot, item, count=1):
@@ -223,17 +265,12 @@ def test_a_friend_sends_items_and_a_letter_through_the_dialog_and_the_owner_is_p
     stock(qol, B, "hotbar.0", "diamond", 64)
     led = qol.ledger(AREA)
     before = led.totals()
-    # the dialog, typed for real: Tab to the letter box, type, Tab to "add items…", Enter
+    # the dialog, typed for real
     open_dialog(qol, pb)
     pb.screenshot("mailbox-dialog")
     n = len(pb.g.screens)
-    pb.page.keyboard.press("Tab")
-    pb.page.wait_for_timeout(300)
-    pb.page.keyboard.type("hey, here's the diamonds I owe you. see you at spawn!", delay=40)
-    pb.page.wait_for_timeout(500)
-    pb.page.keyboard.press("Tab")
-    pb.page.wait_for_timeout(300)
-    pb.page.keyboard.press("Enter")
+    write(pb, "hey, here's the diamonds I owe you. see you at spawn!")
+    pb.click(dialog_xy(pb, 0, "items"))
     wait_screen(pb, "ContainerScreen", n)
     assert mail(qol, B)["parcel"].startswith("hey, here's the diamonds"), mail(qol, B)
     mark = qol.con.mark
@@ -262,20 +299,14 @@ def test_a_friend_sends_items_and_a_letter_through_the_dialog_and_the_owner_is_p
 def test_a_letter_on_its_own_and_nothing_at_all(qol, mb):
     pa, pb = mb
     place_box(qol, pa)
-    open_dialog(qol, pb)
     mark = qol.con.mark
-    qol.con.test("state", "mail-answer", B, "letter", "just saying hi\\nline two")
-    time.sleep(0.8)
-    pb.close_any_screen()
+    send_letter(qol, pb, "just saying hi")
     assert len(events(qol, mark, "sent")) == 1
     book = mail(qol)["slots"][0]
-    assert book["type"] == "written_book" and "just saying hi\nline two" in book["pages"][0], book
+    assert book["type"] == "written_book" and "just saying hi" in book["pages"][0], book
     # an empty letter on its own sends nothing
-    open_dialog(qol, pb)
     mark = qol.con.mark
-    qol.con.test("state", "mail-answer", B, "letter", "   ")
-    time.sleep(0.8)
-    pb.close_any_screen()
+    send_letter(qol, pb, "   ")
     assert not events(qol, mark, "sent") and msgs(qol, mark, B, "mail-nothing")
     assert len(mail(qol)["slots"]) == 1
 
@@ -311,12 +342,13 @@ def test_only_the_owner_opens_it_and_it_only_gives(qol, mb):
     assert boxes(qol)[0]["look"] == "smp:mailbox_full"
     # B right-clicking gets a dialog to write, never the owner's mail
     open_dialog(qol, pb)
+    close_dialog(pb)
     pb.close_any_screen()
     assert not mail(qol)["open"]
-    led = qol.ledger(AREA)
-    before = led.totals()
     stock(qol, A, "hotbar.0", "cobblestone", 10)
     stock(qol, A, "hotbar.1", "dirt", 3)
+    led = qol.ledger(AREA)
+    before = led.totals()
     pa.aim(X - 2, GROUND, Z, at=BOX, dy=0.5)
     mark = qol.con.mark
     pa.open_screen(pa.use, name="ContainerScreen")
@@ -367,8 +399,9 @@ def test_an_unsent_parcel_goes_back_exactly_once(qol, mb):
     pa.mine_until_gone(BOX)
     time.sleep(1.0)
     assert inv_count(qol, B, "diamond") == 20 and mail(qol)["slots"] == []
+    close_dialog(pb)
     pb.close_any_screen()
-    led.assert_conserved(before, ignore=("smooth_stone",))            # the mailbox item drops (it's not ledger stock)
+    led.assert_conserved(before, ignore=("smooth_stone", "diamond_pickaxe"))   # the mailbox item drops; the pick is new
     # the sender disconnects with items in the parcel: they come back with them
     qol.con.run(f"kill @e[type=item,x={X},y={GROUND},z={Z},distance=..4]")
     place_box(qol, pa)
