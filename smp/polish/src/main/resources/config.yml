@@ -703,6 +703,18 @@ chunk-loaders:
                          # couldn't reach; 2 per player is ~1/8 of one more online player's chunks even with 10 players)
   dormant-days: 3        # a loader whose owner hasn't played this long loads nothing until they're back; 0 = never
 
+# Mailboxes (owner, 2026-12-21): a crafted mailbox (3 iron on top, iron + barrel + iron, a fence below) placed at your
+# base; others right-click it to leave items + a letter (dialog -> written book); the owner gets a ping and a login line,
+# and only they take mail out. One per player; the mail belongs to the player, not the block. Season worlds only.
+mailbox:
+  enabled: true
+  rows: 3                 # the owner's mail: 27 slots; a send that doesn't fit is refused whole
+  per-player: 1
+  letter-max: 256         # characters
+  letter-lines: 8
+  reach: 6                # blocks: sent from next to the mailbox
+  hint-after-minutes: 20  # the one-time "craft a mailbox" hint, after this much play in the season worlds
+
 # Season end (Finale + core/FinaleCurve): effects only; details in the owner's notes, not here (a surprise).
 finale:
   enabled: true
@@ -788,6 +800,34 @@ messages:
   chunk-loader-own-limit: "<iron>▚ you already have <n> chunk loaders · break one to move it</iron>"
   chunk-loader-server-cap: "<iron>▚ the server already has <n> chunk loaders, the most it allows · one has to be broken first</iron>"
   chunk-loader-world: "<iron>▚ chunk loaders only work in the season worlds</iron>"
+  hint-mailbox: "<glow>✉</glow> <text>craft a mailbox (recipe book) so friends can send you stuff while you're away</text>"
+  hint-mailbox-crafted: "<glow>✉</glow> <text>put your mailbox down at your base</text> <iron>· friends right-click it to leave items + a letter</iron>"
+  hint-mailbox-placed: "<glow>✉</glow> <text>friends right-click your mailbox to leave items + a letter</text> <iron>· you get a ping, even after you log back in</iron>"
+  mailbox-placed: "<glow>✉</glow> <text>your mailbox is up</text> <iron>· only you can open it or take it down · break it to move it, your mail comes along</iron>"
+  mailbox-placed-waiting: "<glow>✉</glow> <text>your mailbox is up, and your mail is in it</text> <iron>· right-click it</iron>"
+  mailbox-label: "<glow>✉</glow> <text><owner>'s mailbox</text>"
+  mailbox-title-own: "your mailbox · take what's yours"
+  mailbox-title-to: "mail for <owner> · put items in, then Send"
+  mailbox-world: "<iron>✉ mailboxes only work in the season worlds</iron>"
+  mailbox-own-limit: "<iron>✉ you already have a mailbox at</iron> <ember><x> <y> <z></ember> <iron>· break it to move it</iron>"
+  mailbox-not-yours: "<iron>✉ this is <owner>'s mailbox · only they can take it down</iron>"
+  mailbox-removed: "<iron>✉ mailbox down · your mail waits until you put it up again</iron>"
+  mailbox-off: "<iron>✉ this mailbox is closed for now</iron>"
+  mailbox-take-only: "<iron>✉ your mailbox only gives · nothing goes in from your side</iron>"
+  mail-dialog-title: "mail for <owner>"
+  mail-dialog-body: "<text>write <owner> a letter if you like (it arrives as a book), then add items, or send the letter on its own.</text>"
+  mail-dialog-letter: "letter"
+  mail-dialog-items: "add items…"
+  mail-dialog-letter-only: "send the letter"
+  mail-dialog-cancel: "cancel"
+  mail-sent: "<glow>✉</glow> <text>delivered to <owner>'s mailbox:</text> <ember><what></ember>"
+  mail-arrived: "<glow>✉</glow> <text>you've got mail:</text> <ember><who></ember> <iron>left <what> in your mailbox</iron>"
+  mail-waiting: "<glow>✉</glow> <text>you've got mail</text> <iron>from</iron> <ember><who></ember> <iron>· your mailbox is at</iron> <ember><x> <y> <z></ember>"
+  mail-waiting-nobox: "<glow>✉</glow> <text>you've got mail</text> <iron>from</iron> <ember><who></ember> <iron>· put your mailbox up to read it</iron>"
+  mail-full: "<iron>✉ <owner>'s mailbox is too full for all of that · send less</iron>"
+  mail-too-far: "<iron>✉ stand next to the mailbox to send</iron>"
+  mail-gone: "<iron>✉ that mailbox isn't there any more</iron>"
+  mail-nothing: "<iron>✉ nothing to send: write something or put items in</iron>"
   drop-title: "<glow>▚ SIGNAL DETECTED ▚</glow>"
   drop-subtitle: "<iron>x</iron> <text><x></text> <iron>· z</iron> <text><z></text>"
   drop-detected: "<glow>▚</glow> <text>signal detected: a supply pod came down at</text> <ember><x>, <z></ember> <iron>· it opens in <n> min · first to take something claims it · pinned on the map</iron>"

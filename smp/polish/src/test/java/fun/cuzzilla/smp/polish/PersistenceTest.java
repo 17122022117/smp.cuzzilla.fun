@@ -61,6 +61,24 @@ class PersistenceTest {
         assertEquals(ok, back.values().iterator().next().owner());
     }
 
+    @Test void mailboxesUnseenMailAndUnreadableMailRoundTrip(@TempDir File dir) throws Exception {
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        var box = new fun.cuzzilla.smp.polish.core.MailRules.Box(a, "alex", "world.v2", 3, 64, -9, 3);
+        var d = new fun.cuzzilla.smp.polish.core.MailRules.Delivery("bo", 5, true, 1234L);
+        Map<String, List<String>> bad = Map.of(b.toString(), List.of("not base64 !!", ""));
+        var y = roundTrip(Mailboxes.toYaml(List.of(box), new HashMap<>(), Map.of(a, List.of(d), b, List.of()), bad), dir).yaml();
+        Map<String, fun.cuzzilla.smp.polish.core.MailRules.Box> boxes = new LinkedHashMap<>();
+        Map<UUID, org.bukkit.inventory.ItemStack[]> stored = new HashMap<>();
+        Map<UUID, List<fun.cuzzilla.smp.polish.core.MailRules.Delivery>> unseen = new HashMap<>();
+        Map<String, List<String>> unreadable = new HashMap<>();
+        Mailboxes.fromYaml(y, boxes, stored, unseen, unreadable, log);
+        assertEquals(List.of(box), List.copyOf(boxes.values()));
+        assertEquals(List.of(d), unseen.get(a));
+        assertFalse(unseen.containsKey(b), "an empty unseen list isn't written");
+        assertEquals(bad.get(b.toString()), unreadable.get(b.toString()), "unreadable mail is kept as it was, never dropped");
+        assertTrue(stored.isEmpty());
+    }
+
     @Test void finaleKeepsOnlyTheSeasonsOneTimeSteps(@TempDir File dir) throws Exception {
         var y = roundTrip(Finale.toYaml(Set.of("fading", "gather", "preview:someone")), dir).yaml();
         assertEquals(List.of("fading", "gather"), y.getStringList("done"));

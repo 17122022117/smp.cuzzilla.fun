@@ -172,6 +172,17 @@ final class PolishCommands {
                     say(c.getSource().getSender(), plugin.loaders().remove(key) ? "released " + key + "." : "no loader at " + key + ".");
                     return SINGLE_SUCCESS;
                 }))))
+                // mailboxes: list them / forget one (its mail stays its owner's; the block stays)
+                .then(Commands.literal("mailboxes").executes(c -> {
+                    var l = plugin.mailboxes().list();
+                    say(c.getSource().getSender(), l.isEmpty() ? "no mailboxes." : l.size() + " mailbox(es):");
+                    for (var x : l) say(c.getSource().getSender(), x.key() + "  " + x.ownerName());
+                    return SINGLE_SUCCESS;
+                }).then(Commands.literal("remove").then(Commands.argument("key", StringArgumentType.greedyString()).executes(c -> {
+                    String key = StringArgumentType.getString(c, "key").strip();
+                    say(c.getSource().getSender(), plugin.mailboxes().remove(key) ? "forgot " + key + " (mail kept)." : "no mailbox at " + key + ".");
+                    return SINGLE_SUCCESS;
+                }))))
                 .then(Commands.literal("reload").executes(c -> {
                     plugin.reload();
                     say(c.getSource().getSender(), "reloaded.");
