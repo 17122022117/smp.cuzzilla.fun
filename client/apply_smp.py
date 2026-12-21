@@ -62,7 +62,7 @@ EDITS = [
      "\tpublic static void glStencilMask(int mask) { gl.stencilMask(mask); }\n"
      "\tpublic static void glClearStencil(int s) { gl.clearStencil(s); }\n"
      "\tpublic static WebGL2RenderingContext smpGl() { return gl; } // SmpLens\n"
-     "\tpublic static WebGLTexture smpTexture(int id) { return id == 0 ? null : textures.get(id); } // SmpThermal\n"
+     "\tpublic static WebGLTexture smpTexture(int id) { return id > 0 && id < textures.size() ? textures.get(id) : null; } // SmpThermal, SmpTv\n"
      "\tpublic static void glBlendColor(float r, float g, float b, float a) { gl.blendColor(r, g, b, a); }\n"
      "\tpublic static void glDepthFunc(int func) {\n"),
     ("game263-teavm/src/main/java/com/mojang/blaze3d/webgl/WebGL2RenderingContext.java",
@@ -361,6 +361,11 @@ EDITS = [
      ' : (knownModel.isEmpty() ? "classic" : knownModel));'),
 ]
 
+# TV spike: a transparent canvas, so a player behind it shows through the screen's hole (?noalpha=1: as before)
+EDITS.append(("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+              "getContext('webgl2', {alpha:false,",
+              "getContext('webgl2', {alpha:!/[?&]noalpha=1/.test(location.search) && !window.__smpNoAlpha,"))
+
 INDEX = "target_teavm_263/wasm-gc/index.html"
 # index.html: (kind, args...). "between" replaces from start-marker through end-marker (both must be unique).
 INDEX_EDITS = [
@@ -481,6 +486,13 @@ PATCH_EDITS = [
         ("            this.executeOutline(featureFrame);\n",
          "            this.executeOutline(featureFrame);\n"
          "            net.minecraft.client.web.smp.SmpThermal.drawMask(featureFrame, mainTarget); // thermal sights\n", TWIN),
+        # TV (docs/TV-PLAN.md): world geometry submitted with the entities (SmpTv: a screen's hole)
+        ("   private final SubmitNodeStorage submitNodeStorage = new SubmitNodeStorage();\n",
+         "   private final SubmitNodeStorage submitNodeStorage = new SubmitNodeStorage();\n"
+         "   public static java.util.function.@Nullable BiConsumer<SubmitNodeCollector, CameraRenderState> webWorldSubmit; // SmpTv\n"),
+        ("      this.submitEntities(poseStack, levelRenderState, submitNodeCollector);\n",
+         "      this.submitEntities(poseStack, levelRenderState, submitNodeCollector);\n"
+         "      if (webWorldSubmit != null) { // SmpTv\n         webWorldSubmit.accept(submitNodeCollector, levelRenderState.cameraRenderState);\n      }\n"),
     ]),
     # which sound is about to ask for a slot (SmpSounds ranks it)
     ("net/minecraft/client/sounds/SoundEngine", [
@@ -820,6 +832,15 @@ PATCH_EDITS = [
          "   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n"),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
+        # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
+        ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
+         "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
+         "   public static @Nullable Runnable webAfterPostPasses; // SmpTv\n"
+         "   public static @Nullable Runnable webBeforePostPasses; // SmpTv\n", TWIN),
+        ("      net.minecraft.client.web.shaderpack.ShaderPacks.afterLevel(this, projectionMatrix, this.gameRenderState);\n",
+         "      if (webBeforePostPasses != null) { // SmpTv\n         webBeforePostPasses.run();\n      }\n"
+         "      net.minecraft.client.web.shaderpack.ShaderPacks.afterLevel(this, projectionMatrix, this.gameRenderState);\n"
+         "      if (webAfterPostPasses != null) { // SmpTv\n         webAfterPostPasses.run();\n      }\n", TWIN),
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
          "   public static java.util.function.@Nullable UnaryOperator<net.minecraft.client.CloudStatus> webCloudFilter; // SmpLock\n"
