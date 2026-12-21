@@ -813,6 +813,12 @@ final class Guns implements Listener, PluginMessageListener {
         }
     }
 
+    /** Has it any wear to repair? */
+    boolean damaged(ItemStack it) {
+        Integer dmg = it == null ? null : it.getData(DataComponentTypes.DAMAGE);
+        return it != null && it.hasData(DataComponentTypes.MAX_DAMAGE) && dmg != null && dmg > 0;
+    }
+
     /** Back to new (the bench's repair). */
     void repair(ItemStack it) {
         if (it.hasData(DataComponentTypes.MAX_DAMAGE)) it.setData(DataComponentTypes.DAMAGE, 0);
