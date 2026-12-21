@@ -227,7 +227,7 @@ final class Rig implements CarServer.Host {
         sims.put(id, sim);
         CarServer.Car c = server.add(id, PhysCar.netSpec(sim.spec()), sim, Bench.view(sim), ms());
         c.model = "sedan";
-        c.physSpec = Bench.SPEC;
+        c.physSpec = Bench.spec();
         return c;
     }
 
