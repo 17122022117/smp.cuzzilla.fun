@@ -436,6 +436,20 @@ def test_the_recipe_book_makes_ammo_from_real_nuggets_not_from_ammo(qol):
     assert got.get("type") == "iron_nugget" and got.get("amount") == 6 and "ammo" in got.get("components", ""), (
         "the book's fill gave no pistol rounds", got, bag(qol, A), qol.con.logs("SMPSPECIAL", mark))
     p.click(p.gui_xy(left + 77 + 8 + 4 * 18 + 8, top + 142 + 8))       # put them down (hotbar 4)
+    wait_for(lambda: not cursor(), "put down")
+    assert bag(qol, A) == {"ammo:pistol": 16, "gun-part:barrel": 1}, bag(qol, A)
+    # Shift + the recipe: as many sets as there are real materials (3), never a round or the part
+    qol.scene.give(A, "copper_ingot", 3)
+    qol.scene.give(A, "gunpowder", 3)
+    qol.scene.give(A, "iron_nugget", 3)
+    time.sleep(0.5)
+    mark = qol.con.mark
+    p.click(p.gui_xy(bleft + 11 + 12, btop + 31 + 12), shift=True)
+    fills = wait_for(lambda: [l for l in qol.con.logs("SMPSPECIAL", mark) if l["event"] == "book-fill"], "the fill")
+    assert fills[-1]["sets"] == 3, fills
+    p.screenshot("abuse-recipe-book-all")
+    p.click(p.gui_xy(left + 77 + 124 + 8, top + 35 + 8), shift=True)   # take all of the result
+    wait_for(lambda: bag(qol, A).get("ammo:pistol") == 34, f"three more crafts: {bag(qol, A)}")
     p.close_screen()
     time.sleep(0.6)
-    assert bag(qol, A) == {"ammo:pistol": 16, "gun-part:barrel": 1}, bag(qol, A)
+    assert bag(qol, A) == {"ammo:pistol": 34, "gun-part:barrel": 1}, bag(qol, A)
