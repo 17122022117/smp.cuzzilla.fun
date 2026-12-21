@@ -336,6 +336,12 @@ EDITS = [
      "\t@JSBody(params = {\"url\"}, script = \"try { var w = window.open(url, '_blank');",
      "\t@JSBody(params = {\"url\"}, script = \"try { if (window.__smpOpen) { return !!window.__smpOpen(url); }\" // SmpLock\n"
      "\t\t+ \" var w = window.open(url, '_blank');"),
+    # --- first visit (owner 2026-12-21): the game starts once the gun pack is stored, so resources load once (the pack
+    #     arriving in the world reloaded everything: ~1 GB peak on a phone). SmpPacks.beforeBoot shows the progress on
+    #     the boot screen and gives up after 60 s or a failed download (then the pack loads in the world, as before).
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
+     "\t\tWebSaves.restore(() -> boot(canvas));\n",
+     "\t\tWebSaves.restore(() -> net.minecraft.client.web.smp.SmpPacks.beforeBoot(() -> boot(canvas))); // SmpLock: first visit\n"),
     # --- input badges: the embedded icon pack (SmpPacks.writeIcons, run by SmpLock.early above) is switched on in
     #     options.txt before Minecraft reads it: on from the first frame, no resource reload
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
