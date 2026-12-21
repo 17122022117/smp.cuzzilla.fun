@@ -95,6 +95,15 @@ class QolStack(stack_mod.Stack):
         self.write_museum()
         self.write_kitpvp()
         self.write_fps()
+        # RCON on every game server, like production (the bot relays chat through it; the cross-chat e2e runs the real bot)
+        self.rcon_password = "rcon-" + self.forwarding
+        self.rcon_ports = {}
+        for name, folder in (("smp", "paper"), ("museum", "museum"), ("kitpvp", "kitpvp"), ("fps", "fps")):
+            self.rcon_ports[name] = stack_mod.free_port()
+            props = stack_mod.STACK / folder / "server.properties"
+            if props.is_file():
+                props.write_text(props.read_text() + f"enable-rcon=true\nrcon.port={self.rcon_ports[name]}\n"
+                                                     f"rcon.password={self.rcon_password}\nbroadcast-rcon-to-ops=false\n")
         stack_mod.JARS.update(QOL_JARS)
         stack_mod.fetch_jars()
         plugins = paper / "plugins"
@@ -272,7 +281,8 @@ class QolStack(stack_mod.Stack):
         self.procs["fps"] = stack_mod.Proc(
             "fps", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "fps", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.fps_private), SMP_POLISH_TEST="1",
-                                              SMP_BOT_SECRET=self.bot_secret + "-fps",
+                                                 SMP_BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",
+                                                 SMP_BOT_SECRET=self.bot_secret + "-fps",
                                               SMP_VOICE_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/voice/positions",
                                               SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
@@ -287,6 +297,7 @@ class QolStack(stack_mod.Stack):
         self.procs["kitpvp"] = stack_mod.Proc(
             "kitpvp", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "kitpvp", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.kitpvp_private), SMP_POLISH_TEST="1",
+                                                 SMP_BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",
                                                  SMP_BOT_SECRET=self.bot_secret + "-kitpvp",   # its own, like production
                                                  SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats",
                                                  # like production: arena voice + input badges ride on these posts
@@ -301,10 +312,38 @@ class QolStack(stack_mod.Stack):
         self.procs["museum"] = stack_mod.Proc(
             "museum", [stack_mod.JAVA, "-Xms512M", "-Xmx1536M", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "museum", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.museum_private), SMP_POLISH_TEST="1",
+                                                 SMP_BOT_URL=f"http://127.0.0.1:{self.ports['bot']}",
                                                  SMP_BOT_SECRET=self.bot_secret + "-museum",   # its own, like production
                                                  SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
         self.procs["museum"].wait_for("Done (", timeout=600)
+
+    def start_real_bot(self):
+        """The real bot (bot/smpbot, see realbot.py: only Discord itself is stubbed) takes the fake bot's place.
+        Returns a RealBot; stop_real_bot() puts the fake one back."""
+        import os
+        if self.fake_bot is not None:
+            self.fake_bot.shutdown()
+            self.fake_bot.server_close()
+            self.fake_bot = None
+        ctl = stack_mod.free_port()
+        cfg = {"port": self.ports["bot"], "ctl": ctl, "secret": self.bot_secret, "db": str(stack_mod.STACK / "gateway.db"),
+               "side": {self.bot_secret + "-kitpvp": "kitpvp", self.bot_secret + "-fps": "deathmatch",
+                        self.bot_secret + "-museum": "season 0"},
+               "rcon_password": self.rcon_password, "rcon": self.rcon_ports}
+        py = SMP / "bot" / ".venv" / "bin" / "python"
+        self.procs["realbot"] = stack_mod.Proc("realbot", [str(py), str(Path(__file__).with_name("realbot.py")), json.dumps(cfg)],
+                                               SMP / "bot", env=dict(os.environ))
+        self.procs["realbot"].wait_for("realbot ready", timeout=30)
+        return RealBot(self.procs["realbot"], ctl)
+
+    def stop_real_bot(self, fake: bool = True):
+        """fake=False: nothing listens on the bot's port afterwards (the bot is down)."""
+        proc = self.procs.pop("realbot", None)
+        if proc is not None:
+            proc.stop()
+        if fake and self.fake_bot is None:
+            self.start_fake_bot()
 
     def start_paper(self):
         museum = self.procs.get("museum")
@@ -346,6 +385,8 @@ class QolStack(stack_mod.Stack):
         self.console = con
 
     def stop(self):
+        if "realbot" in self.procs:
+            self.procs.pop("realbot").stop()
         for side in ("museum", "kitpvp", "fps"):           # Stack.stop only knows its own processes: a leaked side server held
             if side in self.procs:                  # memory and the next stack's world lock
                 self.procs[side].stop("stop", timeout=60)
@@ -358,6 +399,26 @@ class QolStack(stack_mod.Stack):
 
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+class RealBot:
+    """The running real bot: what it posted to (stubbed) Discord, and a way to write a Discord message to it."""
+
+    def __init__(self, proc: stack_mod.Proc, ctl: int):
+        self.proc, self.ctl = proc, ctl
+
+    def posts(self) -> list[str]:
+        import urllib.request
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.ctl}/posts", timeout=5) as r:
+            return json.loads(r.read())
+
+    def discord(self, uid: int | str, name: str, content: str) -> None:
+        """Someone writes `content` in the bridged Discord channel."""
+        import urllib.request
+        req = urllib.request.Request(f"http://127.0.0.1:{self.ctl}/discord", method="POST",
+                                     data=json.dumps({"id": str(uid), "name": name, "content": content}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=5).close()
 
 
 class HarnessError(AssertionError):
