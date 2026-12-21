@@ -53,6 +53,17 @@ final class SpecialItems implements Listener {
         }
     }
 
+    // a special item on a base that burns (the lucky block is wool) is never fuel: shift-clicking it with a furnace
+    // open puts it in the fuel slot, and a hopper feeds it there too
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onFuel(org.bukkit.event.inventory.FurnaceBurnEvent e) {
+        if (special.test(e.getFuel())) {
+            e.setCancelled(true);
+            plugin.testHooks().log("SMPSPECIAL", Map.of("event", "fuel-blocked",
+                    "at", e.getBlock().getX() + "," + e.getBlock().getY() + "," + e.getBlock().getZ()));
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     void onCrafter(CrafterCraftEvent e) {
         if (!(e.getBlock().getState() instanceof org.bukkit.block.Crafter c)) return;
