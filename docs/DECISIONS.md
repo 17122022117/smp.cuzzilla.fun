@@ -866,3 +866,12 @@ the guns and there is no second one.
   90 s) or 15 s with no bytes; then the pack keeps downloading and loads in the world, as before. Later visits (pack
   stored) and new pack versions go through the same path: no wait when stored, one load when not.
 
+
+## Cross chat everywhere (owner, 2026-12-21)
+"Cross chat should work everywhere, including deathmatch and season0 and any other side servers we make." Game chat said
+on any game server now shows on every other one, tagged with where it came from (`[smp]`, `[arena]`, `[deathmatch]`,
+`[season 0]`); it was smp <-> arena only since 12-14 (Season 0 and the deathmatch reached Discord only). The bot keeps
+one list of servers (`SmpBot.servers`: event label -> tag + RCON); smp-polish accepts any short lowercase tag
+(`DiscordRelay.SERVER_TAG`, `_` shows as a space), so a new side server is one line in the bot plus its RCON + event
+secret. Discord <-> every server is unchanged. Also fixed: the bot logged every relayed line as "refused" (RCON hands back
+the broadcast's console echo); only the plugin's "refused: ..." answer counts now.
