@@ -222,11 +222,13 @@ def test_zz_a_held_radio_reaches_its_channel_far_away_and_nobody_else(qol, trio)
          f"the server's radio state reached the clients: {radio(pa)} {radio(pb)} {radio(pc)}")
     assert radio(pb)["tx"] == 0, "a radio in the bag doesn't talk"
     wait(lambda: "hold V to talk" in radio(pa)["pill"] and "CH 12" in radio(pa)["pill"], f"HUD while held: {radio(pa)}")
-    assert radio(pb)["pill"] == "radio CH 12", radio(pb)
+    wait(lambda: radio(pb)["pill"] == "radio CH 12", f"B's HUD while carried: {radio(pb)}", timeout=6)   # an earlier call fades
+    near0, c0, r0, rb0, rc0 = dbg(pb)["recv"].get(A, 0), radio(pb)["calls"], radio(pb)["squelch"], heard_radio(pb, A), heard_radio(pc, A)
+    self0 = radio(pa)["selfClicks"]
     grab(pa)
     pa.page.keyboard.down("v")
     try:
-        wait(lambda: heard_radio(pb, A) > 20, f"B hears A over the radio 300 blocks away: {radio(pb)}")
+        wait(lambda: heard_radio(pb, A) > rb0 + 20, f"B hears A over the radio 300 blocks away: {radio(pb)}")
         assert radio(pa)["pill"] == "TX  ·  CH 12", radio(pa)
         wait(lambda: radio(pb)["pill"] == f"CH 12  ·  {A}", f"B's HUD names the caller: {radio(pb)}", timeout=5)
         def loud():
@@ -236,7 +238,7 @@ def test_zz_a_held_radio_reaches_its_channel_far_away_and_nobody_else(qol, trio)
     finally:
         pa.page.keyboard.up("v")
     pa.page.wait_for_timeout(1200)
-    assert heard_radio(pc, A) == 0, "channel 13 heard channel 12"
-    assert dbg(pb)["recv"].get(A, 0) == 0, "no proximity voice across 300 blocks"
-    assert radio(pb)["calls"] >= 1 and radio(pb)["squelch"] >= 2, f"squelch opened and closed: {radio(pb)}"
-    assert radio(pa)["selfClicks"] >= 2, "the speaker hears their own radio key up and down"
+    assert heard_radio(pc, A) == rc0, "channel 13 heard channel 12"
+    assert dbg(pb)["recv"].get(A, 0) == near0, "no proximity voice across 300 blocks"
+    assert radio(pb)["calls"] >= c0 + 1 and radio(pb)["squelch"] >= r0 + 2, f"squelch opened and closed: {radio(pb)}"
+    assert radio(pa)["selfClicks"] >= self0 + 2, "the speaker hears their own radio key up and down"
