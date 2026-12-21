@@ -69,6 +69,29 @@ def software_browser(browser):
         b.close()
 
 
+# Browser tabs that died during this session: (when, what the tab was, memory left on the machine). A dead tab is a
+# player who silently left the server, so the tests after it fail with things like "no such player" / KeyError: the
+# 12-21 smoke run's four test_fps failures were the kernel's OOM killer taking a renderer (journalctl -k), not a bug.
+CRASHES: list[tuple[float, str, str]] = []
+
+
+def _mem_available() -> str:
+    try:
+        kb = next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemAvailable:"))
+        return f"{kb / 1048576:.1f} GB available"
+    except Exception:  # noqa: BLE001 - not Linux
+        return "memory unknown"
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A failure after a tab died says so: the run doesn't count (rerun with room; `journalctl -k | grep -i oom`)."""
+    rep = (yield).get_result()
+    if rep.failed and CRASHES:
+        lines = [f"{time.strftime('%H:%M:%S', time.localtime(t))}  {what}  ({mem} when it died)" for t, what, mem in CRASHES]
+        rep.sections.append(("BROWSER TAB CRASHED in this run (out of memory? this result doesn't count)", "\n".join(lines)))
+
+
 class Game:
     """A booted game page plus everything it logged and requested."""
 
@@ -88,9 +111,15 @@ class Game:
         self.guns_state = ""                       # "" | "fetching" | "installed" | "reloading" | "done"
         self._last_frame = ""
         self.overlay = False                       # a loading overlay (resource reload) is up
+        self.crashed = False
         page.on("console", self._on_console)
         page.on("dialog", self._on_dialog)
         page.on("request", self._on_request)
+        page.on("crash", self._on_crash)
+
+    def _on_crash(self, page):
+        self.crashed = True
+        CRASHES.append((time.time(), page.url, _mem_available()))
 
     def _on_request(self, r):
         self.requests.append(r.url)

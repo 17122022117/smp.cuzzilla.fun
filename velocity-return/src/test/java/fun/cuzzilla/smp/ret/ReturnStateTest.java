@@ -84,6 +84,16 @@ class ReturnStateTest {
         assertFalse(ReturnState.keepsLimboRedirect("griefing, bye"));
     }
 
+    /** kill -9 / OOM kill / power cut of the smp: the backend socket just closes, and Velocity itself makes up the
+     *  "kick reason" (ConnectionMessages.INTERNAL_SERVER_CONNECTION_ERROR). That is a crash, not a kick. */
+    @Test void aBackendThatVanishesIsACrashNotAKick() {
+        assertTrue(ReturnState.keepsLimboRedirect("velocity.error.internal-server-connection-error"));
+        assertTrue(ReturnState.keepsLimboRedirect("An internal server connection error occurred."));
+        assertTrue(ReturnState.keepsLimboRedirect("velocity.error.connected-server-error"));
+        assertFalse(ReturnState.keepsLimboRedirect("velocity.error.moved-to-new-server"), "only Velocity's own connection errors");
+        assertFalse(ReturnState.keepsLimboRedirect("multiplayer.disconnect.kicked"));
+    }
+
     @org.junit.jupiter.api.Test
     void aFreshSessionIsNotReplacedAndSideServersMapToTheirNames() {
         org.junit.jupiter.api.Assertions.assertTrue(ReturnState.tooSoon(1000L, 1000L + 9_999));

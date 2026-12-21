@@ -109,6 +109,61 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
     assert_no_forbidden(player)
 
 
+def _in_limbo(stack, since):
+    return any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines[since:])
+
+
+def test_a_crashed_smp_moves_the_player_to_the_waiting_room(player, stack):
+    """kill -9 (a crash, the OOM killer, a power cut of the container): Velocity reports "internal server connection
+    error" as the kick reason. smp-return took that for a real kick and disconnected everyone; the waiting room exists
+    for exactly this. The player waits in the limbo and is pulled back when the smp is up again, without a reload."""
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.page.wait_for_timeout(2000)
+    mark, since = len(player.screens), len(stack.procs["velocity"].lines)
+    stack.procs["paper"].p.kill()
+    stack.procs["paper"].p.wait(30)
+    try:
+        player.wait_until(lambda: _in_limbo(stack, since) or any("was kicked from the smp" in l
+                          for l in stack.procs["velocity"].lines[since:]), "Velocity noticing the crash", 30000)
+        player.page.wait_for_timeout(3000)
+        lines = stack.procs["velocity"].lines[since:]
+        assert not any("was kicked from the smp" in l for l in lines), f"a crash was treated as a kick: {lines[-6:]}"
+        assert _in_limbo(stack, since), lines[-6:]
+        assert player.in_world, f"not in the waiting room: screens {player.screens[mark:]}"
+        assert_no_forbidden(player)
+    finally:
+        since = len(stack.procs["velocity"].lines)
+        stack.start_paper()
+    stack.procs["velocity"].wait_for("smp-return: smptester is back on smp", timeout=90, since=since)
+    player.wait_until(lambda: player.in_world, "back in the world", 30000)
+    assert_no_forbidden(player)
+
+
+def test_a_hung_smp_moves_the_player_to_the_waiting_room_and_back(player, stack):
+    """The smp freezes for 40 s (a long GC pause, a disk stall): Velocity's 30 s read timeout fails the player over to
+    the waiting room; once the smp answers again they are pulled back. Never a disconnect screen, never a menu."""
+    import signal
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.page.wait_for_timeout(2000)
+    mark, since = len(player.screens), len(stack.procs["velocity"].lines)
+    paper = stack.procs["paper"].p
+    paper.send_signal(signal.SIGSTOP)
+    try:
+        player.wait_until(lambda: _in_limbo(stack, since) or "SmpScreen" in player.screens[mark:],
+                          "the failover to the waiting room", 40000)
+        assert _in_limbo(stack, since) and "SmpScreen" not in player.screens[mark:], \
+            f"dropped instead of the waiting room: screens {player.screens[mark:]}; velocity {stack.procs['velocity'].lines[since:][-6:]}"
+    finally:
+        back = len(stack.procs["velocity"].lines)
+        paper.send_signal(signal.SIGCONT)
+    stack.procs["velocity"].wait_for("smp-return: smptester is back on smp", timeout=90, since=back)
+    player.wait_until(lambda: player.in_world, "back in the world", 30000)
+    assert "SmpScreen" not in player.screens[mark:], player.screens[mark:]
+    assert_no_forbidden(player)
+
+
 def test_an_smp_kick_disconnects_instead_of_the_waiting_room(player, stack):
     """In-game /kick (and /ban) must really remove the player: before, Velocity parked them in limbo and smp-return
     pulled them straight back (a banned player was retried every 15 s forever)."""
