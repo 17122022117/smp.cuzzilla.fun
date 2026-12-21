@@ -740,3 +740,10 @@ stay in the private gun pack, never in this repo.
 The one place the optics leave TaCZ on purpose: its scopes are solid dark glass until you aim, ours are
 lightly tinted and show what is under the crosshair, up to 2x (`SmpLens`).
 Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).
+
+## Thermal sights show their picture at the hip too (2026-12-21)
+TaCZ draws a thermal optic's heat picture only while aiming (its glass is dark at the hip). Ours shows it whenever
+the glass shows anything (see above): a thermal device's screen is a screen, and a normal picture there would switch to
+heat colours halfway through raising the gun. The mask pass therefore runs whenever a thermal optic is held in first
+person, not only while aiming; it is one extra draw of the visible living things. Everything else is TaCZ's: which
+optics, which things are hot, the palettes and grain, walls hiding heat.

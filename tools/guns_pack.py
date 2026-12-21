@@ -250,6 +250,12 @@ def attachments(z, names, files, roster, take, meta) -> None:
             continue
         lvl = (info[aid].get("data") or {}).get("extended_mag_level", 0)
         lines.append(f"  {aid}: {info[aid]['type']}" + (f"/{lvl}" if lvl else ""))
+    # thermal sights: what their display shows (scope_lens.vision_mode), for the menu's "+ White Hot Thermal Imaging"
+    lines.append("vision:")
+    for aid in sorted(info):
+        mode = (info[aid].get("scope_lens") or {}).get("vision_mode") or "NORMAL"
+        if mode != "NORMAL" and not (info[aid].get("adapter") and not info[aid]["model"]):
+            lines.append(f"  {aid}: {mode}")
     lines.append("allow:")
     for tid in sorted(t for t in meta if ours.get(t)):
         lines.append(f"  {ours[tid]}: [{', '.join(meta[tid].get('attachments', []))}]")

@@ -288,6 +288,7 @@ final class Guns implements Listener, PluginMessageListener {
     // ------------------------------------------------------------------ attachments (docs/GUNS-PLAN.md § Attachments)
 
     private Map<String, String> attachTypes = Map.of();             // id -> "type" or "extended_mag/N"
+    private Map<String, String> attachVision = Map.of();            // id -> TaCZ vision mode (thermal sights)
     private Map<String, java.util.Set<String>> attachAllow = Map.of(); // our gun id -> attachment ids that fit
 
     /** gun-actions.yml (TaCZ's timings, written by tools/guns_pack.py): what each action takes. The client gets it too. */
@@ -324,11 +325,20 @@ final class Guns implements Listener, PluginMessageListener {
             Map<String, java.util.Set<String>> allow = new HashMap<>();
             ConfigurationSection as = y.getConfigurationSection("allow");
             if (as != null) for (String k : as.getKeys(false)) allow.put(k, new java.util.HashSet<>(as.getStringList(k)));
+            Map<String, String> vision = new HashMap<>();
+            ConfigurationSection vs = y.getConfigurationSection("vision");
+            if (vs != null) for (String k : vs.getKeys(false)) vision.put(k, vs.getString(k));
             attachTypes = types;
             attachAllow = allow;
+            attachVision = vision;
         } catch (Exception e) {
             plugin.getLogger().warning("attachments.yml: " + e);
         }
+    }
+
+    /** TaCZ's vision mode of an optic ("THERMAL_WHITE_HOT", ...), null for an ordinary lens. */
+    String attachVision(String id) {
+        return attachVision.get(id);
     }
 
     /** "scope", "muzzle", ... for an attachment id (null: unknown). */

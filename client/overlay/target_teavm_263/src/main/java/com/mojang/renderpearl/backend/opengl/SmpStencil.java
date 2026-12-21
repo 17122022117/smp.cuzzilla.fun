@@ -13,12 +13,12 @@ import net.minecraft.client.renderer.rendertype.PreparedRenderType;
 public final class SmpStencil {
 	public static final String PREFIX = "smp_stencil/";
 	private static final int TEST = 2960, KEEP = 7680, REPLACE = 7681, INVERT = 5386;
-	private static final int NEVER = 512, EQUAL = 514, GREATER = 516, ALWAYS = 519;
+	private static final int NEVER = 512, EQUAL = 514, GREATER = 516, GEQUAL = 518, ALWAYS = 519;
 
 	private static final int CONSTANT_ALPHA = 32771, ONE_MINUS_CONSTANT_ALPHA = 32772;
 	private static final float GLASS = 0.22f;      // how much of the glass' own colour shows
 
-	private static boolean active, scope, cleared;
+	private static boolean active, scope, cleared, thermalMask;
 	private static String applied;
 
 	private SmpStencil() {
@@ -41,6 +41,11 @@ public final class SmpStencil {
 		}
 	}
 
+	/** SmpThermal: its mask pass draws heat sources over the world's depth (the outline pipelines have no depth test). */
+	public static void thermalMask(final boolean on) {
+		thermalMask = on;
+	}
+
 	/** GlCommandEncoder: this draw wants another stencil state than the last one (the pipeline may be the same). */
 	static boolean changed() {
 		return active && !want().equals(applied);
@@ -55,6 +60,15 @@ public final class SmpStencil {
 	}
 
 	static void apply() {
+		if (thermalMask) {                         // TaCZ: LEQUAL with a -1/-2 bias, no depth writes; our depth is reversed
+			GlStateManager._enableDepthTest();
+			GlStateManager._depthFunc(GEQUAL);
+			GlStateManager._depthMask(false);
+			GlStateManager._polygonOffset(1, 2);
+			GlStateManager._enablePolygonOffset();
+			GlStateManager._disableBlend(0);
+			return;
+		}
 		if (!active) {
 			return;
 		}
@@ -111,6 +125,9 @@ public final class SmpStencil {
 				GlStateManager._enableBlend(0);
 				GlStateManager._blendFuncSeparate(CONSTANT_ALPHA, ONE_MINUS_CONSTANT_ALPHA, 0, 1);
 				GlApi.glBlendColor(0, 0, 0, GLASS);
+				if (SmpLens.sensor()) {                 // a sensor's screen: no glass colour over it, the depth still counts
+					GlStateManager._colorMask(0);
+				}
 			}
 			case "over" -> {                       // a red dot on its glass, over what stands behind it (a front post)
 				GlApi.glStencilFunc(EQUAL, ref, 255);

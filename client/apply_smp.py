@@ -48,6 +48,7 @@ EDITS = [
      "\tpublic static void glStencilMask(int mask) { gl.stencilMask(mask); }\n"
      "\tpublic static void glClearStencil(int s) { gl.clearStencil(s); }\n"
      "\tpublic static WebGL2RenderingContext smpGl() { return gl; } // SmpLens\n"
+     "\tpublic static WebGLTexture smpTexture(int id) { return id == 0 ? null : textures.get(id); } // SmpThermal\n"
      "\tpublic static void glBlendColor(float r, float g, float b, float a) { gl.blendColor(r, g, b, a); }\n"),
     ("game263-teavm/src/main/java/com/mojang/blaze3d/webgl/WebGL2RenderingContext.java",
      "\tvoid depthFunc(int func);\n",
@@ -422,6 +423,76 @@ INDEX_EDITS = [
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
 TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # thermal sights (SmpThermal): a heat source's outline colour carries a mark in its alpha byte (vanilla's glow is always
+    # opaque): 0x01 = only hot, 0xFE = glowing and hot. SubmitNodeCollection sends hot submits to their own phase (white),
+    # glowing ones to the outline phase as before; LevelRenderer has that phase drawn into SmpThermal's mask.
+    ("net/minecraft/client/renderer/entity/EntityRenderer", [
+        ("      state.outlineColor = appearsGlowing ? ARGB.opaque(entity.getTeamColor()) : 0;\n",
+         "      state.outlineColor = appearsGlowing ? ARGB.opaque(entity.getTeamColor()) : 0;\n"
+         "      if (webHeat != null && webHeat.test(entity)) { // SmpThermal\n"
+         "         state.outlineColor = state.outlineColor == 0 ? 0x01FFFFFF : state.outlineColor & 0xFFFFFF | 0xFE000000;\n      }\n"),
+        ("   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n",
+         "   public static java.util.function.Predicate<Entity> webHeat; // SmpThermal: is this a heat source right now\n\n"
+         "   protected void extractNameTags(final T entity, final S state, final float partialTicks) {\n"),
+    ]),
+    ("net/minecraft/client/renderer/SubmitNodeCollection", [
+        ("   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n",
+         "   public final SimpleFeatureRenderPhase outline = new SimpleFeatureRenderPhase();\n"
+         "   public final SimpleFeatureRenderPhase webThermal = new SimpleFeatureRenderPhase(); // SmpThermal\n"),
+        ("this.allPhases = List.of(this.solid, this.waterMask, this.outline, this.alwaysOnTopGizmos, this.oitTranslucent);",
+         "this.allPhases = List.of(this.solid, this.waterMask, this.outline, this.alwaysOnTopGizmos, this.oitTranslucent, this.webThermal);"),
+        ("            this.alwaysOnTopGizmos,\n            this.outline\n         );",
+         "            this.alwaysOnTopGizmos,\n            this.outline,\n            this.webThermal\n         );"),
+        ("            this.outline.submit(new Submit<>(outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, uvMapping, null));\n",
+         "            if (webGlow(outlineColor) != 0) { // SmpThermal\n"
+         "               this.outline.submit(new Submit<>(outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, webGlow(outlineColor), uvMapping, null));\n"
+         "            }\n"
+         "            if (webHot(outlineColor)) {\n"
+         "               this.webThermal.submit(new Submit<>(outlineRenderType, pose, model, state, 15728880, OverlayTexture.NO_OVERLAY, -1, uvMapping, null));\n"
+         "            }\n"),
+        ("      if (outlineColor != 0) {\n         RenderType outlineRenderType = getOutlineRenderType(renderType);\n         if (outlineRenderType != null) {\n"
+         "            this.outline\n               .submit(\n                  new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(\n"
+         "                     pose, outlineRenderType, modelParts, BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, null\n"
+         "                  )\n               );\n",
+         "      if (outlineColor != 0) {\n         RenderType outlineRenderType = getOutlineRenderType(renderType);\n         if (outlineRenderType != null) {\n"
+         "            if (webGlow(outlineColor) != 0) {\n"
+         "            this.outline\n               .submit(\n                  new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(\n"
+         "                     pose, outlineRenderType, modelParts, BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, webGlow(outlineColor), null\n"
+         "                  )\n               );\n            }\n"
+         "            if (webHot(outlineColor)) {\n"
+         "               this.webThermal.submit(new net.minecraft.client.renderer.feature.BlockModelFeatureRenderer.Submit(\n"
+         "                  pose, outlineRenderType, modelParts, BlockModelRenderState.EMPTY_TINTS, 15728880, OverlayTexture.NO_OVERLAY, -1, null));\n"
+         "            }\n"),
+        ("      if (outlineColor != 0) {\n         this.outline\n            .submit(\n               new net.minecraft.client.renderer.feature.ItemFeatureRenderer.Submit(\n"
+         "                  pose, displayContext, 15728880, OverlayTexture.NO_OVERLAY, outlineColor, LayerRenderState.EMPTY_TINTS, quads.all(), FoilType.NONE\n"
+         "               )\n            );\n      }\n",
+         "      if (webGlow(outlineColor) != 0) {\n         this.outline\n            .submit(\n               new net.minecraft.client.renderer.feature.ItemFeatureRenderer.Submit(\n"
+         "                  pose, displayContext, 15728880, OverlayTexture.NO_OVERLAY, webGlow(outlineColor), LayerRenderState.EMPTY_TINTS, quads.all(), FoilType.NONE\n"
+         "               )\n            );\n      }\n"
+         "      if (webHot(outlineColor)) {\n"
+         "         this.webThermal.submit(new net.minecraft.client.renderer.feature.ItemFeatureRenderer.Submit(pose, displayContext, 15728880, OverlayTexture.NO_OVERLAY, -1, LayerRenderState.EMPTY_TINTS, quads.all(), FoilType.NONE));\n"
+         "      }\n"),
+        ("   private static @Nullable RenderType getOutlineRenderType(final RenderType renderType) {\n",
+         "   /** SmpThermal: the glow colour without the heat mark (0: not glowing) / whether the mark says hot. */\n"
+         "   public static int webGlow(final int outlineColor) {\n      int a = outlineColor >>> 24;\n"
+         "      return a == 0x01 ? 0 : a == 0xFE ? outlineColor | 0xFF000000 : outlineColor;\n   }\n\n"
+         "   public static boolean webHot(final int outlineColor) {\n      int a = outlineColor >>> 24;\n      return outlineColor != 0 && (a == 0x01 || a == 0xFE);\n   }\n\n"
+         "   private static @Nullable RenderType getOutlineRenderType(final RenderType renderType) {\n"),
+    ]),
+    ("net/minecraft/client/renderer/feature/FeatureRenderDispatcher", [
+        ("      public void executeTranslucentAfterTerrain(final RenderPass renderPass) {\n",
+         "      public void webExecuteThermal(final RenderPass renderPass) { // SmpThermal: the heat sources' silhouettes\n"
+         "         FeatureFrameContext context = Objects.requireNonNull(this.context);\n"
+         "         SubmitNodeStorage submitNodeStorage = Objects.requireNonNull(this.submitNodeStorage);\n\n"
+         "         for (SubmitNodeCollection collection : submitNodeStorage.getSubmitsPerOrder().values()) {\n"
+         "            this.executePhase(collection.webThermal, context, renderPass);\n         }\n      }\n\n"
+         "      public void executeTranslucentAfterTerrain(final RenderPass renderPass) {\n"),
+    ]),
+    ("net/minecraft/client/renderer/LevelRenderer", [
+        ("            this.executeOutline(featureFrame);\n",
+         "            this.executeOutline(featureFrame);\n"
+         "            net.minecraft.client.web.smp.SmpThermal.drawMask(featureFrame, mainTarget); // thermal sights\n", TWIN),
+    ]),
     # which sound is about to ask for a slot (SmpSounds ranks it)
     ("net/minecraft/client/sounds/SoundEngine", [
         ("            CompletableFuture<ChannelHandle> handleFuture = this.channelAccess.createHandle(",
@@ -831,6 +902,8 @@ NEW_FAMILIES = [
     "net/minecraft/client/renderer/entity/state/ItemFrameRenderState",
     "net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer",  # first-person gun model + animations
     "net/minecraft/client/player/LocalPlayer",                         # firing / reloading holds a sprint off
+    "net/minecraft/client/renderer/entity/EntityRenderer",             # thermal sights: heat sources marked ...
+    "net/minecraft/client/renderer/SubmitNodeCollection",              # ... and drawn into their own phase
 ]
 
 

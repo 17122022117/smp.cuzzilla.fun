@@ -113,6 +113,10 @@ types:
   stock_sba3: stock
   stock_tactical_ar: stock
   stock_tactical_spas_12: stock
+vision:
+  scope_reap_ir: THERMAL_WHITE_HOT
+  scope_xl50: THERMAL_WHITE_HOT
+  sight_infitac_fmp13: THERMAL_IRONBOW
 allow:
   aa12: [grip_cobra, grip_cqr, grip_magpul_afg, grip_magpul_afg_2, grip_osovets_black, grip_rk0, grip_rk1_b25u, grip_rk6, grip_se_5, grip_td, grip_troy, grip_vertical_military, grip_vertical_ranger, grip_vertical_talon, muzzle_brake_mastiff_sg, muzzle_choke_sg, muzzle_silencer_sg, scope_acog_ta31, scope_amg_10, scope_c79, scope_elcan_4x, scope_hamr, scope_lpvo_1_6, scope_qmk152, scope_reap_ir, scope_vudu, scope_xm157, shotgun_extended_mag_1, shotgun_extended_mag_2, shotgun_extended_mag_3, sight_1p87, sight_552, sight_acro_rifle, sight_apm4s, sight_coyote, sight_deltapoint_rifle, sight_exp3, sight_fastfire_rifle, sight_okp7, sight_pk06_rifle, sight_srs_02, sight_t2, sight_uh1]
   ai_awp: [muzzle_silencer_knight_qd, muzzle_silencer_phantom_s1, muzzle_silencer_socom_rc1, muzzle_silencer_ursus, scope_acog_ta31, scope_amg_10, scope_c79, scope_contender, scope_elcan_4x, scope_hamr, scope_lpvo_1_6, scope_mk4ert, scope_mk5hd, scope_qmk152, scope_reap_ir, scope_standard_8x, scope_vudu, scope_xl50, scope_xm157, sight_1p87, sight_552, sight_acro_rifle, sight_apm4s, sight_coyote, sight_deltapoint_rifle, sight_exp3, sight_fastfire_rifle, sight_okp7, sight_pk06_rifle, sight_srs_02, sight_t2, sight_uh1, sniper_extended_mag_1, sniper_extended_mag_2, sniper_extended_mag_3]
