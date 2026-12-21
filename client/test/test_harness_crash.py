@@ -31,11 +31,7 @@ def test_a_tab_that_dies_is_recorded(browser, server):
 
 
 def test_a_failure_after_a_dead_tab_says_so(pytester):
-    pytester.makeconftest("""
-import sys
-sys.path.insert(0, %r)
-from conftest import pytest_runtest_makereport, CRASHES  # noqa: F401
-""" % str(conftest.HERE))
+    pytester.makeconftest((conftest.HERE / "conftest.py").read_text())    # the real hook, in a scratch run
     pytester.makepyfile("""
 import time, conftest
 def test_victim():
