@@ -1,0 +1,39 @@
+package fun.cuzzilla.smp.cars.net;
+
+/**
+ * One car's simulation, as the net layer sees it: the adapter over the shared physics core (cars/physics). It must be
+ * deterministic: the same exact state + the same inputs + the same world + the same modifiers give the same exact
+ * state, on the server (HotSpot) and in the browser (TeaVM/Wasm).
+ *
+ * The simulation's state is the physics core's record. The net layer never looks inside it: it moves it around as the
+ * bytes of {@link #save} and reads the {@link CarView} for everything it needs to compare, collide, relay and draw.
+ */
+public interface CarSim {
+    /** Advance one {@link Net#STEP} (one physics substep) with these controls ({@link CarInput}). */
+    void step(int input);
+
+    /** The view of the current state. The adapter does not touch out.seq and out.input (the net layer's). */
+    void view(CarView out);
+
+    /** The current state, every bit (the physics core's CarState.encode()). At most {@link Net#MAX_EXACT} bytes. */
+    byte[] save();
+
+    /** Resume exactly from {@link #save} bytes. Throws IllegalArgumentException when they are not a state. */
+    void load(byte[] exact);
+
+    /**
+     * Server only: take the MOTION of a driver's claimed state (pose, velocities, wheels, drivetrain) but keep the
+     * values the server owns as this simulation has them now (fuel, wear, tick count, anything in the modifiers).
+     * Throws IllegalArgumentException when the bytes are not a state.
+     */
+    void loadMotion(byte[] claimed);
+
+    /** Something outside the simulation changed the body: take position, orientation, velocity and spin from the view. */
+    void motion(CarView changed);
+
+    /**
+     * Server-owned values (engine enabled, power scale, flat tyres, fuel, wear): an opaque record written by the server.
+     * It overwrites this simulation's copy from the next step on.
+     */
+    void mods(byte[] blob);
+}

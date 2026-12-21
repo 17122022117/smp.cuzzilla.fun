@@ -1,0 +1,77 @@
+package fun.cuzzilla.smp.cars.net;
+
+import java.util.PriorityQueue;
+import java.util.Random;
+import java.util.function.Consumer;
+
+/**
+ * A discrete-event network for the netcode tests: time in seconds, links with latency, jitter, loss, outages.
+ * Our real transport is a WebSocket (TCP): nothing is lost or reordered, a lost segment shows up as a stall followed by
+ * a burst. {@link Link#tcp} models that; with tcp = false the link is a datagram path that really drops and reorders,
+ * to prove the code does not depend on TCP's ordering.
+ */
+final class NetSim {
+    static final class Link {
+        double oneWay, jitter, loss;
+        boolean tcp = true;
+        /** Outages: the link delivers nothing from outageAt + k × outageEvery for outageLen seconds. */
+        double outageEvery, outageLen, outageAt;
+        double lastDelivery;
+        long bytes, packets, lost;
+
+        Link(double oneWay, double jitter, double loss) {
+            this.oneWay = oneWay;
+            this.jitter = jitter;
+            this.loss = loss;
+        }
+    }
+
+    private record Ev(double t, long order, Runnable run) {
+    }
+
+    private final PriorityQueue<Ev> queue = new PriorityQueue<>((a, b) -> a.t != b.t ? Double.compare(a.t, b.t) : Long.compare(a.order, b.order));
+    private long order;
+    final Random rng;
+    double now;
+
+    NetSim(long seed) {
+        rng = new Random(seed);
+    }
+
+    void at(double t, Runnable r) {
+        queue.add(new Ev(Math.max(t, now), order++, r));
+    }
+
+    void send(Link l, byte[] data, Consumer<byte[]> rx) {
+        l.bytes += data.length;
+        l.packets++;
+        double t = now + l.oneWay * (1 + l.jitter * (rng.nextDouble() * 2 - 1));
+        if (rng.nextDouble() < l.loss) {
+            l.lost++;
+            if (!l.tcp) {
+                return;
+            }
+            t += Math.max(0.2, 3 * l.oneWay);            // retransmission: Linux's minimum RTO, or dup-ack recovery
+        }
+        if (l.outageEvery > 0 && t >= l.outageAt) {
+            double into = (t - l.outageAt) % l.outageEvery;
+            if (into < l.outageLen) {
+                t += l.outageLen - into;
+            }
+        }
+        if (l.tcp) {
+            t = Math.max(t, l.lastDelivery);             // in order: everything behind a late segment waits for it
+            l.lastDelivery = t;
+        }
+        at(t, () -> rx.accept(data));
+    }
+
+    void run(double until) {
+        while (!queue.isEmpty() && queue.peek().t <= until) {
+            Ev e = queue.poll();
+            now = e.t;
+            e.run.run();
+        }
+        now = until;
+    }
+}

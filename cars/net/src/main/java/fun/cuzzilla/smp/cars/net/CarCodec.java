@@ -1,0 +1,354 @@
+package fun.cuzzilla.smp.cars.net;
+
+/**
+ * The smp:car messages (docs/CARS-PLAN.md § Netcode, "Wire"). One message per plugin payload, first byte = type.
+ * Both ends use this class, so there is one definition of every layout.
+ *
+ * <pre>
+ * view body (50 bytes with 4 wheels):
+ *   x, z   i40  1/4096 block        y  i24  1/4096 block (±2048)
+ *   rot    i48  smallest-three quaternion, 3 × 15 bits + 2 bits "which one was dropped"
+ *   vel    3 × i16  1/256 m/s (±128)          ang vel  3 × i16  1/1024 rad/s (±32)
+ *   steer  i16 1/16384   wheels u8 (n ≤ 8)     n × compression u8 (0..0.5 m)   n × spin i16 1/64 rad/s (±512)
+ *   rpm    u16          gear i8               flags u8
+ *
+ * client → server
+ *   HELLO   u8 0, i32 version
+ *   STATE   u8 1, varint car, u8 epoch, u8 ack, u8 mods, varint contact car (0 = none), i32 seq,
+ *           u8 runs, runs × (u8 steps, i32 input)   the inputs of the steps up to seq, oldest first
+ *           blob exact                              the physics core's exact state after step seq
+ *   ENTER   u8 2, varint car, u8 seat (255 = any)        EXIT  u8 3
+ * server → client
+ *   HELLO   u8 0, i32 version
+ *   SNAP    u8 1, varint car, u8 track, u8 flags, i32 seq, i32 input, view body
+ *   CORRECT u8 2, varint car, u8 epoch, u8 id, u8 why, i32 seq, blob exact
+ *   ADD     u8 3, varint car, i32 entity, text model, i32 paint, CarSpec (9 × f32), u8 track, i32 seq, i32 input, view body
+ *   REMOVE  u8 4, varint car
+ *   SEAT    u8 5, varint car, u8 seat, i32 player entity (−1 = empty)
+ *   DRIVE   u8 6, varint car, u8 epoch, i32 seq, i32 input, blob exact     you drive it now, starting here
+ *   RELEASE u8 7, varint car
+ *   FX      u8 8, varint car, u8 kind, i16 strength 1/256
+ *   MODS    u8 9, varint car, u8 version, blob   server-owned values the sim needs (fuel left, wear, wrecked)
+ * (blob = varint length + bytes)
+ * </pre>
+ */
+public final class CarCodec {
+    private CarCodec() {
+    }
+
+    static final double POS = 4096, VEL = 256, ANG = 1024, SPIN = 64;
+    private static final double Q = 16383 * Math.sqrt(2);   // the three kept components are within ±1/√2
+
+    /** Worst-case rounding per field (tests and the server's tolerances build on these). */
+    public static final double POS_ERR = 0.5 / POS, VEL_ERR = 0.5 / VEL, ANG_ERR = 0.5 / ANG, ROT_ERR = 2e-4;
+
+    // ------------------------------------------------------------------ state body
+
+    public static void writeView(Wire.Out o, CarView s) {
+        o.i40(Math.round(s.px * POS));
+        o.i24((int) M.clamp(Math.round(s.py * POS), -0x800000, 0x7fffff));
+        o.i40(Math.round(s.pz * POS));
+        o.i48(packQuat(s.qx, s.qy, s.qz, s.qw));
+        o.i16(q16(s.vx * VEL)).i16(q16(s.vy * VEL)).i16(q16(s.vz * VEL));
+        o.i16(q16(s.wx * ANG)).i16(q16(s.wy * ANG)).i16(q16(s.wz * ANG));
+        o.i16(q16(s.steer * 16384));
+        int n = Math.max(0, Math.min(Net.MAX_WHEELS, s.wheels));
+        o.u8(n);
+        for (int i = 0; i < n; i++) {
+            o.u8((int) Math.round(M.clamp(s.compression[i], 0, 0.5) * 510));
+        }
+        for (int i = 0; i < n; i++) {
+            o.i16(q16(s.spin[i] * SPIN));
+        }
+        o.i16((int) M.clamp(Math.round(s.rpm), 0, 65535));
+        o.u8(s.gear);
+        o.u8(s.flags);
+    }
+
+    public static void readView(Wire.In in, CarView s) {
+        s.px = in.i40() / POS;
+        s.py = in.i24() / POS;
+        s.pz = in.i40() / POS;
+        unpackQuat(in.i48(), s);
+        s.vx = in.i16() / VEL;
+        s.vy = in.i16() / VEL;
+        s.vz = in.i16() / VEL;
+        s.wx = in.i16() / ANG;
+        s.wy = in.i16() / ANG;
+        s.wz = in.i16() / ANG;
+        s.steer = in.i16() / 16384.0;
+        int n = in.u8();
+        if (n > Net.MAX_WHEELS) {
+            throw new Wire.Malformed("wheels");
+        }
+        s.wheels = n;
+        for (int i = 0; i < n; i++) {
+            s.compression[i] = in.u8() / 510.0;
+        }
+        for (int i = 0; i < n; i++) {
+            s.spin[i] = in.i16() / SPIN;
+        }
+        s.rpm = in.u16();
+        s.gear = in.i8();
+        s.flags = in.u8();
+    }
+
+    private static int q16(double v) {
+        return (int) M.clamp(Math.round(v), -32768, 32767);
+    }
+
+    static long packQuat(double x, double y, double z, double w) {
+        double[] q = {x, y, z, w};
+        M.normalize(q);
+        int big = 0;
+        for (int i = 1; i < 4; i++) {
+            if (Math.abs(q[i]) > Math.abs(q[big])) {
+                big = i;
+            }
+        }
+        double sign = q[big] < 0 ? -1 : 1;
+        long r = big;
+        for (int i = 0; i < 4; i++) {
+            if (i != big) {
+                long c = Math.round(q[i] * sign * Q) + 16384;   // 1..32767
+                r = r << 15 | c & 0x7fff;
+            }
+        }
+        return r;
+    }
+
+    static void unpackQuat(long r, CarView s) {
+        int big = (int) (r >> 45 & 3);
+        double[] q = new double[4];
+        double sum = 0;
+        int shift = 30;
+        for (int i = 0; i < 4; i++) {
+            if (i != big) {
+                q[i] = ((r >> shift & 0x7fff) - 16384) / Q;
+                sum += q[i] * q[i];
+                shift -= 15;
+            }
+        }
+        q[big] = Math.sqrt(Math.max(0, 1 - sum));
+        M.normalize(q);
+        s.qx = q[0];
+        s.qy = q[1];
+        s.qz = q[2];
+        s.qw = q[3];
+    }
+
+    // ------------------------------------------------------------------ client → server
+
+    public static byte[] hello() {
+        return new Wire.Out().u8(Net.C_HELLO).i32(Net.VERSION).bytes();
+    }
+
+    /** A driver's state report. {@code runSteps/runInputs[0..runs)} are the inputs of the steps ending at s.seq, oldest first. */
+    public static final class StateMsg {
+        public int car, epoch, ack, mods, contact;
+        public int runs;
+        public final int[] runSteps = new int[MAX_RUNS];
+        public final int[] runInputs = new int[MAX_RUNS];
+        public int seq;
+        public byte[] exact = new byte[0];
+
+        /** How many steps the runs cover. */
+        public int covered() {
+            int n = 0;
+            for (int i = 0; i < runs; i++) {
+                n += runSteps[i];
+            }
+            return n;
+        }
+
+        /** The input of step (state.seq − back), back = 0 for the newest; only within {@link #covered()}. */
+        public int inputAt(int back) {
+            for (int i = runs - 1; i >= 0; i--) {
+                if (back < runSteps[i]) {
+                    return runInputs[i];
+                }
+                back -= runSteps[i];
+            }
+            return input();
+        }
+
+        /** The input held at seq. */
+        public int input() {
+            return runs > 0 ? runInputs[runs - 1] : 0;
+        }
+    }
+
+    public static final int MAX_RUNS = 64;
+
+    public static byte[] state(StateMsg m) {
+        Wire.Out o = new Wire.Out().u8(Net.C_STATE).varint(m.car).u8(m.epoch).u8(m.ack).u8(m.mods).varint(m.contact).i32(m.seq);
+        o.u8(m.runs);
+        for (int i = 0; i < m.runs; i++) {
+            o.u8(m.runSteps[i]).i32(m.runInputs[i]);
+        }
+        o.blob(m.exact);
+        return o.bytes();
+    }
+
+    /** Reads a STATE after its type byte. */
+    public static void readReport(Wire.In in, StateMsg m) {
+        m.car = in.varint();
+        m.epoch = in.u8();
+        m.ack = in.u8();
+        m.mods = in.u8();
+        m.contact = in.varint();
+        m.seq = in.i32();
+        m.runs = in.u8();
+        if (m.runs > MAX_RUNS) {
+            throw new Wire.Malformed("runs");
+        }
+        for (int i = 0; i < m.runs; i++) {
+            m.runSteps[i] = in.u8();
+            m.runInputs[i] = in.i32();
+        }
+        m.exact = in.blob(Net.MAX_EXACT);
+    }
+
+    public static byte[] enter(int car, int seat) {
+        return new Wire.Out().u8(Net.C_ENTER).varint(car).u8(seat).bytes();
+    }
+
+    public static byte[] exit() {
+        return new Wire.Out().u8(Net.C_EXIT).bytes();
+    }
+
+    // ------------------------------------------------------------------ server → client
+
+    public static byte[] serverHello() {
+        return new Wire.Out().u8(Net.S_HELLO).i32(Net.VERSION).bytes();
+    }
+
+    public static byte[] snap(int car, int track, int flags, CarView s) {
+        Wire.Out o = new Wire.Out().u8(Net.S_SNAP).varint(car).u8(track).u8(flags).i32(s.seq).i32(s.input);
+        writeView(o, s);
+        return o.bytes();
+    }
+
+    public static final class Snap {
+        public int car, track, flags;
+        public final CarView state = new CarView();
+    }
+
+    public static void readSnap(Wire.In in, Snap m) {
+        m.car = in.varint();
+        m.track = in.u8();
+        m.flags = in.u8();
+        int seq = in.i32(), input = in.i32();
+        readView(in, m.state);
+        m.state.seq = seq;
+        m.state.input = input;
+    }
+
+    public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact) {
+        return new Wire.Out().u8(Net.S_CORRECT).varint(car).u8(epoch).u8(id).u8(why).i32(seq).blob(exact).bytes();
+    }
+
+    public static final class Correct {
+        public int car, epoch, id, why, seq;
+        public byte[] exact;
+    }
+
+    public static void readCorrect(Wire.In in, Correct m) {
+        m.car = in.varint();
+        m.epoch = in.u8();
+        m.id = in.u8();
+        m.why = in.u8();
+        m.seq = in.i32();
+        m.exact = in.blob(Net.MAX_EXACT);
+    }
+
+    public static final class Add {
+        public int car, entity, paint, track;
+        public String model = "";
+        public CarSpec spec = new CarSpec();
+        public final CarView state = new CarView();
+    }
+
+    public static byte[] add(Add m) {
+        Wire.Out o = new Wire.Out().u8(Net.S_ADD).varint(m.car).i32(m.entity).text(m.model).i32(m.paint);
+        CarSpec c = m.spec;
+        float[] f = {(float) c.mass, (float) c.hx, (float) c.hy, (float) c.hz, (float) c.cy, (float) c.maxSpeed,
+                (float) c.maxAccel, (float) c.restitution, (float) c.friction};
+        for (float v : f) {
+            o.i32(Float.floatToIntBits(v));
+        }
+        o.u8(m.track).i32(m.state.seq).i32(m.state.input);
+        writeView(o, m.state);
+        return o.bytes();
+    }
+
+    public static void readAdd(Wire.In in, Add m) {
+        m.car = in.varint();
+        m.entity = in.i32();
+        m.model = in.text();
+        m.paint = in.i32();
+        CarSpec c = m.spec;
+        c.mass = Float.intBitsToFloat(in.i32());
+        c.hx = Float.intBitsToFloat(in.i32());
+        c.hy = Float.intBitsToFloat(in.i32());
+        c.hz = Float.intBitsToFloat(in.i32());
+        c.cy = Float.intBitsToFloat(in.i32());
+        c.maxSpeed = Float.intBitsToFloat(in.i32());
+        c.maxAccel = Float.intBitsToFloat(in.i32());
+        c.restitution = Float.intBitsToFloat(in.i32());
+        c.friction = Float.intBitsToFloat(in.i32());
+        m.track = in.u8();
+        int seq = in.i32(), input = in.i32();
+        readView(in, m.state);
+        m.state.seq = seq;
+        m.state.input = input;
+    }
+
+    public static byte[] remove(int car) {
+        return new Wire.Out().u8(Net.S_REMOVE).varint(car).bytes();
+    }
+
+    public static byte[] seat(int car, int seat, int playerEntity) {
+        return new Wire.Out().u8(Net.S_SEAT).varint(car).u8(seat).i32(playerEntity).bytes();
+    }
+
+    public static byte[] drive(int car, int epoch, int seq, int input, byte[] exact) {
+        return new Wire.Out().u8(Net.S_DRIVE).varint(car).u8(epoch).i32(seq).i32(input).blob(exact).bytes();
+    }
+
+    public static final class Drive {
+        public int car, epoch, seq, input;
+        public byte[] exact;
+    }
+
+    public static void readDrive(Wire.In in, Drive m) {
+        m.car = in.varint();
+        m.epoch = in.u8();
+        m.seq = in.i32();
+        m.input = in.i32();
+        m.exact = in.blob(Net.MAX_EXACT);
+    }
+
+    public static byte[] release(int car) {
+        return new Wire.Out().u8(Net.S_RELEASE).varint(car).bytes();
+    }
+
+    public static byte[] mods(int car, int version, byte[] blob) {
+        return new Wire.Out().u8(Net.S_MODS).varint(car).u8(version).blob(blob).bytes();
+    }
+
+    public static final class Mods {
+        public int car, version;
+        public byte[] blob;
+    }
+
+    public static void readMods(Wire.In in, Mods m) {
+        m.car = in.varint();
+        m.version = in.u8();
+        m.blob = in.blob(Net.MAX_EXACT);
+    }
+
+    public static byte[] fx(int car, int kind, double strength) {
+        return new Wire.Out().u8(Net.S_FX).varint(car).u8(kind).i16(q16(strength * 256)).bytes();
+    }
+}

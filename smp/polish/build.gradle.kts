@@ -27,6 +27,13 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// Cars netcode (docs/CARS-PLAN.md § Netcode): the pure-Java protocol + session code shared with the browser client
+// lives outside the plugin (client/apply_smp.py copies the same sources into the client build).
+sourceSets {
+    main { java.srcDir("../../cars/net/src/main/java") }
+    test { java.srcDir("../../cars/net/src/test/java") }
+}
+
 tasks.test {
     useJUnitPlatform()
     finalizedBy(tasks.jacocoTestReport)

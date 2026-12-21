@@ -1,0 +1,298 @@
+package fun.cuzzilla.smp.cars.net;
+
+/**
+ * A car someone else simulates, as this client shows it (docs/CARS-PLAN.md § Netcode, "Everyone else").
+ *
+ * Snapshots carry the car's own clock (seq). They are played back a little in the past, between two snapshots that
+ * have both arrived: position on a cubic through both positions and velocities, rotation along the short arc. How far
+ * in the past adapts to how unevenly the snapshots arrive. When the next snapshot is late the car runs on along its
+ * last velocity and turn rate for a short while, then eases to a stop; when the snapshots are back, the difference
+ * between the guess and the truth is blended away ({@link Blend}) instead of jumping.
+ *
+ * Use, once per rendered frame: {@code view(now, out)}. Passengers' cameras and the bodies of everyone sitting in the
+ * car hang on that same pose, so they cannot shake against it.
+ */
+public final class RemoteCar {
+    private static final int CAP = 64;
+    /** Playback delay limits, seconds. */
+    public static final double MIN_DELAY = 0.075, MAX_DELAY = 0.200;
+    /** Run on along the last motion for this long when snapshots stop ... */
+    public static final double RUN_ON = 0.25;
+    /** ... then ease to a standstill over this long. */
+    public static final double EASE_OUT = 0.25;
+
+    public final int id;
+    public CarSpec spec;
+    public final Blend blend = new Blend();
+    /** Wheel rotation angles in radians, integrated here from the spin speeds (never interpolated: they wrap). */
+    public final double[] wheelAngle = new double[Net.MAX_WHEELS];
+
+    private final CarView[] buf = new CarView[CAP];
+    private int n;                                       // snapshots held, oldest first
+    private int track;
+    private double base = Double.NaN;                    // the smallest "arrival − car clock" seen lately
+    private double late;                                 // how late snapshots have been arriving, decayed
+    private double lastArrival = Double.NaN;
+    private double play = Double.NaN;                    // the car-clock time being shown
+    private double lastView = Double.NaN;
+    private boolean ranOn;                               // the last frame was a guess past the newest snapshot
+    private final CarView raw = new CarView(), before = new CarView(), shown = new CarView();
+    private final double[] q = new double[4], t3 = new double[3];
+    private double fSteer = Double.NaN, fRpm;
+    private final double[] fComp = new double[Net.MAX_WHEELS];
+
+    /** For the debug line and the tests. */
+    public int snaps, guessedFrames, jumps;
+
+    public RemoteCar(int id, CarSpec spec, CarView first, int track, double now) {
+        this.id = id;
+        this.spec = spec;
+        for (int i = 0; i < CAP; i++) {
+            buf[i] = new CarView();
+        }
+        this.track = track;
+        buf[0].set(first);
+        n = 1;
+        base = now - first.seq * Net.STEP;
+        lastArrival = now;
+        play = first.seq * Net.STEP;
+        shown.set(first);
+    }
+
+    /** A snapshot arrived at {@code now} (seconds, the same clock as {@link #view}). */
+    public void snap(CarCodec.Snap m, double now) {
+        snaps++;
+        CarView s = m.state;
+        boolean hadPose = !Double.isNaN(lastView);
+        boolean guessed = false;
+        if (hadPose) {
+            sample(play, before);
+            guessed = ranOn;
+        }
+        boolean rewrites = false;
+        if ((m.flags & Net.SNAP_JUMP) != 0) {
+            n = 0;
+            track = m.track;
+            base = Double.NaN;
+            rewrites = true;
+        } else if (m.track != track) {
+            // the car's timeline changed hands (driver ↔ server): what we hold from this step on is superseded
+            track = m.track;
+            while (n > 0 && buf[n - 1].seq >= s.seq) {
+                n--;
+            }
+            rewrites = true;
+        } else if (n > 0 && s.seq <= buf[n - 1].seq) {
+            return;                                      // old or twice
+        }
+        if (n == CAP) {
+            CarView first = buf[0];
+            System.arraycopy(buf, 1, buf, 0, CAP - 1);
+            buf[CAP - 1] = first;
+            n--;
+        }
+        buf[n++].set(s);
+        // the playback clock: follow the fastest path (the minimum), leak upwards slowly so a route change is noticed
+        double d = now - s.seq * Net.STEP;
+        if (Double.isNaN(base) || d < base) {
+            base = d;
+        } else {
+            double dt = Double.isNaN(lastArrival) ? 0 : now - lastArrival;
+            base += Math.min(d - base, 0.002 * dt);
+            late *= Math.exp(-dt / 4.0);                 // forget old lateness with a 4 s time constant
+            late = Math.max(late, Math.min(d - base, 0.150));
+        }
+        lastArrival = now;
+        if ((m.flags & Net.SNAP_JUMP) != 0) {
+            play = s.seq * Net.STEP;
+            blend.clear();
+            jumps++;
+        } else if (hadPose && (guessed || rewrites)) {
+            sample(play, raw);                           // the guess (or the superseded line) against the news
+            blend.moved(before, raw);
+        }
+    }
+
+    /** How far behind the newest snapshot we aim to play, seconds. */
+    public double delay() {
+        return M.clamp(Net.SEND_EVERY * Net.STEP + late + 0.012, MIN_DELAY, MAX_DELAY);
+    }
+
+    /** True while the picture is a guess (snapshots are late). */
+    public boolean guessing() {
+        return ranOn;
+    }
+
+    /** The car as it should be drawn at {@code now}. */
+    public void view(double now, CarView out) {
+        double dt = Double.isNaN(lastView) ? 0 : Math.max(0, now - lastView);
+        lastView = now;
+        double target = now - base - delay();
+        if (Double.isNaN(play) || Math.abs(target - play) > 0.5) {
+            sample(play, before);
+            play = target;
+            sample(play, raw);
+            blend.moved(before, raw);
+        } else {
+            // slew, never jump: up to 10 % fast or slow is invisible on a moving car
+            play += dt * (1 + M.clamp((target - play - dt) * 2.5, -0.1, 0.1));
+        }
+        sample(play, raw);
+        if (ranOn) {
+            guessedFrames++;
+        }
+        blend.advance(dt);
+        out.set(raw);
+        blend.apply(out);
+        // the small parts: a light low-pass rounds the corners of the 20 Hz samples
+        double k = Double.isNaN(fSteer) ? 1 : 1 - Math.exp(-dt / 0.035);
+        if (Double.isNaN(fSteer)) {
+            fSteer = out.steer;
+            fRpm = out.rpm;
+        }
+        fSteer += (out.steer - fSteer) * k;
+        fRpm += (out.rpm - fRpm) * k;
+        out.steer = fSteer;
+        out.rpm = fRpm;
+        for (int i = 0; i < out.wheels; i++) {
+            fComp[i] += (out.compression[i] - fComp[i]) * k;
+            out.compression[i] = fComp[i];
+            wheelAngle[i] += out.spin[i] * dt;
+            if (wheelAngle[i] > 1e4 || wheelAngle[i] < -1e4) {
+                wheelAngle[i] %= 2 * Math.PI;
+            }
+        }
+        shown.set(out);
+    }
+
+    /** The pose of the last {@link #view} (what the driver's own car bumps into, where riders sit). */
+    public void pose(CarView out) {
+        out.set(shown);
+    }
+
+    /**
+     * We drove this car until now and the server has it from here (we got out while it rolled): keep showing it where
+     * our prediction drew it and blend into the delayed playback, instead of jumping back by the playback delay.
+     */
+    public void handedOver(CarView drawn, int track, double now) {
+        n = 0;
+        buf[n++].set(drawn);
+        this.track = track;
+        base = now - drawn.seq * Net.STEP;
+        late = Math.max(late, 0.05);
+        lastArrival = now;
+        play = drawn.seq * Net.STEP;
+        lastView = now;
+        shown.set(drawn);
+        blend.clear();
+        fSteer = Double.NaN;
+    }
+
+    /** A predicted shove: our car just hit this one; show it yielding before its simulator says so. */
+    public void kick(double dvx, double dvy, double dvz) {
+        blend.kick(dvx, dvy, dvz);
+    }
+
+    /** The raw playback pose at car-clock time t. */
+    private void sample(double t, CarView out) {
+        ranOn = false;
+        if (n == 0) {
+            out.set(shown);
+            return;
+        }
+        CarView newest = buf[n - 1];
+        double tn = newest.seq * Net.STEP;
+        if (t >= tn) {
+            guess(newest, t - tn, out);
+            ranOn = t - tn > 1e-9 && !newest.atRest();
+            return;
+        }
+        int i = n - 2;
+        while (i > 0 && buf[i].seq * Net.STEP > t) {
+            i--;
+        }
+        if (i < 0 || buf[i].seq * Net.STEP > t) {
+            out.set(buf[0]);                             // before everything we hold
+            return;
+        }
+        CarView a = buf[i], b = buf[i + 1];
+        double ta = a.seq * Net.STEP, span = b.seq * Net.STEP - ta, s = (t - ta) / span;
+        double s2 = s * s, s3 = s2 * s;
+        double h00 = 2 * s3 - 3 * s2 + 1, h10 = (s3 - 2 * s2 + s) * span, h01 = -2 * s3 + 3 * s2, h11 = (s3 - s2) * span;
+        out.set(s < 0.5 ? a : b);
+        // a tangent longer than three times the way actually covered would overshoot and come back (a car that hit a
+        // wall or braked hard between the two snapshots): shorten it, so the drawn car never passes where it stopped
+        double chord = M.len(b.px - a.px, b.py - a.py, b.pz - a.pz);
+        double la = a.speed() * span, lb = b.speed() * span;
+        double ka = la > 3 * chord ? 3 * chord / la : 1, kb = lb > 3 * chord ? 3 * chord / lb : 1;
+        h10 *= ka;
+        h11 *= kb;
+        out.px = h00 * a.px + h10 * a.vx + h01 * b.px + h11 * b.vx;
+        out.py = h00 * a.py + h10 * a.vy + h01 * b.py + h11 * b.vy;
+        out.pz = h00 * a.pz + h10 * a.vz + h01 * b.pz + h11 * b.vz;
+        // the velocity the eye sees: the curve's own slope
+        double d00 = (6 * s2 - 6 * s) / span, d10 = (3 * s2 - 4 * s + 1) * ka, d01 = -d00, d11 = (3 * s2 - 2 * s) * kb;
+        out.vx = d00 * a.px + d10 * a.vx + d01 * b.px + d11 * b.vx;
+        out.vy = d00 * a.py + d10 * a.vy + d01 * b.py + d11 * b.vy;
+        out.vz = d00 * a.pz + d10 * a.vz + d01 * b.pz + d11 * b.vz;
+        M.nlerp(a.qx, a.qy, a.qz, a.qw, b.qx, b.qy, b.qz, b.qw, s, q);
+        out.qx = q[0];
+        out.qy = q[1];
+        out.qz = q[2];
+        out.qw = q[3];
+        out.wx = a.wx + (b.wx - a.wx) * s;
+        out.wy = a.wy + (b.wy - a.wy) * s;
+        out.wz = a.wz + (b.wz - a.wz) * s;
+        out.steer = a.steer + (b.steer - a.steer) * s;
+        out.rpm = a.rpm + (b.rpm - a.rpm) * s;
+        for (int w = 0; w < b.wheels; w++) {
+            out.compression[w] = a.compression[w] + (b.compression[w] - a.compression[w]) * s;
+            out.spin[w] = a.spin[w] + (b.spin[w] - a.spin[w]) * s;
+        }
+    }
+
+    /** Past the newest snapshot: carry on along its velocity and turn rate, then ease to a stop. */
+    private void guess(CarView s, double over, CarView out) {
+        out.set(s);
+        // the distance factor: full speed for RUN_ON, then the speed falls linearly to zero over EASE_OUT
+        double x = M.clamp(over - RUN_ON, 0, EASE_OUT);
+        double eff = Math.min(over, RUN_ON) + x - x * x / (2 * EASE_OUT);
+        double scale = over <= RUN_ON ? 1 : 1 - x / EASE_OUT;
+        if (eff <= 0) {
+            return;
+        }
+        // rotate the heading (and the velocity with it) by the turn rate, in small arcs
+        int steps = Math.max(1, (int) Math.ceil(eff / (2 * Net.STEP)));
+        double h = eff / steps;
+        double vx = s.vx, vy = s.vy, vz = s.vz;
+        double qx = s.qx, qy = s.qy, qz = s.qz, qw = s.qw;
+        M.fromRotVec(s.wx * h, s.wy * h, s.wz * h, q);
+        double rx = q[0], ry = q[1], rz = q[2], rw = q[3];
+        double[] m = new double[4];
+        for (int i = 0; i < steps; i++) {
+            out.px += vx * h;
+            out.py += vy * h;
+            out.pz += vz * h;
+            M.rotate(rx, ry, rz, rw, vx, 0, vz, t3);     // the turn carries the horizontal velocity round
+            vx = t3[0];
+            vz = t3[2];
+            M.mul(rx, ry, rz, rw, qx, qy, qz, qw, m);
+            qx = m[0];
+            qy = m[1];
+            qz = m[2];
+            qw = m[3];
+        }
+        m[0] = qx;
+        m[1] = qy;
+        m[2] = qz;
+        m[3] = qw;
+        M.normalize(m);
+        out.qx = m[0];
+        out.qy = m[1];
+        out.qz = m[2];
+        out.qw = m[3];
+        out.vx = vx * scale;
+        out.vy = vy * scale;
+        out.vz = vz * scale;
+    }
+}
