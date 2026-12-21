@@ -76,6 +76,8 @@ qol:
 guns:
   enabled: true
   infinite-reserve: false
+cars:
+  enabled: true
 """
 
 
@@ -109,6 +111,9 @@ class QolStack(stack_mod.Stack):
             cfg.write_text(text)
         for jar in QOL_JARS:
             shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
+        # cars: the invented test geometry (tools/cars_test_geometry.py) beside the private config, never the real one
+        shutil.copy(SMP / "smp" / "polish" / "src" / "test" / "resources" / "cars-geometry-test.json", self.private.parent / "cars-geometry.json")
+        (paper / "plugins" / "SmpPolish" / "cars.yml").unlink(missing_ok=True)
         # merged as YAML (appending a second top-level key would silently replace the first one)
         cfg = yaml.safe_load(self.private.read_text()) or {}
         cfg.update(yaml.safe_load(QOL_PRIVATE_EXTRA.format(world=WORLD)))
@@ -902,10 +907,15 @@ class QolEnv:
         except Exception:
             pass
 
-    def restart_server(self, timeout=180):
+    def restart_server(self, timeout=180, hard=False):
         """Stop and start Paper with the same world (persistence tests). Browser players fall back to the limbo and
-        smp-return brings them back, like in production. Waits until every booted player is back."""
-        self.stack.procs["paper"].stop("stop", timeout=90)
+        smp-return brings them back, like in production. Waits until every booted player is back.
+        hard=True: kill -9 instead of /stop (a power cut: no save on the way down)."""
+        if hard:
+            self.stack.procs["paper"].p.kill()
+            self.stack.procs["paper"].p.wait(30)
+        else:
+            self.stack.procs["paper"].stop("stop", timeout=90)
         self.stack.start_paper()
         self.con = Console(self.stack.procs["paper"])
         self.stack.console = self.con

@@ -170,6 +170,7 @@ suspension and spin, rpm, gear, flags).
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
 | 9 | `S_MODS` | server → driver | car, version (1–255), field mask (u8: 1 = fuel; u16: bit i = wheel i's wear), `CarModifiers.encode()`; fuel and wear the mask leaves out stay as they are | a server-owned value changed |
 | 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
+| 11 | `S_OWN` | server → the owner only | up to 32 of their placed cars: registry id, name (≤ 48 chars), world, block x y z, flags (1 someone else drives it, 2 wrecked) | at join, when one is placed/picked up/wrecked, when someone takes or leaves its wheel, when one moved > 4 blocks (checked every 2 s); never sent to anyone else |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
 second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
@@ -451,6 +452,15 @@ interface. C sets its rules with `carNet.rules(...)`; until then a placeholder h
 | `fluid(car, lava, entered)` | into or out of water or lava |
 | `voided(car)` | below the world |
 | `portal(car, material)` | the car's middle is in a portal block (each tick) |
+
+Survival additions (2026-12-22): `spawn(World, CarState, CarSpec, model, paint, seats)` stands a car up from the
+registry with a **non-persistent** root (survival cars are never saved with their chunk; `cars.yml` is the only save path);
+`shelved(car)` (the chunk unloads or the plugin stops: write it back), `click(car, player)` (true = the rule used the click:
+fuel, tyre, repair kit, pickup, trunk; false = get in), `menu(car, rider)`, `horn(car)`, `lean(car, mob, velocity)` (a mob
+against a slow car), `hello(player)` (send `S_OWN`); and `push(car, fx, fz)` / `CarServer.pushed(id, now)` (hand pushing:
+a driverless car rolls at walking pace, handbrake off for 150 ms after the last shove), `nudge(car, view)` (portal
+back-off, tests), `status(car, S_STATUS)`, `inBlocks(world, spec, state)` (how deep a saved spot sits in blocks).
+The old persistent-root path (`spawn(Location, …)` + the PDC restore on entity load) stays for the test phase only.
 
 `Body` gives the car's id, world, spec, the simulation (`sim.state()` for fuel, wear, impact), the root entity, the
 riders and the newest authoritative view (`at`).
@@ -1083,6 +1093,36 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 - **Names (owner ruling):** players see the pack's real car names in game; those come only from the private config
   (gitignored, like `smp/private/polish.yml`) as a display-name override per car id. Tracked files (docs, config,
   tests, help text) use the ids above (`client/cars.json`) and their kinds, which are also the fallback when no override is set.
+
+### Survival, as built (2026-12-22, smp-polish `SurvivalCars`, `CarStore`, `CarModels`, `CarParts`, `CarMenus`, `CarWorkshop`)
+- **One authority:** `cars.yml` (`CarStore`, atomic temp-file + move, fsync). Written in the same tick, before anything is
+  handed over, on every structural change: build, place, pickup, trunk click/close, refuel, tyre, repair, paint, return.
+  Positions follow every 30 s and with the world's own save, off the main thread; an older background picture never
+  lands on a newer one. A file that can't be read turns cars off (admin note, log line) and is never written over.
+- **Items owed:** an entry flagged `owed` is an item its owner hasn't surely got (built, picked up, returned). It clears
+  once the item is in their inventory and their player data is saved, or the mail with it is on disk. Still set at their
+  next login (a crash in between): they get it then, one generation on, so a copy that did make it is wreckage.
+- **Trunk crash window:** each trunk click is written (cars.yml + the clicker's player data) in the next tick, as /vault
+  does. A hard crash inside that one tick (≤ 50 ms) can repeat or undo that one click; a vanilla chest's window is until
+  the next autosave (minutes).
+- **Standing up:** every 0.5 s, a placed car whose surroundings are loaded (chunks with their entities) is stood up from
+  the registry; a saved spot now inside blocks (> 0.4 deep) moves to the nearest free spot up to 6 up / 4 aside, else the
+  car goes back to its owner ("walled in"). Cars whose world isn't a season world here wait untouched (`/smppolish cars`).
+- **Faked slow link (cheat):** a client delaying its acks to keep old server values (modsGraceMs 850): measured at ping
+  60, extra blocks per governor ramp / with an emptied tank: 0 s −2.8/+10.2, 0.25 s −1.8/+10.7, 0.45 s −15.3/−13.9,
+  1 s −57.2/−47.2, 2 s −103/−269 (delay costs more than it gains). Pinned: ≤ 1 block per ramp, ≤ 12 blocks per tank
+  (`NetSimMoreTest.aFakedSlowLinkKeepsOldValuesOnlyBriefly`).
+- **Odometer:** `Entry.odometer` (blocks driven, from the server's own motion, saved with the car), ready for the
+  dashboard; not on the wire yet (S_STATUS/S_ADD field to agree with the client worker).
+
+### Cars go-live checklist (owner, on the homelab; workers never run these)
+1. `./ops.sh pregen 5000` with nobody online, days before (DEPLOY.md § launch; covers the 3,000-block driving area the
+   owner chose; Chunky, ~1 GB at 3,000, ~35-40 min; more at 5,000). Check with `./ops.sh console` → `chunky progress`.
+2. `smp/private/cars-geometry.json` and the private car pack built (`python3 -I tools/cars_pack.py`), the pack pushed with the client.
+3. `cars.enabled: true` in the season config; restart; the log says `cars: 11 models, … cars in the registry`
+   (else `cars: OFF here: <why>`).
+4. In game: craft a workshop, build a quad, park, drive, pick up; `/smppolish cars` lists it.
+5. Back up `data/smp/plugins/smp-polish/cars.yml` with the world (the backup job copies the plugin folder).
 
 ## World loading and top speed (measured 2026-12-21)
 A car must never outrun the terrain. Two things can fall behind: the server **making** new terrain (world generation)

@@ -9,10 +9,10 @@ OUT = Path(__file__).resolve().parent.parent / "smp/polish/src/test/resources/ca
 # id: wheelbase, track, wheel radius, width, floor above the ground, belt, roof (above the ground), front/rear overhang, seats
 CARS = {
     "quad": (1.4, 0.8, 0.35, 1.0, 0.4, 0.8, 0.8, 0.3, 0.3, 1),
-    "cagouille": (3.0, 1.5, 0.45, 2.0, 0.3, 1.2, 1.8, 0.9, 1.2, 5),
+    "cagouille": (3.0, 1.5, 0.45, 2.0, 0.3, 1.2, 1.8, 0.9, 1.2, 4),
     "crocodile": (2.6, 1.7, 0.5, 2.0, 0.4, 1.2, 2.0, 0.6, 0.8, 2),
     "prospector": (3.0, 1.8, 0.5, 2.2, 0.45, 1.3, 2.0, 0.8, 1.1, 2),
-    "diplomat": (3.0, 1.7, 0.45, 2.2, 0.3, 1.1, 1.8, 0.9, 1.3, 5),
+    "diplomat": (3.0, 1.7, 0.45, 2.2, 0.3, 1.1, 1.8, 0.9, 1.3, 4),
     "diplomat_estate": (3.0, 1.7, 0.45, 2.2, 0.3, 1.1, 1.8, 0.9, 1.4, 6),
     "hippo": (3.0, 1.7, 0.45, 2.2, 0.35, 1.4, 2.4, 1.2, 1.0, 6),
     "highwayman": (3.2, 1.7, 0.45, 2.2, 0.3, 1.2, 1.4, 0.8, 1.2, 2),

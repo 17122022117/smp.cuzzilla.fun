@@ -55,6 +55,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Cars, the server's side of the wire (docs/CARS-PLAN.md § Netcode): the plugin channel, the vanilla entities that
@@ -219,7 +220,7 @@ final class CarNet implements Listener, PluginMessageListener {
             public void send(long player, byte[] msg) {
                 Player p = players.get(player);
                 if (p != null && p.isOnline()) {
-                    p.sendPluginMessage(plugin, Net.CHANNEL, msg);
+                    CarNet.this.send(p, msg);
                 }
             }
 
@@ -439,7 +440,7 @@ final class CarNet implements Listener, PluginMessageListener {
     }
 
     void tell(Player p, byte[] msg) {
-        p.sendPluginMessage(plugin, Net.CHANNEL, msg);
+        send(p, msg);
     }
 
     void status(Body b, CarCodec.Status s) {
@@ -612,6 +613,29 @@ final class CarNet implements Listener, PluginMessageListener {
 
     // ------------------------------------------------------------------ every tick
 
+    /** Test hooks only: a scripted client (CarBot) hears what this player is sent. */
+    private final Map<UUID, java.util.function.Consumer<byte[]>> taps = new HashMap<>();
+
+    private void send(Player p, byte[] msg) {
+        java.util.function.Consumer<byte[]> tap = taps.get(p.getUniqueId());
+        if (tap != null) tap.accept(msg);
+        else p.sendPluginMessage(plugin, Net.CHANNEL, msg);
+    }
+
+    void tap(Player p, java.util.function.Consumer<byte[]> to) {
+        if (to == null) taps.remove(p.getUniqueId());
+        else taps.put(p.getUniqueId(), to);
+    }
+
+    /** As if the player's client had sent it (CarBot). */
+    void inject(Player p, byte[] msg) {
+        onPluginMessageReceived(Net.CHANNEL, p, msg);
+    }
+
+    fun.cuzzilla.smp.cars.physics.World physicsWorld(World w) {
+        return world(w);
+    }
+
     private static long now() {
         return System.nanoTime() / 1_000_000L;
     }
@@ -699,7 +723,7 @@ final class CarNet implements Listener, PluginMessageListener {
             for (long w : b.watchers) {
                 Player to = players.get(w);
                 if (to != null) {
-                    to.sendPluginMessage(plugin, Net.CHANNEL, fx);
+                    send(to, fx);
                 }
             }
         }
@@ -780,7 +804,7 @@ final class CarNet implements Listener, PluginMessageListener {
         Player p = players.get(player);
         for (int i = 0; p != null && i < b.riders.length; i++) {
             if (b.riders[i] != null) {
-                p.sendPluginMessage(plugin, Net.CHANNEL, CarCodec.seat(b.id, i, b.riders[i].getEntityId()));
+                send(p, CarCodec.seat(b.id, i, b.riders[i].getEntityId()));
             }
         }
     }
@@ -882,7 +906,7 @@ final class CarNet implements Listener, PluginMessageListener {
         for (long w : b.watchers) {
             Player to = players.get(w);
             if (to != null) {
-                to.sendPluginMessage(plugin, Net.CHANNEL, m);
+                send(to, m);
             }
         }
     }

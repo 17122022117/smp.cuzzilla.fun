@@ -119,6 +119,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             getServer().getPluginManager().registerEvents(cars, this);
             getServer().getPluginManager().registerEvents(cars.menus(), this);
         }
+        if (testHooks().active() && carNet.on()) new CarBot(this, carNet);   // real-server tests: a scripted car client
         carWorkshop = new CarWorkshop(this);                   // the Car Workshop block (refused as an item where cars are off)
         getServer().getPluginManager().registerEvents(carWorkshop, this);
         // mod-style pack (owner 2026-12-10)

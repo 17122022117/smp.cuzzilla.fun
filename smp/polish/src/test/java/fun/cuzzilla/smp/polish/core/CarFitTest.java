@@ -107,7 +107,7 @@ class CarFitTest {
         assertEquals(1.8, hi, 1e-9, "the model's roof");
         assertEquals(3.0, s.wheels[0].z - s.wheels[2].z, 1e-9, "wheelbase");
         assertTrue(s.wheels[0].x > 0 && s.wheels[1].x < 0 && s.wheels[0].steer == 1 && s.wheels[2].steer == 0);
-        assertEquals(5, f.seats().length);
+        assertEquals(4, f.seats().length, "the classic sedan: 4 upright seats");
         CarSpec t = cars.get("longhauler").spec();
         assertEquals(6, t.wheels.length);
         assertEquals(1, t.wheels[0].tyres);

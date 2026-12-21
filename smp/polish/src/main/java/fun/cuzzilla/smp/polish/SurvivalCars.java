@@ -1524,7 +1524,14 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         t.state("garage", a -> {                                   // everything the registry knows
             List<Object> l = new ArrayList<>();
             for (Entry e : reg.all()) l.add(show(e));
-            return Map.of("on", on, "why", models.why == null ? "" : models.why, "models", new ArrayList<>(models.all.keySet()), "cars", l,
+            List<String> unknown = new ArrayList<>();            // cost keys that are neither a part nor an item
+            List<Map<String, Integer>> costs = new ArrayList<>(parts.parts.values());
+            for (CarModels.Model m : models.all.values()) costs.add(parts.cost(m));
+            for (int tier = 1; tier <= 3; tier++) costs.add(parts.repairCost(tier));
+            for (Map<String, Integer> c : costs)
+                for (String k : c.keySet())
+                    if (!parts.parts.containsKey(k) && !k.startsWith("#") && (Material.matchMaterial(k) == null || !Material.matchMaterial(k).isItem())) unknown.add(k);
+            return Map.of("on", on, "why", models.why == null ? "" : models.why, "models", new ArrayList<>(models.all.keySet()), "cars", l, "unknown", unknown,
                     "recipes", Bukkit.getRecipe(parts.tyreRecipe) != null && Bukkit.getRecipe(parts.kitRecipe) != null);
         });
         t.state("garage-part", a -> {                              // `state garage-part <player> <part> [n]`
