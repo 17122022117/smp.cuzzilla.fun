@@ -684,6 +684,18 @@ def test_every_gun_sound_exists_in_the_pack_silenced_too():
     assert takes_silencer >= 20, takes_silencer
 
 
+def test_the_client_and_the_server_load_a_gun_with_the_same_rules():
+    """ReloadPlan (which rounds go in when) exists twice, because the client predicts what the server decides: the two
+    files differ in their package line only. And every gun has its action timings (gun-actions.yml)."""
+    twins = [SMP / "smp/polish/src/main/java/fun/cuzzilla/smp/polish/core/ReloadPlan.java",
+             SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/ReloadPlan.java"]
+    a, b = ([l for l in f.read_text().splitlines() if not l.startswith("package ")] for f in twins)
+    assert a == b
+    res = SMP / "smp/polish/src/main/resources"
+    guns = set(yaml.safe_load((res / "config.yml").read_text())["guns"]["list"])
+    assert set(yaml.safe_load((res / "gun-actions.yml").read_text())["guns"]) == guns
+
+
 def test_every_reload_makes_a_sound():
     """Some TaCZ animations name sounds its release never shipped (aa12 / mk14 / ump45 / uzi reloaded in silence, owner
     2026-12-15). tools/guns_pack.py aliases them to a similar gun's sound of the same kind (meta.json sound_alias):

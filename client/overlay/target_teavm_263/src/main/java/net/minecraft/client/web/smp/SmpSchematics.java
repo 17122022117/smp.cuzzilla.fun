@@ -45,7 +45,7 @@ import org.teavm.jso.JSBody;
 import org.teavm.jso.typedarrays.Int8Array;
 
 /**
- * Upload a .litematic on the site (/schematics, gateway schematics.py), then Options › Skins & Voice › Schematics…:
+ * Upload a .litematic on the site (/schematics, gateway schematics.py), then Options › SMP Settings › Schematics…:
  * pick one, "Place here" anchors it at the block you stand in; nudge, rotate, mirror, all layers or one at a time. The
  * blocks still to build show as small ghost blocks (client-only block displays: never sent to the server); a wrong block
  * in a spot gets a red glass shell (depth-tested, never through walls); a right one makes its ghost disappear. The screen lists the materials: needed, carried, missing.

@@ -83,6 +83,11 @@ final class Deathmatch implements Listener {
     private long roundStart;
     private int rotate;
     private boolean dirty;
+    /** The end of a round (owner 2026-12-20): until then nobody has a gun, nothing hurts, the result is on screen. */
+    private long restUntil;
+    private List<String> lastRank = List.of();
+    /** Died with a loadout screen open: what puts the same page back after the respawn. */
+    private final Map<UUID, java.util.function.Consumer<Player>> reopen = new HashMap<>();
 
     Deathmatch(SmpPolish plugin) {
         this.plugin = plugin;
@@ -99,10 +104,11 @@ final class Deathmatch implements Listener {
         });
         Guns guns = plugin.guns();
         guns.mayShoot = p -> {
+            if (resting()) return false;
             protectedUntil.remove(p.getUniqueId());   // firing ends your own spawn protection
             return true;
         };
-        guns.mayHit = (a, v) -> !(v instanceof Player vp) || !isProtected(vp);
+        guns.mayHit = (a, v) -> !resting() && !(v instanceof Player vp && isProtected(vp));
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10, 10);
         plugin.testHooks().state("fps", a -> {
             Map<String, Object> players = new LinkedHashMap<>();
@@ -113,7 +119,7 @@ final class Deathmatch implements Listener {
                         "protectedMs", Math.max(0, protectedUntil.getOrDefault(p.getUniqueId(), 0L) - plugin.clock().millis()),
                         "primary", primary.getOrDefault(p.getUniqueId(), ""), "health", p.getHealth()));
             }
-            return Map.of("spawns", spawns.size(), "players", players, "roundMs", plugin.clock().millis() - roundStart);
+            return Map.of("spawns", spawns.size(), "players", players, "roundMs", plugin.clock().millis() - roundStart, "resting", resting());
         });
     }
 
@@ -190,7 +196,17 @@ final class Deathmatch implements Listener {
         return until != null && until > plugin.clock().millis();
     }
 
+    private boolean resting() {
+        return restUntil != 0;
+    }
+
     void spawn(Player p) {
+        if (p.isDead()) {
+            // never heal a dead player: the server would then ignore their respawn and they could not die again
+            // (a round ending on a kill left its victim invincible until they rejoined). onRespawn comes back here.
+            p.spigot().respawn();
+            return;
+        }
         List<Point> enemies = new ArrayList<>();
         for (Player o : Bukkit.getOnlinePlayers()) {
             if (!o.equals(p) && !o.isDead()) enemies.add(new Point(o.getX(), o.getY(), o.getZ()));
@@ -208,10 +224,17 @@ final class Deathmatch implements Listener {
         protectedUntil.put(p.getUniqueId(), plugin.clock().millis() + cfg().getLong("spawn-protection-ms", 2000));
         spawnedAt.put(p.getUniqueId(), plugin.clock().millis());
         sidebar(p);
+        java.util.function.Consumer<Player> menu = reopen.remove(p.getUniqueId());
+        if (menu != null) menu.accept(p);
     }
 
     private void loadout(Player p) {
         p.getInventory().clear();
+        p.getInventory().setItem(8, menuItem());
+        if (resting()) {                                              // no guns at the end of a round, just the loadout
+            p.getInventory().setHeldItemSlot(8);
+            return;
+        }
         Guns guns = plugin.guns();
         String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
         String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
@@ -225,7 +248,6 @@ final class Deathmatch implements Listener {
             ItemStack it = plugin.grenades().item(g, 1);
             if (it != null) p.getInventory().addItem(it);
         }
-        p.getInventory().setItem(8, menuItem());
         p.getInventory().setHeldItemSlot(0);
     }
 
@@ -292,7 +314,7 @@ final class Deathmatch implements Listener {
             (side ? secondary : primary).put(p.getUniqueId(), id);
             p.closeInventory();
             // like CoD: right after spawning the new loadout is yours at once; later it waits for the next spawn
-            boolean now = plugin.clock().millis() - spawnedAt.getOrDefault(p.getUniqueId(), 0L) <= cfg().getLong("loadout-swap-ms", 6000);
+            boolean now = !resting() && plugin.clock().millis() - spawnedAt.getOrDefault(p.getUniqueId(), 0L) <= cfg().getLong("loadout-swap-ms", 6000);
             plugin.messenger().send(p, now ? "fps-loadout-now" : "fps-loadout", Messenger.Channel.ACTIONBAR,
                     Placeholder.unparsed("gun", plugin.guns().name(id)), Placeholder.unparsed("slot", side ? "sidearm" : "primary"));
             if (now) loadout(p);
@@ -312,7 +334,7 @@ final class Deathmatch implements Listener {
 
     private void openAttachments(Player p, String gun) {
         Map<String, String> mine = attach.computeIfAbsent(p.getUniqueId(), u -> new java.util.HashMap<>());
-        plugin.attachMenu().open(p, new AttachMenu.Target(gun, mine.getOrDefault(gun, ""), true, now -> {
+        plugin.attachMenu().open(p, new AttachMenu.Target(gun, mine.getOrDefault(gun, ""), true, () -> mine.getOrDefault(gun, ""), now -> {
             mine.put(gun, now);
             for (ItemStack it : p.getInventory().getContents())        // the gun they're holding changes right away
                 if (gun.equals(plugin.guns().gunOf(it))) plugin.guns().setAttachments(it, now);
@@ -339,6 +361,10 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
         if (!active() || !(e.getEntity() instanceof Player p)) return;
+        if (resting() && e.getCause() != EntityDamageEvent.DamageCause.KILL && e.getCause() != EntityDamageEvent.DamageCause.VOID) {
+            e.setCancelled(true);
+            return;
+        }
         // spawn protection stops other players only (bullets, hits); /kill, the void and the border still work
         if (isProtected(p) && e.getDamageSource().getCausingEntity() instanceof Player atk && !atk.equals(p)) e.setCancelled(true);
         if (e.getCause() == EntityDamageEvent.DamageCause.FALL) e.setDamage(e.getDamage() * 0.5);   // rooftops are fair game
@@ -350,6 +376,17 @@ final class Deathmatch implements Listener {
         e.getDrops().clear();
         e.setDroppedExp(0);
         Player p = e.getPlayer();
+        InventoryHolder open = p.getOpenInventory().getTopInventory().getHolder();
+        if (open instanceof Menu) reopen.put(p.getUniqueId(), this::openMenu);
+        else {
+            java.util.function.Consumer<Player> page = plugin.attachMenu().reopener(open);
+            if (page != null) reopen.put(p.getUniqueId(), page);
+        }
+        // respawn from the server side: a backgrounded tab or a slow phone never sends its respawn request
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (p.isOnline() && p.isDead()) p.spigot().respawn();
+        }, 2);
+        if (resting()) return;                                        // the round is over: nothing counts any more
         Player killer = p.getKiller();
         Streaks.Outcome o = streaks.death(p.getUniqueId(), killer == null ? null : killer.getUniqueId(), plugin.clock().millis());
         dirty = true;
@@ -370,10 +407,6 @@ final class Deathmatch implements Listener {
         streaks.seen(p.getUniqueId(), p.getName());
         plugin.testHooks().log("SMPFPS", Map.of("event", "death", "player", p.getName(), "killer", killer == null ? "" : killer.getName(),
                 "gun", gun == null ? "" : gun, "streak", o.killerStreak()));
-        // respawn from the server side: a backgrounded tab or a slow phone never sends its respawn request
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (p.isOnline() && p.isDead()) p.spigot().respawn();
-        }, 2);
         String over = DeathmatchRules.roundOver(roundKills, cfg().getInt("kill-limit", 30), roundStart, plugin.clock().millis(),
                 cfg().getLong("round-minutes", 10) * 60_000L);
         if (over != null) Bukkit.getScheduler().runTask(plugin, () -> endRound(over));
@@ -405,12 +438,18 @@ final class Deathmatch implements Listener {
                     cfg().getLong("regen-delay-ms", 4000), cfg().getDouble("regen-per-second", 6), 0.5);
             if (h != p.getHealth()) p.setHealth(h);
         }
+        if (resting()) {
+            if (now >= restUntil) startRound();
+            else for (Player p : Bukkit.getOnlinePlayers()) result(p, now);
+            return;
+        }
         String over = DeathmatchRules.roundOver(Map.of(), 0, roundStart, now, cfg().getLong("round-minutes", 10) * 60_000L);
         if (over != null) endRound(over);
         else if ((now / 500) % 10 == 0) for (Player p : Bukkit.getOnlinePlayers()) sidebar(p);
     }
 
     private void endRound(String why) {
+        if (resting()) return;                                        // two last kills in one tick, or /fps round end twice
         if (roundKills.isEmpty() && "time".equals(why)) {
             roundStart = plugin.clock().millis();
             return;
@@ -425,10 +464,46 @@ final class Deathmatch implements Listener {
             for (Player o : Bukkit.getOnlinePlayers()) o.sendMessage(c);
         }
         plugin.testHooks().log("SMPFPS", Map.of("event", "round", "why", why, "ranking", rank));
+        lastRank = rank;
+        long now = plugin.clock().millis();
+        restUntil = now + Math.max(1, cfg().getLong("round-end-seconds", 10)) * 1000L;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.isDead()) p.spigot().respawn();                     // spawn() follows, with the loadout item only
+            else loadout(p);
+            p.setFireTicks(0);
+            p.playSound(p.getLocation(), rank.indexOf(p.getName()) == 0 ? org.bukkit.Sound.UI_TOAST_CHALLENGE_COMPLETE
+                    : org.bukkit.Sound.BLOCK_BELL_USE, org.bukkit.SoundCategory.MASTER, 0.8f, 1f);
+            result(p, now);
+        }
+    }
+
+    /** The result on screen (refreshed twice a second): who won, your own place and score, the countdown. */
+    private void result(Player p, long now) {
+        String me = p.getName();
+        int place = lastRank.indexOf(me) + 1;
+        long left = Math.max(1, (restUntil - now + 999) / 1000);
+        Component title = plugin.messenger().render(place == 1 ? "fps-end-win" : "fps-end-title", Messenger.Channel.ACTIONBAR,
+                Placeholder.unparsed("winner", lastRank.isEmpty() ? "nobody" : lastRank.get(0)));
+        Component sub = plugin.messenger().render("fps-end-you", Messenger.Channel.ACTIONBAR,
+                Placeholder.unparsed("place", place > 0 ? "you: #" + place : "you"),
+                Placeholder.unparsed("kills", Integer.toString(roundKills.getOrDefault(me, 0))),
+                Placeholder.unparsed("deaths", Integer.toString(roundDeaths.getOrDefault(me, 0))));
+        Component next = plugin.messenger().render("fps-end-next", Messenger.Channel.ACTIONBAR,
+                Placeholder.unparsed("s", Long.toString(left)));
+        if (next != null) p.sendActionBar(next);
+        if (title == null || sub == null) return;
+        p.showTitle(net.kyori.adventure.title.Title.title(title, sub, net.kyori.adventure.title.Title.Times.times(
+                java.time.Duration.ZERO, java.time.Duration.ofMillis(1500), java.time.Duration.ofMillis(300))));
+    }
+
+    private void startRound() {
+        restUntil = 0;
         roundKills.clear();
         roundDeaths.clear();
         roundStart = plugin.clock().millis();
+        plugin.testHooks().log("SMPFPS", Map.of("event", "round-start"));
         for (Player p : Bukkit.getOnlinePlayers()) {
+            p.clearTitle();
             streaks.get(p.getUniqueId()).streak = 0;
             spawn(p);
         }
@@ -481,6 +556,7 @@ final class Deathmatch implements Listener {
         protectedUntil.remove(id);
         lastHurt.remove(id);
         spawnedAt.remove(id);
+        reopen.remove(id);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

@@ -12,14 +12,14 @@ import java.util.TreeMap;
 /**
  * Bedrock animations (TaCZ gun pack, format 1.8.0): per bone rotation / position / scale channels, keyframes either a
  * constant, a vector, or {pre, post, lerp_mode}; linear or catmull-rom between keyframes; no Molang in the roster.
- * Plus the timed sound_effects (reload clicks, mag out/in) and the animation length. Guns (docs/GUNS-PLAN.md).
+ * Plus the timed sound_effects (reload clicks, mag out/in). What plays when: SmpGunMachine. Guns (docs/GUNS-PLAN.md).
  */
 final class SmpGunAnim {
 	static final int ROT = 0, POS = 1, SCALE = 2;
 
 	static final class Key {
 		final float t;
-		final float[] pre, post;
+		final float[] pre, post;      // the same array unless the file gives both
 		final boolean smooth;
 
 		Key(final float t, final float[] pre, final float[] post, final boolean smooth) {
@@ -41,53 +41,59 @@ final class SmpGunAnim {
 			this.keys = keys;
 		}
 
-		float[] sample(final float t) {
+		float end() {
+			return keys[keys.length - 1].t;
+		}
+
+		/** TaCZ ObjectAnimationChannel.getResult + CustomInterpolator, to the letter (which side of a keyframe counts
+		 *  where, and its spline). A fresh array: the caller may change it. */
+		float[] sample(final float time) {
 			Key[] k = keys;
-			if (k.length == 1 || t <= k[0].t) {
-				return k[0].pre;
+			int last = k.length - 1;
+			int from = 0;
+			while (from < last && k[from + 1].t <= time) {
+				from++;
 			}
-			if (t >= k[k.length - 1].t) {
-				return k[k.length - 1].post;
+			int to = Math.min(last, from + 1);
+			float f = time <= k[0].t ? 0 : time >= k[last].t ? 1 : (time - k[from].t) / (k[from + 1].t - k[from].t);
+			boolean smooth = k[from].smooth || k[to].smooth;
+			if (last == 0 || from == to && !smooth) {
+				return (f > 0 ? k[to].post : k[to].pre).clone();
 			}
-			int i = 0;
-			while (i < k.length - 2 && t >= k[i + 1].t) {
-				i++;
-			}
-			Key a = k[i], b = k[i + 1];
-			float span = b.t - a.t;
-			float f = span <= 0 ? 1 : (t - a.t) / span;
 			float[] out = new float[3];
-			if (a.smooth || b.smooth) {
-				float[] p0 = i > 0 ? k[i - 1].post : a.post;
-				float[] p3 = i + 2 < k.length ? k[i + 2].pre : b.pre;
+			if (smooth) {
+				float[] p0 = k[Math.max(0, from - 1)].post, p1 = k[from].pre, p2 = k[to].pre, p3 = k[Math.min(last, to + 1)].pre;
 				for (int c = 0; c < 3; c++) {
-					out[c] = catmull(p0[c], a.post[c], b.pre[c], p3[c], f);
+					out[c] = spline(p0[c], p1[c], p2[c], p3[c], f);
 				}
 			} else {
 				for (int c = 0; c < 3; c++) {
-					out[c] = a.post[c] + (b.pre[c] - a.post[c]) * f;
+					out[c] = k[from].post[c] * (1 - f) + k[to].pre[c] * f;
 				}
 			}
 			return out;
 		}
 	}
 
-	static float catmull(final float p0, final float p1, final float p2, final float p3, final float t) {
-		float t2 = t * t, t3 = t2 * t;
-		return 0.5f * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+	/** TaCZ MathUtil.splineCurve. */
+	private static float spline(final float y0, final float y1, final float y2, final float y3, final float t) {
+		float v0 = (y2 - y0) * 0.5f, v1 = (y3 - y1) * 0.5f, t2 = t * t, t3 = t * t2;
+		return (2 * t3 - 3 * t2 + 1) * y1 + (-2 * t3 + 3 * t2) * y2 + (t3 - 2 * t2 + t) * v0 + (t3 - t2) * v1;
 	}
 
 	final String name;
-	final float length;
-	final boolean loop;
+	/** TaCZ: the last keyframe or sound, not the file's animation_length. */
+	float length;
 	final List<Channel> channels = new ArrayList<>();
 	/** time (s) → sound id ("smpguns:<dir>/<name>") */
 	final TreeMap<Float, String> sounds = new TreeMap<>();
 
-	private SmpGunAnim(final String name, final float length, final boolean loop) {
+	static SmpGunAnim empty() {
+		return new SmpGunAnim("");
+	}
+
+	private SmpGunAnim(final String name) {
 		this.name = name;
-		this.length = length;
-		this.loop = loop;
 	}
 
 	static Map<String, SmpGunAnim> parseAll(final JsonObject root) {
@@ -104,12 +110,7 @@ final class SmpGunAnim {
 	}
 
 	static SmpGunAnim parse(final String name, final JsonObject o) {
-		float length = o.has("animation_length") ? o.get("animation_length").getAsFloat() : 0;
-		// Only the movement tracks cycle. TaCZ files mark some actions "loop": true too (kar98, rhino357 and fn_fal's
-		// draw), but its state machine plays draw / shoot / reload / inspect once; honouring the flag replayed the draw
-		// forever (owner 2026-12-14: "gun just keeps re-equipping").
-		boolean loop = name.equals("idle") || name.startsWith("walk") || name.equals("run");
-		SmpGunAnim a = new SmpGunAnim(name, length, loop);
+		SmpGunAnim a = new SmpGunAnim(name);
 		if (o.has("bones")) {
 			for (Map.Entry<String, JsonElement> b : o.getAsJsonObject("bones").entrySet()) {
 				JsonObject ch = b.getValue().getAsJsonObject();
@@ -126,7 +127,9 @@ final class SmpGunAnim {
 				// pack's alias for them (meta.json sound_alias, tools/guns_pack.py) or nothing
 				if (fx.has("effect")) {
 					String e = fx.get("effect").getAsString();
-					a.sounds.put(Float.parseFloat(s.getKey()), e.startsWith("tacz:") ? e.replace("tacz:", "smpguns:") : e);
+					float at = Float.parseFloat(s.getKey());
+					a.length = Math.max(a.length, at);
+					a.sounds.put(at, e.startsWith("tacz:") ? e.replace("tacz:", "smpguns:") : e);
 				}
 			}
 		}
@@ -151,7 +154,9 @@ final class SmpGunAnim {
 			keys.add(key(0, v, kind));
 		}
 		if (!keys.isEmpty()) {
-			a.channels.add(new Channel(bone, kind, keys.toArray(new Key[0])));
+			Channel c = new Channel(bone, kind, keys.toArray(new Key[0]));
+			a.channels.add(c);
+			a.length = Math.max(a.length, c.end());
 		}
 	}
 
@@ -205,40 +210,5 @@ final class SmpGunAnim {
 		} catch (Throwable t) {
 			return 0; // a Molang string: none in the roster
 		}
-	}
-
-	/** Pose the model's bones with this animation at time t (seconds). A channel replaces what earlier layers set for
-	 *  that bone (blended by weight: 1 = fully this animation), so a base pose (static_idle) goes first, then the
-	 *  action (draw, shoot, reload ...) on top: TaCZ's tracks work the same way. */
-	void apply(final SmpGunModel m, final float t, final float weight) {
-		float time = loop && length > 0 ? t % length : Math.min(t, length > 0 ? length : t);
-		for (Channel c : channels) {
-			SmpGunModel.Bone b = m.bones.get(c.bone);
-			if (b == null) {
-				continue;
-			}
-			float[] v = c.sample(time);
-			switch (c.kind) {
-				case ROT -> {
-					b.ex += (v[0] - b.ex) * weight;
-					b.ey += (v[1] - b.ey) * weight;
-					b.ez += (v[2] - b.ez) * weight;
-				}
-				case POS -> {
-					b.ox += (v[0] - b.ox) * weight;
-					b.oy += (v[1] - b.oy) * weight;
-					b.oz += (v[2] - b.oz) * weight;
-				}
-				default -> {
-					b.sx += (v[0] - b.sx) * weight;
-					b.sy += (v[1] - b.sy) * weight;
-					b.sz += (v[2] - b.sz) * weight;
-				}
-			}
-		}
-	}
-
-	boolean done(final float t) {
-		return !loop && t >= length;
 	}
 }

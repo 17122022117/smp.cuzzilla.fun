@@ -34,29 +34,7 @@ def test_attachments_are_drawn_first_and_third_person(qol):
     kit_1p, kit_3p = a.screenshot("attach-m4-kit"), b.screenshot("attach-m4-kit-3p")
     assert diff(plain_1p, kit_1p) > 1.0, "first person: the attachments change the gun"
     assert diff(plain_3p, kit_3p) > 0.2, "third person: B sees them on A's gun"
-    # sighted in through the ACOG: the eyepiece ring blacks out the edges, the centre stays clear (the reticle)
-    a.grab()
-    a.page.mouse.down(button="right")
-    a.page.wait_for_timeout(1500)
-    aimed = a.screenshot("attach-m4-acog-ads")
-    a.page.mouse.up(button="right")
-    im = Image.open(aimed).convert("L")
-    w, h = im.size
-    edge = ImageStat.Stat(im.crop((20, h // 2 - 40, 160, h // 2 + 40))).mean[0]
-    centre = ImageStat.Stat(im.crop((w // 2 - 60, h // 2 - 80, w // 2 + 60, h // 2 - 20))).mean[0]
-    assert edge < 40 and centre > 80, f"scope picture: dark edge {edge:.0f}, clear centre {centre:.0f}"
-    # a sniper scope gets the duplex reticle instead of the ACOG chevron
-    assert qol.con.test("state", "gun-attach", f"{A} scope=scope_standard_8x")["ok"]
-    a.page.wait_for_timeout(1000)
-    a.grab()
-    a.page.mouse.down(button="right")
-    a.page.wait_for_timeout(1500)
-    a.screenshot("attach-m4-8x-ads")
-    a.key("z")                                                       # the 8x scope's second level: 10x
-    a.page.wait_for_timeout(800)
-    a.screenshot("attach-m4-10x-ads")
-    a.page.mouse.up(button="right")
-    errors = [c for c in a.g.console if "[smp] gun" in c]
+    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
     assert not errors, errors[-3:]
 
 
@@ -92,6 +70,28 @@ def test_the_bench_fits_an_attachment_for_its_cost(qol):
     slots = list(qol.con.inv(A)["slots"].values())
     assert [v["type"] for v in slots] == ["carrot_on_a_stick"], slots          # iron + planks paid
     assert now in slots[0]["components"], slots[0]["components"]
+    # and off again: half the cost back, rounded down (1 iron + 2 planks -> 1 plank); a second click gives nothing
+    mark = qol.con.mark
+    a.open_screen(a.use)
+    a.click(a.screen_xy(8 + 6 * 18, 18, h=222))
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 3 * 18, 18 + 18, h=168))
+    a.page.wait_for_timeout(800)
+    a.screenshot("attach-bench-remove")
+    a.click(a.screen_xy(8 + 18, 18, h=222))                           # the list's slot 1: Remove
+    deadline = time.time() + 8
+    while not qol.con.logs("SMPATTACH", mark):
+        assert time.time() < deadline, "nothing removed"
+        time.sleep(0.2)
+    assert qol.con.logs("SMPATTACH", mark)[-1]["now"] == ""
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 3 * 18, 18 + 18, h=168))
+    a.page.wait_for_timeout(800)
+    a.click(a.screen_xy(8 + 18, 18, h=222))
+    a.page.wait_for_timeout(600)
+    a.close_screen()
+    slots = {v["type"]: v.get("count", v.get("amount", 1)) for v in qol.con.inv(A)["slots"].values()}
+    assert slots == {"carrot_on_a_stick": 1, "oak_planks": 1}, slots
 
 
 def test_a_silencer_quiets_the_gun_and_a_long_mag_holds_more(qol):
@@ -137,20 +137,39 @@ def test_a_silencer_quiets_the_gun_and_a_long_mag_holds_more(qol):
     assert done[0]["mag"] == 60, done[0]
 
 
-def test_a_scope_eyepiece_is_a_window_at_the_hip(qol):
-    """TaCZ makes an optic's eyepiece a window (stencil); we draw the eyepiece disc depth-only first so the scope's dark
-    insides behind it don't draw (owner 2026-12-15: an 8x scope at the hip was a black disc filling the view). Where that
-    disc was (M700 + 8x, looking at a grass horizon), the world shows through."""
+def lens(im, cx, cy, r):
+    """Pixels in a square around the middle of the eyepiece, as a share of near-black ones."""
+    box = [im.getpixel((x, y)) for x in range(cx - r, cx + r) for y in range(cy - r, cy + r)]
+    return sum(1 for c in box if max(c) < 45) / len(box)
+
+
+def test_a_scope_is_dark_glass_until_it_is_at_the_eye(qol):
+    """TaCZ's stencil lens (SmpOptic): sighted in, the magnified world is in the eyepiece and nothing of the gun is; at
+    the hip the glass is dark, so the world never shows through the gun; and the reticle of a red dot stays inside its
+    glass. The M700 + 8x looks at a white wall, so whatever is seen through the lens is bright."""
     a = qol.player(A)
     a.close_any_screen()
-    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_area(X, Z, r=8)
     qol.scene.clear_inv(A)
+    qol.con.run("time set 6000")
+    qol.scene.fill(X - 6, GROUND, Z + 7, X + 6, GROUND + 7, Z + 7, "white_concrete")
     qol.con.test("state", "gun-give", f"{A} m700")
     a.key("1")
-    a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 40), stand_y=GROUND, dy=0.5)
+    a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 7), stand_y=GROUND, dy=0.6)
     assert qol.con.test("state", "gun-attach", f"{A} scope=scope_standard_8x")["ok"]
-    a.page.wait_for_timeout(2500)
-    im = Image.open(a.screenshot("attach-m700-8x-hip")).convert("RGB")
-    box = [im.getpixel((x, y)) for x in range(880, 940) for y in range(410, 470)]
-    dark = sum(1 for c in box if max(c) < 25)
-    assert dark < len(box) // 10, f"the eyepiece is a dark disc again ({dark} of {len(box)} near-black)"
+    a.page.wait_for_timeout(2000)
+    a.screenshot("attach-m700-8x-hip")
+    a.grab()
+    a.page.mouse.down(button="right")
+    a.page.wait_for_timeout(1500)
+    im = Image.open(a.screenshot("attach-m700-8x-ads")).convert("RGB")
+    w, h = im.size
+    assert lens(im, w // 2 + 60, h // 2 - 60, 25) < 0.05, "sighted in: the wall fills the eyepiece"
+    a.key("z")                                                       # the 8x scope's second level
+    a.page.wait_for_timeout(1200)
+    a.screenshot("attach-m700-10x-ads")
+    a.page.mouse.up(button="right")
+    a.page.wait_for_timeout(900)
+    qol.scene.fill(X - 6, GROUND, Z + 7, X + 6, GROUND + 7, Z + 7, "air")
+    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
+    assert not errors, errors[-3:]

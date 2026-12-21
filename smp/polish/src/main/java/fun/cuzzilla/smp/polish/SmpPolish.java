@@ -111,8 +111,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         HangGlider glider = new HangGlider(this);
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
+        ArmoredElytra armored = new ArmoredElytra(this);
+        getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
-        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
+        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);

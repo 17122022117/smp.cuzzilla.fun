@@ -60,11 +60,13 @@ def test_it_stays_sealed_then_the_first_take_claims_it(qol, looter):
     qol.con.clock(601)                                                  # past the 10 min seal
     time.sleep(2)
     assert "open" in state(qol)["pod"]["label"]
-    looter.use()
-    deadline = time.time() + 4
-    while qol.con.player(looter.name)["open"] != "BARREL":            # a busy server answers the click late
-        assert time.time() < deadline, "the pod didn't open after the seal"
-        time.sleep(0.3)
+    deadline, tries = time.time() + 12, 0
+    while qol.con.player(looter.name)["open"] != "BARREL":            # a busy server answers the click late,
+        assert time.time() < deadline, "the pod didn't open after the seal"   # a busy client may drop it: click again
+        if tries < 3:
+            looter.use()
+            tries += 1
+        looter.page.wait_for_timeout(1500)
     slots = qol.con.container(X, y, Z)["slots"]
     assert slots, "an empty pod"
     first = int(sorted(slots, key=int)[0])

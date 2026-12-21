@@ -184,8 +184,9 @@ def test_an_oversized_book_is_not_saved(qol, me):
     time.sleep(1.5)
     me.page.keyboard.type("y")
     time.sleep(0.3)
-    # "Done" (BookEditScreen: width/2 + 2, y 196, 98×20 in GUI pixels; GUI scale 3) sends the book
-    me.click((3 * (1280 / 3 / 2 + 2 + 49), 3 * (196 + 10)))
+    # "Done" (BookEditScreen: width/2 + 2, y 196, 98×20 in GUI pixels) sends the book
+    _, _, gw, _ = me.gui()
+    me.click(me.gui_xy(gw / 2 + 2 + 49, 196 + 10))
     wait_note(qol, mark, "book")
     assert "guard-text" in keys(qol, mark)
 

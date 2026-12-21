@@ -2,6 +2,73 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-20
+**Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
+the stencil renderer; the eyepiece windows, tints, per-optic exceptions and the HUD sight picture are gone. The guns run
+TaCZ's state-machine scripts (`SmpGunMachine`, `SmpLua`, `SmpGunActions`), with the server holding the same reload
+timeline (`ReloadPlan`): sprinting, reloading, aiming, firing, inspecting and switching interrupt each other by one set
+of rules instead of our special cases. Z switches the sight or zoom of optics that have two. Guns on the ground and in
+item frames are the real model. Checked: `test_gunlab.py` (every pair of actions, all 38 guns, no browser) and sheets of
+every gun from every side (`qol/test_gun_sheets.py`). Found by them: putting some pistols away mid-action crashed the
+script, inspect kept playing while running, the AUG had no scope, two cut-off sound names on the MP7, a black 8x scope
+(unfinished in TaCZ: `attachment_fixes`), the M4's front post over the dot (ours: the dot is drawn over it). A second
+test stack can run beside the first: `SMP_STACK=stack-b`.
+Clouds missing on a first visit: not the window size. When the wasm memory grew (the gun-pack reload), two upload
+functions refreshed one cached memory view and marked all as fresh, so the cloud data went up from a dead view: all
+zeros, no error shown. Could hit other uploads too; upstream's later fix backported (`GlApi`, apply_smp.py). The
+webcraft trial's last two failures were the tests (UPSTREAM.md).
+**Owner on the sheets:** scopes must be see-through at the hip (TaCZ's glass is solid) → a light tint, and the glass
+shows where the gun points (`SmpLens`), in all three shader packs too; taking an
+attachment off in survival gives half its materials back; lucky block later, guns first.
+
+**Stencil lens spike: works (NOT live; waits for the owner's OK before the full port).** The hand pass gets its own depth +
+stencil target while an optic is held; the ACOG is drawn in TaCZ's order (`SmpStencil`, `SmpRenderTypes`, `SmpOptic`):
+dark glass at the hip, opening with the aim, reticle clipped to the glass. Sheets for every optic come from
+`qol/test_optic_sheets.py` (`SMP_SHEETS=all SMP_GPU=1`).
+
+**Owner's play-test list (NOT live yet):** round end stuck (reproduced: `endRound` healed a player who was already dead,
+so the server ignored the respawn) → dead players respawn first, then a 10 s result phase without guns or damage;
+loadout menu returns after a death; sprint + fire (a held key restarted the delay), reload ends the sprint; sprint key
+X, Ctrl in Chromium fullscreen; push-to-talk in inventories; frag 26 damage / 7 blocks; bullet holes, sparks, own
+tracer; near-miss streak; gun sounds outrank others when all slots are taken; "Skins & Voice" is now "SMP Settings".
+**New:** armored elytra (`ArmoredElytra`). **Designs only:** `docs/LUCKY-PLAN.md`, `docs/TV-PLAN.md`.
+
+## 2026-12-16
+**C79 + red dots LIVE (client push, nobody online, watchdog 37/37):** the C79 shows its own glass (optic_own_glass:
+our eyepiece window had cut its back half away and the tinted disc floated beside it, from the owner's recording);
+the eyepiece window is hip-only, so red-dot reticles stay when aimed (the RMR on the M4 still hides behind the front
+post: for the TaCZ stencil port next week).
+
+**Queue 3 (owner away, then back):** the webcraft trial's "click bug" was our test harness (fixed GUI scale vs a weak
+GPU's smaller canvas; the game was right) → harness reads the live canvas (main); trial full e2e 361/30/24, mostly a
+cascade from the book-size guard test (UPSTREAM.md). C79 scope: its star of lines = five slats, hidden per cube
+(client/guns.json optic_hide_bones `scope_body#33-37`), LIVE (client push, nobody online, watchdog 37/37). Lens
+reshaping tried (ring-centred, capped, octagon outline from the lens hull, per-optic scale): the owner preferred the
+live look, all reverted; the C79 also renders one part rotated wrong (our geo rotation handling: to investigate).
+Clouds: fancy clouds vanish after the first-visit gun-pack reload in small windows (0 vs 19 patches, one profile, two
+boots); a status-flip rebuild didn't help, removed; documented. Season0 tests: parked smp pages + frame cap + a chat
+helper that waits for the chat screen (green).
+
+**Queue 2, steps B + C:** webcraft trial click bug narrowed (the click reaches MouseHandler.onButton as `button=1`, the
+screen ignores it; auth vault, overlays, timing and WebMods' click hooks ruled out; WebMods' hooks now never installed
+under SmpLock on the branch; details client/UPSTREAM.md). Flaky tests: season0 / signal drops / near miss / clouds got
+condition waits; clouds[true] turned out REAL (fancy clouds not drawn in a 960x540 window, drawn at 1280x720; STATUS).
+Slow suite on fresh sites: 407 passed / 7 failed (order-dependent leftovers, listed in STATUS); the new survival-guns
+kill test's aim fixed (4/4).
+
+**Survival guns audit (queue 2, step A; LIVE, nobody online, watchdog 37/37):** guns vs every smp feature read through.
+One real hole, fixed: the redstone Crafter skips PrepareItemCraftEvent, so special items on vanilla bases could be
+crafted away (9 rounds of ammo / gun parts = an iron ingot, a grenade into a rocket; elevators, gliders, loaders the
+same). SpecialItems now cancels CrafterCraftEvent. Fine as is: graves keep whole items (serializeAsBytes), guns stack
+to 1, Combat skips bullets, grenades never break blocks, inventories are per server. Cosmetic: pigs follow a gun holder
+(carrot-on-a-stick base). New e2e qol/test_guns_survival.py (ammo from a crafting grid, a pistol kills a husk and the
+gunfire draws an idle one, Crafter control + guard): 3/3.
+
+**Webcraft 7852f0e trial (unattended queue, step 6; not deployed):** second checkout ~/webcraft-next, `WEBCRAFT_COMMIT`
+override in build.sh (default unchanged), tools/check_anchors.py to dry-run our edits against any commit; 14 broken
+anchors ported on branch `webcraft-7852f0e` (details client/UPSTREAM.md). Trial e2e 79/83 (container/menu clicks don't
+land: the one blocker), memory −105 MB (−14 %) per page.
+
 ## 2026-12-15
 **Guns LIVE on the smp (late evening, nobody online, watchdog 37/37):** owner signed off the balance (recoil +30 %,
 launchers, iPhone fine) and guns are on from day 1: `guns.enabled: true` default, museum + kitpvp off (checked live:

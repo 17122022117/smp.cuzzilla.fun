@@ -17,24 +17,14 @@ import org.joml.Quaternionf;
 final class SmpGunFx {
 	private static float kickLeftPitch, kickLeftYaw;   // degrees still to apply to the camera this burst
 	private static float recoverPitch;                 // degrees to give back once firing stops
-	private static float modelKick;                    // 0..1, decays
 	private static long lastShot;
 	private static long markerUntil;
 	private static int markerKind;                     // 1 hit, 2 head, 3 kill
-	/** ADS: the view zooms by the gun's zoom (server spec, else TaCZ's iron_zoom) ... */
-	private static final java.util.function.DoubleUnaryOperator FOV = fov -> fov / zoomNow();
+	/** ADS: the world is magnified (TaCZ MathUtil.magnificationToFov) ... */
+	private static final java.util.function.DoubleUnaryOperator FOV =
+		fov -> Math.toDegrees(Math.atan(Math.tan(Math.toRadians(fov / 2)) / SmpGuns.zoomNow())) * 2;
 	/** ... and the mouse slows by the same factor, so a flick covers the same part of the screen (CoD's 1:1 ADS). */
-	private static final java.util.function.DoubleUnaryOperator SENS = sens -> sens / zoomNow();
-
-	private static double zoomNow() {
-		float a = SmpGuns.aimProgress();
-		if (a <= 0) {
-			return 1;
-		}
-		SmpGuns.Gun g = SmpGuns.current();
-		double z = g != null ? SmpGunNet.num(g.id, "zoom", SmpGuns.ironZoom()) : 1;
-		return 1 + (z - 1) * a;
-	}
+	private static final java.util.function.DoubleUnaryOperator SENS = sens -> sens / SmpGuns.zoomNow();
 
 	private SmpGunFx() {
 	}
@@ -45,7 +35,6 @@ final class SmpGunFx {
 		float h = SmpGunNet.num(gun, "recoil_h", 0.4f) * (1 - 0.5f * aim);
 		kickLeftPitch += v;
 		kickLeftYaw += (float) ((Math.random() * 2 - 1) * h);
-		modelKick = Math.min(1, modelKick + 0.6f);
 		bloom = Math.min(1, bloom + 0.25f);
 		lastShot = System.currentTimeMillis();
 	}
@@ -72,7 +61,6 @@ final class SmpGunFx {
 		if (dp != 0 || dy != 0) {
 			mc.player.turn(dy / 0.15, -dp / 0.15);   // Entity.turn scales by 0.15 (mouse units)
 		}
-		modelKick *= (float) Math.pow(0.0005, dt);  // gone in ~0.3 s
 		double speed = mc.player.getDeltaMovement().horizontalDistance();
 		float moveBloom = mc.player.onGround() ? (float) Math.min(0.5, speed * 2.5) : 0.7f;
 		bloom = Math.max(moveBloom, bloom * (float) Math.pow(0.02, dt));
@@ -87,8 +75,8 @@ final class SmpGunFx {
 			return false;
 		}
 		float a = SmpGuns.aimProgress();
-		if (a > 0.6f) {
-			return true;                    // sighted in: the sight is the crosshair
+		if (a > 0.6f || SmpGuns.hideCrosshair()) {
+			return true;                    // sighted in: the sight is the crosshair; or a look at the gun
 		}
 		int alpha = (int) (230 * (1 - a / 0.6f));
 		float spread = SmpGunNet.num(gun.id, "spread_hip", 2f);
@@ -101,14 +89,6 @@ final class SmpGunFx {
 			g.fill(b[0], b[1], b[0] + b[2], b[1] + b[3], c);
 		}
 		return true;
-	}
-
-	/** The view model's kick: back and up, then home. */
-	static void applyViewModel(final PoseStack ps) {
-		if (modelKick > 0.001f) {
-			ps.translate(0, 0, 0.06f * modelKick);
-			ps.rotate(new Quaternionf().rotationX((float) Math.toRadians(2.5f * modelKick)));
-		}
 	}
 
 	/** Server answer to one of our shots: 0 miss, 1 hit, 2 headshot, 3 kill. */
@@ -184,6 +164,9 @@ final class SmpGunFx {
 		}
 	}
 
+	private static double nearX, nearZ;
+	private static long nearAt;
+
 	private static double hurtX, hurtZ;
 	private static long hurtAt;
 
@@ -221,52 +204,6 @@ final class SmpGunFx {
 		return flashStrength * (t < hold ? 1 : 1 - (t - hold) / (secs - hold));
 	}
 
-	/** Sighted in through a scope: black outside a circle (CoD), the eyepiece ring + reticle are the 3D model's. */
-	static boolean scopeMask(final GuiGraphicsExtractor g) {
-		if (!SmpGuns.scoped()) {
-			return false;
-		}
-		int w = g.guiWidth(), h = g.guiHeight(), cx = w / 2, cy = h / 2;
-		int r = (int) (Math.min(w, h) * 0.40f);
-		g.fill(0, 0, w, Math.max(0, cy - r), 0xFF000000);
-		g.fill(0, Math.min(h, cy + r), w, h, 0xFF000000);
-		for (int y = Math.max(0, cy - r); y < Math.min(h, cy + r); y++) {
-			int half = (int) Math.sqrt(Math.max(0, r * r - (y - cy + 0.5) * (y - cy + 0.5)));
-			g.fill(0, y, cx - half, y + 1, 0xFF000000);
-			g.fill(cx + half, y, w, y + 1, 0xFF000000);
-		}
-		int ink = 0xE0101010;
-		switch (SmpGuns.reticle()) {
-			case "chevron" -> {                                  // ACOG-style: an inverted V under the aim point, a thin stadia
-				for (int k = 0; k < Math.max(4, r / 10); k++) {
-					g.fill(cx - k - 1, cy + k, cx - k + 1, cy + k + 2, 0xFFFF5030);
-					g.fill(cx + k - 1, cy + k, cx + k + 1, cy + k + 2, 0xFFFF5030);
-				}
-				g.fill(cx, cy + r / 6, cx + 1, cy + r / 2, ink);
-				for (int k = 1; k <= 4; k++) {
-					g.fill(cx - 3, cy + r / 6 + k * r / 12, cx + 4, cy + r / 6 + k * r / 12 + 1, ink);
-				}
-			}
-			case "post" -> {                                     // the old German post: a thick post from below, a thin bar
-				g.fill(cx - 2, cy, cx + 2, cy + r, ink);
-				g.fill(cx - r, cy - 1, cx - r / 6, cy + 2, ink);
-				g.fill(cx + r / 6, cy - 1, cx + r, cy + 2, ink);
-			}
-			default -> {                                         // duplex: fine centre lines, thick outer posts, a lit dot
-				int gap = Math.max(3, r / 12);
-				g.fill(cx - r, cy, cx - gap, cy + 1, ink);
-				g.fill(cx + gap, cy, cx + r, cy + 1, ink);
-				g.fill(cx, cy + gap, cx + 1, cy + r, ink);
-				g.fill(cx, cy - r, cx + 1, cy - gap, ink);
-				g.fill(cx - r, cy - 2, cx - r / 2, cy + 2, ink);
-				g.fill(cx + r / 2, cy - 2, cx + r, cy + 2, ink);
-				g.fill(cx - 2, cy + r / 2, cx + 2, cy + r, ink);
-				g.fill(cx - 1, cy - 1, cx + 1, cy + 1, 0xFFFF3030);
-			}
-		}
-		return true;
-	}
-
 	static boolean flashOverlay(final GuiGraphicsExtractor g) {
 		float a = flashLevel();
 		if (a <= 0) {
@@ -288,23 +225,35 @@ final class SmpGunFx {
 	private static native void ring(float vol, float secs);
 
 	static boolean hurtArc(final GuiGraphicsExtractor g) {
-		long age = System.currentTimeMillis() - hurtAt;
 		Minecraft mc = Minecraft.getInstance();
-		if (age > 1000 || mc.player == null) {
+		if (mc.player == null) {
 			return false;
 		}
-		double ang = Math.toDegrees(Math.atan2(hurtZ - mc.player.getZ(), hurtX - mc.player.getX())) - 90 - mc.player.getYRot();
+		long now = System.currentTimeMillis();
+		int half = Math.min(g.guiWidth(), g.guiHeight()) / 2;
+		// a bullet that only just missed: a pale streak near the screen's edge, gone in half a second
+		boolean near = arc(g, mc, nearX, nearZ, now - nearAt, 550, 190, half * 4 / 5, 0xFFE9B0, 10);
+		return arc(g, mc, hurtX, hurtZ, now - hurtAt, 1000, 200, half / 2, 0xD01010, 6) || near;
+	}
+
+	/** A short curved bar at radius r on the side (x, z) is on. */
+	private static boolean arc(final GuiGraphicsExtractor g, final Minecraft mc, final double x, final double z, final long age,
+			final int lasts, final int strength, final int r, final int rgb, final int wide) {
+		if (age > lasts) {
+			return false;
+		}
+		double ang = Math.toDegrees(Math.atan2(z - mc.player.getZ(), x - mc.player.getX())) - 90 - mc.player.getYRot();
 		float rad = (float) Math.toRadians(ang);
-		int alpha = (int) (200 * (1 - age / 1000f));
-		int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2, r = Math.min(cx, cy) / 2;
+		int alpha = (int) (strength * (1 - age / (float) lasts));
+		int cx = g.guiWidth() / 2, cy = g.guiHeight() / 2;
 		g.pose().pushMatrix();
 		g.pose().translate(cx, cy);
 		g.pose().rotate(rad);
-		for (int i = -6; i <= 6; i++) {          // a short curved bar at radius r, pointing at the shooter
+		for (int i = -wide; i <= wide; i++) {
 			float a = (float) Math.toRadians(i * 3);
 			int px = (int) (Math.sin(a) * r), py = (int) (-Math.cos(a) * r);
-			int th = 3 - Math.abs(i) / 3;
-			g.fill(px - 2, py - th, px + 2, py + th, (alpha << 24) | 0xD01010);
+			int th = 3 - Math.abs(i) * 2 / wide;
+			g.fill(px - 2, py - th, px + 2, py + th, (alpha << 24) | rgb);
 		}
 		g.pose().popMatrix();
 		return true;
@@ -318,6 +267,10 @@ final class SmpGunFx {
 		}
 		net.minecraft.world.entity.Entity shooter = mc.level.getEntity(entity);
 		if (shooter == null) {
+			return;
+		}
+		if (shooter == mc.player) {
+			ownTracer(mc, new net.minecraft.world.phys.Vec3(x, y, z));
 			return;
 		}
 		// tracer: bright specks from just in front of the shooter's eyes to where the bullet stopped
@@ -336,6 +289,76 @@ final class SmpGunFx {
 		// a puff of smoke at the muzzle
 		mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.SMOKE, from.x, from.y, from.z, 0, 0.01, 0);
 		nearMiss(mc, shooter, from, d, len);
+	}
+
+	/** Your own bullet's path: small specks from the gun's side of the view to where it stopped (never over the sight). */
+	private static void ownTracer(final Minecraft mc, final net.minecraft.world.phys.Vec3 to) {
+		net.minecraft.world.phys.Vec3 eye = mc.player.getEyePosition();
+		net.minecraft.world.phys.Vec3 look = mc.player.getLookAngle();
+		net.minecraft.world.phys.Vec3 right = look.cross(new net.minecraft.world.phys.Vec3(0, 1, 0)).normalize();
+		float a = SmpGuns.aimProgress();
+		net.minecraft.world.phys.Vec3 from = eye.add(right.scale(0.22 * (1 - a))).add(0, -0.16 - 0.05 * a, 0);
+		net.minecraft.world.phys.Vec3 d = to.subtract(from);
+		double len = d.length();
+		if (len < 4) {
+			return;
+		}
+		net.minecraft.world.phys.Vec3 step = d.scale(1 / len);
+		for (double t = 3.5; t < Math.min(len, 90); t += Math.max(1.6, t * 0.12)) {
+			net.minecraft.client.particle.Particle p = mc.particleEngine.createParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,
+				from.x + step.x * t, from.y + step.y * t, from.z + step.z * t, step.x * 0.3, step.y * 0.3, step.z * 0.3);
+			if (p != null) {
+				p.scale(0.45f);
+				p.setLifetime(3);
+			}
+		}
+	}
+
+	private static final java.util.ArrayDeque<SmpBulletHole> HOLES = new java.util.ArrayDeque<>();
+	private static final int MAX_HOLES = 80;
+	/** Tests: holes made this session. */
+	static int holesMade;
+
+	/** A bullet went into a block (server IMPACT): a spark, dust in the block's own colour, and a hole for a few seconds. */
+	static void impact(final double x, final double y, final double z, final int face) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || face < 0 || face > 5) {
+			return;
+		}
+		net.minecraft.core.Direction dir = net.minecraft.core.Direction.from3DDataValue(face);
+		double nx = dir.getStepX(), ny = dir.getStepY(), nz = dir.getStepZ();
+		net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(x - nx * 0.05, y - ny * 0.05, z - nz * 0.05);
+		net.minecraft.world.level.block.state.BlockState state = mc.level.getBlockState(pos);
+		if (state.isAir()) {
+			return;
+		}
+		java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+		double px = x + nx * 0.04, py = y + ny * 0.04, pz = z + nz * 0.04;
+		int rgb = state.getMapColor(mc.level, pos).col;
+		net.minecraft.core.particles.DustParticleOptions dust = new net.minecraft.core.particles.DustParticleOptions(
+			rgb == 0 ? 0x9A9A9A : rgb, 1.3f);
+		for (int i = 0; i < 5; i++) {              // the puff: thrown off the surface, big enough to see from far away
+			double s = 0.12 + i * 0.07;
+			mc.level.addParticle(dust, true, true, px + nx * s + r.nextDouble(-0.07, 0.07), py + ny * s + r.nextDouble(-0.07, 0.07),
+				pz + nz * s + r.nextDouble(-0.07, 0.07), 0, 0, 0);
+		}
+		mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.SMOKE, true, true, px, py, pz, nx * 0.06, ny * 0.06 + 0.02, nz * 0.06);
+		for (int i = 0; i < 4; i++) {              // sparks
+			mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK, true, true, px, py, pz,
+				nx * 0.9 + r.nextDouble(-0.6, 0.6), ny * 0.9 + r.nextDouble(-0.6, 0.6), nz * 0.9 + r.nextDouble(-0.6, 0.6));
+		}
+		if (state.isCollisionShapeFullBlock(mc.level, pos)) {      // a hole in a fence or a flower would float
+			HOLES.removeIf(h -> !h.isAlive());
+			if (HOLES.size() >= MAX_HOLES) {
+				HOLES.pollFirst().remove();
+			}
+			SmpBulletHole h = SmpBulletHole.make(mc, pos, state, dir, x, y, z);
+			if (h != null) {
+				mc.particleEngine.add(h);
+				HOLES.addLast(h);
+				holesMade++;
+			}
+		}
 	}
 
 	/** Bullets that pass within this many blocks of your head crack past you. */
@@ -370,6 +393,9 @@ final class SmpGunFx {
 		} catch (Throwable t) {
 			vol = 1;
 		}
+		nearX = shooter.getX();
+		nearZ = shooter.getZ();
+		nearAt = System.currentTimeMillis();
 		whizz((float) (0.55 * (1 - dist / WHIZZ_RANGE) + 0.1) * vol, (float) Math.max(-1, Math.min(1, pan)));
 	}
 
@@ -389,7 +415,7 @@ final class SmpGunFx {
 		+ " src.connect(bp); bp.connect(g); g.connect(out); src.start(t); src.stop(t + dur);"
 		+ " var cb = C.createBuffer(1, Math.floor(sr * 0.006), sr), cd = cb.getChannelData(0);"
 		+ " for (var j = 0; j < cd.length; j++) cd[j] = (Math.random() * 2 - 1) * Math.pow(1 - j / cd.length, 3);"
-		+ " var cs = C.createBufferSource(); cs.buffer = cb; var cg = C.createGain(); cg.gain.value = vol * 0.9;"
+		+ " var cs = C.createBufferSource(); cs.buffer = cb; var cg = C.createGain(); cg.gain.value = Math.min(1, vol * 1.8);"
 		+ " cs.connect(cg); cg.connect(out); cs.start(t);"
 		+ "} catch (e) {}")
 	private static native void whizz(float vol, float pan);

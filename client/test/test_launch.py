@@ -7,12 +7,27 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import launch  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def roomy_disk(monkeypatch):
+    """The preflight wants 10 GB free; the real /tmp (often in memory) has nothing to do with the homelab's disk."""
+    monkeypatch.setattr(launch.shutil, "disk_usage", lambda p: SimpleNamespace(free=100 * 2**30))
+
+
+def test_preflight_wants_room_on_the_data_disk(tmp_path, monkeypatch):
+    w = World(tmp_path)
+    w.fresh_backup()
+    monkeypatch.setattr(launch.shutil, "disk_usage", lambda p: SimpleNamespace(free=9 * 2**30))
+    with pytest.raises(launch.StepError, match="9 GB free"):
+        launch.step_preflight(w.ctx(), T0)
 
 T0 = 2_000_000_000.0          # an arbitrary future "season start"
 HOUR = 3600

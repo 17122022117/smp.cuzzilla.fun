@@ -3,45 +3,44 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **In the repo, NOT deployed (2026-12-20):** the owner's play-test fixes, armored elytra, TaCZ's stencil optics for every
+  scope and sight, and TaCZ's own gun actions (draw, reload, inspect, run, put away and what may interrupt what:
+  docs/GUNS-PLAN.md § Actions), scope glass that shows where the gun points (`SmpLens`), half the materials back for a
+  removed attachment. Full suite on this build: 429 browser tests passed, 0 failed
+  (12-21, sharded over three stacks), plus the sheets of every gun and optic. Next: the owner's OK on the pictures, then
+  deploy with nobody online (client with the real packs, gun pack, smp-polish).
+- **Waiting for the owner:** the gun + optic sheets; `docs/LUCKY-PLAN.md` (recipe + drop table); `docs/TV-PLAN.md`.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for
   the owner: try the survival side (fletching table = Gunsmith's Bench, parts by tier, ammo + grenades, wear + repair,
   gunfire draws monsters) and say what to change.
-- **Webcraft upstream reviewed (2026-12-15, owner asked): worth taking as ONE pin move** to 7852f0e (loading RAM,
-  meshing, WebGL uploads, packet pacing: good for phones). All of it sits on top of the held-back #8, so it's a branch +
-  full slow suite + memory A/B + iPhone round of its own. Verdicts and plan: client/UPSTREAM.md § Held back.
-- **GUNS: fps deathmatch LIVE for owner testing** (2026-12-14, deployed with nobody online, watchdog all ok): Server
-  Links → "fps deathmatch" (/fps/), placeholder arena, 38 TaCZ guns, loadout compass. Guns stay OFF on the smp
-  (`guns.enabled: false`). Tune live as an op on fps: `/gun set <id> <key> <value>`, `/gun dump`, `/gun reload`.
-  e2e green: qol/test_guns.py (4), test_guns_touch.py (1), test_fps.py (3). Next: owner feedback loop, then
-  docs/GUNS-PLAN.md § Progress checkpoint items 2-7 (visual pass, more feel, 3rd-person models, survival crafting).
-- **Round 4 fixes LIVE (2026-12-15, nobody online, watchdog 37/37 ok), from the owner's first test:** thrown grenades
-  were near-invisible (small dark can) → ~0.6 block tall on the ground (owner: the first fix was too big) + a blinking marker light (frag red, flash white, smoke
-  grey; forced, so Minimal particles still show it) + a trail in flight; attachment type tiles and the Attachments
-  buttons now use TaCZ icons (were spyglass etc.); a shot cuts the pump-closing animation after a reload. Slow suite:
-  ran against a stale test site twice (run `tools/build-sites.sh` first); harness now waits out the first-visit gun
-  pack reload, re-boots a dropped player and parks the smp players during the deathmatch tests. CI was red since the
-  bench commit (guns /help page 11 lines > 9), fixed.
-- **Guns test round 4 LIVE (2026-12-15, nobody online, watchdog ok): attachments** (deathmatch compass → the two
-  spyglass buttons: optics with zoom + scope view, silencers, grips, lasers, stocks, longer mags; free there, costed at
-  the bench in survival), fire-mode key G, laser beams, scope reticles by type (client pushed again, nobody online).
-  docs/GUNS-PLAN.md § Attachments: build log.
-- **Guns test round 3 LIVE (2026-12-15, deployed with nobody online, watchdog 37/37 ok):** grenades (1 frag + 1 flash per
-  deathmatch life), bolt/pump cycles, round-by-round shotgun/Kar98 reloads, ejected cases, near-miss whizz, camera
-  shake, 3rd-person gun models, raw item names fixed. Survival side (bench, wear, ammo, noise) is in the plugin but guns
-  stay OFF on the smp until the owner signs off. e2e: 19 gun/fps tests green. Next: owner feedback, fire-mode key,
-  attachments (docs/GUNS-PLAN.md), phone memory check, then guns on the smp.
+- **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** ports cleanly, **~105 MB less memory
+  per page** (−14 %). The "click bug" was our test harness (fixed scale; the game is right). Full e2e on the trial:
+  361 passed / 30 failed / 24 errors, mostly a cascade from the book-size guard test. Both leftovers (that guard, the
+  cloud setting at boot) were the tests, fixed 12-20 (client/UPSTREAM.md § Trial). Next: a full slow suite, an iPhone round, and the owner decides.
+- **Guns, where they stand** (rounds 2-5 and every fix: docs/HISTORY.md 12-14 to 12-16; plan + build logs:
+  docs/GUNS-PLAN.md): 38 TaCZ guns with attachments, grenades and launchers (deathmatch only), balance signed off.
+  The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
+  Survival audit 12-16: one hole fixed (the redstone Crafter ate special items), qol/test_guns_survival.py added.
+  Next: the owner's survival feedback (recipes, costs, tiers).
+- **Slow suite:** `tools/build-sites.sh` first, then `tools/test-all.sh --slow`. Latest: 407 passed / 7 failed; the
+  failures are order-dependent (pass alone), listed under Owner to-do below.
 
 ## Owner to-do / to-try (tick when confirmed)
-- [ ] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner picked it over the boxes)
-- Flaky tests (12-15, slow suite after build-sites: 405 passed / 6 failed, all 6 pass alone = load): test_fps near
-  miss, test_season0 x3, test_signal_drops sealed pod, test_guns full auto (B found dead mid-run: face_off now revives).
-  `qol/test_clouds.py::...cloud_field...[true]` scores 0 when run after `[fast]` in the same session; alone (probe,
-  two boots, with and without the gun pack reload) the sky has 19-20 cloud patches: test-order state, not a player bug.
-- Known cosmetic (12-15): the C79 scope keeps a thin star of lines in its eyepiece at the hip (two bone guesses
-  didn't find it; `client/guns.json` optic_hide_bones takes a per-optic fix once the bone is known). 43 of the 47
-  optics are clean at the hip; 3 (scope_1866_4x, scope_1873_6x, scope_pso_1) fit no gun we ship.
+- [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
+      the middle of the glass; 2) aim in/out, reload, run with a few scopes, red dots stay on the sight; 3) HAMR/Vudu: Z
+      switches sights; 4) remove an attachment in survival: half the materials back; 5) shoot while running, reload while
+      running; 6) deathmatch: a round to the end (10 s results), change the loadout after dying; 7) a frag right next to
+      someone at full health kills; 8) push-to-talk with the inventory open; 9) elytra + chestplate at a smithing table,
+      split at a grindstone; 10) a scope on the phone still runs smoothly
+- [x] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner 12-16 on phone: "way better")
+- Slow suite 12-16 morning (fresh sites): **407 passed / 7 failed**. Still failing in full-run order only (pass alone):
+  `test_season0` x3 (after the first `/go`, the visitor's chat commands aren't processed: leftover state, not time:
+  30 s waits + a re-send didn't help; look at what the earlier modules leave in the museum / that page),
+  `test_signal_drops` sealed pod (re-clicks for 12 s don't open it), `test_kitpvp` phone hop (a count 4 vs 3),
+  `test_mods` felled tree (51 of 52 leaves). Fixed: `test_guns_survival` (my aim was half a block off; 4/4 green).
+  `test_clouds` [true] was a real bug, fixed 12-20 (a first visit lost the clouds; HISTORY).
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
       noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
       switching guns + attachments?

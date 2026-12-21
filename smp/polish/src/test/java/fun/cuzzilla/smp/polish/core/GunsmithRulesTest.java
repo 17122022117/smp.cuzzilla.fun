@@ -142,4 +142,13 @@ class GunsmithRulesTest {
         assertEquals("Any Logs", GunsmithRules.label("#minecraft:logs"));
         assertEquals("Spyglass", GunsmithRules.label("spyglass"));
     }
+
+    @Test
+    void takingAnAttachmentOffGivesHalfBackAndNeverMoreThanWasPaid() {
+        assertEquals(0.5, CFG.getDouble("guns.attachments.refund"), 1e-9);
+        assertEquals(Map.of("iron_ingot", 1, "glass_pane", 1), GunsmithRules.refund(Map.of("iron_ingot", 2, "glass_pane", 2, "redstone", 1), 0.5));
+        assertEquals(Map.of("iron_ingot", 1), GunsmithRules.refund(Map.of("iron_ingot", 3), 0.5));
+        assertEquals(Map.of("iron_ingot", 3), GunsmithRules.refund(Map.of("iron_ingot", 3), 7));
+        assertTrue(GunsmithRules.refund(Map.of("iron_ingot", 3), 0).isEmpty());
+    }
 }

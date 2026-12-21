@@ -47,6 +47,45 @@ EDITS = [
      "\t\tif (net.minecraft.client.web.smp.SmpGallery.capture(name, image, callback)) { // SmpGallery: next frame\n"
      "\t\t\treturn;\n\t\t}\n"
      "\t\tfinal int width = image.getWidth();\n"),
+    # --- gun optics (SmpStencil): the browser GL binding has no stencil calls
+    ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
+     "\tpublic static void glDepthFunc(int func) {\n",
+     "\tpublic static void glStencilFunc(int func, int ref, int mask) { gl.stencilFunc(func, ref, mask); } // SmpStencil\n"
+     "\tpublic static void glStencilOp(int sfail, int dpfail, int dppass) { gl.stencilOp(sfail, dpfail, dppass); }\n"
+     "\tpublic static void glStencilMask(int mask) { gl.stencilMask(mask); }\n"
+     "\tpublic static void glClearStencil(int s) { gl.clearStencil(s); }\n"
+     "\tpublic static WebGL2RenderingContext smpGl() { return gl; } // SmpLens\n"
+     "\tpublic static void glBlendColor(float r, float g, float b, float a) { gl.blendColor(r, g, b, a); }\n"
+     "\tpublic static void glDepthFunc(int func) {\n"),
+    ("game263-teavm/src/main/java/com/mojang/blaze3d/webgl/WebGL2RenderingContext.java",
+     "\tvoid depthFunc(int func);\n",
+     "\tvoid depthFunc(int func);\n\tvoid stencilFunc(int func, int ref, int mask);\n\tvoid stencilOp(int sfail, int dpfail, int dppass);\n"
+     "\tvoid stencilMask(int mask);\n\tvoid clearStencil(int s);\n"
+     "\tvoid blendColor(float red, float green, float blue, float alpha);\n"),
+    # --- sounds: when every slot is taken, a new sound that matters more takes the least important one (SmpSounds)
+    ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Library.java",
+     "		if (this.used(pool) >= limit(pool)) {\n			return null;\n		}\n		Channel channel = Channel.create();\n",
+     "		net.minecraft.client.web.smp.SmpSounds.Rank rank = net.minecraft.client.web.smp.SmpSounds.take();\n"
+     "		if (this.used(pool) >= limit(pool) && !(pool == Library.Pool.STATIC && this.webSteal(rank))) {\n			return null;\n		}\n"
+     "		Channel channel = Channel.create();\n		channel.webRank = rank;\n"),
+    ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Library.java",
+     "	private int used(final Library.Pool pool) {\n		int count = 0;\n		for (Library.Pool value : this.liveChannels.values()) {\n			if (value == pool) {\n",
+     "	private boolean webSteal(final net.minecraft.client.web.smp.SmpSounds.Rank rank) {\n"
+     "		Channel worst = null;\n"
+     "		for (Map.Entry<Channel, Library.Pool> e : this.liveChannels.entrySet()) {\n"
+     "			if (e.getValue() == Library.Pool.STATIC && !e.getKey().stopped()\n"
+     "					&& (worst == null || e.getKey().webRank.now() < worst.webRank.now())) {\n"
+     "				worst = e.getKey();\n			}\n		}\n"
+     "		if (worst == null || worst.webRank.now() >= rank.now()) {\n			return false;\n		}\n"
+     "		worst.webStolen = true;   // the sound engine lets go of it on its next tick\n		worst.stop();\n"
+     "		net.minecraft.client.web.smp.SmpSounds.stolen++;\n		return true;\n	}\n\n"
+     "	private int used(final Library.Pool pool) {\n		int count = 0;\n		for (Map.Entry<Channel, Library.Pool> e : this.liveChannels.entrySet()) {\n"
+     "			if (e.getValue() == pool && !e.getKey().webStolen) {\n"),
+    ("target_teavm_263/src/main/java/com/mojang/blaze3d/audio/Channel.java",
+     "	public void play() {\n",
+     "	net.minecraft.client.web.smp.SmpSounds.Rank webRank = net.minecraft.client.web.smp.SmpSounds.PLAIN;\n"
+     "	boolean webStolen;   // its slot went to a more important sound (Library.webSteal)\n\n"
+     "	public void play() {\n		if (this.webStolen) {\n			return;\n		}\n"),
     # --- clouds on WebGL: the texture-buffer emulation's one explicit `(ArrayBufferView) null` cast compiles to a JS
     #     instanceof check against a global `ArrayBufferView`, which browsers don't have ("ArrayBufferView is not
     #     defined"). Clouds are the only texture-buffer user: turning them on threw mid-frame, the render pass stayed
@@ -56,6 +95,7 @@ EDITS = [
     ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
      "\t\t\t\t\tgl.texImage2D(3553, 0, 33329, width, height, 0, 36244, 5120, (org.teavm.jso.typedarrays.ArrayBufferView) null);\n",
      "\t\t\t\t\tgl.texImage2D(3553, 0, 33329, width, height, 0, 36244, 5120, null); // SmpLock: no JS cast check (clouds)\n"),
+    # (the cached-memory-view backport of main is upstream in 7852f0e: 08457c1 "retargetable linear views")
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebMain.java",
      "\t\t\tif (!com.mojang.blaze3d.webgpu.WebGpuBackend.live()) {\n"
      "\t\t\t\tminecraft.options.cloudStatus().set(net.minecraft.client.CloudStatus.OFF);\n\t\t\t}\n",
@@ -353,7 +393,24 @@ INDEX_EDITS = [
 ]
 
 # Mojang-class patch edits: (manifest family, [(anchor, replacement), ...]) applied to the generated source.
+TWIN = "target_teavm_263/"   # an edit for a class's browser twin only (it can reference our classes)
 PATCH_EDITS = [
+    # which sound is about to ask for a slot (SmpSounds ranks it)
+    ("net/minecraft/client/sounds/SoundEngine", [
+        ("            CompletableFuture<ChannelHandle> handleFuture = this.channelAccess.createHandle(",
+         "            if (webBeforePlay != null) { // SmpSounds\n               webBeforePlay.rank(instance, volume, attenuationDistance);\n            }\n\n"
+         "            CompletableFuture<ChannelHandle> handleFuture = this.channelAccess.createHandle("),
+        ("   public SoundEngine.PlayResult play(final SoundInstance instance) {\n",
+         "   public interface WebRanker { // SmpSounds\n      void rank(SoundInstance instance, float volume, float range);\n   }\n\n"
+         "   public static WebRanker webBeforePlay;\n\n"
+         "   public SoundEngine.PlayResult play(final SoundInstance instance) {\n"),
+    ]),
+    # firing and reloading hold a sprint off, also with the sprint key held
+    ("net/minecraft/client/player/LocalPlayer", [
+        ("   private boolean canStartSprinting() {\n",
+         "   public static java.util.function.BooleanSupplier webNoSprint; // SmpGuns\n\n"
+         "   private boolean canStartSprinting() {\n      if (webNoSprint != null && webNoSprint.getAsBoolean()) {\n         return false;\n      }\n\n"),
+    ]),
     ("net/minecraft/client/gui/Gui", [
         ("   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n",
          "   public static java.util.function.@Nullable Consumer<Screen> webScreenChangeHook;\n"
@@ -407,6 +464,37 @@ PATCH_EDITS = [
     #     textures), so a LINEAR sampler left by an earlier draw makes the integer texture incomplete: every texelFetch
     #     reads 0, all ~25k faces collapse onto the bottom face of the camera's cell = one grey tile above the player
     #     that follows them, drawn thousands of times (fps drop close to it). Owner recording, 2026-12-05.
+    # --- gun optics with a real stencil (overlay SmpStencil / SmpOptic, docs/GUNS-PLAN.md): the hand is drawn into its
+    #     own depth+stencil target while an optic is held (the world's targets don't change), the framebuffer gets the
+    #     stencil attached, and each render type's name tells SmpStencil what to set after the pipeline bind.
+    ("com/mojang/renderpearl/backend/opengl/FrameBufferCache", [
+        ("      return fbo;\n   }\n\n   public void destroyFbo(",
+         "      GlTexture smpDepth = depthAttachment instanceof GlTexture t ? t : depthAttachment instanceof GlTextureView v ? v.texture() : null;\n"
+         "      if (smpDepth != null && smpDepth.getFormat() == com.mojang.renderpearl.api.GpuFormat.D24_UNORM_S8_UINT) { // SmpStencil\n"
+         "         int smpOld = GlStateManager.getFrameBuffer(36009);\n"
+         "         GlStateManager._glBindFramebuffer(36009, fbo);\n"
+         "         GlStateManager._glFramebufferTexture2D(36009, 36128, 3553, smpDepth.glId(), depthAttachment.fboMipLevel());\n"
+         "         GlStateManager._glBindFramebuffer(36009, smpOld);\n"
+         "      }\n"
+         "      return fbo;\n   }\n\n   public void destroyFbo("),
+    ]),
+    ("net/minecraft/client/renderer/rendertype/PreparedRenderType", [
+        ("   public void drawFromBuffer(final StagedVertexBuffer.ExecuteInfo info, final RenderPass renderPass) {\n"
+         "      this.draw(info, renderPass, this.pipeline);\n",
+         "   public static @Nullable String webDrawing; // SmpStencil: the render type being drawn\n\n"
+         "   public void drawFromBuffer(final StagedVertexBuffer.ExecuteInfo info, final RenderPass renderPass) {\n"
+         "      webDrawing = this.name;\n"
+         "      this.draw(info, renderPass, this.pipeline);\n"
+         "      webDrawing = null;\n"),
+    ]),
+    ("net/minecraft/client/Camera", [
+        ("   public static @Nullable DoubleUnaryOperator webFovModifier;\n",
+         "   public static @Nullable DoubleUnaryOperator webFovModifier;\n"
+         "   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n"),
+        ("      return this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n",
+         "      float hudFov = this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n"
+         "      return webHudFov == null ? hudFov : (float)webHudFov.applyAsDouble(hudFov);\n"),
+    ]),
     ("com/mojang/renderpearl/backend/opengl/GlCommandEncoder", [
         ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
          "                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n"
@@ -416,6 +504,12 @@ PATCH_EDITS = [
          "   public static java.util.function.BooleanSupplier webFrameWanted; // SmpGallery (set via overlay SmpFrameHook)\n"
          "   public static java.util.function.BiConsumer<Integer, Integer> webFrameGrab; // SmpGallery\n\n"
          "   void presentTexture(final long windowHandle, final GpuTextureView textureView, final int swapchainWidth, final int swapchainHeight) {\n"),
+        # gun optics: a draw that only changes the stencil step still binds (the bind resets masks), then sets it
+        ("      if (this.lastPipeline != renderPass.pipeline || net.minecraft.client.web.shaderpack.ShaderPacks.rebind) {\n",
+         "      if (this.lastPipeline != renderPass.pipeline || net.minecraft.client.web.shaderpack.ShaderPacks.rebind || SmpStencil.changed()) {\n", TWIN),
+        ("         net.minecraft.client.web.shaderpack.ShaderPacks.onPipelineBound(renderPass.pipeline);\n",
+         "         net.minecraft.client.web.shaderpack.ShaderPacks.onPipelineBound(renderPass.pipeline);\n"
+         "         SmpStencil.apply();\n", TWIN),
         ("      GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));\n"
          "      GlStateManager._depthMask(true);\n      GlStateManager._colorMask(15);\n",
          "      GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));\n"
@@ -599,6 +693,36 @@ PATCH_EDITS = [
          "      boolean submit(ItemStack itemStack, PoseStack poseStack, SubmitNodeCollector collector, int lightCoords);\n   }\n\n"
          "   protected void submitArmWithItem(\n"),
     ]),
+    # guns lying around and in item frames: the same model (TaCZ's ground / fixed transforms)
+    ("net/minecraft/client/renderer/entity/state/ItemClusterRenderState", [
+        ("   public int count;\n", "   public int count;\n   public ItemStack webStack = ItemStack.EMPTY; // SmpGuns\n"),
+        ("      itemModelResolver.updateForNonLiving(this.item, stack, ItemDisplayContext.GROUND, entity);\n",
+         "      itemModelResolver.updateForNonLiving(this.item, stack, ItemDisplayContext.GROUND, entity);\n      this.webStack = stack; // SmpGuns\n"),
+    ]),
+    ("net/minecraft/client/renderer/entity/ItemEntityRenderer", [
+        ("   private static final float ITEM_BUNDLE_OFFSET_SCALE = 0.15F;\n",
+         "   public static net.minecraft.client.renderer.entity.layers.ItemInHandLayer.WebGunItem webGunItem; // SmpGuns\n"
+         "   private static final float ITEM_BUNDLE_OFFSET_SCALE = 0.15F;\n"),
+        ("         float minOffsetY = -((float)boundingBox.minY) + 0.0625F;\n",
+         "         boolean gun = webGunItem != null && webGunItem.submit(state.webStack, null, null, 0); // SmpGuns\n"
+         "         float minOffsetY = gun ? 0.25F : -((float)boundingBox.minY) + 0.0625F;\n"),
+        ("         submitMultipleFromCount(poseStack, submitNodeCollector, state.lightCoords, state, this.random, boundingBox);\n         poseStack.popPose();\n",
+         "         if (!gun || !webGunItem.submit(state.webStack, poseStack, submitNodeCollector, state.lightCoords)) {\n"
+         "            submitMultipleFromCount(poseStack, submitNodeCollector, state.lightCoords, state, this.random, boundingBox);\n         }\n\n"
+         "         poseStack.popPose();\n"),
+    ]),
+    ("net/minecraft/client/renderer/entity/state/ItemFrameRenderState", [
+        ("   public int rotation;\n", "   public int rotation;\n   public net.minecraft.world.item.ItemStack webStack = net.minecraft.world.item.ItemStack.EMPTY; // SmpGuns\n"),
+    ]),
+    ("net/minecraft/client/renderer/entity/ItemFrameRenderer", [
+        ("         state.item.submit(poseStack, submitNodeCollector, lightVal, OverlayTexture.NO_OVERLAY, state.outlineColor);\n",
+         "         if (webGunItem == null || !webGunItem.submit(state.webStack, poseStack, submitNodeCollector, lightVal)) { // SmpGuns\n"
+         "            state.item.submit(poseStack, submitNodeCollector, lightVal, OverlayTexture.NO_OVERLAY, state.outlineColor);\n         }\n"),
+        ("      state.rotation = entity.getRotation();\n", "      state.rotation = entity.getRotation();\n      state.webStack = itemStack; // SmpGuns\n"),
+        ("   public ItemFrameRenderState createRenderState() {\n",
+         "   public static net.minecraft.client.renderer.entity.layers.ItemInHandLayer.WebGunItem webGunItem; // SmpGuns\n\n"
+         "   public ItemFrameRenderState createRenderState() {\n"),
+    ]),
     # someone holding a gun holds it up, both hands forward (vanilla's charged-crossbow pose), not hanging like a sword
     ("net/minecraft/client/renderer/entity/player/AvatarRenderer", [
         ("      } else if (!avatar.isSwinging() && itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand)) {\n",
@@ -617,6 +741,29 @@ PATCH_EDITS = [
         ("   private void bobHurt(final CameraRenderState cameraState, final PoseStack poseStack) {\n",
          "   private void bobHurt(final CameraRenderState cameraState, final PoseStack poseStack) {\n"
          "      if (webCameraShake != null) {\n         webCameraShake.accept(poseStack);\n      }\n\n"),
+        # gun optics: SmpStencil (see FrameBufferCache above). TaCZ draws no view bobbing with a gun in hand either.
+        ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
+         "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
+         "   public static java.util.function.@Nullable IntSupplier webHandStencil; // SmpGuns: 0 no, 1 sight, 2 scope\n"
+         "   public static java.util.function.@Nullable IntConsumer webHandPass; // SmpGuns: > 0 begins, 0 ends\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webNoBob; // SmpGuns\n", TWIN),
+        ("   private void bobView(final CameraRenderState cameraState, final PoseStack poseStack) {\n",
+         "   private void bobView(final CameraRenderState cameraState, final PoseStack poseStack) {\n"
+         "      if (webNoBob != null && webNoBob.getAsBoolean()) {\n         return; // SmpGuns\n      }\n\n", TWIN),
+        ('new TextureTarget("hud_3d_depth", width, height, null, GpuFormat.D32_FLOAT)',
+         'new TextureTarget("hud_3d_depth", width, height, null, GpuFormat.D24_UNORM_S8_UINT)', TWIN),
+        ("      RenderTarget depthTarget = consistentDepthRequired ? this.getOrCreateHud3DTarget() : this.mainRenderTarget;\n",
+         "      int smpStencil = webHandStencil == null ? 0 : webHandStencil.getAsInt(); // SmpGuns\n"
+         "      boolean ownDepth = consistentDepthRequired || smpStencil > 0;\n"
+         "      RenderTarget depthTarget = ownDepth ? this.getOrCreateHud3DTarget() : this.mainRenderTarget;\n", TWIN),
+        ("      boolean fuseClear = Web263RenderFlags.TBDR_FUSE && !consistentDepthRequired;\n",
+         "      boolean fuseClear = Web263RenderFlags.TBDR_FUSE && !ownDepth;\n", TWIN),
+        ("      this.renderItemInHand(cameraState, playerState, depthTextureView);\n",
+         "      if (smpStencil > 0) {\n         webHandPass.accept(smpStencil);\n      }\n"
+         "      try {\n"
+         "         this.renderItemInHand(cameraState, playerState, depthTextureView);\n"
+         "      } finally {\n"
+         "         if (smpStencil > 0) {\n            webHandPass.accept(0);\n         }\n      }\n", TWIN),
         ("      optionsState.cloudStatus = options.getCloudStatus();\n",
          "      optionsState.cloudStatus = webCloudFilter != null ? webCloudFilter.apply(options.getCloudStatus()) : options.getCloudStatus(); // SmpLock\n"),
     ]),
@@ -635,7 +782,12 @@ NEW_FAMILIES = [
     "net/minecraft/client/gui/screens/LoadingOverlay",                 # the resource-reload screen in our brand
     "net/minecraft/client/renderer/entity/layers/ItemInHandLayer",     # guns in other players' hands
     "net/minecraft/client/renderer/entity/player/AvatarRenderer",      # ... held up like a rifle
+    "net/minecraft/client/renderer/entity/ItemEntityRenderer",         # guns on the ground
+    "net/minecraft/client/renderer/entity/state/ItemClusterRenderState",
+    "net/minecraft/client/renderer/entity/ItemFrameRenderer",          # guns in item frames
+    "net/minecraft/client/renderer/entity/state/ItemFrameRenderState",
     "net/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer",  # first-person gun model + animations
+    "net/minecraft/client/player/LocalPlayer",                         # firing / reloading holds a sprint off
 ]
 
 
@@ -843,8 +995,9 @@ def apply_patch_edits(root: Path) -> None:
             if sha(before) != output["sha256"]:
                 fail(f"upstream patch for {output['path']} doesn't produce its manifest sha (unexpected)")
             after = before
-            for anchor, new in edits:
-                after = replace_once(after, anchor, new, output["path"])
+            for anchor, new, *only in edits:      # a third item: only the output under that folder
+                if not only or output["path"].startswith(only[0]):
+                    after = replace_once(after, anchor, new, output["path"])
             new_edits = make_edits(raw, after)
             if apply_edits(raw, new_edits) != after:
                 fail(f"regenerated edits for {output['path']} don't reproduce the edited source")

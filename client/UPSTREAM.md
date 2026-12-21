@@ -37,7 +37,8 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      `WebRemoteSkins`, `GlApi` (clouds on WebGL: an `(ArrayBufferView) null` cast threw "ArrayBufferView is not
      defined" and froze every frame; check whether upstream fixed it), `index.html`, and the Mojang-class patches
      `Gui`, `OptionsScreen`, `ClientPacketListener` (no unverified-chat toast) and `VideoSettingsScreen` (no V-Sync
-     button; it's forced on). `GlCommandEncoder` (unbind the sampler object on the emulated texture-buffer unit, else vanilla
+     button; it's forced on). `GlApi` (two uploads left webcraft's other cached memory views dead after the memory
+     grew, so later uploads sent nothing: the clouds bug; backport, upstream fixed it by 7852f0e). `GlCommandEncoder` (unbind the sampler object on the emulated texture-buffer unit, else vanilla
      clouds read all zeros on WebGL: check whether upstream fixed it), `GameRenderer` (`webCloudFilter`, set by overlay `SmpClouds`: no raw vanilla clouds
      under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds;
      and `webCameraShake`, called at the start of `bobHurt` so world and hand both get the gun animation's camera bone),
@@ -75,6 +76,44 @@ options) is allowed unless added to `isEscape`. Decide per screen.
     server worldgen), `2d1a01a`, `c4983ed` (LOD terrain / WebGPU), `779a0aa` (singleplayer saves), bench + docs
     (`6245aeb`, `629be24`, `ddcf221`, `de264dd`, `6de5024`). They come along with a pin move anyway; harmless while
     locked out (check the lockdown tests).
+  - **Trial 2026-12-16 (branch `webcraft-7852f0e`, NOT deployed; production stays on c892cb0):**
+    - Our layer re-anchored (tools/check_anchors.py: 0 broken of 57 edits / 16 index / 16 patch families):
+      DiscardedPayload keeps only our smp: read hook (upstream keeps + writes the bytes now), the ClientLanguage
+      backport dropped (adac51e is in), F2 frame grab + frame hook moved, our guard placed after upstream's new
+      auth-vault script, our #8 port replaced by two guards on upstream's #8, shader screen edits for its MenuTabBar
+      rework (no Modrinth tab), translator schema v8. Builds with `WEBCRAFT_COMMIT=7852f0e client/build.sh
+      ~/webcraft-next`.
+    - e2e on the trial site: **79/83**: lockdown, branding, the three #8 tests (warps, kitpvp compass, perf
+      setup), guns, attachments drawing, touch all pass. **4 fail, one cause: clicks in container/menu screens don't
+      land** (pointer moves, tooltips follow): `test_zy_perf` chest sort, `test_attachments` bench button,
+      `test_touch_controls` inventory tap + caption box. Lead: upstream's auth vault snapshots browser natives
+      before our guard runs, so smp-guard.js may no longer stamp the page's own `exitPointerLock` (our #8 guard), or
+      upstream's #8 / input changes eat GUI clicks.
+    - **Click diagnosis (2026-12-16, unattended queue 2):** the canvas gets the mousedown (webcraft calls
+      preventDefault: handled) and `MouseHandler.onButton` IS called, on the right window handle, as `button=1
+      action=1` then `action=0` (a TEMPORARY log patch on the branch shows it), yet the screen never acts: neither a
+      pickup nor half a stack (server: cursor empty, client: the slot unchanged). Ruled out: the auth vault (our
+      exitPointerLock wrapper + own-exit stamp still work), an overlay (`overlay=-`), click timing (a 150 ms hold
+      fails too), WebMods' click hooks (never installed now, branch commit; they were re-installed every frame after
+      SmpLock.frame cleared them, so that first try couldn't work). Next leads: the button numbering (`button=1` for
+      a left click: GLFW left is 0; check what MouseButtonInfo means in 26.x and what upstream's SDL→MouseButtonInfo
+      path produces), then `screen.mouseClicked` itself (a log in AbstractContainerScreen.mouseClicked). Probe:
+      `scratchpad` copy of qol/test_zz_probe_click.py (not committed).
+    - Memory (one page in the world, test site, renderer RSS after 60 s): **734 MB → 629 MB (−105 MB, −14 %)**, JS
+      heap 290 → 257 MB. The phone headroom this update is for.
+    - **Resolved 2026-12-16: there was no click bug.** Upstream now caps a weak GPU's canvas pixels harder
+      (WEAK_GPU_PIXEL_BUDGET 921600 → 786432): a 1280x720 page draws at 1182x665, vanilla then picks GUI scale 2,
+      and our test harness assumed scale 3 (the game was right: the click landed exactly where scale 2 puts it).
+      Harness fixed on main (gui_geometry / Driver.gui / gui_xy from the live canvas). The live client handles a
+      scaled canvas too (checked: 1920x1080 on a weak GPU = a 1280x720 canvas, clicks land).
+    - Full e2e on the trial (12-16, from ~/smp with SMP_SITE=~/webcraft-sites/next): 361 passed / 30 failed / 24
+      errors, mostly one cascade: `test_guard::test_an_oversized_book_is_not_saved` fails on the trial and leaves the
+      book editor open, then 47 "didn't capture the mouse". Real trial items left: the book guard, and the player's
+      cloud setting reset at boot (`test_client_options`: upstream's option defaults).
+      **2026-12-20: both were the tests.** The book test clicked "Done" at a fixed GUI scale; the options test used a
+      profile without webcraft's `minecraft_web:defaults` mark, so the one-time starting defaults ran (clouds off on weak
+      GPUs since 7852f0e). Real players have the mark. Next: rerun the whole suite on the trial.
+    - Owner decision after that: move the pin (full slow suite + an iPhone round first).
   - **How:** every one sits on top of #8 (below), and they interleave, so cherry-picking is impractical. Plan: a branch
     with the pin at 7852f0e, our #8 port dropped for upstream's but our two guards kept, apply_smp anchors re-checked
     (upstream touched 5 files we edit: WebMain, WebProfile, WebMods, ShaderPackRuntime, index.html; and the Minecraft
@@ -127,3 +166,14 @@ No patch: SmpLock.frame sets upstream's `ClientPacketListener.webChatReceiveHook
 a predicate that hands every chat line to SmpWaypoints.onChat and returns false (never swallows). It's re-set every
 frame in case WebMods resets its hooks. If upstream drops or renames that hook, add a PATCH_EDIT on the three chat
 handlers instead.
+
+## Guns: stencil lens, sprint hold, sound slots (2026-12-20)
+- Stencil for the hand pass: `FrameBufferCache` (attach depth + stencil for D24_UNORM_S8_UINT), `PreparedRenderType`
+  (`webDrawing`), `Camera` (`webHudFov`), and in the browser twin only (`TWIN` in apply_smp.py) `GlCommandEncoder`
+  (`SmpStencil`) and `GameRenderer` (`webHandStencil`, `webHandPass`, `webNoBob`); `GlApi` + `WebGL2RenderingContext` get
+  the stencil calls.
+- `LocalPlayer` (new isolated family): `webNoSprint`.
+- Guns on the ground and in item frames are drawn as the real model: `ItemEntityRenderer` and `ItemFrameRenderer`
+  (`webGunItem`), with the stack carried in `ItemClusterRenderState` / `ItemFrameRenderState` (`webStack`).
+- `SoundEngine` `webBeforePlay` + `Library.webSteal` + `Channel.webRank/webStolen` (`SmpSounds`): when all 30 slots are
+  taken, the least important sound gives way.

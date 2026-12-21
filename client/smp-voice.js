@@ -469,8 +469,8 @@
 		if (now < hintUntil) {
 			g.font = "13px system-ui, sans-serif"; g.fillStyle = "rgba(5,6,7,0.6)";
 			var key = (S.pttKey || "KeyV").replace(/^Key/, "");
-			var msg = S.mode === "ptt" ? (touchOnly() ? "hold the mic button to talk" : "hold " + key + " to talk") + "  ·  Options → Skins & Voice to change"
-				: "voice chat on" + (touchOnly() ? ": the mic button mutes" : "") + "  ·  Options → Skins & Voice to change";
+			var msg = S.mode === "ptt" ? (touchOnly() ? "hold the mic button to talk" : "hold " + key + " to talk") + "  ·  Options → SMP Settings to change"
+				: "voice chat on" + (touchOnly() ? ": the mic button mutes" : "") + "  ·  Options → SMP Settings to change";
 			var w = g.measureText(msg).width + 24;
 			g.fillRect(12, H - 62, w, 26);
 			g.fillStyle = TEXT; g.fillText(msg, 24, H - 44);
@@ -484,8 +484,10 @@
 			if (e.code !== "Escape") { S[rebind] = e.code; save(); }
 			rebind = ""; e.preventDefault(); e.stopImmediatePropagation(); return;
 		}
-		if (!inGame() || e.repeat || !S.on) { return; }
-		if (e.code === S.pttKey && S.mode === "ptt") { pttDown = true; askMic(); }
+		if (!pose || e.repeat || !S.on) { return; }
+		// talking works with an inventory or menu open too, just not while the keys are text
+		if (e.code === S.pttKey && S.mode === "ptt" && !pose.typing) { pttDown = true; askMic(); }
+		else if (!inGame()) { return; }
 		else if (e.code === S.muteKey) { setMuted(!muted); }
 		else if (e.code === S.deafenKey) { setDeafened(!deafened); }
 	}, true);
@@ -496,7 +498,7 @@
 	var wasIn = false;
 	function onPose(json) {
 		try { pose = json ? JSON.parse(json) : null; } catch (e) { pose = null; }
-		if (pose && pose.screen) { pttDown = false; }
+		if (pose && pose.typing) { pttDown = false; }
 		if (pose && !wasIn) {
 			wasIn = true;
 			// phones: no canvas badge under the left thumb; the talk button shows the state (smp-touch syncTalk)

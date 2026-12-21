@@ -98,6 +98,11 @@ public final class SmpLock {
 			System.out.println("[smp] packs: " + t);
 		}
 		try {
+			sprintFrame();
+		} catch (Throwable t) {
+			System.out.println("[smp] sprint key: " + t);
+		}
+		try {
 			SmpGamepad.frame();
 		} catch (Throwable t) {
 			System.out.println("[smp] gamepad: " + t);
@@ -152,7 +157,9 @@ public final class SmpLock {
 		net.minecraft.client.Minecraft.webBlockHit = SmpCombat::blockHit;   // 1.8 block-hit (COMBAT-11)
 		SmpSkins.startPolling();
 		// Options: "Skins..." replaces "Online..." (server-list toggles are pointless here)
-		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "Skins & Voice..." hub
+		net.minecraft.client.sounds.SoundEngine.webBeforePlay = SmpSounds::rank;
+		net.minecraft.client.player.LocalPlayer.webNoSprint = SmpGuns::noSprint;
+		OptionsScreen.webOnlineButtonOverride = SmpVoice::optionsButton;   // "SMP Settings..." hub
 	}
 
 	/** Pack screens and shaders only; no file inputs, no mods, no worlds, no Modrinth. Replaces WebPacks.install(). */
@@ -278,8 +285,7 @@ public final class SmpLock {
 	 *   <li>V-Sync always on and the frame limit never below 60, so every player gets the same smooth frame pacing
 	 *       (WebMain's pacer also ignores the option, see apply_smp.py); a player who switches it off in Video Settings
 	 *       gets it back on the next screen change.</li>
-	 *   <li>Sprint moves off Ctrl once (Ctrl+W/T/N close/open browser tabs and a page can't block them): default R.
-	 *       Done once per browser (localStorage marker), so a player may still bind it back.</li>
+	 *   <li>The sprint key: {@link #sprintKey}.</li>
 	 * </ul>
 	 */
 	static void enforceOptions(final Minecraft mc) {
@@ -292,26 +298,71 @@ public final class SmpLock {
 			mc.options.framerateLimit().set(net.minecraft.client.Options.UNLIMITED_FRAMERATE_CUTOFF);
 			dirty = true;
 		}
-		if (!sprintMoved()) {
-			if (mc.options.keySprint.isDefault()) {
-				mc.options.keySprint.setKey(com.mojang.blaze3d.platform.InputConstants.getKey(SPRINT_KEY));
-				net.minecraft.client.KeyMapping.resetMapping();
-				dirty = true;
-			}
-			markSprintMoved();
-		}
+		dirty |= sprintKey(mc);
 		if (dirty) {
 			mc.options.save();
 		}
 	}
 
-	static final String SPRINT_KEY = "key.keyboard.r";
+	/** Sprint outside fullscreen. Not R: that's reload (it was our first pick, {@link #OLD_SPRINT_KEY}). */
+	static final String SPRINT_KEY = "key.keyboard.x";
+	static final String FULL_SPRINT_KEY = "key.keyboard.left.control";
+	static final String OLD_SPRINT_KEY = "key.keyboard.r";
+
+	/**
+	 * The sprint key while the player hasn't picked one: Ctrl in fullscreen where the browser gives the game every key
+	 * (Chrome, Edge, Brave), X everywhere else, where Ctrl+W would close the tab. Any other key they set is theirs.
+	 */
+	static boolean sprintKey(final Minecraft mc) {
+		String now = mc.options.keySprint.saveString(), mode = sprintMode();
+		if (mode.isEmpty()) {              // first time with this rule
+			boolean old = sprintMoved();   // we moved them to R once; a Ctrl they set back since then is their choice
+			mode = old ? now.equals(OLD_SPRINT_KEY) ? now : "own" : mc.options.keySprint.isDefault() ? now : "own";
+			setSprintMode(mode);
+		} else if (!mode.equals("own") && !now.equals(mode)) {      // not the key we set last: the player's own pick
+			mode = "own";
+			setSprintMode(mode);
+		}
+		if (mode.equals("own")) {
+			return false;
+		}
+		String want = keyboardOurs() ? FULL_SPRINT_KEY : SPRINT_KEY;
+		if (now.equals(want)) {
+			return false;
+		}
+		mc.options.keySprint.setDown(false);
+		mc.options.keySprint.setKey(com.mojang.blaze3d.platform.InputConstants.getKey(want));
+		net.minecraft.client.KeyMapping.resetMapping();
+		setSprintMode(want);
+		return true;
+	}
+
+	private static boolean wasOurs;
+
+	/** Every frame: fullscreen came or went. */
+	private static void sprintFrame() {
+		boolean ours = keyboardOurs();
+		Minecraft mc = Minecraft.getInstance();
+		if (ours != wasOurs && mc != null && mc.options != null) {
+			wasOurs = ours;
+			if (sprintKey(mc)) {
+				mc.options.save();         // the key and our note of it go together
+			}
+		}
+	}
+
+	@JSBody(script = "return !!(document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock);")
+	private static native boolean keyboardOurs();
+
+	/** '' = not decided yet, 'own' = the player's, else the key we set last. */
+	@JSBody(script = "try { return window.localStorage.getItem('smp.sprint-key') || ''; } catch (e) { return 'own'; }")
+	private static native String sprintMode();
+
+	@JSBody(params = "m", script = "try { window.localStorage.setItem('smp.sprint-key', m); } catch (e) {}")
+	private static native void setSprintMode(String m);
 
 	@JSBody(script = "try { return window.localStorage.getItem('smp.sprint-moved') === '1'; } catch (e) { return true; }")
 	private static native boolean sprintMoved();
-
-	@JSBody(script = "try { window.localStorage.setItem('smp.sprint-moved', '1'); } catch (e) {}")
-	private static native void markSprintMoved();
 
 	@JSBody(script = "try { if (document.pointerLockElement && document.exitPointerLock) { document.exitPointerLock(); } } catch (e) {}")
 	private static native void releasePointerLock();

@@ -67,7 +67,9 @@ for family, edits in A.PATCH_EDITS:
         continue
     for output in entry["outputs"]:
         before = apply_edits(raw, json.loads(show("patches/" + output["edits"])))
-        for j, (anchor, new) in enumerate(edits):
+        for j, (anchor, new, *only) in enumerate(edits):
+            if only and not output["path"].startswith(only[0]):
+                continue                   # a twin-only edit (TWIN): the other output doesn't get it
             n = before.count(anchor)
             if n != 1:
                 bad.append(("PATCH", j, output["path"], n, anchor[:160]))

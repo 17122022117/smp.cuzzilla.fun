@@ -161,7 +161,8 @@ def test_resource_reload_screen_is_branded(duo):
         from PIL import Image
         im = Image.open(shot).convert("RGB")
         w, h = im.size
-        corners = [im.getpixel((5, 5)), im.getpixel((w - 6, 5)), im.getpixel((5, h - 6))]
+        # not the top right: vanilla draws toasts (the tutorial's "Move with WASD") above the loading overlay
+        corners = [im.getpixel((5, 5)), im.getpixel((5, h - 6)), im.getpixel((w - 6, h - 6))]
         for c in corners:
             assert not (c[0] > 180 and c[1] < 90 and c[2] < 90), f"Mojang red on the reload screen: {c}"
             assert max(c) < 40, f"the brand void (#050607) behind the reload: {c}"
@@ -240,7 +241,7 @@ def test_tube_gun_loads_round_by_round_and_a_shot_ends_it(duo):
     stop = wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reload-interrupted"], "the shot ends the reload", 4)[0]
     assert stop["mag"] == 5, stop                                         # 4 + the round that went in
     a.page.wait_for_timeout(1500)
-    assert not [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "no more rounds after the interrupt"
+    assert len([l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "round-in"]) == 1, "no more rounds after the interrupt"
 
 
 def test_fire_mode_key_switches_an_automatic_gun_to_single_shots(duo):
@@ -310,3 +311,35 @@ def test_a_gun_never_stays_in_the_off_hand(duo):
     inv = qol.con.inv(A)
     assert "40" not in inv["slots"], inv
     assert any(v["type"] == "carrot_on_a_stick" for v in inv["slots"].values()), inv
+
+
+def test_firing_and_reloading_with_the_sprint_key_held(duo):
+    """Owner 2026-12: a held sprint key restarted the sprint between shots, and each restart delayed the next shot again.
+    Also what a miss leaves behind: spark, dust and a hole in the wall (screenshot guns-impact)."""
+    qol, a, _ = duo
+    arm(qol, a, "m4a1")
+    qol.scene.fill(X + 8, GROUND, Z - 6, X + 8, GROUND + 5, Z + 6, "white_concrete")
+    a.aim(X - 10, GROUND, Z, at=(X + 8, GROUND + 1, Z), stand_y=GROUND, dy=0.6)
+    a.grab()
+    kb, mouse = a.page.keyboard, a.page.mouse
+    mark = qol.con.mark
+    kb.down("x")
+    kb.down("w")
+    a.page.wait_for_timeout(500)
+    x0 = qol.con.player(A)
+    mouse.down()
+    a.page.wait_for_timeout(1300)
+    mouse.up()
+    a.screenshot("guns-impact")
+    n = len([s for s in shots(qol, mark) if s["event"] != "refused"])
+    assert n >= 10, f"only {n} shots in 1.3 s with the sprint key held: {x0}"
+    kb.press("r")                                            # still running: the reload goes through and finishes
+    wait_for(lambda: [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "reloaded"], "reloaded while moving", 8)
+    kb.up("w")
+    kb.up("x")
+    a.aim(X + 5, GROUND, Z, at=(X + 8, GROUND + 1, Z), stand_y=GROUND, dy=0.6)
+    a.page.wait_for_timeout(700)
+    a.screenshot("guns-holes")
+    qol.scene.fill(X + 8, GROUND, Z - 6, X + 8, GROUND + 5, Z + 6, "air")
+    errors = [c for c in a.g.console if "[smp] gun" in c or "[smp] sprint" in c]
+    assert not errors, errors[-3:]

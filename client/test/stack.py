@@ -18,7 +18,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SMP = HERE.parents[1]
-STACK = HERE / "stack"
+STACK = HERE / os.environ.get("SMP_STACK", "stack")   # another folder (stack-b) = a second stack beside the first
 JAVA = "/usr/lib/jvm/java-25-openjdk/bin/java"
 JARS = {
     "paper.jar": ("https://fill-data.papermc.io/v1/objects/7b1ede07ecd07adea3b6fa1f6438a4e05c9ad7884306f9f91529e702be66c425/paper-26.3-277.jar",

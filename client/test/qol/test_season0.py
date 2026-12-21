@@ -18,7 +18,9 @@ NAME = MUSEUM_PLAYER[1]
 @pytest.fixture(scope="module")
 def visitor(qol):
     """A real browser on /season0/ (the same client files as /game/; its page guard connects to /connect/season0)."""
-    ctx = qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]})
+    qol.park_all()                 # the smp pages wait closed: a starved visitor page dropped its chat keys
+    from qol_fixtures import cap_frames
+    ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
     ctx.add_cookies([qol.stack.cookie(MUSEUM_PLAYER[0])])
     g = Game(ctx.new_page(), qol.stack.base)
     g.open("/season0/")
@@ -34,22 +36,46 @@ def museum(qol):
 
 
 def chat(g, text):
-    g.page.keyboard.press("t")
-    g.page.wait_for_timeout(400)
+    """Open chat, type, send: waiting for the chat screen to open and to close again (a busy page that missed the
+    `t` or the Enter left every later command typed into the wrong place)."""
+    for _ in range(3):
+        n = len(g.screens)
+        g.page.keyboard.press("t")
+        deadline = time.time() + 5
+        while time.time() < deadline and "ChatScreen" not in g.screens[n:]:
+            g.page.wait_for_timeout(100)
+        if "ChatScreen" in g.screens[n:]:
+            break
+    g.page.wait_for_timeout(200)
     g.page.keyboard.type(text)
     g.page.keyboard.press("Enter")
-    g.page.wait_for_timeout(600)
+    deadline = time.time() + 5
+    while time.time() < deadline and g.screens and g.screens[-1] == "ChatScreen":
+        g.page.wait_for_timeout(100)
+    g.page.wait_for_timeout(300)
 
 
 def where(museum):
     return museum.player(NAME)
 
 
-def wait_for(cond, what, timeout=15):
+def wait_for(cond, what, timeout=30):     # 30 s: the full suite runs this on a busy machine (12-16 flakes at 15 s)
     deadline = time.time() + timeout
     while not cond():
         assert time.time() < deadline, what
         time.sleep(0.3)
+
+
+def chat_until(visitor, line, cond, what, tries=2, timeout=15):
+    """Type a command and wait for its effect; type it once more if a loaded client dropped it."""
+    for i in range(tries):
+        chat(visitor, line)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if cond():
+                return
+            time.sleep(0.3)
+    raise AssertionError(what)
 
 
 def test_the_page_lands_on_the_museum_server_not_the_smp(qol, museum, visitor):
@@ -84,8 +110,7 @@ def test_go_landmarks_labels_and_the_nether(museum, visitor):
     m = museum.run("execute in minecraft:overworld if entity @e[type=text_display,tag=smp-season0-label,"
                    "x=290,y=60,z=-310,dx=30,dy=40,dz=20]", expect=r"Test (?:passed\. Count: (\d+)|failed)")
     assert m.group(1) == "1", "one label for the merged farm landmark"
-    chat(visitor, "/go netherhub")
-    wait_for(lambda: where(museum)["world"].endswith("nether"), f"in the nether: {where(museum)}")
+    chat_until(visitor, "/go netherhub", lambda: where(museum)["world"].endswith("nether"), f"in the nether: {where(museum)}")
     chat(visitor, "/go nope")
     wait_for(lambda: any(x["key"] == "season0-unknown" for x in museum.logs("SMPMSG", mark)), "unknown place message")
     chat(visitor, "/go")
@@ -98,8 +123,7 @@ def test_smp_commands_are_gone_here(museum, visitor):
     assert tree == vanilla | {"go"}, sorted(tree ^ (vanilla | {"go"}))   # no about/version/plugins/namespaced
     assert not tree & {"flair", "stats", "warp", "vault", "trade", "image"}, tree & {"flair", "stats", "warp", "vault", "trade", "image"}
     mark = museum.mark
-    chat(visitor, "/vault")
-    wait_for(lambda: any(x["key"] == "season0-not-here" for x in museum.logs("SMPMSG", mark)), "not-here message")
+    chat_until(visitor, "/vault", lambda: any(x["key"] == "season0-not-here" for x in museum.logs("SMPMSG", mark)), "not-here message")
 
 
 def test_missing_chunks_stay_empty(museum, visitor):

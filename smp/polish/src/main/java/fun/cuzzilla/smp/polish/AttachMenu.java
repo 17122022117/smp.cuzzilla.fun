@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -31,7 +32,7 @@ import org.bukkit.inventory.ItemStack;
  * The attachment screen (docs/GUNS-PLAN.md § Attachments, step 5): first the gun's six slots (optic, muzzle, grip,
  * laser, stock, magazine) with what's on them, then everything that fits one slot. The deathmatch opens it for the
  * loadout gun (free); the Gunsmith's Bench for the gun in your hand (each fitting costs config
- * guns.attachments.cost.&lt;kind&gt;, a removal is free). The result goes to a callback as the new "type=id;..." string.
+ * guns.attachments.cost.&lt;kind&gt;; taking it off or swapping it returns guns.attachments.refund of that). The result goes to a callback as the new "type=id;..." string.
  */
 final class AttachMenu implements Listener {
     static final List<String> TYPES = List.of("scope", "muzzle", "grip", "laser", "stock", "extended_mag");
@@ -53,8 +54,9 @@ final class AttachMenu implements Listener {
         this.plugin = plugin;
     }
 
-    /** Where the screen was opened from: what it edits and what a fitting costs. */
-    record Target(String gun, String current, boolean free, Consumer<String> apply) {}
+    /** Where the screen was opened from: what it edits (`live`: what's on it right now, null when it's gone) and whether
+     *  a fitting costs anything. */
+    record Target(String gun, String current, boolean free, Supplier<String> live, Consumer<String> apply) {}
 
     private static final class Menu implements InventoryHolder {
         Inventory inv;
@@ -95,6 +97,12 @@ final class AttachMenu implements Listener {
             b.append(code ? w.toUpperCase(Locale.ROOT) : Character.toUpperCase(w.charAt(0)) + w.substring(1));
         }
         return b.toString();
+    }
+
+    /** The page `holder` shows, as something that opens it again (the deathmatch: died with it open); null: not ours. */
+    Consumer<Player> reopener(InventoryHolder holder) {
+        if (!(holder instanceof Menu h)) return null;
+        return h.type == null ? p -> open(p, h.target) : p -> list(p, h, h.type);
     }
 
     void open(Player p, Target t) {
@@ -155,12 +163,16 @@ final class AttachMenu implements Listener {
         int rows = 6;                                       // one size: 45 places, the most any slot of any gun needs
         next.inv = Bukkit.createInventory(next, rows * 9, Component.text(LABEL.get(type) + " · " + plugin.guns().name(h.target.gun())));
         String on = parse(h.target.current()).get(type);
-        ItemStack back = new ItemStack(Material.ARROW);
-        back.editMeta(m -> m.itemName(Component.text("back")));
-        next.inv.setItem(0, back);
+        ItemStack arrow = new ItemStack(Material.ARROW);
+        arrow.editMeta(m -> m.itemName(Component.text("back")));
+        next.inv.setItem(0, arrow);
         next.slots.put(0, "<");
         ItemStack none = new ItemStack(Material.BARRIER);
-        none.editMeta(m -> m.itemName(Component.text("none" + (on == null ? " (fitted)" : ""))));
+        Map<String, Integer> back = on == null ? Map.of() : refund(type, h.target);
+        none.editMeta(m -> {
+            m.itemName(Component.text(on == null ? "Nothing fitted" : "Remove " + name(on)));
+            if (!back.isEmpty()) m.lore(List.of(grey("gives back " + list(back))));
+        });
         next.inv.setItem(1, none);
         next.slots.put(1, "");
         Map<String, Integer> cost = cost(type, h.target);
@@ -171,9 +183,8 @@ final class AttachMenu implements Listener {
             lore.add(grey(effects(id)));
             if (id.equals(on)) lore.add(Component.text("fitted", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false));
             else if (!cost.isEmpty()) {
-                StringBuilder c = new StringBuilder("costs ");
-                cost.forEach((k, v) -> c.append(v).append(" × ").append(GunsmithRules.label(k)).append("  "));
-                lore.add(grey(c.toString().trim()));
+                lore.add(grey("costs " + list(cost)));
+                if (!back.isEmpty()) lore.add(grey("the old one gives back " + list(back)));
             }
             next.inv.setItem(slot, attachmentItem(id, lore));
             next.slots.put(slot++, id);
@@ -181,7 +192,7 @@ final class AttachMenu implements Listener {
         p.openInventory(next.inv);
     }
 
-    /** "recoil -15% · reload +10%": what the config's multipliers do. */
+    /** "recoil -15%": what the config's multipliers do. */
     private String effects(String id) {
         List<String> out = new ArrayList<>();
         plugin.guns().mods(id).forEach((k, v) -> {
@@ -189,6 +200,17 @@ final class AttachMenu implements Listener {
             out.add(k.replace("-", " ") + " " + (v > 1 ? "+" : "") + Math.round((v - 1) * 100) + "%");
         });
         return out.isEmpty() ? "looks only" : String.join(" · ", out);
+    }
+
+    /** "1 × Iron Ingot, 1 × Glass Pane" */
+    private static String list(Map<String, Integer> items) {
+        List<String> out = new ArrayList<>();
+        items.forEach((k, v) -> out.add(v + " × " + GunsmithRules.label(k)));
+        return String.join(", ", out);
+    }
+
+    private Map<String, Integer> refund(String type, Target t) {
+        return GunsmithRules.refund(cost(type, t), plugin.settings().merged().getDouble("guns.attachments.refund", 0.5));
     }
 
     private Map<String, Integer> cost(String type, Target t) {
@@ -217,9 +239,16 @@ final class AttachMenu implements Listener {
             open(p, h.target);
             return;
         }
+        if (!h.target.current().equals(h.target.live().get())) {     // another gun by now: nothing to pay or give back
+            p.closeInventory();
+            return;
+        }
         Map<String, String> cur = parse(h.target.current());
-        if (what.isEmpty()) cur.remove(h.type);
-        else {
+        String old = cur.get(h.type);
+        if (what.isEmpty()) {
+            if (old == null) return;
+            cur.remove(h.type);
+        } else {
             if (what.equals(cur.get(h.type))) return;
             Map<String, Integer> cost = cost(h.type, h.target);
             if (!cost.isEmpty() && !plugin.gunsmith().pay(p, cost)) return;
@@ -227,9 +256,10 @@ final class AttachMenu implements Listener {
         }
         String now = join(cur);
         h.target.apply().accept(now);
+        if (old != null) plugin.gunsmith().give(p, refund(h.type, h.target));
         p.playSound(p.getLocation(), Sound.BLOCK_SMITHING_TABLE_USE, 0.6f, 1.4f);
         plugin.testHooks().log("SMPATTACH", Map.of("player", p.getName(), "gun", h.target.gun(), "now", now));
-        open(p, new Target(h.target.gun(), now, h.target.free(), h.target.apply()));
+        open(p, new Target(h.target.gun(), now, h.target.free(), h.target.live(), h.target.apply()));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

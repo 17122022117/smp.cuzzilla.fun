@@ -5,10 +5,10 @@ public final class GrenadeMath {
     private GrenadeMath() {
     }
 
-    /** Frag: full damage inside the inner third of the radius, then down to nothing at the edge. */
-    public static double frag(double max, double dist, double radius) {
+    /** Frag: full damage inside the inner part (`full`, 0..1) of the radius, then down to nothing at the edge. */
+    public static double frag(double max, double dist, double radius, double full) {
         if (dist >= radius || radius <= 0) return 0;
-        double inner = radius / 3;
+        double inner = radius * Math.max(0, Math.min(0.99, full));
         return dist <= inner ? max : max * (1 - (dist - inner) / (radius - inner));
     }
 

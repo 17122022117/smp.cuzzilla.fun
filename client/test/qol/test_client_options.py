@@ -29,6 +29,8 @@ def test_join_shows_no_toast_and_clouds_keep_rendering(qol):
     probe = ctx.new_page()
     probe.goto(qol.stack.base + "/")                     # same origin, no game: a player who turned clouds on
     probe.evaluate("([k, t]) => localStorage.setItem(k, t)", [OPTIONS_KEY, "renderClouds:\"true\"\n"])
+    # they have played before: webcraft's one-time starting defaults (clouds off on weak GPUs since 7852f0e) are done
+    probe.evaluate("() => localStorage.setItem('minecraft_web:defaults', '3')")
     probe.close()
     g = Game(ctx.new_page(), qol.stack.base)
     try:

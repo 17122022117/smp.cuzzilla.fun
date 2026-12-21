@@ -30,9 +30,12 @@ final class SmpGunModel {
 		final float x, y, z;              // position relative to the parent, pixels (TaCZ BedrockPart.x/y/z)
 		final float xRot, yRot, zRot;     // rest rotation, radians
 		float[] quads = new float[0];     // per vertex: x y z u v nx ny nz (bone-local, blocks); 4 vertices per quad
-		// this frame's animation (TaCZ: offset = translation, extra = additionalQuaternion as euler, scale)
-		float ox, oy, oz, ex, ey, ez, sx = 1, sy = 1, sz = 1;
+		// this frame's animation (TaCZ: offset, additionalQuaternion, scale)
+		float ox, oy, oz, sx = 1, sy = 1, sz = 1;
+		final Quaternionf turn = new Quaternionf();
 		boolean hidden;
+		Bone borrows;                     // also draws this bone's cubes and children where it is (a reload's second magazine)
+		final boolean glow;               // TaCZ: "..._illuminated" bones (and what hangs on them) are full bright
 
 		Bone(final String name, final Bone parent, final float x, final float y, final float z, final float xRot,
 				final float yRot, final float zRot) {
@@ -44,10 +47,12 @@ final class SmpGunModel {
 			this.xRot = xRot;
 			this.yRot = yRot;
 			this.zRot = zRot;
+			this.glow = name.endsWith("_illuminated") || parent != null && parent.glow;
 		}
 
 		void resetAnim() {
-			ox = oy = oz = ex = ey = ez = 0;
+			ox = oy = oz = 0;
+			turn.identity();
 			sx = sy = sz = 1;
 		}
 
@@ -64,8 +69,8 @@ final class SmpGunModel {
 			if (xRot != 0) {
 				ps.rotate(new Quaternionf().rotationX(xRot));
 			}
-			if (ex != 0 || ey != 0 || ez != 0) {
-				ps.rotate(new Quaternionf().rotationZYX(ez, ey, ex)); // MathUtil.toQuaternion(pitch=x, yaw=y, roll=z)
+			if (turn.w != 1) {
+				ps.rotate(turn);
 			}
 			if (sx != 1 || sy != 1 || sz != 1) {
 				ps.scale(sx, sy, sz);
@@ -127,10 +132,14 @@ final class SmpGunModel {
 		} else {
 			parent.children.add(bone);
 		}
+		boolean ocular = false;
+		for (Bone o = bone; o != null; o = o.parent) {
+			ocular |= SmpOptic.OCULAR.matcher(o.name).matches();
+		}
 		if (b.has("cubes")) {
 			List<float[]> verts = new ArrayList<>();
 			for (JsonElement c : b.getAsJsonArray("cubes")) {
-				cube(p, c.getAsJsonObject(), verts);
+				cube(p, c.getAsJsonObject(), verts, ocular ? 0.0005f : 0);   // (TaCZ OcularInflate: no gaps in a lens)
 			}
 			float[] flat = new float[verts.size() * 8];
 			for (int i = 0; i < verts.size(); i++) {
@@ -154,14 +163,14 @@ final class SmpGunModel {
 	}
 
 	/** TaCZ BedrockModel cube conversion + BedrockCubePerFace. */
-	private void cube(final float[] bonePivot, final JsonObject c, final List<float[]> out) {
+	private void cube(final float[] bonePivot, final JsonObject c, final List<float[]> out, final float inflate) {
 		JsonObject uv = c.has("uv") && c.get("uv").isJsonObject() ? c.getAsJsonObject("uv") : null;
 		if (uv == null) {
 			return; // box UV doesn't occur in the roster (checked in the spike)
 		}
 		float[] o = vec(c, "origin");
 		float[] s = vec(c, "size");
-		float d = c.has("inflate") ? c.get("inflate").getAsFloat() : 0;
+		float d = (c.has("inflate") ? c.get("inflate").getAsFloat() : 0) + inflate;
 		float x, y, z;
 		Matrix4f tf = null;
 		if (c.has("rotation")) {
@@ -216,7 +225,11 @@ final class SmpGunModel {
 	}
 
 	/** One bone's pose at submit time (relative to the submit pose) and its baked vertices. */
-	record Part(org.joml.Matrix4f pose, org.joml.Matrix3f normal, float[] quads) {}
+	record Part(org.joml.Matrix4f pose, org.joml.Matrix3f normal, float[] quads, boolean glow) {
+		Part(final org.joml.Matrix4f pose, final org.joml.Matrix3f normal, final float[] quads) {
+			this(pose, normal, quads, false);
+		}
+	}
 
 	/**
 	 * The model as posed right now, frozen: the geometry callbacks run later in the frame, after other submits (another
@@ -231,34 +244,14 @@ final class SmpGunModel {
 		return out;
 	}
 
-	/** Only the bones `take` accepts (each by its own name, not via a parent group), whatever is hidden: e.g. an
-	 *  optic's eyepiece discs (the 8x's "oculars" group also holds its piggyback sight's lens). */
-	java.util.List<Part> snapshotOnly(final java.util.function.Predicate<Bone> take) {
-		return snapshotOnly(take, false);
-	}
-
-	/** ..., or with `withChildren` every bone under an accepted one too (an eyepiece ring's segments). */
-	java.util.List<Part> snapshotOnly(final java.util.function.Predicate<Bone> take, final boolean withChildren) {
+	/** One bone with its children (hidden ones left out), wherever it hangs, hidden parents or not. */
+	java.util.List<Part> snapshotUnder(final Bone b) {
 		java.util.List<Part> out = new ArrayList<>();
 		PoseStack ps = new PoseStack();
-		for (Bone b : roots) {
-			snapshotOnly(b, ps, out, take, false, withChildren);
-		}
+		List<Bone> path = path(b.name);
+		boneTransform(path.subList(0, path.size() - 1), ps);
+		snapshot(b, ps, out);
 		return out;
-	}
-
-	private static void snapshotOnly(final Bone b, final PoseStack ps, final java.util.List<Part> out,
-			final java.util.function.Predicate<Bone> take, final boolean under, final boolean withChildren) {
-		boolean in = (withChildren && under) || take.test(b);
-		ps.pushPose();
-		b.apply(ps);
-		if (in && b.quads.length > 0) {
-			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
-		}
-		for (Bone c : b.children) {
-			snapshotOnly(c, ps, out, take, in, withChildren);
-		}
-		ps.popPose();
 	}
 
 	private static void snapshot(final Bone b, final PoseStack ps, final java.util.List<Part> out) {
@@ -268,10 +261,18 @@ final class SmpGunModel {
 		ps.pushPose();
 		b.apply(ps);
 		if (b.quads.length > 0) {
-			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads));
+			out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.quads, b.glow));
 		}
 		for (Bone c : b.children) {
 			snapshot(c, ps, out);
+		}
+		if (b.borrows != null && !b.borrows.hidden) {      // TaCZ BedrockGunModel.renderAdditionalMagazine
+			if (b.borrows.quads.length > 0) {
+				out.add(new Part(new org.joml.Matrix4f(ps.last().pose()), new org.joml.Matrix3f(ps.last().normal()), b.borrows.quads, b.borrows.glow));
+			}
+			for (Bone c : b.borrows.children) {
+				snapshot(c, ps, out);
+			}
 		}
 		ps.popPose();
 	}
@@ -279,48 +280,20 @@ final class SmpGunModel {
 	/** Emit a snapshot under the submit-time pose. */
 	static void draw(final java.util.List<Part> parts, final PoseStack.Pose base, final VertexConsumer vc, final int light,
 			final int overlay) {
-		draw(parts, base, vc, light, overlay, -1);
-	}
-
-	/** The same, tinted (ARGB multiplier: e.g. an eyepiece as dark glass). */
-	static void draw(final java.util.List<Part> parts, final PoseStack.Pose base, final VertexConsumer vc, final int light,
-			final int overlay, final int argb) {
 		PoseStack.Pose pose = new PoseStack().last();
 		for (Part p : parts) {
 			pose.pose().set(base.pose()).mul(p.pose());
 			pose.normal().set(base.normal()).mul(p.normal());
 			float[] q = p.quads();
 			for (int i = 0; i < q.length; i += 8) {
-				vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(argb).setUv(q[i + 3], q[i + 4]).setOverlay(overlay)
-						.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
+				VertexConsumer v = vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(-1).setUv(q[i + 3], q[i + 4]).setOverlay(overlay);
+				if (p.glow()) {                // unshaded: straight up is full light in every dimension
+					v.setLight(0xF000F0).setNormal(0, 1, 0);
+				} else {
+					v.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
+				}
 			}
 		}
-	}
-
-	/** Draw every visible bone (with this frame's animation) into one vertex consumer. The caller has set up TaCZ's
-	 *  root space (translate(0, 1.5, 0), 180° around Z, the view positioning). */
-	void draw(final PoseStack ps, final VertexConsumer vc, final int light, final int overlay) {
-		for (Bone b : roots) {
-			draw(b, ps, vc, light, overlay);
-		}
-	}
-
-	private static void draw(final Bone b, final PoseStack ps, final VertexConsumer vc, final int light, final int overlay) {
-		if (b.hidden) {
-			return;
-		}
-		ps.pushPose();
-		b.apply(ps);
-		PoseStack.Pose pose = ps.last();
-		float[] q = b.quads;
-		for (int i = 0; i < q.length; i += 8) {
-			vc.addVertex(pose, q[i], q[i + 1], q[i + 2]).setColor(-1).setUv(q[i + 3], q[i + 4]).setOverlay(overlay)
-					.setLight(light).setNormal(pose, q[i + 5], q[i + 6], q[i + 7]);
-		}
-		for (Bone c : b.children) {
-			draw(c, ps, vc, light, overlay);
-		}
-		ps.popPose();
 	}
 
 	/** Root → bone, or null when the model has no such bone. */

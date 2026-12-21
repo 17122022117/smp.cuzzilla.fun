@@ -118,7 +118,56 @@ def test_a_round_ends_with_a_ranking(fps, players):
     fps.run("fps round end")
     r = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "round"], "the round ends", 10)[0]
     assert r["ranking"][0] == G, r
-    assert state(fps)["players"][G]["kills"] == 0, "scores reset for the next round"
+    # ten seconds of result: no guns, nothing hurts, the loadout item in hand, everyone's own score on screen
+    st = state(fps)
+    assert st["resting"] and st["players"][G]["kills"] >= 1, "the score stands while the result shows"
+    slots = fps.inv(S)["slots"]
+    assert list(slots) == ["8"] and slots["8"]["type"] == "compass", slots
+    players[S].g.page.wait_for_timeout(1200)
+    players[S].screenshot("fps-round-end")
+    health = st["players"][S]["health"]
+    fps.run(f"damage {S} 5 minecraft:generic")
+    assert state(fps)["players"][S]["health"] == health, "no damage at the end of a round"
+    wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "round-start"], "the next round starts", 20)
+    st = state(fps)
+    assert not st["resting"] and st["players"][G]["kills"] == 0, "scores reset for the next round"
+    assert '"smp:gun/m4a1"' in fps.inv(G)["slots"]["0"]["components"], "guns back"
+
+
+def test_dying_as_the_round_ends_still_respawns(fps, players):
+    """Owner 2026-12: "sometimes stuck with everyone invincible". Whoever the last kill of a round killed was healed while
+    still dead: the server then ignored their respawn and they could never die again. They must be able to die."""
+    wait_for(lambda: not state(fps)["resting"], "the last round's end is over", 20)
+    fps.run(f"kill {S}")
+    fps.run("fps round end")                                # within the two ticks before the server-side respawn
+    wait_for(lambda: not fps.player(S)["dead"] and state(fps)["players"][S]["health"] == 20, "S is back", 10)
+    wait_for(lambda: not state(fps)["resting"], "the next round starts", 20)
+    before = state(fps)["players"][S]["deaths"]
+    fps.run(f"kill {S}")
+    wait_for(lambda: state(fps)["players"][S]["deaths"] == before + 1, "S can die in the new round", 8)
+    wait_for(lambda: not fps.player(S)["dead"], "S respawns again", 8)
+
+
+def test_the_loadout_menu_survives_dying(fps, players):
+    """Owner 2026-12: killed while picking a gun closed the menu. It comes back on the same page after the respawn, and a
+    pick then is equipped at once."""
+    wait_for(lambda: not state(fps)["resting"], "between rounds", 20)
+    s = players[S]
+    s.close_any_screen()
+    s.key("9")
+    s.open_screen(s.use)
+    s.click(s.screen_xy(8, 18 + 5 * 18, h=222))             # slot 45: the primary's attachments
+    s.g.page.wait_for_timeout(800)
+    deaths = state(fps)["players"][S]["deaths"]
+    fps.run(f"kill {S}")
+    wait_for(lambda: state(fps)["players"][S]["deaths"] == deaths + 1 and not fps.player(S)["dead"], "S respawned", 10)
+    s.g.page.wait_for_timeout(2000)
+    s.screenshot("fps-menu-after-death")
+    s.click(s.screen_xy(8 + 18, 18 + 18, h=168))            # still the attachment overview: slot 10 = Optic
+    s.g.page.wait_for_timeout(800)
+    s.click(s.screen_xy(8, 18 + 18, h=222))                 # the first optic
+    wait_for(lambda: "scope=" in fps.inv(S)["slots"]["0"]["components"], "the optic is on the gun in hand", 8)
+    s.close_any_screen()
 
 
 WHIZZ_JS = """() => { if (window.__wz) return; window.__wz = []; const B = window.AudioBufferSourceNode.prototype; const st = B.start;
@@ -140,14 +189,15 @@ def test_a_near_miss_cracks_past_the_target(fps, players):
         p.grab()                                            # a gesture on the page: the effects AudioContext exists
     fps.run(f"effect give {S} minecraft:resistance 30 4")
     face_off(fps, players)
-    g.aim(6, FLOOR, -10, at=(14, FLOOR + 1, -11), stand_y=FLOOR, dy=0.9)   # beside S's head, on to the far wall
+    # just over S's head: beside it, the line grazes the doorway and hip-fire spread put some shots into its frame
+    g.aim(6, FLOOR, -10, at=(14, FLOOR + 2, -10), stand_y=FLOOR, dy=0.6)
     g.key("1")
     g.g.page.wait_for_timeout(600)
     mark = fps.mark
     g.attack_hold(60)
     wait_for(lambda: [l for l in fps.logs("SMPGUN", mark) if l.get("player") == G and l["event"] in ("hit", "miss")],
              "the shot went off")
-    wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 5)
+    wait_for(lambda: s.g.page.evaluate("() => window.__wz.length") >= 2, "S hears the near miss", 12)
     durations = s.g.page.evaluate("() => window.__wz")
     assert any(abs(d - 0.24) < 0.02 for d in durations) and any(d < 0.01 for d in durations), durations
     assert g.g.page.evaluate("() => window.__wz.length") == 0, "the shooter hears no whizz of their own bullet"
