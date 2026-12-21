@@ -434,7 +434,11 @@ So:
 - `CREDITS.txt` inside it credits the authors.
 
 Textures, geometry and sounds are copied unmodified. The IV format is read from the packs' data and the public wiki
-(Pack-Making-JSON-*), never from IV's code.
+(Pack-Making-JSON-*). Where the wiki leaves an exact rule open (blink-cycle edges, clamps and scaling, the order inside
+variable modifiers, gauge layout and lighting, ambient temperature), the rule was taken from reading IV's source: those
+parts of `tools/cars_pack.py` are our own Python written after reading it, with the permission of IV's authors
+DonBruce64 and Mr_Mulle (asked by the owner, 2026-12-21; private server only). None of their code is copied. Nobody
+reads more of IV's source without asking the owner first.
 
 **Credit wording** (use it everywhere: `CREDITS.txt`, the README line and `/help cars` in wave 2):
 > Cars: Immersive Vehicles Official Content Pack by DonBruce64 and the Immersive Vehicles team, and Official Automobile
@@ -625,7 +629,7 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
 Each op is `{"op": rot|move|scale|show|stop|go, "var" | "const", inv?, abs?, center?, axis, offset?, min?, max?,
 cycle?, piston?, inverted?, dur?, fdelay?, rdelay?, ease_f?, ease_r?, skip_f?, skip_r?, snd_fs/fe/rs/re?}`. Ops apply
 in order, composing like a matrix stack (the first op is the outermost).
-- **Clamps** (IV's own code, `cars_pack.clamp_amount`): amount = value × factor + offset. `min` and `max` apply on their
+- **Clamps** (as IV applies them, `cars_pack.clamp_amount`): amount = value × factor + offset. `min` and `max` apply on their
   own, and one that is 0 or missing does not apply: `min: 0, max: 1` only caps at 1, and the amount can go below 0. The
   same rule holds for lights, sound volume and pitch, modifiers and instruments. A modifier's own `min`/`max` (the
   result's range) is a pair: both apply unless both are 0.
@@ -659,7 +663,7 @@ in order, composing like a matrix stack (the first op is the outermost).
 - `config_innerwindows` = 1: the packs' inner glass is on
 - everything else = 0: other config switches, cursor and interaction outlines, sirens, the packs' custom switches
 
-### Instruments (dashboard gauges, IV's RenderInstrument)
+### Instruments (dashboard gauges, laid out as IV does)
 ```
 instruments: [{slot, pos, rot, scale, after?, ops?, engine?, instrument: key | null,
                hud: {x, y, scale, panel}}]

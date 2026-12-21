@@ -10,8 +10,11 @@ allowed use on this PRIVATE server only: the pack this script writes stays gitig
 login, is never published as a mod or pack, and credits them (CREDITS.txt inside the pack). Never commit anything this
 script reads or writes except client/cars.json (pins, no assets).
 
-The IV pack format is read from its data and its public wiki (Pack-Making-JSON-*), never from IV's code (its licence
-forbids reuse for a similar mod). Textures, models' geometry and sounds are copied unmodified; the JSON describing each car
+The IV pack format is read from its data and its public wiki (Pack-Making-JSON-*). Some exact rules the wiki leaves
+open (the edges of blink cycles, how clamps and scaling apply, the order inside variable modifiers, how dashboard gauges
+are laid out and lit, what ambient temperature is) were taken from reading IV's source: those parts are our own Python,
+written after reading it, with the permission of IV's authors DonBruce64 and Mr_Mulle (owner, 2026-12-21: private server
+only; no code of theirs is copied here). Textures, models' geometry and sounds are copied unmodified; the JSON describing each car
 is our own intermediate format (docs/CARS-PLAN.md § Pack), translated from IV's vehicle and part definitions.
 
 The jars are untrusted data: they are read in-process as zip archives (nothing is extracted or executed); run with -I.
@@ -195,7 +198,7 @@ RUNTIME = {
 # The packs' frost build-up reads `temp_ambient`, which IV never defines (so there it is 0 and frosts every parked car,
 # in any biome, in minutes). Its numbers are degrees C with the turning point at 6: the engine's ambient temperature.
 ALIAS = {"temp_ambient": "engine_temp_ambient"}
-DEFAULTS = {"engine_temp_ambient": 25.0}       # a variable nobody set: 0, except these (IV: 25 * biome temperature + 5)
+DEFAULTS = {"engine_temp_ambient": 25.0}       # a variable nobody set: 0, except these (in IV: 25 * biome temperature + 5)
 DOOR = re.compile(r"^door_[a-z]+(?:_\d+)?$")   # door_X_N: door X of the part in slot N
 SURFACE = re.compile(r"^(?:terrain_|ground_)?blockmaterial_[a-z]+$")   # 1 when the block under the car/wheel is that material
 PISTON = re.compile(r"^engine_piston_(\d+)_(\d+)_(\d+)_(crank|cam)(?:_(\d+))?$")   # 1 while the crank is in sector X of Y
@@ -461,7 +464,7 @@ def instrument_def(packs: Packs, ref: str, engines: int, files: dict) -> dict:
         ops, hidden = translate(c.get("animations"), fold, engines)
         if hidden:
             continue
-        # IV: a scale of 0 or none means 1 (LegacyCompatSystem)
+        # IV: a scale of 0 or none means 1
         o = {"center": [c.get("xCenter", 0), c.get("yCenter", 0)], "scale": c.get("scale") or 1.0}
         t = c.get("textObject")
         if t:
@@ -993,7 +996,7 @@ def op_value(o: dict, values: dict, tick: int = 0) -> float:
     if "const" in o:
         return float(o["const"])
     if o["var"] == "cycle":
-        # XXX_YYY_ZZZ_cycle: off, on, off again. As IV computes it (AEntityD_Definable), both ends are exclusive: on
+        # XXX_YYY_ZZZ_cycle: off, on, off again. As IV computes it, both ends are exclusive: on
         # for ticks XXX+1 .. XXX+YYY-1, one tick less than its wiki says.
         before, on, after = o["cycle"]
         v = 1.0 if before < tick % max(before + on + after, 1) < before + on else 0.0
@@ -1011,7 +1014,7 @@ def _pow(a: float, b: float) -> float:
 
 
 def clamp_amount(o: dict, v: float, k: float) -> float:
-    """value * factor + offset, clamped as IV does it (DurationDelayClock.clampAndScale): the lower and the upper clamp
+    """value * factor + offset, clamped as IV does it: the lower and the upper clamp
     apply on their own, and one that is 0 (or missing) does not apply at all."""
     a, lo, hi = v * k + o.get("offset", 0.0), o.get("min", 0.0), o.get("max", 0.0)
     if lo and a < lo:
@@ -1044,7 +1047,7 @@ def eval_modifiers(mods, values: dict, tick: int = 0) -> dict:
                     break
                 continue
             x, y, z = (list(o.get("axis", [0, 0, 0])) + [0, 0, 0])[:3]
-            if o["op"] == "move":                       # as IV's VariableModifierSwitchbox: x wins over y, y over z
+            if o["op"] == "move":                       # as in IV: x wins over y, y over z
                 if x:
                     a = clamp_amount(o, v, x)
                     c *= _pow(a, y) if y else a
@@ -1221,8 +1224,8 @@ def instruments_lit(j: dict, values: dict) -> bool:
 
 
 def component_quad(c: dict, values: dict, tick: int = 0):
-    """(4x4 matrix in gauge pixels (x right, y up), visible, the 4 corners' sheet pixels) of one gauge component, as IV's
-    RenderInstrument does it. Corners: top left, bottom left, bottom right, top right."""
+    """(4x4 matrix in gauge pixels (x right, y up), visible, the 4 corners' sheet pixels) of one gauge component, as IV
+    lays it out. Corners: top left, bottom left, bottom right, top right."""
     np = _np()
     cx, cy = c["center"]
     m, gated = np.eye(4), False

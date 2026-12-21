@@ -429,14 +429,14 @@ def test_road_wheels_face_out_and_roll_forward(built, cid):
     ([0, 5, 15], range(1, 5)), ([10, 5, 5], range(11, 15)), ([5, 10, 40], range(6, 15))])
 def test_cycle_is_off_on_off(cycle, on):
     """XXX_YYY_ZZZ_cycle = XXX ticks off, YYY on, ZZZ off, then again (wiki Animation-Variables: period X+Y+Z); on for
-    X < t < X+Y, as IV's own code has it."""
+    X < t < X+Y, as IV itself computes it."""
     period, o = sum(cycle), {"var": "cycle", "cycle": cycle}
     assert {t for t in range(period) if cars_pack.op_value(o, {}, t)} == set(on)
     assert all(cars_pack.op_value(o, {}, t) == cars_pack.op_value(o, {}, t + period) for t in range(period))
 
 
 def test_clamps_and_scales_as_iv_computes_them():
-    """IV DurationDelayClock.clampAndScale: each clamp on its own, 0 = no clamp; scaling: a factor of 0 counts as 1."""
+    """As in IV: each clamp on its own, 0 = no clamp; scaling: a factor of 0 counts as 1."""
     amt = cars_pack.clamp_amount
     assert amt({"min": -0.05, "max": 0.0, "offset": 0.021}, 0.0, -0.0035) == 0.021     # max 0 does not cap
     assert amt({"min": -0.05, "max": 0.0, "offset": 0.021}, 40.0, -0.0035) == -0.05
@@ -538,7 +538,7 @@ GAUGE_VARS = {"speed", "fuel", "engine_rpm", "engine_rpm_safe", "engine_temp", "
 
 
 def test_gauge_component_maths():
-    """IV RenderInstrument: needles turn clockwise for a growing value, a plain translation moves the texture window."""
+    """As in IV: needles turn clockwise for a growing value, a plain translation moves the texture window."""
     needle = {"center": [0, 2], "scale": 1.0, "tex": [917, 192, 4, 128],
               "ops": [{"op": "rot", "var": "speed", "axis": [0, 0, 6.0], "offset": -120.0}]}
 
