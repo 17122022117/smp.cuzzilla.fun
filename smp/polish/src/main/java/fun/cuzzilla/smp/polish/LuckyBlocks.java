@@ -1,0 +1,1044 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.LuckyTable;
+import fun.cuzzilla.smp.polish.core.LuckyTable.Cell;
+import fun.cuzzilla.smp.polish.core.LuckyTable.Tier;
+import java.io.File;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.Set;
+import java.util.UUID;
+import java.util.logging.Level;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextDecoration;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
+import org.bukkit.Color;
+import org.bukkit.DyeColor;
+import org.bukkit.ExplosionResult;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.Chest;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Creeper;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.Mob;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Sheep;
+import org.bukkit.entity.TNTPrimed;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
+import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.meta.LeatherArmorMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
+import org.joml.AxisAngle4f;
+import org.joml.Vector3f;
+
+/**
+ * Lucky blocks (owner 2026-12-21, docs/LUCKY-PLAN.md): a crafted block (4 gold blocks, 2 diamonds, an ender pearl, a
+ * dropper, an amethyst block). A player breaking it by hand rolls {@code lucky-blocks.table}.
+ *
+ * Owner direction: "addictive but not necessarily worth it, like CS2 cases". The roll happens at the break; then the
+ * block rises and spins for {@code opening-ticks} while ticks speed up and its glow flickers through the rarity colours
+ * (grey, blue, purple, pink; core/LuckyTable#spin), last flashing the tier just above the real one where there is one
+ * (the near miss), then it reveals: a burst and a sound in the tier's colour, a title with the tier. The odds stay honest
+ * (config.yml, /smppolish lucky); on average about 60 % of the recipe's worth comes back. Jackpots and the odd results go
+ * to chat and Discord; every player's tally (opened, best pull) is kept for ops.
+ *
+ * Traps may change blocks anywhere (owner: "open it next to someone's base, that's on you"), but the blocks other
+ * features guard (graves, chunk loaders, elevators, signal pods, lucky blocks) are never touched: a trap's block list
+ * goes through the explosion event those features already clean. Trap mobs go for the opener only, drop nothing and
+ * leave after {@code mob-seconds}.
+ *
+ * A placed lucky block is yellow wool underneath, wearing the client pack's lucky block model on an item display (the
+ * chunk loader trick), tracked in lucky.yml. Pistons, explosions, fire and endermen can't take it; only a player's break
+ * opens it, and it never drops itself. Season worlds only.
+ */
+final class LuckyBlocks implements Listener {
+    static final NamespacedKey MODEL = new NamespacedKey("smp", "lucky_block");
+    static final Material BASE = Material.YELLOW_WOOL;
+    private static final int RECENT = 30;
+    /** The glow colour of each tier (same as the chat tier labels: Brand.TIER_*). */
+    private static final Map<Tier, Color> GLOW = Map.of(
+            Tier.TRAP, Color.fromRGB(0xc0504d), Tier.COMMON, Color.fromRGB(0xb0c3d9), Tier.UNCOMMON, Color.fromRGB(0x4b69ff),
+            Tier.RARE, Color.fromRGB(0x8847ff), Tier.EPIC, Color.fromRGB(0xd32ce6), Tier.JACKPOT, Color.fromRGB(0xffd700));
+
+    /** One player's numbers (ops see them in /smppolish lucky). */
+    static final class Tally {
+        String name;
+        int opened;
+        String best;                                                   // outcome id of the best pull so far
+        Tally(String name) { this.name = name; }
+    }
+
+    private final SmpPolish plugin;
+    private final File file;
+    private final NamespacedKey tag, recipeKey, lookKey, mobKey;
+    private final Set<String> blocks = new LinkedHashSet<>();          // "world:x:y:z"
+    private final Map<UUID, Long> lastOpened = new HashMap<>();
+    private final Map<UUID, Tally> tallies = new LinkedHashMap<>();
+    private final Map<UUID, UUID> mobs = new HashMap<>();              // trap mob -> the opener it hunts
+    private final Set<UUID> spinners = new HashSet<>();                // openings still spinning (their item displays)
+    private final Deque<String> recent = new ArrayDeque<>();           // the last results, newest first
+    private final Random rnd = new Random();
+    private String forced;                                             // test hook: the next result ("guns:ammo" etc.)
+    private boolean broken;
+
+    LuckyBlocks(SmpPolish plugin) {
+        this.plugin = plugin;
+        this.file = new File(plugin.getDataFolder(), "lucky.yml");
+        this.tag = new NamespacedKey(plugin, "lucky-block");
+        this.recipeKey = new NamespacedKey(plugin, "lucky_block");
+        this.lookKey = new NamespacedKey(plugin, "lucky-block-look");
+        this.mobKey = new NamespacedKey(plugin, "lucky-mob");
+        load();
+        if (on()) {
+            Bukkit.removeRecipe(recipeKey);
+            ShapedRecipe r = new ShapedRecipe(recipeKey, item());
+            r.shape("GDG", "EXA", "GDG");
+            r.setIngredient('G', Material.GOLD_BLOCK);
+            r.setIngredient('D', Material.DIAMOND);
+            r.setIngredient('E', Material.ENDER_PEARL);
+            r.setIngredient('X', Material.DROPPER);
+            r.setIngredient('A', Material.AMETHYST_BLOCK);
+            Bukkit.addRecipe(r);
+            List<String> bad = LuckyTable.problems(weights());
+            if (!bad.isEmpty()) plugin.relay().admin("lucky blocks stay closed: " + String.join("; ", bad));
+        }
+        Bukkit.getScheduler().runTaskTimer(plugin, this::verify, 1200, 1200);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::seen, 40, 40);
+        testHooks();
+    }
+
+    private void testHooks() {
+        var t = plugin.testHooks();
+        t.state("lucky", a -> {
+            List<Map<String, Object>> l = new ArrayList<>();
+            for (String k : blocks) {
+                Block b = block(k);
+                String[] v = k.split(":");
+                l.add(Map.of("world", v[0], "x", Integer.parseInt(v[1]), "y", Integer.parseInt(v[2]), "z", Integer.parseInt(v[3]),
+                        "look", b != null && findLook(b) != null, "block", b == null ? "" : b.getType().getKey().getKey()));
+            }
+            List<Map<String, Object>> m = new ArrayList<>();
+            mobs.forEach((id, opener) -> {
+                if (Bukkit.getEntity(id) instanceof Mob mob) m.add(Map.of("type", mob.getType().getKey().getKey(),
+                        "opener", opener.toString(), "target", mob.getTarget() == null ? "" : mob.getTarget().getName(),
+                        "armour", mob.getEquipment().getChestplate() == null ? "" : mob.getEquipment().getChestplate().getType().getKey().getKey(),
+                        "powered", mob instanceof Creeper c && c.isPowered(), "valid", mob.isValid()));
+            });
+            Map<String, Object> tal = new LinkedHashMap<>();
+            tallies.forEach((id, x) -> tal.put(x.name, Map.of("opened", x.opened, "best", x.best == null ? "" : x.best)));
+            return Map.of("blocks", l, "recipe", Bukkit.getRecipe(recipeKey) != null, "problems", LuckyTable.problems(weights()),
+                    "mobs", m, "recent", List.copyOf(recent), "tally", tal, "spinning", spinners.size());
+        });
+        t.state("lucky-item", a -> {                       // `state lucky-item <player> [n]`
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            if (p != null) {
+                ItemStack s = item();
+                s.setAmount(v.length > 1 ? Integer.parseInt(v[1]) : 1);
+                p.getInventory().addItem(s);
+            }
+            return Map.of("given", p != null);
+        });
+        t.state("lucky-next", a -> {                       // `state lucky-next <outcome>[:parts|ammo|grenades]`
+            forced = a.trim().isEmpty() ? null : a.trim();
+            return Map.of("next", forced == null ? "" : forced);
+        });
+        t.state("lucky-place", a -> {                      // `state lucky-place x y z`: a registered lucky block, no player
+            String[] v = a.trim().split("\\s+");
+            Block b = Bukkit.getWorlds().get(0).getBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
+            b.setType(BASE);
+            blocks.add(key(b));
+            look(b);
+            save();
+            return Map.of("placed", key(b));
+        });
+        t.state("lucky-around", a -> {                     // `state lucky-around x y z r [player]`: what an outcome left
+            String[] v = a.trim().split("\\s+");
+            World w = Bukkit.getWorlds().get(0);
+            Location c = new Location(w, Double.parseDouble(v[0]) + 0.5, Double.parseDouble(v[1]) + 0.5, Double.parseDouble(v[2]) + 0.5);
+            double r = Double.parseDouble(v[3]);
+            Map<String, Integer> items = new java.util.TreeMap<>(), ents = new java.util.TreeMap<>();
+            for (Entity e : w.getNearbyEntities(c, r, r, r)) {
+                if (e instanceof org.bukkit.entity.Item it) items.merge(it.getItemStack().getType().getKey().getKey(), it.getItemStack().getAmount(), Integer::sum);
+                else if (!(e instanceof Player)) ents.merge(e.getType().getKey().getKey(), 1, Integer::sum);
+            }
+            List<String> fx = new ArrayList<>();
+            Player p = v.length > 4 ? Bukkit.getPlayerExact(v[4]) : null;
+            if (p != null) for (PotionEffect pe : p.getActivePotionEffects()) fx.add(pe.getType().getKey().getKey() + ":" + pe.getAmplifier());
+            return Map.of("items", items, "entities", ents, "effects", fx);
+        });
+        t.reset("lucky", () -> {
+            for (String k : List.copyOf(blocks)) {
+                Block b = block(k);
+                if (b != null) removeLook(b);
+            }
+            blocks.clear();
+            lastOpened.clear();
+            tallies.clear();
+            for (UUID id : List.copyOf(mobs.keySet())) {
+                Entity e = Bukkit.getEntity(id);
+                if (e != null) e.remove();
+            }
+            mobs.clear();
+            recent.clear();
+            forced = null;
+            save();
+        });
+    }
+
+    private boolean on() {
+        return plugin.settings().on("lucky-blocks.enabled") && !plugin.settings().qolWorlds().isEmpty();
+    }
+
+    private int num(String key, int dflt) {
+        return plugin.settings().merged().getInt("lucky-blocks." + key, dflt);
+    }
+
+    /** The table, the private file's if it has one, else the shipped one (in config order). */
+    Map<String, Integer> weights() {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        ConfigurationSection t = section("lucky-blocks.table");
+        if (t != null) for (String k : t.getKeys(false)) out.put(k, t.getInt(k));
+        return out;
+    }
+
+    private ConfigurationSection section(String path) {
+        var c = plugin.settings().merged();
+        ConfigurationSection own = c.getConfigurationSection(path);
+        if (own != null && !own.getKeys(false).isEmpty()) return own;
+        return c.getDefaults() == null ? own : c.getDefaults().getConfigurationSection(path);
+    }
+
+    // ------------------------------------------------------------------ the item
+
+    ItemStack item() {
+        ItemStack s = new ItemStack(BASE);
+        s.editMeta(m -> {
+            m.displayName(Component.text("Lucky Block", Brand.EMBER).decoration(TextDecoration.ITALIC, false));
+            m.lore(List.of(Component.text("place it, break it by hand · a gamble: loot, a trap or a jackpot", Brand.IRON)
+                    .decoration(TextDecoration.ITALIC, false)));
+            m.setItemModel(MODEL);                                     // client/icons: the lucky block look
+            m.getPersistentDataContainer().set(tag, PersistentDataType.BYTE, (byte) 1);
+        });
+        return s;
+    }
+
+    boolean isLuckyItem(ItemStack s) {
+        return s != null && s.getType() == BASE && s.hasItemMeta()
+                && s.getItemMeta().getPersistentDataContainer().has(tag, PersistentDataType.BYTE);
+    }
+
+    private static String key(Block b) {
+        return b.getWorld().getName() + ":" + b.getX() + ":" + b.getY() + ":" + b.getZ();
+    }
+
+    private static Block block(String k) {
+        String[] v = k.split(":");
+        World w = Bukkit.getWorld(v[0]);
+        return w == null ? null : w.getBlockAt(Integer.parseInt(v[1]), Integer.parseInt(v[2]), Integer.parseInt(v[3]));
+    }
+
+    /** A registered lucky block that is still wool. */
+    boolean isLucky(Block b) {
+        return b.getType() == BASE && blocks.contains(key(b));
+    }
+
+    // ------------------------------------------------------------------ discovery
+    @EventHandler
+    void onJoin(PlayerJoinEvent e) {
+        if (on()) e.getPlayer().discoverRecipe(recipeKey);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onCraft(CraftItemEvent e) {
+        if (isLuckyItem(e.getRecipe().getResult()) && e.getWhoClicked() instanceof Player p)
+            plugin.hints().offerAfterScreen(p, "lucky-block", seconds());
+    }
+
+    // the owner's friends need the next step spelled out (owner 2026-12-21): each hint once, at the moment it helps.
+    // 1. at a crafting table with gold blocks on them: the recipe in words (it is also in the recipe book)
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onOpenTable(org.bukkit.event.inventory.InventoryOpenEvent e) {
+        if (on() && e.getInventory().getType() == org.bukkit.event.inventory.InventoryType.WORKBENCH
+                && e.getPlayer() instanceof Player p && plugin.settings().qol(p.getWorld())
+                && p.getInventory().contains(Material.GOLD_BLOCK))
+            plugin.hints().offer(p, "lucky-recipe");
+    }
+
+    // 2. near someone's placed lucky block: what it is and where the recipe is
+    private void seen() {
+        if (blocks.isEmpty() || !on()) return;
+        for (String k : blocks) {
+            Block b = block(k);
+            if (b == null || !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) continue;
+            Location c = b.getLocation().add(0.5, 0.5, 0.5);
+            for (Player p : b.getWorld().getNearbyPlayers(c, 6))
+                if (!plugin.hints().seen(p, "lucky-block") && p.hasLineOfSight(c)) plugin.hints().offer(p, "lucky-seen");
+        }
+    }
+
+    private TagResolver seconds() {
+        return Placeholder.unparsed("s", Integer.toString(num("cooldown-seconds", 10)));
+    }
+
+    // ------------------------------------------------------------------ place
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onPlace(BlockPlaceEvent e) {
+        if (!isLuckyItem(e.getItemInHand())) return;
+        Block b = e.getBlockPlaced();
+        if (!on() || !plugin.settings().qol(b.getWorld())) {
+            e.setCancelled(true);
+            plugin.messenger().send(e.getPlayer(), "lucky-block-world", Messenger.Channel.ACTIONBAR);
+            return;
+        }
+        blocks.add(key(b));
+        look(b);
+        save();
+        plugin.hints().offer(e.getPlayer(), "lucky-block", seconds());
+        plugin.testHooks().log("SMPLUCKY", Map.of("event", "placed", "player", e.getPlayer().getName(), "x", b.getX(), "y", b.getY(), "z", b.getZ()));
+    }
+
+    // a plain block placed where a stale record sits (a /setblock replaced the lucky block) is no lucky block
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onPlainPlace(BlockPlaceEvent e) {
+        if (!isLuckyItem(e.getItemInHand()) && blocks.remove(key(e.getBlockPlaced()))) save();
+    }
+
+    // ------------------------------------------------------------------ break = open
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onBreakCheck(BlockBreakEvent e) {
+        if (!isLucky(e.getBlock())) return;
+        Player p = e.getPlayer();
+        if (!LuckyTable.problems(weights()).isEmpty() || !on()) {
+            e.setCancelled(true);
+            plugin.messenger().send(p, "lucky-block-closed", Messenger.Channel.ACTIONBAR);
+            return;
+        }
+        long wait = LuckyTable.waitMillis(lastOpened.get(p.getUniqueId()), plugin.clock().millis(), num("cooldown-seconds", 10) * 1000L);
+        if (wait > 0) {
+            e.setCancelled(true);
+            plugin.messenger().send(p, "lucky-block-wait", Messenger.Channel.ACTIONBAR,
+                    Placeholder.unparsed("s", Long.toString((wait + 999) / 1000)));
+            plugin.testHooks().log("SMPLUCKY", Map.of("event", "wait", "player", p.getName(), "ms", wait));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onBreak(BlockBreakEvent e) {
+        Block b = e.getBlock();
+        if (!isLucky(b)) return;
+        e.setDropItems(false);                                         // it never drops itself: no dupes, silk touch or not
+        e.setExpToDrop(0);
+        blocks.remove(key(b));
+        removeLook(b);
+        save();
+        Player p = e.getPlayer();
+        lastOpened.put(p.getUniqueId(), plugin.clock().millis());
+        String pick = forced != null ? forced : LuckyTable.roll(rnd, weights(), unavailable());
+        forced = null;
+        if (pick == null) return;
+        Location at = b.getLocation().add(0.5, 0.5, 0.5);
+        plugin.testHooks().log("SMPLUCKY", Map.of("event", "rolled", "player", p.getName(), "outcome", pick));
+        opening(p, at, pick);
+    }
+
+    private Set<String> unavailable() {
+        Set<String> out = new HashSet<>();
+        if (!plugin.guns().survival()) out.add("guns");                // only where guns are crafted (the smp)
+        return out;
+    }
+
+    private static String idOf(String pick) {
+        return pick.contains(":") ? pick.substring(0, pick.indexOf(':')) : pick;
+    }
+
+    // ------------------------------------------------------------------ the opening (the CS2-case moment)
+
+    /**
+     * The block rises a little and spins, faster at first, slowing as it nears the reveal; the glow flickers through the
+     * tier colours with a tick each change, the ticks spacing out like a wheel coming to rest, last the near miss, then
+     * the real tier. Then the reveal. The result was rolled before this started.
+     */
+    private void opening(Player p, Location at, String pick) {
+        Tier tier = LuckyTable.tier(idOf(pick));
+        int total = Math.max(10, num("opening-ticks", 36));
+        // change times: gaps grow from 1 to ~6 ticks (a wheel slowing down); the last two are the near miss + the result
+        List<Integer> when = new ArrayList<>();
+        for (double t = 0, gap = 1; t < total - 4; t += gap, gap *= 1.22) when.add((int) Math.round(t));
+        when.add(total - 4);
+        List<Tier> colours = LuckyTable.spin(tier, when.size(), rnd);
+        ItemStack model = new ItemStack(BASE);
+        model.editMeta(m -> m.setItemModel(MODEL));
+        ItemDisplay d = at.getWorld().spawn(at, ItemDisplay.class, x -> {
+            x.setItemStack(model);
+            x.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            x.setPersistent(false);
+            x.setGlowing(true);
+            x.setGlowColorOverride(GLOW.get(colours.get(0)));
+            x.setBrightness(new org.bukkit.entity.Display.Brightness(15, 15));
+            x.setInterpolationDuration(2);
+            x.setTeleportDuration(2);
+        });
+        spinners.add(d.getUniqueId());
+        float[] angle = {0};
+        int[] t = {0}, next = {0};
+        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            int now = t[0]++;
+            if (!d.isValid()) { task.cancel(); spinners.remove(d.getUniqueId()); return; }
+            float k = now / (float) total;
+            angle[0] += (float) (0.9 * (1 - k) + 0.08);                // spins fast, slows to a crawl
+            float rise = 0.35f * Math.min(1, now / 8f);
+            float shake = now > total - 6 ? 0 : 0.03f * (float) Math.sin(now * 2.7);
+            d.setInterpolationDelay(0);
+            d.setTransformation(new Transformation(new Vector3f(shake, rise, -shake), new AxisAngle4f(angle[0], 0, 1, 0),
+                    new Vector3f(0.8f + 0.1f * k, 0.8f + 0.1f * k, 0.8f + 0.1f * k), new AxisAngle4f()));
+            while (next[0] < when.size() && when.get(next[0]) <= now) {
+                Tier c = colours.get(next[0]);
+                d.setGlowColorOverride(GLOW.get(c));
+                boolean last = next[0] == when.size() - 1;
+                Sound tick = last ? Sound.BLOCK_NOTE_BLOCK_BELL : Sound.BLOCK_NOTE_BLOCK_HAT;
+                at.getWorld().playSound(at, tick, 0.9f, last ? 1.0f : 1.2f + 0.6f * next[0] / when.size());
+                plugin.testHooks().log("SMPLUCKY", Map.of("event", "spin", "player", p.getName(), "tier", c.name().toLowerCase(),
+                        "tick", now, "sound", tick.key().value()));
+                next[0]++;
+            }
+            if (now >= total) {
+                task.cancel();
+                spinners.remove(d.getUniqueId());
+                d.remove();
+                reveal(p, at, pick, tier);
+            }
+        }, 0, 1);
+    }
+
+    private void reveal(Player p, Location at, String pick, Tier tier) {
+        World w = at.getWorld();
+        Color c = GLOW.get(tier);
+        w.spawnParticle(Particle.DUST, at, tier.ordinal() >= Tier.RARE.ordinal() ? 90 : 40, 0.5, 0.5, 0.5,
+                new Particle.DustOptions(c, 1.6f));
+        if (tier == Tier.JACKPOT) w.spawnParticle(Particle.TOTEM_OF_UNDYING, at, 120, 0.4, 0.8, 0.4, 0.5);
+        if (tier == Tier.EPIC) w.spawnParticle(Particle.END_ROD, at, 40, 0.3, 0.6, 0.3, 0.08);
+        Sound sound = switch (tier) {
+            case TRAP -> Sound.ENTITY_ELDER_GUARDIAN_CURSE;
+            case COMMON -> Sound.ENTITY_ITEM_PICKUP;
+            case UNCOMMON -> Sound.BLOCK_NOTE_BLOCK_CHIME;
+            case RARE -> Sound.ENTITY_PLAYER_LEVELUP;
+            case EPIC -> Sound.UI_TOAST_CHALLENGE_COMPLETE;
+            case JACKPOT -> Sound.ITEM_TOTEM_USE;
+        };
+        w.playSound(at, sound, tier == Tier.TRAP ? 0.6f : 1f, tier == Tier.TRAP ? 1.4f : tier == Tier.COMMON ? 0.8f : 1.2f);
+        int heard = 0;
+        if (tier == Tier.JACKPOT)                                      // the whole server hears a jackpot
+            for (Player o : Bukkit.getOnlinePlayers()) { o.playSound(o, Sound.UI_TOAST_CHALLENGE_COMPLETE, 0.8f, 1f); heard++; }
+        String id = idOf(pick);
+        if (p.isOnline()) {
+            Component head = plugin.messenger().render("lucky-tier-" + tier.name().toLowerCase(), Messenger.Channel.ACTIONBAR);
+            // the tier alone, big, in its colour; what it was follows in chat a moment later
+            if (head != null) p.showTitle(Title.title(head, Component.empty(),
+                    Title.Times.times(Duration.ZERO, Duration.ofMillis(1600), Duration.ofMillis(500))));
+            plugin.testHooks().log("SMPLUCKY", Map.of("event", "reveal", "player", p.getName(), "tier", tier.name().toLowerCase(),
+                    "title", head == null ? "" : plain(head), "sound", sound.key().value(), "heard", heard));
+        }
+        open(p, at, pick);
+    }
+
+    private void open(Player p, Location at, String pick) {
+        String id = idOf(pick);
+        String sub = pick.contains(":") ? pick.substring(pick.indexOf(':') + 1) : null;
+        String detail;
+        if (!p.isOnline() && LuckyTable.kind(id) == LuckyTable.Kind.BAD) {
+            detail = "left before the reveal: no trap";           // loot still drops where the block was
+        } else {
+            try {
+                detail = run(p, at, id, sub);
+            } catch (RuntimeException ex) {
+                plugin.getLogger().log(Level.SEVERE, "lucky block " + id + " for " + p.getName() + " failed", ex);
+                detail = "failed";
+            }
+        }
+        Tally tl = tallies.computeIfAbsent(p.getUniqueId(), u -> new Tally(p.getName()));
+        tl.name = p.getName();
+        tl.opened++;
+        if (LuckyTable.better(id, tl.best)) tl.best = id;
+        save();
+        String line = p.getName() + " at " + at.getWorld().getName() + " " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ()
+                + ": " + LuckyTable.tier(id).name().toLowerCase() + " " + id + (detail.isEmpty() ? "" : " (" + detail + ")");
+        plugin.getLogger().info("lucky block: " + line);               // every result is logged
+        recent.addFirst(line);
+        while (recent.size() > RECENT) recent.removeLast();
+        if (LuckyTable.announced(id)) announce(p, id);
+        if (p.isOnline() && !plugin.hints().seen(p, "lucky-after"))     // after their first: where the rest is explained
+            Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) plugin.hints().offer(p, "lucky-after"); }, 80);
+        plugin.testHooks().log("SMPLUCKY", Map.of("event", "opened", "player", p.getName(), "outcome", id, "detail", detail,
+                "tier", LuckyTable.tier(id).name().toLowerCase(), "x", at.getBlockX(), "y", at.getBlockY(), "z", at.getBlockZ()));
+    }
+
+    private void announce(Player p, String id) {
+        String what = plugin.settings().messages().getOrDefault("lucky-what-" + id, id);
+        String key = LuckyTable.kind(id) == LuckyTable.Kind.JACKPOT ? "lucky-announce-jackpot" : "lucky-announce-odd";
+        for (Player o : Bukkit.getOnlinePlayers())
+            plugin.messenger().send(o, key, Messenger.Channel.CHAT, Placeholder.unparsed("player", p.getName()), Placeholder.unparsed("what", what));
+        plugin.relay().lucky(p.getName(), id);
+    }
+
+    /** Does the outcome; returns a short detail for the log ("" = nothing to add). */
+    private String run(Player p, Location at, String id, String sub) {
+        World w = at.getWorld();
+        switch (id) {
+            case "metals", "food", "pearls", "coal", "netherite", "totem" -> {
+                String d = loot(at, id);
+                say(p, "lucky-" + id);
+                return d;
+            }
+            case "diamonds" -> {
+                String d = loot(at, id);
+                say(p, "lucky-diamonds", Placeholder.unparsed("n", d.replaceAll("\\D+", "")));
+                return d;
+            }
+            case "books" -> {
+                int n = num("books", 3);
+                for (int i = 0; i < n; i++) drop(at, Bukkit.getItemFactory().enchantWithLevels(new ItemStack(Material.BOOK), 30, false, rnd));
+                say(p, "lucky-books", Placeholder.unparsed("n", Integer.toString(n)));
+                return n + " books";
+            }
+            case "discs" -> {
+                int n = num("discs", 2);
+                List<Material> discs = new ArrayList<>(), trims = new ArrayList<>();
+                for (Material m : Material.values()) {
+                    if (m.isLegacy() || !m.isItem()) continue;
+                    if (m.name().startsWith("MUSIC_DISC_")) discs.add(m);
+                    if (m.name().endsWith("_ARMOR_TRIM_SMITHING_TEMPLATE")) trims.add(m);
+                }
+                List<String> got = new ArrayList<>();
+                for (int i = 0; i < n; i++) {
+                    Material d = discs.get(rnd.nextInt(discs.size())), tr = trims.get(rnd.nextInt(trims.size()));
+                    drop(at, new ItemStack(d));
+                    drop(at, new ItemStack(tr));
+                    got.add(d.getKey().getKey());
+                    got.add(tr.getKey().getKey());
+                }
+                say(p, "lucky-discs");
+                return String.join(", ", got);
+            }
+            case "tool" -> {
+                List<Material> tools = List.of(Material.DIAMOND_PICKAXE, Material.DIAMOND_AXE, Material.DIAMOND_SHOVEL, Material.DIAMOND_SWORD);
+                Material m = tools.get(rnd.nextInt(tools.size()));
+                drop(at, Bukkit.getItemFactory().enchantWithLevels(new ItemStack(m), 30, false, rnd));
+                int d = num("tool-diamonds", 3);
+                if (d > 0) drop(at, new ItemStack(Material.DIAMOND, d));
+                say(p, "lucky-tool", Placeholder.unparsed("item", m.getKey().getKey().replace("diamond_", "diamond ")));
+                return m.getKey().getKey();
+            }
+            case "guns" -> { return guns(p, at, sub); }
+            case "sheep" -> {
+                DyeColor[] colours = DyeColor.values();
+                for (int i = 0; i < colours.length; i++) {
+                    double a = 2 * Math.PI * i / colours.length;
+                    DyeColor c = colours[i];
+                    w.spawn(standable(at.clone().add(Math.cos(a) * 2.5, -0.5, Math.sin(a) * 2.5), at.clone().add(0, -0.5, 0)), Sheep.class, s -> s.setColor(c));
+                }
+                say(p, "lucky-sheep");
+                return colours.length + " sheep";
+            }
+            case "confetti" -> {
+                confetti(at);
+                say(p, "lucky-confetti");
+                return "";
+            }
+            case "dead-bush" -> {
+                Block b = at.getBlock();
+                if (b.isEmpty() || b.isReplaceable()) {
+                    b.setType(Material.CHEST);
+                    if (b.getState() instanceof Chest c) c.getBlockInventory().setItem(13, new ItemStack(Material.DEAD_BUSH));
+                } else {
+                    drop(at, new ItemStack(Material.CHEST));
+                    drop(at, new ItemStack(Material.DEAD_BUSH));
+                }
+                say(p, "lucky-dead-bush");
+                return "";
+            }
+            case "zombies" -> {
+                for (int i = 0; i < 3; i++) {
+                    double a = 2 * Math.PI * i / 3 + rnd.nextDouble();
+                    Location l = standable(p.getLocation().add(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5), p.getLocation());
+                    hunt(w.spawn(l, Zombie.class, this::dress), p);
+                }
+                say(p, "lucky-zombies", Placeholder.unparsed("s", Integer.toString(num("mob-seconds", 60))));
+                return "";
+            }
+            case "creeper" -> {
+                Vector ahead = p.getLocation().getDirection().setY(0);
+                if (ahead.lengthSquared() < 1e-4) ahead = new Vector(0, 0, 1);
+                Location l = standable(p.getLocation().add(ahead.normalize().multiply(3)), p.getLocation());
+                hunt(w.spawn(l, Creeper.class, cr -> cr.setPowered(true)), p);
+                say(p, "lucky-creeper");
+                return "";
+            }
+            case "blind" -> {
+                p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 15 * 20, 0));
+                p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 15 * 20, 1));
+                say(p, "lucky-blind");
+                return "";
+            }
+            case "launch" -> {
+                launch(p);
+                say(p, "lucky-launch");
+                return "";
+            }
+            case "lava", "cage", "pit" -> {
+                center(p);
+                Block feet = p.getLocation().getBlock();
+                int changed = switch (id) {
+                    case "lava" -> {
+                        BlockFace f = p.getFacing();
+                        yield fill(feet, LuckyTable.lavaRing(f.getModX(), f.getModZ()), Material.LAVA, false);
+                    }
+                    case "cage" -> fill(feet, LuckyTable.cage(), Material.IRON_BARS, false);
+                    default -> {
+                        int depth = Math.max(3, num("pit-depth", 10));
+                        int dug = fill(feet, LuckyTable.pitShaft(depth), Material.AIR, true);
+                        yield dug + fill(feet, LuckyTable.pitWater(depth), Material.WATER, true);
+                    }
+                };
+                say(p, "lucky-" + id);
+                return changed + " blocks";
+            }
+            case "tnt" -> {
+                w.spawn(p.getLocation(), TNTPrimed.class, x -> {
+                    x.setFuseTicks(num("tnt-fuse-ticks", 50));
+                    x.setSource(p);
+                });
+                say(p, "lucky-tnt");
+                return "";
+            }
+            default -> throw new IllegalArgumentException("unknown lucky outcome " + id);
+        }
+    }
+
+    private void say(Player p, String key, TagResolver... v) {
+        plugin.messenger().send(p, key, Messenger.Channel.CHAT, v);
+    }
+
+    /** A plain outcome from {@code lucky-blocks.loot.<id>}: each item a random count in its range. */
+    private String loot(Location at, String id) {
+        ConfigurationSection s = section("lucky-blocks.loot." + id);
+        List<String> got = new ArrayList<>();
+        if (s != null) for (String item : s.getKeys(false)) {
+            Material m = Material.matchMaterial(item);
+            List<Integer> r = s.getIntegerList(item);
+            if (m == null || r.isEmpty()) {
+                plugin.getLogger().warning("lucky-blocks.loot." + id + "." + item + " is not an item with [min, max]");
+                continue;
+            }
+            int n = LuckyTable.amount(rnd, r.get(0), r.get(r.size() - 1));
+            for (int left = n; left > 0; left -= m.getMaxStackSize()) drop(at, new ItemStack(m, Math.min(left, m.getMaxStackSize())));
+            got.add(n + " " + m.getKey().getKey());
+        }
+        return String.join(", ", got);
+    }
+
+    private void drop(Location at, ItemStack it) {
+        if (it != null && !it.getType().isAir()) at.getWorld().dropItemNaturally(at, it);
+    }
+
+    /** Gun parts for one tier, a stack of one ammo kind, or grenades (never a finished gun: owner 2026-12-21). */
+    private String guns(Player p, Location at, String sub) {
+        String kind = sub != null ? sub : List.of("parts", "ammo", "grenades").get(rnd.nextInt(3));
+        switch (kind) {
+            case "ammo" -> {
+                List<String> kinds = ammoKinds();
+                String k = kinds.get(rnd.nextInt(kinds.size()));
+                int n = num("guns.ammo", 64);
+                drop(at, plugin.guns().ammo(k, n));
+                String set = plugin.settings().merged().getString("guns.ammo." + k + ".name");
+                say(p, "lucky-guns-ammo", Placeholder.unparsed("n", Integer.toString(n)), Placeholder.unparsed("kind", set != null ? set : k + " rounds"));
+                return n + " " + k + " ammo";
+            }
+            case "grenades" -> {
+                int n = num("guns.grenades", 3);
+                List<String> got = new ArrayList<>();
+                for (int i = 0; i < n; i++) {
+                    String g = Grenades.KINDS.get(rnd.nextInt(Grenades.KINDS.size()));
+                    drop(at, plugin.grenades().item(g, 1));
+                    got.add(g);
+                }
+                say(p, "lucky-guns-grenades", Placeholder.unparsed("n", Integer.toString(n)));
+                return String.join(", ", got);
+            }
+            default -> {
+                String tier = gunTier();
+                List<String> parts = new ArrayList<>(plugin.gunsmith().tierParts(tier));
+                if (!parts.contains("stock")) parts.add("stock");
+                for (String part : parts) drop(at, plugin.gunsmith().part(part, 1));
+                say(p, "lucky-guns-parts", Placeholder.unparsed("tier", tier.substring(1)));
+                return tier + " parts: " + String.join(", ", parts);
+            }
+        }
+    }
+
+    private String gunTier() {
+        ConfigurationSection t = section("lucky-blocks.guns.tiers");
+        Map<String, Integer> w = new LinkedHashMap<>();
+        if (t != null) for (String k : t.getKeys(false)) w.put(k, t.getInt(k));
+        int total = w.values().stream().mapToInt(Integer::intValue).sum();
+        if (total <= 0) return "t1";
+        int r = rnd.nextInt(total);
+        for (Map.Entry<String, Integer> e : w.entrySet()) if ((r -= e.getValue()) < 0) return e.getKey();
+        return "t1";
+    }
+
+    /** Ammo kinds a survival player can craft (guns.ammo entries with a recipe). */
+    private List<String> ammoKinds() {
+        ConfigurationSection a = section("guns.ammo");
+        List<String> out = new ArrayList<>();
+        if (a != null) for (String k : a.getKeys(false)) if (a.contains(k + ".recipe")) out.add(k);
+        if (out.isEmpty() && a != null) out.addAll(a.getKeys(false));
+        return out;
+    }
+
+    // ------------------------------------------------------------------ odd + bad helpers
+
+    private void confetti(Location at) {
+        World w = at.getWorld();
+        w.playSound(at, Sound.ENTITY_FIREWORK_ROCKET_TWINKLE, 1.2f, 1f);
+        w.playSound(at, Sound.ENTITY_PLAYER_LEVELUP, 0.8f, 1.6f);
+        int[] left = {20};
+        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            if (--left[0] < 0) { task.cancel(); return; }
+            for (int i = 0; i < 12; i++) {
+                Color c = Color.fromRGB(rnd.nextInt(0xffffff));
+                w.spawnParticle(Particle.DUST, at.clone().add(rnd.nextGaussian() * 0.8, 1 + rnd.nextDouble() * 2, rnd.nextGaussian() * 0.8),
+                        1, new Particle.DustOptions(c, 1.4f));
+            }
+            w.spawnParticle(Particle.TOTEM_OF_UNDYING, at.clone().add(0, 1, 0), 8, 0.6, 0.6, 0.6, 0.3);
+        }, 0, 2);
+    }
+
+    private void dress(Zombie z) {
+        z.setAdult();
+        z.setShouldBurnInDay(false);                                   // a trap works at noon too
+        z.setCanPickupItems(false);
+        var eq = z.getEquipment();
+        Material[] set = {Material.LEATHER_HELMET, Material.LEATHER_CHESTPLATE, Material.LEATHER_LEGGINGS, Material.LEATHER_BOOTS};
+        EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
+        for (int i = 0; i < set.length; i++) {
+            ItemStack piece = new ItemStack(set[i]);
+            piece.editMeta(LeatherArmorMeta.class, m -> m.setColor(Color.fromRGB(0xE8B730)));   // lucky-block gold
+            eq.setItem(slots[i], piece);
+            eq.setDropChance(slots[i], 0f);
+        }
+        eq.setItemInMainHand(null);
+    }
+
+    /** A trap mob: tagged with its opener, after them, gone after mob-seconds. */
+    private void hunt(Mob mob, Player p) {
+        mob.getPersistentDataContainer().set(mobKey, PersistentDataType.STRING, p.getUniqueId().toString());
+        mob.setPersistent(false);
+        mob.setTarget(p);
+        mobs.put(mob.getUniqueId(), p.getUniqueId());
+        UUID id = mob.getUniqueId();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> leave(id), num("mob-seconds", 60) * 20L);
+    }
+
+    private void leave(UUID id) {
+        mobs.remove(id);
+        Entity e = Bukkit.getEntity(id);
+        if (e != null && e.isValid()) {
+            e.getWorld().spawnParticle(Particle.POOF, e.getLocation().add(0, 1, 0), 12, 0.3, 0.5, 0.3, 0.02);
+            e.remove();
+        }
+    }
+
+    private UUID opener(Entity e) {
+        UUID id = mobs.get(e.getUniqueId());
+        if (id != null) return id;
+        String s = e.getPersistentDataContainer().get(mobKey, PersistentDataType.STRING);
+        try { return s == null ? null : UUID.fromString(s); } catch (IllegalArgumentException ex) { return null; }
+    }
+
+    /** A spot where a mob or sheep can stand: the wanted one if its feet and head are free, else the fallback. */
+    private static Location standable(Location want, Location fallback) {
+        Block feet = want.getBlock();
+        if (feet.isPassable() && feet.getRelative(BlockFace.UP).isPassable() && !feet.isLiquid()) return want;
+        Block up = feet.getRelative(BlockFace.UP);
+        if (up.isPassable() && up.getRelative(BlockFace.UP).isPassable() && !up.isLiquid()) return up.getLocation().add(0.5, 0, 0.5);
+        return fallback.clone();
+    }
+
+    private void center(Player p) {
+        Location l = p.getLocation();
+        Location c = l.getBlock().getLocation().add(0.5, l.getY() - l.getBlockY(), 0.5);
+        c.setYaw(l.getYaw());
+        c.setPitch(l.getPitch());
+        p.teleport(c);
+    }
+
+    /**
+     * Sets the shape's cells to {@code to}. Lava and bars only go where nothing stands (air, grass, flowers); the pit
+     * also digs (dig = true) but never through bedrock-like blocks or block entities (chests, furnaces, heads), and the
+     * blocks other features guard drop out of the list through the explosion event they already watch.
+     */
+    private int fill(Block origin, List<Cell> cells, Material to, boolean dig) {
+        World w = origin.getWorld();
+        List<Block> list = new ArrayList<>();
+        for (Cell c : cells) {
+            Block b = origin.getRelative(c.dx(), c.dy(), c.dz());
+            if (b.getY() <= w.getMinHeight()) continue;
+            boolean free = b.isEmpty() || b.isReplaceable();
+            if (!dig && !free) continue;
+            if (dig && !free && (b.getType().getHardness() < 0 || b.getType().getHardness() >= 50
+                    || b.getState() instanceof org.bukkit.block.TileState)) continue;
+            if (isLucky(b)) continue;
+            list.add(b);
+        }
+        if (list.isEmpty()) return 0;
+        BlockExplodeEvent guard = new BlockExplodeEvent(origin, origin.getState(), list, 0f, ExplosionResult.DESTROY);
+        Bukkit.getPluginManager().callEvent(guard);                     // graves, loaders, elevators, pods take theirs out
+        if (guard.isCancelled()) return 0;
+        int n = 0;
+        for (Block b : guard.blockList()) {
+            b.setType(to, true);
+            n++;
+        }
+        return n;
+    }
+
+    /** Thrown up launch-height blocks; slow falling once the fall has passed its first half, so it scares, not kills. */
+    private void launch(Player p) {
+        double h = Math.max(2, num("launch-height", 12));
+        double start = p.getLocation().getY();
+        p.setVelocity(new Vector(0, LuckyTable.launchSpeed(h), 0));
+        double[] peak = {start};
+        int[] ticks = {0};
+        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+            if (!p.isOnline() || p.isDead() || ++ticks[0] > 200) { task.cancel(); return; }
+            double y = p.getLocation().getY();
+            peak[0] = Math.max(peak[0], y);
+            if (ticks[0] > 3 && peak[0] - start > 1 && peak[0] - y >= (peak[0] - start) / 2) {
+                p.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 8 * 20, 0));
+                plugin.testHooks().log("SMPLUCKY", Map.of("event", "slow-falling", "player", p.getName(), "peak", peak[0] - start));
+                task.cancel();
+            }
+        }, 1, 1);
+    }
+
+    // ------------------------------------------------------------------ trap mobs: the opener only, no drops
+    @EventHandler(ignoreCancelled = true)
+    void onTarget(EntityTargetLivingEntityEvent e) {
+        UUID o = opener(e.getEntity());
+        if (o != null && e.getTarget() != null && !o.equals(e.getTarget().getUniqueId())) e.setCancelled(true);
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    void onMobHit(EntityDamageByEntityEvent e) {
+        UUID o = opener(e.getDamager());
+        if (o != null && !o.equals(e.getEntity().getUniqueId())) e.setCancelled(true);   // bystanders + other mobs
+    }
+
+    @EventHandler
+    void onMobDeath(EntityDeathEvent e) {
+        if (opener(e.getEntity()) == null) return;
+        e.getDrops().clear();
+        e.setDroppedExp(0);
+        mobs.remove(e.getEntity().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onMobExplode(EntityExplodeEvent e) {
+        if (opener(e.getEntity()) != null) e.blockList().clear();      // the charged creeper hurts, breaks nothing
+    }
+
+    @EventHandler
+    void onQuit(PlayerQuitEvent e) {                                  // the hunt ends when the opener leaves
+        UUID id = e.getPlayer().getUniqueId();
+        for (Map.Entry<UUID, UUID> m : List.copyOf(mobs.entrySet())) if (m.getValue().equals(id)) leave(m.getKey());
+    }
+
+    @EventHandler
+    void onEntitiesLoad(EntitiesLoadEvent e) {                        // a restart mid-hunt: the leftovers go
+        for (Entity en : e.getEntities())
+            if (en.getPersistentDataContainer().has(mobKey, PersistentDataType.STRING) && !mobs.containsKey(en.getUniqueId())) en.remove();
+    }
+
+    // ------------------------------------------------------------------ nothing but a player's break takes it
+    private boolean guarded(Block b) { return isLucky(b); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onExplode(EntityExplodeEvent e) { e.blockList().removeIf(this::guarded); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onBlockExplode(BlockExplodeEvent e) { e.blockList().removeIf(this::guarded); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onPiston(BlockPistonExtendEvent e) {
+        if (e.getBlocks().stream().anyMatch(this::guarded)) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) void onPistonRetract(BlockPistonRetractEvent e) {
+        if (e.getBlocks().stream().anyMatch(this::guarded)) e.setCancelled(true);
+    }
+    @EventHandler(priority = EventPriority.HIGHEST) void onBurn(BlockBurnEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
+    @EventHandler(priority = EventPriority.HIGHEST) void onEntityChange(EntityChangeBlockEvent e) { if (guarded(e.getBlock())) e.setCancelled(true); }
+
+    // ------------------------------------------------------------------ the look
+    private void look(Block b) {
+        if (findLook(b) != null) return;
+        ItemStack model = new ItemStack(BASE);
+        model.editMeta(m -> m.setItemModel(MODEL));
+        b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ItemDisplay.class, d -> {
+            d.setItemStack(model);
+            d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
+            d.setTransformation(new Transformation(new Vector3f(), new AxisAngle4f(), new Vector3f(1.004f, 1.004f, 1.004f), new AxisAngle4f()));
+            d.setPersistent(true);
+            d.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, key(b));
+        });
+    }
+
+    private ItemDisplay findLook(Block b) {
+        if (!b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) return null;
+        for (ItemDisplay d : b.getWorld().getNearbyEntitiesByType(ItemDisplay.class, b.getLocation().add(0.5, 0.5, 0.5), 0.8))
+            if (key(b).equals(d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING))) return d;
+        return null;
+    }
+
+    private void removeLook(Block b) {
+        ItemDisplay d = findLook(b);
+        if (d != null) d.remove();
+    }
+
+    /** A record whose block is gone some other way (/setblock, a wiped world) is dropped; a missing look comes back. */
+    private void verify() {
+        boolean changed = false;
+        for (String k : List.copyOf(blocks)) {
+            Block b = block(k);
+            if (b == null || !b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) continue;
+            if (b.getType() != BASE) {
+                blocks.remove(k);
+                removeLook(b);
+                changed = true;
+            } else if (findLook(b) == null) {
+                look(b);
+            }
+        }
+        if (changed) save();
+    }
+
+    @EventHandler
+    void onChunkLoad(ChunkLoadEvent e) {
+        String w = e.getWorld().getName();
+        int cx = e.getChunk().getX(), cz = e.getChunk().getZ();
+        for (String k : blocks) {
+            String[] v = k.split(":");
+            if (v[0].equals(w) && Integer.parseInt(v[1]) >> 4 == cx && Integer.parseInt(v[3]) >> 4 == cz) {
+                Bukkit.getScheduler().runTask(plugin, this::verify);
+                return;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ admin (/smppolish lucky)
+
+    /** What ops read: the honest odds by tier and outcome, the tallies (most opened first), the last results. */
+    List<String> report() {
+        List<String> out = new ArrayList<>();
+        Map<String, Integer> w = weights();
+        List<String> bad = LuckyTable.problems(w);
+        out.add(bad.isEmpty() ? "lucky blocks: open · " + blocks.size() + " placed" : "lucky blocks CLOSED: " + String.join("; ", bad));
+        StringBuilder tiers = new StringBuilder("odds by tier:");
+        LuckyTable.tierChances(w).forEach((t, pct) -> tiers.append(' ').append(t.name().toLowerCase()).append(' ').append(pct).append('%'));
+        out.add(tiers.toString());
+        StringBuilder each = new StringBuilder("each:");
+        w.forEach((id, pct) -> each.append(' ').append(id).append(' ').append(pct).append('%'));
+        out.add(each.toString());
+        List<Tally> by = new ArrayList<>(tallies.values());
+        by.sort((a, b) -> Integer.compare(b.opened, a.opened));
+        for (Tally t : by.subList(0, Math.min(15, by.size())))
+            out.add("  " + t.name + ": " + t.opened + " opened · best " + (t.best == null ? "-" : LuckyTable.tier(t.best).name().toLowerCase() + " " + t.best));
+        for (String r : List.copyOf(recent).subList(0, Math.min(10, recent.size()))) out.add("  · " + r);
+        return out;
+    }
+
+    // ------------------------------------------------------------------ persistence
+    private void load() {
+        SafeYaml.Loaded loaded = SafeYaml.load(file, plugin.getLogger());
+        if (loaded.broken()) {
+            broken = true;
+            plugin.relay().admin("lucky: " + loaded.note());
+            return;
+        }
+        YamlConfiguration y = loaded.yaml();
+        blocks.addAll(y.getStringList("blocks"));
+        ConfigurationSection t = y.getConfigurationSection("tally");
+        if (t != null) for (String k : t.getKeys(false)) {
+            try {
+                Tally x = new Tally(t.getString(k + ".name", "?"));
+                x.opened = t.getInt(k + ".opened");
+                x.best = t.getString(k + ".best");
+                tallies.put(UUID.fromString(k), x);
+            } catch (IllegalArgumentException ex) {
+                plugin.getLogger().warning("lucky.yml: unreadable tally " + k + " (dropped)");
+            }
+        }
+    }
+
+    private void save() {
+        if (broken) return;
+        YamlConfiguration y = new YamlConfiguration();
+        y.set("blocks", List.copyOf(blocks));
+        tallies.forEach((id, x) -> {
+            y.set("tally." + id + ".name", x.name);
+            y.set("tally." + id + ".opened", x.opened);
+            if (x.best != null) y.set("tally." + id + ".best", x.best);
+        });
+        try {
+            SafeYaml.save(y, file);
+        } catch (IOException ex) {
+            plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
+        }
+    }
+
+    static String plain(Component c) {
+        return PlainTextComponentSerializer.plainText().serialize(c);
+    }
+}

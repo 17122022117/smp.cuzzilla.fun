@@ -1,53 +1,77 @@
-# Lucky block (owner answers 2026-12-21; building)
+# Lucky block (owner answers 2026-12-21; built, NOT live: the owner sees this table first)
+
+Code: smp-polish `LuckyBlocks` + `core/LuckyTable`; chances in `config.yml` `lucky-blocks:`; look `client/icons/make_lucky.py`.
+Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, every outcome), `bot/tests` (`lucky` event),
+`test_configs.py` (the /help odds match the table).
 
 **Owner's choices (2026-12-21):** the expensive recipe below; *harsher* traps (lava, cage, pit, TNT) allowed
-**anywhere**, no protection ("open it next to someone's base, that's on you"); gun parts, attachments, ammo and grenades
+**anywhere**, no protection ("open it next to someone's base, that's on you"); gun parts, ammo and grenades
 in the good outcomes, never a finished gun; chat + Discord hear about jackpots and the odd/funny outcomes only.
-The table is re-balanced for those below; it is shown to the owner again before it goes live.
 
-Break it and something happens: usually good, sometimes a trap, rarely brilliant. Expensive enough that nobody farms it.
+## Philosophy: "addictive but not necessarily worth it, like CS2 cases" (owner 2026-12-21)
+- **A gamble, never an income.** On average about 63 % of the recipe's worth comes back (iron-ingot values, the unit
+  test keeps it between 50 % and 80 %). Nobody gets rich opening them; people open them because opening feels good.
+- **Opening must feel great.** The block rises and spins for ~1.8 s; its glow flickers through the rarity colours with
+  a tick each change, the ticks spacing out like a wheel coming to rest; a bell, then the reveal: the tier's title in its
+  colour, a burst in that colour, a sound per tier. Jackpots: a totem burst and a toast sound for the whole server.
+- **Near miss.** The last flicker before the result is the tier just above it (a trap teases rare, a common teases
+  uncommon...). The spin never flashes gold: gold on screen always means a jackpot.
+- **Honest odds.** The real chances are in `config.yml`, on `/help lucky` (by tier; a test keeps them equal to the
+  table) and in `/smppolish lucky` (by tier and per outcome). The near miss is a show only: the result is rolled at the
+  break, before the spin starts, and nothing about the odds changes.
+- **A tally.** Every player's opened count and best pull are kept (lucky.yml); ops read them in `/smppolish lucky` with
+  the last results. Rare jackpots are heard by everyone (chat line, server-wide sound, Discord post).
 
 ## Recipe
-Crafting table: **4 gold blocks, 2 diamonds, 1 ender pearl, 1 dropper, 1 amethyst block**.
-Roughly 36 gold ingots + 2 diamonds per block. Average return is kept a little *below* that cost, so it's a gamble and
-never an income. Can't be moved by pistons, hoppers or the Crafter; only a player breaking it by hand sets it off.
+Crafting table: gold block in each corner, a diamond top and bottom middle, **ender pearl · dropper · amethyst block**
+across the middle row (36 gold ingots + 2 diamonds + a pearl ≈ 113 iron-ingot units). In the recipe book; season worlds
+only (the smp, not deathmatch, KitPvP or the museum).
 
-## Table
-| Chance | Result |
-|---|---|
-| **Good, 60 %** | |
-| 16 % | 12-24 iron + 8-16 gold ingots |
-| 12 % | a stack of food (golden carrots or steak) + 16 XP bottles |
-| 10 % | 3-5 diamonds |
-| 8 % | one enchanted book, level 30 table quality |
-| 7 % | 2-4 ender pearls + 3 golden apples |
-| 4 % | a music disc + a random armour trim template |
-| new | gun parts for one tier, or an attachment, or a stack of ammo, or 2-3 grenades (never a finished gun) |
-| 3 % | diamond tool with two enchantments |
-| **Odd, 15 %** | |
-| 5 % | a sheep in every colour |
-| 5 % | confetti, and everyone online hears about it |
-| 5 % | a chest with one dead bush in it |
-| **Bad luck, 22 %** (harsher, owner 12-21) | |
-| 6 % | the diamonds you put in turn to coal: 2 coal |
-| 5 % | three zombies in leather armour around you |
-| 4 % | Blindness + Slowness for 15 s |
-| 4 % | you're thrown 12 blocks up (with slow falling for the last half, so it scares but rarely kills) |
-| 3 % | a charged creeper that explodes without breaking blocks |
-| new | a ring of lava around you (one gap to step out of) |
-| new | an iron-bar cage around you (break your way out) |
-| new | the floor drops: a 10-block pit under you, with water at the bottom |
-| new | primed TNT at your feet (real block damage) |
-| **Jackpot, 3 %** | |
-| 2 % | netherite ingot |
-| 1 % | totem of undying |
+## Final table (sums to 100; tiers coloured like CS2)
+| Tier (colour) | Chance | Outcome | What |
+|---|---|---|---|
+| **common** (grey `#b0c3d9`) 39 % | 14 % | metals | 32-48 iron + 24-40 gold ingots |
+| | 10 % | food | 48 golden carrots + 24-32 bottles o' enchanting |
+| | 5 % | sheep | a sheep in every colour (16) · *announced* |
+| | 5 % | confetti | confetti and nothing else · *announced* |
+| | 5 % | dead-bush | a chest with one dead bush in it · *announced* |
+| **uncommon** (blue `#4b69ff`) 16 % | 6 % | pearls | 6-10 ender pearls + 4-6 golden apples |
+| | 4 % | discs | 2 random music discs + 2 random armour trim templates |
+| | 6 % | guns | one of: gun parts for one tier (t1 50 / t2 35 / t3 15, + a stock), 64 rounds of one ammo kind, 3 grenades. Never a finished gun; only where guns are crafted (else rerolled) |
+| **rare** (purple `#8847ff`) 15 % | 8 % | diamonds | 10-16 diamonds |
+| | 7 % | books | 3 enchanted books (level-30 table quality) |
+| **epic** (pink `#d32ce6`) 3 % | 3 % | tool | a diamond pickaxe/axe/shovel/sword enchanted at level 30 + 3 diamonds |
+| **jackpot** (gold `#ffd700`) 3 % | 2 % | netherite | 3 netherite ingots · *announced* |
+| | 1 % | totem | a totem of undying + 2 golden apples · *announced* |
+| **trap** (red, brand blood) 24 % | 5 % | coal | your diamonds turned to coal: 2 coal |
+| | 4 % | zombies | 3 zombies in gold leather around you (no burning in daylight) |
+| | 3 % | blind | Blindness + Slowness II for 15 s |
+| | 3 % | launch | thrown 12 blocks up; slow falling once past half the fall |
+| | 2 % | creeper | a charged creeper 3 blocks ahead; its blast breaks no blocks |
+| | 2 % | lava | a 5x5 ring of lava at your feet, one gap where you look |
+| | 2 % | cage | iron bars around you and over your head (16 + 9) |
+| | 2 % | pit | a 3x3 shaft 10 deep under you, water at the bottom |
+| | 1 % | tnt | primed TNT at your feet (2.5 s, real block damage) |
 
 Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finished guns, creative-only items.
 
 ## Rules that keep it fair
-- Traps may change blocks anywhere (owner 12-21); everything else never does.
-- Mobs only go for the person who broke it, drop nothing, and leave after 60 s.
-- Not breakable inside another player's warp area, at spawn, or in deathmatch/KitPvP.
-- Cooldown of 10 s per player, so a row of them can't be chained into a mob farm.
-- Every result is logged; `/smppolish lucky` can read the table, and the chances sit in `config.yml`.
-- One-time hint on crafting the first one, one `/help` line. Jackpots and the odd outcomes are announced in chat and on Discord.
+- Only a player breaking it by hand opens it; it never drops itself (silk touch included). Pistons, explosions, fire
+  and endermen can't take it; the Crafter can't use it as wool.
+- Traps may change blocks anywhere (owner 12-21), but never bedrock-hard blocks, block entities (chests, furnaces...),
+  or what other features guard (graves, chunk loaders, elevators, signal pods, lucky blocks): the trap's block list
+  goes through the same explosion event those features clean.
+- Trap mobs only go for the opener (other targets cancelled, they can't hurt anyone else), drop nothing, and leave
+  after 60 s or when the opener logs off.
+- 10 s cooldown per player, from one opening to the next.
+- Every result is logged (server log + the last 30 in `/smppolish lucky`). A table that doesn't add up to 100 closes
+  lucky blocks and tells the owner.
+- Discord: jackpots always; the odd ones at most 2 per player and 8 in all an hour (bot throttle).
+
+## Discovery (owner 2026-12-21: "advertised properly but not too in their face")
+Each hint once per player, ever, in the action bar, at the moment it helps:
+1. at a crafting table with gold blocks: the recipe in words + "it's in your recipe book";
+2. within 6 blocks of a placed one (in sight): what it is + "/help lucky";
+3. crafting or placing one: place it, break it by hand, a gamble, the cooldown;
+4. 4 s after the first opening: "every outcome and the real odds: /help lucky".
+The item's lore says it in one line; `/help features` → `/help lucky` (recipe, how to open, the odds by tier, the trap rules).

@@ -740,3 +740,12 @@ stay in the private gun pack, never in this repo.
 The one place the optics leave TaCZ on purpose: its scopes are solid dark glass until you aim, ours are
 lightly tinted and show what is under the crosshair, up to 2x (`SmpLens`).
 Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).
+
+## Lucky blocks: a gamble that feels good, like CS2 cases (owner, 2026-12-21)
+"Addictive but not necessarily worth it, like CS2 cases." The average return stays below the recipe's worth (~63 %,
+kept between 50 and 80 % by `LuckyTableTest`), so lucky blocks are never an income; the fun is the opening: a ~1.8 s spin
+with slowing ticks, a near miss (the tier above flashes last), a tier reveal in CS2 colours (common grey, uncommon blue,
+rare purple, epic pink, jackpot gold; traps red) with a sound per tier, and jackpots the whole server hears. The odds stay
+honest: rolled at the break before the show, published in config.yml, `/help lucky` (a test keeps it equal to the table)
+and `/smppolish lucky`. The tier colours are the one place off the brand palette (`<tier-*>` tags, BRANDING.md).
+Traps change blocks anywhere (owner), but never what other features guard. Table + rules: docs/LUCKY-PLAN.md.

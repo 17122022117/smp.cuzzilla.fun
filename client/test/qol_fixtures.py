@@ -48,6 +48,8 @@ KITPVP_BOX = "-1026 -176 -854 -4"
 GROUND = -60
 # Brand palette (docs/BRANDING.md, smp-polish Brand.java) + the Discord blurple used by the bridge line.
 PALETTE = {"#8fd19e", "#4f7a52", "#9aa3a8", "#e9ecef", "#c8a24a", "#c0504d"}
+# lucky block rarity tiers (owner 2026-12-21, CS2-like), allowed only inside lucky-tier-* labels
+TIER_COLOURS = {"#b0c3d9", "#4b69ff", "#8847ff", "#d32ce6", "#ffd700"}
 
 # Production hides Bukkit commands with LuckPerms (`ops.sh perms`); the QoL stack mirrors that for the command-tree
 # test. Same version as production, sha256-pinned. Removed again on stop (the other suites share the plugins dir).
@@ -490,7 +492,7 @@ class Brand:
             if m.get("channel") == "CHAT" and not plain.startswith("[SMP] "):
                 problems.append(f"{key}: chat line without the [SMP] tag: {plain!r}")
             for colour in re.findall(r"<(#[0-9a-fA-F]{6})>", mm):
-                if colour.lower() not in PALETTE:
+                if colour.lower() not in PALETTE and not (colour.lower() in TIER_COLOURS and str(key).startswith("lucky-")):
                     problems.append(f"{key}: off-palette colour {colour}")
             for named in re.findall(r"<(black|dark_\w+|gray|grey|blue|green|aqua|red|light_purple|yellow|white|gold)>", mm):
                 problems.append(f"{key}: named colour <{named}>")

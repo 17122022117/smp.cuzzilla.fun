@@ -74,6 +74,20 @@ def signal_drop(event: str, x: int, z: int, unlock: int = 0, player: str | None 
     return "▚ the signal went quiet · the pod is gone" + (f" (claimed by **{escape_md(player)}**)" if player else " (nobody got to it)")
 
 
+_LUCKY = {
+    "netherite": "▚▚ **JACKPOT** ▚▚ **{p}** opened a lucky block · 3 netherite ingots",
+    "totem": "▚▚ **JACKPOT** ▚▚ **{p}** opened a lucky block · a totem of undying",
+    "sheep": "▚ **{p}** opened a lucky block · it was sheep. sixteen of them, every colour",
+    "confetti": "▚ **{p}** opened a lucky block · confetti. just confetti",
+    "dead-bush": "▚ **{p}** opened a lucky block · a chest with one dead bush in it",
+}
+
+
+def lucky(outcome: str, player: str) -> str:
+    """Lucky blocks: a jackpot, or one of the odd results worth a laugh (events.py checks the outcome)."""
+    return _LUCKY[outcome].format(p=escape_md(player))
+
+
 _MD = set("\\*_~`|>[]()#")
 _URL = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>“”]+")
 

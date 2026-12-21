@@ -40,6 +40,8 @@ This file is public: no player names, inside jokes or dates here (those live in 
 
 ## Two registers (review DOC-23, 2026-12-13)
 - In game and in Discord: lowercase, "·"-separated, ▚-led, brand colour tags only.
+  One exception (owner 2026-12-21): lucky block rarity labels use CS2-like tier colours (`<tier-common>` `#b0c3d9`,
+  `<tier-uncommon>` `#4b69ff`, `<tier-rare>` `#8847ff`, `<tier-epic>` `#d32ce6`, `<tier-jackpot>` `#ffd700`; a trap is blood).
 - Web pages (login, errors, gallery, schematics, stats): sentence case with full stops ("We couldn't reach Discord.").
 - The login button says **Enter with Discord**; docs say "log in with Discord" for the action. Ellipses: "…" (one character).
 

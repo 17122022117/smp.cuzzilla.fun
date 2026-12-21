@@ -12,6 +12,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class RelayTest {
     static final PlainTextComponentSerializer PLAIN = PlainTextComponentSerializer.plainText();
 
+    @Test void luckyPayloadCarriesOnlyWhoAndWhat() {
+        var o = JsonParser.parseString(DiscordRelay.luckyPayload("smp\"tester", "netherite")).getAsJsonObject();
+        assertEquals("lucky", o.get("type").getAsString());
+        assertEquals("smp\"tester", o.get("player").getAsString());
+        assertEquals("netherite", o.get("outcome").getAsString());
+        assertEquals(3, o.size());
+    }
+
     @Test void chatPayloadEscapes() {
         String json = DiscordRelay.chatPayload("smptester", "the menace", "he said \"hi\"\n\\ <red> ✦");
         var o = JsonParser.parseString(json).getAsJsonObject();

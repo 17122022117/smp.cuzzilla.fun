@@ -91,6 +91,19 @@ final class DiscordRelay implements Listener {
         return o.toString();
     }
 
+    /** A lucky block jackpot or odd result (owner 2026-12-21): who, and which outcome id; the bot words it. */
+    void lucky(String player, String outcome) {
+        if (enabled()) post(luckyPayload(player, outcome));
+    }
+
+    static String luckyPayload(String player, String outcome) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "lucky");
+        o.addProperty("player", player);
+        o.addProperty("outcome", outcome);
+        return o.toString();
+    }
+
     /** Signal Drops (event: detected / claimed / gone). player: who claimed it, or null. */
     void drop(String event, int x, int z, int unlockMinutes, String player) {
         if (enabled()) post(dropPayload(event, x, z, unlockMinutes, player));
