@@ -685,6 +685,23 @@ final class Mailboxes implements Listener {
         }
     }
 
+    /**
+     * Dying with a parcel open: the death drops are already counted when the screen closes, so items handed back then
+     * would be wiped with the inventory. They go into the drops (or the kept inventory) here instead.
+     */
+    @EventHandler(priority = EventPriority.LOWEST)
+    void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
+        ParcelHolder h = parcels.remove(e.getPlayer().getUniqueId());
+        if (h == null) return;
+        for (int i = 0; i < PARCEL; i++) {
+            ItemStack it = h.inv.getItem(i);
+            if (it == null || it.isEmpty()) continue;
+            h.inv.setItem(i, null);
+            if (e.getKeepInventory()) e.getDrops().addAll(e.getPlayer().getInventory().addItem(it).values());
+            else e.getDrops().add(it);
+        }
+    }
+
     @EventHandler
     void onQuit(PlayerQuitEvent e) {
         writing.remove(e.getPlayer().getUniqueId());

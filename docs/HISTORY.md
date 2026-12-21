@@ -2,6 +2,12 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-21
+**Mailboxes (branch only, NOT live).** smp-polish `Mailboxes` + `core/MailRules`: a crafted mailbox block; friends leave
+items + a letter (dialog → written book), the owner is pinged (and told on login) and is the only one who takes mail out.
+Look: `client/icons/make_mailbox.py` (needs a client build). Tests: gradle (MailRulesTest, PersistenceTest) and
+`client/test/qol/test_mailbox.py`. Why it is built this way: DECISIONS.md § Mailboxes.
+
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
 the stencil renderer; the eyepiece windows, tints, per-optic exceptions and the HUD sight picture are gone. The guns run
