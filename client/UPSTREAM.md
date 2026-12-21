@@ -43,6 +43,12 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
      under a shader pack on WebGL; drop it if upstream routes the vertex-less clouds pipeline through gbuffers_clouds;
      and `webCameraShake`, called at the start of `bobHurt` so world and hand both get the gun animation's camera bone),
      `ClientLanguage` (backport of upstream adac51e: renamed translation keys survive a pack's lang entries).
+   - Cars (docs/CARS-PLAN.md § Client): the overlay `SmpCar*` classes draw through `LevelRenderer.webWorldSubmit` and need
+     two hooks in Mojang classes, `AvatarRenderer.webRide` (a rider sits where the car's seat is and turns with it) and
+     `PlayerModel.webPose` (the driver's hands on the wheel, set after vanilla's own pose). `SmpRenderTypes.car` clones
+     vanilla's entity_cutout_cull / entity_translucent_cull / eyes pipelines with a depth offset: compare them after a
+     game update. webcraft's pack runtime picks the pack's program by the pipeline's name (translucent, eyes). It draws only
+     terrain into the shadow map, so cars cast no shadow under packs: if upstream adds entities, revisit `SmpCarShadow`.
    - Branding touch points (docs/BRANDING.md): `index.html` (title, meta, wordmark instead of the Mojang boot logo,
      inlined `client/smp-brand.css`), `vendor/lwjgl/.../sdl/SDLBrowser.setDocumentTitle` (made a no-op so the tab keeps
      its title), `wasm-gc/minecraft-web-shell.js` (splash stays up until the vanilla loading overlay is gone), and
