@@ -137,7 +137,7 @@ def test_thermal_cost(qol):
     page = a.g.page
     cdp = page.context.new_cdp_session(page)
     out = {}
-    for optic in ("scope_acog_ta31", "scope_reap_ir"):
+    for optic in os.environ.get("SMP_PERF_OPTICS", "scope_acog_ta31,scope_reap_ir").split(","):
         qol.scene.clear_inv(A)
         qol.con.test("state", "gun-give", f"{A} m4a1")
         a.key("1")
@@ -148,10 +148,18 @@ def test_thermal_cost(qol):
         page.mouse.down(button="right")
         page.wait_for_timeout(1500)
         heap0 = page.evaluate("() => performance.memory.usedJSHeapSize")
+        if os.environ.get("SMP_PERF_TRACE"):                     # memory once a second, to the console (crash hunting)
+            page.evaluate("() => setInterval(() => console.log('[mem] ' + (performance.memory.usedJSHeapSize / 1e6).toFixed(1)"
+                          " + ' / ' + (performance.memory.totalJSHeapSize / 1e6).toFixed(1)), 1000)")
         for rate in (1, 4):
             cdp.send("Emulation.setCPUThrottlingRate", {"rate": rate})
             page.wait_for_timeout(1000)
-            out[(optic, rate)] = page.evaluate(FRAMES, 6000)
+            print(f"measuring {optic} cpu/{rate}", flush=True)
+            try:
+                out[(optic, rate)] = page.evaluate(FRAMES, 6000)
+            except Exception:
+                print("\n".join(a.g.console[-40:]), flush=True)       # what the page said last
+                raise
         out[(optic, rate)]["heap"] = (page.evaluate("() => performance.memory.usedJSHeapSize") - heap0) / 1e6
         cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
         page.mouse.up(button="right")

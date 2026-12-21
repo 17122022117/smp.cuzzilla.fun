@@ -316,7 +316,9 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
     draws it into a screen mask right after the glow outlines. SmpLens paints the eyepiece with the palette (the mask read
     at the same shifted point as the picture), before the reticle, so a reticle keeps its colour; the glass tint is off.
     Ours: the sensor picture shows at the hip too (TaCZ: dark glass, mask only while aiming). Cost: one more draw of the
-    visible living things into an RGBA8 screen target, only while a thermal optic is held.
+    visible living things into an RGBA8 screen target, only while a thermal optic is held. Measured (desktop GPU,
+    headless, 30 villagers in view, sighted in): 33.6 → 36.9 ms a frame vs an ACOG (+3.3 ms), JS heap flat; the 4x
+    CPU-throttled numbers weren't usable (machine under load). Not yet measured on a real phone.
     Discovery: the menu shows TaCZ's tooltip ("+ White Hot Thermal Imaging"; `attachments.yml` `vision:`, generated)
     plus "thermal: shows living things"; one-time hint `thermal` the first time one is fitted, switched to or fired
     (the server never hears about aiming alone); /help features → guns.
