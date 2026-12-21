@@ -726,11 +726,13 @@ Against spawn-trapping (killed while choosing, the menu lost): like CoD's respaw
 leave you WAITING: hidden from everyone (Paper hidePlayer: no model, no collision, also gone from the others' tab list
 for those seconds), can't be hit or hurt (not even by /kill), can't shoot or touch anything, frozen where you died and
 turned to face whoever killed you, the loadout menu open on the page you had. Picks there are simply yours when you go
-in. You appear only when you click the green Deploy button (bottom right, its number = seconds left) or after
+in. You appear only when you click the green Deploy button (bottom row, middle: the
+first-visit "Move with WASD" toast covers the right edge; its number = seconds left) or after
 `fps.deploy-seconds` (10). The spawn is picked at that moment, as far as possible from everyone on the map; then the
 usual 2 s protection. A closed menu comes back with any key or click. During a round's result Deploy is grey and
 everyone deploys together when the next round starts. A joining player's menu opens once their client has the world
-on screen (PlayerClientLoadedWorldEvent): a screen sent while it still loads can be lost.
+on screen (PlayerClientLoadedWorldEvent): a screen sent while it still loads can be lost. Their deploy timer starts
+then too, so a slow phone doesn't get dropped onto the map before it has seen the menu.
 - **Camera: where you died, not an overview.** You see only what you saw then: no flying through walls, no view of the
   whole arena to plan around; the menu covers most of it anyway. Joining (or a death out of the map): a spawn point.
 - **Not spectator mode:** the server ignores a spectator's clicks in a menu (checked in Paper 26.3), so the menu

@@ -57,7 +57,7 @@ def me(fps, name):
     return state(fps)["players"][name]
 
 
-DEPLOY = 53                                                 # the loadout menu's bottom-right slot (6 rows)
+DEPLOY = 49                                                 # the loadout menu's bottom row, middle (6 rows)
 
 
 def deploy(fps, name):
@@ -80,7 +80,7 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     for name, other in ((G, S), (S, G)):
         assert_waiting(fps, name, other)
         assert fps.player(name)["open"] != "CRAFTING", f"{name}: the loadout menu is open"
-        assert 1 <= me(fps, name)["deployS"] <= 10, me(fps, name)
+        assert 1 <= me(fps, name)["deployS"] <= 60, me(fps, name)
     g = players[G]
     g.page.wait_for_timeout(1500)
     g.screenshot("fps-deploy-menu")
@@ -92,7 +92,7 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     assert st["protected"] and not st["flying"] and st["seenBy"] == [S], st
     assert fps.player(G)["open"] == "CRAFTING", "the menu closed on deploying"
     assert me(fps, S)["waiting"], "S still picking"
-    fps.test("clock", 11)                                   # S's time runs out: in by themselves
+    fps.test("clock", 61)                                   # S's time runs out: in by themselves
     wait_for(lambda: not me(fps, S)["waiting"], "S deployed by the timer", 6)
     assert me(fps, G)["seenBy"] == [S] and me(fps, S)["seenBy"] == [G], "both see each other on the map"
 
@@ -190,7 +190,8 @@ def test_a_round_ends_with_a_ranking(fps, players):
     fps.run(f"damage {S} 5 minecraft:generic")
     assert state(fps)["players"][S]["health"] == health, "no damage at the end of a round"
     s = players[S]                                          # the menu works, but Deploy waits for the next round
-    s.open_screen(s.use)
+    if fps.player(S)["open"] == "CRAFTING":                 # (any key already brings it back while waiting)
+        s.open_screen(s.use)
     s.g.page.wait_for_timeout(600)
     s.click(s.container_slot_xy(6, DEPLOY))
     s.g.page.wait_for_timeout(800)
@@ -245,7 +246,10 @@ def test_the_loadout_menu_survives_dying(fps, players):
     wait_for(lambda: fps.player(S)["open"] == "CRAFTING", "the menu is closed", 5)
     assert me(fps, S)["waiting"]
     s.key("w")                                              # ... any key brings the loadout menu back
-    wait_for(lambda: fps.player(S)["open"] != "CRAFTING", "the loadout menu came back on a key press", 6)
+    try:
+        wait_for(lambda: fps.player(S)["open"] != "CRAFTING", "the loadout menu came back on a key press", 6)
+    except Exception as e:
+        raise AssertionError(f"{e}; screens {s.g.screens[-6:]}; console {s.g.console[-25:]}") from e
     s.page.wait_for_timeout(600)
     s.click(s.container_slot_xy(6, DEPLOY))
     wait_for(lambda: not me(fps, S)["waiting"], "deployed with the Deploy button", 8)

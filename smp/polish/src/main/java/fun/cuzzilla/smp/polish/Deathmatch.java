@@ -106,9 +106,9 @@ final class Deathmatch implements Listener {
     private final Map<UUID, Long> waiting = new HashMap<>();
     /** Where a death leaves its camera (the respawn puts them there). */
     private final Map<UUID, Location> camera = new HashMap<>();
-    private static final int DEPLOY_SLOT = 53;
+    private static final int DEPLOY_SLOT = 49;   // bottom row, middle: Minecraft's first-visit tutorial toast covers the right edge
     /** Joined and still loading the world: the menu opens once the client shows it (a screen sent earlier can be lost). */
-    private final Set<UUID> menuOnLoad = new java.util.HashSet<>();
+    private final Set<UUID> menuOnLoad = new java.util.HashSet<>(), loadedEarly = new java.util.HashSet<>();
 
     Deathmatch(SmpPolish plugin) {
         this.plugin = plugin;
@@ -145,7 +145,7 @@ final class Deathmatch implements Listener {
                 m.put("secondary", secondary.getOrDefault(p.getUniqueId(), ""));
                 m.put("health", p.getHealth());
                 m.put("waiting", isWaiting(p));
-                m.put("deployS", isWaiting(p) ? DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), plugin.clock().millis()) : -1);
+                m.put("deployS", isWaiting(p) ? Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), plugin.clock().millis())) : -1);
                 m.put("seenBy", Bukkit.getOnlinePlayers().stream().filter(o -> !o.equals(p) && o.canSee(p)).map(Player::getName).toList());
                 m.put("flying", p.isFlying());
                 players.put(p.getName(), m);
@@ -320,13 +320,13 @@ final class Deathmatch implements Listener {
     private ItemStack deployButton(Player p, long now) {
         boolean rest = resting();
         long left = rest ? Math.max(1, (restUntil - now + 999) / 1000)
-                : DeathmatchRules.deployLeft(waiting.getOrDefault(p.getUniqueId(), now), now);
+                : Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.getOrDefault(p.getUniqueId(), now), now));
         ItemStack it = new ItemStack(rest ? Material.GRAY_CONCRETE : Material.LIME_CONCRETE, (int) Math.max(1, Math.min(64, left)));
         String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
         String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
         Component name = plugin.messenger().render(rest ? "fps-deploy-rest" : "fps-deploy-name", Messenger.Channel.ACTIONBAR,
                 Placeholder.unparsed("s", Long.toString(left)));
-        Component lore = plugin.messenger().render("fps-deploy-lore", Messenger.Channel.ACTIONBAR,
+        Component lore = plugin.messenger().render(rest ? "fps-deploy-lore-rest" : "fps-deploy-lore", Messenger.Channel.ACTIONBAR,
                 Placeholder.unparsed("primary", plugin.guns().name(a)), Placeholder.unparsed("sidearm", plugin.guns().name(b)),
                 Placeholder.unparsed("s", Long.toString(left)));
         it.editMeta(m -> {
@@ -342,7 +342,7 @@ final class Deathmatch implements Listener {
             h.inv.setItem(DEPLOY_SLOT, deployButton(p, now));
         } else if (!resting() && p.getOpenInventory().getType() == InventoryType.CRAFTING && !plugin.hints().holdsActionBar(p)) {
             plugin.messenger().send(p, "fps-wait", Messenger.Channel.ACTIONBAR,
-                    Placeholder.unparsed("s", Long.toString(DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), now))));
+                    Placeholder.unparsed("s", Long.toString(Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), now)))));
         }
     }
 
@@ -357,6 +357,8 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     void onInput(PlayerInputEvent e) {
         var i = e.getInput();
+        if (active() && isWaiting(e.getPlayer())) plugin.testHooks().log("SMPFPS", Map.of("event", "input", "player", e.getPlayer().getName(),
+                "input", i.toString(), "open", e.getPlayer().getOpenInventory().getType().name()));
         if (active() && (i.isForward() || i.isBackward() || i.isLeft() || i.isRight() || i.isJump() || i.isSneak() || i.isSprint()))
             nudge(e.getPlayer());
     }
@@ -776,16 +778,24 @@ final class Deathmatch implements Listener {
             plugin.messenger().send(j, "fps-welcome", Messenger.Channel.CHAT,
                     Placeholder.unparsed("s", Long.toString(deploySeconds())));
             enterWaiting(j, fallbackCamera(), null);                 // the first spawn goes through the menu too ...
-            if (!resting()) menuOnLoad.add(j.getUniqueId());
+            waiting.put(j.getUniqueId(), Long.MAX_VALUE);            // ... and the clock starts once they can see it
+            menuOnLoad.add(j.getUniqueId());
+            if (loadedEarly.remove(j.getUniqueId())) loaded(j);       // (a fast client got there before this tick)
         });
     }
 
     /** ... once their client has the world on screen. */
     @EventHandler(priority = EventPriority.MONITOR)
     void onLoaded(io.papermc.paper.event.player.PlayerClientLoadedWorldEvent e) {
-        Player p = e.getPlayer();
-        if (active() && menuOnLoad.remove(p.getUniqueId()) && isWaiting(p) && !resting()
-                && p.getOpenInventory().getType() == InventoryType.CRAFTING) openMenu(p);
+        if (!active()) return;
+        if (!menuOnLoad.contains(e.getPlayer().getUniqueId())) loadedEarly.add(e.getPlayer().getUniqueId());
+        else loaded(e.getPlayer());
+    }
+
+    private void loaded(Player p) {
+        if (!menuOnLoad.remove(p.getUniqueId()) || !isWaiting(p)) return;
+        waiting.put(p.getUniqueId(), plugin.clock().millis() + deploySeconds() * 1000L);
+        if (!resting() && p.getOpenInventory().getType() == InventoryType.CRAFTING) openMenu(p);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -798,6 +808,7 @@ final class Deathmatch implements Listener {
         reopen.remove(id);
         camera.remove(id);
         menuOnLoad.remove(id);
+        loadedEarly.remove(id);
         if (waiting.remove(id) != null) {                             // hidden-by lists outlive a rejoin: undo them
             free(e.getPlayer());
             for (Player o : Bukkit.getOnlinePlayers()) o.showPlayer(plugin, e.getPlayer());
