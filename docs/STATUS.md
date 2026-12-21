@@ -24,6 +24,10 @@ why things are the way they are: docs/DECISIONS.md._
   The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
   Survival audit 12-16: one hole fixed (the redstone Crafter ate special items), qol/test_guns_survival.py added.
   Next: the owner's survival feedback (recipes, costs, tiers).
+- **When the swarm's work is merged (owner 2026-12-21):** skeptic testers on every new feature + guns + a confused
+  new player pass; then every doc current (STATUS, HISTORY, DECISIONS, plans, CLAUDE.md) and the README gets a few cool,
+  teasing screenshots (moody crops, no feature lists, no player names/coords/chat/HUD details that reveal too much;
+  README stays a low-key teaser per CLAUDE.md). Owner sees the README pictures before they're pushed.
 - **Planned later (owner 2026-12-21): cars.** Heavily survival-oriented (crafted parts, fuel, upkeep), driving physics
   that feel accurate and smooth (not clunky), cool car models. First step: find a credible, popular car mod to port the
   way TaCZ was ported for guns (licence, models, physics), then a plan for the owner. Not started.
