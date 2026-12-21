@@ -270,6 +270,7 @@ class QolStack(stack_mod.Stack):
             "fps", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "fps", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.fps_private), SMP_POLISH_TEST="1",
                                               SMP_BOT_SECRET=self.bot_secret + "-fps",
+                                              SMP_VOICE_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/voice/positions",
                                               SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
         self.procs["fps"].wait_for("Done (", timeout=600)

@@ -11,7 +11,10 @@ protection. Any key brings a closed menu back. Round result: Deploy grey, everyo
 menu and timer wait for the client to have the world on screen. Not spectator mode (it ignores menu clicks). Tests:
 DeathmatchRules (gradle) + `qol/test_fps.py` (join, waiting unseen/unshootable, Deploy, auto-deploy, round end,
 accidental close, pick while waiting). Deploy sits in the middle of the bottom row: Minecraft's first-visit
-"Move with WASD" toast covered the right edge in the pictures. Branch `worktree-agent-af902d63d0a2947b3`.
+"Move with WASD" toast covered the right edge in the pictures. Follow-up: DEPLOY is a row of six green slots ("▶ DEPLOY · 7 s", seconds as the count), the title says "Pick a gun,
+then click DEPLOY", the action bar repeats it while the menu is open (checked at phone size); a waiting player's
+proximity voice is off both ways (left out of the voice position feed) until they deploy. Branch
+`worktree-agent-af902d63d0a2947b3`.
 
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through

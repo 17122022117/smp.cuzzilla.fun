@@ -106,7 +106,9 @@ final class Deathmatch implements Listener {
     private final Map<UUID, Long> waiting = new HashMap<>();
     /** Where a death leaves its camera (the respawn puts them there). */
     private final Map<UUID, Location> camera = new HashMap<>();
-    private static final int DEPLOY_SLOT = 49;   // bottom row, middle: Minecraft's first-visit tutorial toast covers the right edge
+    /** The DEPLOY row: six green slots across the bottom (the attachment buttons keep 45/46). Wide so nobody misses it,
+     *  and still there where Minecraft's first-visit tutorial toast covers the right edge. */
+    private static final int DEPLOY_FROM = 48, DEPLOY_TO = 53;
     /** Joined and still loading the world: the menu opens once the client shows it (a screen sent earlier can be lost). */
     private final Set<UUID> menuOnLoad = new java.util.HashSet<>(), loadedEarly = new java.util.HashSet<>();
 
@@ -317,6 +319,13 @@ final class Deathmatch implements Listener {
     }
 
     /** The Deploy button: counts down (its number is the seconds left); grey while a round's result shows. */
+    private void deployRow(Inventory inv, Player p, long now) {
+        ItemStack b = deployButton(p, now);
+        for (int i = DEPLOY_FROM; i <= DEPLOY_TO; i++) inv.setItem(i, b);
+    }
+
+    private static boolean isDeploySlot(int raw) { return raw >= DEPLOY_FROM && raw <= DEPLOY_TO; }
+
     private ItemStack deployButton(Player p, long now) {
         boolean rest = resting();
         long left = rest ? Math.max(1, (restUntil - now + 999) / 1000)
@@ -338,12 +347,12 @@ final class Deathmatch implements Listener {
 
     /** Twice a second for each waiting player: the button's countdown, or (menu closed) how to get it back. */
     private void waitingTick(Player p, long now) {
-        if (p.getOpenInventory().getTopInventory().getHolder() instanceof Menu h) {
-            h.inv.setItem(DEPLOY_SLOT, deployButton(p, now));
-        } else if (!resting() && p.getOpenInventory().getType() == InventoryType.CRAFTING && !plugin.hints().holdsActionBar(p)) {
-            plugin.messenger().send(p, "fps-wait", Messenger.Channel.ACTIONBAR,
+        boolean menu = p.getOpenInventory().getTopInventory().getHolder() instanceof Menu;
+        if (menu) deployRow(((Menu) p.getOpenInventory().getTopInventory().getHolder()).inv, p, now);
+        // the action bar too (visible under the menu on tall screens): the countdown and what to click, spelled out
+        if (!resting() && (menu || p.getOpenInventory().getType() == InventoryType.CRAFTING) && !plugin.hints().holdsActionBar(p))
+            plugin.messenger().send(p, menu ? "fps-wait-menu" : "fps-wait", Messenger.Channel.ACTIONBAR,
                     Placeholder.unparsed("s", Long.toString(Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), now)))));
-        }
     }
 
     /** Waiting with no screen open and a key pressed: the loadout menu comes back (a closed menu never strands anyone). */
@@ -453,7 +462,7 @@ final class Deathmatch implements Listener {
 
     void openMenu(Player p) {
         Menu h = new Menu();
-        h.inv = Bukkit.createInventory(h, 54, Component.text(isWaiting(p) ? "Loadout · pick, then deploy" : "Loadout · click a gun"));
+        h.inv = Bukkit.createInventory(h, 54, Component.text(isWaiting(p) ? "Pick a gun, then click DEPLOY ▼" : "Loadout · click a gun"));
         fill(p, h);
         p.openInventory(h.inv);
     }
@@ -480,7 +489,7 @@ final class Deathmatch implements Listener {
         }
         h.inv.setItem(45, attachButton(a, "primary"));
         h.inv.setItem(46, attachButton(b, "sidearm"));
-        if (isWaiting(p)) h.inv.setItem(DEPLOY_SLOT, deployButton(p, plugin.clock().millis()));
+        if (isWaiting(p)) deployRow(h.inv, p, plugin.clock().millis());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -489,7 +498,7 @@ final class Deathmatch implements Listener {
         if (e.getInventory().getHolder() instanceof Menu) {
             e.setCancelled(true);
             if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != e.getInventory()) return;
-            if (e.getRawSlot() == DEPLOY_SLOT && isWaiting(p)) {
+            if (isDeploySlot(e.getRawSlot()) && isWaiting(p)) {
                 if (resting()) p.playSound(p.getLocation(), org.bukkit.Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.8f);
                 else deploy(p);
                 return;

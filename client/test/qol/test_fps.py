@@ -57,7 +57,7 @@ def me(fps, name):
     return state(fps)["players"][name]
 
 
-DEPLOY = 49                                                 # the loadout menu's bottom row, middle (6 rows)
+DEPLOY = 50                                                 # the DEPLOY row: slots 48-53, the bottom row of 6
 
 
 def deploy(fps, name):
@@ -85,7 +85,7 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     g.page.wait_for_timeout(1500)
     g.screenshot("fps-deploy-menu")
     mark = fps.mark
-    g.click(g.container_slot_xy(6, DEPLOY))
+    g.click(g.container_slot_xy(6, 48))                     # any slot of the row: its left end
     wait_for(lambda: not me(fps, G)["waiting"], "G's Deploy click put them on the map", 10)
     assert [l for l in fps.logs("SMPFPS", mark) if l["event"] == "deploy" and l["player"] == G]
     st = me(fps, G)
@@ -132,7 +132,12 @@ def test_spawn_protection_then_a_real_kill_with_the_feed(fps, players):
     fps.run(f"damage {S} 5 minecraft:generic")
     fps.run(f"kill {S}")
     assert me(fps, S)["health"] == 20 and me(fps, S)["deaths"] == deaths + 1, "nothing reaches a waiting player"
-    deploy(fps, S)                                          # protected now (6 s on the test stack, 2 s live)
+    voice = lambda: fps.test("state", "voice-positions")
+    sent = voice()["sent"]
+    wait_for(lambda: voice()["sent"] > sent + 1, "the voice feed reaches the gateway", 5)
+    assert S not in voice()["names"] and G in voice()["names"], f"no proximity voice from the respawn screen: {voice()}"
+    deploy(fps, S)
+    wait_for(lambda: S in voice()["names"], "S's voice is back on the map", 5)                                          # protected now (6 s on the test stack, 2 s live)
     assert me(fps, S)["protectedMs"] > 4000, me(fps, S)
     face_off(fps, players)
     mark = fps.mark
@@ -245,7 +250,9 @@ def test_the_loadout_menu_survives_dying(fps, players):
     s.close_screen()                                        # closed by accident: nothing strands them ...
     wait_for(lambda: fps.player(S)["open"] == "CRAFTING", "the menu is closed", 5)
     assert me(fps, S)["waiting"]
-    s.key("w")                                              # ... any key brings the loadout menu back
+    s.page.keyboard.down("w")                               # ... any key brings the loadout menu back (held a few
+    s.page.wait_for_timeout(250)                            # ticks like a real tap: a press inside one tick sends no input)
+    s.page.keyboard.up("w")
     try:
         wait_for(lambda: fps.player(S)["open"] != "CRAFTING", "the loadout menu came back on a key press", 6)
     except Exception as e:
@@ -259,6 +266,9 @@ def test_the_loadout_menu_survives_dying(fps, players):
 
 def test_a_gun_picked_while_waiting_is_yours_on_deploy(fps, players):
     s = players[S]
+    if me(fps, S)["waiting"]:
+        deploy(fps, S)
+    wait_for(lambda: not me(fps, S)["protected"], "spawn protection over (it blocks /kill too)", 10)
     deaths = me(fps, S)["deaths"]
     fps.run(f"kill {S}")
     wait_for(lambda: me(fps, S)["deaths"] == deaths + 1 and me(fps, S)["waiting"] and fps.player(S)["open"] != "CRAFTING",
@@ -272,6 +282,11 @@ def test_a_gun_picked_while_waiting_is_yours_on_deploy(fps, players):
     assert after != before, (before, after)
     assert me(fps, S)["waiting"] and fps.player(S)["open"] != "CRAFTING", "picking keeps the menu open: still waiting"
     s.screenshot("fps-deploy-picked")
+    s.page.set_viewport_size({"width": 844, "height": 390})  # a phone on its side: the row must still be obvious
+    s.page.wait_for_timeout(2000)
+    s.screenshot("fps-deploy-phone")
+    s.page.set_viewport_size({"width": VIEW[0], "height": VIEW[1]})
+    s.page.wait_for_timeout(2000)
     s.click(s.container_slot_xy(6, DEPLOY))
     wait_for(lambda: not me(fps, S)["waiting"], "deployed", 8)
     comps = " ".join(v.get("components", "") for v in fps.inv(S)["slots"].values())
