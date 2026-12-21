@@ -122,7 +122,7 @@ final class SmpCarPack {
 			return;
 		}
 		int n = tries.merge(path, 1, Integer::sum);
-		if (n >= TRIES || path.equals("index.json")) {
+		if (n >= TRIES) {
 			if (path.equals("index.json")) {
 				missing = true;                    // this site was built without the car pack
 			}
@@ -147,10 +147,12 @@ final class SmpCarPack {
 			}
 			return;
 		}
+		boolean waiting = false;
 		for (Map.Entry<String, SmpCarDef> e : defs.entrySet()) {
 			if (e.getValue() != null) {
 				continue;
 			}
+			waiting = true;
 			String id = e.getKey(), car = "cars/" + id + "/car.json";
 			List<String> need = needs.get(id);
 			byte[] json = files.get(car);
@@ -181,6 +183,9 @@ final class SmpCarPack {
 				files.remove(car);
 				return;
 			}
+		}
+		if (!waiting) {
+			files.keySet().removeIf(f -> f.endsWith(".bin"));     // every car is parsed: the geometry's bytes can go
 		}
 		for (Map.Entry<String, byte[]> e : files.entrySet()) {
 			if (e.getKey().endsWith(".png")) {
