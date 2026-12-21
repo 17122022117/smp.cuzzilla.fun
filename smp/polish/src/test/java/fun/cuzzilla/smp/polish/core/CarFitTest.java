@@ -1,0 +1,146 @@
+package fun.cuzzilla.smp.polish.core;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.google.gson.Gson;
+import fun.cuzzilla.smp.cars.physics.*;
+import java.io.File;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+
+/** The tuned cars on a real shape: the invented geometry always, the private one too where it exists. */
+class CarFitTest {
+    @SuppressWarnings("unchecked")
+    static Map<String, CarFit.Fitted> load(Reader r) {
+        Map<String, String> errors = new TreeMap<>();
+        Map<String, CarFit.Fitted> m = CarFit.all(new Gson().fromJson(r, Map.class), Cars::spec, errors);
+        assertEquals(Map.of(), errors);
+        return m;
+    }
+
+    static Map<String, CarFit.Fitted> synthetic() {
+        return load(new InputStreamReader(CarFitTest.class.getResourceAsStream("/cars-geometry-test.json"), StandardCharsets.UTF_8));
+    }
+
+    static List<Map<String, CarFit.Fitted>> all() throws Exception {
+        List<Map<String, CarFit.Fitted>> l = new ArrayList<>(List.of(synthetic()));
+        File f = new File("../private/cars-geometry.json");
+        if (f.isFile()) try (Reader r = Files.newBufferedReader(f.toPath())) { l.add(load(r)); }
+        return l;
+    }
+
+    private static CarState at(CarFit.Fitted f, double x, double y, double z) {
+        return CarState.spawn(f.spec(), new Vec3(x, y - f.ground(), z), 0, f.spec().fuelCapacity);
+    }
+
+    @Test
+    void everyCarStandsOnItsWheelsAtItsOwnHeight() throws Exception {
+        for (var cars : all()) {
+            assertEquals(new TreeSet<>(List.of(Cars.IDS)), new TreeSet<>(cars.keySet()));
+            for (var e : cars.entrySet()) {
+                CarFit.Fitted f = e.getValue();
+                CarSim sim = new CarSim(f.spec(), Surfaces.standard());
+                World w = new GridWorld(Surfaces.ROAD);
+                CarState s = at(f, 0.5, 0, 0.5);
+                s.running = false;
+                double y0 = s.py, top = 0;
+                for (int t = 0; t < 100; t++) {
+                    sim.tick(s, CarInput.NONE, w);
+                    top = Math.max(top, Math.abs(s.py - y0));
+                }
+                assertTrue(top < 0.12, e.getKey() + " is placed at its rest height, moved " + top);
+                assertTrue(s.asleep, e.getKey() + " comes to rest, still at " + s.speed() + " m/s, " + s.angularVelocity().length() + " rad/s, timer " + s.sleepTimer + ", pitch " + s.wx);
+                assertTrue(sim.maxPenetration(s, w) < 0.01, e.getKey());
+                assertTrue(f.seats().length >= 1 && f.paints().size() >= 1 && f.display() != null, e.getKey());
+                assertEquals(1, Arrays.stream(f.spec().wheels).mapToDouble(x -> x.drive).sum(), 1e-9);
+                assertArrayEquals(f.spec().encode(), CarSpec.decode(f.spec().encode()).encode(), "exact bits");
+            }
+        }
+    }
+
+    /** The survival table still holds on the real shape: top speeds and 0→top (15 %, as CarsTest). */
+    @Test
+    void everyCarKeepsItsTunedDriving() throws Exception {
+        List<String> off = new ArrayList<>();
+        for (var cars : all()) {
+            for (var e : cars.entrySet()) {
+                CarFit.Fitted f = e.getValue();
+                CarSim sim = new CarSim(f.spec(), Surfaces.standard());
+                World road = new GridWorld(Surfaces.ROAD), grass = new GridWorld(Surfaces.GRASS);
+                CarState s = at(f, 0.5, 0, 0.5);
+                double secs = -1, fast = 0;
+                for (int t = 0; t < 700; t++) {
+                    sim.tick(s, CarInput.of(1, 0, 0, false), road);
+                    if (secs < 0 && s.speed() >= f.spec().topSpeed - 1) secs = (t + 1) / 20.0;
+                    fast = Math.max(fast, s.speed());
+                }
+                double want = Cars.zeroToTop(e.getKey());
+                if (secs < 0 || Math.abs(secs - want) > want * 0.15) off.add(e.getKey() + " 0→top " + secs + " (target " + want + ")");
+                if (s.speed() < f.spec().topSpeed - 1.5 || fast > f.spec().topSpeed + 0.3) off.add(e.getKey() + " road " + s.speed());
+                CarState g = at(f, 0.5, 0, 0.5);
+                for (int t = 0; t < 700; t++) sim.tick(g, CarInput.of(1, 0, 0, false), grass);
+                if (Math.abs(g.speed() - f.spec().offRoadTopSpeed + 0.5) > 1) off.add(e.getKey() + " grass " + g.speed());
+            }
+        }
+        assertEquals(List.of(), off);
+    }
+
+    @Test
+    void theShapeIsTheModels() {
+        var cars = synthetic();
+        CarFit.Fitted f = cars.get("cagouille");
+        CarSpec s = f.spec();
+        assertEquals(-0.45, f.ground(), 1e-9);
+        assertEquals(16, s.body.length / 6 * 4, "hull, nose, tail, cabin");
+        double x = 0, lo = 9, hi = -9;
+        for (int b = 0; b < s.body.length; b += 6) {
+            x = Math.max(x, s.body[b + 3]);
+            lo = Math.min(lo, s.body[b + 1] + s.comY - f.ground());
+            hi = Math.max(hi, s.body[b + 4] + s.comY - f.ground());
+        }
+        assertEquals(1.0, x, 1e-9);
+        assertEquals(0.3, lo, 1e-9, "the model's floor over the ground");
+        assertEquals(1.8, hi, 1e-9, "the model's roof");
+        assertEquals(3.0, s.wheels[0].z - s.wheels[2].z, 1e-9, "wheelbase");
+        assertTrue(s.wheels[0].x > 0 && s.wheels[1].x < 0 && s.wheels[0].steer == 1 && s.wheels[2].steer == 0);
+        assertEquals(5, f.seats().length);
+        CarSpec t = cars.get("longhauler").spec();
+        assertEquals(6, t.wheels.length);
+        assertEquals(1, t.wheels[0].tyres);
+        assertEquals(2, t.wheels[5].tyres);
+        assertEquals(0.95 + 0.2, t.wheels[2].x, 1e-9, "a dual pair sits between its tyres");
+    }
+
+    @Test
+    void aBadEntryIsNamedAndTheOthersStay() {
+        Map<String, Object> file = new HashMap<>();
+        Map<String, Object> cars = new LinkedHashMap<>();
+        @SuppressWarnings("unchecked") Map<String, Object> good = (Map<String, Object>) ((Map<String, Object>) new Gson().fromJson(
+                new InputStreamReader(CarFitTest.class.getResourceAsStream("/cars-geometry-test.json"), StandardCharsets.UTF_8), Map.class).get("cars"));
+        cars.put("cagouille", good.get("cagouille"));
+        cars.put("quad", Map.of("wheels", List.of()));
+        cars.put("nonsense", good.get("quad"));
+        cars.put("vandal", good.get("longhauler"));
+        file.put("format", 1.0);
+        file.put("cars", cars);
+        Map<String, String> errors = new TreeMap<>();
+        assertEquals(Set.of("cagouille"), CarFit.all(file, Cars::spec, errors).keySet());
+        assertEquals(Set.of("quad", "nonsense", "vandal"), errors.keySet());
+        errors.clear();
+        assertTrue(CarFit.all(Map.of("format", 2), Cars::spec, errors).isEmpty());
+        assertEquals(Set.of("file"), errors.keySet());
+    }
+
+    @Test
+    void aSpecTakesOverridesByFieldName() {
+        CarSpec s = Cars.spec("quad").with(Map.of("topSpeed", 12, "tcsSlip", 0.5));
+        assertEquals(12, s.topSpeed);
+        assertEquals(0.5, s.tcsSlip);
+        assertEquals(Cars.spec("quad").mass, s.mass);
+        assertEquals(18, Cars.spec("quad").topSpeed);
+    }
+}

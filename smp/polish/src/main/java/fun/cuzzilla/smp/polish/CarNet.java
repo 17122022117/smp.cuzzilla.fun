@@ -448,7 +448,7 @@ final class CarNet implements Listener, PluginMessageListener {
         shelve(b, true);
     }
 
-    /** Server-owned values changed (fuel, wear, flats, engine allowed): CarModifiers.encode(). */
+    /** Server-owned values changed (fuel, wear, flats, engine allowed): PhysCar.modsBlob(). */
     void mods(Body b, byte[] blob) {
         server.setMods(b.id, blob, now());
     }

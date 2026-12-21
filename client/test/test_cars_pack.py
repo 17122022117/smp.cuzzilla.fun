@@ -374,6 +374,8 @@ def test_the_pack_is_reproducible_within_budget_and_credits_the_authors(packs, t
         assert g["seats"][0]["driver"] or cid == "quad"
         assert all(s["eye"][1] > s["pos"][1] for s in g["seats"])
         assert all("min" in b and "max" in b for c in g["collisions"] for b in c["boxes"])
+        shipped = next(c["variants"] for c in index["cars"] if c["id"] == cid)
+        assert g["paints"] == [{"paint": v["paint"], "rgb": v["rgb"]} for v in shipped], "the server's paint n is the pack's variant n"
 
 
 @needs_jars

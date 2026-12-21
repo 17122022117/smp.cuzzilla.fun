@@ -359,6 +359,14 @@ public final class CarSpec {
         return s.finish();
     }
 
+    /** This spec with some fields replaced by plain data (same keys as {@link #load}); a new, validated copy. */
+    public CarSpec with(Map<String, ?> data) {
+        CarSpec s = decode(encode());
+        if (data.containsKey("mass") || data.containsKey("body")) s.inertiaX = s.inertiaY = s.inertiaZ = 0;
+        s.fields(new MapReader(data));
+        return s.finish();
+    }
+
     /** Exact bytes (doubles as raw bits) for sending the spec to a client. */
     public byte[] encode() {
         Bytes.Writer w = new Bytes.Writer();

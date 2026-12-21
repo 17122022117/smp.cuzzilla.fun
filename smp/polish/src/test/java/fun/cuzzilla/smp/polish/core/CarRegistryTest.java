@@ -1,0 +1,115 @@
+package fun.cuzzilla.smp.polish.core;
+
+import static fun.cuzzilla.smp.polish.core.CarRegistry.State.*;
+import static fun.cuzzilla.smp.polish.core.CarRegistry.Verdict.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.util.Random;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** § No dupes: of all the copies of a car that can exist, exactly one is the car. */
+class CarRegistryTest {
+    private final CarRegistry reg = new CarRegistry();
+    private final UUID a = new UUID(0, 1), b = new UUID(0, 2);
+
+    private CarRegistry.Entry car(UUID who) {
+        return reg.create(who, "x", "cagouille", 4, 9, 40, 0);
+    }
+
+    @Test
+    void placingAndPickingUpMovesTheGeneration() {
+        var e = car(a);
+        assertEquals(1, e.gen);
+        assertEquals(OK, reg.place(e.id, 1, 3));
+        assertEquals(PLACED, e.state);
+        assertEquals(2, e.gen);
+        assertEquals(STALE, reg.place(e.id, 1, 3), "a clone of the item");
+        assertEquals(STALE, reg.place(e.id, 2, 3), "it already stands somewhere");
+        assertEquals(STALE, reg.pickup(e.id, 1));
+        assertEquals(OK, reg.pickup(e.id, 2));
+        assertEquals(ITEM, e.state);
+        assertEquals(3, e.gen);
+        assertEquals(STALE, reg.pickup(e.id, 2), "an entity from a backup");
+        assertEquals(OK, reg.check(e.id, 3, ITEM));
+        assertEquals(STALE, reg.check(e.id, 3, PLACED));
+        assertEquals(UNKNOWN, reg.place(99, 1, 3));
+    }
+
+    @Test
+    void threePlacedCarsPerOwner() {
+        int[] ids = new int[4];
+        for (int i = 0; i < 4; i++) ids[i] = car(a).id;
+        for (int i = 0; i < 3; i++) assertEquals(OK, reg.place(ids[i], 1, 3));
+        assertEquals(LIMIT, reg.place(ids[3], 1, 3));
+        assertEquals(1, reg.get(ids[3]).gen, "refused: nothing changed");
+        assertEquals(OK, reg.place(car(b).id, 1, 3), "someone else's count is their own");
+        reg.pickup(ids[0], 2);
+        assertEquals(OK, reg.place(ids[3], 1, 3));
+        assertEquals(3, reg.placedBy(a));
+    }
+
+    @Test
+    void restoreMakesEveryOtherCopyStale() {
+        var e = car(a);
+        reg.place(e.id, 1, 3);
+        reg.restore(e.id);
+        assertEquals(3, e.gen);
+        assertEquals(ITEM, e.state);
+        assertEquals(STALE, reg.check(e.id, 2, PLACED));
+        reg.restore(e.id);
+        assertEquals(STALE, reg.check(e.id, 3, ITEM), "restoring twice leaves one item");
+        assertNull(reg.restore(99));
+    }
+
+    @Test
+    void placedCarsByChunk() {
+        var e = car(a);
+        reg.place(e.id, 1, 3);
+        e.world = "w";
+        e.x = -0.5;
+        e.z = 17;
+        assertEquals(1, reg.placedIn("w", -1, 1).size());
+        assertEquals(0, reg.placedIn("w", 0, 1).size());
+        assertEquals(0, reg.placedIn("v", -1, 1).size());
+        reg.respawned(e);
+        assertEquals(3, e.gen);
+        reg.pickup(e.id, 3);
+        assertEquals(0, reg.placedIn("w", -1, 1).size());
+    }
+
+    @Test
+    void idsAreNeverReused() {
+        var e = car(a);
+        reg.next(40);
+        reg.remove(e.id);
+        assertEquals(40, car(a).id);
+        assertEquals(41, reg.next());
+        CarRegistry.Entry old = new CarRegistry.Entry(77, a, "x", "quad", 4, 9);
+        reg.put(old);
+        assertEquals(78, car(a).id);
+        assertEquals(3, reg.all().size());
+    }
+
+    /** Any sequence of the four operations with any copies ever made: at most one of them is the car. */
+    @Test
+    void atMostOneCopyIsValidWhateverHappens() {
+        Random r = new Random(5);
+        for (int run = 0; run < 200; run++) {
+            var e = car(a);
+            for (int k = 0; k < 40; k++) {
+                int gen = 1 + r.nextInt(e.gen);
+                switch (r.nextInt(4)) {
+                    case 0 -> reg.place(e.id, gen, 1000);
+                    case 1 -> reg.pickup(e.id, gen);
+                    case 2 -> reg.restore(e.id);
+                    default -> { if (e.state == PLACED) reg.respawned(e); }
+                }
+                int valid = 0;
+                for (int g = 0; g <= e.gen + 1; g++)
+                    for (var s : CarRegistry.State.values()) if (reg.check(e.id, g, s) == OK) valid++;
+                assertEquals(1, valid);
+            }
+        }
+    }
+}

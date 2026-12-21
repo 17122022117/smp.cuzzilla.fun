@@ -1,0 +1,2742 @@
+{
+ "format": 1,
+ "source": "tools/cars_test_geometry.py (invented, public)",
+ "cars": {
+  "quad": {
+   "name": "quad",
+   "display": "Test quad",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -0.5,
+     -0.35,
+     -0.3
+    ],
+    "max": [
+     0.5,
+     0.45,
+     1.7
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.05,
+    0.7
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.4,
+      0.0,
+      1.4
+     ],
+     "radius": 0.35,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.4,
+      0.0,
+      1.4
+     ],
+     "radius": 0.35,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.4,
+      0.0,
+      0.0
+     ],
+     "radius": 0.35,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.4,
+      0.0,
+      0.0
+     ],
+     "radius": 0.35,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.0,
+      0.4,
+      0.7
+     ],
+     "driver": true,
+     "eye": [
+      0.0,
+      1.27,
+      0.7
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -0.5,
+        0.05,
+        -0.3
+       ],
+       "max": [
+        0.5,
+        0.45,
+        1.7
+       ],
+       "pos": [
+        0.0,
+        0.25,
+        0.7
+       ],
+       "width": 2.0,
+       "height": 0.4
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.45,
+        1.0
+       ],
+       "max": [
+        0.2,
+        1.45,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "cagouille": {
+   "name": "cagouille",
+   "display": "Test cagouille",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.0,
+     -0.45,
+     -1.2
+    ],
+    "max": [
+     1.0,
+     1.35,
+     3.9
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.45,
+    1.35
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.75,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.75,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.75,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.75,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.2,
+      1.5
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.07,
+      1.5
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.2,
+      1.5
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      1.5
+     ]
+    },
+    {
+     "slot": 3,
+     "pos": [
+      0.45,
+      0.2,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.07,
+      0.6
+     ]
+    },
+    {
+     "slot": 4,
+     "pos": [
+      -0.45,
+      0.2,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      0.6
+     ]
+    },
+    {
+     "slot": 5,
+     "pos": [
+      0.45,
+      0.2,
+      -0.3
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.07,
+      -0.3
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.0,
+        -0.15,
+        -1.2
+       ],
+       "max": [
+        1.0,
+        0.75,
+        3.9
+       ],
+       "pos": [
+        0.0,
+        0.3,
+        1.35
+       ],
+       "width": 5.1,
+       "height": 0.9
+      },
+      {
+       "min": [
+        -0.85,
+        0.75,
+        -0.7
+       ],
+       "max": [
+        0.85,
+        1.35,
+        2.4
+       ],
+       "pos": [
+        0.0,
+        1.05,
+        0.85
+       ],
+       "width": 3.0999999999999996,
+       "height": 0.6000000000000001
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.75,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.35,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "crocodile": {
+   "name": "crocodile",
+   "display": "Test crocodile",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.0,
+     -0.5,
+     -0.8
+    ],
+    "max": [
+     1.0,
+     1.5,
+     3.2
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.5,
+    1.2
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.85,
+      0.0,
+      2.6
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.85,
+      0.0,
+      2.6
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.25,
+      1.3
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.12,
+      1.3
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.25,
+      1.3
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.12,
+      1.3
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.0,
+        -0.1,
+        -0.8
+       ],
+       "max": [
+        1.0,
+        0.7,
+        3.2
+       ],
+       "pos": [
+        0.0,
+        0.3,
+        1.2
+       ],
+       "width": 4.0,
+       "height": 0.7999999999999999
+      },
+      {
+       "min": [
+        -0.85,
+        0.7,
+        -0.30000000000000004
+       ],
+       "max": [
+        0.85,
+        1.5,
+        2.0
+       ],
+       "pos": [
+        0.0,
+        1.1,
+        0.85
+       ],
+       "width": 2.3,
+       "height": 0.8
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.7,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.5,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "prospector": {
+   "name": "prospector",
+   "display": "Test prospector",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.1,
+     -0.5,
+     -1.1
+    ],
+    "max": [
+     1.1,
+     1.5,
+     3.8
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.5,
+    1.35
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.9,
+      0.0,
+      3.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.9,
+      0.0,
+      3.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.9,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.9,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.3,
+      1.5
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.17,
+      1.5
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.3,
+      1.5
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.17,
+      1.5
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.1,
+        -0.05,
+        -1.1
+       ],
+       "max": [
+        1.1,
+        0.8,
+        3.8
+       ],
+       "pos": [
+        0.0,
+        0.375,
+        1.35
+       ],
+       "width": 4.9,
+       "height": 0.8500000000000001
+      },
+      {
+       "min": [
+        -0.9500000000000001,
+        0.8,
+        -0.6000000000000001
+       ],
+       "max": [
+        0.9500000000000001,
+        1.5,
+        2.4
+       ],
+       "pos": [
+        0.0,
+        1.15,
+        0.9
+       ],
+       "width": 3.0,
+       "height": 0.7
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.8,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.5,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "diplomat": {
+   "name": "diplomat",
+   "display": "Test diplomat",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.1,
+     -0.45,
+     -1.3
+    ],
+    "max": [
+     1.1,
+     1.35,
+     3.9
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.45,
+    1.3
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.85,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.85,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.2,
+      1.5
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.07,
+      1.5
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.2,
+      1.5
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      1.5
+     ]
+    },
+    {
+     "slot": 3,
+     "pos": [
+      0.45,
+      0.2,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.07,
+      0.6
+     ]
+    },
+    {
+     "slot": 4,
+     "pos": [
+      -0.45,
+      0.2,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      0.6
+     ]
+    },
+    {
+     "slot": 5,
+     "pos": [
+      0.45,
+      0.2,
+      -0.3
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.07,
+      -0.3
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.1,
+        -0.15,
+        -1.3
+       ],
+       "max": [
+        1.1,
+        0.65,
+        3.9
+       ],
+       "pos": [
+        0.0,
+        0.25,
+        1.3
+       ],
+       "width": 5.2,
+       "height": 0.8
+      },
+      {
+       "min": [
+        -0.9500000000000001,
+        0.65,
+        -0.8
+       ],
+       "max": [
+        0.9500000000000001,
+        1.35,
+        2.4
+       ],
+       "pos": [
+        0.0,
+        1.0,
+        0.8
+       ],
+       "width": 3.2,
+       "height": 0.7000000000000001
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.65,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.35,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "diplomat_estate": {
+   "name": "diplomat_estate",
+   "display": "Test diplomat_estate",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.1,
+     -0.45,
+     -1.4
+    ],
+    "max": [
+     1.1,
+     1.35,
+     3.9
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.45,
+    1.25
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.85,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.85,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.2,
+      1.5
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.07,
+      1.5
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.2,
+      1.5
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      1.5
+     ]
+    },
+    {
+     "slot": 3,
+     "pos": [
+      0.45,
+      0.2,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.07,
+      0.6
+     ]
+    },
+    {
+     "slot": 4,
+     "pos": [
+      -0.45,
+      0.2,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      0.6
+     ]
+    },
+    {
+     "slot": 5,
+     "pos": [
+      0.45,
+      0.2,
+      -0.3
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.07,
+      -0.3
+     ]
+    },
+    {
+     "slot": 6,
+     "pos": [
+      -0.45,
+      0.2,
+      -0.3
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      -0.3
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.1,
+        -0.15,
+        -1.4
+       ],
+       "max": [
+        1.1,
+        0.65,
+        3.9
+       ],
+       "pos": [
+        0.0,
+        0.25,
+        1.25
+       ],
+       "width": 5.3,
+       "height": 0.8
+      },
+      {
+       "min": [
+        -0.9500000000000001,
+        0.65,
+        -0.8999999999999999
+       ],
+       "max": [
+        0.9500000000000001,
+        1.35,
+        2.4
+       ],
+       "pos": [
+        0.0,
+        1.0,
+        0.75
+       ],
+       "width": 3.3,
+       "height": 0.7000000000000001
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.65,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.35,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "hippo": {
+   "name": "hippo",
+   "display": "Test hippo",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.1,
+     -0.45,
+     -1.0
+    ],
+    "max": [
+     1.1,
+     1.95,
+     4.2
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.75,
+    1.6
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.85,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.85,
+      0.0,
+      3.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.25,
+      1.5
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.12,
+      1.5
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.25,
+      1.5
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.12,
+      1.5
+     ]
+    },
+    {
+     "slot": 3,
+     "pos": [
+      0.45,
+      0.25,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.12,
+      0.6
+     ]
+    },
+    {
+     "slot": 4,
+     "pos": [
+      -0.45,
+      0.25,
+      0.6
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.12,
+      0.6
+     ]
+    },
+    {
+     "slot": 5,
+     "pos": [
+      0.45,
+      0.25,
+      -0.3
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.12,
+      -0.3
+     ]
+    },
+    {
+     "slot": 6,
+     "pos": [
+      -0.45,
+      0.25,
+      -0.3
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.12,
+      -0.3
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.1,
+        -0.1,
+        -1.0
+       ],
+       "max": [
+        1.1,
+        0.95,
+        4.2
+       ],
+       "pos": [
+        0.0,
+        0.425,
+        1.6
+       ],
+       "width": 5.2,
+       "height": 1.05
+      },
+      {
+       "min": [
+        -0.9500000000000001,
+        0.95,
+        -0.5
+       ],
+       "max": [
+        0.9500000000000001,
+        1.95,
+        2.4
+       ],
+       "pos": [
+        0.0,
+        1.45,
+        0.95
+       ],
+       "width": 2.9,
+       "height": 1.0
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.95,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.95,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "highwayman": {
+   "name": "highwayman",
+   "display": "Test highwayman",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.1,
+     -0.45,
+     -1.2
+    ],
+    "max": [
+     1.1,
+     0.95,
+     4.0
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.25,
+    1.4
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.85,
+      0.0,
+      3.2
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.85,
+      0.0,
+      3.2
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.85,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.2,
+      1.6
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.07,
+      1.6
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.2,
+      1.6
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      1.6
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.1,
+        -0.15,
+        -1.2
+       ],
+       "max": [
+        1.1,
+        0.75,
+        4.0
+       ],
+       "pos": [
+        0.0,
+        0.3,
+        1.4
+       ],
+       "width": 5.2,
+       "height": 0.9
+      },
+      {
+       "min": [
+        -0.9500000000000001,
+        0.75,
+        -0.7
+       ],
+       "max": [
+        0.9500000000000001,
+        0.95,
+        2.6
+       ],
+       "pos": [
+        0.0,
+        0.85,
+        0.95
+       ],
+       "width": 3.3,
+       "height": 0.19999999999999996
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.75,
+        1.0
+       ],
+       "max": [
+        0.2,
+        1.95,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "thunderclap": {
+   "name": "thunderclap",
+   "display": "Test thunderclap",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.2,
+     -0.45,
+     -1.3
+    ],
+    "max": [
+     1.2,
+     1.35,
+     4.3
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.45,
+    1.5
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.95,
+      0.0,
+      3.4
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.95,
+      0.0,
+      3.4
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.95,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.95,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.2,
+      1.7
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.07,
+      1.7
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.2,
+      1.7
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.07,
+      1.7
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.2,
+        -0.15,
+        -1.3
+       ],
+       "max": [
+        1.2,
+        0.75,
+        4.3
+       ],
+       "pos": [
+        0.0,
+        0.3,
+        1.5
+       ],
+       "width": 5.6,
+       "height": 0.9
+      },
+      {
+       "min": [
+        -1.05,
+        0.75,
+        -0.8
+       ],
+       "max": [
+        1.05,
+        1.35,
+        2.8
+       ],
+       "pos": [
+        0.0,
+        1.05,
+        1.0
+       ],
+       "width": 3.5999999999999996,
+       "height": 0.6000000000000001
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.75,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.35,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "vandal": {
+   "name": "vandal",
+   "display": "Test vandal",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.1,
+     -0.45,
+     -1.3
+    ],
+    "max": [
+     1.1,
+     1.05,
+     4.4
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.3,
+    1.55
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.9,
+      0.0,
+      3.2
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.9,
+      0.0,
+      3.2
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.9,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1
+    },
+    {
+     "slot": 4,
+     "pos": [
+      0.9,
+      0.0,
+      0.0
+     ],
+     "radius": 0.45,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.15,
+      1.6
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.02,
+      1.6
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.15,
+      1.6
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.02,
+      1.6
+     ]
+    },
+    {
+     "slot": 3,
+     "pos": [
+      0.45,
+      0.15,
+      0.7
+     ],
+     "driver": false,
+     "eye": [
+      0.45,
+      1.02,
+      0.7
+     ]
+    },
+    {
+     "slot": 4,
+     "pos": [
+      -0.45,
+      0.15,
+      0.7
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.02,
+      0.7
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.1,
+        -0.2,
+        -1.3
+       ],
+       "max": [
+        1.1,
+        0.55,
+        4.4
+       ],
+       "pos": [
+        0.0,
+        0.175,
+        1.55
+       ],
+       "width": 5.7,
+       "height": 0.75
+      },
+      {
+       "min": [
+        -0.9500000000000001,
+        0.55,
+        -0.8
+       ],
+       "max": [
+        0.9500000000000001,
+        1.05,
+        2.6
+       ],
+       "pos": [
+        0.0,
+        0.8,
+        0.9
+       ],
+       "width": 3.4000000000000004,
+       "height": 0.5
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        0.55,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.05,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  },
+  "longhauler": {
+   "name": "longhauler",
+   "display": "Test longhauler",
+   "frame": "test",
+   "mass": 1500,
+   "fuel_capacity": 15000,
+   "health": 150,
+   "drive": null,
+   "axle_ratio": 3.5,
+   "braking_factor": 1.0,
+   "drag": 0.5,
+   "max_steering_angle": null,
+   "engine": {},
+   "bbox": {
+    "min": [
+     -1.2,
+     -0.5,
+     -2.3
+    ],
+    "max": [
+     1.2,
+     1.9,
+     4.7
+    ]
+   },
+   "centre_offset": [
+    0.0,
+    0.7,
+    1.2
+   ],
+   "wheels": [
+    {
+     "slot": 1,
+     "pos": [
+      -0.95,
+      0.0,
+      3.9
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "right",
+     "axle": 0
+    },
+    {
+     "slot": 2,
+     "pos": [
+      0.95,
+      0.0,
+      3.9
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": true,
+     "steer_ratio": 1.0,
+     "side": "left",
+     "axle": 0
+    },
+    {
+     "slot": 3,
+     "pos": [
+      -0.95,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1,
+     "dual": "inner"
+    },
+    {
+     "slot": 4,
+     "pos": [
+      -1.35,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 1,
+     "dual": "outer"
+    },
+    {
+     "slot": 5,
+     "pos": [
+      0.95,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1,
+     "dual": "inner"
+    },
+    {
+     "slot": 6,
+     "pos": [
+      1.35,
+      0.0,
+      0.0
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 1,
+     "dual": "outer"
+    },
+    {
+     "slot": 7,
+     "pos": [
+      -0.95,
+      0.0,
+      -1.4
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 2,
+     "dual": "inner"
+    },
+    {
+     "slot": 8,
+     "pos": [
+      -1.35,
+      0.0,
+      -1.4
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "right",
+     "axle": 2,
+     "dual": "outer"
+    },
+    {
+     "slot": 9,
+     "pos": [
+      0.95,
+      0.0,
+      -1.4
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 2,
+     "dual": "inner"
+    },
+    {
+     "slot": 10,
+     "pos": [
+      1.35,
+      0.0,
+      -1.4
+     ],
+     "radius": 0.5,
+     "width": 0.25,
+     "steers": false,
+     "steer_ratio": 0.0,
+     "side": "left",
+     "axle": 2,
+     "dual": "outer"
+    }
+   ],
+   "seats": [
+    {
+     "slot": 1,
+     "pos": [
+      0.45,
+      0.35,
+      1.95
+     ],
+     "driver": true,
+     "eye": [
+      0.45,
+      1.22,
+      1.95
+     ]
+    },
+    {
+     "slot": 2,
+     "pos": [
+      -0.45,
+      0.35,
+      1.95
+     ],
+     "driver": false,
+     "eye": [
+      -0.45,
+      1.22,
+      1.95
+     ]
+    }
+   ],
+   "collisions": [
+    {
+     "boxes": [
+      {
+       "min": [
+        -1.2,
+        0.0,
+        -2.3
+       ],
+       "max": [
+        1.2,
+        1.1,
+        4.7
+       ],
+       "pos": [
+        0.0,
+        0.55,
+        1.2
+       ],
+       "width": 7.0,
+       "height": 1.1
+      },
+      {
+       "min": [
+        -1.05,
+        1.1,
+        -1.7999999999999998
+       ],
+       "max": [
+        1.05,
+        1.9,
+        3.3
+       ],
+       "pos": [
+        0.0,
+        1.5,
+        0.75
+       ],
+       "width": 5.1,
+       "height": 0.7999999999999998
+      }
+     ],
+     "interior": true
+    },
+    {
+     "boxes": [
+      {
+       "min": [
+        0.1,
+        1.1,
+        1.0
+       ],
+       "max": [
+        0.2,
+        2.9,
+        1.1
+       ]
+      }
+     ],
+     "animated": true
+    }
+   ],
+   "paints": [
+    {
+     "paint": "white",
+     "rgb": [
+      235,
+      235,
+      230
+     ]
+    },
+    {
+     "paint": "black",
+     "rgb": [
+      28,
+      28,
+      30
+     ]
+    },
+    {
+     "paint": "red",
+     "rgb": [
+      170,
+      32,
+      30
+     ]
+    },
+    {
+     "paint": "blue",
+     "rgb": [
+      40,
+      60,
+      150
+     ]
+    },
+    {
+     "paint": "sand",
+     "rgb": [
+      200,
+      180,
+      130
+     ]
+    }
+   ]
+  }
+ }
+}

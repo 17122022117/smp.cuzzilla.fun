@@ -1406,7 +1406,8 @@ def build(out: Path, cfg: dict | None = None, packs: Packs | None = None, geomet
                       "sound_bytes": sum(packs.size(*c["files"][p]) for p in snd),
                       "variants": [{"paint": v["paint"], "rgb": v.get("rgb"), "textures": v["textures"], "bytes": v["bytes"]}
                                    for v in j["variants"]]})
-        geo[j["id"]] = c["geometry"]
+        # the server's dye → paint match and paint names: the same order as the pack's variants (paint index = position)
+        geo[j["id"]] = {**c["geometry"], "paints": [{"paint": v["paint"], "rgb": v.get("rgb")} for v in j["variants"]]}
     blobs = files_bytes(packs, files)
     events = {p.split("/sounds/", 1)[1][:-4]: {"sounds": [{"name": f"{NS}:{p.split('/sounds/', 1)[1][:-4]}", "stream": False}]}
               for p in blobs if p.endswith(".ogg")}
