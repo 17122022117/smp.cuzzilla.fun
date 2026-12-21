@@ -11,10 +11,14 @@ package fun.cuzzilla.smp.cars.net;
  * Position offset in blocks, rotation offset as a rotation vector (radians), applied on top of the body's pose.
  */
 public final class Blend {
-    /** Seconds until the offset is gone. A 1-block error then moves at most 1.5/duration blocks a second. */
-    public double duration = 0.28;
+    /**
+     * Seconds until an offset of up to a block is gone (it then moves at most 1.5/duration blocks a second). Bigger
+     * ones get {@link #perBlock} more for every further block, up to {@link #longest}: catching up fast reads better
+     * than a jump, but only up to a point.
+     */
+    public double duration = 0.28, perBlock = 0.05, longest = 0.7;
     /** Beyond these the snap is shown as it is (a teleport must not glide across the map). */
-    public double maxPos = 6, maxRot = 1.6;
+    public double maxPos = 12, maxRot = 1.6;
     /** The velocity carried into the blend is capped: a huge Δv (a crash) should read as a hit, not as a long slide. */
     public double maxVel = 12, maxSpin = 6;
 
@@ -23,6 +27,7 @@ public final class Blend {
     private final double[] t = new double[4], u = new double[4];
     private final double[] from = new double[12];   // offset and rate when the current ease began
     private double at = -1;                          // seconds into the ease; < 0 = nothing to do
+    private double span;                             // how long this ease takes
 
     /**
      * The body went from {@code before} to {@code after} (same instant). Call with the two states; the drawn pose stays put.
@@ -47,6 +52,13 @@ public final class Blend {
         rvy += before.wy - after.wy;
         rvz += before.wz - after.wz;
         limit();
+    }
+
+    /** Let the ease that just began take at least this long (a handover: gentle matters more than quick). */
+    public void stretch(double seconds) {
+        if (at >= 0) {
+            span = Math.max(span, seconds);
+        }
     }
 
     /** Give the offset a velocity (a predicted shove on a car someone else simulates). */
@@ -79,6 +91,7 @@ public final class Blend {
         from[0] = px; from[1] = py; from[2] = pz; from[3] = pvx; from[4] = pvy; from[5] = pvz;
         from[6] = rx; from[7] = ry; from[8] = rz; from[9] = rvx; from[10] = rvy; from[11] = rvz;
         at = 0;
+        span = Math.min(longest, duration + perBlock * Math.max(0, M.len(px, py, pz) - 1));
     }
 
     public void clear() {
@@ -92,11 +105,11 @@ public final class Blend {
             return;
         }
         at += dt;
-        if (at >= duration) {
+        if (at >= span) {
             clear();
             return;
         }
-        double T = duration, s = at / T, s2 = s * s, s3 = s2 * s;
+        double T = span, s = at / T, s2 = s * s, s3 = s2 * s;
         double h0 = 2 * s3 - 3 * s2 + 1, h1 = (s3 - 2 * s2 + s) * T;          // position weights
         double d0 = (6 * s2 - 6 * s) / T, d1 = 3 * s2 - 4 * s + 1;            // rate weights
         px = h0 * from[0] + h1 * from[3]; pvx = d0 * from[0] + d1 * from[3];

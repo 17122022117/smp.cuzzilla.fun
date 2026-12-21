@@ -12,8 +12,12 @@ import java.util.List;
  */
 public final class Predictor {
     private static final int HIST = 1024;                // steps of history kept for a rewind (8.5 s)
-    /** A frame may run at most this many steps (0.25 s: a hitch); time beyond it is dropped, never run fast afterwards. */
-    public static final int MAX_STEPS_PER_FRAME = 30;
+    /**
+     * A frame may run at most this many steps: after a hitch of up to a second the car is where it would have been (the
+     * server and everyone watching carried it on along the held controls meanwhile, so nothing jumps for anyone). Time
+     * beyond that is dropped, never run fast afterwards.
+     */
+    public static final int MAX_STEPS_PER_FRAME = Net.STEP_HZ;
 
     public final int car;
     public final int epoch;
@@ -136,7 +140,9 @@ public final class Predictor {
             }
             double bvx = other.vx, bvy = other.vy, bvz = other.vz;
             Collide.resolve(cur, spec, other, r.spec, contact, true, true, 1);
-            r.kick(other.vx - bvx, other.vy - bvy, other.vz - bvz);     // show the other car taking the hit already
+            if (contact.closing > 1) {                   // a real hit (not leaning on it): show the other car taking it
+                r.kick(other.vx - bvx, other.vy - bvy, other.vz - bvz);
+            }
             double share = Double.isInfinite(r.spec.mass) ? 1 : Math.max(0.5, r.spec.mass / (spec.mass + r.spec.mass));
             Collide.separate(cur, contact, -1, share);
             contactCar = r.id;
@@ -156,8 +162,10 @@ public final class Predictor {
             return null;
         }
         boolean idle = cur.atRest() && CarInput.throttle(cur.input) == 0;
-        boolean woke = !idle && sentSeq >= oldest && states[sentSeq & HIST - 1].atRest();
-        boolean due = owed >= (idle ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || woke && cur.seq % Net.SEND_EVERY == 0;
+        // going from rest to moving or back is told at once: a watcher must not wait a heartbeat to see it start, nor
+        // carry the car on along its last crawl after it has stopped
+        boolean change = sentSeq >= oldest && states[sentSeq & HIST - 1].atRest() != idle;
+        boolean due = owed >= (idle ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
         if (!forceSend && !due) {
             return null;
         }
@@ -251,6 +259,7 @@ public final class Predictor {
         body(b);
         blend.clear();
         blend.moved(drawn, b);
+        blend.stretch(1.0);                              // a few blocks of playback delay to make up: take a second
     }
 
     /** The simulated body at an earlier step, if it is still in the history. */

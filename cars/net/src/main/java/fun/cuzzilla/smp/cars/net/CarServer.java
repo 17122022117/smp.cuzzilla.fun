@@ -40,12 +40,13 @@ public final class CarServer {
     public static final class Tuning {
         /** Re-simulate each report with the driver's inputs (false: limits only, e.g. when the CPU is short). */
         public boolean resim = true;
-        /** A report within these of the re-simulation is simply right ... */
-        public double posTight = 0.04, velTight = 0.3, rotTight = 0.03;
-        /** ... within these it is accepted but adds to the driver's debt; beyond, it is corrected. */
-        public double posLoose = 0.6, velLoose = 3.0, rotLoose = 0.26;
-        /** Debt drains by this much a second; at {@link #debtLimit} the driver is corrected. One loose report costs up to 2. */
-        public double debtDrain = 1.0, debtLimit = 4.0;
+        /**
+         * A report within these of the server's own re-simulation is right, and the server carries on from ITS result,
+         * not from the claim: the physics is deterministic, an honest client's claim is the same state bit for bit, and a
+         * dishonest one's difference never enters what the server holds. The slack only decides when a client that has
+         * drifted (a rounding difference between the two machines, should there ever be one) is put back.
+         */
+        public double posTight = 0.05, velTight = 0.3, rotTight = 0.03;
         /** The car clock may run this much faster than real time, and bank this many seconds (a stall, then a burst). */
         public double clockSlack = 1.03, clockBank = 3.0;
         /** Reports per second and how many may arrive at once. */
@@ -55,7 +56,7 @@ public final class CarServer {
         /** Limits check: speed above maxSpeed × this + 1 is refused. */
         public double speedFactor = 1.2;
         /** A moving car whose driver has said nothing for this long is simulated here for the watchers ... */
-        public int silentMs = 250;
+        public int silentMs = 150;
         /** ... on the controls it last held for this long, then with nothing pressed ... */
         public int holdInputMs = 500;
         /** ... and after this long the server takes the car over (the driver is corrected when it comes back). */
@@ -99,7 +100,7 @@ public final class CarServer {
         final CarView pre = new CarView();
         int epoch, track, pending, nextCorr;
         long lastReportMs, renewedMs, restSinceMs = -1, lastStepMs;
-        double clock, clockMs = -1, reports, reportsMs = -1, debt, debtMs = -1, stepOwed;
+        double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
         int simInput;
         final Set<Long> watchers = new HashSet<>();
         final CarView[] hist = new CarView[HIST];
@@ -109,6 +110,7 @@ public final class CarServer {
         int modsVersion;
         long modsMs;
         long contactUntilMs;
+        boolean resync;
 
         Car(int id, CarSpec spec, CarSim sim) {
             this.id = id;
@@ -264,13 +266,14 @@ public final class CarServer {
         c.driver = player;
         c.epoch = c.epoch + 1 & 0xff;
         c.pending = 0;
-        c.debt = 0;
         if (player == 0) {
             c.mode = FREE;
             c.restSinceMs = -1;
             return;
         }
-        if (c.mode != ASLEEP && c.mode != DRIVEN) {
+        if (c.mode == ASLEEP) {
+            c.resync = true;                             // its clock stood still while it slept
+        } else if (c.mode != DRIVEN) {
             simulate(c, nowMs);                          // up to this instant
         }
         c.mode = DRIVEN;
@@ -367,6 +370,7 @@ public final class CarServer {
         Car c = cars.get(id);
         if (c != null && c.mode == ASLEEP) {
             c.mode = FREE;
+            c.resync = true;                             // its clock stood still while it slept
             c.lastStepMs = nowMs;
             c.restSinceMs = -1;
         }
@@ -476,28 +480,21 @@ public final class CarServer {
             double pos = M.len(st.px - re.px, st.py - re.py, st.pz - re.pz);
             double vel = M.len(st.vx - re.vx, st.vy - re.vy, st.vz - re.vz);
             double rot = M.angle(st.qx, st.qy, st.qz, st.qw, re.qx, re.qy, re.qz, re.qw);
-            if (pos <= tune.posTight && vel <= tune.velTight && rot <= tune.rotTight) {
-                bad = false;
-            } else if (pos <= tune.posLoose && vel <= tune.velLoose && rot <= tune.rotLoose) {
-                if (c.debtMs >= 0) {
-                    c.debt = Math.max(0, c.debt - (nowMs - c.debtMs) * tune.debtDrain / 1000.0);
-                }
-                c.debtMs = nowMs;
-                c.debt += pos / tune.posLoose + vel / tune.velLoose;
-                bad = c.debt > tune.debtLimit;
-            } else {
-                bad = true;
+            bad = !(pos <= tune.posTight && vel <= tune.velTight && rot <= tune.rotTight);
+            if (!bad) {
+                st.set(re);                              // carry on from our own result (see Tuning.posTight)
             }
         } else {
             bad = !withinLimits(c, st, steps, touching);
+            if (!bad) {
+                c.sim.loadMotion(m.exact);               // nothing to re-simulate against (a touch, inputs missing):
+            }                                            // the driver's motion within the car's limits, our fuel and wear
         }
         if (bad) {
             c.now.set(re);                               // the simulation holds exactly this
-            c.debt = 0;
             sendCorrection(c, Net.WHY_MOTION, nowMs, Net.SNAP_SERVER);
             return;
         }
-        c.sim.loadMotion(m.exact);                       // the driver's motion, the server's fuel and wear
         accept(c, m, st, nowMs);
     }
 
@@ -721,7 +718,7 @@ public final class CarServer {
     private void stepAndTell(Car c, long nowMs) {
         if (simulate(c, nowMs) > 0) {
             remember(c, nowMs);
-            relay(c, Net.SNAP_SERVER, c.mode == FREE ? 0 : c.driver);
+            relay(c, c.mode == SILENT ? Net.SNAP_SERVER | Net.SNAP_GUESS : Net.SNAP_SERVER, c.mode == FREE ? 0 : c.driver);
             host.moved(c.id, c.now);
         }
     }
@@ -729,6 +726,10 @@ public final class CarServer {
     private void relay(Car c, int flags, long except) {
         if (c.watchers.isEmpty()) {
             return;
+        }
+        if (c.resync) {
+            flags |= Net.SNAP_RESYNC;
+            c.resync = false;
         }
         byte[] m = CarCodec.snap(c.id, c.track, flags, c.now);
         for (long w : c.watchers) {

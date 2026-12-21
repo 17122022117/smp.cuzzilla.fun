@@ -35,6 +35,8 @@ public final class Net {
     /** SNAP flags. */
     public static final int SNAP_SERVER = 1;   // the server simulated this one (nobody drives, or the driver is silent)
     public static final int SNAP_JUMP = 2;     // a real discontinuity (teleport): show it at once, don't blend
+    public static final int SNAP_GUESS = 8;    // the server's stand-in while the driver is silent: void once the driver reports
+    public static final int SNAP_RESYNC = 4;   // the car's clock stood still before this one (it was asleep)
 
     /** CORRECT reasons. */
     public static final int WHY_MOTION = 1;    // the state did not follow from the last one (re-simulation or envelope)

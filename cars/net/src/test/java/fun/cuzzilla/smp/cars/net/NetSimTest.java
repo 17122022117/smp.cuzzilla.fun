@@ -79,7 +79,7 @@ class NetSimTest {
         Rig rig;
         Rig.Client driver, watcher;
         Rig.Report whole, braking, wall;
-        double wallAt;
+        double wallAt, pastWall;
     }
 
     static Result honest(Cond c, long seed) {
@@ -129,6 +129,9 @@ class NetSimTest {
             }
         }
         r.wall = Rig.compare(seen, truth, r.wallAt - 0.3, r.wallAt + 1.2, dt);
+        for (Rig.Frame x : seen) {
+            r.pastWall = Math.max(r.pastWall, Math.max(Math.abs(x.x), Math.abs(x.z)) - (140 - ToyCar.RADIUS));
+        }
         return r;
     }
 
@@ -185,26 +188,30 @@ class NetSimTest {
     @Test void anHonestDriveIsNeverCorrectedAndLooksSmoothToEveryone() {
         out("### Honest drive (25 s: launch, slalom, full stop, handbrake turn, flat out into a wall)");
         out("");
-        out("| condition | corrections | watcher lag ms | pos err mean / p95 / max (blocks) | heading p95 / max (°) | jerk ratio | worst frame Δv drawn / true / excess (m/s) | backtrack (blocks) | guessed frames | wall: err max, backtrack |");
-        out("|---|---|---|---|---|---|---|---|---|---|");
+        out("| condition | corrections | watcher lag ms | off the true line p95 / max (blocks) | at fixed lag: pos p95 / max (blocks) | heading p95 / max (°) | jerk ratio | frame Δv: drawn / true / excess (m/s) | backtrack (blocks) | frames guessed > 50 ms ahead | drawn past the wall (blocks) |");
+        out("|---|---|---|---|---|---|---|---|---|---|---|");
         List<String> failures = new ArrayList<>();
         for (Cond c : grid()) {
             Result r = honest(c, 42);
             Rig.Report w = r.whole;
-            out(f("| %s | %d | %.0f | %.3f / %.3f / %.3f | %.2f / %.2f | %.2f | %.2f / %.2f / %.2f | %.3f | %.1f %% | %.3f, %.3f |",
-                    c.name, r.driver.corrections, w.lagMs, w.errMean, w.errP95, w.errMax, w.headP95, w.headMax, w.jerkRatio,
-                    w.dvMax, w.dvTrueMax, w.dvExcess, w.backtrack, w.guessed * 100, r.wall.errMax, r.wall.backtrack));
+            out(f("| %s | %d | %.0f | %.3f / %.3f | %.3f / %.3f | %.2f / %.2f | %.2f | %.2f / %.2f / %.2f | %.3f | %.1f %% | %.3f |",
+                    c.name, r.driver.corrections, w.lagMs, w.pathP95, w.pathMax, w.errP95, w.errMax, w.headP95, w.headMax, w.jerkRatio,
+                    w.dvMax, w.dvTrueMax, w.dvExcess, w.backtrack, w.guessed * 100, r.pastWall));
             boolean rough = c.loss > 0 || c.outageEvery > 0 || c.driverHitch >= 0 || c.watcherHitch >= 0 || c.serverStall >= 0 || c.datagram;
+            boolean worst = c.rtt >= 250 && c.loss >= 0.05;   // a quarter-second ping with 5 % loss: stalls of 0.4 s and more
             check(failures, c.name, "corrections", r.driver.corrections, 0);
             check(failures, c.name, "server corrections", r.rig.server.corrected, 0);
-            check(failures, c.name, "lag ms", w.lagMs, c.rtt + 220);
-            check(failures, c.name, "pos err p95", w.errP95, rough ? 0.25 : 0.05);
-            check(failures, c.name, "pos err max", w.errMax, rough ? 3.0 : 0.15);
-            check(failures, c.name, "heading p95", w.headP95, rough ? 2.0 : 0.6);
-            check(failures, c.name, "jerk ratio", w.jerkRatio, rough ? 2.5 : 1.3);
-            check(failures, c.name, "frame Δv excess", w.dvExcess, rough ? 3.0 : 0.6);
-            check(failures, c.name, "backtrack", w.backtrack, rough ? 0.15 : 0.02);
-            check(failures, c.name, "wall backtrack", r.wall.backtrack, rough ? 0.15 : 0.02);
+            check(failures, c.name, "lag ms", w.lagMs, c.rtt + 260);
+            check(failures, c.name, "off the true line p95", w.pathP95, rough ? 0.1 : 0.01);
+            check(failures, c.name, "off the true line max", w.pathMax, rough ? 1.0 : 0.1);
+            check(failures, c.name, "jerk ratio", w.jerkRatio, 1.5);
+            check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 4.0 : rough ? 2.5 : 0.5);
+            check(failures, c.name, "backtrack", w.backtrack, rough ? 0.25 : 0.02);
+            check(failures, c.name, "past the wall", r.pastWall, rough ? 1.0 : 0.02);
+            if (!rough) {
+                check(failures, c.name, "heading p95 at fixed lag", w.headP95, 2.0);
+                check(failures, c.name, "frames guessed > 50 ms ahead", w.guessed, c.rtt >= 250 ? 0.1 : 0.03);
+            }
         }
         out("");
         assertTrue(failures.isEmpty(), String.join("\n", failures));

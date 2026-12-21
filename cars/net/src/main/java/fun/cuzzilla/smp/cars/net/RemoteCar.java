@@ -15,11 +15,11 @@ package fun.cuzzilla.smp.cars.net;
 public final class RemoteCar {
     private static final int CAP = 64;
     /** Playback delay limits, seconds. */
-    public static final double MIN_DELAY = 0.075, MAX_DELAY = 0.200;
+    public static final double MIN_DELAY = 0.075, MAX_DELAY = 0.250;
     /** Run on along the last motion for this long when snapshots stop ... */
     public static final double RUN_ON = 0.25;
     /** ... then ease to a standstill over this long. */
-    public static final double EASE_OUT = 0.25;
+    public static final double EASE_OUT = 0.4;
 
     public final int id;
     public CarSpec spec;
@@ -28,14 +28,21 @@ public final class RemoteCar {
     public final double[] wheelAngle = new double[Net.MAX_WHEELS];
 
     private final CarView[] buf = new CarView[CAP];
+    private final boolean[] standIn = new boolean[CAP]; // buf[i] is the server's stand-in for a silent driver
+    private final boolean[] cut = new boolean[CAP];     // buf[i] does not follow from buf[i-1]: the server moved the car
+    private boolean seeded;                             // buf[0] is our own last prediction (we just stopped driving)
     private int n;                                       // snapshots held, oldest first
     private int track;
     private double base = Double.NaN;                    // the smallest "arrival − car clock" seen lately
-    private double late;                                 // how late snapshots have been arriving, decayed
+    private double late = 0.02;                          // how late snapshots have been arriving, decayed
+    private double rate = 1;                             // playback speed (1 = real time), eased
+    private int aboveN;                                  // snapshots in a row well above base, and the least of them
+    private double aboveMin;
     private double lastArrival = Double.NaN;
     private double play = Double.NaN;                    // the car-clock time being shown
     private double lastView = Double.NaN;
     private boolean ranOn;                               // the last frame was a guess past the newest snapshot
+    private double over;                                 // ... by this long
     private final CarView raw = new CarView(), before = new CarView(), shown = new CarView();
     private final double[] q = new double[4], t3 = new double[3];
     private double fSteer = Double.NaN, fRpm;
@@ -69,8 +76,16 @@ public final class RemoteCar {
             sample(play, before);
             guessed = ranOn;
         }
-        boolean rewrites = false;
-        if ((m.flags & Net.SNAP_JUMP) != 0) {
+        boolean rewrites = false, isCut = false;
+        if (seeded) {
+            // the server's line for the car we just left: it starts a little before our own last step, so take it as
+            // it comes and run on from it to where we are (the blend covers the small difference)
+            seeded = false;
+            n = 0;
+            track = m.track;
+            base = Double.NaN;
+            rewrites = true;
+        } else if ((m.flags & Net.SNAP_JUMP) != 0) {
             n = 0;
             track = m.track;
             base = Double.NaN;
@@ -78,29 +93,55 @@ public final class RemoteCar {
         } else if (m.track != track) {
             // the car's timeline changed hands (driver ↔ server): what we hold from this step on is superseded
             track = m.track;
+            while (n > 1 && standIn[n - 1]) {
+                n--;                                     // the driver spoke: the server's stand-in line never happened
+            }
             while (n > 0 && buf[n - 1].seq >= s.seq) {
                 n--;
             }
-            rewrites = true;
+            // the server put the car somewhere its line so far does not lead (a correction, a shove): playback must
+            // not draw a path between the two; it runs on along the old line and blends over when it gets there
+            isCut = n > 0 && (m.flags & Net.SNAP_SERVER) != 0 && (m.flags & Net.SNAP_GUESS) == 0;
+            rewrites = !isCut;
         } else if (n > 0 && s.seq <= buf[n - 1].seq) {
             return;                                      // old or twice
         }
         if (n == CAP) {
             CarView first = buf[0];
             System.arraycopy(buf, 1, buf, 0, CAP - 1);
+            System.arraycopy(standIn, 1, standIn, 0, CAP - 1);
+            System.arraycopy(cut, 1, cut, 0, CAP - 1);
             buf[CAP - 1] = first;
             n--;
         }
+        standIn[n] = (m.flags & Net.SNAP_GUESS) != 0;
+        cut[n] = isCut;
         buf[n++].set(s);
+        if ((m.flags & Net.SNAP_RESYNC) != 0) {
+            base = Double.NaN;
+        }
         // the playback clock: follow the fastest path (the minimum), leak upwards slowly so a route change is noticed
         double d = now - s.seq * Net.STEP;
         if (Double.isNaN(base) || d < base) {
             base = d;
+            aboveN = 0;
+        } else if (d - base > 0.06 && (++aboveN >= 20 || d - base > 1.5)) {
+            // a second's worth in a row, all clearly later: the car's clock stood still for a while (its driver's
+            // browser froze for longer than the catch-up covers). That is a new zero, not lateness. If this is ever
+            // wrong, the next snapshot that is faster puts the zero back at once.
+            aboveMin = aboveN == 1 ? d : Math.min(aboveMin, d);
+            base = aboveMin;
+            aboveN = 0;
         } else {
+            if (d - base > 0.06) {
+                aboveMin = aboveN == 1 ? d : Math.min(aboveMin, d);
+            } else {
+                aboveN = 0;
+            }
             double dt = Double.isNaN(lastArrival) ? 0 : now - lastArrival;
             base += Math.min(d - base, 0.002 * dt);
-            late *= Math.exp(-dt / 4.0);                 // forget old lateness with a 4 s time constant
-            late = Math.max(late, Math.min(d - base, 0.150));
+            late *= Math.exp(-dt / 20.0);                // forget old lateness slowly: a steady delay beats a short one
+            late = Math.max(late, Math.min(d - base, 0.190));
         }
         lastArrival = now;
         if ((m.flags & Net.SNAP_JUMP) != 0) {
@@ -115,12 +156,17 @@ public final class RemoteCar {
 
     /** How far behind the newest snapshot we aim to play, seconds. */
     public double delay() {
-        return M.clamp(Net.SEND_EVERY * Net.STEP + late + 0.012, MIN_DELAY, MAX_DELAY);
+        return M.clamp(Net.SEND_EVERY * Net.STEP + late + 0.015, MIN_DELAY, MAX_DELAY);
     }
 
     /** True while the picture is a guess (snapshots are late). */
     public boolean guessing() {
         return ranOn;
+    }
+
+    /** How far past the newest snapshot the picture is, seconds (0 = between two snapshots). */
+    public double guessedFor() {
+        return ranOn ? over : 0;
     }
 
     /** The car as it should be drawn at {@code now}. */
@@ -134,8 +180,20 @@ public final class RemoteCar {
             sample(play, raw);
             blend.moved(before, raw);
         } else {
-            // slew, never jump: up to 10 % fast or slow is invisible on a moving car
-            play += dt * (1 + M.clamp((target - play - dt) * 2.5, -0.1, 0.1));
+            // slew, never jump: up to 10 % fast or slow is invisible on a moving car, as long as the speed-up itself
+            // comes on gently
+            double want = 1 + M.clamp((target - play - dt) * 2.5, -0.1, 0.1);
+            rate += (want - rate) * (1 - Math.exp(-dt / 0.25));
+            double was = play;
+            play += dt * rate;
+            for (int i = 1; i < n; i++) {                // crossing a cut: from the old line onto the new one
+                double tc = buf[i].seq * Net.STEP;
+                if (cut[i] && tc > was && tc <= play) {
+                    guess(buf[i - 1], play - buf[i - 1].seq * Net.STEP, before);
+                    sample(play, raw);
+                    blend.moved(before, raw);
+                }
+            }
         }
         sample(play, raw);
         if (ranOn) {
@@ -174,10 +232,12 @@ public final class RemoteCar {
      * We drove this car until now and the server has it from here (we got out while it rolled): keep showing it where
      * our prediction drew it and blend into the delayed playback, instead of jumping back by the playback delay.
      */
-    public void handedOver(CarView drawn, int track, double now) {
+    public void handedOver(CarView drawn, double now) {
         n = 0;
+        standIn[0] = false;
+        cut[0] = false;
+        seeded = true;
         buf[n++].set(drawn);
-        this.track = track;
         base = now - drawn.seq * Net.STEP;
         late = Math.max(late, 0.05);
         lastArrival = now;
@@ -205,6 +265,7 @@ public final class RemoteCar {
         if (t >= tn) {
             guess(newest, t - tn, out);
             ranOn = t - tn > 1e-9 && !newest.atRest();
+            over = t - tn;
             return;
         }
         int i = n - 2;
@@ -216,6 +277,10 @@ public final class RemoteCar {
             return;
         }
         CarView a = buf[i], b = buf[i + 1];
+        if (cut[i + 1]) {
+            guess(a, t - a.seq * Net.STEP, out);         // (not a guess in the "snapshots are late" sense)
+            return;
+        }
         double ta = a.seq * Net.STEP, span = b.seq * Net.STEP - ta, s = (t - ta) / span;
         double s2 = s * s, s3 = s2 * s;
         double h00 = 2 * s3 - 3 * s2 + 1, h10 = (s3 - 2 * s2 + s) * span, h01 = -2 * s3 + 3 * s2, h11 = (s3 - s2) * span;
@@ -254,10 +319,10 @@ public final class RemoteCar {
     /** Past the newest snapshot: carry on along its velocity and turn rate, then ease to a stop. */
     private void guess(CarView s, double over, CarView out) {
         out.set(s);
-        // the distance factor: full speed for RUN_ON, then the speed falls linearly to zero over EASE_OUT
-        double x = M.clamp(over - RUN_ON, 0, EASE_OUT);
-        double eff = Math.min(over, RUN_ON) + x - x * x / (2 * EASE_OUT);
-        double scale = over <= RUN_ON ? 1 : 1 - x / EASE_OUT;
+        // full speed for RUN_ON, then the speed eases to zero over EASE_OUT (an S-curve: no sudden braking either)
+        double u = M.clamp((over - RUN_ON) / EASE_OUT, 0, 1);
+        double eff = Math.min(over, RUN_ON) + EASE_OUT * (u - u * u * u + u * u * u * u / 2);
+        double scale = 1 - u * u * (3 - 2 * u);
         if (eff <= 0) {
             return;
         }

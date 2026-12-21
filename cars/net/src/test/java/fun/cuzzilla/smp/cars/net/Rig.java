@@ -36,6 +36,7 @@ final class Rig implements CarServer.Host {
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
         private boolean hitched;
+        private int bodySeq = Integer.MAX_VALUE;
 
         Client(long id, NetSim.Link up, NetSim.Link down, ToyCar.World world) {
             this.id = id;
@@ -57,22 +58,31 @@ final class Rig implements CarServer.Host {
             double t = net.now;
             if (pred != null) {
                 pred.others(others);
-                pred.advance(t, script.applyAsInt(t));
+                pred.advance(t * timeScale, script.applyAsInt(t));
                 byte[] m;
                 while ((m = pred.poll()) != null) {
                     send(m);
                 }
                 pred.view(tmp);
                 record(drawn.computeIfAbsent(pred.car, k -> new ArrayList<>()), t, tmp, pred.blend.size(), false);
-                pred.bodyNow(tmp);
-                record(body, t, tmp, 0, false);
+                // the truth: every simulated step, at the time it stands for
+                int newest = pred.state().seq;
+                if (bodySeq > newest || newest - bodySeq > 600) {
+                    bodySeq = newest - 1;
+                }
+                for (int q = bodySeq + 1; q <= newest; q++) {
+                    if (pred.stateAt(q, tmp)) {
+                        record(body, t - (newest - q) * Net.STEP, tmp, 0, false);
+                    }
+                }
+                bodySeq = newest;
             }
             for (RemoteCar r : remotes.values()) {
                 if (pred != null && r.id == pred.car) {
                     continue;
                 }
                 r.view(t, tmp);
-                record(drawn.computeIfAbsent(r.id, k -> new ArrayList<>()), t, tmp, r.blend.size(), r.guessing());
+                record(drawn.computeIfAbsent(r.id, k -> new ArrayList<>()), t, tmp, r.blend.size(), r.guessedFor() > 0.05);
             }
             double next = t + 1 / fps;
             if (!hitched && hitchAt >= 0 && next >= hitchAt) {
@@ -148,7 +158,7 @@ final class Rig implements CarServer.Host {
                         RemoteCar r = remotes.get(car);
                         if (r != null) {
                             pred.view(tmp);
-                            r.handedOver(tmp, 0, net.now);
+                            r.handedOver(tmp, net.now);
                         }
                         pred = null;
                         releases++;
@@ -167,6 +177,8 @@ final class Rig implements CarServer.Host {
         }
 
         double cheatPower = 1;
+        /** A cheat: the client's car clock runs this much faster than real time. */
+        double timeScale = 1;
     }
 
     final NetSim net;
@@ -249,8 +261,19 @@ final class Rig implements CarServer.Host {
         }
     }
 
+    /** What the server says each car did (its authoritative path), per car. */
+    final Map<Integer, List<Frame>> authority = new HashMap<>();
+
     @Override
     public void moved(int car, CarView s) {
+        Frame f = new Frame();
+        f.t = net.now;
+        f.x = s.px;
+        f.z = s.pz;
+        f.yaw = M.yaw(s.qx, s.qy, s.qz, s.qw);
+        f.vx = s.vx;
+        f.vz = s.vz;
+        authority.computeIfAbsent(car, k -> new ArrayList<>()).add(f);
     }
 
     @Override
@@ -295,9 +318,10 @@ final class Rig implements CarServer.Host {
         double headP95, headMax;      // degrees, same comparison
         double jerkRatio;             // RMS jerk of the drawn path ÷ RMS jerk of the true path at the same frames
         double dvMax, dvTrueMax;      // worst frame-to-frame velocity change, drawn and true (m/s)
-        double dvExcess;              // worst (drawn − true) frame-to-frame velocity change at the same frame (m/s)
+        double dvExcess;              // worst drawn frame-to-frame velocity change beyond the biggest true one within 0.12 s (m/s)
         double backtrack;             // furthest the drawn car moved backwards while the true one moved forwards (blocks)
-        double guessed;               // share of frames that were a guess
+        double pathP95, pathMax;      // blocks from the line the car truly drove (whenever it was there)
+        double guessed;               // share of frames drawn more than 50 ms past the newest snapshot
         int frames;
     }
 
@@ -322,7 +346,9 @@ final class Rig implements CarServer.Host {
             }
         }
         double lag = r.lagMs / 1000;
-        List<Double> errs = new ArrayList<>(), heads = new ArrayList<>();
+        List<Double> errs = new ArrayList<>(), heads = new ArrayList<>(), paths = new ArrayList<>();
+        List<double[]> dvs = new ArrayList<>();          // {t, drawn Δv, true Δv}
+        int ti = 0;
         double jd = 0, jt = 0;
         int jn = 0, guessed = 0;
         Frame p1 = null, p2 = null, p3 = null;
@@ -341,13 +367,27 @@ final class Rig implements CarServer.Host {
             r.errNowMean += en;
             r.errNowMax = Math.max(r.errNowMax, en);
             heads.add(Math.abs(Math.toDegrees(Math.IEEEremainder(f.yaw - then[2], 2 * Math.PI))));
+            // nearest point of the true line in the last 0.7 s
+            while (ti < truth.size() - 1 && truth.get(ti).t < f.t - 0.7) {
+                ti++;
+            }
+            double near = Double.MAX_VALUE;
+            for (int k = ti; k < truth.size() && truth.get(k).t <= f.t + 1e-9; k++) {
+                Frame a = truth.get(k), b = truth.get(Math.min(k + 1, truth.size() - 1));
+                double ux = b.x - a.x, uz = b.z - a.z, l2 = ux * ux + uz * uz;
+                double s = l2 < 1e-12 ? 0 : M.clamp(((f.x - a.x) * ux + (f.z - a.z) * uz) / l2, 0, 1);
+                near = Math.min(near, Math.hypot(f.x - a.x - ux * s, f.z - a.z - uz * s));
+            }
+            paths.add(near);
             if (p1 != null && f.t - p1.t < nominalDt * 1.8) {
                 double dt = f.t - p1.t;
                 double[] tPrev = at(truth, p1.t - lag);
                 double dvx = (f.x - p1.x) / dt, dvz = (f.z - p1.z) / dt;
                 double tvx = (then[0] - tPrev[0]) / dt, tvz = (then[1] - tPrev[1]) / dt;
                 double ts = Math.hypot(then[3], then[4]);
-                if (ts > 2) {
+                double[] soon = at(truth, f.t - lag + 0.15), ago = at(truth, f.t - lag - 0.15);
+                boolean steady = soon[3] * then[3] + soon[4] * then[4] > 0 && ago[3] * then[3] + ago[4] * then[4] > 0;
+                if (ts > 2 && steady) {                  // (not while the true car itself is bouncing back off a wall)
                     double along = ((f.x - p1.x) * then[3] + (f.z - p1.z) * then[4]) / ts;
                     r.backtrack = Math.max(r.backtrack, -along);
                 }
@@ -359,7 +399,7 @@ final class Rig implements CarServer.Host {
                     double dv = Math.hypot(ax, az), tdv = Math.hypot(tax, taz);
                     r.dvMax = Math.max(r.dvMax, dv);
                     r.dvTrueMax = Math.max(r.dvTrueMax, tdv);
-                    r.dvExcess = Math.max(r.dvExcess, dv - tdv);
+                    dvs.add(new double[] {f.t, dv, tdv});
                     if (p3 != null && p2.t - p3.t < nominalDt * 1.8) {
                         double dt2 = p2.t - p3.t;
                         double[] tPrev3 = at(truth, p3.t - lag);
@@ -379,8 +419,24 @@ final class Rig implements CarServer.Host {
         if (r.frames == 0) {
             return r;
         }
+        // a sudden true change (a wall) is drawn over the few frames between two snapshots: compare each drawn change
+        // with the biggest true one within 0.12 s of it
+        int lo = 0;
+        for (double[] d : dvs) {
+            while (dvs.get(lo)[0] < d[0] - 0.12) {
+                lo++;
+            }
+            double most = 0;
+            for (int k = lo; k < dvs.size() && dvs.get(k)[0] <= d[0] + 0.12; k++) {
+                most = Math.max(most, dvs.get(k)[2]);
+            }
+            r.dvExcess = Math.max(r.dvExcess, d[1] - most);
+        }
         errs.sort(null);
         heads.sort(null);
+        paths.sort(null);
+        r.pathP95 = paths.get((int) (paths.size() * 0.95));
+        r.pathMax = paths.get(paths.size() - 1);
         r.errNowMean /= r.frames;
         r.errMean = errs.stream().mapToDouble(Double::doubleValue).average().orElse(0);
         r.errP95 = errs.get((int) (errs.size() * 0.95));
