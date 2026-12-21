@@ -124,13 +124,13 @@ public final class CarSpec {
     // --- engine, clutch, gearbox
     public double[] torqueRpm = {1000, 2500, 4500, 6000, 6800};
     public double[] torqueNm = {220, 280, 300, 270, 220};
-    /** Multiplies the torque table (the tier's power). */
-    public double torqueScale = 1;
+    /** Multiplies the torque table (the tier's power; tier 2 = 1.7, see {@link #tier}). */
+    public double torqueScale = 1.7;
     public double idleRpm = 900, redlineRpm = 6800, engineBrakeNm = 60;
     /** Crank + flywheel inertia (kg·m²): how fast revs rise and fall. */
     public double engineInertia = 0.18;
     /** Automatic clutch: torque it can pass when fully engaged, and the rpm where it's fully engaged (slips below). */
-    public double clutchNm = 900, clutchEngageRpm = 1800;
+    public double clutchNm = 3000, clutchEngageRpm = 1800;
     /** Six speeds with a short first gear: Minecraft hills are 1-block steps every few blocks (see climbReach). */
     public double[] gears = {4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
     public double reverseRatio = 3.2, finalDrive = 3.9, efficiency = 0.85;
@@ -139,6 +139,8 @@ public final class CarSpec {
     // --- brakes
     public double handbrakeNm = 4000;
     public boolean abs = true;
+    /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
+    public double tcsSlip = 0.25;
 
     // --- speed (owner 2026-12-21: top speed near elytra cruise; roads make cars faster)
     /**
@@ -197,8 +199,8 @@ public final class CarSpec {
     public static CarSpec tier(int tier) {
         CarSpec s = new CarSpec();
         s.id = "sedan-t" + tier;
-        if (tier == 1) { s.topSpeed = 22; s.torqueScale = 0.8; }
-        else if (tier == 3) { s.topSpeed = 30; s.torqueScale = 1.45; s.mu = 1.2; }
+        if (tier == 1) { s.topSpeed = 22; s.torqueScale = 0.85; }
+        else if (tier == 3) { s.topSpeed = 30; s.torqueScale = 2.5; s.mu = 1.2; }
         s.finish();
         return s;
     }
@@ -322,7 +324,7 @@ public final class CarSpec {
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); abs = f.b("abs", abs);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
         overspeedDrag = f.d("overspeedDrag", overspeedDrag);

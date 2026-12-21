@@ -26,14 +26,14 @@ public final class CarSim {
     private final Terrain.Hit hit = new Terrain.Hit(), top = new Terrain.Hit();
     private final Terrain.Contact contactOut = new Terrain.Contact();
     private final int n;
-    private final double wheelbase, bodyRadius, bodyHeight;
+    private final double wheelbase, bodyRadius, bodyHeight, driveRadius;
     private final Vec3[] boxCentre, boxHalf;
     private final double bodyBottom;   // lowest body point, car frame y
 
     // per-substep scratch, per wheel
     private final boolean[] contact;
     private final double[] dist, load, wheelTorque, brakeTorque, wheelInertia;
-    private double engineTe, engineFriction, clutchCap, wgBefore, weBefore;
+    private double engineTe, engineFriction, clutchCap, clutchTorque, wgBefore, weBefore;
     private final Vec3[] normal, mountW;
     private final int[] surf;
     private final int[] fluidKind = new int[1];
@@ -59,6 +59,9 @@ public final class CarSim {
             if (w.steer > 0) { zf += w.z; nf++; } else { zr += w.z; nr++; }
         }
         double wb = nf > 0 && nr > 0 ? zf / nf - zr / nr : 0;
+        double dr = 0;
+        for (CarSpec.Wheel w : spec.wheels) dr += w.drive * w.radius;
+        driveRadius = dr;
         wheelbase = wb > 0.5 ? wb : 2.6;
         int nb = spec.body.length / 6;
         boxCentre = new Vec3[nb];
@@ -206,6 +209,7 @@ public final class CarSim {
         if (anyFlat) vcap = Math.min(vcap, spec.flatTopSpeed);
         double over = Math.abs(fwdSpeed) - (vcap - spec.governorBand);
         if (over > 0) drive *= Math.max(0, 1 - over / spec.governorBand);
+        drive *= traction(s, fwdSpeed);
         s.appliedThrottle = drive;
         s.appliedBrake = brake;
 
@@ -259,7 +263,14 @@ public final class CarSim {
             double rho = Math.sqrt(sx * sx + sy * sy);
             double F = mu * N * curve(rho, spec.slideRatio);
             double fx = rho > 1e-9 ? F * sx / rho : 0, fy = rho > 1e-9 ? -F * sy / rho : 0;
-            double wNew = rho > 1 ? brakeSpin(w0 + (Td - fx * R) * DT / Iw, brakeTorque[i], vlong, spec.abs && !locked, Iw, w) : wB;
+            // saturated: the spin follows the torque balance explicitly, but never past the linear-region solution
+            // (that would flip the slip within one step: the wheel would oscillate, even spin backwards)
+            double wNew = wB;
+            if (rho > 1) {
+                double wExp = brakeSpin(w0 + (Td - fx * R) * DT / Iw, brakeTorque[i], vlong, spec.abs && !locked, Iw, w);
+                double sxNew = (wExp * R - vlong) / D / spec.kappaPeak * stiff;
+                if (sxNew * sx > 0 && Math.abs(sxNew) >= 1) wNew = wExp;
+            }
 
             // never push the contact past zero slip within one substep (no jitter at low speed)
             double mEff = m * N / totalLoad;                 // this wheel's share of the car's mass
@@ -324,6 +335,24 @@ public final class CarSim {
 
         collide(s, prev);
         sleepCheck(s, in);
+    }
+
+    /**
+     * Traction control: cuts drive while the driven wheels spin faster than the car by more than tcsSlip (slip ratio),
+     * from the encoded state only (wheel spin, car speed), so a corrected client computes the same.
+     */
+    private double traction(CarState s, double fwdSpeed) {
+        if (spec.tcsSlip <= 0) return 1;
+        double k = 0, share = 0;
+        for (int i = 0; i < n; i++) {
+            CarSpec.Wheel w = spec.wheels[i];
+            if (w.drive <= 0 || !contact[i]) continue;
+            k += w.drive * (s.spin[i] * w.radius - fwdSpeed) / Math.max(Math.abs(fwdSpeed), spec.lowSpeed);
+            share += w.drive;
+        }
+        if (share <= 0) return 1;
+        double slip = Math.abs(k / share);
+        return clamp(1 - (slip - spec.tcsSlip) / spec.tcsSlip, 0, 1);
     }
 
     private boolean flat(CarState s, int i) { return s.wear[i] >= 1 || (s.flatMask >>> i & 1) != 0; }
@@ -470,13 +499,14 @@ public final class CarSim {
                 }
             } else s.reverseTimer = 0;
             if (s.shiftTimer > 0) return;
-            // decide on the rpm the wheels give in this gear (the engine may be slipping the clutch at launch)
-            double shaft = Math.abs(drivenSpin(s) * ratio(s.gear)) * RAD_TO_RPM;
+            // decide on the rpm the road speed gives in a gear (not the wheels' spin: wheelspin would flap the box)
+            double roll = Math.abs(fwdSpeed) / driveRadius;
+            double shaft = roll * ratio(s.gear) * RAD_TO_RPM;
             if (shaft > spec.shiftUpRpm && rpm > spec.shiftUpRpm * 0.95 && s.gear < spec.forwardGears() && thr > 0.05) {
                 s.gear++;
                 s.shiftTimer = spec.shiftTime;
-            } else if (s.gear > 1 && Math.abs(drivenSpin(s) * ratio(s.gear - 1)) * RAD_TO_RPM < spec.shiftUpRpm * 0.92
-                    && (shaft < spec.shiftDownRpm || (thr > 0.9 && shaft < spec.shiftUpRpm * 0.55))) {
+            } else if (s.gear > 1 && roll * ratio(s.gear - 1) * RAD_TO_RPM < spec.shiftUpRpm * 0.85
+                    && (shaft < spec.shiftDownRpm || (thr > 0.9 && shaft < spec.shiftUpRpm * 0.45))) {
                 s.gear--;                                        // coasting down, or kick-down under full throttle
                 s.shiftTimer = spec.shiftTime * 0.6;
             }
@@ -515,6 +545,7 @@ public final class CarSim {
                 te = rpm >= spec.redlineRpm ? 0 : maxT * drive;
             }
             if (rpm < spec.idleRpm) te = Math.max(te, spec.torqueAt(spec.idleRpm) * clamp((spec.idleRpm - rpm) / 150, 0, 1));
+            if (rpm >= spec.redlineRpm) te = Math.min(te, 0);       // rev limiter, also during a shift
         }
         double friction = we <= 0 ? 0
                 : spec.engineBrakeNm * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
@@ -526,13 +557,16 @@ public final class CarSim {
             double byWheels = clamp((wg - idleW) / (fullW - idleW), 0, 1);
             engage = Math.max(byEngine * byEngine, byWheels);
         }
-        double cap = engage * spec.clutchNm;
+        // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)
+        double cap = engage * Math.min(spec.clutchNm, 1.25 * spec.torqueAt(rpm) * s.powerScale + spec.engineBrakeNm);
         if (cap <= 0) s.clutchLocked = false;
         engineTe = te;
         engineFriction = friction;
         clutchCap = cap;
         weBefore = we;
         wgBefore = wg;
+        // slipping: the torque that would bring the engine to the wheels' speed this step, capped by the capacity
+        clutchTorque = clamp(te - friction + spec.engineInertia * (we - wg) / DT, -cap, cap);
         double ie = spec.engineInertia * total * total * spec.efficiency;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
@@ -541,7 +575,7 @@ public final class CarSim {
                 wheelTorque[i] = (te - friction) * total * spec.efficiency * w.drive;
             } else {
                 wheelInertia[i] = w.inertia;
-                wheelTorque[i] = cap * Math.signum(we - wg) * total * spec.efficiency * w.drive;
+                wheelTorque[i] = clutchTorque * total * spec.efficiency * w.drive;
             }
         }
         for (CarSpec.Axle a : spec.axles) {
@@ -562,7 +596,7 @@ public final class CarSim {
             if (Math.abs(tc) > clutchCap || wg < 0) s.clutchLocked = false;
             s.engineSpeed = weNew;
         } else {
-            double tc = clutchCap * Math.signum(we - wgBefore);
+            double tc = clutchTorque;
             double weNew = Math.max(0, we + (engineTe - engineFriction - tc) * DT / ie);
             if (clutchCap > 0 && ((we - wgBefore) * (weNew - wg) <= 0 || Math.abs(weNew - wg) < 0.5)) s.clutchLocked = wg > 0;
             s.engineSpeed = weNew;
