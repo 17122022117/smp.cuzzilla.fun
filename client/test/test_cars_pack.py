@@ -633,3 +633,52 @@ def test_blinking_objects_follow_the_tick(built):
         assert {n for n in drawn if n.startswith("&taillight_")} == names, tick
         lit = {o for _, o in cars_pack.light_levels(c["json"], values, tick)}
         assert {n for n in lit if n.startswith("&taillight_")} == names, tick
+
+
+SEATS = {"quad": 1, "prospector": 2, "crocodile": 2, "cagouille": 4, "diplomat": 4, "diplomat_estate": 6, "hippo": 6,
+         "thunderclap": 2, "vandal": 4, "highwayman": 2, "longhauler": 2}
+
+
+def test_seat_rule():
+    assert cars_pack.is_seat("seat", {}, "some:carseat")
+    assert cars_pack.is_seat("seat", {"rot": [0, 180, 0]}, "mts:invisible_seat")       # turned round is still upright
+    assert not cars_pack.is_seat("seat", {}, None)                                      # an empty slot
+    assert not cars_pack.is_seat("seat", {"rot": [-90.0, 0.0, -90.0]}, "mts:invisible_standing")   # laid in the trunk
+    assert not cars_pack.is_seat("ground_wheel", {}, "some:wheel")
+
+
+def test_seat_counts_in_the_docs():
+    """Every table in § Pack and the plan with a seats column states the counts the pack has."""
+    found, col = {}, None
+    for line in (ROOT / "docs" / "CARS-PLAN.md").read_text().splitlines():
+        cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")] if line.startswith("|") else None
+        if not cells:
+            col = None
+        elif col is None:
+            col = next((k for k, c in enumerate(cells) if c.lower() == "seats"), -1)
+        elif col >= 0 and cells[0] in SEATS:
+            found.setdefault(cells[0], []).append(cells[col])
+    assert {cid: set(v) for cid, v in found.items()} == {cid: {str(n)} for cid, n in SEATS.items()}
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_seats_are_real_and_inside_the_cabin(built, cid):
+    c = built[cid]
+    j = c["json"]
+    assert len(j["seats"]) == SEATS[cid]
+    assert j["seats"][0].get("driver") and sum(1 for s in j["seats"] if s.get("driver")) == 1
+    slots = {s["slot"]: s for s in j["slots"]}
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    pts = np.concatenate([b["P"].reshape(-1, 3) for b in world if b["src"] == "body"])
+    lo, hi = pts.min(0), pts.max(0)
+    for seat in j["seats"]:
+        s = slots[seat["slot"]]
+        assert s["type"] == "seat"
+        part = j["parts"].get(s.get("part"))
+        assert part is None and cid == "quad" or part["type"].startswith("seat"), seat   # the quad: IV's invisible seat
+        rx, _, rz = (list(s.get("rot") or [0, 0, 0]) + [0, 0, 0])[:3]
+        assert abs(rx) < 30 and abs(rz) < 30, seat
+        assert (np.array(seat["pos"]) > lo).all() and (np.array(seat["pos"]) < hi).all(), seat
+    geo = c["geometry"]["seats"]
+    assert [s["slot"] for s in geo] == [s["slot"] for s in j["seats"]]
