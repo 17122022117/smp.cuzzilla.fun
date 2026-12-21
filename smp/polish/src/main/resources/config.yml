@@ -509,6 +509,17 @@ guns:
     rpg7:         {name: "RPG-7", sound-3p: "smpguns:rpg7/rpg7_shoot", class: launcher, tier: dm, damage: 30, head: 1, rpm: 20, mag: 1, pen: 0.6, falloff-start: 200, falloff-end: 300, falloff-min: 1, range: 150, spread-hip: 1, spread-ads: 0.2, recoil-v: 5, recoil-h: 1, ammo: rocket, zoom: 1.3, blast: {radius: 5, damage: 24}}
     m320:         {name: "M320", sound-3p: "smpguns:m320/m320_shoot", class: launcher, tier: dm, damage: 22, head: 1, rpm: 30, mag: 1, pen: 0.6, falloff-start: 200, falloff-end: 300, falloff-min: 1, range: 150, spread-hip: 1, spread-ads: 0.2, recoil-v: 5, recoil-h: 1, ammo: rocket, zoom: 1.2, blast: {radius: 4, damage: 18}}
 
+# Cars (docs/CARS-PLAN.md). OFF: the netcode is in (the plugin channel smp:car, the session that decides where every car
+# is, the vanilla entities that carry one); the survival layer (items, fuel, repairs) and the client's rendering are not.
+cars:
+  enabled: false
+  net:
+    resim: true             # check every report by re-simulating it with the driver's inputs (false: speed limits only)
+  ram:                      # a moving car against a player on foot
+    min-speed: 6            # blocks/s; slower than this only pushes
+    damage-per-speed: 0.7   # half-hearts per block/s above min-speed (plus 1)
+    max-damage: 16
+
 # FPS deathmatch (docs/GUNS-PLAN.md § Deathmatch server): only with fps.server: true (fps/polish.yml).
 fps:
   server: false

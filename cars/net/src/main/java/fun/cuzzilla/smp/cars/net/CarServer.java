@@ -1,0 +1,913 @@
+package fun.cuzzilla.smp.cars.net;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * The server's side of smp:car (docs/CARS-PLAN.md § Netcode, "Server"), free of Bukkit so the network simulator runs
+ * this very class. The driver's client owns its car's motion; this class
+ * <ul>
+ * <li>accepts a report only if it follows from the last accepted state: re-simulated with the driver's inputs through
+ *     the shared physics, or (no inputs, no sim) checked against the car's limits; otherwise it corrects the driver,</li>
+ * <li>limits how fast a client's car clock may run and how many reports it may send,</li>
+ * <li>relays accepted states to everyone watching the car,</li>
+ * <li>simulates cars itself when nobody is driving, when the driver went silent and while a correction is unanswered,</li>
+ * <li>decides car-against-car hits and makes a driver take the share of a hit its client did not show.</li>
+ * </ul>
+ * Single-threaded: call everything from the server's main thread.
+ */
+public final class CarServer {
+    /** What the server around us provides. */
+    public interface Host {
+        /** A plugin message to one player. */
+        void send(long player, byte[] msg);
+
+        /** The authoritative position changed (move the vanilla entities, at most once a tick is enough). */
+        void moved(int car, CarView s);
+
+        /** Two cars hit (once per hit): normal impulse in N·s and closing speed in m/s. For damage, sound, wear. */
+        void crash(int a, int b, double impulse, double closing);
+
+        /** A player's client asks to get into a car (seat 255 = any) or out of the one it is in (car 0). */
+        void seat(long player, int car, int seat);
+    }
+
+    /** Every tolerance in one place (config: cars.net.*). */
+    public static final class Tuning {
+        /** Re-simulate each report with the driver's inputs (false: limits only, e.g. when the CPU is short). */
+        public boolean resim = true;
+        /**
+         * A report within these of the server's own re-simulation is right, and the server carries on from ITS result,
+         * not from the claim: the physics is deterministic, an honest client's claim is the same state bit for bit, and a
+         * dishonest one's difference never enters what the server holds. The slack only decides when a client that has
+         * drifted (a rounding difference between the two machines, should there ever be one) is put back.
+         */
+        public double posTight = 0.05, velTight = 0.3, rotTight = 0.03;
+        /**
+         * The driver's car clock against the server's: it started when the server said DRIVE, so an honest client is
+         * always a little behind real time (by its latency; by more after a stall, and then it catches up in a burst).
+         * A report may be at most clockLead seconds AHEAD of real time; the allowance grows by clockSlack − 1 a second
+         * (browser clocks drift); a client more than clockBehind seconds behind is counted as that far behind, so
+         * nobody can save up time by standing still and spend it driving fast.
+         */
+        public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 1.5;
+        /** Reports per second and how many may arrive at once. */
+        public double reportsPerSec = 45, reportBank = 150;
+        /** Most steps one report may cover with inputs before the server stops re-simulating it. */
+        public int maxResimSteps = 360;
+        /** Limits check: speed above maxSpeed × this + 1 is refused. */
+        public double speedFactor = 1.2;
+        /** A moving car whose driver has said nothing for this long is simulated here for the watchers ... */
+        public int silentMs = 150;
+        /** ... on the controls it last held for this long, then with nothing pressed ... */
+        public int holdInputMs = 500;
+        /** ... and after this long the server takes the car over (the driver is corrected when it comes back). */
+        public int takeoverMs = 2500;
+        /** While a correction is unanswered and the car still moves, the correction is renewed this often. */
+        public int renewMs = 500;
+        /** A driverless car at rest for this long goes to sleep. */
+        public int sleepMs = 1000;
+        /** Car against car: how long a driver has to show its share of a hit before it is corrected. */
+        public int judgeMs = 250;
+        /** ... hits smaller than this (m/s of velocity change) are left to the clients. */
+        public double judgeMin = 0.75;
+        /** ... and a driver is corrected when it shows less than its share by more than max(abs, rel × share). */
+        public double judgeAbs = 1.0, judgeRel = 0.35;
+        /** A claimed touch is believed if the other car was this close at any time in the last rewindMs. */
+        public int rewindMs = 350;
+        public double rewindGrow = 0.3;
+        /** The modifiers record a report uses may be the previous one for this long after a new one was written. */
+        public int modsGraceMs = 500;
+    }
+
+    public static final int DRIVEN = 0, SILENT = 1, TAKEN = 2, FREE = 3, ASLEEP = 4;
+    private static final int HIST = 16;
+
+    public final class Car {
+        public final int id;
+        public final CarSpec spec;
+        public int world;
+        /** For ADD: the vanilla root entity's id, the model and the paint. */
+        public int entity, paint;
+        public String model = "";
+        /** For ADD: the physics core's CarSpec.encode() (the client builds its simulation from these exact bytes). */
+        public byte[] physSpec = new byte[0];
+        public long driver;
+        public int mode = ASLEEP;
+        /** The authoritative state right now, as a view; {@link #sim} holds the same state exactly. */
+        public final CarView now = new CarView();
+        final CarSim sim;
+        /** The state the next report is checked against (the last accepted one, or the last correction): exact + view. */
+        byte[] baseExact;
+        final CarView base = new CarView();
+        /** The last accepted state that was not touching another car. */
+        final CarView pre = new CarView();
+        int epoch, track, pending, nextCorr;
+        long lastReportMs, renewedMs, restSinceMs = -1, lastStepMs;
+        double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
+        int simInput, clockSeq;
+        final Set<Long> watchers = new HashSet<>();
+        final CarView[] hist = new CarView[HIST];
+        final long[] histMs = new long[HIST];
+        int histN;
+        byte[] mods = new byte[0];
+        int modsVersion, modsApplied;
+        long modsMs;
+        long contactUntilMs;
+        boolean resync;
+
+        Car(int id, CarSpec spec, CarSim sim) {
+            this.id = id;
+            this.spec = spec;
+            this.sim = sim;
+            for (int i = 0; i < HIST; i++) {
+                hist[i] = new CarView();
+            }
+        }
+
+        public int epoch() {
+            return epoch;
+        }
+
+        public boolean awaitingAck() {
+            return pending != 0;
+        }
+    }
+
+    /** A hit in progress between two cars. */
+    private static final class Hit {
+        Car a, b;
+        long startMs, lastMs;
+        boolean judged;
+        // each car's share of the hit: the velocity and spin change the server expects
+        final double[] dva = new double[6], dvb = new double[6];
+        final CarView preA = new CarView(), preB = new CarView();
+    }
+
+    public final Tuning tune = new Tuning();
+    private final Host host;
+    private final Map<Integer, Car> cars = new HashMap<>();
+    private final List<Car> order = new ArrayList<>();
+    private final Map<Long, Hit> hits = new HashMap<>();
+    private final Set<Long> hello = new HashSet<>();
+    private final CarCodec.StateMsg msg = new CarCodec.StateMsg();
+    private final CarView re = new CarView(), claim = new CarView(), tmpA = new CarView(), tmpB = new CarView();
+    private final Collide.Contact contact = new Collide.Contact();
+
+    /** Counters (the /cars debug line, the tests). */
+    public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
+    public final int[] correctedWhy = new int[8];
+
+    public CarServer(Host host) {
+        this.host = host;
+    }
+
+    // ------------------------------------------------------------------ cars and who sees them
+
+    /**
+     * A car exists from now on. {@code sim} is its simulation in the server's world, already holding the car's saved
+     * state (or a fresh one); {@code at} places it (pose and motion).
+     */
+    public Car add(int id, CarSpec spec, CarSim sim, CarView at, long nowMs) {
+        Car c = new Car(id, spec, sim);
+        sim.motion(at);
+        sim.view(c.now);
+        c.now.seq = at.seq;
+        c.now.input = at.input;
+        c.base.set(c.now);
+        c.baseExact = sim.save();
+        c.pre.set(c.now);
+        c.lastStepMs = nowMs;
+        c.mode = c.now.atRest() ? ASLEEP : FREE;
+        cars.put(id, c);
+        order.add(c);
+        return c;
+    }
+
+    public void remove(int id) {
+        Car c = cars.remove(id);
+        if (c == null) {
+            return;
+        }
+        order.remove(c);
+        byte[] m = CarCodec.remove(id);
+        for (long w : c.watchers) {
+            host.send(w, m);
+        }
+        if (c.driver != 0 && !c.watchers.contains(c.driver)) {
+            host.send(c.driver, m);
+        }
+        hits.values().removeIf(h -> h.a == c || h.b == c);
+    }
+
+    public Car car(int id) {
+        return cars.get(id);
+    }
+
+    public List<Car> cars() {
+        return order;
+    }
+
+    /** The player's client can see the car now (entity tracking): describe it and keep it posted. */
+    public void watch(long player, int id) {
+        Car c = cars.get(id);
+        if (c == null || !hello.contains(player) || !c.watchers.add(player)) {
+            return;
+        }
+        CarCodec.Add a = new CarCodec.Add();
+        a.car = id;
+        a.entity = c.entity;
+        a.model = c.model;
+        a.paint = c.paint;
+        a.spec = c.spec;
+        a.physSpec = c.physSpec;
+        a.track = c.track;
+        a.state.set(c.now);
+        host.send(player, CarCodec.add(a));
+        if (c.mods.length > 0) {
+            host.send(player, CarCodec.mods(id, c.modsVersion, c.mods));
+        }
+    }
+
+    public void unwatch(long player, int id) {
+        Car c = cars.get(id);
+        if (c != null && c.watchers.remove(player)) {
+            host.send(player, CarCodec.remove(id));
+        }
+    }
+
+    /** The player left the server. */
+    public void quit(long player, long nowMs) {
+        hello.remove(player);
+        for (Car c : order) {
+            c.watchers.remove(player);
+            if (c.driver == player) {
+                setDriver(c.id, 0, nowMs);
+            }
+        }
+    }
+
+    public boolean saidHello(long player) {
+        return hello.contains(player);
+    }
+
+    /**
+     * Who drives (0 = nobody). The new driver's client starts from the car's state as it is this instant, moving or
+     * not, on the car's own clock, so nothing jumps for anyone; a car that loses its driver rolls on here.
+     */
+    public void setDriver(int id, long player, long nowMs) {
+        Car c = cars.get(id);
+        if (c == null || c.driver == player) {
+            return;
+        }
+        if (c.driver != 0) {
+            host.send(c.driver, CarCodec.release(id));
+        }
+        if (c.mode == DRIVEN) {                          // our simulation holds the driver's last word: carry on from then
+            c.lastStepMs = c.lastReportMs;
+            c.simInput = CarInput.coast(c.now.input);
+            c.stepOwed = 0;
+        }
+        c.driver = player;
+        c.epoch = c.epoch + 1 & 0xff;
+        c.pending = 0;
+        if (player == 0) {
+            c.sim.engine(false);
+            c.mode = FREE;
+            c.restSinceMs = -1;
+            return;
+        }
+        if (c.mode == ASLEEP) {
+            c.resync = true;                             // its clock stood still while it slept
+        } else if (c.mode != DRIVEN) {
+            simulate(c, nowMs);                          // up to this instant
+        }
+        c.sim.engine(true);
+        c.mode = DRIVEN;
+        c.base.set(c.now);
+        c.baseExact = c.sim.save();
+        c.pre.set(c.now);
+        c.lastReportMs = nowMs;
+        c.clock = 0;
+        c.clockSeq = c.now.seq;
+        c.clockMs = nowMs;
+        if (c.mods.length > 0) {
+            host.send(player, CarCodec.mods(id, c.modsVersion, c.mods));
+        }
+        host.send(player, CarCodec.drive(id, c.epoch, c.now.seq, c.now.input, c.baseExact));
+    }
+
+    /**
+     * Server-owned values changed (fuel, wear, wrecked...). The blob goes to the car's simulations as it is; the driver
+     * switches at its next report boundary and says which version each report used.
+     */
+    public void setMods(int id, byte[] blob, long nowMs) {
+        Car c = cars.get(id);
+        if (c == null) {
+            return;
+        }
+        c.mods = blob;
+        c.modsVersion = c.modsVersion + 1 & 0xff;
+        c.modsMs = nowMs;
+        if (c.mode != DRIVEN) {
+            c.sim.mods(blob);
+            c.modsApplied = c.modsVersion;
+        }                                                // a driven car: at the driver's first report under the new record
+        byte[] m = CarCodec.mods(id, c.modsVersion, blob);
+        if (c.driver != 0) {
+            host.send(c.driver, m);
+        }
+    }
+
+    /** The server moves a car itself (a command, a rescue from the void). Everyone sees it jump; that is the point. */
+    public void teleport(int id, CarView to, long nowMs) {
+        Car c = cars.get(id);
+        if (c == null) {
+            return;
+        }
+        place(c, to);
+        if (c.driver != 0) {
+            sendCorrection(c, Net.WHY_TELEPORT, nowMs, Net.SNAP_SERVER | Net.SNAP_JUMP);
+        } else {
+            c.base.set(c.now);
+            c.baseExact = c.sim.save();
+            c.mode = c.now.atRest() ? ASLEEP : FREE;
+            c.lastStepMs = nowMs;
+            c.restSinceMs = -1;
+            relay(c, Net.SNAP_SERVER | Net.SNAP_JUMP, 0);
+            host.moved(c.id, c.now);
+        }
+    }
+
+    /** Put the car's body where {@code to} says (pose and motion); everything else about it stays. */
+    private void place(Car c, CarView to) {
+        int seq = c.now.seq, input = c.now.input;
+        c.sim.motion(to);
+        c.sim.view(c.now);
+        c.now.seq = seq;
+        c.now.input = input;
+    }
+
+    /**
+     * The server moves a car softly (a piston pushed it, it was freed from a block): the driver's client blends over,
+     * nobody sees a jump. For a jump use {@link #teleport}.
+     */
+    public void nudge(int id, CarView to, long nowMs) {
+        Car c = cars.get(id);
+        if (c == null) {
+            return;
+        }
+        place(c, to);
+        if (c.driver != 0) {
+            sendCorrection(c, Net.WHY_MOTION, nowMs, Net.SNAP_SERVER);
+        } else {
+            c.base.set(c.now);
+            c.baseExact = c.sim.save();
+            c.mode = FREE;
+            c.lastStepMs = nowMs;
+            c.restSinceMs = -1;
+            c.track = c.track + 1 & 0xff;
+            relay(c, Net.SNAP_SERVER, 0);
+            host.moved(c.id, c.now);
+        }
+    }
+
+    /** Something pushed a parked or rolling car (a block changed under it, a piston, a player's shove): look again. */
+    public void wake(int id, long nowMs) {
+        Car c = cars.get(id);
+        if (c != null && c.mode == ASLEEP) {
+            c.mode = FREE;
+            c.resync = true;                             // its clock stood still while it slept
+            c.lastStepMs = nowMs;
+            c.restSinceMs = -1;
+        }
+    }
+
+    // ------------------------------------------------------------------ messages in
+
+    /** A plugin message from a player's client. Never throws: a bad message is counted and dropped. */
+    public void receive(long player, byte[] data, long nowMs) {
+        try {
+            Wire.In in = new Wire.In(data);
+            switch (in.u8()) {
+                case Net.C_HELLO -> {
+                    in.i32();
+                    hello.add(player);
+                    host.send(player, CarCodec.serverHello());
+                }
+                case Net.C_STATE -> {
+                    CarCodec.readReport(in, msg);
+                    report(player, msg, nowMs);
+                }
+                case Net.C_ENTER -> host.seat(player, in.varint(), in.u8());
+                case Net.C_EXIT -> host.seat(player, 0, 0);
+                default -> malformed++;
+            }
+        } catch (Wire.Malformed | IllegalArgumentException e) {
+            malformed++;                                 // IllegalArgument: the physics core refused the state bytes
+        }
+    }
+
+    private void report(long player, CarCodec.StateMsg m, long nowMs) {
+        Car c = cars.get(m.car);
+        if (c == null || c.driver != player || m.epoch != c.epoch) {
+            dropped++;                                   // not its car (any more)
+            return;
+        }
+        // how many reports
+        if (c.reportsMs < 0) {
+            c.reports = tune.reportBank;
+        } else {
+            c.reports = Math.min(tune.reportBank, c.reports + (nowMs - c.reportsMs) * tune.reportsPerSec / 1000.0);
+        }
+        c.reportsMs = nowMs;
+        if (c.reports < 1) {
+            dropped++;
+            return;
+        }
+        c.reports -= 1;
+        if (c.pending != 0) {
+            if (m.ack != c.pending) {
+                ignoredStale++;                          // sent before our correction arrived
+                return;
+            }
+            c.pending = 0;
+        }
+        int steps = m.seq - c.base.seq;
+        if (steps <= 0) {
+            ignoredStale++;
+            return;
+        }
+        // how fast its clock runs: clock = seconds the server's time is ahead of the report's (see Tuning.clockSlack)
+        c.clock += (nowMs - c.clockMs) / 1000.0 * tune.clockSlack;
+        c.clockMs = nowMs;
+        double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
+        if (behind < -tune.clockLead) {
+            takeOver(c, Net.WHY_RATE, nowMs);
+            return;
+        }
+        if (behind > tune.clockBehind) {
+            c.clock -= behind - tune.clockBehind;
+        }
+        // the claim, as a view (a state the physics core cannot read throws; nothing of ours has changed yet)
+        byte[] keep = c.mode == DRIVEN ? c.baseExact : c.sim.save();
+        CarView st = claim;
+        try {
+            c.sim.load(m.exact);
+        } catch (IllegalArgumentException e) {
+            c.sim.load(keep);
+            throw e;
+        }
+        c.sim.view(st);
+        st.seq = m.seq;
+        st.input = m.input();
+
+        // what the server gets from the same inputs: re = the base run forward (this also moves on what the server
+        // owns: fuel, wear). Inputs the report does not cover are taken as "nothing pressed".
+        // The server-owned record changes hands at a report boundary: the first report that says it used the new
+        // version is re-simulated with it, the ones before with the old one. A client that has not switched within
+        // modsGraceMs is re-simulated with the new one anyway (and so corrected).
+        boolean covered = m.covered() >= steps && steps <= tune.maxResimSteps;
+        c.sim.load(c.baseExact);
+        if (c.modsApplied != c.modsVersion && (m.mods == c.modsVersion || nowMs - c.modsMs > tune.modsGraceMs)) {
+            c.sim.mods(c.mods);
+            c.modsApplied = c.modsVersion;
+        }
+        int n = Math.min(steps, tune.maxResimSteps), have = m.covered();
+        for (int k = n - 1; k >= 0; k--) {
+            c.sim.step(k < have ? m.inputAt(k) : CarInput.coast(c.base.input));
+        }
+        resimSteps += n;
+        c.sim.view(re);
+        re.seq = m.seq;
+        re.input = st.input;
+
+        boolean touching = m.contact != 0 && near(c, st, m.contact, nowMs) || nowMs < c.contactUntilMs;
+        boolean bad;
+        if (!st.finite() || st.speed() > c.spec.maxSpeed * tune.speedFactor + 1 || M.len(st.wx, st.wy, st.wz) > c.spec.maxAngVel * 1.5) {
+            bad = true;
+        } else if (tune.resim && covered && !touching) {
+            double pos = M.len(st.px - re.px, st.py - re.py, st.pz - re.pz);
+            double vel = M.len(st.vx - re.vx, st.vy - re.vy, st.vz - re.vz);
+            double rot = M.angle(st.qx, st.qy, st.qz, st.qw, re.qx, re.qy, re.qz, re.qw);
+            bad = !(pos <= tune.posTight && vel <= tune.velTight && rot <= tune.rotTight);
+            if (!bad) {
+                st.set(re);                              // carry on from our own result (see Tuning.posTight)
+            }
+        } else {
+            bad = !withinLimits(c, st, steps, touching);
+            if (!bad) {
+                c.sim.loadMotion(m.exact);               // nothing to re-simulate against (a touch, inputs missing):
+            }                                            // the driver's motion within the car's limits, our fuel and wear
+        }
+        if (bad) {
+            c.now.set(re);                               // the simulation holds exactly this
+            sendCorrection(c, Net.WHY_MOTION, nowMs, Net.SNAP_SERVER);
+            return;
+        }
+        accept(c, m, st, nowMs);
+    }
+
+    /** No inputs to re-simulate with (or a touch in progress): does the report at least respect the car's limits? */
+    private boolean withinLimits(Car c, CarView st, int steps, boolean touching) {
+        CarView b = c.base;
+        double dt = steps * Net.STEP;
+        double gain = st.speed() - b.speed();
+        double dv = M.len(st.vx - b.vx, st.vy - b.vy, st.vz - b.vz);
+        if (!touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5) {
+            return false;
+        }
+        if (touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5 + c.spec.maxSpeed) {
+            return false;
+        }
+        // where it should be if the velocity changed smoothly, give or take a sudden change somewhere in between
+        double ex = b.px + (b.vx + st.vx) * 0.5 * dt, ey = b.py + (b.vy + st.vy) * 0.5 * dt, ez = b.pz + (b.vz + st.vz) * 0.5 * dt;
+        double off = M.len(st.px - ex, st.py - ey, st.pz - ez);
+        return off <= 0.25 + 0.5 * dv * dt + c.spec.maxAccel * dt * dt + (touching ? 0.75 : 0);
+    }
+
+    private void accept(Car c, CarCodec.StateMsg m, CarView st, long nowMs) {
+        accepted++;
+        if (c.mode != DRIVEN) {
+            c.track = c.track + 1 & 0xff;                // the driver's line replaces the one we simulated meanwhile
+            c.mode = DRIVEN;
+        }
+        c.base.set(st);
+        c.baseExact = c.sim.save();
+        c.now.set(st);
+        c.lastReportMs = nowMs;
+        if (m.contact == 0 && nowMs >= c.contactUntilMs) {
+            c.pre.set(st);
+        }
+        remember(c, nowMs);
+        relay(c, 0, c.driver);
+        host.moved(c.id, c.now);
+        if (m.contact != 0) {
+            Car o = cars.get(m.contact);
+            if (o != null && o != c && o.world == c.world && touched(c, st, o, nowMs)) {
+                hit(c, o, nowMs);
+            }
+        }
+    }
+
+    private void remember(Car c, long nowMs) {
+        int i = c.histN++ % HIST;
+        c.hist[i].set(c.now);
+        c.histMs[i] = nowMs;
+    }
+
+    /** Is the car the report claims to touch anywhere near (so the claim can loosen the checks)? */
+    private boolean near(Car c, CarView st, int other, long nowMs) {
+        Car o = cars.get(other);
+        if (o == null || o == c || o.world != c.world) {
+            return false;
+        }
+        double reach = M.len(c.spec.hx, c.spec.hy, c.spec.hz) + M.len(o.spec.hx, o.spec.hy, o.spec.hz)
+                + (st.speed() + o.now.speed()) * tune.rewindMs / 1000.0 + 0.5;
+        return M.len(st.px - o.now.px, st.py - o.now.py, st.pz - o.now.pz) <= reach;
+    }
+
+    /** Did the claimed state overlap the other car where the claimant can have seen it (now or up to rewindMs ago)? */
+    private boolean touched(Car c, CarView st, Car o, long nowMs) {
+        CarSpec grown = o.spec.copy();
+        grown.hx += tune.rewindGrow;
+        grown.hy += tune.rewindGrow;
+        grown.hz += tune.rewindGrow;
+        if (Collide.overlap(st, c.spec, o.now, grown, contact)) {
+            return true;
+        }
+        for (int i = 0; i < Math.min(HIST, o.histN); i++) {
+            if (nowMs - o.histMs[i] <= tune.rewindMs && Collide.overlap(st, c.spec, o.hist[i], grown, contact)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------------ corrections and our own simulation
+
+    /** The driver's car is, as of now.seq, at c.now: tell it, and simulate here until it answers. */
+    private void sendCorrection(Car c, int why, long nowMs, int snapFlags) {
+        corrected++;
+        correctedWhy[why & 7]++;
+        c.nextCorr = c.nextCorr % 255 + 1;
+        c.pending = c.nextCorr;
+        c.base.set(c.now);
+        c.baseExact = c.sim.save();
+        if (c.mode == DRIVEN || c.mode == SILENT) {
+            c.track = c.track + 1 & 0xff;
+        }
+        if (c.mode == DRIVEN) {
+            c.simInput = c.now.input;
+        }
+        c.mode = TAKEN;
+        c.lastStepMs = nowMs;
+        c.renewedMs = nowMs;
+        c.stepOwed = 0;
+        c.restSinceMs = -1;
+        host.send(c.driver, CarCodec.correct(c.id, c.epoch, c.pending, why, c.now.seq, c.baseExact));
+        remember(c, nowMs);
+        relay(c, snapFlags, why == Net.WHY_TELEPORT ? 0 : c.driver);
+        host.moved(c.id, c.now);
+    }
+
+    /** The driver broke the clock or stayed silent: the car is ours until its client takes our state. */
+    private void takeOver(Car c, int why, long nowMs) {
+        takeovers++;
+        if (c.mode == DRIVEN) {
+            c.lastStepMs = Math.max(c.lastReportMs, nowMs - 1000);
+            c.simInput = c.now.input;
+            c.stepOwed = 0;
+            c.mode = SILENT;
+            c.track = c.track + 1 & 0xff;
+            simulate(c, nowMs);
+        }
+        sendCorrection(c, why, nowMs, Net.SNAP_SERVER);
+    }
+
+    /** Run our simulation of the car up to nowMs. Returns the steps run. */
+    private int simulate(Car c, long nowMs) {
+        c.stepOwed += (nowMs - c.lastStepMs) * Net.STEP_HZ / 1000.0;
+        c.lastStepMs = nowMs;
+        int n = (int) c.stepOwed;
+        if (n > Net.STEP_HZ) {
+            n = Net.STEP_HZ;                             // a server stall: never more than a second at once
+            c.stepOwed = n;
+        }
+        c.stepOwed -= n;
+        if (n == 0) {
+            return 0;
+        }
+        if (c.modsApplied != c.modsVersion) {
+            c.sim.mods(c.mods);
+            c.modsApplied = c.modsVersion;
+        }
+        int in = c.driver == 0 ? CarInput.park(c.simInput)
+                : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
+                : nowMs - c.lastReportMs <= tune.takeoverMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput);
+        int seq = c.now.seq;
+        for (int i = 0; i < n; i++) {
+            c.sim.step(in);
+        }
+        c.sim.view(c.now);
+        c.now.seq = seq + n;
+        c.now.input = in;
+        return n;
+    }
+
+    /** Call every server tick (20 Hz), after the tick's messages. */
+    public void tick(long nowMs) {
+        for (int i = 0; i < order.size(); i++) {
+            Car c = order.get(i);
+            switch (c.mode) {
+                case DRIVEN -> {
+                    long silent = nowMs - c.lastReportMs;
+                    if (silent > tune.takeoverMs) {
+                        takeOver(c, Net.WHY_TAKEOVER, nowMs);
+                    } else if (silent > tune.silentMs && !c.now.atRest()) {
+                        c.lastStepMs = c.lastReportMs;   // catch up: the car did not stop when the reports did
+                        c.simInput = c.now.input;
+                        c.stepOwed = 0;
+                        c.mode = SILENT;
+                        c.track = c.track + 1 & 0xff;
+                        stepAndTell(c, nowMs);
+                    }
+                }
+                case SILENT -> {
+                    if (nowMs - c.lastReportMs > tune.takeoverMs) {
+                        takeOver(c, Net.WHY_TAKEOVER, nowMs);
+                    } else {
+                        stepAndTell(c, nowMs);
+                    }
+                }
+                case TAKEN -> {
+                    if (c.restSinceMs >= 0 && nowMs - c.restSinceMs > tune.sleepMs) {
+                        c.lastStepMs = nowMs;            // parked, waiting for the driver's answer
+                        break;
+                    }
+                    boolean wasMoving = !c.now.atRest();
+                    stepAndTell(c, nowMs);
+                    rest(c, nowMs);
+                    boolean stopped = wasMoving && c.now.atRest();
+                    if (c.pending != 0 && (stopped || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
+                        // the correction the driver has not answered is out of date: replace it
+                        corrected--;
+                        correctedWhy[Net.WHY_TAKEOVER]--;
+                        sendCorrection(c, Net.WHY_TAKEOVER, nowMs, Net.SNAP_SERVER);
+                    }
+                }
+                case FREE -> {
+                    stepAndTell(c, nowMs);
+                    rest(c, nowMs);
+                    if (c.restSinceMs >= 0 && nowMs - c.restSinceMs > tune.sleepMs) {
+                        c.mode = ASLEEP;
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+        judge(nowMs);
+    }
+
+    private void rest(Car c, long nowMs) {
+        if (!c.now.atRest()) {
+            c.restSinceMs = -1;
+        } else if (c.restSinceMs < 0) {
+            c.restSinceMs = nowMs;
+        }
+    }
+
+    private void stepAndTell(Car c, long nowMs) {
+        if (simulate(c, nowMs) > 0) {
+            remember(c, nowMs);
+            relay(c, c.mode == SILENT ? Net.SNAP_SERVER | Net.SNAP_GUESS : Net.SNAP_SERVER, c.mode == FREE ? 0 : c.driver);
+            host.moved(c.id, c.now);
+        }
+    }
+
+    private void relay(Car c, int flags, long except) {
+        if (c.watchers.isEmpty()) {
+            return;
+        }
+        if (c.resync) {
+            flags |= Net.SNAP_RESYNC;
+            c.resync = false;
+        }
+        byte[] m = CarCodec.snap(c.id, c.track, flags, c.now);
+        for (long w : c.watchers) {
+            if (w != except) {
+                host.send(w, m);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ car against car
+
+    private void judge(long nowMs) {
+        for (int i = 0; i < order.size(); i++) {
+            Car a = order.get(i);
+            for (int j = i + 1; j < order.size(); j++) {
+                Car b = order.get(j);
+                if (a.world != b.world || a.mode == ASLEEP && b.mode == ASLEEP) {
+                    continue;
+                }
+                if (Collide.overlap(a.now, a.spec, b.now, b.spec, contact)) {
+                    hit(a, b, nowMs);
+                    // cars we simulate ourselves are pushed apart here; drivers' clients do their own share
+                    double ma = a.spec.mass, mb = b.spec.mass;
+                    if (a.mode != DRIVEN) {
+                        Collide.separate(a.now, contact, -1, a.mode != DRIVEN && b.mode != DRIVEN ? mb / (ma + mb) : 1);
+                        place(a, a.now);
+                    }
+                    if (b.mode != DRIVEN) {
+                        Collide.separate(b.now, contact, 1, a.mode != DRIVEN && b.mode != DRIVEN ? ma / (ma + mb) : 1);
+                        place(b, b.now);
+                    }
+                }
+            }
+        }
+        if (hits.isEmpty()) {
+            return;
+        }
+        List<Long> over = null;
+        for (Map.Entry<Long, Hit> e : hits.entrySet()) {
+            Hit h = e.getValue();
+            if (!h.judged && nowMs - h.startMs >= tune.judgeMs) {
+                h.judged = true;
+                owe(h, h.a, h.preA, h.dva, nowMs);
+                owe(h, h.b, h.preB, h.dvb, nowMs);
+            }
+            if (nowMs - h.lastMs > 400) {
+                if (over == null) {
+                    over = new ArrayList<>();
+                }
+                over.add(e.getKey());
+            }
+        }
+        if (over != null) {
+            for (Long k : over) {
+                hits.remove(k);
+            }
+        }
+    }
+
+    /** The two cars touch (seen here, or claimed by a driver and believed). `contact` holds the overlap. */
+    private void hit(Car a, Car b, long nowMs) {
+        if (a.id > b.id) {                               // keep the pair (and the normal) in one order
+            flip();
+            hit0(b, a, nowMs);
+            flip();
+        } else {
+            hit0(a, b, nowMs);
+        }
+    }
+
+    private void flip() {
+        contact.nx = -contact.nx;
+        contact.ny = -contact.ny;
+        contact.nz = -contact.nz;
+    }
+
+    private void hit0(Car a, Car b, long nowMs) {
+        long key = (long) a.id << 32 | b.id & 0xffffffffL;
+        Hit h = hits.get(key);
+        if (h != null) {
+            h.lastMs = nowMs;
+            return;
+        }
+        h = new Hit();
+        h.a = a;
+        h.b = b;
+        h.startMs = h.lastMs = nowMs;
+        hits.put(key, h);
+        a.contactUntilMs = b.contactUntilMs = nowMs + tune.judgeMs + 400;
+        // what the hit does, from how both were moving before either showed it
+        CarView pa = a.mode == DRIVEN ? a.pre : a.now, pb = b.mode == DRIVEN ? b.pre : b.now;
+        h.preA.set(pa);
+        h.preB.set(pb);
+        tmpA.set(a.now);
+        tmpB.set(b.now);
+        copyMotion(pa, tmpA);
+        copyMotion(pb, tmpB);
+        double j = Collide.resolve(tmpA, a.spec, tmpB, b.spec, contact, true, true, 1);
+        delta(pa, tmpA, h.dva);
+        delta(pb, tmpB, h.dvb);
+        if (j <= 0) {
+            h.judged = true;                             // touching without closing: nothing to hand out
+            return;
+        }
+        crashes++;
+        host.crash(a.id, b.id, j, contact.closing);
+        byte[] fx = CarCodec.fx(a.id, Net.FX_CRASH, Math.min(120, contact.closing));
+        for (long w : a.watchers) {
+            host.send(w, fx);
+        }
+        // cars we simulate take their share now; drivers get judgeMs to show theirs
+        if (a.mode != DRIVEN) {
+            apply(a, h.dva, 1, nowMs);
+        }
+        if (b.mode != DRIVEN) {
+            apply(b, h.dvb, 1, nowMs);
+        }
+    }
+
+    private static void copyMotion(CarView from, CarView to) {
+        to.vx = from.vx;
+        to.vy = from.vy;
+        to.vz = from.vz;
+        to.wx = from.wx;
+        to.wy = from.wy;
+        to.wz = from.wz;
+    }
+
+    private static void delta(CarView before, CarView after, double[] d) {
+        d[0] = after.vx - before.vx;
+        d[1] = after.vy - before.vy;
+        d[2] = after.vz - before.vz;
+        d[3] = after.wx - before.wx;
+        d[4] = after.wy - before.wy;
+        d[5] = after.wz - before.wz;
+    }
+
+    private void apply(Car c, double[] d, double share, long nowMs) {
+        if (c.mode == ASLEEP) {
+            wake(c.id, nowMs);
+        }
+        c.now.vx += d[0] * share;
+        c.now.vy += d[1] * share;
+        c.now.vz += d[2] * share;
+        c.now.wx += d[3] * share;
+        c.now.wy += d[4] * share;
+        c.now.wz += d[5] * share;
+        place(c, c.now);
+        c.restSinceMs = -1;
+    }
+
+    /** judgeMs after the hit: did this driver's car change its velocity the way the hit says? If not, it gets the rest. */
+    private void owe(Hit h, Car c, CarView pre, double[] d, long nowMs) {
+        double want = M.len(d[0], d[1], d[2]);
+        if (c.mode != DRIVEN || c.pending != 0 || want < tune.judgeMin) {
+            return;
+        }
+        double got = ((c.now.vx - pre.vx) * d[0] + (c.now.vy - pre.vy) * d[1] + (c.now.vz - pre.vz) * d[2]) / want;
+        double missing = want - got;
+        if (missing <= Math.max(tune.judgeAbs, tune.judgeRel * want)) {
+            return;
+        }
+        double share = M.clamp(missing / want, 0, 1);
+        c.now.vx += d[0] * share;
+        c.now.vy += d[1] * share;
+        c.now.vz += d[2] * share;
+        c.now.wx += d[3] * share;
+        c.now.wy += d[4] * share;
+        c.now.wz += d[5] * share;
+        place(c, c.now);
+        crashCorrections++;
+        sendCorrection(c, Net.WHY_CRASH, nowMs, Net.SNAP_SERVER);
+    }
+}
