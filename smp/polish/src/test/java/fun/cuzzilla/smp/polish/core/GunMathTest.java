@@ -226,6 +226,33 @@ class GunMathTest {
         assertFalse(new Bucket(0, 0, true).shoot(stopped, 100000, 2).ok());
     }
 
+    /**
+     * What the fire-rate slack lets a modified client do (written down by the hard-test phase, not a wish): the bucket
+     * banks whole shots, whatever the gun, and one bucket serves all of a player's guns. So after a pause, two
+     * bolt-action shots can land in the same millisecond, from one rifle or from two. The average rate still holds.
+     */
+    @Test void knownSlack_aPausedBoltActionMayFireTwiceAtOnce() {
+        Spec bolt = GunMath.spec("b", Map.of("rpm", 40)), other = GunMath.spec("o", Map.of("rpm", 50));
+        Bucket b = Bucket.fresh(0).shoot(bolt, 0, 2);
+        b = b.shoot(bolt, 5000, 2);
+        assertTrue(b.ok());
+        assertTrue(b.shoot(bolt, 5001, 2).ok(), "the same rifle again, 1 ms later");
+        assertTrue(b.shoot(other, 5001, 2).ok(), "or the second rifle in the next slot");
+        assertFalse(b.shoot(bolt, 5001, 2).shoot(bolt, 5002, 2).ok(), "never a third");
+    }
+
+    @Test void anEyeThatIsNotANumberIsNotNearAnything() {
+        assertTrue(GunMath.eyeNear(10, 64, 10, 10.5, 64.5, 10.5, 1.5));
+        assertFalse(GunMath.eyeNear(10, 64, 10, 12, 64, 10, 1.5));
+        for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            assertFalse(GunMath.eyeNear(bad, 64, 10, 10, 64, 10, 1.5), "x " + bad);
+            assertFalse(GunMath.eyeNear(10, bad, 10, 10, 64, 10, 1.5), "y " + bad);
+            assertFalse(GunMath.eyeNear(10, 64, bad, 10, 64, 10, 1.5), "z " + bad);
+        }
+        assertFalse(GunMath.aimPlausible(Float.NaN, 0, 0, 0, 25));
+        assertFalse(GunMath.aimPlausible(0, Float.NaN, 0, 0, 25));
+    }
+
     @Test void aimPlausibility() {
         assertTrue(GunMath.aimPlausible(10, 5, 12, 4, 25));
         assertTrue(GunMath.aimPlausible(179, 0, -179, 0, 25), "wraps around ±180");

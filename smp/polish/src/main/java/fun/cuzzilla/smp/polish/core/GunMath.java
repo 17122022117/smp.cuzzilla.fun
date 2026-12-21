@@ -92,6 +92,16 @@ public final class GunMath {
         return dy <= maxDeg && dp <= maxDeg;
     }
 
+    /**
+     * Whether the eye position a client says it fired from is within `max` blocks of where the server has it. Written
+     * so that a position that isn't a number fails: `distance > max` is false for NaN, which let a modified client's
+     * NaN eye through to the ray trace (a round spent on an exception per packet).
+     */
+    public static boolean eyeNear(double cx, double cy, double cz, double sx, double sy, double sz, double max) {
+        double dx = cx - sx, dy = cy - sy, dz = cz - sz;
+        return dx * dx + dy * dy + dz * dz <= max * max;
+    }
+
     static double wrap(double deg) {
         double d = deg % 360;
         if (d >= 180) d -= 360;

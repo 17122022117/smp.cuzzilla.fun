@@ -693,6 +693,10 @@ final class Guns implements Listener, PluginMessageListener {
 
     // ------------------------------------------------------------------ shooting
 
+    private boolean eyeNear(Location eye, double ex, double ey, double ez) {
+        return GunMath.eyeNear(ex, ey, ez, eye.getX(), eye.getY(), eye.getZ(), eyeTol);
+    }
+
     private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
                        boolean aiming, int clientSeed) {
         ItemStack it = p.getInventory().getItemInMainHand();
@@ -710,7 +714,7 @@ final class Guns implements Listener, PluginMessageListener {
         else if (worn(it)) refused = "worn";
         else if (!mayShoot.test(p)) refused = "not-allowed";
         else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
-        else if (p.getEyeLocation().toVector().distance(new Vector(ex, ey, ez)) > eyeTol) refused = "eye";
+        else if (!eyeNear(p.getEyeLocation(), ex, ey, ez)) refused = "eye";
         if (refused == null) {
             Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst);
             buckets.put(p.getUniqueId(), b);
