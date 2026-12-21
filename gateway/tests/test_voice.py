@@ -452,3 +452,56 @@ def test_radio_state_reaches_the_client_only_when_it_changes(tmp_path):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+def test_a_player_the_server_stops_listing_is_off_the_air_at_once(tmp_path):
+    """Skeptic sr: smp-polish leaves dead players (and deathmatch players waiting to deploy) out of its positions post.
+    Their last row used to stay good for STALE (3 s): someone who died kept hearing their radio channel and the people
+    around their corpse from the death screen, and a listener who hopped to another server kept the season's channel
+    until the row aged out. The server that owns a player's game connection speaks for them: not listed = not there."""
+    from smpgate.bridge import Conn
+    from smpgate.voice import Peer
+
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret, cfg.kitpvp_secret = VSECRET, "k" * 40
+        app = create_app(cfg, discord=FakeDiscord())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            alice_conn = Conn(FakeWS(), "alice", "smp")
+            app["conns"]["1"] = {alice_conn}
+            app["conns"]["2"] = {Conn(FakeWS(), "bob", "smp")}
+            app["conns"]["3"] = {Conn(FakeWS(), "carol", "smp")}
+            relay = app["voice"]
+            peers = {n: Peer(n, FakeWS()) for n in ("alice", "bob", "carol")}
+            for p in peers.values():
+                await relay.add(p)
+                await relay.set_state(p.name, "idle")
+            smp = lambda rows: client.post("/internal/voice/positions", json={"players": rows},
+                                           headers={"X-SMP-Secret": VSECRET})
+            bob = radio("bob", 5000, tx=9, rx=[9], world="world")
+            carol = pos("carol", 3)                                       # stands next to alice, no radio
+            await smp([radio("alice", 0, rx=[9], world="world"), bob, carol])
+            await relay.set_state("bob", "talking")
+            await relay.set_state("carol", "talking")
+            assert await relay.send_audio("bob", frame()) == 1, "alive: alice hears channel 9"
+            assert await relay.send_audio("carol", frame()) == 1, "alive: alice hears carol next to her"
+            # alice dies: the very next post has no row for her
+            await smp([bob, carol])
+            assert await relay.send_audio("bob", frame()) == 0, "a dead player still got the radio"
+            assert await relay.send_audio("carol", frame()) == 0, "a dead player still heard the people at their corpse"
+            await flush()
+            msgs = [json.loads(m) for m in peers["alice"].ws.text if '"radio"' in m]
+            assert msgs[-1] == {"t": "radio", "tx": 0, "rx": []}, msgs
+            # respawned, then hops to the arena mid-call: the arena speaks for her now and has no row yet
+            await smp([radio("alice", 0, rx=[9], world="world"), bob, carol])
+            assert await relay.send_audio("bob", frame()) == 1
+            alice_conn.server = "kitpvp"
+            await smp([radio("alice", 0, rx=[9], world="world"), bob, carol])   # the smp's last word about her: ignored
+            assert (await client.post("/internal/voice/positions", json={"players": []},
+                                      headers={"X-SMP-Secret": "k" * 40})).status == 200
+            assert await relay.send_audio("bob", frame()) == 0, "the season's radio followed a player into the arena"
+        finally:
+            await client.close()
+    asyncio.run(go())

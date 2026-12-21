@@ -96,6 +96,11 @@ class RangeIndex:
             except (KeyError, TypeError, ValueError):
                 continue
 
+    def forget(self, names) -> None:
+        """These players are in no world right now (their server left them out of its post)."""
+        for n in names:
+            self.pos.pop(n, None)
+
     def fresh(self, name: str, now: float) -> Pos | None:
         p = self.pos.get(name)
         return p if p is not None and now - p.at <= self.stale else None
@@ -476,6 +481,9 @@ async def handle_positions(request: web.Request) -> web.Response:
             mine.append({**p, "world": f"{source}:{p.get('world')}"})
     relay = request.app["voice"]
     relay.index.update(mine, relay.clock())
+    # this server speaks for `here`: someone it leaves out (dead, waiting to deploy, still joining after a hop) is off
+    # the air with this post, not when their last row turns STALE seconds later
+    relay.index.forget(here - {p.get("name") for p in mine})
     relay.radio_sync(here)
     if source == "smp":
         relay.smp_players(here)
