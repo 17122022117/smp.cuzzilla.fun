@@ -76,7 +76,7 @@ options) is allowed unless added to `isEscape`. Decide per screen.
     server worldgen), `2d1a01a`, `c4983ed` (LOD terrain / WebGPU), `779a0aa` (singleplayer saves), bench + docs
     (`6245aeb`, `629be24`, `ddcf221`, `de264dd`, `6de5024`). They come along with a pin move anyway; harmless while
     locked out (check the lockdown tests).
-  - **Trial 2026-12-16 (branch `webcraft-7852f0e`, NOT deployed; production stays on c892cb0):**
+  - **Trial 2026-12-16 (branch `webcraft-7852f0e`, adopted 2026-12-21 by the owner, now the pin):**
     - Our layer re-anchored (tools/check_anchors.py: 0 broken of 57 edits / 16 index / 16 patch families):
       DiscardedPayload keeps only our smp: read hook (upstream keeps + writes the bytes now), the ClientLanguage
       backport dropped (adac51e is in), F2 frame grab + frame hook moved, our guard placed after upstream's new

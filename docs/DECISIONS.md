@@ -1,6 +1,6 @@
 # Decisions
 
-## Client: webcraft (first pinned @ 50c8314; now c892cb0, see CLAUDE.md + client/UPSTREAM.md)
+## Client: webcraft (first pinned @ 50c8314; now 7852f0e since 2026-12-21, see CLAUDE.md + client/UPSTREAM.md)
 - The only project running the **real** Java client (26.3) in a browser: WasmGC + WebGPU/WebGL2.
   Eaglercraft is stuck on 1.8/1.12. PrismarineJS-based clients are reimplementations with worse parity.
 - Risk: the repo was created 2026-11-18, has ~25 stars, one author and is AI-assisted. Mitigation: pin the commit,

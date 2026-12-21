@@ -51,8 +51,8 @@ browser ─(smp.cuzzilla.fun Worker → link/redirect)→ https://play.smp.cuzzi
                                                         ├─ museum (Season 0, forced host season0.museum)
                                                         └─ kitpvp (arena, forced host kitpvp.arena)
 ```
-- Client: https://github.com/chiikabu/webcraft, **pinned at `c892cb052a23cf2bd599edc8282a9cbeb8c544a3`**
-  (2026-12-07; later upstream commits held back, see client/UPSTREAM.md). It is a young, single-author project, so do not bump it casually. It ships an
+- Client: https://github.com/chiikabu/webcraft, **pinned at `7852f0e72294c99cf772c73f90d1de1174e4d26f`**
+  (2026-12-15 upstream; moved from c892cb0 on 2026-12-21 by the owner after the trial: ~16 % less memory, all 429 browser tests pass; see client/UPSTREAM.md). It is a young, single-author project, so do not bump it casually. It ships an
   update checker (`minecraft-web-updater.js`). It only shows a "new version" popup and never replaces files; the gateway's redirect adds `&noupdate=1` to disable it.
 - The client auto-joins via `/game/?server=wss://play.smp.cuzzilla.fun:8443/connect` (quick-play).
   `wss://` with a port has been verified to work (see DECISIONS.md). Avoid `/socket/` in the WS path,
