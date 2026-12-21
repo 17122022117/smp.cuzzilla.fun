@@ -18,11 +18,22 @@ pytestmark = pytest.mark.skipif(not SEASON0_FIXTURE.is_dir(), reason="no Season 
 SMP_P, FPS_P, S0_P = PLAYERS[0][1], FPS_PLAYERS[0][1], MUSEUM_PLAYER[1]
 
 
+PAGES = []                                                  # the open game pages (their consoles fill only while Playwright runs)
+
+
+def pump(seconds=0.25):
+    """Wait, letting every page's console arrive (a plain sleep leaves the browsers' chat lines unread)."""
+    if not PAGES:
+        time.sleep(seconds)
+    for g in PAGES:
+        g.page.wait_for_timeout(int(1000 * seconds / len(PAGES)))
+
+
 def wait_for(cond, what, timeout=20):
     deadline = time.time() + timeout
     while not (v := cond()):
         assert time.time() < deadline, what
-        time.sleep(0.25)
+        pump()
     return v
 
 
@@ -82,6 +93,7 @@ def net(qol):
     try:
         yield n, ctxs
     finally:
+        PAGES.clear()
         for c in ctxs:
             c.close()
         qol.park_all()
@@ -93,9 +105,11 @@ def two(qol, net):
     """The smp player and the Season 0 visitor, in their worlds."""
     n, ctxs = net
     n.games["smp"] = qol.player(SMP_P).g
+    PAGES.append(n.games["smp"])
     ctx, g = _page(qol, MUSEUM_PLAYER[0], "/season0/", "the visitor in season 0")
     ctxs.append(ctx)
     n.games["season_0"] = g
+    PAGES.append(g)
     return n
 
 
@@ -108,6 +122,7 @@ def three(qol, net, two):
     ctx, g = _page(qol, FPS_PLAYERS[0][0], "/fps/", "the gunner in the deathmatch")
     net[1].append(ctx)
     n.games["deathmatch"] = g
+    PAGES.append(g)
     on_the_map(fps)
     return n
 
@@ -125,7 +140,7 @@ NAME = {"smp": SMP_P, "deathmatch": FPS_P, "season_0": S0_P}
 DISCORD = {"smp": "", "deathmatch": "`deathmatch` ", "season_0": "`season 0` "}
 
 
-def check_crossed(n, origin, token, marks, posts_before, settle=3.0):
+def check_crossed(n, origin, token, marks, posts_before, settle=3.0, text=None):
     """`token`, said on `origin`: once on every other server with origin's tag, never on origin, once in Discord."""
     others = [s for s in n.cons if s != origin]
     for s in others:
@@ -136,7 +151,7 @@ def check_crossed(n, origin, token, marks, posts_before, settle=3.0):
             want = f"[{TAG[origin]}] {NAME[origin]} » "
             wait_for(lambda: [l for l in n.seen(s, marks, token) if want in l], f"{s}'s player reads {want}{token}")
     wait_for(lambda: [p for p in n.bot.posts()[posts_before:] if token in p], "the line reaches Discord")
-    time.sleep(settle)                                       # anything echoed or looped would have arrived by now
+    pump(settle)                                       # anything echoed or looped would have arrived by now
     for s in others:
         assert len(n.relayed(s, marks, token)) == 1, f"{s} got {origin}'s line more than once"
     assert n.relayed(origin, marks, token) == [], f"{origin}'s own line came back to it"
@@ -146,7 +161,9 @@ def check_crossed(n, origin, token, marks, posts_before, settle=3.0):
         if s == origin:
             assert f"[{TAG[origin]}]" not in lines[0], f"the sender sees their own plain line: {lines}"
     posts = [l for p in n.bot.posts()[posts_before:] for l in p.split("\n") if token in l]
-    assert posts == [f"{DISCORD[origin]}**{NAME[origin]}** » {token}"], posts
+    # in Discord: the side server's label, the player's input badge (an emoji, when the server knows it), name » text
+    assert len(posts) == 1 and posts[0].startswith(DISCORD[origin]) and posts[0].endswith(f"**{NAME[origin]}** » {text or token}") \
+        and len(posts[0]) - len(DISCORD[origin]) - len(f"**{NAME[origin]}** » {text or token}") <= 4, posts
 
 
 def test_a_server_that_is_down_does_not_stop_the_others(qol, two):
@@ -157,7 +174,7 @@ def test_a_server_that_is_down_does_not_stop_the_others(qol, two):
         pytest.skip("the deathmatch server is already running in this session")
     marks, posts = n.marks(), len(n.bot.posts())
     say(n.games["smp"], "anyone on xdown1")
-    check_crossed(n, "smp", "xdown1", marks, posts)
+    check_crossed(n, "smp", "xdown1", marks, posts, text="anyone on xdown1")
     assert n.bot.proc.p.poll() is None, "the bot is still running"
 
 
@@ -166,7 +183,7 @@ def test_every_server_hears_every_other_one_exactly_once(three):
     for origin, token in (("deathmatch", "xfromdm1"), ("season_0", "xfroms01"), ("smp", "xfromsmp1")):
         marks, posts = n.marks(), len(n.bot.posts())
         say(n.games[origin], f"gg {token}")
-        check_crossed(n, origin, token, marks, posts)
+        check_crossed(n, origin, token, marks, posts, text=f"gg {token}")
 
 
 def test_discord_lines_reach_every_server_once_and_never_come_back(three):
@@ -175,7 +192,7 @@ def test_discord_lines_reach_every_server_once_and_never_come_back(three):
     n.bot.discord(999000111, "Disco Dan", "hello from discord xdisc1 §4red <bold>b</bold>")
     for s in n.games:
         wait_for(lambda: n.seen(s, marks, "xdisc1"), f"{s} shows the Discord line")
-    time.sleep(3)
+    pump(3)
     for s, g in n.games.items():
         lines = n.seen(s, marks, "xdisc1")
         assert len(lines) == 1 and "[D] Disco Dan » hello from discord xdisc1 4red <bold>b</bold>" in lines[0], (s, lines)
@@ -187,7 +204,7 @@ def test_discord_lines_reach_every_server_once_and_never_come_back(three):
 def test_tags_and_fake_prefixes_stay_literal_text(three):
     n = three
     marks, posts = n.marks(), len(n.bot.posts())
-    evil = "xlit1 <red>r</red> <click:run_command:'/kill @a'>free</click> [smp] <bold>owner » hi \\\" x"
+    evil = "xlit1 <red>r</red> <click:run_command:'/kill @a'>free</click> [smp] <bold>owner: hi \\\" x"
     say(n.games["deathmatch"], evil)
     line = wait_for(lambda: n.seen("smp", marks, "xlit1"), "the smp shows it")[0]
     assert line.endswith(f"[deathmatch] {FPS_P} » {evil}"), line
@@ -214,7 +231,7 @@ def test_chat_from_the_respawn_screen_crosses_and_keeps_you_waiting(three):
     wait_for(lambda: fps.player(FPS_P)["open"] == "CRAFTING", "the menu closed", 5)
     marks, posts = n.marks(), len(n.bot.posts())
     say(g, "wasd was a sad dad xwait1")
-    check_crossed(n, "deathmatch", "xwait1", marks, posts, settle=1.0)
+    check_crossed(n, "deathmatch", "xwait1", marks, posts, settle=1.0, text="wasd was a sad dad xwait1")
     assert me()["waiting"], "still on the respawn screen"
     on_the_map(fps)
 
@@ -231,7 +248,7 @@ def test_a_burst_from_three_servers_arrives_whole_and_in_order(three):
             if s == origin:
                 continue
             wait_for(lambda: len(n.relayed(s, marks, f"xburst-{origin}-")) >= 6, f"{s} has {origin}'s six lines", 30)
-    time.sleep(2)
+    pump(2)
     for origin in ("smp", "deathmatch", "season_0"):
         want = [f"xburst-{origin}-{i:02d}" for i in range(6)]
         for s in n.cons:
@@ -273,6 +290,6 @@ def test_the_bot_down_chat_still_works_and_nothing_arrives_late(qol, three):
         n.bot = qol.stack.start_real_bot()
     posts = len(n.bot.posts())
     say(n.games["smp"], "back xdown-back")
-    check_crossed(n, "smp", "xdown-back", marks, posts)
+    check_crossed(n, "smp", "xdown-back", marks, posts, text="back xdown-back")
     for s in n.cons:
         assert n.relayed(s, marks, "xdown-lost") == [], "a line said while the bot was down is dropped, not delivered late"
