@@ -59,6 +59,7 @@ general-topics:
       /help social: warps, vault, trades, pictures, screenshots, voice chat
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
+      /help guns: guns, attachments, thermal sights (living things glow hot through them)
   Survival:
     shortText: staying alive, farming, loot
     permission: bukkit.command.help

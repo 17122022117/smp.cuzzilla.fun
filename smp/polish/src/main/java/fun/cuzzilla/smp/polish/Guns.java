@@ -405,6 +405,18 @@ final class Guns implements Listener, PluginMessageListener {
         });
     }
 
+    /** Thermal sights' one-time hint (owner 2026-12-21): the first time a gun with one is in hand. */
+    void thermalHint(Player p, ItemStack it) {
+        if (gunOf(it) == null || plugin.hints().seen(p, "thermal")) return;
+        String optic = AttachMenu.parse(attachments(it)).get("scope");
+        if (optic != null && AttachMenu.thermal(attachVision(optic)) != null) plugin.hints().offer(p, "thermal");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onHeldThermal(org.bukkit.event.player.PlayerItemHeldEvent e) {
+        thermalHint(e.getPlayer(), e.getPlayer().getInventory().getItem(e.getNewSlot()));
+    }
+
     String gunOf(ItemStack it) {
         if (it == null || it.getType() != Material.CARROT_ON_A_STICK || !it.hasItemMeta()) return null;
         String id = it.getItemMeta().getPersistentDataContainer().get(gunKey, PersistentDataType.STRING);
@@ -662,6 +674,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
                        boolean aiming, int clientSeed) {
         ItemStack it = p.getInventory().getItemInMainHand();
+        thermalHint(p, it);
         Spec s = spec(gun, it);
         String refused = null;
         long now = plugin.clock().millis();

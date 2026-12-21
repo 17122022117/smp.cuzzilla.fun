@@ -317,8 +317,11 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
     at the same shifted point as the picture), before the reticle, so a reticle keeps its colour; the glass tint is off.
     Ours: the sensor picture shows at the hip too (TaCZ: dark glass, mask only while aiming). Cost: one more draw of the
     visible living things into an RGBA8 screen target, only while a thermal optic is held.
-    The menu shows TaCZ's tooltip ("+ White Hot Thermal Imaging"; `attachments.yml` `vision:`, generated).
-    Test: `qol/test_thermal.py` (the villager under the crosshair hot, beside it cold, day and night; sheets for the rest).
+    Discovery: the menu shows TaCZ's tooltip ("+ White Hot Thermal Imaging"; `attachments.yml` `vision:`, generated)
+    plus "thermal: shows living things"; one-time hint `thermal` the first time one is fitted, switched to or fired
+    (the server never hears about aiming alone); /help features → guns.
+    Test: `qol/test_thermal.py` (the villager under the crosshair hot, beside it cold, day and night, all three shader
+    packs; sheets for the rest; the hint once; `SMP_PERF=1 -k cost` frame time vs an ACOG with 30 villagers in view).
   - Not ported: the lens edge effect (`scope_lens`: distortion, vignette).
   - Sheets: `SMP_SHEETS=all qol/test_optic_sheets.py` (every optic, also mid-animation), `qol/test_gun_sheets.py` (every
     gun in first person through all actions, and in the world from eight sides, bare and fitted, framed, dropped).
