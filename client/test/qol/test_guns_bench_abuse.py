@@ -453,3 +453,69 @@ def test_the_recipe_book_makes_ammo_from_real_nuggets_not_from_ammo(qol):
     p.close_screen()
     time.sleep(0.6)
     assert bag(qol, A) == {"ammo:pistol": 34, "gun-part:barrel": 1}, bag(qol, A)
+
+
+def test_breaking_the_bench_closes_its_menu_for_whoever_has_it_open(qol):
+    """Like a crafting table: when the block goes, the screen goes. The menu (and the attachment screens opened from
+    it) used to stay open on a bench that someone else had just carried off."""
+    a, b = qol.player(A), qol.player(B)
+    fresh(qol, a)
+    b.close_any_screen()
+    qol.scene.clear_inv(B)
+    bx, by, bz = X, GROUND, Z + 2
+    qol.con.test("state", "gun-bench-at", f"{bx} {by} {bz}")
+    qol.con.run(f"gamemode creative {B}")
+    qol.con.test("state", "gun-give", f"{A} m4a1")
+    a.key("1")
+    b.aim(X, GROUND, Z + 4, at=(bx, by, bz), stand_y=GROUND, dy=0.5)
+    a.aim(X, GROUND, Z, at=(bx, by, bz), stand_y=GROUND, dy=0.5)
+    for screen in ("bench", "attachments"):
+        if screen == "attachments":
+            qol.con.test("state", "gun-bench-at", f"{bx} {by} {bz}")
+            time.sleep(0.5)
+        a.open_screen(a.use)
+        if screen == "attachments":
+            a.click(slot_xy(a, 6))
+            a.page.wait_for_timeout(800)
+        assert qol.con.player(A)["open"] == "CHEST"
+        mark = qol.con.mark
+        b.attack_hold(150)
+        wait_for(lambda: [l for l in qol.con.logs("SMPGUNSMITH", mark) if l["event"] == "bench-broken"], "B broke the bench")
+        wait_for(lambda: qol.con.player(A)["open"] == "CRAFTING", f"the {screen} screen closed with the bench", timeout=5)
+        a.page.wait_for_timeout(500)
+    qol.con.run(f"gamemode survival {B}")
+
+
+def test_the_grindstone_never_takes_a_gun(qol):
+    """Checked, sound: two worn guns in a grindstone would merge into one with their wear added up (a repair without
+    the bench); no result comes out."""
+    p = qol.player(A)
+    fresh(qol, p)
+    for _ in range(2):
+        qol.con.test("state", "gun-give", f"{A} glock_17")
+    for k in ("1", "2"):
+        p.key(k)
+        p.page.wait_for_timeout(500)
+        qol.con.test("state", "gun-wear", A)
+    before = sorted(g["components"] for g in qol.con.inv(A)["slots"].values())
+    qol.scene.set(X, GROUND, Z + 2, "grindstone[face=floor]")
+    p.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.4)
+    p.open_screen(p.use, name="GrindstoneScreen")
+
+    def cursor():
+        return (qol.con.inv(A).get("cursor") or {}).get("type")
+    for n, (gx, gy) in enumerate(((49, 19), (49, 40))):
+        p.click(p.screen_xy(8 + n * 18, 142))
+        p.page.wait_for_timeout(400)
+        if cursor() == "carrot_on_a_stick":                            # (the slot may refuse it outright)
+            p.click(p.screen_xy(gx, gy))
+            p.page.wait_for_timeout(400)
+    p.screenshot("abuse-grindstone")
+    if cursor() is None:
+        p.click(p.screen_xy(129, 34))
+        p.page.wait_for_timeout(600)
+        assert cursor() is None, "the grindstone gave a result for two guns"
+    p.close_screen()
+    time.sleep(0.8)
+    after = sorted(g["components"] for g in qol.con.inv(A)["slots"].values())
+    assert after == before, (before, after)

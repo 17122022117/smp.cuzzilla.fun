@@ -227,7 +227,32 @@ final class Gunsmith implements Listener {
         }
     }
 
+    /** Which bench block each player's menu was last opened from (the test hook and nothing else opens it blockless). */
+    private final Map<java.util.UUID, Block> openedAt = new HashMap<>();
+
+    /** The menu from a bench block: it closes when that block is broken, like a crafting table's screen. */
+    void open(Player p, Block bench) {
+        open(p);
+        openedAt.put(p.getUniqueId(), bench);
+    }
+
+    /** The bench at `b` is gone: whoever still has its menu (or an attachment screen opened from it) open loses the screen. */
+    void benchGone(Block b) {
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (!b.equals(openedAt.get(p.getUniqueId()))) continue;
+            openedAt.remove(p.getUniqueId());
+            InventoryHolder top = p.getOpenInventory().getTopInventory().getHolder();
+            if (top instanceof Menu || plugin.attachMenu().reopener(top) != null) p.closeInventory();
+        }
+    }
+
+    @EventHandler
+    void onQuitBench(org.bukkit.event.player.PlayerQuitEvent e) {
+        openedAt.remove(e.getPlayer().getUniqueId());
+    }
+
     void open(Player p) {
+        openedAt.remove(p.getUniqueId());
         Menu h = new Menu();
         h.inv = Bukkit.createInventory(h, 54, Component.text("Gunsmith's Bench"));
         fill(p, h);
@@ -490,7 +515,7 @@ final class Gunsmith implements Listener {
         if (p.isSneaking() && e.getItem() != null) return;                    // sneak + item: place it, like vanilla
         e.setCancelled(true);
         if (e.getHand() != EquipmentSlot.HAND) return;
-        open(p);
+        open(p, b);
         plugin.hints().offerAfterScreen(p, "gun-bench-moved");
     }
 
