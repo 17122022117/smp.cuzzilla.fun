@@ -339,19 +339,23 @@ final class SmpGunParts {
 		ps.popPose();
 	}
 
-	/** Everything else that is fitted, at its `<type>_pos` bone; not in first person: the optic too. */
+	/**
+	 * Everything else that is fitted, at its `<type>_pos` bone; not in first person: the optic too. `held` = in a hand
+	 * (first person or a player's): only then is a laser on (BeamRenderer.renderLaserBeam draws for firstPerson() and
+	 * THIRD_PERSON_RIGHT_HAND and nothing else), so a gun on the ground or in an item frame shines no beam.
+	 */
 	static void draw(final SmpGunModel m, final Look l, final PoseStack ps, final SubmitNodeCollector collector, final int light,
-			final boolean firstPerson) {
+			final boolean firstPerson, final boolean held) {
 		for (String type : MOUNTS) {
-			mounted(m, l.parts.get(type), type, ps, collector, light, firstPerson);
+			mounted(m, l.parts.get(type), type, ps, collector, light, firstPerson, held);
 		}
 		if (!firstPerson) {
-			mounted(m, l.parts.get("scope"), "scope", ps, collector, light, false);
+			mounted(m, l.parts.get("scope"), "scope", ps, collector, light, false, held);
 		}
 	}
 
 	private static void mounted(final SmpGunModel m, final Attach a, final String type, final PoseStack ps,
-			final SubmitNodeCollector collector, final int light, final boolean firstPerson) {
+			final SubmitNodeCollector collector, final int light, final boolean firstPerson, final boolean held) {
 		List<SmpGunModel.Bone> pos = a == null || a.model == null ? null : m.path(type + "_pos");
 		if (pos == null) {
 			return;
@@ -362,7 +366,9 @@ final class SmpGunParts {
 		List<SmpGunModel.Part> parts = a.world;
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutoutCull(a.tex),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
-		beam(a, ps, collector, firstPerson);
+		if (held) {
+			beam(a, ps, collector, firstPerson);
+		}
 		ps.popPose();
 	}
 
