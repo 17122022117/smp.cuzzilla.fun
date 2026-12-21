@@ -338,7 +338,9 @@ public final class Terrain {
             double dist = a.dot(d);
             double depth = ra + rb - Math.abs(dist);
             if (depth <= 0) return false;
-            double score = edge ? depth * 1.05 : depth;
+            // cars mostly meet side on: up or down only where that overlap is clearly the shallow one (one lands on the
+            // other), or a low nose would slip under a tall side
+            double score = (edge ? depth * 1.05 : depth) * (Math.abs(a.y) > 0.7 ? 3 : 1);
             if (score < bestScore) {
                 bestScore = score;
                 bestDepth = depth;

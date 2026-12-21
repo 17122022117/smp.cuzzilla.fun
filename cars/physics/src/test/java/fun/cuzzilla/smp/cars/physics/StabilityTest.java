@@ -104,6 +104,56 @@ class StabilityTest {
     }
 
     @Test
+    void everyPlausibleMassAndInertiaStandsStillAndSleeps() {
+        GridWorld flat = new GridWorld(Surfaces.ROAD), slope = CarsTest.slabHill();
+        String[] ids = Cars.IDS;
+        int slowest = 0;
+        String slowestCase = "";
+        for (String id : ids) for (double mass : new double[]{0.4, 1, 3}) for (double inertia : new double[]{0.3, 0.5, 1, 3})
+            for (boolean hill : new boolean[]{false, true}) {
+                CarSpec c = Cars.spec(id);
+                c.mass *= mass;
+                c.inertiaX *= mass * inertia; c.inertiaY *= mass * inertia; c.inertiaZ *= mass * inertia;
+                for (CarSpec.Wheel w : c.wheels) { w.spring *= mass; w.damper *= mass; }
+                CarSim sim = new CarSim(c, Surfaces.standard());
+                CarState s = CarState.spawn(c, new Vec3(0.5, 0.05, 0.5), 0, 10);
+                if (hill) {                                     // parked on the 1:2 slab road, nose up, on its wheels
+                    Quat q = Quat.axisAngle(Vec3.LEFT, -StrictMath.atan(0.5));
+                    Vec3 origin = new Vec3(0.5, 1.5 + 0.03, 12);   // the slope's surface is y = (z - 9) / 2
+                    s.setRotation(q);
+                    s.setPosition(origin.add(q.rotate(c.comOffset().add(new Vec3(0, c.originHeight, 0)))));
+                }
+                s.running = false;
+                String what = id + " mass x" + mass + " inertia x" + inertia + (hill ? " on a slab slope" : " on the flat");
+                int slept = -1, flips = 0;
+                double wz = 0, wx = 0;
+                int run = 0;
+                for (int k = 0; k < 6 * 400 && slept < 0; k++) {
+                    sim.substep(s, CarInput.NONE, hill ? slope : flat);
+                    if (k > 6 * 60) {
+                        // a slow rocking on the springs is fine; a rate that turns round every substep is not
+                        boolean turned = s.wz * wz < 0 && Math.min(Math.abs(s.wz), Math.abs(wz)) > 0.005
+                                || s.wx * wx < 0 && Math.min(Math.abs(s.wx), Math.abs(wx)) > 0.005;
+                        run = turned && s.speed() < 0.1 ? run + 1 : 0;
+                        flips = Math.max(flips, run);
+                    }
+                    wz = s.wz;
+                    wx = s.wx;
+                    if (s.asleep) slept = k / 6;
+                }
+                if (slept > slowest) {
+                    slowest = slept;
+                    slowestCase = what;
+                }
+                assertTrue(slept >= 0, what + ": asleep within 20 s, still at " + s.velocity() + " " + s.angularVelocity());
+                // two in a row happen on a light car resting on its belly (body contacts); never a sustained shake
+                assertTrue(flips <= 2, what + ": shakes, " + flips + " reversals in a row");
+                assertTrue(s.rotation().rotate(Vec3.UP).y > 0.8, what + ": upright");
+            }
+        System.out.println("slowest to sleep: " + slowestCase + ", " + slowest / 20.0 + " s");
+    }
+
+    @Test
     void overASlabThenABlockAtSpeedIsNoCatapult() {
         for (String id : new String[]{"vandal", "diplomat", "crocodile"}) for (double v : new double[]{5, 15, 25}) {
             CarSpec spec = Cars.spec(id);

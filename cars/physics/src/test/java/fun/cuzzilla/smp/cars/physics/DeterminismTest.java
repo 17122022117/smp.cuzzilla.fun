@@ -62,7 +62,14 @@ class DeterminismTest {
      */
     static final Map<String, Long> GOLDEN = new HashMap<>();
     static {
-        // filled from a run; see goldenHashesHold
+        // recorded 2026-12-22 on HotSpot (JDK 25); any change to the step's arithmetic changes them: re-record on purpose
+        GOLDEN.put("launch", 0x5d224ed20f37fb93L);
+        GOLDEN.put("slalom", 0x1773f95c7dd7cda3L);
+        GOLDEN.put("drift", 0x0ca391d6c61adfdfL);
+        GOLDEN.put("jump", 0x7da18b1219306dfbL);
+        GOLDEN.put("crash", 0xfb1eeda6cd6a3609L);
+        GOLDEN.put("stairs", 0x2021d26b9ed7da65L);
+        GOLDEN.put("truck", 0xccc155f6f23217d9L);
     }
 
     @Test

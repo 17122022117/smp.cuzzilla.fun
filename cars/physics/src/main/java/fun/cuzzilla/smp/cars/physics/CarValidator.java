@@ -79,6 +79,7 @@ public final class CarValidator {
         ok.fuel = re.fuel;
         System.arraycopy(re.wear, 0, ok.wear, 0, re.wheels);
         ok.running = re.running;
+        ok.occupied = re.occupied;
         ok.crankTimer = re.crankTimer;
         ok.engineEnabled = re.engineEnabled;
         ok.powerScale = re.powerScale;

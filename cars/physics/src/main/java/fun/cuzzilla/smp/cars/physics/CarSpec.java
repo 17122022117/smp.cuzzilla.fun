@@ -375,6 +375,18 @@ public final class CarSpec {
         return s.finish();
     }
 
+    /**
+     * A new, validated copy with some fields replaced by plain data (the keys of {@link #load}): per-car config. New
+     * mass or body boxes derive the inertia again. For a launch car use {@link CarGeometry#forCar(String, Map, Map)}:
+     * it applies the overrides before the power is calibrated.
+     */
+    public CarSpec with(Map<String, ?> data) {
+        CarSpec s = decode(encode());
+        if (data.containsKey("mass") || data.containsKey("body")) s.inertiaX = s.inertiaY = s.inertiaZ = 0;
+        s.fields(new MapReader(data));
+        return s.finish();
+    }
+
     /** Exact bytes (doubles as raw bits) for sending the spec to a client. */
     public byte[] encode() {
         Bytes.Writer w = new Bytes.Writer();

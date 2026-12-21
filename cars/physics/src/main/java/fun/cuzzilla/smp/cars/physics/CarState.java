@@ -32,6 +32,11 @@ public final class CarState {
     public double crankTimer;
     /** The automatic clutch is locked (engine and driven wheels turn together) rather than slipping. */
     public boolean clutchLocked;
+    /**
+     * Someone sits at the wheel (server-owned: set it when they get in or out). An empty car is parked: brake on, it
+     * takes a push up to its tyres' grip. With a driver who touches nothing it rolls freely when pushed.
+     */
+    public boolean occupied;
     // server-owned modifiers
     public boolean engineEnabled = true;
     public double powerScale = 1, topSpeedScale = 1;
@@ -142,7 +147,7 @@ public final class CarState {
         System.arraycopy(o.spinAngle, 0, spinAngle, 0, wheels);
         System.arraycopy(o.surface, 0, surface, 0, wheels);
         appliedThrottle = o.appliedThrottle; appliedBrake = o.appliedBrake; clutchSlip = o.clutchSlip;
-        shifting = o.shifting; airborne = o.airborne;
+        shifting = o.shifting; airborne = o.airborne; climbBlocked = o.climbBlocked;
         fluidKind = o.fluidKind; fluidDepth = o.fluidDepth; inLava = o.inLava;
     }
 
@@ -167,7 +172,8 @@ public final class CarState {
         for (double v : e) putD(b, at, v);
         putInt(b, at, gear);
         putInt(b, at, flatMask);
-        b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0));
+        b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
+                | (occupied ? 16 : 0));
         putLong(b, at, steps);
         return b;
     }
@@ -207,6 +213,7 @@ public final class CarState {
         s.engineEnabled = (flags & 2) != 0;
         s.asleep = (flags & 4) != 0;
         s.clutchLocked = (flags & 8) != 0;
+        s.occupied = (flags & 16) != 0;
         s.steps = getLong(b, at);
     }
 
@@ -227,7 +234,7 @@ public final class CarState {
         if (qn < 0.98 || qn > 1.02) return false;
         if (Math.abs(px) > 3.0001e7 || Math.abs(pz) > 3.0001e7 || Math.abs(py) > 1.01e4) return false;
         if (vx * vx + vy * vy + vz * vz > 160 * 160) return false;      // the step clamps to 150, then adds its own push
-        if (wx * wx + wy * wy + wz * wz > 16 * spec.maxAngularSpeed * spec.maxAngularSpeed) return false;
+        if (wx * wx + wy * wy + wz * wz > 64 * spec.maxAngularSpeed * spec.maxAngularSpeed) return false;   // the step clamps to 4×, contacts add some
         if (engineSpeed < 0 || engineSpeed > 2 * spec.redlineRpm * 6.283185307179586 / 60) return false;
         if (gear < -1 || gear == 0 || gear > spec.forwardGears()) return false;
         if (fuel < 0 || fuel > Math.max(spec.fuelCapacity * 4, 1000)) return false;

@@ -23,7 +23,19 @@ public final class CarGeometry {
 
     /** The spec players drive: the tuned spec for an id, the pack's geometry over it, calibrated. */
     public static CarSpec forCar(String id, Map<String, ?> pack) {
-        return calibrate(apply(Cars.raw(id), pack), Cars.zeroToTop(id));
+        return forCar(id, pack, Map.of());
+    }
+
+    /**
+     * The one way a playable spec is built, on the server: the tuned spec, the pack's geometry over it (null: the
+     * generic dimensions), then the config's overrides ({@link CarSpec#with}), then the power calibrated on the result
+     * (unless the overrides set torqueScale themselves). Clients get the finished spec's exact bytes.
+     */
+    public static CarSpec forCar(String id, Map<String, ?> pack, Map<String, ?> overrides) {
+        CarSpec s = Cars.raw(id);
+        if (pack != null) s = apply(s, pack);
+        if (!overrides.isEmpty()) s = s.with(overrides);
+        return overrides.containsKey("torqueScale") ? s : calibrate(s, Cars.zeroToTop(id));
     }
 
     /** The geometry overlay alone (no calibration). */

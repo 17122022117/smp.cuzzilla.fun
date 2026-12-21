@@ -275,6 +275,7 @@ class TerrainTest {
         Rig r = rig(w);
         r.run(160, t -> hold(r, 4));
         assertFalse(r.s.running, "stalled in the pond at z " + r.s.pz);
+        r.s.occupied = true;                             // someone at the wheel: it rolls
         Vec3 push = r.fwd().scale(r.spec.mass * 9);      // up a whole block's bank; 3·mass moves it on the flat
         for (int t = 0; t < 600 && r.s.pz < 30; t++) r.sim.tick(r.s, CarInput.NONE, r.world, push);
         assertTrue(r.s.pz > 26, "pushed out: z " + r.s.pz);
