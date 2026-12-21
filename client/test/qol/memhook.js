@@ -28,7 +28,7 @@
   w('texImage2D', function (a) {
     let target = a[0], level = a[1], ifmt = a[2], wd, ht, type;
     if (a.length >= 8) { wd = a[3]; ht = a[4]; type = a[7]; } else { const src = a[5]; wd = src.width || src.videoWidth || src.displayWidth; ht = src.height || src.videoHeight || src.displayHeight; type = a[4]; }
-    const b = unsized(ifmt, type) || BPP[ifmt] || 4; texSet(this, target, level, wd * ht * b, 'img' + ifmt);
+    const b = unsized(ifmt, type) || BPP[ifmt] || 4; texSet(this, target, level, wd * ht * b, 'img' + ifmt + ' ' + wd + 'x' + ht + ' l' + level);
     M.uploads++; M.uploadBytes += wd * ht * b;
   });
   w('texStorage2D', function (a) {

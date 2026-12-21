@@ -16,13 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS
+from qol_fixtures import GROUND, PLAYERS, Driver
 from stack import SMP, STACK
 
 pytestmark = pytest.mark.skipif(os.environ.get("SMP_MEMORY") != "1", reason="SMP_MEMORY not set")
 MODE = "gpu" if os.environ.get("SMP_GPU") == "1" else "soft"
 PLAY_S = int(os.environ.get("SMP_MEMORY_PLAY_S", "600"))
 SHADER = os.environ.get("SMP_MEMORY_SHADER", "MakeUp-UltraFast-9.6b.zip")
+PROFILE = os.environ.get("SMP_MEMORY_PROFILE") == "1"   # quick mode: join + settle, then who holds the heap
 HOOK = (Path(__file__).parent / "memhook.js").read_text()
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 "
       "Mobile/15E148 Safari/604.1")
@@ -61,6 +62,8 @@ def test_phone_memory(qol):
     page = ctx.new_page()
     pcdp = ctx.new_cdp_session(page)
     pcdp.send("HeapProfiler.enable")
+    if PROFILE:
+        pcdp.send("HeapProfiler.startSampling", {"samplingInterval": 32768})
     g = Game(page, qol.stack.base)
     samples, t0 = [], time.time()
 
@@ -105,12 +108,45 @@ def test_phone_memory(qol):
         qol.scene.tp(NAME, X, GROUND, Z)
         qol.con.run("time set 6000")
         page.wait_for_timeout(15000)
+        d = Driver(g, NAME, qol.con)
+        d._pos = (422, 195)
+
+        def grab():
+            try:
+                d.grab()
+            except AssertionError as e:
+                print("   no pointer lock:", str(e)[:200], flush=True)
         sample("settled 15 s", gc=True)
+        if PROFILE:
+            prof = pcdp.send("HeapProfiler.stopSampling")["profile"]
+            by_fn, by_stack = {}, {}
+
+            def walk(n, stack):
+                f = n["callFrame"]
+                name = (f["functionName"] or "(anon)") + " " + f["url"].rsplit("/", 1)[-1] + ":" + str(f["lineNumber"])
+                st = stack + [name]
+                if n["selfSize"]:
+                    by_fn[name] = by_fn.get(name, 0) + n["selfSize"]
+                    key = " < ".join(reversed(st[-5:]))
+                    by_stack[key] = by_stack.get(key, 0) + n["selfSize"]
+                for c in n.get("children", []):
+                    walk(c, st)
+            walk(prof["head"], [])
+            total = sum(by_fn.values())
+            print(f"   sampled live heap: {total / MB:.0f} MB", flush=True)
+            for k, v in sorted(by_fn.items(), key=lambda x: -x[1])[:40]:
+                print(f"   fn {v / MB:7.1f} MB  {k[:160]}", flush=True)
+            for k, v in sorted(by_stack.items(), key=lambda x: -x[1])[:40]:
+                print(f"   st {v / MB:7.1f} MB  {k[:400]}", flush=True)
+            (STACK / "shots").mkdir(parents=True, exist_ok=True)
+            (STACK / "shots" / f"heap-profile-{MODE}.json").write_text(json.dumps(prof))
+            return
 
         guns = gun_list()
         for i, gun in enumerate(guns):                        # every gun in the hand (models, textures, animations)
             qol.scene.clear_inv(NAME)
             qol.con.test("state", "gun-give", f"{NAME} {gun}")
+            grab()
             page.keyboard.press("1")
             page.wait_for_timeout(1800)
             if i % 6 == 5:
@@ -129,6 +165,7 @@ def test_phone_memory(qol):
                   "sight_okp7", "oem_sight_1"]
         for i, o in enumerate(optics):                       # every optic kind on the phone: stencil + the lens copy
             qol.con.test("state", "gun-attach", f"{NAME} scope={o}")
+            grab()
             page.wait_for_timeout(800)
             page.mouse.down(button="right")
             page.wait_for_timeout(1500)
@@ -136,7 +173,9 @@ def test_phone_memory(qol):
             page.wait_for_timeout(400)
             if i % 5 == 4:
                 sample(f"optics {i + 1}/{len(optics)}")
-        sample("after optics", gc=True)
+        js = sample("after optics", gc=True)
+        for label, n in js.get("big") or []:
+            print(f"   texture {n / MB:6.1f} MB  {label}", flush=True)
 
         if SHADER:
             page.evaluate("(n) => window.__shaderPack(n)", SHADER)
@@ -161,6 +200,7 @@ def test_phone_memory(qol):
             qol.con.test("state", "gun-give", f"{NAME} {gun}")
             for kind in ("rifle", "pistol", "shell", "sniper"):           # no rockets: a blast at our feet
                 qol.con.test("state", "gun-give", f"{NAME} ammo {kind} 64")
+            grab()
             page.keyboard.press("1")
             page.wait_for_timeout(700)
             page.mouse.down()
