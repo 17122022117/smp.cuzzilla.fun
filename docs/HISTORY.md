@@ -2,6 +2,11 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-21: the XL50's "white specks" are its design
+- The light pieces under the XL50 (seen on the M700 in every build) are the scope's two mount clamps: their faces use
+  near-white texels (239 on top) in TaCZ's own texture, and TaCZ's own item icon shows them white too. The render
+  reproduces the texel exactly (239 on screen at full light), so nothing to fix; no texture or lighting change.
+
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
 the stencil renderer; the eyepiece windows, tints, per-optic exceptions and the HUD sight picture are gone. The guns run
