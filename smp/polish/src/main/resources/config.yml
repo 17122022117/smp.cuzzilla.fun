@@ -388,6 +388,7 @@ guns:
   aim-tolerance-deg: 25     # the client's aim vs the server's last rotation (shots outside are refused)
   eye-tolerance: 1.5        # blocks between the client's and the server's eye position
   burst: 2.0                # fire-rate slack (shots a laggy client may bank)
+  burst-ms: 300             # ... and never more than one shot + this much of the gun's own rate (a bolt-action banks no second round)
   knockback: 0.15           # of a melee hit's knockback, per bullet
   hear-range: 96            # others hear a shot this far (blocks)
   recoil-scale: 1.3         # × every gun's recoil-v / recoil-h below (owner 2026-12-15: all guns +30 %; /gun set is pre-scale)
