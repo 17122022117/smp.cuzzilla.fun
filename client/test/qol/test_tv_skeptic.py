@@ -42,13 +42,52 @@ def build(qol):
     qol.scene.fill(X - 1, GROUND + 1, Z + 6, X + 1, GROUND + 2, Z + 6, "black_concrete")
 
 
+# The pinned webcraft's account protection (minecraft-web-auth-vault.js) blocks document.createElement('iframe'), so on
+# this build SmpTv can't make its player frame (it throws every frame: see the report). To look at the hole and alpha
+# logic anyway, the probe keeps the browser's own createElement from before the vault loaded and plants the frame the
+# way SmpTv.jsPlace would have (same element, same style, same bookkeeping).
+NATIVE = "window.__ssNative = {ce: Document.prototype.createElement, ib: Node.prototype.insertBefore};"
+PLANT = """(d) => { if (document.getElementById('smp-tv')) { return 'there'; }
+    const N = window.__ssNative, c = document.getElementById('game_frame');
+    const el = N.ce.call(document, 'iframe'); el.id = 'smp-tv'; el.__src = ''; el.setAttribute('allow', 'autoplay; encrypted-media');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:960px;height:540px;border:0;margin:0;padding:0;transform-origin:0 0;z-index:0;pointer-events:none;background:#000;will-change:transform;display:none';
+    el.srcdoc = d; N.ib.call(c.parentNode, el, c);
+    const S = window.__smpTv || (window.__smpTv = {frames: 0, shown: 0}); S.el = el; S.c = c; S.tf = ''; S.r = null;
+    if (getComputedStyle(c).position === 'static') { c.style.position = 'relative'; } c.style.zIndex = '1';
+    if (!S.watch) { S.watch = true; const dirty = () => { S.r = null; }; addEventListener('resize', dirty); addEventListener('scroll', dirty, true);
+        new ResizeObserver(dirty).observe(c); }
+    return 'planted'; }"""
+
+
+def unblock(p):
+    """Reload the page with the browser's own createElement kept aside (see NATIVE)."""
+    page = p.g.page
+    page.add_init_script(NATIVE)
+    page.reload()
+    deadline, last = time.time() + 300, -1
+    while time.time() < deadline:
+        try:
+            n = page.evaluate("() => window.__smpTv ? window.__smpTv.frames : -1")
+        except Exception:  # noqa: BLE001 - mid-navigation
+            n = -1
+        if n > 200 and n > last >= 0:
+            break
+        last = n
+        page.wait_for_timeout(2000)
+    else:
+        raise AssertionError("the game didn't come back after the reload")
+    page.wait_for_timeout(6000)
+    page.mouse.click(VIEW[0] / 2, VIEW[1] / 2)
+    page.wait_for_timeout(600)
+
+
 def tv(p, on=True, screen=SCREEN):
     page = p.g.page
+    if on:
+        page.evaluate(PLANT, DOC)
     page.evaluate("(s) => { window.__smpTvSpike = s; }", dict(screen) if on else None)
     if on:
-        page.wait_for_timeout(300)
-        page.evaluate("(d) => { const e = document.getElementById('smp-tv'); if (e && !e.src && e.srcdoc !== d) { e.srcdoc = d; } }", DOC)
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(800)
 
 
 def magenta_page(page):
@@ -111,6 +150,7 @@ def test_tv_hole(qol):
         qol.con.run(f"gamemode survival {name}")
         past_tutorial(p)
     build(qol)
+    unblock(a)
     use_shader(a)
     qol.scene.clear_inv(A)
     qol.con.run(f"tp {B} {X + 30} {GROUND} {Z + 30}")
@@ -339,6 +379,7 @@ def test_tv_dpr(qol):
         ctx = cap_frames(qol.browser.new_context(viewport={"width": 960, "height": 540}, device_scale_factor=dpr))
         try:
             ctx.add_cookies([qol.stack.cookie(uid)])
+            ctx.add_init_script(NATIVE)
             g = Game(ctx.new_page(), qol.stack.base)
             g.open()
             g.wait_until(lambda: g.in_world, f"{C3} being in the world")
@@ -348,9 +389,8 @@ def test_tv_dpr(qol):
             page.wait_for_timeout(600)
             qol.con.run(f"gamemode creative {C3}")
             magenta_page(page)
+            page.evaluate(PLANT, DOC)
             page.evaluate("(s) => { window.__smpTvSpike = s; }", dict(SCREEN))
-            page.wait_for_timeout(400)
-            page.evaluate("(d) => { const e = document.getElementById('smp-tv'); if (e && !e.src) { e.srcdoc = d; } }", DOC)
             for name, pos in (("front", f"{X + 0.5} {GROUND} {Z + 0.5} 0 -12"), ("45 degrees", f"{X - 4.5} {GROUND} {Z + 1.5} -48 -5"),
                               ("grazing", f"{X - 2.7} {GROUND} {Z + 5.45} -80 -8")):
                 qol.con.run(f"tp {C3} {pos}")
@@ -364,3 +404,47 @@ def test_tv_dpr(qol):
             ctx.close()
             time.sleep(2)
     print("TVSSDPR", json.dumps(rep, indent=1), flush=True)
+
+
+@pytest.mark.skipif(WANT == "dpr", reason="only the dpr part asked for")
+def test_the_tv_plays_through_a_scope_sighted_in(qol):
+    """Sighted in, a scope's glass shows exactly what is behind it, so a TV seen through it must show its picture. It
+    was a black lens (the 8x: a black screen with a black reticle), because the eyepiece always wrote alpha 1 over a copy
+    of the screen whose TV part is the empty hole."""
+    a = qol.player(A)
+    a.close_any_screen()
+    qol.con.run(f"gamemode survival {A}")
+    build(qol)
+    page = a.g.page
+    if not page.evaluate("() => !!window.__ssNative"):
+        unblock(a)
+    use_shader(a)
+    magenta_page(page)
+    bad = {}
+    try:
+        for optic, gun in (("scope_acog_ta31", "m4a1"), ("scope_standard_8x", "m700")):
+            qol.scene.clear_inv(A)
+            qol.con.test("state", "gun-give", f"{A} {gun}")
+            a.key("1")
+            a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
+            assert qol.con.test("state", "gun-attach", f"{A} scope={optic}")["ok"]
+            tv(a)
+            page.wait_for_timeout(1200)
+            a.grab()
+            page.mouse.down(button="right")
+            page.wait_for_timeout(1800)
+            im = shot(page)
+            page.mouse.up(button="right")
+            page.wait_for_timeout(600)
+            OUT.mkdir(parents=True, exist_ok=True)
+            im.save(OUT / f"through-{optic}.png")
+            w, h = im.size                                     # beside the reticle's lines, inside the glass
+            px = [im.getpixel((w // 2 + dx, h // 2 + dy)) for dx in (-40, -28, 28, 40) for dy in (-34, -24, 24, 34)]
+            green = sum(1 for r, g, b in px if g > 120 and r < 90 and b < 90)
+            if green < 12:
+                bad[optic] = px[:4]
+            tv(a, False)
+    finally:
+        tv(a, False)
+        qol.scene.clear_inv(A)
+    assert not bad, f"the scope shows no TV picture where it looks at the screen: {bad}"

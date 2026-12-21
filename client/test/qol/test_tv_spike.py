@@ -327,3 +327,27 @@ def test_real_embed(qol):
     shots = [(f"real youtube embed +{i * 3}s", frame(page, 3000 if i else 0)) for i in range(2)]
     grid([(n, crop(im, 0.5, 0.5, 1.0, 640, 400)) for n, im in shots], OUT / f"{TAG}-real.png", 2, 640, 400)
     a.g.js("() => { window.__smpTvSpike = null; }")
+
+
+def test_a_refused_player_frame_does_not_stop_the_game(qol):
+    """The pinned webcraft's account protection refuses document.createElement('iframe'). SmpTv made its player frame
+    that way inside the world render: the error came out of every frame and the game stood still for as long as a screen
+    was in view (skeptic ss, 2026-12-22). Whatever the page says, a screen in view must leave the game running: either
+    the picture shows, or the screen stays as the world draws it and the console says why, once."""
+    a = qol.player(A)
+    a.close_any_screen()
+    build(qol)
+    a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
+    page = a.g.page
+    mark = len(a.g.console)
+    try:
+        page.evaluate("(s) => { window.__smpTvSpike = s; }", SCREEN)
+        page.wait_for_timeout(2500)
+        st = page.evaluate("() => ({shown: window.__smpTv.shown, blocked: window.__smpTv.blocked || null})")
+        failed = [c for c in a.g.console[mark:] if "frame attempt" in c and "failed" in c]
+        said = [c for c in a.g.console[mark:] if "[smp] tv: no player frame" in c]
+    finally:
+        page.evaluate("() => { window.__smpTvSpike = null; }")
+        page.wait_for_timeout(500)
+    assert not failed, f"the world render threw {len(failed)} times with a screen in view: {failed[0][:200]}"
+    assert st["shown"] > 0 or (st["blocked"] and len(said) == 1), (st, said)
