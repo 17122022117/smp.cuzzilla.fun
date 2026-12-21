@@ -1050,6 +1050,7 @@ messages:
   fps-loadout-now: "<glow><gun></glow> <iron>· <slot> · equipped</iron>"
   gunsmith-made: "<glow>▚</glow> <text>made: <item></text>"
   gunsmith-repaired: "<glow>▚</glow> <text>repaired: <item></text>"
+  gunsmith-like-new: "<text><item> is like new</text> <iron>· nothing to repair</iron>"
   gun-worn: "<text>this gun is worn out</text> <iron>· repair it at a Gunsmith's Bench</iron>"
   gunsmith-missing: "<text>missing</text> <iron><list></iron>"
   hint-thermal: "<glow>▚</glow> <text>thermal sight: living things glow hot through it, day or night</text> <iron>· walls still hide them · Z zooms · /help guns</iron>"
