@@ -154,6 +154,8 @@ def test_the_bench_is_crafted_placed_used_and_broken(qol):
     wait_for(lambda: any(l["event"] == "bench-placed" for l in qol.con.logs("SMPGUNSMITH", mark)), "placed")
     st = bench_state(qol, X, GROUND, Z + 2)
     assert st["bench"] and st["look"], st
+    assert st["sky"] >= 14, ("lit like the open sky around it, not black inside its block", st)
+    assert st["name"] == "Gunsmith's Bench", st                        # the look-at panel's name for it
     p.key("1")
     p.aim(X + 2, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.3)   # a corner view: top and two sides
     p.page.wait_for_timeout(800)

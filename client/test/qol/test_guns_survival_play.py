@@ -109,11 +109,11 @@ def test_pigs_dont_follow_a_gun(qol):
         qol.scene.clear_inv(A)
         held_cmd()
         p.key("1")
-        qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z - 6.5} 0 0")
-        qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 6.5} {{Tags:[\"lure\"],PersistenceRequired:1b}}")
+        qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z - 3.5} 0 0")   # pigs notice a lure within 10 blocks
+        qol.con.run(f"summon pig {X + 0.5} {GROUND} {Z + 4.5} {{Tags:[\"lure\"],PersistenceRequired:1b}}")
         time.sleep(7)
         pig = qol.con.run(f"data get entity @e[type=pig,tag=lure,limit=1] Pos", expect=r"\[([-\d.]+)d, [-\d.]+d, ([-\d.]+)d\]")
-        return ((float(pig.group(1)) - (X + 0.5)) ** 2 + (float(pig.group(2)) - (Z - 6.5)) ** 2) ** 0.5
+        return ((float(pig.group(1)) - (X + 0.5)) ** 2 + (float(pig.group(2)) - (Z - 3.5)) ** 2) ** 0.5
 
     near = pig_distance(lambda: qol.con.run(f"item replace entity {A} hotbar.0 with carrot"))
     assert near < 4, f"control: a carrot brings the pig over ({near:.1f} blocks)"
@@ -121,7 +121,7 @@ def test_pigs_dont_follow_a_gun(qol):
     far = pig_distance(lambda: qol.con.test("state", "gun-give", f"{A} glock_17"))
     blocked = [l for l in qol.con.logs("SMPGUN", mark) if l["event"] == "tempt-blocked"]
     assert blocked, ("the guard turned the pig away", far)
-    assert far > 6, f"the pig ignores a gun ({far:.1f} blocks)"
+    assert far > 5, f"the pig ignores a gun ({far:.1f} blocks)"
     qol.con.run(f"kill @e[type=pig,x={X},y={GROUND},z={Z},distance=..20]")
     qol.scene.clear_area(X, Z, r=12)
 

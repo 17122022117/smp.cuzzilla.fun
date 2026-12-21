@@ -100,6 +100,11 @@ public final class SmpLookAt {
 			}
 			title = s.getBlock().getName().getString();
 			icon = s.getBlock().asItem() == Items.AIR ? ItemStack.EMPTY : new ItemStack(s.getBlock().asItem());
+			ItemStack look = smpLook(mc, pos);
+			if (look != null && look.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME) != null) {
+				title = look.getHoverName().getString();          // our custom blocks: "Gunsmith's Bench", not the base
+				icon = look;
+			}
 			for (Property<?> p : s.getProperties()) {
 				String n = p.getName();
 				if (!(p instanceof IntegerProperty ip)) {
@@ -164,6 +169,22 @@ public final class SmpLookAt {
 	}
 
 	private static final String[] NOTES = {"F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F"};
+
+	/**
+	 * Our custom blocks (smp-polish: the Gunsmith's Bench, the chunk loader) are a vanilla block wearing an item display
+	 * of an smp: model; that display's item, or null for a plain block.
+	 */
+	static ItemStack smpLook(final Minecraft mc, final BlockPos pos) {
+		for (net.minecraft.world.entity.Display.ItemDisplay d : mc.level.getEntitiesOfClass(
+				net.minecraft.world.entity.Display.ItemDisplay.class, new net.minecraft.world.phys.AABB(pos).inflate(0.1))) {
+			ItemStack it = d.getSlot(0).get();
+			net.minecraft.resources.Identifier m = it == null ? null : it.get(net.minecraft.core.component.DataComponents.ITEM_MODEL);
+			if (m != null && "smp".equals(m.getNamespace()) && d.blockPosition().equals(pos)) {
+				return it;
+			}
+		}
+		return null;
+	}
 
 	/** A note block's note as a name: 0 = F#3, 6 = C4, 24 = F#5. */
 	static String noteName(final int v) {

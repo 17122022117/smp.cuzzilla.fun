@@ -75,6 +75,7 @@ final class GunBench implements Listener {
             r.setIngredient('L', new RecipeChoice.MaterialChoice(Tag.LOGS));
             Bukkit.addRecipe(r);
             for (Player p : Bukkit.getOnlinePlayers()) p.discoverRecipe(recipeKey);
+            Bukkit.getScheduler().runTaskTimer(plugin, this::relight, 40, 40);
         }
         plugin.testHooks().state("gun-bench-item", a -> {          // `state gun-bench-item <player> [n]`
             String[] v = a.trim().split("\\s+");
@@ -95,8 +96,13 @@ final class GunBench implements Listener {
             String[] v = a.trim().split("\\s+");
             World w = Bukkit.getWorld(plugin.settings().qolWorlds().iterator().next());
             Block b = w.getBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
-            return Map.of("bench", isBench(b), "look", findLook(b) != null, "recorded", recorded(b),
-                    "block", b.getType().getKey().getKey(), "recipe", Bukkit.getRecipe(recipeKey) != null);
+            ItemDisplay d = findLook(b);
+            var lit = d == null ? null : d.getBrightness();
+            return Map.of("bench", isBench(b), "look", d != null, "recorded", recorded(b),
+                    "block", b.getType().getKey().getKey(), "recipe", Bukkit.getRecipe(recipeKey) != null,
+                    "sky", lit == null ? -1 : lit.getSkyLight(), "name", d == null || !d.getItemStack().hasItemMeta() ? ""
+                            : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(
+                                    java.util.Objects.requireNonNullElse(d.getItemStack().getItemMeta().displayName(), Component.empty())));
         });
     }
 
@@ -245,7 +251,10 @@ final class GunBench implements Listener {
     private void look(Block b) {
         if (findLook(b) != null) return;
         ItemStack model = new ItemStack(BASE);
-        model.editMeta(m -> m.setItemModel(MODEL));
+        model.editMeta(m -> {
+            m.setItemModel(MODEL);
+            m.displayName(Component.text("Gunsmith's Bench"));    // the client's look-at panel names the block by it
+        });
         World w = b.getWorld();
         w.spawn(new Location(w, b.getX() + 0.5, b.getY() + 0.5, b.getZ() + 0.5), ItemDisplay.class, d -> {
             d.setItemStack(model);
@@ -253,8 +262,35 @@ final class GunBench implements Listener {
             d.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(), new org.joml.AxisAngle4f(),
                     new org.joml.Vector3f(1.004f, 1.004f, 1.004f), new org.joml.AxisAngle4f()));
             d.setPersistent(true);
+            d.setBrightness(light(b));
             d.getPersistentDataContainer().set(lookKey, PersistentDataType.STRING, b.getX() + ":" + b.getY() + ":" + b.getZ());
         });
+    }
+
+    /**
+     * The display sits inside a solid block, where the light is 0: it would render black. It takes the light of the
+     * brightest open neighbour instead (block light and sky light separately: the client still dims sky light at night),
+     * refreshed every few seconds near players so torches and a roof show on it like on any block.
+     */
+    private static org.bukkit.entity.Display.Brightness light(Block b) {
+        int block = 0, sky = 0;
+        for (org.bukkit.block.BlockFace f : new org.bukkit.block.BlockFace[] {org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.NORTH,
+                org.bukkit.block.BlockFace.SOUTH, org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST, org.bukkit.block.BlockFace.DOWN}) {
+            Block n = b.getRelative(f);
+            block = Math.max(block, n.getLightFromBlocks());
+            sky = Math.max(sky, n.getLightFromSky());
+        }
+        return new org.bukkit.entity.Display.Brightness(block, sky);
+    }
+
+    private void relight() {
+        for (Player p : Bukkit.getOnlinePlayers())
+            for (ItemDisplay d : p.getWorld().getNearbyEntitiesByType(ItemDisplay.class, p.getLocation(), 48)) {
+                String id = d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING);
+                if (id == null) continue;
+                var want = light(d.getLocation().getBlock());
+                if (!want.equals(d.getBrightness())) d.setBrightness(want);
+            }
     }
 
     private ItemDisplay findLook(Block b) {
