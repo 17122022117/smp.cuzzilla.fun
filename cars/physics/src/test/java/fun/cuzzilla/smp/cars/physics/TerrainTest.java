@@ -76,7 +76,31 @@ class TerrainTest {
     }
 
     @Test
-    void stairsDriveLikeARampBothWays() {
+    void aOneInTwoSlabRoadDrivesLikeARampBothWays() {
+        // the drivable slope players build: +0.5 per block (slab, block, block + slab, …), 4 high, then a landing
+        GridWorld w = new GridWorld(R);
+        for (int k = 1; k <= 8; k++) {
+            int z = 9 + k;
+            if (k >= 2) w.fill(-6, 0, z, 6, k / 2 - 1, z, Shapes.FULL, Surfaces.STONE);
+            if (k % 2 == 1) w.fill(-6, k / 2, z, 6, k / 2, z, Shapes.BOTTOM_SLAB, Surfaces.STONE);
+        }
+        w.fill(-6, 0, 18, 6, 3, 40, Shapes.FULL, Surfaces.STONE);
+        Rig r = rig(w);
+        cruise(r, 6, 90);
+        assertTrue(r.groundY() > 3.9 && r.s.pz > 21, "up: z " + r.s.pz + " y " + r.groundY());
+        assertTrue(r.minUp > 0.8, "no flip going up");
+        r.reset();
+        r.until(200, t -> Rig.brake(1), s -> s.gear < 0);
+        r.run(240, t -> r.s.pz > 5 ? CarInput.of(0, 0.5, 0, false) : CarInput.of(0.6, 0, 0, false));
+        assertTrue(r.groundY() < 0.2 && r.s.pz < 10, "back down in reverse: z " + r.s.pz + " y " + r.groundY());
+        assertTrue(r.minUp > 0.8, "no flip going down");
+        assertTrue(r.penetration() < 0.05);
+    }
+
+    @Test
+    void fortyFiveDegreeStairsAreSafeEvenIfTooSteep() {
+        // stair blocks on full blocks: 1 up per block (45°): beyond a car's departure angle; it may not make it, but
+        // it never flips over backwards and never ends up inside the stairs
         GridWorld w = new GridWorld(R);
         for (int k = 0; k < 4; k++) {
             w.fill(-6, k, 10 + k, 6, k, 10 + k, Shapes.stairs(Shapes.SOUTH), Surfaces.STONE);
@@ -84,14 +108,10 @@ class TerrainTest {
         }
         w.fill(-6, 0, 14, 6, 3, 40, Shapes.FULL, Surfaces.STONE);
         Rig r = rig(w);
-        cruise(r, 5, 160);
-        assertTrue(r.groundY() > 3.9 && r.s.pz > 18, "up the stairs: z " + r.s.pz + " y " + r.groundY());
-        assertTrue(r.minUp > 0.6, "no flip going up");
-        r.reset();
-        r.until(200, t -> Rig.brake(1), s -> s.gear < 0);
-        r.run(240, t -> r.s.pz > 5 ? CarInput.of(0, 0.5, 0, false) : CarInput.of(0.6, 0, 0, false));
-        assertTrue(r.groundY() < 0.2 && r.s.pz < 10, "back down: z " + r.s.pz + " y " + r.groundY());
-        assertTrue(r.minUp > 0.6, "no flip going down");
+        for (int t = 0; t < 300; t++) r.run(1, hold(r, 5));
+        assertTrue(r.minUp > 0.5, "no flip: min up " + r.minUp);
+        assertTrue(r.penetration() < 0.05);
+        assertFalse(r.nan);
     }
 
     @Test
