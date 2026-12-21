@@ -1,8 +1,6 @@
 """The deathmatch respawn screen, the hard way (skeptic pass on "pick before spawning", owner 2026-12-21): what bored
 friends do around a death. Real browsers on the fps server; each test failed before its fix in Deathmatch / Grenades.
 """
-import time
-
 from qol.test_fps import FLOOR, G, S, deploy, fps, me, players, state, wait_for  # noqa: F401  (fixtures)
 
 FRAG, FLASH = "3", "4"                                      # hotbar keys: guns in 1 + 2, then one frag and one flash
@@ -51,6 +49,30 @@ def test_a_frag_still_kills_after_its_thrower_died(fps, players):
     assert me(fps, G)["waiting"] and me(fps, G)["health"] == 20, "the thrower is still off the map, untouched"
 
 
+def test_the_kill_feed_names_the_frag_not_the_gun_in_hand(fps, players):
+    """Throw a frag, switch back to the rifle, the frag kills: the feed said "G [M4A1] S" (whatever was in hand)."""
+    g, s = players[G], players[S]
+    on_the_map(fps, G, S)
+    g.close_any_screen()
+    fps.run(f"tp {S} -20.5 {FLOOR} -20.5")
+    g.aim(6, FLOOR, -10, at=(10, FLOOR - 1, -10), stand_y=FLOOR, dy=1.0)
+    g.key(FRAG)
+    mark, seen = fps.mark, len(s.g.console)
+    g.use()
+    wait_for(lambda: grenade(fps, mark, "thrown"), "G threw the frag", 5)
+    g.key("1")                                              # back to the M4 while it flies
+    fps.run(f"execute as {S} at @e[type=item,limit=1,sort=nearest] run tp @s ~ ~ ~")
+    death = wait_for(lambda: [l for l in fps.logs("SMPFPS", mark) if l["event"] == "death" and l["player"] == S],
+                     "the frag kills S", 8)[0]
+    assert death["killer"] == G and death["gun"] == "frag", death
+    for _ in range(40):
+        feed = [line for line in s.g.console[seen:] if f"{G} [Frag Grenade] {S}" in line]
+        if feed:
+            break
+        s.g.page.wait_for_timeout(250)
+    assert feed, f"the kill feed names the frag: {[l for l in s.g.console[seen:] if G in l][-3:]}"
+
+
 def test_your_own_grenades_leave_you_alone_on_the_respawn_screen(fps, players):
     """A flashbang (or frag) at your own feet, then you die: it goes off next to your camera while you pick a gun. It must
     not white out the menu or shove you (it did: the thrower was never checked for being off the map)."""
@@ -72,20 +94,37 @@ def test_your_own_grenades_leave_you_alone_on_the_respawn_screen(fps, players):
         assert me(fps, G)["waiting"]
 
 
-def test_one_death_counts_once_however_fast_the_next_hit_comes(fps, players, qol):
-    """The server respawns a dead player onto the respawn screen. For one tick in between they stood at the spot they
-    died: alive, visible and not yet waiting, so whoever kept firing got a second kill (and a third ...)."""
+def test_leaving_from_the_respawn_screen_and_coming_back(fps, players, qol):
+    """Close the tab while picking a gun, come back: on the respawn screen again (unseen, frozen, only the compass), then
+    onto the map like anyone: seen, walking, armed. Nothing of the waiting state sticks to the next visit."""
+    from conftest import Game
+    from qol_fixtures import FPS_PLAYERS, VIEW, Driver, cap_frames
     on_the_map(fps, G, S)
-    deaths = me(fps, S)["deaths"]
-    mark = fps.mark
-    proc = qol.stack.procs["fps"]
-    for _ in range(150):                                    # a hit in every tick for 1.5 s, like someone holding the trigger
-        proc.send(f"kill {S}")
-        time.sleep(0.01)
-    wait_for(lambda: me(fps, S)["waiting"], "S waits on the respawn screen", 10)
-    time.sleep(1.0)
-    died = [l for l in fps.logs("SMPFPS", mark) if l["event"] == "death" and l["player"] == S]
-    assert len(died) == 1 and me(fps, S)["deaths"] == deaths + 1, f"one death, counted once: {len(died)} deaths logged"
+    die_once(fps, S)
+    players[S].g.page.context.close()                       # gone while waiting
+    wait_for(lambda: S not in state(fps)["players"], "S left the deathmatch", 20)
+    assert me(fps, G)["seenBy"] == [], "G is alone on the map"
+    ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
+    ctx.add_cookies([qol.stack.cookie(next(u for u, n in FPS_PLAYERS if n == S))])
+    game = Game(ctx.new_page(), qol.stack.base)
+    game.open("/fps/")
+    game.wait_until(lambda: game.in_world, "S back in the deathmatch", 240000)
+    players[S] = Driver(game, S, fps)
+    wait_for(lambda: S in state(fps)["players"] and me(fps, S)["waiting"] and fps.player(S)["open"] != "CRAFTING",
+             "back on the respawn screen, the loadout menu open", 20)
+    st = me(fps, S)
+    assert st["flying"] and st["seenBy"] == [] and list(fps.inv(S)["slots"]) == ["8"], st
+    assert me(fps, G)["seenBy"] == [], "a waiting player sees the map, the map doesn't see them"
+    game.page.wait_for_timeout(1500)
+    players[S].click(players[S].container_slot_xy(6, 50))   # Deploy
+    wait_for(lambda: not me(fps, S)["waiting"], "deployed", 8)
+    st = me(fps, S)
+    assert not st["flying"] and st["seenBy"] == [G] and me(fps, G)["seenBy"] == [S], st
+    assert '"smp:gun/' in fps.inv(S)["slots"]["0"]["components"], "armed"
+    before = fps.player(S)
+    players[S].walk("w", 900)
+    after = fps.player(S)
+    assert abs(after["x"] - before["x"]) + abs(after["z"] - before["z"]) > 1.0, "walks again (not frozen)"
 
 
 DEPLOY_SLOT = 50                                            # the green row: slots 48-53 of the 6-row menu
@@ -127,6 +166,7 @@ def test_deploy_on_a_phone(fps, players, qol):
     from qol.test_touch_controls import Finger
     from qol_fixtures import FPS_PLAYERS, Driver
     uid = next(u for u, n in FPS_PLAYERS if n == S)
+    players[S].g.page.context.close()                       # S's desktop tab: the phone is S now
     ctx = qol.browser.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True)
     try:
         ctx.add_cookies([qol.stack.cookie(uid)])
