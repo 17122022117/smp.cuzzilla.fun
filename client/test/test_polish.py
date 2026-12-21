@@ -179,7 +179,7 @@ def test_server_links_are_the_map_season0_then_the_repo(player, stack):
     ctx = g.page.context
     ctx.route("https://play.smp.cuzzilla.fun:8443/**", lambda r: r.fulfill(status=200, body="<title>map</title>"))
     tabs = []
-    ctx.on("page", tabs.append)
+    ctx.on("page", lambda t: tabs.append(t))
     g.page.keyboard.press("Escape")
     g.wait_screen(lambda s: s == "PauseScreen", 15000)
     n = len(g.screens)

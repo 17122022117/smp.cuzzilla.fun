@@ -119,6 +119,22 @@ options) is allowed unless added to `isEscape`. Decide per screen.
     (upstream touched 5 files we edit: WebMain, WebProfile, WebMods, ShaderPackRuntime, index.html; and the Minecraft
     + GameRenderer patches), then the full slow suite (`tools/build-sites.sh` first; the three #8 tests below), a
     memory A/B on the page, and an iPhone round. A session of its own; not before the guns settle.
+    - **2026-12-21, main merged (scopes + SmpLens, gun actions, fixes), rebuilt, full slow suite: all 429 pass.**
+      Re-anchored for 7852f0e: the stencil GlApi calls (glDepthFunc is a cached multi-line method upstream now), the
+      hand-pass hook (renderItemInHand returns nothing; web263HandDrawn tells), main's cached-memory-view backport
+      dropped (upstream 08457c1 has it); check_anchors skips twin-only edits for the other output (its 3 remaining
+      reports are generated audio files, checked on disk: each anchor once). **One real breakage found + fixed:**
+      upstream's auth vault blocks every same-origin `window.open`, and on the live site our map, season 0, stats,
+      gallery, schematics and arena links are same-origin, so they silently fell back to a prompt; the vault's rule now
+      only blocks a popup of `/game/` itself (EDITS on minecraft-web-auth-vault.js). The vault also makes `window.open`
+      unwritable, so `test_polish` server-links catches the real tab now (passes on both engines).
+      First run (398 passed) had 14 failures/errors during a machine-wide memory squeeze (kernel OOM-killed headless
+      tabs, load ~45): every one passes on a rerun at load < 20. Real-pack tests 7/7, `test_client_qol` 10/10.
+      Looks: optic sheets (ACOG, C79, HAMR, 8x, RMR, EXP3; ACOG under Complementary) and gun sheets (M4, Kar98, SPAS-12,
+      Glock, RPG) match main's frame for frame; SmpLens works on the new engine.
+      Memory, one page in the world after 60 s, two runs each (test site; noisy: load ~17 from other jobs): JS heap
+      **273 → 228 MB (−45 MB, −16 %)** both runs; renderer RSS 556/557 → 552/443 MB; GPU process 357/366 → 422/362 MB.
+      Left: an iPhone round (the owner, on the trial site) and the owner's decision.
 - **19bc3ef (#8, "Open the pause menu on the first Esc…") and everything after it** (pinned at c892cb0, 2026-12-07).
   It injects a synthetic Esc whenever the browser drops pointer lock while the game wants it. In our e2e suite that
   broke warps set right after a dimension change, the kitpvp compass GUI, and the chest-sort perf test (mouse not
