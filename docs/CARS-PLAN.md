@@ -447,7 +447,11 @@ Textures, geometry and sounds are copied unmodified. The IV format is read from 
 - `tools/cars_pack.py preview <dir> [--quick]` → depth-buffered, textured pictures (numpy software rasteriser):
   - `cars-pack-preview-v2.jpg`: 3 angles per car
   - `cars-pack-closeups.jpg`: the worst visible overlap per car
-  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on
+  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on, and 5 night tiles (front with
+    headlights, rear with lights on, braking, reversing, hazards mid-blink), each labelled with the light kinds that
+    are on and their brightness. Night tiles draw IV's flares (camera-facing glow, `flareWidth` × `flareHeight`,
+    added on top, faded by how much the flare's axis faces the camera, hidden behind nearer faces).
+  - `lights.json`: every car's lights by kind
   - `sheets/<id>-paints.jpg`: every paint with its index colour
 
   They contain the authors' assets: private.
@@ -560,7 +564,37 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   config). The engine figures (gear ratios, rpm, automatic or manual) are references too.
 - `objects`: `[{name, kind: solid|glass|window|light|translucent, mesh, after?, blend?, ops?}]`.
 - `lights`: `[{object, color, emissive, covered, isElectric, after?, brightness: ops, components}]`. Brightness
-  follows the wiki: it starts at 0, `move` y adds, x multiplies, z sets, `show` gates, `rot` sets the colour.
+  follows the wiki: it starts at 0, `move` y adds, x multiplies, z sets (each amount clamped like an animation),
+  `show` gates, `rot` sets the colour. **A light with no active `move` is on at 100 %**. Before this fix the preview
+  left such lights dark, which is why tail lights looked off. A part's lights (the pickup bed's brake, reverse and
+  rear indicator lamps) read the car's variables.
+- Light kinds come from what switches a lamp, not from its name:
+
+  | kind | switched by |
+  |---|---|
+  | head | `headlight` |
+  | tail | the ignition (`engine_magneto`) |
+  | tail+brake | dim with the ignition or lights, full when braking |
+  | brake | `brake` only |
+  | reverse | `engine_reversed` |
+  | indicator | turn signals (the thunderclap's 3-step sequential tail lamps too) |
+  | interior | glovebox and buttons |
+
+  | car | head | tail | tail+brake | brake | reverse | indicator | interior |
+  |---|---|---|---|---|---|---|---|
+  | quad | 1 | 1 | 1 | | | 2 | |
+  | prospector | 2 | | 1 (bed) | | 1 (bed) | 8 (4 on the bed) | 1 |
+  | crocodile | 2 | | 1 | 1 | 1 | 2 | 1 |
+  | cagouille | 2 | | 1 | | 1 | 2 | 1 |
+  | diplomat | 2 | 1 | 1 | | 1 | 2 | 1 |
+  | diplomat_estate | 2 | | 2 | | 1 | 2 | 1 |
+  | hippo | 2 | | 1 | | 1 | 2 | |
+  | thunderclap | 2 | 1 | 1 | | 1 | 8 | 1 |
+  | vandal | 2 | | 1 | | 1 | 2 | 1 |
+  | highwayman | 2 | | 1 | | | 2 | |
+  | longhauler | 3 (roof bar) | 1 | 1 | | 1 | 4 | 1 |
+
+  Two cars have no reverse lamp in their pack: the quad and the highwayman.
 - `slots`: `{slot, type, pos, rot?, scale?, mirrored?, inverse_mirroring?, steers?, driver?, after?, spare?, min?, max?,
   part?, ops?}`.
 - `parts`: `{key: {ref, type, name, mesh, texture, objects, lights, movement?, ground?, engine?, seat?, sounds,

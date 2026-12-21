@@ -422,3 +422,41 @@ def test_road_wheels_face_out_and_roll_forward(built, cid):
         mirrored = (right or bool(s.get("mirrored"))) != bool(s.get("inverse_mirroring"))
         assert mirrored == right, s
         assert vals["part_ismirrored"] == float(right)
+
+
+def test_light_brightness_rules():
+    """wiki Pack-Making-JSON-Lights: visibility gates; no active translation = 100 %; y adds, x multiplies, z sets."""
+    j = {"lights": [
+        {"object": "&tail", "color": "FF0000", "brightness": [{"op": "show", "var": "engine_magneto", "min": 1.0, "max": 1.0}]},
+        {"object": "&brake", "color": "FF0000", "brightness": [{"op": "move", "var": "engine_magneto", "axis": [0, 0.5, 0]},
+                                                               {"op": "move", "var": "brake", "axis": [0, 0.75, 0]}]},
+        {"object": "&mul", "color": "FFFFFF", "brightness": [{"op": "move", "var": "headlight", "axis": [2, 0, 0]}]}],
+        "parts": {}}
+    off = cars_pack.light_levels(j, {}, with_level=True)
+    assert ("body", "&tail") not in off and ("body", "&brake") not in off
+    on = cars_pack.light_levels(j, {"engine_magneto": 1.0}, with_level=True)
+    assert on[("body", "&tail")][1] == 1.0
+    assert on[("body", "&brake")][1] == 0.5
+    braking = cars_pack.light_levels(j, {"engine_magneto": 1.0, "brake": 1.0}, with_level=True)
+    assert braking[("body", "&brake")][1] == 1.0
+    assert ("body", "&mul") not in cars_pack.light_levels(j, {"headlight": 1.0})       # 0 * 2: starts at 0
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_lights_come_on(built, cid):
+    """Every car has headlights and indicators; whatever rear lights it has light up in the night presets, part lights
+    (a pickup's bed) included."""
+    j = built[cid]["json"]
+    kinds = cars_pack.light_kinds(j)
+    assert "head" in kinds.values() and "indicator" in kinds.values(), kinds
+    lit = set()
+    for _, _, vals, tick in cars_pack.NIGHT:
+        for t in ([tick] if not tick else range(40)):        # blinkers: somewhere in a whole blink cycle
+            lit |= {k for k, (_, lv, _) in cars_pack.light_levels(j, vals, t, with_level=True).items() if lv > 0.05}
+    names = {(o if "/" not in o else o.split("/", 1)[1]) for o in kinds}
+    for src, l in cars_pack._all_lights(j):
+        k = kinds[l["object"] if src == "body" else f"{src}/{l['object']}"]
+        if k in ("head", "tail", "tail+brake", "brake", "reverse", "indicator"):
+            assert (src, l["object"]) in lit, (k, src, l["object"])
+    assert names
