@@ -643,6 +643,32 @@ def test_every_setting_the_code_reads_is_in_env_example():
 
 
 
+def duplicate_families(patch_edits, new_families) -> list[str]:
+    """Class families named more than once in apply_smp's lists (each entry starts again from upstream's patch)."""
+    import collections
+    seen = collections.Counter(f for f, _ in patch_edits)
+    fresh = collections.Counter(new_families)
+    return sorted([f for f, n in seen.items() if n > 1] + [f for f, n in fresh.items() if n > 1])
+
+
+def test_apply_smp_patches_each_class_family_once():
+    """The trap in client/apply_smp.py (hit during the 12-21 engine switch): PATCH_EDITS is a list of (family, edits).
+    Two entries for one family (say two LevelRenderer blocks added by two features) have overwritten each other: one
+    feature's hooks were silently gone, with a green build. One entry per family; put both features' edits in it."""
+    import sys
+    sys.path.insert(0, str(SMP / "client"))
+    import apply_smp
+    assert duplicate_families(apply_smp.PATCH_EDITS, apply_smp.NEW_FAMILIES) == []
+    # ... and the check itself sees a duplicate (a second entry, or one family listed twice as new)
+    twice = apply_smp.PATCH_EDITS + [(apply_smp.PATCH_EDITS[0][0], [])]
+    assert duplicate_families(twice, apply_smp.NEW_FAMILIES) == [apply_smp.PATCH_EDITS[0][0]]
+    assert duplicate_families(apply_smp.PATCH_EDITS, apply_smp.NEW_FAMILIES + apply_smp.NEW_FAMILIES[:1]) == apply_smp.NEW_FAMILIES[:1]
+    # a family's twin outputs are told apart by the edit's third item, never by a second entry
+    for family, edits in apply_smp.PATCH_EDITS:
+        for e in edits:
+            assert len(e) in (2, 3) and (len(e) == 2 or e[2].endswith("/")), (family, e[0][:60])
+
+
 def test_apply_smp_refuses_a_tree_it_already_edited(tmp_path, monkeypatch):
     """Review COVL-12: a second apply_smp run on the same tree must stop at once with the "already has SMP edits" message,
     not double the first edit and die later on an anchor (which reads like an upstream change)."""
