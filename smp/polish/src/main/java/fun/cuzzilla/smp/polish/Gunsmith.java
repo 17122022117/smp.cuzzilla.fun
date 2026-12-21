@@ -61,6 +61,7 @@ final class Gunsmith implements Listener {
             if (p != null && on()) open(p);
             return Map.of("open", p != null && on(), "costs", costsForTest());
         });
+        plugin.testHooks().state("gun-repair-cost", a -> Map.of("cost", repairCost(a.trim())));   // `state gun-repair-cost <gun>`
         plugin.testHooks().state("gun-part", a -> {          // `state gun-part <player> <part> [n]`
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
@@ -245,7 +246,7 @@ final class Gunsmith implements Listener {
                 m.itemName(Component.text("Repair: " + plugin.guns().name(plugin.guns().gunOf(held)), NamedTextColor.WHITE));
                 m.lore(List.of(grey("the gun in your hand · " + (max - dmg) + " / " + max + " shots left")));
             });
-            h.inv.setItem(7, entry(p, fix, repairCost()));
+            h.inv.setItem(7, entry(p, fix, repairCost(plugin.guns().gunOf(held))));
             h.slots.put(7, "repair:");
         }
         if (plugin.guns().isGun(held) && !plugin.guns().fitting(plugin.guns().gunOf(held)).isEmpty()) {
@@ -395,8 +396,12 @@ final class Gunsmith implements Listener {
         });
     }
 
-    private Map<String, Integer> repairCost() {
-        Map<String, Integer> c = counts(section("guns.gunsmith.repair"));
+    /** Repair cost by the gun's tier (guns.gunsmith.repair.t1/t2/t3): a tier-3 gun costs more to fix than a pistol. */
+    Map<String, Integer> repairCost(String gun) {
+        var spec = gun == null ? null : plugin.guns().specs().get(gun);   // (merged config + an explicit default skips the defaults)
+        String tier = spec == null ? "t1" : spec.tier();
+        Map<String, Integer> c = counts(section("guns.gunsmith.repair." + tier));
+        if (c.isEmpty()) c = counts(section("guns.gunsmith.repair.t1"));
         return c.isEmpty() ? Map.of("barrel", 1) : c;
     }
 
@@ -404,7 +409,7 @@ final class Gunsmith implements Listener {
         ItemStack held = p.getInventory().getItemInMainHand();
         String gun = plugin.guns().gunOf(held);
         if (gun == null) return;
-        Map<String, Integer> cost = repairCost();
+        Map<String, Integer> cost = repairCost(gun);
         Map<String, Integer> missing = GunsmithRules.missing(cost, have(p, cost));
         if (!missing.isEmpty()) {
             List<String> names = new ArrayList<>();

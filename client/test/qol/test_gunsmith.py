@@ -72,7 +72,7 @@ def test_the_server_reads_the_shipped_recipes(qol):
     """The live recipe table (merged config) is the one GunsmithRulesTest pins: tier parts + class extras."""
     costs = qol.con.test("state", "gunsmith", "nobody")["costs"]
     assert costs["glock_17"] == {"barrel": 1, "receiver": 1}, costs["glock_17"]
-    assert "netherite_scrap" in costs["part:mechanism"] and "mechanism" in costs["ai_awp"], costs["ai_awp"]
+    assert costs["part:mechanism"].get("netherite_ingot") == 1 and "mechanism" in costs["ai_awp"], costs["ai_awp"]
     assert "rpg7" not in costs                         # deathmatch only
 
 
@@ -88,6 +88,11 @@ def test_a_worn_gun_stops_until_the_bench_repairs_it(qol):
     p.key("1")
     p.page.wait_for_timeout(1500)
     assert qol.con.test("state", "gun-wear", A)["max"] == 800        # tier 1 (config guns.durability)
+    # repair scales with tier (owner 2026-12-21): the menu below charges the glock the tier-1 price
+    rc = {g: qol.con.test("state", "gun-repair-cost", g)["cost"] for g in ("glock_17", "kar98", "ai_awp")}
+    assert rc["glock_17"] == {"barrel": 1, "iron_ingot": 2}, rc
+    assert rc["kar98"] == {"barrel": 1, "iron_ingot": 2, "quartz": 2}, rc   # the Kar98 is tier 2 now
+    assert rc["ai_awp"] == {"barrel": 1, "iron_ingot": 2, "diamond": 1}, rc
     p.aim(X, GROUND, Z, at=(X, GROUND + 40, Z - 40), stand_y=GROUND, dy=0.5)
     mark = qol.con.mark
     for _ in range(3):

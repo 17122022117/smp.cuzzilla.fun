@@ -395,10 +395,10 @@ guns:
   durability: {t1: 800, t2: 1200, t3: 1600}   # survival: shots before a gun needs the Gunsmith's Bench (it never breaks)
   noise-range: 24           # survival: idle monsters this close come toward a shot (0 = off)
   # survival ammo: crafted, stacks to 64; a reload takes rounds from the inventory. yield = rounds per craft.
-  # Gunpowder is the gate (creepers): 1 gunpowder makes 6 pistol, 4 rifle, 2 shells or 1 sniper round.
+  # Gunpowder is the gate (creepers): 1 gunpowder makes 6 pistol, 5 rifle, 2 shells or 1 sniper round.
   ammo:
     pistol: {name: "Pistol rounds", yield: 6, recipe: [copper_ingot, gunpowder, iron_nugget]}
-    rifle:  {name: "Rifle rounds", yield: 4, recipe: [copper_ingot, gunpowder, iron_nugget, iron_nugget]}
+    rifle:  {name: "Rifle rounds", yield: 5, recipe: [copper_ingot, gunpowder, iron_nugget, iron_nugget]}
     shell:  {name: "Shotgun shells", yield: 2, recipe: [paper, gunpowder, iron_nugget, iron_nugget, iron_nugget]}
     sniper: {name: "Sniper rounds", yield: 2, recipe: [copper_ingot, copper_ingot, gunpowder, gunpowder, iron_ingot]}
     rocket: {name: "Rocket", yield: 0, recipe: []}   # deathmatch only
@@ -444,8 +444,11 @@ guns:
       receiver:  {name: "Receiver", model: "minecraft:iron_trapdoor", cost: {iron_ingot: 3, gold_ingot: 1, redstone: 2}}
       stock:     {name: "Gun Stock", model: "minecraft:stripped_spruce_log", cost: {"#planks": 4, leather: 1}}
       precision: {name: "Precision Parts", model: "minecraft:clock", cost: {blaze_rod: 1, quartz: 4, redstone: 2}}
-      mechanism: {name: "Netherite Mechanism", model: "minecraft:heavy_core", cost: {netherite_scrap: 1, diamond: 2, precision: 1}}
-    repair: {barrel: 1, iron_ingot: 2}   # the gun in your hand back to new
+      mechanism: {name: "Netherite Mechanism", model: "minecraft:heavy_core", cost: {netherite_ingot: 1, diamond: 2, precision: 1}}   # owner 2026-12-21: a full ingot
+    repair:                              # the gun in your hand back to new, by its tier (owner 2026-12-21)
+      t1: {barrel: 1, iron_ingot: 2}
+      t2: {barrel: 1, iron_ingot: 2, quartz: 2}
+      t3: {barrel: 1, iron_ingot: 2, diamond: 1}
     tiers:
       t1: {barrel: 1, receiver: 1}
       t2: {barrel: 1, receiver: 1, precision: 1}
@@ -491,7 +494,7 @@ guns:
     fn_fal:       {name: "FN FAL", sound-3p: "smpguns:fn_fal/fn_fal_shoot_3p", class: dmr, tier: t2, damage: 7.5, head: 2, rpm: 360, mag: 20, pen: 0.35, falloff-start: 40, falloff-end: 80, falloff-min: 0.75, range: 180, spread-hip: 2.5, spread-ads: 0.1, recoil-v: 2.1, recoil-h: 0.5, ammo: rifle, zoom: 1.6}
     mk14:         {name: "Mk 14", sound-3p: "smpguns:mk14/mk14_shoot_3p", class: dmr, tier: t3, damage: 8, head: 2, rpm: 300, mag: 20, pen: 0.35, falloff-start: 40, falloff-end: 80, falloff-min: 0.75, range: 180, spread-hip: 2.5, spread-ads: 0.1, recoil-v: 2.4, recoil-h: 0.5, ammo: rifle, zoom: 1.6}
     sks_tactical: {name: "SKS", sound-3p: "smpguns:sks/sks_shoot_3p", class: dmr, tier: t1, damage: 7.5, head: 2, rpm: 330, mag: 10, pen: 0.35, falloff-start: 40, falloff-end: 80, falloff-min: 0.75, range: 180, spread-hip: 2.5, spread-ads: 0.1, recoil-v: 2.4, recoil-h: 0.5, ammo: rifle, zoom: 1.6}
-    kar98:        {name: "Kar98k", sound-3p: "smpguns:kar98/kar98_shoot_3p", class: bolt, tier: t1, damage: 20, head: 2, rpm: 45, mag: 5, pen: 0.45, falloff-start: 80, falloff-end: 140, falloff-min: 0.8, range: 220, spread-hip: 6, spread-ads: 0, recoil-v: 5, recoil-h: 0.8, ammo: sniper, zoom: 2}
+    kar98:        {name: "Kar98k", sound-3p: "smpguns:kar98/kar98_shoot_3p", class: bolt, tier: t2, damage: 20, head: 2, rpm: 45, mag: 5, pen: 0.45, falloff-start: 80, falloff-end: 140, falloff-min: 0.8, range: 220, spread-hip: 6, spread-ads: 0, recoil-v: 5, recoil-h: 0.8, ammo: sniper, zoom: 2}
     m700:         {name: "M700", sound-3p: "smpguns:m700/m700_shoot_3p", class: bolt, tier: t2, damage: 21, head: 2, rpm: 45, mag: 5, pen: 0.45, falloff-start: 80, falloff-end: 140, falloff-min: 0.8, range: 220, spread-hip: 6, spread-ads: 0, recoil-v: 5, recoil-h: 0.8, ammo: sniper, zoom: 1.5}
     ai_awp:       {name: "AWP", sound-3p: "smpguns:ai_awp/awp_shoot_3p", class: sniper, tier: t3, damage: 25, head: 2, rpm: 40, mag: 5, pen: 0.5, falloff-start: 100, falloff-end: 160, falloff-min: 0.8, range: 250, spread-hip: 6, spread-ads: 0, recoil-v: 6, recoil-h: 0.8, ammo: sniper, zoom: 1.5}
     m107:         {name: "M107", sound-3p: "smpguns:m107/m107_shoot_3p", class: sniper, tier: t3, damage: 22, head: 2, rpm: 90, mag: 10, pen: 0.6, falloff-start: 100, falloff-end: 160, falloff-min: 0.8, range: 250, spread-hip: 6, spread-ads: 0, recoil-v: 7, recoil-h: 0.8, ammo: sniper, zoom: 1.5}

@@ -79,14 +79,19 @@ Raw totals per gun, worked out from the recipes in config.yml (the bench itself 
 |---|---|---|
 | t1 | 7 iron, 1 gold, 2 redstone (+4 planks, 1 leather for long guns; +2 copper, 1 amethyst shard for scoped ones) | **day 1** (iron from caves; redstone usually by the first night) |
 | t2 | t1 + 1 blaze rod, 4 quartz, 2 more redstone (M1014: 2 blaze rods) | **day 2-4**: the first Nether fortress visit |
-| t3 | t2 + 1 netherite scrap + 2 diamonds (snipers +2 diamonds, LMGs +2 iron blocks) | **day 3-6**: the first ancient debris |
-| ammo | gunpowder: 6 pistol / 4 rifle / 2 shells / 1 sniper round each | the real gate from day 1 on |
+| t3 | t2 + 1 netherite ingot (4 scrap + 4 gold) + 2 diamonds (snipers +2 diamonds, LMGs +2 iron blocks) | **day 4-8**: four ancient debris (was day 3-6 with 1 scrap) |
+| ammo | gunpowder: 6 pistol / 5 rifle / 2 shells / 1 sniper round each | the real gate from day 1 on |
 
-Gunpowder per full magazine: pistols 1-3, SMGs 4-8, assault rifles 7.5, battle rifles/DMRs 5, bolt snipers 5 (5 rounds),
-M107 10, LMGs 19-25, shotguns 1-4. A creeper drops 0-2 (≈1). Automatic guns need a creeper farm; wear (≥ 800 shots =
+Gunpowder per full magazine: pistols 1-3, SMGs 4-8, assault rifles 6, battle rifles/DMRs 4, bolt snipers 5 (5 rounds),
+M107 10, LMGs 15-20, shotguns 1-4. A creeper drops 0-2 (≈1). Automatic guns need a creeper farm; wear (≥ 800 shots =
 ≥ 133 gunpowder of pistol rounds) almost never matters before ammo does.
 
-## Balance proposal (for the owner: nothing here is applied)
+## Balance proposal: **owner decided 2026-12-21**, applied on this branch
+Applied: #1 (Kar98 to tier 2: Nether cost and tier-2 durability, damage unchanged), #2 (a full netherite ingot),
+#3 (repair by tier, t2 and t3 each the t1 price plus their item: t2 +2 quartz, t3 +1 diamond), #4 (rifle yield 5).
+Kept: #5, #6 (durability unchanged), #7. Pinned by `GunsmithRulesTest.ownerBalance20261221` and the e2e repair-cost check.
+The table below is the proposal as it was put to the owner.
+
 | # | Now | Proposal | Why |
 |---|---|---|---|
 | 1 | Kar98 is t1: 20 damage (×2 head), 5 rounds | move it to t2 (or 16 damage at t1) | a day-1 rifle that one-shots an unarmoured player at 220 blocks |

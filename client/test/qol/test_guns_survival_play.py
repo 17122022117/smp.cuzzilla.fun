@@ -66,7 +66,7 @@ def test_a_tier3_gun_from_raw_materials_through_every_part(qol):
     p = qol.player(A)
     fresh(qol, p)
     qol.con.test("state", "gun-bench-at", f"{X} {GROUND} {Z + 2}")   # the Gunsmith's Bench block
-    raw = {"iron_ingot": 7, "gold_ingot": 1, "redstone": 4, "blaze_rod": 1, "quartz": 4, "netherite_scrap": 1,
+    raw = {"iron_ingot": 7, "gold_ingot": 1, "redstone": 4, "blaze_rod": 1, "quartz": 4, "netherite_ingot": 1,
            "diamond": 2, "oak_planks": 4, "leather": 1}
     for item, n in raw.items():
         qol.scene.give(A, item, n)
