@@ -254,7 +254,15 @@ final class Gunsmith implements Listener {
                 m.itemName(Component.text("Repair: " + plugin.guns().name(plugin.guns().gunOf(held)), NamedTextColor.WHITE));
                 m.lore(List.of(grey("the gun in your hand · " + (max - dmg) + " / " + max + " shots left")));
             });
-            h.inv.setItem(7, entry(p, fix, repairCost(plugin.guns().gunOf(held))));
+            if (dmg > 0) h.inv.setItem(7, entry(p, fix, repairCost(plugin.guns().gunOf(held))));
+            else {                                              // like new: nothing to pay for (it took the materials anyway)
+                fix.editMeta(m -> {
+                    List<Component> lore = new ArrayList<>(m.lore());
+                    lore.add(grey("like new: nothing to repair"));
+                    m.lore(lore);
+                });
+                h.inv.setItem(7, fix);
+            }
             h.slots.put(7, "repair:");
         }
         if (plugin.guns().isGun(held) && !plugin.guns().fitting(plugin.guns().gunOf(held)).isEmpty()) {
@@ -332,7 +340,7 @@ final class Gunsmith implements Listener {
         e.setCancelled(true);
         if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != e.getInventory()) return;
         String what = h.slots.get(e.getRawSlot());
-        if (what == null) return;
+        if (what == null || !GunsmithRules.makes(e.getClick().name())) return;
         if (what.equals("repair:")) {
             repair(p, h);
             return;
@@ -417,6 +425,11 @@ final class Gunsmith implements Listener {
         ItemStack held = p.getInventory().getItemInMainHand();
         String gun = plugin.guns().gunOf(held);
         if (gun == null) return;
+        if (!plugin.guns().damaged(held)) {                           // like new: take nothing
+            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.7f);
+            plugin.messenger().send(p, "gunsmith-like-new", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("item", plugin.guns().name(gun)));
+            return;
+        }
         Map<String, Integer> cost = repairCost(gun);
         Map<String, Integer> missing = GunsmithRules.missing(cost, have(p, cost));
         if (!missing.isEmpty()) {
