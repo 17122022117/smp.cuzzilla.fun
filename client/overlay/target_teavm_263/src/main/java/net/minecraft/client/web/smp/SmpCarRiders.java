@@ -21,7 +21,7 @@ import org.joml.Vector3f;
  * People in cars: the player model sits on its seat (hips on the seat's point, eyes 0.87 above it), leans with the car in
  * every direction, and the driver's hands are on the wheel (or the handlebar) and turn with it.
  */
-final class SmpCarRiders {
+public final class SmpCarRiders {
 	/** Vanilla's sitting pose has the hips this far above the entity's feet (12 px of leg, at a player's 15/16). */
 	static final float HIPS = 0.70f;
 	/** A sitting player's eyes above the seat's point (1.62 - 0.75), before the seat's scale. */
