@@ -406,7 +406,8 @@ A passenger's seat position against the drawn car over 10 s at ping 120, 5 % los
 
 ## § Client (worker D1: drawing the cars)
 
-Written from the pack data, § Pack and the public Immersive Vehicles wiki only, never from IV's source (its licence).
+Written from the pack data, § Pack and the public Immersive Vehicles wiki; IV's source was not read for it. (§ Pack's own
+exact rules partly were, with the authors' permission: see there.)
 Classes in `client/overlay/.../web/smp/`:
 
 | class | what |
@@ -427,17 +428,25 @@ c.seat(seat, out, turn);          // the seat's point in the world; eyes 0.87 ab
 c.health(0.4);                    // smokes below a half
 SmpCars.remove(id);               // clear() happens by itself on a world change: put the cars again
 ```
-Fields of `SmpCarVars` to fill each frame (units in the class): speed, velocity, verticalSpeed, acceleration, lateral,
+Fields of `SmpCarVars` to fill each frame (units in the class; `slip` is an angle, IV's 75 x sine comes from it): speed, velocity, verticalSpeed, acceleration, lateral,
 yawRate, slip, rudder, throttle, brake, parkingBrake, horn, headlight, signals, `switches` (doors), running, starter,
 ignition, rpm (through `rpmFrom`), gear, badShift, backfired, fuel, wrecked; per wheel spin (degrees rolled, forward
 positive on both sides), steer (degrees right, NaN = from rudder), travel (blocks above rest), grounded, flat. The
-renderer fills weather, temperature, ground materials and occupied seats itself.
+renderer fills weather, temperature, the world's time, pitch and roll, ground materials and occupied seats itself.
+
+**Needed from the server, stored per car** (the client only counts on between two updates):
+- `odometer`: thousands of blocks; grows by |speed in blocks/s| x 0.00005 a tick. Set it with `v.odometer(value)`.
+- engine hours: running ticks / 72000. Set `v.engineHours`.
+
+Send both when a car comes into sight; the client's own count is close enough after that.
 
 ### Drawing
 - Everything goes through the level's own submits (`LevelRenderer.webWorldSubmit`), so light, fog and shader packs apply.
 - Decal layer k has its own pipeline: vanilla's `entity_cutout_cull` with depth bias (k, k). Depth is reversed in 26.3,
   so positive is nearer.
 - Pipeline names matter: webcraft's pack runtime picks the pack's program by them ("translucent", "eyes").
+- **Gauges** (within 16 blocks): one quad per piece, piece k on decal layer k. The numbers use the game's own digits
+  (`textures/font/ascii.png`) as quads too, so they keep their place between the pieces.
 - Light is sampled at the nose and the tail and blended along the car.
 - Headlights put invisible `light` blocks into this client's copy of the world, nearest 6 cars, at most 10 moves a second.
   A block is taken back only if it is still ours.
@@ -448,14 +457,16 @@ The sources are silent here, so these are our own interpretation or design:
 - `acceleration` = change of forward speed per tick, derived from how the packs' modifiers use it.
 - `lateral_acceleration` is positive in a right turn.
 - Flare and beam shapes, their strength, and how daylight washes them out. The pack has no textures for them.
-- The engine temperature model and biome temperature in degrees.
+- The engine's temperature: to 90 C in about a minute (15 more under load), back to the air's when off.
+- `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
+- `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
 - **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
   arms are aimed at it. The hands follow the rim up to about 70 degrees.
 - Smoke, the ground shadow in the car's shape, light blocks.
 
 ### Open
-- Gauges: the pack has no instrument data, nothing is drawn there.
+- A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
 - The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
 

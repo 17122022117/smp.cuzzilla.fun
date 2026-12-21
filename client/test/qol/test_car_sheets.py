@@ -20,8 +20,8 @@ from qol_fixtures import GROUND, PLAYERS
 from stack import SMP, STACK
 
 WANT = os.environ.get("SMP_SHEETS", "")
-CARS = [c["id"] for c in json.loads((SMP / "client/cars.json").read_text())["cars"]]
 GEOMETRY = SMP / "smp/private/cars-geometry.json"
+CARS = list(json.loads(GEOMETRY.read_text())["cars"]) if GEOMETRY.exists() else []
 pytestmark = [pytest.mark.skipif(not WANT, reason="SMP_SHEETS not set"),
               pytest.mark.skipif(not GEOMETRY.exists(), reason="no car pack here (tools/cars_pack.py, private)")]
 PICK = [c for c in CARS if WANT == "all" or c in WANT.split(",")]
@@ -233,6 +233,50 @@ def test_lamps_at_night(lab, geometry, car):
         assert sums["braking", 200] > sums["tail lights", 200], sums
     finally:
         lab.qol.con.run("time set 5000")
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_dashboard(lab, geometry, car):
+    """The gauges from the driver's eye and straight on: idle, fast, and fast at night with the dash lit; and no piece
+    of a gauge fights another when the eye moves by a hair."""
+    g = geometry[car]
+    idle = {"running": True, "rpm": 900, "gear": 0, "engineTemp": 70, "fuel": 0.9, "odometer": 1234.5, "engineHours": 12.3}
+    fast = {**idle, "rpm": 5200, "gear": 3, "speed": 30, "velocity": 30, "engineTemp": 100, "fuel": 0.25}
+    shots, bad = [], []
+    s = lab.show(stand(car, g, vars=idle), time=0)["on"]["1"]
+    eye, dials = s["eyes"][0], s["gauges"]
+    assert dials, f"{car} has no gauges"
+    near = [d for d in dials if abs(d[0] - eye[0]) < 0.45] or dials
+    at = [sum(d[k] for d in near) / len(near) for k in range(3)]
+    spread = max(math.dist(d[:3], at) for d in near)
+    n = [sum(d[3 + k] for d in near) / len(near) for k in range(3)]
+    front = tuple(a + b * (0.16 + spread * 1.2) for a, b in zip(at, n))
+    try:
+        for name, v, night in (("idle", idle, False), ("30 blocks/s", fast, False), ("30 blocks/s, night", {**fast, "headlight": True}, True)):
+            lab.qol.con.run(f"time set {18000 if night else 5000}")
+            lab.show(stand(car, g, vars=v), time=0)
+            lab.page.wait_for_timeout(1500 if night else 300)
+            lab.look(tuple(eye), tuple(at))
+            shots.append((f"{car} {name}, the driver's eye", lab.shot().resize((SW * 2, SH * 2))))
+            lab.look(front, tuple(at))
+            im = lab.shot()
+            assert magenta(im) == 0
+            shots.append((f"{car} {name}, straight on", im.resize((SW * 2, SH * 2))))
+            for k, off in enumerate(((0.05, 0.03, 0), (-0.06, 0.05, 0))):
+                e = tuple(a + b for a, b in zip(front, off))
+                f = [b - a for a, b in zip(e, at)]
+                y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+                seen = []
+                for i in range(4):
+                    lab.turn((e[0] + 0.00012 * i, e[1] + 0.00008 * i, e[2]), y0, p0)
+                    seen.append(lab.shot())
+                count, _ = flicker(seen)
+                if count > 25:
+                    bad.append((name, k, count))
+    finally:
+        lab.qol.con.run("time set 5000")
+    grid(shots, OUT / f"{car}-dash.png", 2, SW * 2, SH * 2)
+    assert not bad, f"{car}: gauges flicker (state, view, pixels): {bad}"
 
 
 @pytest.mark.parametrize("car", PICK)
