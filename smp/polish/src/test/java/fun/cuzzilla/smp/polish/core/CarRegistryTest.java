@@ -21,11 +21,11 @@ class CarRegistryTest {
     void placingAndPickingUpMovesTheGeneration() {
         var e = car(a);
         assertEquals(1, e.gen);
-        assertEquals(OK, reg.place(e.id, 1, 3));
+        assertEquals(OK, reg.place(e.id, 1, 3, w -> true));
         assertEquals(PLACED, e.state);
         assertEquals(2, e.gen);
-        assertEquals(STALE, reg.place(e.id, 1, 3), "a clone of the item");
-        assertEquals(STALE, reg.place(e.id, 2, 3), "it already stands somewhere");
+        assertEquals(STALE, reg.place(e.id, 1, 3, w -> true), "a clone of the item");
+        assertEquals(STALE, reg.place(e.id, 2, 3, w -> true), "it already stands somewhere");
         assertEquals(STALE, reg.pickup(e.id, 1));
         assertEquals(OK, reg.pickup(e.id, 2));
         assertEquals(ITEM, e.state);
@@ -33,26 +33,26 @@ class CarRegistryTest {
         assertEquals(STALE, reg.pickup(e.id, 2), "an entity from a backup");
         assertEquals(OK, reg.check(e.id, 3, ITEM));
         assertEquals(STALE, reg.check(e.id, 3, PLACED));
-        assertEquals(UNKNOWN, reg.place(99, 1, 3));
+        assertEquals(UNKNOWN, reg.place(99, 1, 3, w -> true));
     }
 
     @Test
     void threePlacedCarsPerOwner() {
         int[] ids = new int[4];
         for (int i = 0; i < 4; i++) ids[i] = car(a).id;
-        for (int i = 0; i < 3; i++) assertEquals(OK, reg.place(ids[i], 1, 3));
-        assertEquals(LIMIT, reg.place(ids[3], 1, 3));
+        for (int i = 0; i < 3; i++) assertEquals(OK, reg.place(ids[i], 1, 3, w -> true));
+        assertEquals(LIMIT, reg.place(ids[3], 1, 3, w -> true));
         assertEquals(1, reg.get(ids[3]).gen, "refused: nothing changed");
-        assertEquals(OK, reg.place(car(b).id, 1, 3), "someone else's count is their own");
+        assertEquals(OK, reg.place(car(b).id, 1, 3, w -> true), "someone else's count is their own");
         reg.pickup(ids[0], 2);
-        assertEquals(OK, reg.place(ids[3], 1, 3));
-        assertEquals(3, reg.placedBy(a));
+        assertEquals(OK, reg.place(ids[3], 1, 3, w -> true));
+        assertEquals(3, reg.placedBy(a, w -> true));
     }
 
     @Test
     void restoreMakesEveryOtherCopyStale() {
         var e = car(a);
-        reg.place(e.id, 1, 3);
+        reg.place(e.id, 1, 3, w -> true);
         reg.restore(e.id);
         assertEquals(3, e.gen);
         assertEquals(ITEM, e.state);
@@ -65,7 +65,7 @@ class CarRegistryTest {
     @Test
     void placedCarsByChunk() {
         var e = car(a);
-        reg.place(e.id, 1, 3);
+        reg.place(e.id, 1, 3, w -> true);
         e.world = "w";
         e.x = -0.5;
         e.z = 17;
@@ -100,7 +100,7 @@ class CarRegistryTest {
             for (int k = 0; k < 40; k++) {
                 int gen = 1 + r.nextInt(e.gen);
                 switch (r.nextInt(4)) {
-                    case 0 -> reg.place(e.id, gen, 1000);
+                    case 0 -> reg.place(e.id, gen, 1000, w -> true);
                     case 1 -> reg.pickup(e.id, gen);
                     case 2 -> reg.restore(e.id);
                     default -> { if (e.state == PLACED) reg.respawned(e); }

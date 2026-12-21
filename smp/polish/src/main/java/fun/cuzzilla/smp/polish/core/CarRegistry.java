@@ -11,7 +11,7 @@ import java.util.UUID;
  * Which cars exist (docs/CARS-PLAN.md § No dupes). The registry is the one authority: it holds every car's owner, whether
  * it is an item or stands in the world, and everything it is worth (health, fuel, tyres, paint, trunk). An item or an
  * entity only names a car and a generation; the generation goes up on every place, pickup and restore, so of any two
- * copies (a chunk from a backup, a creative clone, a crash between two steps) only the newest is a car.
+ * copies (a creative clone, a restored backup, a crash between two steps) only the newest is a car.
  */
 public final class CarRegistry {
     public enum State { ITEM, PLACED }
@@ -35,6 +35,12 @@ public final class CarRegistry {
         public byte[] exact;
         /** Trunk slots, each an item's own bytes (null = empty). */
         public byte[][] trunk;
+        /**
+         * An item its owner has yet to get for sure: set before the item is handed over, cleared once the player's data
+         * with it is on disk. Still set at the owner's next login (a crash in between, a car that fell into the void) =
+         * they get the car then, one generation on, so an item that did make it is worth nothing.
+         */
+        public boolean owed;
 
         public Entry(int id, UUID owner, String ownerName, String model, int wheels, int trunkSlots) {
             this.id = id;
@@ -85,10 +91,11 @@ public final class CarRegistry {
         cars.remove(id);
     }
 
-    public int placedBy(UUID owner) {
+    /** Only cars in the worlds that are there count (a car left in the test world doesn't use up a season slot). */
+    public int placedBy(UUID owner, java.util.function.Predicate<String> world) {
         int n = 0;
         for (Entry e : cars.values()) {
-            if (e.state == State.PLACED && e.owner.equals(owner)) {
+            if (e.state == State.PLACED && e.owner.equals(owner) && world.test(e.world)) {
                 n++;
             }
         }
@@ -105,13 +112,13 @@ public final class CarRegistry {
     }
 
     /** An item is being put down: OK = the registry says placed, one generation on, and the item is worth nothing now. */
-    public Verdict place(int id, int gen, int limit) {
+    public Verdict place(int id, int gen, int limit, java.util.function.Predicate<String> world) {
         Verdict v = check(id, gen, State.ITEM);
         if (v != Verdict.OK) {
             return v;
         }
         Entry e = cars.get(id);
-        if (placedBy(e.owner) >= limit) {
+        if (placedBy(e.owner, world) >= limit) {
             return Verdict.LIMIT;
         }
         e.state = State.PLACED;
@@ -137,9 +144,15 @@ public final class CarRegistry {
         return e;
     }
 
-    /** Placed, but its entity is not where the registry says (a crash before the world was saved, /kill): stand it up again. */
-    public void respawned(Entry e) {
-        e.gen++;
+    /** Cars waiting for this owner. */
+    public List<Entry> owed(UUID owner) {
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : cars.values()) {
+            if (e.owed && e.state == State.ITEM && e.owner.equals(owner)) {
+                out.add(e);
+            }
+        }
+        return out;
     }
 
     private static void toItem(Entry e) {
@@ -149,7 +162,7 @@ public final class CarRegistry {
         e.world = "";
     }
 
-    /** Placed cars the registry has in a chunk (an entity of theirs should be there when it loads). */
+    /** Placed cars standing in a chunk (they are stood up when it loads). */
     public List<Entry> placedIn(String world, int cx, int cz) {
         List<Entry> out = new ArrayList<>();
         for (Entry e : cars.values()) {
