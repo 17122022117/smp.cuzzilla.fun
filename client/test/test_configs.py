@@ -218,7 +218,7 @@ def test_env_placeholders_are_only_filled_in_synced_configs():
     config_dirs = {SMP / v.split(":")[0].removeprefix("./") for svc in users.values()
                    for v in svc.get("volumes", []) if isinstance(v, str) and v.split(":")[1:2] == ["/config"]}
     tracked = [p for p in SMP.rglob("*") if p.is_file() and p.suffix in (".yml", ".yaml", ".properties", ".json", ".toml", ".txt")
-               and not {"node_modules", ".git", "build", "test", ".gradle", "private"} & set(p.relative_to(SMP).parts)]
+               and not {"node_modules", ".git", "build", "test", ".gradle", "private", ".claude"} & set(p.relative_to(SMP).parts)]
     for p in tracked:
         for line in p.read_text(errors="ignore").splitlines():
             if re.search(r"\$\{CFG_\w+\}", line) and not line.lstrip().startswith("#"):
