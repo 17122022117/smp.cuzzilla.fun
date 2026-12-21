@@ -404,6 +404,61 @@ A passenger's seat position against the drawn car over 10 s at ping 120, 5 % los
     plus `rpm`, `gear`, `steer`, per-wheel compression and spin; horn, lights and doors are bits of `view.input`.
     For your own car read the core's richer outputs from `sim.state()` (slip and surface per wheel, impact, fuel, wear).
 
+## § Client (worker D1: drawing the cars)
+
+Written from the pack data, § Pack and the public Immersive Vehicles wiki only, never from IV's source (its licence).
+Classes in `client/overlay/.../web/smp/`:
+
+| class | what |
+|---|---|
+| `SmpCarAnim`, `SmpCarDef`, `SmpCarVars`, `SmpCarScene` | plain Java: ops, clocks, modifiers, lamps; car.json + meshes; the variables; assembly |
+| `SmpCarPack` | loads `/game/smp-cars/` in the background, paints on demand |
+| `SmpCars` | the public API and drawing |
+| `SmpCarGlow`, `SmpCarShadow`, `SmpCarRiders` | flares, beams and light blocks; ground shadow; people in seats |
+| `SmpCarLabHook` | the lab: works only on a page served from localhost |
+
+### API (for the channel and the driving client)
+```java
+SmpCars.Car c = SmpCars.put(id, "diplomat", "Black");  // again = other paint (or car)
+c.pose(x, y, z, rotation);        // every frame: the MODEL origin = drawn position - rotation x comOffset
+SmpCarVars v = c.vars();          // null until the car's files are here
+c.sit(seat, entityId);            // car.json's seat order, driver first; -1 = nobody
+c.seat(seat, out, turn);          // the seat's point in the world; eyes 0.87 above it
+c.health(0.4);                    // smokes below a half
+SmpCars.remove(id);               // clear() happens by itself on a world change: put the cars again
+```
+Fields of `SmpCarVars` to fill each frame (units in the class): speed, velocity, verticalSpeed, acceleration, lateral,
+yawRate, slip, rudder, throttle, brake, parkingBrake, horn, headlight, signals, `switches` (doors), running, starter,
+ignition, rpm (through `rpmFrom`), gear, badShift, backfired, fuel, wrecked; per wheel spin (degrees rolled, forward
+positive on both sides), steer (degrees right, NaN = from rudder), travel (blocks above rest), grounded, flat. The
+renderer fills weather, temperature, ground materials and occupied seats itself.
+
+### Drawing
+- Everything goes through the level's own submits (`LevelRenderer.webWorldSubmit`), so light, fog and shader packs apply.
+- Decal layer k has its own pipeline: vanilla's `entity_cutout_cull` with depth bias (k, k). Depth is reversed in 26.3,
+  so positive is nearer.
+- Pipeline names matter: webcraft's pack runtime picks the pack's program by them ("translucent", "eyes").
+- Light is sampled at the nose and the tail and blended along the car.
+- Headlights put invisible `light` blocks into this client's copy of the world, nearest 6 cars, at most 10 moves a second.
+  A block is taken back only if it is still ours.
+
+### Ours, not from the wiki or the pack
+The sources are silent here, so these are our own interpretation or design:
+- Timed ops run 0..1, commanded by value > 0, and turn round where they are.
+- `acceleration` = change of forward speed per tick, derived from how the packs' modifiers use it.
+- `lateral_acceleration` is positive in a right turn.
+- Flare and beam shapes, their strength, and how daylight washes them out. The pack has no textures for them.
+- The engine temperature model and biome temperature in degrees.
+- A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
+  arms are aimed at it. The hands follow the rim up to about 70 degrees.
+- Smoke, the ground shadow in the car's shape, light blocks.
+
+### Open
+- Gauges: the pack has no instrument data, nothing is drawn there.
+- webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
+- The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
+
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
 `smp/private/cars-geometry.json` (gitignored) from the two pinned Immersive Vehicles (IV) packs.
