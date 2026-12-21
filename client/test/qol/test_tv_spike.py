@@ -71,6 +71,7 @@ def frame(page, wait=600):
 
 
 LEAKS = {}
+COVER = {}
 
 
 def leak(page, name, im):
@@ -87,10 +88,41 @@ def leak(page, name, im):
             if bx and bx[0] - 2 <= x <= bx[2] + 2 and bx[1] - 2 <= y <= bx[3] + 2:
                 continue
             r, g, b = px[x, y]
-            if r > 200 and b > 200 and g < 70:
+            if r > 245 and b > 245 and g < 25:     # the page's pure magenta (the stand-in's #e3e stripe is not)
                 n += 1
     LEAKS[name] = n * 4
     return im
+
+
+def magenta_all(im):
+    """Magenta pixels anywhere in the frame (the page behind the canvas): an alpha leak, or the picture trailing
+    the hole (the hole's edge shows the page) when moving."""
+    px = im.convert("RGB").load()
+    n = 0
+    for y in range(0, im.height, 2):
+        for x in range(0, im.width, 2):
+            r, g, b = px[x, y]
+            if r > 245 and b > 245 and g < 25:     # the page's pure magenta (the stand-in's #e3e stripe is not)
+                n += 1
+    return n * 4
+
+
+def patch(page, im, u, v):
+    """Mean colour and spread of a 9x9 patch at (u, v) across the screen (0, 0 = its top-left as seen)."""
+    c = page.evaluate("() => window.__smpTv && window.__smpTv.corners")
+    assert c, "the screen's corners (all in front of the eye)"
+    k = im.width / page.evaluate("() => innerWidth")
+    x = (c[0][0] + u * (c[1][0] - c[0][0]) + v * (c[2][0] - c[0][0])) * k
+    y = (c[0][1] + u * (c[1][1] - c[0][1]) + v * (c[2][1] - c[0][1])) * k
+    px = im.convert("RGB").load()
+    pts = [px[int(x) + i, int(y) + j] for i in range(-4, 5) for j in range(-4, 5)]
+    mean = [sum(p[i] for p in pts) / len(pts) for i in range(3)]
+    return mean, max(max(p) - min(p) for p in pts)
+
+
+def stone_like(mean, spread):
+    """Grey (stone lit by day, any pack), not the stand-in's saturated stripes, its dark ground or magenta."""
+    return max(mean) - min(mean) < 45 and 55 < sum(mean) / 3 < 200 and spread < 90
 
 
 def magenta(page):
@@ -125,7 +157,12 @@ def test_looks(qol):
     qol.scene.give(A, "diamond_sword")
     a.key("1")
     qol.con.run(f"particle minecraft:campfire_cosy_smoke {X} {GROUND + 2} {Z + 5} 0.6 0.4 0.1 0.01 40 force")
+    im2 = shots[-1][1]
     shots.append(("3 in front: stone, blue glass, pane, a player, smoke, hand", leak(page, "3 in front: stone, blue glass, pane, a player, smoke, hand", frame(page, 900))))
+    # the stone stands in front of the screen's lower left: there it must be stone, not the picture
+    before, after = patch(page, im2, 0.1, 0.7), patch(page, shots[-1][1], 0.1, 0.7)
+    COVER["stone patch before"], COVER["stone patch after"] = before, after
+    COVER["stone covers"] = not stone_like(*before) and stone_like(*after)
     qol.con.run(f"particle minecraft:flame {X + 0.5} {GROUND + 1.5} {Z + 5} 0.5 0.4 0.1 0.01 60 force")
     shots.append(("4 flames in front", leak(page, "4 flames in front", frame(page, 300))))
     # turning fast: does the player trail the hole?
@@ -133,19 +170,23 @@ def test_looks(qol):
                         (f"{X} {GROUND + 2} {Z + 3}", "air")):
         qol.con.run(f"setblock {name} {block}")
     qol.con.run(f"tp {B} {X + 30} {GROUND} {Z + 30}")
-    a.grab()
-    page.mouse.move(640, 360)                                 # the mouse's last spot was elsewhere: a big jump turns the view
     a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
+    # yaw only (pitch untouched), set by the client every frame: +-20 degrees at 1.5 Hz, up to ~190 degrees a second
+    page.evaluate("""() => { const s = window.__smpTvSpike, t0 = performance.now();
+        s.spin = setInterval(() => { s.yaw = 20 * Math.sin((performance.now() - t0) / 1000 * 2 * Math.PI * 1.5); }, 4); }""")
     with Cast(page) as c:
         page.wait_for_timeout(300)
         t0 = c.now()
-        x = 640
-        for i in range(36):                                   # ~1.2 s of hard sideways turning (~3 degrees a frame), both ways
-            x += 20 if (i // 6) % 2 == 0 else -20
-            page.mouse.move(x, 360)
-            page.wait_for_timeout(33)
-        page.wait_for_timeout(300)
+        probe = []
+        for _ in range(7):
+            page.wait_for_timeout(200)
+            probe.append(page.evaluate("() => [window.__smpTvSpike && window.__smpTvSpike.yaw, window.__smpTv && window.__smpTv.tf]"))
+    COVER["turn probe"] = probe
+    page.evaluate("() => { const s = window.__smpTvSpike; clearInterval(s.spin); delete s.yaw; }")
+    page.wait_for_timeout(200)
     turn = [(f"5 turning fast +{(t - t0):.2f}s", im) for im, t in (c.at(t0 + d) for d in (0.1, 0.25, 0.4, 0.55, 0.7, 0.85))]
+    for n, im in turn:
+        LEAKS[n] = magenta_all(im)
     a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
     # walking (view bobbing): the screen must stay glued
     page.keyboard.down("s")
@@ -154,6 +195,16 @@ def test_looks(qol):
         page.wait_for_timeout(900)
     page.keyboard.up("s")
     walk = [(f"6 walking back (bobbing) +{d:.1f}s", c.at(d)[0]) for d in (0.3, 0.5, 0.7)]
+    for n, im in walk:
+        LEAKS[n] = magenta_all(im)
+    # a corner of the screen behind the eye: stand just in front of its left end, looking along it to the right
+    qol.con.run(f"tp {A} {X + 1.5} {GROUND} {Z + 4.5} 78 -8")
+    im = frame(page, 900)
+    stripes = sum(1 for y in range(0, im.height, 3) for x in range(0, im.width, 3)
+                  if max(im.getpixel((x, y))) - min(im.getpixel((x, y))) > 120 and not (im.getpixel((x, y))[1] < 25 and min(im.getpixel((x, y))[0], im.getpixel((x, y))[2]) > 245))
+    LEAKS["9 a corner behind the eye"] = magenta_all(im)
+    COVER["9 picture pixels with a corner behind the eye"] = stripes * 9
+    shots.append(("9 a corner behind the eye: the part in front still shows", im))
     a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
     # a scope at the hip (SmpLens copies the world into its glass) and aimed
     qol.scene.clear_inv(A)
@@ -166,12 +217,21 @@ def test_looks(qol):
     page.mouse.up(button="right")
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"leaks-{TAG}.json").write_text(json.dumps(LEAKS, indent=1))
+    COVER["console"] = [l for l in a.g.console if "[smp] tv" in l][-5:]
+    (OUT / f"cover-{TAG}.json").write_text(json.dumps(COVER, indent=1))
     print("TVLEAKS", json.dumps(LEAKS), flush=True)
+    print("TVCOVER", json.dumps(COVER), flush=True)
     for i, (n, im) in enumerate(shots + turn + walk):
         im.save(OUT / f"{TAG}-{i:02d}.png")
-    grid([(n, crop(im, 0.5, 0.5, 1.0, 640, 400)) for n, im in shots], OUT / f"{TAG}-looks.png", 2, 640, 400)
+    grid([(n, crop(im, 0.5, 0.5, 1.0, 640, 400)) for n, im in shots], OUT / f"{TAG}-looks.png", 3, 640, 400)
     grid([(n, crop(im, 0.5, 0.5, 1.0, 640, 400)) for n, im in turn + walk], OUT / f"{TAG}-moving.png", 3, 640, 400)
     tv(a, False)
+    # no leak anywhere: magenta outside the screen (still shots), or anywhere (moving, a corner behind the eye)
+    bad = {n: v for n, v in LEAKS.items() if v > 40}
+    assert not bad, f"the page behind the canvas shows: {bad}"
+    assert not stone_like(*COVER["stone patch before"]), f"the sample spot should show the picture before the stone: {COVER}"
+    assert stone_like(*COVER["stone patch after"]), f"the stone in front must cover the picture: {COVER}"
+    assert COVER["9 picture pixels with a corner behind the eye"] > 3000, COVER
 
 
 def fps(page, secs):

@@ -112,8 +112,10 @@ public final class SmpStencil {
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
 				GlApi.glStencilFunc(EQUAL, ref, 255);
 				SmpLens.paint();
+				SmpTvHole.lensOpaque();            // a TV behind: the eyepiece covers it (alpha 1)
 				GlApi.glStencilFunc(EQUAL, ~ref & 255, 255);
 				SmpLens.paint();
+				SmpTvHole.lensOpaque();
 				GlApi.glStencilFunc(NEVER, 0, 255);     // the draw that brought us here has nothing to add
 				hide();
 			}

@@ -780,8 +780,10 @@ PATCH_EDITS = [
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
-         "   public static @Nullable Runnable webAfterPostPasses; // SmpTv\n", TWIN),
+         "   public static @Nullable Runnable webAfterPostPasses; // SmpTv\n"
+         "   public static @Nullable Runnable webBeforePostPasses; // SmpTv\n", TWIN),
         ("      net.minecraft.client.web.shaderpack.ShaderPacks.afterLevel(this, projectionMatrix, this.gameRenderState);\n",
+         "      if (webBeforePostPasses != null) { // SmpTv\n         webBeforePostPasses.run();\n      }\n"
          "      net.minecraft.client.web.shaderpack.ShaderPacks.afterLevel(this, projectionMatrix, this.gameRenderState);\n"
          "      if (webAfterPostPasses != null) { // SmpTv\n         webAfterPostPasses.run();\n      }\n", TWIN),
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
