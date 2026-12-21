@@ -76,14 +76,14 @@ class GunsmithRulesTest {
             if (raw == null) continue;
             switch (tier) {
                 case "t1" -> {
-                    for (String nether : new String[] {"blaze_rod", "quartz", "netherite_scrap", "diamond"})
+                    for (String nether : new String[] {"blaze_rod", "quartz", "netherite_ingot", "netherite_scrap", "diamond"})
                         assertFalse(raw.containsKey(nether), id + " (tier 1) needs " + nether);
                 }
                 case "t2" -> {
                     assertTrue(raw.containsKey("blaze_rod"), id + " (tier 2) needs the Nether");
-                    assertFalse(raw.containsKey("netherite_scrap"), id);
+                    assertFalse(raw.containsKey("netherite_ingot") || raw.containsKey("netherite_scrap"), id);
                 }
-                case "t3" -> assertTrue(raw.getOrDefault("netherite_scrap", 0) >= 1 && raw.containsKey("diamond"), id + " (tier 3) needs netherite");
+                case "t3" -> assertTrue(raw.getOrDefault("netherite_ingot", 0) >= 1 && raw.containsKey("diamond"), id + " (tier 3) needs a netherite ingot");
                 default -> fail(id + " tier " + tier);
             }
         }
@@ -150,5 +150,19 @@ class GunsmithRulesTest {
         assertEquals(Map.of("iron_ingot", 1), GunsmithRules.refund(Map.of("iron_ingot", 3), 0.5));
         assertEquals(Map.of("iron_ingot", 3), GunsmithRules.refund(Map.of("iron_ingot", 3), 7));
         assertTrue(GunsmithRules.refund(Map.of("iron_ingot", 3), 0).isEmpty());
+    }
+
+    /** Owner decisions 2026-12-21 (docs/GUNS-SURVIVAL-REVIEW.md): Kar98 at tier 2, rifle rounds 5 per craft, repair by tier. */
+    @Test
+    void ownerBalance20261221() {
+        assertEquals("t2", CFG.getString("guns.list.kar98.tier"));
+        assertEquals(20, CFG.getInt("guns.list.kar98.damage"));
+        assertEquals(5, CFG.getInt("guns.ammo.rifle.yield"));
+        assertEquals(1, CFG.getInt("guns.gunsmith.parts.mechanism.cost.netherite_ingot"));
+        assertEquals(2, CFG.getInt("guns.gunsmith.repair.t1.iron_ingot"));
+        assertEquals(1, CFG.getInt("guns.gunsmith.repair.t1.barrel"));
+        assertEquals(2, CFG.getInt("guns.gunsmith.repair.t2.quartz"));
+        assertEquals(1, CFG.getInt("guns.gunsmith.repair.t3.diamond"));
+        assertEquals(800, CFG.getInt("guns.durability.t1"));           // durability unchanged
     }
 }

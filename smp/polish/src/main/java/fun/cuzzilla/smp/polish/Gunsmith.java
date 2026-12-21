@@ -36,8 +36,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 
 /**
- * The Gunsmith's Bench (docs/GUNS-PLAN.md § survival): any fletching table (vanilla gives it no screen) opens a menu of
- * gun parts and every survival gun, grouped by tier. Each entry lists what it costs and what you have; a click makes it
+ * The Gunsmith's Bench menu (docs/GUNS-PLAN.md § survival): the bench block ({@link GunBench}) opens a menu of
+ * gun parts and every survival gun, grouped by tier. Before the season starts a fletching table opens it too (the old
+ * bench, owner 2026-12-21: fair to the test phase's benches), then fletching tables are vanilla again. Each entry lists what it costs and what you have; a click makes it
  * when nothing is missing. Recipes: config {@code guns.gunsmith} ({@link GunsmithRules}). Survival servers with guns on
  * only (not the deathmatch server, where every gun is free).
  *
@@ -60,6 +61,7 @@ final class Gunsmith implements Listener {
             if (p != null && on()) open(p);
             return Map.of("open", p != null && on(), "costs", costsForTest());
         });
+        plugin.testHooks().state("gun-repair-cost", a -> Map.of("cost", repairCost(a.trim())));   // `state gun-repair-cost <gun>`
         plugin.testHooks().state("gun-part", a -> {          // `state gun-part <player> <part> [n]`
             String[] v = a.trim().split("\\s+");
             Player p = Bukkit.getPlayerExact(v[0]);
@@ -138,7 +140,7 @@ final class Gunsmith implements Listener {
         it.setData(DataComponentTypes.ITEM_MODEL, NamespacedKey.fromString(partModels.get(id)));
         it.editMeta(m -> {
             m.itemName(Component.text(partNames.get(id)));
-            m.lore(List.of(Component.text("a gun part · the Gunsmith's Bench (fletching table)", NamedTextColor.GRAY)
+            m.lore(List.of(Component.text("a gun part · made at the Gunsmith's Bench", NamedTextColor.GRAY)
                     .decoration(TextDecoration.ITALIC, false)));
             m.getPersistentDataContainer().set(partKey, PersistentDataType.STRING, id);
         });
@@ -252,7 +254,7 @@ final class Gunsmith implements Listener {
                 m.itemName(Component.text("Repair: " + plugin.guns().name(plugin.guns().gunOf(held)), NamedTextColor.WHITE));
                 m.lore(List.of(grey("the gun in your hand · " + (max - dmg) + " / " + max + " shots left")));
             });
-            h.inv.setItem(7, entry(p, fix, repairCost()));
+            h.inv.setItem(7, entry(p, fix, repairCost(plugin.guns().gunOf(held))));
             h.slots.put(7, "repair:");
         }
         if (plugin.guns().isGun(held) && !plugin.guns().fitting(plugin.guns().gunOf(held)).isEmpty()) {
@@ -268,7 +270,7 @@ final class Gunsmith implements Listener {
         help.editMeta(m -> {
             m.itemName(Component.text("How it works", NamedTextColor.WHITE));
             m.lore(List.of(grey("parts first, then guns: click to make one"), grey("tier 1: iron · tier 2: the Nether · tier 3: netherite"),
-                    grey("ammo: crafting table (gunpowder) · /help guns")));
+                    grey("hold a gun here to repair it or fit attachments"), grey("ammo: crafting table (gunpowder) · /help guns")));
         });
         h.inv.setItem(8, help);
         int row = 1;
@@ -402,8 +404,12 @@ final class Gunsmith implements Listener {
         });
     }
 
-    private Map<String, Integer> repairCost() {
-        Map<String, Integer> c = counts(section("guns.gunsmith.repair"));
+    /** Repair cost by the gun's tier (guns.gunsmith.repair.t1/t2/t3): a tier-3 gun costs more to fix than a pistol. */
+    Map<String, Integer> repairCost(String gun) {
+        var spec = gun == null ? null : plugin.guns().specs().get(gun);   // (merged config + an explicit default skips the defaults)
+        String tier = spec == null ? "t1" : spec.tier();
+        Map<String, Integer> c = counts(section("guns.gunsmith.repair." + tier));
+        if (c.isEmpty()) c = counts(section("guns.gunsmith.repair.t1"));
         return c.isEmpty() ? Map.of("barrel", 1) : c;
     }
 
@@ -411,7 +417,7 @@ final class Gunsmith implements Listener {
         ItemStack held = p.getInventory().getItemInMainHand();
         String gun = plugin.guns().gunOf(held);
         if (gun == null) return;
-        Map<String, Integer> cost = repairCost();
+        Map<String, Integer> cost = repairCost(gun);
         Map<String, Integer> missing = GunsmithRules.missing(cost, have(p, cost));
         if (!missing.isEmpty()) {
             List<String> names = new ArrayList<>();
@@ -456,21 +462,32 @@ final class Gunsmith implements Listener {
 
     // ------------------------------------------------------------------ the bench + discovery
 
+    /** The old bench: a fletching table, only until the season starts (config guns.gunsmith.fletching-until-season). */
+    boolean fletchingIsBench() {
+        return on() && plugin.settings().merged().getBoolean("guns.gunsmith.fletching-until-season")
+                && plugin.settings().season().day(java.time.Instant.ofEpochMilli(plugin.clock().millis())) == 0;
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     void onBench(PlayerInteractEvent e) {
-        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || !on()) return;
+        if (e.getAction() != Action.RIGHT_CLICK_BLOCK || !fletchingIsBench()) return;
         Block b = e.getClickedBlock();
         if (b == null || b.getType() != Material.FLETCHING_TABLE) return;
         Player p = e.getPlayer();
         if (p.isSneaking() && e.getItem() != null) return;                    // sneak + item: place it, like vanilla
         e.setCancelled(true);
-        if (e.getHand() == EquipmentSlot.HAND) open(p);
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        open(p);
+        plugin.hints().offerAfterScreen(p, "gun-bench-moved");
     }
 
-    /** The first gunpowder (creepers) is when guns become possible: say where they're made, once. */
+    /** The first gunpowder (creepers), or the first gun thing picked up, is when guns become possible: say where they're
+     *  made, once (the bench's recipe is in the recipe book). */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onPickup(EntityPickupItemEvent e) {
-        if (on() && e.getEntity() instanceof Player p && e.getItem().getItemStack().getType() == Material.GUNPOWDER)
+        if (!on() || !(e.getEntity() instanceof Player p)) return;
+        ItemStack it = e.getItem().getItemStack();
+        if (it.getType() == Material.GUNPOWDER || plugin.guns().isGun(it) || plugin.guns().isAmmo(it) || isPart(it))
             plugin.hints().offer(p, "gunsmith");
     }
 

@@ -13,7 +13,7 @@ why things are the way they are: docs/DECISIONS.md._
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for
-  the owner: try the survival side (fletching table = Gunsmith's Bench, parts by tier, ammo + grenades, wear + repair,
+  the owner: try the survival side (the Gunsmith's Bench block, craft it from the recipe book, parts by tier, ammo + grenades, wear + repair,
   gunfire draws monsters) and say what to change.
 - **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** ports cleanly, **~105 MB less memory
   per page** (−14 %). The "click bug" was our test harness (fixed scale; the game is right). Full e2e on the trial:

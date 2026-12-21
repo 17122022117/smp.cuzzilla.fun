@@ -364,7 +364,7 @@ public final class SmpGuns {
 		net.minecraft.world.level.block.state.BlockState st = mc.level.getBlockState(bh.getBlockPos());
 		net.minecraft.world.level.block.Block b = st.getBlock();
 		boolean opens = st.getMenuProvider(mc.level, bh.getBlockPos()) != null
-			|| b == net.minecraft.world.level.block.Blocks.FLETCHING_TABLE
+			|| b == net.minecraft.world.level.block.Blocks.FLETCHING_TABLE || gunBench(mc, bh.getBlockPos(), st)
 			|| b instanceof net.minecraft.world.level.block.DoorBlock || b instanceof net.minecraft.world.level.block.TrapDoorBlock
 			|| b instanceof net.minecraft.world.level.block.FenceGateBlock || b instanceof net.minecraft.world.level.block.ButtonBlock
 			|| b instanceof net.minecraft.world.level.block.LeverBlock || b instanceof net.minecraft.world.level.block.ChestBlock
@@ -375,6 +375,21 @@ public final class SmpGuns {
 		}
 		mc.gameMode.useItemOn(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, bh);
 		return true;
+	}
+
+	private static final Identifier BENCH_MODEL = Identifier.fromNamespaceAndPath("smp", "gun_bench");
+
+	/**
+	 * The Gunsmith's Bench block (smp-polish GunBench): a polished deepslate block wearing an item display of the bench
+	 * model. The block alone can't tell it from plain deepslate, the display can.
+	 */
+	private static boolean gunBench(Minecraft mc, net.minecraft.core.BlockPos pos,
+			net.minecraft.world.level.block.state.BlockState st) {
+		if (!st.is(net.minecraft.world.level.block.Blocks.POLISHED_DEEPSLATE)) {
+			return false;
+		}
+		ItemStack it = SmpLookAt.smpLook(mc, pos);
+		return it != null && BENCH_MODEL.equals(it.get(DataComponents.ITEM_MODEL));
 	}
 
 	/** The gun to draw in first person right now, or null. */

@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "smp:block/gun_bench_top",
+    "bottom": "smp:block/gun_bench_bottom",
+    "side": "smp:block/gun_bench_side"
+  }
+}

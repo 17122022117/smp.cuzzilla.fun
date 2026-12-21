@@ -146,6 +146,12 @@ final class Guns implements Listener, PluginMessageListener {
             }
             return Map.of("ok", ok);
         });
+        plugin.testHooks().state("gun-recipes", a -> {        // `state gun-recipes <player>`: which ammo recipes they know
+            Player pl = Bukkit.getPlayerExact(a.trim());
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (String kind : AMMO_KINDS) out.put(kind, pl != null && pl.hasDiscoveredRecipe(new NamespacedKey(plugin, "ammo_" + kind)));
+            return out;
+        });
         plugin.testHooks().state("gun-wear", a -> {           // `state gun-wear <player>`: the held gun one shot from worn
             Player pl = Bukkit.getPlayerExact(a.trim());
             ItemStack it = pl == null ? null : pl.getInventory().getItemInMainHand();
@@ -489,10 +495,24 @@ final class Guns implements Listener, PluginMessageListener {
         return names.size() > 4 ? String.join(", ", names.subList(0, 4)) + " +" + (names.size() - 4) : String.join(", ", names);
     }
 
+    private static final String[] AMMO_KINDS = {"pistol", "rifle", "shell", "sniper"};
+
+    /** The ammo recipes in everyone's recipe book (custom recipes aren't discovered by themselves): how a player who
+     *  just made a gun finds out how its rounds are made, without the wiki. */
+    private void discoverAmmo(Player p) {
+        if (!survival()) return;
+        List<NamespacedKey> keys = new ArrayList<>();
+        for (String kind : AMMO_KINDS) {
+            NamespacedKey k = new NamespacedKey(plugin, "ammo_" + kind);
+            if (Bukkit.getRecipe(k) != null) keys.add(k);
+        }
+        p.discoverRecipes(keys);
+    }
+
     /** Shapeless recipes from config `guns.ammo.<kind>.recipe` (survival servers only). */
     private void addAmmoRecipes() {
         var c = plugin.settings().merged();
-        for (String kind : new String[] {"pistol", "rifle", "shell", "sniper"}) {
+        for (String kind : AMMO_KINDS) {
             int yield = c.getInt("guns.ammo." + kind + ".yield");
             List<String> mats = c.getStringList("guns.ammo." + kind + ".recipe");
             if (yield <= 0 || mats.isEmpty()) continue;
@@ -505,6 +525,7 @@ final class Guns implements Listener, PluginMessageListener {
             }
             Bukkit.addRecipe(r);
         }
+        for (Player p : Bukkit.getOnlinePlayers()) discoverAmmo(p);     // a /reload or a late enable: those already on
     }
 
     // ------------------------------------------------------------------ lag compensation
@@ -1108,6 +1129,35 @@ final class Guns implements Listener, PluginMessageListener {
     void onJoin(PlayerJoinEvent e) {
         buckets.remove(e.getPlayer().getUniqueId());
         offHandOut(e.getPlayer());
+        discoverAmmo(e.getPlayer());
+    }
+
+    // A gun sits on a carrot on a stick (the client's model hook). Vanilla still treats it as one in two ways a player
+    // would notice: pigs follow whoever holds it, and using it on a saddled pig boosts the pig for 7 durability, which
+    // on a worn gun turns it into a fishing rod. Our wear writes the damage itself, so no vanilla damage ever applies.
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onGunDamage(org.bukkit.event.player.PlayerItemDamageEvent e) {
+        if (isGun(e.getItem())) {
+            e.setCancelled(true);
+            log(e.getPlayer(), Map.of("event", "vanilla-wear-blocked", "amount", e.getDamage()));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onTempt(org.bukkit.event.entity.EntityTargetLivingEntityEvent e) {
+        if (e.getReason() != org.bukkit.event.entity.EntityTargetEvent.TargetReason.TEMPT
+                || !(e.getEntity() instanceof org.bukkit.entity.Pig pig) || !(e.getTarget() instanceof Player p)) return;
+        var inv = p.getInventory();
+        if (!isGun(inv.getItemInMainHand()) && !isGun(inv.getItemInOffHand())) return;
+        if (tempts(pig, inv.getItemInMainHand()) || tempts(pig, inv.getItemInOffHand())) return;  // a real carrot too
+        e.setCancelled(true);
+        log(p, Map.of("event", "tempt-blocked"));
+    }
+
+    private boolean tempts(org.bukkit.entity.Pig pig, ItemStack it) {
+        return it != null && !it.getType().isAir() && !isGun(it)
+                && (it.getType() == Material.CARROT_ON_A_STICK || pig.isBreedItem(it));
     }
 
     // Off-hand: a gun there would draw as a giant flat icon and can't fire (owner 2026-12-15). Rather than filter every

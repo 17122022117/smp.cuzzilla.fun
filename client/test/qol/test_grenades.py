@@ -89,7 +89,7 @@ def test_the_bench_makes_grenades(qol):
     a.close_any_screen()
     qol.scene.clear_area(X, Z, r=6)
     qol.scene.clear_inv(A)
-    qol.scene.set(X, GROUND, Z + 2, "fletching_table")
+    qol.con.test("state", "gun-bench-at", f"{X} {GROUND} {Z + 2}")   # the Gunsmith's Bench block
     qol.scene.give(A, "iron_ingot", 2)
     qol.scene.give(A, "gunpowder", 4)
     qol.scene.give(A, "copper_ingot", 1)

@@ -47,6 +47,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Guns guns;
     private Deathmatch deathmatch;
     private Gunsmith gunsmith;
+    private GunBench gunBench;
     private AttachMenu attachMenu;
     private Grenades grenades;
 
@@ -83,8 +84,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(grenades, this);
         attachMenu = new AttachMenu(this);
         getServer().getPluginManager().registerEvents(attachMenu, this);
-        gunsmith = new Gunsmith(this);                         // the bench (a fletching table): parts + survival guns
+        gunsmith = new Gunsmith(this);                         // the bench menu: parts + survival guns
         getServer().getPluginManager().registerEvents(gunsmith, this);
+        gunBench = new GunBench(this);                         // the Gunsmith's Bench block (craftable)
+        getServer().getPluginManager().registerEvents(gunBench, this);
         getServer().getPluginManager().registerEvents(new WorldRules(this), this);
         fishing = new Fishing(this);
         getServer().getPluginManager().registerEvents(fishing, this);
@@ -118,7 +121,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
-                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s)), this);
+                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s)), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -266,6 +269,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Guns guns() { return guns; }
     Deathmatch deathmatch() { return deathmatch; }
     Gunsmith gunsmith() { return gunsmith; }
+    GunBench gunBench() { return gunBench; }
+    /** Survival guns are on here: the bench, its recipe, ammo recipes. */
+    boolean gunsmithOn() { return guns != null && guns.survival(); }
     AttachMenu attachMenu() { return attachMenu; }
     Grenades grenades() { return grenades; }
     Afk afk() { return afk; }

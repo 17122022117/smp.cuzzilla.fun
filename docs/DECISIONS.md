@@ -701,6 +701,27 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
   GunsmithRulesTest: tier 1 overworld iron, tier 2 needs the Nether, tier 3 netherite, a higher tier of a class
   always costs more). Parts are tagged iron nuggets with a vanilla item look (no client change), guarded like guns and
   ammo; only untagged items count as materials. Ammo stays a crafting-table recipe (gunpowder is the gate).
+- Survival gun balance (owner 2026-12-21, from docs/GUNS-SURVIVAL-REVIEW.md): the Kar98 moves to tier 2 (a day-1
+  rifle one-shot unarmoured players at 220 blocks; damage kept), the netherite mechanism needs a full netherite ingot
+  (tier 3 should feel like netherite gear), repair scales with tier (t1 barrel + 2 iron; t2 + 2 quartz; t3 + 1
+  diamond), rifle rounds 5 per craft (an LMG magazine was 25 creepers). Durability unchanged (800/1200/1600).
+- The Gunsmith's Bench is its own block (owner 2026-12-21, replaces "any fletching table"): smp-polish `GunBench`, a
+  tagged polished-deepslate block with our own look (client/icons/make_bench.py: steel worktop, vise, a green
+  crosshair, walnut cabinet; original art, tracked; shown on an item display around the block like the chunk loader,
+  so it needs the client build that embeds the icon pack). Recipe (recipe book, discovered on join): iron / redstone /
+  iron, iron / crafting table / iron, 3 logs of any wood = 4 iron + 1 redstone, about what a tier-1 gun's parts
+  cost, so the bench is a small first step and never the gate (tier 1 already needs 7 iron). Polished deepslate:
+  no screen of its own, can't burn, mined with a pickaxe, not a beacon base. Bench positions live in each chunk's
+  persistent data (restarts keep them); explosions, pistons, fire and mobs can't move or take one; breaking one drops
+  the bench item (never plain deepslate, nothing in creative); the item can't be crafted or stonecut into slabs
+  (SpecialItems). A record whose block is gone (/setblock, /fill) is dropped when its chunk loads.
+  Transition (guns are already live on the smp test world): until the season starts, a fletching table still opens
+  the menu (config `guns.gunsmith.fletching-until-season`, default on), and the first time a player uses one they get
+  a one-time hint that the bench is its own block now and fletching tables go back to normal at the season start.
+  From the season start (season.start in the private polish.yml) fletching tables are vanilla. Chosen because the
+  season world is a fresh survival world anyway: no one loses a placed bench mid-season, and the test world keeps
+  working until it's retired. Discovery: recipe book, the item's lore, hint `gunsmith` on the first gunpowder or gun
+  item picked up ("craft one: it's in your recipe book"), hint `gun-bench` on crafting/placing it, /help guns.
 - Feel (2026-12-15): manual-action guns cycle their bolt/pump after each shot (TaCZ "bolt" animation), tube-fed guns
   (M870, SPAS-12, M1014, Kar98k) load round by round on the server too (core/ReloadPlan, TaCZ's timings) and a
   shot with rounds in ends the reload (CoD). Cases eject in first person (TaCZ shell models + physics; the revolver

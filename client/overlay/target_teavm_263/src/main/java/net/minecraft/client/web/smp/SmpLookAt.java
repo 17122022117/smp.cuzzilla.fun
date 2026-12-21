@@ -60,12 +60,15 @@ public final class SmpLookAt {
 		hash = h * 31 + System.identityHashCode(icon.getItem());
 	}
 
-	/** What decides the panel: the block (position + state) or the mob (id + health), and the item in hand. */
+	/** What decides the panel: the block (position + state + our display on it) or the mob (id + health), and the item in hand. */
 	private static long key(final Minecraft mc) {
 		HitResult hit = mc.hitResult;
 		long held = System.identityHashCode(mc.player.getMainHandItem().getItem());
 		if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
-			return b.getBlockPos().asLong() * 31 + System.identityHashCode(mc.level.getBlockState(b.getBlockPos())) * 17L + held;
+			// + our custom block's display: it arrives a tick after the block, and the panel must not keep the base's name
+			ItemStack look = smpLook(mc, b.getBlockPos());
+			return b.getBlockPos().asLong() * 31 + System.identityHashCode(mc.level.getBlockState(b.getBlockPos())) * 17L + held
+					+ (look == null ? 0 : look.getHoverName().getString().hashCode() * 13L);
 		}
 		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
 			Entity e = eh.getEntity();
@@ -100,6 +103,11 @@ public final class SmpLookAt {
 			}
 			title = s.getBlock().getName().getString();
 			icon = s.getBlock().asItem() == Items.AIR ? ItemStack.EMPTY : new ItemStack(s.getBlock().asItem());
+			ItemStack look = smpLook(mc, pos);
+			if (look != null && look.get(net.minecraft.core.component.DataComponents.CUSTOM_NAME) != null) {
+				title = look.getHoverName().getString();          // our custom blocks: "Gunsmith's Bench", not the base
+				icon = look;
+			}
 			for (Property<?> p : s.getProperties()) {
 				String n = p.getName();
 				if (!(p instanceof IntegerProperty ip)) {
@@ -164,6 +172,22 @@ public final class SmpLookAt {
 	}
 
 	private static final String[] NOTES = {"F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F"};
+
+	/**
+	 * Our custom blocks (smp-polish: the Gunsmith's Bench, the chunk loader) are a vanilla block wearing an item display
+	 * of an smp: model; that display's item, or null for a plain block.
+	 */
+	static ItemStack smpLook(final Minecraft mc, final BlockPos pos) {
+		for (net.minecraft.world.entity.Display.ItemDisplay d : mc.level.getEntitiesOfClass(
+				net.minecraft.world.entity.Display.ItemDisplay.class, new net.minecraft.world.phys.AABB(pos).inflate(0.1))) {
+			ItemStack it = d.getSlot(0).get();
+			net.minecraft.resources.Identifier m = it == null ? null : it.get(net.minecraft.core.component.DataComponents.ITEM_MODEL);
+			if (m != null && "smp".equals(m.getNamespace()) && d.blockPosition().equals(pos)) {
+				return it;
+			}
+		}
+		return null;
+	}
 
 	/** A note block's note as a name: 0 = F#3, 6 = C4, 24 = F#5. */
 	static String noteName(final int v) {
