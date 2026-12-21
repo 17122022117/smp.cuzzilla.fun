@@ -42,7 +42,9 @@ def test_packs_of_awkward_sizes_survive_the_store_and_the_piecewise_check(browse
     try:
         ctx.route("**/smp-packs/manifest.json", lambda r: r.fulfill(status=200, body=json.dumps(m), content_type="application/json"))
         for name, data in packs.items():
-            ctx.route(f"**/smp-packs/resourcepacks/{name}", lambda r, d=data: r.fulfill(status=200, body=d, content_type="application/zip"))
+            def serve(route, request=None, *, body=data):
+                route.fulfill(status=200, body=body, content_type="application/zip")
+            ctx.route(f"**/smp-packs/resourcepacks/{name}", serve)
         g = Game(ctx.new_page(), server).open()
         g.wait_booted()
         g.wait_until(lambda: all(any(f"[smp] installed resourcepacks/{n}" in c for c in g.console) for n in packs),

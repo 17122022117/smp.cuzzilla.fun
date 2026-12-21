@@ -23,8 +23,8 @@ class SlowPack:
     """The gun pack from a server with a weak line: `rate` bytes a second, and silence after `stall_at` bytes (the
     socket stays open). Routed in for smp-guns.zip, so everything else of the site comes at full speed."""
 
-    def __init__(self, rate: int, stall_at: int | None = None):
-        self.rate, self.stall_at, self.requests = rate, stall_at, 0
+    def __init__(self, rate: int, stall_at: int | None = None, drop_at: int | None = None):
+        self.rate, self.stall_at, self.drop_at, self.requests = rate, stall_at, drop_at, 0
         self.stop = threading.Event()
         data, outer = PACK.read_bytes(), self
 
@@ -42,6 +42,8 @@ class SlowPack:
                 step, sent = max(1024, outer.rate // 10), 0
                 try:
                     while sent < len(data) and not outer.stop.is_set():
+                        if outer.drop_at is not None and sent >= outer.drop_at:
+                            return                # the line dies: the response ends short of its length
                         if outer.stall_at is not None and sent >= outer.stall_at:
                             outer.stop.wait(0.2)
                             continue
@@ -70,8 +72,8 @@ class SlowPack:
 def slow_pack():
     made = []
 
-    def make(rate, stall_at=None):
-        made.append(SlowPack(rate, stall_at))
+    def make(rate, stall_at=None, drop_at=None):
+        made.append(SlowPack(rate, stall_at, drop_at))
         return made[-1]
     yield make
     for m in made:
@@ -159,25 +161,28 @@ def test_a_download_that_never_answers_lets_the_player_in_after_15_s(ctx, server
     boot_seconds(g, 120)
 
 
-def test_storage_that_refuses_the_pack_still_lets_the_player_in(ctx, server):
-    """A private window / a full disk: IndexedDB refuses the 35 MB write. The player gets in (this visit with or
-    without guns), and never sits on the boot screen."""
-    ctx.add_init_script("""(() => {
-      const put = IDBObjectStore.prototype.put;
+@pytest.mark.parametrize("what", ["smp-guns.zip", ""])
+def test_storage_that_refuses_writes_still_lets_the_player_in(ctx, server, what):
+    """A full disk (the pack's pieces are refused) or no storage at all (every write refused, a locked-down private
+    window): IndexedDB throws QuotaExceededError. The player gets in and never sits on the boot screen."""
+    ctx.add_init_script("""(() => { const what = %r, put = IDBObjectStore.prototype.put; window.__refused = 0;
       IDBObjectStore.prototype.put = function (v, k) {
-        let n = 0;
-        try { n = (v && (v.byteLength || (v.data && v.data.byteLength) || (v.size))) || 0; } catch (e) {}
-        if (n > 8 * 1048576) { window.__refused = (window.__refused || 0) + 1;
+        if (String(k).includes(what)) { window.__refused++;
           throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); }
         return put.apply(this, arguments);
       };
-    })();""")
+    })();""" % what)
     g = Game(ctx.new_page(), server).open()
     boot_seconds(g, 180)
-    g.page.wait_for_timeout(8000)
-    crashed = [c for c in g.console if "Couldn't start" in c or "Uncaught" in c or "unhandledrejection" in c.lower()]
-    assert not crashed, crashed
-    assert g.screens and g.screens[-1] != "-", g.screens
+    g.page.wait_for_timeout(10000)                           # stores flush every ~2 s
+    assert g.js("() => window.__refused") > 0, "the test must really refuse writes"
+    dead = [c for c in g.console if "Couldn't start" in c]
+    assert not dead, dead
+    assert not g.crashed
+    n = len(g.console)
+    g.page.wait_for_timeout(3000)
+    assert any(" frame " in c for c in g.console[n:]), "the game still draws frames"
+    assert g.screens[-1] in ("SmpScreen", "ConnectScreen"), g.screens[-4:]
 
 
 def test_a_slow_connection_still_gets_the_guns(ctx, server, slow_pack):
@@ -207,6 +212,9 @@ def test_a_download_that_stalls_halfway_lets_the_player_in_and_is_tried_again(ct
                  "giving up on the stalled pack", 60000)
     assert time.time() - t < 40
     boot_seconds(g, 120)
+    g.wait_until(lambda: any("could not download resourcepacks/smp-guns.zip" in c for c in g.console),
+                 "the stuck request being dropped (30 s of silence)", 60000)
+    assert time.time() - t < 75
     sp.stall_at = None                           # the line is back
     g.wait_until(lambda: guns_installed(g), "the pack on a later try", 150000)
     assert sp.requests >= 2
@@ -282,19 +290,45 @@ def test_two_tabs_on_a_first_visit_both_get_in(ctx, server):
     assert not any("smp-guns" in r for r in c.requests if "smp-packs" in r), "downloaded again on the next visit"
 
 
-def test_offline_in_the_middle_of_the_download(ctx, server, slow_pack):
-    """The wifi drops while the pack downloads: no endless loading screen. The game starts (and its own "can't reach
-    the server" screen takes over, with its countdown)."""
-    slow_pack(2 << 20).route(ctx)
-    page = ctx.new_page()
-    g = Game(page, server).open()
+def test_a_connection_that_drops_in_the_middle_of_the_download(ctx, server, slow_pack):
+    """The wifi drops while the pack downloads (the response ends halfway): no endless loading screen. The game starts
+    at once, and the pack is asked for again in this session."""
+    sp = slow_pack(2 << 20, drop_at=PACK.stat().st_size // 3).route(ctx)
+    g = Game(ctx.new_page(), server).open()
     g.wait_until(lambda: any(t.startswith("downloading the guns… ") and not t.startswith("downloading the guns… 0 ")
                              for t in stages(g)), "some of the pack downloaded", 150000)
-    ctx.set_offline(True)
+    t = time.time()
+    g.wait_until(lambda: any("starting without the gun pack" in c for c in g.console), "going on without the pack", 40000)
+    assert time.time() - t < 25
+    boot_seconds(g, 120)
+    sp.drop_at = None                            # the wifi is back
+    g.wait_until(lambda: guns_installed(g), "the pack on a later try", 150000)
+    assert sp.requests >= 2
+
+
+@pytest.mark.parametrize("name,view,mobile", [("desktop", (1280, 720), False), ("phone", (844, 390), True),
+                                              ("phone-upright", (390, 844), True)])
+def test_the_loading_text_fits_the_screen(browser, server, slow_pack, name, view, mobile):
+    """The line a first visitor reads for half a minute: whole, inside the screen, at desktop and phone sizes."""
+    import os
+    ctx = browser.new_context(viewport={"width": view[0], "height": view[1]}, is_mobile=mobile, has_touch=mobile,
+                              device_scale_factor=2 if mobile else 1)
     try:
-        t = time.time()
-        g.wait_until(lambda: any("starting without the gun pack" in c for c in g.console), "going on without the pack", 40000)
-        assert time.time() - t < 25
-        boot_seconds(g, 120)
+        ctx.add_init_script(STAGES)
+        slow_pack(1 << 20).route(ctx)
+        g = Game(ctx.new_page(), server).open()
+        g.wait_until(lambda: any(t.startswith("downloading the guns… ") and not t.startswith("downloading the guns… 0 ")
+                                 and not t.startswith("downloading the guns… 1 ") for t in stages(g)), "the megabytes counting", 150000)
+        box = g.js("""() => { const el = document.getElementById('stage'), r = el.getBoundingClientRect(),
+            f = document.getElementById('fill').getBoundingClientRect();
+            return {text: el.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom, sw: el.scrollWidth,
+                    cw: el.clientWidth, fill: f.width, w: innerWidth, h: innerHeight,
+                    shown: getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none'}; }""")
+        if os.environ.get("SMP_SHOTS"):
+            g.page.screenshot(path=os.path.join(os.environ["SMP_SHOTS"], f"firstvisit-loading-{name}.png"))
+        assert box["shown"] and "first visit only" in box["text"], box
+        assert box["left"] >= 0 and box["right"] <= box["w"] and box["top"] >= 0 and box["bottom"] <= box["h"], box
+        assert box["sw"] <= box["cw"] + 1, f"the line is cut off: {box}"
+        assert box["fill"] > 0, "the bar follows the download"
     finally:
-        ctx.set_offline(False)
+        ctx.close()
