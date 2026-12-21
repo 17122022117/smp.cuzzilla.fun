@@ -42,6 +42,13 @@ EDITS = [
     #     gallery?" (overlay SmpGallery / SmpGalleryScreen). Nothing leaves the browser unless they press Post.
     #     F2 itself was broken upstream (always black: the main target is invalidated after present), so the save is
     #     redirected to SmpGallery.capture and presentTexture hands the next finished frame over before invalidating.
+    # upstream's auth vault (7852f0e) blocks every same-origin window.open (a fresh realm of the game would slip past its
+    # guards). Our server links are same-origin pages (map, season 0, stats, gallery, schematics, arenas): only a popup
+    # of the game itself (/game/) stays blocked.
+    ("target_teavm_263/wasm-gc/minecraft-web-auth-vault.js",
+     '\t\t\t\t\t\tif (root.location && root.location.origin && root.location.origin !== "null" && parsedOrigin === root.location.origin) {\n',
+     '\t\t\t\t\t\tif (root.location && root.location.origin && root.location.origin !== "null" && parsedOrigin === root.location.origin\n'
+     '\t\t\t\t\t\t\t\t&& callReTest(/^https?:\\/\\/[^\\/]+\\/game(?:[\\/?#]|$)/i, parsedHref)) { // SmpLock: our own pages may open\n'),
     ("target_teavm_263/src/main/java/net/minecraft/client/web/WebScreenshot.java",
      "\t\tfinal int width = image.getWidth();\n",
      "\t\tif (net.minecraft.client.web.smp.SmpGallery.capture(name, image, callback)) { // SmpGallery: next frame\n"
