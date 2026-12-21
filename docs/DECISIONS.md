@@ -741,5 +741,7 @@ The one place the optics leave TaCZ on purpose: its scopes are solid dark glass 
 lightly tinted and show what is under the crosshair, up to 2x (`SmpLens`). TaCZ's lens effect (bent edge, fringes,
 vignette, tint) covers all of that glass, not only the part the aim circle has opened (2026-12-21): the see-through
 glass is ours, and a seam inside it would look like a fault. Its outline map is TaCZ's 512 cells, half on a weak GPU,
-where the flood is most of the cost (software renderer, sighted in through the 8x: ~70 ms at 512).
+where the flood is most of the cost. Measured with `test_lens_bench` (gl.finish timing, sighted in through the 8x):
+real GPU ≤ 0.4 ms at 512 for every case; software renderer ~80 ms at 512, ~26–49 ms at 256, ~16 ms without an outline
+(noisy: machine load 17–33 during the run). 256 and 512 look the same on screen, so the weak-GPU half costs nothing visible.
 Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).
