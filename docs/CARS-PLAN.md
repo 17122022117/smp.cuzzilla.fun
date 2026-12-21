@@ -452,6 +452,9 @@ Textures, geometry and sounds are copied unmodified. The IV format is read from 
     rear at ticks 2, 7, 12), each labelled with the light kinds that
     are on and their brightness. Night tiles draw IV's flares (camera-facing glow, `flareWidth` × `flareHeight`,
     added on top, faded by how much the flare's axis faces the camera, hidden behind nearer faces).
+    Gauge tiles: the dash straight on at idle, at 95 % of the safe rpm and 30 blocks/s, and at night with the
+    headlights on (steering wheel cut away; the driver's-eye tile keeps it). Gauges away from the driver (clocks) get
+    their own three.
   - `lights.json`: every car's lights by kind
   - `sheets/<id>-paints.jpg`: every paint with its index colour
 
@@ -482,8 +485,8 @@ the first's engines, wheels and seats.
 - Left out: a joke van (loose parts, missing textures), two saloons close to the Cagouille, the fire truck and the bus.
 
 **Sizes:**
-- Up front: **0.9 MB** zipped (car.json, binary meshes, part textures, sounds.json).
-- On demand, one file each: paints 12.4 MB (53–332 KB per paint) and sounds 27.3 MB.
+- Up front: **1.0 MB** zipped (car.json, binary meshes, part textures, the instrument sheet, sounds.json).
+- On demand, one file each: paints 12.4 MB (53–332 KB per paint) and sounds 28.0 MB.
 - `index.json` lists each car's paint files with their sizes and `sound_bytes`.
 - A car's sound set is about 12 MB, but most of it is shared ambient and ground sounds (rain, gravel, wind), so later
   cars need less.
@@ -499,6 +502,7 @@ cars/<id>/body.bin           the body's geometry (binary, below)
 cars/<id>/paint/<k>.png      paint k's texture; <k>_<j>.png its extra textures (burnt...), shared files written once
 parts/<type>_<hash>.bin/.png an installed part (wheel, seat, engine...), shared between cars. Neutral name: <hash> =
                              sha1 of the IV part ref; the ref is in car.json `parts[key].ref` (private pack)
+instruments/<hash>.png       the gauges' texture sheet (1024 x 1024, one for all of today's cars)
 sounds/<pack>/<path>.ogg + sounds.json (event smpcars:<pack>/<path>)
 pack.mcmeta, CREDITS.txt
 ```
@@ -604,6 +608,7 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   The truck's 8 rear wheels are two dual pairs per axle.
 - `seats`: driver first.
 - `collisions`: `[{boxes, interior?, types?, after?, ops?}]`.
+- `instruments`, `instrument_defs`, `instruments_lit_by`: the dashboard, see "Instruments" below.
 - `sounds`: `[{owner, sounds, active, volume, pitch, looping, ...}]`.
 - **`initial`**: the variables set to 1 when IV places a car (deduplicated). For doors and the hood, **1 = open**: a
   door's op is `rot door_l axis [0, -60, 0]`, so at 1 the door is turned 60°. A freshly spawned IV car has its doors
@@ -653,6 +658,46 @@ in order, composing like a matrix stack (the first op is the outermost).
 - `part_present_N`, from what we install
 - `config_innerwindows` = 1: the packs' inner glass is on
 - everything else = 0: other config switches, cursor and interaction outlines, sirens, the packs' custom switches
+
+### Instruments (dashboard gauges, IV's RenderInstrument)
+```
+instruments: [{slot, pos, rot, scale, after?, ops?, engine?, instrument: key | null,
+               hud: {x, y, scale, panel}}]
+instrument_defs: {key: {name, texture, components: [{center: [x, y], scale, tex: [cx, cy, w, h],
+               ops?, rotate_window?, extend_window?, move_component?, lights_up?, always_lit?, overlay?,
+               text?: {var, factor, offset, format, pos, scale, align, color}}]}}      (`tex` or `text`, never both)
+instruments_lit_by: "headlight"
+```
+- 44 slots on the 11 cars, 42 filled, 8 different gauges (speedometer, fuel, rpm, clock, temperature in C and in F,
+  gear, volts). Two of the Prospector's slots ship empty (`instrument: null`). None of the installed parts has gauges.
+- **Slot transform:** `after` object · slot `ops` · T(pos) · R(rot) · RotY(180) · S(scale / 16). After it, 1 unit is a
+  gauge pixel, x right and y **up**.
+- **A component** is a w x h quad centred on (`center.x`, -`center.y`), scaled by its `scale`, textured with the w x h
+  pixels around (cx, cy) of the sheet (y down). Draw components in list order. IV puts them only 0.001 / 16 blocks
+  apart, which z-fights: use the decal offset with layer = component index.
+- **ops:** `show`/`stop`/`go` as everywhere.
+  - `rot`: angle = -(value · axis.z + offset, clamped) degrees about the axis towards the viewer (growing = clockwise),
+    around `center` + the op's `center`. With `rotate_window` the texture window turns, not the quad.
+  - `move`: in sheet pixels. Shifts the texture window; with `extend_window` it moves only the window's edge on the
+    axis' side; with `move_component` (and for text) it moves the drawn thing.
+- **text:** `value · factor + offset` through the Java `format`, 1 unit = 1 font pixel, top of the glyphs at `pos.y`,
+  `align` around `pos.x`.
+- **Light:** `lights_up` components are full bright while `instruments_lit_by` is on and `electric_power` > 3;
+  `always_lit` always; the rest take the world's light. `overlay` = a blended pass (none today).
+- `engine`: the engine number the gauge reads (`engine_rpm_2`...); absent = 1 (no car of ours sets it). `hud` is IV's flat HUD, unused by us.
+- **Variables the driving code must supply for the gauges:**
+
+| variable | unit | dial |
+|---|---|---|
+| `speed` | blocks/s | 0-40, 6 degrees each |
+| `engine_rpm`, `engine_rpm_safe` | rpm (safe = the engine's `maxSafeRPM`, start of the red zone) | 0-6000 |
+| `fuel` | 0-1 | E to F |
+| `engine_temp` | C, also for the F gauge (only its printed scale differs) | 0.5625 degrees each |
+| `electric_power` | volts (12 = full; over 3 lights the dash) | |
+| `engine_gear` | -1 R, 0 N, 1... | window shift, 40 px per gear |
+| `time` | world time in ticks | both clock hands |
+| `engine_hours` | hours | text |
+| `odometer` | computed by the car's own `modifiers` from `speed`; **persist it** per car | text |
 
 ### Near-coplanar faces and decals
 `cars_pack.coplanar_pairs` finds same-facing faces that overlap with a gap under 0.01 blocks. It works per triangle
