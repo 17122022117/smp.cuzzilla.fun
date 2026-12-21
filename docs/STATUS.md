@@ -42,12 +42,14 @@ why things are the way they are: docs/DECISIONS.md._
       someone at full health kills; 8) push-to-talk with the inventory open; 9) elytra + chestplate at a smithing table,
       split at a grindstone; 10) a scope on the phone still runs smoothly
 - [x] 12-15 new food bar look: saturation = gold outlines hugging the drumsticks (owner 12-16 on phone: "way better")
-- Slow suite 12-16 morning (fresh sites): **407 passed / 7 failed**. Still failing in full-run order only (pass alone):
-  `test_season0` x3 (after the first `/go`, the visitor's chat commands aren't processed: leftover state, not time:
-  30 s waits + a re-send didn't help; look at what the earlier modules leave in the museum / that page),
-  `test_signal_drops` sealed pod (re-clicks for 12 s don't open it), `test_kitpvp` phone hop (a count 4 vs 3),
-  `test_mods` felled tree (51 of 52 leaves). Fixed: `test_guns_survival` (my aim was half a block off; 4/4 green).
-  `test_clouds` [true] was a real bug, fixed 12-20 (a first visit lost the clouds; HISTORY).
+- Slow suite 12-21 (full order, one stack, site `glass`, software rendering, machine load 12-36): **414 passed / 8 failed**.
+  The four old order-dependent failures are gone: `test_season0` x3, `test_signal_drops` sealed pod and `test_mods` felled
+  tree passed in two full-order runs (the 12-20 condition waits / parked pages / chat helper hold); `test_kitpvp` phone hop
+  measured wall time (4.7 s under load although the game did the switch) → now checks the 4 s fallback didn't fire
+  (mutation-checked). New in that run: SmpLens on software rendering logs WebGL errors (`getParameter` INVALID_ENUM for
+  DRAW_BUFFERi beyond MAX_DRAW_BUFFERS, and a blit from a missing colour attachment) → 2 attachments tests fail without
+  SMP_GPU; plus load-timing failures (2 guns reload, 2 touch, veinminer cap 13/64, crash-tip "backgrounded") to recheck
+  on a quiet machine.
 - [x] 12-15 iPhone (owner, 2026-12-15): loads fast, guns work as on PC (incl. the first-visit gun pack). Still worth
       noticing in longer play: does Safari ever reload the page ("a problem repeatedly occurred") after ~10 min of
       switching guns + attachments?
