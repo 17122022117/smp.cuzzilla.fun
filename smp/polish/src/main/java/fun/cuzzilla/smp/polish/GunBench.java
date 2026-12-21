@@ -83,9 +83,9 @@ final class GunBench implements Listener {
             if (p != null) p.getInventory().addItem(item(v.length > 1 ? Integer.parseInt(v[1]) : 1));
             return Map.of("given", p != null);
         });
-        plugin.testHooks().state("gun-bench-at", a -> {            // `state gun-bench-at <x> <y> <z>`: in the first QoL world
+        plugin.testHooks().state("gun-bench-at", a -> {            // `state gun-bench-at <x> <y> <z>`: in the testers' world
             String[] v = a.trim().split("\\s+");
-            World w = Bukkit.getWorld(plugin.settings().qolWorlds().iterator().next());
+            World w = testWorld();
             Block b = w.getBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
             b.setType(BASE);
             mark(b, true);
@@ -94,7 +94,7 @@ final class GunBench implements Listener {
         });
         plugin.testHooks().state("gun-bench", a -> {               // `state gun-bench <x> <y> <z>`: is it one, has it its look
             String[] v = a.trim().split("\\s+");
-            World w = Bukkit.getWorld(plugin.settings().qolWorlds().iterator().next());
+            World w = testWorld();
             Block b = w.getBlockAt(Integer.parseInt(v[0]), Integer.parseInt(v[1]), Integer.parseInt(v[2]));
             ItemDisplay d = findLook(b);
             var lit = d == null ? null : d.getBrightness();
@@ -104,6 +104,11 @@ final class GunBench implements Listener {
                             : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(
                                     java.util.Objects.requireNonNullElse(d.getItemStack().getItemMeta().displayName(), Component.empty())));
         });
+    }
+
+    /** Test hooks: the world the test players are in (qolWorlds is a set: its "first" changed between runs). */
+    private static World testWorld() {
+        return Bukkit.getOnlinePlayers().stream().findFirst().map(Player::getWorld).orElse(Bukkit.getWorlds().get(0));
     }
 
     boolean on() {
@@ -173,15 +178,18 @@ final class GunBench implements Listener {
 
     // ------------------------------------------------------------------ place / use / break
 
+    /** A bench where survival guns are off (another server): it stays an item. */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onPlaceOff(BlockPlaceEvent e) {
+        if (!on() && isBenchItem(e.getItemInHand())) e.setCancelled(true);
+    }
+
+    // MONITOR: only a placement nothing cancelled becomes a bench
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onPlace(BlockPlaceEvent e) {
         Block b = e.getBlockPlaced();
         if (!isBenchItem(e.getItemInHand())) {
             if (recorded(b)) mark(b, false);                   // a stale record (/setblock, a wiped spot): stays plain
-            return;
-        }
-        if (!on()) {
-            e.setCancelled(true);
             return;
         }
         mark(b, true);
