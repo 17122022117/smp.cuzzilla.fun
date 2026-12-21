@@ -45,7 +45,7 @@ class StabilityTest {
                     ns += System.nanoTime() - t0;
                     ticks++;
                     String at = id + " seed " + seed + " tick " + t + " at " + s.position();
-                    assertTrue(s.sane(spec), at + ": sane");
+                    assertTrue(s.sane(spec), at + ": sane: " + why(s));
                     assertTrue(sim.maxPenetration(s, w) < 0.3, at + ": inside a block by " + sim.maxPenetration(s, w));
                     assertTrue(s.speed() < spec.topSpeed * 1.25, at + ": speed " + s.speed());
                 }
@@ -78,7 +78,7 @@ class StabilityTest {
             for (int t = 0; t < 5; t++) sim.tick(s, in, w);
             long ms = (System.nanoTime() - t0) / 1_000_000;
             assertTrue(ms < 250, "case " + k + ": " + ms + " ms");
-            assertTrue(s.sane(spec), "case " + k + ": sane afterwards");
+            assertTrue(s.sane(spec), "case " + k + ": sane afterwards: " + why(s));
         }
     }
 
@@ -123,6 +123,14 @@ class StabilityTest {
             assertTrue(e <= e0 * 1.01, at);
             assertTrue(r.minUp > 0.6, at);
         }
+    }
+
+    private static String why(CarState s) {
+        return "rpm " + s.rpm() + " gear " + s.gear + " fuel " + s.fuel + " w " + s.angularVelocity().length() + " v " + s.speed()
+                + " q " + (s.qw * s.qw + s.qx * s.qx + s.qy * s.qy + s.qz * s.qz) + " p " + s.position() + " steer " + s.steer
+                + " spin " + java.util.Arrays.toString(s.spin) + " comp " + java.util.Arrays.toString(s.compression)
+                + " wear " + java.util.Arrays.toString(s.wear) + " timers " + s.shiftTimer + " " + s.reverseTimer + " " + s.crankTimer
+                + " scales " + s.powerScale + " " + s.topSpeedScale;
     }
 
     private static double energy(Rig r) {

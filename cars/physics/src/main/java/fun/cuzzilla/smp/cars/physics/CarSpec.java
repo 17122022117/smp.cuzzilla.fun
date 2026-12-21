@@ -195,6 +195,8 @@ public final class CarSpec {
 
     // --- collisions
     public double restitution = 0.15, contactFriction = 0.4;
+    /** The underbody's friction: it slides over a crest's slab corners (the wheels ride the smoothed road below them). */
+    public double floorFriction = 0.1;
     /**
      * The ground a wheel rides is the block tops along its path averaged over ±stepWindow blocks (docs/CARS-PLAN.md
      * § Steps, {@link Terrain#profile}): Minecraft terrain is made of steps a real car couldn't take, so a 1-block step
@@ -358,6 +360,7 @@ public final class CarSpec {
         fluidDrag = f.d("fluidDrag", fluidDrag); buoyancy = f.d("buoyancy", buoyancy);
         stallDepth = f.d("stallDepth", stallDepth); restartTime = f.d("restartTime", restartTime);
         restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
+        floorFriction = f.d("floorFriction", floorFriction);
         stepWindow = f.d("stepWindow", stepWindow); stepReach = f.d("stepReach", stepReach); climbMax = f.d("climbMax", climbMax);
         sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
     }

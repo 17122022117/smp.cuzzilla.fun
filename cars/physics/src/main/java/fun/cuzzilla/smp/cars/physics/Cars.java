@@ -191,6 +191,7 @@ public final class Cars {
         t.axles = new CarSpec.Axle[]{new CarSpec.Axle(0, 1, 40000, 0), new CarSpec.Axle(2, 3, 30000, 150),
                 new CarSpec.Axle(4, 5, 30000, 150)};
         t.torqueScale = 3.80;
+        t.driveLock = 1;                                // its two rear axles are locked together: one lifts over a crest
         t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
         t.engineInertia = 0.8;
         t.clutchNm = 2600;

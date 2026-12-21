@@ -225,6 +225,9 @@ public final class CarSim {
             Vec3 vm = vel.add(ang.cross(mountW[i].sub(pos)));
             double into = vm.dot(down), along = vm.sub(down.scale(into)).length();
             double reach = Math.abs(into) + along + 0.5;
+            // the ground's level is smooth along the car's path but jumps when a wheel slides sideways past a block's
+            // edge: the wheel then rises onto it gently (0.25 m/s) instead of loading the spring for nothing
+            comp = Math.min(comp, s.compression[i] + (Math.abs(into) + Math.abs(vm.dot(fwd)) + 0.25) * DT);
             double rate = clamp((comp - s.compression[i]) / DT, -reach, reach);
             double fs = w.spring * comp + w.damper * rate;
             if (comp > w.maxCompression) {
@@ -273,7 +276,7 @@ public final class CarSim {
             s.steerTan[i] = tw;
             if (!contact[i] || load[i] <= 0) {
                 double sp = brakeSpin(s.spin[i] + wheelTorque[i] * DT / Iw, brakeTorque[i], 0, false, Iw, w);
-                s.spin[i] = sp * (1 - 0.5 * DT);                      // bearings
+                s.spin[i] = behindEngine(s, i, sp, 0) * (1 - 0.5 * DT);                      // bearings
                 s.grounded[i] = contact[i];
                 s.slip[i] = 0;
                 advanceAngle(s, i);
@@ -338,6 +341,7 @@ public final class CarSim {
             if (wet > 0) fh = fh.addScaled(vp, -spec.fluidDrag * 0.5 * Math.min(wet, 2 * R));   // wading
             force = force.add(fn).add(fh);
             torque = torque.add(r.cross(fn)).add(r.addScaled(nrm, spec.rollCenterHeight).cross(fh));
+            wNew = behindEngine(s, i, wNew, vlong / R);
             s.spin[i] = wNew;
             double slipSpeed = Math.sqrt((wNew * R - vlong) * (wNew * R - vlong) + vlat * vlat);
             s.grounded[i] = true;
@@ -464,7 +468,7 @@ public final class CarSim {
         }
         s.engineSpeed = clamp(s.engineSpeed, 0, 2 * spec.redlineRpm / RAD_TO_RPM);
         s.steer = clamp(s.steer, -spec.maxSteerTan, spec.maxSteerTan);
-        s.fuel = clamp(s.fuel, 0, 1e6);
+        s.fuel = clamp(s.fuel, 0, Math.max(spec.fuelCapacity * 4, 1000));
         s.gear = Math.max(-1, Math.min(spec.gears.length, s.gear));
         if (s.gear == 0) s.gear = 1;
         s.shiftTimer = clamp(s.shiftTimer, 0, spec.shiftTime);
@@ -539,6 +543,18 @@ public final class CarSim {
     }
 
     // ------------------------------------------------------------------------------------------------- drivetrain
+    /**
+     * A slipping clutch drives a wheel at most up to the engine's speed through the open differentials (a light wheel
+     * would otherwise jump past it within one step and drag the engine over its limiter when the clutch locks).
+     */
+    private double behindEngine(CarState s, int i, double spin, double rolling) {
+        double share = spec.wheels[i].drive, total = ratio(s.gear);
+        if (s.clutchLocked || share <= 0) return spin;
+        double limit = weBefore / (total * share);
+        return total > 0 ? Math.min(spin, Math.max(limit, Math.max(s.spin[i], rolling)))
+                : Math.max(spin, Math.min(limit, Math.min(s.spin[i], rolling)));
+    }
+
     private double ratio(int gear) {
         return (gear > 0 ? spec.gears[gear - 1] : -spec.reverseRatio) * spec.finalDrive;
     }
@@ -621,7 +637,8 @@ public final class CarSim {
             double idleW = spec.idleRpm / RAD_TO_RPM, fullW = spec.clutchEngageRpm / RAD_TO_RPM;
             double byEngine = drive > 0.02 ? clamp((we - idleW) / (fullW - idleW), 0, 1) : 0;
             double byWheels = clamp((wg - idleW) / (fullW - idleW), 0, 1);
-            engage = Math.max(byEngine * byEngine, byWheels);
+            // wheels spinning faster than the engine may turn in this gear never drag it past the limiter
+            engage = wg > 1.1 * spec.redlineRpm / RAD_TO_RPM ? 0 : Math.max(byEngine * byEngine, byWheels);
         }
         // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)
         double cap = engage * Math.min(spec.clutchNm, 1.25 * spec.torqueAt(rpm) * s.powerScale + spec.engineBrakeNm);
@@ -745,7 +762,7 @@ public final class CarSim {
                     if (vtl > 1e-6) {
                         Vec3 t = vt.scale(1 / vtl);
                         Vec3 iwt = q.rotate(q.unrotate(r.cross(t)).div(inertia));
-                        double jt = Math.min(vtl / (invM + t.dot(iwt.cross(r))), spec.contactFriction * j);
+                        double jt = Math.min(vtl / (invM + t.dot(iwt.cross(r))), (nrm.dot(u1) > 0.7 ? spec.floorFriction : spec.contactFriction) * j);
                         vel = vel.addScaled(t, -jt * invM);
                         ang = ang.addScaled(iwt, -jt);
                     }

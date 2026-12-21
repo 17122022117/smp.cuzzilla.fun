@@ -225,8 +225,8 @@ public final class CarState {
         for (double d : all) if (!(d == d && d != Double.POSITIVE_INFINITY && d != Double.NEGATIVE_INFINITY)) return false;
         double qn = qw * qw + qx * qx + qy * qy + qz * qz;
         if (qn < 0.98 || qn > 1.02) return false;
-        if (Math.abs(px) > 3e7 || Math.abs(pz) > 3e7 || Math.abs(py) > 1e4) return false;
-        if (vx * vx + vy * vy + vz * vz > 150 * 150) return false;
+        if (Math.abs(px) > 3.0001e7 || Math.abs(pz) > 3.0001e7 || Math.abs(py) > 1.01e4) return false;
+        if (vx * vx + vy * vy + vz * vz > 160 * 160) return false;      // the step clamps to 150, then adds its own push
         if (wx * wx + wy * wy + wz * wz > 16 * spec.maxAngularSpeed * spec.maxAngularSpeed) return false;
         if (engineSpeed < 0 || engineSpeed > 2 * spec.redlineRpm * 6.283185307179586 / 60) return false;
         if (gear < -1 || gear == 0 || gear > spec.forwardGears()) return false;

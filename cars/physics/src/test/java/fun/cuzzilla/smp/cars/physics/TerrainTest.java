@@ -193,7 +193,12 @@ class TerrainTest {
     void climbsAndDescendsABlockHill() {
         GridWorld w = new GridWorld(Surfaces.GRASS);
         for (int k = 0; k < 8; k++) w.fill(-8, 0, 10 + 3 * k, 8, k, 60 - 3 * k, Shapes.FULL, Surfaces.GRASS);
-        Rig r = rig(w);
+        // 1-block steps every 3 blocks on grass: 4×4 country. A low road car runs out of grip part way and stops there,
+        // upright (owner: keep it real)
+        Rig low = rig(w);
+        low.run(400, t -> hold(low, 8));
+        assertTrue(low.minUp > 0.6 && low.penetration() < 0.05, "a road car stops safely: " + low.minUp);
+        Rig r = new Rig(Cars.spec("prospector"), w, new Vec3(0.5, 0, 0.5), 0);
         double maxY = 0;
         for (int t = 0; t < 600; t++) {
             r.run(1, hold(r, 8));
