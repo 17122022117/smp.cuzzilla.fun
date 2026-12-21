@@ -36,6 +36,7 @@ public final class RemoteCar {
     private double base = Double.NaN;                    // the smallest "arrival − car clock" seen lately
     private double late = 0.02;                          // how late snapshots have been arriving, decayed
     private double rate = 1;                             // playback speed (1 = real time), eased
+    private double lastKick = -9;
     private int aboveN;                                  // snapshots in a row well above base, and the least of them
     private double aboveMin;
     private double lastArrival = Double.NaN;
@@ -230,7 +231,8 @@ public final class RemoteCar {
 
     /**
      * We drove this car until now and the server has it from here (we got out while it rolled): keep showing it where
-     * our prediction drew it and blend into the delayed playback, instead of jumping back by the playback delay.
+     * our prediction drew it at the last frame ({@code now} = that frame's time) and blend into the delayed playback,
+     * instead of jumping back by the playback delay.
      */
     public void handedOver(CarView drawn, double now) {
         n = 0;
@@ -250,6 +252,10 @@ public final class RemoteCar {
 
     /** A predicted shove: our car just hit this one; show it yielding before its simulator says so. */
     public void kick(double dvx, double dvy, double dvz) {
+        if (lastView - lastKick < 0.5) {
+            return;                                      // one shove per hit
+        }
+        lastKick = lastView;
         blend.kick(dvx, dvy, dvz);
     }
 

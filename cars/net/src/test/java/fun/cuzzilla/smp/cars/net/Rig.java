@@ -36,6 +36,7 @@ final class Rig implements CarServer.Host {
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
         private boolean hitched;
+        private double lastFrame;
         private int bodySeq = Integer.MAX_VALUE;
 
         Client(long id, NetSim.Link up, NetSim.Link down, ToyCar.World world) {
@@ -56,6 +57,7 @@ final class Rig implements CarServer.Host {
 
         void frame() {
             double t = net.now;
+            lastFrame = t;
             if (pred != null) {
                 pred.others(others);
                 pred.advance(t * timeScale, script.applyAsInt(t));
@@ -149,7 +151,7 @@ final class Rig implements CarServer.Host {
                     pred = new Predictor(d.car, d.epoch, sim, r != null ? r.spec : new CarSpec(), d.seq, d.input, d.exact);
                     if (r != null) {
                         r.pose(tmp);
-                        pred.startFrom(tmp);
+                        pred.startFrom(tmp, lastFrame);
                     }
                 }
                 case Net.S_RELEASE -> {
@@ -158,7 +160,7 @@ final class Rig implements CarServer.Host {
                         RemoteCar r = remotes.get(car);
                         if (r != null) {
                             pred.view(tmp);
-                            r.handedOver(tmp, net.now);
+                            r.handedOver(tmp, lastFrame);
                         }
                         pred = null;
                         releases++;

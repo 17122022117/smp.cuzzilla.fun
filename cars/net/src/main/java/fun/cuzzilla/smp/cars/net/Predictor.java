@@ -61,7 +61,20 @@ public final class Predictor {
         sim.view(cur);
         cur.seq = seq;
         cur.input = input;
+        // the picture runs between the last two steps; with only one step known, the one before it is where the car
+        // was a step earlier at this velocity, so the picture neither waits nor skips when the next step comes
         prev.set(cur);
+        prev.px -= cur.vx * Net.STEP;
+        prev.py -= cur.vy * Net.STEP;
+        prev.pz -= cur.vz * Net.STEP;
+        M.fromRotVec(-cur.wx * Net.STEP, -cur.wy * Net.STEP, -cur.wz * Net.STEP, q);
+        double rx = q[0], ry = q[1], rz = q[2], rw = q[3];
+        M.mul(rx, ry, rz, rw, cur.qx, cur.qy, cur.qz, cur.qw, q);
+        M.normalize(q);
+        prev.qx = q[0];
+        prev.qy = q[1];
+        prev.qz = q[2];
+        prev.qw = q[3];
         states[cur.seq & HIST - 1].set(cur);
         inputs[cur.seq & HIST - 1] = cur.input;
         oldest = cur.seq;
@@ -253,9 +266,11 @@ public final class Predictor {
 
     /**
      * We just became the driver of a car we were watching (possibly rolling): {@code drawn} is where its playback showed
-     * it, a little in the past. Start the picture there and blend onto our own simulation.
+     * it at the last frame ({@code drawnAt}, the clock of {@link #advance}), a little in the past. Start the picture
+     * there and blend onto our own simulation; the first advance runs the time since that frame.
      */
-    public void startFrom(CarView drawn) {
+    public void startFrom(CarView drawn, double drawnAt) {
+        last = drawnAt;
         body(b);
         blend.clear();
         blend.moved(drawn, b);

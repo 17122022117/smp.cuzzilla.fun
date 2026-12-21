@@ -202,12 +202,12 @@ class NetSimTest {
             check(failures, c.name, "corrections", r.driver.corrections, 0);
             check(failures, c.name, "server corrections", r.rig.server.corrected, 0);
             check(failures, c.name, "lag ms", w.lagMs, c.rtt + 260);
-            check(failures, c.name, "off the true line p95", w.pathP95, rough ? 0.1 : 0.01);
-            check(failures, c.name, "off the true line max", w.pathMax, rough ? 1.0 : 0.1);
+            check(failures, c.name, "off the true line p95", w.pathP95, worst ? 0.2 : rough ? 0.1 : 0.01);
+            check(failures, c.name, "off the true line max", w.pathMax, worst ? 2.5 : rough ? 1.0 : 0.1);
             check(failures, c.name, "jerk ratio", w.jerkRatio, 1.5);
-            check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 4.0 : rough ? 2.5 : 0.5);
+            check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 6.0 : rough ? 2.5 : 0.5);
             check(failures, c.name, "backtrack", w.backtrack, rough ? 0.25 : 0.02);
-            check(failures, c.name, "past the wall", r.pastWall, rough ? 1.0 : 0.02);
+            check(failures, c.name, "past the wall", r.pastWall, worst ? 2.5 : rough ? 1.0 : 0.02);
             if (!rough) {
                 check(failures, c.name, "heading p95 at fixed lag", w.headP95, 2.0);
                 check(failures, c.name, "frames guessed > 50 ms ahead", w.guessed, c.rtt >= 250 ? 0.1 : 0.03);

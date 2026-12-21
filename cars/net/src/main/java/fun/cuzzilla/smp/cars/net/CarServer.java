@@ -47,8 +47,14 @@ public final class CarServer {
          * drifted (a rounding difference between the two machines, should there ever be one) is put back.
          */
         public double posTight = 0.05, velTight = 0.3, rotTight = 0.03;
-        /** The car clock may run this much faster than real time, and bank this many seconds (a stall, then a burst). */
-        public double clockSlack = 1.03, clockBank = 3.0;
+        /**
+         * The driver's car clock against the server's: it started when the server said DRIVE, so an honest client is
+         * always a little behind real time (by its latency; by more after a stall, and then it catches up in a burst).
+         * A report may be at most clockLead seconds AHEAD of real time; the allowance grows by clockSlack − 1 a second
+         * (browser clocks drift); a client more than clockBehind seconds behind is counted as that far behind, so
+         * nobody can save up time by standing still and spend it driving fast.
+         */
+        public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 1.5;
         /** Reports per second and how many may arrive at once. */
         public double reportsPerSec = 45, reportBank = 150;
         /** Most steps one report may cover with inputs before the server stops re-simulating it. */
@@ -75,7 +81,7 @@ public final class CarServer {
         public int rewindMs = 350;
         public double rewindGrow = 0.3;
         /** The modifiers record a report uses may be the previous one for this long after a new one was written. */
-        public int modsGraceMs = 1500;
+        public int modsGraceMs = 500;
     }
 
     public static final int DRIVEN = 0, SILENT = 1, TAKEN = 2, FREE = 3, ASLEEP = 4;
@@ -101,13 +107,13 @@ public final class CarServer {
         int epoch, track, pending, nextCorr;
         long lastReportMs, renewedMs, restSinceMs = -1, lastStepMs;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
-        int simInput;
+        int simInput, clockSeq;
         final Set<Long> watchers = new HashSet<>();
         final CarView[] hist = new CarView[HIST];
         final long[] histMs = new long[HIST];
         int histN;
-        byte[] mods = new byte[0], modsOld = new byte[0];
-        int modsVersion;
+        byte[] mods = new byte[0];
+        int modsVersion, modsApplied;
         long modsMs;
         long contactUntilMs;
         boolean resync;
@@ -281,7 +287,8 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
-        c.clock = tune.clockBank * Net.STEP_HZ * 0.5;
+        c.clock = 0;
+        c.clockSeq = c.now.seq;
         c.clockMs = nowMs;
         if (c.mods.length > 0) {
             host.send(player, CarCodec.mods(id, c.modsVersion, c.mods));
@@ -298,14 +305,13 @@ public final class CarServer {
         if (c == null) {
             return;
         }
-        c.modsOld = c.mods;
         c.mods = blob;
         c.modsVersion = c.modsVersion + 1 & 0xff;
         c.modsMs = nowMs;
-        c.sim.mods(blob);
-        if (c.mode == DRIVEN) {
-            c.baseExact = c.sim.save();                  // the next report is re-simulated from the new values
-        }
+        if (c.mode != DRIVEN) {
+            c.sim.mods(blob);
+            c.modsApplied = c.modsVersion;
+        }                                                // a driven car: at the driver's first report under the new record
         byte[] m = CarCodec.mods(id, c.modsVersion, blob);
         if (c.driver != 0) {
             host.send(c.driver, m);
@@ -431,12 +437,16 @@ public final class CarServer {
             ignoredStale++;
             return;
         }
-        // how fast its clock runs
-        c.clock = Math.min(tune.clockBank * Net.STEP_HZ, c.clock + (nowMs - c.clockMs) * Net.STEP_HZ * tune.clockSlack / 1000.0);
+        // how fast its clock runs: clock = seconds the server's time is ahead of the report's (see Tuning.clockSlack)
+        c.clock += (nowMs - c.clockMs) / 1000.0 * tune.clockSlack;
         c.clockMs = nowMs;
-        if (steps > c.clock) {
+        double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
+        if (behind < -tune.clockLead) {
             takeOver(c, Net.WHY_RATE, nowMs);
             return;
+        }
+        if (behind > tune.clockBehind) {
+            c.clock -= behind - tune.clockBehind;
         }
         // the claim, as a view (a state the physics core cannot read throws; nothing of ours has changed yet)
         byte[] keep = c.mode == DRIVEN ? c.baseExact : c.sim.save();
@@ -450,24 +460,23 @@ public final class CarServer {
         c.sim.view(st);
         st.seq = m.seq;
         st.input = m.input();
-        c.clock -= steps;
 
         // what the server gets from the same inputs: re = the base run forward (this also moves on what the server
         // owns: fuel, wear). Inputs the report does not cover are taken as "nothing pressed".
-        byte[] mods = modsFor(c, m.mods, nowMs);
-        boolean covered = m.covered() >= steps && steps <= tune.maxResimSteps && mods != null;
+        // The server-owned record changes hands at a report boundary: the first report that says it used the new
+        // version is re-simulated with it, the ones before with the old one. A client that has not switched within
+        // modsGraceMs is re-simulated with the new one anyway (and so corrected).
+        boolean covered = m.covered() >= steps && steps <= tune.maxResimSteps;
         c.sim.load(c.baseExact);
-        if (mods != null && mods != c.mods) {
-            c.sim.mods(mods);
+        if (c.modsApplied != c.modsVersion && (m.mods == c.modsVersion || nowMs - c.modsMs > tune.modsGraceMs)) {
+            c.sim.mods(c.mods);
+            c.modsApplied = c.modsVersion;
         }
         int n = Math.min(steps, tune.maxResimSteps), have = m.covered();
         for (int k = n - 1; k >= 0; k--) {
             c.sim.step(k < have ? m.inputAt(k) : CarInput.coast(c.base.input));
         }
         resimSteps += n;
-        if (mods != null && mods != c.mods) {
-            c.sim.mods(c.mods);
-        }
         c.sim.view(re);
         re.seq = m.seq;
         re.input = st.input;
@@ -496,17 +505,6 @@ public final class CarServer {
             return;
         }
         accept(c, m, st, nowMs);
-    }
-
-    /** The modifiers record a report says it used, if that is one the server may still accept. */
-    private byte[] modsFor(Car c, int version, long nowMs) {
-        if (version == c.modsVersion) {
-            return c.mods;
-        }
-        if (version == (c.modsVersion - 1 & 0xff) && nowMs - c.modsMs <= tune.modsGraceMs) {
-            return c.modsOld;
-        }
-        return null;
     }
 
     /** No inputs to re-simulate with (or a touch in progress): does the report at least respect the car's limits? */
@@ -638,6 +636,10 @@ public final class CarServer {
         c.stepOwed -= n;
         if (n == 0) {
             return 0;
+        }
+        if (c.modsApplied != c.modsVersion) {
+            c.sim.mods(c.mods);
+            c.modsApplied = c.modsVersion;
         }
         int in = c.driver == 0 ? CarInput.park(c.simInput)
                 : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
