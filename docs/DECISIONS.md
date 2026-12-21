@@ -853,3 +853,25 @@ arrives and a "you've got mail" line on every login until they open it, and only
 - **No Discord ping.** A DM or channel post would leak who sends what to whom outside the game and add noise to a
   server that isn't ours; the login line already covers "while you're away". Could come later as an opt-in DM, only
   if the owner asks.
+
+## First visit waits for the gun pack (owner, 2026-12-21)
+A first visit used to start the game at once, load every resource, then load them all again when the 35 MB gun pack
+arrived ~seconds later (the world was already on screen): ~1 GB renderer / ~430 MB heap at the peak on an iPhone-sized
+page, the biggest memory moment of the whole client. Now `SmpPacks.beforeBoot` (WebMain: `WebSaves.restore(() ->
+beforeBoot(() -> boot(canvas)))`) holds the boot screen until the pack is stored, so the first resource load already has
+the guns and there is no second one.
+- The boot screen says what it's doing: "downloading the guns… 12 / 34 MB · first visit only" with its bar following the
+  download (streamed into one buffer of the manifest's size: progress, and no second copy of 35 MB).
+- Never a trap: a failed download starts the game at once, a slow one after 60 s (the boot screen's own give-up is
+  90 s) or 15 s with no bytes; then the pack keeps downloading and loads in the world, as before. Later visits (pack
+  stored) and new pack versions go through the same path: no wait when stored, one load when not.
+
+
+## Cross chat everywhere (owner, 2026-12-21)
+"Cross chat should work everywhere, including deathmatch and season0 and any other side servers we make." Game chat said
+on any game server now shows on every other one, tagged with where it came from (`[smp]`, `[arena]`, `[deathmatch]`,
+`[season 0]`); it was smp <-> arena only since 12-14 (Season 0 and the deathmatch reached Discord only). The bot keeps
+one list of servers (`SmpBot.servers`: event label -> tag + RCON); smp-polish accepts any short lowercase tag
+(`DiscordRelay.SERVER_TAG`, `_` shows as a space), so a new side server is one line in the bot plus its RCON + event
+secret. Discord <-> every server is unchanged. Also fixed: the bot logged every relayed line as "refused" (RCON hands back
+the broadcast's console echo); only the plugin's "refused: ..." answer counts now.

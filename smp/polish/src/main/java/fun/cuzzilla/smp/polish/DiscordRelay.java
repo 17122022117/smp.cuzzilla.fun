@@ -40,7 +40,9 @@ final class DiscordRelay implements Listener {
     private final String chatLine;
     private final String serverLine;
     /** The servers whose game chat the bot mirrors into this one (owner 2026-12-14: smp <-> arena, both ways). */
-    static final java.util.Set<String> SERVERS = java.util.Set.of("smp", "arena");
+    /** The other game server's tag in a relayed line (bot: SmpBot.servers): lowercase word, "_" shows as a space, so a
+     *  new side server needs no plugin change (owner 2026-12-21: cross chat everywhere). */
+    static final java.util.regex.Pattern SERVER_TAG = java.util.regex.Pattern.compile("[a-z0-9_]{1,16}");
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     private final Semaphore inFlight = new Semaphore(MAX_IN_FLIGHT);
     private final AtomicLong lastWarn = new AtomicLong();
@@ -205,7 +207,7 @@ final class DiscordRelay implements Listener {
     }
 
     void showFromServer(String where, String name, String msg) {
-        Bukkit.broadcast(serverLine(serverLine, where, name, msg));
+        Bukkit.broadcast(serverLine(serverLine, where.replace('_', ' '), name, msg));
         plugin.testHooks().log("SMPRELAY", java.util.Map.of("from", where, "name", name, "msg", msg));
     }
 }

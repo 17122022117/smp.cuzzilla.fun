@@ -160,7 +160,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                 if msg.strip():
                     outbox.add(voice.chat_line(name, msg, flair, d.get("input") if isinstance(d.get("input"), str) else None, where))
                     if mirror is not None:
-                        keep(mirror(where, name, msg))   # smp <-> arena in game (owner 2026-12-14)
+                        keep(mirror(where, name, msg))   # to every other game server (owner 2026-12-21)
             elif kind == "daily":
                 raw = d.get("lines") or []
                 day, length = d["day"], d["length"]

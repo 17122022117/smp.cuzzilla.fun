@@ -24,6 +24,7 @@ MODE = "gpu" if os.environ.get("SMP_GPU") == "1" else "soft"
 PLAY_S = int(os.environ.get("SMP_MEMORY_PLAY_S", "600"))
 SHADER = os.environ.get("SMP_MEMORY_SHADER", "MakeUp-UltraFast-9.6b.zip")
 PROFILE = os.environ.get("SMP_MEMORY_PROFILE") == "1"   # quick mode: join + settle, then who holds the heap
+JOIN_MS = int(os.environ.get("SMP_MEMORY_JOIN_MS", "2000"))   # join sampling (500: catches a short reload peak)
 HOOK = (Path(__file__).parent / "memhook.js").read_text()
 UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 "
       "Mobile/15E148 Safari/604.1")
@@ -99,7 +100,7 @@ def test_phone_memory(qol):
             if time.time() - t0 > 400:
                 raise AssertionError(f"never in the world: {g.console[-10:]}")
             sample("join" + (" (gun pack " + g.guns_state + ")" if g.guns_state else ""))
-            page.wait_for_timeout(2000)
+            page.wait_for_timeout(JOIN_MS)
         page.wait_for_timeout(5000)
         js = sample("in world", gc=True)
         big0 = js.get("big")

@@ -11,7 +11,7 @@ why things are the way they are: docs/DECISIONS.md._
   docs/GUNS-SURVIVAL-REVIEW.md), hand radios, mailboxes. Gradle 241/241, configs + gateway green on the merge.
   Still to merge: TaCZ lens edge (+ thermal merge, two scope-glass WebGL fixes that main also needs), TV step 2a,
   first visit waits for the gun pack (owner 12-21), and the **engine switch to webcraft 7852f0e (owner 12-21: switch now)**.
-  Then one build, the full suite, the skeptic swarm (8 testers incl. a confused new player), docs + README teaser shots
+  Then one build, the full suite, the skeptic swarm led by a Fable agent (owner 12-21; brief prepared in the session scratchpad: 8 testers incl. a confused new player), docs + README teaser shots
   (owner approves pictures), then deploy with nobody online **only after the owner's yes**.
 - **Waiting for the owner:** deploy approval; README pictures (later).
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in

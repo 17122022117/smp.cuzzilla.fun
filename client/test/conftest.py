@@ -42,6 +42,8 @@ def browser():
     with sync_playwright() as p:
         gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] \
             if os.environ.get("SMP_GPU") == "1" else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+        if os.environ.get("SMP_UNCAP") in ("1", "2"):   # frame-time measurements (TV spike): no vsync (1: no frame cap either)
+            gpu += ["--disable-gpu-vsync"] + (["--disable-frame-rate-limit"] if os.environ["SMP_UNCAP"] == "1" else [])
         b = p.chromium.launch(args=gpu + [
                                     # proximity voice tests: a fake microphone (a steady tone), no permission prompt
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
@@ -61,9 +63,10 @@ class Game:
         self.in_world = False
         self.in_world_ever = False
         self.dialogs: list[str] = []
-        # A fresh browser profile is a first visit: the gun pack (~35 MB) downloads after boot and, once stored, reloads
-        # resources while the player is already in the world. Players see that once; every test page is a first visit,
-        # so "in the world" waits for it (a slow machine otherwise lands the reload in the middle of a test).
+        # A fresh browser profile is a first visit: the game waits for the gun pack (~35 MB) before it starts (SmpPacks
+        # .beforeBoot), so resources load once. When that wait gives up (60 s), the pack is stored later and reloads
+        # resources while the player is already in the world; "in the world" waits for that too (a slow machine otherwise
+        # lands the reload in the middle of a test).
         self.guns_state = ""                       # "" | "fetching" | "installed" | "reloading" | "done"
         self._last_frame = ""
         self.overlay = False                       # a loading overlay (resource reload) is up
@@ -84,6 +87,8 @@ class Game:
             self.screens.append(m.group(1))
         if "[smp] installed " in text and "smp-guns" in text:
             self.guns_state = "installed"
+        if "[smp] gun pack ready before the game started" in text:   # first visit waited for it: no reload coming
+            self.guns_state = "done"
         elif "[smp] gun pack:" in text:          # enabling it failed: nothing more is coming
             self.guns_state = "done"
         if " frame " in text and " screen=" in text:

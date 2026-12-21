@@ -13,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.web.WebSaves;
 import org.teavm.jso.JSBody;
+import org.teavm.jso.JSFunctor;
+import org.teavm.jso.JSObject;
 import org.teavm.jso.typedarrays.Int8Array;
 
 /**
@@ -40,6 +42,7 @@ public final class SmpPacks {
 	private static final Map<String, String> RESOURCES = new LinkedHashMap<>();
 	/** file name -> download URL (cdn.modrinth.com, or smp-packs/... on our own origin) */
 	private static final Map<String, String> URLS = new HashMap<>();
+	private static final Map<String, Long> SIZES = new HashMap<>();   // manifest sizes: download progress, one buffer
 	private static boolean synced;
 
 	private SmpPacks() {
@@ -171,6 +174,9 @@ public final class SmpPacks {
 						&& file.toLowerCase().endsWith(".zip")) {
 					into.put(file, sha1);
 					URLS.put(file, url);
+					if (o.has("size")) {
+						SIZES.put(file, o.get("size").getAsLong());
+					}
 				}
 			} catch (Throwable t) {
 				System.out.println("[smp] skipped a bad manifest entry: " + t);
@@ -227,7 +233,7 @@ public final class SmpPacks {
 				System.out.println("[smp] " + key + " didn't match its checksum: removed, downloading again");
 			}
 			PENDING.put(key, new Pending(kind, dir, e.getKey(), e.getValue()));
-			startFetch(key, URLS.get(e.getKey()));
+			fetch(key, e.getKey());
 		}
 	}
 
@@ -242,34 +248,125 @@ public final class SmpPacks {
 			return;
 		}
 		for (String key : new java.util.ArrayList<>(PENDING.keySet())) {
-			int st = fetchState(key);            // 0 pending, 1 done, -1 failed
-			if (st == 0) {
-				continue;
-			}
-			Pending p = PENDING.remove(key);
-			Int8Array bytes = st == 1 ? takeFetched(key) : null;
-			if (bytes == null) {
-				System.out.println("[smp] could not download " + key + " (tried again next time the page loads)");
-				continue;
-			}
-			byte[] data = bytes.copyToJavaArray();
-			if (!sha1(data).equals(p.sha1())) {
-				System.out.println("[smp] checksum mismatch for " + key + ", not installed");
-				continue;
-			}
-			try {
-				WebSaves.mkdirs(p.dir());
-				WebSaves.writeFile(p.dir() + "/" + p.file(), data);
-				state.put(key, p.sha1());
-				writeState(state);
-				System.out.println("[smp] installed " + key);
-				if (GUNS.equals(p.file())) {
-					enableGunsNow();
-				}
-			} catch (Throwable t) {
-				System.out.println("[smp] could not store " + key + ": " + t);
+			if (fetchState(key) != 0 && take(key) && key.endsWith("/" + GUNS)) {
+				enableGunsNow();
 			}
 		}
+	}
+
+	/** A finished download (fetchState != 0): checked and stored. True when it's installed now. */
+	private static boolean take(final String key) {
+		int st = fetchState(key);                // 0 pending, 1 done, -1 failed
+		Pending p = PENDING.remove(key);
+		Int8Array bytes = st == 1 ? takeFetched(key) : null;
+		if (p == null) {
+			return false;
+		}
+		if (bytes == null) {
+			System.out.println("[smp] could not download " + key + " (tried again next time the page loads)");
+			return false;
+		}
+		byte[] data = bytes.copyToJavaArray();
+		bytes = null;
+		if (!sha1(data).equals(p.sha1())) {
+			System.out.println("[smp] checksum mismatch for " + key + ", not installed");
+			return false;
+		}
+		try {
+			WebSaves.mkdirs(p.dir());
+			WebSaves.writeFile(p.dir() + "/" + p.file(), data);
+			state.put(key, p.sha1());
+			writeState(state);
+			System.out.println("[smp] installed " + key);
+			return true;
+		} catch (Throwable t) {
+			System.out.println("[smp] could not store " + key + ": " + t);
+			return false;
+		}
+	}
+
+	// ---- first visit (owner 2026-12-21): the game starts once the gun pack is here, so resources load once ----
+	// Without it the world loaded without guns, the pack arrived ~half a minute later and every resource loaded again
+	// (~1 GB at the peak on a first visit, a phone's limit). The boot screen stays up meanwhile and says what it's doing.
+	// A failed download goes on at once; a slow one at most WAIT_MAX_MS (60 s, the boot screen gives up at 90), or after
+	// WAIT_STALL_MS with no bytes: then the game starts without guns and the pack comes in later, as before.
+	static final int WAIT_MAX_MS = 60_000;
+	static final int WAIT_STALL_MS = 15_000;
+	private static long waitStart;
+	private static long waitLastBytesAt;
+	private static int waitLastBytes = -1;
+
+	@JSFunctor
+	private interface Tick extends JSObject {
+		void run();
+	}
+
+	/** WebMain: WebSaves.restore(() -> beforeBoot(() -> boot(canvas))). Calls boot once, now or when the pack is in. */
+	public static void beforeBoot(final Runnable boot) {
+		String key = "resourcepacks/" + GUNS;
+		try {
+			SmpLock.early();                     // the pack sync (idempotent; boot() calls it again)
+		} catch (Throwable t) {
+			System.out.println("[smp] packs before boot: " + t);
+		}
+		if (!PENDING.containsKey(key)) {
+			boot.run();                          // stored already (every visit after the first) or not wanted
+			return;
+		}
+		waitStart = waitLastBytesAt = System.currentTimeMillis();
+		Long size = SIZES.get(GUNS);
+		showWait(0, size != null ? size.intValue() : 0);
+		later(new Tick() {
+			@Override
+			public void run() {
+				waitTick(key, boot, this);
+			}
+		}, 100);
+	}
+
+	private static void waitTick(final String key, final Runnable boot, final Tick self) {
+		long now = System.currentTimeMillis();
+		int st = fetchState(key);
+		int got = fetchGot(key);
+		if (got != waitLastBytes) {
+			waitLastBytes = got;
+			waitLastBytesAt = now;
+		}
+		Long size = SIZES.get(GUNS);
+		int total = size != null ? size.intValue() : 0;
+		boolean ready = false;
+		String why = null;
+		if (st != 0) {
+			ready = take(key);
+			why = ready ? null : "the download failed";
+		} else if (now - waitStart > WAIT_MAX_MS) {
+			why = "still downloading after " + WAIT_MAX_MS / 1000 + " s";
+		} else if (now - waitLastBytesAt > WAIT_STALL_MS) {
+			why = "no data for " + WAIT_STALL_MS / 1000 + " s";
+		}
+		if (st == 0 && why == null) {
+			showWait(got, total);
+			later(self, 100);
+			return;
+		}
+		if (ready) {
+			System.out.println("[smp] gun pack ready before the game started (" + (now - waitStart) + " ms): one resource load");
+			stage("guns ready · starting", 100);
+		} else {
+			// the pack keeps downloading in the background (poll installs it and reloads once, as on a server hop)
+			System.out.println("[smp] starting without the gun pack: " + why + " (it loads in the world when it arrives)");
+			stage("starting · the guns arrive in a moment", 100);
+		}
+		boot.run();
+	}
+
+	private static void showWait(final int got, final int total) {
+		stage(fmtStage("downloading the guns…", got, total), total > 0 ? Math.min(100, 100.0 * got / total) : -1);
+	}
+
+	static String fmtStage(final String what, final int got, final int total) {
+		String mb = String.valueOf(Math.round(got / 1048576.0));
+		return what + " " + mb + (total > 0 ? " / " + Math.round(total / 1048576.0) : "") + " MB · first visit only";
 	}
 
 	/** The gun pack arrived after boot (first visit, or a new version): select it and reload resources once. */
@@ -351,7 +448,12 @@ public final class SmpPacks {
 		writeState(state);
 		System.out.println("[smp] " + key + " didn't match its checksum: removed, downloading again");
 		PENDING.put(key, p);
-		startFetch(key, URLS.get(p.file()));
+		fetch(key, p.file());
+	}
+
+	private static void fetch(final String key, final String file) {
+		Long size = SIZES.get(file);
+		startFetch(key, URLS.get(file), size != null && size > 0 && size < (1L << 30) ? size.intValue() : 0);
 	}
 
 	private static void fixShaderSelection() {
@@ -402,16 +504,37 @@ public final class SmpPacks {
 		+ " return x.status === 200 ? x.responseText : null; } catch (e) { return null; }")
 	private static native String getText(String path);
 
-	// background downloads (no synchronous XHR for megabytes: the page froze at boot): fetch + a 2 min timeout
-	@JSBody(params = {"key", "url"}, script = "var m = window.__smpPackDl || (window.__smpPackDl = {});"
+	// background downloads (no synchronous XHR for megabytes: the page froze at boot): fetch + a 2 min timeout. Read as a
+	// stream into one buffer of the manifest's size (progress for the boot screen, no second copy); without a size or a
+	// readable body, the whole response at once as before. A size mismatch fails the checksum, so it's never installed.
+	@JSBody(params = {"key", "url", "size"}, script = "var m = window.__smpPackDl || (window.__smpPackDl = {});"
 		+ " var c = typeof AbortController === 'function' ? new AbortController() : null;"
 		+ " var t = setTimeout(function () { if (c) { c.abort(); } }, 120000);"
-		+ " m[key] = { s: 0, b: null };"
+		+ " var e = m[key] = { s: 0, b: null, got: 0 };"
+		+ " var fail = function () { clearTimeout(t); m[key] = { s: -1, b: null, got: e.got }; };"
 		+ " fetch(url, c ? { signal: c.signal } : {}).then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); }"
-		+ "   return r.arrayBuffer(); })"
-		+ " .then(function (b) { clearTimeout(t); m[key] = { s: 1, b: new Int8Array(b) }; })"
-		+ " .catch(function () { clearTimeout(t); m[key] = { s: -1, b: null }; });")
-	private static native void startFetch(String key, String url);
+		+ "   if (!size || !r.body || typeof r.body.getReader !== 'function') {"
+		+ "     return r.arrayBuffer().then(function (b) { clearTimeout(t); m[key] = { s: 1, b: new Int8Array(b), got: b.byteLength }; }); }"
+		+ "   var buf = new Int8Array(size), rd = r.body.getReader(), over = false;"
+		+ "   var pump = function () { return rd.read().then(function (x) {"
+		+ "     if (x.done) { clearTimeout(t); m[key] = { s: 1, b: over ? new Int8Array(0) : buf.subarray(0, e.got), got: e.got }; return; }"
+		+ "     var v = x.value; if (e.got + v.byteLength > size) { over = true; } else { buf.set(v, e.got); }"
+		+ "     e.got += v.byteLength; return pump(); }); };"
+		+ "   return pump(); })"
+		+ " .catch(fail);")
+	private static native void startFetch(String key, String url, int size);
+
+	@JSBody(params = "key", script = "var m = window.__smpPackDl; return m && m[key] ? (m[key].got | 0) : 0;")
+	private static native int fetchGot(String key);
+
+	@JSBody(params = {"f", "ms"}, script = "setTimeout(f, ms);")
+	private static native void later(Tick f, int ms);
+
+	// the boot screen (minecraft-web-shell.js): its bar only grows, so the gun pack's own progress sets the width itself
+	@JSBody(params = {"text", "pct"}, script = "try { var sh = window.MinecraftWeb; if (sh && sh.bootStage) { sh.bootStage(text, null); }"
+		+ " var f = document.getElementById('fill'); if (f && pct >= 0) { f.style.width = pct + '%'; }"
+		+ " var b = document.getElementById('boot'); if (b && pct >= 0) { b.setAttribute('aria-valuenow', String(Math.round(pct))); } } catch (e) {}")
+	private static native void stage(String text, double pct);
 
 	@JSBody(params = "key", script = "var m = window.__smpPackDl; return m && m[key] ? m[key].s : -1;")
 	private static native int fetchState(String key);

@@ -652,22 +652,23 @@ def test_a_server_that_is_not_installed_is_left_alone_for_a_minute(caplog):
     assert sum("isn't reachable" in r.getMessage() for r in caplog.records) == 1
 
 
-def test_game_chat_is_mirrored_between_the_smp_and_the_arena_only():
-    """Owner 2026-12-14 (BOT-15): smp chat shows in the arena tagged [smp], arena chat on the smp tagged [arena];
-    Season 0 chat stays in Discord only. The endpoint hands each chat line to the mirror."""
+def test_game_chat_crosses_to_every_other_server():
+    """Owner 2026-12-21: cross chat everywhere (was smp <-> arena only, 12-14): a line said on any game server shows on
+    every other one, tagged with where it came from, never back on its own server; Discord's own relay is separate."""
     from types import SimpleNamespace
     from smpbot.main import SmpBot
 
     class Fake:
-        def __init__(self, host):
-            self.host, self.got = host, []
+        def __init__(self, host, reply=""):
+            self.host, self.got, self.reply = host, [], reply
 
         async def command(self, cmd):
             self.got.append(cmd)
-            return ""
+            return self.reply
 
-    smp, kit, museum = Fake("smp"), Fake("kitpvp"), Fake("museum")
-    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum)
+    smp, kit, museum, fps = Fake("smp"), Fake("kitpvp"), Fake("museum"), Fake("fps")
+    bot = SimpleNamespace(rcon=smp, kitpvp_rcon=kit, museum_rcon=museum, fps_rcon=fps)
+    bot.servers = lambda: SmpBot.servers(bot)
     bot.relay = lambda r, who, msg, command=None: SmpBot.relay(bot, r, who, msg, command)
     seen = []
 
@@ -675,24 +676,55 @@ def test_game_chat_is_mirrored_between_the_smp_and_the_arena_only():
         seen.append((where, name, msg))
         await SmpBot.mirror(bot, where, name, msg)
 
-    kit_secret, museum_secret = "k" * 40, "m" * 40
+    kit_secret, museum_secret, fps_secret = "k" * 40, "m" * 40, "f" * 40
 
     async def go():
         async def send(_m): pass
         async def post(_m, everyone=False): pass
-        app = make_app(SECRET, Outbox(send), post, side_secrets={kit_secret: "kitpvp", museum_secret: "season 0"}, mirror=mirror)
+        app = make_app(SECRET, Outbox(send), post, side_secrets={kit_secret: "kitpvp", museum_secret: "season 0",
+                                                                 fps_secret: "deathmatch"}, mirror=mirror)
         async with TestClient(TestServer(app)) as c:
             chat = {"type": "chat", "name": "bob", "msg": "anyone\nup for a 1v1?"}
             assert (await c.post("/event", json=chat, headers={"X-SMP-Secret": SECRET})).status == 204
             assert (await c.post("/event", json={**chat, "name": 'a"l', "msg": "gg"}, headers={"X-SMP-Secret": kit_secret})).status == 204
             assert (await c.post("/event", json={**chat, "msg": "old world"}, headers={"X-SMP-Secret": museum_secret})).status == 204
+            assert (await c.post("/event", json={**chat, "msg": "1 more round"}, headers={"X-SMP-Secret": fps_secret})).status == 204
             for _ in range(20):
                 await asyncio.sleep(0.01)
     run(go())
-    assert len(seen) == 3
-    assert kit.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?']
-    assert smp.got == ['smppolish fromserver arena "a\\"l" gg']
-    assert museum.got == []
+    assert len(seen) == 4
+    assert smp.got == ['smppolish fromserver arena "a\\"l" gg', 'smppolish fromserver season_0 "bob" old world',
+                       'smppolish fromserver deathmatch "bob" 1 more round']
+    assert kit.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver season_0 "bob" old world',
+                       'smppolish fromserver deathmatch "bob" 1 more round']
+    assert museum.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver arena "a\\"l" gg',
+                          'smppolish fromserver deathmatch "bob" 1 more round']
+    assert fps.got == ['smppolish fromserver smp "bob" anyone up for a 1v1?', 'smppolish fromserver arena "a\\"l" gg',
+                       'smppolish fromserver season_0 "bob" old world']
+
+
+def test_a_relayed_line_echoed_back_is_not_logged_as_refused(caplog):
+    """The bot logged every Discord line as "refused" by every server (live log 12-21): RCON also returns what the
+    broadcast printed. Only the plugin's "refused: ..." answer is a refusal."""
+    import logging
+    from types import SimpleNamespace
+    from smpbot.main import SmpBot
+
+    class Fake:
+        host = "smp"
+
+        def __init__(self, reply):
+            self.reply = reply
+
+        async def command(self, cmd):
+            return self.reply
+
+    bot = SimpleNamespace()
+    with caplog.at_level(logging.INFO, logger="smpbot"):
+        run(SmpBot.relay(bot, Fake("[SMP] [D] bob » hi"), "bob", "hi"))
+        assert "refused" not in caplog.text
+        run(SmpBot.relay(bot, Fake("refused: empty or too long."), "bob", "hi"))
+        assert "smp refused a relayed line from bob" in caplog.text
 
 
 def test_stats_autocomplete_suggests_names_most_played_first():

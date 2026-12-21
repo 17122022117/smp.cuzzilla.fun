@@ -59,6 +59,12 @@ class RelayTest {
         assertEquals("[SMP] [arena] <bold>evil</bold> » <click:run_command:'/op me'>gg</click>", PLAIN.serialize(c));
         assertFalse(c.toString().contains("RUN_COMMAND"));
         assertTrue(c.toString().contains("chat from the arena"), "the hover names the server");
-        assertEquals(java.util.Set.of("smp", "arena"), DiscordRelay.SERVERS);
+        // owner 2026-12-21: every game server's chat crosses, future side servers too: any short lowercase tag
+        for (String ok : new String[] {"smp", "arena", "deathmatch", "season_0", "build2"}) {
+            assertTrue(DiscordRelay.SERVER_TAG.matcher(ok).matches(), ok);
+        }
+        for (String bad : new String[] {"", "Arena", "season 0", "<red>", "a".repeat(17), "x;op"}) {
+            assertFalse(DiscordRelay.SERVER_TAG.matcher(bad).matches(), bad);
+        }
     }
 }

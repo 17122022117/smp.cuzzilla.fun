@@ -72,7 +72,7 @@ Out of scope, and why:
 
   Their cars are fictional (no brand trademarks) and every vehicle and part is craftable in survival. OAmP advertises
   body roll, clickable interiors, dirt/frost build-up, complex sound design and handmade models.
-- Many community packs replicate real brands (Ford, Hyundai, VW…). Skip those: trademarks, and the repo is public.
+- Many community packs replicate real brands and models. Skip those: trademarks, and the repo is public.
 - **Format:**
   - A pack is JSON definitions + OBJ models + PNG textures + OGG sounds. Each JSON defines parts slots, engine stats,
     and ground devices (diameter, motive and lateral friction).

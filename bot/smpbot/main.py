@@ -257,20 +257,30 @@ class SmpBot(discord.Client):
                 content = re.sub(re.escape("@" + u.display_name) + r"(?!\w)", lambda _m, n=found[0]: "@" + n, content)
         return content
 
+    # Every game server, keyed by the label its chat events carry (None = the smp, which uses the main secret), with the
+    # short tag its chat shows under on the others. A new side server: its RCON + event secret, then one line here.
+    def servers(self) -> dict:
+        return {None: ("smp", self.rcon), "kitpvp": ("arena", self.kitpvp_rcon),
+                "deathmatch": ("deathmatch", self.fps_rcon), "season 0": ("season_0", self.museum_rcon)}
+
     async def mirror(self, where: str | None, name: str, msg: str) -> None:
-        """Game chat between the smp and the arena, both ways (owner 2026-12-14). Season 0 stays out of it. The line is
-        shown with Bukkit.broadcast, which raises no chat event, so it never comes back."""
-        if where is None:
-            await self.relay(self.kitpvp_rcon, name, msg, text.server_command("smp", name, msg))
-        elif where == "kitpvp":
-            await self.relay(self.rcon, name, msg, text.server_command("arena", name, msg))
+        """Game chat reaches every other game server (owner 2026-12-21: cross chat everywhere, incl. the deathmatch,
+        Season 0 and any future side server; was smp <-> arena only since 12-14). The line is shown with
+        Bukkit.broadcast, which raises no chat event, so it never comes back."""
+        servers = self.servers()
+        if where not in servers:
+            return
+        tag = servers[where][0]
+        await asyncio.gather(*(self.relay(r, name, msg, text.server_command(tag, name, msg))
+                               for w, (_t, r) in servers.items() if w != where))
 
     async def relay(self, r: Rcon, who: str, msg: str, command: str | None = None) -> None:
         if time.monotonic() < getattr(r, "quiet_until", 0.0):
             return                               # not installed (no such host): tried again in a minute
         try:
             reply = await r.command(command or text.rcon_command(who, msg))
-            if reply.strip():                    # the plugin only answers when it refused the line
+            # RCON also hands back what the broadcast printed to the console: only "refused: ..." is a refusal
+            if reply.strip().lower().startswith("refused"):
                 log.info("%s refused a relayed line from %s: %s", r.host, who, reply.strip()[:200])
         except RconError as e:
             # a server that isn't installed has no host name: one line a minute, not one per Discord message (BOT-15)

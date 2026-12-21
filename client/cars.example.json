@@ -1,0 +1,14 @@
+{
+  "_comment": "Shape of the gitignored client/cars.local.json (made-up ids). `road`: every IV road vehicle the survey looks at; `cars`: per launch id of client/cars.json, the IV vehicle it is built from (`source`, '<pack>:<vehicle>') and optionally the wheel / seat parts fitted where IV leaves the slot to the player.",
+  "road": [
+    "examplepack:roadster1",
+    "examplepack:van2"
+  ],
+  "cars": {
+    "example_car": {
+      "source": "examplepack:roadster1",
+      "wheel": "examplepack:wheelsport",
+      "seat": "examplepack:seat_black"
+    }
+  }
+}

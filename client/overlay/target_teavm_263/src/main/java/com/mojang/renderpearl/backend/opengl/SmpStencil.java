@@ -18,7 +18,7 @@ public final class SmpStencil {
 	private static final int CONSTANT_ALPHA = 32771, ONE_MINUS_CONSTANT_ALPHA = 32772;
 	private static final float GLASS = 0.22f;      // how much of the glass' own colour shows
 
-	private static boolean active, scope, cleared, thermalMask;
+	private static boolean active, scope, cleared, thermalMask, hole;
 	private static String applied;
 
 	private SmpStencil() {
@@ -48,7 +48,14 @@ public final class SmpStencil {
 
 	/** GlCommandEncoder: this draw wants another stencil state than the last one (the pipeline may be the same). */
 	static boolean changed() {
-		return active && !want().equals(applied);
+		if (!active) {
+			return isHole() != hole;             // a TV hole in the world pass (SmpTv), or the first draw after one
+		}
+		return !want().equals(applied);
+	}
+
+	private static boolean isHole() {
+		return net.minecraft.client.renderer.rendertype.SmpRenderTypes.SmpStencil_HOLE.equals(PreparedRenderType.webDrawing);
 	}
 
 	private static String want() {
@@ -70,6 +77,17 @@ public final class SmpStencil {
 			return;
 		}
 		if (!active) {
+			hole = isHole();
+			if (hole) {                          // colour and alpha 0 (depth as the pipeline says): the canvas shows through
+				if (net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) {
+					// a pack: depth only (SmpTvHole punches the hole after its passes). Its program may compute NaN for a
+					// corner near the eye, and blending NaN by zero is still NaN in its float buffers: MakeUp went black
+					GlStateManager._colorMaskAll(false, false, false, false);
+				} else {
+					GlStateManager._enableBlend(0);
+					GlStateManager._blendFuncSeparate(0, 0, 0, 0);
+				}
+			}
 			return;
 		}
 		String w = want();
@@ -112,7 +130,11 @@ public final class SmpStencil {
 				GlStateManager._depthFunc(ALWAYS);
 				GlStateManager._depthMask(false);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
-				SmpLens.paint(ref);
+				SmpLens.paint(ref);                    // both halves of the glass (the lens sets its own stencil tests)
+				GlApi.glStencilFunc(EQUAL, ref, 255);
+				SmpTvHole.lensOpaque();                // a TV behind: the eyepiece covers it (alpha 1)
+				GlApi.glStencilFunc(EQUAL, ~ref & 255, 255);
+				SmpTvHole.lensOpaque();
 				GlApi.glStencilFunc(NEVER, 0, 255);     // the draw that brought us here has nothing to add
 				hide();
 			}

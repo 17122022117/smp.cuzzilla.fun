@@ -1,0 +1,407 @@
+"""tools/cars_pack.py: the private Immersive Vehicles car pack (docs/CARS-PLAN.md § Pack).
+
+The pack tests need the pinned jars in ~/.cache/smp-cars (tools/cars_pack.py downloads them) and the private
+client/cars.local.json (which IV vehicle each of our ids is built from); they are skipped without them (CI). The format,
+assembly, decal, leak and brand-word tests always run. The IV assets are all rights reserved, used with the authors'
+permission for this private server only: nothing from them may ever be tracked in git."""
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import cars_pack  # noqa: E402
+
+CFG = cars_pack.config()
+IDS = [e["id"] for e in CFG["launch"]]
+JARS = [cars_pack.CACHE / f"{ns}-{s['version_id']}.jar" for ns, s in CFG["sources"].items()]
+needs_jars = pytest.mark.skipif(not all(p.is_file() for p in JARS) or not CFG["private"],
+                                reason="no IV jars cached or no client/cars.local.json (tools/cars_pack.py)")
+OPS = set(cars_pack.OPS.values())
+
+
+@pytest.fixture(scope="module")
+def packs():
+    return cars_pack.Packs(CFG, fetch=False)
+
+
+@pytest.fixture(scope="module")
+def built(packs):
+    return {e["id"]: cars_pack.car(packs, CFG, e) for e in CFG["launch"]}
+
+
+# ------------------------------------------------------------------------------------------------------ always (CI)
+def test_the_tracked_config_holds_pins_and_neutral_ids_only():
+    raw = json.loads((ROOT / "client" / "cars.json").read_text())
+    for ns, s in raw["sources"].items():
+        assert re.fullmatch(r"[0-9a-f]{128}", s["sha512"]), ns
+        assert s["url"].startswith("https://cdn.modrinth.com/") and s["version_id"] in s["url"]
+        assert s["credit"]
+    assert 8 <= len(raw["launch"]) <= 12
+    for e in raw["launch"]:
+        assert set(e) == {"id", "name"}, "upstream pointers live in the private client/cars.local.json"
+        assert re.fullmatch(r"[a-z][a-z0-9_]{2,23}", e["id"]) and e["name"]
+    assert len({e["id"] for e in raw["launch"]}) == len(raw["launch"])
+    assert "road" not in raw and "wheels" not in raw
+    ex = json.loads((ROOT / "client" / "cars.example.json").read_text())
+    assert set(ex) >= {"road", "cars"} and all("source" in c for c in ex["cars"].values())
+
+
+def test_no_iv_asset_or_private_file_is_ever_tracked():
+    """Permission condition: the IV files stay in the private, gitignored pack; the source map and the server's
+    geometry file are private too."""
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+    assert not [t for t in tracked if t.startswith("client/cars/")]
+    assert not [t for t in tracked if t.endswith(".jar") and not t.endswith("gradle-wrapper.jar")]
+    iv = re.compile(r"(mtsofficialpack|oamp|smpcars)/(objmodels|textures|sounds|jsondefs|cars|parts)/|smp-cars\.zip$")
+    assert not [t for t in tracked if iv.search(t)]
+    for private in ("client/cars/smp-cars.zip", "client/cars.local.json", "smp/private/cars-geometry.json"):
+        assert private not in tracked
+        assert subprocess.run(["git", "check-ignore", "-q", private], cwd=ROOT).returncode == 0, private
+
+
+# Real car brands and models from the packs' vehicle names (cars worker B, 2026-12-21), as sha256 prefixes so this
+# test doesn't spell them. WHOLE: short words matched as whole words; SUB: (length, hash) matched anywhere inside a
+# lower-cased alphanumeric token (camelCase and ids included). The same words are in the gitignored
+# docs/leak-patterns.local.md for the pre-push scan.
+WHOLE = {"3bc175e9ce56d1fc", "96e3955426b1ce0c", "b2808c947ea04c19", "b942714f0ecb8e42", "cbff49e8baaa6fac"}
+SUB = {(5, "42b43812398b0f63"), (6, "69d4211f8999a5de"), (6, "b54e9b94d54566b6"), (6, "e15111c1fd75d9f5"),
+       (7, "573abb3ca06e6abb"), (7, "62262770a95d9e8c"), (7, "642e70238bceefca"), (7, "a92f6bdb75789bcc"),
+       (7, "bc5d416e8df605df"), (7, "e417e8673d1c4465"), (7, "f5977f78d0f7e817"), (8, "39abbea5fcf5bb6f"),
+       (8, "917ebb3396b2ff2e"), (8, "ad87d60c18b5bc11"), (9, "69e57086fff46042"), (9, "9e48bad6e31c1282"),
+       (10, "aa59343f9ebb354f"), (11, "e30e77b560e50a52")}
+
+
+def _h(w: str) -> str:
+    return hashlib.sha256(w.encode()).hexdigest()[:16]
+
+
+def brand_hits(text: str) -> list[str]:
+    low = text.lower()
+    hits = [w for w in set(re.findall(r"[a-z]+", low)) if _h(w) in WHOLE]
+    lengths = {n for n, _ in SUB}
+    subs = {h for _, h in SUB}
+    for tok in set(re.findall(r"[a-z0-9]+", low)):
+        for n in lengths:
+            for i in range(len(tok) - n + 1):
+                if _h(tok[i:i + n]) in subs:
+                    hits.append(tok)
+    return hits
+
+
+def test_the_brand_word_check_works():
+    assert brand_hits("a neutral car, the Diplomat, with wheellarge and carseat_black") == []
+    assert not brand_hits("we can afford it")                       # whole-word entries only match whole words
+
+
+def test_no_tracked_file_names_a_real_car_brand():
+    """Owner ruling 2026-12-21: players may see the packs' own names (from private files); every tracked file uses
+    our neutral ids and names."""
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
+    bad = {}
+    for t in tracked:
+        p = ROOT / t
+        if not t or not p.is_file() or p.stat().st_size > 4_000_000:
+            continue
+        blob = p.read_bytes()
+        if b"\0" in blob[:8192]:
+            continue
+        hits = brand_hits(blob.decode("utf-8", "replace"))
+        if hits:
+            bad[t] = len(hits)
+    assert not bad, f"brand words in tracked files (counts): {bad}"
+
+
+def test_loose_json_reads_ivs_lenient_json():
+    blob = b'{"a": [00, -05, 1.05], // c\n "b": "x//y", /* d */ "c": {"e": 0.5,},}'
+    assert cars_pack.loose_json(blob) == {"a": [0, -5, 1.05], "b": "x//y", "c": {"e": 0.5}}
+
+
+def test_translate_keeps_runtime_variables_and_folds_the_rest():
+    fold = cars_pack.Fold({1, 2}, keep={"hasOpenTop"})
+    ops, hidden = cars_pack.translate([
+        {"animationType": "rotation", "variable": "rudder", "centerPoint": [1, 0, 2], "axis": [0, -1, 0]},
+        {"animationType": "visibility", "variable": "part_present_1", "clampMin": 1, "clampMax": 1},   # folded: shown
+        {"animationType": "rotation", "variable": "!door_l", "axis": [0, 60, 0], "duration": 10},
+        {"animationType": "translation", "variable": "engine_rpm_1", "axis": [0, 0.001, 0]},
+        {"animationType": "visibility", "variable": "10_10_0_cycle", "clampMin": 1, "clampMax": 1},
+        {"animationType": "visibility", "variable": "hasOpenTop", "clampMin": 1, "clampMax": 1},      # a modifier's
+        {"animationType": "visibility", "variable": "parent_brake", "clampMin": 1, "clampMax": 1},
+        {"animationType": "visibility", "variable": "engine_powered", "clampMin": 1, "clampMax": 1},
+        {"animationType": "rotation", "variable": "door_tailgate_8", "axis": [-90, 0, 0]},
+    ], fold)
+    assert not hidden
+    assert [o.get("var") for o in ops] == ["rudder", "door_l", "engine_rpm", "cycle", "hasOpenTop", "brake",
+                                           "engine_powered", "door_tailgate_8"]
+    assert ops[1]["inv"] is True and ops[1]["dur"] == 10 and ops[3]["cycle"] == [10, 10, 0]
+    _, hidden = cars_pack.translate([{"animationType": "visibility", "variable": "part_present_7", "clampMin": 1,
+                                      "clampMax": 1}], fold)
+    assert hidden, "a slot we leave empty hides what needs it"
+    _, hidden = cars_pack.translate([{"animationType": "visibility", "variable": "config_innerwindows", "clampMin": 1,
+                                      "clampMax": 1}], fold)
+    assert not hidden, "the packs' inner glass is on"
+    ops, hidden = cars_pack.translate([
+        {"animationType": "inhibitor", "variable": "engines_running", "clampMin": 0, "clampMax": 0},
+        {"animationType": "visibility", "variable": "Siren", "clampMin": 1, "clampMax": 1}], fold)
+    assert not hidden and ops[1] == {"op": "show", "const": 0.0, "min": 1.0, "max": 1.0}, \
+        "after a stop/go a constant visibility stays an op (the gate decides at run time)"
+    ops, _ = cars_pack.translate([{"animationType": "rotation", "variable": "engine_rpm_2", "axis": [1, 0, 0]}], fold)
+    assert ops == [], "a second engine we don't have moves nothing"
+
+
+def test_ops_follow_ivs_semantics():
+    m, vis = cars_pack.ops_matrix([{"op": "rot", "var": "door_l", "center": [1, 0, 0], "axis": [0, 90, 0]}],
+                                  {"door_l": 1.0})
+    p = m @ [2, 0, 0, 1]
+    assert vis and np.allclose(p[:3], [1, 0, -1]), "90° about +y (right hand) around the centre point"
+    m, vis = cars_pack.ops_matrix([{"op": "move", "var": "x", "axis": [0, 2, 0], "min": 0.0, "max": 1.5}], {"x": 1.0})
+    assert np.allclose(m[:3, 3], [0, 1.5, 0]), "clamped to max"
+    _, vis = cars_pack.ops_matrix([{"op": "show", "var": "x", "min": 1.0, "max": 1.0}], {"x": 0.0})
+    assert not vis
+    _, vis = cars_pack.ops_matrix([{"op": "stop", "var": "x", "min": 0.0, "max": 0.0},
+                                   {"op": "show", "const": 0.0, "min": 1.0, "max": 1.0}], {"x": 0.0})
+    assert vis, "an active inhibitor skips what follows"
+    v = cars_pack.eval_modifiers([{"var": "top", "max": 1, "ops": [{"op": "move", "var": "door_l", "axis": [0, 0, 1.0]},
+                                                                    {"op": "move", "var": "door_r", "axis": [0, 1.0, 0]}]}],
+                                 {"door_l": 1.0, "door_r": 1.0})
+    assert v["top"] == 1.0, "z sets, y adds, then clamped"
+
+
+def test_a_part_slot_never_mirrors_geometry():
+    """wiki Pack-Making-JSON-Part-Slots: isMirrored only flags the part; right-side wheels are turned by rot."""
+    m = cars_pack.slot_matrix({"pos": [-1, 0, 2], "rot": [0, 180, 0], "mirrored": True, "scale": [0.5, 0.5, 0.5]})
+    assert np.allclose(m[:3, :3] @ [1, 0, 0], [-0.5, 0, 0]) and np.allclose(m[:3, 3], [-1, 0, 2])
+    assert np.linalg.det(m[:3, :3]) > 0
+    assert cars_pack.instance_values({"pos": [-1, 0, 2]})["part_ismirrored"] == 1.0
+    assert cars_pack.instance_values({"pos": [1, 0, 2], "mirrored": True, "inverse_mirroring": True})["part_ismirrored"] == 0
+
+
+def _quad(z, u, name, src="body", normal=1.0):
+    P = np.array([[[0, 0, z], [1, 0, z], [1, 1, z]], [[0, 0, z], [1, 1, z], [0, 1, z]]], float)
+    if normal < 0:
+        P = P[:, ::-1]
+    return {"src": src, "obj": name, "kind": "solid", "tex": "t", "P": P, "UV": np.full((2, 3, 2), u),
+            "N": np.tile([0, 0, normal], (2, 1)), "layer": np.zeros(2)}
+
+
+def test_the_coplanar_check_finds_decals_and_ignores_what_cannot_fight():
+    colour = lambda b, uv: (255, 0, 0, 255) if uv[0] > 0.4 else (0, 0, 255, 255)      # u 0.1 blue, 0.5 red
+    pairs, tops = cars_pack.coplanar_pairs([_quad(0, 0.1, "panel"), _quad(0.0005, 0.5, "badge")], colour)
+    assert [(p["a"][1], p["b"][1], p["kind"]) for p in pairs] == [("badge", "panel", "decal")]
+    assert abs(pairs[0]["gap_min"] - 0.0005) < 1e-9 and abs(pairs[0]["area"] - 1.0) < 1e-6
+    layers = cars_pack.decal_layers([_quad(0, 0.1, "panel"), _quad(0.0005, 0.5, "badge")], tops)
+    assert layers == {("body", "badge"): {0: 1, 1: 1}}
+    same, _ = cars_pack.coplanar_pairs([_quad(0, 0.1, "a"), _quad(0, 0.12, "b")], colour)
+    assert [p["kind"] for p in same] == ["same_look"], "the same colour where they overlap cannot show a fight"
+    back, _ = cars_pack.coplanar_pairs([_quad(0, 0.1, "out"), _quad(0, 0.5, "in", normal=-1.0)], colour)
+    assert back == [], "opposite faces never fight (back faces are culled)"
+    far, _ = cars_pack.coplanar_pairs([_quad(0, 0.1, "a"), _quad(0.005, 0.5, "b")], colour)
+    assert [p["kind"] for p in far] == ["near"], "a 0.005 gap holds in a 24-bit depth buffer at play range"
+
+
+def test_binary_meshes_round_trip_with_layers():
+    m = {"o": {"v": [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0], "uv": [0, 0, 1, 0, 1, 1, 0, 1], "n": [0, 0, 1] * 4,
+               "i": [0, 1, 2, 0, 2, 3]}}
+    cars_pack.set_layers(m["o"], {0: 1})
+    assert m["o"]["i"] == [0, 2, 3, 0, 1, 2] and m["o"]["L"] == [0, 1]
+    head, blob = cars_pack.mesh_bin(m)
+    assert head["o"]["layers"] == [1, 1] and len(blob) % 4 == 0
+    back = cars_pack.mesh_from_bin(head, blob)["o"]
+    assert back["i"] == m["o"]["i"] and np.allclose(back["v"], m["o"]["v"]) and np.allclose(back["uv"], m["o"]["uv"])
+
+
+def test_paint_labels_and_display_names_come_from_the_variant_names():
+    names = ["Blue Roadster", "OCP™ Butter Roadster", "Red Roadster [Stripe]"]
+    assert cars_pack.paint_label(names) == ["Blue", "Butter", "Red [Stripe]"]
+    assert cars_pack.model_name(names) == "Roadster"
+
+
+def test_building_without_the_private_map_stops_with_a_clear_message(tmp_path):
+    cfg = cars_pack.config(local=tmp_path / "missing.json")
+    assert not cfg["private"] and not cfg["road"]
+    with pytest.raises(SystemExit, match="cars.local.json is missing"):
+        cars_pack.need_private(cfg)
+
+
+# ------------------------------------------------------------------------------------------- with the jars (local)
+@needs_jars
+def test_the_cached_jars_match_the_pins(packs):
+    for ns, s in CFG["sources"].items():
+        path = cars_pack.CACHE / f"{ns}-{s['version_id']}.jar"
+        assert hashlib.sha512(path.read_bytes()).hexdigest() == s["sha512"]
+
+
+def walk_ops(node, out):
+    if isinstance(node, dict):
+        if "op" in node:
+            out.append(node)
+        for v in node.values():
+            walk_ops(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            walk_ops(v, out)
+    return out
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_every_launch_car_parses_completely(built, packs, cid):
+    c = built[cid]
+    j, files = c["json"], c["files"]
+    assert j["id"] == cid and j["name"] and j["display"]
+    assert j["objects"] and j["slots"] and j["wheels"] and j["collisions"] and j["physics"]["emptyMass"]
+    assert j["seats"] and (j["seats"][0].get("driver") or cid == "quad")
+    for h in j["mesh"]["objects"].values():
+        assert h["verts"] and h["tris"]
+    assert f"assets/{cars_pack.NS}/{j['mesh']['bin']}" in files
+    assert all(set(v) >= {"sub", "paint", "rgb", "textures", "bytes"} for v in j["variants"])
+    assert all(f"assets/{cars_pack.NS}/{t}" in files for v in j["variants"] for t in v["textures"])
+    assert all(t.startswith(f"cars/{cid}/paint/") for v in j["variants"] for t in v["textures"])
+    for key, info in j["parts"].items():
+        assert re.fullmatch(r"[a-z_]+_[0-9a-f]{8}", key)
+        assert f"assets/{cars_pack.NS}/{info['mesh']['bin']}" in files
+        if info["texture"] and info["texture"] != "paint":
+            assert f"assets/{cars_pack.NS}/{info['texture']}" in files
+    assert j["sounds"] and all(f"assets/{cars_pack.NS}/sounds/{s}.ogg" in files for d in j["sounds"] for s in d["sounds"])
+    keep = {m["var"] for m in j["modifiers"]} | {f"parent_{m['var']}" for m in j["modifiers"]}
+    for info in j["parts"].values():
+        keep |= {m["var"] for m in info.get("modifiers", [])}
+    for o in walk_ops(j, []):
+        assert o["op"] in OPS
+        if "var" in o:
+            v = o["var"]
+            assert (v in cars_pack.RUNTIME or v in keep or v == "engine_piston" or cars_pack.DOOR.match(v)
+                    or cars_pack.SURFACE.match(v)), v
+        else:
+            assert isinstance(o["const"], float), o
+    assert len(j["initial"]) == len(set(j["initial"])), "initial variables are listed once"
+    assert not any(k.startswith(("engine_", "ground_onground", "door_")) for k in j["folded"]), j["folded"]
+    defs = cars_pack.find_def(packs, CFG["launch"][IDS.index(cid)]["source"], "vehicles")[3]["definitions"]
+    assert len(j["variants"]) == sum(1 for v in defs if not v.get("constants")), "every colour, never police ones"
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_the_frame_is_right_handed_with_the_driver_on_the_left(built, cid):
+    """+x = the car's left, +z forward: left-hand-drive cars put the driver and the steering wheel at x > 0, and the
+    front wheels (z > 0 side, the ones that steer) are ahead of the rear axle at the origin."""
+    j = built[cid]["json"]
+    if cid != "quad":
+        assert j["seats"][0]["pos"][0] > 0
+        steer = [o for o in j["objects"] if re.fullmatch(r"\$?steering(_?wheel)?", o["name"].lower())]
+        assert steer, "a steering wheel object"
+        world = cars_pack.scene(j, built[cid]["body"], built[cid]["part_meshes"], {})
+        pts = np.concatenate([b["P"].reshape(-1, 3) for b in world if b["obj"] == steer[0]["name"]])
+        assert pts[:, 0].mean() > 0
+    steering = [w for w in j["wheels"] if w["steers"]]
+    assert steering and all(w["pos"][2] > 0 for w in steering)
+    assert min(abs(w["pos"][2]) for w in j["wheels"]) < 0.2, "origin at the rear axle"
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", [i for i in IDS if i != "quad"])
+def test_closed_cars_have_glass(built, cid):
+    assert [o for o in built[cid]["json"]["objects"] if o["kind"] in ("glass", "window")]
+
+
+@needs_jars
+def test_dual_rear_wheels_are_grouped_by_axle(built):
+    w = built["longhauler"]["json"]["wheels"]
+    assert len(w) == 10
+    duals = [x for x in w if "dual" in x]
+    assert len(duals) == 8 and {x["axle"] for x in duals} == {1, 2}
+    for axle in (1, 2):
+        for side in ("left", "right"):
+            pair = [x for x in duals if x["axle"] == axle and x["side"] == side]
+            assert sorted(x["dual"] for x in pair) == ["inner", "outer"]
+            assert abs(next(x for x in pair if x["dual"] == "outer")["pos"][0]) > abs(
+                next(x for x in pair if x["dual"] == "inner")["pos"][0])
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_parts_using_the_cars_paint_are_drawn_with_it(built, packs, cid):
+    j = built[cid]["json"]
+    for key, info in j["parts"].items():
+        pd = built[cid]["part_defs"][info["ref"]]
+        assert (info["texture"] == "paint") == bool(pd.get("generic", {}).get("useVehicleTexture"))
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_every_overlap_that_would_fight_has_a_decal_layer(built, cid):
+    """Near-coplanar overlapping faces (gap < ZFIGHT_GAP, different look) are the packs' own modelling (decals, lamp
+    lenses, layered boxes): each one's top triangles carry layer > 0 so the client's polygon offset draws them right.
+    The counts are pinned so a change in the conversion that adds overlaps (a misplaced part) shows up here."""
+    c = built[cid]
+    pairs = c["stats"]["coplanar"]
+    decals = [p for p in pairs if p["kind"] == "decal"]
+    layered = {name for name, h in c["json"]["mesh"]["objects"].items() if len(h.get("layers", [])) > 1}
+    for info in c["json"]["parts"].values():
+        layered |= {name for name, h in info["mesh"]["objects"].items() if len(h.get("layers", [])) > 1}
+    for p in decals:
+        assert p["a"][1] in layered, p
+    assert len(decals) <= 20, [(p["a"], p["b"]) for p in decals]
+    assert all(p["gap_min"] < cars_pack.NEAR_GAP for p in pairs)
+
+
+@needs_jars
+def test_the_pack_is_reproducible_within_budget_and_credits_the_authors(packs, tmp_path):
+    a = cars_pack.build(tmp_path / "a.zip", CFG, packs, geometry_out=tmp_path / "geo.json")
+    b = cars_pack.build(tmp_path / "b.zip", CFG, packs, geometry_out=None)
+    assert a == b, "byte-identical rebuilds"
+    import io
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(a))
+    credits = z.read("CREDITS.txt").decode()
+    assert "DonBruce64" in credits and "Mr_Mulle" in credits and "private" in credits
+    index = json.loads(z.read(f"assets/{cars_pack.NS}/index.json"))
+    assert [c["id"] for c in index["cars"]] == IDS
+    assert all(c["display"] and c["variants"] and all(len(v["rgb"]) == 3 for v in c["variants"]) for c in index["cars"])
+    assert index["upfront_bytes"] < CFG["budget_upfront_mb"] * 1e6
+    assert json.loads(z.read(f"assets/{cars_pack.NS}/sounds.json"))
+    geo = json.loads((tmp_path / "geo.json").read_text())["cars"]
+    assert sorted(geo) == sorted(IDS)
+    for cid, g in geo.items():
+        assert g["mass"] and g["wheels"] and g["collisions"] and g["bbox"]["min"][1] < g["bbox"]["max"][1]
+        assert all(w["radius"] > 0.2 and w["width"] > 0.1 and "steer_ratio" in w and "axle" in w for w in g["wheels"])
+        assert g["seats"][0]["driver"] or cid == "quad"
+        assert all(s["eye"][1] > s["pos"][1] for s in g["seats"])
+        assert all("min" in b and "max" in b for c in g["collisions"] for b in c["boxes"])
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_every_car_has_a_sound_for_each_role(built, cid):
+    """Engine run loops, starter, horn, doors, skids and crashes: the client's sounds-by-rpm can't have holes."""
+    roles = cars_pack.sound_roles(built[cid]["json"])
+    assert all(roles[r] for r in cars_pack.SOUND_ROLES), {r: len(v) for r, v in roles.items()}
+
+
+OVERLAY = re.compile(r"mudacc|frostacc|snowacc|dirt|rust", re.I)
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_build_up_overlays_are_invisible_on_a_clean_car(built, cid):
+    """Mud, frost and snow build-up (IV variable modifiers driving blended translucent objects) start at 0: at the
+    rest state every such object is hidden or fully transparent, and a rendered side view is unchanged by them."""
+    c = built[cid]
+    world = cars_pack.scene(c["json"], c["body"], c["part_meshes"], {})
+    shown = [(b["src"], b["obj"], round(b["alpha"], 3)) for b in world
+             if (b["kind"] == "translucent" or OVERLAY.search(b["obj"])) and b["alpha"] > 0]
+    assert not shown, shown
+    vals = cars_pack.eval_modifiers(c["json"]["modifiers"], {})
+    assert all(vals.get(v, 0.0) == 0.0 for v in ("mudAcc", "frostAcc", "snowAcc"))
+    cr = cars_pack.CarRender.__new__(cars_pack.CarRender)
+    cr.c, cr.j, cr.files, cr._tex = c, c["json"], c["files"], {}
+    cr.packs = cars_pack.Packs(CFG, fetch=False)
+    from PIL import Image
+    cr.Image = Image
+    assert cars_pack.overlay_check(cr, (120, 90)) < 1.0
