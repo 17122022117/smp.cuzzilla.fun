@@ -39,6 +39,7 @@ final class SmpGunParts {
 		int magLevel;
 		boolean hasModel, scope, sight, showMount, showMuzzle;
 		float[] zooms = {1}, viewsFov = {70};
+		float[] lens = lens(null);
 		int[] views = {1};
 		float heightAdjust;                        // blocks: how much lower the gun sits at the hip with this optic
 		String adapter;                            // the gun's own part this one switches on (attachment_adapter)
@@ -46,8 +47,6 @@ final class SmpGunParts {
 		int laserColor;
 		float flashOffset;                         // how much further out the muzzle flash is, blocks
 		float laserLength, laserWidth, laserLength3, laserWidth3;    // length 0: no laser
-		int vision;                                // scope_lens.vision_mode (SmpThermal.MODES), 0 = an ordinary lens
-		float visionGain = 3, visionNoise = 0.025f;
 		final Map<String, Text> texts = new HashMap<>();
 		Identifier tex;
 		// loaded with the model
@@ -104,6 +103,24 @@ final class SmpGunParts {
 		return out;
 	}
 
+	/** TaCZ ScopeLensConfig: its defaults (every scope has them, scope_lens or not) and init()'s clamps. Order: distortion,
+	 *  aberration, edge width, vignette strength + width, the tint already mixed by its strength (r, g, b), vision mode
+	 *  (ScopeVisionMode's ordinal), vision gain, vision noise. */
+	static float[] lens(final JsonObject o) {
+		int tint = color(o != null && o.has("tint") ? o.get("tint").getAsString() : "#70AEE8", 0x70AEE8);
+		float strength = clamp(o, "tint_strength", 0.2f, 0, 1);
+		int m = o != null && o.has("vision_mode") && o.get("vision_mode").isJsonPrimitive() ? SmpThermal.mode(o.get("vision_mode").getAsString()) : 0;
+		return new float[] {clamp(o, "distortion", 0.05f, 0, 0.2f), clamp(o, "aberration", 0.007f, 0, 0.03f),
+			clamp(o, "edge_width", 0.35f, 0, 2), clamp(o, "vignette_strength", 1, 0, 1), clamp(o, "vignette_width", 0.35f, 0, 2),
+			1 + ((tint >> 16 & 255) / 255f - 1) * strength, 1 + ((tint >> 8 & 255) / 255f - 1) * strength, 1 + ((tint & 255) / 255f - 1) * strength,
+			Math.max(0, m), clamp(o, "vision_gain", 3, 1, 12), clamp(o, "vision_noise", 0.025f, 0, 0.2f)};
+	}
+
+	private static float clamp(final JsonObject o, final String key, final float dflt, final float min, final float max) {
+		float v = o == null ? dflt : num(o, key, dflt);
+		return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : dflt;
+	}
+
 	private static int color(final String hex, final int dflt) {
 		try {
 			return Integer.decode(hex) & 0xFFFFFF;
@@ -136,6 +153,7 @@ final class SmpGunParts {
 		a.heightAdjust = num(o, "idle_scope_height_adjust", 0) / 16f;
 		a.viewsFov = new float[] {num(o, "fov", 70)};
 		a.flashOffset = num(o, "muzzle_flash_offset", 0) / 16f;
+		a.lens = lens(o.has("scope_lens") && o.get("scope_lens").isJsonObject() ? o.getAsJsonObject("scope_lens") : null);
 		if (o.has("zoom") && o.get("zoom").isJsonArray() && o.getAsJsonArray("zoom").size() > 0) {
 			a.zooms = floats(o.getAsJsonArray("zoom"));
 		}
@@ -156,12 +174,6 @@ final class SmpGunParts {
 			a.laserWidth = num(l, "width", 0.008f);
 			a.laserLength3 = num(l, "third_person_length", 2);
 			a.laserWidth3 = num(l, "third_person_width", 0.008f);
-		}
-		if (o.has("scope_lens") && o.get("scope_lens").isJsonObject()) {    // ScopeLensConfig: its defaults and ranges
-			JsonObject l = o.getAsJsonObject("scope_lens");
-			a.vision = l.has("vision_mode") && l.get("vision_mode").isJsonPrimitive() ? SmpThermal.mode(l.get("vision_mode").getAsString()) : 0;
-			a.visionGain = Math.max(1, Math.min(12, num(l, "vision_gain", 3)));
-			a.visionNoise = Math.max(0, Math.min(0.2f, num(l, "vision_noise", 0.025f)));
 		}
 		if (o.has("text_show")) {
 			texts(o.getAsJsonObject("text_show"), a.texts);
@@ -202,6 +214,7 @@ final class SmpGunParts {
 			a.texts.keySet().forEach(t -> hide(a.model, t));
 			if (a.scope || a.sight) {
 				a.optic = new SmpOptic(a.model, a.scope, a.sight);
+				a.optic.lens = a.lens;
 				a.world = a.optic.worldParts();
 			} else {
 				a.world = a.model.snapshot();
@@ -318,8 +331,8 @@ final class SmpGunParts {
 		ps.pushPose();
 		m.boneTransform(pos, ps);
 		ps.translate(0, -1.5f, 0);
-		SmpThermal.seen(a.vision);
-		com.mojang.renderpearl.backend.opengl.SmpLens.vision(a.vision, a.visionGain, a.visionNoise, SmpThermal.mask());
+		SmpThermal.seen((int) a.lens[8]);         // scope_lens.vision_mode
+		com.mojang.renderpearl.backend.opengl.SmpLens.vision((int) a.lens[8], SmpThermal.mask());
 		a.optic.submit(ps, collector, a.tex, light, aim);
 		beam(a, ps, collector, true);
 		drawTexts(a.model, a.texts, ps, collector, aim);

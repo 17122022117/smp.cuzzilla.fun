@@ -321,6 +321,14 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   - The 8x (`scope_standard_8x`) is half done in TaCZ's release: a removed second sight left its glass, dot and ammo
     readout, and its eyepiece has a name only two-sight optics mark, so it is black. `client/guns.json`
     `attachment_fixes` finishes it when the pack is built.
+  - TaCZ's lens effect (ScopeLensRenderer + ScopeLensContour, on by default there), ported 2026-12-21 in `SmpLens`: each
+    optic's `scope_lens` (or its defaults: every scope has them) bends the picture inward near the eyepiece's outline,
+    splits it into colour fringes, darkens the outline and tints the glass; the reticle comes after, unbent. The outline
+    is the eyepiece as it shows on screen (its stencil → a mask → a jump flood, at most 512 cells a side; 256 on a GPU
+    the page calls weak, measured with `SMP_LENS_BENCH=1 qol/test_lens_bench.py`). Ours: over the whole see-through
+    glass, not only the part the aim circle opened. Under a shader pack every target is bent alike; tint and vignette go
+    on the colour target only. Night-vision modes come with it; thermal sights (below) keep the edge bend and vignette and, as TaCZ's
+    shader does for a digital display, drop the colour fringes and the tint for their palette.
   - Thermal sights (2026-12-21, `SmpThermal`): TaCZ's REAP-IR and XL50 (white hot) and FMP13 (ironbow), ported from its
     ScopeThermalRenderer + the sensor half of `scope_lens.fsh` (palettes, `vision_gain`, `vision_noise` grain at 30 fps;
     the night-vision modes come along, no optic of ours uses them). Heat sources = TaCZ's ThermalImagingHelper: living,
@@ -338,7 +346,6 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
     (the server never hears about aiming alone); /help features → guns.
     Test: `qol/test_thermal.py` (the villager under the crosshair hot, beside it cold, day and night, all three shader
     packs; sheets for the rest; the hint once; `SMP_PERF=1 -k cost` frame time vs an ACOG with 30 villagers in view).
-  - Not ported: the lens edge effect (`scope_lens`: distortion, vignette).
   - Sheets: `SMP_SHEETS=all qol/test_optic_sheets.py` (every optic, also mid-animation), `qol/test_gun_sheets.py` (every
     gun in first person through all actions, and in the world from eight sides, bare and fitted, framed, dropped).
 
