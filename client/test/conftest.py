@@ -42,6 +42,8 @@ def browser():
     with sync_playwright() as p:
         gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] \
             if os.environ.get("SMP_GPU") == "1" else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+        if os.environ.get("SMP_UNCAP") == "1":      # frame-time measurements (TV spike): no vsync, no frame cap
+            gpu += ["--disable-gpu-vsync", "--disable-frame-rate-limit"]
         b = p.chromium.launch(args=gpu + [
                                     # proximity voice tests: a fake microphone (a steady tone), no permission prompt
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])

@@ -147,6 +147,7 @@ public final class SmpLock {
 		SmpClouds.install();   // no raw vanilla clouds under a shader pack (WebGL)
 		SmpTooltips.install();   // shulker box previews (mod-style pack)
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
+		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);

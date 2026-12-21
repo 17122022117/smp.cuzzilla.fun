@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import time
@@ -803,6 +804,8 @@ FRAME_CAP_JS = """(() => { const raf = window.requestAnimationFrame.bind(window)
 
 
 def cap_frames(ctx):
+    if os.environ.get("SMP_UNCAP") == "1":     # frame-time measurements (TV spike): one page, no cap
+        return ctx
     ctx.add_init_script(FRAME_CAP_JS)
     return ctx
 

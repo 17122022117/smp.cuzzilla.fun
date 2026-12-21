@@ -15,6 +15,16 @@ public final class SmpRenderTypes {
 	private SmpRenderTypes() {
 	}
 
+	/** A TV screen's hole in the world (SmpTv): drawn with the entities, depth tested, colour + alpha 0 (SmpStencil). */
+	public static RenderType tvHole() {
+		return CACHE.computeIfAbsent(SmpStencil_HOLE, k -> RenderType.create(SmpStencil_HOLE,
+			RenderSetup.builder(RenderPipelines.ENTITY_CUTOUT)
+				.withTexture("Sampler0", net.minecraft.resources.Identifier.withDefaultNamespace("textures/block/white_concrete.png"))
+				.useLightmap().useOverlay().createRenderSetup()));
+	}
+
+	public static final String SmpStencil_HOLE = "smp_tv/hole";
+
 	/** step: mark, circle, equal, always. */
 	public static RenderType stencil(final String step, final int ref, final Identifier texture) {
 		String name = "smp_stencil/" + step + "/" + ref;

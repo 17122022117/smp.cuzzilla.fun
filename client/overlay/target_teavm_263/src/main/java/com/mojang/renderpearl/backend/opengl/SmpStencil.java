@@ -18,7 +18,7 @@ public final class SmpStencil {
 	private static final int CONSTANT_ALPHA = 32771, ONE_MINUS_CONSTANT_ALPHA = 32772;
 	private static final float GLASS = 0.22f;      // how much of the glass' own colour shows
 
-	private static boolean active, scope, cleared;
+	private static boolean active, scope, cleared, hole;
 	private static String applied;
 
 	private SmpStencil() {
@@ -43,7 +43,14 @@ public final class SmpStencil {
 
 	/** GlCommandEncoder: this draw wants another stencil state than the last one (the pipeline may be the same). */
 	static boolean changed() {
-		return active && !want().equals(applied);
+		if (!active) {
+			return isHole() != hole;             // a TV hole in the world pass (SmpTv), or the first draw after one
+		}
+		return !want().equals(applied);
+	}
+
+	private static boolean isHole() {
+		return net.minecraft.client.renderer.rendertype.SmpRenderTypes.SmpStencil_HOLE.equals(PreparedRenderType.webDrawing);
 	}
 
 	private static String want() {
@@ -56,6 +63,11 @@ public final class SmpStencil {
 
 	static void apply() {
 		if (!active) {
+			hole = isHole();
+			if (hole) {                          // colour and alpha 0 (depth as the pipeline says): the canvas shows through
+				GlStateManager._enableBlend(0);
+				GlStateManager._blendFuncSeparate(0, 0, 0, 0);
+			}
 			return;
 		}
 		String w = want();
