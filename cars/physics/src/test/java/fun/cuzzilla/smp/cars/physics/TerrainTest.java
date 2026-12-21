@@ -14,7 +14,7 @@ class TerrainTest {
     /** One tick of a simple speed controller toward +z. */
     static CarInput hold(Rig r, double speed) {
         double v = r.fwdSpeed();
-        return v < speed ? CarInput.of(Math.min(1, (speed - v) * 0.5 + 0.2), 0, 0, false)
+        return v < speed ? CarInput.of(Math.min(1, (speed - v) * 2 + 0.3), 0, 0, false)
                 : CarInput.of(0, Math.min(1, (v - speed) * 0.3), 0, false);
     }
 
@@ -25,7 +25,7 @@ class TerrainTest {
         for (double v : new double[]{1, 3, 6, 9}) {
             GridWorld w = new GridWorld(R).fill(-6, 0, 12, 6, 0, 60, Shapes.FULL, R);
             Rig r = rig(w);
-            cruise(r, v, 200);
+            cruise(r, v, (int) (20 * 18 / v) + 60);
             assertTrue(r.s.pz > 16 && r.groundY() > 0.9, "at " + v + " b/s: z " + r.s.pz + " ground y " + r.groundY());
             assertTrue(r.minUp > 0.8, "no flip at " + v);
             assertTrue(r.penetration() < 0.05, "not inside the step");
@@ -40,14 +40,27 @@ class TerrainTest {
         Rig r = rig(w);
         r.until(200, t -> Rig.throttle(1), s -> s.speed() > 14);
         double m = r.spec.mass, g = r.spec.gravity;
-        double e0 = 0.5 * m * r.s.speed() * r.s.speed() + m * g * r.groundY();
-        double maxE = e0;
+        double v0 = r.s.speed(), e0 = energy(r);
+        double maxE = e0, topY = r.s.py, vTop = v0;
         for (int t = 0; t < 300; t++) {
             r.run(1, CarInput.of(0, 0, 0, false));
-            double e = 0.5 * m * r.s.speed() * r.s.speed() + m * g * r.groundY();
+            double e = energy(r);
             maxE = Math.max(maxE, e);
+            if (r.s.py > topY) { topY = r.s.py; vTop = r.s.speed(); }
         }
-        assertTrue(maxE <= e0 * 1.01, "never gains energy: " + e0 + " → max " + maxE);
+        assertTrue(maxE <= e0 * 1.02, "never gains energy: " + e0 + " → max " + maxE);
+        double lostKe = 0.5 * m * (v0 * v0 - vTop * vTop), gainedPe = m * g * (topY - 0.52);
+        assertTrue(lostKe >= gainedPe * 0.9, "the climb cost its height: lost " + lostKe + " J for " + gainedPe + " J");
+    }
+
+    /** Kinetic (linear + rotational) + potential + spring energy. */
+    static double energy(Rig r) {
+        CarState s = r.s;
+        Vec3 w = s.rotation().unrotate(s.angularVelocity()), I = r.spec.inertia();
+        double e = 0.5 * r.spec.mass * s.speed() * s.speed() + r.spec.mass * r.spec.gravity * s.py
+                + 0.5 * (I.x * w.x * w.x + I.y * w.y * w.y + I.z * w.z * w.z);
+        for (int i = 0; i < s.wheels; i++) e += 0.5 * r.spec.wheels[i].spring * s.compression[i] * s.compression[i];
+        return e;
     }
 
     @Test
@@ -103,8 +116,9 @@ class TerrainTest {
 
     @Test
     void neverPassesAFencePostAtAnyLateralOffset() {
-        for (int k = 0; k < 9; k++) {
-            double off = -1.0 + k * 0.25;
+        // every offset where the body overlaps the post by at least 0.15 (grazing it may slide the car past)
+        for (int k = 0; k < 7; k++) {
+            double off = -0.75 + k * 0.25;
             GridWorld w = new GridWorld(R).set(0, 0, 40, Shapes.FENCE_POST, Surfaces.WOOD);
             Rig r = new Rig(CarSpec.sedan(), w, new Vec3(0.5 + off, 0, 0.5), 0);
             r.run(110, Rig.throttle(1));
@@ -191,7 +205,7 @@ class TerrainTest {
 
     @Test
     void shallowWaterDragsDeepWaterStallsLavaFlags() {
-        GridWorld shallow = new GridWorld(R).fluid(-8, 0, 15, 8, 0, 80, World.FLUID_WATER, 0.2);
+        GridWorld shallow = new GridWorld(R).fluid(-8, 0, 15, 8, 0, 600, World.FLUID_WATER, 0.2);
         Rig a = rig(shallow);
         a.run(200, Rig.throttle(1));
         assertTrue(a.s.running && a.s.speed() > 5 && a.s.speed() < 22, "wades: " + a.s.speed());

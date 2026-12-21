@@ -26,7 +26,7 @@ public final class CarSpec {
         public double brakeNm = 2000;
         public boolean handbrake;
         /** Mount to wheel centre at full extension; spring N/m; damper N/(m/s); compression where the bump stop starts. */
-        public double restLength = 0.45, spring = 26600, damper = 2000, maxCompression = 0.42;
+        public double restLength = 0.45, spring = 26600, damper = 3200, maxCompression = 0.42;
         /** Tyres on the hub: 2 = dual rear tyres (stiffer, wear shared). */
         public int tyres = 1;
 
@@ -184,6 +184,8 @@ public final class CarSpec {
      * reach × (h / climbMax)², so stairs drive like their slope.
      */
     public double climbReach = 2.4, climbMax = 1.05;
+    /** Steepest step ramp (rise per run, 0.45 ≈ 24°): stairs and slabs drive as a ramp no steeper than this. */
+    public double maxRampSlope = 0.45;
 
     // --- sleeping (driverless cars cost nothing when at rest)
     public double sleepSpeed = 0.05, sleepTime = 1.0;
@@ -337,6 +339,7 @@ public final class CarSpec {
         stallDepth = f.d("stallDepth", stallDepth); restartTime = f.d("restartTime", restartTime);
         restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
         climbReach = f.d("climbReach", climbReach); climbMax = f.d("climbMax", climbMax);
+        maxRampSlope = f.d("maxRampSlope", maxRampSlope);
         sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
     }
 

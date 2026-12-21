@@ -174,7 +174,7 @@ public final class CarSim {
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
             mountW[i] = pos.add(q.rotate(w.mount()));
-            contact[i] = probe(mountW[i], down, up, fwd, w.restLength + w.radius, i);
+            contact[i] = probe(mountW[i], down, up, fwd, w.restLength + w.radius, w.radius, i);
             if (contact[i]) {
                 grounded++;
                 speedFactor += surfaces.get(surf[i]).topSpeedFactor;
@@ -293,6 +293,8 @@ public final class CarSim {
             double frr = Math.min(rollCoeff * N, Math.abs(vlong) * mEff / DT) * Math.signum(vlong);
 
             Vec3 fn = nrm.scale(N), fh = f.scale(fx - frr).addScaled(sd, fy);
+            double wet = terrain.fluidDepth(cp.x, cp.y + 0.01, cp.z, fluidKind);
+            if (wet > 0) fh = fh.addScaled(vp, -spec.fluidDrag * 0.5 * Math.min(wet, 2 * R));   // wading
             force = force.add(fn).add(fh);
             torque = torque.add(r.cross(fn)).add(r.addScaled(nrm, spec.rollCenterHeight).cross(fh));
             s.spin[i] = wNew;
@@ -391,48 +393,69 @@ public final class CarSim {
     /**
      * The wheel's ground: its own ray down, plus step ramps ahead and behind. A low horizontal ray finds a step's face;
      * a ray down from above finds its height h (≤ climbMax; higher is a wall). The wheel then rides a straight ramp
-     * onto it that starts reach(h) = climbReach·(h/climbMax)² before the face: a 1-block step over 2.4 blocks (~24°,
-     * the belly clears the edge), a slab or stair over ~0.5 (stairs drive like their 45° slope). Up to 3 faces in a
+     * onto it that starts r(h) = max(climbReach·(h/climbMax)², h/maxRampSlope) before the face: a 1-block step over
+     * ~2.2 blocks (~24°, the belly clears the edge), slabs and stairs no steeper than maxRampSlope. Up to 3 faces in a
      * row (a staircase) take part, each from the tread before it. Going down a step, the probe behind the wheel gives
      * the same ramp. Exact face distances: the lift is continuous in the car's position (no jitter).
      */
-    private boolean probe(Vec3 mount, Vec3 down, Vec3 up, Vec3 fwd, double L, int i) {
+    private boolean probe(Vec3 mount, Vec3 down, Vec3 up, Vec3 fwd, double L, double radius, int i) {
         double level = Double.NEGATIVE_INFINITY;      // ground height along `up`, relative to the mount
         Vec3 nrm = Vec3.UP;
         int sid = 0;
-        if (terrain.raycast(mount.x, mount.y, mount.z, down.x, down.y, down.z, L, hit)) {
+        double reach = spec.climbReach, cmax = spec.climbMax;
+        double uy = Math.max(0.5, up.y);
+        // the real ground under the wheel, also below its reach (a raised nose must still see the step's foot); a
+        // wall face is never ground: a pitched body's axis ray can meet a step's face, then look straight down
+        if (terrain.raycast(mount.x, mount.y, mount.z, down.x, down.y, down.z, L + cmax, hit) && hit.ny >= 0.5) {
             level = -hit.distance;
             nrm = new Vec3(hit.nx, hit.ny, hit.nz);
             sid = hit.surface;
+        } else if (terrain.raycast(mount.x, mount.y, mount.z, 0, -1, 0, (L + cmax) * uy, hit) && hit.ny >= 0.5) {
+            level = -hit.distance / uy;
+            nrm = new Vec3(hit.nx, hit.ny, hit.nz);
+            sid = hit.surface;
         }
-        double base = level == Double.NEGATIVE_INFINITY ? -L : level;
-        double reach = spec.climbReach, cmax = spec.climbMax;
+        double base = level == Double.NEGATIVE_INFINITY ? -(L + cmax) : level;
+        // steps are measured in the world (horizontal rays, vertical heights), whatever the body's pitch and roll
+        Vec3 foot = new Vec3(mount.x, mount.y + base * uy, mount.z);   // the ground straight below the mount
+        double hl = Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
+        if (hl < 1e-6) hl = 1e-6;
         for (int k = 0; k < 2; k++) {
-            Vec3 dir = k == 0 ? fwd : fwd.scale(-1);
-            Vec3 start = mount.addScaled(up, base + 0.05);      // just above the tread the wheel stands on
+            double sg = k == 0 ? 1 : -1;
+            Vec3 dir = new Vec3(sg * fwd.x / hl, 0, sg * fwd.z / hl);
+            Vec3 start = new Vec3(foot.x, foot.y + 0.05, foot.z);   // just above the tread the wheel stands on
             double dTot = 0, hTot = 0;
             for (int face = 0; face < 3; face++) {
                 double left = reach - dTot;
                 if (left <= 0) break;
-                if (!terrain.raycast(start.x, start.y, start.z, dir.x, dir.y, dir.z, left, hit) || hit.distance <= 0) break;
-                if (hit.nx * dir.x + hit.ny * dir.y + hit.nz * dir.z > -0.7) break;     // not a face turned toward us
+                // a face at the tread or at hub height (a top slab or a trapdoor hangs above the tread)
+                double fd = Double.POSITIVE_INFINITY;
+                for (int hgt = 0; hgt < 2; hgt++) {
+                    double y = start.y + (hgt == 0 ? 0 : 2 * radius - 0.1);
+                    if (terrain.raycast(start.x, y, start.z, dir.x, 0, dir.z, left, hit) && hit.distance > 0
+                            && hit.nx * dir.x + hit.nz * dir.z <= -0.7) fd = Math.min(fd, hit.distance);
+                }
+                if (fd == Double.POSITIVE_INFINITY) break;
+                hit.distance = fd;
                 double d = dTot + hit.distance;
-                Vec3 above = start.addScaled(dir, hit.distance + 0.05).addScaled(up, cmax);
-                if (!terrain.raycast(above.x, above.y, above.z, down.x, down.y, down.z, cmax + 0.05, top) || top.distance <= 0) break;
+                Vec3 above = start.addScaled(dir, hit.distance + 0.05);
+                if (!terrain.raycast(above.x, above.y + cmax, above.z, 0, -1, 0, cmax + 0.05, top) || top.distance <= 0) break;
                 if (top.ny < 0.7) break;
                 double h = cmax + 0.05 - top.distance;                // this step's height above the tread
                 if (h < 0.02 || h > cmax || hTot + h > cmax + 1e-9) break;
                 hTot += h;
-                double r = reach * (h / cmax) * (h / cmax);
+                double r = Math.max(reach * (h / cmax) * (h / cmax), h / spec.maxRampSlope);
                 if (d < r) {
-                    double candidate = base + hTot - d * h / r;
+                    double candidate = base + (hTot - d * h / r) / uy;
                     if (candidate > level) {
                         level = candidate;
-                        nrm = Vec3.UP;
+                        // the ramp's own normal: climbing it costs the energy of the height gained (the spring
+                        // alone would lift the car for free)
+                        nrm = new Vec3(-dir.x * h / r, 1, -dir.z * h / r).normalize();
                         sid = top.surface;
                     }
                 }
-                start = start.addScaled(dir, hit.distance + 0.05).addScaled(up, h);
+                start = new Vec3(above.x, above.y + h, above.z);
                 dTot = d + 0.05;
             }
         }
