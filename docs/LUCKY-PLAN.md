@@ -3,6 +3,9 @@
 **Owner's choices (2026-12-21):** the expensive recipe below; *harsher* traps (lava, cage, pit, TNT) allowed
 **anywhere**, no protection ("open it next to someone's base, that's on you"); gun parts, attachments, ammo and grenades
 in the good outcomes, never a finished gun; chat + Discord hear about jackpots and the odd/funny outcomes only.
+**Philosophy (owner 2026-12-21): addictive but not necessarily worth it, like CS2 cases.** Opening one must feel
+great (build-up, rarity colours, a reveal sound per tier, the server hearing about jackpots), while the average return
+stays below the cost. The odds themselves are honest and readable (`config.yml`, `/smppolish lucky`).
 The table is re-balanced for those below; it is shown to the owner again before it goes live.
 
 Break it and something happens: usually good, sometimes a trap, rarely brilliant. Expensive enough that nobody farms it.
