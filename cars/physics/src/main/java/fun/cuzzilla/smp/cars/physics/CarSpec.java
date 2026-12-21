@@ -6,7 +6,7 @@ import java.util.Map;
  * Everything that makes one car model drive the way it does. Units: blocks = metres, kg, seconds, N, N·m, rad.
  *
  * <p>Car-local frame (Minecraft's handedness): z = forward, y = up, x = LEFT; origin = centre of mass. The pack's
- * model space (Immersive Vehicles: +z forward, +y up, origin at the vehicle centre on the ground) maps to it by
+ * model space (+z forward, +y up, +x left; origin near the rear axle on the ground) maps to it by
  * subtracting {@link #comOffset}: local = model - comOffset (docs/CARS-PLAN.md § Frames).
  *
  * <p>One spec per car model: geometry (wheels, body boxes, mass) generated from the pack, tuning (engine, grip, tier)
