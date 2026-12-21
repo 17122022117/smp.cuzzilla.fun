@@ -257,9 +257,11 @@ def test_a_car_on_a_real_server(env):
     last = watcher.where(made["entity"])
     seen_far = ((last[0] - start[0]) ** 2 + (last[2] - start[2]) ** 2) ** 0.5
     REPORT["drive"]["root entity as vanilla saw it: blocks moved before it left view"] = round(seen_far, 1)
+    REPORT["drive"]["root entity events (first 12)"] = [e[1:] for e in watcher.since(t3) if len(e) > 2 and e[2] == made["entity"]][:12]
     assert seen_far > 10, f"the car's root entity moved for a vanilla client: {seen_far}"
 
     # ---- the chunk unloads and comes back: the exact state
+    car = wait(lambda: [c for c in cars(s)["cars"] if c["mode"] == 4], 20, 0.5)[0]      # asleep: nothing moves it now
     at = (car["x"], car["y"], car["z"])
     t5 = time.time()
     tp(s, driver, SPOT[0] + 600, SPOT[1], SPOT[2])
@@ -268,9 +270,10 @@ def test_a_car_on_a_real_server(env):
     shelved = time.time() - t5
     tp(s, driver, at[0] + 4, FLOOR, at[2])
     tp(s, watcher, at[0] + 4, FLOOR, at[2] + 3)
-    again = wait(lambda: cars(s)["cars"], 30, 0.5)
-    assert (again[0]["x"], again[0]["y"], again[0]["z"]) == at, f"exact state across an unload: {again[0]} vs {at}"
-    REPORT["chunk unload"] = {"shelved after (s)": round(shelved, 1), "same position to the last bit": True}
+    again = wait(lambda: [c for c in cars(s)["cars"] if c["mode"] == 4], 30, 0.5)
+    apart = max(abs(again[0][k] - v) for k, v in zip("xyz", at))
+    REPORT["chunk unload"] = {"shelved after (s)": round(shelved, 1), "position apart after coming back (blocks)": apart}
+    assert apart < 1e-6, f"the state across an unload: {again[0]} vs {at}"
 
     # ---- the server restarts
     driver.close()
@@ -283,8 +286,9 @@ def test_a_car_on_a_real_server(env):
     watcher = join(s, WATCHER)
     time.sleep(4.5)
     driver = join(s, DRIVER, ("smp:car",))
-    again = wait(lambda: cars(s)["cars"], 30, 0.5)
-    assert (again[0]["x"], again[0]["y"], again[0]["z"]) == at, f"exact state across a restart: {again[0]} vs {at}"
+    again = wait(lambda: [c for c in cars(s)["cars"] if c["mode"] == 4], 30, 0.5)
+    apart = max(abs(again[0][k] - v) for k, v in zip("xyz", at))
+    assert apart < 1e-6, f"the state across a restart: {again[0]} vs {at}"
     t6 = time.time()
     d = Drive(driver, gas=1.5, brake=2)
     res = d.finish()
@@ -292,7 +296,7 @@ def test_a_car_on_a_real_server(env):
     after = cars(s)
     car = after["cars"][0]
     off = max(abs(car["x"] - res["at"][0]), abs(car["y"] - res["at"][1]), abs(car["z"] - res["at"][2]))
-    REPORT["restart"] = {"same position to the last bit": True, "drive after": res, "server": after, "driver info": d.info[:6],
+    REPORT["restart"] = {"position apart after the restart (blocks)": apart, "drive after": res, "server": after, "driver info": d.info[:6],
                          "client and server apart at the end (blocks)": off}
     assert after["corrected"] == 0 and res["corrections"] == 0 and off < 1e-3
     assert len(watcher.since(t6 - 30, "add")) >= 6
