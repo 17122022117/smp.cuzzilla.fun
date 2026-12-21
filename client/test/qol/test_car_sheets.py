@@ -89,10 +89,11 @@ def test_all_sides(lab, geometry, car):
     for name, eye, at in views:
         lab.look(eye, at)
         empty = lab.shot()
-        lab.show(stand(car, g), time=0)
+        st = lab.show(stand(car, g), time=0)
         im = lab.shot()
         lab.show(time=0)
         assert magenta(im) == 0, f"{car} {name}: missing texture"
+        assert st["shadows"] > 0, f"{car} {name}: no ground shadow ({st['shadowsSkipped']} skipped)"
         assert changed(im, empty).mean() > 0.03, f"{car} {name}: hardly anything drawn"
         shots.append((f"{car} {name}", im.resize((SW, SH))))
     # below: the car hangs in the air
@@ -141,7 +142,7 @@ def test_size_is_the_packs(lab, geometry, car):
         # what the car changed, and not what changed anyway (clouds drift)
         m = changed(im, empty, 10) & changed(im, empty2, 10) & ~changed(empty, empty2, 6)
         rows, cols = m.sum(1), m.sum(0)
-        ys, xs = np.nonzero(rows >= 2)[0], np.nonzero(cols >= 2)[0]
+        ys, xs = np.nonzero(rows)[0], np.nonzero(cols)[0]      # (an aerial is one pixel wide)
         x0, y0, z0 = X, s["at"][1], s["at"][2]
         corners = [(x0 + (hi if i & 1 else lo)[0], y0 + (hi if i & 2 else lo)[1], z0 + (hi if i & 4 else lo)[2]) for i in range(8)]
         px = project(corners, eye, at)
@@ -211,7 +212,7 @@ def _colours(im, ref):
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     white = up & (b > 170) & (r > 170) & (g > 170)
     red = up & (r > 120) & (g < r * 0.55) & (b < r * 0.55)
-    amber = up & (r > 150) & (g > r * 0.45) & (g < r * 0.92) & (b < g * 0.6)
+    amber = up & (r > 170) & (g > r * 0.45) & (g < r * 0.85) & (b < r * 0.45)     # (warmly lit road is paler)
     return int(white.sum()), int(red.sum()), int(amber.sum())
 
 
@@ -359,20 +360,28 @@ def test_riders(lab, geometry, car):
         chest = (eye[0], eye[1] - 0.45, eye[2] + 0.2)
         lab.look(orbit(c, d, 60, 22), c)
         shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
-        for k, at in (("from ahead", (eye[0], eye[1] + 0.35, eye[2] + 1.5)), ("from behind", (eye[0] + 0.35, eye[1] + 0.35, eye[2] - 0.7))):
-            lab.look(at, chest if k == "from ahead" else (eye[0], eye[1] - 0.5, eye[2] + 0.6))
+        back = next((e for e in s["on"]["1"]["eyes"][1:] if e and e[2] < eye[2] - 0.3), None)
+        views = [("from ahead", (eye[0], eye[1] + 0.1, eye[2] + 1.6), chest)]
+        if back:                                           # from the back seat, over the driver's shoulder
+            views.append(("from the back seat", (eye[0] + (back[0] - eye[0]) * 0.5, back[1] + 0.1, back[2]), (eye[0], eye[1] - 0.35, eye[2] + 0.5)))
+        else:
+            views.append(("from beside", (eye[0] + 1.6, eye[1] + 0.2, eye[2] + 0.2), chest))
+        for k, at, to in views:
+            lab.look(at, to)
             shots.append((f"{car} {name}, {k}", lab.shot().resize((SW, SH))))
         # in the driver's seat ourselves: first person (our own body isn't drawn, as in vanilla), and from behind (F5)
         lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
         lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")      # stays at the seat, no falling
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0)
         lab.turn(eye, 0, 30)
         shots.append((f"{car} {name}, first person", lab.shot().resize((SW, SH))))
         lab.page.keyboard.press("F5")
+        lab.page.keyboard.press("F5")
         lab.page.wait_for_timeout(500)
-        shots.append((f"{car} {name}, third person", lab.shot().resize((SW, SH))))
+        shots.append((f"{car} {name}, third person from the front", lab.shot().resize((SW, SH))))
         lab.page.keyboard.press("F5")
-        lab.page.keyboard.press("F5")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
         lab.qol.con.run(f"gamemode spectator {lab.name}")
     for name, ypr in (("nose down", [0, 25, 0]), ("leaning", [0, 0, 25])):
         s = stand(car, g, riders={"0": b.name}, ypr=ypr)

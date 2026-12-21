@@ -19,7 +19,7 @@ class Lab:
 
     def __init__(self, qol, driver):
         self.qol, self.p, self.page, self.name = qol, driver, driver.g.page, driver.name
-        self.cars, self.time = [], None
+        self.cars, self.time, self.seq = [], None, 0
         self.cam = None
 
     # ---- cars
@@ -27,10 +27,11 @@ class Lab:
         """cars: dicts as in SmpCarLabHook ("id" is filled in). Returns once they're drawn with their own paint."""
         self.cars = [{"id": i + 1, "ypr": [0, 0, 0], **c} for i, c in enumerate(cars)]
         self.time = time
-        self.page.evaluate("s => { window.__smpCarLab = s; }", json.dumps({"time": time, "cars": self.cars}))
+        self.seq += 1
+        self.page.evaluate("s => { window.__smpCarLab = s; }", json.dumps({"seq": self.seq, "time": time, "cars": self.cars}))
         for _ in range(300):
             s = self.state()
-            if s and len(s["on"]) == len(self.cars) and all(c and c["paint"] for c in s["on"].values()) and not s["loading"] \
+            if s and s.get("seq") == self.seq and len(s["on"]) == len(self.cars) and all(c and c["paint"] for c in s["on"].values()) and not s["loading"] \
                     and s.get("cars") == s["ready"]:
                 break
             self.page.wait_for_timeout(100)
@@ -102,7 +103,7 @@ def flicker(shots, mask=None):
     s = np.stack([np.asarray(i, np.int16) for i in shots])
     jump = (s.max(axis=0) - s.min(axis=0)).max(axis=2) > 36
     # an edge: a strong step to a neighbour within one picture
-    e = np.zeros(jump.shape, bool)
+    e = np.zeros(jump.shape, bool)       # (grown by a pixel below: a texel edge moves by up to one)
     for a in (s[0], s[-1]):
         gx = np.abs(np.diff(a, axis=1)).max(axis=2) > 24
         gy = np.abs(np.diff(a, axis=0)).max(axis=2) > 24
@@ -110,8 +111,9 @@ def flicker(shots, mask=None):
         e[:, :-1] |= gx
         e[1:] |= gy
         e[:-1] |= gy
-    # inside a z-fight there are "edges" everywhere: a patch where most of a 5x5 window jumps counts whatever its edges
     from PIL import ImageFilter
+    e = np.asarray(Image.fromarray((e * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0
+    # inside a z-fight there are "edges" everywhere: a patch where most of a 5x5 window jumps counts whatever its edges
     j = Image.fromarray((jump * 255).astype(np.uint8))
     dense = np.asarray(j.filter(ImageFilter.BoxBlur(2))) > 110
     bad = (jump & ~e) | (jump & dense)

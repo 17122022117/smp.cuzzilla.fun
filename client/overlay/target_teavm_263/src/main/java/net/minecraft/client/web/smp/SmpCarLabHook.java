@@ -24,7 +24,8 @@ import org.teavm.jso.JSBody;
 final class SmpCarLabHook {
 	private static final boolean HERE = local();
 	private static JsonArray cars;
-	private static boolean fresh;                   // a new scene: every car starts from scratch
+	private static boolean fresh;
+	private static int seq;                         // the scene's number, echoed: the tests wait for theirs                   // a new scene: every car starts from scratch
 
 	private SmpCarLabHook() {
 	}
@@ -39,6 +40,7 @@ final class SmpCarLabHook {
 			SmpCars.frozenAt = j.has("time") && !j.get("time").isJsonNull() ? j.get("time").getAsDouble() : Double.NaN;
 			cars = j.getAsJsonArray("cars");
 			fresh = true;
+			seq = j.has("seq") ? j.get("seq").getAsInt() : 0;
 			java.util.Set<Integer> keep = new java.util.HashSet<>();
 			for (JsonElement e : cars) {
 				keep.add(e.getAsJsonObject().get("id").getAsInt());
@@ -152,7 +154,7 @@ final class SmpCarLabHook {
 	}
 
 	private static String state() {
-		StringBuilder b = new StringBuilder("{").append(SmpCarPack.state()).append(",\"drawn\":").append(SmpCars.drawn)
+		StringBuilder b = new StringBuilder("{\"seq\":").append(seq).append(',').append(SmpCarPack.state()).append(",\"drawn\":").append(SmpCars.drawn)
 			.append(",\"quads\":").append(SmpCars.lastQuads).append(",\"ms\":").append(SmpCars.drawMs)
 			.append(",\"lights\":").append(SmpCarGlow.blocks)
 			.append(",\"shadows\":").append(SmpCars.shadows).append(",\"shadowsSkipped\":").append(SmpCars.shadowsSkipped).append(",\"on\":{");
@@ -172,10 +174,6 @@ final class SmpCarLabHook {
 			double[] at = new double[3];
 			Quaternionf q = new Quaternionf();
 			for (int i = 0; i < d.seats.length; i++) {
-				if (d.seats[i].part == null) {                  // an empty slot: nobody can sit there
-					b.append(i == 0 ? "" : ",").append("null");
-					continue;
-				}
 				c.seat(i, at, q);
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, SmpCarRiders.EYES * d.seats[i].scale[1], 0));
 				b.append(i == 0 ? "" : ",").append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
