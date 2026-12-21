@@ -55,6 +55,11 @@ final class VoicePositions {
     }
 
     static String payload(Iterable<? extends Player> players, String server) {
+        return payload(players, server, Map.<String, int[]>of());
+    }
+
+    /** ... with hand radios (Radios.channels): "rtx" = the channel they talk on (0 = none), "rrx" = channels they hear. */
+    static String payload(Iterable<? extends Player> players, String server, Map<String, int[]> radio) {
         JsonArray arr = new JsonArray();
         for (Player p : players) {
             if (p.isDead()) continue;
@@ -66,6 +71,13 @@ final class VoicePositions {
             o.addProperty("y", Math.round(l.getY() * 10) / 10.0);
             o.addProperty("z", Math.round(l.getZ() * 10) / 10.0);
             o.addProperty("mode", p.getGameMode().name());
+            int[] r = radio.get(p.getName());
+            if (r != null) {
+                o.addProperty("rtx", r[0]);
+                JsonArray rx = new JsonArray();
+                for (int i = 1; i < r.length; i++) rx.add(r[i]);
+                o.add("rrx", rx);
+            }
             arr.add(o);
         }
         JsonObject root = new JsonObject();
@@ -80,7 +92,12 @@ final class VoicePositions {
 
     /** ... and previewing ops' own signal by name (review EVENTS-14: only their voice client gets it). */
     static String payload(Iterable<? extends Player> players, String server, double signal, Map<String, Double> previews) {
-        JsonObject root = com.google.gson.JsonParser.parseString(payload(players, server)).getAsJsonObject();
+        return payload(players, server, signal, previews, Map.of());
+    }
+
+    static String payload(Iterable<? extends Player> players, String server, double signal, Map<String, Double> previews,
+                          Map<String, int[]> radio) {
+        JsonObject root = com.google.gson.JsonParser.parseString(payload(players, server, radio)).getAsJsonObject();
         root.addProperty("signal", Math.round(signal * 1000) / 1000.0);
         if (!previews.isEmpty()) {
             JsonObject pv = new JsonObject();
@@ -115,8 +132,9 @@ final class VoicePositions {
     private void tick() {
         if (!plugin.settings().on("voice.enabled") || !busy.compareAndSet(false, true)) return;
         String server = plugin.settings().merged().getString("voice.server", "smp");
-        String body = plugin.finale() != null ? payload(Bukkit.getOnlinePlayers(), server, plugin.finale().signal(), plugin.finale().previewSignals())
-                : payload(Bukkit.getOnlinePlayers(), server);
+        Map<String, int[]> radio = plugin.radios() != null ? plugin.radios().channels(Bukkit.getOnlinePlayers()) : Map.of();
+        String body = plugin.finale() != null ? payload(Bukkit.getOnlinePlayers(), server, plugin.finale().signal(), plugin.finale().previewSignals(), radio)
+                : payload(Bukkit.getOnlinePlayers(), server, radio);
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(2))
                 .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();

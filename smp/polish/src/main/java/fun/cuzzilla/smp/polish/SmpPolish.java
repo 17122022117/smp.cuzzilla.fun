@@ -26,6 +26,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Afk afk;
     private final InputBadges inputs = new InputBadges();
     private final VoiceTags voiceTags = new VoiceTags();
+    private Radios radios;
     private Graves graves;
     private SeasonGuard seasonGuard;
     private LagWatch lagWatch;
@@ -111,10 +112,12 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         HangGlider glider = new HangGlider(this);
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
+        radios = new Radios(this);
+        getServer().getPluginManager().registerEvents(radios, this);
         ArmoredElytra armored = new ArmoredElytra(this);
         getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
-        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
+        getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
                 || (loaders != null && loaders.isLoaderItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
@@ -268,6 +271,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Afk afk() { return afk; }
     InputBadges inputs() { return inputs; }
     VoiceTags voiceTags() { return voiceTags; }
+    Radios radios() { return radios; }
     ChunkLoaders loaders() { return loaders; }
     SignalDrops drops() { return drops; }
     Finale finale() { return finale; }

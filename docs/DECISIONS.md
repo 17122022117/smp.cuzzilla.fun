@@ -740,3 +740,25 @@ stay in the private gun pack, never in this repo.
 The one place the optics leave TaCZ on purpose: its scopes are solid dark glass until you aim, ours are
 lightly tinted and show what is under the crosshair, up to 2x (`SmpLens`).
 Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).
+
+## Hand radios (owner, 2026-12-21)
+A craftable radio (smp-polish `Radios`, recipe: lightning rod over iron / redstone / iron, iron / copper / iron) on an
+open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 5 Hz position post, the gateway relay
+(`voice.py`) sends radio frames (`0x02 ch name codec seq payload`) and the client plays them through a walkie-talkie chain.
+- **Talk = held (main hand wins, else off hand) + push-to-talk; listen = carried anywhere in the inventory.** Holding
+  is the deliberate act, so a radio in the bag never broadcasts by accident; a radio on your belt still plays, which is
+  what a real one does and what lazy players expect. Up to 4 carried channels are heard (the plugin caps it; the gateway
+  takes at most 8 from a row), 40 listeners per call.
+- **The server decides, never the client:** channels come from the items smp-polish sees; the client only renders.
+  Season worlds only (off in kitpvp, fps, museum: empty qol worlds), not for spectators or the dead.
+- **Someone in earshot hears your real voice only, no radio copy on top** (no echo; it also keeps deafen/mute and the
+  per-player volume the single control).
+- Volume is independent of distance (Options → SMP Settings → Voice → "Radio volume", × that player's own volume).
+  Sound: 350 Hz-3.2 kHz band, presence bump, soft clipping, a faint hiss under a call, a squelch click as a call opens
+  and a "kssh" as it closes; the talker hears their own click.
+- **Open channels, no locks, no listener count** (owner: anyone on the number hears it; part of the fun is not knowing).
+- Tuning: right-click (sneak-right-click on a chest/door etc.) opens a 9-slot dial: −10 −1 [radio] +1 +10, wrapping.
+  The channel is on the item name ("Radio · CH n"), its lore and the HUD pill.
+- Discovery (owner: friends need it spelled out, never in their face): the recipe is in the recipe book from join, lore
+  says what to do, a one-time hint on the first craft or pickup, a one-time "that was <who> on your radio" the first time
+  someone calls, the HUD pill ("radio CH n · hold V to talk"), and the /help social line.

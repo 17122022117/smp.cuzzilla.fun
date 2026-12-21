@@ -2,6 +2,15 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-21
+**Hand radios (branch, NOT live).** A craftable radio on channels 1-99 (owner): hold it and push-to-talk to reach
+everyone carrying that channel anywhere on the server, other dimensions too; people nearby still hear you normally. Server
+side `Radios` (item, recipe, tuner dial, hints) feeds the voice position post; the gateway routes radio frames; the client
+plays them with a walkie-talkie filter, squelch clicks, a radio volume slider and a HUD pill. Own 3D model
+(`client/icons/make_radio.py`). Tests: `RadioRulesTest`, gateway `test_voice.py` (routing, sanitising, sync),
+`qol/test_radio.py` (three browsers: far / other channel / near / nether / spectator / tuner / hints once). Why: DECISIONS.md
+§ Hand radios.
+
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
 the stencil renderer; the eyepiece windows, tints, per-optic exceptions and the HUD sight picture are gone. The guns run

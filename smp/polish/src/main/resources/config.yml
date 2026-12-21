@@ -687,6 +687,12 @@ stats:
   kitpvp-minutes: 1      # the arena's own numbers (kills, streaks, bounties)
 
 # Proximity voice (VoicePositions.java): positions for the gateway's relay (SMP_VOICE_URL; no URL = off).
+# Hand radios (owner 2026-12-21, Radios): crafted walkie-talkies on open channels 1-99. Hold one + push-to-talk and
+# everyone carrying a radio on that channel hears you anywhere in the season worlds (radio sound, no distance falloff).
+# Season worlds only, so the arena, the deathmatch and Season 0 have none. Routing: the gateway's voice relay.
+radio:
+  enabled: true
+
 voice:
   enabled: true
   position-ticks: 4      # 5 updates a second
@@ -936,6 +942,9 @@ messages:
   armored-elytra-levels: "<blood>▚</blood> <text>taking it apart costs <levels> levels</text>"
   armored-elytra-worn: "<blood>▚</blood> <text>the wings are worn out</text> <iron>· split them off at a grindstone and repair the elytra</iron>"
   hint-glider: "<glow>▚</glow> <text>hang glider: hold it in your off hand, jump, then press Space in the air</text> <iron>· rockets don't boost it</iron>"
+  hint-radio: "<glow>▚</glow> <text>radio: hold it + push-to-talk and everyone on its channel hears you, anywhere</text> <iron>· right-click to tune · carried, you hear it</iron>"
+  hint-radio-heard: "<glow>▚</glow> <text>that was <who> on your radio (CH <ch>)</text> <iron>· hold your radio + push-to-talk to answer</iron>"
+  radio-tuned: "<glow>▚</glow> <text>radio on channel <ch></text> <iron>· anyone on <ch> hears it</iron>"
   glider-no-rockets: "<iron>▚ rockets don't boost a hang glider · that's what an elytra is for</iron>"
   hint-sit: "<glow>▚</glow> <text>an empty hand sits you on a stair or slab</text> <iron>· sneak to get up</iron>"
   hint-elevator: "<glow>▚</glow> <text>elevators: stand on one, jump to go up, sneak to go down</text> <iron>· place them straight above each other</iron>"
