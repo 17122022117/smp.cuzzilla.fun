@@ -56,7 +56,7 @@ general-topics:
       /help lucky: lucky blocks (the recipe, how to open one, the real odds)
       /help building: sitting, glider, elevators, lights, chunk loader, schematics
       /help map: minimap, world map, waypoints, zoom, what you look at
-      /help social: warps, vault, trades, pictures, screenshots, voice chat
+      /help social: warps, vault, trades, pictures, screenshots, voice chat, radio
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
       /help guns: guns, attachments, thermal sights (living things glow hot through them)
@@ -104,6 +104,7 @@ general-topics:
       /image link hangs a picture on a wall (maps + item frames; GIFs move)
       screenshots: F2 (phones: the camera button); post it to the gallery (members only, the Discord sees it)
       voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes); Options, SMP Settings
+      radio: craft one (recipe book: lightning rod, iron, redstone, copper); hold it + push-to-talk and everyone on its channel hears you anywhere; carried, you hear it; right-click to tune (1-99, anyone can listen in)
       map, stats, the gallery, season 0 (last year's world) + the kitpvp arena: pause menu, Server Links
   Lucky:
     shortText: lucky blocks (a gamble)

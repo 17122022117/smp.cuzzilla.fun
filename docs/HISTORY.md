@@ -59,6 +59,14 @@ Traps change blocks anywhere but never guarded ones; trap mobs hunt the opener o
 they help. Found by the e2e: the look rendered black inside its wool (now lit from its brightest neighbour), the lava
 ring at foot level flowed in and closed its own gap (now sunk into the ground, sealed), action-bar hints too long for
 the screen (shortened; the recipe goes to chat). Client build needed for the model (`client/icons/make_lucky.py`).
+## 2026-12-21
+**Hand radios (branch, NOT live).** A craftable radio on channels 1-99 (owner): hold it and push-to-talk to reach
+everyone carrying that channel anywhere on the server, other dimensions too; people nearby still hear you normally. Server
+side `Radios` (item, recipe, tuner dial, hints) feeds the voice position post; the gateway routes radio frames; the client
+plays them with a walkie-talkie filter, squelch clicks, a radio volume slider and a HUD pill. Own 3D model
+(`client/icons/make_radio.py`). Tests: `RadioRulesTest`, gateway `test_voice.py` (routing, sanitising, sync),
+`qol/test_radio.py` (three browsers: far / other channel / near / nether / spectator / tuner / hints once). Why: DECISIONS.md
+§ Hand radios.
 
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through

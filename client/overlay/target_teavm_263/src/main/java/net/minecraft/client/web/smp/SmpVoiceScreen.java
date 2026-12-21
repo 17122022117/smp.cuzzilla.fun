@@ -207,7 +207,7 @@ public final class SmpVoiceScreen extends Screen {
 
 	@Override
 	protected void init() {
-		int l = this.width / 2 - 155, r = this.width / 2 + 5, y = 36;
+		int l = this.width / 2 - 155, r = this.width / 2 + 5, y = 30;                // rows 22 apart: seven rows + the status line fit a 240-high GUI
 		boolean on = !"false".equals(SmpVoice.get("on"));
 		String mode = SmpVoice.get("mode");
 		this.addRenderableWidget(Button.builder(Component.literal("Voice chat: " + (on ? "ON" : "OFF")), b -> {
@@ -225,19 +225,19 @@ public final class SmpVoiceScreen extends Screen {
 			}
 			this.rebuildWidgets();
 		}).bounds(r, y, 150, 20).build());
-		y += 24;
+		y += 22;
 		this.keyButton(l, y, "pttKey", "Push-to-talk");
 		this.keyButton(r, y, "muteKey", "Mute");
-		y += 24;
+		y += 22;
 		this.keyButton(l, y, "deafenKey", "Deafen");
 		this.addRenderableWidget(Button.builder(Component.literal("Test microphone"), b -> SmpVoice.askMic())
 			.bounds(r, y, 150, 20).build());
-		y += 24;
+		y += 22;
 		this.addRenderableWidget(new Slider(l, y, "micVol", "Mic volume", 2.0, this.num("micVol", 1.0)));
 		this.addRenderableWidget(new Slider(r, y, "voiceVol", "Voice volume", 2.0, this.num("voiceVol", 1.0)));
-		y += 24;
+		y += 22;
 		this.addRenderableWidget(new Slider(l, y, "threshold", "Activation level", 0.2, this.num("threshold", 0.02)));
-		y += 24;                                             // right of the slider: the mic meter (extractRenderState; COVL-7)
+		y += 22;                                             // right of the slider: the mic meter (extractRenderState; COVL-7)
 		this.addRenderableWidget(Button.builder(Component.literal("People nearby..."),
 			b -> this.minecraft.gui.setScreen(new People(this))).bounds(r, y, 150, 20).build());
 		// voice acoustics (owner 2026-12-10): caves echo, water and walls muffle, the edge of range crackles
@@ -248,6 +248,8 @@ public final class SmpVoiceScreen extends Screen {
 		}).tooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
 			"Voices echo in caves, sound muffled underwater and through walls, and crackle at the edge of range")))
 			.bounds(l, y, 150, 20).build());
+		y += 22;                                             // hand radios (owner 2026-12-21): calls have their own volume
+		this.addRenderableWidget(new Slider(l, y, "radioVol", "Radio volume", 2.0, this.num("radioVol", 1.0)));
 		this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose())
 			.bounds(this.width / 2 - 100, this.height - 28, 200, 20).build());
 	}
@@ -282,7 +284,7 @@ public final class SmpVoiceScreen extends Screen {
 		graphics.centeredText(this.font, this.title, this.width / 2, 15, -1);
 		String st = SmpVoice.state();
 		double lvl = SmpVoice.level();
-		int barX = this.width / 2 + 5, barY = 36 + 24 * 4 + 6, barW = 150;
+		int barX = this.width / 2 + 5, barY = 30 + 22 * 4 + 6, barW = 150;
 		graphics.fill(barX, barY, barX + barW, barY + 8, 0xFF202326);
 		int fillW = (int) Math.min(barW, lvl * barW * 5);
 		int thr = (int) Math.min(barW, this.num("threshold", 0.02) * barW * 5);

@@ -5,12 +5,15 @@
 // decides who hears whom from server-side positions; this side does capture (getUserMedia → Opus via WebCodecs, µ-law
 // fallback), playback (per-speaker jitter buffer → HRTF panner at the speaker's head → volume), the talk modes, keys,
 // and your own talk badge (a transparent canvas above the game). Other players' marks: their name tags (smp-polish VoiceTags).
+// Hand radios (owner 2026-12-21, smp-polish Radios): the gateway sends radio frames (0x02) for channels the server says
+// you carry; they play through a walkie-talkie filter with squelch clicks, at a volume that ignores distance. The
+// channel shows in a small HUD pill. Who hears what is decided by the server and the gateway, never here.
 (function () {
 	"use strict";
 	if (window.__smpVoice) { return; }
 	var KEY = "smp.voice", HINT = "smp.voice.hinted";
 	var DEFAULTS = { on: true, mode: "ptt", pttKey: "KeyV", muteKey: "KeyM", deafenKey: "KeyN",
-		micVol: 1.0, voiceVol: 1.0, threshold: 0.02, vols: {}, acoustics: true };
+		micVol: 1.0, voiceVol: 1.0, threshold: 0.02, vols: {}, acoustics: true, radioVol: 1.0 };
 	var RANGE = 48, FULL = 8, GLOW = "#8fd19e", BLOOD = "#c0504d", IRON = "#9aa3a8", TEXT = "#e9ecef";
 
 	function touchOnly() {
@@ -45,13 +48,16 @@
 	var ws = null, backoff = 1000, me = null, sentState = "";
 	var ctx = null, master = null, micGain = null, proc = null, stream = null, enc = null, codec = 0;
 	var pcm = new Float32Array(0), seq = 0, ts = 0;
-	var speakers = {};               // name -> {state, dec, panner, gain, next, level, lastAudio, ts}
-	var stats = { sent: 0, recv: {}, icons: [] };
+	var speakers = {};               // name -> {state, dec, panner, gain, next, level, lastAudio, ts}; radio: "\u0001r" + name
+	var stats = { sent: 0, recv: {}, icons: [], radio: {} };
+	var lastCall = null;             // the last radio voice: {who, ch, at} (the HUD pill names them)
 	// voice acoustics (owner 2026-12-10): voices sound like where you are. Flags per other player come from SmpVoice.java
 	// (pose.p[i][4]: 1 underwater, 2 in a cave, 4 walls between us); pose.lw / pose.lc = me underwater / in a cave.
 	var AC_OPEN = 20000, AC_WATER = 700, AC_WALL = 1800, AC_BOTH = 500, AC_WET = 0.35, AC_EDGE = 36, AC_EDGE_NOISE = 0.04;
 	var reverb = null, noiseBuf = null;
 	var signal = 1;                  // finale: 1 = clear, 0 = lost (gateway {"t":"signal"}); static + dropouts below 1
+	var radio = { tx: 0, rx: [] };   // hand radios: what the server says you hold (tx) and carry (rx), gateway {"t":"radio"}
+	var RADIO_GAP = 400, RADIO_TAIL = 300;   // ms: a new transmission after this much silence; the squelch closes after this
 
 	// ---------------------------------------------------------------- state
 	function myState() {
@@ -69,6 +75,10 @@
 	}
 	function spk(name) {
 		return speakers[name] || (speakers[name] = { state: "off", next: 0, level: 0, lastAudio: 0, ts: 0 });
+	}
+	function rspk(name, ch) {
+		var k = "\u0001r" + name;
+		return speakers[k] || (speakers[k] = { state: "radio", radio: true, who: name, ch: ch, next: 0, level: 0, lastAudio: 0, ts: 0 });
 	}
 
 	// ---------------------------------------------------------------- socket
@@ -89,11 +99,12 @@
 				if (d.t === "hello") { me = d.you; if (d.range) { RANGE = d.range; } }
 				else if (d.t === "state" && d.name) { spk(d.name).state = d.s; }
 				else if (d.t === "signal" && typeof d.v === "number") { signal = Math.max(0, Math.min(1, d.v)); }
+				else if (d.t === "radio") { radio = { tx: d.tx | 0, rx: Array.isArray(d.rx) ? d.rx.map(function (c) { return c | 0; }) : [] }; }
 			} else { onAudio(new Uint8Array(m.data)); }
 		};
 		ws.onclose = function (ev) {
 			if (ws !== me_ws) { return; }                  // an old socket closing: not ours to act on
-			ws = null; me = null;
+			ws = null; me = null; radio = { tx: 0, rx: [] };   // no relay, no radio (the next connection's sync says it again)
 			if (ev && ev.code === 4000) { return; }         // voice opened in another tab: that tab has it now
 			setTimeout(function () { if (wantSocket()) { connect(); } }, backoff);
 			backoff = Math.min(backoff * 2, 30000);
@@ -161,7 +172,13 @@
 			vadOpen = now < vadUntil;
 			var want = S.on && !muted && !deafened && pose !== null && !pose.dead
 				&& (S.mode === "always" || (S.mode === "vad" && vadOpen) || (S.mode !== "vad" && S.mode !== "always" && pttDown));
-			if (want !== transmitting) { transmitting = want; sendState(); if (!want) { pcm = new Float32Array(0); } }
+			if (want !== transmitting) {
+				transmitting = want; sendState(); if (!want) { pcm = new Float32Array(0); }
+				if (radio.tx) {                               // your own radio clicks as you key it (you hear yourself go on air)
+					squelch(c.destination, c.currentTime, want ? "open" : "close", 0.35 * (S.radioVol === undefined ? 1 : S.radioVol));
+					stats.selfClicks = (stats.selfClicks || 0) + 1;
+				}
+			}
 			if (!want) { return; }
 			var merged = new Float32Array(pcm.length + input.length);
 			merged.set(pcm); merged.set(input, pcm.length);
@@ -247,11 +264,17 @@
 	// ---------------------------------------------------------------- playback
 	function onAudio(b) {
 		if (deafened || !S.on || b.length < 5) { return; }
+		var isRadio = b[0] === 2, ch = 0;
+		if (isRadio) { ch = b[1]; b = b.subarray(1); if (b.length < 5) { return; } }   // 0x02 ch name...: same layout after ch
 		var n = b[1], name = new TextDecoder().decode(b.subarray(2, 2 + n)), c = b[2 + n], data = b.slice(5 + n);
-		var s = spk(name), a = audio();
+		// a radio voice is its own "speaker" (own decoder + filter chain): the same person can also walk into earshot
+		var s = isRadio ? rspk(name, ch) : spk(name), a = audio();
 		if (!a) { return; }
-		s.lastAudio = performance.now();
-		stats.recv[name] = (stats.recv[name] || 0) + 1;
+		var t0 = performance.now();
+		if (isRadio && t0 - s.lastAudio > RADIO_GAP) { s.fresh = true; stats.radioCalls = (stats.radioCalls || 0) + 1; }
+		s.lastAudio = t0;
+		if (isRadio) { s.ch = ch; stats.radio[name] = (stats.radio[name] || 0) + 1; lastCall = { who: name, ch: ch, at: t0 }; }
+		else { stats.recv[name] = (stats.recv[name] || 0) + 1; }
 		if (c === 1) {
 			if (!window.AudioDecoder) { noOpus(); return; }
 			if (!s.dec) {
@@ -318,11 +341,76 @@
 		s.ac = { lowpass: AC_OPEN, wet: 0, noise: 0, los: true };
 	}
 
+	// ---------------------------------------------------------------- hand radio sound
+	// voice → band-pass (a small speaker: ~350 Hz - 3.2 kHz) → presence bump → soft clipping (an overdriven little amp)
+	// → gain (radio volume × that person's volume, no distance) → master; a faint hiss rides under every call.
+	var clipCurve = null;
+	function radioChain(s) {
+		if (s.rin) { return; }
+		s.rin = ctx.createGain();
+		var hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 350; hp.Q.value = 0.7;
+		var lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200; lp.Q.value = 0.9;
+		var pk = ctx.createBiquadFilter(); pk.type = "peaking"; pk.frequency.value = 1800; pk.gain.value = 6; pk.Q.value = 1.1;
+		if (!clipCurve) {
+			clipCurve = new Float32Array(1024);
+			for (var i = 0; i < 1024; i++) { var x = i / 511.5 - 1; clipCurve[i] = Math.tanh(3.2 * x) / Math.tanh(3.2); }
+		}
+		var ws2 = ctx.createWaveShaper(); ws2.curve = clipCurve; ws2.oversample = "2x";
+		s.gain = ctx.createGain();
+		s.rin.connect(hp); hp.connect(lp); lp.connect(pk); pk.connect(ws2); ws2.connect(s.gain); s.gain.connect(master);
+		s.ngain = ctx.createGain(); s.ngain.gain.value = 0;
+		var bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 2200; bp.Q.value = 0.6;
+		s.noise = ctx.createBufferSource(); s.noise.buffer = staticNoise(); s.noise.loop = true;
+		s.noise.connect(bp); bp.connect(s.ngain); s.ngain.connect(s.gain);
+		s.noise.start();
+		s.rnodes = [s.rin, hp, lp, pk, ws2, s.gain, s.ngain, bp, s.noise];
+		s.gain.gain.value = radioGain(s.who);
+	}
+	function radioGain(who) {
+		var v = S.vols && S.vols[who] !== undefined ? S.vols[who] : 1;
+		return (S.radioVol === undefined ? 1 : S.radioVol) * v;
+	}
+	/** The squelch: "open" = a short click + blip as a call starts, "close" = the "kssh" tail as it ends. */
+	function squelch(dest, at, kind, vol) {
+		var len = kind === "open" ? 0.035 : 0.16, sr = ctx.sampleRate, buf = ctx.createBuffer(1, Math.round(sr * len), sr);
+		var d = buf.getChannelData(0), seed = kind === "open" ? 3 : 5;
+		for (var i = 0; i < d.length; i++) {
+			seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+			var t = i / d.length, env = kind === "open" ? (1 - t) : Math.pow(1 - t, 1.6);
+			d[i] = (seed / 0x7fffffff * 2 - 1) * env * 0.6 + Math.sin(2 * Math.PI * (kind === "open" ? 1400 : 900) * i / sr) * env * 0.35;
+		}
+		var src = ctx.createBufferSource(), g = ctx.createGain(), bp = ctx.createBiquadFilter();
+		bp.type = "bandpass"; bp.frequency.value = 2000; bp.Q.value = 0.5;
+		g.gain.value = vol;                               // calls go through the speaker's gain (radio volume included)
+		src.buffer = buf; src.connect(bp); bp.connect(g); g.connect(dest);
+		src.start(Math.max(ctx.currentTime, at));
+		stats.squelch = (stats.squelch || 0) + 1;
+	}
+	// calls that went quiet: close the squelch once, after the last words have played
+	setInterval(function () {
+		if (!ctx) { return; }
+		var now = performance.now();
+		for (var k in speakers) {
+			var s = speakers[k];
+			if (!s.radio || !s.live || now - s.lastAudio < RADIO_TAIL) { continue; }
+			s.live = false;
+			if (s.ngain) { ramp(s.ngain.gain, 0); }
+			if (s.gain) { squelch(s.gain, s.next, "close", 0.7); }
+		}
+	}, 100);
+
 	/** A speaker quiet for 30 s gives back their audio nodes and decoder (rebuilt on their next word). */
 	function prune() {
 		var now = performance.now();
 		for (var n in speakers) {
 			var s = speakers[n];
+			if (s.radio && s.rin && now - s.lastAudio >= 30000) {
+				s.rnodes.forEach(function (x) { try { if (x.stop) { x.stop(); } x.disconnect(); } catch (e) {} });
+				if (s.dec) { try { s.dec.close(); } catch (e) {} }
+				s.rin = s.gain = s.ngain = s.noise = s.dec = null; s.rnodes = null; s.next = 0;
+				stats.pruned = (stats.pruned || 0) + 1;
+				continue;
+			}
 			if (!s.panner || now - s.lastAudio < 30000) { continue; }
 			try { s.noise.stop(); } catch (e) {}
 			[s.noise, s.panner, s.lp, s.gain, s.wet, s.ngain].forEach(function (x) { try { x.disconnect(); } catch (e) {} });
@@ -357,6 +445,7 @@
 		var sum = 0;
 		for (var i = 0; i < f.length; i++) { sum += f[i] * f[i]; }
 		s.level = Math.sqrt(sum / Math.max(1, f.length));
+		if (s.radio) { playRadio(s, f, rate); return; }
 		chain(s);
 		// a dying signal (finale) drops bits of speech: up to ~15 % of frames at signal 0
 		if (signal < 0.5 && Math.random() < (0.5 - signal) * 0.3) { return; }
@@ -368,6 +457,55 @@
 		if (s.next < now + 0.02 || s.next > now + 0.5) { s.next = now + 0.08; }   // jitter buffer: start 80 ms late
 		src.start(s.next);
 		s.next += buf.duration;
+	}
+
+	function playRadio(s, f, rate) {
+		radioChain(s);
+		var buf = ctx.createBuffer(1, f.length, rate);
+		buf.copyToChannel(f, 0);
+		var src = ctx.createBufferSource();
+		src.buffer = buf; src.connect(s.rin);
+		var now = ctx.currentTime;
+		if (s.next < now + 0.02 || s.next > now + 0.5) { s.next = now + 0.1; }   // jitter buffer (radio: 100 ms)
+		if (s.fresh) {                                    // a new call: the squelch opens just before the first words
+			s.fresh = false; s.live = true;
+			squelch(s.gain, s.next - 0.04, "open", 0.6);
+			ramp(s.ngain.gain, 0.02 + (1 - signal) * 0.06);
+		}
+		src.start(s.next);
+		s.next += buf.duration;
+	}
+
+	// ---------------------------------------------------------------- radio HUD pill
+	// Shows the channel while you carry a radio, brighter while you hold one ("hold V to talk"), "TX" while your voice
+	// goes out, and who is talking on it. Desktop: bottom left beside your voice badge; phones: top middle (the thumbs
+	// and the touch buttons own the bottom and the top corners).
+	var pill = null, pillText = "";
+	function radioHud() {
+		var now = performance.now(), want = "", cls = "";
+		if (pose && !pose.hidden && !pose.dead && S.on && (radio.tx || radio.rx.length)) {
+			var heard = lastCall && now - lastCall.at < 1500 ? lastCall : null;
+			if (heard) { want = "CH " + heard.ch + " | " + heard.who; cls = "rx"; }
+			else if (radio.tx && transmitting) { want = "TX | CH " + radio.tx; cls = "tx"; }
+			else if (radio.tx) { want = "radio CH " + radio.tx + (touchOnly() ? " | hold talk" : " | hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk"); cls = "held"; }
+			else { want = "radio CH " + radio.rx.join(", "); cls = "carried"; }
+		}
+		var key = want + "|" + cls;
+		if (key === pillText) { return; }
+		pillText = key;
+		if (!pill) {
+			pill = document.createElement("div");
+			pill.id = "smp-radio";
+			pill.setAttribute("aria-live", "polite");
+			document.body.appendChild(pill);
+		}
+		var phone = touchOnly();
+		pill.style.cssText = "position:fixed;z-index:51;pointer-events:none;white-space:nowrap;padding:3px 9px;" +
+			"font:12px/1.5 system-ui,sans-serif;background:rgba(5,6,7,.62);color:" + TEXT + ";border-left:3px solid " +
+			(cls === "tx" ? BLOOD : cls === "carried" ? IRON : GLOW) + ";" + (phone ? "left:50%;top:max(54px,calc(env(safe-area-inset-top) + 48px));transform:translateX(-50%)"
+			: "left:42px;bottom:11px") + (want ? "" : ";display:none") + (cls === "carried" ? ";opacity:.75" : "");
+		pill.textContent = want;
+		pill.setAttribute("data-kind", cls);
 	}
 
 	function setVec(p, x, y, z, names) {
@@ -385,6 +523,7 @@
 			L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0;
 		} else if (L.setOrientation) { L.setOrientation(fx, fy, fz, 0, 1, 0); }
 		master.gain.value = S.voiceVol;
+		for (var k in speakers) { if (speakers[k].radio && speakers[k].gain) { speakers[k].gain.gain.value = radioGain(speakers[k].who); } }
 		for (var i = 0; i < pose.p.length; i++) {
 			var q = pose.p[i], s = speakers[q[0]];
 			if (s && s.panner) {
@@ -511,6 +650,7 @@
 		} else if (!pose && wasIn) { wasIn = false; transmitting = false; setTimeout(function () { if (!pose) { disconnect(); } }, 10000); }
 		updateListener();
 		draw();
+		radioHud();
 	}
 
 	/** Phones, once: how should voice work? A tap on a choice is the gesture the mic prompt (and iOS audio) needs. */
@@ -610,12 +750,16 @@
 		debug: function () {                                          // e2e tests
 			return JSON.stringify({ state: myState(), mic: micState, codec: codec, ws: !!(ws && ws.readyState === 1),
 				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(),
-				speakers: Object.keys(speakers).map(function (n) {
+				speakers: Object.keys(speakers).filter(function (n) { return !speakers[n].radio; }).map(function (n) {
 					var a = speakers[n].ac || {};
 					return { name: n, state: speakers[n].state, level: speakers[n].level,
 						gain: speakers[n].gain ? speakers[n].gain.gain.value : null,
 						lowpass: a.lowpass, wet: a.wet, noise: a.noise, los: a.los };
-				}), env: pose ? { water: !!pose.lw, cave: !!pose.lc } : null, signal: signal, reverb: !!reverb });
+				}), env: pose ? { water: !!pose.lw, cave: !!pose.lc } : null, signal: signal, reverb: !!reverb,
+				radio: { tx: radio.tx, rx: radio.rx, recv: stats.radio, calls: stats.radioCalls || 0, squelch: stats.squelch || 0,
+					selfClicks: stats.selfClicks || 0, pill: pill && pill.style.display !== "none" ? pill.textContent : "",
+					speakers: Object.keys(speakers).filter(function (k) { return speakers[k].radio; }).map(function (k) {
+						var r = speakers[k]; return { who: r.who, ch: r.ch, level: r.level, gain: r.gain ? r.gain.gain.value : null }; }) } });
 		}
 	};
 	// every frame's player positions arrive through pose(): a console must not swap the bridge (review CIN-15)

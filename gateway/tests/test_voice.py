@@ -367,3 +367,88 @@ def test_a_server_only_speaks_for_its_own_players_and_worlds_dont_mix(tmp_path):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+# ---------------------------------------------------------------- hand radios (owner 2026-12-21, smp-polish Radios)
+def radio(name, x, tx=0, rx=(), world="smp:world", mode="SURVIVAL"):
+    return {**pos(name, x, world=world, mode=mode), "rtx": tx, "rrx": list(rx)}
+
+
+def test_radio_rows_are_made_safe():
+    from smpgate.voice import radio_of
+    assert radio_of({"rtx": 12, "rrx": [12, 3]}) == (12, frozenset({3, 12}))
+    assert radio_of({}) == (0, frozenset())
+    for bad in ({"rtx": 0}, {"rtx": 100}, {"rtx": -4}, {"rtx": "7"}, {"rtx": True}, {"rtx": 3.5}):
+        assert radio_of(bad)[0] == 0, bad
+    assert radio_of({"rrx": "12"}) == (0, frozenset())
+    assert radio_of({"rrx": [1, 0, 100, "5", None, True, 99]}) == (0, frozenset({1, 99}))
+    assert len(radio_of({"rrx": list(range(1, 60))})[1]) == 8           # a long list can't fan out without end
+
+
+def test_radio_reaches_its_channel_anywhere_on_the_server_and_nobody_else():
+    from smpgate.voice import Peer
+    relay = Relay(clock=lambda: 0.0)
+
+    async def go():
+        names = ["a", "near", "far", "nether", "other", "spec", "deaf", "arena", "nocarry"]
+        peers = {n: Peer(n, FakeWS()) for n in names}
+        for p in peers.values():
+            await relay.add(p)
+            await relay.set_state(p.name, "idle")
+        relay.index.update([
+            radio("a", 0, tx=12, rx=[12]),
+            radio("near", 5, rx=[12]),                                   # hears the real voice: no radio copy
+            radio("far", 5000, rx=[3, 12]),                              # anywhere, any distance
+            radio("nether", 10, rx=[12], world="smp:world_nether"),      # another dimension of the same server
+            radio("other", 6000, rx=[13]),                               # another channel
+            radio("spec", 7000, rx=[12], mode="SPECTATOR"),              # spectators are off the air
+            radio("deaf", 8000, rx=[12]),
+            radio("arena", 9000, rx=[12], world="kitpvp:world"),         # another server
+            pos("nocarry", 9500, world="smp:world"),                     # no radio
+        ], 0)
+        await relay.set_state("deaf", "deafened")
+        await relay.set_state("a", "talking")
+        for p in peers.values():
+            p.ws.bytes.clear()
+        assert await relay.send_audio("a", frame()) == 3                 # near (voice) + far + nether (radio)
+        await flush()
+        assert peers["near"].ws.bytes == [b"\x01\x01a" + frame()[1:]]
+        for n in ("far", "nether"):
+            assert peers[n].ws.bytes == [b"\x02\x0c\x01a" + frame()[1:]], n   # radio frame: channel 12, name, codec...
+        for n in ("other", "spec", "deaf", "arena", "nocarry"):
+            assert peers[n].ws.bytes == [], n
+        # a radio in the bag (no tx) sends nothing over the air: only near players hear them
+        relay.index.update([radio("a", 0, tx=0, rx=[12])], 0)
+        assert await relay.send_audio("a", frame()) == 1
+        # a spectator holding a radio doesn't transmit
+        relay.index.update([radio("a", 0, tx=12, rx=[12], mode="SPECTATOR")], 0)
+        assert await relay.send_audio("a", frame()) == 0
+    asyncio.run(go())
+
+
+def test_radio_state_reaches_the_client_only_when_it_changes(tmp_path):
+    from smpgate.bridge import Conn
+    from smpgate.voice import Peer
+
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret = VSECRET
+        app = create_app(cfg, discord=FakeDiscord())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            app["conns"]["1"] = {Conn(FakeWS(), "alice", "smp")}
+            relay = app["voice"]
+            alice = Peer("alice", FakeWS())
+            await relay.add(alice)
+            post = lambda row: client.post("/internal/voice/positions", json={"players": [row]},
+                                           headers={"X-SMP-Secret": VSECRET})
+            await post({**pos("alice", 0), "rtx": 7, "rrx": [7, 2]})
+            await post({**pos("alice", 1), "rtx": 7, "rrx": [2, 7]})      # moved, same radios: nothing new
+            await post(pos("alice", 2))                                   # put the radios away
+            await flush()
+            msgs = [json.loads(m) for m in alice.ws.text if '"radio"' in m]
+            assert msgs == [{"t": "radio", "tx": 7, "rx": [2, 7]}, {"t": "radio", "tx": 0, "rx": []}]
+        finally:
+            await client.close()
+    asyncio.run(go())
