@@ -88,6 +88,27 @@ public final class PhysCar implements CarSim {
             last = fun.cuzzilla.smp.cars.physics.CarInput.unpack(sim4);
         }
         sim.substep(s, last, world);
+        if (s.impact > hit) {
+            hit = s.impact;
+            hitNx = s.impactNx;
+            hitNy = s.impactNy;
+            hitNz = s.impactNz;
+        }
+    }
+
+    private double hit, hitNx, hitNy, hitNz;
+
+    /**
+     * The hardest hit against blocks since the last call: closing speed in m/s (0 = none) and, in {@code normal}, the
+     * direction the blocks pushed back. For the server's damage rules and the client's crash sound.
+     */
+    public double takeImpact(double[] normal) {
+        double h = hit;
+        normal[0] = hitNx;
+        normal[1] = hitNy;
+        normal[2] = hitNz;
+        hit = 0;
+        return h;
     }
 
     @Override
