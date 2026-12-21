@@ -346,8 +346,69 @@ public final class SmpCars {
 				}
 			});
 		}
+		if (dist < GAUGES) {
+			gauges(c, collector, ps);
+		}
 		c.glow.submit(c, collector, cam, world, dist);
 		SmpCarShadow.submit(c, collector, cam, world, dist);
+	}
+
+	// ---- the dashboard
+	private static final double GAUGES = 16;           // blocks: a dial is a few centimetres wide
+	private static final Identifier DIGITS = Identifier.withDefaultNamespace("textures/font/ascii.png");
+
+	private static void gauges(final Car c, final SubmitNodeCollector collector, final PoseStack ps) {
+		c.scene.gauges(c.vars);
+		Map<RenderType, List<SmpCarScene.Piece>> by = new LinkedHashMap<>();
+		for (SmpCarScene.Piece p : c.scene.pieces) {
+			Identifier tex = p.text != null ? DIGITS : SmpCarPack.texture(p.gauge.texture);
+			if (tex != null) {
+				by.computeIfAbsent(SmpRenderTypes.car(p.dial.overlay ? SmpRenderTypes.CAR_TRANSLUCENT : SmpRenderTypes.CAR_CUTOUT, p.layer, tex),
+					k -> new ArrayList<>()).add(p);
+			}
+		}
+		by.forEach((type, pieces) -> collector.submitCustomGeometry(ps, type, (pose, vc) -> {
+			for (SmpCarScene.Piece p : pieces) {
+				piece(c, p, vc);
+			}
+		}));
+	}
+
+	private static void piece(final Car c, final SmpCarScene.Piece p, final VertexConsumer vc) {
+		Matrix4f w = M.set(c.base).mul(p.m);
+		Vector3f n = w.transformDirection(new Vector3f(0, 0, 1)).normalize();
+		int light = p.lit ? 0xF000F0 : c.light();
+		SmpCarAnim.Dial d = p.dial;
+		if (p.text == null) {
+			float x = d.tw / 2, y = d.th / 2;
+			flat(vc, w, n, -x, y, x, -y, 0xFFFFFFFF, light, p.uv, 1 / 1024f);
+			return;
+		}
+		// the game's own digits (ascii.png: 16 x 16 cells of 8 pixels): five wide and one apart, the dot one wide
+		float at = 0, wide = -1;
+		for (int i = 0; i < p.text.length(); i++) {
+			wide += p.text.charAt(i) == '.' ? 2 : 6;
+		}
+		at = d.align == 0 ? -wide * d.tscale / 2 : d.align == 2 ? -wide * d.tscale : 0;
+		float[] uv = new float[8];
+		for (int i = 0; i < p.text.length(); i++) {
+			char ch = p.text.charAt(i);
+			int px = ch == '.' ? 1 : 5, u = ch % 16 * 8, v = ch / 16 * 8;
+			uv[0] = uv[2] = u;
+			uv[4] = uv[6] = u + px;
+			uv[1] = uv[7] = v;
+			uv[3] = uv[5] = v + 8;
+			flat(vc, w, n, at, 0, at + px * d.tscale, -8 * d.tscale, 0xFF000000 | d.rgb, light, uv, 1 / 128f);
+			at += (px + 1) * d.tscale;
+		}
+	}
+
+	private static void flat(final VertexConsumer vc, final Matrix4f w, final Vector3f n, final float x0, final float y0, final float x1,
+			final float y1, final int color, final int light, final float[] uv, final float k) {
+		for (int i = 0; i < 4; i++) {
+			w.transformPosition(P.set(i < 2 ? x0 : x1, i == 0 || i == 3 ? y0 : y1, 0));
+			vc.addVertex(P.x, P.y, P.z, color, uv[i * 2] * k, uv[i * 2 + 1] * k, OverlayTexture.NO_OVERLAY, light, n.x, n.y, n.z);
+		}
 	}
 
 	static int argb(final float alpha, final float[] rgb) {
@@ -475,8 +536,12 @@ public final class SmpCars {
 	private static void surroundings(final Car c, final SmpCarVars v) {
 		BlockPos at = BlockPos.containing(c.x, c.y, c.z);
 		float t = world.getBiome(at).value().getBaseTemperature();
-		// Minecraft's temperature in degrees: snowy (0) -5, plains (0.8) 20, desert (2) 40
-		v.ambientTemp = t <= 0.8 ? -5 + 31.25 * t : 20 + (t - 0.8) * 16.7;
+		v.ambientTemp = 25 * t + 5;                   // snowy plains 5, plains 25, desert 55 (§ Pack "Run-time variables")
+		v.time = Math.floorMod(world.getOverworldClockTime(), 24000L);
+		c.rot.transform(P.set(0, 0, 1));
+		v.pitch = -Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, P.y))));
+		c.rot.transform(P.set(1, 0, 0));              // the car's left: up when it leans to the right
+		v.roll = Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, P.y))));
 		float rain = world.getRainLevel(1), thunder = world.getThunderLevel(1);
 		var kind = rain > 0.2 ? world.precipitationAt(at.above()) : net.minecraft.world.level.biome.Biome.Precipitation.NONE;
 		v.rain = kind == net.minecraft.world.level.biome.Biome.Precipitation.RAIN ? thunder > 0.9 ? 2 : 1 : 0;

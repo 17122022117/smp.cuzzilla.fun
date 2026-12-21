@@ -96,6 +96,81 @@ def test_carlab_unit(carlab):
     assert rc == 0 and out.strip().endswith("OK"), out[-4000:]
 
 
+RANGES = {"tick": (0, 900), "speed": (0, 30), "velocity": (0, 30), "engine_rpm": (700, 6500), "engine_temp": (20, 115), "electric_power": (0, 14),
+          "engine_temp_ambient": (-10, 45), "time": (0, 24000), "rudder": (-45, 45), "engine_gear": (-1, 5), "engine_hours": (0, 900),
+          "engine_rpm_safe": (4000, 6500), "slip": (-75, 75), "slip_degrees": (-40, 40), "pitch": (-30, 30), "roll": (-20, 20),
+          "acceleration": (-0.05, 0.05), "lateral_acceleration": (-12, 12), "vertical_speed": (-5, 5), "terrain_distance": (0, 3),
+          "engine_rotation": (0, 900), "engine_driveshaft_rotation": (0, 900), "ground_rotation": (0, 900),
+          "ground_angular_velocity": (-90, 90), "turn_indicator": (-5, 5), "rain_strength": (0, 2), "engine_sin": (-1, 1),
+          "engine_cos": (-1, 1), "engine_driveshaft_sin": (-1, 1), "engine_driveshaft_cos": (-1, 1)}
+FRACTION = {"throttle", "brake", "fuel", "fuel_percent", "random", "engine_rpm_percent", "engine_rpm_percent_safe",
+            "engine_rpm_percent_revlimit", "engine_gearshift", "engine_gearshift_hvertical", "engine_gearshift_hhorizontal"}
+
+
+def _state(cp, j, body, meshes, on, k):
+    """The car in one whole state, by the pack tool: every variable its animations read at some value, one tick of the
+    modifiers, then everything drawn, lit and shown on the dashboard."""
+    import random
+    rng = random.Random(f"{j['id']} {k}")
+    names, timed = set(), set()
+
+    def walk(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("var"), str) and o.get("op"):
+                n = o["var"].removeprefix("parent_")
+                names.add(n)
+                if any(o.get(x) for x in ("dur", "fdelay", "rdelay", "skip_f", "skip_r")):
+                    timed.add(n)                       # a timed op reads on or off
+            for a, b in o.items():
+                if a != "sounds":
+                    walk(b)
+        elif isinstance(o, list):
+            for b in o:
+                walk(b)
+    walk(j)
+    own = {m["var"] for x in (j, *j["parts"].values()) for m in x.get("modifiers") or []}
+    values = dict(on)
+    for n in sorted((names | {"engine_hours", "electric_power"}) - own - {"cycle"} - set(on)):
+        if n.startswith("part_"):
+            continue
+        lo, hi = RANGES.get(n, (0, 1))
+        v = rng.uniform(lo, hi) if n in RANGES or n in FRACTION else float(rng.random() < 0.5)
+        values[n] = float(v > 0) if n in timed else round(v) * 1.0 if n == "engine_gear" else round(v, 4)
+    tick = [0, 7, 12, 23, 41][k]
+    after = cp.eval_modifiers(j.get("modifiers"), values, tick)
+    mods = {f"0 {m['var']}": after.get(m["var"], 0.0) for m in j.get("modifiers") or []}
+    mats = cp.object_matrices(j["objects"], after, tick)
+    items, gauges, lights = [], [], {}
+    for s in [None] + [s for s in j["slots"] if s.get("part")]:
+        for w in cp.scene({**j, "slots": [s] if s else []}, body, meshes, values, tick=tick):
+            if (w["src"] == "body") == (s is None):
+                items.append([s["slot"] if s else 0, w["obj"], *[float(x) for x in w["M"][:3].ravel()], w["alpha"]])
+        if s:
+            info = j["parts"][s["part"]]
+            got = cp.eval_modifiers(info.get("modifiers"), {**after, **cp.instance_values(s)}, tick)
+            mods.update({f"{s['slot']} {m['var']}": got.get(m["var"], 0.0) for m in info.get("modifiers") or []})
+    levels = cp.light_levels(j, after, tick, with_level=True)
+    for s in [None] + [s for s in j["slots"] if s.get("part")]:
+        for (src, obj), (col, level, _) in levels.items():
+            if src == ("body" if s is None else s["part"]):
+                lights[f"{s['slot'] if s else 0} {obj}"] = [*[float(x) for x in col], min(1.0, float(level))]
+    lit = cp.instruments_lit(j, after)
+    for s in j["instruments"]:
+        d = j["instrument_defs"].get(s["instrument"])
+        pre, vis = mats.get(s.get("after"), (cp._move([0, 0, 0]), True))
+        m, shown = cp.ops_matrix(s.get("ops"), after, tick=tick)
+        if not d or not vis or not shown:
+            continue
+        base = pre @ m @ cp.slot_matrix({"pos": s["pos"], "rot": s["rot"]}) @ cp._rot([0, 1, 0], 180) @ cp._scale([s["scale"] / 16] * 3)
+        for i, c in enumerate(d["components"]):
+            local, shown, uv = cp.component_quad(c, after, tick)
+            if shown:
+                gauges.append({"layer": i, "m": [float(x) for x in (base @ local)[:3].ravel()], "overlay": bool(c.get("overlay")),
+                               "lit": bool(lit and c.get("lights_up") or c.get("always_lit")),
+                               **({"text": cp.instrument_text(c, after)} if "text" in c else {"uv": [float(x) for x in uv.ravel()]})})
+    return {"name": f"state {k}", "tick": tick, "values": values, "mods": mods, "items": items, "lights": lights, "gauges": gauges}
+
+
 def _reference_poses(path):
     """Every car assembled by the pack tool's own `scene` (tools/cars_pack.py, the reference in § Pack "Assembly") in a few
     poses, before any modifier tick: item = [slot, object, the 3x4 matrix row by row]."""
@@ -103,7 +178,7 @@ def _reference_poses(path):
     spec = iu.spec_from_file_location("cars_pack", SMP / "tools/cars_pack.py")
     cp = iu.module_from_spec(spec)
     spec.loader.exec_module(cp)
-    cp.eval_modifiers = lambda mods, values: dict(values)          # poses, not a tick of the modifiers
+    modifiers = cp.eval_modifiers
     out = {}
     with zipfile.ZipFile(PACK) as z:
         read = lambda p: z.read(f"assets/smpcars/{p}")
@@ -113,6 +188,7 @@ def _reference_poses(path):
             body = cp.mesh_from_bin(j["mesh"]["objects"], read(j["mesh"]["bin"]))
             doors = sorted({v for v in j["initial"] if v.startswith("door_")})
             on = {v: 1.0 for v in j["initial"] if not v.startswith("door_")}
+            cp.eval_modifiers = lambda mods, values, tick=0: dict(values)          # poses, not a tick of the modifiers
             poses = []
             for name, open_, rudder, lit in (("rest", 0.0, 0.0, False), ("doors open", 1.0, 0.0, False),
                                              ("full lock, lights", 0.0, 40.0, True)):
@@ -126,13 +202,15 @@ def _reference_poses(path):
                         if (w["src"] == "body") == (s is None):
                             items.append([s["slot"] if s else 0, w["obj"], *[float(x) for x in w["M"][:3].ravel()]])
                 poses.append({"name": name, "doors": {d: open_ for d in doors}, "rudder": rudder, "lights": lit, "items": items})
-            out[c["id"]] = poses
+            cp.eval_modifiers = modifiers
+            out[c["id"]] = {"poses": poses, "states": [_state(cp, j, body, meshes, on, k) for k in range(5)]}
     path.write_text(json.dumps(out))
 
 
 @pytest.mark.skipif(not PACK.exists(), reason="no car pack here (tools/cars_pack.py, private)")
 def test_carlab_every_car(carlab, tmp_path):
-    """Every car: wheels roll forwards, steer to the asked angle, travel; and the assembly equals the pack tool's."""
+    """Every car: wheels roll forwards, steer to the asked angle, travel; and the assembly equals the pack tool's,
+    in fixed poses and in five whole states each (modifiers, lights and gauges too)."""
     _reference_poses(tmp_path / "poses.json")
     rc, out = _run(carlab, "pack", PACK, tmp_path / "poses.json")
     assert rc == 0 and out.strip().endswith("OK"), out[-4000:]

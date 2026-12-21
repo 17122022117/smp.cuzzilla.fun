@@ -23,6 +23,8 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 	public double yawRate;              // degrees per tick, to the right positive
 	public double slip;                 // degrees between the nose and the motion
 	public double terrainDistance;      // blocks to the ground below
+	public double pitch, roll;          // degrees: nose down, leaning to the right (set by SmpCars from the pose)
+	public double time;                 // the world's time of day in ticks (set by SmpCars): the dashboard clock
 	// ---- controls
 	public double rudder;               // degrees, right positive: the steering wheel (±45 = full lock)
 	public double throttle, brake;      // 0..1
@@ -40,7 +42,7 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 	public boolean wrecked;             // out of health
 	// ---- weather and ground
 	public double rain, snowfall;       // rain 0 clear, 1 rain, 2 thunder; snowfall 0/1
-	public double ambientTemp = 20;     // °C
+	public double ambientTemp = 25;     // °C
 	public String inMaterial = "";      // what the car stands in or on ("water", "grass"...)
 	public String terrainMaterial = ""; // the ground below, however far
 	// ---- per wheel, in car.json's wheels order
@@ -51,10 +53,16 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 	public final String[] wheelMaterial;
 	public final boolean[] seatTaken;   // in car.json's seats order
 
+	/** Hours the engine has run in the car's life. Counts on by itself; the server's stored figure sets it. */
+	public double engineHours;
+	/** Tests: variables that read these values, whatever the car does. */
+	Map<String, Double> forced;
+
 	private static final double IDLE_TEMP = 90;
 	private final SmpCarDef def;
 	private final Store[] stores;       // modifier results per slot context, 0 = the car
 	private final SmpCarAnim.Clock[][] clocks;
+	private final double[] turned, turnedAt;     // ground_angular_velocity: each wheel's degrees per tick, and its last spin
 	private double now, engineTurn, shaftTurn, temp = Double.NaN;
 	private long tick = Long.MIN_VALUE;
 	private boolean ticking;
@@ -72,6 +80,8 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 		wheelSteer = new double[w];
 		Arrays.fill(wheelSteer, Double.NaN);
 		wheelTravel = new double[w];
+		turned = new double[w];
+		turnedAt = new double[w];
 		wheelGrounded = new boolean[w];
 		Arrays.fill(wheelGrounded, true);
 		wheelFlat = new boolean[w];
@@ -109,6 +119,18 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 				store(slot).put(m.var, store(slot).current(m.var));
 			}
 		}
+	}
+
+	/** The blocks the car has done in its life, in thousands (its own modifiers count it from {@link #speed}). */
+	double odometer() {
+		return store(0).current("odometer");
+	}
+
+	/** The server's stored figure, when the car comes into sight. */
+	void odometer(final double thousands) {
+		Var v = new Var();
+		v.prev = v.cur = thousands;
+		store(0).put("odometer", v);
 	}
 
 	/** Our physics' engine speed in the pack engine's range (idle → idle, limiter → limiter), so that its fans, gauges
@@ -173,6 +195,15 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 		}
 		double dt = ticks - now;
 		engineTurn += rpm * 360 / 1200 * dt;
+		for (int i = 0; i < turned.length && dt > 0; i++) {
+			// (a jump of the number itself, as on the car's first frame, is no speed)
+			double d = (wheelSpin[i] - turnedAt[i]) / dt;
+			turned[i] = Math.abs(d) > 720 ? 0 : d;
+			turnedAt[i] = wheelSpin[i];
+		}
+		if (running) {
+			engineHours += dt / 72000;
+		}
 		double ratio = gear + 1 >= 0 && gear + 1 < ratios.length ? ratios[gear + 1] : 0;
 		shaftTurn += rpm * 360 / 1200 * dt * ratio * def.axleRatio;       // (the wiki's rotation × gearing × axleRatio)
 		if (gear != lastGear) {
@@ -240,12 +271,12 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 
 	@Override
 	public double get(final SmpCarAnim.Op op, final int slot) {
-		if (op.cycle != null) {                        // off X, on Y, off Z ticks
+		if (op.cycle != null) {                        // off X, on Y, off Z ticks: on between the two edges, both left out
 			int[] c = op.cycle;
 			long at = Math.floorMod((long) Math.floor(now), Math.max(1, c[0] + c[1] + c[2]));
-			return at >= c[0] && at < c[0] + c[1] ? 1 : 0;
+			return at > c[0] && at < c[0] + c[1] ? 1 : 0;
 		}
-		if (op.piston != null) {                       // sector X (from 1) of Y, shifted by Z degrees
+		if (op.piston != null && forced == null) {                       // sector X (from 1) of Y, shifted by Z degrees
 			double deg = (op.piston[3] == 1 ? engineTurn / 2 : engineTurn) + op.piston[2];
 			double at = deg - 360 * Math.floor(deg / 360);
 			int of = Math.max(1, op.piston[1]);
@@ -282,6 +313,9 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 
 	/** A part's own variables; NaN = not one. */
 	private double ofPart(final String var, final SmpCarDef.Slot s) {
+		if (forced != null && forced.containsKey(var)) {
+			return forced.get(var);
+		}
 		int w = s.wheel;
 		switch (var) {
 			case "part_ismirrored": return b(s.mirrored);
@@ -291,6 +325,7 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 			case "rudder": return w >= 0 && s.steer != 0 && !Double.isNaN(wheelSteer[w]) ? wheelSteer[w] / s.steer : Double.NaN;
 			case "ground_rotation": return w < 0 ? 0 : s.mirrored ? -wheelSpin[w] : wheelSpin[w];
 			case "ground_rotation_normalized": return w < 0 ? 0 : (s.mirrored ? -1 : 1) * (wheelSpin[w] - 360 * Math.floor(wheelSpin[w] / 360));
+			case "ground_angular_velocity": return w < 0 ? 0 : s.mirrored ? -turned[w] : turned[w];
 			case "ground_onground": return b(w >= 0 && wheelGrounded[w]);
 			default:
 				return var.startsWith("ground_blockmaterial_")
@@ -299,6 +334,9 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 	}
 
 	private double ofCar(final String var) {
+		if (forced != null && forced.containsKey(var)) {
+			return forced.get(var);
+		}
 		switch (var) {
 			case "speed": return Math.abs(speed);
 			case "velocity": return Math.abs(velocity);
@@ -307,6 +345,10 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 			case "lateral_acceleration": return lateral;
 			case "turn_indicator": return yawRate;
 			case "slip_degrees": return slip;
+			case "slip": return 75 * Math.sin(Math.toRadians(slip));
+			case "pitch": return pitch;
+			case "roll": return roll;
+			case "time": return time;
 			case "terrain_distance": return terrainDistance;
 			case "rudder": return rudder;
 			case "throttle": return throttle;
@@ -325,6 +367,8 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 			case "engine_rpm_percent": return rpm / maxRpm;
 			case "engine_rpm_percent_safe": return rpm / safeRpm;
 			case "engine_rpm_percent_revlimit": return rpm / limitRpm;
+			case "engine_rpm_safe": return safeRpm;
+			case "engine_hours": return engineHours;
 			case "engine_gear": return gear;
 			case "engine_reversed": return b(gear < 0);
 			case "engine_gearshift": return gear == 0 ? 0 : automatic ? 15 * Integer.signum(gear) : 5 * gear;

@@ -12,9 +12,9 @@ import org.joml.Matrix4f;
  * Immersive Vehicles animation semantics, as the car pack writes them (CARS-PLAN § Pack "Animation ops"; IV's wiki pages
  * Animations, Variable-Modifiers and Lights):
  * <ul>
- * <li>rot/move: amount = value × |axis| + offset, clamped to [min, max] unless both are 0. rot turns around center by
- * the right-hand rule, move goes along the axis. scale: per axis axis × value + offset (an axis of 0 = 1), around
- * center. Ops compose like a matrix stack: the first op is the outermost.</li>
+ * <li>rot/move/scale: amount = value × |axis| + offset; min and max apply each on its own, one of 0 (or missing) not at
+ * all. rot turns around center by the right-hand rule, move goes along the axis, scale stretches by the axis' direction
+ * × amount (a factor of 0 = 1) around center. Ops compose like a matrix stack: the first op is the outermost.</li>
  * <li>show: visible while min ≤ value ≤ max; a {@code blend} object fades between them. stop: when active, the following
  * ops are skipped until an active go.</li>
  * <li>"!" (inv): 1 when the value is 0, else 0; abs: the absolute value.</li>
@@ -38,8 +38,7 @@ final class SmpCarAnim {
 		boolean inv, abs, inverted;
 		float cx, cy, cz, ax, ay, az, len;
 		double offset, min, max;
-		boolean clamped;           // min/max given and not both 0
-		int[] cycle;               // [ticks off, ticks on, ticks off] (wiki XXX_YYY_ZZZ_cycle)
+		int[] cycle;               // [ticks off, ticks on, ticks off]
 		int[] piston;              // [sector X, of Y, offset degrees, 1 = cam]
 		double dur, fdelay, rdelay;
 		int easeF, easeR;
@@ -107,7 +106,6 @@ final class SmpCarAnim {
 		o.offset = num(j, "offset");
 		o.min = num(j, "min");
 		o.max = num(j, "max");
-		o.clamped = o.min != 0 || o.max != 0;
 		if (j.has("cycle")) {
 			JsonArray ca = j.getAsJsonArray("cycle");
 			o.cycle = new int[] {ca.get(0).getAsInt(), ca.get(1).getAsInt(), ca.get(2).getAsInt()};
@@ -268,8 +266,10 @@ final class SmpCarAnim {
 		return o.timed ? vals.clock(slot, o.id).at(o, v > 0, vals.now()) : v;
 	}
 
-	private static double clamp(final Op o, final double a) {
-		return o.clamped ? Math.min(Math.max(a, o.min), o.max) : a;
+	/** The op's amount: the value times {@code factor} plus the offset, between its limits. */
+	static double amount(final Op o, final double value, final double factor) {
+		double a = value * factor + o.offset;
+		return o.min != 0 && a < o.min ? o.min : o.max != 0 && a > o.max ? o.max : a;
 	}
 
 	/**
@@ -296,13 +296,13 @@ final class SmpCarAnim {
 				} else {
 					visible &= inside;
 				}
-			} else if (o.type == SCALE) {
-				m.translate(o.cx, o.cy, o.cz).scale(o.ax != 0 ? (float) (o.ax * v + o.offset) : 1,
-					o.ay != 0 ? (float) (o.ay * v + o.offset) : 1, o.az != 0 ? (float) (o.az * v + o.offset) : 1)
-					.translate(-o.cx, -o.cy, -o.cz);
 			} else if (o.len != 0) {
-				double a = clamp(o, v * o.len + o.offset);
-				if (o.type == MOVE) {
+				double a = amount(o, v, o.len);
+				if (o.type == SCALE) {
+					float k = (float) (a / o.len);
+					m.translate(o.cx, o.cy, o.cz).scale(o.ax * k != 0 ? o.ax * k : 1, o.ay * k != 0 ? o.ay * k : 1, o.az * k != 0 ? o.az * k : 1)
+						.translate(-o.cx, -o.cy, -o.cz);
+				} else if (o.type == MOVE) {
 					float d = (float) (a / o.len);
 					m.translate(o.ax * d, o.ay * d, o.az * d);
 				} else if (a != 0) {
@@ -322,8 +322,8 @@ final class SmpCarAnim {
 	/** One of IV's variableModifiers. */
 	static final class Mod {
 		String var;
-		boolean hasSet;
-		double set, add, min = Double.NEGATIVE_INFINITY, max = Double.POSITIVE_INFINITY;
+		double set, add;           // set 0 = none
+		double min, max;           // of the result: a pair, both 0 = none
 		Op[] ops;
 	}
 
@@ -337,15 +337,10 @@ final class SmpCarAnim {
 			JsonObject j = a.get(i).getAsJsonObject();
 			Mod m = out[i] = new Mod();
 			m.var = j.get("var").getAsString();
-			m.hasSet = j.has("set");
 			m.set = num(j, "set");
 			m.add = num(j, "add");
-			if (j.has("min")) {
-				m.min = num(j, "min");
-			}
-			if (j.has("max")) {
-				m.max = num(j, "max");
-			}
+			m.min = num(j, "min");
+			m.max = num(j, "max");
 			m.ops = ops(j.get("ops"), ids);
 		}
 		return out;
@@ -361,7 +356,7 @@ final class SmpCarAnim {
 	/** One tick of a modifier list, in order (each sees the results before it). */
 	static void tick(final Mod[] mods, final Vals vals, final int slot, final Store store) {
 		for (Mod m : mods) {
-			double c = m.hasSet ? m.set : store.current(m.var) + m.add;
+			double c = m.set != 0 ? m.set : store.current(m.var) + m.add;
 			boolean gated = false, active = true;
 			for (Op o : m.ops) {
 				double v = value(o, vals, slot), x = o.ax, y = o.ay, z = o.az;
@@ -374,39 +369,38 @@ final class SmpCarAnim {
 					continue;
 				} else if (o.type == SHOW) {
 					active &= inside;
-				} else if (o.type == MOVE) {
-					if (x != 0 && y != 0) {
-						c *= pow(x * v, y);
-					} else if (y != 0 && z != 0) {
-						c += pow(y * v, z);
-					} else if (z != 0) {
-						c = clamp(o, z * v + o.offset);
-					} else if (x != 0) {
-						c *= clamp(o, x * v + o.offset);
+				} else if (o.type == MOVE) {              // x wins over y, y over z
+					if (x != 0) {
+						double a = amount(o, v, x);
+						c *= y != 0 ? pow(a, y) : a;
 					} else if (y != 0) {
-						c += clamp(o, y * v + o.offset);
+						double a = amount(o, v, y);
+						c += z != 0 ? pow(a, z) : a;
+					} else {
+						c = amount(o, v, z);
 					}
 				} else if (o.type == ROT && o.inverted) {
 					c *= (x != 0 ? x * Math.toDegrees(Math.asin(v + o.cx)) : 0) + (y != 0 ? y * Math.toDegrees(Math.acos(v + o.cy)) : 0)
 						+ (z != 0 ? z * Math.toDegrees(Math.atan(v + o.cz)) : 0);
 				} else if (o.type == ROT) {
-					c *= x * Math.sin(Math.toRadians(v + o.cx)) + y * Math.cos(Math.toRadians(v + o.cy))
-						+ (z != 0 ? z * Math.tan(Math.toRadians(v + o.cz)) : 0);
+					double a = amount(o, v, 1);
+					c *= x * Math.sin(Math.toRadians(a + o.cx)) + y * Math.cos(Math.toRadians(a + o.cy))
+						+ (z != 0 ? z * Math.tan(Math.toRadians(a + o.cz)) : 0);
 				}
 			}
 			if (active) {
-				store.put(m.var, Math.min(Math.max(c, m.min), m.max));
+				store.put(m.var, m.min != 0 || m.max != 0 ? Math.min(Math.max(c, m.min), m.max) : c);
 			}
 		}
 	}
 
 	private static double pow(final double base, final double exp) {
-		return base > 0 || exp == Math.rint(exp) ? Math.pow(base, exp) : 0;
+		return base > 0 || exp == Math.rint(exp) && (base != 0 || exp > 0) ? Math.pow(base, exp) : 0;
 	}
 
 	// ---------------------------------------------------------------------------------------------------- lights
 	/**
-	 * A light's brightness (0 = off; IV's Lights page): it starts at 0; move y adds the value, x multiplies, z sets; with
+	 * A light's brightness (0 = off; IV's Lights page): it starts at 0; move x multiplies, else y adds, else z sets; with
 	 * no active move it is on at 1; a false show switches it off; rot sums into the colour, clamped per channel, and
 	 * replaces {@code base}. {@code electric}: times the electric power / 12 V, at most 1. The colour goes to {@code rgb}.
 	 */
@@ -428,23 +422,23 @@ final class SmpCarAnim {
 				on &= inside;
 			} else if (o.type == MOVE) {
 				moved = true;
-				if (o.az != 0) {
-					b = clamp(o, v * o.az + o.offset);
-				} else if (o.ax != 0) {
-					b *= clamp(o, v * o.ax + o.offset);
+				if (o.ax != 0) {
+					b *= amount(o, v, o.ax);
 				} else if (o.ay != 0) {
-					b += clamp(o, v * o.ay + o.offset);
+					b += amount(o, v, o.ay);
+				} else {
+					b = amount(o, v, o.az);
 				}
 			} else if (o.type == ROT) {
 				coloured = true;
-				r += o.ax * v + o.offset;
-				g += o.ay * v + o.offset;
-				bl += o.az * v + o.offset;
+				r = unit(r + unit(o.ax * v + o.offset));
+				g = unit(g + unit(o.ay * v + o.offset));
+				bl = unit(bl + unit(o.az * v + o.offset));
 			}
 		}
-		rgb[0] = coloured ? unit(r) : base[0];
-		rgb[1] = coloured ? unit(g) : base[1];
-		rgb[2] = coloured ? unit(bl) : base[2];
+		rgb[0] = coloured ? (float) r : base[0];
+		rgb[1] = coloured ? (float) g : base[1];
+		rgb[2] = coloured ? (float) bl : base[2];
 		if (!moved) {
 			b = 1;
 		}
@@ -452,6 +446,145 @@ final class SmpCarAnim {
 			b *= Math.min(power / 12, 1);
 		}
 		return on ? Math.max(0, b) : 0;
+	}
+
+	// --------------------------------------------------------------------------------------------------- gauges
+	/** A piece of a gauge: a window of the gauges' sheet, or a number. In gauge pixels, x right and y up. */
+	static final class Dial {
+		float cx, cy, scale;       // the centre (y down, as in the pack)
+		float tx, ty, tw, th;      // the window: its centre in sheet pixels, its size
+		String text;               // the variable it prints, null = a window
+		int digits, decimals;      // printed at least so wide, padded with zeros
+		double factor, offset;
+		float px, py, tscale;
+		int align;                 // 0 centre, 1 left, 2 right
+		int rgb;
+		boolean rotateWindow, extendWindow, moveComponent, lightsUp, alwaysLit, overlay;
+		Op[] ops;
+	}
+
+	static Dial dial(final JsonObject j, final Ids ids) {
+		Dial d = new Dial();
+		float[] c = vec(j, "center");
+		d.cx = c[0];
+		d.cy = c[1];
+		d.scale = j.has("scale") ? (float) num(j, "scale") : 1;
+		if (j.has("tex")) {
+			JsonArray t = j.getAsJsonArray("tex");
+			d.tx = t.get(0).getAsFloat();
+			d.ty = t.get(1).getAsFloat();
+			d.tw = t.get(2).getAsFloat();
+			d.th = t.get(3).getAsFloat();
+		} else {
+			JsonObject t = j.getAsJsonObject("text");
+			d.text = t.get("var").getAsString();
+			String f = t.get("format").getAsString();          // the packs use %0<digits>.<decimals>f only
+			int dot = f.indexOf('.');
+			if (!f.startsWith("%0") || dot < 3 || !f.endsWith("f")) {
+				throw new IllegalArgumentException("gauge format " + f);
+			}
+			d.digits = Integer.parseInt(f.substring(2, dot));
+			d.decimals = Integer.parseInt(f.substring(dot + 1, f.length() - 1));
+			d.factor = num(t, "factor");
+			d.offset = num(t, "offset");
+			float[] p = vec(t, "pos");
+			d.px = p[0];
+			d.py = p[1];
+			d.tscale = t.has("scale") ? (float) num(t, "scale") : 1;
+			String a = t.get("align").getAsString();
+			d.align = a.equals("left") ? 1 : a.equals("right") ? 2 : 0;
+			d.rgb = Integer.parseInt(t.get("color").getAsString().replace("#", ""), 16);
+		}
+		d.rotateWindow = flag(j, "rotate_window");
+		d.extendWindow = flag(j, "extend_window");
+		d.moveComponent = flag(j, "move_component");
+		d.lightsUp = flag(j, "lights_up");
+		d.alwaysLit = flag(j, "always_lit");
+		d.overlay = flag(j, "overlay");
+		d.ops = ops(j.get("ops"), ids);
+		return d;
+	}
+
+	/** {@code String.format("%0<digits>.<decimals>f", v)} without a locale. */
+	static String number(final double v, final int digits, final int decimals) {
+		long unit = 1;
+		for (int i = 0; i < decimals; i++) {
+			unit *= 10;
+		}
+		long n = Math.round(Math.abs(v) * unit);
+		StringBuilder b = new StringBuilder(Long.toString(n / unit));
+		if (decimals > 0) {
+			String part = Long.toString(n % unit);
+			b.append('.').append("0".repeat(decimals - part.length())).append(part);
+		}
+		boolean minus = v < 0;
+		b.insert(0, "0".repeat(Math.max(0, digits - b.length() - (minus ? 1 : 0))));
+		return minus ? "-" + b : b.toString();
+	}
+
+	/**
+	 * Places a gauge piece: {@code m} (gauge pixels) goes on to its own frame, {@code uv} becomes the four corners' sheet
+	 * pixels (top left, bottom left, bottom right, top right). False = hidden.
+	 */
+	static boolean place(final Dial d, final Vals vals, final Matrix4f m, final float[] uv) {
+		boolean gated = false;
+		float w = d.tw / 2, h = d.th / 2;
+		uv[0] = uv[2] = -w;
+		uv[4] = uv[6] = w;
+		uv[1] = uv[7] = -h;
+		uv[3] = uv[5] = h;
+		for (Op o : d.ops) {
+			double v = value(o, vals, 0);
+			boolean inside = o.min <= v && v <= o.max;
+			if (o.type == STOP) {
+				gated |= inside;
+			} else if (o.type == GO) {
+				gated &= !inside;
+			} else if (gated) {
+				continue;
+			} else if (o.type == SHOW) {
+				if (!inside) {
+					return false;
+				}
+			} else if (o.type == ROT) {
+				double a = -Math.toRadians(amount(o, v, o.az));
+				if (d.rotateWindow) {
+					float c = (float) Math.cos(a), s = (float) Math.sin(a);
+					for (int i = 0; i < 8; i += 2) {
+						float x = uv[i] + o.cx, y = uv[i + 1] + o.cy;
+						uv[i] = x * c - y * s - o.cx;
+						uv[i + 1] = x * s + y * c - o.cy;
+					}
+				} else {
+					float px = d.cx + o.cx, py = -(d.cy + o.cy);
+					m.translate(px, py, 0).rotateZ((float) a).translate(-px, -py, 0);
+				}
+			} else if (o.type == MOVE) {
+				float dx = (float) amount(o, v, o.ax), dy = (float) amount(o, v, o.ay);
+				if (d.moveComponent && !d.extendWindow || d.text != null && !d.extendWindow) {
+					m.translate(dx, dy, 0);
+					continue;
+				}
+				for (int i = 0; i < 8; i += 2) {       // the window, or only its edge on the axis' side
+					if (o.ax != 0 && (!d.extendWindow || (o.ax < 0 ? uv[i] < 0 : uv[i] > 0))) {
+						uv[i] += dx;
+					}
+					if (o.ay != 0 && (!d.extendWindow || (o.ay < 0 ? uv[i + 1] < 0 : uv[i + 1] > 0))) {
+						uv[i + 1] += dy;
+					}
+				}
+			}
+		}
+		if (d.text != null) {
+			m.scale(d.scale).translate(d.px, d.py, 0);
+		} else {
+			m.translate(d.cx, -d.cy, 0).scale(d.scale);
+			for (int i = 0; i < 8; i += 2) {
+				uv[i] += d.tx;
+				uv[i + 1] += d.ty;
+			}
+		}
+		return true;
 	}
 
 	private static float unit(final double d) {

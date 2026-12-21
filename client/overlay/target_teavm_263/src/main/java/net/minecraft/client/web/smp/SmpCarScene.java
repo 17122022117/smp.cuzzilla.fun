@@ -47,8 +47,27 @@ final class SmpCarScene {
 		}
 	}
 
+	/** One visible piece of a gauge: a w x h quad around its origin (or a number) in its own frame. */
+	static final class Piece {
+		final SmpCarDef.Gauge gauge;
+		final SmpCarAnim.Dial dial;
+		final int layer;
+		final Matrix4f m = new Matrix4f();
+		final float[] uv = new float[8];    // corners top left, bottom left, bottom right, top right, in sheet pixels
+		String text;
+		boolean lit;                        // full bright
+
+		Piece(final SmpCarDef.Gauge gauge, final int layer) {
+			this.gauge = gauge;
+			this.dial = gauge.dials[layer];
+			this.layer = layer;
+		}
+	}
+
 	final SmpCarDef def;
 	final List<Item> items = new ArrayList<>();
+	final List<Piece> pieces = new ArrayList<>();   // the gauges, filled by gauges()
+	private final Piece[][] dials;
 	private final Group body;
 	private final Group[] parts;
 	private final float[] fade = new float[1];
@@ -63,6 +82,42 @@ final class SmpCarScene {
 			}
 		}
 		parts = g.toArray(new Group[0]);
+		dials = new Piece[def.gauges.length][];
+		for (int i = 0; i < dials.length; i++) {
+			dials[i] = new Piece[def.gauges[i].dials.length];
+			for (int k = 0; k < dials[i].length; k++) {
+				dials[i][k] = new Piece(def.gauges[i], k);
+			}
+		}
+	}
+
+	/** Fills {@link #pieces}, after {@link #pose}: the dashboard is only worth it near by. */
+	void gauges(final SmpCarVars vars) {
+		pieces.clear();
+		boolean on = def.gaugesLitBy != null && vars.get(def.gaugesLitBy, 0) > 0 && vars.get("electric_power", 0) > 3;
+		Matrix4f base = new Matrix4f();
+		for (int i = 0; i < dials.length; i++) {
+			SmpCarDef.Gauge g = def.gauges[i];
+			base.identity();
+			if (g.after >= 0) {
+				if (!body.seen[g.after]) {
+					continue;
+				}
+				base.set(body.items[g.after].m);
+			}
+			if (!SmpCarAnim.apply(g.ops, vars, 0, base, false, null)) {
+				continue;
+			}
+			base.mul(g.place);
+			for (Piece p : dials[i]) {
+				if (SmpCarAnim.place(p.dial, vars, p.m.set(base), p.uv)) {
+					p.lit = on && p.dial.lightsUp || p.dial.alwaysLit;
+					p.text = p.dial.text == null ? null
+						: SmpCarAnim.number(vars.get(p.dial.text, 0) * p.dial.factor + p.dial.offset, p.dial.digits, p.dial.decimals);
+					pieces.add(p);
+				}
+			}
+		}
 	}
 
 	void pose(final SmpCarVars vars) {
@@ -183,9 +238,9 @@ final class SmpCarScene {
 			return null;
 		}
 		SmpCarAnim.Op o = wheelOp;
-		double deg = SmpCarAnim.value(o, last, 0) * o.len + o.offset;
+		double deg = SmpCarAnim.amount(o, SmpCarAnim.value(o, last, 0), o.len);
 		return new Wheel(wheelItem, new float[] {o.cx, o.cy, o.cz}, new float[] {o.ax / o.len, o.ay / o.len, o.az / o.len}, wheelRadius * 0.95f,
-			(float) (o.clamped ? Math.min(Math.max(deg, o.min), o.max) : deg));
+			(float) deg);
 	}
 
 	/** The rest pose's box in model space, into the definition. */

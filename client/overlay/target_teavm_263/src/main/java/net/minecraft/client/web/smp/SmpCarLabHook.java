@@ -113,6 +113,8 @@ final class SmpCarLabHook {
 			case "rpm": v.rpm = e.getAsDouble(); break;
 			case "gear": v.gear = e.getAsInt(); break;
 			case "engineTemp": v.engineTemp = e.getAsDouble(); break;
+			case "odometer": v.odometer(e.getAsDouble()); break;
+			case "engineHours": v.engineHours = e.getAsDouble(); break;
 			case "fuel": v.fuel = e.getAsDouble(); break;
 			case "wrecked": v.wrecked = e.getAsBoolean(); break;
 			case "wheelSpin": all(v.wheelSpin, e); break;
@@ -156,6 +158,13 @@ final class SmpCarLabHook {
 				c.seat(i, at, q);
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, 0.87f, 0));
 				b.append(i == 0 ? "" : ",").append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
+			}
+			b.append("],\"gauges\":[");                       // each: centre, then the way it faces
+			for (int i = 0; i < d.gauges.length; i++) {
+				org.joml.Vector3f p = c.rot.transform(d.gauges[i].place.transformPosition(new org.joml.Vector3f()));
+				org.joml.Vector3f n = c.rot.transform(d.gauges[i].place.transformDirection(new org.joml.Vector3f(0, 0, 1)).normalize());
+				b.append(i == 0 ? "" : ",").append('[').append(c.x + p.x).append(',').append(c.y + p.y).append(',').append(c.z + p.z)
+					.append(',').append(n.x).append(',').append(n.y).append(',').append(n.z).append(']');
 			}
 			b.append("]}");
 		}

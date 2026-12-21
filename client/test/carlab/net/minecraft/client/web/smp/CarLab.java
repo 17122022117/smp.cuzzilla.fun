@@ -86,8 +86,11 @@ public final class CarLab {
 		// move: along the axis, value × |axis| + offset
 		point("move", "[{'op':'move','var':'a','axis':[0,3,4],'offset':1}]", new Fake().with("a", 2), new float[3], 0, 6.6, 8.8);
 		point("move clamp", "[{'op':'move','var':'a','axis':[0,2,0],'max':3}]", new Fake().with("a", 9), new float[3], 0, 3, 0);
-		point("move clamp low", "[{'op':'move','var':'a','axis':[0,2,0],'max':3}]", new Fake().with("a", -9), new float[3], 0, 0, 0);
-		// scale: axis × value + offset, an axis of 0 stays 1
+		point("move clamp low", "[{'op':'move','var':'a','axis':[0,2,0],'max':3}]", new Fake().with("a", -9), new float[3], 0, -18, 0);
+		point("move low limit alone", "[{'op':'move','var':'a','axis':[0,2,0],'min':-3}]", new Fake().with("a", -9), new float[3], 0, -3, 0);
+		// scale: the axis' direction × (value × |axis| + offset), a factor of 0 stays 1
+		point("scale limit", "[{'op':'scale','var':'a','axis':[0,2,0],'max':3}]", new Fake().with("a", 9), new float[] {3, 2, 5}, 3, 6, 5);
+		point("scale of nothing", "[{'op':'scale','var':'a','axis':[1,1,1]}]", new Fake(), new float[] {3, 2, 5}, 3, 2, 5);
 		point("scale", "[{'op':'scale','var':'a','axis':[0,0.5,0],'offset':1,'center':[0,1,0]}]", new Fake().with("a", 2),
 			new float[] {3, 2, 5}, 3, 3, 5);
 		// order: the first op is the outermost
@@ -117,6 +120,61 @@ public final class CarLab {
 		easing();
 		modifiers();
 		lights();
+		gauges();
+		// blink: ticks off, on, off; the edges themselves are dark
+		SmpCarVars v = new SmpCarVars(empty());
+		SmpCarAnim.Op[] o = ops("[{'op':'show','var':'cycle','cycle':[5,5,10],'min':1,'max':1}]");
+		StringBuilder on = new StringBuilder();
+		for (int t = 0; t < 40; t++) {
+			v.advance(t);
+			on.append(SmpCarAnim.value(o[0], v, 0) == 1 ? '#' : '.');
+		}
+		is("blinks " + on, on.toString().equals("......####................####.........."));
+	}
+
+	static SmpCarDef empty() {
+		SmpCarDef d = new SmpCarDef();
+		d.wheels = d.seats = d.slots = new SmpCarDef.Slot[0];
+		d.mods = new SmpCarAnim.Mod[0];
+		d.initial = new String[0];
+		d.slotCount = 1;
+		return d;
+	}
+
+	static float[] dial(final String json, final Fake f, final Matrix4f m) {
+		float[] uv = new float[8];
+		is("dial shown", SmpCarAnim.place(SmpCarAnim.dial(JsonParser.parseString(json.replace('\'', '"')).getAsJsonObject(), new SmpCarAnim.Ids()), f, m, uv));
+		return uv;
+	}
+
+	static void gauges() {
+		// a needle: 4 x 128 px, its middle 15 px over the hub; 90 degrees to the right of straight up
+		Matrix4f m = new Matrix4f();
+		float[] uv = dial("{'center':[0,-15],'scale':1,'tex':[917,192,4,128],'ops':[{'op':'rot','var':'a','axis':[0,0,9],'center':[0,15,0]}]}",
+			new Fake().with("a", 10), m);
+		Vector3f p = m.transformPosition(new Vector3f(0, 10, 0));
+		near("needle clockwise x", p.x, 25);
+		near("needle clockwise y", p.y, 0);
+		near("window left", uv[0], 915);
+		near("window top", uv[1], 128);
+		near("window right", uv[4], 919);
+		near("window bottom", uv[5], 256);
+		uv = dial("{'center':[0,0],'scale':2,'tex':[524,960,40,40],'ops':[{'op':'move','var':'a','axis':[40,0,0],'min':-120,'max':480}]}",
+			new Fake().with("a", -1), m.identity());
+		near("the window moves", uv[0], 464);
+		near("the quad does not", m.transformPosition(new Vector3f()).x, 0);
+		uv = dial("{'center':[0,0],'scale':1,'extend_window':true,'tex':[100,100,20,20],'ops':[{'op':'move','var':'a','axis':[0,-1,0]}]}",
+			new Fake().with("a", 5), m.identity());
+		near("only the top edge moves", uv[1], 85);
+		near("the bottom edge stays", uv[3], 110);
+		uv = dial("{'center':[0,0],'scale':1,'rotate_window':true,'tex':[100,100,20,20],'ops':[{'op':'rot','var':'a','axis':[0,0,-90]}]}",
+			new Fake().with("a", 1), m.identity());
+		near("the window turns x", uv[0], 110);
+		near("the window turns y", uv[1], 90);
+		for (double x : new double[] {0, 7.25, 1234.5, 99999.96, -3.4, 0.04}) {
+			String want = String.format(java.util.Locale.ROOT, "%06.1f", x), got = SmpCarAnim.number(x, 6, 1);
+			is("number " + want + " = " + got, want.equals(got));
+		}
 	}
 
 	static double at(final SmpCarAnim.Op[] o, final Fake f, final double now) {
@@ -205,6 +263,11 @@ public final class CarLab {
 		near("z replaces", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[0,0,3]}]}]", new Fake().with("a", 2), "m"), 6);
 		near("xy power", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[3,2,0]}]}]", new Fake().with("a", 2), "m"), 144);
 		near("yz power", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[0,3,2]}]}]", new Fake().with("a", 2), "m"), 40);
+		near("x wins over y and z", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[3,0,5]}]}]", new Fake().with("a", 2), "m"), 24);
+		near("the power is of the limited amount", mod("[{'var':'m','set':4,'ops':[{'op':'move','var':'a','axis':[3,2,0],'max':5}]}]", new Fake().with("a", 2), "m"), 100);
+		near("set 0 is no set", mod("[{'var':'m','set':0,'add':1}]", new Fake().with("m", 3), "m"), 4);
+		near("a pair of limits: a missing one is 0", mod("[{'var':'m','max':12,'ops':[{'op':'move','const':-5,'axis':[0,1,0]}]}]", new Fake(), "m"), 0);
+		near("op: a max alone", mod("[{'var':'m','ops':[{'op':'move','const':-5,'axis':[0,1,0],'max':5}]}]", new Fake(), "m"), -5);
 		near("clamped", mod("[{'var':'m','max':12,'min':-12,'ops':[{'op':'move','var':'a','axis':[0,9,0]}]}]", new Fake().with("a", 2), "m"), 12);
 		near("op clamp", mod("[{'var':'m','ops':[{'op':'move','var':'a','axis':[0,9,0],'min':0,'max':5}]}]", new Fake().with("a", 2), "m"), 5);
 		near("hidden: skipped", mod("[{'var':'m','set':9,'ops':[{'op':'show','var':'a','min':1,'max':1}]}]", new Fake().with("m", 3), "m"), 3);
@@ -231,6 +294,7 @@ public final class CarLab {
 		near("rot red", c[0], 0.2);
 		near("rot green clamps", c[1], 1);
 		near("rot blue", c[2], 0.4);
+		near("x wins over y", lamp("[{'op':'move','const':1,'axis':[0,0.8,0]},{'op':'move','const':1,'axis':[0.5,0.7,0]}]", new Fake(), false, 0, c), 0.4);
 	}
 
 	// ------------------------------------------------------------------------------------------------- the real pack
@@ -272,7 +336,8 @@ public final class CarLab {
 				behaviour(id, d);
 				provided(id, d);
 				if (ref != null) {
-					compare(id, d, ref.getAsJsonArray(id));
+					compare(id, d, ref.getAsJsonObject(id).getAsJsonArray("poses"));
+					states(id, d, ref.getAsJsonObject(id).getAsJsonArray("states"));
 				}
 			}
 		}
@@ -390,6 +455,85 @@ public final class CarLab {
 			}
 		}
 		throw new IllegalStateException("no wheel in slot " + slot);
+	}
+
+	/** Whole states from cars_pack.py: the modifiers' results after one tick, every object, light and gauge piece. */
+	static void states(final String id, final SmpCarDef d, final JsonArray states) {
+		for (var se : states) {
+			JsonObject st = se.getAsJsonObject();
+			String at = id + " " + st.get("name").getAsString() + " ";
+			SmpCarVars v = new SmpCarVars(d);
+			v.forced = new HashMap<>();
+			for (var x : st.getAsJsonObject("values").entrySet()) {
+				if (x.getKey().startsWith("door_")) {
+					v.switches.put(x.getKey(), x.getValue().getAsDouble());
+				} else {
+					v.forced.put(x.getKey(), x.getValue().getAsDouble());
+				}
+			}
+			v.advance(st.get("tick").getAsDouble());          // runs one tick of the modifiers ...
+			v.advance(st.get("tick").getAsDouble() + 0.9999999);   // ... which are blended in until the next
+			for (var x : st.getAsJsonObject("mods").entrySet()) {
+				String[] k = x.getKey().split(" ");
+				double want = x.getValue().getAsDouble();
+				near(at + "modifier " + x.getKey(), v.get(k[1], Integer.parseInt(k[0])), want, 1e-4 * Math.max(1, Math.abs(want)));
+			}
+			SmpCarScene s = new SmpCarScene(d);
+			s.pose(v);
+			Map<String, SmpCarScene.Item> got = new HashMap<>();
+			for (SmpCarScene.Item i : s.items) {
+				got.put(i.slot + " " + i.obj.name, i);
+			}
+			JsonArray items = st.getAsJsonArray("items");
+			for (var ie : items) {
+				JsonArray a = ie.getAsJsonArray();
+				String key = a.get(0).getAsInt() + " " + a.get(1).getAsString();
+				SmpCarScene.Item i = got.get(key);
+				is(at + key + " drawn", i != null);
+				for (int n = 0; i != null && n < 12; n++) {
+					near(at + key + " m" + n, i.m.get(n % 4, n / 4), a.get(2 + n).getAsDouble(), 5e-4);
+				}
+				if (i != null) {
+					near(at + key + " alpha", i.obj.blend ? i.alpha : 1, a.get(14).getAsDouble(), 1e-3);
+				}
+			}
+			is(at + "nothing extra drawn: " + got.size() + " / " + items.size(), got.size() == items.size());
+			for (var x : st.getAsJsonObject("lights").entrySet()) {
+				SmpCarScene.Item i = got.get(x.getKey());
+				if (i == null) {
+					continue;                                      // a lamp in a hidden object
+				}
+				JsonArray a = x.getValue().getAsJsonArray();
+				near(at + x.getKey() + " brightness", Math.min(1, i.light), a.get(3).getAsDouble(), 1e-3);
+				for (int k = 0; k < 3 && i.light > 0; k++) {
+					near(at + x.getKey() + " colour " + k, i.rgb[k], a.get(k).getAsDouble(), 2e-3);
+				}
+			}
+			for (SmpCarScene.Item i : s.items) {
+				is(at + i.slot + " " + i.obj.name + " dark", i.light <= 0.051 || st.getAsJsonObject("lights").has(i.slot + " " + i.obj.name));
+			}
+			s.gauges(v);
+			JsonArray want = st.getAsJsonArray("gauges");
+			is(at + "gauge pieces " + s.pieces.size() + " / " + want.size(), s.pieces.size() == want.size());
+			for (int i = 0; i < Math.min(want.size(), s.pieces.size()); i++) {
+				JsonObject w = want.get(i).getAsJsonObject();
+				SmpCarScene.Piece p = s.pieces.get(i);
+				String key = at + "gauge " + i + " ";
+				is(key + "lit", p.lit == w.get("lit").getAsBoolean());
+				is(key + "layer", p.layer == w.get("layer").getAsInt());
+				is(key + "overlay", p.dial.overlay == w.get("overlay").getAsBoolean());
+				for (int n = 0; n < 12; n++) {
+					near(key + "m" + n, p.m.get(n % 4, n / 4), w.getAsJsonArray("m").get(n).getAsDouble(), 2e-4);
+				}
+				if (w.has("text")) {
+					is(key + "prints " + p.text + ", want " + w.get("text"), w.get("text").getAsString().equals(p.text));
+				} else {
+					for (int n = 0; n < 8; n++) {
+						near(key + "uv" + n, p.uv[n], w.getAsJsonArray("uv").get(n).getAsDouble(), 0.02);
+					}
+				}
+			}
+		}
 	}
 
 	/** Reference poses from cars_pack.scene: [{set: {input: value}, items: [[slot, object, 12 matrix numbers]], lights: [...]}]. */

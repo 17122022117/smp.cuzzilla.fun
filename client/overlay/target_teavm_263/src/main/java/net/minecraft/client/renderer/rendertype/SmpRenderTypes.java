@@ -53,7 +53,7 @@ public final class SmpRenderTypes {
 	public static final int CAR_GLOW = 3;
 	private static final Map<String, RenderPipeline> CAR_PIPELINES = new HashMap<>();
 	private static final Map<Identifier, RenderType[]> CAR_TYPES = new HashMap<>();
-	private static final int CAR_LAYERS = 6;
+	private static final int CAR_LAYERS = 10;       // a gauge has up to 8 pieces
 
 	public static RenderType car(final int kind, final int layer, final Identifier texture) {
 		RenderType[] have = CAR_TYPES.computeIfAbsent(texture, k -> new RenderType[4 * CAR_LAYERS]);

@@ -75,7 +75,18 @@ final class SmpCarDef {
 		float steer;                                  // degrees to the right per unit of rudder
 	}
 
+	/** A gauge in its place on the dashboard. */
+	static final class Gauge {
+		int after = -1;                               // body object
+		SmpCarAnim.Op[] ops;
+		Matrix4f place;                               // to gauge pixels: x right, y up, towards the reader
+		String texture;                               // a 1024 x 1024 sheet
+		SmpCarAnim.Dial[] dials;                      // drawn in this order, each over the one before
+	}
+
 	String id, display;
+	Gauge[] gauges;
+	String gaugesLitBy;                               // the variable that lights them, null = none
 	Obj[] body;
 	Slot[] slots;
 	Slot[] wheels, seats;                             // in car.json's order (seats: the driver's first)
@@ -104,6 +115,14 @@ final class SmpCarDef {
 			out.add(p.getAsJsonObject("mesh").get("bin").getAsString());
 			if (p.has("texture") && !p.get("texture").isJsonNull() && !"paint".equals(p.get("texture").getAsString())) {
 				out.add(p.get("texture").getAsString());
+			}
+		}
+		if (c.has("instrument_defs")) {
+			for (Map.Entry<String, JsonElement> e : c.getAsJsonObject("instrument_defs").entrySet()) {
+				String t = e.getValue().getAsJsonObject().get("texture").getAsString();
+				if (!out.contains(t)) {
+					out.add(t);
+				}
 			}
 		}
 		return out;
@@ -178,8 +197,39 @@ final class SmpCarDef {
 		for (int i = 0; i < d.initial.length; i++) {
 			d.initial[i] = ia.get(i).getAsString();
 		}
+		d.gauges(c, ids);
 		d.opCount = ids.next;
 		return d;
+	}
+
+	private void gauges(final JsonObject c, final SmpCarAnim.Ids ids) {
+		List<Gauge> out = new ArrayList<>();
+		for (JsonElement e : c.has("instruments") ? c.getAsJsonArray("instruments") : new JsonArray()) {
+			JsonObject j = e.getAsJsonObject();
+			if (j.get("instrument").isJsonNull()) {
+				continue;                             // an empty hole in the dashboard
+			}
+			if (j.has("engine") && j.get("engine").getAsInt() != 1) {
+				throw new IllegalArgumentException(id + ": a gauge for a second engine");
+			}
+			JsonObject def = c.getAsJsonObject("instrument_defs").getAsJsonObject(j.get("instrument").getAsString());
+			Gauge g = new Gauge();
+			float[] p = SmpCarAnim.vec(j, "pos"), r = SmpCarAnim.vec(j, "rot");
+			g.place = new Matrix4f().translation(p[0], p[1], p[2]).rotateY((float) Math.toRadians(r[1]))
+				.rotateX((float) Math.toRadians(r[0])).rotateZ((float) Math.toRadians(r[2])).rotateY((float) Math.PI)
+				.scale((float) SmpCarAnim.num(j, "scale") / 16);
+			g.after = j.has("after") ? index(body, j.get("after").getAsString()) : -1;
+			g.ops = SmpCarAnim.ops(j.get("ops"), ids);
+			g.texture = def.get("texture").getAsString();
+			JsonArray a = def.getAsJsonArray("components");
+			g.dials = new SmpCarAnim.Dial[a.size()];
+			for (int i = 0; i < g.dials.length; i++) {
+				g.dials[i] = SmpCarAnim.dial(a.get(i).getAsJsonObject(), ids);
+			}
+			out.add(g);
+		}
+		gauges = out.toArray(new Gauge[0]);
+		gaugesLitBy = c.has("instruments_lit_by") && !c.get("instruments_lit_by").isJsonNull() ? c.get("instruments_lit_by").getAsString() : null;
 	}
 
 	private static Slot[] pick(final JsonArray a, final Map<Integer, Slot> byNumber) {
