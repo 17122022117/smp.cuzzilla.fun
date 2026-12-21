@@ -41,23 +41,25 @@ A **tyre** is 4 dried kelp blocks + 1 leather (rubber from kelp, like the TV's p
 every car with "what's missing" (the bench pattern: each part, have/need counts); cars aren't crafting-table recipes, so
 the recipe book carries the workshop, the tyre and the repair kit only.
 
-### The launch cars (models: B's set of 11; tracked files use these neutral names, display names are config)
+### The launch cars (B's set of 11; ids and seats from `client/cars.json` and the models)
 Every car does everything (drives, passengers, paint, radio); they differ in character. **Obvious first car:** the
-classic sedan (or the quad if iron is short). **Obvious dream cars:** the sports car and the muscle car.
+classic sedan `cagouille` (5 seats: the whole group rides; the quad if iron is short). **Obvious dream cars:** the
+sports car `vandal` and the muscle car `thunderclap`. Seat counts are the models' own (B's survey); seats are priced
+per seat, so bigger cars cost a little more leather and wool.
 
-| Car (neutral id) | Tier | Price vs tier | Seats | Road / grass top speed (b/s) | Climb | Health | Ram × | Character |
-|---|---|---|---|---|---|---|---|---|
-| `quad` | 1 | chassis + body at half price | 2 | 18 / 17 | best | 30 | 0.7 | cheapest first vehicle, nearly as fast off-road as on |
-| `classic-sedan` | 1 | t1 | 4 | 22 / 16 | normal | 40 | 1.0 | the first car: comfy, fine on roads |
-| `jeep` | 1 | t1 + 2 iron | 4 | 20 / 18 | good | 45 | 1.0 | the off-road starter |
-| `offroad-pickup` | 2 | t2 | 2 | 25 / 22 | best | 65 | 1.2 | goes anywhere fast |
-| `sedan` | 2 | t2 | 5 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
-| `station-wagon` | 2 | t2 + 1 seat | 6 | 25 / 18 | normal | 60 | 1.0 | the most seats on a road car |
-| `van` | 2 | t2 + 1 seat | 6 | 23 / 18 | normal | 70 | 1.2 | the party bus |
-| `convertible` | 2 | t2 | 4 | 27 / 18 | normal | 50 | 1.0 | open top: its occupants can be hit (and shot) |
-| `muscle-car` | 3 | t3 | 4 | 30 / 17 | poor | 80 | 1.1 | fastest off the line (0→top 3.0 s) |
-| `sports-car` | 3 | t3 | 2 | 30 / 16 | poor | 75 | 0.9 | fastest through corners (best grip) |
-| `heavy-truck` | 3 | t3 + 1 iron block | 2 | 22 / 19 | good | 120 | 1.5 | slow to speed up, toughest, rams hardest |
+| Car (id, `client/cars.json`) | Kind | Tier | Price vs tier | Seats | Road / grass top speed (b/s) | Climb | Health | Ram × | Character |
+|---|---|---|---|---|---|---|---|---|---|
+| `quad` | quad (ATV) | 1 | chassis + body at half price | 1 | 18 / 17 | best | 30 | 0.7 | cheapest first vehicle, nearly as fast off-road as on |
+| `cagouille` | classic sedan | 1 | t1 | 5 | 22 / 16 | normal | 40 | 1.0 | **the first car**: the whole group fits, fine on roads |
+| `crocodile` | jeep | 1 | t1 + 2 iron | 2 | 20 / 18 | good | 45 | 1.0 | the off-road starter |
+| `prospector` | off-road pickup | 2 | t2 | 2 | 25 / 22 | best | 65 | 1.2 | goes anywhere fast |
+| `diplomat` | sedan | 2 | t2 | 5 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
+| `diplomat_estate` | station wagon | 2 | t2 | 6 | 25 / 18 | normal | 60 | 1.0 | the most seats on a road car |
+| `hippo` | van | 2 | t2 | 6 | 23 / 18 | normal | 70 | 1.2 | the party bus |
+| `highwayman` | convertible | 2 | t2 | 2 | 27 / 18 | normal | 50 | 1.0 | open top: its occupants can be hit (and shot) |
+| `thunderclap` | muscle car | 3 | t3 | 2 | 30 / 17 | poor | 80 | 1.1 | fastest off the line (0→top 3.0 s) |
+| `vandal` | sports car | 3 | t3 | 4 | 30 / 16 | poor | 75 | 0.9 | fastest through corners (best grip) |
+| `longhauler` | heavy truck | 3 | t3 + 1 iron block | 2 | 22 / 19 | good | 120 | 1.5 | slow to speed up, toughest, rams hardest |
 
 Climb: best = takes 1-block steps and 45° slopes at speed; good = 1-block steps; normal = slabs/stairs and 30° slopes;
 poor = slabs/stairs only. Grass/dirt are "off-road"; sand, gravel, snow ×0.85 of that; road blocks (below) give the road speed.
@@ -67,7 +69,7 @@ poor = slabs/stairs only. Grass/dirt are "off-road"; sand, gravel, snow ×0.85 o
 |---|---|
 | Top speed | per car (table above); road = road blocks, otherwise the grass figure |
 | Road blocks | concrete, smooth stone (+slabs), stone bricks (+slabs), polished andesite/diorite/granite/blackstone/deepslate/tuff, dirt path, deepslate tiles, bricks, mud bricks |
-| 0 → top speed | tier 1 ~6 s, tier 2 ~4.5 s, tier 3 ~3.5 s (muscle car 3.0 s, heavy truck 7 s) |
+| 0 → top speed | tier 1 ~6 s, tier 2 ~4.5 s, tier 3 ~3.5 s (`thunderclap` 3.0 s, `longhauler` 7 s) |
 | Fuel | 1 unit = 1 coal/charcoal ≈ 600 blocks; coal block 9 units; blaze rod 2; idle 1 unit / 5 min; up to 1.5× use under hard acceleration |
 | Tank | tier 1: 16 units, tier 2: 24, tier 3: 32 |
 | Tyres | a set lasts ~25 km; wheelspin/skids/drifts 4×; sand/gravel 1.5×; road 0.8×; full grip to 60 % wear, then linear to 60 % grip at 100 %; 100 % = flat: that wheel drags, car capped at 8 b/s |
@@ -125,7 +127,7 @@ poor = slabs/stairs only. Grass/dirt are "off-road"; sand, gravel, snow ×0.85 o
   Death message: "X was run over by Y"; kill credit and combat tag go to the driver, as a melee hit would.
 - **It obeys the PvP rules guns obey:** no damage to players inside spawn protection (the guns' "no shooting in spawn
   protection" check), nothing on players in creative/spectator, and it never hurts the car's own occupants.
-- **Players inside another car:** that car takes the hit, not them (except in the convertible, which is open).
+- **Players inside another car:** that car takes the hit, not them (except in the open-top `highwayman`).
 - **Pets and villagers:** a car hurts them only above 12 b/s and then exactly like a player's sword hit (no more), so
   griefing a friend's villagers with a car is no easier than with a sword. Hostile mobs: the formula, from 5 b/s.
 - **Cars never break or change blocks:** no trampling farmland, no breaking crops, glass or leaves; they collide.
@@ -201,8 +203,8 @@ poor = slabs/stairs only. Grass/dirt are "off-road"; sand, gravel, snow ×0.85 o
 - Only in the season worlds (`qol.worlds`); the deathmatch, KitPvP and the museum never register the recipes or let a
   car be placed.
 - **Names (owner ruling):** players see the pack's real car names in game; those come only from the private config
-  (gitignored, like `smp/private/polish.yml`) as a display-name override per neutral id. Tracked files (docs, config,
-  tests, help text) use the neutral ids/names above, which are also the fallback when no override is set.
+  (gitignored, like `smp/private/polish.yml`) as a display-name override per car id. Tracked files (docs, config,
+  tests, help text) use the ids above (`client/cars.json`) and their kinds, which are also the fallback when no override is set.
 
 ## World loading and top speed (measured 2026-12-21)
 A car must never outrun the terrain. Two things can fall behind: the server **making** new terrain (world generation)
@@ -252,4 +254,4 @@ CLIENT_RESULTS_HERE
 4. **Car radio:** listen only (talk with a hand radio, as proposed), or should push-to-talk inside a car transmit too?
 5. **Shooting from cars:** guns are off for the driver. May passengers shoot (drive-bys)? Options: nobody shoots from
    cars (simplest) / **passengers can shoot, the driver can't** (recommended if it's cheap for the guns code: fun, and
-   fits "theft is part of the fun") / only from the open-top car.
+   fits "theft is part of the fun") / only from the open-top `highwayman`.
