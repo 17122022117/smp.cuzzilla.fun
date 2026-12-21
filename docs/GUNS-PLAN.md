@@ -245,8 +245,17 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   GrenadeMath: frag / flash with a client white-out + ringing, protocol 6 FLASH / smoke; own 3D models
   client/icons/make_grenades.py; bench slots 51-53; one frag + one flash per deathmatch life), right-click with a gun
   still opens chests/doors/the bench (SmpGuns.interact).
-- Still open: fire-mode key, attachments (below), phone memory check with the 33 MB pack, the owner's tuning rounds,
-  then guns on the smp.
+- Still open: fire-mode key, attachments (below), the owner's tuning rounds, then guns on the smp.
+- DONE (2026-12-21) phone memory check with the 33 MB pack (`qol/test_zz_memory.py`, SMP_MEMORY=1; iPhone-sized
+  Chromium, real packs, GPU and software). Joining peaks at ~1 GB renderer (heap ~430 MB) on the FIRST visit only,
+  because the pack arrives after the first resource load and a second full reload follows; the second visit peaks
+  ~760 MB. In the world: heap ~270 MB, GL textures 76 MB, then 135 MB once every gun and optic was drawn (gun skins,
+  attachments and the HUD pictures stay: by design), 209 MB with a shader pack. Ten minutes of play: flat, no leak.
+  Fixed: gun sounds were kept by count (160 sounds, could be 167 MB decoded), now by bytes (48 MB); the background
+  pack check copied the whole stored file twice (~70 MB at once on a phone), now hashes it in pieces, a few ms per
+  frame; a whole-file write kept an array 1.5x the file (the gun pack: 53 MB for 35 MB), now exactly its size (heap in the world 269 → 244 MB).
+  Not done (would need the owner): make the first visit wait for the gun pack before the first resource load (one
+  load instead of two, the ~1 GB peak goes away). iPhone checks for the owner: docs/HISTORY.md 2026-12-21.
 
 ## Attachments: build log (2026-12-15, started)
 - DONE (step 1, data): tools/guns_pack.py ships 100 attachments (scope 47 incl. sights, muzzle, grip, laser,

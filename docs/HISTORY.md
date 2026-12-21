@@ -2,6 +2,31 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-21
+**Phone memory check with the 33 MB gun pack (done; NOT live, on a branch).** `qol/test_zz_memory.py` (SMP_MEMORY=1)
+joins in an iPhone-sized Chromium (844x390 at 3x, touch, 4 cores) with the real packs and measures the renderer and GPU
+processes, the JS heap (CDP), wasm memory, GL textures/buffers (WebGL hook, `qol/memhook.js`) and decoded sounds, through
+the first visit, every gun, a full attachment kit and 15 optics aimed, a shader pack on/off, ten minutes of play (fire,
+reload, inspect, walk, aim, teleports) and a second visit. Numbers (GPU run; software run the same within a few MB, its
+textures 188 MB instead of 135): first-visit join peak ~1 GB renderer / heap ~430 MB (the gun pack arrives after the first
+resource load, so a second full reload follows); second-visit join peak ~760 MB / heap ~315 MB; in the world heap 269 MB,
+textures 76 MB, 135 MB after every gun and optic, 209 MB with a shader pack (back to 135 when off); ten minutes of play
+flat (heap 300 MB start to end, textures 135, sounds 25 MB): no leak. The renderer's RSS moves with the machine's memory
+pressure (the box was shared), so the heap and GL numbers are the ones to compare. Earlier note: the webcraft trial's
+desktop 734 → 629 MB after 60 s (UPSTREAM.md) is the same order as the 650-720 MB settled here with guns.
+Fixed: gun sounds were kept by count (160 sounds, up to 167 MB decoded at 48 kHz), now by bytes (48 MB, `SmpAudio`);
+the background pack check copied the whole stored pack twice (~70 MB at once, 5 s after boot), now hashes it in 256 KB
+pieces, 3 ms a frame (`SmpPacks.verify`; test_lockdown now also flips a stored byte and checks it is caught); a whole-file
+write kept an array 1.5x the file (TeaVM's in-memory file grows by 1.5x: the gun pack held 53 MB for 35 MB all session),
+now exactly the file's size (apply_smp.py edit on WebSaves.writeFile): heap in the world 269 → 244 MB, join peak
+heap ~435 → 417 MB. Left: the first visit could wait for the gun pack
+before the first resource load (one load instead of two, the ~1 GB peak gone): a joining-flow change for the owner to
+decide. The HUD gun pictures are oversized (up to 1537x512 for a 66x22 slot) but the pack can't be resized (licence).
+**iPhone checks for the owner** (iOS Safari can't be tested here): first visit on the phone (does Safari reload the
+tab or show "A problem repeatedly occurred" during the gun pack reload?); switch through every gun and fit attachments
+for ~10 min; a shader pack on and off; a long deathmatch with many different guns firing (sounds); close the tab and
+join again (second visit); leave it in the background a minute and come back.
+
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
 the stencil renderer; the eyepiece windows, tints, per-optic exceptions and the HUD sight picture are gone. The guns run
