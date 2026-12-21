@@ -248,3 +248,9 @@ All in, cars are roughly **1.3–1.6× the guns work**. That's a post-launch pro
   - [FoundationGames/Automobility](https://github.com/FoundationGames/Automobility) (MIT, `AutomobileEntity`, models),
   - [jdmmc/kuruma](https://github.com/jdmmc/kuruma) (GPL-3.0, `physics/`, `CarSync`),
   - [MrCrayfish/MrCrayfishVehicleMod](https://github.com/MrCrayfish/MrCrayfishVehicleMod) (`MOD-LICENSE.txt`, GPLv3).
+
+## Owner answers (2026-12-21)
+- Look: the owner chooses after seeing pictures of each detail level (detailed Immersive Vehicles packs, Ultimate Car
+  Mod's low-poly cars, Automobility karts).
+- Fuel: **simple** (a fuel item in a tank, no production chain); upkeep = **tyre wear + repairs** (no battery).
+- Top speed **near elytra cruise: yes**; **roads make cars faster: yes**.
