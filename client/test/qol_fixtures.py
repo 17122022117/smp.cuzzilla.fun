@@ -258,6 +258,7 @@ class QolStack(stack_mod.Stack):
         import yaml as _yaml
         d = _yaml.safe_load((SMP / "fps" / "polish.yml").read_text()) or {}
         d.setdefault("fps", {})["spawn-protection-ms"] = 6000   # long enough for a test to aim inside it (production: 2 s)
+        d["fps"]["deploy-seconds"] = 60     # the respawn screen outlasts a second browser loading (production: 10 s)
         self.fps_private.write_text(_yaml.safe_dump(d, sort_keys=False, allow_unicode=True))
 
     def start_fps(self):
@@ -269,6 +270,7 @@ class QolStack(stack_mod.Stack):
             "fps", [stack_mod.JAVA, "-Xms512M", "-Xmx1G", "-jar", str(stack_mod.STACK / "jars" / "paper.jar"), "--nogui"],
             stack_mod.STACK / "fps", env=dict(os.environ, SMP_POLISH_PRIVATE=str(self.fps_private), SMP_POLISH_TEST="1",
                                               SMP_BOT_SECRET=self.bot_secret + "-fps",
+                                              SMP_VOICE_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/voice/positions",
                                               SMP_STATS_URL=f"http://127.0.0.1:{self.ports['gateway']}/internal/stats"),
             stdin=True)
         self.procs["fps"].wait_for("Done (", timeout=600)

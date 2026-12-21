@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * Proximity voice (docs/QOL3-PLAN.md V): every few ticks, tell the gateway's voice relay where everyone is (name, world,
  * x/y/z, gamemode) so it forwards voice only to players near each other. Internal docker network only
  * (SMP_VOICE_URL, shared secret SMP_BOT_SECRET). Never blocks the main thread: one request in flight, a slow gateway
- * just means skipped updates. Dead players aren't sent (no voice from the death screen).
+ * just means skipped updates. Dead players aren't sent (no voice from the death screen), nor deathmatch players on the
+ * respawn screen (Deathmatch.isWaiting): off the map = not heard and hearing nobody, until they deploy.
  */
 final class VoicePositions {
     private final SmpPolish plugin;
@@ -29,6 +30,7 @@ final class VoicePositions {
     private final AtomicBoolean busy = new AtomicBoolean();
     private final AtomicLong lastWarn = new AtomicLong();
     volatile long sent;   // test hook
+    private volatile java.util.List<String> names = java.util.List.of();   // test hook: who the last post carried
 
     VoicePositions(SmpPolish plugin) {
         this.plugin = plugin;
@@ -41,7 +43,7 @@ final class VoicePositions {
         if (endpoint == null) return;
         long every = Math.max(1, plugin.settings().merged().getLong("voice.position-ticks"));
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, every, every);
-        plugin.testHooks().state("voice-positions", a -> java.util.Map.of("sent", sent));
+        plugin.testHooks().state("voice-positions", a -> java.util.Map.of("sent", sent, "names", names));
         plugin.testHooks().state("voice-tags", a -> {        // what the name tags show: marks, and the team suffix on servers without TAB
             java.util.Map<String, Object> m = new java.util.HashMap<>();
             for (org.bukkit.entity.Player p : Bukkit.getOnlinePlayers()) {
@@ -115,8 +117,11 @@ final class VoicePositions {
     private void tick() {
         if (!plugin.settings().on("voice.enabled") || !busy.compareAndSet(false, true)) return;
         String server = plugin.settings().merged().getString("voice.server", "smp");
-        String body = plugin.finale() != null ? payload(Bukkit.getOnlinePlayers(), server, plugin.finale().signal(), plugin.finale().previewSignals())
-                : payload(Bukkit.getOnlinePlayers(), server);
+        java.util.List<Player> who = Bukkit.getOnlinePlayers().stream()
+                .filter(p -> plugin.deathmatch() == null || !plugin.deathmatch().isWaiting(p)).map(p -> (Player) p).toList();
+        names = who.stream().filter(p -> !p.isDead()).map(Player::getName).toList();
+        String body = plugin.finale() != null ? payload(who, server, plugin.finale().signal(), plugin.finale().previewSignals())
+                : payload(who, server);
         HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(2))
                 .header("Content-Type", "application/json").header("X-SMP-Secret", secret)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();

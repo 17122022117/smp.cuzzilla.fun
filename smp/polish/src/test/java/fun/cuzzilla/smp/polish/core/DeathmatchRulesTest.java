@@ -28,6 +28,30 @@ class DeathmatchRulesTest {
         assertNull(DeathmatchRules.pickSpawn(List.of(), List.of(), 0));
     }
 
+    @Test void deployCountdownRoundsUpAndStops() {
+        assertEquals(10, DeathmatchRules.deployLeft(10_000, 0));
+        assertEquals(10, DeathmatchRules.deployLeft(10_000, 1), "9.999 s left still reads 10");
+        assertEquals(1, DeathmatchRules.deployLeft(10_000, 9_999));
+        assertEquals(0, DeathmatchRules.deployLeft(10_000, 10_000));
+        assertEquals(0, DeathmatchRules.deployLeft(10_000, 99_000), "never negative");
+    }
+
+    @Test void autoDeployWhenTimeIsUpButNotWhileTheResultShows() {
+        assertFalse(DeathmatchRules.autoDeploy(10_000, 9_999, false));
+        assertTrue(DeathmatchRules.autoDeploy(10_000, 10_000, false));
+        assertFalse(DeathmatchRules.autoDeploy(10_000, 50_000, true), "the round's result: everyone deploys at the next start");
+    }
+
+    @Test void cameraStaysWhereYouDiedUnlessThatIsNowhere() {
+        Point fallback = new Point(0.5, 64, -27.5);
+        Point died = new Point(3, 64, 4);
+        assertEquals(died, DeathmatchRules.camera(died, true, 64, fallback));
+        assertEquals(new Point(3, 73, 4), DeathmatchRules.camera(new Point(3, 73, 4), true, 64, fallback), "the roof is fine");
+        assertEquals(fallback, DeathmatchRules.camera(new Point(3, 10, 4), true, 64, fallback), "fell out of the map");
+        assertEquals(fallback, DeathmatchRules.camera(died, false, 64, fallback), "outside the border");
+        assertEquals(fallback, DeathmatchRules.camera(null, true, 64, fallback), "never died: just joined");
+    }
+
     @Test void roundEndsOnKillsOrTime() {
         assertEquals("kills", DeathmatchRules.roundOver(Map.of("a", 30), 30, 0, 1, 600_000));
         assertNull(DeathmatchRules.roundOver(Map.of("a", 29), 30, 0, 1, 600_000));

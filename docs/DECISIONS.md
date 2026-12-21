@@ -721,6 +721,31 @@ the browser has the Keyboard Lock API (Chrome, Edge, Brave), because Ctrl+W can'
 10 s without guns or damage, winner + own score on screen, loadout menu usable. Dead players are respawned, never healed:
 healing a dead player leaves a ghost that can't die again.
 
+## Deathmatch respawn screen: pick before spawning (owner, 2026-12-21)
+Against spawn-trapping (killed while choosing, the menu lost): like CoD's respawn screen. Dying, joining and a round's end
+leave you WAITING: hidden from everyone (Paper hidePlayer: no model, no collision, also gone from the others' tab list
+for those seconds), can't be hit or hurt (not even by /kill), can't shoot or touch anything, frozen where you died and
+turned to face whoever killed you, the loadout menu open on the page you had. Picks there are simply yours when you go
+in. You appear only when you click DEPLOY: six green slots across the bottom row, each named "▶ DEPLOY · 7 s" with
+the seconds as the stack count (wide so nobody misses it, and still visible where Minecraft's first-visit "Move with
+WASD" toast covers the right edge), the title "Pick a gun, then click DEPLOY ▼" and the action bar "click DEPLOY ... or
+wait 7 s" (seen under the menu on tall screens) or after
+`fps.deploy-seconds` (10). The spawn is picked at that moment, as far as possible from everyone on the map; then the
+usual 2 s protection. A closed menu comes back with any key or click. During a round's result Deploy is grey and
+everyone deploys together when the next round starts. A joining player's menu opens once their client has the world
+on screen (PlayerClientLoadedWorldEvent): a screen sent while it still loads can be lost. Their deploy timer starts
+then too, so a slow phone doesn't get dropped onto the map before it has seen the menu.
+- **Camera: where you died, not an overview.** You see only what you saw then: no flying through walls, no view of the
+  whole arena to plan around; the menu covers most of it anyway. Joining (or a death out of the map): a spawn point.
+- **Not spectator mode:** the server ignores a spectator's clicks in a menu (checked in Paper 26.3), so the menu
+  couldn't work there. Adventure mode, hovering with zero speed, instead.
+- **The title doesn't count down:** a new title means reopening the screen, and every reopen throws a gamepad's
+  cursor back to the middle (SmpGamepad). The countdown is on the DEPLOY row and in the action bar instead.
+- **Voice: muted both ways while waiting.** smp-polish leaves waiting players out of the voice position feed, like
+  dead ones, so the gateway neither sends their voice nor gives them anyone's (no gateway change). Not hearing others
+  is on purpose: footsteps and callouts near your death spot would be intel from off the map. For up to 3 s after
+  dying (the gateway's staleness window) the last position still counts, as on any death screen.
+
 ## Armored elytra (owner, 2026-12-20)
 Smithing table: netherite ingot + chestplate + elytra; grindstone + 5 levels splits them. The elytra is stored whole in the
 chestplate's data, so nothing is lost either way. Flying wears the wings, not the plate; their own Unbreaking and

@@ -13,6 +13,19 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - The light pieces under the XL50 (seen on the M700 in every build) are the scope's two mount clamps: their faces use
   near-white texels (239 on top) in TaCZ's own texture, and TaCZ's own item icon shows them white too. The render
   reproduces the texel exactly (239 on screen at full light), so nothing to fix; no texture or lighting change.
+## 2026-12-21
+**Deathmatch: pick before spawning (NOT live; owner's choice against spawn-trapping).** Dying, joining or a round's end
+now leaves you waiting off the map: hidden from everyone, unhittable, frozen at your death spot facing the killer, the
+loadout menu open on the page you had (attachments included). You go in with the green Deploy button or after
+`fps.deploy-seconds` (10, countdown on the button and in the action bar); the spawn is chosen then, then 2 s
+protection. Any key brings a closed menu back. Round result: Deploy grey, everyone deploys at the next start. Join: the
+menu and timer wait for the client to have the world on screen. Not spectator mode (it ignores menu clicks). Tests:
+DeathmatchRules (gradle) + `qol/test_fps.py` (join, waiting unseen/unshootable, Deploy, auto-deploy, round end,
+accidental close, pick while waiting). Deploy sits in the middle of the bottom row: Minecraft's first-visit
+"Move with WASD" toast covered the right edge in the pictures. Follow-up: DEPLOY is a row of six green slots ("▶ DEPLOY · 7 s", seconds as the count), the title says "Pick a gun,
+then click DEPLOY", the action bar repeats it while the menu is open (checked at phone size); a waiting player's
+proximity voice is off both ways (left out of the voice position feed) until they deploy. Branch
+`worktree-agent-af902d63d0a2947b3`.
 
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through

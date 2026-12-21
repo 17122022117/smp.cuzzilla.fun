@@ -1,5 +1,6 @@
 package fun.cuzzilla.smp.polish;
 
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import fun.cuzzilla.smp.polish.core.DeathmatchRules;
 import fun.cuzzilla.smp.polish.core.DeathmatchRules.Point;
@@ -40,6 +41,12 @@ import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerInputEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.player.PlayerToggleFlightEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -62,6 +69,13 @@ import org.bukkit.scoreboard.Scoreboard;
  * far from everyone as the map allows, two seconds of spawn protection (gone when you fire), CoD-style health
  * (nothing for 4 s after a hit, then it comes back fast), a kill feed, streak callouts, rounds of 10 minutes or first
  * to 30. Nothing is saved: the world is never written, the arena is rebuilt on start when no map is installed.
+ *
+ * The respawn screen (owner 2026-12-21, "pick before spawning", against spawn-trapping): after a death, on joining and
+ * between rounds you WAIT: hidden from everyone, can't be hit, can't shoot or touch anything, frozen where you died (you
+ * see only what you saw then: no overview, no flying through walls), with the loadout menu open. You appear on the map
+ * only when you click Deploy (or by yourself after fps.deploy-seconds); the spawn is picked at that moment, far from
+ * everyone on the map, then the usual spawn protection. Not spectator mode: the server ignores a spectator's clicks in
+ * a menu.
  *
  * Active only with {@code fps.server: true} (fps/polish.yml). Numbers live in Guns (config `guns:`), tuned live
  * with /gun.
@@ -88,6 +102,15 @@ final class Deathmatch implements Listener {
     private List<String> lastRank = List.of();
     /** Died with a loadout screen open: what puts the same page back after the respawn. */
     private final Map<UUID, java.util.function.Consumer<Player>> reopen = new HashMap<>();
+    /** Waiting to deploy: the time they deploy by themselves. Hidden, frozen, the loadout menu open. */
+    private final Map<UUID, Long> waiting = new HashMap<>();
+    /** Where a death leaves its camera (the respawn puts them there). */
+    private final Map<UUID, Location> camera = new HashMap<>();
+    /** The DEPLOY row: six green slots across the bottom (the attachment buttons keep 45/46). Wide so nobody misses it,
+     *  and still there where Minecraft's first-visit tutorial toast covers the right edge. */
+    private static final int DEPLOY_FROM = 48, DEPLOY_TO = 53;
+    /** Joined and still loading the world: the menu opens once the client shows it (a screen sent earlier can be lost). */
+    private final Set<UUID> menuOnLoad = new java.util.HashSet<>(), loadedEarly = new java.util.HashSet<>();
 
     Deathmatch(SmpPolish plugin) {
         this.plugin = plugin;
@@ -100,24 +123,34 @@ final class Deathmatch implements Listener {
             plugin.getLogger().info("fps: " + (new File(plugin.getDataFolder(), ARENA_FILE).isFile() ? "installed map"
                     : "placeholder arena") + ", " + spawns.size() + " spawns");
             roundStart = plugin.clock().millis();
-            for (Player p : Bukkit.getOnlinePlayers()) spawn(p);
+            for (Player p : Bukkit.getOnlinePlayers()) enterWaiting(p, fallbackCamera(), this::openMenu);
         });
         Guns guns = plugin.guns();
         guns.mayShoot = p -> {
-            if (resting()) return false;
+            if (resting() || isWaiting(p)) return false;
             protectedUntil.remove(p.getUniqueId());   // firing ends your own spawn protection
             return true;
         };
-        guns.mayHit = (a, v) -> !resting() && !(v instanceof Player vp && isProtected(vp));
+        guns.mayHit = (a, v) -> !resting() && !(v instanceof Player vp && (isProtected(vp) || isWaiting(vp)));
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10, 10);
         plugin.testHooks().state("fps", a -> {
             Map<String, Object> players = new LinkedHashMap<>();
             for (Player p : Bukkit.getOnlinePlayers()) {
                 Streaks.Record r = streaks.get(p.getUniqueId());
-                players.put(p.getName(), Map.of("kills", roundKills.getOrDefault(p.getName(), 0), "deaths",
-                        roundDeaths.getOrDefault(p.getName(), 0), "streak", r.streak, "protected", isProtected(p),
-                        "protectedMs", Math.max(0, protectedUntil.getOrDefault(p.getUniqueId(), 0L) - plugin.clock().millis()),
-                        "primary", primary.getOrDefault(p.getUniqueId(), ""), "health", p.getHealth()));
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("kills", roundKills.getOrDefault(p.getName(), 0));
+                m.put("deaths", roundDeaths.getOrDefault(p.getName(), 0));
+                m.put("streak", r.streak);
+                m.put("protected", isProtected(p));
+                m.put("protectedMs", Math.max(0, protectedUntil.getOrDefault(p.getUniqueId(), 0L) - plugin.clock().millis()));
+                m.put("primary", primary.getOrDefault(p.getUniqueId(), ""));
+                m.put("secondary", secondary.getOrDefault(p.getUniqueId(), ""));
+                m.put("health", p.getHealth());
+                m.put("waiting", isWaiting(p));
+                m.put("deployS", isWaiting(p) ? Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), plugin.clock().millis())) : -1);
+                m.put("seenBy", Bukkit.getOnlinePlayers().stream().filter(o -> !o.equals(p) && o.canSee(p)).map(Player::getName).toList());
+                m.put("flying", p.isFlying());
+                players.put(p.getName(), m);
             }
             return Map.of("spawns", spawns.size(), "players", players, "roundMs", plugin.clock().millis() - roundStart, "resting", resting());
         });
@@ -209,7 +242,7 @@ final class Deathmatch implements Listener {
         }
         List<Point> enemies = new ArrayList<>();
         for (Player o : Bukkit.getOnlinePlayers()) {
-            if (!o.equals(p) && !o.isDead()) enemies.add(new Point(o.getX(), o.getY(), o.getZ()));
+            if (!o.equals(p) && !o.isDead() && !isWaiting(o)) enemies.add(new Point(o.getX(), o.getY(), o.getZ()));
         }
         Point s = DeathmatchRules.pickSpawn(spawns, enemies, rotate++);
         Location at = new Location(centre.getWorld(), s.x(), s.y(), s.z());
@@ -224,8 +257,149 @@ final class Deathmatch implements Listener {
         protectedUntil.put(p.getUniqueId(), plugin.clock().millis() + cfg().getLong("spawn-protection-ms", 2000));
         spawnedAt.put(p.getUniqueId(), plugin.clock().millis());
         sidebar(p);
-        java.util.function.Consumer<Player> menu = reopen.remove(p.getUniqueId());
-        if (menu != null) menu.accept(p);
+    }
+
+    // ------------------------------------------------------------------ the respawn screen
+
+    boolean isWaiting(Player p) {
+        return waiting.containsKey(p.getUniqueId());
+    }
+
+    private long deploySeconds() {
+        return Math.max(1, cfg().getLong("deploy-seconds", 10));
+    }
+
+    /** Somewhere to wait when there's no death to stay at (joining, a fall out of the map): a spawn point, facing in. */
+    private Location fallbackCamera() {
+        Point s = spawns.get(Math.floorMod(rotate++, spawns.size()));
+        Location at = new Location(centre.getWorld(), s.x(), s.y(), s.z());
+        at.setDirection(centre.toVector().subtract(at.toVector()).setY(0));
+        return at;
+    }
+
+    /** Hidden, frozen at `cam`, nothing in hand but the loadout compass; `page` (the menu, or the page they died on) opens. */
+    private void enterWaiting(Player p, Location cam, java.util.function.Consumer<Player> page) {
+        UUID id = p.getUniqueId();
+        waiting.put(id, plugin.clock().millis() + deploySeconds() * 1000L);
+        protectedUntil.remove(id);
+        if (cam != null && (cam.getWorld() != p.getWorld() || cam.distanceSquared(p.getLocation()) > 0.01)) p.teleport(cam);
+        p.setGameMode(GameMode.ADVENTURE);
+        p.setHealth(p.getAttribute(Attribute.MAX_HEALTH).getValue());
+        p.setFoodLevel(20);
+        p.setFireTicks(0);
+        p.getInventory().clear();
+        p.getInventory().setItem(8, menuItem());
+        p.getInventory().setHeldItemSlot(8);
+        p.setAllowFlight(true);                                       // hovering: no falling, no walking, no jumping
+        p.setFlying(true);
+        p.setFlySpeed(0f);
+        p.setWalkSpeed(0f);
+        for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(p)) o.hidePlayer(plugin, p);
+        sidebar(p);
+        if (page != null) page.accept(p);
+        plugin.hints().offerChat(p, "fps-deploy", "hint-fps-deploy", Placeholder.unparsed("s", Long.toString(deploySeconds())));
+        plugin.testHooks().log("SMPFPS", Map.of("event", "waiting", "player", p.getName()));
+    }
+
+    private static void free(Player p) {
+        p.setFlying(false);
+        p.setAllowFlight(false);
+        p.setFlySpeed(0.1f);
+        p.setWalkSpeed(0.2f);
+    }
+
+    /** Onto the map: the spawn is picked now, far from everyone who's on it. */
+    void deploy(Player p) {
+        if (waiting.remove(p.getUniqueId()) == null) return;
+        p.closeInventory();
+        free(p);
+        for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(p)) o.showPlayer(plugin, p);
+        spawn(p);
+        plugin.testHooks().log("SMPFPS", Map.of("event", "deploy", "player", p.getName()));
+    }
+
+    /** The Deploy button: counts down (its number is the seconds left); grey while a round's result shows. */
+    private void deployRow(Inventory inv, Player p, long now) {
+        ItemStack b = deployButton(p, now);
+        for (int i = DEPLOY_FROM; i <= DEPLOY_TO; i++) inv.setItem(i, b);
+    }
+
+    private static boolean isDeploySlot(int raw) { return raw >= DEPLOY_FROM && raw <= DEPLOY_TO; }
+
+    private ItemStack deployButton(Player p, long now) {
+        boolean rest = resting();
+        long left = rest ? Math.max(1, (restUntil - now + 999) / 1000)
+                : Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.getOrDefault(p.getUniqueId(), now), now));
+        ItemStack it = new ItemStack(rest ? Material.GRAY_CONCRETE : Material.LIME_CONCRETE, (int) Math.max(1, Math.min(64, left)));
+        String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
+        String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
+        Component name = plugin.messenger().render(rest ? "fps-deploy-rest" : "fps-deploy-name", Messenger.Channel.ACTIONBAR,
+                Placeholder.unparsed("s", Long.toString(left)));
+        Component lore = plugin.messenger().render(rest ? "fps-deploy-lore-rest" : "fps-deploy-lore", Messenger.Channel.ACTIONBAR,
+                Placeholder.unparsed("primary", plugin.guns().name(a)), Placeholder.unparsed("sidearm", plugin.guns().name(b)),
+                Placeholder.unparsed("s", Long.toString(left)));
+        it.editMeta(m -> {
+            m.itemName(name != null ? name : Component.text(rest ? "next round in " + left : "deploy", NamedTextColor.GREEN));
+            if (lore != null) m.lore(List.of(lore.decoration(TextDecoration.ITALIC, false)));
+        });
+        return it;
+    }
+
+    /** Twice a second for each waiting player: the button's countdown, or (menu closed) how to get it back. */
+    private void waitingTick(Player p, long now) {
+        boolean menu = p.getOpenInventory().getTopInventory().getHolder() instanceof Menu;
+        if (menu) deployRow(((Menu) p.getOpenInventory().getTopInventory().getHolder()).inv, p, now);
+        // the action bar too (visible under the menu on tall screens): the countdown and what to click, spelled out
+        if (!resting() && (menu || p.getOpenInventory().getType() == InventoryType.CRAFTING) && !plugin.hints().holdsActionBar(p))
+            plugin.messenger().send(p, menu ? "fps-wait-menu" : "fps-wait", Messenger.Channel.ACTIONBAR,
+                    Placeholder.unparsed("s", Long.toString(Math.min(deploySeconds(), DeathmatchRules.deployLeft(waiting.get(p.getUniqueId()), now)))));
+    }
+
+    /** Waiting with no screen open and a key pressed: the loadout menu comes back (a closed menu never strands anyone). */
+    private void nudge(Player p) {
+        if (!isWaiting(p) || p.getOpenInventory().getType() != InventoryType.CRAFTING) return;
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (p.isOnline() && isWaiting(p) && p.getOpenInventory().getType() == InventoryType.CRAFTING) openMenu(p);
+        });
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onInput(PlayerInputEvent e) {
+        var i = e.getInput();
+        if (active() && isWaiting(e.getPlayer())) plugin.testHooks().log("SMPFPS", Map.of("event", "input", "player", e.getPlayer().getName(),
+                "input", i.toString(), "open", e.getPlayer().getOpenInventory().getType().name()));
+        if (active() && (i.isForward() || i.isBackward() || i.isLeft() || i.isRight() || i.isJump() || i.isSneak() || i.isSprint()))
+            nudge(e.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onHeld(PlayerItemHeldEvent e) {
+        if (!active() || !isWaiting(e.getPlayer())) return;
+        e.setCancelled(true);
+        nudge(e.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onSwap(PlayerSwapHandItemsEvent e) {
+        if (!active() || !isWaiting(e.getPlayer())) return;
+        e.setCancelled(true);
+        nudge(e.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH)
+    void onFlight(PlayerToggleFlightEvent e) {
+        if (!active() || !isWaiting(e.getPlayer())) return;
+        e.setCancelled(true);                                         // double-tapping jump doesn't drop them
+        nudge(e.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onMove(PlayerMoveEvent e) {
+        if (!active() || !isWaiting(e.getPlayer()) || !e.hasChangedPosition()) return;
+        Location keep = e.getFrom().clone();                          // looking around is fine, moving isn't
+        keep.setYaw(e.getTo().getYaw());
+        keep.setPitch(e.getTo().getPitch());
+        e.setTo(keep);
     }
 
     private void loadout(Player p) {
@@ -273,6 +447,11 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH)
     void onUse(PlayerInteractEvent e) {
         if (!active()) return;
+        if (isWaiting(e.getPlayer())) {                               // waiting touches nothing; any click brings the menu
+            e.setCancelled(true);
+            nudge(e.getPlayer());
+            return;
+        }
         ItemStack it = e.getItem();
         if (it != null && it.getType() == Material.COMPASS && it.hasItemMeta()
                 && it.getItemMeta().getPersistentDataContainer().has(menuKey)) {
@@ -283,18 +462,34 @@ final class Deathmatch implements Listener {
 
     void openMenu(Player p) {
         Menu h = new Menu();
-        Map<String, fun.cuzzilla.smp.polish.core.GunMath.Spec> specs = plugin.guns().specs();
-        h.inv = Bukkit.createInventory(h, 54, Component.text("Loadout · click a gun"));
-        int i = 0;
-        for (String id : specs.keySet()) {
-            if (i >= 54) break;
-            h.inv.setItem(i++, plugin.guns().item(id));
-        }
+        h.inv = Bukkit.createInventory(h, 54, Component.text(isWaiting(p) ? "Pick a gun, then click DEPLOY ▼" : "Loadout · click a gun"));
+        fill(p, h);
+        p.openInventory(h.inv);
+    }
+
+    /** The guns (your two picks shine and say so), the attachment buttons, and while waiting the Deploy button. */
+    private void fill(Player p, Menu h) {
+        h.inv.clear();
         String a = primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"));
         String b = secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17"));
+        int i = 0;
+        for (String id : plugin.guns().specs().keySet()) {
+            if (i >= 45) break;
+            ItemStack it = plugin.guns().item(id);
+            if (it != null && (id.equals(a) || id.equals(b))) {
+                String which = id.equals(a) ? "your primary" : "your sidearm";
+                it.editMeta(m -> {
+                    m.setEnchantmentGlintOverride(true);
+                    List<Component> lore = new ArrayList<>(m.hasLore() ? m.lore() : List.of());
+                    lore.add(0, Component.text("✔ " + which, Brand.GLOW).decoration(TextDecoration.ITALIC, false));
+                    m.lore(lore);
+                });
+            }
+            h.inv.setItem(i++, it);
+        }
         h.inv.setItem(45, attachButton(a, "primary"));
         h.inv.setItem(46, attachButton(b, "sidearm"));
-        p.openInventory(h.inv);
+        if (isWaiting(p)) deployRow(h.inv, p, plugin.clock().millis());
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -303,6 +498,11 @@ final class Deathmatch implements Listener {
         if (e.getInventory().getHolder() instanceof Menu) {
             e.setCancelled(true);
             if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != e.getInventory()) return;
+            if (isDeploySlot(e.getRawSlot()) && isWaiting(p)) {
+                if (resting()) p.playSound(p.getLocation(), org.bukkit.Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f, 0.8f);
+                else deploy(p);
+                return;
+            }
             if (e.getRawSlot() == 45 || e.getRawSlot() == 46) {
                 openAttachments(p, e.getRawSlot() == 45 ? primary.getOrDefault(p.getUniqueId(), cfg().getString("default-primary", "m4a1"))
                         : secondary.getOrDefault(p.getUniqueId(), cfg().getString("default-secondary", "glock_17")));
@@ -312,6 +512,11 @@ final class Deathmatch implements Listener {
             if (id == null) return;
             boolean side = isSidearm(id);
             (side ? secondary : primary).put(p.getUniqueId(), id);
+            if (isWaiting(p)) {                                       // choosing before spawning: it's yours when you deploy
+                p.playSound(p.getLocation(), org.bukkit.Sound.UI_BUTTON_CLICK, 0.5f, 1.2f);
+                fill(p, (Menu) e.getInventory().getHolder());
+                return;
+            }
             p.closeInventory();
             // like CoD: right after spawning the new loadout is yours at once; later it waits for the next spawn
             boolean now = !resting() && plugin.clock().millis() - spawnedAt.getOrDefault(p.getUniqueId(), 0L) <= cfg().getLong("loadout-swap-ms", 6000);
@@ -360,7 +565,16 @@ final class Deathmatch implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
-        if (!active() || !(e.getEntity() instanceof Player p)) return;
+        if (!active()) return;
+        if (e.getDamageSource().getCausingEntity() instanceof Player atk && isWaiting(atk)) {
+            e.setCancelled(true);
+            return;
+        }
+        if (!(e.getEntity() instanceof Player p)) return;
+        if (isWaiting(p)) {                                           // not on the map: nothing reaches them, not even /kill
+            e.setCancelled(true);
+            return;
+        }
         if (resting() && e.getCause() != EntityDamageEvent.DamageCause.KILL && e.getCause() != EntityDamageEvent.DamageCause.VOID) {
             e.setCancelled(true);
             return;
@@ -376,6 +590,16 @@ final class Deathmatch implements Listener {
         e.getDrops().clear();
         e.setDroppedExp(0);
         Player p = e.getPlayer();
+        Location d = p.getLocation();
+        Location fb = fallbackCamera();
+        Point c = DeathmatchRules.camera(new Point(d.getX(), d.getY(), d.getZ()), d.getWorld().getWorldBorder().isInside(d), FLOOR_Y,
+                new Point(fb.getX(), fb.getY(), fb.getZ()));
+        Location cam = c.x() == fb.getX() && c.z() == fb.getZ() && c.y() == fb.getY() ? fb : new Location(d.getWorld(), c.x(), c.y(), c.z(), d.getYaw(), d.getPitch());
+        if (p.getKiller() != null && !p.getKiller().equals(p) && p.getKiller().getWorld() == cam.getWorld()) {
+            Location eye = cam.clone().add(0, p.getEyeHeight(), 0);           // look at whoever got you, like CoD
+            cam.setDirection(p.getKiller().getEyeLocation().toVector().subtract(eye.toVector()));
+        }
+        camera.put(p.getUniqueId(), cam);
         InventoryHolder open = p.getOpenInventory().getTopInventory().getHolder();
         if (open instanceof Menu) reopen.put(p.getUniqueId(), this::openMenu);
         else {
@@ -423,8 +647,15 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     void onRespawn(PlayerRespawnEvent e) {
         if (!active()) return;
+        Player p = e.getPlayer();
+        Location cam = camera.remove(p.getUniqueId());
+        Location at = cam != null ? cam : fallbackCamera();
+        e.setRespawnLocation(at);                                     // straight to the camera: no flash of the old spot
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (e.getPlayer().isOnline()) spawn(e.getPlayer());
+            if (!p.isOnline()) return;
+            java.util.function.Consumer<Player> page = reopen.remove(p.getUniqueId());
+            if (page == null && !resting()) page = this::openMenu;
+            enterWaiting(p, at, page);
         });
     }
 
@@ -432,7 +663,13 @@ final class Deathmatch implements Listener {
     private void tick() {
         long now = plugin.clock().millis();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.isDead()) continue;
+            Long deadline = waiting.get(p.getUniqueId());
+            if (deadline == null) continue;
+            if (DeathmatchRules.autoDeploy(deadline, now, resting())) deploy(p);
+            else waitingTick(p, now);
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.isDead() || isWaiting(p)) continue;
             double max = p.getAttribute(Attribute.MAX_HEALTH).getValue();
             double h = DeathmatchRules.regen(p.getHealth(), max, lastHurt.getOrDefault(p.getUniqueId(), 0L), now,
                     cfg().getLong("regen-delay-ms", 4000), cfg().getDouble("regen-per-second", 6), 0.5);
@@ -468,8 +705,8 @@ final class Deathmatch implements Listener {
         long now = plugin.clock().millis();
         restUntil = now + Math.max(1, cfg().getLong("round-end-seconds", 10)) * 1000L;
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (p.isDead()) p.spigot().respawn();                     // spawn() follows, with the loadout item only
-            else loadout(p);
+            if (p.isDead()) p.spigot().respawn();                     // onRespawn: waiting, like everyone now
+            else enterWaiting(p, null, null);                         // out of sight where they stand; a menu stays open
             p.setFireTicks(0);
             p.playSound(p.getLocation(), rank.indexOf(p.getName()) == 0 ? org.bukkit.Sound.UI_TOAST_CHALLENGE_COMPLETE
                     : org.bukkit.Sound.BLOCK_BELL_USE, org.bukkit.SoundCategory.MASTER, 0.8f, 1f);
@@ -505,7 +742,8 @@ final class Deathmatch implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) {
             p.clearTitle();
             streaks.get(p.getUniqueId()).streak = 0;
-            spawn(p);
+            if (isWaiting(p)) deploy(p);                              // everyone onto the map at once
+            else spawn(p);
         }
     }
 
@@ -543,10 +781,30 @@ final class Deathmatch implements Listener {
         if (!active()) return;
         streaks.seen(e.getPlayer().getUniqueId(), e.getPlayer().getName());
         Bukkit.getScheduler().runTask(plugin, () -> {
-            if (!e.getPlayer().isOnline()) return;
-            spawn(e.getPlayer());
-            plugin.messenger().send(e.getPlayer(), "fps-welcome", Messenger.Channel.CHAT);
+            Player j = e.getPlayer();
+            if (!j.isOnline()) return;
+            for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(j) && isWaiting(o)) j.hidePlayer(plugin, o);
+            plugin.messenger().send(j, "fps-welcome", Messenger.Channel.CHAT,
+                    Placeholder.unparsed("s", Long.toString(deploySeconds())));
+            enterWaiting(j, fallbackCamera(), null);                 // the first spawn goes through the menu too ...
+            waiting.put(j.getUniqueId(), Long.MAX_VALUE);            // ... and the clock starts once they can see it
+            menuOnLoad.add(j.getUniqueId());
+            if (loadedEarly.remove(j.getUniqueId())) loaded(j);       // (a fast client got there before this tick)
         });
+    }
+
+    /** ... once their client has the world on screen. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    void onLoaded(io.papermc.paper.event.player.PlayerClientLoadedWorldEvent e) {
+        if (!active()) return;
+        if (!menuOnLoad.contains(e.getPlayer().getUniqueId())) loadedEarly.add(e.getPlayer().getUniqueId());
+        else loaded(e.getPlayer());
+    }
+
+    private void loaded(Player p) {
+        if (!menuOnLoad.remove(p.getUniqueId()) || !isWaiting(p)) return;
+        waiting.put(p.getUniqueId(), plugin.clock().millis() + deploySeconds() * 1000L);
+        if (!resting() && p.getOpenInventory().getType() == InventoryType.CRAFTING) openMenu(p);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -557,11 +815,20 @@ final class Deathmatch implements Listener {
         lastHurt.remove(id);
         spawnedAt.remove(id);
         reopen.remove(id);
+        camera.remove(id);
+        menuOnLoad.remove(id);
+        loadedEarly.remove(id);
+        if (waiting.remove(id) != null) {                             // hidden-by lists outlive a rejoin: undo them
+            free(e.getPlayer());
+            for (Player o : Bukkit.getOnlinePlayers()) o.showPlayer(plugin, e.getPlayer());
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDrop(PlayerDropItemEvent e) {
-        if (active()) e.setCancelled(true);
+        if (!active()) return;
+        e.setCancelled(true);
+        nudge(e.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -591,7 +858,7 @@ final class Deathmatch implements Listener {
         }
     }
 
-    /** /fps spawn add | spawn clear | round end (ops). */
+    /** /fps spawn add | round end | deploy &lt;player&gt; (ops). */
     LiteralCommandNode<CommandSourceStack> adminNode() {
         return Commands.literal("fps")
                 .requires(s -> active() && s.getSender().hasPermission("smppolish.admin"))
@@ -611,6 +878,12 @@ final class Deathmatch implements Listener {
                 })))
                 .then(Commands.literal("round").then(Commands.literal("end").executes(c -> {
                     endRound("admin");
+                    return 1;
+                })))
+                .then(Commands.literal("deploy").then(Commands.argument("player", StringArgumentType.word()).executes(c -> {
+                    Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                    if (p == null || !isWaiting(p) || resting()) return 0;
+                    deploy(p);
                     return 1;
                 })))
                 .build();
