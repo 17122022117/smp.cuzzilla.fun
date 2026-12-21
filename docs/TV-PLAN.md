@@ -72,6 +72,43 @@ Google/Twitch directly, so the first TV in range asks once ("play videos on TVs?
      compositor-only stand-in; step 2 must measure a real embed (needs `frame-src` in a test build).
 2a. Spike fixes: hole from a pre-pack depth copy or stencil (packs), alpha forced to 1 (sky band, SmpLens), near-plane
    clipping, cached rect; then a quiet-machine + phone measurement and one real youtube-nocookie embed (test CSP only).
+   **Result (2026-12-21, TV 2a branch, not live): the fixes work in vanilla and under Complementary, MakeUp and
+   Miniature.** `qol/test_tv_spike.py -k looks` passes for all four: with the magenta page behind the canvas there's no
+   magenta anywhere (still shots, the fast turn, walking with bobbing, a corner behind the eye, the scope at the hip and
+   aimed), and a stone block in front of the screen shows stone, not the picture.
+   - Packs, how: `SmpTvHole.copyDepth` copies the main depth of the screen's box into our own DEPTH32F texture right
+     before the pack's passes (`GameRenderer.webBeforePostPasses`). After them, alpha goes to 1 everywhere and the hole is
+     punched again wherever the copy holds the screen's own depth: the screen was the nearest thing drawn there, the
+     same test the world pass made. We picked equality over a depth test because a pack may write either depth
+     convention (26.3's reversed one or the ordinary one): the spike's `GEQUAL` against the main depth after the passes
+     failed for that reason and because the passes leave that depth changed. Slack is 2 x fwidth for a pack's
+     sub-pixel jitter. We didn't use a stencil mark because every later draw (translucents, particles, entities) would
+     have to clear it where it covers the screen, which means touching every pipeline; the copy is one draw per frame,
+     scissored to the screen's box.
+     Under a pack the screen quad draws depth only (colour mask off): MakeUp's float buffers went black for good when a
+     corner neared the eye (the pack's program gave NaN, and NaN x 0 blending is still NaN).
+     Translucent things in front (stained glass, smoke) cover the picture fully under a pack, but tint it in vanilla.
+   - Alpha: when a TV is on screen, `SmpTvHole.fill` writes alpha 1 outside the screen's outline (vanilla; inside it,
+     the hole and whatever covers it are already right; dilated 1 px). This fixed the sky/fog band. The eyepiece gets
+     alpha 1 through the stencil's "view" step (`SmpTvHole.lensOpaque`, called from SmpStencil, SmpLens untouched). With
+     no TV the canvas background is black, so alpha < 1 looks exactly like the opaque canvas (premultiplied).
+     Seen in passing: in these runs the hip/aimed eyepiece shows black. The lens copy is empty here, which is the
+     known jsCopy draw-buffer bug fixed on the lens-edge branch, not a TV issue.
+   - Corner behind the eye: the frame's matrix3d now comes straight from the camera (clip x, y, w of three corners),
+     so the browser clips at w = 0 instead of the corners flipping. The GL hole is clipped by GL, and the fill's outline
+     is clipped at w = 0.001. Standing half a block from the screen's end, looking along it, the part in front shows.
+   - Per frame: no layout reads (the canvas box is kept and refreshed on resize/scroll/ResizeObserver), the transform
+     is only written when it changed, the screen spec is only re-parsed when its object changed, and no allocations
+     besides the submit lambda.
+   - Fast turn: the test sets the yaw only, every 4 ms (+-20 degrees at 1.5 Hz, up to ~190 degrees a second, pitch
+     untouched). The frames stay level, and the picture stays on the screen with no magenta at its edges: no trailing.
+   - Cost (`-k cost`, RTX 5090, uncapped, 8 s windows, through the shared queue; load 6.0 at start, 10.1 at end): world
+     fps medians, alpha canvas: TV off 1349 (0.74 ms), TV on 844 (1.19 ms), so the TV adds about 0.44 ms a frame,
+     2.7 % of a 60 fps frame. The opaque-canvas series was noisy (765/472 with 60/30 outliers), so it gives no
+     comparison. Still not measured: a phone, and a real youtube-nocookie embed (needs a test CSP).
+   - Verdict: ready to build step 2 on. Before launch, measure on a phone (the 0.44 ms is mostly the per-frame GL
+     work + compositor; on a phone it may be several times that).
+
 2. Plastic, screens, cable (Paper side: vanilla block states + display entities; client look from our pack), joining,
    power, the link screen, server sync, permissions.
 3. Sound falloff, the one-time question, limits, and the discovery path below.

@@ -65,8 +65,14 @@ public final class SmpStencil {
 		if (!active) {
 			hole = isHole();
 			if (hole) {                          // colour and alpha 0 (depth as the pipeline says): the canvas shows through
-				GlStateManager._enableBlend(0);
-				GlStateManager._blendFuncSeparate(0, 0, 0, 0);
+				if (net.minecraft.client.web.shaderpack.ShaderPacks.isActive()) {
+					// a pack: depth only (SmpTvHole punches the hole after its passes). Its program may compute NaN for a
+					// corner near the eye, and blending NaN by zero is still NaN in its float buffers: MakeUp went black
+					GlStateManager._colorMaskAll(false, false, false, false);
+				} else {
+					GlStateManager._enableBlend(0);
+					GlStateManager._blendFuncSeparate(0, 0, 0, 0);
+				}
 			}
 			return;
 		}

@@ -121,8 +121,9 @@ def patch(page, im, u, v):
 
 
 def stone_like(mean, spread):
-    """Grey (stone lit by day, any pack), not the stand-in's saturated stripes, its dark ground or magenta."""
-    return max(mean) - min(mean) < 45 and 55 < sum(mean) / 3 < 200 and spread < 90
+    """The stone, however a pack lights it (MakeUp: dark blue-grey): an even patch. The picture behind is the
+    stand-in's 40 px colour stripes, so a 9 px patch of it spans two stripes (spread ~190); never magenta."""
+    return spread < 60 and not (mean[0] > 230 and mean[2] > 230 and mean[1] < 40)
 
 
 def magenta(page):
@@ -197,14 +198,6 @@ def test_looks(qol):
     walk = [(f"6 walking back (bobbing) +{d:.1f}s", c.at(d)[0]) for d in (0.3, 0.5, 0.7)]
     for n, im in walk:
         LEAKS[n] = magenta_all(im)
-    # a corner of the screen behind the eye: stand just in front of its left end, looking along it to the right
-    qol.con.run(f"tp {A} {X + 1.5} {GROUND} {Z + 4.5} 78 -8")
-    im = frame(page, 900)
-    stripes = sum(1 for y in range(0, im.height, 3) for x in range(0, im.width, 3)
-                  if max(im.getpixel((x, y))) - min(im.getpixel((x, y))) > 120 and not (im.getpixel((x, y))[1] < 25 and min(im.getpixel((x, y))[0], im.getpixel((x, y))[2]) > 245))
-    LEAKS["9 a corner behind the eye"] = magenta_all(im)
-    COVER["9 picture pixels with a corner behind the eye"] = stripes * 9
-    shots.append(("9 a corner behind the eye: the part in front still shows", im))
     a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
     # a scope at the hip (SmpLens copies the world into its glass) and aimed
     qol.scene.clear_inv(A)
@@ -215,8 +208,18 @@ def test_looks(qol):
     page.mouse.down(button="right")
     shots.append(("8 the scope aimed at the screen", leak(page, "8 the scope aimed at the screen", frame(page, 1600))))
     page.mouse.up(button="right")
+    # a corner of the screen behind the eye: stand just in front of its left end, looking along it to the right
+    qol.con.run(f"tp {A} {X + 1.5} {GROUND} {Z + 4.5} 78 -8")
+    im = frame(page, 900)
+    stripes = sum(1 for y in range(0, im.height, 3) for x in range(0, im.width, 3)
+                  if max(im.getpixel((x, y))) - min(im.getpixel((x, y))) > 120 and not (im.getpixel((x, y))[1] < 25 and min(im.getpixel((x, y))[0], im.getpixel((x, y))[2]) > 245))
+    LEAKS["9 a corner behind the eye"] = magenta_all(im)
+    COVER["9 picture pixels with a corner behind the eye"] = stripes * 9
+    shots.append(("9 a corner behind the eye: the part in front still shows", im))
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"leaks-{TAG}.json").write_text(json.dumps(LEAKS, indent=1))
+    COVER["brightness"] = {n[:2]: round(sum(sum(px) for px in im.convert("RGB").resize((64, 36)).getdata()) / (64 * 36 * 3))
+                           for n, im in shots + turn + walk}
     COVER["console"] = [l for l in a.g.console if "[smp] tv" in l][-5:]
     (OUT / f"cover-{TAG}.json").write_text(json.dumps(COVER, indent=1))
     print("TVLEAKS", json.dumps(LEAKS), flush=True)
