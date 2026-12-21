@@ -83,9 +83,17 @@ public final class SmpLens {
 		// which of the target's colour attachments can be painted (integer ones can't share our shader)
 		// as many draw buffers as this GPU has (WebGL 2 promises 4; phones and software renderers often have no more)
 		+ "if (!S.md) { S.md = Math.max(1, Math.min(8, gl.getParameter(gl.MAX_DRAW_BUFFERS) || 4)); }"
-		+ "var K = S.kinds.get(D), key = ''; for (var i = 0; i < S.md; i++) { key += gl.getParameter(gl.DRAW_BUFFER0 + i) + ','; }"
-		+ "if (!K || K.key !== key) { K = {key: key, all: [], use: [], n: 0};"
-		+ "  for (var i = 0; i < S.md; i++) { var b = gl.getParameter(gl.DRAW_BUFFER0 + i); if (!b || b === gl.NONE) { K.use.push(gl.NONE); K.all.push(gl.NONE); continue; }"
+		// the cache is checked against the draw buffers AND what is attached to them (the game re-attaches textures to the same framebuffer)
+		+ "var K = S.kinds.get(D), bs = [], obs = [];"
+		+ "for (var i = 0; i < S.md; i++) { var b = gl.getParameter(gl.DRAW_BUFFER0 + i) || gl.NONE, o = null;"
+		+ "  if (b !== gl.NONE && gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, b, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) !== gl.NONE) {"
+		+ "    o = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, b, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME); }"
+		+ "  bs.push(b); obs.push(o); }"
+		+ "var same = !!K && bs.every(function (b, i) { return b === K.bs[i] && obs[i] === K.obs[i]; });"
+		+ "if (!same) { K = {bs: bs, obs: obs, all: [], use: [], n: 0};"
+		// a buffer with nothing attached stays in the target's list (restored as it was) but is never read or painted
+		+ "  for (var i = 0; i < S.md; i++) { var b = bs[i]; if (b === gl.NONE) { K.use.push(gl.NONE); K.all.push(gl.NONE); continue; }"
+		+ "    if (!obs[i]) { K.all.push(b); K.use.push(gl.NONE); continue; }"
 		+ "    var t = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, b, gl.FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE);"
 		+ "    K.all.push(b); K.use.push(t === gl.INT || t === gl.UNSIGNED_INT ? gl.NONE : b); }"
 		+ "  while (K.all.length && K.all[K.all.length - 1] === gl.NONE) { K.all.pop(); K.use.pop(); } S.kinds.set(D, K); }"
