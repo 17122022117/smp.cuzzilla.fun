@@ -65,7 +65,7 @@ class PhysCarTest {
         m.powerScale = 5;
         m.topSpeedScale = 5;
         m.wear[0] = 0;
-        cheat.mods(m.encode());
+        cheat.mods(PhysCar.modsBlob(m, true, 1));
         double fuel = server.state().fuel, wear = server.state().wear[0];
         long steps = server.state().steps;
         server.loadMotion(cheat.save());
@@ -75,6 +75,49 @@ class PhysCarTest {
         assertEquals(1, server.state().topSpeedScale, 0);
         assertEquals(steps, server.state().steps);
         assertEquals(cheat.state().pz, server.state().pz, 0, "the motion is the claim's");
+    }
+
+    @Test void aModsBlobSetsOnlyWhatItsMaskNames() {
+        PhysCar c = driven();
+        run(c, 240, CarInput.pack(1, 0, 0, 0));
+        double fuel = c.state().fuel;
+        double[] wear = c.state().wear.clone();
+        CarModifiers m = CarModifiers.of(c.state());
+        m.topSpeedScale = 0.5;
+        m.fuel = 3;
+        java.util.Arrays.fill(m.wear, 0.25);
+        c.mods(PhysCar.modsBlob(m, false, 0b0100));
+        assertEquals(0.5, c.state().topSpeedScale, 0);
+        assertEquals(fuel, c.state().fuel, 0);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(i == 2 ? 0.25 : wear[i], c.state().wear[i], 0);
+        }
+        c.mods(PhysCar.modsBlob(m, true, 0));
+        assertEquals(3, c.state().fuel, 0);
+    }
+
+    @Test void aModsBlobWithAnyNumberThatIsNotFiniteIsRefused() {
+        PhysCar c = driven();
+        byte[] before = c.save();
+        int wheels = c.state().wheels;
+        for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            for (int f = 0; f < 3 + wheels; f++) {
+                CarModifiers m = CarModifiers.of(c.state());
+                switch (f) {
+                    case 0 -> m.powerScale = bad;
+                    case 1 -> m.topSpeedScale = bad;
+                    case 2 -> m.fuel = bad;
+                    default -> m.wear[f - 3] = bad;
+                }
+                for (int mask : new int[] {0, (1 << wheels) - 1}) {      // named by the mask or not
+                    assertThrows(IllegalArgumentException.class, () -> c.mods(PhysCar.modsBlob(m, mask != 0, mask)));
+                }
+            }
+        }
+        CarModifiers ok = CarModifiers.of(c.state());
+        assertThrows(IllegalArgumentException.class, () -> c.mods(PhysCar.modsBlob(ok, false, 1 << wheels)), "a wheel it has not");
+        assertThrows(IllegalArgumentException.class, () -> c.mods(ok.encode()), "no mask");
+        assertArrayEquals(before, c.save(), "a refused blob changes nothing");
     }
 
     @Test void anEmptyTankStopsTheEngineOnBothSides() {

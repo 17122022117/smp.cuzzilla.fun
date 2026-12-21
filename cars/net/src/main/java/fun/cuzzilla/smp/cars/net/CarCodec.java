@@ -209,6 +209,11 @@ public final class CarCodec {
         m.exact = in.blob(Net.MAX_EXACT);
     }
 
+    /** The rider asks for the car's menu (fuel, radio, seats, trunk). No payload: the server knows where they sit. */
+    public static byte[] menu() {
+        return new Wire.Out().u8(Net.C_MENU).bytes();
+    }
+
     public static byte[] enter(int car, int seat) {
         return new Wire.Out().u8(Net.C_ENTER).varint(car).u8(seat).bytes();
     }
@@ -370,5 +375,106 @@ public final class CarCodec {
 
     public static byte[] fx(int car, int kind, double strength) {
         return new Wire.Out().u8(Net.S_FX).varint(car).u8(kind).i16(q16(strength * 256)).bytes();
+    }
+
+    /** What a watcher's picture needs beyond the motion: health, a wreck, flat tyres, the paint, the radio, the fuel. */
+    public static final class Status {
+        public int car;
+        public float health = 1, maxHealth = 1;
+        /** Net.STATUS_*. */
+        public int flags;
+        /** The car radio's channel, 0 = off. */
+        public int radio;
+        /** Bit i = wheel i is flat (as CarModifiers.flatMask). */
+        public int flatMask;
+        public int paint;
+        /** 0..255 of the tank (0 only when it is really empty). */
+        public int fuel;
+
+        public static int fuelLevel(double fuel, double capacity) {
+            if (!(fuel > 0) || !(capacity > 0)) {
+                return 0;
+            }
+            return Math.max(1, Math.min(255, (int) Math.round(fuel / capacity * 255)));
+        }
+
+        /** Would a watcher notice the difference? Health counts in steps of 1 % of the full health (and its ends). */
+        public boolean differs(Status o) {
+            boolean ends = health != o.health && (health <= 0 || o.health <= 0 || health >= maxHealth);
+            return ends || Math.abs(health - o.health) >= maxHealth * 0.01f || maxHealth != o.maxHealth || flags != o.flags || radio != o.radio
+                    || flatMask != o.flatMask || paint != o.paint || fuel != o.fuel;
+        }
+    }
+
+    public static byte[] status(Status m) {
+        return new Wire.Out().u8(Net.S_STATUS).varint(m.car).i32(Float.floatToIntBits(m.health)).i32(Float.floatToIntBits(m.maxHealth))
+                .u8(m.flags).u8(m.radio).u8(m.flatMask).i32(m.paint).u8(m.fuel).bytes();
+    }
+
+    public static void readStatus(Wire.In in, Status m) {
+        int car = in.varint();
+        float health = Float.intBitsToFloat(in.i32()), max = Float.intBitsToFloat(in.i32());
+        if (!(max > 0) || max > 1e6f || !(health >= 0) || health > max) {
+            throw new Wire.Malformed("health");
+        }
+        int flags = in.u8(), radio = in.u8(), flat = in.u8(), paint = in.i32(), fuel = in.u8();
+        if (in.left() != 0) {
+            throw new Wire.Malformed("long");
+        }
+        m.car = car;
+        m.health = health;
+        m.maxHealth = max;
+        m.flags = flags;
+        m.radio = radio;
+        m.flatMask = flat;
+        m.paint = paint;
+        m.fuel = fuel;
+    }
+
+    /** One of the player's own placed cars, for their map: only its owner is ever sent this. */
+    public static final class Own {
+        /** The registry's id: the same after a restart (not the id the other messages use). */
+        public int id;
+        public String name = "", world = "";
+        public int x, y, z;
+        /** Net.OWN_*. */
+        public int flags;
+    }
+
+    public static byte[] own(java.util.List<Own> cars) {
+        int n = Math.min(Net.MAX_OWN, cars.size());
+        Wire.Out o = new Wire.Out().u8(Net.S_OWN).u8(n);
+        for (int i = 0; i < n; i++) {
+            Own c = cars.get(i);
+            String name = c.name.length() > Net.MAX_NAME ? c.name.substring(0, Net.MAX_NAME) : c.name;
+            o.varint(c.id).text(name).text(c.world).i32(c.x).i32(c.y).i32(c.z).u8(c.flags);
+        }
+        return o.bytes();
+    }
+
+    public static java.util.List<Own> readOwn(Wire.In in) {
+        int n = in.u8();
+        if (n > Net.MAX_OWN) {
+            throw new Wire.Malformed("cars");
+        }
+        java.util.List<Own> out = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Own c = new Own();
+            c.id = in.varint();
+            c.name = in.text();
+            if (c.name.length() > Net.MAX_NAME) {
+                throw new Wire.Malformed("name");
+            }
+            c.world = in.text();
+            c.x = in.i32();
+            c.y = in.i32();
+            c.z = in.i32();
+            c.flags = in.u8();
+            out.add(c);
+        }
+        if (in.left() != 0) {
+            throw new Wire.Malformed("long");
+        }
+        return out;
     }
 }

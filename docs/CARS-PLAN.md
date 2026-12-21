@@ -158,6 +158,7 @@ suspension and spin, rpm, gear, flags).
 | 1 | `C_STATE` | driver → server | car, epoch, last correction answered, mods version, car touched, seq, the inputs since the last report (run-length), exact state | every 6 steps moving (20/s), every 30 at rest, at once on stop/start and on a hit |
 | 2 | `C_ENTER` | client → server | car, seat (255 = any) | the player asks to get in |
 | 3 | `C_EXIT` | client → server | | the player asks to get out |
+| 4 | `C_MENU` | client → server | nothing | a rider asks for the car menu (fuel, radio dial, seats, trunk); answered at most every 250 ms, ignored on foot |
 | 0 | `S_HELLO` | server → client | version | answer to hello |
 | 1 | `S_SNAP` | server → watchers | car, track, flags, seq, input, compact view | each accepted report; each tick for a car the server simulates |
 | 2 | `S_CORRECT` | server → driver | car, epoch, correction id, why, seq, exact state | a report was wrong; a crash was judged; the server moved the car |
@@ -167,7 +168,11 @@ suspension and spin, rpm, gear, flags).
 | 6 | `S_DRIVE` | server → new driver | car, epoch, seq, input, exact state | you have the wheel, from exactly this state |
 | 7 | `S_RELEASE` | server → old driver | car | you no longer have it |
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
-| 9 | `S_MODS` | server → driver | car, version, `CarModifiers.encode()` | a server-owned value changed |
+| 9 | `S_MODS` | server → driver | car, version (1–255), field mask (u8: 1 = fuel; u16: bit i = wheel i's wear), `CarModifiers.encode()`; fuel and wear the mask leaves out stay as they are | a server-owned value changed |
+| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
+
+The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
+second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
 
 Snapshot flags: `SERVER` (the server's own line, not the driver's), `JUMP` (a teleport: do not blend), `RESYNC` (the
 car's clock stood still: a new time zero), `GUESS` (the server stands in for a silent driver; dropped when the driver

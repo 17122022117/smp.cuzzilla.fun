@@ -238,10 +238,48 @@ public final class PhysCar implements CarSim {
 
     @Override
     public void mods(byte[] blob) {
-        CarModifiers m = CarModifiers.decode(blob);
-        if (m.wear.length != s.wheels) {
+        readMods(blob, s).applyTo(s);
+    }
+
+    /**
+     * An S_MODS blob: a field mask (u8: 1 = sets the fuel; u16: bit i = sets wheel i's wear), then the core's record.
+     * What the mask leaves out stays as the car has it: a driver burns fuel and rubber while a change of something else
+     * (the governor, damage) is on its way, and that must not be handed back. Every number is real either way.
+     */
+    public static byte[] modsBlob(CarModifiers m, boolean fuel, int wearMask) {
+        byte[] core = m.encode(), b = new byte[3 + core.length];
+        b[0] = (byte) (fuel ? 1 : 0);
+        b[1] = (byte) (wearMask >>> 8);
+        b[2] = (byte) wearMask;
+        System.arraycopy(core, 0, b, 3, core.length);
+        return b;
+    }
+
+    /** The record to apply to {@code now}: throws IllegalArgumentException on anything malformed or not finite. */
+    static CarModifiers readMods(byte[] blob, CarState now) {
+        if (blob.length < 3 || (blob[0] & ~1) != 0) {
+            throw new IllegalArgumentException("not car modifiers");
+        }
+        int wearMask = (blob[1] & 0xff) << 8 | blob[2] & 0xff;
+        CarModifiers m = CarModifiers.decode(java.util.Arrays.copyOfRange(blob, 3, blob.length));
+        if (m.wear.length != now.wheels || wearMask >>> now.wheels != 0) {
             throw new IllegalArgumentException("wheel count");
         }
-        m.applyTo(s);
+        double sum = m.powerScale + m.topSpeedScale + m.fuel;
+        for (double w : m.wear) {
+            sum += w;
+        }
+        if (Double.isNaN(sum) || Double.isInfinite(sum)) {
+            throw new IllegalArgumentException("not a number");
+        }
+        if ((blob[0] & 1) == 0) {
+            m.fuel = now.fuel;
+        }
+        for (int i = 0; i < now.wheels; i++) {
+            if ((wearMask >>> i & 1) == 0) {
+                m.wear[i] = now.wear[i];
+            }
+        }
+        return m;
     }
 }

@@ -34,6 +34,14 @@ public final class CarServer {
 
         /** A player's client asks to get into a car (seat 255 = any) or out of the one it is in (car 0). */
         void seat(long player, int car, int seat);
+
+        /** A player's client asks for the menu of the car it sits in (at most 4 a second; the host checks the seat). */
+        default void menu(long player) {
+        }
+
+        /** The driver pressed the horn (at most once per hornMs; the watchers' S_FX went out). */
+        default void horn(int car) {
+        }
     }
 
     /** Every tolerance in one place (config: cars.net.*). */
@@ -80,8 +88,15 @@ public final class CarServer {
         /** A claimed touch is believed if the other car was this close at any time in the last rewindMs. */
         public int rewindMs = 350;
         public double rewindGrow = 0.3;
-        /** The modifiers record a report uses may be the previous one for this long after a new one was written. */
-        public int modsGraceMs = 500;
+        /**
+         * A report may use an older modifiers record for this long after a new one was written: ping 250, one packet sent
+         * again (3 × 125 ms more), a report interval and a tick.
+         */
+        public int modsGraceMs = 850;
+        /** ... measured from when the report was sent, as far as a link's delay (packets sent again) can tell: at most this. */
+        public int modsLateMs = 1000;
+        /** The horn sounds at most this often, and a menu is answered at most this often. */
+        public int hornMs = 1000, menuMs = 250;
     }
 
     public static final int DRIVEN = 0, SILENT = 1, TAKEN = 2, FREE = 3, ASLEEP = 4;
@@ -114,11 +129,16 @@ public final class CarServer {
         final CarView[] hist = new CarView[HIST];
         final long[] histMs = new long[HIST];
         int histN;
-        byte[] mods = new byte[0];
         int modsVersion, modsApplied;
-        long modsMs;
+        /** The quickest a report has come lately (server ms minus its clock), so a held-up one can be told; -1 = none yet. */
+        double lateBase;
+        long lateMs = -1;
+        /** The versions the driver has not used yet, oldest first (a ramp sends one every few ticks). */
+        final java.util.ArrayDeque<Mods> modsQueue = new java.util.ArrayDeque<>();
         long contactUntilMs;
         boolean resync;
+        long hornMs = Long.MIN_VALUE / 2;
+        CarCodec.Status status;
 
         Car(int id, CarSpec spec, CarSim sim) {
             this.id = id;
@@ -139,6 +159,9 @@ public final class CarServer {
     }
 
     /** A hit in progress between two cars. */
+    private record Mods(int version, byte[] blob, long ms) {
+    }
+
     private static final class Hit {
         Car a, b;
         long startMs, lastMs;
@@ -159,6 +182,7 @@ public final class CarServer {
     private final Collide.Contact contact = new Collide.Contact();
 
     /** Counters (the /cars debug line, the tests). */
+    private final Map<Long, Long> menuAt = new HashMap<>();
     public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
     public final int[] correctedWhy = new int[8];
 
@@ -228,8 +252,26 @@ public final class CarServer {
         a.track = c.track;
         a.state.set(c.now);
         host.send(player, CarCodec.add(a));
-        if (c.mods.length > 0) {
-            host.send(player, CarCodec.mods(id, c.modsVersion, c.mods));
+        if (c.status != null) {
+            host.send(player, CarCodec.status(c.status));
+        }
+    }
+
+    /**
+     * The car's status for everyone who sees it: sent when a watcher could tell the difference (health in steps of 1 %),
+     * so it may be called every tick. The object is kept: hand over a new one each time.
+     */
+    public void setStatus(int id, CarCodec.Status s) {
+        Car c = cars.get(id);
+        if (c == null || c.status != null && !s.differs(c.status)) {
+            return;
+        }
+        s.car = id;
+        c.status = s;
+        c.paint = s.paint;
+        byte[] m = CarCodec.status(s);
+        for (long w : c.watchers) {
+            host.send(w, m);
         }
     }
 
@@ -243,6 +285,7 @@ public final class CarServer {
     /** The player left the server. */
     public void quit(long player, long nowMs) {
         hello.remove(player);
+        menuAt.remove(player);
         for (Car c : order) {
             c.watchers.remove(player);
             if (c.driver == player) {
@@ -272,6 +315,7 @@ public final class CarServer {
             c.simInput = CarInput.coast(c.now.input);
             c.stepOwed = 0;
         }
+        takeMods(c);                                     // nobody is left to name them
         c.driver = player;
         c.epoch = c.epoch + 1 & 0xff;
         c.pending = 0;
@@ -295,9 +339,7 @@ public final class CarServer {
         c.clock = 0;
         c.clockSeq = c.now.seq;
         c.clockMs = nowMs;
-        if (c.mods.length > 0) {
-            host.send(player, CarCodec.mods(id, c.modsVersion, c.mods));
-        }
+        c.lateMs = -1;
         host.send(player, CarCodec.drive(id, c.epoch, c.now.seq, c.now.input, c.baseExact));
     }
 
@@ -310,17 +352,53 @@ public final class CarServer {
         if (c == null) {
             return;
         }
-        c.mods = blob;
-        c.modsVersion = c.modsVersion + 1 & 0xff;
-        c.modsMs = nowMs;
-        if (c.mode != DRIVEN) {
+        c.modsVersion = c.modsVersion % 255 + 1;         // 1 to 255: a new driver's reports say 0, "none yet"
+        if (c.driver == 0) {
             c.sim.mods(blob);
             c.modsApplied = c.modsVersion;
+        } else {
+            c.modsQueue.add(new Mods(c.modsVersion, blob, nowMs));
+            if (c.mode != DRIVEN) {
+                c.sim.mods(blob);                        // our own run of the car has it at once; the driver's next
+            }                                            // reports start from baseExact and still have to name it
+            if (c.modsQueue.size() > 64) {               // (at 20 a second that is over 3 s: long past the grace)
+                Mods old = c.modsQueue.poll();
+                byte[] live = c.sim.save();
+                c.sim.load(c.baseExact);
+                c.sim.mods(old.blob);
+                c.baseExact = c.sim.save();
+                if (c.mode != DRIVEN) {
+                    c.sim.load(live);
+                }
+                c.modsApplied = old.version;
+            }
         }                                                // a driven car: at the driver's first report under the new record
         byte[] m = CarCodec.mods(id, c.modsVersion, blob);
         if (c.driver != 0) {
             host.send(c.driver, m);
         }
+    }
+
+    /** Our simulation takes every version still waiting, in order (one may leave out what an earlier one set). */
+    private void takeMods(Car c) {
+        while (!c.modsQueue.isEmpty()) {
+            Mods q = c.modsQueue.poll();
+            c.sim.mods(q.blob);
+            c.modsApplied = q.version;
+        }
+    }
+
+    /** Our own run of a car whose driver went quiet starts with everything; the versions stay to be named by its reports. */
+    private void liveMods(Car c) {
+        for (Mods q : c.modsQueue) {
+            c.sim.mods(q.blob);
+        }
+    }
+
+    /** How many versions of the server-owned values the driver has not switched to yet (0 = the simulation holds them all). */
+    public int modsWaiting(int id) {
+        Car c = cars.get(id);
+        return c == null ? 0 : c.modsQueue.size();
     }
 
     /** The server moves a car itself (a command, a rescue from the void). Everyone sees it jump; that is the point. */
@@ -405,6 +483,18 @@ public final class CarServer {
                 }
                 case Net.C_ENTER -> host.seat(player, in.varint(), in.u8());
                 case Net.C_EXIT -> host.seat(player, 0, 0);
+                case Net.C_MENU -> {
+                    if (in.left() != 0) {
+                        throw new Wire.Malformed("long");
+                    }
+                    Long last = menuAt.get(player);
+                    if (last != null && nowMs - last < tune.menuMs) {
+                        dropped++;
+                    } else {
+                        menuAt.put(player, nowMs);
+                        host.menu(player);
+                    }
+                }
                 default -> malformed++;
             }
         } catch (Wire.Malformed | IllegalArgumentException e) {
@@ -473,9 +563,20 @@ public final class CarServer {
         // modsGraceMs is re-simulated with the new one anyway (and so corrected).
         boolean covered = m.covered() >= steps && steps <= tune.maxResimSteps;
         c.sim.load(c.baseExact);
-        if (c.modsApplied != c.modsVersion && (m.mods == c.modsVersion || nowMs - c.modsMs > tune.modsGraceMs)) {
-            c.sim.mods(c.mods);
-            c.modsApplied = c.modsVersion;
+        // A report held up on its way says what the driver knew when it was sent: its delay doesn't count against it.
+        double offset = nowMs - m.seq * Net.STEP * 1000;
+        c.lateBase = c.lateMs < 0 ? offset : Math.min(offset, c.lateBase + (nowMs - c.lateMs) * (tune.clockSlack - 1));
+        c.lateMs = nowMs;
+        double late = Math.min(tune.modsLateMs, offset - c.lateBase);
+        boolean named = false;
+        for (Mods q : c.modsQueue) {
+            named |= q.version == m.mods;
+        }
+        while (!c.modsQueue.isEmpty() && (named || nowMs - late - c.modsQueue.peek().ms > tune.modsGraceMs)) {
+            Mods q = c.modsQueue.poll();
+            c.sim.mods(q.blob);
+            c.modsApplied = q.version;
+            named &= q.version != m.mods;
         }
         int n = Math.min(steps, tune.maxResimSteps), have = m.covered();
         for (int k = n - 1; k >= 0; k--) {
@@ -536,6 +637,7 @@ public final class CarServer {
             c.track = c.track + 1 & 0xff;                // the driver's line replaces the one we simulated meanwhile
             c.mode = DRIVEN;
         }
+        horn(c, m, nowMs);
         c.base.set(st);
         c.baseExact = c.sim.save();
         c.now.set(st);
@@ -552,6 +654,27 @@ public final class CarServer {
                 hit(c, o, nowMs);
             }
         }
+    }
+
+    /** The horn's bit went up somewhere in an accepted report's inputs. */
+    private void horn(Car c, CarCodec.StateMsg m, long nowMs) {
+        boolean was = CarInput.has(c.base.input, CarInput.HORN), rose = false;
+        for (int i = 0; i < m.runs; i++) {
+            boolean on = CarInput.has(m.runInputs[i], CarInput.HORN);
+            rose |= on && !was;
+            was = on;
+        }
+        if (!rose || nowMs - c.hornMs < tune.hornMs) {
+            return;
+        }
+        c.hornMs = nowMs;
+        byte[] fx = CarCodec.fx(c.id, Net.FX_HORN, 1);
+        for (long w : c.watchers) {
+            if (w != c.driver) {                         // the driver's own client played it at the key press
+                host.send(w, fx);
+            }
+        }
+        host.horn(c.id);
     }
 
     private void remember(Car c, long nowMs) {
@@ -597,6 +720,7 @@ public final class CarServer {
         correctedWhy[why & 7]++;
         c.nextCorr = c.nextCorr % 255 + 1;
         c.pending = c.nextCorr;
+        takeMods(c);                                     // so the state we send holds everything sent before it
         c.base.set(c.now);
         c.baseExact = c.sim.save();
         if (c.mode == DRIVEN || c.mode == SILENT) {
@@ -623,6 +747,7 @@ public final class CarServer {
             c.lastStepMs = Math.max(c.lastReportMs, nowMs - 1000);
             c.simInput = c.now.input;
             c.stepOwed = 0;
+            liveMods(c);
             c.mode = SILENT;
             c.track = c.track + 1 & 0xff;
             simulate(c, nowMs);
@@ -642,10 +767,6 @@ public final class CarServer {
         c.stepOwed -= n;
         if (n == 0) {
             return 0;
-        }
-        if (c.modsApplied != c.modsVersion) {
-            c.sim.mods(c.mods);
-            c.modsApplied = c.modsVersion;
         }
         int in = c.driver == 0 ? CarInput.park(c.simInput)
                 : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
@@ -673,6 +794,7 @@ public final class CarServer {
                         c.lastStepMs = c.lastReportMs;   // catch up: the car did not stop when the reports did
                         c.simInput = c.now.input;
                         c.stepOwed = 0;
+                        liveMods(c);
                         c.mode = SILENT;
                         c.track = c.track + 1 & 0xff;
                         stepAndTell(c, nowMs);
