@@ -157,13 +157,22 @@ def test_a_hung_smp_moves_the_player_to_the_waiting_room_and_back(player, stack)
     mark, since = len(player.screens), len(stack.procs["velocity"].lines)
     paper = stack.procs["paper"].p
     paper.send_signal(signal.SIGSTOP)
+    frozen = time.time()
     try:
         player.wait_until(lambda: _in_limbo(stack, since) or "SmpScreen" in player.screens[mark:],
                           "the failover to the waiting room", 40000)
         assert _in_limbo(stack, since) and "SmpScreen" not in player.screens[mark:], \
             f"dropped instead of the waiting room: screens {player.screens[mark:]}; velocity {stack.procs['velocity'].lines[since:][-6:]}"
+        took = time.time() - frozen
+        assert took < 25, f"in the waiting room only after {took:.0f} s (Velocity drops the player at 30 s)"
         player.page.wait_for_timeout(1500)
         _shot(player, "hang-waiting-room")
+        # the freeze goes on (40 s in all): they stay in the waiting room, nobody is sent back into a frozen server
+        mid = len(stack.procs["velocity"].lines)
+        player.page.wait_for_timeout(max(0, int((frozen + 40 - time.time()) * 1000)))
+        assert player.in_world and "SmpScreen" not in player.screens[mark:], player.screens[mark:]
+        assert not any("is back on smp" in l or "smptester -> smp has connected" in l
+                       for l in stack.procs["velocity"].lines[mid:]), stack.procs["velocity"].lines[mid:]
     finally:
         back = len(stack.procs["velocity"].lines)
         paper.send_signal(signal.SIGCONT)
@@ -181,10 +190,33 @@ def test_an_smp_kick_disconnects_instead_of_the_waiting_room(player, stack):
     since = len(stack.procs["velocity"].lines)
     stack.procs["paper"].send("kick smptester griefing test")
     stack.procs["velocity"].wait_for("smp-return: smptester was kicked from the smp", timeout=30, since=since)
-    player.page.wait_for_timeout(8000)
+    player.page.wait_for_timeout(1000)
+    _shot(player, "kicked-1s")
+    player.page.wait_for_timeout(7000)
     _shot(player, "kicked-screen")
     assert not any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines[since:]), "parked in limbo"
     assert not any("is back on smp" in l for l in stack.procs["velocity"].lines[since:]), "pulled back after a kick"
+
+
+def test_a_kicked_player_stays_out_until_they_press_reconnect(player, stack):
+    """A kick shows its reason on our screen and waits (no automatic rejoin: a kick must mean something); Reconnect on
+    that screen is the way back, no need to find the link again."""
+    player.open()
+    player.wait_until(lambda: player.in_world, "being in the world")
+    player.page.wait_for_timeout(3000)
+    since = len(stack.procs["velocity"].lines)
+    stack.procs["paper"].send("kick smptester griefing test")
+    stack.procs["velocity"].wait_for("smp-return: smptester was kicked from the smp", timeout=30, since=since)
+    player.page.wait_for_timeout(2000)
+    _shot(player, "kicked-screen-waits")
+    player.page.wait_for_timeout(10000)
+    after = stack.procs["velocity"].lines[since:]
+    assert not player.in_world and player.screens[-1] == "SmpScreen", player.screens[-5:]
+    assert not any("smptester" in l and "has connected" in l for l in after), f"rejoined by itself after a kick: {after}"
+    player.page.keyboard.press("Tab")
+    player.page.keyboard.press("Enter")                      # Reconnect
+    player.wait_until(lambda: player.in_world, "back in after pressing Reconnect", 60000)
+    assert_no_forbidden(player)
 
 
 def test_a_second_login_start_cannot_kick_someone_else(player, stack):

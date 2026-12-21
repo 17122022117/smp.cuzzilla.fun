@@ -2,6 +2,29 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
+- **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
+  makes up the kick reason itself ("An internal server connection error occurred.") and smp-return took it for a real
+  kick. A frozen smp (SIGSTOP, a long GC pause) disconnected everyone too: Velocity's 30 s read timeout fires no event a
+  plugin could catch. Now a vanished backend keeps the waiting-room redirect (`ReturnState.keepsLimboRedirect`), and
+  smp-return pings the smp while players are on it: three unanswered pings in a row (~10 s) move them to the waiting
+  room before the read timeout (`ReturnState.Outage`, `SmpReturn.rescue`). e2e: `test_server_flows.py` (crash, a 40 s
+  freeze, a kick still waits for Reconnect).
+- **First visit, broken downloads** (`test_first_visit_hard.py`, a slow local pack server): 404, corrupt, half a pack, a
+  request that never answers, a stall halfway, offline, a reload, two tabs, refused storage: the player always gets in
+  (at once, or after 15 s of silence). Fixed: the pack download had a fixed 2 min limit, so below ~2.4 Mbit/s the 35 MB
+  pack never arrived on any visit (now: 2 min for an answer, then 30 s without a byte); a failed or corrupt download is
+  tried again in the same session (twice, 20 s apart) instead of leaving the player without gun models until a reload;
+  a returning player whose pack changed reads "updating the guns… · one time", not "first visit only".
+- **Engine switch:** the built site shipped upstream's new `mc-classes.zip.gz` (13.6 MB of Minecraft's own classes for
+  the mod translator we delete); post_stage removes it and `test_lockdown` now fails on any top-level file it doesn't
+  know. `test_configs`: apply_smp patches each class family once.
+- **Tests:** the "order-dependent" failures of the 12-21 smoke run were neither order nor bugs: the kernel's OOM killer
+  took a browser tab (`journalctl -k`), the player silently left and four test_fps tests failed with "no such player";
+  the harness now names a dead tab in every later failure (`conftest.CRASHES`). The two browser-settings-card tests
+  need software rendering and failed under SMP_GPU=1: they bring their own SwiftShader browser. Gun error filter:
+  `qol_fixtures.gun_errors`.
+
 ## 2026-12-21: the first visit waits for the gun pack (owner decision)
 - `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen
   stays up with "downloading the guns… 12 / 34 MB · first visit only" until the pack is stored, so the first resource
