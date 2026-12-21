@@ -60,12 +60,15 @@ public final class SmpLookAt {
 		hash = h * 31 + System.identityHashCode(icon.getItem());
 	}
 
-	/** What decides the panel: the block (position + state) or the mob (id + health), and the item in hand. */
+	/** What decides the panel: the block (position + state + our display on it) or the mob (id + health), and the item in hand. */
 	private static long key(final Minecraft mc) {
 		HitResult hit = mc.hitResult;
 		long held = System.identityHashCode(mc.player.getMainHandItem().getItem());
 		if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
-			return b.getBlockPos().asLong() * 31 + System.identityHashCode(mc.level.getBlockState(b.getBlockPos())) * 17L + held;
+			// + our custom block's display: it arrives a tick after the block, and the panel must not keep the base's name
+			ItemStack look = smpLook(mc, b.getBlockPos());
+			return b.getBlockPos().asLong() * 31 + System.identityHashCode(mc.level.getBlockState(b.getBlockPos())) * 17L + held
+					+ (look == null ? 0 : look.getHoverName().getString().hashCode() * 13L);
 		}
 		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
 			Entity e = eh.getEntity();

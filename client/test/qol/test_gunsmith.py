@@ -3,6 +3,7 @@ broken and taken along; nothing but a player's pickaxe moves it), the menu makes
 parts, nothing is made while something is missing. Before the season starts a fletching table is still the old bench
 (with a hint about the new one); once it has started, fletching tables are vanilla. Real clicks in a real browser.
 """
+import json
 import re
 import time
 
@@ -159,6 +160,11 @@ def test_the_bench_is_crafted_placed_used_and_broken(qol):
     p.key("1")
     p.aim(X + 2, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.3)   # a corner view: top and two sides
     p.page.wait_for_timeout(800)
+
+    def lookat():
+        raw = p.g.js("() => window.__smpHud || null")
+        return (json.loads(raw) if raw else {}).get("lookat", {})
+    wait_for(lambda: lookat().get("title") == "Gunsmith's Bench", "the look-at panel names the bench")
     p.screenshot("survival-bench")
     # right-click it: the menu
     p.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.5)
