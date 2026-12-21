@@ -236,6 +236,39 @@ def test_lamps_at_night(lab, geometry, car):
 
 
 @pytest.mark.parametrize("car", PICK)
+def test_riders(lab, geometry, car):
+    """Somebody else at the wheel, straight ahead and at full lock both ways, from outside, close up and from their eyes;
+    then the car on a slope: the driver leans with it."""
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    lab.qol.con.run(f"tp {b.name} {X + 6} {GROUND} {Z + 6} 0 0")
+    lab.page.wait_for_timeout(1500)
+    g = geometry[car]
+    c, d = middle(g), size(g) * 0.8 + 0.6
+    shots = []
+    for name, rudder in (("straight", 0), ("full left", -45), ("full right", 45)):
+        s = lab.show(stand(car, g, riders={"0": b.name}, vars={"rudder": rudder}), time=0)
+        eye = s["on"]["1"]["eyes"][0]
+        chest = (eye[0], eye[1] - 0.45, eye[2] + 0.2)
+        lab.look(orbit(c, d, 60, 22), c)
+        shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
+        for k, at in (("from ahead", (eye[0], eye[1] + 0.35, eye[2] + 1.5)), ("from behind", (eye[0] + 0.35, eye[1] + 0.35, eye[2] - 0.7))):
+            lab.look(at, chest if k == "from ahead" else (eye[0], eye[1] - 0.5, eye[2] + 0.6))
+            shots.append((f"{car} {name}, {k}", lab.shot().resize((SW, SH))))
+        lab.turn(eye, 0, 35)
+        shots.append((f"{car} {name}, the driver's eyes", lab.shot().resize((SW, SH))))
+    for name, ypr in (("nose down", [0, 25, 0]), ("leaning", [0, 0, 25])):
+        s = stand(car, g, riders={"0": b.name}, ypr=ypr)
+        s["at"][1] += 2
+        lab.show(s, time=0)
+        at = (c[0], c[1] + 2, c[2])
+        lab.look(orbit(at, d, 60, 15), at)
+        shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
+    grid(shots, OUT / f"{car}-riders.png", 4, SW, SH)
+
+
+@pytest.mark.parametrize("car", PICK)
 def test_nothing_flickers(lab, geometry, car):
     """Decals over panels, lenses over lamps: the same view from places less than a pixel apart must look the same."""
     g = geometry[car]
