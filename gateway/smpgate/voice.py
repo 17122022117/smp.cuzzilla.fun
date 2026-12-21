@@ -439,7 +439,7 @@ async def handle_voice(request: web.Request) -> web.StreamResponse:
             elif msg.type == WSMsgType.TEXT:
                 try:
                     d = json.loads(msg.data)
-                except ValueError:
+                except (ValueError, RecursionError):     # (Python 3.12: 4000 nested "[" is a RecursionError)
                     continue
                 if isinstance(d, dict) and d.get("t") == "state":
                     await relay.set_state(peer.name, str(d.get("s", "")))
