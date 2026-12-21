@@ -24,6 +24,9 @@ why things are the way they are: docs/DECISIONS.md._
   The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
   Survival audit 12-16: one hole fixed (the redstone Crafter ate special items), qol/test_guns_survival.py added.
   Next: the owner's survival feedback (recipes, costs, tiers).
+- **Planned later (owner 2026-12-21): cars.** Heavily survival-oriented (crafted parts, fuel, upkeep), driving physics
+  that feel accurate and smooth (not clunky), cool car models. First step: find a credible, popular car mod to port the
+  way TaCZ was ported for guns (licence, models, physics), then a plan for the owner. Not started.
 - **Slow suite:** `tools/build-sites.sh` first, then `tools/test-all.sh --slow`. Latest: 407 passed / 7 failed; the
   failures are order-dependent (pass alone), listed under Owner to-do below.
 
