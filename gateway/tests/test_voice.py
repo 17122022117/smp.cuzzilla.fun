@@ -505,3 +505,49 @@ def test_a_player_the_server_stops_listing_is_off_the_air_at_once(tmp_path):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+def test_no_silent_ring_between_earshot_and_radio():
+    """Skeptic sr: "in earshot = the real voice only" was decided by the relay's range (48 blocks, kept until 52), but
+    the client fades the real voice to nothing at 48 (linear from 8) and it is under a tenth at 44. So a friend on the
+    same channel 40-52 blocks away (the next room of a big base) got a voice frame they could not hear and no radio:
+    the one place the radio did nothing. Beyond RADIO_NEAR the listener gets the radio INSTEAD of the faint voice
+    (still never both: no echo), with hysteresis so the squelch doesn't chatter at the line."""
+    from smpgate.voice import RADIO_NEAR, RADIO_NEAR_HYSTERESIS, Peer
+    relay = Relay(clock=lambda: 0.0)
+
+    async def go():
+        names = ["a", "close", "mid", "edge", "walker", "plain"]
+        peers = {n: Peer(n, FakeWS()) for n in names}
+        for p in peers.values():
+            await relay.add(p)
+            await relay.set_state(p.name, "idle")
+        await relay.set_state("a", "talking")
+
+        async def say(rows):
+            relay.index.update([radio("a", 0, tx=12, rx=[12])] + rows, 0)
+            for p in peers.values():
+                p.ws.bytes.clear()
+            await relay.send_audio("a", frame())
+            await flush()
+            return {n: [f[0] for f in peers[n].ws.bytes] for n in names if n != "a"}
+
+        got = await say([radio("close", 10, rx=[12]), radio("mid", 35, rx=[12]), radio("edge", 46, rx=[12]),
+                         radio("walker", 47, rx=[12]), pos("plain", 40, world="smp:world")])
+        assert got["close"] == [1], "next to the speaker: the real voice, no radio copy"
+        assert got["mid"] == [2], f"35 blocks (voice at a third): the radio instead: {got}"
+        assert got["edge"] == [2] and got["walker"] == [2], f"the edge of earshot got no radio: {got}"
+        assert got["plain"] == [1], "no radio carried: the faint real voice as always"
+        # walking off past the range while 'near' is kept by hysteresis (48-52): never silence
+        got = await say([radio("walker", 51, rx=[12])])
+        assert got["walker"] == [2], got
+        # walking towards the speaker: radio until well inside, then the voice, and no chatter around the line
+        got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS - 1, rx=[12])])
+        assert got["walker"] == [2], "inside the hysteresis band: stays on the radio"
+        got = await say([radio("walker", RADIO_NEAR - 1, rx=[12])])
+        assert got["walker"] == [1], "close again: the real voice"
+        got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS - 1, rx=[12])])
+        assert got["walker"] == [1], "... and it stays the voice until past the band"
+        got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS + 1, rx=[12])])
+        assert got["walker"] == [2]
+    asyncio.run(go())
