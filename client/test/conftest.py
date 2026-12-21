@@ -37,17 +37,35 @@ def server():
     proc.terminate()
 
 
+SOFTWARE_GL = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+
+
 @pytest.fixture(scope="session")
 def browser():
     with sync_playwright() as p:
         gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] \
-            if os.environ.get("SMP_GPU") == "1" else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+            if os.environ.get("SMP_GPU") == "1" else list(SOFTWARE_GL)
         if os.environ.get("SMP_UNCAP") in ("1", "2"):   # frame-time measurements (TV spike): no vsync (1: no frame cap either)
             gpu += ["--disable-gpu-vsync"] + (["--disable-frame-rate-limit"] if os.environ["SMP_UNCAP"] == "1" else [])
         b = p.chromium.launch(args=gpu + [
                                     # proximity voice tests: a fake microphone (a steady tone), no permission prompt
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         yield b
+        b.close()
+
+
+@pytest.fixture
+def software_browser(browser):
+    """A browser that draws WebGL on the CPU (SwiftShader) whatever SMP_GPU says: what a player with hardware
+    acceleration off has. For the tests about exactly that (the browser settings card); with SMP_GPU=1 the shared
+    browser has a real GPU and those tests failed (the "order-dependent" failures of the 12-21 smoke run)."""
+    if os.environ.get("SMP_GPU") != "1":
+        yield browser
+        return
+    b = browser.browser_type.launch(args=list(SOFTWARE_GL))
+    try:
+        yield b
+    finally:
         b.close()
 
 
