@@ -1,0 +1,144 @@
+// SMP cars (docs/CARS-PLAN.md § Client). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import java.util.HashMap;
+import java.util.Map;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Avatar;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * People in cars: the player model sits on its seat (hips on the seat's point, eyes 0.87 above it), leans with the car in
+ * every direction, and the driver's hands are on the wheel (or the handlebar) and turn with it.
+ */
+final class SmpCarRiders {
+	/** Vanilla's sitting pose has the hips this far above the entity's feet (12 px of leg, at a player's 15/16). */
+	static final float HIPS = 0.70f;
+
+	private record Ride(SmpCars.Car car, int seat) {
+	}
+
+	private static final Map<Integer, Ride> RIDES = new HashMap<>();
+	private static final double[] AT = new double[3];
+	private static final Quaternionf TURN = new Quaternionf();
+
+	private SmpCarRiders() {
+	}
+
+	static void install() {
+		AvatarRenderer.webRide = new AvatarRenderer.WebRide() {
+			@Override
+			public void extract(final Avatar who, final AvatarRenderState s, final float partial) {
+				SmpCarRiders.extract(who, s, partial);
+			}
+
+			@Override
+			public boolean turn(final AvatarRenderState s, final PoseStack ps) {
+				return SmpCarRiders.turn(s, ps);
+			}
+		};
+		PlayerModel.webPose = SmpCarRiders::hands;
+	}
+
+	static void changed(final SmpCars.Car c) {
+		leave(c);
+		for (int i = 0; i < c.riders.length; i++) {
+			if (c.riders[i] > 0) {
+				RIDES.put(c.riders[i], new Ride(c, i));
+			}
+		}
+	}
+
+	static void leave(final SmpCars.Car c) {
+		RIDES.values().removeIf(r -> r.car == c);
+	}
+
+	/** Drawn on the seat, wherever the entity itself is. */
+	private static void extract(final Avatar who, final AvatarRenderState s, final float partial) {
+		Ride r = RIDES.get(who.getId());
+		if (r == null || !r.car.seat(r.seat, AT, TURN)) {
+			return;
+		}
+		Vector3f up = TURN.transform(new Vector3f(0, 1, 0)), ahead = TURN.transform(new Vector3f(0, 0, 1));
+		s.x = AT[0] - up.x * HIPS;
+		s.y = AT[1] - up.y * HIPS;
+		s.z = AT[2] - up.z * HIPS;
+		float yaw = (float) Math.toDegrees(Math.atan2(-ahead.x, ahead.z));
+		s.bodyRot = yaw;
+		// the head looks where the player looks, as far as a neck goes
+		s.yRot = Mth.clamp(Mth.wrapDegrees(Mth.rotLerp(partial, who.yHeadRotO, who.yHeadRot) - yaw), -85, 85);
+		s.isPassenger = true;
+		s.isCrouching = false;
+		s.isFallFlying = false;
+		s.isVisuallySwimming = false;
+		s.swimAmount = 0;
+		s.isAutoSpinAttack = false;
+		s.walkAnimationSpeed = 0;
+		s.walkAnimationPos = 0;
+		s.capeLean = s.capeLean2 = s.capeFlap = 0;
+		s.passengerOffset = null;
+		s.lightCoords = r.car.light();
+	}
+
+	private static Ride of(final AvatarRenderState s) {
+		return RIDES.isEmpty() ? null : RIDES.get(s.id);
+	}
+
+	/** Instead of vanilla's upright turn: with the car. True = done. */
+	private static boolean turn(final AvatarRenderState s, final PoseStack ps) {
+		Ride r = of(s);
+		if (r == null || !r.car.seat(r.seat, AT, TURN)) {
+			return false;
+		}
+		s.shadowPieces.clear();                            // the car has one
+		ps.rotate(TURN);
+		ps.rotateDegrees(Axis.YP, 180);
+		return true;
+	}
+
+	/** After the pose: the driver's arms reach for the wheel. */
+	private static void hands(final PlayerModel model, final AvatarRenderState s) {
+		Ride r = of(s);
+		if (r == null || r.car.def == null || !r.car.def.seats[r.seat].driver || !r.car.posed) {
+			return;
+		}
+		SmpCarScene.Wheel w = r.car.scene.wheel();
+		if (w == null) {
+			return;
+		}
+		Matrix4f seat = new Matrix4f();
+		r.car.scene.seat(r.seat, r.car.vars(), seat);
+		Matrix4f toSeat = seat.invert(new Matrix4f()).mul(w.item().m);
+		Vector3f point = new Vector3f();
+		for (int side = 0; side < 2; side++) {
+			// the hands hold a quarter to three and go with the rim, up to where arms would cross
+			float turn = (float) Math.toRadians(70 * Math.tanh(w.degrees() / 70));
+			w.grip(side == 0, (float) (turn - Math.toRadians(w.degrees())), point);
+			toSeat.transformPosition(point);
+			reach(side == 0 ? model.leftArm : model.rightArm, point);
+		}
+	}
+
+	/** Points an arm at a place given from the seat's point (+x left, +y up, +z forward, blocks). */
+	private static void reach(final ModelPart arm, final Vector3f p) {
+		// player model space: pixels, y down, facing -z, scaled by 15/16, its feet 1.501 below the origin
+		float k = 16 / 0.9375f;
+		float x = p.x * k - arm.x, y = 1.501f * 16 - (p.y + HIPS) * k - arm.y, z = -p.z * k - arm.z;
+		float len = (float) Math.sqrt(x * x + y * y + z * z);
+		if (len < 1e-3f) {
+			return;
+		}
+		arm.xRot = -(float) Math.acos(Mth.clamp(y / len, -1, 1));
+		arm.yRot = (float) Math.atan2(-x, -z);
+		arm.zRot = 0;
+	}
+}

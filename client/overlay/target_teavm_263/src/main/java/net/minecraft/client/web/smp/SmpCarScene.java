@@ -67,6 +67,7 @@ final class SmpCarScene {
 
 	void pose(final SmpCarVars vars) {
 		items.clear();
+		last = vars;
 		body.pre.identity();
 		group(body, vars);
 		for (Group g : parts) {
@@ -135,6 +136,56 @@ final class SmpCarScene {
 		g.done[i] = true;
 		g.seen[i] = visible;
 		return visible;
+	}
+
+	/** What the driver holds: the steering wheel or handlebar. */
+	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees) {
+		/** Where a hand is on the rim: at a quarter to (left) or a quarter past, turned on by {@code turn} radians. */
+		void grip(final boolean left, final float turn, final org.joml.Vector3f out) {
+			// the direction to the car's left that lies in the rim's plane
+			org.joml.Vector3f a = new org.joml.Vector3f(axis[0], axis[1], axis[2]), l = new org.joml.Vector3f(left ? 1 : -1, 0, 0);
+			l.sub(new org.joml.Vector3f(a).mul(a.dot(l))).normalize().rotateAxis(turn, a.x, a.y, a.z).mul(radius);
+			out.set(centre[0] + l.x, centre[1] + l.y, centre[2] + l.z);
+		}
+	}
+
+	private boolean wheelSought;
+	private Item wheelItem;
+	private SmpCarAnim.Op wheelOp;
+	private float wheelRadius;
+	private SmpCarVars last;
+
+	Wheel wheel() {
+		if (!wheelSought) {
+			wheelSought = true;
+			for (Item it : body.items) {
+				for (SmpCarAnim.Op o : it.obj.ops) {
+					if (o.type == SmpCarAnim.ROT && "rudder".equals(o.var) && it.obj.mesh != null) {
+						float r = 0;                       // how far it reaches sideways from its axis
+						float[] q = it.obj.mesh.pos;
+						for (int i = 0; i < q.length; i += 3) {
+							float x = q[i] - o.cx, y = q[i + 1] - o.cy, z = q[i + 2] - o.cz, d = (x * o.ax + y * o.ay + z * o.az) / o.len;
+							x -= o.ax / o.len * d;
+							y -= o.ay / o.len * d;
+							z -= o.az / o.len * d;
+							r = Math.max(r, (float) Math.sqrt(x * x + y * y + z * z));
+						}
+						if (r > wheelRadius && r < 0.8f) {
+							wheelRadius = r;
+							wheelItem = it;
+							wheelOp = o;
+						}
+					}
+				}
+			}
+		}
+		if (wheelItem == null || last == null) {
+			return null;
+		}
+		SmpCarAnim.Op o = wheelOp;
+		double deg = SmpCarAnim.value(o, last, 0) * o.len + o.offset;
+		return new Wheel(wheelItem, new float[] {o.cx, o.cy, o.cz}, new float[] {o.ax / o.len, o.ay / o.len, o.az / o.len}, wheelRadius * 0.95f,
+			(float) (o.clamped ? Math.min(Math.max(deg, o.min), o.max) : deg));
 	}
 
 	/** The rest pose's box in model space, into the definition. */

@@ -836,6 +836,25 @@ PATCH_EDITS = [
         ("   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n",
          "   public static java.util.function.Predicate<ItemStack> webGunPose; // SmpGuns: guns are held up\n\n"
          "   private static ArmPose getArmPose(final Avatar avatar, final ItemStack itemInHand, final InteractionHand hand) {\n"),
+        # cars: whoever sits in one is drawn on its seat and turns with the car (SmpCarRiders)
+        ("   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n",
+         "   public interface WebRide { // SmpCarRiders\n      void extract(Avatar who, AvatarRenderState state, float partialTicks);\n\n"
+         "      boolean turn(AvatarRenderState state, PoseStack poseStack);\n   }\n\n   public static WebRide webRide;\n\n"
+         "   protected boolean shouldRenderLayers(final AvatarRenderState state) {\n"),
+        ("            this.itemModelResolver.updateForLiving(state.heldOnHead, useItem, ItemDisplayContext.HEAD, entity);\n         }\n      }\n",
+         "            this.itemModelResolver.updateForLiving(state.heldOnHead, useItem, ItemDisplayContext.HEAD, entity);\n         }\n      }\n\n"
+         "      if (webRide != null) { // SmpCarRiders\n         webRide.extract(entity, state, partialTicks);\n      }\n"),
+        ("      float swimAmount = state.swimAmount;\n      float xRot = state.xRot;\n",
+         "      if (webRide != null && webRide.turn(state, poseStack)) { // SmpCarRiders\n         return;\n      }\n\n"
+         "      float swimAmount = state.swimAmount;\n      float xRot = state.xRot;\n"),
+    ]),
+    # cars: the driver's hands on the wheel (SmpCarRiders), after vanilla's pose
+    ("net/minecraft/client/model/player/PlayerModel", [
+        ("      super.setupAnim(state);\n",
+         "      super.setupAnim(state);\n      if (webPose != null) { // SmpCarRiders\n         webPose.accept(this, state);\n      }\n"),
+        ("   public void setupAnim(final AvatarRenderState state) {\n",
+         "   public static java.util.function.BiConsumer<PlayerModel, AvatarRenderState> webPose; // SmpCarRiders\n\n"
+         "   public void setupAnim(final AvatarRenderState state) {\n"),
     ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
@@ -896,6 +915,7 @@ NEW_FAMILIES = [
     "net/minecraft/client/gui/screens/LoadingOverlay",                 # the resource-reload screen in our brand
     "net/minecraft/client/renderer/entity/layers/ItemInHandLayer",     # guns in other players' hands
     "net/minecraft/client/renderer/entity/player/AvatarRenderer",      # ... held up like a rifle
+    "net/minecraft/client/model/player/PlayerModel",                   # cars: the driver's hands on the wheel
     "net/minecraft/client/renderer/entity/ItemEntityRenderer",         # guns on the ground
     "net/minecraft/client/renderer/entity/state/ItemClusterRenderState",
     "net/minecraft/client/renderer/entity/ItemFrameRenderer",          # guns in item frames

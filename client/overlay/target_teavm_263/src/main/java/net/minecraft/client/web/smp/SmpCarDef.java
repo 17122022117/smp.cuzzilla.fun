@@ -20,8 +20,8 @@ final class SmpCarDef {
 	/** An object's triangles, stored layer by layer: layer k (a decal) is drawn with polygon offset k. */
 	static final class Mesh {
 		float[] pos, uv, n;        // per vertex; uv already top-down (v = 1 - OBJ v)
-		char[] tri;                // 3 vertex indices per triangle
-		int[] layers;              // triangles per layer
+		char[] quad;               // 4 vertex indices per quad; a lone triangle repeats its last corner
+		int[] layers;              // quads per layer
 	}
 
 	static final class Light {
@@ -275,6 +275,9 @@ final class SmpCarDef {
 				c.pos = SmpCarAnim.vec(cj, "pos");
 				c.axis = cj.has("axis") ? SmpCarAnim.vec(cj, "axis") : new float[] {0, 0, 1};
 				float len = (float) Math.sqrt(c.axis[0] * c.axis[0] + c.axis[1] * c.axis[1] + c.axis[2] * c.axis[2]);
+				if (len == 0) {                    // (one lamp in the packs has no direction: its twin on the other side looks ahead)
+					c.axis = new float[] {0, 0, 1};
+				}
 				for (int q = 0; q < 3 && len > 0; q++) {
 					c.axis[q] /= len;
 				}
@@ -306,21 +309,65 @@ final class SmpCarDef {
 			m.uv[i] = 1 - m.uv[i];
 		}
 		m.n = floats(b, h.get("n").getAsInt(), verts * 3);
-		m.tri = new char[tris * 3];
+		char[] tri = new char[tris * 3];
 		int at = h.get("i").getAsInt();
-		for (int i = 0; i < m.tri.length; i++, at += 2) {
-			m.tri[i] = (char) (b[at] & 255 | (b[at + 1] & 255) << 8);
+		for (int i = 0; i < tri.length; i++, at += 2) {
+			tri[i] = (char) (b[at] & 255 | (b[at + 1] & 255) << 8);
 		}
+		int[] layers = {tris};
 		if (h.has("layers")) {
 			JsonArray l = h.getAsJsonArray("layers");
-			m.layers = new int[l.size()];
-			for (int i = 0; i < m.layers.length; i++) {
-				m.layers[i] = l.get(i).getAsInt();
+			layers = new int[l.size()];
+			for (int i = 0; i < layers.length; i++) {
+				layers[i] = l.get(i).getAsInt();
 			}
-		} else {
-			m.layers = new int[] {tris};
 		}
+		m.layers = new int[layers.length];
+		char[] quad = new char[tris * 4];
+		int n = 0, from = 0;
+		for (int k = 0; k < layers.length; k++) {
+			int before = n;
+			n = quads(tri, from, from + layers[k], quad, n);
+			m.layers[k] = n - before;
+			from += layers[k];
+		}
+		m.quad = java.util.Arrays.copyOf(quad, n * 4);
 		return m;
+	}
+
+	/**
+	 * The game draws quads (corners 0 1 2, 2 3 0): two triangles that share an edge, corner for corner, become one, which
+	 * draws the very same two triangles from 4 vertices instead of 8. Returns the quads written so far.
+	 */
+	static int quads(final char[] tri, final int from, final int to, final char[] out, final int have) {
+		Map<Integer, Integer> open = new HashMap<>();           // a directed edge of a triangle still alone -> its quad
+		int n = have;
+		for (int t = from; t < to; t++) {
+			boolean joined = false;
+			for (int e = 0; e < 3 && !joined; e++) {
+				char a = tri[t * 3 + e], b = tri[t * 3 + (e + 1) % 3], w = tri[t * 3 + (e + 2) % 3];
+				Integer q = open.get(b << 16 | a);              // its neighbour runs along the edge the other way
+				if (q != null) {
+					char x = out[q * 4], y = out[q * 4 + 1], z = out[q * 4 + 2];
+					char m = x != a && x != b ? x : y != a && y != b ? y : z;
+					out[q * 4] = a;                             // neighbour: b a m = (a m b); this one: (b w a)
+					out[q * 4 + 1] = m;
+					out[q * 4 + 2] = b;
+					out[q * 4 + 3] = w;
+					open.values().removeIf(v -> v.equals(q));
+					joined = true;
+				}
+			}
+			if (!joined) {
+				for (int c = 0; c < 3; c++) {
+					out[n * 4 + c] = tri[t * 3 + c];
+					open.put(tri[t * 3 + c] << 16 | tri[t * 3 + (c + 1) % 3], n);
+				}
+				out[n * 4 + 3] = tri[t * 3 + 2];
+				n++;
+			}
+		}
+		return n;
 	}
 
 	private static float[] floats(final byte[] b, final int at, final int n) {

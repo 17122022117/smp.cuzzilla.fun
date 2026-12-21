@@ -90,9 +90,23 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 		for (int i = 0; i < ratios.length; i++) {
 			ratios[i] = e.getAsJsonArray("gearRatios").get(i).getAsDouble();
 		}
+		own(def.mods, 0);                          // the car's own variables start at 0 (IV: an unset variable reads 0)
+		for (SmpCarDef.Slot s : def.slots) {
+			if (s.part != null) {
+				own(s.part.mods, s.slot);
+			}
+		}
 		for (String s : def.initial) {
 			if (!s.startsWith("door_")) {          // doors stay shut until someone gets in or out (§ Pack "initial")
 				store(0).put(s, 1);
+			}
+		}
+	}
+
+	private void own(final SmpCarAnim.Mod[] mods, final int slot) {
+		for (SmpCarAnim.Mod m : mods) {
+			if (!m.var.startsWith("door_") && Double.isNaN(slot == 0 ? Double.NaN : ofPart(m.var, slot(slot)))) {
+				store(slot).put(m.var, store(slot).current(m.var));
 			}
 		}
 	}
@@ -348,9 +362,15 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 					return b(var.substring(14).equals(inMaterial));
 				}
 				Double d = switches.get(var);
+				if (d == null && !var.startsWith("door_")) {
+					UNKNOWN.add(var);
+				}
 				return d != null ? d : 0;
 		}
 	}
+
+	/** Variables somebody read that nothing provides (the tests want this empty). */
+	static final java.util.Set<String> UNKNOWN = new java.util.TreeSet<>();
 
 	/** The gear lever's sideways angle: the H's columns (1-2, 3-4, ...) spread over ±10° up to 4 gears, ±5° above. */
 	private double gateAcross() {
