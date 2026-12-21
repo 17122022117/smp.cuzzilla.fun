@@ -114,7 +114,7 @@ def test_leaving_from_the_respawn_screen_and_coming_back(fps, players, qol):
              "back on the respawn screen, the loadout menu open", 20)
     st = me(fps, S)
     assert st["flying"] and st["seenBy"] == [] and list(fps.inv(S)["slots"]) == ["8"], st
-    assert me(fps, G)["seenBy"] == [], "a waiting player sees the map, the map doesn't see them"
+    assert me(fps, G)["seenBy"] == [S], "a waiting player sees the map (the map doesn't see them: seenBy above)"
     game.page.wait_for_timeout(1500)
     players[S].click(players[S].container_slot_xy(6, 50))   # Deploy
     wait_for(lambda: not me(fps, S)["waiting"], "deployed", 8)
