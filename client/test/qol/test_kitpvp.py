@@ -450,12 +450,18 @@ def test_a_phone_hops_from_the_smp_to_the_arena_cleanly(qol, arena):
         g.wait_until(lambda: g.in_world, f"{name} in the smp")
         page.wait_for_timeout(2000)
         _, hist, doc = where()
-        t0 = time.time()
+        # the page's 4 s fallback (smp-guard hop) is a setTimeout: mark it, so a switch the fallback made is told apart
+        # from one the game made after its disconnect, on a fast machine or a starved one alike (12-21: wall time alone
+        # failed at 4.7 s on a loaded test machine although the game did it)
+        page.evaluate("""() => { const st = window.setTimeout;
+            window.setTimeout = function (f, ms, ...a) {
+                if (ms === 4000 && typeof f === 'function') { const g = f; f = function () {
+                    console.log('[test] hop fallback fired'); return g.apply(this, arguments); }; }
+                return st.call(this, f, ms, ...a); }; }""")
         page.evaluate("() => window.__smpOpen(location.origin + '/kitpvp/')")   # what the game's link opener calls
         wait_for(lambda: (where() or [""])[0] == "/kitpvp/", "the page to switch", 15)
-        took = time.time() - t0
         assert any("[smp] hop: disconnecting" in line for line in g.console), "the game didn't disconnect first"
-        assert took < 3.5, took                                                  # by the game, not the 4 s fallback
+        assert not any("[test] hop fallback fired" in line for line in g.console), "the 4 s fallback switched the page, not the game"
         wait_for(lambda: name in state(arena)["players"], "on the arena", 120)
         assert name not in qol.con.run("list", expect=r"online:(.*)").group(1)  # the smp let go of us
         path, hist2, doc2 = where()
