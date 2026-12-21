@@ -339,3 +339,80 @@ def test_nothing_flickers(lab, geometry, car):
     if shots:
         grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)
     assert not shots, f"{car} flickers (pixels, blocks, yaw): {sorted(worst, reverse=True)[:6]}; see {OUT / f'{car}-flicker.png'}"
+
+
+# ---------------------------------------------------------------------------------------------------- shader packs, speed
+def _pack(lab, name):
+    g = lab.p.g
+    g.js("(n) => window.__shaderPack(n)", name)
+    if name:
+        g.wait_until(lambda: (g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active",
+                     f"{name} active", 240000)
+    lab.page.wait_for_timeout(4000)
+
+
+@pytest.mark.skipif(not os.environ.get("SMP_CAR_PACKS"), reason="SMP_CAR_PACKS not set")
+@pytest.mark.parametrize("pack", PACKS)
+def test_shader_pack(lab, geometry, pack):
+    """The same views under each curated shader pack: sides, above, inside, doors open, lamps at night, far away."""
+    _pack(lab, pack)
+    try:
+        for car in [c for c in PICK if c in THREE]:
+            g = geometry[car]
+            c, d = middle(g), size(g) * 1.05 + 0.6
+            shots, on = [], {"running": True, "rpm": 900, "headlight": True}
+            s = lab.show(stand(car, g), time=0)
+            views = [(str(y), orbit(c, d, y, 18), c) for y in (20, 65, 110, 155, 200, 245, 290, 335)]
+            views += [("above", orbit(c, d * 1.2, 1, 80), c), ("2 blocks", orbit(c, size(g) / 2 + 1.5, 30, 12), c), ("16 blocks", orbit(c, 16, 30, 12), c)]
+            for name, eye, at in views:
+                lab.look(eye, at)
+                lab.page.wait_for_timeout(600)
+                im = lab.shot()
+                assert magenta(im) == 0
+                shots.append((f"{car} {name}", im.resize((SW, SH))))
+            lab.turn(s["on"]["1"]["eyes"][0], 0, 20)
+            lab.page.wait_for_timeout(600)
+            shots.append((f"{car} inside", lab.shot().resize((SW, SH))))
+            lab.qol.con.run("time set 18000")
+            lab.page.wait_for_timeout(2000)
+            for name, yaw, v in (("night, off", 30, {}), ("headlights", 30, on), ("headlights", 335, on), ("braking", 200, {**on, "brake": 1})):
+                lab.show(stand(car, g, vars=v), time=1000)
+                lab.look(orbit(c, d, yaw, 14), c)
+                lab.page.wait_for_timeout(1500)
+                shots.append((f"{car} {name} {yaw}", lab.shot().resize((SW, SH))))
+            lab.qol.con.run("time set 5000")
+            lab.page.wait_for_timeout(1500)
+            grid(shots, OUT / f"{car}-pack-{pack.split('-')[0].split('_')[0].lower()}.png", 4, SW, SH)
+    finally:
+        lab.qol.con.run("time set 5000")
+        _pack(lab, None)
+
+
+def test_twenty_cars(lab, geometry):
+    """What 20 moving cars in view cost (written down in § Client). Numbers, not a pass mark: the machine decides them."""
+    rows = []
+    centre = (X, GROUND + 1, Z)
+    lab.look(orbit(centre, 24, 20, 25), centre)
+    frames = """ms => new Promise(r => { const t = []; let last = performance.now(), end = last + ms;
+        const f = n => { t.push(n - last); last = n; n < end ? requestAnimationFrame(f) : r(t.slice(2).sort((a, b) => a - b)); };
+        requestAnimationFrame(f); })"""
+    for n in (0, 5, 20, 20):
+        lit = len(rows) == 3
+        cars = []
+        for i in range(n):
+            car = CARS[i % len(CARS)]
+            st = stand(car, geometry[car], vars={"running": True, "rpm": 3000, "speed": 10, "velocity": 10, "headlight": lit})
+            st["at"][0] += (i % 5 - 2) * 4
+            st["at"][2] += (i // 5 - 1.5) * 8
+            cars.append(st)
+        lab.show(*cars)
+        lab.page.wait_for_timeout(2000)
+        t = lab.page.evaluate(frames, 6000)
+        s = lab.state()
+        rows.append({"cars": n, "lamps": lit, "median ms": round(t[len(t) // 2], 2), "95 % ms": round(t[int(len(t) * .95)], 2),
+                     "fps": round(1000 * len(t) / sum(t), 1), "ours ms": round(s["ms"], 2), "quads": s["quads"], "drawn": s["drawn"]})
+        assert s["drawn"] == n
+    lab.shot().save(OUT / "twenty.png")
+    (OUT / f"twenty-{'gpu' if os.environ.get('SMP_GPU') == '1' else 'swiftshader'}.json").write_text(json.dumps(rows, indent=1))
+    print("\n" + "\n".join(map(str, rows)))
+    lab.show(time=0)
