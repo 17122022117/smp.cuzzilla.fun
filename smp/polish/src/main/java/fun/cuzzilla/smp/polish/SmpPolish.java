@@ -177,6 +177,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (seats != null) seats.shutdown();
         if (vault != null) vault.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
+        if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
         if (kitpvp != null) kitpvp.shutdown();

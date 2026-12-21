@@ -1,7 +1,7 @@
 # Lucky block (owner answers 2026-12-21; odds table approved by the owner 2026-12-21; not live yet)
 
 Code: smp-polish `LuckyBlocks` + `core/LuckyTable`; chances in `config.yml` `lucky-blocks:`; look `client/icons/make_lucky.py`.
-Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, every outcome), `bot/tests` (`lucky` event),
+Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, every outcome), `qol/test_lucky_hard.py` (stop/crash mid-spin, traps on awkward ground), `bot/tests` (`lucky` event),
 `test_configs.py` (the /help odds match the table).
 
 **Owner's choices (2026-12-21):** the expensive recipe below; *harsher* traps (lava, cage, pit, TNT) allowed
@@ -61,6 +61,14 @@ Never in it: elytra, beacon/nether star, dragon egg, mace parts, spawners, finis
 - Traps may change blocks anywhere (owner 12-21), but never bedrock-hard blocks, block entities (chests, furnaces...),
   or what other features guard (graves, chunk loaders, elevators, signal pods, lucky blocks): the trap's block list
   goes through the same explosion event those features clean.
+- What a trap digs out (the pit's shaft, the lava ring's cells) vanishes only when it is plain ground (stone, dirt,
+  sand...); anything else comes out as itself: a dragon egg or a diamond floor is never deleted. The lava ring only
+  fills cells that hold it in: next to a hole or a trench those cells stay ground. Mob and TNT traps happen where the
+  opener is, in the opener's dimension.
+- The result is owed from the break on: a server stop during the spin pays the loot out where the block was (a trap is
+  skipped, like for an opener who logged off). After a crash, a block the rolled-back world still has is a lucky block
+  again (its look display is the witness).
+- The item is never fuel: a furnace won't burn it (SpecialItems, like the crafting and Crafter guards).
 - Trap mobs only go for the opener (other targets cancelled, they can't hurt anyone else), drop nothing, and leave
   after 60 s or when the opener logs off.
 - 10 s cooldown per player, from one opening to the next.
