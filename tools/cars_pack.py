@@ -190,8 +190,12 @@ RUNTIME = {
     # engine state and events, wheel contact, motion (wiki Pack-Making-JSON-Animation-Variables)
     "engine_powered", "engine_temp", "engine_backfired", "engine_badshift", "ground_onground", "velocity",
     "acceleration", "lateral_acceleration", "tick", "slip_degrees", "turn_indicator", "snowfall_strength",
-    "engine_temp_ambient",
+    "engine_temp_ambient", "slip", "ground_angular_velocity", "time", "pitch", "roll", "engine_hours", "engine_rpm_safe",
 }
+# The packs' frost build-up reads `temp_ambient`, which IV never defines (so there it is 0 and frosts every parked car,
+# in any biome, in minutes). Its numbers are degrees C with the turning point at 6: the engine's ambient temperature.
+ALIAS = {"temp_ambient": "engine_temp_ambient"}
+DEFAULTS = {"engine_temp_ambient": 25.0}       # a variable nobody set: 0, except these (IV: 25 * biome temperature + 5)
 DOOR = re.compile(r"^door_[a-z]+(?:_\d+)?$")   # door_X_N: door X of the part in slot N
 SURFACE = re.compile(r"^(?:terrain_|ground_)?blockmaterial_[a-z]+$")   # 1 when the block under the car/wheel is that material
 PISTON = re.compile(r"^engine_piston_(\d+)_(\d+)_(\d+)_(crank|cam)(?:_(\d+))?$")   # 1 while the crank is in sector X of Y
@@ -234,6 +238,7 @@ def variable(raw: str, keep: frozenset = frozenset()):
     car's own variable modifiers compute (evaluated by the client from car.json `modifiers`). A part's `parent_X`
     reads the vehicle's X."""
     name = raw.lstrip("!")
+    name = ALIAS.get(name, name)
     if name.startswith("parent_") and name not in keep:
         inner, idx, extra = variable(name[len("parent_"):], keep)
         return (f"parent_{inner}" if inner in keep and inner not in RUNTIME else inner), idx, extra
@@ -258,7 +263,7 @@ def variable(raw: str, keep: frozenset = frozenset()):
 
 def translate(anims, fold: Fold, engines: int = 1, blend: bool = False, keep: frozenset = frozenset()):
     """IV animation list -> (our ops, hidden). Ops keep IV's semantics (wiki Pack-Making-JSON-Animations): rot/move/scale
-    = value * axis + offset (clamped when clampMin/clampMax are not both 0), show/stop/go = active when
+    = value * axis + offset, clamped (clamp_amount: a clamp of 0 is no clamp), show/stop/go = active when
     clampMin <= value <= clampMax ("blend": visibility fades between the clamps). A variable we don't simulate becomes
     "const"; a const visibility that can be decided before any stop/go is folded away (or hides the object)."""
     ops, gated = [], False
@@ -297,7 +302,7 @@ def translate(anims, fold: Fold, engines: int = 1, blend: bool = False, keep: fr
                     continue
                 else:
                     return ops, True
-            if op in ("rot", "move") and v == 0 and not a.get("offset"):
+            if op in ("rot", "move") and v == 0 and not a.get("offset") and lo <= 0 <= hi:
                 continue                # moves nothing
             o["const"] = v
             inv = absolute = False
@@ -921,7 +926,7 @@ def op_value(o: dict, values: dict, tick: int = 0) -> float:
         before, on, after = o["cycle"]
         v = 1.0 if before < tick % max(before + on + after, 1) < before + on else 0.0
     else:
-        v = float(values.get(o["var"], 0.0))
+        v = float(values.get(o["var"], DEFAULTS.get(o["var"], 0.0)))
     if o.get("inv"):
         v = 1.0 if v == 0 else 0.0
     if o.get("abs"):
@@ -929,12 +934,25 @@ def op_value(o: dict, values: dict, tick: int = 0) -> float:
     return v
 
 
+def _pow(a: float, b: float) -> float:
+    return a ** b if a > 0 or (float(b).is_integer() and (a or b > 0)) else 0.0
+
+
+def clamp_amount(o: dict, v: float, k: float) -> float:
+    """value * factor + offset, clamped as IV does it (DurationDelayClock.clampAndScale): the lower and the upper clamp
+    apply on their own, and one that is 0 (or missing) does not apply at all."""
+    a, lo, hi = v * k + o.get("offset", 0.0), o.get("min", 0.0), o.get("max", 0.0)
+    if lo and a < lo:
+        return lo
+    return hi if hi and a > hi else a
+
+
 def eval_modifiers(mods, values: dict) -> dict:
     """One tick of variable modifiers (modifiers_of) from the given values; returns the values with the results."""
     np = _np()
     vals = dict(values)
     for m in mods or []:
-        c = float(m["set"]) if "set" in m else float(vals.get(m["var"], 0.0)) + float(m.get("add", 0.0))
+        c = float(m["set"]) if m.get("set") else float(vals.get(m["var"], 0.0)) + float(m.get("add", 0.0))
         gated, active = False, True
         for o in m.get("ops", []):
             v = op_value(o, vals)
@@ -954,33 +972,25 @@ def eval_modifiers(mods, values: dict) -> dict:
                     break
                 continue
             x, y, z = (list(o.get("axis", [0, 0, 0])) + [0, 0, 0])[:3]
-            off = o.get("offset", 0.0)
-
-            def amt(k):                                 # axis * V + offset, clamped like any animation
-                a = k * v + off
-                return min(max(a, lo), hi) if lo or hi else a
-            if o["op"] == "move":
-                if x and y:
-                    c *= (x * v) ** y if x * v > 0 or float(y).is_integer() else 0.0
-                elif y and z:
-                    c += (y * v) ** z if y * v > 0 or float(z).is_integer() else 0.0
-                elif z:
-                    c = amt(z)
-                elif x:
-                    c *= amt(x)
+            if o["op"] == "move":                       # as IV's VariableModifierSwitchbox: x wins over y, y over z
+                if x:
+                    a = clamp_amount(o, v, x)
+                    c *= _pow(a, y) if y else a
                 elif y:
-                    c += amt(y)
+                    a = clamp_amount(o, v, y)
+                    c += _pow(a, z) if z else a
+                else:
+                    c = clamp_amount(o, v, z)
             elif o["op"] == "rot":
                 cx, cy, cz = (list(o.get("center", [0, 0, 0])) + [0, 0, 0])[:3]
-                f = (x * math.sin(math.radians(v + cx)) + y * math.cos(math.radians(v + cy))
-                     + (z * math.tan(math.radians(v + cz)) if z else 0.0))
-                c *= f
+                a = clamp_amount(o, v, 1.0)
+                c *= ((x * math.sin(math.radians(a + cx)) if x else 0.0) + (y * math.cos(math.radians(a + cy)) if y else 0.0)
+                      + (z * math.tan(math.radians(a + cz)) if z else 0.0))
         if not active:
             continue
-        if "min" in m:
-            c = max(c, float(m["min"]))
-        if "max" in m:
-            c = min(c, float(m["max"]))
+        lo, hi = float(m.get("min", 0.0)), float(m.get("max", 0.0))
+        if lo or hi:                                    # unlike an op's clamps, these two work as a pair
+            c = min(max(c, lo), hi)
         vals[m["var"]] = c
     return vals
 
@@ -1010,16 +1020,14 @@ def ops_matrix(ops, values: dict, blend: bool = False):
                 return m, False
             continue
         axis = np.asarray(o.get("axis", [0, 0, 0]), float)
+        length = float(np.linalg.norm(axis))
+        amount = clamp_amount(o, v, length)
+        if length == 0:
+            continue
         if o["op"] == "scale":
-            s = [a * v + o.get("offset", 0.0) if a else 1.0 for a in axis]
+            s = [a if a else 1.0 for a in axis / length * amount]        # IV: a factor of 0 counts as 1
             c = np.asarray(o.get("center", [0, 0, 0]), float)
             m = m @ _move(c) @ _scale(s) @ _move(-c)
-            continue
-        length = float(np.linalg.norm(axis))
-        amount = v * length + o.get("offset", 0.0)
-        if lo or hi:
-            amount = min(max(amount, lo), hi)
-        if length == 0:
             continue
         if o["op"] == "rot":
             c = np.asarray(o.get("center", [0, 0, 0]), float)
@@ -1680,16 +1688,12 @@ def _light(out, src, l, values, tick, with_level, np):
         ax = o.get("axis", [0, 0, 0])
         if o["op"] == "move":
             moved = True
-
-            def amt(k):
-                a = v * k + o.get("offset", 0.0)
-                return min(max(a, lo), hi) if lo or hi else a
-            if ax[2]:
-                b = amt(ax[2])
-            elif ax[0]:
-                b *= amt(ax[0])
+            if ax[0]:
+                b *= clamp_amount(o, v, ax[0])
             elif ax[1]:
-                b += amt(ax[1])
+                b += clamp_amount(o, v, ax[1])
+            else:
+                b = clamp_amount(o, v, ax[2])
         elif o["op"] == "rot":
             c = np.clip(np.asarray(ax) * v + o.get("offset", 0.0), 0, 1)
             colour = c if colour is None else np.clip(colour + c, 0, 1)

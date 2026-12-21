@@ -435,6 +435,47 @@ def test_cycle_is_off_on_off(cycle, on):
     assert all(cars_pack.op_value(o, {}, t) == cars_pack.op_value(o, {}, t + period) for t in range(period))
 
 
+def test_clamps_and_scales_as_iv_computes_them():
+    """IV DurationDelayClock.clampAndScale: each clamp on its own, 0 = no clamp; scaling: a factor of 0 counts as 1."""
+    amt = cars_pack.clamp_amount
+    assert amt({"min": -0.05, "max": 0.0, "offset": 0.021}, 0.0, -0.0035) == 0.021     # max 0 does not cap
+    assert amt({"min": -0.05, "max": 0.0, "offset": 0.021}, 40.0, -0.0035) == -0.05
+    assert amt({"min": 0.0, "max": 1.0}, -3.0, 1.0) == -3.0 and amt({"min": 0.0, "max": 1.0}, 3.0, 1.0) == 1.0
+    m, vis = cars_pack.ops_matrix([{"op": "scale", "var": "speed", "axis": [0, 2, 0]}], {"speed": 0})
+    assert vis and [m[i][i] for i in range(3)] == [1, 1, 1]
+    m, _ = cars_pack.ops_matrix([{"op": "scale", "var": "speed", "axis": [0, 2, 0]}], {"speed": 1.5})
+    assert [m[i][i] for i in range(3)] == [1, 3, 1]
+    out = cars_pack.eval_modifiers([{"var": "a", "min": 0, "max": 2, "ops": [{"op": "move", "const": 9, "axis": [0, 1, 0]}]},
+                                    {"var": "b", "set": 3, "ops": [{"op": "move", "const": 2, "axis": [1, 2, 0]}]}], {})
+    assert out["a"] == 2 and out["b"] == 12                                            # 3 * (1*2)^2
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_nothing_a_car_really_has_is_folded_to_a_constant(built, cid):
+    """A physical variable (speed, slip, temperature, time...) folded to 0 silently kills sounds and effects."""
+    real = re.compile(r"^(?:parent_)?(?:speed|slip|slip_degrees|velocity|time|pitch|roll|fuel|odometer|rudder|throttle|"
+                      r"brake|electric_power|rain_strength|temp_ambient|engine_.*|ground_(?!isflat).*)$")
+    j = built[cid]["json"]
+    folded = set(j["folded"]) | {k for p in j["parts"].values() for k in p.get("folded", {})}
+    assert not {k for k in folded if real.match(k)}
+
+
+@needs_jars
+def test_frost_needs_cold(built):
+    """A parked car frosts over below about 6 C and stays clean above it; a warm engine melts it."""
+    mods = built["diplomat"]["json"]["modifiers"]
+
+    def run(ticks, vals, frost=0.0):
+        for _ in range(ticks):
+            frost = cars_pack.eval_modifiers(mods, {**vals, "frostAcc": frost})["frostAcc"]
+        return frost
+    assert run(200, {}) == 0 and run(200, {"engine_temp_ambient": 10.0}) == 0
+    cold = run(200, {"engine_temp_ambient": -5.0})
+    assert cold > 5
+    assert run(200, {"engine_temp_ambient": -5.0, "engines_running": 1.0, "engine_temp": 80.0}, cold) == 0
+
+
 def test_light_brightness_rules():
     """wiki Pack-Making-JSON-Lights: visibility gates; no active translation = 100 %; y adds, x multiplies, z sets."""
     j = {"lights": [

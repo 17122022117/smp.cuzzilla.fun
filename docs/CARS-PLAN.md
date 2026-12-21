@@ -620,23 +620,32 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
 Each op is `{"op": rot|move|scale|show|stop|go, "var" | "const", inv?, abs?, center?, axis, offset?, min?, max?,
 cycle?, piston?, inverted?, dur?, fdelay?, rdelay?, ease_f?, ease_r?, skip_f?, skip_r?, snd_fs/fe/rs/re?}`. Ops apply
 in order, composing like a matrix stack (the first op is the outermost).
-- `rot`/`move`: amount = value × |axis| + offset, clamped to min/max unless both are 0. `rot` turns around `center`
+- **Clamps** (IV's own code, `cars_pack.clamp_amount`): amount = value × factor + offset. `min` and `max` apply on their
+  own, and one that is 0 or missing does not apply: `min: 0, max: 1` only caps at 1, and the amount can go below 0. The
+  same rule holds for lights, sound volume and pitch, modifiers and instruments. A modifier's own `min`/`max` (the
+  result's range) is a pair: both apply unless both are 0.
+- `rot`/`move`: amount with factor |axis|. `rot` turns around `center`
   by the right-hand rule; `move` goes along the axis.
-- `scale`: per axis, axis × value + offset (an axis of 0 = scale 1), around `center`.
+- `scale`: axis direction × amount (factor |axis|), around `center`; a component that comes out 0 counts as 1.
 - `show`: visible when min ≤ value ≤ max (`blend` objects fade between them). `stop`: when active, skip the following
   ops until an active `go`.
 
 **Run-time variables** (the client or server provides them; `cars_pack.RUNTIME`):
 - driving: speed, velocity, rudder, throttle, brake, p_brake, horn, headlight, turn signals, body_roll, body_pitch,
-  acceleration, lateral_acceleration, slip_degrees, turn_indicator, vertical_speed, terrain_distance
+  acceleration, lateral_acceleration, slip_degrees, turn_indicator, vertical_speed, terrain_distance,
+  pitch, roll (degrees), slip (-75 to 75, 75 × the sideways part of the direction of travel: skid sounds start at 2)
 - weather and ground: rain_strength, snowfall_strength, (terrain_|ground_)blockmaterial_*
 - engines: engines_running, engine_* (running, powered, rpm and percents, gear and shift, h-pattern, reversed, sin/cos,
-  starter, magneto, rotation, driveshaft, clutch shifts, backfire and revlimit, badshift, temp, temp_ambient), with
+  starter, magneto, rotation, driveshaft, clutch shifts, backfire and revlimit, badshift, temp, temp_ambient, hours, rpm_safe), with
   `engine_piston` (`piston: [X, Y, offset, crank|cam]`: 1 while the crank is in sector X of Y)
-- wheels: ground_rotation(_normalized), ground_onground
+- **engine_temp_ambient must be real** (°C, IV: 25 × biome temperature + 5). Frost builds up below about 6 °C while the
+  engine is off and melts above it. The packs read it as `temp_ambient`, a name IV never defines (0 there, so in IV
+  every parked car frosts over in 4 minutes, in a desert too); the build points it at the real variable. Unset = 25.
+- wheels: ground_rotation(_normalized), ground_angular_velocity (degrees per tick), ground_onground
 - per slot: part_ismirrored, part_isonfront, part_isspare, seat_occupied
 - doors: door_X(_N)
-- other: damage_totaled, electric_power, fuel(_percent), random, tick, `cycle` (`[x, y, z]`: x ticks off, y on, z off, then again; exactly as IV computes it, on while `x < tick % (x+y+z) < x+y`), and the
+- other: damage_totaled, electric_power, fuel (0 to 1, the share of a full tank), random, time (the
+  world's time of day in ticks), tick, `cycle` (`[x, y, z]`: x ticks off, y on, z off, then again; exactly as IV computes it, on while `x < tick % (x+y+z) < x+y`), and the
   car's own modifier variables
 - A part's `parent_X` is the vehicle's X.
 
