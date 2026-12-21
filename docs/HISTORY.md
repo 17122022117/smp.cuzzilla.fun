@@ -9,6 +9,10 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - `test_configs.py`: the anti-xray config check (PLAN.md § Verification 6, config half).
 - versions.py: Paper 26.3 newest; Velocity 53→59 (26.4 support, netty 4.2.22), itzg images, LuckPerms, Chunky, TAB,
   webcraft newer; Minecraft 26.4 exists. Nothing bumped.
+## 2026-12-21: the XL50's "white specks" are its design
+- The light pieces under the XL50 (seen on the M700 in every build) are the scope's two mount clamps: their faces use
+  near-white texels (239 on top) in TaCZ's own texture, and TaCZ's own item icon shows them white too. The render
+  reproduces the texel exactly (239 on screen at full light), so nothing to fix; no texture or lighting change.
 
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through
