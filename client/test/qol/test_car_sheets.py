@@ -387,6 +387,37 @@ def test_riders(lab, geometry, car):
 
 
 @pytest.mark.parametrize("car", PICK)
+def test_armoured_riders(lab, geometry, car):
+    """Somebody in full armour with a gun in hand in every seat: nothing of them through the roof, the doors or the
+    windows, from both sides, ahead and above."""
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    for slot, item in (("head", "netherite_helmet"), ("chest", "netherite_chestplate"), ("legs", "netherite_leggings"),
+                       ("feet", "netherite_boots")):
+        lab.qol.con.run(f"item replace entity {b.name} armor.{slot} with minecraft:{item}")
+    lab.qol.con.test("state", "gun-give", f"{b.name} m4a1")
+    g = geometry[car]
+    c, d = middle(g), size(g) * 0.75 + 1
+    shots = []
+    try:
+        eyes = lab.show(stand(car, g), time=0)["on"]["1"]["eyes"]
+        for i, eye in enumerate(eyes):
+            if eye is None:
+                continue
+            lab.show(stand(car, g, riders={str(i): b.name}), time=0)
+            lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")
+            lab.page.wait_for_timeout(800)
+            for name, yaw, pitch in (("left", 90, 8), ("right", 270, 8), ("ahead", 20, 10), ("above", 200, 55)):
+                lab.look(orbit(c, d, yaw, pitch), c)
+                shots.append((f"{car} seat {i + 1}, {name}", lab.shot().resize((SW, SH))))
+    finally:
+        lab.qol.con.run(f"clear {b.name}")
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+    grid(shots, OUT / f"{car}-armour.png", 4, SW, SH)
+
+
+@pytest.mark.parametrize("car", PICK)
 def test_nothing_flickers(lab, geometry, car):
     """Decals over panels, lenses over lamps: the same view from places less than a pixel apart must look the same."""
     g = geometry[car]

@@ -424,7 +424,7 @@ SmpCars.Car c = SmpCars.put(id, "diplomat", "Black");  // again = other paint (o
 c.pose(x, y, z, rotation);        // every frame: the MODEL origin = drawn position - rotation x comOffset
 SmpCarVars v = c.vars();          // null until the car's files are here
 c.sit(seat, entityId);            // car.json's seat order, driver first; -1 = nobody
-c.seat(seat, out, turn);          // the seat's point in the world; eyes 0.87 above it
+c.seat(seat, out, turn);          // the seat's point in the world; the rider's eyes c.eyes(seat) above it
 c.health(0.4);                    // smokes below a half
 SmpCars.remove(id);               // clear() happens by itself on a world change: put the cars again
 ```
@@ -447,6 +447,11 @@ Send both when a car comes into sight; the client's own count is close enough af
 - Pipeline names matter: webcraft's pack runtime picks the pack's program by them ("translucent", "eyes").
 - **Gauges** (within 16 blocks): one quad per piece, piece k on decal layer k. The numbers use the game's own digits
   (`textures/font/ascii.png`) as quads too, so they keep their place between the pieces.
+- **Riders** sit with their hips on the seat's point, scaled by the seat slot's scale (wiki Part-Slots: a seat's scaling
+  applies to its rider), eyes 0.87 x that above the point. The server keeps a rider's entity at its seat (Minecraft only
+  draws an entity whose own position is in view). A driver in first person sees their own bare arms on the wheel and no
+  vanilla hand or held item (owner: drivers can't use items); passengers keep vanilla's hand. Hooks: `LevelExtractor`
+  (draw the camera's own entity) and `GameRenderer` (no first-person hand), both through `SmpCarRiders`.
 - Light is sampled at the nose and the tail and blended along the car.
 - Headlights put invisible `light` blocks into this client's copy of the world, nearest 6 cars, at most 10 moves a second.
   A block is taken back only if it is still ours.
