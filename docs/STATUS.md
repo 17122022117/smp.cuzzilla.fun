@@ -6,14 +6,14 @@ why things are the way they are: docs/DECISIONS.md._
 - **Branch `integrate` (2026-12-21, NOT on main, NOT deployed): the swarm's work merged so far.** Main's 12-20/21 work
   (scopes TaCZ-style + see-through glass, gun actions, fixes, armored elytra) plus: deathmatch pick-before-spawning
   (DEPLOY row, waiting players off voice + radio), phone memory fixes, flaky-test fixes, thermal sights (REAP-IR, XL50,
-  FMP13), lucky blocks (docs/LUCKY-PLAN.md; **odds table waits for the owner's OK**), guns survival pass + the Gunsmith's
+  FMP13), lucky blocks (docs/LUCKY-PLAN.md; odds approved by the owner 12-21), guns survival pass + the Gunsmith's
   Bench block + the owner's balance (Kar98 tier 2, netherite ingot for tier 3, tiered repair, 5 rifle rounds;
   docs/GUNS-SURVIVAL-REVIEW.md), hand radios, mailboxes. Gradle 241/241, configs + gateway green on the merge.
   Still to merge: TaCZ lens edge (+ thermal merge, two scope-glass WebGL fixes that main also needs), TV step 2a,
   first visit waits for the gun pack (owner 12-21), and the **engine switch to webcraft 7852f0e (owner 12-21: switch now)**.
   Then one build, the full suite, the skeptic swarm (8 testers incl. a confused new player), docs + README teaser shots
   (owner approves pictures), then deploy with nobody online **only after the owner's yes**.
-- **Waiting for the owner:** the lucky-block odds table; deploy approval; README pictures (later).
+- **Waiting for the owner:** deploy approval; README pictures (later).
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in
   progress; the full build (plastic, screens, cable, YouTube/Twitch) only once 2a is clean.
 - **Cars (owner 12-21, later):** research of credible mods in progress (docs/CARS-RESEARCH.md when done).

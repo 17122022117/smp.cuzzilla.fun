@@ -1,4 +1,4 @@
-# Lucky block (owner answers 2026-12-21; built, NOT live: the owner sees this table first)
+# Lucky block (owner answers 2026-12-21; odds table approved by the owner 2026-12-21; not live yet)
 
 Code: smp-polish `LuckyBlocks` + `core/LuckyTable`; chances in `config.yml` `lucky-blocks:`; look `client/icons/make_lucky.py`.
 Tests: `core/LuckyTableTest` (gradle), `client/test/qol/test_lucky.py` (e2e, every outcome), `bot/tests` (`lucky` event),
