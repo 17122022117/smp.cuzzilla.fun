@@ -1,0 +1,495 @@
+package fun.cuzzilla.smp.cars.physics;
+
+import java.util.Map;
+
+/**
+ * Everything that makes one car model drive the way it does. Units: blocks = metres, kg, seconds, N, N·m, rad.
+ *
+ * <p>Car-local frame (Minecraft's handedness): z = forward, y = up, x = LEFT; origin = centre of mass. The pack's
+ * model space (+z forward, +y up, +x left; origin near the rear axle on the ground) maps to it by
+ * subtracting {@link #comOffset}: local = model - comOffset (docs/CARS-PLAN.md § Frames).
+ *
+ * <p>One spec per car model: geometry (wheels, body boxes, mass) generated from the pack, tuning (engine, grip, tier)
+ * from the car config ({@link #load}). The server sends the final spec to clients as exact bits ({@link #encode}), so
+ * both sides hold identical specs by construction. Treat as immutable once a {@link CarSim} uses it.
+ */
+public final class CarSpec {
+    /** One wheel (a dual-tyre hub is one wheel with tyres = 2). */
+    public static final class Wheel {
+        /** Top of the suspension travel, car frame. */
+        public double x, y, z;
+        public double radius = 0.35, inertia = 1.2;
+        /** Steering: 1 = follows the steering, 0 = fixed, negative = rear steer (ratio). */
+        public double steer;
+        /** Share of the engine's drive torque (all wheels' shares sum to 1; 0 = not driven). */
+        public double drive;
+        public double brakeNm = 2000;
+        public boolean handbrake;
+        /** Mount to wheel centre at full extension; spring N/m; damper N/(m/s); compression where the bump stop starts. */
+        public double restLength = 0.45, spring = 26600, damper = 3200, maxCompression = 0.42;
+        /** Tyres on the hub: 2 = dual rear tyres (stiffer, wear shared). */
+        public int tyres = 1;
+
+        public Wheel() {}
+
+        public Wheel(double x, double y, double z, double steer, double drive, double brakeNm, boolean handbrake) {
+            this.x = x; this.y = y; this.z = z;
+            this.steer = steer; this.drive = drive; this.brakeNm = brakeNm; this.handbrake = handbrake;
+        }
+
+        public Vec3 mount() { return new Vec3(x, y, z); }
+
+        void fields(Fields f) {
+            x = f.d("x", x); y = f.d("y", y); z = f.d("z", z);
+            radius = f.d("radius", radius); inertia = f.d("inertia", inertia);
+            steer = f.d("steer", steer); drive = f.d("drive", drive);
+            brakeNm = f.d("brakeNm", brakeNm); handbrake = f.b("handbrake", handbrake);
+            restLength = f.d("restLength", restLength); spring = f.d("spring", spring); damper = f.d("damper", damper);
+            maxCompression = f.d("maxCompression", maxCompression); tyres = f.i("tyres", tyres);
+        }
+    }
+
+    /** Two wheels sharing an anti-roll bar and a limited-slip differential. */
+    public static final class Axle {
+        public int left, right;
+        /** Anti-roll bar: N per m of compression difference. */
+        public double antiRoll;
+        /** Limited-slip coupling: N·m per rad/s of spin difference. */
+        public double lsd;
+
+        public Axle() {}
+
+        public Axle(int left, int right, double antiRoll, double lsd) {
+            this.left = left; this.right = right; this.antiRoll = antiRoll; this.lsd = lsd;
+        }
+
+        void fields(Fields f) {
+            left = f.i("left", left); right = f.i("right", right);
+            antiRoll = f.d("antiRoll", antiRoll); lsd = f.d("lsd", lsd);
+        }
+    }
+
+    public String id = "sedan";
+
+    // --- body
+    public double mass = 1200;
+    /**
+     * Gravity (blocks/s²). Real g is 9.81 but Minecraft drops players at ~32 blocks/s², so a car at 9.81 looks floaty
+     * next to them; 16 is the feel compromise (tune on the test server).
+     */
+    public double gravity = 16;
+    /**
+     * Collision boxes in the car frame (6 doubles each: min xyz, max xyz): what touches the world, from the pack's
+     * collision boxes. The default sedan: the cabin (belly 0.37 above the road at rest: a ~32° breakover clears the
+     * crest of a climbed block step), a nose and a tail raised for ~30° approach/departure angles.
+     */
+    public double[] body = {
+            -0.9, -0.15, -1.45, 0.9, 0.85, 1.45,
+            -0.9, 0.12, 1.45, 0.9, 0.55, 2.1,
+            -0.9, 0.12, -2.1, 0.9, 0.65, -1.45};
+    /** Model origin (centre on the ground) to the centre of mass, in model space. */
+    public double comX, comY = 0.52, comZ;
+    /** Principal moments of inertia about the car's x (pitch), y (yaw), z (roll) axes; 0 = from the body boxes. */
+    public double inertiaX, inertiaY, inertiaZ;
+    /** Angular velocity safety bound (rad/s) and a small angular damping (N·m per rad/s). */
+    public double maxAngularSpeed = 25, angularDamping = 150;
+
+    // --- wheels
+    public Wheel[] wheels = {
+            new Wheel(0.85, 0.1, 1.3, 1, 0, 2600, false),
+            new Wheel(-0.85, 0.1, 1.3, 1, 0, 2600, false),
+            new Wheel(0.85, 0.1, -1.3, 0, 0.5, 1700, true),
+            new Wheel(-0.85, 0.1, -1.3, 0, 0.5, 1700, true)};
+    public Axle[] axles = {new Axle(0, 1, 12000, 0), new Axle(2, 3, 8000, 40)};
+    public double bumpStopRate = 250000;
+    /**
+     * Height (along the ground normal) where the tyres' horizontal forces act on the body: the suspension's roll centre.
+     * Applying them at the road (0) overstates body roll and jacking compared with a real car's linkage.
+     */
+    public double rollCenterHeight = 0.1;
+
+    // --- tyres
+    /** Peak friction coefficient on a grip-1 surface with new tyres. */
+    public double mu = 1.15;
+    /** Slip ratio and tan(slip angle) at the friction peak; the force falls to slideRatio × peak when sliding. */
+    public double kappaPeak = 0.12, alphaPeak = 0.15, slideRatio = 0.72;
+    /**
+     * Below this speed slips are measured against it (no division blow-up, no jitter), and the tyre hands over to a
+     * static-friction hold, so a car parked on a slope or a bank stays exactly where it is (up to μN).
+     */
+    public double lowSpeed = 2.0;
+    /** tan(max steering angle) at a standstill; halves at steerSpeedRef m/s; steering speed in tan units per second. */
+    public double maxSteerTan = 0.62, steerSpeedRef = 12, steerRate = 2.2;
+
+    // --- engine, clutch, gearbox
+    public double[] torqueRpm = {1000, 2500, 4500, 6000, 6800};
+    public double[] torqueNm = {220, 280, 300, 270, 220};
+    /** Multiplies the torque table (the tier's power; tier 2 = 1.7, see {@link #tier}). */
+    public double torqueScale = 1.7;
+    public double idleRpm = 900, redlineRpm = 6800, engineBrakeNm = 60;
+    /** Crank + flywheel inertia (kg·m²): how fast revs rise and fall. */
+    public double engineInertia = 0.18;
+    /** Automatic clutch: torque it can pass when fully engaged, and the rpm where it's fully engaged (slips below). */
+    public double clutchNm = 3000, clutchEngageRpm = 1800;
+    /** Six speeds with a short first gear: Minecraft hills are 1-block steps every few blocks (see climbReach). */
+    public double[] gears = {4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
+    public double reverseRatio = 3.2, finalDrive = 3.9, efficiency = 0.85;
+    public double shiftUpRpm = 6000, shiftDownRpm = 2400, shiftTime = 0.25;
+
+    // --- brakes
+    public double handbrakeNm = 4000;
+    public boolean abs = true;
+    /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
+    public double tcsSlip = 0.25;
+
+    // --- speed (owner 2026-12-21: top speed near elytra cruise; roads make cars faster)
+    /**
+     * Governor speed on a road (blocks/s); off-road surfaces allow a fraction ({@link Surfaces.Surface#topSpeedFactor}).
+     * Tiers 22 / 27 / 30: the fastest stays at rocket-boosted elytra cruise (~30-34 blocks/s), so a car never
+     * outruns chunk generation faster than an elytra already does.
+     */
+    public double topSpeed = 27, reverseTopSpeed = 8, governorBand = 2;
+    /** Aerodynamic drag (N per (m/s)²) and the extra drag beyond 108 % of the allowed speed (N per m/s), for downhills. */
+    public double drag = 0.42, overspeedDrag = 600;
+
+    // --- fuel + wear (owner 2026-12-21: simple fuel; tyre wear + repairs). Units: docs/CARS-PLAN.md § Survival units
+    /** Tank size in fuel units (1 unit = 1 coal ≈ 600 blocks of cruising). */
+    public double fuelCapacity = 8;
+    /**
+     * Simple fuel (owner): units per second idling (1 per 5 min), per block driven, and how much more a block costs
+     * at full throttle (+50 %: hard acceleration up to 1.5×).
+     */
+    public double fuelIdle = 1 / 300.0, fuelPerBlock = 1 / 720.0, fuelThrottle = 0.5;
+    /** Wear per metre rolled at nominal load (a set lasts ~25 km), per metre of sliding (4×). */
+    public double wearPerMeter = 1 / 25000.0, wearPerSlipMeter = 4 / 25000.0;
+    /** Grip is full until wearGripStart, then falls linearly to wornGrip at 1 (flat). */
+    public double wearGripStart = 0.6, wornGrip = 0.6;
+    /** A flat tyre (wear 1 or flagged by the server): extra rolling drag (× load) and the car's top speed. */
+    public double flatRolling = 0.15, flatTopSpeed = 8;
+
+    // --- fluids
+    /** Drag in fluid (N per m/s per metre of depth), the share of the car's weight fluid carries when fully under. */
+    public double fluidDrag = 900, buoyancy = 0.92;
+    /** The engine stalls when water reaches this high above the ground under the car (the wheel hub). */
+    public double stallDepth = 0.35;
+    /** Seconds of cranking (throttle held, out of deep fluid) to restart a stalled engine. */
+    public double restartTime = 1.5;
+
+    // --- collisions
+    public double restitution = 0.15, contactFriction = 0.4;
+    /**
+     * A wheel looks this far ahead/behind for a step to climb, up to climbMax high (1 block), and ramps onto it
+     * (docs/CARS-PLAN.md § Steps): Minecraft terrain is made of 1-block steps a real car couldn't take, so every car
+     * can, smoothly, before its bumper reaches the step. Smaller steps (slabs, stairs) ramp over a shorter distance,
+     * reach × (h / climbMax)², so stairs drive like their slope.
+     */
+    public double climbReach = 2.4, climbMax = 1.05;
+    /** Steepest step ramp (rise per run, 0.45 ≈ 24°): stairs and slabs drive as a ramp no steeper than this. */
+    public double maxRampSlope = 0.45;
+
+    // --- sleeping (driverless cars cost nothing when at rest)
+    public double sleepSpeed = 0.05, sleepTime = 1.0;
+
+    /** The tuning baseline: a 1.2 t rear-wheel-drive sedan, tier 2. */
+    public static CarSpec sedan() {
+        CarSpec s = new CarSpec();
+        s.finish();
+        return s;
+    }
+
+    /** A sedan tuned to a tier: 1 = 22 b/s (0→top ≈ 6 s), 2 = 27 (4.5 s), 3 = 30 (3.5 s). */
+    public static CarSpec tier(int tier) {
+        CarSpec s = new CarSpec();
+        s.id = "sedan-t" + tier;
+        if (tier == 1) { s.topSpeed = 22; s.torqueScale = 0.85; }
+        else if (tier == 3) { s.topSpeed = 30; s.torqueScale = 2.5; s.mu = 1.2; }
+        s.finish();
+        return s;
+    }
+
+    /** Fills derived values (inertia from the body boxes) and validates. */
+    public CarSpec finish() {
+        if (inertiaX <= 0 || inertiaY <= 0 || inertiaZ <= 0) {
+            double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
+            for (int b = 0; b < body.length; b += 6) {
+                x0 = Math.min(x0, body[b]); y0 = Math.min(y0, body[b + 1]); z0 = Math.min(z0, body[b + 2]);
+                x1 = Math.max(x1, body[b + 3]); y1 = Math.max(y1, body[b + 4]); z1 = Math.max(z1, body[b + 5]);
+            }
+            double w = x1 - x0, h = y1 - y0, l = z1 - z0, k = mass / 12 * 0.8;   // mass concentrated toward the middle
+            inertiaX = k * (h * h + l * l);
+            inertiaY = k * (w * w + l * l);
+            inertiaZ = k * (w * w + h * h);
+        }
+        validate();
+        return this;
+    }
+
+    // --- limits for the server's cheap envelope check (the validator's re-simulation is the real check)
+    /** Highest speed a car can reach on its own power (blocks/s): the road governor's cap. */
+    public double maxSpeed() { return topSpeed; }
+
+    /** Highest acceleration from its own engine on flat ground (blocks/s²): the friction limit μ·g, with margin. */
+    public double maxAccel() { return mu * 1.2 * gravity * 1.1; }
+
+    /** Highest angular speed the simulation allows (rad/s). */
+    public double maxAngular() { return maxAngularSpeed; }
+
+    public Vec3 inertia() { return new Vec3(inertiaX, inertiaY, inertiaZ); }
+
+    public Vec3 comOffset() { return new Vec3(comX, comY, comZ); }
+
+    public int wheelCount() { return wheels.length; }
+
+    public int forwardGears() { return gears.length; }
+
+    /** Engine torque at an rpm (piecewise linear, flat beyond the table's ends), times the tier's scale. */
+    public double torqueAt(double rpm) {
+        double[] r = torqueRpm, t = torqueNm;
+        if (rpm <= r[0]) return t[0] * torqueScale;
+        for (int i = 1; i < r.length; i++) {
+            if (rpm <= r[i]) return (t[i - 1] + (t[i] - t[i - 1]) * (rpm - r[i - 1]) / (r[i] - r[i - 1])) * torqueScale;
+        }
+        return t[t.length - 1] * torqueScale;
+    }
+
+    /** Rejects a spec that would make the simulation misbehave. */
+    public void validate() {
+        if (wheels.length < 2 || wheels.length > 16) throw new IllegalStateException("2..16 wheels");
+        if (torqueRpm.length != torqueNm.length || torqueRpm.length < 2) throw new IllegalStateException("torque table");
+        if (gears.length < 1) throw new IllegalStateException("gears");
+        if (body.length == 0 || body.length % 6 != 0) throw new IllegalStateException("body boxes");
+        if (!(mass > 0) || !(topSpeed > 0) || !(gravity > 0) || !(engineInertia > 0)) throw new IllegalStateException("bad numbers");
+        double share = 0;
+        for (Wheel w : wheels) {
+            if (!(w.radius > 0) || !(w.spring > 0) || !(w.inertia > 0) || w.tyres < 1) throw new IllegalStateException("bad wheel");
+            share += w.drive;
+        }
+        if (Math.abs(share - 1) > 1e-9) throw new IllegalStateException("drive shares must sum to 1");
+        for (Axle a : axles) {
+            if (a.left < 0 || a.right < 0 || a.left >= wheels.length || a.right >= wheels.length || a.left == a.right)
+                throw new IllegalStateException("bad axle");
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ fields
+    /** Visits every field once, in a fixed order: reading a map, writing bytes, reading bytes (no reflection). */
+    interface Fields {
+        double d(String name, double v);
+
+        int i(String name, int v);
+
+        boolean b(String name, boolean v);
+
+        double[] da(String name, double[] v);
+
+        String s(String name, String v);
+
+        /** A list of sub-records: returns the size to use; then enter(k)/exit() around each element. */
+        int list(String name, int size);
+
+        void enter(int index);
+
+        void exit();
+    }
+
+    void fields(Fields f) {
+        id = f.s("id", id);
+        mass = f.d("mass", mass); gravity = f.d("gravity", gravity); body = f.da("body", body);
+        comX = f.d("comX", comX); comY = f.d("comY", comY); comZ = f.d("comZ", comZ);
+        inertiaX = f.d("inertiaX", inertiaX); inertiaY = f.d("inertiaY", inertiaY); inertiaZ = f.d("inertiaZ", inertiaZ);
+        maxAngularSpeed = f.d("maxAngularSpeed", maxAngularSpeed); angularDamping = f.d("angularDamping", angularDamping);
+        int n = f.list("wheels", wheels.length);
+        if (n != wheels.length) {
+            Wheel[] nw = new Wheel[n];
+            for (int k = 0; k < n; k++) nw[k] = k < wheels.length ? wheels[k] : new Wheel();
+            wheels = nw;
+        }
+        for (int k = 0; k < n; k++) { f.enter(k); wheels[k].fields(f); f.exit(); }
+        int na = f.list("axles", axles.length);
+        if (na != axles.length) {
+            Axle[] nx = new Axle[na];
+            for (int k = 0; k < na; k++) nx[k] = k < axles.length ? axles[k] : new Axle();
+            axles = nx;
+        }
+        for (int k = 0; k < na; k++) { f.enter(k); axles[k].fields(f); f.exit(); }
+        bumpStopRate = f.d("bumpStopRate", bumpStopRate); rollCenterHeight = f.d("rollCenterHeight", rollCenterHeight);
+        mu = f.d("mu", mu); kappaPeak = f.d("kappaPeak", kappaPeak); alphaPeak = f.d("alphaPeak", alphaPeak);
+        slideRatio = f.d("slideRatio", slideRatio); lowSpeed = f.d("lowSpeed", lowSpeed);
+        maxSteerTan = f.d("maxSteerTan", maxSteerTan); steerSpeedRef = f.d("steerSpeedRef", steerSpeedRef);
+        steerRate = f.d("steerRate", steerRate);
+        torqueRpm = f.da("torqueRpm", torqueRpm); torqueNm = f.da("torqueNm", torqueNm);
+        torqueScale = f.d("torqueScale", torqueScale);
+        idleRpm = f.d("idleRpm", idleRpm); redlineRpm = f.d("redlineRpm", redlineRpm);
+        engineBrakeNm = f.d("engineBrakeNm", engineBrakeNm); engineInertia = f.d("engineInertia", engineInertia);
+        clutchNm = f.d("clutchNm", clutchNm); clutchEngageRpm = f.d("clutchEngageRpm", clutchEngageRpm);
+        gears = f.da("gears", gears); reverseRatio = f.d("reverseRatio", reverseRatio);
+        finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
+        shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
+        shiftTime = f.d("shiftTime", shiftTime);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
+        governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
+        overspeedDrag = f.d("overspeedDrag", overspeedDrag);
+        fuelCapacity = f.d("fuelCapacity", fuelCapacity); fuelIdle = f.d("fuelIdle", fuelIdle);
+        fuelPerBlock = f.d("fuelPerBlock", fuelPerBlock); fuelThrottle = f.d("fuelThrottle", fuelThrottle);
+        wearPerMeter = f.d("wearPerMeter", wearPerMeter); wearPerSlipMeter = f.d("wearPerSlipMeter", wearPerSlipMeter);
+        wearGripStart = f.d("wearGripStart", wearGripStart); wornGrip = f.d("wornGrip", wornGrip);
+        flatRolling = f.d("flatRolling", flatRolling); flatTopSpeed = f.d("flatTopSpeed", flatTopSpeed);
+        fluidDrag = f.d("fluidDrag", fluidDrag); buoyancy = f.d("buoyancy", buoyancy);
+        stallDepth = f.d("stallDepth", stallDepth); restartTime = f.d("restartTime", restartTime);
+        restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
+        climbReach = f.d("climbReach", climbReach); climbMax = f.d("climbMax", climbMax);
+        maxRampSlope = f.d("maxRampSlope", maxRampSlope);
+        sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
+    }
+
+    /**
+     * A spec from plain data (parsed JSON/YAML: Map, List, Number, Boolean, String), over the sedan defaults; keys are
+     * the field names; "wheels"/"axles" are lists of maps. Inertia is derived when absent. Validated.
+     */
+    public static CarSpec load(Map<String, ?> data) {
+        CarSpec s = new CarSpec();
+        s.fields(new MapReader(data));
+        return s.finish();
+    }
+
+    /** Exact bytes (doubles as raw bits) for sending the spec to a client. */
+    public byte[] encode() {
+        Bytes.Writer w = new Bytes.Writer();
+        w.i("format", 1);
+        fields(w);
+        return w.toBytes();
+    }
+
+    public static CarSpec decode(byte[] b) {
+        Bytes.Reader r = new Bytes.Reader(b);
+        if (r.i("format", 0) != 1) throw new IllegalArgumentException("not a car spec");
+        CarSpec s = new CarSpec();
+        s.fields(r);
+        s.validate();
+        return s;
+    }
+
+    /** Reads fields from nested maps and lists; absent keys keep the current value. */
+    private static final class MapReader implements Fields {
+        private final java.util.ArrayList<Map<String, ?>> stack = new java.util.ArrayList<>();
+
+        MapReader(Map<String, ?> root) { stack.add(root); }
+
+        private Object get(String k) { return stack.get(stack.size() - 1).get(k); }
+
+        public double d(String k, double v) { Object o = get(k); return o instanceof Number ? ((Number) o).doubleValue() : v; }
+
+        public int i(String k, int v) { Object o = get(k); return o instanceof Number ? ((Number) o).intValue() : v; }
+
+        public boolean b(String k, boolean v) { Object o = get(k); return o instanceof Boolean ? (Boolean) o : v; }
+
+        public String s(String k, String v) { Object o = get(k); return o instanceof String ? (String) o : v; }
+
+        public double[] da(String k, double[] v) {
+            Object o = get(k);
+            if (!(o instanceof java.util.List)) return v;
+            java.util.List<?> l = (java.util.List<?>) o;
+            double[] out = new double[l.size()];
+            for (int j = 0; j < out.length; j++) out[j] = ((Number) l.get(j)).doubleValue();
+            return out;
+        }
+
+        public int list(String k, int size) {
+            Object o = get(k);
+            java.util.List<?> list = o instanceof java.util.List ? (java.util.List<?>) o : null;
+            listStack.add(list);
+            return list == null ? size : list.size();
+        }
+
+        private final java.util.ArrayList<java.util.List<?>> listStack = new java.util.ArrayList<>();
+
+        @SuppressWarnings("unchecked")
+        public void enter(int index) {
+            java.util.List<?> l = listStack.get(listStack.size() - 1);
+            stack.add(l == null ? java.util.Collections.emptyMap() : (Map<String, ?>) l.get(index));
+        }
+
+        public void exit() {
+            stack.remove(stack.size() - 1);
+        }
+    }
+
+    /** Exact byte form of {@link #fields}: doubles as raw bits, big-endian. */
+    static final class Bytes {
+        static final class Writer implements Fields {
+            private final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+
+            private void l(long v) { for (int k = 7; k >= 0; k--) out.write((int) (v >>> (k * 8)) & 0xff); }
+
+            public double d(String n, double v) { l(Double.doubleToRawLongBits(v)); return v; }
+
+            public int i(String n, int v) { l(v); return v; }
+
+            public boolean b(String n, boolean v) { out.write(v ? 1 : 0); return v; }
+
+            public double[] da(String n, double[] v) { l(v.length); for (double x : v) d(n, x); return v; }
+
+            public String s(String n, String v) {
+                byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                l(b.length);
+                out.write(b, 0, b.length);
+                return v;
+            }
+
+            public int list(String n, int size) { l(size); return size; }
+
+            public void enter(int index) {}
+
+            public void exit() {}
+
+            byte[] toBytes() { return out.toByteArray(); }
+        }
+
+        static final class Reader implements Fields {
+            private final byte[] b;
+            private int at;
+
+            Reader(byte[] b) { this.b = b; }
+
+            private long l() {
+                if (at + 8 > b.length) throw new IllegalArgumentException("truncated car spec");
+                long v = 0;
+                for (int k = 0; k < 8; k++) v = v << 8 | (b[at++] & 0xffL);
+                return v;
+            }
+
+            public double d(String n, double v) { return Double.longBitsToDouble(l()); }
+
+            public int i(String n, int v) { return (int) l(); }
+
+            public boolean b(String n, boolean v) { return b[at++] != 0; }
+
+            public double[] da(String n, double[] v) {
+                int len = (int) l();
+                if (len < 0 || len > 4096) throw new IllegalArgumentException("bad car spec");
+                double[] out = new double[len];
+                for (int k = 0; k < len; k++) out[k] = d(n, 0);
+                return out;
+            }
+
+            public String s(String n, String v) {
+                int len = (int) l();
+                if (len < 0 || len > 256) throw new IllegalArgumentException("bad car spec");
+                String s = new String(b, at, len, java.nio.charset.StandardCharsets.UTF_8);
+                at += len;
+                return s;
+            }
+
+            public int list(String n, int size) {
+                int len = (int) l();
+                if (len < 0 || len > 16) throw new IllegalArgumentException("bad car spec");
+                return len;
+            }
+
+            public void enter(int index) {}
+
+            public void exit() {}
+        }
+    }
+}

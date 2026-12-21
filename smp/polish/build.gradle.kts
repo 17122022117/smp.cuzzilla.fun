@@ -27,11 +27,12 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// Cars netcode (docs/CARS-PLAN.md § Netcode): the pure-Java protocol + session code shared with the browser client
-// lives outside the plugin (client/apply_smp.py copies the same sources into the client build).
+// Cars (docs/CARS-PLAN.md): the physics core and the netcode are pure-Java source roots outside the plugin. The
+// plugin compiles the same sources the browser client does (client/apply_smp.py copies them into the client build), so
+// the server simulates and speaks exactly what the driver's client does. Their tests run here too.
 sourceSets {
-    main { java.srcDir("../../cars/net/src/main/java") }
-    test { java.srcDir("../../cars/net/src/test/java") }
+    main { java.srcDir("../../cars/physics/src/main/java"); java.srcDir("../../cars/net/src/main/java") }
+    test { java.srcDir("../../cars/physics/src/test/java"); java.srcDir("../../cars/net/src/test/java") }
 }
 
 tasks.test {
