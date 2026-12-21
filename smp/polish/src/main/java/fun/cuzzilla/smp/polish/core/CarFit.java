@@ -31,9 +31,9 @@ public final class CarFit {
     public record Fitted(CarSpec spec, double[][] seats, double ground, String display, List<Paint> paints) {
     }
 
-    /** Never flatter than this over the ground (a model whose floor hangs low), never higher (one with no floor box). */
-    /** The most a tyre's sideways hold may turn the car, against how much it slides it (1.6 shivers, 0.8 still does). */
+    /** STOPGAP until the core's standstill friction is stable for it (then drop this, keep the test): the most a tyre's sideways hold may turn the car, against how much it slides it (1.6 shivers, 0.8 still does). */
     private static final double MOST_ROLL = 0.6;
+    /** Never higher than this over the ground (a model with no floor box). */
     private static final double MOST_CLEARANCE = 0.6;
 
     /** @param g one car's entry in the geometry file (parsed JSON) */

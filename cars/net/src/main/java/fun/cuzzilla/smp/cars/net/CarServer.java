@@ -130,6 +130,8 @@ public final class CarServer {
         final long[] histMs = new long[HIST];
         int histN;
         int modsVersion, modsApplied;
+        /** People push it by hand until then: its brakes are off. */
+        long pushedMs = Long.MIN_VALUE;
         /** The quickest a report has come lately (server ms minus its clock), so a held-up one can be told; -1 = none yet. */
         double lateBase;
         long lateMs = -1;
@@ -465,6 +467,15 @@ public final class CarServer {
         }
     }
 
+    /** People push a car nobody drives: its handbrake is off for the next moment (the force is the simulation's own). */
+    public void pushed(int id, long nowMs) {
+        Car c = cars.get(id);
+        if (c != null && c.driver == 0) {
+            c.pushedMs = nowMs + 150;
+            wake(id, nowMs);
+        }
+    }
+
     // ------------------------------------------------------------------ messages in
 
     /** A plugin message from a player's client. Never throws: a bad message is counted and dropped. */
@@ -768,7 +779,7 @@ public final class CarServer {
         if (n == 0) {
             return 0;
         }
-        int in = c.driver == 0 ? CarInput.park(c.simInput)
+        int in = c.driver == 0 ? nowMs < c.pushedMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput)
                 : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
                 : nowMs - c.lastReportMs <= tune.takeoverMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput);
         int seq = c.now.seq;

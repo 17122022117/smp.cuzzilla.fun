@@ -139,6 +139,31 @@ final class CarNet implements Listener, PluginMessageListener {
         /** The car's middle is inside a portal block (each tick while it is). */
         default void portal(Body car, Material portal) {
         }
+
+        /** A right-click on the car, from outside or by someone in it. True = that was all it did (nobody gets in). */
+        default boolean click(Body car, Player who) {
+            return false;
+        }
+
+        /** The menu key, from someone seated in the car. */
+        default void menu(Body car, Player who) {
+        }
+
+        /** The driver sounds the horn (at most once a second). */
+        default void horn(Body car) {
+        }
+
+        /** A slow car leans on a mob or an animal (below ram speed): each tick it does. */
+        default void lean(Body car, LivingEntity on, Vector velocity) {
+        }
+
+        /** The car leaves the session but not the world (its chunk unloads, the plugin stops): keep what it is now. */
+        default void shelved(Body car) {
+        }
+
+        /** The player's client speaks our protocol from now on. */
+        default void hello(Player who) {
+        }
     }
 
     /** Until the survival layer sets its own: players on foot take damage by speed, nothing else happens. */
@@ -180,7 +205,7 @@ final class CarNet implements Listener, PluginMessageListener {
 
     CarNet(SmpPolish plugin) {
         this.plugin = plugin;
-        this.on = plugin.getConfig().getBoolean("cars.enabled", false);
+        this.on = plugin.settings().on("cars.enabled") && !plugin.settings().qolWorlds().isEmpty();   // season worlds only
         this.ramMin = plugin.getConfig().getDouble("cars.ram.min-speed", 6);
         this.ramPerSpeed = plugin.getConfig().getDouble("cars.ram.damage-per-speed", 0.7);
         this.ramMost = plugin.getConfig().getDouble("cars.ram.max-damage", 16);
@@ -212,6 +237,23 @@ final class CarNet implements Listener, PluginMessageListener {
                 Body x = cars.get(a), y = cars.get(b);
                 if (x != null && y != null) {
                     rules.crash(x, y, impulse, closing);    // (the sound and the picture went out as S_FX)
+                }
+            }
+
+            @Override
+            public void menu(long player) {
+                Player p = players.get(player);
+                Body b = p == null ? null : ridden(p);       // only from a seat of that car, whatever the client says
+                if (b != null) {
+                    rules.menu(b, p);
+                }
+            }
+
+            @Override
+            public void horn(int car) {
+                Body b = cars.get(car);
+                if (b != null) {
+                    rules.horn(b);
                 }
             }
 
@@ -343,17 +385,83 @@ final class CarNet implements Listener, PluginMessageListener {
         CarState s = CarState.spawn(spec, new Vec3(at.getX(), at.getY(), at.getZ()), yaw, spec.fuelCapacity);
         s.running = false;
         ItemDisplay root = at.getWorld().spawn(at, ItemDisplay.class, d -> {
+            dress(d);
             d.setPersistent(true);
-            d.setViewRange(4f);                                     // 4 × 64 × the client's entity distance scale
-            d.setTeleportDuration(2);
-            d.setItemStack(new ItemStack(Material.MINECART));       // what a client without our overlay sees
-            d.setTransformation(new Transformation(new Vector3f(0, 0.6f, 0), new Quaternionf(), new Vector3f(2.4f, 2.4f, 2.4f), new Quaternionf()));
             PersistentDataContainer pdc = d.getPersistentDataContainer();
             pdc.set(keyModel, PersistentDataType.STRING, model);
             pdc.set(keySpec, PersistentDataType.BYTE_ARRAY, spec.encode());
             pdc.set(keySeats, PersistentDataType.STRING, seatsText(seats));
         });
-        return adopt(root, spec, model, seats, s);
+        return adopt(root, spec, model, 0, seats, s);
+    }
+
+    /**
+     * A car of the survival layer: in exactly this state, its root not saved with the chunk (the car registry is the one
+     * place that remembers it, so no copy of a car can ever come out of a region file; it is stood up again from there).
+     */
+    Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
+        ItemDisplay root = w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
+            dress(d);
+            d.setPersistent(false);
+        });
+        return adopt(root, spec, model, paint, seats, s);
+    }
+
+    /** What a client without our overlay sees. */
+    private static void dress(ItemDisplay d) {
+        d.setViewRange(4f);                                         // 4 × 64 × the client's entity distance scale
+        d.setTeleportDuration(2);
+        d.setItemStack(new ItemStack(Material.MINECART));
+        d.setTransformation(new Transformation(new Vector3f(0, 0.6f, 0), new Quaternionf(), new Vector3f(2.4f, 2.4f, 2.4f), new Quaternionf()));
+    }
+
+    /** How deep a car in this state would sit in blocks (loaded ones; the rest counts as solid). */
+    double inBlocks(World w, CarSpec spec, CarState s) {
+        return new CarSim(spec, surfaces).maxPenetration(s, world(w));
+    }
+
+    Collection<Body> bodies() {
+        return cars.values();
+    }
+
+    /** The car someone sits in, or null. */
+    Body ridden(Player p) {
+        return p.getVehicle() == null ? null : byEntity.get(p.getVehicle().getEntityId());
+    }
+
+    /** The car this entity is a part of, or null. */
+    Body of(Entity e) {
+        return e == null ? null : byEntity.get(e.getEntityId());
+    }
+
+    boolean speaks(Player p) {
+        return on && server.saidHello(pid(p));
+    }
+
+    void tell(Player p, byte[] msg) {
+        p.sendPluginMessage(plugin, Net.CHANNEL, msg);
+    }
+
+    void status(Body b, CarCodec.Status s) {
+        server.setStatus(b.id, s);
+    }
+
+    /** Versions of the server-owned values the driver has yet to take (0: the simulation has them all). */
+    int modsWaiting(Body b) {
+        return server.modsWaiting(b.id);
+    }
+
+    /** Moves the car softly to a state of ours (the driver's picture blends over). */
+    void nudge(Body b, CarView to) {
+        server.nudge(b.id, to, now());
+    }
+
+    /** People push a car nobody drives: the force (N, world axes) for the coming tick; zero ends it. */
+    void push(Body b, double x, double z) {
+        b.sim.push(x, 0, z);
+        if (x != 0 || z != 0) {
+            server.pushed(b.id, now());
+        }
     }
 
     private static String seatsText(double[][] seats) {
@@ -380,7 +488,7 @@ final class CarNet implements Listener, PluginMessageListener {
         return worlds.computeIfAbsent(w, PaperWorld::new);
     }
 
-    private Body adopt(ItemDisplay root, CarSpec spec, String model, double[][] seats, CarState state) {
+    private Body adopt(ItemDisplay root, CarSpec spec, String model, int paint, double[][] seats, CarState state) {
         int id = nextId++;
         PhysCar sim = new PhysCar(new CarSim(spec, surfaces), world(root.getWorld()), state);
         Body b = new Body(id, root.getWorld(), spec, sim, root, seats);
@@ -409,6 +517,7 @@ final class CarNet implements Listener, PluginMessageListener {
         CarServer.Car c = server.add(id, PhysCar.netSpec(spec), sim, b.at, now());
         c.entity = root.getEntityId();
         c.model = model;
+        c.paint = paint;
         c.physSpec = spec.encode();
         place(b);
         return b;
@@ -416,6 +525,9 @@ final class CarNet implements Listener, PluginMessageListener {
 
     /** Takes a car out of the session (its chunk unloads, the plugin stops): the root keeps the exact state. */
     private void shelve(Body b, boolean removeRoot) {
+        if (!removeRoot) {
+            rules.shelved(b);                            // (with its riders still in it, moving or not)
+        }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] != null) {
                 b.riders[i].leaveVehicle();
@@ -438,7 +550,7 @@ final class CarNet implements Listener, PluginMessageListener {
             byEntity.remove(e.getEntityId());
             e.remove();
         }
-        if (removeRoot) {
+        if (removeRoot || !b.root.isPersistent()) {
             b.root.remove();
         }
     }
@@ -478,7 +590,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 CarSpec cs = CarSpec.decode(spec);
                 CarState s = state != null ? CarState.decode(state) : CarState.spawn(cs, new Vec3(d.getX(), d.getY(), d.getZ()), d.getYaw(), cs.fuelCapacity);
                 s.running = false;
-                adopt(d, cs, model, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
+                adopt(d, cs, model, 0, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
             } catch (RuntimeException ex) {
                 plugin.getLogger().warning("car at " + d.getLocation().toVector() + " could not be restored: " + ex);
             }
@@ -547,9 +659,10 @@ final class CarNet implements Listener, PluginMessageListener {
     /** A moving car's body on someone on foot: the server decides that it happened, the rules decide what it does. */
     private void ram(Body b, long now) {
         CarView v = b.at;
-        if (v.speed() < ramMin) {
+        if (v.speed() < 0.5) {
             return;
         }
+        boolean slow = v.speed() < ramMin;
         fun.cuzzilla.smp.cars.net.CarSpec hull = PhysCar.netSpec(b.spec);
         double reach = Math.max(hull.hx, hull.hz) + 1.5;
         Player driver = b.riders.length > 0 ? b.riders[0] : null;
@@ -566,6 +679,12 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             // the car's velocity at the victim: v + ω × r
             Vector at = new Vector(v.vx + v.wy * rz - v.wz * ry, v.vy + v.wz * rx - v.wx * rz, v.vz + v.wx * ry - v.wy * rx);
+            if (slow) {
+                if (!(e instanceof Player) && at.getX() * rx + at.getZ() * rz > 0) {
+                    rules.lean(b, e, at);
+                }
+                continue;
+            }
             if (at.length() < ramMin || at.getX() * rx + at.getZ() * rz < 0) {
                 continue;                                // that part of the car is slow, or moving away from them
             }
@@ -649,6 +768,7 @@ final class CarNet implements Listener, PluginMessageListener {
             for (int car : tracked.getOrDefault(id, Set.of())) {
                 watch(id, cars.get(car));
             }
+            rules.hello(p);
         }
     }
 
@@ -717,12 +837,15 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         e.setCancelled(true);
-        enter(e.getPlayer(), b, 255);
+        if (!rules.click(b, e.getPlayer())) {
+            enter(e.getPlayer(), b, 255);
+        }
     }
 
     /** Anyone may take any free seat; the driver's first. */
-    private void enter(Player p, Body b, int seat) {
-        if (b == null || p.isInsideVehicle() || p.getWorld() != b.world
+    void enter(Player p, Body b, int seat) {
+        boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
+        if (b == null || p.isInsideVehicle() && !change || p.getWorld() != b.world
                 || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6) {
             return;
         }
@@ -733,7 +856,13 @@ final class CarNet implements Listener, PluginMessageListener {
                 break;
             }
         }
-        if (take < 0 || !b.seats[take].addPassenger(p)) {
+        if (take < 0) {
+            return;
+        }
+        if (change && !p.leaveVehicle()) {
+            return;
+        }
+        if (!cars.containsKey(b.id) || !b.seats[take].addPassenger(p)) {
             return;
         }
         long id = pid(p);
