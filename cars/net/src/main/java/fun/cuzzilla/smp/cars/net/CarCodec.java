@@ -20,7 +20,7 @@ package fun.cuzzilla.smp.cars.net;
  *   ENTER   u8 2, varint car, u8 seat (255 = any)        EXIT  u8 3
  * server → client
  *   HELLO   u8 0, i32 version
- *   SNAP    u8 1, varint car, u8 track, u8 flags, i32 seq, i32 input, view body
+ *   SNAP    u8 1, varint car, u8 track, u8 flags, i32 seq, i32 input, view body [, varint by, i32 its seq: flag PUSHED]
  *   CORRECT u8 2, varint car, u8 epoch, u8 id, u8 why, i32 seq, blob exact
  *   ADD     u8 3, varint car, i32 entity, text model, i32 paint, CarSpec (9 × f32), u8 track, i32 seq, i32 input, view body
  *   REMOVE  u8 4, varint car
@@ -29,6 +29,9 @@ package fun.cuzzilla.smp.cars.net;
  *   RELEASE u8 7, varint car
  *   FX      u8 8, varint car, u8 kind, i16 strength 1/256
  *   MODS    u8 9, varint car, u8 version, blob   server-owned values the sim needs (fuel left, wear, wrecked)
+ *   TOW     u8 11, varint car, varint by (your car), i32 seq, i32 input, blob exact    you push this car now: simulate it with yours
+ *   UNTOW   u8 12, varint car                                                 ... not any more (from your next report on)
+ * STATE and CORRECT end with the pushed cars: u8 count, then varint car + blob exact each (CORRECT: + i32 seq).
  * (blob = varint length + bytes)
  * </pre>
  */
@@ -151,6 +154,10 @@ public final class CarCodec {
         public final int[] runInputs = new int[MAX_RUNS];
         public int seq;
         public byte[] exact = new byte[0];
+        /** The cars this driver pushed over the whole span of this report, in the order they were attached. */
+        public int pushed;
+        public final int[] pushedCar = new int[Net.MAX_PUSHED];
+        public final byte[][] pushedExact = new byte[Net.MAX_PUSHED][];
 
         /** How many steps the runs cover. */
         public int covered() {
@@ -187,6 +194,10 @@ public final class CarCodec {
             o.u8(m.runSteps[i]).i32(m.runInputs[i]);
         }
         o.blob(m.exact);
+        o.u8(m.pushed);
+        for (int i = 0; i < m.pushed; i++) {
+            o.varint(m.pushedCar[i]).blob(m.pushedExact[i]);
+        }
         return o.bytes();
     }
 
@@ -207,6 +218,14 @@ public final class CarCodec {
             m.runInputs[i] = in.i32();
         }
         m.exact = in.blob(Net.MAX_EXACT);
+        m.pushed = in.u8();
+        if (m.pushed > Net.MAX_PUSHED) {
+            throw new Wire.Malformed("pushed");
+        }
+        for (int i = 0; i < m.pushed; i++) {
+            m.pushedCar[i] = in.varint();
+            m.pushedExact[i] = in.blob(Net.MAX_EXACT);
+        }
     }
 
     public static byte[] enter(int car, int seat) {
@@ -229,9 +248,18 @@ public final class CarCodec {
         return o.bytes();
     }
 
+    /** A snapshot of a car that {@code by} pushes; {@code bySeq} is that car's step at this same instant. */
+    public static byte[] snap(int car, int track, int flags, CarView s, int by, int bySeq) {
+        Wire.Out o = new Wire.Out().u8(Net.S_SNAP).varint(car).u8(track).u8(flags | Net.SNAP_PUSHED).i32(s.seq).i32(s.input);
+        writeView(o, s);
+        return o.varint(by).i32(bySeq).bytes();
+    }
+
     public static final class Snap {
         public int car, track, flags;
         public final CarView state = new CarView();
+        /** With SNAP_PUSHED: the car that pushes this one, and its step at this instant. */
+        public int by, bySeq;
     }
 
     public static void readSnap(Wire.In in, Snap m) {
@@ -242,15 +270,33 @@ public final class CarCodec {
         readView(in, m.state);
         m.state.seq = seq;
         m.state.input = input;
+        m.by = 0;
+        if ((m.flags & Net.SNAP_PUSHED) != 0) {
+            m.by = in.varint();
+            m.bySeq = in.i32();
+        }
     }
 
     public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact) {
-        return new Wire.Out().u8(Net.S_CORRECT).varint(car).u8(epoch).u8(id).u8(why).i32(seq).blob(exact).bytes();
+        return correct(car, epoch, id, why, seq, exact, 0, null, null, null);
+    }
+
+    /** A correction with the cars the driver pushes from this step on (exactly these, at these states). */
+    public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact, int pushed, int[] pushedCar, int[] pushedSeq,
+            byte[][] pushedExact) {
+        Wire.Out o = new Wire.Out().u8(Net.S_CORRECT).varint(car).u8(epoch).u8(id).u8(why).i32(seq).blob(exact).u8(pushed);
+        for (int i = 0; i < pushed; i++) {
+            o.varint(pushedCar[i]).i32(pushedSeq[i]).blob(pushedExact[i]);
+        }
+        return o.bytes();
     }
 
     public static final class Correct {
         public int car, epoch, id, why, seq;
         public byte[] exact;
+        public int pushed;
+        public final int[] pushedCar = new int[Net.MAX_PUSHED], pushedSeq = new int[Net.MAX_PUSHED];
+        public final byte[][] pushedExact = new byte[Net.MAX_PUSHED][];
     }
 
     public static void readCorrect(Wire.In in, Correct m) {
@@ -260,6 +306,36 @@ public final class CarCodec {
         m.why = in.u8();
         m.seq = in.i32();
         m.exact = in.blob(Net.MAX_EXACT);
+        m.pushed = in.u8();
+        if (m.pushed > Net.MAX_PUSHED) {
+            throw new Wire.Malformed("pushed");
+        }
+        for (int i = 0; i < m.pushed; i++) {
+            m.pushedCar[i] = in.varint();
+            m.pushedSeq[i] = in.i32();
+            m.pushedExact[i] = in.blob(Net.MAX_EXACT);
+        }
+    }
+
+    public static byte[] tow(int car, int by, int seq, int input, byte[] exact) {
+        return new Wire.Out().u8(Net.S_TOW).varint(car).varint(by).i32(seq).i32(input).blob(exact).bytes();
+    }
+
+    public static final class Tow {
+        public int car, by, seq, input;
+        public byte[] exact;
+    }
+
+    public static void readTow(Wire.In in, Tow m) {
+        m.car = in.varint();
+        m.by = in.varint();
+        m.seq = in.i32();
+        m.input = in.i32();
+        m.exact = in.blob(Net.MAX_EXACT);
+    }
+
+    public static byte[] untow(int car) {
+        return new Wire.Out().u8(Net.S_UNTOW).varint(car).bytes();
     }
 
     public static final class Add {

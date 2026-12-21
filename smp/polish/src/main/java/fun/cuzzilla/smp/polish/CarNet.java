@@ -180,10 +180,11 @@ final class CarNet implements Listener, PluginMessageListener {
 
     CarNet(SmpPolish plugin) {
         this.plugin = plugin;
-        this.on = plugin.getConfig().getBoolean("cars.enabled", false);
-        this.ramMin = plugin.getConfig().getDouble("cars.ram.min-speed", 6);
-        this.ramPerSpeed = plugin.getConfig().getDouble("cars.ram.damage-per-speed", 0.7);
-        this.ramMost = plugin.getConfig().getDouble("cars.ram.max-damage", 16);
+        org.bukkit.configuration.Configuration cfg = plugin.settings().merged();   // public defaults + the private file
+        this.on = plugin.settings().on("cars.enabled");
+        this.ramMin = cfg.getDouble("cars.ram.min-speed");
+        this.ramPerSpeed = cfg.getDouble("cars.ram.damage-per-speed");
+        this.ramMost = cfg.getDouble("cars.ram.max-damage");
         this.keyModel = new NamespacedKey(plugin, "car");
         this.keyState = new NamespacedKey(plugin, "car-state");
         this.keySpec = new NamespacedKey(plugin, "car-spec");
@@ -231,7 +232,7 @@ final class CarNet implements Listener, PluginMessageListener {
         if (!on) {
             return;
         }
-        server.tune.resim = plugin.getConfig().getBoolean("cars.net.resim", true);
+        server.tune.resim = cfg.getBoolean("cars.net.resim");
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, Net.CHANNEL, this);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, Net.CHANNEL);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
@@ -248,10 +249,11 @@ final class CarNet implements Listener, PluginMessageListener {
             List<Map<String, Object>> out = new ArrayList<>();
             for (Body b : cars.values()) {
                 CarServer.Car c = server.car(b.id);
-                out.add(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver));
+                out.add(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver,
+                        "watchers", b.watchers.size()));
             }
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
-                    "malformed", server.malformed);
+                    "malformed", server.malformed, "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count());
         });
     }
 
@@ -411,6 +413,8 @@ final class CarNet implements Listener, PluginMessageListener {
         c.model = model;
         c.physSpec = spec.encode();
         place(b);
+        seen(b);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> seen(b), 2);
         return b;
     }
 
@@ -671,11 +675,28 @@ final class CarNet implements Listener, PluginMessageListener {
         if (b == null || b.root != e.getEntity()) {
             return;
         }
-        long id = pid(e.getPlayer());
-        players.put(id, e.getPlayer());
+        track(e.getPlayer(), b);
+    }
+
+    private void track(Player p, Body b) {
+        long id = pid(p);
+        players.put(id, p);
         tracked.computeIfAbsent(id, k -> new HashSet<>()).add(b.id);
         if (server.saidHello(id)) {
             watch(id, b);
+        }
+    }
+
+    /**
+     * Whoever already sees the car's root. A new entity's track events can fire before the car is in our tables
+     * (seen on the first live run: a car placed next to two players had no watchers), so we also ask once it is.
+     */
+    private void seen(Body b) {
+        if (cars.get(b.id) != b || !b.root.isValid()) {
+            return;
+        }
+        for (Player p : b.root.getTrackedBy()) {
+            track(p, b);
         }
     }
 

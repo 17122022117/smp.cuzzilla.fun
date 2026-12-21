@@ -32,7 +32,7 @@ final class Rig implements CarServer.Host {
         final List<RemoteCar> others = new ArrayList<>();
         final Map<Integer, List<Frame>> drawn = new HashMap<>();   // car → what this client drew
         final List<Frame> body = new ArrayList<>();                // the driven car's simulated body (the truth)
-        int corrections, releases;
+        int corrections, releases, tows;
         double firstCorrectionAt = -1;
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
@@ -80,8 +80,12 @@ final class Rig implements CarServer.Host {
                 }
                 bodySeq = newest;
             }
+            for (int i = 0; pred != null && i < pred.pushed(); i++) {     // the cars we push: from our own simulation
+                pred.pushedView(i, tmp);
+                record(drawn.computeIfAbsent(pred.pushedCar(i), k -> new ArrayList<>()), t, tmp, 0, false);
+            }
             for (RemoteCar r : remotes.values()) {
-                if (pred != null && r.id == pred.car) {
+                if (pred != null && (r.id == pred.car || pred.pushes(r.id))) {
                     continue;
                 }
                 r.view(t, tmp);
@@ -133,6 +137,7 @@ final class Rig implements CarServer.Host {
                     CarCodec.readSnap(in, s);
                     RemoteCar r = remotes.get(s.car);
                     if (r != null) {
+                        r.follow(s.by != 0 ? remotes.get(s.by) : null, s.state.seq - s.bySeq);
                         r.snap(s, net.now);
                     }
                 }
@@ -162,6 +167,32 @@ final class Rig implements CarServer.Host {
                     if (r != null) {
                         r.pose(tmp);
                         pred.startFrom(tmp, lastFrame);
+                    }
+                    pred.handoff = (car, shown) -> {
+                        RemoteCar back = remotes.get(car);
+                        if (back != null) {
+                            back.handedOver(shown, lastFrame);
+                        }
+                    };
+                }
+                case Net.S_TOW -> {
+                    CarCodec.Tow w = new CarCodec.Tow();
+                    CarCodec.readTow(in, w);
+                    RemoteCar r = remotes.get(w.car);
+                    if (pred != null && pred.car == w.by && r != null && !modified) {
+                        fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(w.car));
+                        if (cheatPower != 1) {           // a hacked client: the car it pushes weighs next to nothing
+                            ps.mass /= cheatPower * 4;
+                        }
+                        r.pose(tmp);
+                        pred.tow(w.car, Bench.client(world, ps, w.exact), r.spec, w.seq, w.input, w.exact, tmp);
+                        tows++;
+                    }
+                }
+                case Net.S_UNTOW -> {
+                    int car = in.varint();
+                    if (pred != null) {
+                        pred.untow(car);
                     }
                 }
                 case Net.S_RELEASE -> {

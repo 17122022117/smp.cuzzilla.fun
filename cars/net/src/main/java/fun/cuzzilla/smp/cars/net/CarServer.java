@@ -82,9 +82,18 @@ public final class CarServer {
         public double rewindGrow = 0.3;
         /** The modifiers record a report uses may be the previous one for this long after a new one was written. */
         public int modsGraceMs = 500;
+        /**
+         * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
+         * of its speed (so the hand-over is there before the bumpers are, whatever the ping), and taken back when it
+         * has been further away than that for towApartMs.
+         */
+        public double towMargin = 0.5, towLook = 0.6, towMarginMax = 12;
+        public int towApartMs = 500;
     }
 
     public static final int DRIVEN = 0, SILENT = 1, TAKEN = 2, FREE = 3, ASLEEP = 4;
+    /** Nobody drives it and a driver's car pushes it: it lives in that driver's simulation (see {@link Push}). */
+    public static final int TOWED = 5;
     private static final int HIST = 16;
 
     public final class Car {
@@ -119,6 +128,16 @@ public final class CarServer {
         long modsMs;
         long contactUntilMs;
         boolean resync;
+        /** Pushing: the car that pushes this one; has its driver's client taken it into its reports yet; is it on its way out. */
+        Car towedBy;
+        boolean joined, untowing;
+        long apartSinceMs = -1, groupHitMs;
+        /** The cars this one pushes, in the order they were attached. */
+        final List<Car> pushing = new ArrayList<>();
+
+        public Car towedBy() {
+            return towedBy;
+        }
 
         Car(int id, CarSpec spec, CarSim sim) {
             this.id = id;
@@ -157,6 +176,13 @@ public final class CarServer {
     private final CarCodec.StateMsg msg = new CarCodec.StateMsg();
     private final CarView re = new CarView(), claim = new CarView(), tmpA = new CarView(), tmpB = new CarView();
     private final Collide.Contact contact = new Collide.Contact();
+    private final Push push = new Push();
+    private final CarSim[] gSims = new CarSim[1 + Net.MAX_PUSHED];
+    private final CarSpec[] gSpecs = new CarSpec[1 + Net.MAX_PUSHED];
+    private final int[] gInputs = new int[1 + Net.MAX_PUSHED];
+    private final Car[] gCars = new Car[1 + Net.MAX_PUSHED];
+    private final CarView[] gClaim = {new CarView(), new CarView()};
+    public int tows, untows;
 
     /** Counters (the /cars debug line, the tests). */
     public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
@@ -194,6 +220,12 @@ public final class CarServer {
             return;
         }
         order.remove(c);
+        if (c.towedBy != null) {
+            release(c, 0);
+        }
+        while (!c.pushing.isEmpty()) {
+            release(c.pushing.get(0), 0);
+        }
         byte[] m = CarCodec.remove(id);
         for (long w : c.watchers) {
             host.send(w, m);
@@ -236,6 +268,9 @@ public final class CarServer {
     public void unwatch(long player, int id) {
         Car c = cars.get(id);
         if (c != null && c.watchers.remove(player)) {
+            if (c.towedBy != null && c.towedBy.driver == player) {
+                release(c, c.towedBy.lastReportMs);
+            }
             host.send(player, CarCodec.remove(id));
         }
     }
@@ -263,6 +298,12 @@ public final class CarServer {
         Car c = cars.get(id);
         if (c == null || c.driver == player) {
             return;
+        }
+        if (c.towedBy != null) {
+            release(c, nowMs);                           // someone takes the wheel of a car being pushed
+        }
+        while (!c.pushing.isEmpty()) {
+            release(c.pushing.get(0), nowMs);            // what it pushed rolls on by itself
         }
         if (c.driver != 0) {
             host.send(c.driver, CarCodec.release(id));
@@ -310,6 +351,9 @@ public final class CarServer {
         if (c == null) {
             return;
         }
+        if (c.towedBy != null) {
+            release(c, nowMs);                           // (it is attached again, with the new values, at the next tick)
+        }
         c.mods = blob;
         c.modsVersion = c.modsVersion + 1 & 0xff;
         c.modsMs = nowMs;
@@ -328,6 +372,9 @@ public final class CarServer {
         Car c = cars.get(id);
         if (c == null) {
             return;
+        }
+        if (c.towedBy != null) {
+            release(c, nowMs);
         }
         place(c, to);
         if (c.driver != 0) {
@@ -360,6 +407,9 @@ public final class CarServer {
         Car c = cars.get(id);
         if (c == null) {
             return;
+        }
+        if (c.towedBy != null) {
+            release(c, nowMs);
         }
         place(c, to);
         if (c.driver != 0) {
@@ -453,18 +503,73 @@ public final class CarServer {
         if (behind > tune.clockBehind) {
             c.clock -= behind - tune.clockBehind;
         }
+        // the cars it pushed over this report: exactly the ones we gave it (a car we are taking back may be missing)
+        boolean wrongGroup = false;
+        for (int i = c.pushing.size() - 1; i >= 0; i--) {
+            Car b = c.pushing.get(i);
+            boolean listed = false;
+            for (int k = 0; k < m.pushed; k++) {
+                listed |= m.pushedCar[k] == b.id;
+            }
+            if (!listed && b.joined) {
+                if (b.untowing) {
+                    release(b, nowMs);                   // its client has let go, as told
+                } else {
+                    wrongGroup = true;
+                }
+            }
+        }
+        int g = 0;
+        for (int i = 0; i < c.pushing.size(); i++) {
+            Car b = c.pushing.get(i);
+            for (int k = 0; k < m.pushed; k++) {
+                if (m.pushedCar[k] == b.id) {
+                    wrongGroup |= k != g;                // (and in our order)
+                    gCars[++g] = b;
+                }
+            }
+        }
+        wrongGroup |= g != m.pushed;
         // the claim, as a view (a state the physics core cannot read throws; nothing of ours has changed yet)
         byte[] keep = c.mode == DRIVEN ? c.baseExact : c.sim.save();
         CarView st = claim;
         try {
             c.sim.load(m.exact);
+            c.sim.view(st);
+            for (int k = 1; k <= g && !wrongGroup; k++) {
+                Car b = gCars[k];
+                byte[] own = b.sim.save();
+                try {
+                    b.sim.load(m.pushedExact[k - 1]);
+                    b.sim.view(gClaim[k - 1]);
+                } finally {
+                    b.sim.load(own);
+                }
+            }
         } catch (IllegalArgumentException e) {
             c.sim.load(keep);
             throw e;
         }
-        c.sim.view(st);
         st.seq = m.seq;
         st.input = m.input();
+        if (wrongGroup) {
+            c.sim.load(keep);
+            if (c.mode == DRIVEN) {
+                c.sim.view(c.now);
+                c.now.seq = c.base.seq;
+                c.now.input = c.base.input;
+            }
+            sendCorrection(c, Net.WHY_MOTION, nowMs, Net.SNAP_SERVER);
+            return;
+        }
+        for (int k = 1; k <= g; k++) {
+            Car b = gCars[k];
+            if (!b.joined) {                             // its first report with the car: from here it moves on this
+                b.joined = true;                         // driver's reports
+                b.track = b.track + 1 & 0xff;
+            }
+            b.sim.load(b.baseExact);
+        }
 
         // what the server gets from the same inputs: re = the base run forward (this also moves on what the server
         // owns: fuel, wear). Inputs the report does not cover are taken as "nothing pressed".
@@ -478,13 +583,27 @@ public final class CarServer {
             c.modsApplied = c.modsVersion;
         }
         int n = Math.min(steps, tune.maxResimSteps), have = m.covered();
+        group(c, g);
+        push.clear();
         for (int k = n - 1; k >= 0; k--) {
-            c.sim.step(k < have ? m.inputAt(k) : CarInput.coast(c.base.input));
+            int in = k < have ? m.inputAt(k) : CarInput.coast(c.base.input);
+            if (g == 0) {
+                c.sim.step(in);
+            } else {
+                push.step(gSims, gSpecs, gInputs, g + 1, in);
+            }
         }
-        resimSteps += n;
+        resimSteps += n * (g + 1);
         c.sim.view(re);
         re.seq = m.seq;
         re.input = st.input;
+        for (int k = 1; k <= g; k++) {                   // the pushed cars are where our own run put them, always
+            Car b = gCars[k];
+            int seq = b.base.seq;
+            b.sim.view(b.now);
+            b.now.seq = seq + n;
+            b.now.input = CarInput.park(b.simInput);
+        }
 
         boolean touching = m.contact != 0 && near(c, st, m.contact, nowMs) || nowMs < c.contactUntilMs;
         boolean bad;
@@ -495,6 +614,12 @@ public final class CarServer {
             double vel = M.len(st.vx - re.vx, st.vy - re.vy, st.vz - re.vz);
             double rot = M.angle(st.qx, st.qy, st.qz, st.qw, re.qx, re.qy, re.qz, re.qw);
             bad = !(pos <= tune.posTight && vel <= tune.velTight && rot <= tune.rotTight);
+            for (int k = 1; k <= g && !bad; k++) {
+                CarView mine = gCars[k].now, its = gClaim[k - 1];
+                bad = !(M.len(its.px - mine.px, its.py - mine.py, its.pz - mine.pz) <= tune.posTight
+                        && M.len(its.vx - mine.vx, its.vy - mine.vy, its.vz - mine.vz) <= tune.velTight
+                        && M.angle(its.qx, its.qy, its.qz, its.qw, mine.qx, mine.qy, mine.qz, mine.qw) <= tune.rotTight);
+            }
             if (!bad) {
                 st.set(re);                              // carry on from our own result (see Tuning.posTight)
             }
@@ -504,12 +629,171 @@ public final class CarServer {
                 c.sim.loadMotion(m.exact);               // nothing to re-simulate against (a touch, inputs missing):
             }                                            // the driver's motion within the car's limits, our fuel and wear
         }
+        for (int k = 1; k <= g; k++) {
+            Car b = gCars[k];
+            b.base.set(b.now);
+            b.baseExact = b.sim.save();
+        }
+        if (g > 0 && push.closing > tune.judgeMin && nowMs - c.groupHitMs > 400) {
+            Car x = gCars[push.hitA], y = gCars[push.hitB];
+            crashes++;
+            host.crash(x.id, y.id, push.impulse, push.closing);
+            byte[] fx = CarCodec.fx(x.id, Net.FX_CRASH, Math.min(120, push.closing));
+            for (long w : x.watchers) {
+                host.send(w, fx);
+            }
+        }
+        if (g > 0 && push.closing > tune.judgeMin) {
+            c.groupHitMs = nowMs;
+        }
         if (bad) {
             c.now.set(re);                               // the simulation holds exactly this
             sendCorrection(c, Net.WHY_MOTION, nowMs, Net.SNAP_SERVER);
             return;
         }
         accept(c, m, st, nowMs);
+        for (int k = 1; k <= g; k++) {
+            Car b = gCars[k];
+            remember(b, nowMs);
+            relay(b, 0, c.driver);
+            host.moved(b.id, b.now);
+        }
+    }
+
+    /** The pusher's line changed hands (driver ↔ server): so did the line of every car it pushes. */
+    private void newTrack(Car c) {
+        for (int i = 0; i < c.pushing.size(); i++) {
+            Car b = c.pushing.get(i);
+            if (b.joined) {
+                b.track = b.track + 1 & 0xff;
+            }
+        }
+    }
+
+    /** gSims / gSpecs / gInputs for c and the first g cars of gCars[1..]. */
+    private void group(Car c, int g) {
+        gCars[0] = c;
+        for (int k = 0; k <= g; k++) {
+            gSims[k] = gCars[k].sim;
+            gSpecs[k] = gCars[k].spec;
+            gInputs[k] = gCars[k].simInput;
+        }
+    }
+
+    // ------------------------------------------------------------------ pushing
+
+    /** Is b within reach of a (bodies grown by margin)? */
+    private boolean within(Car a, Car b, double margin) {
+        double far = M.len(a.spec.hx, a.spec.hy, a.spec.hz) + M.len(a.spec.cx, a.spec.cy, a.spec.cz) + M.len(b.spec.hx, b.spec.hy, b.spec.hz)
+                + M.len(b.spec.cx, b.spec.cy, b.spec.cz) + margin * 1.8;
+        if (M.len(a.now.px - b.now.px, a.now.py - b.now.py, a.now.pz - b.now.pz) > far) {
+            return false;
+        }
+        CarSpec grown = b.spec.copy();
+        grown.grow = margin;
+        grown.hx += margin;
+        grown.hy += margin;
+        grown.hz += margin;
+        return Collide.overlap(a.now, a.spec, b.now, grown, contact);
+    }
+
+    private double margin(Car a) {
+        return Math.min(tune.towMarginMax, tune.towMargin + a.now.speed() * tune.towLook);
+    }
+
+    /** Give driverless cars to the drivers about to touch them, take back the ones left behind. Once a tick. */
+    private void towing(long nowMs) {
+        for (int i = 0; i < order.size(); i++) {
+            Car a = order.get(i);
+            if (a.driver == 0 || a.mode != DRIVEN || a.pending != 0) {
+                continue;
+            }
+            double reach = margin(a);
+            // still with us: near our car, or near a pushed car that is
+            int np = a.pushing.size();
+            boolean[] with = new boolean[np];
+            for (int k = 0; k < np; k++) {
+                with[k] = within(a, a.pushing.get(k), reach);
+            }
+            for (int pass = 1; pass < np; pass++) {
+                for (int k = 0; k < np; k++) {
+                    for (int j = 0; j < np && !with[k]; j++) {
+                        with[k] = with[j] && within(a.pushing.get(j), a.pushing.get(k), margin(a.pushing.get(j)));
+                    }
+                }
+            }
+            for (int k = np - 1; k >= 0; k--) {
+                Car b = a.pushing.get(k);
+                boolean near = with[k];
+                if (near) {
+                    b.apartSinceMs = -1;
+                } else if (b.apartSinceMs < 0) {
+                    b.apartSinceMs = nowMs;
+                } else if (nowMs - b.apartSinceMs >= tune.towApartMs && !b.untowing) {
+                    if (!b.joined) {
+                        release(b, nowMs);               // its client never took it up
+                    } else {
+                        b.untowing = true;
+                        host.send(a.driver, CarCodec.untow(b.id));
+                    }
+                }
+            }
+            for (int j = 0; j < order.size() && a.pushing.size() < Net.MAX_PUSHED; j++) {
+                Car b = order.get(j);
+                if (b == a || b.world != a.world || b.driver != 0 || b.towedBy != null || b.mode != FREE && b.mode != ASLEEP
+                        || !b.watchers.contains(a.driver)) {
+                    continue;
+                }
+                boolean near = within(a, b, reach);
+                for (int k = 0; k < a.pushing.size() && !near; k++) {
+                    near = within(a.pushing.get(k), b, margin(a.pushing.get(k)));
+                }
+                if (near) {
+                    attach(a, b, nowMs);
+                }
+            }
+        }
+    }
+
+    private void attach(Car a, Car b, long nowMs) {
+        if (b.mode == FREE) {
+            simulate(b, nowMs);                          // up to this instant
+        } else {
+            b.resync = true;                             // its clock stood still while it slept
+        }
+        b.mode = TOWED;
+        b.towedBy = a;
+        b.joined = false;
+        b.untowing = false;
+        b.apartSinceMs = -1;
+        b.base.set(b.now);
+        b.baseExact = b.sim.save();
+        a.pushing.add(b);
+        tows++;
+        host.send(a.driver, CarCodec.tow(b.id, a.id, b.now.seq, b.simInput, b.baseExact));
+    }
+
+    /** The pushed car is its own again, from the state we hold, rolling on from nowMs (0 = it is being removed). */
+    private void release(Car b, long nowMs) {
+        Car a = b.towedBy;
+        if (a == null) {
+            return;
+        }
+        a.pushing.remove(b);
+        b.towedBy = null;
+        if (a.driver != 0 && !b.untowing && nowMs != 0) {
+            host.send(a.driver, CarCodec.untow(b.id));
+        }
+        untows++;
+        b.joined = false;
+        b.untowing = false;
+        b.mode = FREE;
+        b.track = b.track + 1 & 0xff;
+        b.lastStepMs = nowMs;
+        b.stepOwed = 0;
+        b.restSinceMs = -1;
+        b.base.set(b.now);
+        b.baseExact = b.sim.save();
     }
 
     /** No inputs to re-simulate with (or a touch in progress): does the report at least respect the car's limits? */
@@ -534,6 +818,7 @@ public final class CarServer {
         accepted++;
         if (c.mode != DRIVEN) {
             c.track = c.track + 1 & 0xff;                // the driver's line replaces the one we simulated meanwhile
+            newTrack(c);
             c.mode = DRIVEN;
         }
         c.base.set(st);
@@ -601,6 +886,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         if (c.mode == DRIVEN || c.mode == SILENT) {
             c.track = c.track + 1 & 0xff;
+            newTrack(c);
         }
         if (c.mode == DRIVEN) {
             c.simInput = c.now.input;
@@ -610,7 +896,28 @@ public final class CarServer {
         c.renewedMs = nowMs;
         c.stepOwed = 0;
         c.restSinceMs = -1;
-        host.send(c.driver, CarCodec.correct(c.id, c.epoch, c.pending, why, c.now.seq, c.baseExact));
+        // the cars it pushes from this step on: every one we gave it and are not taking back, at our states
+        for (int i = c.pushing.size() - 1; i >= 0; i--) {
+            if (c.pushing.get(i).untowing) {
+                release(c.pushing.get(i), nowMs);
+            }
+        }
+        int g = c.pushing.size();
+        int[] ids = new int[g], seqs = new int[g];
+        byte[][] exacts = new byte[g][];
+        for (int i = 0; i < g; i++) {
+            Car b = c.pushing.get(i);
+            if (!b.joined) {
+                b.joined = true;
+                b.track = b.track + 1 & 0xff;
+            }
+            b.base.set(b.now);
+            b.baseExact = b.sim.save();
+            ids[i] = b.id;
+            seqs[i] = b.now.seq;
+            exacts[i] = b.baseExact;
+        }
+        host.send(c.driver, CarCodec.correct(c.id, c.epoch, c.pending, why, c.now.seq, c.baseExact, g, ids, seqs, exacts));
         remember(c, nowMs);
         relay(c, snapFlags, why == Net.WHY_TELEPORT ? 0 : c.driver);
         host.moved(c.id, c.now);
@@ -625,6 +932,7 @@ public final class CarServer {
             c.stepOwed = 0;
             c.mode = SILENT;
             c.track = c.track + 1 & 0xff;
+            newTrack(c);
             simulate(c, nowMs);
         }
         sendCorrection(c, why, nowMs, Net.SNAP_SERVER);
@@ -651,12 +959,34 @@ public final class CarServer {
                 : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
                 : nowMs - c.lastReportMs <= tune.takeoverMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput);
         int seq = c.now.seq;
+        int g = 0;
+        for (int i = 0; i < c.pushing.size(); i++) {
+            if (c.pushing.get(i).joined) {
+                gCars[++g] = c.pushing.get(i);
+            }
+        }
+        if (g > 0) {
+            group(c, g);
+        }
         for (int i = 0; i < n; i++) {
-            c.sim.step(in);
+            if (g == 0) {
+                c.sim.step(in);
+            } else {
+                push.step(gSims, gSpecs, gInputs, g + 1, in);
+            }
         }
         c.sim.view(c.now);
         c.now.seq = seq + n;
         c.now.input = in;
+        for (int k = 1; k <= g; k++) {
+            Car b = gCars[k];
+            int bs = b.now.seq;
+            b.sim.view(b.now);
+            b.now.seq = bs + n;
+            remember(b, nowMs);
+            relay(b, c.mode == SILENT ? Net.SNAP_SERVER | Net.SNAP_GUESS : Net.SNAP_SERVER, c.driver);
+            host.moved(b.id, b.now);
+        }
         return n;
     }
 
@@ -675,6 +1005,7 @@ public final class CarServer {
                         c.stepOwed = 0;
                         c.mode = SILENT;
                         c.track = c.track + 1 & 0xff;
+                        newTrack(c);
                         stepAndTell(c, nowMs);
                     }
                 }
@@ -712,6 +1043,7 @@ public final class CarServer {
                 }
             }
         }
+        towing(nowMs);
         judge(nowMs);
     }
 
@@ -739,7 +1071,8 @@ public final class CarServer {
             flags |= Net.SNAP_RESYNC;
             c.resync = false;
         }
-        byte[] m = CarCodec.snap(c.id, c.track, flags, c.now);
+        byte[] m = c.towedBy != null && c.joined ? CarCodec.snap(c.id, c.track, flags, c.now, c.towedBy.id, c.towedBy.now.seq)
+                : CarCodec.snap(c.id, c.track, flags, c.now);
         for (long w : c.watchers) {
             if (w != except) {
                 host.send(w, m);
@@ -757,16 +1090,21 @@ public final class CarServer {
                 if (a.world != b.world || a.mode == ASLEEP && b.mode == ASLEEP) {
                     continue;
                 }
+                if (a.joined && a.towedBy == b || b.joined && b.towedBy == a
+                        || a.towedBy != null && a.towedBy == b.towedBy && a.joined && b.joined) {
+                    continue;                            // one simulation: their contact is solved in its steps
+                }
                 if (Collide.overlap(a.now, a.spec, b.now, b.spec, contact)) {
                     hit(a, b, nowMs);
                     // cars we simulate ourselves are pushed apart here; drivers' clients do their own share
                     double ma = a.spec.mass, mb = b.spec.mass;
-                    if (a.mode != DRIVEN) {
-                        Collide.separate(a.now, contact, -1, a.mode != DRIVEN && b.mode != DRIVEN ? mb / (ma + mb) : 1);
+                    boolean oa = ours(a), ob = ours(b);
+                    if (oa) {
+                        Collide.separate(a.now, contact, -1, ob ? mb / (ma + mb) : 1);
                         place(a, a.now);
                     }
-                    if (b.mode != DRIVEN) {
-                        Collide.separate(b.now, contact, 1, a.mode != DRIVEN && b.mode != DRIVEN ? ma / (ma + mb) : 1);
+                    if (ob) {
+                        Collide.separate(b.now, contact, 1, oa ? ma / (ma + mb) : 1);
                         place(b, b.now);
                     }
                 }
@@ -797,6 +1135,11 @@ public final class CarServer {
         }
     }
 
+    /** Do we move this car ourselves (nobody's client simulates it)? */
+    private static boolean ours(Car c) {
+        return c.mode != DRIVEN && c.mode != TOWED;
+    }
+
     /** The two cars touch (seen here, or claimed by a driver and believed). `contact` holds the overlap. */
     private void hit(Car a, Car b, long nowMs) {
         if (a.id > b.id) {                               // keep the pair (and the normal) in one order
@@ -815,6 +1158,14 @@ public final class CarServer {
     }
 
     private void hit0(Car a, Car b, long nowMs) {
+        // a car that was given to a driver but reached before its client took it up (a stall on the line): it is ours
+        // again for this hit, and given anew, from what the hit made of it, at the next tick
+        if (a.towedBy != null && !a.joined) {
+            release(a, nowMs);
+        }
+        if (b.towedBy != null && !b.joined) {
+            release(b, nowMs);
+        }
         long key = (long) a.id << 32 | b.id & 0xffffffffL;
         Hit h = hits.get(key);
         if (h != null) {
@@ -855,6 +1206,14 @@ public final class CarServer {
         if (b.mode != DRIVEN) {
             apply(b, h.dvb, 1, nowMs);
         }
+        // a pushed car that someone else hit: its pusher's client has to hear what that did to it
+        for (Car t : new Car[] {a, b}) {
+            Car by = t.towedBy;
+            if (by != null && t.joined && by.driver != 0 && by.mode == DRIVEN && by.pending == 0) {
+                crashCorrections++;
+                sendCorrection(by, Net.WHY_CRASH, nowMs, Net.SNAP_SERVER);
+            }
+        }
     }
 
     private static void copyMotion(CarView from, CarView to) {
@@ -887,6 +1246,10 @@ public final class CarServer {
         c.now.wz += d[5] * share;
         place(c, c.now);
         c.restSinceMs = -1;
+        if (c.mode == TOWED) {                           // (its pusher's next report starts from this)
+            c.base.set(c.now);
+            c.baseExact = c.sim.save();
+        }
     }
 
     /** judgeMs after the hit: did this driver's car change its velocity the way the hit says? If not, it gets the rest. */

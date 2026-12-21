@@ -89,7 +89,8 @@ public final class RemoteCar {
         boolean guessed = false;
         if (hadPose) {
             sample(play, before);
-            guessed = ranOn;
+            // (a car standing still past its newest snapshot is a guess too: the news may be that it was hit meanwhile)
+            guessed = ranOn || n > 0 && play >= buf[n - 1].seq * Net.STEP;
         }
         boolean rewrites = false, isCut = false;
         if (seeded) {
@@ -132,7 +133,8 @@ public final class RemoteCar {
         standIn[n] = (m.flags & Net.SNAP_GUESS) != 0;
         cut[n] = isCut;
         buf[n++].set(s);
-        if ((m.flags & Net.SNAP_RESYNC) != 0) {
+        boolean resync = (m.flags & Net.SNAP_RESYNC) != 0;
+        if (resync) {
             base = Double.NaN;
         }
         // the playback clock: follow the fastest path (the minimum), leak upwards slowly so a route change is noticed
@@ -159,6 +161,13 @@ public final class RemoteCar {
             late = Math.max(late, Math.min(d - base, 0.190));
         }
         lastArrival = now;
+        if (resync && (m.flags & Net.SNAP_JUMP) == 0) {
+            // the car's clock stood still while it slept and ours ran on: set ours by this snapshot now, while the car
+            // still stands where it slept (later the picture would run ahead of everything known and jump)
+            play = now - base - delay();
+            rate = 1;
+            rewrites = true;
+        }
         if ((m.flags & Net.SNAP_JUMP) != 0) {
             play = s.seq * Net.STEP;
             blend.clear();
@@ -167,6 +176,23 @@ public final class RemoteCar {
             sample(play, raw);                           // the guess (or the superseded line) against the news
             blend.moved(before, raw);
         }
+    }
+
+    private RemoteCar leader;
+    private int leadOff;
+
+    /**
+     * This car is pushed by {@code by} (null = by nobody): it is shown at the same instant of that car's clock,
+     * {@code seqOff} = this car's step − that car's step, so the two are drawn as they were together and cannot overlap.
+     */
+    public void follow(RemoteCar by, int seqOff) {
+        leader = by == this ? null : by;
+        leadOff = seqOff;
+    }
+
+    /** The car-clock time this car shows at {@code now} (whether or not its {@link #view} ran for this frame yet). */
+    private double clock(double now) {
+        return Double.isNaN(lastView) || Double.isNaN(play) ? Double.NaN : play + Math.max(0, now - lastView) * rate;
     }
 
     /** How far behind the newest snapshot we aim to play, seconds. */
@@ -189,7 +215,18 @@ public final class RemoteCar {
         double dt = Double.isNaN(lastView) ? 0 : Math.max(0, now - lastView);
         lastView = now;
         double target = now - base - delay();
-        if (Double.isNaN(play) || Math.abs(target - play) > 0.5) {
+        double lead = leader == null ? Double.NaN : leader.clock(now) + leadOff * Net.STEP;
+        if (!Double.isNaN(lead) && !Double.isNaN(play)) {
+            // pushed: on the pushing car's clock. Coming onto it (or it re-timing itself) is blended, never a jump
+            if (Math.abs(lead - (play + dt)) > 0.02) {
+                sample(play + dt, before);
+                sample(lead, raw);
+                blend.moved(before, raw);
+            }
+            double was = play;
+            play = lead;
+            crossCuts(was);
+        } else if (Double.isNaN(play) || Math.abs(target - play) > 0.5) {
             sample(play, before);
             play = target;
             sample(play, raw);
@@ -207,14 +244,7 @@ public final class RemoteCar {
             rate += (want - rate) * (1 - Math.exp(-dt / 0.25));
             double was = play;
             play += dt * rate;
-            for (int i = 1; i < n; i++) {                // crossing a cut: from the old line onto the new one
-                double tc = buf[i].seq * Net.STEP;
-                if (cut[i] && tc > was && tc <= play) {
-                    guess(buf[i - 1], play - buf[i - 1].seq * Net.STEP, before);
-                    sample(play, raw);
-                    blend.moved(before, raw);
-                }
-            }
+            crossCuts(was);
         }
         sample(play, raw);
         if (ranOn) {
@@ -242,6 +272,18 @@ public final class RemoteCar {
             }
         }
         shown.set(out);
+    }
+
+    /** Crossing a cut between {@code was} and play: from the old line onto the new one. */
+    private void crossCuts(double was) {
+        for (int i = 1; i < n; i++) {
+            double tc = buf[i].seq * Net.STEP;
+            if (cut[i] && tc > was && tc <= play) {
+                guess(buf[i - 1], play - buf[i - 1].seq * Net.STEP, before);
+                sample(play, raw);
+                blend.moved(before, raw);
+            }
+        }
     }
 
     /** The pose of the last {@link #view} (what the driver's own car bumps into, where riders sit). */

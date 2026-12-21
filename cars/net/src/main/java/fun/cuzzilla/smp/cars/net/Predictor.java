@@ -42,6 +42,33 @@ public final class Predictor {
     private double last = Double.NaN, acc;
     private List<RemoteCar> others;
 
+    /** A driverless car this driver pushes: simulated here with our own car (see {@link Push}). */
+    private static final class Body {
+        int car, input, seq;                             // (seq: waiting to join, its step there; then its step − ours)
+        CarSim sim;
+        CarSpec spec;
+        final CarView cur = new CarView(), prev = new CarView();
+        final Blend blend = new Blend();
+        byte[] exact;                                    // (waiting to join: where it starts)
+        CarView drawn;                                   // (waiting to join: where the picture had it)
+    }
+
+    /** Told when a pushed car is no longer ours to simulate: its picture goes back to the snapshots from there. */
+    public interface Handoff {
+        void released(int car, CarView drawn);
+    }
+
+    public Handoff handoff;
+    private final Push push = new Push();
+    private final Body[] bodies = new Body[Net.MAX_PUSHED];
+    private int nBodies;
+    private final List<Body> joining = new java.util.ArrayList<>();
+    private final List<Integer> leaving = new java.util.ArrayList<>();
+    private final CarSim[] gSims = new CarSim[1 + Net.MAX_PUSHED];
+    private final CarSpec[] gSpecs = new CarSpec[1 + Net.MAX_PUSHED];
+    private final int[] gInputs = new int[1 + Net.MAX_PUSHED];
+    private final CarView ba = new CarView(), bb = new CarView();
+
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
     public double lastCorrection, biggestCorrection;
@@ -105,6 +132,144 @@ public final class Predictor {
             mods = modsNextVersion;
             modsNextVersion = -1;
         }
+        regroup();
+    }
+
+    // ------------------------------------------------------------------ pushed cars
+
+    /**
+     * The server gave us a driverless car to push ({@code S_TOW}): from the next report boundary on it is simulated
+     * here together with our car, starting from {@code exact}. {@code drawn} is where its picture is right now (its
+     * {@link RemoteCar#pose}); the picture carries on from there.
+     */
+    public void tow(int car, CarSim bodySim, CarSpec bodySpec, int seq, int input, byte[] exact, CarView drawn) {
+        if (find(car) >= 0) {
+            return;
+        }
+        joining.removeIf(b -> b.car == car);
+        leaving.remove((Integer) car);
+        Body b = new Body();
+        b.car = car;
+        b.sim = bodySim;
+        b.spec = bodySpec;
+        b.input = input;
+        b.seq = seq;
+        b.exact = exact;
+        b.drawn = new CarView();
+        b.drawn.set(drawn);
+        joining.add(b);
+        forceSend = true;
+    }
+
+    /** The server takes the car back ({@code S_UNTOW}): our next report is the last that carries it. */
+    public void untow(int car) {
+        if (joining.removeIf(b -> b.car == car)) {
+            return;
+        }
+        if (find(car) >= 0 && !leaving.contains(car)) {
+            leaving.add(car);
+            forceSend = true;
+        }
+    }
+
+    private int find(int car) {
+        for (int i = 0; i < nBodies; i++) {
+            if (bodies[i].car == car) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** At a report boundary: who is in the group from here on. */
+    private void regroup() {
+        for (int k = 0; k < leaving.size(); k++) {
+            drop(find(leaving.get(k)));
+        }
+        leaving.clear();
+        while (!joining.isEmpty() && nBodies < Net.MAX_PUSHED) {
+            Body b = joining.remove(0);
+            join(b, b.exact, b.seq, cur.seq, b.drawn);
+        }
+    }
+
+    private void join(Body b, byte[] exact, int seq, int ourSeq, CarView drawn) {
+        b.sim.load(exact);
+        b.sim.view(b.cur);
+        b.seq = seq - ourSeq;
+        b.cur.seq = seq;
+        b.cur.input = CarInput.park(b.input);
+        b.prev.set(b.cur);
+        b.blend.clear();
+        if (drawn != null) {
+            b.blend.moved(drawn, b.cur);
+        }
+        b.exact = null;
+        b.drawn = null;
+        bodies[nBodies++] = b;
+    }
+
+    private void drop(int i) {
+        if (i < 0) {
+            return;
+        }
+        Body b = bodies[i];
+        if (handoff != null) {
+            bodyView(b, ba);
+            handoff.released(b.car, ba);
+        }
+        System.arraycopy(bodies, i + 1, bodies, i, nBodies - i - 1);
+        bodies[--nBodies] = null;
+    }
+
+    private void bodyView(Body b, CarView out) {
+        lerp(b.prev, b.cur, acc / Net.STEP, out, q);
+        b.blend.apply(out);
+    }
+
+    /** How many cars we push right now, their ids, and each as it should be drawn (after {@link #advance}). */
+    public int pushed() {
+        return nBodies;
+    }
+
+    public int pushedCar(int i) {
+        return bodies[i].car;
+    }
+
+    public void pushedView(int i, CarView out) {
+        bodyView(bodies[i], out);
+    }
+
+    public boolean pushes(int car) {
+        return find(car) >= 0;
+    }
+
+    /** One step of our car and the cars it pushes. */
+    private void stepGroup(int input) {
+        if (nBodies == 0) {
+            sim.step(input);
+            return;
+        }
+        gSims[0] = sim;
+        gSpecs[0] = spec;
+        for (int i = 0; i < nBodies; i++) {
+            Body b = bodies[i];
+            b.prev.set(b.cur);
+            gSims[i + 1] = b.sim;
+            gSpecs[i + 1] = b.spec;
+            gInputs[i + 1] = b.input;
+        }
+        push.clear();
+        push.step(gSims, gSpecs, gInputs, nBodies + 1, input);
+        for (int i = 0; i < nBodies; i++) {
+            Body b = bodies[i];
+            b.sim.view(b.cur);
+            b.cur.seq = prev.seq + 1 + b.seq;
+            b.cur.input = CarInput.park(b.input);
+        }
+        if (push.closing > Collide.REST) {
+            forceSend = true;
+        }
     }
 
     /** Runs the steps this frame owes. {@code now} in seconds (any monotonic clock). Returns the steps run. */
@@ -116,6 +281,9 @@ public final class Predictor {
         last = now;
         acc += dt;
         blend.advance(dt);
+        for (int i = 0; i < nBodies; i++) {
+            bodies[i].blend.advance(dt);
+        }
         int n = 0;
         while (acc >= Net.STEP) {
             acc -= Net.STEP;
@@ -127,7 +295,7 @@ public final class Predictor {
 
     private void step(int input) {
         prev.set(cur);
-        sim.step(input);
+        stepGroup(input);
         sim.view(cur);
         cur.seq = prev.seq + 1;
         cur.input = input;
@@ -150,8 +318,8 @@ public final class Predictor {
         boolean hit = false;
         for (int i = 0; i < others.size(); i++) {
             RemoteCar r = others.get(i);
-            if (r.id == car) {
-                continue;
+            if (r.id == car || find(r.id) >= 0) {
+                continue;                                // (a car we push is in our own simulation, not a picture)
             }
             r.pose(other);
             if (!Collide.overlap(cur, spec, other, r.spec, contact)) {
@@ -197,6 +365,11 @@ public final class Predictor {
         contactCar = 0;
         msg.seq = cur.seq;
         msg.exact = sim.save();
+        msg.pushed = nBodies;
+        for (int i = 0; i < nBodies; i++) {
+            msg.pushedCar[i] = bodies[i].car;
+            msg.pushedExact[i] = bodies[i].sim.save();
+        }
         // the inputs of the steps since the last report (or since the corrected step), run-length encoded
         int from = Math.max(sentSeq + 1, oldest + 1);
         int runs = 0;
@@ -229,6 +402,47 @@ public final class Predictor {
         body(a);
         ack = m.id;
         forceSend = true;
+        // the cars we push are, from this step on, exactly the ones the correction names, at its states
+        CarView[] was = new CarView[m.pushed];
+        Body[] next = new Body[m.pushed];
+        for (int i = 0; i < m.pushed; i++) {
+            int at = find(m.pushedCar[i]);
+            Body body = at >= 0 ? bodies[at] : null;
+            if (body == null) {
+                for (Body j : joining) {
+                    if (j.car == m.pushedCar[i]) {
+                        body = j;
+                    }
+                }
+            }
+            if (body == null) {
+                continue;                                // (never told about it: the server will see it missing)
+            }
+            was[i] = new CarView();
+            if (at >= 0) {
+                bodyView(body, was[i]);
+            } else {
+                was[i].set(body.drawn);
+            }
+            next[i] = body;
+        }
+        for (int i = nBodies - 1; i >= 0; i--) {
+            boolean kept = false;
+            for (Body n : next) {
+                kept |= n == bodies[i];
+            }
+            if (!kept) {
+                drop(i);
+            }
+        }
+        nBodies = 0;
+        for (int i = 0; i < m.pushed; i++) {
+            if (next[i] != null) {
+                joining.remove(next[i]);
+                leaving.remove((Integer) next[i].car);
+                join(next[i], m.pushedExact[i], m.pushedSeq[i], m.seq, null);
+            }
+        }
         int target = cur.seq, from = m.seq;
         if (from >= target || from < oldest) {
             restart(from, cur.input, m.exact);               // the server is ahead of us (or far behind): start there
@@ -239,7 +453,7 @@ public final class Predictor {
             cur.set(base);
             for (int s = from + 1; s <= target; s++) {
                 prev.set(cur);
-                sim.step(inputs[s & HIST - 1]);
+                stepGroup(inputs[s & HIST - 1]);
                 sim.view(cur);
                 cur.seq = s;
                 cur.input = inputs[s & HIST - 1];
@@ -247,6 +461,17 @@ public final class Predictor {
                 replayedSteps++;
             }
             sentSeq = from;                                  // the next report carries every replayed input
+        }
+        for (int i = 0, k = 0; i < m.pushed; i++) {
+            if (next[i] != null) {
+                Body body = bodies[k++];
+                lerp(body.prev, body.cur, acc / Net.STEP, bb, q);
+                if (m.why == Net.WHY_TELEPORT) {
+                    body.blend.clear();
+                } else {
+                    body.blend.moved(was[i], bb);
+                }
+            }
         }
         body(b);
         corrections++;

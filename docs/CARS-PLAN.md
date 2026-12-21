@@ -425,6 +425,29 @@ A passenger's seat position against the drawn car over 10 s at ping 120, 5 % los
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
 
+### Pushing a car nobody drives (design, not built yet)
+
+Today every touch is a judged hit, so a push is a row of knocks (table above). The fix: one simulation owns both cars
+while they touch.
+
+1. **Attach.** When a driven car's hull, grown by 0.5 block plus 0.25 s of its speed, reaches a car with no driver
+   (FREE or ASLEEP), the server gives that car to the same driver as a *pushed body*: `S_TOW` (car, new epoch, the step
+   it starts at, exact state), applied at a report boundary like a modifiers change. At most 2 pushed bodies per
+   driver; a pushed body touching a third free car attaches that one too, up to the limit.
+2. **One loop.** From that step the client steps its own car, then each pushed body in attach order, then solves the
+   contacts between them inside the same 120 Hz step (the core's `obbObb`, a non-penetration constraint with friction
+   and no bounce below 1 m/s closing; above that the hit keeps its bounce). No judged hits inside the group.
+3. **Reports** carry the pushed bodies' exact states after the driver's own. The server re-simulates the same loop
+   from its own states with the same inputs, compares every claim and keeps its own result, as today. Watchers get
+   both cars' snapshots from that one stream, so they are drawn at the same moment and cannot overlap.
+4. **Release.** No contact and more than the margin apart for 500 ms: `S_UNTOW` at a step; the car is FREE again from
+   its exact state. Someone takes its wheel: released at once, and it is then two driven cars.
+5. **A second driver** reaching a pushed body: it stays with whoever touched first; the second driver against the
+   group is the two-driven-cars case (judged, with resting contact instead of repeated hits when they stay together).
+6. Targets: an empty sedan pushed from standstill moves smoothly, the same distance within 5 % at ping 20 to 250, the
+   pusher's frame Δv excess within the clean-link threshold, 0 corrections. Needs from the core: a car with a driver
+   and feet off rolls when pushed; a parked car holds up to tyre grip, then slides (A).
+
 ### The survival layer's hook (`CarNet.Rules`, worker C)
 
 `CarNet` owns the transport and the car's body on Paper. Everything survival goes through three calls and one
