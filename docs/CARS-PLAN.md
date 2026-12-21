@@ -3,8 +3,9 @@
 The why and the candidates are in `docs/CARS-RESEARCH.md`. This file covers how cars are built. Owner decisions
 (2026-12-21): the detailed Immersive Vehicles look (its authors allowed private-server use: assets stay in a private,
 gitignored pack behind the login, never republished, always credited); simple fuel; tyre wear and repairs as the
-only upkeep; top speed near elytra cruise; roads make cars faster. Tracked files use neutral car ids only (quad,
-classic-sedan, jeep, offroad-pickup, sedan, station-wagon, van, convertible, muscle-car, sports-car, heavy-truck).
+only upkeep; top speed near elytra cruise; roads make cars faster. Tracked files use neutral car ids only: the ids
+in `client/cars.json` (quad, prospector, crocodile, cagouille, diplomat, diplomat_estate, hippo, thunderclap, vandal,
+highwayman, longhauler). Players see the packs' own names from private files only (owner 2026-12-21).
 
 ## Architecture
 
@@ -110,6 +111,282 @@ The overlay build adds `cars/physics/src/main/java` as an extra source directory
 `client/build.sh` / `apply_smp`, like the other overlay sources), so the browser runs the very same classes. Nothing is
 copied. The sources target Java 17 (`options.release = 17`) for TeaVM. smp-polish compiles them through a `sourceSets`
 srcDir (`smp/polish/build.gradle.kts`), and its `./gradlew test` runs these tests too.
+
+## § Pack (worker B)
+**What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
+`smp/private/cars-geometry.json` (gitignored) from the two pinned Immersive Vehicles (IV) packs.
+
+**Files:**
+
+| file | tracked? | holds |
+|---|---|---|
+| `client/cars.json` | yes | the pins (Modrinth version id, URL, sha512, credit), our car ids and neutral names, default parts, the budget |
+| `client/cars.local.json` | **no** | which IV vehicle each id is built from (`source`), the wheel and seat parts we fit, the road list for the survey. Shape: `client/cars.example.json` |
+| `client/cars/smp-cars.zip` | **no** | the pack (served behind the Discord login only, like the gun pack) |
+| `smp/private/cars-geometry.json` | **no** | geometry and figures for the server's physics (below) |
+
+The build stops with a clear message when the private file is missing.
+
+**Names (owner ruling 2026-12-21):** players see the packs' own names, but only from private files: `index.json`
+`display` in the pack and `display` in the geometry file. Every tracked file (code, tests, docs, `client/cars.json`) uses
+our neutral ids and names. `name` is the fallback when there is no private name. A test that always runs
+(`test_no_tracked_file_names_a_real_car_brand`) hashes every word of every tracked file against sha256 prefixes of
+the packs' real brand and model words, so the test itself doesn't spell them. The same words are in the gitignored
+`docs/leak-patterns.local.md` for the pre-push scan.
+
+**Permission (binding):** the IV packs are all rights reserved. Their authors allowed use on this private server only.
+So:
+- nothing from them is ever committed: a test fails if any IV file, the source map or the geometry file is tracked;
+- the pack is only served behind the login;
+- it is never published as a mod or pack;
+- `CREDITS.txt` inside it credits the authors.
+
+Textures, geometry and sounds are copied unmodified. The IV format is read from the packs' data and the public wiki
+(Pack-Making-JSON-*), never from IV's code.
+
+**Credit wording** (use it everywhere: `CREDITS.txt`, the README line and `/help cars` in wave 2):
+> Cars: Immersive Vehicles Official Content Pack by DonBruce64 and the Immersive Vehicles team, and Official Automobile
+> Pack by Mr_Mulle and the Immersive Vehicles team. Used with the authors' permission on this private server only.
+
+**Commands** (`python3 -I`; the jars are read in-process as zips, nothing is extracted or run):
+- `tools/cars_pack.py` → the pack and the geometry file. Reproducible (fixed order and timestamps); fails when the
+  up-front part is over `budget_upfront_mb`.
+- `tools/cars_pack.py survey` → every road vehicle in both packs.
+- `tools/cars_pack.py preview <dir> [--quick]` → depth-buffered, textured pictures (numpy software rasteriser):
+  - `cars-pack-preview-v2.jpg`: 3 angles per car
+  - `cars-pack-closeups.jpg`: the worst visible overlap per car
+  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on
+  - `sheets/<id>-paints.jpg`: every paint with its index colour
+
+  They contain the authors' assets: private.
+- Tests: `client/test/test_cars_pack.py`, in CI and in `tools/test-all.sh`. The format, assembly, decal, leak and
+  brand tests always run. The pack tests need `~/.cache/smp-cars` and the private map.
+
+**Sources:** Official Content Pack V30 (`mtsofficialpack`) + Official Automobile Pack V4 (`oamp`). The second reuses
+the first's engines, wheels and seats.
+
+**Launch set (11):**
+
+| id | name | kind | seats | paints |
+|---|---|---|---|---|
+| quad | Quad | ATV | 1 | 8 |
+| prospector | Prospector | off-road pickup | 2 | 17 |
+| crocodile | Crocodile | jeep | 2 | 12 |
+| cagouille | Cagouille | classic saloon | 5 | 18 |
+| diplomat | Diplomat | saloon | 5 | 15 |
+| diplomat_estate | Diplomat Estate | estate | 6 | 14 |
+| hippo | Hippo | van | 6 | 27 |
+| thunderclap | Thunderclap | muscle car | 2 | 12 |
+| vandal | Vandal | sports car | 4 | 14 |
+| highwayman | Highwayman | convertible | 2 | 22 |
+| longhauler | Longhauler | heavy truck (dual rear axles) | 2 | 11 |
+
+- Every colour ships except police variants (their `is_police` constant drives lightbars and sirens).
+- Left out: a joke van (loose parts, missing textures), two saloons close to the Cagouille, the fire truck and the bus.
+
+**Sizes:**
+- Up front: **0.9 MB** zipped (car.json, binary meshes, part textures, sounds.json).
+- On demand, one file each: paints 12.4 MB (53–332 KB per paint) and sounds 27.3 MB.
+- `index.json` lists each car's paint files with their sizes and `sound_bytes`.
+- A car's sound set is about 12 MB, but most of it is shared ambient and ground sounds (rain, gravel, wind), so later
+  cars need less.
+- The client should load a paint when a car wearing it comes into view, and a car's sounds when it comes into hearing
+  range. Prefetching sounds after login also works.
+
+### Pack layout (`assets/smpcars/`)
+```
+index.json                   {format, upfront_bytes, sound_bytes, cars: [{id, name, display, car, sound_bytes,
+                              variants: [{paint, rgb, textures, bytes}]}]}
+cars/<id>/car.json           our description of the car (below)
+cars/<id>/body.bin           the body's geometry (binary, below)
+cars/<id>/paint/<k>.png      paint k's texture; <k>_<j>.png its extra textures (burnt...), shared files written once
+parts/<type>_<hash>.bin/.png an installed part (wheel, seat, engine...), shared between cars. Neutral name: <hash> =
+                             sha1 of the IV part ref; the ref is in car.json `parts[key].ref` (private pack)
+sounds/<pack>/<path>.ogg + sounds.json (event smpcars:<pack>/<path>)
+pack.mcmeta, CREDITS.txt
+```
+`rgb` = a representative colour per paint: the average of the paint area, which is the opaque texels that differ
+between the car's paints. The server maps a dye to the nearest paint without reading textures.
+
+### Geometry (binary)
+`car.json` `mesh` = `{bin, objects: {name: {verts, tris, pos, uv, n, i, layers?}}}`, and each part's `mesh` has the
+same shape.
+- `pos`/`uv`/`n`/`i` are byte offsets into the .bin:
+  - positions: little-endian float32 xyz
+  - uvs: float32 uv, OBJ convention (v up: row = (1 - v) × height)
+  - normals: float32 xyz, the OBJ's own: flat per face, hard edges kept
+  - indices: uint16 triangles
+  - every block is 4-byte aligned
+- Polygons are fanned into triangles, and vertices are shared per object by (position, uv, normal).
+- Size: the bodies' meshes are 0.41 MB brotli as binary against 0.43 MB as JSON, about the same. Binary is chosen
+  because it needs no number parsing (TeaVM has no fast JSON).
+- **`layers`** (decals): the object's triangles are stored layer by layer, and `layers` = triangles per layer. Draw
+  layer k with polygon offset (-k, -k).
+
+**Frame:** blocks, **+x = the car's left**, +y up, +z forward. The origin is **the rear axle's centre at hub height**:
+IV puts it at the rear differential, and the front-most rear axle on multi-axle trucks. The ground is at y = −wheel
+radius at rest. A test pins the handedness:
+the driver's seat and the steering wheel are at x > 0 on these left-hand-drive cars, and the steering wheels are at z > 0.
+
+**Assembly** (`cars_pack.scene` does it; the client must match):
+- Body objects get their ops, after their `after` (IV applyAfter) parent's ops.
+- A part in a slot: parent object's matrix (slot `after`) · slot ops · translate(`pos`) · rotY · rotX · rotZ (`rot`,
+  degrees; the launch set only uses single-axis rotations) · scale(`scale`) · the part's `movement` ops · the part
+  object's ops.
+- **`mirrored` never flips geometry** (wiki Part-Slots: it only sets `part_ismirrored`). The right-side wheels are
+  turned by `rot [0, 180, 0]`. One pack quirk: on the crocodile, two right-side wheels have no rot, so their hub
+  faces inward exactly as in IV.
+- `part_ismirrored` = (x < 0 or `mirrored`) xor `inverse_mirroring`. With `part_isonfront` and `part_isspare` it is
+  computed per slot.
+- `texture: "paint"` = the part is drawn with the car's paint texture (IV `useVehicleTexture`: the pickup's bed).
+- Rendering:
+  - Back faces are culled. IV does it: the packs model glass seen from inside as separate faces wound the other way.
+  - Solid objects use alpha cut-out (alpha < 0.1 discarded), no blending.
+  - `translucent` objects (mud and frost overlays, faded in by `blend`) use a blended pass.
+  - `glass` = the packs' own textured glass, named "wlndow" so that IV doesn't replace it with its own glass. It is
+    opaque solid texture, drawn in the solid pass.
+  - `window` = IV's auto-mapped glass (none in the launch set).
+
+### `car.json`
+- `id`, `name`, `display` (private), `description`, `credit`, `source`, `format`, `units`, `mesh`.
+- `variants`: `[{sub, paint, rgb, textures, bytes}]`.
+- `physics`: IV's `motorized` figures and `health`. These are reference inputs; the tuning is ours (worker A's
+  config). The engine figures (gear ratios, rpm, automatic or manual) are references too.
+- `objects`: `[{name, kind: solid|glass|window|light|translucent, mesh, after?, blend?, ops?}]`.
+- `lights`: `[{object, color, emissive, covered, isElectric, after?, brightness: ops, components}]`. Brightness
+  follows the wiki: it starts at 0, `move` y adds, x multiplies, z sets, `show` gates, `rot` sets the colour.
+- `slots`: `{slot, type, pos, rot?, scale?, mirrored?, inverse_mirroring?, steers?, driver?, after?, spare?, min?, max?,
+  part?, ops?}`.
+- `parts`: `{key: {ref, type, name, mesh, texture, objects, lights, movement?, ground?, engine?, seat?, sounds,
+  modifiers?, folded?}}`.
+- `wheels`: `[{slot, pos, part, steers, side, mirrored, radius, width, axle (0 = front-most), dual?: inner|outer}]`.
+  The truck's 8 rear wheels are two dual pairs per axle.
+- `seats`: driver first.
+- `collisions`: `[{boxes, interior?, types?, after?, ops?}]`.
+- `sounds`: `[{owner, sounds, active, volume, pitch, looping, ...}]`.
+- **`initial`**: the variables set to 1 when IV places a car (deduplicated). For doors and the hood, **1 = open**: a
+  door's op is `rot door_l axis [0, -60, 0]`, so at 1 the door is turned 60°. A freshly spawned IV car has its doors
+  open. Our client keeps doors at 0 (closed) while driving and animates them when someone gets in or out. The previews
+  show the rest pose: every variable at 0.
+- **`modifiers`**: IV's variableModifiers, in order. The client evaluates them every tick: start from the variable's
+  current value (`set` replaces, `add` adds), then the ops (`move`: axis x multiplies by xV, y adds yV, z sets zV,
+  x+y gives C·(xV)^y, y+z gives C+(yV)^z; `rot`: C ×= x·sin(V+X) + y·cos(V+Y) + z·tan(V+Z), `inverted` uses the
+  inverse functions; a false `show` skips the modifier for that tick), then clamp to `min`/`max`. These modifiers
+  compute body roll and pitch, mud/frost build-up, `hasOpenTop`, the odometer and the engines' `engine_revpitch`.
+- `folded`: every variable fixed at build time, with its value.
+
+### Animation ops (IV semantics, wiki Pack-Making-JSON-Animations)
+Each op is `{"op": rot|move|scale|show|stop|go, "var" | "const", inv?, abs?, center?, axis, offset?, min?, max?,
+cycle?, piston?, inverted?, dur?, fdelay?, rdelay?, ease_f?, ease_r?, skip_f?, skip_r?, snd_fs/fe/rs/re?}`. Ops apply
+in order, composing like a matrix stack (the first op is the outermost).
+- `rot`/`move`: amount = value × |axis| + offset, clamped to min/max unless both are 0. `rot` turns around `center`
+  by the right-hand rule; `move` goes along the axis.
+- `scale`: per axis, axis × value + offset (an axis of 0 = scale 1), around `center`.
+- `show`: visible when min ≤ value ≤ max (`blend` objects fade between them). `stop`: when active, skip the following
+  ops until an active `go`.
+
+**Run-time variables** (the client or server provides them; `cars_pack.RUNTIME`):
+- driving: speed, velocity, rudder, throttle, brake, p_brake, horn, headlight, turn signals, body_roll, body_pitch,
+  acceleration, lateral_acceleration, slip_degrees, turn_indicator, vertical_speed, terrain_distance
+- weather and ground: rain_strength, snowfall_strength, (terrain_|ground_)blockmaterial_*
+- engines: engines_running, engine_* (running, powered, rpm and percents, gear and shift, h-pattern, reversed, sin/cos,
+  starter, magneto, rotation, driveshaft, clutch shifts, backfire and revlimit, badshift, temp, temp_ambient), with
+  `engine_piston` (`piston: [X, Y, offset, crank|cam]`: 1 while the crank is in sector X of Y)
+- wheels: ground_rotation(_normalized), ground_onground
+- per slot: part_ismirrored, part_isonfront, part_isspare, seat_occupied
+- doors: door_X(_N)
+- other: damage_totaled, electric_power, fuel(_percent), random, tick, `cycle` (`[off, on, offset]` ticks), and the
+  car's own modifier variables
+- A part's `parent_X` is the vehicle's X.
+
+**Folded to `const`:**
+- `part_present_N`, from what we install
+- `config_innerwindows` = 1: the packs' inner glass is on
+- everything else = 0: other config switches, cursor and interaction outlines, sirens, the packs' custom switches
+
+### Near-coplanar faces and decals
+`cars_pack.coplanar_pairs` finds same-facing faces that overlap with a gap under 0.01 blocks. It works per triangle
+and compares the texture colours where the faces overlap. Opposite-facing pairs never fight because of culling.
+
+**Results on the launch set:**
+- 5–18 object pairs per car would fight.
+- Typical gaps:
+  - 0: the packs' boxy models, where several boxes' sides share a plane
+  - 1/640 block = 0.00156: the authors' standard offset for lamp lenses and trim over the body
+  - 0.0007–0.0015: tyre treads over tyres, seat layers
+- 30 blocks away, a 24-bit depth buffer (near plane 0.05) resolves about 0.0011, so a gap under 0.002 fights at play
+  range.
+
+**Classification:**
+- `same_look`: the same colour where they overlap. A fight can't show. No action.
+- `decal`: different look, gap < 0.002. Its top triangles get a layer.
+- `near`: gap ≥ 0.002. It holds.
+
+**On top:** the face further out along the normal. At gap 0 (equal planes), the smaller triangle (a detail on a
+panel). Layer = 1 + the layer of what it sits on (at most 3). Examples:
+- the sports wheel's rim: 148 triangles of rim spokes on the rim disc
+- the truck's rims over the axle ends (gap 0)
+- lamp lenses over the body (1/640)
+
+**Why polygon offset in the client, not a build-time push:** a push changes the authors' geometry. A push big enough
+for 100 blocks (about 0.012) would visibly float the lenses close up, and it would break seams where a decal meets a
+panel edge. Polygon offset is slope-scaled and costs nothing.
+
+**What the client must do:**
+- Draw every object's triangles by layer ranges, with `glPolygonOffset(-k, -k)` for layer k (depth test LEQUAL, depth
+  written).
+- A per-triangle layer range is enough for every pair found: every decal pair has its top triangles in a higher layer
+  than what they sit on (a test checks this per car). Overlaps that cross objects get the same treatment because
+  layers are per triangle.
+
+The close-up sheet's left image emulates a GPU (float32 depth per triangle, 24-bit steps for 32 blocks, LESS):
+- it shows ties resolved by draw order;
+- it does not reproduce a real GPU's pixel-by-pixel flicker, so the left and right images mostly look alike.
+
+The real check is the client's GPU screenshots in wave 2.
+
+Some overlaps are only inside the body (an exhaust pipe end inside the bumper, an engine block inside the bay). The
+close-up sheet says so instead of showing them.
+
+### Private geometry for the server (`smp/private/cars-geometry.json`)
+The fields were agreed with worker A (physics, CarSpec). `{"format": 1, "cars": {<id>: {...}}}`:
+- `name`, `display` (private), `frame`
+- `mass` (kg, IV emptyMass), `fuel_capacity` (IV mB), `health`, `drive` (null: the packs don't say), `axle_ratio`,
+  `braking_factor`, `drag`, `max_steering_angle`
+- `engine`: IV engine figures (maxRPM, gearRatios, isAutomatic, fuelConsumption...); tuning starting points only
+- `bbox {min, max}`: rest pose, body plus parts
+- `centre_offset`: model origin → bbox centre
+- `wheels`: `[{slot, pos (hub centre), radius (= IV ground height × scale / 2), width, steers, steer_ratio (wheel angle
+  per unit of rudder, from the slot's rudder op; −1 = rear steer the other way), side, axle, dual?}]`. A dual pair
+  becomes one physics wheel with tyres = 2 (A).
+- `seats`: `[{slot, pos, driver, eye, dismountPos?, seat_part?}]`, driver first.
+  - `eye` = pos + (0, 0.87, 0). Minecraft's player has eyes at 1.62 of 1.8 with 0.75-long legs, and IV seats the
+    rider on the slot point. The wiki gives no number; the driver's-eye pictures check it.
+- `collisions`: `[{boxes: [{pos, width, height, min, max}], interior?, moves_with?, animated?}]`. A doesn't use
+  interior or moving boxes for the body shape.
+- The packs give no suspension figures (travel and stiffness are A's tuning).
+
+### Sounds (roles per car; `cars_pack.sound_roles`, a test requires every role)
+
+| car | engine loops | starter | horn | door | skid | crash |
+|---|---|---|---|---|---|---|
+| quad | 5 | 2 | 1 | 2 | 2 | 29 |
+| prospector | 12 | 2 | 1 | 7 | 2 | 33 |
+| crocodile | 12 | 2 | 1 | 10 | 2 | 33 |
+| cagouille | 20 | 3 | 1 | 10 | 2 | 33 |
+| diplomat | 18 | 4 | 1 | 14 | 2 | 33 |
+| diplomat_estate | 18 | 4 | 1 | 14 | 2 | 33 |
+| hippo | 12 | 2 | 1 | 7 | 2 | 29 |
+| thunderclap | 11 | 1 | 1 | 5 | 2 | 37 |
+| vandal | 16 | 2 | 1 | 20 | 2 | 37 |
+| highwayman | 14 | 2 | 1 | 11 | 2 | 37 |
+| longhauler | 6 | 2 | 1 | 5 | 2 | 33 |
+
+- Engine loops are rpm bands (with `pitch`/`volume` ops on engine_rpm and the modifier `engine_revpitch`), plus
+  inside variants.
+- None of the cars has a hole.
+- Missing from the packs (IV core `mts:*` sounds, not ours): the truck's air brake and reversing beeper. There is
+  also a placeholder sound and a typo'd wind sound on the quad.
 
 ## Phase plan
 

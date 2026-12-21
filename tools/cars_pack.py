@@ -1,0 +1,1937 @@
+#!/usr/bin/env python3
+"""Build the client's car pack (smp-cars.zip) from the pinned Immersive Vehicles packs. docs/CARS-PLAN.md § Pack
+
+    python3 -I tools/cars_pack.py [build] [out.zip]   default client/cars/smp-cars.zip (gitignored)
+    python3 -I tools/cars_pack.py survey              every road vehicle in both packs: polygons, textures, sounds, size
+    python3 -I tools/cars_pack.py preview out_dir     depth-buffered, textured pictures of the launch set (numpy, Pillow)
+
+PERMISSION (binding, owner 2026-12-21): the IV packs are all rights reserved. Their authors (DonBruce64, Mr_Mulle)
+allowed use on this PRIVATE server only: the pack this script writes stays gitignored, is only served behind the Discord
+login, is never published as a mod or pack, and credits them (CREDITS.txt inside the pack). Never commit anything this
+script reads or writes except client/cars.json (pins, no assets).
+
+The IV pack format is read from its data and its public wiki (Pack-Making-JSON-*), never from IV's code (its licence
+forbids reuse for a similar mod). Textures, models' geometry and sounds are copied unmodified; the JSON describing each car
+is our own intermediate format (docs/CARS-PLAN.md § Pack), translated from IV's vehicle and part definitions.
+
+The jars are untrusted data: they are read in-process as zip archives (nothing is extracted or executed); run with -I.
+"""
+import hashlib
+import io
+import json
+import math
+import re
+import struct
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CONFIG = ROOT / "client" / "cars.json"
+CACHE = Path.home() / ".cache" / "smp-cars"
+FIXED = (1980, 1, 1, 0, 0, 0)
+FORMAT = 1
+NS = "smpcars"
+
+# ---------------------------------------------------------------------------------------------------------------- JSON
+_TOK = re.compile(r'("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/|(?<![\w.])(-?)0+(\d)', re.S)
+
+
+def loose_json(blob) -> dict:
+    """IV's JSON is read leniently (Gson): // and /* */ comments, trailing commas, numbers with leading zeros (00)."""
+    text = blob.decode("utf-8-sig") if isinstance(blob, bytes) else blob
+    text = _TOK.sub(lambda m: m.group(1) if m.group(1) is not None else (m.group(2) + m.group(3) if m.group(3) else ""), text)
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", text), strict=False)
+
+
+# --------------------------------------------------------------------------------------------------------- the sources
+LOCAL = ROOT / "client" / "cars.local.json"
+
+
+def config(local: Path | None = None) -> dict:
+    """client/cars.json (tracked: pins, our ids and names) + client/cars.local.json (private: the upstream vehicle each
+    id is built from). Without the private file the launch entries have no `source` and building stops."""
+    cfg = json.loads(CONFIG.read_text())
+    local = local or LOCAL
+    cfg["private"] = local.is_file()
+    if cfg["private"]:
+        priv = json.loads(local.read_text())
+        cfg["road"] = priv.get("road", [])
+        for e in cfg["launch"]:
+            e.update(priv.get("cars", {}).get(e["id"], {}))
+    else:
+        cfg["road"] = []
+    return cfg
+
+
+def need_private(cfg: dict):
+    missing = [e["id"] for e in cfg["launch"] if not e.get("source")]
+    if not cfg.get("private") or missing:
+        sys.exit(f"cars_pack: {LOCAL.relative_to(ROOT)} is missing" + (f" or lacks {', '.join(missing)}" if cfg.get("private") else "")
+                 + ": it maps each car id to its Immersive Vehicles vehicle (shape: client/cars.example.json; "
+                 "private, never commit it)")
+
+
+class Packs:
+    """Both pinned jars, by IV pack id (namespace)."""
+
+    def __init__(self, cfg: dict, cache: Path = CACHE, fetch: bool = True):
+        self.zips = {}
+        for ns, src in cfg["sources"].items():
+            path = cache / f"{ns}-{src['version_id']}.jar"
+            if not path.is_file() or hashlib.sha512(path.read_bytes()).hexdigest() != src["sha512"]:
+                if not fetch:
+                    raise FileNotFoundError(path)
+                cache.mkdir(parents=True, exist_ok=True)
+                print(f"downloading {src['url']}", flush=True)
+                data = urllib.request.urlopen(urllib.request.Request(src["url"], headers={"User-Agent": "smp-cars-pack/1"})).read()
+                if hashlib.sha512(data).hexdigest() != src["sha512"]:
+                    sys.exit(f"cars_pack: {ns} checksum mismatch")
+                path.write_bytes(data)
+            self.zips[ns] = zipfile.ZipFile(path)
+        self.names = {ns: set(z.namelist()) for ns, z in self.zips.items()}
+
+    def has(self, ns: str, rel: str) -> bool:
+        return ns in self.names and f"assets/{ns}/{rel}" in self.names[ns]
+
+    def read(self, ns: str, rel: str) -> bytes:
+        return self.zips[ns].read(f"assets/{ns}/{rel}")
+
+    def size(self, ns: str, rel: str) -> int:
+        return self.zips[ns].getinfo(f"assets/{ns}/{rel}").file_size
+
+
+def split_ref(ref: str) -> tuple[str, str]:
+    ns, _, name = ref.partition(":")
+    return ns, name
+
+
+def find_def(packs: Packs, ref: str, kind: str):
+    """'ns:name' -> (ns, base name, subName, definition dict). A part ref may carry a sub-definition suffix
+    (mtsofficialpack:wheellarge_whitewall = wheellarge with subName _whitewall). None for parts outside our packs
+    (IV's own mts:invisible_* helpers)."""
+    ns, name = split_ref(ref)
+    if ns not in packs.zips:
+        return None
+    if packs.has(ns, f"jsondefs/{kind}/{name}.json"):
+        return ns, name, "", loose_json(packs.read(ns, f"jsondefs/{kind}/{name}.json"))
+    for cut in range(len(name) - 1, 0, -1):
+        if name[cut] == "_" and packs.has(ns, f"jsondefs/{kind}/{name[:cut]}.json"):
+            d = loose_json(packs.read(ns, f"jsondefs/{kind}/{name[:cut]}.json"))
+            if any(x.get("subName") == name[cut:] for x in d.get("definitions", [])):
+                return ns, name[:cut], name[cut:], d
+    return None
+
+
+# -------------------------------------------------------------------------------------------------------------- models
+def parse_obj(text: str) -> dict:
+    """Wavefront OBJ -> {object name: {"v": [x,y,z,...], "uv": [u,v,...], "n": [...], "i": [tri indices]}}.
+    Polygons are fanned into triangles; vertices are shared per object by their (position, uv, normal) triple."""
+    pos, tex, nor = [], [], []
+    objects, cur = {}, None
+    for line in text.splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        tag = parts[0]
+        if tag == "v":
+            pos.append(tuple(float(x) for x in parts[1:4]))
+        elif tag == "vt":
+            tex.append((float(parts[1]), float(parts[2]) if len(parts) > 2 else 0.0))
+        elif tag == "vn":
+            nor.append(tuple(float(x) for x in parts[1:4]))
+        elif tag in ("o", "g"):
+            name = line[len(tag):].strip()
+            cur = objects.setdefault(name, {"v": [], "uv": [], "n": [], "i": [], "_k": {}})
+        elif tag == "f":
+            if cur is None:
+                cur = objects.setdefault("", {"v": [], "uv": [], "n": [], "i": [], "_k": {}})
+            idx = []
+            for c in parts[1:]:
+                f = c.split("/")
+                vi = int(f[0]); ti = int(f[1]) if len(f) > 1 and f[1] else 0; ni = int(f[2]) if len(f) > 2 and f[2] else 0
+                vi = vi - 1 if vi > 0 else len(pos) + vi
+                ti = (ti - 1 if ti > 0 else len(tex) + ti) if ti else -1
+                ni = (ni - 1 if ni > 0 else len(nor) + ni) if ni else -1
+                key = (vi, ti, ni)
+                k = cur["_k"].get(key)
+                if k is None:
+                    k = cur["_k"][key] = len(cur["v"]) // 3
+                    cur["v"].extend(round(x, 5) for x in pos[vi])
+                    cur["uv"].extend(round(x, 5) for x in (tex[ti] if ti >= 0 else (0.0, 0.0)))
+                    cur["n"].extend(round(x, 4) for x in (nor[ni] if ni >= 0 else (0.0, 1.0, 0.0)))
+                idx.append(k)
+            for j in range(1, len(idx) - 1):
+                cur["i"].extend((idx[0], idx[j], idx[j + 1]))
+    for o in objects.values():
+        del o["_k"]
+    return {k: v for k, v in objects.items() if v["i"]}
+
+
+def tris(mesh: dict) -> int:
+    return sum(len(o["i"]) // 3 for o in mesh.values())
+
+
+# ---------------------------------------------------------------------------------------------------------- animations
+# Variables our client provides at run time (IV names, docs/CARS-PLAN.md § Pack). Everything else is folded at build time.
+RUNTIME = {
+    "speed", "rudder", "body_roll", "body_pitch", "throttle", "brake", "p_brake", "horn", "headlight",
+    "left_turn_signal", "right_turn_signal", "engines_running", "damage_totaled", "rain_strength", "ground_rotation",
+    "ground_rotation_normalized", "door",
+    "engine_running", "engine_rpm", "engine_rpm_percent", "engine_rpm_percent_safe", "engine_rpm_percent_revlimit",
+    "engine_gear", "engine_gearshift", "engine_reversed", "engine_sin", "engine_cos", "engine_starter",
+    "engine_magneto", "engine_rotation", "engine_driveshaft_rotation", "engine_driveshaft_sin", "engine_driveshaft_cos",
+    "engine_clutch_upshift", "engine_clutch_downshift", "engine_revlimit_backfire", "engine_gearshift_hvertical",
+    "engine_gearshift_hhorizontal",
+    "cycle", "electric_power", "vertical_speed", "terrain_distance", "random", "fuel", "fuel_percent",
+    # per part instance (the same part model sits in several slots): set by the client from the slot
+    "part_ismirrored", "part_isonfront", "part_isspare", "seat_occupied",
+    # engine state and events, wheel contact, motion (wiki Pack-Making-JSON-Animation-Variables)
+    "engine_powered", "engine_temp", "engine_backfired", "engine_badshift", "ground_onground", "velocity",
+    "acceleration", "lateral_acceleration", "tick", "slip_degrees", "turn_indicator", "snowfall_strength",
+    "engine_temp_ambient",
+}
+DOOR = re.compile(r"^door_[a-z]+(?:_\d+)?$")   # door_X_N: door X of the part in slot N
+SURFACE = re.compile(r"^(?:terrain_|ground_)?blockmaterial_[a-z]+$")   # 1 when the block under the car/wheel is that material
+PISTON = re.compile(r"^engine_piston_(\d+)_(\d+)_(\d+)_(crank|cam)(?:_(\d+))?$")   # 1 while the crank is in sector X of Y
+CYCLE = re.compile(r"^(\d+)_(\d+)_(\d+)_cycle$")
+NUMBERED = re.compile(r"^(.*?)_(\d+)$")
+OPS = {"rotation": "rot", "translation": "move", "scaling": "scale", "visibility": "show", "inhibitor": "stop",
+       "activator": "go"}
+TIMING = {"duration": "dur", "forwardsDelay": "fdelay", "reverseDelay": "rdelay", "forwardsEasing": "ease_f",
+          "reverseEasing": "ease_r", "skipForwardsMovement": "skip_f", "skipReverseMovement": "skip_r",
+          "forwardsStartSound": "snd_fs", "forwardsEndSound": "snd_fe", "reverseStartSound": "snd_rs",
+          "reverseEndSound": "snd_re"}
+
+
+# IV client config switches the packs test, and the value we build with
+IV_CONFIG = {"config_innerwindows": 1.0}    # the packs' glass seen from inside (wound the other way): on
+
+
+class Fold:
+    """Build-time values of the variables we don't simulate, and a log of what was folded."""
+
+    def __init__(self, present: set[int], keep=frozenset()):
+        self.present = present          # 1-based part slots that hold a part in our build
+        self.keep = frozenset(keep)     # variables the JSON's own variable modifiers compute (run time)
+        self.folded = {}                # variable -> value used
+
+    def static(self, name: str) -> float:
+        m = NUMBERED.match(name)
+        if m and m.group(1) == "part_present":
+            v = 1.0 if int(m.group(2)) in self.present else 0.0
+        elif name in IV_CONFIG:
+            v = IV_CONFIG[name]
+        else:
+            v = 0.0                     # config_*, mud/frost overlays, cursor/interaction, sirens, custom switches: off
+        self.folded[name] = v
+        return v
+
+
+def variable(raw: str, keep: frozenset = frozenset()):
+    """IV variable -> (our runtime name or None, slot index or None, extra params or None). `keep`: the variables the
+    car's own variable modifiers compute (evaluated by the client from car.json `modifiers`). A part's `parent_X`
+    reads the vehicle's X."""
+    name = raw.lstrip("!")
+    if name.startswith("parent_") and name not in keep:
+        inner, idx, extra = variable(name[len("parent_"):], keep)
+        return (f"parent_{inner}" if inner in keep and inner not in RUNTIME else inner), idx, extra
+    if name in keep:
+        return name, None, None
+    m = CYCLE.match(name)
+    if m:
+        return "cycle", None, [int(m.group(1)), int(m.group(2)), int(m.group(3))]
+    m = PISTON.match(name)
+    if m:
+        return "engine_piston", int(m.group(5)) if m.group(5) else None, [int(m.group(1)), int(m.group(2)),
+                                                                          int(m.group(3)), m.group(4)]
+    if DOOR.match(name) or SURFACE.match(name):
+        return name, None, None
+    m = NUMBERED.match(name)
+    if m and m.group(1) in RUNTIME and m.group(1).startswith("engine_"):
+        return m.group(1), int(m.group(2)), None
+    if name in RUNTIME:
+        return name, None, None
+    return None, None, None
+
+
+def translate(anims, fold: Fold, engines: int = 1, blend: bool = False, keep: frozenset = frozenset()):
+    """IV animation list -> (our ops, hidden). Ops keep IV's semantics (wiki Pack-Making-JSON-Animations): rot/move/scale
+    = value * axis + offset (clamped when clampMin/clampMax are not both 0), show/stop/go = active when
+    clampMin <= value <= clampMax ("blend": visibility fades between the clamps). A variable we don't simulate becomes
+    "const"; a const visibility that can be decided before any stop/go is folded away (or hides the object)."""
+    ops, gated = [], False
+    keep = keep or fold.keep
+    for a in anims or []:
+        op = OPS.get(a.get("animationType"))
+        if op is None:
+            continue
+        raw = a.get("variable", "")
+        inv, absolute = raw.startswith("!"), bool(a.get("absolute"))
+        name, idx, cyc = variable(raw, keep)
+        if name and name.startswith("engine_") and idx and idx > engines:
+            name = None                 # a second engine we don't have
+        lo, hi = float(a.get("clampMin", 0.0)), float(a.get("clampMax", 0.0))
+        o = {"op": op}
+        if name:
+            o["var"] = name
+            if cyc and name == "cycle":
+                o["cycle"] = cyc
+            elif cyc:
+                o["piston"] = cyc
+        else:
+            v = fold.static(raw.lstrip("!"))
+            if inv:
+                v = 1.0 if v == 0 else 0.0
+            if absolute:
+                v = abs(v)
+            if op == "show" and not gated:
+                if blend and hi > lo:
+                    alpha = min(1.0, max(0.0, (v - lo) / (hi - lo)))
+                    if alpha <= 0.0:
+                        return ops, True
+                    if alpha >= 1.0:
+                        continue
+                elif lo <= v <= hi:
+                    continue
+                else:
+                    return ops, True
+            if op in ("rot", "move") and v == 0 and not a.get("offset"):
+                continue                # moves nothing
+            o["const"] = v
+            inv = absolute = False
+        if inv:
+            o["inv"] = True
+        if absolute:
+            o["abs"] = True
+        if op in ("rot", "scale") and "centerPoint" in a:
+            o["center"] = a["centerPoint"]
+        if op in ("rot", "move", "scale"):
+            o["axis"] = a.get("axis", [0, 0, 0])
+            if a.get("offset"):
+                o["offset"] = a["offset"]
+        if lo or hi:
+            o["min"], o["max"] = lo, hi
+        for k, short in TIMING.items():
+            if k in a:
+                o[short] = a[k]
+        if a.get("inverted"):
+            o["inverted"] = True
+        if op in ("stop", "go"):
+            gated = True
+        ops.append(o)
+    return ops, False
+
+
+# -------------------------------------------------------------------------------------------------------------- a car
+SOUND_KEEP = ("minDistance", "minDistanceVolume", "middleDistance", "middleDistanceVolume", "maxDistance",
+              "maxDistanceVolume", "looping", "isInterior", "isExterior", "pos", "conicalAngle", "conicalVector",
+              "forceSound", "canPlayOnPartialTicks", "forwardsDelay", "reverseDelay")
+LIGHT_KEEP = ("color", "emissive", "covered", "isElectric", "isBeam")
+COMPONENT_KEEP = ("pos", "axis", "flareHeight", "flareWidth", "beamDiameter", "beamLength", "isDynamicLight",
+                  "beamIntensity", "beamSoftness", "lightReach", "lightAngle", "bloomIntensity", "lightBeamLength")
+
+
+def kind(name: str, lights: set[str]) -> str:
+    """window = IV's auto-mapped glass (untextured); glass = the packs' own textured glass, named "wlndow" (lowercase L)
+    on purpose so IV does not replace it with its glass: drawn like any solid object (alpha cut-out, no blending)."""
+    low = name.lower()
+    if "window" in low:
+        return "window"
+    if "wlndow" in low:
+        return "glass"
+    if name in lights or name.startswith("&"):
+        return "light"
+    if "translucent" in low:
+        return "translucent"
+    return "solid"
+
+
+def modifiers_of(mods, fold: Fold, engines: int) -> list[dict]:
+    """IV variableModifiers (wiki Pack-Making-JSON-Variable-Modifiers), evaluated by the client every tick in this
+    order: start from the variable's current value (setValue replaces it, addValue adds), apply the ops (move: axis x
+    multiplies by x*V, y adds y*V, z sets z*V, x+y: C*(xV)^y, y+z: C+(yV)^z; rot: C *= x sin(V+X) + y cos(V+Y) +
+    z tan(V+Z), `inverted` = the inverse functions; show false = the modifier does nothing this tick; stop/go as in
+    animations), then clamp to min/max."""
+    out = []
+    for m in mods or []:
+        if "variable" not in m:
+            continue
+        ops, _ = translate(m.get("animations"), fold, engines)
+        d = {"var": m["variable"]}
+        for k, short in (("setValue", "set"), ("addValue", "add"), ("minValue", "min"), ("maxValue", "max")):
+            if k in m:
+                d[short] = m[k]
+        if ops:
+            d["ops"] = ops
+        out.append(d)
+    return out
+
+
+def objects_of(mesh: dict, rendering: dict, fold: Fold, engines: int, stats: dict) -> list[dict]:
+    """The model's objects with their kind, parent and translated animations; objects that are always hidden in our
+    build (mud/frost overlays, police light bars, interaction outlines) are left out."""
+    anim = {a["objectName"]: a for a in rendering.get("animatedObjects", []) if "objectName" in a}
+    lights = {l["objectName"] for l in rendering.get("lightObjects", []) if "objectName" in l}
+    out = []
+    for name in sorted(mesh):
+        a = anim.get(name, {})
+        blend = bool(a.get("blendedAnimations"))
+        ops, hidden = translate(a.get("animations"), fold, engines, blend)
+        if hidden:
+            stats["hidden_objects"] = stats.get("hidden_objects", 0) + 1
+            continue
+        o = {"name": name, "kind": kind(name, lights), "mesh": name}
+        if a.get("applyAfter"):
+            o["after"] = a["applyAfter"]
+        if blend:
+            o["blend"] = True
+        if ops:
+            o["ops"] = ops
+        out.append(o)
+    return out
+
+
+def lights_of(rendering: dict, fold: Fold, engines: int, keep: set[str]) -> list[dict]:
+    out = []
+    for l in rendering.get("lightObjects", []):
+        if l.get("objectName") not in keep:
+            continue
+        ops, hidden = translate(l.get("brightnessAnimations"), fold, engines)
+        if hidden:
+            continue
+        d = {"object": l["objectName"], **{k: l[k] for k in LIGHT_KEEP if k in l}}
+        if l.get("applyAfter"):
+            d["after"] = l["applyAfter"]
+        if ops:
+            d["brightness"] = ops
+        comps = [{k: c[k] for k in COMPONENT_KEEP if k in c} for c in l.get("blendableComponents", [])]
+        if comps:
+            d["components"] = comps
+        out.append(d)
+    return out
+
+
+def sounds_of(rendering: dict, fold: Fold, engines: int, owner: str, files: dict, packs: Packs, missing: set) -> list[dict]:
+    out = []
+    for s in rendering.get("sounds", []):
+        active, hidden = translate(s.get("activeAnimations"), fold, engines)
+        if hidden:
+            continue
+        names = s.get("soundVariations") or [s["name"]]
+        shipped = []
+        for n in names:
+            ns, path = split_ref(n)
+            if packs.has(ns, f"sounds/{path}.ogg"):
+                files[f"assets/{NS}/sounds/{ns}/{path}.ogg"] = (ns, f"sounds/{path}.ogg")
+                shipped.append(f"{ns}/{path}")
+            else:
+                missing.add(n)
+        if not shipped:
+            continue
+        d = {"owner": owner, "sounds": shipped, **{k: s[k] for k in SOUND_KEEP if k in s}}
+        if active:
+            d["active"] = active
+        for key, short in (("volumeAnimations", "volume"), ("pitchAnimations", "pitch")):
+            ops, _ = translate(s.get(key), fold, engines)
+            if ops:
+                d[short] = ops
+        out.append(d)
+    return out
+
+
+def texture(packs: Packs, ns: str, folder: str, name: str):
+    rel = f"textures/{folder}/{name}.png"
+    return (ns, rel) if packs.has(ns, rel) else None
+
+
+def png_size(blob: bytes) -> tuple[int, int]:
+    return int.from_bytes(blob[16:20], "big"), int.from_bytes(blob[20:24], "big")
+
+
+def entry_of(cfg: dict, ref_or_entry) -> dict:
+    """A launch entry {id, name, source, wheel?, seat?}, or a bare IV ref (survey) made into one."""
+    if isinstance(ref_or_entry, dict):
+        return ref_or_entry
+    return {"id": split_ref(ref_or_entry)[1], "name": None, "source": ref_or_entry}
+
+
+def part_key(ref: str, typ: str) -> str:
+    """Our neutral file name for an installed part (IV part names can carry real brands)."""
+    return f"{typ}_{hashlib.sha1(ref.encode()).hexdigest()[:8]}"
+
+
+def mesh_bin(mesh: dict) -> tuple[dict, bytes]:
+    """Binary mesh: per object, little-endian float32 positions (xyz), uvs (uv) and normals (xyz), then uint16 triangle
+    indices, each block 4-byte aligned. Header: {object: {verts, tris, pos, uv, n, i}} (byte offsets)."""
+    head, buf = {}, bytearray()
+    for name in sorted(mesh):
+        m = mesh[name]
+        nv = len(m["v"]) // 3
+        if nv > 65535:
+            raise ValueError(f"{name}: {nv} vertices do not fit uint16 indices")
+        h = {"verts": nv, "tris": len(m["i"]) // 3}
+        if m.get("L"):
+            h["layers"] = [m["L"].count(k) for k in range(max(m["L"]) + 1)]   # triangles per layer, in index order
+        for key, fmt, vals in (("pos", "f", m["v"]), ("uv", "f", m["uv"]), ("n", "f", m["n"]), ("i", "H", m["i"])):
+            h[key] = len(buf)
+            buf += struct.pack(f"<{len(vals)}{fmt}", *vals)
+            buf += b"\0" * (-len(buf) % 4)
+        head[name] = h
+    return head, bytes(buf)
+
+
+def set_layers(m: dict, tri_layers: dict):
+    """Reorder an object's triangles by layer (stable) and record the layer of each ("L")."""
+    old = m.get("L") or [0] * (len(m["i"]) // 3)
+    lay = [max(old[k], tri_layers.get(k, 0)) for k in range(len(old))]
+    order = sorted(range(len(lay)), key=lambda k: lay[k])
+    m["i"] = [m["i"][3 * k + c] for k in order for c in range(3)]
+    m["L"] = [lay[k] for k in order]
+    if not any(m["L"]):
+        del m["L"]
+
+
+def texture_sampler(packs: Packs, files: dict, j: dict):
+    """sample(batch, uv) -> rgba from the batch's texture (the body: the first paint)."""
+    from PIL import Image
+    np = _np()
+    cache = {}
+    paint = j["variants"][0]["textures"][0] if j["variants"] and j["variants"][0]["textures"] else None
+
+    def sample(batch, uv):
+        path = paint if batch["src"] == "body" or batch["tex"] == "paint" else batch["tex"]
+        if batch["kind"] == "window" or not path:
+            return (150, 185, 210, 255)
+        if path not in cache:
+            src = files[f"assets/{NS}/{path}"]
+            cache[path] = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))
+        tex = cache[path]
+        h, w = tex.shape[:2]
+        return tex[int(min(max((1 - uv[1] % 1.0) * h, 0), h - 1)), int(min(max((uv[0] % 1.0) * w, 0), w - 1))]
+    return sample
+
+
+def mesh_from_bin(head: dict, blob: bytes) -> dict:
+    out = {}
+    for name, h in head.items():
+        nv, ni = h["verts"], h["tris"] * 3
+        out[name] = {"v": list(struct.unpack_from(f"<{3 * nv}f", blob, h["pos"])),
+                     "uv": list(struct.unpack_from(f"<{2 * nv}f", blob, h["uv"])),
+                     "n": list(struct.unpack_from(f"<{3 * nv}f", blob, h["n"])),
+                     "i": list(struct.unpack_from(f"<{ni}H", blob, h["i"]))}
+    return out
+
+
+def paint_label(names: list[str]) -> list[str]:
+    """IV variant names are "<colour> <model name>": keep the colour part (the model's own name, often a real brand,
+    is the word(s) every variant shares)."""
+    words = [n.replace("™", "").split() for n in names]
+    common = set(words[0]).intersection(*map(set, words[1:])) if len(words) > 1 else set()
+    out = []
+    for w in words:
+        rest = [x for x in w if x not in common and not re.fullmatch(r"OCP|OAmP", x)]
+        out.append(" ".join(rest) or "Standard")
+    return out
+
+
+def model_name(names: list[str]) -> str:
+    """The pack's own name for the car: the words all its variant names share ("<colour> <name>")."""
+    words = [n.replace("™", "").split() for n in names if n]
+    if not words:
+        return ""
+    common = set(words[0]).intersection(*map(set, words[1:]))
+    return " ".join(w for w in words[0] if w in common and not re.fullmatch(r"OCP|OAmP", w)) or names[0]
+
+
+def paint_rgb(blobs: list[bytes]) -> list[list[int]]:
+    """Representative colour per variant: the average of the paint area = the opaque texels that differ between the
+    car's variants (all opaque texels when there is only one)."""
+    from PIL import Image
+    import numpy as np
+    imgs = [np.asarray(Image.open(io.BytesIO(b)).convert("RGBA"), dtype=np.int32) for b in blobs]
+    shape = imgs[0].shape
+    same = [i for i in imgs if i.shape == shape]
+    opaque = np.all([i[..., 3] > 127 for i in same], axis=0)
+    if len(same) > 1:
+        stack = np.stack([i[..., :3] for i in same])
+        mask = opaque & (np.abs(stack - stack[0]).sum(-1).max(0) > 24)
+    else:
+        mask = opaque
+    if mask.sum() < 16:
+        mask = opaque
+    res = []
+    for i in imgs:
+        m = mask if i.shape == shape else i[..., 3] > 127
+        res.append([int(round(float(x))) for x in i[..., :3][m].mean(0)] if m.any() else [128, 128, 128])
+    return res
+
+
+def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
+    """One vehicle -> {"json": our car.json, "files": {pack path: (ns, rel) or bytes}, "stats", "body", "part_meshes",
+    "geometry"}. `ref` is a launch entry (or a bare IV ref for the survey)."""
+    entry = entry_of(cfg, ref)
+    found = find_def(packs, entry["source"], "vehicles")
+    if not found:
+        raise KeyError(entry["source"])
+    ns, name, _, d = found
+    cid = entry["id"]
+    base = f"cars/{cid}"
+    files, missing, stats = {}, set(), {"id": cid, "source": entry["source"]}
+    defaults = cfg.get("defaults", {})
+    seat_ref = entry.get("seat", defaults.get("seat"))
+    wheel_ref = entry.get("wheel", defaults.get("wheel"))
+
+    # 1. what goes in each part slot
+    slots, chosen = [], {}
+    for i, p in enumerate(d.get("parts", []), start=1):
+        typ = (p.get("types") or ["generic"])[0]
+        part = p.get("defaultPart")
+        if not part and typ == "ground_wheel":
+            low = p.get("minValue", 0.0) or 0.0
+            part = wheel_ref if low >= 0.5 else None          # 0.1-1.0 slots are optional spares: left empty
+        if not part and typ == "seat":
+            part = seat_ref
+        if part and part.startswith("mts:"):
+            chosen[i] = None                                 # IV's own invisible helpers: a slot without a model
+        elif part:
+            chosen[i] = part
+        slots.append((i, typ, p, part))
+    present = {i for i, _, _, part in slots if part}
+    engines = sum(1 for _, typ, _, part in slots if typ.startswith("engine") and part)
+    vmods = frozenset(m["variable"] for m in d.get("variableModifiers", []) if "variable" in m)
+    fold = Fold(present, vmods)
+
+    # 2. the parts we install, once each
+    part_models, part_info, part_defs = {}, {}, {}
+    for i, typ, p, part in slots:
+        if not part or chosen.get(i) is None or part in part_models:
+            continue
+        pf = find_def(packs, part, "parts")
+        if not pf:
+            missing.add(part)
+            continue
+        pns, pname, psub, pd = pf
+        if not psub and not any(x.get("subName", "") == "" for x in pd.get("definitions", [])):
+            psub = pd.get("definitions", [{}])[0].get("subName", "")   # a part ref without a colour = its first one
+        model_rel = f"objmodels/parts/{pd.get('general', {}).get('modelName', pname)}.obj"
+        if not packs.has(pns, model_rel):
+            missing.add(f"{part} model")
+            continue
+        mesh = parse_obj(packs.read(pns, model_rel).decode("utf-8", "replace"))
+        ptype = pd.get("generic", {}).get("type", typ)
+        key = part_key(part, ptype)
+        paint = bool(pd.get("generic", {}).get("useVehicleTexture"))     # drawn with the car's paint texture
+        tex = None if paint else (texture(packs, pns, "parts", pname + psub) or texture(packs, pns, "parts", pname))
+        if paint:
+            pass
+        elif tex:
+            files[f"assets/{NS}/parts/{key}.png"] = tex
+        else:
+            missing.add(f"{part} texture")
+        pfold = Fold(set(), vmods | {m["variable"] for m in pd.get("variableModifiers", []) if "variable" in m})
+        rendering = pd.get("rendering", {})
+        movement, _ = translate(pd.get("generic", {}).get("movementAnimations"), pfold, 1)
+        head, blob = mesh_bin(mesh)
+        files[f"assets/{NS}/parts/{key}.bin"] = blob
+        info = {"ref": part, "type": ptype, "name": pd.get("general", {}).get("name", pname),
+                "mesh": {"bin": f"parts/{key}.bin", "objects": head},
+                "texture": "paint" if paint else (f"parts/{key}.png" if tex else None),
+                "objects": objects_of(mesh, rendering, pfold, 1, stats), "lights": [], "tris": tris(mesh)}
+        info["lights"] = lights_of(rendering, pfold, 1, {o["name"] for o in info["objects"]})
+        if movement:
+            info["movement"] = movement
+        if "ground" in pd:
+            g = pd["ground"]
+            info["ground"] = {k: g[k] for k in ("isWheel", "isTread", "width", "height", "flatHeight", "climbHeight",
+                                                 "motiveFriction", "lateralFriction", "wetFrictionPenalty",
+                                                 "frictionModifiers") if k in g}
+        if "engine" in pd:
+            e = pd["engine"]
+            info["engine"] = {k: e[k] for k in ("type", "isAutomatic", "maxRPM", "maxSafeRPM", "idleRPM", "startRPM",
+                                                 "revlimitRPM", "stallRPM", "gearRatios", "fuelConsumption", "fuelType",
+                                                 "shiftSpeed", "clutchTime", "revResistance", "starterPower") if k in e}
+        if "seat" in pd and pd["seat"]:
+            info["seat"] = {k: v for k, v in pd["seat"].items()}
+        info["sounds"] = sounds_of(rendering, pfold, 1, key, files, packs, missing)
+        pm = modifiers_of(pd.get("variableModifiers"), pfold, 1)
+        if pm:
+            info["modifiers"] = pm
+        if pfold.folded:
+            info["folded"] = dict(sorted(pfold.folded.items()))
+        part_models[part] = {"mesh": mesh, "key": key}
+        part_info[key] = info
+        part_defs[part] = pd
+        stats.setdefault("part_tris", 0)
+        stats["part_tris"] += info["tris"]
+
+    # 3. the body
+    rendering = d.get("rendering", {})
+    model_rel = f"objmodels/vehicles/{d.get('general', {}).get('modelName', name)}.obj"
+    body = parse_obj(packs.read(ns, model_rel).decode("utf-8", "replace"))
+    stats["body_tris"] = tris(body)
+    objects = objects_of(body, rendering, fold, max(engines, 1), stats)
+    keep = {o["name"] for o in objects}
+
+    # 4. colours: every one IV offers (many only through its paint gun), never its police variants (constants such as
+    # is_police: light bars, sirens). One file per texture, so the client loads a paint when a car wearing it is in view.
+    defs = [v for v in d.get("definitions", []) if not v.get("constants")]
+    shown = defs if variants is None else defs[:variants]
+    labels = paint_label([v.get("name", name) for v in shown])
+    var_out, by_hash, paint_blobs, tex_dims = [], {}, [], set()
+    upfront_tex = 0
+    for k, v in enumerate(shown):
+        names = v.get("textureNames") or [name + v.get("subName", "")]
+        paths, sizes = [], []
+        for j, t in enumerate(names):
+            tx = texture(packs, ns, "vehicles", t)
+            if not tx:
+                missing.add(f"texture {t}")
+                continue
+            blob = packs.read(*tx)
+            h = hashlib.sha1(blob).hexdigest()
+            if h not in by_hash:
+                by_hash[h] = f"{base}/paint/{k}.png" if j == 0 else f"{base}/paint/{k}_{j}.png"
+                files[f"assets/{NS}/{by_hash[h]}"] = tx
+                tex_dims.add(png_size(blob))
+            paths.append(by_hash[h])
+            sizes.append(len(blob))
+            if j == 0:
+                paint_blobs.append(blob)
+        var_out.append({"sub": v.get("subName", ""), "paint": labels[k], "textures": paths, "bytes": sum(sizes)})
+    for v, rgb in zip(var_out, paint_rgb(paint_blobs) if paint_blobs else []):
+        v["rgb"] = rgb
+
+    # 5. slots, decals, collisions
+    slot_out = []
+    for i, typ, p, part in slots:
+        ops, _ = translate(p.get("animations"), fold, max(engines, 1))
+        s = {"slot": i, "type": typ, "pos": p.get("pos", [0, 0, 0])}
+        for k, short in (("rot", "rot"), ("partScale", "scale"), ("isMirrored", "mirrored"), ("inverseMirroring", "inverse_mirroring"),
+                         ("turnsWithSteer", "steers"), ("isController", "driver"), ("applyAfter", "after"),
+                         ("isSpare", "spare"), ("minValue", "min"), ("maxValue", "max")):
+            if k in p:
+                s[short] = p[k]
+        if chosen.get(i) and chosen[i] in part_models:
+            s["part"] = part_models[chosen[i]]["key"]
+        if ops:
+            s["ops"] = ops
+        slot_out.append(s)
+
+    collisions = []
+    for g in d.get("collisionGroups", []):
+        ops, hidden = translate(g.get("animations"), fold, max(engines, 1))
+        if hidden:
+            continue
+        c = {"boxes": [{k: b[k] for k in ("pos", "width", "height", "collisionTypes") if k in b} for b in g.get("collisions", [])]}
+        for k, short in (("isInterior", "interior"), ("collisionTypes", "types"), ("applyAfter", "after")):
+            if k in g:
+                c[short] = g[k]
+        if ops:
+            c["ops"] = ops
+        collisions.append(c)
+
+    # 6. wheels by axle (z), dual wheels (two on one side of one axle) marked inner/outer
+    wheels = []
+    for s in slot_out:
+        if s["type"] != "ground_wheel" or not s.get("part"):
+            continue
+        g = part_info[s["part"]].get("ground", {})
+        sc = s.get("scale", [1, 1, 1])
+        wheels.append({"slot": s["slot"], "pos": s["pos"], "part": s["part"], "steers": bool(s.get("steers")),
+                       "side": "left" if s["pos"][0] > 0 else "right",
+                       "mirrored": bool(s.get("mirrored")) or s["pos"][0] < 0,
+                       "radius": round(g.get("height", 1.0) * sc[1] / 2, 5), "width": round(g.get("width", 0.5) * sc[0], 5)})
+    zs = sorted({round(w["pos"][2], 3) for w in wheels}, reverse=True)
+    for w in wheels:
+        w["axle"] = zs.index(round(w["pos"][2], 3))         # 0 = front-most
+    for w in wheels:
+        mates = [o for o in wheels if o["axle"] == w["axle"] and o["side"] == w["side"]]
+        if len(mates) > 1:
+            outer = max(mates, key=lambda o: abs(o["pos"][0]))
+            w["dual"] = "outer" if w is outer else "inner"
+
+    m = d.get("motorized", {})
+    initial = list(dict.fromkeys(d.get("initialVariables", [])))
+    car_json = {
+        "format": FORMAT, "id": cid, "name": entry.get("name") or name,
+        "display": model_name([v.get("name", "") for v in defs]) or entry.get("name") or name,
+        "source": {"pack": ns, "file": f"jsondefs/vehicles/{name}.json"},
+        "credit": cfg["sources"][ns]["credit"],
+        "description": re.sub(r"§.", "", d.get("general", {}).get("description", "")),
+        "units": "blocks; +x = the car's left, +y up, +z forward; origin = the rear axle's centre (hub height; IV model space)",
+        "mesh": {"bin": f"{base}/body.bin", "objects": None}, "variants": var_out,
+        "physics": {**{k: m[k] for k in ("emptyMass", "fuelCapacity", "axleRatio", "brakingFactor", "dragCoefficient",
+                                         "steeringForceFactor", "crashSpeedMin", "crashSpeedMax", "crashSpeedDestroyed",
+                                         "hasHeadlights", "hasTurnSignals", "isFrontWheelDrive", "isRearWheelDrive",
+                                         "maxSteeringAngle") if k in m},
+                    "health": d.get("general", {}).get("health")},
+        "objects": objects, "lights": lights_of(rendering, fold, max(engines, 1), keep), "slots": slot_out,
+        "parts": part_info, "collisions": collisions,
+        "seats": [{"slot": s["slot"], "pos": s["pos"], **({"driver": True} if s.get("driver") else {})}
+                  for s in sorted((s for s in slot_out if s["type"] == "seat"), key=lambda s: not s.get("driver"))],
+        "wheels": wheels,
+        "initial": initial,
+        "modifiers": modifiers_of(d.get("variableModifiers"), fold, max(engines, 1)),
+        "sounds": sounds_of(rendering, fold, max(engines, 1), "vehicle", files, packs, missing),
+        "folded": dict(sorted(fold.folded.items())),
+    }
+    # decals: triangles drawn on another face closer than ZFIGHT_GAP with a different look get a layer (polygon offset
+    # in the client); the triangles of each object are stored layer by layer
+    world = scene(car_json, body, {v["key"]: v["mesh"] for v in part_models.values()}, {})
+    pairs, tops = coplanar_pairs(world, texture_sampler(packs, files, car_json))
+    for (src, obj), tri_layers in decal_layers(world, tops).items():
+        mesh = body if src == "body" else next(v["mesh"] for v in part_models.values() if v["key"] == src)
+        set_layers(mesh[obj], tri_layers)
+    stats["coplanar"] = pairs
+    for v in part_models.values():                  # part meshes are written after their layers are known
+        head, blob = mesh_bin(v["mesh"])
+        part_info[v["key"]]["mesh"]["objects"] = head
+        files[f"assets/{NS}/parts/{v['key']}.bin"] = blob
+
+    head, blob = mesh_bin(body)
+    car_json["mesh"]["objects"] = head
+    files[f"assets/{NS}/{base}/body.bin"] = blob
+    files[f"assets/{NS}/{base}/car.json"] = json.dumps(car_json, indent=1, sort_keys=True).encode()
+    snd = sum(packs.size(*src) for p, src in files.items() if p.endswith(".ogg"))
+    stats.update({"name": car_json["name"], "variants_total": len(defs), "variants": len(shown),
+                  "variant_bytes": [v["bytes"] for v in var_out],
+                  "tex_dims": sorted(tex_dims), "sound_bytes": snd, "sound_files": sum(1 for p in files if p.endswith(".ogg")),
+                  "missing": sorted(missing), "seats": len(car_json["seats"]), "mass": m.get("emptyMass")})
+    return {"json": car_json, "files": files, "stats": stats, "body": body,
+            "part_meshes": {v["key"]: v["mesh"] for v in part_models.values()}, "part_defs": part_defs,
+            "geometry": geometry(car_json, body, part_models, part_defs, world)}
+
+
+# ---------------------------------------------------------------------------------------------------- sound coverage
+SOUND_ROLES = ("engine_loop", "starter", "horn", "door", "skid", "crash")
+
+
+def _vars(ops) -> set:
+    return {o.get("var") for o in ops or [] if o.get("var")}
+
+
+def sound_roles(j: dict) -> dict:
+    """role -> sound files the car has for it: engine run loops (looping, gated by engine_powered/engine_running),
+    starter (engine_starter), horn, door (door_* gates or a door op's start/end sound), skid (wheel slip/skid sounds),
+    crash (crash, totalled, explosion sounds)."""
+    roles = {r: set() for r in SOUND_ROLES}
+    entries = list(j["sounds"]) + [s for info in j["parts"].values() for s in info.get("sounds", [])]
+    for s in entries:
+        vs = _vars(s.get("active"))
+        files = set(s["sounds"])
+        names = " ".join(files).lower()
+        if s.get("looping") and vs & {"engine_powered", "engine_running"} and "cooling" not in names:
+            roles["engine_loop"] |= files
+        if "engine_starter" in vs or "crank" in names:
+            roles["starter"] |= files
+        if "horn" in vs or "horn" in names:
+            roles["horn"] |= files
+        if any(DOOR.match(v) for v in vs) or "door" in names:
+            roles["door"] |= files
+        if "skid" in names or "slip" in vs:
+            roles["skid"] |= files
+        if re.search(r"crash|totaled|boom|explo|impact", names) or "damage_totaled" in vs:
+            roles["crash"] |= files
+    for o in walk_ops_static(j):
+        for k in ("snd_fs", "snd_fe", "snd_rs", "snd_re"):
+            if o.get(k) and DOOR.match(str(o.get("var", ""))):
+                roles["door"].add(str(o[k]))
+    return {r: sorted(v) for r, v in roles.items()}
+
+
+def walk_ops_static(node, out=None):
+    out = [] if out is None else out
+    if isinstance(node, dict):
+        if "op" in node:
+            out.append(node)
+        for v in node.values():
+            walk_ops_static(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            walk_ops_static(v, out)
+    return out
+
+
+# ------------------------------------------------------------------------------------------------- the rest pose (numpy)
+# How a car is assembled, as the client must do it (docs/CARS-PLAN.md § Pack, "Assembly"). Used by the decal check, the
+# private geometry output and the preview.
+def _np():
+    import numpy as np
+    return np
+
+
+def _rot(axis, deg):
+    np = _np()
+    a = np.asarray(axis, float)
+    n = np.linalg.norm(a)
+    m = np.eye(4)
+    if n == 0 or deg == 0:
+        return m
+    x, y, z = a / n
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    t = 1 - c
+    m[:3, :3] = [[t * x * x + c, t * x * y - s * z, t * x * z + s * y],
+                 [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
+                 [t * x * z - s * y, t * y * z + s * x, t * z * z + c]]
+    return m
+
+
+def _move(v):
+    m = _np().eye(4)
+    m[:3, 3] = v
+    return m
+
+
+def _scale(v):
+    return _np().diag([v[0], v[1], v[2], 1.0])
+
+
+def op_value(o: dict, values: dict, tick: int = 0) -> float:
+    if "const" in o:
+        return float(o["const"])
+    if o["var"] == "cycle":
+        off, on, shift = o["cycle"]
+        v = 1.0 if (tick + shift) % max(off + on, 1) >= off else 0.0
+    else:
+        v = float(values.get(o["var"], 0.0))
+    if o.get("inv"):
+        v = 1.0 if v == 0 else 0.0
+    if o.get("abs"):
+        v = abs(v)
+    return v
+
+
+def eval_modifiers(mods, values: dict) -> dict:
+    """One tick of variable modifiers (modifiers_of) from the given values; returns the values with the results."""
+    np = _np()
+    vals = dict(values)
+    for m in mods or []:
+        c = float(m["set"]) if "set" in m else float(vals.get(m["var"], 0.0)) + float(m.get("add", 0.0))
+        gated, active = False, True
+        for o in m.get("ops", []):
+            v = op_value(o, vals)
+            lo, hi = o.get("min", 0.0), o.get("max", 0.0)
+            inside = lo <= v <= hi
+            if o["op"] == "stop":
+                gated = gated or inside
+                continue
+            if o["op"] == "go":
+                gated = gated and not inside
+                continue
+            if gated:
+                continue
+            if o["op"] == "show":
+                if not inside:
+                    active = False
+                    break
+                continue
+            x, y, z = (list(o.get("axis", [0, 0, 0])) + [0, 0, 0])[:3]
+            off = o.get("offset", 0.0)
+
+            def amt(k):                                 # axis * V + offset, clamped like any animation
+                a = k * v + off
+                return min(max(a, lo), hi) if lo or hi else a
+            if o["op"] == "move":
+                if x and y:
+                    c *= (x * v) ** y if x * v > 0 or float(y).is_integer() else 0.0
+                elif y and z:
+                    c += (y * v) ** z if y * v > 0 or float(z).is_integer() else 0.0
+                elif z:
+                    c = amt(z)
+                elif x:
+                    c *= amt(x)
+                elif y:
+                    c += amt(y)
+            elif o["op"] == "rot":
+                cx, cy, cz = (list(o.get("center", [0, 0, 0])) + [0, 0, 0])[:3]
+                f = (x * math.sin(math.radians(v + cx)) + y * math.cos(math.radians(v + cy))
+                     + (z * math.tan(math.radians(v + cz)) if z else 0.0))
+                c *= f
+        if not active:
+            continue
+        if "min" in m:
+            c = max(c, float(m["min"]))
+        if "max" in m:
+            c = min(c, float(m["max"]))
+        vals[m["var"]] = c
+    return vals
+
+
+def ops_matrix(ops, values: dict, blend: bool = False):
+    """(4x4 matrix, visible) of an op list at the given variable values (no easing: the values are the eased ones).
+    Matrices compose in list order (the first op is the outermost transform), as a matrix stack does."""
+    np = _np()
+    m, gated = np.eye(4), False
+    for o in ops or []:
+        v = op_value(o, values)
+        lo, hi = o.get("min", 0.0), o.get("max", 0.0)
+        inside = lo <= v <= hi
+        if o["op"] == "stop":
+            gated = gated or inside
+            continue
+        if o["op"] == "go":
+            gated = gated and not inside
+            continue
+        if gated:
+            continue
+        if o["op"] == "show":
+            if blend and hi > lo:
+                if v <= lo:
+                    return m, False
+            elif not inside:
+                return m, False
+            continue
+        axis = np.asarray(o.get("axis", [0, 0, 0]), float)
+        if o["op"] == "scale":
+            s = [a * v + o.get("offset", 0.0) if a else 1.0 for a in axis]
+            c = np.asarray(o.get("center", [0, 0, 0]), float)
+            m = m @ _move(c) @ _scale(s) @ _move(-c)
+            continue
+        length = float(np.linalg.norm(axis))
+        amount = v * length + o.get("offset", 0.0)
+        if lo or hi:
+            amount = min(max(amount, lo), hi)
+        if length == 0:
+            continue
+        if o["op"] == "rot":
+            c = np.asarray(o.get("center", [0, 0, 0]), float)
+            m = m @ _move(c) @ _rot(axis, amount) @ _move(-c)
+        elif o["op"] == "move":
+            m = m @ _move(axis / length * amount)
+    return m, True
+
+
+def slot_matrix(s: dict):
+    """Part placement: pos, then rot (degrees, applied Y then X then Z), then partScale. isMirrored does NOT flip the
+    geometry (wiki Pack-Making-JSON-Part-Slots: it only sets part_ismirrored); the packs turn right-side wheels by
+    rot [0, 180, 0]."""
+    rx, ry, rz = s.get("rot", [0, 0, 0])
+    return (_move(s["pos"]) @ _rot([0, 1, 0], ry) @ _rot([1, 0, 0], rx) @ _rot([0, 0, 1], rz)
+            @ _scale(s.get("scale", [1, 1, 1])))
+
+
+def instance_values(s: dict) -> dict:
+    mirrored = (s["pos"][0] < 0 or bool(s.get("mirrored"))) != bool(s.get("inverse_mirroring"))
+    return {"part_ismirrored": float(mirrored), "part_isonfront": float(s["pos"][2] > 0),
+            "part_isspare": float(bool(s.get("spare")))}
+
+
+def blend_alpha(ops, values: dict) -> float:
+    """A `blend` object's opacity: its visibility ops fade it in between their clamps."""
+    a = 1.0
+    for o in ops or []:
+        if o["op"] == "show":
+            lo, hi = o.get("min", 0.0), o.get("max", 0.0)
+            if hi > lo:
+                a = min(a, max(0.0, min(1.0, (op_value(o, values) - lo) / (hi - lo))))
+    return a
+
+
+def object_matrices(objects: list[dict], values: dict) -> dict:
+    """name -> (matrix, visible) with applyAfter chains (the parent's ops first)."""
+    np = _np()
+    by = {o["name"]: o for o in objects}
+    out = {}
+
+    def get(name, depth=0):
+        if name in out:
+            return out[name]
+        o = by.get(name)
+        if o is None or depth > 16:
+            return np.eye(4), True                      # not animated (or not in this build): identity
+        m, vis = ops_matrix(o.get("ops"), values, o.get("blend", False))
+        if o.get("after") and o["after"] != name:
+            pm, pv = get(o["after"], depth + 1)
+            m, vis = pm @ m, vis and pv
+        out[name] = (m, vis)
+        return out[name]
+
+    for o in objects:
+        get(o["name"])
+    return out
+
+
+def scene(j: dict, body: dict, part_meshes: dict, values: dict) -> list[dict]:
+    """Every visible object in world space at the given variable values: [{src, obj, kind, layer, tex, P (n,3,3),
+    UV (n,3,2), N (n,3)}]. `src` is "body" or the part key; `tex` the pack path of its texture (body: None = the
+    variant's paint)."""
+    np = _np()
+    out = []
+    vals_of = {}
+
+    def add(src, mesh, objs, tex, mats, pre):
+        for o in objs:
+            m = mesh.get(o["mesh"] if "mesh" in o else o["name"])
+            if not m or not m["i"]:
+                continue
+            mm, vis = mats.get(o["name"], (np.eye(4), True))
+            if not vis:
+                continue
+            full = pre @ mm
+            v = np.asarray(m["v"], float).reshape(-1, 3)
+            idx = np.asarray(m["i"], int).reshape(-1, 3)
+            vw = v @ full[:3, :3].T + full[:3, 3]
+            nrm = np.asarray(m["n"], float).reshape(-1, 3)
+            nw = nrm @ np.linalg.inv(full[:3, :3]).T
+            fn = nw[idx].sum(1)
+            fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
+            out.append({"src": src, "obj": o["name"], "kind": o["kind"],
+                        "alpha": blend_alpha(o.get("ops"), vals_of[src]) if o.get("blend") else 1.0, "layer": np.asarray(m.get("L") or [0] * len(idx)), "tex": tex,
+                        "P": vw[idx], "UV": np.asarray(m["uv"], float).reshape(-1, 2)[idx], "N": fn})
+
+    values = eval_modifiers(j.get("modifiers"), values)
+    vals_of["body"] = values
+    mats = object_matrices(j["objects"], values)
+    add("body", body, j["objects"], None, mats, np.eye(4))
+    for s in j["slots"]:
+        key = s.get("part")
+        if not key or key not in part_meshes:
+            continue
+        info = j["parts"][key]
+        vals = eval_modifiers(info.get("modifiers"), {**values, **instance_values(s)})
+        vals.update({f"parent_{k}": v for k, v in values.items()})
+        pre = np.eye(4)
+        if s.get("after"):
+            pre = mats.get(s["after"], (np.eye(4), True))[0]
+            if not mats.get(s["after"], (None, True))[1]:
+                continue
+        sm, svis = ops_matrix(s.get("ops"), vals)
+        if not svis:
+            continue
+        mv, mvis = ops_matrix(info.get("movement"), vals)
+        vals_of[key] = vals
+        pre = pre @ sm @ slot_matrix(s) @ mv
+        add(key, part_meshes[key], info["objects"], info.get("texture"), object_matrices(info["objects"], vals), pre)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- near-coplanar faces
+ZFIGHT_GAP = 0.002     # blocks: below this, two same-facing overlapping faces fight in a 24-bit depth buffer at play range
+NEAR_GAP = 0.01        # reported up to here
+
+
+def _clip(a, b):
+    """(overlap area, overlap polygon) of two 2-D triangles (convex clipping)."""
+    def inside(p, e0, e1, sgn):
+        return sgn * ((e1[0] - e0[0]) * (p[1] - e0[1]) - (e1[1] - e0[1]) * (p[0] - e0[0])) >= -1e-12
+
+    def cross(p, q, e0, e1):
+        dx, dy = q[0] - p[0], q[1] - p[1]
+        ex, ey = e1[0] - e0[0], e1[1] - e0[1]
+        den = dx * ey - dy * ex
+        if abs(den) < 1e-18:
+            return p
+        t = ((e0[0] - p[0]) * ey - (e0[1] - p[1]) * ex) / den
+        return (p[0] + t * dx, p[1] + t * dy)
+
+    def area(poly):
+        return 0.5 * sum(poly[i - 1][0] * poly[i][1] - poly[i][0] * poly[i - 1][1] for i in range(len(poly)))
+
+    sgn = 1 if area(b) >= 0 else -1
+    poly = list(a)
+    for k in range(3):
+        e0, e1 = b[k], b[(k + 1) % 3]
+        if not poly:
+            break
+        res = []
+        for i in range(len(poly)):
+            p, q = poly[i - 1], poly[i]
+            pin, qin = inside(p, e0, e1, sgn), inside(q, e0, e1, sgn)
+            if qin:
+                if not pin:
+                    res.append(cross(p, q, e0, e1))
+                res.append(q)
+            elif pin:
+                res.append(cross(p, q, e0, e1))
+        poly = res
+    return (abs(area(poly)), poly) if len(poly) >= 3 else (0.0, [])
+
+
+def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
+    """Same-facing faces that overlap with a gap below gap_max (opposite-facing pairs never fight: IV culls back faces).
+    `sample(batch, uv) -> rgba` reads the texture; pairs that look the same where they overlap (the packs' boxy
+    tyres and frames: several boxes' sides in one plane) cannot show a fight. Returns (pairs, tops):
+    pairs = one entry per object pair {a: top (src, obj), b: under, gap_min, area, tris, kind, at} with kind
+    same_look | decal (different colours, gap < ZFIGHT_GAP: would fight) | near (gap >= ZFIGHT_GAP: holds at play range);
+    tops = [(top batch, top tri, under batch, under tri)] of the decal pairs, for decal_layers."""
+    np = _np()
+    if not world:
+        return [], []
+    P = np.concatenate([w["P"] for w in world])
+    UV = np.concatenate([w["UV"] for w in world])
+    owner = np.concatenate([np.full(len(w["P"]), k) for k, w in enumerate(world)])
+    local = np.concatenate([np.arange(len(w["P"])) for w in world])
+    n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    ar = np.linalg.norm(n, axis=1)
+    ok = (ar > 1e-9) & np.array([w["kind"] != "translucent" for w in world for _ in range(len(w["P"]))], bool)
+    n[ok] /= ar[ok, None]
+    d = (n * P[:, 0]).sum(1)
+    lo, hi = P.min(1), P.max(1)
+    keys = np.round(n * 30).astype(int)
+    buckets = {}
+    for t in np.nonzero(ok)[0]:
+        buckets.setdefault(tuple(keys[t]), []).append(t)
+
+    def bary(p, tri):
+        (ax, ay), (bx, by), (cx, cy) = tri
+        den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        l0 = ((by - cy) * (p[0] - cx) + (cx - bx) * (p[1] - cy)) / den
+        l1 = ((cy - ay) * (p[0] - cx) + (ax - cx) * (p[1] - cy)) / den
+        return l0, l1, 1 - l0 - l1
+
+    def cen_world(a, b):
+        """A point on the top face inside the overlap: the top triangle's vertex mean pulled toward the other's."""
+        ca, cb = a.mean(0), b.mean(0)
+        return ca + ((cb - ca) - np.dot(cb - ca, n_of(a)) * n_of(a)) * 0.5
+
+    def n_of(tri):
+        v = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+        return v / (np.linalg.norm(v) or 1)
+
+    found, tops = {}, []
+    for _, idx in buckets.items():
+        if len(idx) < 2:
+            continue
+        idx = np.asarray(idx)
+        idx = idx[np.argsort(d[idx])]
+        for x in range(len(idx)):
+            i = idx[x]
+            for y in range(x + 1, len(idx)):
+                j = idx[y]
+                gap = d[j] - d[i]
+                if gap > gap_max:
+                    break
+                if np.dot(n[i], n[j]) < 0.999 or (lo[i] > hi[j] + gap_max).any() or (lo[j] > hi[i] + gap_max).any():
+                    continue
+                wa, wb = world[owner[i]], world[owner[j]]
+                if owner[i] == owner[j] and np.allclose(np.sort(UV[i], 0), np.sort(UV[j], 0), atol=1e-5):
+                    continue
+                e1 = P[i, 1] - P[i, 0]
+                e1 /= np.linalg.norm(e1)
+                e2 = np.cross(n[i], e1)
+                a2 = [((p - P[i, 0]) @ e1, (p - P[i, 0]) @ e2) for p in P[i]]
+                b2 = [((p - P[i, 0]) @ e1, (p - P[i, 0]) @ e2) for p in P[j]]
+                ov, poly = _clip(a2, b2)
+                if ov < 1e-6 or ov < 0.02 * min(ar[i], ar[j]) / 2:
+                    continue
+                look = "decal"
+                if sample is not None:
+                    cen = np.mean(poly, 0)
+                    diff, seen = 0.0, False
+                    for q in [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]:
+                        ua = sum(l * UV[i, k] for k, l in enumerate(bary(q, a2)))
+                        ub = sum(l * UV[j, k] for k, l in enumerate(bary(q, b2)))
+                        ca, cb = sample(wa, ua), sample(wb, ub)
+                        if ca[3] < 26 or cb[3] < 26:
+                            continue                    # one of them is cut out there: nothing to fight
+                        seen = True
+                        diff = max(diff, float(np.abs(np.asarray(ca[:3], float) - cb[:3]).sum()))
+                    if not seen or diff < 30:
+                        look = "same_look"
+                if look == "decal" and abs(gap) >= ZFIGHT_GAP:
+                    look = "near"
+                # on top: the face further out along the normal; at gap 0 the smaller one (a detail on a panel)
+                if abs(gap) > 1e-6:
+                    ti, ui = j, i
+                else:
+                    ti, ui = (i, j) if ar[i] < ar[j] or (ar[i] == ar[j] and i > j) else (j, i)
+                top, under = world[owner[ti]], world[owner[ui]]
+                key = ((top["src"], top["obj"]), (under["src"], under["obj"]), look)
+                f = found.setdefault(key, {"a": list(key[0]), "b": list(key[1]), "kind": look, "gap_min": abs(gap),
+                                           "area": 0.0, "tris": 0, "at": None, "n": None, "best": 0.0})
+                f["gap_min"] = min(f["gap_min"], abs(gap))
+                f["area"] += ov
+                f["tris"] += 1
+                if ov > f["best"]:                      # where to look: the largest single overlap
+                    f["best"], f["at"], f["n"] = ov, cen_world(P[ti], P[ui]), n[ti]
+                if look == "decal":
+                    tops.append((int(owner[ti]), int(local[ti]), int(owner[ui]), int(local[ui])))
+    out = []
+    for f in found.values():
+        f["at"] = [round(float(x), 4) for x in f["at"]]
+        f["n"] = [round(float(x), 4) for x in f["n"]]
+        del f["best"]
+        f["gap_min"] = round(float(f["gap_min"]), 6)
+        f["area"] = round(float(f["area"]), 6)
+        out.append(f)
+    return sorted(out, key=lambda f: (f["kind"] != "decal", -f["area"], f["a"], f["b"])), tops
+
+
+def decal_layers(world: list[dict], tops) -> dict:
+    """(src, object) -> {triangle index: layer} for the triangles that sit on another face closer than ZFIGHT_GAP
+    with a different look (badges, stripes, grille bars, lamp lenses, the packs' layered boxes). Layer = 1 + the layer
+    of what it sits on (at most 3). The geometry is left exactly as the authors made it: the client draws layer k with
+    polygon offset (-k, -k)."""
+    layer = {}
+    for _ in range(3):
+        changed = False
+        for tb, tt, ub, ut in tops:
+            kt, ku = (tb, tt), (ub, ut)
+            want = min(layer.get(ku, 0) + 1, 3)
+            if layer.get(kt, 0) < want:
+                layer[kt] = want
+                changed = True
+        if not changed:
+            break
+    out = {}
+    for (b, t), v in layer.items():
+        key = (world[b]["src"], world[b]["obj"])
+        out.setdefault(key, {})
+        out[key][t] = max(out[key].get(t, 0), v)
+    return out
+
+
+# ------------------------------------------------------------------------------------- private geometry for the server
+def steer_ratio(j: dict, slot: int) -> float:
+    """Wheel angle per unit of rudder from the slot's rudder rotation (IV: rotation about -y): 1 = steers with the
+    steering wheel, -1 = rear steer the other way, 0 = fixed."""
+    s = next(x for x in j["slots"] if x["slot"] == slot)
+    for o in s.get("ops", []):
+        if o["op"] == "rot" and o.get("var") == "rudder":
+            return round(-float(o["axis"][1]), 4)
+    return 0.0
+
+
+def box(b: dict) -> dict:
+    x, y, z = b["pos"]
+    w, h = b.get("width", 0.0), b.get("height", 0.0)
+    return {"pos": b["pos"], "width": w, "height": h,
+            "min": [round(x - w / 2, 5), round(y - h / 2, 5), round(z - w / 2, 5)],
+            "max": [round(x + w / 2, 5), round(y + h / 2, 5), round(z + w / 2, 5)]}
+
+
+# A seated player's eyes above the seat slot: Minecraft's player is 1.8 tall with eyes at 1.62 and legs 0.75 long, so
+# seated on the slot point (IV seats the rider there) the eyes are 1.62 - 0.75 = 0.87 above it. Our assumption: the
+# wiki gives no number; the driver's-eye pictures check it against each steering wheel.
+EYE_ABOVE_SEAT = 0.87
+
+
+def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: list[dict]) -> dict:
+    np = _np()
+    pts = np.concatenate([w["P"].reshape(-1, 3) for w in world]) if world else np.zeros((1, 3))
+    lo, hi = pts.min(0), pts.max(0)
+    seats = []
+    for s in j["seats"]:
+        slot = next(x for x in j["slots"] if x["slot"] == s["slot"])
+        info = j["parts"].get(slot.get("part"), {})
+        seat = {"slot": s["slot"], "pos": s["pos"], "driver": bool(s.get("driver")),
+                "eye": [round(s["pos"][0], 4), round(s["pos"][1] + EYE_ABOVE_SEAT, 4), round(s["pos"][2], 4)]}
+        for k in ("dismountPos", "playerScale", "standing"):
+            if k in slot:
+                seat[k] = slot[k]
+        if info.get("seat"):
+            seat["seat_part"] = info["seat"]
+        seats.append(seat)
+    ph = j["physics"]
+    return {
+        "name": j["name"], "display": j["display"],
+        "frame": j["units"],
+        "mass": ph.get("emptyMass"), "fuel_capacity": ph.get("fuelCapacity"), "health": ph.get("health"),
+        "drive": ({"front": bool(ph.get("isFrontWheelDrive")), "rear": bool(ph.get("isRearWheelDrive"))}
+                  if "isFrontWheelDrive" in ph or "isRearWheelDrive" in ph else None),   # None: the pack does not say
+        "max_steering_angle": ph.get("maxSteeringAngle"),
+        "bbox": {"min": [round(float(x), 4) for x in lo], "max": [round(float(x), 4) for x in hi]},
+        "centre_offset": [round(float(x), 4) for x in (lo + hi) / 2],
+        "wheels": [{**{k: w[k] for k in ("slot", "pos", "radius", "width", "steers", "side", "axle", "dual") if k in w},
+                    "steer_ratio": steer_ratio(j, w["slot"])} for w in j["wheels"]],
+        "axle_ratio": ph.get("axleRatio"), "braking_factor": ph.get("brakingFactor"), "drag": ph.get("dragCoefficient"),
+        "engine": next((dict(j["parts"][s["part"]]["engine"]) for s in j["slots"]
+                        if s["type"].startswith("engine") and s.get("part") and j["parts"][s["part"]].get("engine")), None),
+        "seats": seats,
+        "collisions": [{"boxes": [box(b) for b in c["boxes"]],
+                        **({"interior": True} if c.get("interior") else {}),
+                        **({"moves_with": c["after"]} if c.get("after") else {}),
+                        **({"animated": True} if c.get("ops") else {})}
+                       for c in j["collisions"]],
+    }
+
+
+# --------------------------------------------------------------------------------------------------------- the pack
+CREDITS = """Cars in this pack: Immersive Vehicles (formerly Minecraft Transport Simulator) official packs
+  - Immersive Vehicles - Official Content Pack [OCP]: DonBruce64 and the Immersive Vehicles team
+    https://modrinth.com/mod/immersive-vehicles-official-content-pack
+  - IV - Official Automobile Pack [OAmP]: Mr_Mulle and the Immersive Vehicles team
+    https://modrinth.com/mod/immersive-vehicles-official-automobile-pack
+  Models, textures and sounds are theirs, all rights reserved, used unmodified with the authors' permission for the
+  private smp.cuzzilla.fun server only. This pack is not a mod, is not published and must not be redistributed.
+  The JSON files describing the cars (cars/*/car.json) are smp.cuzzilla.fun's own format, made from the packs' data.
+"""
+
+
+def files_bytes(packs: Packs, files: dict) -> dict[str, bytes]:
+    return {p: (packs.read(*src) if isinstance(src, tuple) else src) for p, src in files.items()}
+
+
+GEOMETRY = ROOT / "smp" / "private" / "cars-geometry.json"
+
+
+def build(out: Path, cfg: dict | None = None, packs: Packs | None = None, geometry_out: Path | None = GEOMETRY) -> bytes:
+    cfg = cfg or config()
+    packs = packs or Packs(cfg)
+    need_private(cfg)
+    launch = cfg["launch"]
+    files, index, geo = {}, [], {}
+    for e in launch:
+        c = car(packs, cfg, e)
+        files.update(c["files"])
+        j = c["json"]
+        snd = sorted(p for p in c["files"] if p.endswith(".ogg"))
+        index.append({"id": j["id"], "name": j["name"], "display": j["display"], "car": f"cars/{j['id']}/car.json",
+                      "sound_bytes": sum(packs.size(*c["files"][p]) for p in snd),
+                      "variants": [{"paint": v["paint"], "rgb": v.get("rgb"), "textures": v["textures"], "bytes": v["bytes"]}
+                                   for v in j["variants"]]})
+        geo[j["id"]] = c["geometry"]
+    blobs = files_bytes(packs, files)
+    events = {p.split("/sounds/", 1)[1][:-4]: {"sounds": [{"name": f"{NS}:{p.split('/sounds/', 1)[1][:-4]}", "stream": False}]}
+              for p in blobs if p.endswith(".ogg")}
+    blobs[f"assets/{NS}/sounds.json"] = json.dumps(events, indent=0, sort_keys=True).encode()
+    paint = {p for p in blobs if "/paint/" in p}
+    sounds = {p for p in blobs if p.endswith(".ogg")}
+    upfront = sum(len(b) for p, b in blobs.items() if p not in paint and p not in sounds)
+    blobs[f"assets/{NS}/index.json"] = json.dumps({"format": FORMAT, "cars": index, "upfront_bytes": upfront,
+                                                    "sound_bytes": sum(len(blobs[p]) for p in sounds)},
+                                                   indent=1, sort_keys=True).encode()
+    blobs["pack.mcmeta"] = json.dumps({"pack": {
+        "description": "smp.cuzzilla.fun cars (Immersive Vehicles official packs, private server only, see CREDITS.txt)",
+        "pack_format": 97, "min_format": 97, "max_format": 999}}).encode()
+    blobs["CREDITS.txt"] = CREDITS.encode()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as w:
+        for name in sorted(blobs):
+            info = zipfile.ZipInfo(name, FIXED)
+            info.compress_type = zipfile.ZIP_STORED if name.endswith((".ogg", ".png")) else zipfile.ZIP_DEFLATED
+            w.writestr(info, blobs[name])
+    data = buf.getvalue()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(data)
+    up_zip = zipped_size({p: b for p, b in blobs.items() if p not in paint and p not in sounds})
+    print(f"cars_pack: {out} {len(data) / 1e6:.1f} MB, {len(launch)} cars, {sum(len(c['variants']) for c in index)} paints, "
+          f"{len(events)} sounds; up front {up_zip / 1e6:.1f} MB, on demand: paints "
+          f"{sum(len(blobs[p]) for p in paint) / 1e6:.1f} MB, sounds {sum(len(blobs[p]) for p in sounds) / 1e6:.1f} MB; "
+          f"sha1 {hashlib.sha1(data).hexdigest()}")
+    if geometry_out:
+        geometry_out.parent.mkdir(parents=True, exist_ok=True)
+        geometry_out.write_text(json.dumps({"format": FORMAT, "source": "tools/cars_pack.py (private: never commit)",
+                                            "cars": geo}, indent=1, sort_keys=True) + "\n")
+        print(f"cars_pack: {geometry_out}")
+    if up_zip > cfg.get("budget_upfront_mb", 15) * 1e6:
+        sys.exit(f"cars_pack: up-front download over the {cfg['budget_upfront_mb']} MB budget")
+    return data
+
+
+def zipped_size(blobs: dict[str, bytes]) -> int:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as w:
+        for name in sorted(blobs):
+            info = zipfile.ZipInfo(name, FIXED)
+            info.compress_type = zipfile.ZIP_STORED if name.endswith((".ogg", ".png")) else zipfile.ZIP_DEFLATED
+            w.writestr(info, blobs[name])
+    return len(buf.getvalue())
+
+
+def survey(cfg: dict | None = None, packs: Packs | None = None) -> list[dict]:
+    cfg = cfg or config()
+    packs = packs or Packs(cfg)
+    need_private(cfg)
+    rows, shared = [], {}
+    for ref in cfg["road"]:
+        c = car(packs, cfg, ref)
+        blobs = files_bytes(packs, c["files"])
+        s = c["stats"]
+        s["zip_bytes"] = zipped_size(blobs)
+        for p, b in blobs.items():
+            if "/parts/" in p or "/sounds/" in p:
+                shared[p] = len(b)
+        rows.append(s)
+    print("| car | name | seats | mass kg | body tris | part tris | colours (of) | texture MB | sizes | sounds | sound MB | zip MB |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for s in rows:
+        dims = ", ".join(f"{w}x{h}" for w, h in s["tex_dims"])
+        print(f"| {s['id']} | {s['name']} | {s['seats']} | {s['mass']} | {s['body_tris']} | {s.get('part_tris', 0)} | "
+              f"{s['variants']} ({s['variants_total']}) | {sum(s['variant_bytes']) / 1e6:.1f} | {dims} | {s['sound_files']} | "
+              f"{s['sound_bytes'] / 1e6:.1f} | {s['zip_bytes'] / 1e6:.1f} |")
+    for s in rows:
+        if s["missing"]:
+            print(f"  {s['id']}: not in our packs (left out): {', '.join(s['missing'][:12])}"
+                  + (" ..." if len(s["missing"]) > 12 else ""))
+    print(f"shared parts + sounds across all: {sum(shared.values()) / 1e6:.1f} MB (counted once per car above)")
+    return rows
+
+
+# ------------------------------------------------------------------------------------------------------------ preview
+class Raster:
+    """Small numpy software rasteriser for the offline previews: per-pixel depth buffer, perspective-correct UVs,
+    nearest texel sampling with alpha cut-out (IV's solid pass), back faces culled (IV culls: the packs model the inside
+    of glass as separate faces wound the other way), flat lambert + ambient light from the models' own normals,
+    blended passes for IV glass (`window`) and `translucent` objects. `layer` objects get a depth offset (the client's
+    polygon offset) unless offset=False."""
+
+    def __init__(self, w: int, h: int, bg=(206, 210, 216), quantize: float = 0.0):
+        np = _np()
+        self.q = quantize
+        self.w, self.h = w, h
+        self.z = np.full((h, w), np.inf)
+        self.rgb = np.empty((h, w, 3))
+        self.rgb[:] = bg
+        self.covered = np.zeros((h, w), bool)
+
+    def camera(self, eye, target, up=(0, 1, 0), fov=None, span=None):
+        """fov (degrees) = perspective; span (blocks across the shorter side) = orthographic."""
+        np = _np()
+        eye, target = np.asarray(eye, float), np.asarray(target, float)
+        f = target - eye
+        f /= np.linalg.norm(f)
+        r = np.cross(f, np.asarray(up, float))
+        if np.linalg.norm(r) < 1e-6:
+            r = np.cross(f, [0, 0, 1.0])
+        r /= np.linalg.norm(r)
+        u = np.cross(r, f)
+        self.eye, self.fwd, self.right, self.up = eye, f, r, u
+        self.fov, self.span = fov, span
+        self.light = np.asarray([0.45, 0.8, 0.4]) / np.linalg.norm([0.45, 0.8, 0.4])
+
+    def _project(self, p):
+        np = _np()
+        q = p - self.eye
+        x, y, z = q @ self.right, q @ self.up, q @ self.fwd
+        s = min(self.w, self.h)
+        if self.fov:
+            k = s / 2 / math.tan(math.radians(self.fov) / 2)
+            zc = np.maximum(z, 1e-4)
+            return self.w / 2 + x / zc * k, self.h / 2 - y / zc * k, z
+        k = s / self.span
+        return self.w / 2 + x * k, self.h / 2 - y * k, z
+
+    def draw(self, batch, tex, emissive=None, offset=True, mode="solid"):
+        """mode solid: depth-tested and written, alpha cut-out; blend: depth-tested against what is drawn, alpha
+        blended far to near, depth not written. Vectorised over every (triangle, pixel) pair of the batch."""
+        np = _np()
+        P, UV, N = batch["P"], batch["UV"], batch["N"]
+        if not len(P):
+            return
+        sx, sy, sz = self._project(P.reshape(-1, 3))
+        sx, sy, sz = sx.reshape(-1, 3), sy.reshape(-1, 3), sz.reshape(-1, 3)
+        if self.fov:
+            keep = (((self.eye - P[:, 0]) * N).sum(1) > 0) & (sz > 0.05).all(1)
+        else:
+            keep = (N @ -self.fwd) > 0
+        x0 = np.clip(np.floor(sx.min(1)), 0, self.w - 1).astype(int)
+        x1 = np.clip(np.ceil(sx.max(1)), 0, self.w - 1).astype(int)
+        y0 = np.clip(np.floor(sy.min(1)), 0, self.h - 1).astype(int)
+        y1 = np.clip(np.ceil(sy.max(1)), 0, self.h - 1).astype(int)
+        den = (sy[:, 1] - sy[:, 2]) * (sx[:, 0] - sx[:, 2]) + (sx[:, 2] - sx[:, 1]) * (sy[:, 0] - sy[:, 2])
+        keep &= (np.abs(den) > 1e-12) & (x1 >= x0) & (y1 >= y0) & (sx.max(1) >= 0) & (sy.max(1) >= 0) \
+            & (sx.min(1) < self.w) & (sy.min(1) < self.h)
+        tris = np.nonzero(keep)[0]
+        if not len(tris):
+            return
+        shade = 0.5 + 0.5 * np.clip(N @ self.light, 0, 1)
+        layers = batch.get("layer")
+        unit = 2e-4 * (self.span or 4) if offset else 0.0
+        th, tw = (tex.shape[0], tex.shape[1]) if tex is not None else (1, 1)
+        bw, bh = x1 - x0 + 1, y1 - y0 + 1
+        for chunk in np.array_split(tris, max(1, int((bw[tris] * bh[tris]).sum() // 2_000_000) + 1)):
+            cnt = bw[chunk] * bh[chunk]
+            t = np.repeat(chunk, cnt)
+            start = np.repeat(np.cumsum(cnt) - cnt, cnt)
+            k = np.arange(len(t)) - start
+            px = x0[t] + k % bw[t]
+            py = y0[t] + k // bw[t]
+            gx, gy = px + 0.5, py + 0.5
+            ax, ay, bx, by, cx, cy = sx[t, 0], sy[t, 0], sx[t, 1], sy[t, 1], sx[t, 2], sy[t, 2]
+            l0 = ((by - cy) * (gx - cx) + (cx - bx) * (gy - cy)) / den[t]
+            l1 = ((cy - ay) * (gx - cx) + (ax - cx) * (gy - cy)) / den[t]
+            l2 = 1 - l0 - l1
+            inside = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+            t, px, py, l0, l1, l2 = t[inside], px[inside], py[inside], l0[inside], l1[inside], l2[inside]
+            if self.fov:
+                w0, w1, w2 = l0 / sz[t, 0], l1 / sz[t, 1], l2 / sz[t, 2]
+                ws = w0 + w1 + w2
+                z = 1 / ws
+                b0, b1, b2 = w0 / ws, w1 / ws, w2 / ws
+            else:
+                z = l0 * sz[t, 0] + l1 * sz[t, 1] + l2 * sz[t, 2]
+                b0, b1, b2 = l0, l1, l2
+            if self.q:
+                # as a GPU does it: depth interpolated per triangle in float32 from that triangle's own vertices,
+                # stored at 24-bit precision (steps of self.q), compared with LESS (ties keep what was drawn first)
+                f = np.float32
+                z = (l0.astype(f) * sz[t, 0].astype(f) + l1.astype(f) * sz[t, 1].astype(f)
+                     + l2.astype(f) * sz[t, 2].astype(f)).astype(float)
+                z = np.round(z / self.q) * self.q
+            if layers is not None:
+                z = z - layers[t] * unit
+            vis = z < self.z[py, px]
+            t, px, py, z, b0, b1, b2 = t[vis], px[vis], py[vis], z[vis], b0[vis], b1[vis], b2[vis]
+            if tex is not None:
+                u = b0 * UV[t, 0, 0] + b1 * UV[t, 1, 0] + b2 * UV[t, 2, 0]
+                v = b0 * UV[t, 0, 1] + b1 * UV[t, 1, 1] + b2 * UV[t, 2, 1]
+                col = tex[np.clip(((1 - v % 1.0) * th).astype(int), 0, th - 1),
+                          np.clip(((u % 1.0) * tw).astype(int), 0, tw - 1)].astype(float)
+            else:
+                col = np.tile(np.array([150.0, 185, 210, 90]), (len(t), 1))
+            if mode == "solid":
+                ok = col[:, 3] >= 26                                  # alpha cut-out (< 0.1 discarded)
+                t, px, py, z, col = t[ok], px[ok], py[ok], z[ok], col[ok]
+                if emissive is not None:
+                    lit = np.clip(col[:, :3] * 0.5 + np.asarray(emissive) * 255 * 0.7, 0, 255)
+                else:
+                    lit = col[:, :3] * shade[t, None]
+                pix = py * self.w + px
+                order = np.lexsort((z, pix))
+                pix, z, lit = pix[order], z[order], lit[order]
+                first = np.ones(len(pix), bool)
+                first[1:] = pix[1:] != pix[:-1]
+                pix, z, lit = pix[first], z[first], lit[first]
+                zf = self.z.reshape(-1)
+                win = z < zf[pix]
+                zf[pix[win]] = z[win]
+                self.rgb.reshape(-1, 3)[pix[win]] = lit[win]
+                self.covered.reshape(-1)[pix[win]] = True
+            else:
+                pix = py * self.w + px
+                order = np.argsort(-z, kind="stable")                # far to near
+                rgbf = self.rgb.reshape(-1, 3)
+                a = col[order, 3:4] / 255.0 * batch.get("alpha", 1.0)
+                c = col[order, :3] * shade[t[order], None]
+                for p_, a_, c_ in zip(pix[order], a, c):
+                    rgbf[p_] = rgbf[p_] * (1 - a_) + c_ * a_
+
+    def image(self, ss: int = 1):
+        from PIL import Image
+        np = _np()
+        img = Image.fromarray(np.clip(self.rgb, 0, 255).astype("uint8"))
+        return img.resize((self.w // ss, self.h // ss), Image.LANCZOS) if ss > 1 else img
+
+
+def light_levels(j: dict, values: dict) -> dict:
+    """light object -> (r, g, b) emissive colour when on (wiki Pack-Making-JSON-Lights: brightness starts at 0;
+    move y adds, x multiplies, z sets; visibility gates; rot sets the colour)."""
+    np = _np()
+    out = {}
+    for l in j["lights"]:
+        b, gated, colour = 0.0, False, None
+        on = True
+        for o in l.get("brightness", []):
+            v = op_value(o, values)
+            lo, hi = o.get("min", 0.0), o.get("max", 0.0)
+            inside = lo <= v <= hi
+            if o["op"] == "stop":
+                gated = gated or inside
+                continue
+            if o["op"] == "go":
+                gated = gated and not inside
+                continue
+            if gated:
+                continue
+            if o["op"] == "show" and not inside:
+                on = False
+                break
+            ax = o.get("axis", [0, 0, 0])
+            if o["op"] == "move":
+                if ax[2]:
+                    b = v * ax[2] + o.get("offset", 0.0)
+                elif ax[0]:
+                    b *= v * ax[0] + o.get("offset", 0.0)
+                elif ax[1]:
+                    b += v * ax[1] + o.get("offset", 0.0)
+            elif o["op"] == "rot":
+                c = np.clip(np.asarray(ax) * v + o.get("offset", 0.0), 0, 1)
+                colour = c if colour is None else np.clip(colour + c, 0, 1)
+        if not l.get("brightness"):
+            b = 1.0
+        if l.get("isElectric"):
+            b *= min(values.get("electric_power", 0.0) / 12.0, 1.0)
+        if on and b > 0.05:
+            if colour is None:
+                hexc = str(l.get("color", "#FFFFFF")).lstrip("#")
+                try:
+                    colour = np.array([int(hexc[k:k + 2], 16) / 255 for k in (0, 2, 4)])
+                except ValueError:
+                    colour = np.ones(3)
+            out[l["object"]] = tuple(float(x) * min(b, 1.0) for x in colour)
+    return out
+
+
+LIGHTS_ON = {"headlight": 1.0, "running_light": 1.0, "electric_power": 12.0, "engines_running": 1.0,
+             "engine_running": 1.0, "brake": 1.0, "left_turn_signal": 1.0, "right_turn_signal": 1.0}
+
+
+class CarRender:
+    """A converted car, ready to draw at any pose."""
+
+    def __init__(self, packs: Packs, cfg: dict, entry):
+        from PIL import Image
+        np = _np()
+        self.c = car(packs, cfg, entry)
+        self.j = self.c["json"]
+        self.files = self.c["files"]
+        self.packs = packs
+        self._tex = {}
+        self.Image = Image
+
+    def texture(self, path):
+        np = _np()
+        if path not in self._tex:
+            src = self.files[f"assets/{NS}/{path}"]
+            blob = self.packs.read(*src) if isinstance(src, tuple) else src
+            self._tex[path] = np.asarray(self.Image.open(io.BytesIO(blob)).convert("RGBA"))
+        return self._tex[path]
+
+    def world(self, values):
+        return scene(self.j, self.c["body"], self.c["part_meshes"], values)
+
+    def bounds(self, world):
+        np = _np()
+        pts = np.concatenate([w["P"].reshape(-1, 3) for w in world])
+        return pts.min(0), pts.max(0)
+
+    def draw(self, r: Raster, world, variant=0, lights=None, offset=True, highlight=None, overlays=True):
+        paint = self.j["variants"][variant]["textures"][0] if self.j["variants"] else None
+        blend = []
+        for b in world:
+            if not overlays and b["kind"] == "translucent":
+                continue
+            path = paint if b["src"] == "body" or b["tex"] == "paint" else b["tex"]
+            tex = self.texture(path) if path else None
+            if b["kind"] == "window":
+                blend.append((b, None))
+                continue
+            if b["kind"] == "translucent":
+                blend.append((b, tex))
+                continue
+            em = lights.get(b["obj"]) if lights and b["src"] == "body" else None
+            if highlight and (b["src"], b["obj"]) in highlight:
+                em = highlight[(b["src"], b["obj"])]
+            r.draw(b, tex, emissive=em, offset=offset)
+        for b, tex in blend:
+            r.draw(b, tex, offset=offset, mode="blend")
+
+
+def _view(r: Raster, lo, hi, yaw: float, pitch: float, span_pad=1.12):
+    np = _np()
+    c = (lo + hi) / 2
+    yr, pr = math.radians(yaw), math.radians(pitch)
+    d = np.array([math.sin(yr) * math.cos(pr), math.sin(pr), math.cos(yr) * math.cos(pr)])
+    up = (0, 1, 0) if abs(pitch) < 89 else (0, 0, 1)
+    ext = hi - lo
+    r.camera(c + d * 20, c, up=up, span=float(max(ext)) * span_pad)
+
+
+def render_car(cr: CarRender, view: str, size=(360, 270), ss=2, variant=0, values=None, offset=True, focus=None,
+               lights=False):
+    """One picture. view: yaw:<deg> (0 = from the front, 90 = from the car's left), top, under, interior, close."""
+    np = _np()
+    values = dict(values or {})
+    if lights:
+        values.update(LIGHTS_ON)
+    world = cr.world(values)
+    lo, hi = cr.bounds(cr.world({}))
+    # raw close-ups emulate a 24-bit depth buffer seen from 32 blocks (near plane 0.05): steps of 32^2 / (0.05 * 2^24)
+    r = Raster(size[0] * ss, size[1] * ss, quantize=0.0 if offset else 32 ** 2 / (0.05 * 2 ** 24))
+    if view.startswith("yaw:"):
+        _view(r, lo, hi, float(view[4:]), 22)
+    elif view == "top":
+        _view(r, lo, hi, 0, 90)
+    elif view == "under":
+        _view(r, lo, hi, 0, -90)
+    elif view == "interior":
+        seat = cr.j["seats"][0]["pos"] if cr.j["seats"] else [0.5, 0.5, 1.0]
+        eye = np.array(seat, float) + [0, EYE_ABOVE_SEAT, 0]
+        r.camera(eye, eye + [0, -0.3, 1.0], fov=80)
+    elif view == "close":
+        at, n, span = focus
+        at = np.asarray(at, float)
+        n = np.asarray(n, float)
+        r.camera(at + n * 6, at, up=(0, 1, 0) if abs(n[1]) < 0.9 else (0, 0, 1), span=span)
+    cr.draw(r, world, variant, light_levels(cr.j, values) if lights else None, offset=offset)
+    return r.image(ss)
+
+
+def overlay_check(cr: CarRender, size=(200, 150)) -> float:
+    """How much the translucent layers (mud, frost, snow build-up) change a clean car at rest: the mean colour
+    difference over the car's pixels between a side view with them and one without (0 = nothing shows). A whole-body
+    overlay drawn by mistake shows up as tens of levels."""
+    np = _np()
+    world = cr.world({})
+    lo, hi = cr.bounds(world)
+    out = []
+    for overlays in (True, False):
+        r = Raster(*size)
+        _view(r, lo, hi, 60, 22)
+        cr.draw(r, world, overlays=overlays)
+        out.append((r.rgb.copy(), r.covered.copy()))
+    mask = out[0][1] | out[1][1]
+    return float(np.abs(out[0][0][mask] - out[1][0][mask]).mean()) if mask.any() else 0.0
+
+
+def _sheet(cells, cols, cell, labels, title_rows=None, pad=6, head=0):
+    from PIL import Image, ImageDraw, ImageFont
+    try:
+        small = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans.ttf", 12)
+        bold = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", 15)
+    except OSError:
+        small = bold = ImageFont.load_default()
+    rows = (len(cells) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * (cell[0] + pad) + pad, rows * (cell[1] + pad) + pad + head), (24, 24, 28))
+    d = ImageDraw.Draw(sheet)
+    for k, (im, lab) in enumerate(zip(cells, labels)):
+        x, y = pad + (k % cols) * (cell[0] + pad), head + pad + (k // cols) * (cell[1] + pad)
+        sheet.paste(im, (x, y))
+        d.rectangle((x, y, x + len(lab) * 7 + 8, y + 16), fill=(24, 24, 28))
+        d.text((x + 4, y + 1), lab, font=small, fill=(235, 235, 235))
+    return sheet, d, bold, small
+
+
+def seen_from_outside(world, at, n) -> bool:
+    """Can a player see the point `at` (a face looking along n)? True when a ray from it, along n or tilted 35° from
+    n, leaves the car without hitting another face (Moller-Trumbore over every triangle)."""
+    np = _np()
+    P = np.concatenate([w["P"] for w in world])
+    at, n = np.asarray(at, float), np.asarray(n, float)
+    a = np.cross(n, [0, 1.0, 0]) if abs(n[1]) < 0.9 else np.cross(n, [1.0, 0, 0])
+    a /= np.linalg.norm(a)
+    b = np.cross(n, a)
+    dirs = [n] + [n * math.cos(math.radians(35)) + v * math.sin(math.radians(35)) for v in (a, -a, b, -b)]
+    e1, e2 = P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]
+    for d in dirs:
+        o = at + d * 0.004
+        h = np.cross(d, e2)
+        det = (e1 * h).sum(1)
+        ok = np.abs(det) > 1e-12
+        f = np.where(ok, 1 / np.where(ok, det, 1), 0)
+        s = o - P[:, 0]
+        u = f * (s * h).sum(1)
+        q = np.cross(s, e1)
+        v = f * (q @ d)
+        tt = f * (e2 * q).sum(1)
+        hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (tt > 1e-4)
+        if not hit.any():
+            return True
+    return False
+
+
+def worst_area(cr: CarRender):
+    """Where to look closest: the biggest overlap that would fight and that a player can see from outside.
+    Returns (pick, focus or None, hidden pairs)."""
+    pairs = sorted((p for p in cr.c["stats"]["coplanar"] if p["kind"] == "decal"),
+                   key=lambda p: (p["a"][0] != "body", -p["area"]))      # the body's own first: what players look at
+    if not pairs:
+        return None, None, []
+    world = cr.world({})
+    hidden = []
+    for p in pairs:
+        if seen_from_outside(world, p["at"], p["n"]):
+            span = max(0.5, min(1.6, math.sqrt(p["area"]) * 4))
+            return p, (p["at"], p["n"], span), hidden
+        hidden.append(p)
+    return None, None, hidden
+
+
+def preview(out_dir: Path, cfg: dict | None = None, packs: Packs | None = None, entries=None, detail=True):
+    """Pictures of the launch set into out_dir: cars-pack-preview-v2.jpg (3 angles per car), cars-pack-closeups.jpg
+    (the worst near-coplanar area per car, raw depth vs the client's decal offset) and, with detail, one sheet per car
+    in sheets/<id>.jpg (8 yaws, top, under, interior, doors open, lights on, every paint)."""
+    from PIL import Image, ImageDraw
+    cfg = cfg or config()
+    packs = packs or Packs(cfg)
+    need_private(cfg)
+    entries = entries or cfg["launch"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cell = (360, 270)
+    rows, closeups, report = [], [], {}
+    for e in entries:
+        cr = CarRender(packs, cfg, e)
+        j = cr.j
+        opened = {v: 1.0 for v in j["initial"]}
+        imgs = [render_car(cr, "yaw:35", cell), render_car(cr, "yaw:90", cell), render_car(cr, "yaw:215", cell, values=opened)]
+        rows.append((j, imgs))
+        pick, focus, hidden = worst_area(cr)
+        if pick:
+            closeups.append((j, pick, [render_car(cr, "close", (300, 300), 3, focus=focus, offset=False),
+                                       render_car(cr, "close", (300, 300), 3, focus=focus, offset=True)], hidden))
+        else:
+            closeups.append((j, None, [], hidden))
+        if detail:
+            views = [(f"yaw:{y}", f"yaw {y}") for y in range(0, 360, 45)] + [("top", "top"), ("under", "underside"),
+                                                                             ("interior", "driver's eye")]
+            cells = [render_car(cr, v, (300, 225)) for v, _ in views]
+            labels = [lab for _, lab in views]
+            cells.append(render_car(cr, "yaw:215", (300, 225), values=opened)); labels.append("doors open (spawn: initial)")
+            cells.append(render_car(cr, "yaw:30", (300, 225), lights=True)); labels.append("lights on")
+            cells.append(render_car(cr, "yaw:150", (300, 225), lights=True)); labels.append("lights on, rear")
+            sheet, d, bold, small = _sheet(cells, 4, (300, 225), labels, head=30)
+            d.text((8, 7), f"{j['id']}  ·  {j['name']}  ·  {len(j['variants'])} paints", font=bold, fill=(255, 230, 120))
+            (out_dir / "sheets").mkdir(exist_ok=True)
+            sheet.save(out_dir / "sheets" / f"{j['id']}.jpg", quality=90)
+            sw = [render_car(cr, "yaw:35", (150, 112), 2, variant=k) for k in range(len(j["variants"]))]
+            ssheet, d, bold, small = _sheet(sw, 8, (150, 112), [v["paint"][:18] for v in j["variants"]], head=30)
+            d.text((8, 7), f"{j['id']}: every paint (rgb = index.json's representative colour)", font=bold, fill=(255, 230, 120))
+            for k, v in enumerate(j["variants"]):
+                x, y = 6 + (k % 8) * 156 + 130, 30 + 6 + (k // 8) * 118 + 92
+                d.rectangle((x, y, x + 16, y + 16), fill=tuple(v.get("rgb", [0, 0, 0])), outline=(0, 0, 0))
+            ssheet.save(out_dir / "sheets" / f"{j['id']}-paints.jpg", quality=90)
+        report[j["id"]] = cr.c["stats"]["coplanar"]
+        print(f"preview: {j['id']}", flush=True)
+    # the overview
+    from PIL import ImageFont
+    sheet = Image.new("RGB", (3 * (cell[0] + 6) + 6 + 230, len(rows) * (cell[1] + 6) + 6), (24, 24, 28))
+    d = ImageDraw.Draw(sheet)
+    try:
+        bold = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", 16)
+        small = ImageFont.truetype("/usr/share/fonts/TTF/DejaVuSans.ttf", 12)
+    except OSError:
+        bold = small = ImageFont.load_default()
+    for k, (j, imgs) in enumerate(rows):
+        for c, im in enumerate(imgs):
+            sheet.paste(im, (6 + c * (cell[0] + 6), 6 + k * (cell[1] + 6)))
+        x0, y0 = 6 + 3 * (cell[0] + 6) + 4, 10 + k * (cell[1] + 6)
+        d.text((x0, y0), j["name"], font=bold, fill=(255, 230, 120))
+        pairs = report[j["id"]]
+        dec = sum(sum(h.get("layers", [0])[1:]) for h in j["mesh"]["objects"].values())
+        ov = overlay_check(cr)
+        if ov > 2.0:
+            print(f"preview: WARNING {j['id']}: translucent overlays change the clean car by {ov:.1f} levels", flush=True)
+        lines = [j["id"], f"{len(j['variants'])} paints · {len(j['seats'])} seats", f"glass objects: {sum(1 for o in j['objects'] if o['kind'] in ('glass', 'window'))}",
+                 f"decal triangles (layer>0): {dec}", f"would fight: {sum(1 for q in pairs if q['kind'] == 'decal')} object pairs",
+                 f"overlay check: {ov:.2f} (0 = clean)", "3/4 front · left side · rear (doors open)",
+                 "depth-buffered, textured, culled"]
+        for i, line in enumerate(lines):
+            d.text((x0, y0 + 24 + 16 * i), line, font=small, fill=(220, 220, 220))
+    sheet.save(out_dir / "cars-pack-preview-v2.jpg", quality=90)
+    # close-ups
+    cs = (300, 300)
+    sheet = Image.new("RGB", (2 * (cs[0] + 6) + 6 + 330, len(closeups) * (cs[1] + 6) + 6), (24, 24, 28))
+    d = ImageDraw.Draw(sheet)
+    for k, (j, pick, imgs, hidden) in enumerate(closeups):
+        for c, im in enumerate(imgs):
+            sheet.paste(im, (6 + c * (cs[0] + 6), 6 + k * (cs[1] + 6)))
+        x0, y0 = 6 + 2 * (cs[0] + 6) + 4, 10 + k * (cs[1] + 6)
+        d.text((x0, y0), j["name"], font=bold, fill=(255, 230, 120))
+        if pick:
+            lines = ["left: 24-bit depth at 32 blocks, no offset", "right: with the decal layers (client)", f"top:   {pick['a'][1][:34]}", f"under: {pick['b'][1][:34]}",
+                     f"({pick['a'][0][:14]} / {pick['b'][0][:14]})", f"gap {pick['gap_min']:.5f} blocks · {pick['kind']}",
+                     f"overlap {pick['area']:.4f} blocks² in {pick['tris']} tris"]
+        else:
+            lines = ["no overlap that would fight is visible from outside"]
+        if hidden:
+            lines.append(f"{len(hidden)} bigger pairs: largest overlap inside the body")
+        for i, line in enumerate(lines):
+            d.text((x0, y0 + 24 + 16 * i), line, font=small, fill=(220, 220, 220))
+    sheet.save(out_dir / "cars-pack-closeups.jpg", quality=90)
+    (out_dir / "coplanar.json").write_text(json.dumps(report, indent=1))
+    print(f"cars_pack: previews in {out_dir}")
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    cmd = args[0] if args and args[0] in ("build", "survey", "preview") else "build"
+    rest = args[1:] if args and args[0] in ("build", "survey", "preview") else args
+    if cmd == "survey":
+        survey()
+    elif cmd == "preview":
+        preview(Path(rest[0]) if rest else Path("cars-preview"), detail="--quick" not in rest)
+    else:
+        build(Path(rest[0]) if rest else ROOT / "client" / "cars" / "smp-cars.zip")
