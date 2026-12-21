@@ -56,7 +56,7 @@ general-topics:
       /help lucky: lucky blocks (the recipe, how to open one, the real odds)
       /help building: sitting, glider, elevators, lights, chunk loader, schematics
       /help map: minimap, world map, waypoints, zoom, what you look at
-      /help social: warps, vault, trades, pictures, screenshots, voice chat, radio
+      /help social: warps, vault, mailbox, trades, pictures, screenshots, voice chat, radio
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
       /help guns: guns, attachments, thermal sights (living things glow hot through them)
@@ -100,6 +100,7 @@ general-topics:
     fullText: |
       /warp set gives a spot a secret code to share
       /vault keeps 9 slots safe forever, even when you die
+      mailbox: craft one (recipe book: iron, a barrel, a fence), put it at your base; friends right-click it to leave items + a letter, you get a ping (also when you log in); only you can open it
       /trade name swaps items safely, both have to confirm
       /image link hangs a picture on a wall (maps + item frames; GIFs move)
       screenshots: F2 (phones: the camera button); post it to the gallery (members only, the Discord sees it)

@@ -824,3 +824,27 @@ open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 
 - Discovery (owner: friends need it spelled out, never in their face): the recipe is in the recipe book from join, lore
   says what to do, a one-time hint on the first craft or pickup, a one-time "that was <who> on your radio" the first time
   someone calls, the HUD pill ("radio CH n · hold V to talk"), and the /help social line.
+
+## Mailboxes (owner, 2026-12-21)
+A crafted mailbox block (iron + a barrel + a wooden fence, in the recipe book) you place at your base. Anyone else
+right-clicks it: a dialog takes a short letter (256 characters, 8 lines; it arrives as a written book "Letter from X")
+and then a 9-slot parcel screen with a Send button, or the letter goes on its own. The owner gets a ping when mail
+arrives and a "you've got mail" line on every login until they open it, and only they can take mail out.
+- **The mail belongs to the player, not the block.** One mailbox per player (it's where friends find you); breaking it
+  (only its owner can) gives the item back and the mail waits; placing it again moves the mailbox. So "breaking it while
+  full" can neither drop nor lose anything. 27 slots; a send that doesn't fit is refused whole (all or nothing).
+- **Underneath it is plain smooth stone**, not a container: hoppers, comparators, droppers and the Crafter see nothing.
+  The look is the item-display route of the chunk loader (`smp:mailbox`, `smp:mailbox_full` with the flag up while
+  there's unopened mail) and a "✉ X's mailbox" label. Explosions, pistons, fire and endermen can't touch it.
+- **Dupes:** the parcel's items go back to the sender when the screen closes (Esc, quit, death, the mailbox going away);
+  Send empties the parcel in the same tick the items go in; the owner's screen is take-only and one live view per owner
+  (the /vault pattern); the file is written right after every send (takes: at most 2 s later) and the players' data is
+  saved with it.
+- **Season worlds only** (qol.worlds): not in the museum, the arena or the deathmatch.
+- **Discovery** ("my friends are pretty stupid… advertised properly but not too in their face"): recipe-book entry, one
+  line of lore on the item, a one-time hint after 20 minutes of play ("craft a mailbox so friends can send you stuff"),
+  one after crafting ("put it down at your base"), one after placing ("friends right-click it…"), the sender's
+  "delivered" line, and /help social. Each hint once, ever (e2e checks it).
+- **No Discord ping.** A DM or channel post would leak who sends what to whom outside the game and add noise to a
+  server that isn't ours; the login line already covers "while you're away". Could come later as an opt-in DM, only
+  if the owner asks.

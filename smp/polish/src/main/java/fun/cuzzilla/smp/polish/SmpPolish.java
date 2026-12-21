@@ -36,6 +36,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Warps warps;
     private ChunkLoaders loaders;
     private LuckyBlocks lucky;
+    private Mailboxes mailboxes;
     private Seats seats;
     private volatile java.util.Set<String> handLight = java.util.Set.of();
     private SignalDrops drops;
@@ -106,6 +107,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(images, this);
         loaders = new ChunkLoaders(this);
         getServer().getPluginManager().registerEvents(loaders, this);
+        mailboxes = new Mailboxes(this);                       // owner 2026-12-21
+        getServer().getPluginManager().registerEvents(mailboxes, this);
         // mod-style pack (owner 2026-12-10)
         getServer().getPluginManager().registerEvents(new FastLeafDecay(this), this);
         getServer().getPluginManager().registerEvents(new DurabilityWarning(this), this);
@@ -124,7 +127,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
-                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s)), this);
+                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s)
+                || (mailboxes != null && mailboxes.isMailboxItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -172,6 +176,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
         if (vault != null) vault.shutdown();
+        if (mailboxes != null) mailboxes.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
         if (kitpvp != null) kitpvp.shutdown();
@@ -284,6 +289,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     ChunkLoaders loaders() { return loaders; }
 
     LuckyBlocks lucky() { return lucky; }
+    Mailboxes mailboxes() { return mailboxes; }
     SignalDrops drops() { return drops; }
     Finale finale() { return finale; }
     Warps warps() { return warps; }
