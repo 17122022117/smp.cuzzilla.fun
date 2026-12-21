@@ -36,7 +36,10 @@ public final class CarInput {
     /** True when the driver touches nothing (a stopped car then parks itself). */
     public boolean idle() { return throttle == 0 && brake == 0 && !handbrake; }
 
-    /** 4 bytes: throttle, brake, steer (signed), flags. */
+    /**
+     * 4 bytes: throttle, brake, steer (signed), flags. Flag bit 0 = handbrake (the simulation's); bits 1-3 are reserved
+     * for the net layer (horn, lights, doors) and ignored here; bits 4-7 must be 0.
+     */
     public int pack() { return throttle << 24 | brake << 16 | (steer & 0xff) << 8 | (handbrake ? 1 : 0); }
 
     public static CarInput unpack(int p) {

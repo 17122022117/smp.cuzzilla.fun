@@ -8,16 +8,8 @@ package fun.cuzzilla.smp.cars.physics;
 public final class Trajectory {
     private Trajectory() {}
 
-    /** A flat world at y = 0 (top of the blocks at y = -1), one surface everywhere. */
-    public static VoxelWorld flat(int surface) {
-        return new VoxelWorld(new VoxelWorld.Blocks() {
-            @Override
-            public double top(int x, int y, int z) { return y < 0 ? 1 : 0; }
-
-            @Override
-            public int surface(int x, int y, int z) { return surface; }
-        });
-    }
+    /** A flat world: the ground's top at y = 0, one surface everywhere. */
+    public static GridWorld flat(int surface) { return new GridWorld(surface); }
 
     /** The scripted input for a scenario at tick t. */
     public static CarInput input(String scenario, int t) {
@@ -34,11 +26,14 @@ public final class Trajectory {
 
     /** Runs a scenario for `ticks` ticks and returns the CSV. */
     public static String run(String scenario, int ticks) {
-        CarSpec spec = CarSpec.sedan();
+        return run(scenario, ticks, CarSpec.sedan());
+    }
+
+    public static String run(String scenario, int ticks, CarSpec spec) {
         CarSim sim = new CarSim(spec, Surfaces.standard());
         World world = flat("grass".equals(scenario) ? Surfaces.GRASS : Surfaces.ROAD);
-        CarState s = CarState.spawn(new Vec3(0.5, 0.7, 0.5), 0, spec.fuelCapacity);
-        StringBuilder out = new StringBuilder("t,x,y,z,speed,fwd_speed,yaw_rate,roll_deg_approx,gear,rpm,fuel,wear_rl,slip_rl,impact\n");
+        CarState s = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
+        StringBuilder out = new StringBuilder("t,x,y,z,speed,fwd_speed,yaw_rate,roll_deg_approx,gear,rpm,clutch_slip,fuel,wear_rl,slip_rl,impact\n");
         for (int t = 0; t < ticks; t++) {
             sim.tick(s, input(scenario, t), world);
             Quat q = s.rotation();
@@ -46,8 +41,8 @@ public final class Trajectory {
             double roll = right.y * 57.29577951308232;                   // small-angle approximation, for reading only
             out.append(t + 1).append(',').append(f(s.px)).append(',').append(f(s.py)).append(',').append(f(s.pz)).append(',')
                     .append(f(s.speed())).append(',').append(f(s.velocity().dot(fwd))).append(',').append(f(s.wy)).append(',')
-                    .append(f(roll)).append(',').append(s.gear).append(',').append(f(s.rpm)).append(',').append(f(s.fuel)).append(',')
-                    .append(f(s.wear[CarSpec.RL])).append(',').append(f(s.slip[CarSpec.RL])).append(',').append(f(s.impact)).append('\n');
+                    .append(f(roll)).append(',').append(s.gear).append(',').append(f(s.rpm())).append(',').append(f(s.clutchSlip)).append(',').append(f(s.fuel)).append(',')
+                    .append(f(s.wear[2])).append(',').append(f(s.slip[2])).append(',').append(f(s.impact)).append('\n');
         }
         return out.toString();
     }

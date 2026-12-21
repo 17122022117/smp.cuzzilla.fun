@@ -37,7 +37,7 @@ public final class CarValidator {
 
     private final CarSim sim;
     private final Tolerance tol;
-    private final World.Hit hit = new World.Hit();
+    private final Terrain.Hit hit = new Terrain.Hit();
 
     public CarValidator(CarSim sim, Tolerance tol) {
         this.sim = sim;
@@ -50,7 +50,9 @@ public final class CarValidator {
      * @param claimed       the driver's state after those ticks
      */
     public Verdict check(CarState authoritative, CarInput[] inputs, CarState claimed, World world) {
-        CarState re = authoritative.copy();
+        if (claimed.wheels != authoritative.wheels || !claimed.atTick() || !authoritative.atTick())
+            return new Verdict(false, Reason.TELEPORT, simulate(authoritative, inputs, world));
+        CarState re = simulate(authoritative, inputs, world);
         for (CarInput in : inputs) sim.tick(re, in, world);
         CarSpec spec = sim.spec();
         double maxSpeed = spec.topSpeed * tol.maxSpeedFactor;
@@ -65,24 +67,44 @@ public final class CarValidator {
         else if (re.position().sub(to).length() > tol.position + tol.positionPerBlock * moved) why = Reason.DIVERGED;
         if (why != Reason.NONE) return new Verdict(false, why, re);
 
+        // the claim's motion, the server's own fields (fuel, wear, engine, modifiers, sleep, tick count, damage)
         CarState ok = claimed.copy();
         ok.fuel = re.fuel;
-        System.arraycopy(re.wear, 0, ok.wear, 0, CarState.WHEELS);
-        ok.ticks = re.ticks;
+        System.arraycopy(re.wear, 0, ok.wear, 0, re.wheels);
+        ok.running = re.running;
+        ok.crankTimer = re.crankTimer;
+        ok.engineEnabled = re.engineEnabled;
+        ok.powerScale = re.powerScale;
+        ok.topSpeedScale = re.topSpeedScale;
+        ok.flatMask = re.flatMask;
+        ok.asleep = re.asleep;
+        ok.sleepTimer = re.sleepTimer;
+        ok.steps = re.steps;
+        ok.clutchLocked = claimed.clutchLocked;
         ok.impact = re.impact;
+        ok.impactNx = re.impactNx; ok.impactNy = re.impactNy; ok.impactNz = re.impactNz;
+        ok.impactPx = re.impactPx; ok.impactPy = re.impactPy; ok.impactPz = re.impactPz;
+        ok.impactVx = re.impactVx; ok.impactVy = re.impactVy; ok.impactVz = re.impactVz;
+        ok.inLava = re.inLava;
         return new Verdict(true, Reason.NONE, ok);
+    }
+
+    private CarState simulate(CarState authoritative, CarInput[] inputs, World world) {
+        CarState re = authoritative.copy();
+        for (CarInput in : inputs) sim.tick(re, in, world);
+        return re;
     }
 
     /** A straight line between the two car centres, raised to above kerb height, passes through a solid block. */
     private boolean pathBlocked(CarState a, CarState b, World world) {
-        double lift = sim.spec().bodyMax.y * 0.6;
+        double lift = 0.5;                                      // above kerbs and slabs, below the roof
         Vec3 pa = a.position().add(a.rotation().rotate(new Vec3(0, lift, 0)));
         Vec3 pb = b.position().add(b.rotation().rotate(new Vec3(0, lift, 0)));
         Vec3 d = pb.sub(pa);
         double len = d.length();
         if (len < 1e-6) return false;
         Vec3 u = d.scale(1 / len);
-        return world.raycast(pa.x, pa.y, pa.z, u.x, u.y, u.z, len, hit);
+        return sim.terrain(world).raycast(pa.x, pa.y, pa.z, u.x, u.y, u.z, len, hit);
     }
 
     private static boolean finite(CarState s) {
