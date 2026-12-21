@@ -176,6 +176,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (carNet != null) carNet.disable();
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
         if (vault != null) vault.shutdown();
