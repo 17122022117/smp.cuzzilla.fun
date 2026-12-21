@@ -27,6 +27,13 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// The cars physics core (docs/CARS-PLAN.md) is its own small project; the plugin compiles the same sources so the
+// server simulates exactly what the driver's client does. Its tests run here too.
+sourceSets {
+    main { java.srcDir("../../cars/physics/src/main/java") }
+    test { java.srcDir("../../cars/physics/src/test/java") }
+}
+
 tasks.test {
     useJUnitPlatform()
     finalizedBy(tasks.jacocoTestReport)
