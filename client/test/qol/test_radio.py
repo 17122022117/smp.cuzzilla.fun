@@ -37,6 +37,17 @@ def wait(cond, what, timeout=20):
         time.sleep(0.3)
 
 
+def grab(p, tries=5):
+    """A freshly booted third page on a busy machine can miss the first click: try a few times."""
+    for i in range(tries):
+        try:
+            return p.grab()
+        except AssertionError:
+            if i == tries - 1:
+                raise
+            time.sleep(2)
+
+
 def give(qol, who, ch, where=""):
     assert qol.con.test("state", "radio-item", f"{who} {ch} {where}".strip())["given"]
 
@@ -64,7 +75,7 @@ def trio(qol):
     qol.con.run(f"tp {B} {X + 300} {GROUND} {Z}")              # far beyond voice range (48)
     qol.con.run(f"tp {C} {X + 600} {GROUND} {Z}")
     for p in ps:                                                # mic permission + audio context need a gesture
-        p.grab()
+        grab(p)
         p.g.js("() => window.__smpVoice.askMic()")
     wait(lambda: all(dbg(p)["ws"] for p in ps) and dbg(ps[0])["mic"] == "ok", "voice ready")
     yield ps
@@ -78,7 +89,7 @@ def trio(qol):
 
 
 def talk(p, ms=2500):
-    p.grab()
+    grab(p)
     p.page.keyboard.down("v")
     p.page.wait_for_timeout(ms)
     p.page.keyboard.up("v")
@@ -95,7 +106,7 @@ def test_a_held_radio_reaches_its_channel_far_away_and_nobody_else(qol, trio):
     assert radio(pb)["tx"] == 0, "a radio in the bag doesn't talk"
     wait(lambda: "hold V to talk" in radio(pa)["pill"] and "CH 12" in radio(pa)["pill"], f"HUD while held: {radio(pa)}")
     assert radio(pb)["pill"] == "radio CH 12", radio(pb)
-    pa.grab()
+    grab(pa)
     pa.page.keyboard.down("v")
     try:
         wait(lambda: heard_radio(pb, A) > 20, f"B hears A over the radio 300 blocks away: {radio(pb)}")
@@ -213,7 +224,7 @@ def test_pictures_for_the_owner(qol, trio):
     pa.aim(X, GROUND, Z, at=(X + 8, GROUND + 1, Z + 3), dy=0.2)
     pa.page.wait_for_timeout(800)
     pa.screenshot("radio-held")
-    pa.grab()
+    grab(pa)
     pa.page.keyboard.down("v")
     try:
         wait(lambda: radio(pb)["pill"].startswith("CH 12"), "B hears the call")
