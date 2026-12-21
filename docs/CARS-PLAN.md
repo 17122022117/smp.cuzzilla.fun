@@ -476,8 +476,8 @@ the first's engines, wheels and seats.
 | quad | Quad | ATV | 1 | 8 |
 | prospector | Prospector | off-road pickup | 2 | 17 |
 | crocodile | Crocodile | jeep | 2 | 12 |
-| cagouille | Cagouille | classic saloon | 5 | 18 |
-| diplomat | Diplomat | saloon | 5 | 15 |
+| cagouille | Cagouille | classic saloon | 4 | 18 |
+| diplomat | Diplomat | saloon | 4 | 15 |
 | diplomat_estate | Diplomat Estate | estate | 6 | 14 |
 | hippo | Hippo | van | 6 | 27 |
 | thunderclap | Thunderclap | muscle car | 2 | 12 |
@@ -610,7 +610,9 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   modifiers?, folded?}}`.
 - `wheels`: `[{slot, pos, part, steers, side, mirrored, radius, width, axle (0 = front-most), dual?: inner|outer}]`.
   The truck's 8 rear wheels are two dual pairs per axle.
-- `seats`: driver first.
+- `seats`: driver first. Only slots someone can ride in (`cars_pack.is_seat`): a seat slot with a part (a seat model,
+  or IV's built-in invisible seat: the quad's only seat) that stands upright. The Cagouille's and the Diplomat's slot 10
+  is left out: a permanent built-in standing seat laid on its side in the trunk (a rider lying in the closed trunk).
 - `collisions`: `[{boxes, interior?, types?, after?, ops?}]`.
 - `instruments`, `instrument_defs`, `instruments_lit_by`: the dashboard, see "Instruments" below.
 - `sounds`: `[{owner, sounds, active, volume, pitch, looping, ...}]`.
@@ -840,17 +842,17 @@ the recipe book carries the workshop, the tyre and the repair kit only.
 
 ### The launch cars (B's set of 11; ids and seats from `client/cars.json` and the models)
 Every car does everything (drives, passengers, paint, radio); they differ in character. **Obvious first car:** the
-classic sedan `cagouille` (5 seats: the whole group rides; the quad if iron is short). **Obvious dream cars:** the
+classic sedan `cagouille` (4 seats; the quad if iron is short). **Obvious dream cars:** the
 sports car `vandal` and the muscle car `thunderclap`. Seat counts are the models' own (B's survey); seats are priced
 per seat, so bigger cars cost a little more leather and wool.
 
 | Car (id, `client/cars.json`) | Kind | Tier | Price vs tier | Seats | Road / grass top speed (b/s) | Climb | Health | Ram × | Character |
 |---|---|---|---|---|---|---|---|---|---|
 | `quad` | quad (ATV) | 1 | chassis + body at half price | 1 | 18 / 17 | best | 30 | 0.7 | cheapest first vehicle, nearly as fast off-road as on |
-| `cagouille` | classic sedan | 1 | t1 | 5 | 22 / 16 | normal | 40 | 1.0 | **the first car**: the whole group fits, fine on roads |
+| `cagouille` | classic sedan | 1 | t1 | 4 | 22 / 16 | normal | 40 | 1.0 | **the first car**: four ride, fine on roads |
 | `crocodile` | jeep | 1 | t1 + 2 iron | 2 | 20 / 18 | best | 45 | 1.0 | the off-road starter |
 | `prospector` | off-road pickup | 2 | t2 | 2 | 25 / 22 | best | 65 | 1.2 | goes anywhere fast |
-| `diplomat` | sedan | 2 | t2 | 5 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
+| `diplomat` | sedan | 2 | t2 | 4 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
 | `diplomat_estate` | station wagon | 2 | t2 | 6 | 25 / 18 | normal | 60 | 1.0 | the most seats on a road car |
 | `hippo` | van | 2 | t2 | 6 | 23 / 18 | normal | 70 | 1.2 | the party bus |
 | `highwayman` | convertible | 2 | t2 | 2 | 27 / 18 | normal | 50 | 1.0 | open top: its occupants can be hit (and shot) |

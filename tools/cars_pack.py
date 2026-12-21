@@ -491,6 +491,14 @@ def instrument_def(packs: Packs, ref: str, engines: int, files: dict) -> dict:
     return out
 
 
+def is_seat(typ: str, slot: dict, part: str | None) -> bool:
+    """A slot someone can ride in: a seat slot with a part in it (a seat model, or IV's built-in invisible seat, as on
+    the quad) that stands upright. Left out: the saloons' trunk slot, a permanent built-in standing seat laid on its side
+    (rot -90/-90), which would put a rider lying in the closed, dark trunk."""
+    rx, _, rz = (list(slot.get("rot") or [0, 0, 0]) + [0, 0, 0])[:3]
+    return typ.startswith("seat") and bool(part) and abs(rx) < 30 and abs(rz) < 30
+
+
 def sounds_of(rendering: dict, fold: Fold, engines: int, owner: str, files: dict, packs: Packs, missing: set) -> list[dict]:
     out = []
     for s in rendering.get("sounds", []):
@@ -804,6 +812,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         v["rgb"] = rgb
 
     # 5. slots, decals, collisions
+    rideable = {i for i, typ, p, part in slots if is_seat(typ, p, part)}
     slot_out = []
     for i, typ, p, part in slots:
         ops, _ = translate(p.get("animations"), fold, max(engines, 1))
@@ -873,7 +882,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         "objects": objects, "lights": lights_of(rendering, fold, max(engines, 1), keep), "slots": slot_out,
         "parts": part_info, "collisions": collisions,
         "seats": [{"slot": s["slot"], "pos": s["pos"], **({"driver": True} if s.get("driver") else {})}
-                  for s in sorted((s for s in slot_out if s["type"] == "seat"), key=lambda s: not s.get("driver"))],
+                  for s in sorted((s for s in slot_out if s["slot"] in rideable), key=lambda s: not s.get("driver"))],
         "wheels": wheels,
         "initial": initial,
         "modifiers": modifiers_of(d.get("variableModifiers"), fold, max(engines, 1)),
