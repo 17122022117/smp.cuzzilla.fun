@@ -447,8 +447,9 @@ Textures, geometry and sounds are copied unmodified. The IV format is read from 
 - `tools/cars_pack.py preview <dir> [--quick]` → depth-buffered, textured pictures (numpy software rasteriser):
   - `cars-pack-preview-v2.jpg`: 3 angles per car
   - `cars-pack-closeups.jpg`: the worst visible overlap per car
-  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on, and 5 night tiles (front with
-    headlights, rear with lights on, braking, reversing, hazards mid-blink), each labelled with the light kinds that
+  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on, and 8 night tiles (front with
+    headlights, rear with lights on, braking, reversing, hazards from the front, and from the
+    rear at ticks 2, 7, 12), each labelled with the light kinds that
     are on and their brightness. Night tiles draw IV's flares (camera-facing glow, `flareWidth` × `flareHeight`,
     added on top, faded by how much the flare's axis faces the camera, hidden behind nearer faces).
   - `lights.json`: every car's lights by kind
@@ -577,7 +578,7 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   | tail+brake | dim with the ignition or lights, full when braking |
   | brake | `brake` only |
   | reverse | `engine_reversed` |
-  | indicator | turn signals (the thunderclap's 3-step sequential tail lamps too) |
+  | indicator | turn signals (the thunderclap's tail lamps too: 3 per side, lit one after another in 5-tick steps, then 5 ticks dark) |
   | interior | glovebox and buttons |
 
   | car | head | tail | tail+brake | brake | reverse | indicator | interior |
@@ -635,7 +636,7 @@ in order, composing like a matrix stack (the first op is the outermost).
 - wheels: ground_rotation(_normalized), ground_onground
 - per slot: part_ismirrored, part_isonfront, part_isspare, seat_occupied
 - doors: door_X(_N)
-- other: damage_totaled, electric_power, fuel(_percent), random, tick, `cycle` (`[off, on, offset]` ticks), and the
+- other: damage_totaled, electric_power, fuel(_percent), random, tick, `cycle` (`[x, y, z]`: x ticks off, y on, z off, then again; exactly as IV computes it, on while `x < tick % (x+y+z) < x+y`), and the
   car's own modifier variables
 - A part's `parent_X` is the vehicle's X.
 

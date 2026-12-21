@@ -916,8 +916,10 @@ def op_value(o: dict, values: dict, tick: int = 0) -> float:
     if "const" in o:
         return float(o["const"])
     if o["var"] == "cycle":
-        off, on, shift = o["cycle"]
-        v = 1.0 if (tick + shift) % max(off + on, 1) >= off else 0.0
+        # XXX_YYY_ZZZ_cycle: off, on, off again. As IV computes it (AEntityD_Definable), both ends are exclusive: on
+        # for ticks XXX+1 .. XXX+YYY-1, one tick less than its wiki says.
+        before, on, after = o["cycle"]
+        v = 1.0 if before < tick % max(before + on + after, 1) < before + on else 0.0
     else:
         v = float(values.get(o["var"], 0.0))
     if o.get("inv"):
@@ -1741,14 +1743,19 @@ def light_kinds(j: dict) -> dict:
 LIGHTS_ON = {"headlight": 1.0, "running_light": 1.0, "electric_power": 12.0, "engines_running": 1.0,
              "engine_running": 1.0, "engine_magneto": 1.0, "brake": 1.0, "left_turn_signal": 1.0,
              "right_turn_signal": 1.0}
-# night tiles: (label, yaw, values, tick); tick 15 puts every [10, 10, 0] blink cycle in its on half
+# night tiles: (label, yaw, values, tick); tick 12 is in the on part of a [10, 10, 0] blinker and of the last lamp of
+# a sequential one ([0, 5, 15], [5, 5, 10], [10, 5, 5]: ticks 2, 7 and 12 light them one after another)
 _NIGHT_BASE = {"electric_power": 12.0, "engines_running": 1.0, "engine_running": 1.0, "engine_magneto": 1.0}
+_HAZARDS = {"left_turn_signal": 1.0, "right_turn_signal": 1.0}
 NIGHT = [("night: front, headlights", 30, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0}, 0),
          ("night: rear, lights on", 150, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0}, 0),
          ("night: rear, braking", 150, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0, "brake": 1.0}, 0),
          ("night: rear, reversing", 210, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0,
                                          "engine_reversed": 1.0}, 0),
-         ("night: hazards (blink on)", 330, {**_NIGHT_BASE, "left_turn_signal": 1.0, "right_turn_signal": 1.0}, 15)]
+         ("night: hazards (blink on)", 330, {**_NIGHT_BASE, **_HAZARDS}, 12),
+         ("night: rear, hazards tick 2", 150, {**_NIGHT_BASE, **_HAZARDS}, 2),
+         ("night: rear, hazards tick 7", 150, {**_NIGHT_BASE, **_HAZARDS}, 7),
+         ("night: rear, hazards tick 12", 150, {**_NIGHT_BASE, **_HAZARDS}, 12)]
 
 
 class CarRender:

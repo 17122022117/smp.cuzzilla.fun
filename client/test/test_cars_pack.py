@@ -424,6 +424,17 @@ def test_road_wheels_face_out_and_roll_forward(built, cid):
         assert vals["part_ismirrored"] == float(right)
 
 
+@pytest.mark.parametrize("cycle, on", [
+    ([10, 10, 0], range(11, 20)), ([0, 10, 10], range(1, 10)), ([5, 5, 10], range(6, 10)),
+    ([0, 5, 15], range(1, 5)), ([10, 5, 5], range(11, 15)), ([5, 10, 40], range(6, 15))])
+def test_cycle_is_off_on_off(cycle, on):
+    """XXX_YYY_ZZZ_cycle = XXX ticks off, YYY on, ZZZ off, then again (wiki Animation-Variables: period X+Y+Z); on for
+    X < t < X+Y, as IV's own code has it."""
+    period, o = sum(cycle), {"var": "cycle", "cycle": cycle}
+    assert {t for t in range(period) if cars_pack.op_value(o, {}, t)} == set(on)
+    assert all(cars_pack.op_value(o, {}, t) == cars_pack.op_value(o, {}, t + period) for t in range(period))
+
+
 def test_light_brightness_rules():
     """wiki Pack-Making-JSON-Lights: visibility gates; no active translation = 100 %; y adds, x multiplies, z sets."""
     j = {"lights": [
@@ -440,6 +451,24 @@ def test_light_brightness_rules():
     braking = cars_pack.light_levels(j, {"engine_magneto": 1.0, "brake": 1.0}, with_level=True)
     assert braking[("body", "&brake")][1] == 1.0
     assert ("body", "&mul") not in cars_pack.light_levels(j, {"headlight": 1.0})       # 0 * 2: starts at 0
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_sequential_indicators_light_one_after_another(built, cid):
+    """Lamps of one side with different cycles never overlap (the thunderclap's sweep); plain blinkers all agree."""
+    sides = {}
+    for src, l in cars_pack._all_lights(built[cid]["json"]):
+        ops = l.get("brightness", [])
+        for side in ("left_turn_signal", "right_turn_signal"):
+            if any(o.get("var") == side for o in ops):
+                sides.setdefault(side, set()).update(tuple(o["cycle"]) for o in ops if o.get("var") == "cycle")
+    assert len(sides) == 2 and sides["left_turn_signal"] == sides["right_turn_signal"]
+    steps = [c for c in sides["left_turn_signal"] if c != (10, 10, 0)]
+    assert len(steps) == (3 if cid == "thunderclap" else 0)
+    for t in range(20):
+        lit = [c for c in steps if cars_pack.op_value({"var": "cycle", "cycle": c}, {}, t)]
+        assert len(lit) == (1 if steps and t < 15 and t % 5 else 0), (t, lit)
 
 
 @needs_jars
