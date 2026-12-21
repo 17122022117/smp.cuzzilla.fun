@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS
+from qol_fixtures import GROUND, PLAYERS, gun_errors
 from gun_sheets import Cast, crop, grid, look, past_tutorial
 from stack import SMP, STACK
 
@@ -114,5 +114,5 @@ def test_sheets(qol):
                 c.some()
             shots.append((f"from {deg} deg", crop(c.at(9)[0], 0.5, 0.5, 0.9), 0))
         grid([(f"{optic} · {gun} · {name} ({t:.2f} s)", im) for name, im, t in shots], OUT / f"{optic}.png", 4)
-    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
+    errors = gun_errors(a.g.console)
     assert not errors, errors[-3:]

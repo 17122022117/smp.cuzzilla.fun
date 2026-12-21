@@ -511,6 +511,15 @@ FORBIDDEN_CHAT = ("You do not have permission", "An internal error occurred", "E
                   "Unknown or incomplete command")
 
 
+GUN_NEWS = "[smp] gun pack ready before the game started"   # SmpPacks: a first visit's pack arrived before boot (info)
+
+
+def gun_errors(console) -> list[str]:
+    """The client's gun error lines ("[smp] gun <what>: <error>", "[smp] guns: ...") and broken-model lines in a
+    console. The first-visit info line starts the same way and is not one."""
+    return [c for c in console if ("[smp] gun" in c and GUN_NEWS not in c) or "INVALID" in c]
+
+
 def chat_lines(g, since=0) -> list[str]:
     return [c.split("[CHAT] ", 1)[1] for c in g.console[since:] if "[CHAT] " in c]
 
