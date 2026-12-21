@@ -738,5 +738,8 @@ stay in the private gun pack, never in this repo.
 
 ## Scope glass is see-through at the hip; attachments give half back (owner, 2026-12-20)
 The one place the optics leave TaCZ on purpose: its scopes are solid dark glass until you aim, ours are
-lightly tinted and show what is under the crosshair, up to 2x (`SmpLens`).
+lightly tinted and show what is under the crosshair, up to 2x (`SmpLens`). TaCZ's lens effect (bent edge, fringes,
+vignette, tint) covers all of that glass, not only the part the aim circle has opened (2026-12-21): the see-through
+glass is ours, and a seam inside it would look like a fault. Its outline map is TaCZ's 512 cells, half on a weak GPU,
+where the flood is most of the cost (software renderer, sighted in through the 8x: ~70 ms at 512).
 Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).

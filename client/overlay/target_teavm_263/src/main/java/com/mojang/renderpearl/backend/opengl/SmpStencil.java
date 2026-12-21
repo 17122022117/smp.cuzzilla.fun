@@ -98,10 +98,7 @@ public final class SmpStencil {
 				GlStateManager._depthFunc(ALWAYS);
 				GlStateManager._depthMask(false);
 				GlApi.glStencilOp(KEEP, KEEP, KEEP);
-				GlApi.glStencilFunc(EQUAL, ref, 255);
-				SmpLens.paint();
-				GlApi.glStencilFunc(EQUAL, ~ref & 255, 255);
-				SmpLens.paint();
+				SmpLens.paint(ref);
 				GlApi.glStencilFunc(NEVER, 0, 255);     // the draw that brought us here has nothing to add
 				hide();
 			}

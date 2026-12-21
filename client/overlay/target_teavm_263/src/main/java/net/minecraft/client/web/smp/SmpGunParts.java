@@ -39,6 +39,7 @@ final class SmpGunParts {
 		int magLevel;
 		boolean hasModel, scope, sight, showMount, showMuzzle;
 		float[] zooms = {1}, viewsFov = {70};
+		float[] lens = lens(null);
 		int[] views = {1};
 		float heightAdjust;                        // blocks: how much lower the gun sits at the hip with this optic
 		String adapter;                            // the gun's own part this one switches on (attachment_adapter)
@@ -102,6 +103,26 @@ final class SmpGunParts {
 		return out;
 	}
 
+	/** TaCZ ScopeLensConfig: its defaults (every scope has them, scope_lens or not) and init()'s clamps. Order: distortion,
+	 *  aberration, edge width, vignette strength + width, the tint already mixed by its strength (r, g, b), vision mode
+	 *  (ScopeVisionMode's ordinal), vision gain, vision noise. */
+	static float[] lens(final JsonObject o) {
+		int tint = color(o != null && o.has("tint") ? o.get("tint").getAsString() : "#70AEE8", 0x70AEE8);
+		float strength = clamp(o, "tint_strength", 0.2f, 0, 1);
+		String[] modes = {"NORMAL", "NIGHT_VISION_GREEN", "NIGHT_VISION_WHITE", "THERMAL_WHITE_HOT", "THERMAL_BLACK_HOT", "THERMAL_IRONBOW"};
+		String mode = o != null && o.has("vision_mode") ? o.get("vision_mode").getAsString() : "NORMAL";
+		int m = java.util.Arrays.asList(modes).indexOf(mode);
+		return new float[] {clamp(o, "distortion", 0.05f, 0, 0.2f), clamp(o, "aberration", 0.007f, 0, 0.03f),
+			clamp(o, "edge_width", 0.35f, 0, 2), clamp(o, "vignette_strength", 1, 0, 1), clamp(o, "vignette_width", 0.35f, 0, 2),
+			1 + ((tint >> 16 & 255) / 255f - 1) * strength, 1 + ((tint >> 8 & 255) / 255f - 1) * strength, 1 + ((tint & 255) / 255f - 1) * strength,
+			Math.max(0, m), clamp(o, "vision_gain", 3, 1, 12), clamp(o, "vision_noise", 0.025f, 0, 0.2f)};
+	}
+
+	private static float clamp(final JsonObject o, final String key, final float dflt, final float min, final float max) {
+		float v = o == null ? dflt : num(o, key, dflt);
+		return Float.isFinite(v) ? Math.max(min, Math.min(max, v)) : dflt;
+	}
+
 	private static int color(final String hex, final int dflt) {
 		try {
 			return Integer.decode(hex) & 0xFFFFFF;
@@ -134,6 +155,7 @@ final class SmpGunParts {
 		a.heightAdjust = num(o, "idle_scope_height_adjust", 0) / 16f;
 		a.viewsFov = new float[] {num(o, "fov", 70)};
 		a.flashOffset = num(o, "muzzle_flash_offset", 0) / 16f;
+		a.lens = lens(o.has("scope_lens") && o.get("scope_lens").isJsonObject() ? o.getAsJsonObject("scope_lens") : null);
 		if (o.has("zoom") && o.get("zoom").isJsonArray() && o.getAsJsonArray("zoom").size() > 0) {
 			a.zooms = floats(o.getAsJsonArray("zoom"));
 		}
@@ -194,6 +216,7 @@ final class SmpGunParts {
 			a.texts.keySet().forEach(t -> hide(a.model, t));
 			if (a.scope || a.sight) {
 				a.optic = new SmpOptic(a.model, a.scope, a.sight);
+				a.optic.lens = a.lens;
 				a.world = a.optic.worldParts();
 			} else {
 				a.world = a.model.snapshot();
