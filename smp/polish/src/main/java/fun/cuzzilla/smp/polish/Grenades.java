@@ -91,6 +91,12 @@ final class Grenades implements Listener {
         return it;
     }
 
+    /** What a grenade is called (config `guns.grenades.<kind>.name`): the kill feed. */
+    String name(String kind) {
+        ConfigurationSection c = cfg(kind);
+        return c == null ? kind : c.getString("name", kind);
+    }
+
     String kindOf(ItemStack it) {
         if (it == null || it.getType() != Material.FIREWORK_STAR || !it.hasItemMeta()) return null;
         return it.getItemMeta().getPersistentDataContainer().get(kindKey, PersistentDataType.STRING);
