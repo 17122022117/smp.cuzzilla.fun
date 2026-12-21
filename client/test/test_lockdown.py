@@ -23,7 +23,20 @@ GONE_GLOBALS = [
 REMOVED_FILES = [
     "minecraft-web-jvm-translator.js", "minecraft-web-jvm-bridge.js", "minecraft-web-modrinth.js",
     "minecraft-web-updater.js", "minecraft-web-jvm-translator.js.gz", "minecraft-web-updater.js.br",
+    "mc-classes.zip", "mc-classes.zip.gz",
 ]
+# Everything the built site may hold at its top level (compressed variants aside). A file upstream starts shipping
+# shows up here first: read what it is before adding it (the engine switch to 7852f0e brought mc-classes.zip.gz, the
+# mod translator's pack of Minecraft's own classes, and nothing removed it).
+KNOWN_SITE_FILES = {
+    "assets", "assets.bin", "assets_index.json", "brand", "favicon.png", "icon-512.png", "icon-maskable-512.png",
+    "index.html", "lang_index.json", "lazy_assets.json", "manifest.webmanifest", "minecraft_blobstore.js",
+    "minecraft-web-auth-vault.js", "minecraft-web.css", "minecraft-web-mesh.js", "minecraft-web-mesh-worker.js",
+    "minecraft-web-net.js", "minecraft-web-shell.js", "minecraft-web-simd-kernels.js", "minecraft-web-wgsl.js", "objects",
+    "objects.bin", "objects_sha.json", "pipelines.json", "shard_meta.json", "smp-packs", "sounds_index.json", "sounds.json",
+    "structures.bin", "structures_index.json", "version.json", "wasm-gc", "wasm-profiles.json", "webcraft-version.json",
+}
+KNOWN_WASM_FILES = {"classes263.wasm", "classes263.wasm-runtime.js"}
 CURATED_SHADER = "SMP-Test-Shader.zip"
 CURATED_RESOURCES = "SMP-Test-Resources.zip"
 
@@ -131,6 +144,20 @@ def test_removed_files_are_not_served(game, server):
         assert r.status == 404, (f, r.status)
     profiles = game.page.request.get(f"{server}/game/wasm-profiles.json").json()
     assert [p["id"] for p in profiles["profiles"]] == ["vanilla"]
+
+
+def test_the_built_site_ships_only_files_we_know():
+    """No browser: the site folder itself. Anything new from upstream (a script that phones home, a download) fails
+    here until someone has looked at it."""
+    import re
+    from conftest import SITE
+    strip = lambda n: re.sub(r"\.(br|gz|zst)$", "", n)
+    top = {strip(f.name) for f in SITE.iterdir()}
+    assert sorted(top - KNOWN_SITE_FILES) == [], "new files in the built site: look at them, then remove or list them"
+    wasm = {strip(f.name) for f in (SITE / "wasm-gc").iterdir()}
+    assert sorted(wasm - KNOWN_WASM_FILES) == []
+    for f in REMOVED_FILES:
+        assert not (SITE / f).exists(), f
 
 
 # ---------------------------------------------------------------- drag & drop / file pickers

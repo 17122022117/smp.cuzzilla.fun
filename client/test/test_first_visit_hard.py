@@ -3,7 +3,9 @@ is slower than a minute, the storage refuses it, the pack changed between visits
 get into the game after a sane time and never sit on a loading screen that lies or never ends (SmpPacks.beforeBoot)."""
 import hashlib
 import json
+import http.server
 import shutil
+import threading
 import time
 import zipfile
 
@@ -15,6 +17,65 @@ from test_first_visit import STAGES, overlay_runs, stages
 PACK = SITE / "smp-packs" / "resourcepacks" / "smp-guns.zip"
 MANIFEST = SITE / "smp-packs" / "manifest.json"
 VIEWPORT = {"width": 1280, "height": 720}
+
+
+class SlowPack:
+    """The gun pack from a server with a weak line: `rate` bytes a second, and silence after `stall_at` bytes (the
+    socket stays open). Routed in for smp-guns.zip, so everything else of the site comes at full speed."""
+
+    def __init__(self, rate: int, stall_at: int | None = None):
+        self.rate, self.stall_at, self.requests = rate, stall_at, 0
+        self.stop = threading.Event()
+        data, outer = PACK.read_bytes(), self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                outer.requests += 1
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+                step, sent = max(1024, outer.rate // 10), 0
+                try:
+                    while sent < len(data) and not outer.stop.is_set():
+                        if outer.stall_at is not None and sent >= outer.stall_at:
+                            outer.stop.wait(0.2)
+                            continue
+                        self.wfile.write(data[sent:sent + step])
+                        self.wfile.flush()
+                        sent += step
+                        outer.stop.wait(0.1)
+                except OSError:
+                    pass                          # the browser gave up (reload, abort)
+
+        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.httpd.daemon_threads = True
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}/smp-guns.zip"
+
+    def route(self, ctx):
+        ctx.route("**/smp-guns.zip", lambda route: route.continue_(url=self.url))
+        return self
+
+    def close(self):
+        self.stop.set()
+        self.httpd.shutdown()
+
+
+@pytest.fixture
+def slow_pack():
+    made = []
+
+    def make(rate, stall_at=None):
+        made.append(SlowPack(rate, stall_at))
+        return made[-1]
+    yield make
+    for m in made:
+        m.close()
 
 
 def boot_seconds(g: Game, limit_s: int) -> float:
@@ -119,30 +180,36 @@ def test_storage_that_refuses_the_pack_still_lets_the_player_in(ctx, server):
     assert g.screens and g.screens[-1] != "-", g.screens
 
 
-def test_a_slow_connection_still_gets_the_guns(ctx, server):
-    """A phone on a weak signal, ~3 Mbit/s: the game starts after the 60 s wait, the pack keeps downloading and is
-    installed when it arrives. It must not be thrown away by a fixed two-minute limit and never arrive on any visit."""
-    page = ctx.new_page()
-    cdp = ctx.new_cdp_session(page)
-    cdp.send("Network.enable")
-    slowed = []
-
-    def on_request(r):
-        if "smp-guns.zip" in r.url and not slowed:
-            slowed.append(time.time())      # the engine itself came at full speed: only the pack is slow
-            cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 0,
-                                                          "downloadThroughput": 230 * 1024, "uploadThroughput": 50 * 1024})
-    page.on("request", on_request)
-    g = Game(page, server).open()
+def test_a_slow_connection_still_gets_the_guns(ctx, server, slow_pack):
+    """A phone on a weak signal, ~2 Mbit/s: the game starts after the 60 s wait, the pack keeps downloading and is
+    installed when it arrives. A fixed two-minute limit for the whole file used to throw it away, on every visit."""
+    slow_pack(240 * 1024).route(ctx)             # 35 MB: about 2.5 minutes
+    g = Game(ctx.new_page(), server).open()
     g.wait_until(lambda: any("starting without the gun pack: still downloading after 60 s" in c for c in g.console),
                  "the game starting after a minute of waiting", 240000)
     s = stages(g)
-    assert any(t.startswith("downloading the guns…") and "/ 34 MB" in t for t in s), s
+    shown = [t for t in s if t.startswith("downloading the guns…") and "/ 34 MB" in t]
+    assert len(shown) >= 5, f"the megabytes count up while waiting: {s}"
     boot_seconds(g, 120)
-    # 35 MB at 230 KB/s = about 2.6 min in all: past the old 120 s limit
     g.wait_until(lambda: guns_installed(g) or any("could not download resourcepacks/smp-guns.zip" in c for c in g.console),
-                 "the slow download ending", 260000)
+                 "the slow download ending", 200000)
     assert guns_installed(g), [c for c in g.console if "[smp]" in c][-8:]
+
+
+def test_a_download_that_stalls_halfway_lets_the_player_in_and_is_tried_again(ctx, server, slow_pack):
+    """Half the pack arrives, then nothing (a dead spot): in after 15 s of silence; the stuck request is dropped after
+    30 s of silence and the pack is asked for again, so the guns still arrive in this session."""
+    sp = slow_pack(4 << 20, stall_at=PACK.stat().st_size // 2).route(ctx)
+    g = Game(ctx.new_page(), server).open()
+    g.wait_until(lambda: any(t.startswith("downloading the guns") for t in stages(g)), "the wait for the pack", 150000)
+    t = time.time()
+    g.wait_until(lambda: any("starting without the gun pack: no data for 15 s" in c for c in g.console),
+                 "giving up on the stalled pack", 60000)
+    assert time.time() - t < 40
+    boot_seconds(g, 120)
+    sp.stall_at = None                           # the line is back
+    g.wait_until(lambda: guns_installed(g), "the pack on a later try", 150000)
+    assert sp.requests >= 2
 
 
 def test_an_updated_pack_says_update_not_first_visit(browser, server, tmp_path):
@@ -183,16 +250,19 @@ def test_an_updated_pack_says_update_not_first_visit(browser, server, tmp_path):
         ctx.close()
 
 
-def test_a_reload_in_the_middle_of_the_download_starts_over_cleanly(ctx, server):
+def test_a_reload_in_the_middle_of_the_download_starts_over_cleanly(ctx, server, slow_pack):
+    sp = slow_pack(3 << 20).route(ctx)           # ~12 s for the pack
     page = ctx.new_page()
     g = Game(page, server).open()
-    g.wait_until(lambda: any(t.startswith("downloading the guns") for t in stages(g)), "the wait for the pack", 150000)
+    g.wait_until(lambda: any(t.startswith("downloading the guns… ") and not t.startswith("downloading the guns… 0 ")
+                             for t in stages(g)), "some of the pack downloaded", 150000)
     page.reload()
     g2 = Game(page, server)                     # same page, fresh log
     g2.wait_until(lambda: any("gun pack ready before the game started" in c or "starting without the gun pack" in c
                               for c in g2.console), "the pack after the reload", 200000)
     boot_seconds(g2, 120)
     assert any("gun pack ready before the game started" in c for c in g2.console), [c for c in g2.console if "[smp]" in c][-8:]
+    assert sp.requests == 2
 
 
 def test_two_tabs_on_a_first_visit_both_get_in(ctx, server):
@@ -212,10 +282,14 @@ def test_two_tabs_on_a_first_visit_both_get_in(ctx, server):
     assert not any("smp-guns" in r for r in c.requests if "smp-packs" in r), "downloaded again on the next visit"
 
 
-def test_offline_in_the_middle_of_the_download(ctx, server):
+def test_offline_in_the_middle_of_the_download(ctx, server, slow_pack):
+    """The wifi drops while the pack downloads: no endless loading screen. The game starts (and its own "can't reach
+    the server" screen takes over, with its countdown)."""
+    slow_pack(2 << 20).route(ctx)
     page = ctx.new_page()
     g = Game(page, server).open()
-    g.wait_until(lambda: any(t.startswith("downloading the guns") for t in stages(g)), "the wait for the pack", 150000)
+    g.wait_until(lambda: any(t.startswith("downloading the guns… ") and not t.startswith("downloading the guns… 0 ")
+                             for t in stages(g)), "some of the pack downloaded", 150000)
     ctx.set_offline(True)
     try:
         t = time.time()
