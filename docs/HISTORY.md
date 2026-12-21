@@ -2,6 +2,18 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-21: the first visit waits for the gun pack (owner decision)
+- `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen
+  stays up with "downloading the guns… 12 / 34 MB · first visit only" until the pack is stored, so the first resource
+  load has the guns and the second full load (the old ~1 GB moment) is gone. A failed download starts the game at once;
+  a slow one after 60 s or 15 s without bytes (the pack then loads in the world, as before). Later visits: no wait.
+- Measured (`qol/test_zz_memory.py`, SMP_MEMORY=1 SMP_MEMORY_PROFILE=1, iPhone-sized page, GPU, local server, join
+  sampled every 0.4 s with the new SMP_MEMORY_JOIN_MS): join peak renderer 933 → 780 MB, JS heap 403 → 280 MB; in
+  the world 12.7 → 8.8 s (2 s sampling runs: 930/892 → 701/647 MB renderer). On a slow connection the first entry now
+  waits for the 34 MB download on the boot screen instead of the guns appearing later in the world.
+- Tests: `test_first_visit.py` (one load, the message, the pack selected, no wait or download on the second visit; a
+  blocked download never keeps anyone out), test_client_qol.py + the pack test in test_lockdown.py: 13/13.
+
 ## 2026-12-21: launch rehearsal (swarm worker)
 - `client/test/test_launch_rehearsal.py` (5 tests, ~30 s, in tools/test-all.sh): the real ops.sh + launch.py run the
   whole launch day against a scratch homelab (fake docker/crontab, real bot handler, real gateway CLI + gate page).

@@ -259,8 +259,8 @@ Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, bra
   Fixed: gun sounds were kept by count (160 sounds, could be 167 MB decoded), now by bytes (48 MB); the background
   pack check copied the whole stored file twice (~70 MB at once on a phone), now hashes it in pieces, a few ms per
   frame; a whole-file write kept an array 1.5x the file (the gun pack: 53 MB for 35 MB), now exactly its size (heap in the world 269 → 244 MB).
-  Not done (would need the owner): make the first visit wait for the gun pack before the first resource load (one
-  load instead of two, the ~1 GB peak goes away). iPhone checks for the owner: docs/HISTORY.md 2026-12-21.
+  DONE (owner 2026-12-21): the first visit waits for the gun pack before the first resource load (one load instead
+  of two; DECISIONS.md § First visit waits for the gun pack). iPhone checks for the owner: docs/HISTORY.md 2026-12-21.
 
 ## Attachments: build log (2026-12-15, started)
 - DONE (step 1, data): tools/guns_pack.py ships 100 attachments (scope 47 incl. sights, muzzle, grip, laser,
