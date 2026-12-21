@@ -85,7 +85,10 @@ Out of scope, and why:
 - **Core licence** (read in full, `LICENCE.md`):
   - Private (non-public-web) copies and private derivatives are allowed.
   - But §6 forbids using its code in another work that performs the same function. So we **don't copy IV code**, even
-    for a reimplementation; we only implement against its documented pack format.
+    for a reimplementation; we implement against its documented pack format.
+  - Update 2026-12-21: the pack worker read IV's source for a few exact animation and gauge rules the wiki leaves open.
+    The owner asked the authors (DonBruce64, Mr_Mulle), who allowed it for this private server. What we have is our own
+    Python written after reading it, no copied code. See docs/CARS-PLAN.md § Pack.
 - **Physics** (`AEntityVehicleD_Moving`): both client and server simulate. The server sends accumulated movement deltas
   and the client blends towards them, which keeps everyone in agreement at the cost of some correction. Ground handling
   comes from per-wheel friction, skid factor, liquid contact and how many wheels touch the ground. Whether it feels
