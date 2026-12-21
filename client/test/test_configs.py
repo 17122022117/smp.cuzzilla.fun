@@ -731,3 +731,17 @@ def test_guns_are_on_for_the_smp_and_fps_only():
     for side in ("museum", "kitpvp"):
         assert yaml.safe_load((SMP / side / "polish.yml").read_text())["guns"]["enabled"] is False, side
     assert yaml.safe_load((SMP / "fps" / "polish.yml").read_text())["guns"]["enabled"] is True
+
+
+def test_anti_xray_hides_every_valuable(tmp_path=None):
+    """PLAN.md § Verification 6 (anti-xray), the config half: engine mode 2 (fake ores everywhere), nobody exempt, every
+    ore + loot block hidden in its dimension's stone. The in-game half (an x-ray pack sees fake ores) stays manual."""
+    c = yaml.safe_load((SMP / "smp/config/config/paper-world-defaults.yml").read_text())["anticheat"]["anti-xray"]
+    assert c["enabled"] is True and c["engine-mode"] == 2 and c["use-permission"] is False
+    assert c["max-block-height"] >= 64
+    hidden, repl = set(c["hidden-blocks"]), set(c["replacement-blocks"])
+    for ore in ("diamond", "iron", "gold", "emerald", "lapis", "redstone", "copper", "coal"):
+        assert {f"{ore}_ore", f"deepslate_{ore}_ore"} <= hidden, ore
+    assert {"ancient_debris", "nether_gold_ore", "nether_quartz_ore", "chest", "spawner"} <= hidden
+    assert {"stone", "deepslate", "netherrack"} <= repl
+    assert "air" not in hidden, "air makes chunks heavier for the browser clients"

@@ -63,6 +63,35 @@ the open step can't verify health, the gate stays shut and the owner is told (no
 - [x] teaser: time-based redirect at the countdown target + tests
 - [x] rehearsal with a fake clock + fake docker side (client/test/test_launch.py, 8 tests: early, once/in order, wipe
       scope, preflight, retry, date shift, open, unhealthy server)
+- [x] end-to-end rehearsal on the real wiring (2026-12-21, client/test/test_launch_rehearsal.py, in tools/test-all.sh):
+      the real `ops.sh launch-schedule|launch-plan|launch-tick|launch-status` + `ops.sh phase season` against a scratch
+      homelab layout (fake `docker`/`crontab` on PATH), real clock with season.start moved relative to now: waiting →
+      a failing backup (one DM, retried) → prepared (state order, test data archived + flairs/season0/test plot/schematics
+      kept, gallery archived by the real gateway CLI, season keys in .env, map on, Chunky order) → a date shift (gate
+      time moved, smp-polish reload, owner told) → open (pregen paused, gate lifted, @everyone) → finished (cron line
+      removed). Every bot event goes through the real bot handler; every gateway recreate renders the real gate page.
+      Also: rehearsal mode posts nothing public, a broken private config is DMed once and touches nothing, overlapping
+      ticks wait (flock), the dry run calls no docker.
 - [x] deploy (2026-12-05): gateway + bot rebuilt, teaser deployed (inert until its target; live site unchanged),
       `launch-plan` on the homelab clean (prepare in ~63 d, seeds ok, backup fresh, disk ok), the real owner-DM path
       tested (rehearsal DM), `launch-schedule` installed (user cron, every 5 min).
+
+## Launch readiness (walk of STATUS.md Launch checklist + PLAN.md § Verification, 2026-12-21)
+Automated now (tools/test-all.sh, slow suite, watchdog): gateway tests (1); join with the forced name, leaving Discord
+kicks, smp stop → limbo (2, 4, 5: test_server_flows.py on the local stack); the Login Start rewrite (3: gateway
+test_units); the command audit (7: test_polish.py tab/papi/proxy commands); the anti-xray config (6, half:
+test_configs.py); TLS days left + the site answering (8, half: the watchdog); the whole launch automation (above).
+Still the owner's:
+- `./ops.sh launch-plan` on the homelab a few days before (seeds, backup, disk) and `launch-status` after it ran.
+- Version freshness ~1 week before: `python3 tools/versions.py` (2026-12-21: Paper 26.3 is at its newest build; Velocity,
+  the itzg images, LuckPerms, Chunky, TAB and webcraft have newer builds; Minecraft 26.4 is out, and our version stays
+  26.3 unless we decide to move; nothing is a security must-have).
+- 6, the in-game half: join with an x-ray pack once, see fake ores.
+- 8: from mobile data, smp.cuzzilla.fun → the game on :8443 with a valid cert; `certbot renew --dry-run` on the homelab.
+- 9: every friend's browser completes the full flow before day 1.
+- Remove the teaser's SIGNAL TEST panel and deploy the teaser with the final countdown target (the redirect is
+  time-based); if the date moves, update season.start AND the teaser.
+- Optional: inside-joke lines (smp/private/polish.yml), NanoLimbo waiting-room text.
+Watchdog during preparation: the smp is stopped and the season world wiped only inside the preparation tick (seconds
+to minutes); a step that fails half-way leaves the smp down until the retry, and the watchdog's "smp is exited" DM is
+then expected next to the launch DM (it only alerts, it never restarts anything).
