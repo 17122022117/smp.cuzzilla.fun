@@ -47,6 +47,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Trade trade;
     private ImageMaps images;
     private Guns guns;
+    private CarNet carNet;
     private Deathmatch deathmatch;
     private Gunsmith gunsmith;
     private GunBench gunBench;
@@ -82,6 +83,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(new Combat(this), this);
         guns = new Guns(this);                                 // guns (docs/GUNS-PLAN.md): on where guns.enabled
         getServer().getPluginManager().registerEvents(guns, this);
+        carNet = new CarNet(this);                             // cars (docs/CARS-PLAN.md § Netcode): off unless cars.enabled
+        if (carNet.on()) getServer().getPluginManager().registerEvents(carNet, this);
         grenades = new Grenades(this);                         // frag / flash / smoke (no block damage)
         getServer().getPluginManager().registerEvents(grenades, this);
         attachMenu = new AttachMenu(this);
@@ -173,6 +176,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (carNet != null) carNet.disable();
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
         if (vault != null) vault.shutdown();
