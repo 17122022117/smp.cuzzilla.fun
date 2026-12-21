@@ -566,7 +566,10 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
         if (!active()) return;
-        if (e.getDamageSource().getCausingEntity() instanceof Player atk && isWaiting(atk)) {
+        // a waiting player hurts nobody, except with what they threw or fired while still alive: a frag in the air (or a
+        // launcher round) is still theirs when it goes off, and so is the kill (they can't start one while waiting)
+        if (e.getDamageSource().getCausingEntity() instanceof Player atk && isWaiting(atk)
+                && e.getDamageSource().getDamageType() != org.bukkit.damage.DamageType.PLAYER_EXPLOSION) {
             e.setCancelled(true);
             return;
         }
