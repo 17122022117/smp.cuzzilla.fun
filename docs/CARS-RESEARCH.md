@@ -250,7 +250,7 @@ All in, cars are roughly **1.3–1.6× the guns work**. That's a post-launch pro
   - [MrCrayfish/MrCrayfishVehicleMod](https://github.com/MrCrayfish/MrCrayfishVehicleMod) (`MOD-LICENSE.txt`, GPLv3).
 
 ## Owner answers (2026-12-21)
-- Look: the owner chooses after seeing pictures of each detail level (detailed Immersive Vehicles packs, Ultimate Car
-  Mod's low-poly cars, Automobility karts).
+- Look: **detailed, Immersive Vehicles' official packs.** The owner asked the pack authors, who allowed use on this private
+  server (models stay in a private pack behind the login, never republished as a mod, full credit to them).
 - Fuel: **simple** (a fuel item in a tank, no production chain); upkeep = **tyre wear + repairs** (no battery).
 - Top speed **near elytra cruise: yes**; **roads make cars faster: yes**.
