@@ -1,0 +1,142 @@
+package fun.cuzzilla.smp.cars.physics;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
+
+/** The engine behaves like an engine (sound and gauges follow rpm), and the survival units (fuel, tyres) hold. */
+class EngineTest {
+    @Test
+    void revsRiseAheadOfTheWheelsAtALaunchThenTheClutchLocks() {
+        Rig r = Rig.flat(Surfaces.ROAD);
+        r.run(3, Rig.throttle(1));
+        double wheelRpm = (r.s.spin[2] + r.s.spin[3]) / 2 * r.spec.gears[0] * r.spec.finalDrive * 60 / (2 * Math.PI);
+        assertTrue(r.s.rpm() > wheelRpm + 300 && r.s.clutchSlip > 0.2, "slipping launch: engine " + r.s.rpm() + " wheels " + wheelRpm);
+        r.run(17, Rig.throttle(1));                        // (before the 1-2 shift)
+        assertTrue(r.s.clutchLocked && r.s.clutchSlip == 0, "locked once moving");
+    }
+
+    @Test
+    void revsInTheAirHitTheLimiterAndBlipOnDownshifts() {
+        Rig r = new Rig(CarSpec.sedan(), new GridWorld(Surfaces.ROAD), new Vec3(0.5, 40, 0.5), 0);   // falling
+        double max = 0;
+        for (int t = 0; t < 30; t++) {
+            r.run(1, Rig.throttle(1));
+            max = Math.max(max, r.s.rpm());
+        }
+        assertTrue(max > r.spec.redlineRpm - 300 && max < r.spec.redlineRpm + 400, "limiter: " + max);
+        // shifting down while coasting: the engine's revs rise to match (a blip), within the shift
+        Rig c = Rig.flat(Surfaces.ROAD);
+        c.until(400, t -> Rig.throttle(1), s -> s.gear >= 3);
+        c.run(40, Rig.throttle(1));
+        int gear = c.s.gear;
+        boolean blip = false;
+        double before = c.s.rpm();
+        for (int t = 0; t < 300 && !blip && c.s.gear > 1; t++) {
+            before = c.s.rpm();                                  // the revs just before the shift starts
+            c.run(1, CarInput.of(0, 0.3, 0, false));
+            if (c.s.gear > 0 && c.s.gear < gear) {
+                gear = c.s.gear;
+                c.run((int) Math.ceil(c.spec.shiftTime * 20) + 1, CarInput.of(0, 0.3, 0, false));
+                if (c.s.gear != gear) continue;
+                double wheels = (c.s.spin[2] + c.s.spin[3]) / 2 * c.spec.gears[gear - 1] * c.spec.finalDrive * 60 / (2 * Math.PI);
+                double target = Math.max(wheels, c.spec.idleRpm);
+                blip = c.s.rpm() > before && Math.abs(c.s.rpm() - target) < 0.1 * target;
+            }
+        }
+        assertTrue(blip, "rev-matched downshift");
+    }
+
+    @Test
+    void oneFuelUnitCruisesAbout600To720Blocks() {
+        Rig r = Rig.flat(Surfaces.ROAD);
+        r.s.fuel = 1;
+        r.until(400, t -> Rig.throttle(1), s -> s.speed() > 20);
+        double z0 = r.s.pz, f0 = r.s.fuel;
+        r.until(20000, t -> CarInput.of(r.fwdSpeed() < 22 ? 0.5 : 0.1, 0, 0, false), s -> !s.running);
+        double perUnit = (r.s.pz - z0) / f0;
+        assertTrue(perUnit > 540 && perUnit < 760, "blocks per unit: " + perUnit);
+    }
+
+    @Test
+    void idlingBurnsOneUnitInFiveMinutesAndHardAccelerationAtMostHalfMore() {
+        Rig r = Rig.flat(Surfaces.ROAD);
+        r.s.fuel = 2;
+        r.run(20 * 60, CarInput.of(0, 0, 0, true));             // 1 minute, handbrake, engine idling
+        assertEquals(2 - 1 / 5.0, r.s.fuel, 0.01, "idle");
+        CarSpec spec = CarSpec.sedan();
+        double perBlockFull = spec.fuelPerBlock * (1 + spec.fuelThrottle), perBlock = spec.fuelPerBlock;
+        assertTrue(perBlockFull / perBlock <= 1.5 + 1e-9);
+    }
+
+    @Test
+    void runningDryCoastsToAStop() {
+        Rig r = Rig.flat(Surfaces.ROAD);
+        r.run(160, Rig.throttle(1));
+        r.s.fuel = 0.0005;
+        r.run(10, Rig.throttle(1));
+        assertFalse(r.s.running);
+        double v = r.s.speed();
+        r.run(40, Rig.throttle(1));
+        assertTrue(r.s.speed() < v && r.s.speed() > 0.5, "coasting: " + v + " → " + r.s.speed());
+        r.run(1200, Rig.throttle(1));
+        assertTrue(r.s.speed() < 0.5, "stops");
+        assertFalse(r.s.running, "can't restart without fuel");
+    }
+
+    @Test
+    void aTyreSetLastsAbout25KmAndSlidingWearsFaster() {
+        CarSpec spec = CarSpec.sedan();
+        // wear per block at nominal load rolling on a road (0.8×), and the life that gives
+        double life = 1 / (spec.wearPerMeter * Surfaces.standard().get(Surfaces.ROAD).wear);
+        assertTrue(life > 25000 && life < 35000, "road life " + life);
+        double ground = 1 / (spec.wearPerMeter * Surfaces.standard().get(Surfaces.GRASS).wear);
+        assertEquals(25000, ground, 1);
+        assertEquals(4, spec.wearPerSlipMeter / spec.wearPerMeter, 1e-9);
+        // measured: 1 km of road cruising
+        Rig r = Rig.flat(Surfaces.ROAD);
+        double z0 = r.s.pz;
+        r.until(4000, t -> CarInput.of(r.fwdSpeed() < 20 ? 0.6 : 0.1, 0, 0, false), s -> s.pz > 1000);
+        double per1k = r.s.wear[0] * 1000 / (r.s.pz - z0);
+        assertTrue(per1k > 0.02 && per1k < 0.05, "front wear per km " + per1k);
+    }
+
+    @Test
+    void aFlatTyreCapsTheCar() {
+        Rig r = Rig.flat(Surfaces.ROAD);
+        r.s.flatMask = 1;
+        r.run(400, Rig.throttle(1));
+        assertTrue(r.s.speed() < r.spec.flatTopSpeed + 0.5, "flat: " + r.s.speed());
+        Rig m = Rig.flat(Surfaces.ROAD);
+        CarModifiers mods = CarModifiers.of(m.s);
+        mods.topSpeedScale = 0.8;
+        mods.applyTo(m.s);
+        m.run(500, Rig.throttle(1));
+        assertTrue(m.s.speed() < m.spec.topSpeed * 0.8 + 0.3, "damaged: " + m.s.speed());
+        Rig off = Rig.flat(Surfaces.ROAD);
+        off.s.engineEnabled = false;
+        off.run(100, Rig.throttle(1));
+        assertTrue(off.s.speed() < 0.1 && !off.s.running, "wrecked engine");
+    }
+
+    @Test
+    void tractionControlLimitsWheelspinAndWithoutItTheWheelsSpin() {
+        double with = launchSlip(CarSpec.tier(3)), without;
+        CarSpec loose = CarSpec.tier(3);
+        loose.tcsSlip = 0;
+        loose.torqueScale = 3.5;
+        without = launchSlip(loose);
+        assertTrue(with < 3, "tcs launch slip " + with);
+        assertTrue(without > 4, "no tcs, big power: wheelspin " + without);
+    }
+
+    static double launchSlip(CarSpec spec) {
+        Rig r = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+        double max = 0;
+        for (int t = 0; t < 60; t++) {
+            r.run(1, Rig.throttle(1));
+            max = Math.max(max, Math.max(r.s.slip[2], r.s.slip[3]));
+        }
+        return max;
+    }
+}

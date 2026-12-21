@@ -159,11 +159,16 @@ public final class CarSim {
         // --- controls: automatic gearbox; in reverse the brake pedal drives and the throttle brakes
         gearbox(s, thr, brk, fwdSpeed);
         double drive = s.gear < 0 ? brk : thr, brake = s.gear < 0 ? thr : brk;
-        boolean hand = in.handbrake || (in.idle() && speed < 0.5);   // a stopped car nobody drives parks itself
+        // a stopped car nobody drives parks itself; with the engine off it stays parked unless someone pushes it
+        boolean pushedNow = pushX != 0 || pushY != 0 || pushZ != 0;
+        boolean hand = in.handbrake || (in.idle() && !pushedNow && (speed < 0.5 || !s.running));
         if (!s.running) drive = 0;
 
-        // --- steering (speed-sensitive lock, rate-limited)
-        double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed));
+        // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
+        // (countersteering a drift needs it), rate-limited
+        double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
+        double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
+        double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
         double ds = spec.steerRate * DT;
         s.steer += clamp(in.steer11() * tmax - s.steer, -ds, ds);
 
@@ -192,8 +197,20 @@ public final class CarSim {
                 continue;
             }
             double comp = w.restLength + w.radius - dist[i];
-            double fs = w.spring * comp + w.damper * (comp - s.compression[i]) / DT;
-            if (comp > w.maxCompression) fs += spec.bumpStopRate * (comp - w.maxCompression);
+            // the compression rate the body's motion can make: its speed into the ground plus riding up a slope as
+            // steep as a step ramp; a ground level that jumps (a stair's riser coming into view) isn't a velocity, so
+            // the damper and the bump stop never kick the car into the air for it
+            Vec3 vm = vel.add(ang.cross(mountW[i].sub(pos)));
+            double into = vm.dot(down), along = vm.sub(down.scale(into)).length();
+            double reach = Math.abs(into) + along * Math.max(spec.maxRampSlope, 1) + 0.5;
+            double rate = clamp((comp - s.compression[i]) / DT, -reach, reach);
+            double fs = w.spring * comp + w.damper * rate;
+            if (comp > w.maxCompression) {
+                // inelastic: stops the approach within a step and carries up to 3 g, never a catapult
+                double mEff = m / n;
+                fs += Math.min(spec.bumpStopRate * (comp - w.maxCompression),
+                        mEff * Math.max(0, rate) / DT + 3 * mEff * g);
+            }
             load[i] = Math.max(0, fs);
             s.compression[i] = comp;
         }
@@ -588,8 +605,19 @@ public final class CarSim {
         clutchCap = cap;
         weBefore = we;
         wgBefore = wg;
-        // slipping: the torque that would bring the engine to the wheels' speed this step, capped by the capacity
-        clutchTorque = clamp(te - friction + spec.engineInertia * (we - wg) / DT, -cap, cap);
+        // slipping: the torque that brings engine and drivetrain to one speed this step (both inertias: wheels in the
+        // air are light, wheels on the ground carry the car), capped by the capacity
+        double side = 0;
+        boolean onGround = false;
+        for (int i = 0; i < n; i++) {
+            if (spec.wheels[i].drive <= 0) continue;
+            side += spec.wheels[i].inertia;
+            onGround |= contact[i];
+        }
+        if (onGround) side += spec.mass * driveRadius * driveRadius;
+        double sideAtCrank = side / (total * total * spec.efficiency);
+        double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
+        clutchTorque = clamp((te - friction) * sideAtCrank / (spec.engineInertia + sideAtCrank) + ieq * (we - wg) / DT, -cap, cap);
         double ie = spec.engineInertia * total * total * spec.efficiency;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
