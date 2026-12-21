@@ -30,6 +30,11 @@ SMP_TEXMAT = ('uniform int smp_NoTexMat;\\n'
 
 # (file relative to repo, anchor, replacement). A re-run is detected by RERUN_MARKER in EDITS[0]'s file (main()).
 EDITS = [
+    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebScreenshot.java",
+     "\t\tfinal int width = image.getWidth();\n",
+     "\t\tif (net.minecraft.client.web.smp.SmpGallery.capture(name, image, callback)) { // SmpGallery: next frame\n"
+     "\t\t\treturn;\n\t\t}\n"
+     "\t\tfinal int width = image.getWidth();\n"),
     # (7852f0e trial) mods are locked out: WebMods never installs its click hooks (it re-installed them every frame
     # after SmpLock.frame cleared them; one of them ate every GUI click)
     ("target_teavm_263/src/main/java/net/minecraft/client/web/mods/WebMods.java",
@@ -49,11 +54,6 @@ EDITS = [
      '\t\t\t\t\t\tif (root.location && root.location.origin && root.location.origin !== "null" && parsedOrigin === root.location.origin) {\n',
      '\t\t\t\t\t\tif (root.location && root.location.origin && root.location.origin !== "null" && parsedOrigin === root.location.origin\n'
      '\t\t\t\t\t\t\t\t&& callReTest(/^https?:\\/\\/[^\\/]+\\/game(?:[\\/?#]|$)/i, parsedHref)) { // SmpLock: our own pages may open\n'),
-    ("target_teavm_263/src/main/java/net/minecraft/client/web/WebScreenshot.java",
-     "\t\tfinal int width = image.getWidth();\n",
-     "\t\tif (net.minecraft.client.web.smp.SmpGallery.capture(name, image, callback)) { // SmpGallery: next frame\n"
-     "\t\t\treturn;\n\t\t}\n"
-     "\t\tfinal int width = image.getWidth();\n"),
     # --- gun optics (SmpStencil): the browser GL binding has no stencil calls
     ("game263-teavm/src/main/java/com/mojang/renderpearl/backend/opengl/GlApi.java",
      "\tpublic static void glDepthFunc(int func) {\n",
