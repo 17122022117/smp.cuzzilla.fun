@@ -3,36 +3,30 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **In the repo, NOT deployed (2026-12-20):** the owner's play-test fixes, armored elytra, TaCZ's stencil optics for every
-  scope and sight, and TaCZ's own gun actions (draw, reload, inspect, run, put away and what may interrupt what:
-  docs/GUNS-PLAN.md § Actions), scope glass that shows where the gun points (`SmpLens`), half the materials back for a
-  removed attachment. Full suite on this build: 429 browser tests passed, 0 failed
-  (12-21, sharded over three stacks), plus the sheets of every gun and optic. Next: the owner's OK on the pictures, then
-  deploy with nobody online (client with the real packs, gun pack, smp-polish).
-- **Waiting for the owner:** the gun + optic sheets; `docs/LUCKY-PLAN.md` (recipe + drop table); `docs/TV-PLAN.md`.
+- **Branch `integrate` (2026-12-21, NOT on main, NOT deployed): the swarm's work merged so far.** Main's 12-20/21 work
+  (scopes TaCZ-style + see-through glass, gun actions, fixes, armored elytra) plus: deathmatch pick-before-spawning
+  (DEPLOY row, waiting players off voice + radio), phone memory fixes, flaky-test fixes, thermal sights (REAP-IR, XL50,
+  FMP13), lucky blocks (docs/LUCKY-PLAN.md; **odds table waits for the owner's OK**), guns survival pass + the Gunsmith's
+  Bench block + the owner's balance (Kar98 tier 2, netherite ingot for tier 3, tiered repair, 5 rifle rounds;
+  docs/GUNS-SURVIVAL-REVIEW.md), hand radios, mailboxes. Gradle 241/241, configs + gateway green on the merge.
+  Still to merge: TaCZ lens edge (+ thermal merge, two scope-glass WebGL fixes that main also needs), TV step 2a,
+  first visit waits for the gun pack (owner 12-21), and the **engine switch to webcraft 7852f0e (owner 12-21: switch now)**.
+  Then one build, the full suite, the skeptic swarm (8 testers incl. a confused new player), docs + README teaser shots
+  (owner approves pictures), then deploy with nobody online **only after the owner's yes**.
+- **Waiting for the owner:** the lucky-block odds table; deploy approval; README pictures (later).
+- **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in
+  progress; the full build (plastic, screens, cable, YouTube/Twitch) only once 2a is clean.
+- **Cars (owner 12-21, later):** research of credible mods in progress (docs/CARS-RESEARCH.md when done).
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
-  (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Next for
-  the owner: try the survival side (the Gunsmith's Bench block, craft it from the recipe book, parts by tier, ammo + grenades, wear + repair,
-  gunfire draws monsters) and say what to change.
-- **Webcraft 7852f0e trial (2026-12-16, branch `webcraft-7852f0e`, not deployed):** ports cleanly, **~105 MB less memory
-  per page** (−14 %). The "click bug" was our test harness (fixed scale; the game is right). Full e2e on the trial:
-  361 passed / 30 failed / 24 errors, mostly a cascade from the book-size guard test. Both leftovers (that guard, the
-  cloud setting at boot) were the tests, fixed 12-20 (client/UPSTREAM.md § Trial). Next: a full slow suite, an iPhone round, and the owner decides.
+  (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Survival
+  side: play-through + balance decided 12-21 (see above).
 - **Guns, where they stand** (rounds 2-5 and every fix: docs/HISTORY.md 12-14 to 12-16; plan + build logs:
   docs/GUNS-PLAN.md): 38 TaCZ guns with attachments, grenades and launchers (deathmatch only), balance signed off.
   The fps deathmatch (Server Links, /fps/) stays the testing ground; ops tune live there with `/gun set|dump|reload`.
   Survival audit 12-16: one hole fixed (the redstone Crafter ate special items), qol/test_guns_survival.py added.
-  Next: the owner's survival feedback (recipes, costs, tiers).
-- **When the swarm's work is merged (owner 2026-12-21):** skeptic testers on every new feature + guns + a confused
-  new player pass; then every doc current (STATUS, HISTORY, DECISIONS, plans, CLAUDE.md) and the README gets a few cool,
-  teasing screenshots (moody crops, no feature lists, no player names/coords/chat/HUD details that reveal too much;
-  README stays a low-key teaser per CLAUDE.md). Owner sees the README pictures before they're pushed.
-- **Planned later (owner 2026-12-21): cars.** Heavily survival-oriented (crafted parts, fuel, upkeep), driving physics
-  that feel accurate and smooth (not clunky), cool car models. First step: find a credible, popular car mod to port the
-  way TaCZ was ported for guns (licence, models, physics), then a plan for the owner. Not started.
-- **Slow suite:** `tools/build-sites.sh` first, then `tools/test-all.sh --slow`. Latest: 407 passed / 7 failed; the
-  failures are order-dependent (pass alone), listed under Owner to-do below.
+- **Slow suite:** `tools/build-sites.sh` first, then `tools/test-all.sh --slow`. Latest (12-21, main + glass site): 414
+  passed / 8 failed: 2 scope-glass WebGL errors on software rendering (fixed on the lens branch), 6 load-timing (recheck quietly).
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
