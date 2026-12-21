@@ -120,10 +120,83 @@ public final class Terrain {
         return tmin;
     }
 
+    // ------------------------------------------------------------------------------------------------ profile
+    /** Results of {@link #profile}: the mean height over the window minus the ground, and its slope along the path. */
+    public double profileMean, profileSlope;
+    private double[] cut = new double[64];
+
+    /**
+     * The ground a wheel rolls on: the block tops along its path, each widened by `reach` (a tyre rides on the steps'
+     * edges, not through them), averaged over a window of ±half around the wheel.
+     * Exact (piecewise constant tops, integrated between the box edges), so the level is continuous as the wheel moves
+     * and the slope is its true derivative: a slab road is a smooth 1:2 slope, a stair flight a smooth 45° one, and
+     * climbing costs the height gained. Steps up taller than maxStep are walls and drops deeper than it are edges:
+     * the ground is taken as level from there on.
+     */
+    public void profile(double cx, double ground, double cz, double dx, double dz, double half, double reach, double maxStep) {
+        double ax = Math.abs(dx) * (half + reach), az = Math.abs(dz) * (half + reach);
+        gather(cx - ax - 1e-6, ground - 2 * maxStep - 1, cz - az - 1e-6, cx + ax + 1e-6, ground + 3 * maxStep + 1, cz + az + 1e-6);
+        // where the path enters and leaves each box
+        if (cut.length < 2 * boxCount) cut = new double[4 * boxCount];
+        for (int b = 0; b < boxCount; b++) {
+            double in = -half - reach, out = half + reach;
+            for (int a = 0; a < 3; a += 2) {
+                double o = a == 0 ? cx : cz, d = a == 0 ? dx : dz, lo = boxes[b * 6 + a] - o, hi = boxes[b * 6 + a + 3] - o;
+                if (Math.abs(d) < 1e-9) {
+                    if (lo > 0 || hi <= 0) out = in - 1;
+                } else {
+                    double t0 = lo / d, t1 = hi / d;
+                    in = Math.max(in, Math.min(t0, t1));
+                    out = Math.min(out, Math.max(t0, t1));
+                }
+            }
+            // a top carries the wheel from `reach` before its edge to `reach` past it (nothing where the path misses it)
+            cut[2 * b] = in < out ? in - reach : 1;
+            cut[2 * b + 1] = in < out ? out + reach : 0;
+        }
+        double sum = 0, ahead = 0, behind = 0;
+        for (int side = 1; side >= -1; side -= 2) {
+            double at = 0, h = ground;
+            for (int guard = 0; at < half && guard < 64; guard++) {
+                // the next edge outward, then the top in between
+                double next = half;
+                for (int b = 0; b < boxCount; b++) {
+                    if (cut[2 * b + 1] <= cut[2 * b]) continue;
+                    double e0 = side * cut[2 * b], e1 = side * cut[2 * b + 1];
+                    if (e0 > at + 1e-9 && e0 < next) next = e0;
+                    if (e1 > at + 1e-9 && e1 < next) next = e1;
+                }
+                double mid = side * (at + next) * 0.5, top = Double.NEGATIVE_INFINITY;
+                boolean wall = false;
+                for (boolean more = true; more; ) {                 // stacked boxes: from the ground up
+                    more = false;
+                    for (int b = 0; b < boxCount; b++) {
+                        if (mid <= cut[2 * b] || mid >= cut[2 * b + 1]) continue;
+                        double y0 = boxes[b * 6 + 1], y1 = boxes[b * 6 + 4];
+                        if (y1 <= top || y0 > Math.max(top, h) + 0.6) continue;   // lower, or overhead with room to pass
+                        top = y1;
+                        more = true;
+                    }
+                }
+                if (top > h + maxStep || top < h - maxStep) wall = true;
+                if (wall) next = half; else h = top;
+                sum += (next - at) * (h - ground);
+                at = next;
+            }
+            if (side > 0) ahead = h; else behind = h;
+        }
+        profileMean = sum / (2 * half);
+        profileSlope = (ahead - behind) / (2 * half);
+    }
+
     // ------------------------------------------------------------------------------------------------ boxes
     /** Collects every block box overlapping the world-axis region into {@link #boxes} (world coordinates). */
     public int gather(double x0, double y0, double z0, double x1, double y1, double z1) {
         boxCount = 0;
+        // bounded work whatever the caller asks: the world border, at most 48 cells along each axis
+        x0 = Math.max(-3e7, x0); z0 = Math.max(-3e7, z0); y0 = Math.max(-1e4, y0);
+        x1 = Math.min(Math.min(3e7, x1), x0 + 48); y1 = Math.min(Math.min(1e4, y1), y0 + 48); z1 = Math.min(Math.min(3e7, z1), z0 + 48);
+        if (!(x1 >= x0 && y1 >= y0 && z1 >= z0)) return 0;
         int cx0 = (int) Math.floor(x0), cx1 = (int) Math.floor(x1);
         int cy0 = (int) Math.floor(y0) - 1, cy1 = (int) Math.floor(y1);
         int cz0 = (int) Math.floor(z0), cz1 = (int) Math.floor(z1);
@@ -265,7 +338,9 @@ public final class Terrain {
             double dist = a.dot(d);
             double depth = ra + rb - Math.abs(dist);
             if (depth <= 0) return false;
-            double score = edge ? depth * 1.05 : depth;
+            // cars mostly meet side on: up or down only where that overlap is clearly the shallow one (one lands on the
+            // other), or a low nose would slip under a tall side
+            double score = (edge ? depth * 1.05 : depth) * (Math.abs(a.y) > 0.7 ? 3 : 1);
             if (score < bestScore) {
                 bestScore = score;
                 bestDepth = depth;

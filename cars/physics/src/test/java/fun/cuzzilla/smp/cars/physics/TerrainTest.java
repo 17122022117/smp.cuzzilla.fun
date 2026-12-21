@@ -193,7 +193,12 @@ class TerrainTest {
     void climbsAndDescendsABlockHill() {
         GridWorld w = new GridWorld(Surfaces.GRASS);
         for (int k = 0; k < 8; k++) w.fill(-8, 0, 10 + 3 * k, 8, k, 60 - 3 * k, Shapes.FULL, Surfaces.GRASS);
-        Rig r = rig(w);
+        // 1-block steps every 3 blocks on grass: 4×4 country. A low road car runs out of grip part way and stops there,
+        // upright (owner: keep it real)
+        Rig low = rig(w);
+        low.run(400, t -> hold(low, 8));
+        assertTrue(low.minUp > 0.6 && low.penetration() < 0.05, "a road car stops safely: " + low.minUp);
+        Rig r = new Rig(Cars.spec("prospector"), w, new Vec3(0.5, 0, 0.5), 0);
         double maxY = 0;
         for (int t = 0; t < 600; t++) {
             r.run(1, hold(r, 8));
@@ -214,10 +219,17 @@ class TerrainTest {
         assertTrue(Math.abs(r.s.vy) < 0.05 && Math.abs(r.groundY()) < 0.02, "settled: vy " + r.s.vy + " y " + r.groundY());
         assertTrue(r.minUp > 0.99 && r.penetration() < 0.05);
         GridWorld w = new GridWorld(R);
-        for (int k = 0; k < 4; k++) w.fill(-6, 0, 12 + 3 * k, 6, k, 12 + 3 * k + 2, Shapes.FULL, R);
+        // a 1:4 slab ramp to 2 blocks, then nothing: a real jump at speed, landing on the wheels
+        for (int k = 0; k < 4; k++) {
+            if (k > 1) w.fill(-6, 0, 40 + 2 * k, 6, 0, 41 + 2 * k, Shapes.FULL, R);
+            w.fill(-6, k / 2, 40 + 2 * k, 6, k / 2, 41 + 2 * k, k % 2 == 0 ? Shapes.BOTTOM_SLAB : Shapes.FULL, R);
+        }
         Rig j = rig(w);
-        j.run(240, Rig.throttle(1));
-        assertTrue(j.s.pz > 40 && j.minUp > 0.6, "over the ramp: z " + j.s.pz + " min up " + j.minUp);
+        double[] air = {0};
+        j.run(240, t -> { if (j.s.airborne) air[0]++; return TerrainTest.drive(j, 14); });
+        assertTrue(j.s.pz > 60 && j.minUp > 0.6 && Math.abs(j.groundY()) < 0.05,
+                "over the ramp: z " + j.s.pz + " min up " + j.minUp + " y " + j.groundY());
+        assertTrue(air[0] >= 4, "it flew: " + air[0] + " ticks");
     }
 
     @Test
@@ -263,7 +275,8 @@ class TerrainTest {
         Rig r = rig(w);
         r.run(160, t -> hold(r, 4));
         assertFalse(r.s.running, "stalled in the pond at z " + r.s.pz);
-        Vec3 push = r.fwd().scale(r.spec.mass * 3);
+        r.s.occupied = true;                             // someone at the wheel: it rolls
+        Vec3 push = r.fwd().scale(r.spec.mass * 9);      // up a whole block's bank; 3·mass moves it on the flat
         for (int t = 0; t < 600 && r.s.pz < 30; t++) r.sim.tick(r.s, CarInput.NONE, r.world, push);
         assertTrue(r.s.pz > 26, "pushed out: z " + r.s.pz);
         r.run(60, Rig.throttle(1));

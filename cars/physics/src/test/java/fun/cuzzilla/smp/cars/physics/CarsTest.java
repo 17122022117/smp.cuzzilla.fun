@@ -12,14 +12,17 @@ import org.junit.jupiter.api.Test;
  */
 class CarsTest {
     static final int R = Surfaces.ROAD;
-    static final String[] OFF_ROADERS = {"quad", "crocodile", "prospector"};
+    static final String[] OFF_ROADERS = {"crocodile", "prospector", "quad"};
+
+    /** The spec under test (the generic placeholder here; the real pack geometry in {@link RealCarsTest}). */
+    CarSpec spec(String id) { return Cars.spec(id); }
 
     static Rig at(CarSpec spec, World w) { return new Rig(spec, w, new Vec3(0.5, 0, 0.5), 0); }
 
     @Test
     void everyCarHitsItsTopSpeedsAndLaunchTime() {
         for (String id : Cars.IDS) {
-            CarSpec spec = Cars.spec(id);
+            CarSpec spec = spec(id);
             Rig road = at(spec, new GridWorld(R));
             int ticks = road.until(600, k -> Rig.throttle(1), s -> s.speed() >= spec.topSpeed - 1.0);
             road.run(300, Rig.throttle(1));
@@ -63,7 +66,7 @@ class CarsTest {
     void everyCarDrivesASlabHillRoadUpAndDownAtEverySpeed() {
         List<String> catches = new ArrayList<>();
         for (String id : Cars.IDS) {
-            CarSpec spec = Cars.spec(id);
+            CarSpec spec = spec(id);
             for (double v : new double[]{5, 15, spec.topSpeed}) {
                 Rig r = at(spec, slabHill());
                 double maxPen = 0;
@@ -99,38 +102,22 @@ class CarsTest {
     }
 
     @Test
-    void theJeepAndThePickupClimbA45DegreeFlightAndHighCentreOnlyAtItsCrest() {
-        // honest geometry: a 45° crest needs a breakover angle of 45°, i.e. a ground clearance of wheelbase/2 ×
-        // tan 22.5°; the jeep (2.3 wheelbase, 0.34) and the pickup (3.2, 0.35) climb the slope on their crawler gear and
-        // rest their belly on the top edge (climbBlocked → the hint); they never flip and can back down
-        for (String id : new String[]{"crocodile", "prospector"}) {
-            Rig r = at(Cars.spec(id), stairFlight());
-            boolean blocked = false;
-            for (int t = 0; t < 900; t++) {
-                r.run(1, TerrainTest.drive(r, 4));
-                blocked |= r.s.climbBlocked;
-            }
-            System.out.printf("%s on 45° stairs: reached y %.1f (top 10), z %.1f%n", id, r.groundY(), r.s.pz);
-            assertTrue(r.groundY() > 8, id + ": climbs the slope (y " + r.groundY() + ")");
-            assertTrue(r.minUp > 0.5 && r.penetration() < 0.05 && !r.nan, id + ": safely");
-            assertTrue(r.s.pz > 22 || blocked, id + ": over the crest, or stuck and saying so");
+    void theOffRoadersClimbA45DegreeStairFlight() {
+        // owner 2026-12-21, "keep it real": the three 4×4s (crawler gear, clearance, short overhangs) climb a flight
+        // slowly; no other car does (roadCarsOnStairs…)
+        for (String id : OFF_ROADERS) {
+            Rig r = at(spec(id), stairFlight());
+            int t = r.until(900, k -> TerrainTest.drive(r, 3), s -> s.pz > 24 && r.groundY() > 9.5);
+            assertTrue(t > 0, id + ": up and over the crest (stuck at z " + r.s.pz + " y " + r.groundY() + ")");
+            assertTrue(r.minUp > 0.5 && r.penetration() < 0.05 && !r.nan, id + ": safely (min up " + r.minUp + ")");
+            System.out.printf("%s: 10 stairs at 45° in %.1f s%n", id, t / 20.0);
         }
-    }
-
-    @Test
-    @org.junit.jupiter.api.Disabled("OPEN (worker A, 2026-12-21): the quad (1.45 wheelbase, CoM 0.45) pitches past 50° "
-            + "on the first stairs and rolls or flips back within 4 stairs; needs a closer look at short-wheelbase "
-            + "pitch on step ramps (C0 rates it the best climber)")
-    void theQuadClimbsA45DegreeFlight() {
-        Rig r = at(Cars.spec("quad"), stairFlight());
-        int t = r.until(900, k -> TerrainTest.hold(r, 3), s -> s.pz > 22);
-        assertTrue(t > 0 && r.minUp > 0.5, "quad up the stairs: z " + r.s.pz + " min up " + r.minUp);
     }
 
     @Test
     void offRoadersCoastDownA45DegreeFlightWithoutGainingEnergy() {
         for (String id : OFF_ROADERS) {
-            Rig r = new Rig(Cars.spec(id), stairFlight(), new Vec3(0.5, 10, 33), 0);
+            Rig r = new Rig(spec(id), stairFlight(), new Vec3(0.5, 10, 33), 0);
             r.run(40, CarInput.of(0, 0, 0, true));                       // settle on the landing
             r.reset();
             r.until(400, k -> TerrainTest.drive(r, 2), s -> s.pz > 38);
@@ -149,7 +136,7 @@ class CarsTest {
     void roadCarsOnStairsStallOrGroundOutSafelyAndBackOff() {
         for (String id : Cars.IDS) {
             if (id.equals("quad") || id.equals("crocodile") || id.equals("prospector")) continue;
-            Rig r = at(Cars.spec(id), stairFlight());
+            Rig r = at(spec(id), stairFlight());
             boolean blocked = false;
             // rolls up to the flight at 4 b/s, then floors it (OPEN: flooring it from afar, ~7 b/s at the first stair,
             // throws the nose up the slope hard enough to flip the tall van over backwards)
@@ -165,7 +152,8 @@ class CarsTest {
                     Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, r.minUp)))), r.groundY());
             assertTrue(r.penetration() < 0.05, id + ": never inside the stairs");
             assertFalse(r.nan, id);
-            if (r.s.py < 10) assertTrue(blocked, id + ": stuck on the stairs reports climbBlocked (hint)");
+            assertTrue(r.groundY() < 8, id + ": a road car doesn't climb a 45° flight (owner: keep it real), y " + r.groundY());
+            assertTrue(blocked, id + ": stuck on the stairs reports climbBlocked (the slab-road hint)");
             // backs off: reverse gets it off the stairs
             r.until(300, k -> Rig.brake(1), s -> s.gear < 0);
             r.until(1200, k -> CarInput.of(0, 0.7, 0, false), s -> s.pz < 8);
@@ -177,7 +165,7 @@ class CarsTest {
     @Test
     void everyCarStaysUprightUnderAbuseOnFlatGround() {
         for (String id : Cars.IDS) {
-            CarSpec spec = Cars.spec(id);
+            CarSpec spec = spec(id);
             for (int surface : new int[]{R, Surfaces.GRASS, Surfaces.ICE}) {
                 for (int m = 0; m < 3; m++) {
                     Rig r = at(spec, new GridWorld(surface));
