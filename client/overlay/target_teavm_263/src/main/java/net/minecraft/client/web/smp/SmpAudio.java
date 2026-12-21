@@ -22,13 +22,33 @@ import org.teavm.jso.webaudio.AudioBuffer;
  * Hook: SoundBufferLibrary.getCompleteBuffer (client/apply_smp.py EDITS).
  */
 public final class SmpAudio {
-	private static final int CACHE = 160;   // decoded buffers kept (LRU): ~0.4 MB each at 48 kHz stereo
-	private static final Map<String, AudioBuffer> DECODED = new LinkedHashMap<>(64, 0.75f, true) {
-		@Override
-		protected boolean removeEldestEntry(final Map.Entry<String, AudioBuffer> eldest) {
-			return size() > CACHE;
+	/**
+	 * Decoded buffers kept (LRU by bytes, like upstream's 32 MB cache for vanilla sounds). Counted by size, not number:
+	 * the pack's 966 sounds decode to 285 MB at 48 kHz (a reload or an inspect is up to 8 s, 3 MB), and the old cap of
+	 * 160 buffers could hold 167 MB, too much next to the game on a phone. 48 MB keeps every sound of a few guns warm
+	 * (one gun's whole set is ~5-12 MB); a sound pushed out is decoded again the next time it plays.
+	 */
+	static final long BUDGET = 48L << 20;
+	private static long held;
+	private static final Map<String, AudioBuffer> DECODED = new LinkedHashMap<>(64, 0.75f, true);
+
+	static long bytes(final AudioBuffer b) {
+		return (long) b.getLength() * b.getNumberOfChannels() * 4L;
+	}
+
+	private static void keep(final String key, final AudioBuffer b) {
+		AudioBuffer old = DECODED.put(key, b);
+		held += bytes(b) - (old == null ? 0 : bytes(old));
+		java.util.Iterator<Map.Entry<String, AudioBuffer>> it = DECODED.entrySet().iterator();
+		while (held > BUDGET && DECODED.size() > 1 && it.hasNext()) {
+			Map.Entry<String, AudioBuffer> e = it.next();
+			if (e.getKey().equals(key)) {
+				continue;
+			}
+			held -= bytes(e.getValue());
+			it.remove();
 		}
-	};
+	}
 	private static final Map<String, java.util.List<Consumer<AudioBuffer>>> PENDING = new java.util.HashMap<>();
 
 	private SmpAudio() {
@@ -76,7 +96,7 @@ public final class SmpAudio {
 		decode(data, buffer -> {
 			java.util.List<Consumer<AudioBuffer>> all = PENDING.remove(key);
 			if (buffer != null) {
-				DECODED.put(key, buffer);
+				keep(key, buffer);
 			} else {
 				System.out.println("[smp] pack sound failed to decode: " + key);
 			}
@@ -92,6 +112,7 @@ public final class SmpAudio {
 	/** After a resource reload: the packs may have changed. */
 	public static void forget() {
 		DECODED.clear();
+		held = 0;
 	}
 
 	@JSBody(params = {"data", "cb"}, script = "try {"
