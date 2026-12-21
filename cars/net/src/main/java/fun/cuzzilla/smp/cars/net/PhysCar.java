@@ -13,7 +13,7 @@ import fun.cuzzilla.smp.cars.physics.World;
  */
 public final class PhysCar implements CarSim {
     /** {@link CarView#flags} bits. */
-    public static final int AIRBORNE = 1, SHIFTING = 2, RUNNING = 4, SKID_FRONT = 8, SKID_REAR = 16, IN_FLUID = 32, IN_LAVA = 64;
+    public static final int AIRBORNE = 1, SHIFTING = 2, RUNNING = 4, SKID_FRONT = 8, SKID_REAR = 16, IN_FLUID = 32, IN_LAVA = 64, CLIMB_BLOCKED = 128;
     /** A wheel sliding faster than this (m/s) skids (sound, marks, smoke). */
     public static final double SKID = 2.5;
 
@@ -143,7 +143,7 @@ public final class PhysCar implements CarSim {
         o.rpm = s.running ? s.rpm() : 0;
         o.gear = s.gear;
         o.flags = (s.airborne ? AIRBORNE : 0) | (s.shifting ? SHIFTING : 0) | (s.running ? RUNNING : 0) | (front ? SKID_FRONT : 0)
-                | (rear ? SKID_REAR : 0) | (s.fluidDepth > 0 ? IN_FLUID : 0) | (s.inLava ? IN_LAVA : 0);
+                | (rear ? SKID_REAR : 0) | (s.fluidDepth > 0 ? IN_FLUID : 0) | (s.inLava ? IN_LAVA : 0) | (s.climbBlocked ? CLIMB_BLOCKED : 0);
     }
 
     @Override

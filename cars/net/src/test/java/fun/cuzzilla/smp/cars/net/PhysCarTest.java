@@ -167,6 +167,6 @@ class PhysCarTest {
         assertEquals(p.maxAccel(), n.maxAccel, 0);
         assertEquals(p.maxAngular(), n.maxAngVel, 0);
         assertEquals(2.1, n.hz + n.cz, 1e-9);
-        assertTrue(Bench.SPEC.length <= Net.MAX_SPEC, "spec bytes " + Bench.SPEC.length);
+        assertTrue(Bench.spec().length <= Net.MAX_SPEC, "spec bytes " + Bench.spec().length);
     }
 }

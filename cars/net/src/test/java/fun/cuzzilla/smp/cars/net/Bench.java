@@ -20,11 +20,17 @@ final class Bench {
     private Bench() {
     }
 
+    /** The car every rig spawns: the tier-2 sedan unless a test names one of the launch cars ({@code Cars.spec}). */
+    static String model;
+
     static fun.cuzzilla.smp.cars.physics.CarSpec sedan() {
-        return fun.cuzzilla.smp.cars.physics.CarSpec.tier(2);
+        return model == null ? fun.cuzzilla.smp.cars.physics.CarSpec.tier(2) : fun.cuzzilla.smp.cars.physics.Cars.spec(model);
     }
 
-    static final byte[] SPEC = sedan().encode();
+    static byte[] spec() {
+        return sedan().encode();
+    }
+
     static final double TOP = sedan().topSpeed;
     /** Centre of mass to the front bumper. */
     static final double NOSE = PhysCar.netSpec(sedan()).hz + PhysCar.netSpec(sedan()).cz;
