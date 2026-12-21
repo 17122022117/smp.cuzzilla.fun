@@ -109,6 +109,12 @@ def test_backend_stop_moves_player_to_limbo_not_menus(player, stack):
     assert_no_forbidden(player)
 
 
+def _shot(player, name):
+    """A picture for a human to look at, when SMP_SHOTS names a folder."""
+    if os.environ.get("SMP_SHOTS"):
+        player.page.screenshot(path=os.path.join(os.environ["SMP_SHOTS"], name + ".png"))
+
+
 def _in_limbo(stack, since):
     return any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines[since:])
 
@@ -132,6 +138,7 @@ def test_a_crashed_smp_moves_the_player_to_the_waiting_room(player, stack):
         assert _in_limbo(stack, since), lines[-6:]
         assert player.in_world, f"not in the waiting room: screens {player.screens[mark:]}"
         assert_no_forbidden(player)
+        _shot(player, "crash-waiting-room")
     finally:
         since = len(stack.procs["velocity"].lines)
         stack.start_paper()
@@ -155,6 +162,8 @@ def test_a_hung_smp_moves_the_player_to_the_waiting_room_and_back(player, stack)
                           "the failover to the waiting room", 40000)
         assert _in_limbo(stack, since) and "SmpScreen" not in player.screens[mark:], \
             f"dropped instead of the waiting room: screens {player.screens[mark:]}; velocity {stack.procs['velocity'].lines[since:][-6:]}"
+        player.page.wait_for_timeout(1500)
+        _shot(player, "hang-waiting-room")
     finally:
         back = len(stack.procs["velocity"].lines)
         paper.send_signal(signal.SIGCONT)
@@ -173,6 +182,7 @@ def test_an_smp_kick_disconnects_instead_of_the_waiting_room(player, stack):
     stack.procs["paper"].send("kick smptester griefing test")
     stack.procs["velocity"].wait_for("smp-return: smptester was kicked from the smp", timeout=30, since=since)
     player.page.wait_for_timeout(8000)
+    _shot(player, "kicked-screen")
     assert not any("smptester" in l and "limbo" in l for l in stack.procs["velocity"].lines[since:]), "parked in limbo"
     assert not any("is back on smp" in l for l in stack.procs["velocity"].lines[since:]), "pulled back after a kick"
 

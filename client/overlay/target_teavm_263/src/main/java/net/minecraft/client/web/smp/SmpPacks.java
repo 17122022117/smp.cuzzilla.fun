@@ -206,6 +206,12 @@ public final class SmpPacks {
 	private static final Map<String, Pending> PENDING = new LinkedHashMap<>();
 	/** Installed packs whose bytes still need the background check (one at a time, a few seconds after boot). */
 	private static final Map<String, Pending> VERIFY = new LinkedHashMap<>();
+	/** Packs this browser had before (an older version, or a copy that no longer checks out): an update, not a first visit. */
+	private static final java.util.Set<String> HAD = new java.util.HashSet<>();
+	/** Downloads tried again in this session (a failed or corrupt one gets RETRIES more goes, RETRY_MS apart). */
+	private static final Map<String, Integer> TRIES = new HashMap<>();
+	static final int RETRIES = 2;
+	static final int RETRY_MS = 20_000;
 	private static String verifying;
 	private static long verifyAt;                               // a few seconds after boot: off the busy start
 	private static Map<String, String> state;
@@ -221,7 +227,11 @@ public final class SmpPacks {
 				verifyAt = System.currentTimeMillis() + 5000;
 				continue;
 			}
+			if (st.containsKey(key)) {
+				HAD.add(key);
+			}
 			if (new File(path).isFile()) {
+				HAD.add(key);
 				// never trust the state file alone (it's player-writable): the bytes must still be the curated ones
 				byte[] have = WebSaves.readFile(path);
 				if (have != null && sha1(have).equals(e.getValue())) {
@@ -263,13 +273,14 @@ public final class SmpPacks {
 			return false;
 		}
 		if (bytes == null) {
-			System.out.println("[smp] could not download " + key + " (tried again next time the page loads)");
+			System.out.println("[smp] could not download " + key + retryNote(key, p));
 			return false;
 		}
 		byte[] data = bytes.copyToJavaArray();
 		bytes = null;
 		if (!sha1(data).equals(p.sha1())) {
-			System.out.println("[smp] checksum mismatch for " + key + ", not installed");
+			data = null;
+			System.out.println("[smp] checksum mismatch for " + key + ", not installed" + retryNote(key, p));
 			return false;
 		}
 		try {
@@ -283,6 +294,26 @@ public final class SmpPacks {
 			System.out.println("[smp] could not store " + key + ": " + t);
 			return false;
 		}
+	}
+
+	/**
+	 * A download that failed or arrived broken is tried again in this session (a blip on a phone's connection used to
+	 * leave the player without gun models until they thought of reloading the page): RETRIES more goes, RETRY_MS apart;
+	 * {@link #poll} installs it when it comes. After that, the next page load tries again as before.
+	 */
+	private static String retryNote(final String key, final Pending p) {
+		int n = TRIES.getOrDefault(key, 0);
+		if (n >= RETRIES) {
+			return " (tried again next time the page loads)";
+		}
+		TRIES.put(key, n + 1);
+		later(() -> {
+			if (!PENDING.containsKey(key) && !new File(p.dir() + "/" + p.file()).isFile()) {
+				PENDING.put(key, p);
+				fetch(key, p.file());
+			}
+		}, RETRY_MS);
+		return " (trying again in " + RETRY_MS / 1000 + " s)";
 	}
 
 	// ---- first visit (owner 2026-12-21): the game starts once the gun pack is here, so resources load once ----
@@ -353,7 +384,8 @@ public final class SmpPacks {
 			System.out.println("[smp] gun pack ready before the game started (" + (now - waitStart) + " ms): one resource load");
 			stage("guns ready · starting", 100);
 		} else {
-			// the pack keeps downloading in the background (poll installs it and reloads once, as on a server hop)
+			// the pack keeps downloading in the background, or is tried again (retryNote); poll installs it and reloads
+			// once, as on a server hop
 			System.out.println("[smp] starting without the gun pack: " + why + " (it loads in the world when it arrives)");
 			stage("starting · the guns arrive in a moment", 100);
 		}
@@ -361,12 +393,14 @@ public final class SmpPacks {
 	}
 
 	private static void showWait(final int got, final int total) {
-		stage(fmtStage("downloading the guns…", got, total), total > 0 ? Math.min(100, 100.0 * got / total) : -1);
+		boolean update = HAD.contains("resourcepacks/" + GUNS);
+		stage(fmtStage(update ? "updating the guns…" : "downloading the guns…", got, total, update ? "one time" : "first visit only"),
+			total > 0 ? Math.min(100, 100.0 * got / total) : -1);
 	}
 
-	static String fmtStage(final String what, final int got, final int total) {
+	static String fmtStage(final String what, final int got, final int total, final String note) {
 		String mb = String.valueOf(Math.round(got / 1048576.0));
-		return what + " " + mb + (total > 0 ? " / " + Math.round(total / 1048576.0) : "") + " MB · first visit only";
+		return what + " " + mb + (total > 0 ? " / " + Math.round(total / 1048576.0) : "") + " MB · " + note;
 	}
 
 	/** The gun pack arrived after boot (first visit, or a new version): select it and reload resources once. */
@@ -504,12 +538,15 @@ public final class SmpPacks {
 		+ " return x.status === 200 ? x.responseText : null; } catch (e) { return null; }")
 	private static native String getText(String path);
 
-	// background downloads (no synchronous XHR for megabytes: the page froze at boot): fetch + a 2 min timeout. Read as a
+	// background downloads (no synchronous XHR for megabytes: the page froze at boot): fetch, given up after 2 min without
+	// an answer or 30 s without a byte once it streams (a fixed 2 min for the whole file threw the 35 MB gun pack away on
+	// every visit below ~2.4 Mbit/s: a phone on a weak signal never got the guns). Read as a
 	// stream into one buffer of the manifest's size (progress for the boot screen, no second copy); without a size or a
 	// readable body, the whole response at once as before. A size mismatch fails the checksum, so it's never installed.
 	@JSBody(params = {"key", "url", "size"}, script = "var m = window.__smpPackDl || (window.__smpPackDl = {});"
 		+ " var c = typeof AbortController === 'function' ? new AbortController() : null;"
-		+ " var t = setTimeout(function () { if (c) { c.abort(); } }, 120000);"
+		+ " var t = 0, arm = function (ms) { clearTimeout(t); t = setTimeout(function () { if (c) { c.abort(); } }, ms); };"
+		+ " arm(120000);"
 		+ " var e = m[key] = { s: 0, b: null, got: 0 };"
 		+ " var fail = function () { clearTimeout(t); m[key] = { s: -1, b: null, got: e.got }; };"
 		+ " fetch(url, c ? { signal: c.signal } : {}).then(function (r) { if (!r.ok) { throw new Error('HTTP ' + r.status); }"
@@ -518,7 +555,7 @@ public final class SmpPacks {
 		+ "   var buf = new Int8Array(size), rd = r.body.getReader(), over = false;"
 		+ "   var pump = function () { return rd.read().then(function (x) {"
 		+ "     if (x.done) { clearTimeout(t); m[key] = { s: 1, b: over ? new Int8Array(0) : buf.subarray(0, e.got), got: e.got }; return; }"
-		+ "     var v = x.value; if (e.got + v.byteLength > size) { over = true; } else { buf.set(v, e.got); }"
+		+ "     var v = x.value; arm(30000); if (e.got + v.byteLength > size) { over = true; } else { buf.set(v, e.got); }"
 		+ "     e.got += v.byteLength; return pump(); }); };"
 		+ "   return pump(); })"
 		+ " .catch(fail);")

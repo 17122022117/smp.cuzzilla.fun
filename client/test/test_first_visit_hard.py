@@ -45,6 +45,22 @@ def test_a_404_goes_straight_in(ctx, server):
                    for t in stages(g)), stages(g)
 
 
+def test_a_blip_is_tried_again_in_the_same_session(ctx, server):
+    """One failed request (a phone switching from wifi to mobile data): the player is in at once, and the guns still
+    arrive in this session. Before, they stayed without gun models until they thought of reloading the page."""
+    calls = []
+
+    def handler(route):
+        calls.append(time.time())
+        route.fulfill(status=503, body="busy") if len(calls) == 1 else route.continue_()
+    ctx.route("**/smp-guns.zip", handler)
+    g = Game(ctx.new_page(), server).open()
+    boot_seconds(g, 120)
+    assert any("starting without the gun pack: the download failed" in c for c in g.console), g.console[-20:]
+    g.wait_until(lambda: guns_installed(g), "the pack on the second try", 120000)
+    assert len(calls) == 2, calls
+
+
 def test_a_corrupt_pack_is_never_installed_and_never_keeps_anyone_out(ctx, server):
     """Right size, wrong bytes (a broken proxy, a half-deployed site): refused by its checksum, the game starts."""
     body = bytes(PACK.stat().st_size)

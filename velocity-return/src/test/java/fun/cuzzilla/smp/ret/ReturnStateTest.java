@@ -94,6 +94,24 @@ class ReturnStateTest {
         assertFalse(ReturnState.keepsLimboRedirect("multiplayer.disconnect.kicked"));
     }
 
+    /** A frozen smp (long GC pause, disk stall, SIGSTOP): Velocity's read timeout would DISCONNECT everyone after 30 s
+     *  with no event a plugin can catch. Three unanswered pings in a row move the players to the waiting room first. */
+    @Test void threeUnansweredPingsInARowMeanTheSmpHangs() {
+        ReturnState.Outage o = new ReturnState.Outage(3);
+        assertFalse(o.ping(false));
+        assertFalse(o.ping(false));
+        assertFalse(o.ping(true), "one answer: it lives");
+        assertFalse(o.ping(false));
+        assertFalse(o.ping(false));
+        assertTrue(o.ping(false), "three in a row");
+        assertTrue(o.ping(false), "still down: anyone who joined meanwhile is moved too");
+        assertFalse(o.ping(true));
+        o.ping(false);
+        o.ping(false);
+        o.reset();
+        assertFalse(o.ping(false), "nobody was on the smp in between: a fresh count");
+    }
+
     @org.junit.jupiter.api.Test
     void aFreshSessionIsNotReplacedAndSideServersMapToTheirNames() {
         org.junit.jupiter.api.Assertions.assertTrue(ReturnState.tooSoon(1000L, 1000L + 9_999));

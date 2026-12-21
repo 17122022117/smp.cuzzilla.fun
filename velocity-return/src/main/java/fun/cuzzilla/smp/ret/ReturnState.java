@@ -100,7 +100,38 @@ final class ReturnState {
         if (reason == null || reason.isBlank()) return true;
         String r = reason.toLowerCase(java.util.Locale.ROOT);
         return r.contains("server closed") || r.contains("restarting") || r.contains("server_shutdown")
-                || r.contains("shutting down") || r.contains("server_restart");
+                || r.contains("shutting down") || r.contains("server_restart") || velocityConnectionError(r);
+    }
+
+    /**
+     * Not a kick at all: the backend's socket just closed (kill -9, the OOM killer, a container that lost power) and
+     * Velocity makes up the reason itself ("An internal server connection error occurred.", or "Your connection to smp
+     * encountered a problem."). Both the translation key and the English text, whichever the event carries.
+     */
+    private static boolean velocityConnectionError(String lower) {
+        return lower.contains("velocity.error.internal-server-connection-error")
+                || lower.contains("velocity.error.connected-server-error")
+                || lower.contains("internal server connection error")
+                || (lower.startsWith("your connection to ") && lower.contains("encountered a problem"));
+    }
+
+    /**
+     * Is the smp frozen? Fed one ping result per tick while players are on it; true once {@code needed} pings in a row
+     * went unanswered (and on every further miss). Pings are answered off the main thread, so a slow tick or a world
+     * save never counts: only a JVM that stands still (a long GC pause, a disk stall) or a dead network path.
+     */
+    static final class Outage {
+        private final int needed;
+        private int misses;
+
+        Outage(int needed) { this.needed = needed; }
+
+        boolean ping(boolean up) {
+            misses = up ? 0 : misses + 1;
+            return misses >= needed;
+        }
+
+        void reset() { misses = 0; }
     }
 
     /** Velocity's own commands (/server, /velocity, /glist, /send) are console-only on this proxy. */
