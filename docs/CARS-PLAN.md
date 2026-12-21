@@ -526,8 +526,22 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   degrees; the launch set only uses single-axis rotations) · scale(`scale`) · the part's `movement` ops · the part
   object's ops.
 - **`mirrored` never flips geometry** (wiki Part-Slots: it only sets `part_ismirrored`). The right-side wheels are
-  turned by `rot [0, 180, 0]`. One pack quirk: on the crocodile, two right-side wheels have no rot, so their hub
-  faces inward exactly as in IV.
+  turned by `rot [0, 180, 0]` and mirrored (IV negates a mirrored ground device's rotation, so it still rolls
+  forward). Wheel models have their hub on +x.
+- **Road wheels are normalised to that convention at build time** (`hub_out`, slot marked `hub_fixed`). Only the
+  crocodile breaks it:
+
+  | slot | position | pack data | in IV |
+  |---|---|---|---|
+  | 1 | rear left | yaw 180, mirrored | back face out |
+  | 2 | rear right | no yaw, not flagged | back face out, rolls backwards |
+  | 3 | front right | no yaw, not flagged | back face out, rolls backwards |
+  | 4 | front left | no yaw, mirrored | hub out, rolls backwards |
+
+  The wiki is the evidence: `isMirrored` only sets the flag and negates the ground device's rotation; there is no
+  automatic turn or flip. The wheel parts have no ops keyed on `part_ismirrored` either (checked for all 4 wheel
+  types in the launch set). The off-road wheel's rim is the same on both sides (identical UVs), so in IV it barely
+  shows. The spin direction does show, and our client must not copy it.
 - `part_ismirrored` = (x < 0 or `mirrored`) xor `inverse_mirroring`. With `part_isonfront` and `part_isspare` it is
   computed per slot.
 - `texture: "paint"` = the part is drawn with the car's paint texture (IV `useVehicleTexture`: the pickup's bed).

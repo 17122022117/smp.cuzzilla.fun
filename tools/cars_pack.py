@@ -568,6 +568,28 @@ def paint_rgb(blobs: list[bytes]) -> list[list[int]]:
     return res
 
 
+def hub_out(s: dict) -> None:
+    """Put a road wheel the way the packs' own convention has it: a wheel model's hub faces +x, so a left wheel (x > 0)
+    has no yaw and is not mirrored, a right wheel (x < 0) is turned by rot y 180 and mirrored (IV then negates its
+    ground_rotation, so it rolls forward). A few slots break this (the crocodile: rear-left turned 180, rear-right
+    and front-right not turned, front-left flagged mirrored); in IV those wheels show their back face outward and
+    three of them spin backwards. We rewrite them to the convention and mark the slot `hub_fixed`."""
+    right = s["pos"][0] < 0
+    rot = list(s.get("rot") or [0.0, 0.0, 0.0])
+    want = 180.0 if right else 0.0
+    mirrored = (right or bool(s.get("mirrored"))) != bool(s.get("inverse_mirroring"))
+    if round(rot[1] % 360, 3) == want and mirrored == right:
+        return
+    rot[1] = want
+    s["rot"] = rot
+    s.pop("inverse_mirroring", None)
+    if right:
+        s["mirrored"] = True
+    else:
+        s.pop("mirrored", None)
+    s["hub_fixed"] = True
+
+
 def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
     """One vehicle -> {"json": our car.json, "files": {pack path: (ns, rel) or bytes}, "stats", "body", "part_meshes",
     "geometry"}. `ref` is a launch entry (or a bare IV ref for the survey)."""
@@ -717,6 +739,8 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
             s["part"] = part_models[chosen[i]]["key"]
         if ops:
             s["ops"] = ops
+        if typ == "ground_wheel" and not s.get("spare"):
+            hub_out(s)
         slot_out.append(s)
 
     collisions = []
@@ -741,7 +765,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         sc = s.get("scale", [1, 1, 1])
         wheels.append({"slot": s["slot"], "pos": s["pos"], "part": s["part"], "steers": bool(s.get("steers")),
                        "side": "left" if s["pos"][0] > 0 else "right",
-                       "mirrored": bool(s.get("mirrored")) or s["pos"][0] < 0,
+                       "mirrored": (bool(s.get("mirrored")) or s["pos"][0] < 0) != bool(s.get("inverse_mirroring")),
                        "radius": round(g.get("height", 1.0) * sc[1] / 2, 5), "width": round(g.get("width", 0.5) * sc[0], 5)})
     zs = sorted({round(w["pos"][2], 3) for w in wheels}, reverse=True)
     for w in wheels:

@@ -405,3 +405,20 @@ def test_build_up_overlays_are_invisible_on_a_clean_car(built, cid):
     from PIL import Image
     cr.Image = Image
     assert cars_pack.overlay_check(cr, (120, 90)) < 1.0
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_road_wheels_face_out_and_roll_forward(built, cid):
+    """Every road wheel shows its hub outward: left (x > 0) unturned and not mirrored, right turned by yaw 180 and
+    mirrored (IV negates a mirrored ground device's rotation, so both sides roll forward)."""
+    j = built[cid]["json"]
+    for s in j["slots"]:
+        if s["type"] != "ground_wheel" or s.get("spare") or not s.get("part"):
+            continue
+        right = s["pos"][0] < 0
+        vals = cars_pack.instance_values(s)
+        assert round((s.get("rot") or [0, 0, 0])[1] % 360, 3) == (180.0 if right else 0.0), s
+        mirrored = (right or bool(s.get("mirrored"))) != bool(s.get("inverse_mirroring"))
+        assert mirrored == right, s
+        assert vals["part_ismirrored"] == float(right)
