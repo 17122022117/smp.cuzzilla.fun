@@ -50,6 +50,15 @@ decide. The HUD gun pictures are oversized (up to 1537x512 for a 66x22 slot) but
 tab or show "A problem repeatedly occurred" during the gun pack reload?); switch through every gun and fit attachments
 for ~10 min; a shader pack on and off; a long deathmatch with many different guns firing (sounds); close the tab and
 join again (second visit); leave it in the background a minute and come back.
+## 2026-12-21
+**Lucky blocks built (NOT live; the owner reads the table in docs/LUCKY-PLAN.md first).** A crafted gamble, "addictive
+but not necessarily worth it, like CS2 cases": 22 outcomes in six CS2-coloured tiers, ~63 % average return, a 1.8 s
+opening (spin, slowing ticks, near miss, tier title + sound), jackpots heard server-wide and posted to Discord (the bot's
+new `lucky` event; odd results throttled), a per-player tally in `/smppolish lucky`, the honest odds on `/help lucky`.
+Traps change blocks anywhere but never guarded ones; trap mobs hunt the opener only. Four one-time hints at the moments
+they help. Found by the e2e: the look rendered black inside its wool (now lit from its brightest neighbour), the lava
+ring at foot level flowed in and closed its own gap (now sunk into the ground, sealed), action-bar hints too long for
+the screen (shortened; the recipe goes to chat). Client build needed for the model (`client/icons/make_lucky.py`).
 
 ## 2026-12-20
 **Optics and gun actions are TaCZ's own now (NOT live; the owner looks at the sheets first).** Every optic goes through

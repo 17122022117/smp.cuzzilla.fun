@@ -23,7 +23,10 @@ final class Messenger {
     /** Brand colour tags available in every message template. */
     static final TagResolver BRAND = TagResolver.resolver(
             colour("glow", Brand.GLOW), colour("iron", Brand.IRON), colour("ember", Brand.EMBER),
-            colour("blood", Brand.BLOOD), colour("doom", Brand.DOOM), colour("text", Brand.TEXT));
+            colour("blood", Brand.BLOOD), colour("doom", Brand.DOOM), colour("text", Brand.TEXT),
+            // lucky block rarity labels only (owner 2026-12-21, CS2-like; docs/BRANDING.md)
+            colour("tier-trap", Brand.BLOOD), colour("tier-common", Brand.TIER_COMMON), colour("tier-uncommon", Brand.TIER_UNCOMMON),
+            colour("tier-rare", Brand.TIER_RARE), colour("tier-epic", Brand.TIER_EPIC), colour("tier-jackpot", Brand.TIER_JACKPOT));
 
     private static TagResolver colour(String name, TextColor c) {
         return TagResolver.resolver(name, Tag.styling(c));

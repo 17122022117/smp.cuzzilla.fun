@@ -703,3 +703,41 @@ def test_stats_autocomplete_suggests_names_most_played_first():
     assert commands.player_choices(summary, "BO") == ["Bobby", "bob", "jimbob"]
     assert commands.player_choices(None, "x") == []
     assert len(commands.player_choices({"smp": {"players": [{"name": f"p{i}"} for i in range(40)]}}, "p")) == 25
+
+
+def test_lucky_posts_jackpots_always_and_odd_results_throttled():
+    posted = []
+    async def post(m, everyone=False): posted.append((everyone, m))
+
+    async def go():
+        async with TestClient(TestServer(make_app(SECRET, Outbox(lambda m: None), post))) as c:
+            h = {"X-SMP-Secret": SECRET}
+            for _ in range(4):
+                assert (await c.post("/event", json={"type": "lucky", "player": "b*b @everyone", "outcome": "netherite"}, headers=h)).status == 204
+            assert (await c.post("/event", json={"type": "lucky", "player": "amy", "outcome": "totem"}, headers=h)).status == 204
+            odd = {"type": "lucky", "player": "amy", "outcome": "sheep"}
+            assert (await c.post("/event", json=odd, headers=h)).status == 204
+            assert (await c.post("/event", json={**odd, "outcome": "dead-bush"}, headers=h)).status == 204
+            assert (await c.post("/event", json={**odd, "outcome": "confetti"}, headers=h)).status == 429   # 2 per player an hour
+            assert (await c.post("/event", json={**odd, "player": "AMY"}, headers=h)).status == 429
+            assert (await c.post("/event", json={**odd, "player": "zed"}, headers=h)).status == 204
+            for bad in ({**odd, "outcome": "tnt"}, {**odd, "outcome": "diamonds"}, {**odd, "player": ""}, {**odd, "player": 5},
+                        {"type": "lucky", "outcome": "sheep"}):
+                assert (await c.post("/event", json=bad, headers=h)).status == 400, bad
+            await asyncio.sleep(0.05)
+    run(go())
+    texts = [m for e, m in posted]
+    assert all(e is False for e, m in posted) and len(posted) == 8
+    assert texts[0] == "▚▚ **JACKPOT** ▚▚ **b\\*b @\u200beveryone** opened a lucky block · 3 netherite ingots"
+    assert "totem of undying" in texts[4] and "sixteen of them" in texts[5] and "dead bush" in texts[6] and "**zed**" in texts[7]
+
+
+def test_lucky_is_not_for_side_servers():
+    async def post(m, everyone=False): raise AssertionError("posted")
+
+    async def go():
+        app = make_app(SECRET, Outbox(lambda m: None), post, side_secrets={"k" * 32: "kitpvp"})
+        async with TestClient(TestServer(app)) as c:
+            r = await c.post("/event", json={"type": "lucky", "player": "a", "outcome": "totem"}, headers={"X-SMP-Secret": "k" * 32})
+            assert r.status == 403
+    run(go())

@@ -34,6 +34,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private KitPvp kitpvp;
     private Warps warps;
     private ChunkLoaders loaders;
+    private LuckyBlocks lucky;
     private Seats seats;
     private volatile java.util.Set<String> handLight = java.util.Set.of();
     private SignalDrops drops;
@@ -111,11 +112,13 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         HangGlider glider = new HangGlider(this);
         getServer().getPluginManager().registerEvents(elevators, this);
         getServer().getPluginManager().registerEvents(glider, this);
+        lucky = new LuckyBlocks(this);                         // owner 2026-12-21: crafted gamble, CS2-case style
+        getServer().getPluginManager().registerEvents(lucky, this);
         ArmoredElytra armored = new ArmoredElytra(this);
         getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
-                || (loaders != null && loaders.isLoaderItem(s))), this);
+                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s)), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
         drops = new SignalDrops(this);
@@ -269,6 +272,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     InputBadges inputs() { return inputs; }
     VoiceTags voiceTags() { return voiceTags; }
     ChunkLoaders loaders() { return loaders; }
+
+    LuckyBlocks lucky() { return lucky; }
     SignalDrops drops() { return drops; }
     Finale finale() { return finale; }
     Warps warps() { return warps; }

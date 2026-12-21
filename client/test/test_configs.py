@@ -745,3 +745,18 @@ def test_anti_xray_hides_every_valuable(tmp_path=None):
     assert {"ancient_debris", "nether_gold_ore", "nether_quartz_ore", "chest", "spawner"} <= hidden
     assert {"stone", "deepslate", "netherrack"} <= repl
     assert "air" not in hidden, "air makes chunks heavier for the browser clients"
+
+
+def test_the_lucky_help_page_shows_the_real_odds():
+    """Owner 2026-12-21: a gamble, but honest: the odds players read in /help lucky are the shipped table's, by tier."""
+    import re
+    cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
+    table = cfg["lucky-blocks"]["table"]
+    tiers = {"common": ["metals", "food", "sheep", "confetti", "dead-bush"], "uncommon": ["pearls", "discs", "guns"],
+             "rare": ["books", "diamonds"], "epic": ["tool"], "jackpot": ["netherite", "totem"],
+             "trap": ["coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt"]}
+    assert sorted(sum(tiers.values(), [])) == sorted(table), "every outcome in exactly one tier"
+    page = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]["Lucky"]["fullText"]
+    shown = {t: int(p) for t, p in re.findall(r"\b(common|uncommon|rare|epic|jackpot|trap) (\d+)%", page)}
+    assert shown == {t: sum(table[o] for o in ids) for t, ids in tiers.items()}, shown
+    assert "/help lucky" in yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]["Features"]["fullText"]

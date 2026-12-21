@@ -44,7 +44,7 @@ class World:
         (pd / "images").mkdir(parents=True)
         (pd / "images" / "3.bin").write_bytes(b"x" * 16384)
         for f in ("vaults.yml", "graves.yml", "warps.yml", "images.yml", "drops.yml", "elevators.yml", "finale.yml",
-                  "loaders.yml"):
+                  "loaders.yml", "lucky.yml"):
             (pd / f).write_text("x: 1\n")
         (pd / "data.yml").write_text(yaml.safe_dump({"flairs": {"u1": "the menace"}, "firsts": {"death": "bob"},
                                                      "hints": {"u1": ["vault"]}, "daily": {"at": 5}}))

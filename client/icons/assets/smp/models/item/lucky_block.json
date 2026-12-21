@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "smp:block/lucky_block_top",
+    "bottom": "smp:block/lucky_block_bottom",
+    "side": "smp:block/lucky_block_side"
+  }
+}

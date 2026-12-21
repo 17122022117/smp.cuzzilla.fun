@@ -145,6 +145,14 @@ final class Gunsmith implements Listener {
         return it;
     }
 
+    /** The part ids a tier's guns need (guns.gunsmith.tiers.<tier>), only those that are parts. */
+    List<String> tierParts(String tier) {
+        List<String> out = new java.util.ArrayList<>();
+        Map<String, Integer> t = tiers.get(tier);
+        if (t != null) for (String k : t.keySet()) if (parts.containsKey(k)) out.add(k);
+        return out;
+    }
+
     String partOf(ItemStack it) {
         if (it == null || it.getType() != Material.IRON_NUGGET || !it.hasItemMeta()) return null;
         return it.getItemMeta().getPersistentDataContainer().get(partKey, PersistentDataType.STRING);

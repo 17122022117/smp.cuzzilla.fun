@@ -172,6 +172,11 @@ final class PolishCommands {
                     say(c.getSource().getSender(), plugin.loaders().remove(key) ? "released " + key + "." : "no loader at " + key + ".");
                     return SINGLE_SUCCESS;
                 }))))
+                // lucky blocks: the honest odds, every player's tally, the last results
+                .then(Commands.literal("lucky").executes(c -> {
+                    for (String line : plugin.lucky().report()) say(c.getSource().getSender(), line);
+                    return SINGLE_SUCCESS;
+                }))
                 .then(Commands.literal("reload").executes(c -> {
                     plugin.reload();
                     say(c.getSource().getSender(), "reloaded.");

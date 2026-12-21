@@ -54,6 +54,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       /help survival: graves, vein mining, crops, sorting, signal drops
+      /help lucky: lucky blocks (the recipe, how to open one, the real odds)
       /help building: sitting, glider, elevators, lights, chunk loader, schematics
       /help map: minimap, world map, waypoints, zoom, what you look at
       /help social: warps, vault, trades, pictures, screenshots, voice chat
@@ -105,6 +106,18 @@ general-topics:
       screenshots: F2 (phones: the camera button); post it to the gallery (members only, the Discord sees it)
       voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes); Options, SMP Settings
       map, stats, the gallery, season 0 (last year's world) + the kitpvp arena: pause menu, Server Links
+  Lucky:
+    shortText: lucky blocks (a gamble)
+    permission: bukkit.command.help
+    fullText: |
+      craft: 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl + dropper + amethyst block across the middle (it's in the recipe book)
+      open: place it, then break it by hand; it spins, then shows what you got. One every 10 s
+      a gamble: on average you get back less than it cost. Traps can happen anywhere, so don't open one inside a friend's base
+      common 39%: iron + gold, food + bottles o' enchanting, or something silly (sheep, confetti, a dead bush)
+      uncommon 16%: ender pearls + golden apples, music discs + trim templates, gun parts, ammo or grenades
+      rare 15%: diamonds or enchanted books · epic 3%: an enchanted diamond tool · jackpot 3%: netherite or a totem
+      trap 24%: coal, zombies, blindness, a launch, a charged creeper, a lava ring, a cage, a pit or TNT
+      trap mobs only go for whoever opened it, drop nothing and leave after a minute
   Devices:
     shortText: controllers and phones
     permission: bukkit.command.help

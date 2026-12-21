@@ -65,6 +65,10 @@ RETRY_DELAYS = (10, 60, 300)   # seconds between tries of a recap / drop post (a
 # gallery posts in #general: at most this many per poster / in all, per hour (the gateway already allows one a day each;
 # this is the bot's own backstop, so a burst can never flood the channel)
 GALLERY_PER_NAME, GALLERY_PER_HOUR = 3, 12
+# lucky blocks: jackpots always post; the odd (funny) results at most this often (a 10 s cooldown is no cap on its own)
+LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR = 2, 8
+LUCKY_JACKPOTS = {"netherite", "totem"}
+LUCKY_ODD = {"sheep", "confetti", "dead-bush"}
 
 
 class Throttle:
@@ -96,6 +100,7 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
     gallery_post(shot_id, text) -> message id: the gateway's "X posted a screenshot" post (the link embeds the picture)."""
     background: set[asyncio.Task] = set()        # kept: an unreferenced task can be garbage collected mid-run
     gallery_throttle = Throttle(GALLERY_PER_NAME, GALLERY_PER_HOUR)
+    lucky_throttle = Throttle(LUCKY_ODD_PER_NAME, LUCKY_ODD_PER_HOUR)
 
     def keep(coro) -> None:
         t = asyncio.get_running_loop().create_task(coro)
@@ -191,6 +196,16 @@ def make_app(secret: str, outbox: Outbox, post: Callable[[str], Awaitable[None]]
                     keep(post_retrying("drop", ["@here " + text], everyone=True))
                 else:
                     keep(post_retrying("drop", [text]))
+            elif kind == "lucky":
+                # lucky blocks (smp-polish LuckyBlocks): a jackpot or an odd result; the words are ours, never the plugin's
+                outcome = str(d["outcome"])
+                player = d.get("player")
+                if outcome not in LUCKY_JACKPOTS | LUCKY_ODD or not isinstance(player, str) or not player.strip():
+                    return web.Response(status=400)
+                player = player[:16]
+                if outcome in LUCKY_ODD and not lucky_throttle.allow(player.lower()):
+                    return web.Response(status=429)
+                keep(post_retrying("lucky", [voice.lucky(outcome, player)]))
             elif kind == "gallery":
                 # from the gateway (gallery.py): who posted, the caption; the link is rebuilt here from the id
                 shot_id, name, caption = str(d["id"]), str(d["name"])[:16], str(d.get("caption") or "")[:100]

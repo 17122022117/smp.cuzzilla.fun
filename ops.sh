@@ -745,7 +745,7 @@ cmd_archive() {
 
 WORLD_DIRS="world world_nether world_the_end dimensions"   # same list as tools/launch.py WORLD_DIRS (test_configs)
 # smp-polish files keyed to blocks of the world (a subset of launch.py TEST_DATA; test_configs)
-WORLD_FILES="graves.yml warps.yml drops.yml elevators.yml finale.yml loaders.yml"
+WORLD_FILES="graves.yml warps.yml drops.yml elevators.yml finale.yml loaders.yml lucky.yml"
 cmd_wipe() {
   read -rp "Delete the world and all player data (a backup is taken first)? Type 'wipe': " ok
   [[ "$ok" == "wipe" ]] || die "aborted"

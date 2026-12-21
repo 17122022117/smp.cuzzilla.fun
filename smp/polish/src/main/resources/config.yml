@@ -704,6 +704,60 @@ chunk-loaders:
                          # couldn't reach; 2 per player is ~1/8 of one more online player's chunks even with 10 players)
   dormant-days: 3        # a loader whose owner hasn't played this long loads nothing until they're back; 0 = never
 
+# Lucky block (owner 2026-12-21, docs/LUCKY-PLAN.md): a crafted block; a player breaking it by hand rolls the table.
+# Season worlds only (qol.worlds), so the museum, the arena and the deathmatch never register the recipe.
+lucky-blocks:
+  enabled: true
+  cooldown-seconds: 10   # per player, from one opening to the next: a row of them can't be chained into a mob farm
+  opening-ticks: 36      # the build-up before the reveal (~1.8 s): the block spins, ticks speed up, the colours flicker
+  mob-seconds: 60        # trap mobs go for the opener only, drop nothing and leave after this
+  launch-height: 12      # "thrown up": blocks; slow falling for the second half of the fall
+  pit-depth: 10          # the floor drops this far; the bottom is water
+  tnt-fuse-ticks: 50     # 2.5 s to run
+  # Percent per outcome; must add up to 100 (the plugin refuses a table that doesn't: lucky blocks stay closed).
+  # Owner 2026-12-21: "addictive but not necessarily worth it, like CS2 cases". By tier: common (grey) 39 · uncommon
+  # (blue) 16 · rare (purple) 15 · epic (pink) 3 · jackpot (gold) 3 · trap (red) 24. On average about 60 % of the
+  # recipe's worth comes back (core/LuckyTable, LuckyTableTest): a gamble, never an income. /smppolish lucky shows these.
+  table:
+    metals: 14           # iron + gold ingots
+    food: 10             # golden carrots + bottles o' enchanting
+    diamonds: 8
+    books: 7             # enchanted books, level-30 table quality
+    pearls: 6            # ender pearls + golden apples
+    discs: 4             # music discs + armour trim templates
+    tool: 3              # an enchanted diamond tool or sword (level 30) + diamonds
+    guns: 6              # gun parts for a tier, a stack of ammo, or grenades; never a finished gun (survival guns only)
+    sheep: 5             # odd: a sheep in every colour
+    confetti: 5          # odd: confetti, everyone hears about it
+    dead-bush: 5         # odd: a chest with one dead bush in it
+    coal: 5              # bad: "your diamonds turned to coal"
+    zombies: 4           # bad: three zombies in leather armour
+    blind: 3             # bad: blindness + slowness
+    launch: 3            # bad: thrown up
+    creeper: 2           # bad: a charged creeper (hurts, breaks no blocks)
+    lava: 2              # bad (harsher, owner 12-21): a ring of lava with one gap
+    cage: 2              # bad: an iron-bar cage
+    pit: 2               # bad: the floor drops into a water-bottomed pit
+    tnt: 1               # bad: primed TNT at your feet, real block damage
+    netherite: 2         # jackpot
+    totem: 1             # jackpot
+  # Plain item outcomes: item -> [min, max]
+  loot:
+    metals: {iron_ingot: [32, 48], gold_ingot: [24, 40]}
+    food: {golden_carrot: [48, 48], experience_bottle: [24, 32]}
+    diamonds: {diamond: [10, 16]}
+    pearls: {ender_pearl: [6, 10], golden_apple: [4, 6]}
+    coal: {coal: [2, 2]}
+    netherite: {netherite_ingot: [3, 3]}
+    totem: {totem_of_undying: [1, 1], golden_apple: [2, 2]}
+  books: 3               # how many enchanted books
+  discs: 2               # music discs (and as many trim templates)
+  tool-diamonds: 3       # extra diamonds with the enchanted tool
+  guns:
+    ammo: 64             # rounds of one survival ammo kind
+    grenades: 3
+    tiers: {t1: 50, t2: 35, t3: 15}   # which tier's parts (barrel + receiver + stock, + precision / mechanism)
+
 # Season end (Finale + core/FinaleCurve): effects only; details in the owner's notes, not here (a surprise).
 finale:
   enabled: true
@@ -789,6 +843,50 @@ messages:
   chunk-loader-own-limit: "<iron>▚ you already have <n> chunk loaders · break one to move it</iron>"
   chunk-loader-server-cap: "<iron>▚ the server already has <n> chunk loaders, the most it allows · one has to be broken first</iron>"
   chunk-loader-world: "<iron>▚ chunk loaders only work in the season worlds</iron>"
+  hint-lucky-block: "<glow>▚</glow> <text>lucky block: place it, break it by hand</text> <iron>· a gamble · one per <s> s</iron>"
+  hint-lucky-recipe: "<glow>▚</glow> <text>gold blocks? a lucky block: 4 gold blocks in the corners, 2 diamonds top and bottom, ender pearl, dropper and amethyst block across the middle</text> <iron>· it's in your recipe book · /help lucky</iron>"
+  hint-lucky-seen: "<glow>▚</glow> <text>lucky block: break it by hand</text> <iron>· loot, a trap or a jackpot · /help lucky</iron>"
+  hint-lucky-after: "<glow>▚</glow> <text>every outcome and the real odds:</text> <iron>/help lucky</iron>"
+  lucky-block-world: "<iron>▚ lucky blocks only work in the season worlds</iron>"
+  lucky-block-wait: "<iron>▚ easy · the next lucky block in <s> s</iron>"
+  lucky-metals: "<glow>▚ lucky</glow> <text>a pile of iron and gold</text>"
+  lucky-food: "<glow>▚ lucky</glow> <text>dinner and a stack of bottles o' enchanting</text>"
+  lucky-diamonds: "<glow>▚ lucky</glow> <text><n> diamonds</text>"
+  lucky-books: "<glow>▚ lucky</glow> <text><n> enchanted books</text>"
+  lucky-pearls: "<glow>▚ lucky</glow> <text>ender pearls and golden apples</text>"
+  lucky-discs: "<glow>▚ lucky</glow> <text>music and trim templates</text>"
+  lucky-tool: "<glow>▚ lucky</glow> <text>an enchanted <item></text>"
+  lucky-guns-parts: "<glow>▚ lucky</glow> <text>gun parts, tier <tier></text> <iron>· the Gunsmith's Bench (fletching table) turns them into a gun</iron>"
+  lucky-guns-ammo: "<glow>▚ lucky</glow> <text><n> <kind></text>"
+  lucky-guns-grenades: "<glow>▚ lucky</glow> <text><n> grenades</text>"
+  lucky-sheep: "<glow>▚ lucky?</glow> <text>a sheep in every colour</text>"
+  lucky-confetti: "<glow>▚ lucky?</glow> <text>confetti. that's it. everyone knows</text>"
+  lucky-dead-bush: "<glow>▚ lucky?</glow> <text>a chest. with something very special inside</text>"
+  lucky-coal: "<blood>▚ unlucky</blood> <text>your diamonds turned to coal</text>"
+  lucky-zombies: "<blood>▚ unlucky</blood> <text>they dressed up for you</text> <iron>· they leave in <s> s</iron>"
+  lucky-blind: "<blood>▚ unlucky</blood> <text>lights out</text>"
+  lucky-launch: "<blood>▚ unlucky</blood> <text>up you go</text>"
+  lucky-creeper: "<blood>▚ unlucky</blood> <text>sss</text>"
+  lucky-lava: "<blood>▚ unlucky</blood> <text>the floor is lava</text> <iron>· one way out</iron>"
+  lucky-cage: "<blood>▚ unlucky</blood> <text>caged</text> <iron>· dig your way out</iron>"
+  lucky-pit: "<blood>▚ unlucky</blood> <text>mind the gap</text>"
+  lucky-tnt: "<blood>▚ unlucky</blood> <text>run</text>"
+  lucky-netherite: "<glow>▚ JACKPOT</glow> <text>netherite</text>"
+  lucky-totem: "<glow>▚ JACKPOT</glow> <text>a totem of undying</text>"
+  lucky-tier-trap: "<tier-trap>TRAP</tier-trap>"
+  lucky-tier-common: "<tier-common>COMMON</tier-common>"
+  lucky-tier-uncommon: "<tier-uncommon>UNCOMMON</tier-uncommon>"
+  lucky-tier-rare: "<tier-rare>RARE</tier-rare>"
+  lucky-tier-epic: "<tier-epic>EPIC</tier-epic>"
+  lucky-tier-jackpot: "<tier-jackpot>JACKPOT</tier-jackpot>"
+  lucky-block-closed: "<iron>▚ lucky blocks are closed for now · an op has to fix the table</iron>"
+  lucky-announce-odd: "<glow>▚</glow> <text><player> opened a lucky block:</text> <ember><what></ember>"
+  lucky-announce-jackpot: "<glow>▚ JACKPOT</glow> <text><player> opened a lucky block:</text> <ember><what></ember>"
+  lucky-what-sheep: "a sheep in every colour"
+  lucky-what-confetti: "confetti"
+  lucky-what-dead-bush: "a chest with one dead bush"
+  lucky-what-netherite: "3 netherite ingots"
+  lucky-what-totem: "a totem of undying"
   drop-title: "<glow>▚ SIGNAL DETECTED ▚</glow>"
   drop-subtitle: "<iron>x</iron> <text><x></text> <iron>· z</iron> <text><z></text>"
   drop-detected: "<glow>▚</glow> <text>signal detected: a supply pod came down at</text> <ember><x>, <z></ember> <iron>· it opens in <n> min · first to take something claims it · pinned on the map</iron>"
