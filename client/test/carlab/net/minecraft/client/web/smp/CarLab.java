@@ -268,12 +268,68 @@ public final class CarLab {
 				SmpCarScene.bounds(d);
 				System.out.printf("%s: %d body objects, %d slots, %d wheels, %d seats, %d lights, %d ops, box %.2f x %.2f x %.2f%n", id, d.body.length,
 					d.slots.length, d.wheels.length, d.seats.length, d.lights, d.opCount, d.max[0] - d.min[0], d.max[1] - d.min[1], d.max[2] - d.min[2]);
+				quads(id, z, d);
 				behaviour(id, d);
+				provided(id, d);
 				if (ref != null) {
 					compare(id, d, ref.getAsJsonArray(id));
 				}
 			}
 		}
+	}
+
+	/** The quads are exactly the pack's triangles, layer by layer. */
+	static void quads(final String id, final ZipFile z, final SmpCarDef d) throws Exception {
+		JsonObject j = JsonParser.parseString(new String(z.getInputStream(z.getEntry("assets/smpcars/cars/" + id + "/car.json")).readAllBytes())).getAsJsonObject().getAsJsonObject("mesh");
+		byte[] bin = z.getInputStream(z.getEntry("assets/smpcars/" + j.get("bin").getAsString())).readAllBytes();
+		int tris = 0, quads = 0;
+		for (int i = 0; i < d.body.length; i++) {
+			SmpCarDef.Mesh m = d.body[i].mesh;
+			if (m == null) {
+				continue;
+			}
+			JsonObject h = j.getAsJsonObject("objects").getAsJsonObject(d.body[i].name);
+			if (h == null) {
+				continue;                                  // (shares another object's mesh)
+			}
+			int at = h.get("i").getAsInt(), q = 0;
+			JsonArray layers = h.has("layers") ? h.getAsJsonArray("layers") : null;
+			for (int k = 0; k < m.layers.length; k++) {
+				java.util.TreeMap<String, Integer> want = new java.util.TreeMap<>(), got = new java.util.TreeMap<>();
+				int n = layers == null ? h.get("tris").getAsInt() : layers.get(k).getAsInt();
+				for (int t = 0; t < n; t++, at += 6) {
+					want.merge(turn(bin[at] & 255 | (bin[at + 1] & 255) << 8, bin[at + 2] & 255 | (bin[at + 3] & 255) << 8,
+						bin[at + 4] & 255 | (bin[at + 5] & 255) << 8), 1, Integer::sum);
+				}
+				for (int e = q + m.layers[k]; q < e; q++) {
+					got.merge(turn(m.quad[q * 4], m.quad[q * 4 + 1], m.quad[q * 4 + 2]), 1, Integer::sum);
+					if (m.quad[q * 4 + 3] != m.quad[q * 4 + 2]) {
+						got.merge(turn(m.quad[q * 4 + 2], m.quad[q * 4 + 3], m.quad[q * 4]), 1, Integer::sum);
+					}
+				}
+				is(id + " " + d.body[i].name + " layer " + k + " same triangles", want.equals(got));
+				tris += n;
+				quads += m.layers[k];
+			}
+		}
+		System.out.println("  body: " + tris + " triangles as " + quads + " quads");
+	}
+
+	/** A triangle's corners from its smallest on: the same winding always reads the same. */
+	static String turn(final int a, final int b, final int c) {
+		return a <= b && a <= c ? a + "," + b + "," + c : b <= c && b <= a ? b + "," + c + "," + a : c + "," + a + "," + b;
+	}
+
+	/** Every variable a car's animations read has a provider (doors are switches). */
+	static void provided(final String id, final SmpCarDef d) {
+		SmpCarVars v = new SmpCarVars(d);
+		SmpCarVars.UNKNOWN.clear();
+		SmpCarScene s = new SmpCarScene(d);
+		for (int t = 0; t < 60; t++) {
+			v.advance(t);
+			s.pose(v);
+		}
+		is(id + " unprovided variables " + SmpCarVars.UNKNOWN, SmpCarVars.UNKNOWN.isEmpty());
 	}
 
 	/** What a car must do whatever its pack says: wheels roll forwards, steer to the asked angle and travel. */
