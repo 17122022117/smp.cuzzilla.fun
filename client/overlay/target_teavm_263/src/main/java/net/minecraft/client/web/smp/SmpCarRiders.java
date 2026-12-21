@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import java.util.HashMap;
 import java.util.Map;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
@@ -51,6 +52,28 @@ final class SmpCarRiders {
 		PlayerModel.webPose = SmpCarRiders::hands;
 	}
 
+	/** The local player drives and looks through their own eyes: only their arms are drawn, on the wheel. */
+	static boolean selfDriving() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null || !mc.options.getCameraType().isFirstPerson() || mc.getCameraEntity() != mc.player) {
+			return false;
+		}
+		Ride r = RIDES.get(mc.player.getId());
+		return r != null && r.car.def != null && r.car.def.seats[r.seat].driver;
+	}
+
+	/** LevelExtractor: draw the camera's own entity (the driver's arms). */
+	public static boolean drawSelf(final net.minecraft.world.entity.Entity e) {
+		return !RIDES.isEmpty() && e == Minecraft.getInstance().player && selfDriving();
+	}
+
+	/** GameRenderer: no vanilla first-person hand or held item while driving (passengers keep theirs: they may shoot). */
+	public static boolean noHands() {
+		return !RIDES.isEmpty() && selfDriving();
+	}
+
+	private static final java.util.Set<Integer> ARMS_ONLY = new java.util.HashSet<>();
+
 	static void changed(final SmpCars.Car c) {
 		leave(c);
 		for (int i = 0; i < c.riders.length; i++) {
@@ -90,6 +113,24 @@ final class SmpCarRiders {
 		s.capeLean = s.capeLean2 = s.capeFlap = 0;
 		s.passengerOffset = null;
 		s.lightCoords = r.car.light();
+		if (who == Minecraft.getInstance().player && selfDriving()) {
+			// first person: the arms alone, bare (armour sleeves would come with the chest piece in front of the eye)
+			ARMS_ONLY.add(s.id);
+			s.headEquipment = s.chestEquipment = s.legsEquipment = s.feetEquipment = net.minecraft.world.item.ItemStack.EMPTY;
+			s.rightHandItemStack = s.leftHandItemStack = net.minecraft.world.item.ItemStack.EMPTY;
+			s.rightHandItemState.clear();
+			s.leftHandItemState.clear();
+			s.wornHeadType = null;
+			s.wornHeadProfile = null;
+			s.showCape = false;
+			s.nameTag = null;
+			s.scoreText = null;
+			s.parrotOnLeftShoulder = s.parrotOnRightShoulder = null;
+			s.arrowCount = s.stingerCount = 0;
+			s.displayFireAnimation = false;
+		} else {
+			ARMS_ONLY.remove(s.id);
+		}
 	}
 
 	private static Ride of(final AvatarRenderState s) {
@@ -112,6 +153,9 @@ final class SmpCarRiders {
 
 	/** After the pose: the driver's arms reach for the wheel. */
 	private static void hands(final PlayerModel model, final AvatarRenderState s) {
+		// the model is shared by every player: set what shows each time
+		boolean arms = !ARMS_ONLY.isEmpty() && ARMS_ONLY.contains(s.id);
+		model.head.visible = model.body.visible = model.leftLeg.visible = model.rightLeg.visible = !arms;
 		Ride r = of(s);
 		if (r == null || r.car.def == null || !r.car.def.seats[r.seat].driver || !r.car.posed) {
 			return;

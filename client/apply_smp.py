@@ -856,6 +856,12 @@ PATCH_EDITS = [
          "   public static java.util.function.BiConsumer<PlayerModel, AvatarRenderState> webPose; // SmpCarRiders\n\n"
          "   public void setupAnim(final AvatarRenderState state) {\n"),
     ]),
+    # cars: a driver in first person sees their own arms on the wheel, not vanilla's hand (SmpCarRiders)
+    ("net/minecraft/client/renderer/extract/LevelExtractor", [
+        ("      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping();\n",
+         "      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping()\n"
+         "         || net.minecraft.client.web.smp.SmpCarRiders.drawSelf(cameraEntity); // SmpCarRiders: the driver's own arms\n", TWIN),
+    ]),
     ("net/minecraft/client/renderer/GameRenderer", [
         # TV spike: after a shader pack's post passes, before the hand (SmpTv punches the screen's hole again)
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
@@ -897,6 +903,8 @@ PATCH_EDITS = [
          "         this.renderItemInHand(cameraState, playerState, depthTextureView);\n"
          "      } finally {\n"
          "         if (smpStencil > 0) {\n            webHandPass.accept(0);\n         }\n      }\n", TWIN),
+        ("               if (playerState.firstPersonHandsAndItems != null) {\n",
+         "               if (playerState.firstPersonHandsAndItems != null && !net.minecraft.client.web.smp.SmpCarRiders.noHands()) { // SmpCarRiders\n", TWIN),
         ("      optionsState.cloudStatus = options.getCloudStatus();\n",
          "      optionsState.cloudStatus = webCloudFilter != null ? webCloudFilter.apply(options.getCloudStatus()) : options.getCloudStatus(); // SmpLock\n"),
     ]),
