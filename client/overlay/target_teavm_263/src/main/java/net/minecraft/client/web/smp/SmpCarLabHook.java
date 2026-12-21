@@ -24,6 +24,7 @@ import org.teavm.jso.JSBody;
 final class SmpCarLabHook {
 	private static final boolean HERE = local();
 	private static JsonArray cars;
+	private static boolean fresh;                   // a new scene: every car starts from scratch
 
 	private SmpCarLabHook() {
 	}
@@ -37,6 +38,7 @@ final class SmpCarLabHook {
 			JsonObject j = JsonParser.parseString(text).getAsJsonObject();
 			SmpCars.frozenAt = j.has("time") && !j.get("time").isJsonNull() ? j.get("time").getAsDouble() : Double.NaN;
 			cars = j.getAsJsonArray("cars");
+			fresh = true;
 			java.util.Set<Integer> keep = new java.util.HashSet<>();
 			for (JsonElement e : cars) {
 				keep.add(e.getAsJsonObject().get("id").getAsInt());
@@ -51,6 +53,7 @@ final class SmpCarLabHook {
 			for (JsonElement e : cars) {
 				set(e.getAsJsonObject());
 			}
+			fresh = false;
 			show(state());
 		}
 	}
@@ -62,10 +65,15 @@ final class SmpCarLabHook {
 			.rotateX((float) Math.toRadians(ypr.get(1).getAsDouble())).rotateZ((float) Math.toRadians(ypr.get(2).getAsDouble()));
 		c.pose(at.get(0).getAsDouble(), at.get(1).getAsDouble(), at.get(2).getAsDouble(), q);
 		c.health(j.has("health") ? j.get("health").getAsDouble() : 1);
+		if (fresh || c.labFresh) {
+			c.restart();                               // nothing left over from the scene before
+		}
 		SmpCarVars v = c.vars();
+		c.labFresh = v == null;
 		if (v == null) {
 			return;
 		}
+		c.noWheel = j.has("noWheel") && j.get("noWheel").getAsBoolean();
 		if (j.has("switches")) {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("switches").entrySet()) {
 				v.switches.put(e.getKey(), e.getValue().getAsDouble());
@@ -75,6 +83,13 @@ final class SmpCarLabHook {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("vars").entrySet()) {
 				var(v, e.getKey(), e.getValue());
 			}
+		}
+		if (!Double.isNaN(SmpCars.frozenAt) && !c.settled) {
+			// a still picture: run the car's own modifiers for three seconds first, as if it had stood there
+			for (int t = 60; t > 0; t--) {
+				v.advance(SmpCars.frozenAt - t);
+			}
+			c.settled = true;
 		}
 		if (j.has("riders")) {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("riders").entrySet()) {
@@ -139,7 +154,8 @@ final class SmpCarLabHook {
 	private static String state() {
 		StringBuilder b = new StringBuilder("{").append(SmpCarPack.state()).append(",\"drawn\":").append(SmpCars.drawn)
 			.append(",\"quads\":").append(SmpCars.lastQuads).append(",\"ms\":").append(SmpCars.drawMs)
-			.append(",\"lights\":").append(SmpCarGlow.blocks).append(",\"on\":{");
+			.append(",\"lights\":").append(SmpCarGlow.blocks)
+			.append(",\"shadows\":").append(SmpCars.shadows).append(",\"shadowsSkipped\":").append(SmpCars.shadowsSkipped).append(",\"on\":{");
 		boolean first = true;
 		for (SmpCars.Car c : SmpCars.all()) {
 			SmpCarDef d = c.def;
@@ -150,13 +166,18 @@ final class SmpCarLabHook {
 				continue;
 			}
 			b.append("{\"failed\":").append(c.failed).append(",\"min\":").append(java.util.Arrays.toString(d.min)).append(",\"max\":")
-				.append(java.util.Arrays.toString(d.max)).append(",\"paint\":").append(SmpCarPack.texture(d.paints[c.variant][0]) != null)
+				.append(java.util.Arrays.toString(d.max)).append(",\"paint\":").append(SmpCarPack.texture(d.paints[Math.max(0, java.util.Arrays.asList(d.paintNames).indexOf(c.paint))][0]) != null)
+				.append(",\"pieces\":").append(c.scene.pieces.size()).append(",\"lit\":").append(c.scene.pieces.stream().filter(p -> p.lit).count())
 				.append(",\"eyes\":[");
 			double[] at = new double[3];
 			Quaternionf q = new Quaternionf();
 			for (int i = 0; i < d.seats.length; i++) {
+				if (d.seats[i].part == null) {                  // an empty slot: nobody can sit there
+					b.append(i == 0 ? "" : ",").append("null");
+					continue;
+				}
 				c.seat(i, at, q);
-				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, 0.87f, 0));
+				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, SmpCarRiders.EYES * d.seats[i].scale[1], 0));
 				b.append(i == 0 ? "" : ",").append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
 			}
 			b.append("],\"gauges\":[");                       // each: centre, then the way it faces

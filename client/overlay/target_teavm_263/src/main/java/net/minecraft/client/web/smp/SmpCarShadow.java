@@ -31,6 +31,7 @@ final class SmpCarShadow {
 	private static final float EDGE = 0.35f;               // how far it reaches past the body, blocks
 	private static final float DEEP = 2.5f;                // no shadow further below the car than this
 	private static Identifier texture;
+	static int drawn, skipped;                             // last frame: pieces of ground, cars without (the lab)
 
 	private SmpCarShadow() {
 	}
@@ -60,6 +61,7 @@ final class SmpCarShadow {
 
 	static void submit(final SmpCars.Car c, final SubmitNodeCollector collector, final CameraRenderState cam, final ClientLevel world, final double dist) {
 		if (EntityRenderDispatcher.web263SkipBlobShadows || !Minecraft.getInstance().options.entityShadows().get() || dist > 48) {
+			skipped++;
 			return;
 		}
 		SmpCarDef d = c.def;
@@ -117,6 +119,7 @@ final class SmpCarShadow {
 				}
 			}
 		}
+		drawn += pieces.size();
 		if (pieces.isEmpty()) {
 			return;
 		}

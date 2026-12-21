@@ -13,6 +13,7 @@ import os
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from car_sheets import VIEW, Lab, changed, flicker, magenta, orbit, project
 from gun_sheets import grid
@@ -105,8 +106,9 @@ def test_all_sides(lab, geometry, car):
         im = lab.shot()
         assert magenta(im) == 0
         shots.append((f"{car} {name}", im.resize((SW, SH))))
-    # far away: 16 and 64 blocks (2 blocks: close to the nose)
+    # far away: 16 and 64 blocks (2 blocks: close to the nose); an armour stand beside it fogs as an entity does
     lab.show(stand(car, g), time=0)
+    lab.qol.con.run(f"summon armor_stand {X + size(g) / 2 + 1.5} {GROUND} {Z} {{NoGravity:1b,Tags:[\"carlab\"]}}")
     for dist in (2, 16, 64):
         nose = (X, c[1], Z + (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2)
         lab.look(orbit(nose if dist == 2 else c, dist, 30, 12), nose if dist == 2 else c)
@@ -114,6 +116,7 @@ def test_all_sides(lab, geometry, car):
         if dist == 64:
             im = im.crop((VIEW[0] // 2 - 120, VIEW[1] // 2 - 68, VIEW[0] // 2 + 120, VIEW[1] // 2 + 67))
         shots.append((f"{car} from {dist} blocks" + (" (cut out)" if dist == 64 else ""), im.resize((SW, SH))))
+    lab.qol.con.run("kill @e[tag=carlab]")
     grid(shots, OUT / f"{car}-sides.png", 4, SW, SH)
 
 
@@ -132,13 +135,18 @@ def test_size_is_the_packs(lab, geometry, car):
         s = stand(car, g)
         s["at"][1] += up
         lab.show(s, time=0)
-        m = changed(lab.shot(), empty, 10)
-        ys, xs = np.nonzero(m)
+        im = lab.shot()
+        lab.show(time=0)
+        empty2 = lab.shot()
+        # what the car changed, and not what changed anyway (clouds drift)
+        m = changed(im, empty, 10) & changed(im, empty2, 10) & ~changed(empty, empty2, 6)
+        rows, cols = m.sum(1), m.sum(0)
+        ys, xs = np.nonzero(rows >= 2)[0], np.nonzero(cols >= 2)[0]
         x0, y0, z0 = X, s["at"][1], s["at"][2]
         corners = [(x0 + (hi if i & 1 else lo)[0], y0 + (hi if i & 2 else lo)[1], z0 + (hi if i & 4 else lo)[2]) for i in range(8)]
         px = project(corners, eye, at)
         w, h = np.ptp(px[:, 0]), np.ptp(px[:, 1])
-        got_w, got_h = np.ptp(xs) + 1, np.ptp(ys) + 1
+        got_w, got_h = xs[-1] - xs[0] + 1, ys[-1] - ys[0] + 1
         # the box's near corners are nearer than the car's own outline: the outline may be a little smaller, never bigger
         assert 0.80 * w <= got_w <= w + 4 and 0.80 * h <= got_h <= h + 4, \
             f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
@@ -151,11 +159,16 @@ def test_inside_doors_and_paints(lab, geometry, car):
     s = lab.show(stand(car, g), time=0)
     shots = []
     for i, eye in enumerate(s["on"]["1"]["eyes"]):
+        if eye is None:
+            continue                                             # an empty slot (no seat in it)
         for name, yaw, pitch in (("ahead", 0, 12), ("down at the dash", 0, 40), ("left", -90, 10), ("back", 180, 10)):
             lab.turn(eye, yaw, pitch)
             im = lab.shot()
             assert magenta(im) == 0
             shots.append((f"{car} seat {i + 1}, {name}", im.resize((SW, SH))))
+            if name == "ahead":
+                bright = (np.asarray(im, int).sum(axis=2) > 450).mean()
+                assert bright > 0.05, f"{car} seat {i + 1}: the eye sees no daylight ahead ({bright:.3f}): inside the body?"
     doors = ["door_l", "door_r", "door_fl", "door_fr", "door_rl", "door_rr", "door_hood", "door_trunk", "door_hatch",
              "door_tailgate", "door_tailgate_8"]
     lab.show(stand(car, g, switches={k: 1 for k in doors}))      # the clock runs: they swing open
@@ -191,33 +204,78 @@ def SMP_SITE():
     return SITE
 
 
+def _colours(im, ref):
+    """Pixels the lamps added over `ref`: (white, red, amber) counts."""
+    a, o = np.asarray(im, int), np.asarray(ref, int)
+    up = (a - o).max(axis=2) > 60
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    white = up & (b > 170) & (r > 170) & (g > 170)
+    red = up & (r > 120) & (g < r * 0.55) & (b < r * 0.55)
+    amber = up & (r > 150) & (g > r * 0.45) & (g < r * 0.92) & (b < g * 0.6)
+    return int(white.sum()), int(red.sum()), int(amber.sum())
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_lamps_at_night(lab, geometry, car):
+    """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
+    red behind, more red braking, white behind reversing, amber only with a signal), and the light on the road from
+    above: ahead of the car, at four headings."""
     g = geometry[car]
     c, d = middle(g), size(g) * 1.05 + 1.5
     lab.qol.con.run("time set 18000")
     try:
         lab.page.wait_for_timeout(2500)
         on = {"running": True, "rpm": 900}
-        looks = [("off", 30, {}), ("headlights", 30, {**on, "headlight": True}), ("headlights", 335, {**on, "headlight": True}),
-                 ("tail lights", 200, {**on, "headlight": True}), ("braking", 200, {**on, "headlight": True, "brake": 1}),
-                 ("reversing", 200, {**on, "headlight": True, "gear": -1}), ("left signal", 30, {**on, "leftSignal": True}),
-                 ("both signals", 200, {**on, "leftSignal": True, "rightSignal": True})]
+        looks = [("off", 30, {}), ("off", 200, {}), ("headlights", 30, {**on, "headlight": True}),
+                 ("headlights", 335, {**on, "headlight": True}), ("tail lights", 200, {**on, "headlight": True}),
+                 ("braking", 200, {**on, "headlight": True, "brake": 1}), ("reversing", 200, {**on, "gear": -1}),
+                 ("left signal", 30, {**on, "leftSignal": True}), ("both signals", 200, {**on, "leftSignal": True, "rightSignal": True})]
         shots, seen = [], {}
         for name, yaw, v in looks:
             best = None
-            # a signal blinks: the brightest of a few moments
-            for t in ((0, 6, 12, 18, 24) if "signal" in name else (0,)):
+            for t in ((0, 4, 8, 12, 16, 24, 32) if "signal" in name else (0,)):   # a blinker: its brightest moment
                 lab.show(stand(car, g, vars=v), time=1000 + t)
                 lab.look(orbit(c, d, yaw, 14), c)
-                if name != "off" and best is None:
-                    lab.page.wait_for_timeout(700)               # light blocks relight the road
+                lab.page.wait_for_timeout(700)               # light blocks relight the road
                 im = lab.shot()
-                if best is None or np.asarray(im, int).sum() > np.asarray(best, int).sum():
+                if best is None or _colours(im, seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), im))[2] > \
+                        _colours(best, seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), best))[2]:
                     best = im
             assert magenta(best) == 0
             seen[name, yaw] = best
-            shots.append((f"{car} {name}", best.resize((SW, SH))))
+            ref = seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), best)
+            w, rd, am = _colours(best, ref)
+            shots.append((f"{car} {name} (white {w}, red {rd}, amber {am})", best.resize((SW, SH))))
+        k = {key: _colours(im, seen["off", 30 if key[1] < 90 or key[1] > 270 else 200]) for key, im in seen.items()}
+        problems = []
+        want = lambda ok, what: ok or problems.append(what)
+        want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
+        want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
+        want(k["left signal", 30][2] > 15, "left signal: no amber")
+        want(k["both signals", 200][2] > 15, "both signals: no amber behind")
+        want(k["headlights", 30][2] < 15 and k["tail lights", 200][2] < 15, "amber without a signal")
+        want(k["tail lights", 200][1] > 40, "tail lights: no red")
+        want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
+        want(k["reversing", 200][0] > 30, "reversing: no white behind")
+        # the road ahead: from above, the lit ground in front of the nose against behind the tail
+        nose, tail = g["bbox"]["max"][2], g["bbox"]["min"][2]
+        for heading in (0, 90, 180, 270):
+            car_at = stand(car, g, vars={**on, "headlight": True}, ypr=[heading, 0, 0])
+            mid = (X, GROUND, Z)
+            lab.show(car_at, time=1000)
+            lab.look((X + 0.01, GROUND + 26, Z + 0.01), mid)
+            lab.page.wait_for_timeout(900)
+            im = lab.shot()
+            fwd = (-math.sin(math.radians(heading)), math.cos(math.radians(heading)))
+            mz = (nose + tail) / 2
+            def ground(dist):
+                pts = [(X + fwd[0] * (dist + k2) , GROUND, Z + fwd[1] * (dist + k2)) for k2 in (-1, 0, 1)]
+                px = project(pts, (X + 0.01, GROUND + 26, Z + 0.01), mid)
+                a = np.asarray(im, int).sum(axis=2)
+                return float(np.mean([a[int(y) - 6:int(y) + 6, int(x) - 6:int(x) + 6].mean() for x, y in px]))
+            ahead, behind = ground(nose - mz + 6), ground(tail - mz - 6)
+            shots.append((f"{car} heading {heading} from above: ahead {ahead:.0f}, behind {behind:.0f}", im.resize((SW, SH))))
+            want(ahead > behind * 1.3, f"heading {heading}: the road ahead ({ahead:.0f}) is no brighter than behind ({behind:.0f})")
         # from the driver's seat: the road ahead is lit
         s = lab.show(stand(car, g, vars={**on, "headlight": True}), time=1000)
         lab.turn(s["on"]["1"]["eyes"][0], 0, 6)
@@ -226,11 +284,9 @@ def test_lamps_at_night(lab, geometry, car):
         lab.show(time=0)
         lab.page.wait_for_timeout(700)
         shots.append(("the same place, no car", lab.shot().resize((SW, SH))))
-        assert lab.state()["lights"] == 0, "light blocks left behind"
+        want(lab.state()["lights"] == 0, "light blocks left behind")
         grid(shots, OUT / f"{car}-night.png", 4, SW, SH)
-        sums = {k: int(np.asarray(v, int).sum()) for k, v in seen.items()}
-        assert sums["headlights", 30] > sums["off", 30] * 1.05, sums
-        assert sums["braking", 200] > sums["tail lights", 200], sums
+        assert not problems, f"{car}: {problems}; {k}"
     finally:
         lab.qol.con.run("time set 5000")
 
@@ -242,7 +298,7 @@ def test_dashboard(lab, geometry, car):
     g = geometry[car]
     idle = {"running": True, "rpm": 900, "gear": 0, "engineTemp": 70, "fuel": 0.9, "odometer": 1234.5, "engineHours": 12.3}
     fast = {**idle, "rpm": 5200, "gear": 3, "speed": 30, "velocity": 30, "engineTemp": 100, "fuel": 0.25}
-    shots, bad = [], []
+    shots, bad, faces = [], [], []
     s = lab.show(stand(car, g, vars=idle), time=0)["on"]["1"]
     eye, dials = s["eyes"][0], s["gauges"]
     assert dials, f"{car} has no gauges"
@@ -250,16 +306,19 @@ def test_dashboard(lab, geometry, car):
     at = [sum(d[k] for d in near) / len(near) for k in range(3)]
     spread = max(math.dist(d[:3], at) for d in near)
     n = [sum(d[3 + k] for d in near) / len(near) for k in range(3)]
-    front = tuple(a + b * (0.16 + spread * 1.2) for a, b in zip(at, n))
+    front = tuple(a + b * (0.12 + spread * 1.1) for a, b in zip(at, n))
     try:
         for name, v, night in (("idle", idle, False), ("30 blocks/s", fast, False), ("30 blocks/s, night", {**fast, "headlight": True}, True)):
             lab.qol.con.run(f"time set {18000 if night else 5000}")
-            lab.show(stand(car, g, vars=v), time=0)
+            st = lab.show(stand(car, g, vars=v), time=0)["on"]["1"]
+            assert (st["lit"] > 0) == night, f"{car} {name}: {st['lit']} of {st['pieces']} gauge pieces lit"
             lab.page.wait_for_timeout(1500 if night else 300)
             lab.look(tuple(eye), tuple(at))
             shots.append((f"{car} {name}, the driver's eye", lab.shot().resize((SW * 2, SH * 2))))
+            lab.show(stand(car, g, vars=v, noWheel=True), time=0)   # the steering wheel out of the way
             lab.look(front, tuple(at))
             im = lab.shot()
+            faces.append(im)
             assert magenta(im) == 0
             shots.append((f"{car} {name}, straight on", im.resize((SW * 2, SH * 2))))
             for k, off in enumerate(((0.05, 0.03, 0), (-0.06, 0.05, 0))):
@@ -276,6 +335,7 @@ def test_dashboard(lab, geometry, car):
     finally:
         lab.qol.con.run("time set 5000")
     grid(shots, OUT / f"{car}-dash.png", 2, SW * 2, SH * 2)
+    assert changed(faces[0], faces[1], 30).mean() > 0.002, f"{car}: the gauges read the same at idle and at 30 blocks/s"
     assert not bad, f"{car}: gauges flicker (state, view, pixels): {bad}"
 
 
@@ -294,18 +354,32 @@ def test_riders(lab, geometry, car):
     for name, rudder in (("straight", 0), ("full left", -45), ("full right", 45)):
         s = lab.show(stand(car, g, riders={"0": b.name}, vars={"rudder": rudder}), time=0)
         eye = s["on"]["1"]["eyes"][0]
+        lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")   # where the server keeps a rider
+        lab.page.wait_for_timeout(600)
         chest = (eye[0], eye[1] - 0.45, eye[2] + 0.2)
         lab.look(orbit(c, d, 60, 22), c)
         shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
         for k, at in (("from ahead", (eye[0], eye[1] + 0.35, eye[2] + 1.5)), ("from behind", (eye[0] + 0.35, eye[1] + 0.35, eye[2] - 0.7))):
             lab.look(at, chest if k == "from ahead" else (eye[0], eye[1] - 0.5, eye[2] + 0.6))
             shots.append((f"{car} {name}, {k}", lab.shot().resize((SW, SH))))
-        lab.turn(eye, 0, 35)
-        shots.append((f"{car} {name}, the driver's eyes", lab.shot().resize((SW, SH))))
+        # in the driver's seat ourselves: first person (our own body isn't drawn, as in vanilla), and from behind (F5)
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0)
+        lab.turn(eye, 0, 30)
+        shots.append((f"{car} {name}, first person", lab.shot().resize((SW, SH))))
+        lab.page.keyboard.press("F5")
+        lab.page.wait_for_timeout(500)
+        shots.append((f"{car} {name}, third person", lab.shot().resize((SW, SH))))
+        lab.page.keyboard.press("F5")
+        lab.page.keyboard.press("F5")
+        lab.qol.con.run(f"gamemode spectator {lab.name}")
     for name, ypr in (("nose down", [0, 25, 0]), ("leaning", [0, 0, 25])):
         s = stand(car, g, riders={"0": b.name}, ypr=ypr)
         s["at"][1] += 2
-        lab.show(s, time=0)
+        e = lab.show(s, time=0)["on"]["1"]["eyes"][0]
+        lab.qol.con.run(f"tp {b.name} {e[0]:.4f} {e[1] - 1.62:.4f} {e[2]:.4f}")
+        lab.page.wait_for_timeout(600)
         at = (c[0], c[1] + 2, c[2])
         lab.look(orbit(at, d, 60, 15), at)
         shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
@@ -318,23 +392,28 @@ def test_nothing_flickers(lab, geometry, car):
     g = geometry[car]
     c = middle(g)
     shots, worst = [], []
-    lab.show(stand(car, g), time=0)
+    lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
     for dist in (5, 16, 40, 64):
         for yaw in (0, 35, 90, 180, 215):
             eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
             f = [b - a for a, b in zip(eye, c)]
             y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+            lab.show(time=0)
+            lab.turn(eye, y0, p0)
+            empty = lab.shot()
+            lab.show(stand(car, g), time=0)
             seen = []
             for k in range(5):
                 e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
                 lab.turn(e, y0, p0)
                 seen.append(lab.shot())
-            n, bad = flicker(seen)
+            from PIL import ImageFilter
+            where = np.asarray(Image.fromarray((changed(seen[0], empty, 10) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
+            n, bad = flicker(seen, where)                   # the car's own pixels only
             worst.append((n, dist, yaw))
             if n > 25:
                 a = np.asarray(seen[0]).copy()
                 a[bad] = (255, 0, 255)
-                from PIL import Image
                 shots.append((f"{car} {dist} blocks, {yaw}: {n} px", Image.fromarray(a).resize((SW * 2, SH * 2))))
     if shots:
         grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)

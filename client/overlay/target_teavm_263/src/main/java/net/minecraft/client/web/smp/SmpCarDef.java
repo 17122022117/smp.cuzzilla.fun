@@ -70,6 +70,7 @@ final class SmpCarDef {
 		int after = -1;                               // body object
 		boolean spare, mirrored, front, driver, steers;
 		float scaleY = 1;
+		float[] scale = {1, 1, 1};                    // the part's scale: a seat's scales its rider too (wiki Part-Slots)
 		Part part;
 		int wheel = -1, seatIndex = -1;               // index into wheels / seats
 		float steer;                                  // degrees to the right per unit of rudder
@@ -253,6 +254,7 @@ final class SmpCarDef {
 			float[] k = SmpCarAnim.vec(j, "scale");
 			s.place.scale(k[0], k[1], k[2]);
 			s.scaleY = k[1];
+			s.scale = k;
 		}
 		s.ops = SmpCarAnim.ops(j.get("ops"), ids);
 		s.after = j.has("after") ? index(body, j.get("after").getAsString()) : -1;

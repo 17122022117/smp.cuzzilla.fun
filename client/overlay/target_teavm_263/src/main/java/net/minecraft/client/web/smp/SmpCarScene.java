@@ -210,6 +210,12 @@ final class SmpCarScene {
 	private float wheelRadius;
 	private SmpCarVars last;
 
+	/** The steering wheel's object, or null. */
+	Item wheelItem() {
+		Wheel w = wheel();
+		return w == null ? null : w.item();
+	}
+
 	Wheel wheel() {
 		if (!wheelSought) {
 			wheelSought = true;

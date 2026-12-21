@@ -135,6 +135,7 @@ public final class SmpCars {
 		boolean posed;                                // its scene is from this or an earlier frame, not empty
 		private long smokeTick;
 		boolean failed;
+		boolean labFresh, settled, noWheel;          // the lab (SmpCarLabHook)
 		// this frame
 		final Matrix4f base = new Matrix4f();         // model space to camera-relative world space
 		private final float[] light = new float[4];   // block and sky light (0..240) at the tail, then at the nose
@@ -167,6 +168,21 @@ public final class SmpCars {
 			return vars;
 		}
 
+		/** Starts over: new variables, clocks and modifiers (the car's files stay). */
+		void restart() {
+			def = null;
+			vars = null;
+			posed = false;
+			settled = false;
+			riders = null;
+			SmpCarRiders.leave(this);
+		}
+
+		/** A rider's eyes above the seat's point (the seat's scale is the rider's). */
+		public float eyes(final int seat) {
+			return vars() == null ? SmpCarRiders.EYES : SmpCarRiders.EYES * def.seats[seat].scale[1];
+		}
+
 		/** The car's own animated description (seats, wheels, sizes); null until its files are here. */
 		public SmpCarDef def() {
 			return vars() == null ? null : def;
@@ -188,7 +204,7 @@ public final class SmpCars {
 		}
 
 		/** The seat's point in the world as last drawn, and in {@code turn} (if given) which way it faces. A rider's hips
-		 *  are there; their eyes 0.87 above it. */
+		 *  are there; their eyes {@link #eyes} above it. */
 		public boolean seat(final int seat, final double[] out, final Quaternionf turn) {
 			if (vars() == null || seat >= def.seats.length) {
 				return false;
@@ -248,6 +264,9 @@ public final class SmpCars {
 
 	private static void submit(final SubmitNodeCollector collector, final CameraRenderState cam) {
 		drawn = 0;
+		shadows = SmpCarShadow.drawn;
+		shadowsSkipped = SmpCarShadow.skipped;
+		SmpCarShadow.drawn = SmpCarShadow.skipped = 0;
 		lastQuads = quadsDrawn;
 		quadsDrawn = 0;
 		if (world == null || cam == null || cam.pos == null) {
@@ -268,7 +287,7 @@ public final class SmpCars {
 		drawMs = now() - t0;
 	}
 
-	static int lastQuads;
+	static int lastQuads, shadows, shadowsSkipped;
 
 	private static void car(final Car c, final SubmitNodeCollector collector, final CameraRenderState cam, final double ticks) {
 		SmpCarVars v = c.vars();
@@ -307,7 +326,7 @@ public final class SmpCars {
 		c.runs.clear();
 		for (SmpCarScene.Item it : c.scene.items) {
 			Identifier tex = it.part == null || it.part.texture.equals("paint") ? skin : SmpCarPack.texture(it.part.texture);
-			if (tex == null || it.obj.blend && it.alpha < 0.01f) {
+			if (tex == null || it.obj.blend && it.alpha < 0.01f || c.noWheel && it == c.scene.wheelItem()) {
 				continue;
 			}
 			boolean over = it.obj.kind != SmpCarDef.SOLID;
