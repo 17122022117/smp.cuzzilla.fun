@@ -39,4 +39,14 @@ Google/Twitch directly, so the first TV in range asks once ("play videos on TVs?
    pack. Stop and report if it costs more than ~5 % or the hole leaks.
 2. Plastic, screens, cable (Paper side: vanilla block states + display entities; client look from our pack), joining,
    power, the link screen, server sync, permissions.
-3. Sound falloff, the one-time question, limits, hint + `/help` entry.
+3. Sound falloff, the one-time question, limits, and the discovery path below.
+
+## Discovery path (owner, 2026-12-21: "my friends are pretty stupid, so make sure new features are advertised properly but not too in their face")
+The TV is a multi-part build, so every step teaches the next one, once per player, never repeated:
+- Recipe-book entries for every part (raw plastic, plastic, plastic blocks, screen panel, cable).
+- Item lore on each part saying what it is for ("the TV's case: put screen panels on it", "carries redstone power to a TV").
+- One-time contextual hints at each step: first plastic block → "now put screen panels on the plastic"; first screen
+  placed → "a screen needs power: lay cable to a redstone block or lever"; first powered screen → "right-click the
+  screen to paste a YouTube or Twitch link".
+- A clear message when something is missing: no power, a screen not on plastic, screens that don't make a rectangle.
+- A `/help` Features entry with the whole build in 4 short lines.

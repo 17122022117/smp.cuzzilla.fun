@@ -37,8 +37,22 @@ def build(qol):
         qol.scene.set(X + i * 2, GROUND + 1, Z + 12, "red_concrete")
 
 
+# The stand-in player, animated on the compositor only (transform), like a cross-origin video frame that paints in its
+# own process: the build's default stand-in animates background-position, which repaints on the game's main thread.
+CHEAP = ("<!doctype html><style>html,body{margin:0;height:100%;overflow:hidden;background:#123}"
+         "@keyframes s{to{transform:translateX(-240px)}}@keyframes b{to{transform:translateX(860px)}}"
+         "div{position:absolute;left:0;top:0;width:1200px;height:100%;will-change:transform;animation:s 2s linear infinite;"
+         "background:repeating-linear-gradient(90deg,#e33 0 40px,#3e3 40px 80px,#33e 80px 120px,#fe3 120px 160px,#e3e 160px 200px,#3ee 200px 240px)}"
+         "i{position:absolute;left:0;top:200px;width:100px;height:140px;background:#fff;will-change:transform;animation:b 3s linear infinite alternate}"
+         "p{position:absolute;left:30px;top:20px;margin:0;font:bold 80px sans-serif;color:#fff;text-shadow:0 0 8px #000}</style>"
+         "<div></div><p>TV TEST</p><i></i>")
+
+
 def tv(p, on=True):
     p.g.js("(s) => { window.__smpTvSpike = s; }", SCREEN if on else None)
+    if on and os.environ.get("SMP_TV_DOC", "cheap") == "cheap":
+        p.g.page.wait_for_timeout(300)
+        p.g.js("(d) => { const e = document.getElementById('smp-tv'); if (e && !e.src && e.srcdoc !== d) { e.srcdoc = d; } }", CHEAP)
 
 
 def shader(p):
@@ -56,6 +70,33 @@ def frame(page, wait=600):
         return c.at(c.now())[0]
 
 
+LEAKS = {}
+
+
+def leak(page, name, im):
+    """Pixels where the magenta page behind the canvas shows, outside the player frame's box: alpha leaks."""
+    box = page.evaluate("""() => { const e = document.getElementById('smp-tv');
+        const r = e && e.style.display !== 'none' ? e.getBoundingClientRect() : null;
+        return [innerWidth, r ? [r.left, r.top, r.right, r.bottom] : null]; }""")
+    k = im.width / box[0]
+    bx = [v * k for v in box[1]] if box[1] else None
+    px = im.convert("RGB").load()
+    n = 0
+    for y in range(0, im.height, 2):
+        for x in range(0, im.width, 2):
+            if bx and bx[0] - 2 <= x <= bx[2] + 2 and bx[1] - 2 <= y <= bx[3] + 2:
+                continue
+            r, g, b = px[x, y]
+            if r > 200 and b > 200 and g < 70:
+                n += 1
+    LEAKS[name] = n * 4
+    return im
+
+
+def magenta(page):
+    page.evaluate("() => { document.documentElement.style.background = document.body.style.background = '#ff00ff'; }")
+
+
 def test_looks(qol):
     a, b = qol.player(A), qol.player(B)
     for p, name in ((a, A), (b, B)):
@@ -71,8 +112,9 @@ def test_looks(qol):
     shots = []
     tv(a, False)
     shots.append(("1 no TV (as today)", frame(page)))
+    magenta(page)
     tv(a)
-    shots.append(("2 the screen: stand-in player behind the canvas", frame(page, 1500)))
+    shots.append(("2 the screen: stand-in player behind the canvas", leak(page, "2 the screen: stand-in player behind the canvas", frame(page, 1500))))
     st = a.g.js("() => window.__smpTv")
     assert st and st["shown"] > 0, st
     # in front of it: a block, glass, another player, particles, the hand with an item
@@ -83,23 +125,27 @@ def test_looks(qol):
     qol.scene.give(A, "diamond_sword")
     a.key("1")
     qol.con.run(f"particle minecraft:campfire_cosy_smoke {X} {GROUND + 2} {Z + 5} 0.6 0.4 0.1 0.01 40 force")
-    shots.append(("3 in front: stone, blue glass, pane, a player, smoke, hand", frame(page, 900)))
+    shots.append(("3 in front: stone, blue glass, pane, a player, smoke, hand", leak(page, "3 in front: stone, blue glass, pane, a player, smoke, hand", frame(page, 900))))
     qol.con.run(f"particle minecraft:flame {X + 0.5} {GROUND + 1.5} {Z + 5} 0.5 0.4 0.1 0.01 60 force")
-    shots.append(("4 flames in front", frame(page, 300)))
+    shots.append(("4 flames in front", leak(page, "4 flames in front", frame(page, 300))))
     # turning fast: does the player trail the hole?
     for name, block in ((f"{X + 1} {GROUND + 1} {Z + 4}", "air"), (f"{X - 1} {GROUND + 2} {Z + 4}", "air"),
                         (f"{X} {GROUND + 2} {Z + 3}", "air")):
         qol.con.run(f"setblock {name} {block}")
     qol.con.run(f"tp {B} {X + 30} {GROUND} {Z + 30}")
     a.grab()
+    page.mouse.move(640, 360)                                 # the mouse's last spot was elsewhere: a big jump turns the view
+    a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
     with Cast(page) as c:
         page.wait_for_timeout(300)
         t0 = c.now()
-        for i in range(24):                                   # ~1.2 s of hard turning, both ways
-            page.mouse.move(640 + (60 if (i // 6) % 2 == 0 else -60), 360 + (15 if i % 2 else -15))
-            page.wait_for_timeout(50)
+        x = 640
+        for i in range(36):                                   # ~1.2 s of hard sideways turning (~3 degrees a frame), both ways
+            x += 20 if (i // 6) % 2 == 0 else -20
+            page.mouse.move(x, 360)
+            page.wait_for_timeout(33)
         page.wait_for_timeout(300)
-    turn = [(f"5 turning fast +{(t - t0):.2f}s", im) for im, t in (c.at(t0 + d) for d in (0.15, 0.35, 0.55, 0.75, 0.95, 1.15))]
+    turn = [(f"5 turning fast +{(t - t0):.2f}s", im) for im, t in (c.at(t0 + d) for d in (0.1, 0.25, 0.4, 0.55, 0.7, 0.85))]
     a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
     # walking (view bobbing): the screen must stay glued
     page.keyboard.down("s")
@@ -114,11 +160,13 @@ def test_looks(qol):
     qol.con.test("state", "gun-give", f"{A} m4a1")
     a.key("1")
     assert qol.con.test("state", "gun-attach", f"{A} scope=scope_acog_ta31")["ok"]
-    shots.append(("7 a scope at the hip, pointed at the screen", frame(page, 1500)))
+    shots.append(("7 a scope at the hip, pointed at the screen", leak(page, "7 a scope at the hip, pointed at the screen", frame(page, 1500))))
     page.mouse.down(button="right")
-    shots.append(("8 the scope aimed at the screen", frame(page, 1600)))
+    shots.append(("8 the scope aimed at the screen", leak(page, "8 the scope aimed at the screen", frame(page, 1600))))
     page.mouse.up(button="right")
     OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / f"leaks-{TAG}.json").write_text(json.dumps(LEAKS, indent=1))
+    print("TVLEAKS", json.dumps(LEAKS), flush=True)
     for i, (n, im) in enumerate(shots + turn + walk):
         im.save(OUT / f"{TAG}-{i:02d}.png")
     grid([(n, crop(im, 0.5, 0.5, 1.0, 640, 400)) for n, im in shots], OUT / f"{TAG}-looks.png", 2, 640, 400)
@@ -174,6 +222,7 @@ def test_cost(qol):
                 tv(a, on)
                 page.wait_for_timeout(1500)
                 res["runs"].append({"canvas": label, "tv": on, "fps": round(fps(page, secs), 2)})
+                print("TVRUN", res["runs"][-1], flush=True)
 
     series("alpha", 3)
     reboot(qol, a, True)
