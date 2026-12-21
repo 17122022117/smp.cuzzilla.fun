@@ -227,7 +227,21 @@ players exploring, ticking farms). So on the homelab **one** car exploring fresh
 (39/s) fits, diagonally (56/s) it barely does, and two explorers at once or a busy server don't. Elytra players already
 push the same limit today.
 
-CLIENT_RESULTS_HERE
+**Client side** (`client/test/carspeed.py`: the real stack with the season's world settings and a real browser player
+on the new engine build, software rendering; the server moves the player 20× a second at 20/25/30/35 b/s in a straight
+line, 20 blocks above the land and looking 45° down, over terrain Chunky made beforehand and over never-generated
+terrain; a screenshot a second). Run through `heavy.sh`; the machine was shared (load 19-28 during the runs).
+
+| Terrain | Speeds | Frames with ground missing inside the view | Server tick (ms, 5 s avg / max) | "Can't keep up" |
+|---|---|---|---|---|
+| pre-generated | 20, 25, 30, 35 b/s | **none** (53 frames) | 6.3-9.0 / up to 66 | 0 |
+| fresh | 20, 25, 30, 35 b/s | **none** (67 frames) | 2.5-7.5 / up to 31 | 0 |
+
+The test client draws ~5 chunks (~80 blocks) and the server sends 10, so the server had ~5 chunks of slack ahead of
+what's drawn: a lag shorter than ~2.3 s at 35 b/s can't show. The script's colour reading is only indicative (oceans
+and dark biomes fool it); the frames were checked by eye and with a per-frame check of the near ground. So on this PC
+neither the server nor the browser falls behind a car at 35 b/s. On the homelab the generation numbers above are the
+limit, not the client: pre-generated land costs it only disk reads.
 
 **Recommendation**
 1. **Top speed 30 b/s on roads** (owner: "near elytra cruise"; elytra glide is ~30-35 b/s), 16-22 b/s off-road as
@@ -239,7 +253,7 @@ CLIENT_RESULTS_HERE
    deterministic. It's a smooth cap (eased over ~1 s, like running out of power), never a brake: the car stops
    accelerating rather than slowing hard. The first time, a one-line hint: "new land ahead: the world is still being
    made, cars slow down here". On land that exists it never triggers.
-3. **Pre-generate a driving area** with Chunky before the season (Chunky is already on the server): a radius of
+3. **Pre-generate a driving area** (an owner question below) with Chunky before the season (Chunky is already on the server): a radius of
    **3,000 blocks** around spawn = ~141,000 chunks ≈ 0.8-1 GB of region files (~6 KB per chunk) and, at the stand-in's
    ~65 chunks/s, **~35-40 minutes** on the homelab with nobody online (Chunky pauses for players anyway). Inside it,
    cars (and elytras) only ever load terrain from disk. It needs no code; an ops step (`./ops.sh` task) before launch.
@@ -252,6 +266,8 @@ CLIENT_RESULTS_HERE
 2. **3 cars per owner:** OK, or more/fewer?
 3. **Owner-only pickup** (so a thief can drive but not pocket it) and the "X is driving your car" ping: OK?
 4. **Car radio:** listen only (talk with a hand radio, as proposed), or should push-to-talk inside a car transmit too?
-5. **Shooting from cars:** guns are off for the driver. May passengers shoot (drive-bys)? Options: nobody shoots from
+5. **Pre-generating 3,000 blocks around spawn** before the season (~35-40 min on the homelab with nobody online,
+   ~1 GB): recommended (cars and elytras then never wait for new land inside it; the governor covers the rest). OK?
+6. **Shooting from cars:** guns are off for the driver. May passengers shoot (drive-bys)? Options: nobody shoots from
    cars (simplest) / **passengers can shoot, the driver can't** (recommended if it's cheap for the guns code: fun, and
    fits "theft is part of the fun") / only from the open-top `highwayman`.

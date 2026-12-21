@@ -10,7 +10,8 @@ beyond the client's render distance at the top edge); anything above it while mo
 
     SMP_STACK=stack-n SMP_SITE=<site> .venv/bin/python carspeed.py [--speeds 20,25,30,35] [--seconds 20]
 
-Results go to <stack>/carspeed.json and are printed.
+Results go to <stack>/carspeed.json and are printed. The colour share is only indicative (oceans and dark biomes fool
+it): look at the frames in <stack>/carspeed-shots/ (delete the folder between runs, frames are numbered per run).
 """
 from __future__ import annotations
 
@@ -78,7 +79,8 @@ def main():
     name = stack_mod.PLAYER_NAME
     out = {"load_start": open("/proc/loadavg").read().split()[:3], "runs": []}
     shots = st / "carspeed-shots"
-    shots.mkdir(exist_ok=True)
+    shutil.rmtree(shots, ignore_errors=True)                       # frames of an earlier run would mix in
+    shots.mkdir()
     try:
         # the pre-generated lane: one strip per speed, long enough for the run, ±200 blocks wide
         lane = max(speeds) * o.seconds + 400
