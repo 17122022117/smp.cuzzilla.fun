@@ -132,6 +132,7 @@ final class Deathmatch implements Listener {
             return true;
         };
         guns.mayHit = (a, v) -> !resting() && !(v instanceof Player vp && (isProtected(vp) || isWaiting(vp)));
+        guns.offMap = this::isWaiting;
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10, 10);
         plugin.testHooks().state("fps", a -> {
             Map<String, Object> players = new LinkedHashMap<>();
