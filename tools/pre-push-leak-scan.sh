@@ -2,8 +2,11 @@
 # Local leak scan (never tracked): blocks a push whose new commits (diffs or messages) contain a forbidden string from
 # docs/leak-patterns.local.md. Bypass only on purpose: git push --no-verify.
 cd "$(git rev-parse --show-toplevel)" || exit 1
+# the gitignored files live in the main checkout; a worktree (agents, the integrate branch) reads them from there
+main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd)
+for d in . "$main"; do [[ -f $d/docs/leak-patterns.local.md ]] && { cd "$d" || exit 1; break; }; done
 pat=docs/leak-patterns.local.md
-[[ -f $pat ]] || { echo "pre-push: $pat missing, leak scan skipped" >&2; exit 0; }
+[[ -f $pat ]] || { echo "pre-push: BLOCKED, $pat missing (copy it from the main checkout)" >&2; exit 1; }
 list=$(mktemp); names=$(mktemp); trap 'rm -f "$list" "$names"' EXIT
 grep -v '^#' "$pat" | sed '/^\s*$/d' > "$list"
 # the players (teaser/private/players.json, gitignored): ids, titles, nicknames, 3+ characters, matched as whole words
