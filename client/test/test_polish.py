@@ -174,8 +174,12 @@ def test_server_links_are_the_map_season0_then_the_repo(player, stack):
     assert any("server link: season 0 map -> https://play.smp.cuzzilla.fun:8443/season0-map/" in l for l in paper.lines)
     assert any("server link: smp.cuzzilla.fun on GitHub -> https://github.com/17122022117/smp.cuzzilla.fun" in l for l in paper.lines)
     g = player
-    g.js("() => { window.__opened = []; window.open = (u, t, f) => { const w = { opener: 'game' };"
-         " window.__opened.push([u, t, f]); window.__win = w; return w; }; }")
+    # the real new tab is caught (webcraft's auth vault makes window.open unwritable, so it can't be stubbed); it never
+    # reaches the network
+    ctx = g.page.context
+    ctx.route("https://play.smp.cuzzilla.fun:8443/**", lambda r: r.fulfill(status=200, body="<title>map</title>"))
+    tabs = []
+    ctx.on("page", lambda t: tabs.append(t))
     g.page.keyboard.press("Escape")
     g.wait_screen(lambda s: s == "PauseScreen", 15000)
     n = len(g.screens)
@@ -191,12 +195,19 @@ def test_server_links_are_the_map_season0_then_the_repo(player, stack):
     g.wait_screen(lambda s: s == "ConfirmLinkScreen", 15000)
     g.page.wait_for_timeout(500)
     g.page.keyboard.press("Enter")        # "Open" has the initial focus (Tab would move to "Copy to Clipboard")
-    g.wait_until(lambda: g.js("window.__opened.length") > 0, "window.open", 10000)
-    opened = g.js("window.__opened")
-    assert [o[:2] for o in opened] == [["https://play.smp.cuzzilla.fun:8443/map/", "_blank"]], opened
-    # the new tab must not get a handle on the game tab: either opened with noopener, or opener nulled right after
-    # (webcraft's SDL path does the latter; nginx's Referrer-Policy same-origin keeps the referrer in either case)
-    assert "noopener" in (opened[0][2] or "") or g.js("window.__win.opener") is None, opened
+    g.wait_until(lambda: len(tabs) > 0, "the link's new tab", 10000)
+    tabs[0].wait_for_load_state()
+    assert [t.url for t in tabs] == ["https://play.smp.cuzzilla.fun:8443/map/"], [t.url for t in tabs]
+    # the new tab must not get a handle on the game tab (noopener, or opener nulled right after; nginx's
+    # Referrer-Policy same-origin keeps the referrer in either case)
+    assert tabs[0].evaluate("window.opener") is None
+    tabs[0].close()
+    # on the live site those pages share the game's origin: one of ours still opens (only /game/ itself may not)
+    n = len(tabs)
+    g.js("() => window.__smpOpen(location.origin + '/stats')")
+    g.wait_until(lambda: len(tabs) > n, "a same-origin page of ours opening", 10000)
+    assert tabs[-1].url.endswith("/stats"), tabs[-1].url
+    tabs[-1].close()
     g.page.keyboard.press("Escape")
     g.page.wait_for_timeout(500)
     for _ in range(3):
