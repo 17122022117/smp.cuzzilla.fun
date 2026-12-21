@@ -432,11 +432,13 @@ guns:
       laser:        {redstone: 4, glowstone_dust: 2}
       stock:        {"#planks": 3, leather: 1}
       extended_mag: {iron_ingot: 4, redstone: 1}
-  # The Gunsmith's Bench = any fletching table (it has no screen of its own in vanilla): right-click it for the menu of
-  # parts and guns (sneak with a block in hand still places). A gun = its tier's parts + its class's extras; a gun entry
+  # The Gunsmith's Bench = its own craftable block (GunBench: 4 iron, 1 redstone, a crafting table, 3 logs; in the
+  # recipe book): right-click it for the menu of parts and guns (sneak with a block in hand still places).
+  # fletching-until-season: before the season starts a fletching table opens the menu too (the old bench), then vanilla. A gun = its tier's parts + its class's extras; a gun entry
   # may give its own `cost:` instead. Keys: a part id, a material, or #tag (item tag). Parts can need parts.
   # Progression (docs/GUNS-PLAN.md): t1 iron + redstone, t2 the Nether (blaze rods, quartz), t3 netherite + diamonds.
   gunsmith:
+    fletching-until-season: true
     parts:
       barrel:    {name: "Gun Barrel", model: "minecraft:lightning_rod", cost: {iron_ingot: 4}}
       receiver:  {name: "Receiver", model: "minecraft:iron_trapdoor", cost: {iron_ingot: 3, gold_ingot: 1, redstone: 2}}
@@ -892,9 +894,11 @@ messages:
   fps-loadout-now: "<glow><gun></glow> <iron>· <slot> · equipped</iron>"
   gunsmith-made: "<glow>▚</glow> <text>made: <item></text>"
   gunsmith-repaired: "<glow>▚</glow> <text>repaired: <item></text>"
-  gun-worn: "<text>this gun is worn out</text> <iron>· repair it at a fletching table (the Gunsmith's Bench)</iron>"
+  gun-worn: "<text>this gun is worn out</text> <iron>· repair it at a Gunsmith's Bench</iron>"
   gunsmith-missing: "<text>missing</text> <iron><list></iron>"
-  hint-gunsmith: "<glow>▚</glow> <text>gunpowder: guns are made at a fletching table</text> <iron>· it's the Gunsmith's Bench · /help guns</iron>"
+  hint-gunsmith: "<glow>▚</glow> <text>guns are made at a Gunsmith's Bench</text> <iron>· craft one: it's in your recipe book · /help guns</iron>"
+  hint-gun-bench: "<glow>▚</glow> <text>place your Gunsmith's Bench and right-click it</text> <iron>· gun parts, guns, repairs, attachments</iron>"
+  hint-gun-bench-moved: "<glow>▚</glow> <text>the Gunsmith's Bench is its own block now</text> <iron>· craft one (recipe book) · fletching tables go back to normal when the season starts</iron>"
   hint-gun: "<glow>▚</glow> <text>right-click aims, R reloads</text> <iron>· ammo is crafted from gunpowder · /help guns</iron>"
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
   fps-streak: "<glow><player></glow> <text>is on a <n> kill streak</text>"

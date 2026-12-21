@@ -1,5 +1,7 @@
-"""The Gunsmith's Bench (docs/GUNS-PLAN.md § survival): right-clicking a fletching table opens the menu, parts are made
-from materials, a gun from parts, and nothing is made while something is missing. Real clicks in a real browser.
+"""The Gunsmith's Bench (docs/GUNS-PLAN.md § survival): its own block (crafted from the recipe book, placed, right-clicked,
+broken and taken along; nothing but a player's pickaxe moves it), the menu makes parts from materials and a gun from
+parts, nothing is made while something is missing. Before the season starts a fletching table is still the old bench
+(with a hint about the new one); once it has started, fletching tables are vanilla. Real clicks in a real browser.
 """
 import re
 import time
@@ -33,7 +35,7 @@ def test_bench_makes_parts_then_a_gun(qol):
     qol.scene.clear_area(X, Z, r=6)
     qol.scene.clear_inv(A)
     qol.con.run(f"gamemode survival {A}")
-    qol.scene.set(X, GROUND, Z + 2, "fletching_table")
+    qol.con.test("state", "gun-bench-at", f"{X} {GROUND} {Z + 2}")   # the Gunsmith's Bench block
     qol.scene.give(A, "iron_ingot", 7)               # barrel 4 + receiver 3
     qol.scene.give(A, "gold_ingot", 1)
     qol.scene.give(A, "redstone", 2)
@@ -79,7 +81,7 @@ def test_a_worn_gun_stops_until_the_bench_repairs_it(qol):
     qol.scene.clear_area(X, Z, r=6)                                     # loads the chunk (setblock needs it)
     qol.scene.clear_inv(A)
     qol.con.run(f"gamemode survival {A}")
-    qol.scene.set(X, GROUND, Z + 2, "fletching_table")
+    qol.con.test("state", "gun-bench-at", f"{X} {GROUND} {Z + 2}")   # the Gunsmith's Bench block
     qol.con.test("state", "gun-give", f"{A} glock_17")
     qol.con.test("state", "gun-give", f"{A} ammo pistol 20")
     p.key("1")
@@ -106,3 +108,110 @@ def test_a_worn_gun_stops_until_the_bench_repairs_it(qol):
     gun = next(v for v in qol.con.inv(A)["slots"].values() if v["type"] == "carrot_on_a_stick")
     m = re.search(r"minecraft:damage=(\d+)", gun["components"])
     assert m is None or m.group(1) == "0", gun                          # back to new
+
+
+BENCH_RECIPE = ["iron_ingot", "redstone", "iron_ingot", "iron_ingot", "crafting_table", "iron_ingot",
+                "oak_log", "spruce_log", "birch_log"]                  # any logs
+
+
+def bench_state(qol, x, y, z):
+    return qol.con.test("state", "gun-bench", f"{x} {y} {z}")
+
+
+def test_the_bench_is_crafted_placed_used_and_broken(qol):
+    """Recipe book recipe: iron / redstone / iron, iron / crafting table / iron, three logs. Then place it, right-click
+    it (the menu), and break it with a pickaxe: it comes back as the bench, not as deepslate."""
+    p = qol.player(A)
+    p.close_any_screen()
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"gamemode survival {A}")
+    qol.scene.set(X - 2, GROUND, Z, "crafting_table")
+    for cell, item in enumerate(BENCH_RECIPE):
+        qol.con.run(f"item replace entity {A} inventory.{cell} with {item}")
+    p.aim(X, GROUND, Z, at=(X - 2, GROUND, Z), stand_y=GROUND, dy=0.6)
+    p.open_screen(p.use, name="CraftingScreen")
+
+    def cursor():
+        return (qol.con.inv(A).get("cursor") or {}).get("type")
+    for cell in range(9):                                              # each pick and put checked (slow frames)
+        r, c = divmod(cell, 3)
+        p.click_until(p.screen_xy(8 + cell * 18, 84), lambda: cursor() == BENCH_RECIPE[cell])
+        p.click_until(p.screen_xy(30 + c * 18, 17 + r * 18), lambda: cursor() is None)
+    p.click_until(p.screen_xy(124, 35), lambda: cursor() == "polished_deepslate")    # the result
+    p.click_until(p.screen_xy(8 + 5 * 18, 142), lambda: cursor() is None)           # -> hotbar 5
+    p.close_screen()
+    slots = qol.con.inv(A)["slots"]
+    bench = [v for v in slots.values() if v["type"] == "polished_deepslate" and "gun-bench" in str(v.get("components", ""))]
+    assert bench and bench[0]["amount"] == 1, slots
+    assert bench_state(qol, X, GROUND, Z + 2)["recipe"], "the recipe is registered"
+    # place it on the ground two blocks ahead
+    p.key("6")
+    p.page.wait_for_timeout(300)
+    mark = qol.con.mark
+    p.aim(X, GROUND, Z, at=(X, GROUND - 1, Z + 2), stand_y=GROUND, dy=1.0)
+    p.use()
+    wait_for(lambda: any(l["event"] == "bench-placed" for l in qol.con.logs("SMPGUNSMITH", mark)), "placed")
+    st = bench_state(qol, X, GROUND, Z + 2)
+    assert st["bench"] and st["look"], st
+    p.key("1")
+    p.aim(X + 2, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.3)   # a corner view: top and two sides
+    p.page.wait_for_timeout(800)
+    p.screenshot("survival-bench")
+    # right-click it: the menu
+    p.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.5)
+    p.open_screen(p.use)
+    assert any(l["event"] == "open" for l in qol.con.logs("SMPGUNSMITH", mark))
+    p.close_screen()
+    # break it: the bench comes back
+    qol.con.run(f"item replace entity {A} hotbar.0 with iron_pickaxe")
+    p.key("1")
+    p.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.5)
+    p.mine_until_gone((X, GROUND, Z + 2), timeout=12)
+    qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z + 2.5}")              # onto the drop
+    wait_for(lambda: [v for v in qol.con.inv(A)["slots"].values() if "gun-bench" in str(v.get("components", ""))],
+             "the bench back", timeout=8)
+    st = bench_state(qol, X, GROUND, Z + 2)
+    assert not st["bench"] and not st["look"] and not st["recorded"], st
+    assert not [v for v in qol.con.inv(A)["slots"].values() if v["type"] == "polished_deepslate" and "gun-bench" not in v["components"]]
+
+
+def test_explosions_and_pistons_leave_the_bench_alone(qol):
+    qol.player(A).close_any_screen()
+    qol.con.run(f"gamemode creative {A}")                              # out of harm's way
+    qol.scene.clear_area(X, Z, r=6)
+    qol.con.test("state", "gun-bench-at", f"{X} {GROUND} {Z + 2}")
+    qol.scene.set(X + 2, GROUND, Z + 2, "polished_deepslate")          # control: a plain block on the other side
+    qol.con.run(f"summon tnt {X + 1.5} {GROUND} {Z + 2.5} {{fuse:1}}")
+    time.sleep(2)
+    assert bench_state(qol, X, GROUND, Z + 2)["bench"], "TNT next to it"
+    assert bench_state(qol, X + 2, GROUND, Z + 2)["block"] != "polished_deepslate", "the control block went"
+    qol.con.run(f"setblock {X - 1} {GROUND} {Z + 2} piston[facing=east]")
+    qol.con.run(f"setblock {X - 2} {GROUND} {Z + 2} redstone_block")
+    time.sleep(1)
+    st = bench_state(qol, X, GROUND, Z + 2)
+    assert st["bench"] and st["look"], ("a piston can't push it", st)
+    qol.scene.clear_area(X, Z, r=6)
+
+
+def test_a_fletching_table_is_the_old_bench_only_before_the_season(qol):
+    p = qol.player(A)
+    p.close_any_screen()
+    qol.scene.clear_area(X, Z, r=6)
+    qol.scene.clear_inv(A)
+    qol.con.run(f"gamemode survival {A}")
+    qol.scene.set(X, GROUND, Z + 2, "fletching_table")
+    p.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.5)
+    mark = qol.con.mark
+    p.use()                                                             # the season is running in the test world
+    time.sleep(1.5)
+    assert not any(l["event"] == "open" for l in qol.con.logs("SMPGUNSMITH", mark)), "vanilla again"
+    with qol.override({"season.start": "2099-01-01T00:00:00+00:00"}):  # the test phase, before the season
+        qol.con.test("hints", A)
+        mark = qol.con.mark
+        p.open_screen(p.use)
+        assert any(l["event"] == "open" for l in qol.con.logs("SMPGUNSMITH", mark)), "the old bench still works"
+        p.close_screen()
+        wait_for(lambda: [m for m in qol.con.logs("SMPMSG", mark) if m["to"] == A and m["key"] == "hint-gun-bench-moved"],
+                 "the hint about the new bench")
+    qol.scene.clear_area(X, Z, r=6)

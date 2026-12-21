@@ -211,4 +211,16 @@ class ConfigTest {
         assertTrue(config().getBoolean("hints.enabled"));
         assertTrue(config().getStringList("hints.off").isEmpty());
     }
+
+    /** The Gunsmith's Bench is its own block (2026-12-21): its hints exist, the old fletching-table bench lasts only
+     *  until the season starts, and no player-facing line still sends anyone to a fletching table. */
+    @Test void gunBenchIsItsOwnBlock() throws Exception {
+        var c = config();
+        for (String k : new String[] {"hint-gunsmith", "hint-gun-bench", "hint-gun-bench-moved", "gun-worn"})
+            assertTrue(c.getString("messages." + k, "").contains("Gunsmith's Bench"), k);
+        assertTrue(c.getBoolean("guns.gunsmith.fletching-until-season"));
+        for (String k : c.getConfigurationSection("messages").getKeys(false))
+            if (!k.equals("hint-gun-bench-moved"))
+                assertFalse(c.getString("messages." + k, "").contains("fletching"), k);
+    }
 }

@@ -28,7 +28,8 @@ general-topics:
     fullText: |
       left-click fires (hold for automatic guns), right-click aims down sights, R reloads, G auto/single, Z scope zoom, I inspects
       phones: Attack fires, the Aim and Reload buttons appear with a gun in hand; controllers: RT fire, LT aim, X reload
-      made at the Gunsmith's Bench (right-click a fletching table, sneak to place a block on it): parts first, then the gun
+      made at the Gunsmith's Bench, a block you craft (4 iron, 1 redstone, a crafting table, 3 logs: it's in the recipe book)
+      place it and right-click it (sneak to place a block on it): parts first, then the gun; break it to take it along
       tier 1 is iron, tier 2 needs the Nether, tier 3 netherite; the bench also repairs the gun in your hand (they wear out)
       ammo is crafted from copper + gunpowder + iron (creepers are the real cost); reloads take it from your inventory
       grenades: frag (never breaks blocks), flashbang (don't look at it), smoke; right-click throws; gunfire draws monsters

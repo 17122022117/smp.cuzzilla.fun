@@ -46,7 +46,7 @@ def test_the_bench_fits_an_attachment_for_its_cost(qol):
     qol.scene.clear_area(X, Z, r=6)
     qol.scene.clear_inv(A)
     qol.con.run(f"gamemode survival {A}")
-    qol.scene.set(X, GROUND, Z + 2, "fletching_table")
+    qol.con.test("state", "gun-bench-at", f"{X} {GROUND} {Z + 2}")   # the Gunsmith's Bench block
     qol.con.test("state", "gun-give", f"{A} m4a1")
     qol.scene.give(A, "iron_ingot", 1)
     qol.scene.give(A, "oak_planks", 2)

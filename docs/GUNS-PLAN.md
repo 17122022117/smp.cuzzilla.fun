@@ -235,7 +235,7 @@ bar = "no cutting corners", CoD-style look and feel (clean bottom-right HUD; pla
 ## Progress checkpoint (2026-12-15, session 2)
 Live on fps (test round 2): pack sounds, no looping draws, CoD loadout swap, branded reload screen. Since then:
 - DONE: 3rd-person gun models (rifle pose); survival ammo (items, recipes, inventory reserve); /help guns + credits;
-  the Gunsmith's Bench (any fletching table: parts → guns by tier, GunsmithRules + test, e2e qol/test_gunsmith.py,
+  the Gunsmith's Bench (any fletching table then; its own craftable block since 2026-12-21, DECISIONS.md: parts → guns by tier, GunsmithRules + test, e2e qol/test_gunsmith.py,
   hints `gunsmith` on the first gunpowder, `gun` on first holding one); bolt/pump cycle after each shot; tube reloads
   round by round on both ends (now core/ReloadPlan, § Actions; interrupt by firing); ejected cases (TaCZ shell models, pack meta.json);
   near-miss crack/whizz; camera-bone shake (GameRenderer.webCameraShake in bobHurt); stale-reload fix (a reload no

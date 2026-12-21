@@ -13,9 +13,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.event.block.CrafterCraftEvent;
 
 /**
- * Our special items sit on vanilla bases (glider: paper, elevator: smooth stone, chunk loader: lodestone), and vanilla
- * recipes only look at the material: a glider in a crafting grid worked as paper, an elevator in the stonecutter became
- * two slabs. An expensive item gone without a word (review MODS-14). The crafting result is blanked and the stonecutter
+ * Our special items sit on vanilla bases (glider: paper, elevator: smooth stone, chunk loader: lodestone, Gunsmith's
+ * Bench: polished deepslate), and vanilla recipes only look at the material: a glider in a crafting grid worked as
+ * paper, an elevator in the stonecutter became two slabs. An expensive item gone without a word (review MODS-14). The crafting result is blanked and the stonecutter
  * output can't be taken while one of them is an ingredient; our own recipes never take them, so nothing real is lost.
  * The redstone Crafter skips PrepareItemCraftEvent: it gets its own check (2026-12-16 audit: 9 rounds of ammo or gun
  * parts, iron-nugget based, became an iron ingot; a grenade, a firework star, went into a rocket).
