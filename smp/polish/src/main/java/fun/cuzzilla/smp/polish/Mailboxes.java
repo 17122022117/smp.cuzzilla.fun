@@ -436,7 +436,11 @@ final class Mailboxes implements Listener {
                 .maxLength(letterMax()).multiline(TextDialogInput.MultilineOptions.create(letterLines(), 64)).build();
         return Dialog.create(f -> f.empty()
                 .base(DialogBase.builder(title).canCloseWithEscape(true).pause(false)
-                        .afterAction(DialogBase.DialogAfterAction.CLOSE)
+                        // the client keeps the dialog up until the server answers: "add items…" is answered by the
+                        // parcel screen replacing it (vanilla's protocol for that). With CLOSE, the parcel could reach
+                        // a slow client while it was still closing the dialog and be lost (found by test_mailbox);
+                        // every other answer closes the dialog itself (answer()).
+                        .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
                         .body(List.of(DialogBody.plainMessage(body, 250))).inputs(List.of(letter)).build())
                 .type(DialogType.multiAction(List.of(items, letterOnly), cancel, 2)));
     }
@@ -454,14 +458,32 @@ final class Mailboxes implements Listener {
         Bukkit.getScheduler().runTask(plugin, () -> {
             Writing w = writing.remove(senderId);
             Player s = Bukkit.getPlayer(senderId);
-            if (w == null || s == null || withItems == null) return;
-            Box b = boxes.get(w.boxKey());
-            if (b == null || !b.owner().equals(w.owner())) { plugin.messenger().send(s, "mail-gone", Messenger.Channel.ACTIONBAR); return; }
+            if (s == null) return;
+            Box b = w == null ? null : boxes.get(w.boxKey());
             String letter = MailRules.letter(rawLetter, letterMax(), letterLines());
-            if (withItems) openParcel(s, b, letter);
+            if (w != null && withItems != null && b != null && b.owner().equals(w.owner()) && withItems) {
+                openParcel(s, b, letter);                                    // replaces the waiting dialog
+                return;
+            }
+            dismiss(s);
+            if (w == null || withItems == null) return;
+            if (b == null || !b.owner().equals(w.owner())) plugin.messenger().send(s, "mail-gone", Messenger.Channel.ACTIONBAR);
             else if (letter == null) plugin.messenger().send(s, "mail-nothing", Messenger.Channel.ACTIONBAR);
             else deliver(s, b, letter, List.of());
         });
+    }
+
+    /**
+     * Ends the client's "waiting for response" after a dialog answer that isn't the parcel screen. A clear-dialog alone
+     * doesn't: the client only clears real dialog screens (26.3 ClientCommonPacketListenerImpl.clearDialog), and the
+     * waiting screen isn't one. A new dialog does replace it (and remembers the screen before), so: an empty dialog,
+     * cleared in the same tick; the client lands back in the game without showing it.
+     */
+    private void dismiss(Player s) {
+        s.showDialog(Dialog.create(f -> f.empty()
+                .base(DialogBase.builder(Component.empty()).canCloseWithEscape(true).build())
+                .type(DialogType.notice())));
+        s.closeDialog();
     }
 
     /** Step 2: the parcel: nine slots, and a Send button that carries the letter. */
