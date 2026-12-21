@@ -58,6 +58,7 @@ public final class PhysCar implements CarSim {
         c.cx = (x1 + x0) / 2;
         c.cy = (y1 + y0) / 2;
         c.cz = (z1 + z0) / 2;
+        c.boxes = p.body.clone();
         c.maxSpeed = p.maxSpeed();
         c.maxAccel = p.maxAccel();
         c.maxAngVel = p.maxAngular();

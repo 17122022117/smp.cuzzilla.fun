@@ -574,6 +574,7 @@ public final class CarServer {
     /** Did the claimed state overlap the other car where the claimant can have seen it (now or up to rewindMs ago)? */
     private boolean touched(Car c, CarView st, Car o, long nowMs) {
         CarSpec grown = o.spec.copy();
+        grown.grow = tune.rewindGrow;
         grown.hx += tune.rewindGrow;
         grown.hy += tune.rewindGrow;
         grown.hz += tune.rewindGrow;

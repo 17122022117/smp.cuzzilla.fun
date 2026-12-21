@@ -282,6 +282,11 @@ public final class CarCodec {
         o.u8(m.track).i32(m.state.seq).i32(m.state.input);
         writeView(o, m.state);
         o.blob(m.physSpec);
+        int boxes = Math.min(Net.MAX_BOXES, c.boxes.length / 6);
+        o.u8(boxes);
+        for (int i = 0; i < boxes * 6; i++) {
+            o.i32(Float.floatToIntBits((float) c.boxes[i]));
+        }
         return o.bytes();
     }
 
@@ -309,6 +314,14 @@ public final class CarCodec {
         m.state.seq = seq;
         m.state.input = input;
         m.physSpec = in.blob(Net.MAX_SPEC);
+        int boxes = in.u8();
+        if (boxes > Net.MAX_BOXES) {
+            throw new Wire.Malformed("boxes");
+        }
+        c.boxes = new double[boxes * 6];
+        for (int i = 0; i < boxes * 6; i++) {
+            c.boxes[i] = Float.intBitsToFloat(in.i32());
+        }
     }
 
     public static byte[] remove(int car) {
