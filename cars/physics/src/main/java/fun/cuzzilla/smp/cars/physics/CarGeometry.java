@@ -11,11 +11,10 @@ import java.util.Map;
  *
  * <p>From the pack: mass; the wheels (hub positions, radii, which steer, steer ratio; a dual pair becomes one wheel
  * with tyres = 2 at the pair's mean position); the body's extent (bbox) and, where the pack's static collision boxes
- * describe the underside (4 or more boxes), its ground clearance; the centre of mass over the bbox centre
- * (centre_offset). The packs have no usable shell for driving (their boxes are mostly interior and partial), so the
+ * describe the underside (4 or more boxes), its ground clearance. The packs have no usable shell for driving (their boxes are mostly interior and partial), so the
  * body is a hull of 4 boxes built from those real dimensions: the floor between the axles at the clearance, raised
  * overhangs (approach and departure angles), a cabin. From the tuned spec: everything else (engine, grip, drive layout,
- * centre of mass height above the ground, suspension travel). Suspension rates follow the real mass. Then
+ * centre of mass height above the ground and share of the wheelbase, suspension travel). Suspension rates follow the real mass. Then
  * {@link #calibrate} solves the torque scale for the car's 0→top target on the final body, so the survival pins hold
  * on the cars players drive. The result travels to clients as exact bits ({@link CarSpec#encode}).
  */
@@ -24,7 +23,7 @@ public final class CarGeometry {
 
     /** The spec players drive: the tuned spec for an id, the pack's geometry over it, calibrated. */
     public static CarSpec forCar(String id, Map<String, ?> pack) {
-        return calibrate(apply(Cars.spec(id), pack), Cars.zeroToTop(id));
+        return calibrate(apply(Cars.raw(id), pack), Cars.zeroToTop(id));
     }
 
     /** The geometry overlay alone (no calibration). */
@@ -79,12 +78,17 @@ public final class CarGeometry {
             rear = Math.min(rear, h[2]);
         }
         s.originHeight = -ground;                            // the pack origin sits this high above the ground
-        Map<String, ?> co = map(car.get("centre_offset"));
-        Object coRaw = car.get("centre_offset");
-        double[] c = coRaw instanceof List ? vec(coRaw) : co != null ? vec(co) : new double[]{0, 0, (front + rear) / 2};
-        s.comX = c[0];
+        // the centre of mass: on the centre line, the tuned height above the ground, and the tuned share of the
+        // wheelbase from the rear axle (the weight split is a tuning: engine position, the quad's rider leaning in)
+        double baseFront = Double.NEGATIVE_INFINITY, baseRear = Double.POSITIVE_INFINITY;
+        for (CarSpec.Wheel w : base.wheels) {
+            baseFront = Math.max(baseFront, w.z);
+            baseRear = Math.min(baseRear, w.z);
+        }
+        double share = -baseRear / (baseFront - baseRear);
+        s.comX = 0;
         s.comY = ground + baseComH;
-        s.comZ = c[2];
+        s.comZ = rear + share * (front - rear);
 
         boolean frontDriven = false, rearDriven = false;
         for (CarSpec.Wheel w : base.wheels) {
@@ -167,14 +171,29 @@ public final class CarGeometry {
 
     /**
      * Solves the torque scale so the car reaches top speed − 1 on a flat road in its 0→top target (seconds): a
-     * deterministic bisection on the simulation itself, so it holds on whatever body the car has.
+     * deterministic bisection on the simulation itself, so it holds on whatever body the car has. A car whose tyres
+     * can't launch it that fast (traction-limited) gets the least power that comes within 3 % of its best time, never
+     * the absurd power that more bisection would pile on (it would climb walls with it).
      */
     public static CarSpec calibrate(CarSpec spec, double zeroToTop) {
-        double lo = 0.05, hi = 12;
-        for (int it = 0; it < 16; it++) {
+        // more power isn't always faster (a light car rears up, a loose one spins its wheels): scan upward first
+        double[] scale = new double[24], time = new double[24];
+        double best = 99;
+        for (int k = 0; k < scale.length; k++) {
+            scale[k] = k == 0 ? 0.1 : scale[k - 1] * 1.23;
+            spec.torqueScale = scale[k];
+            time[k] = zeroToTopSeconds(spec);
+            best = Math.min(best, time[k]);
+        }
+        if (best >= 99) throw new IllegalArgumentException(spec.id + " never reaches its top speed");
+        double goal = best > zeroToTop ? best * 1.03 : zeroToTop;
+        int first = 0;
+        while (time[first] > goal) first++;
+        double lo = first == 0 ? 0.05 : scale[first - 1], hi = scale[first];
+        for (int it = 0; it < 12; it++) {
             double mid = (lo + hi) / 2;
             spec.torqueScale = mid;
-            if (zeroToTopSeconds(spec) > zeroToTop) lo = mid; else hi = mid;
+            if (zeroToTopSeconds(spec) > goal) lo = mid; else hi = mid;
         }
         spec.torqueScale = hi;
         return spec;

@@ -14,13 +14,19 @@ public final class CarValidator {
         public double maxSpeedFactor = 1.25;
         /** Extra distance allowed on top of the fastest legal move (blocks). */
         public double slack = 1.0;
-        /** Re-simulated vs claimed position: allowed gap (blocks) plus a share of the distance moved. */
+        /**
+         * Re-simulated vs claimed position: allowed gap (blocks) over a batch of positionTicks or more (shorter batches
+         * get their share of it, so many small claims can't add up to free speed) plus a share of the distance moved.
+         */
         public double position = 0.75, positionPerBlock = 0.05;
+        public int positionTicks = 10;
+        /** Re-simulated vs claimed velocity: allowed gap (m/s). */
+        public double velocity = 3;
         /** Deepest allowed body penetration into a wall (blocks). */
         public double penetration = 0.3;
     }
 
-    public enum Reason { NONE, SPEED, TELEPORT, WALL, DIVERGED }
+    public enum Reason { NONE, INSANE, SPEED, TELEPORT, WALL, DIVERGED }
 
     /** The decision and the state the server now holds as authoritative. */
     public static final class Verdict {
@@ -53,18 +59,19 @@ public final class CarValidator {
         if (claimed.wheels != authoritative.wheels || !claimed.atTick() || !authoritative.atTick())
             return new Verdict(false, Reason.TELEPORT, simulate(authoritative, inputs, world));
         CarState re = simulate(authoritative, inputs, world);
-        for (CarInput in : inputs) sim.tick(re, in, world);
         CarSpec spec = sim.spec();
         double maxSpeed = spec.topSpeed * tol.maxSpeedFactor;
         Vec3 from = authoritative.position(), to = claimed.position();
         double moved = to.sub(from).length();
 
         Reason why = Reason.NONE;
-        if (!finite(claimed)) why = Reason.TELEPORT;
+        if (!claimed.sane(spec)) why = Reason.INSANE;
         else if (claimed.speed() > maxSpeed) why = Reason.SPEED;
         else if (moved > maxSpeed * inputs.length * CarSim.TICK + tol.slack) why = Reason.TELEPORT;
         else if (sim.maxPenetration(claimed, world) > tol.penetration || pathBlocked(authoritative, claimed, world)) why = Reason.WALL;
-        else if (re.position().sub(to).length() > tol.position + tol.positionPerBlock * moved) why = Reason.DIVERGED;
+        else if (re.position().sub(to).length() > tol.position * Math.min(1, inputs.length / (double) tol.positionTicks)
+                + tol.positionPerBlock * moved || re.velocity().sub(claimed.velocity()).length() > tol.velocity)
+            why = Reason.DIVERGED;
         if (why != Reason.NONE) return new Verdict(false, why, re);
 
         // the claim's motion, the server's own fields (fuel, wear, engine, modifiers, sleep, tick count, damage)
@@ -105,11 +112,5 @@ public final class CarValidator {
         if (len < 1e-6) return false;
         Vec3 u = d.scale(1 / len);
         return sim.terrain(world).raycast(pa.x, pa.y, pa.z, u.x, u.y, u.z, len, hit);
-    }
-
-    private static boolean finite(CarState s) {
-        double[] v = {s.px, s.py, s.pz, s.qw, s.qx, s.qy, s.qz, s.vx, s.vy, s.vz, s.wx, s.wy, s.wz};
-        for (double d : v) if (Double.isNaN(d) || Double.isInfinite(d)) return false;
-        return true;
     }
 }

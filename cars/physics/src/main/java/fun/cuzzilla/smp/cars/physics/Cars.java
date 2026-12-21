@@ -1,7 +1,9 @@
 package fun.cuzzilla.smp.cars.physics;
 
 /**
- * The launch cars' default specs, by the ids of {@code client/cars.json}. The numbers are the survival table of
+ * The launch cars' default specs, by the ids of {@code client/cars.json}. The body dimensions here are PLACEHOLDERS
+ * (the off-roaders' near the pack's): players drive {@link CarGeometry#forCar}, the pack's real geometry over these
+ * tunings, calibrated on the final body. The numbers are the survival table of
  * docs/CARS-PLAN.md § The launch cars (top speeds, 0→top, tanks, drive layout, climb class), on a generic body
  * built from a few dimensions. At runtime the server overlays each car's real geometry from the private pack
  * (wheel positions, radii, body boxes: {@link CarSpec#load}) and sends the final spec to the clients as exact bits.
@@ -16,18 +18,33 @@ public final class Cars {
     /** Drive layouts. */
     static final int FWD = 0, RWD = 1, AWD = 2;
 
-    /** The default spec for a launch car id. */
+    private static final java.util.Map<String, byte[]> CALIBRATED = new java.util.HashMap<>();
+
+    /**
+     * The default spec for a launch car id, its torque scale solved for its 0→top target on this body
+     * ({@link CarGeometry#calibrate}; computed once, then copied: callers may modify their copy).
+     */
     public static CarSpec spec(String id) {
+        byte[] b = CALIBRATED.get(id);
+        if (b == null) {
+            b = CarGeometry.calibrate(raw(id), zeroToTop(id)).encode();
+            CALIBRATED.put(id, b);
+        }
+        return CarSpec.decode(b);
+    }
+
+    /** The spec for an id as tabled, before calibration (its torque scale is only a starting point). */
+    public static CarSpec raw(String id) {
         switch (id) {
             //            id, tier, road, grass, 0→top s, tank, kg, wheelbase, track, wheel r, CoM h, clearance, front/rear
             //            overhang, width, roof, drive, tcs, mu, torque scale (calibrated to 0→top), front weight share
             case "quad": return car(id, 1, 18, 17, 6.0, 16, 380, 1.45, 1.15, 0.33, 0.38, 0.30, 0.30, 0.30, 1.15, 1.20,
-                    AWD, 0, 1.25, 0.39, 0.45);
+                    AWD, 0, 1.25, 0.39, 0.58);   // the rider leans in: weight forward
             case "cagouille": return car(id, 1, 22, 16, 6.0, 16, 1000, 2.45, 1.40, 0.32, 0.52, 0.18, 0.80, 0.80, 1.70,
                     1.45, RWD, 0.25, 1.05, 0.76, 0.52);
-            case "crocodile": return car(id, 1, 20, 18, 6.0, 16, 1350, 2.30, 1.55, 0.40, 0.60, 0.34, 0.45, 0.55, 1.75,
+            case "crocodile": return car(id, 1, 20, 18, 6.0, 16, 1350, 3.00, 1.90, 0.50, 0.65, 0.56, 0.45, 0.55, 1.75,
                     1.85, AWD, 0.25, 1.25, 0.76, 0.50);
-            case "prospector": return car(id, 2, 25, 22, 4.5, 24, 1900, 3.20, 1.70, 0.42, 0.65, 0.35, 0.65, 0.95, 1.95,
+            case "prospector": return car(id, 2, 25, 22, 4.5, 24, 1900, 2.80, 1.90, 0.49, 0.70, 0.50, 0.65, 0.95, 1.95,
                     1.90, AWD, 0.25, 1.25, 1.89, 0.52);
             case "diplomat": return car(id, 2, 27, 19, 4.5, 24, 1450, 2.80, 1.55, 0.33, 0.50, 0.16, 0.90, 1.00, 1.85,
                     1.45, RWD, 0.25, 1.15, 1.99, 0.52);
@@ -61,7 +78,8 @@ public final class Cars {
     public static int climbClass(String id) {
         switch (id) {
             case "quad": case "prospector": return 3;
-            case "crocodile": case "longhauler": return 2;
+            case "crocodile": return 3;              // owner 2026-12-21: the three 4×4s climb stair flights
+            case "longhauler": return 2;
             case "thunderclap": case "vandal": return 0;
             default: return 1;
         }
@@ -117,7 +135,8 @@ public final class Cars {
         // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
         s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
         // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
-        if (drive == AWD) s.gears = new double[]{8.0, 4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
+        if (drive == AWD) s.driveLock = 1;
+        if (drive == AWD) s.gears = new double[]{11.0, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82};
         s.finish();
         return s;
     }

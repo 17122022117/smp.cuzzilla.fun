@@ -55,7 +55,7 @@ public final class CarState {
     public transient double appliedThrottle, appliedBrake, clutchSlip;
     public transient boolean shifting, airborne;
     /**
-     * Full throttle in a forward gear, engine running, not moving, and either pitched up more than 14° or pressed
+     * Full throttle in a forward gear, engine running, slower than 1 block/s (stalled or sliding back), and either pitched up more than 14° or pressed
      * against something: "this slope or step is too much for this car". Instantaneous; the caller debounces it (e.g.
      * held 2 s) before showing the one-time hint "use a slab road, or an off-roader".
      */
@@ -172,6 +172,13 @@ public final class CarState {
         return b;
     }
 
+    public static CarState decode(byte[] b, CarSpec spec) {
+        CarState s = decode(b);
+        if (!s.sane(spec)) throw new IllegalArgumentException("not a state this car can be in");
+        return s;
+    }
+
+    /** The exact record without the {@link #sane} check: only for bytes we wrote ourselves. */
     public static CarState decode(byte[] b) {
         if (b.length < 2 || b[0] != FORMAT) throw new IllegalArgumentException("not a car state");
         int wheels = b[1] & 0xff;
@@ -205,6 +212,34 @@ public final class CarState {
 
     /** True when every encoded field is bit-identical (the determinism check). */
     public boolean sameBits(CarState o) { return java.util.Arrays.equals(encode(), o.encode()); }
+
+    /**
+     * Every field finite and inside what this car can physically reach (speeds, spins, revs, suspension, fuel, wear,
+     * gear, a unit quaternion, the world border). Check a decoded state from the network with this before using it;
+     * the step itself also bounds any state it is given, so even an unchecked one costs a fixed time.
+     */
+    public boolean sane(CarSpec spec) {
+        if (wheels != spec.wheelCount()) return false;
+        double[] all = {px, py, pz, vx, vy, vz, qw, qx, qy, qz, wx, wy, wz, steer, engineSpeed, shiftTimer,
+                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer};
+        for (double d : all) if (!(d == d && d != Double.POSITIVE_INFINITY && d != Double.NEGATIVE_INFINITY)) return false;
+        double qn = qw * qw + qx * qx + qy * qy + qz * qz;
+        if (qn < 0.98 || qn > 1.02) return false;
+        if (Math.abs(px) > 3e7 || Math.abs(pz) > 3e7 || Math.abs(py) > 1e4) return false;
+        if (vx * vx + vy * vy + vz * vz > 150 * 150) return false;
+        if (wx * wx + wy * wy + wz * wz > 16 * spec.maxAngularSpeed * spec.maxAngularSpeed) return false;
+        if (engineSpeed < 0 || engineSpeed > 2 * spec.redlineRpm * 6.283185307179586 / 60) return false;
+        if (gear < -1 || gear == 0 || gear > spec.forwardGears()) return false;
+        if (fuel < 0 || fuel > Math.max(spec.fuelCapacity * 4, 1000)) return false;
+        if (Math.abs(steer) > spec.maxSteerTan + 1e-9 || powerScale < 0 || powerScale > 4 || topSpeedScale < 0 || topSpeedScale > 4)
+            return false;
+        for (int i = 0; i < wheels; i++) {
+            CarSpec.Wheel w = spec.wheels[i];
+            if (!(Math.abs(spin[i]) <= 600) || !(compression[i] >= 0 && compression[i] <= w.restLength + w.radius)
+                    || !(wear[i] >= 0 && wear[i] <= 1)) return false;
+        }
+        return steps >= 0;
+    }
 
     // ------------------------------------------------------------------ compact snapshot (other players)
     public static int snapshotBytes(int wheels) { return 1 + 24 + 8 + 12 + wheels + 2 + 2 + 1 + 1; }

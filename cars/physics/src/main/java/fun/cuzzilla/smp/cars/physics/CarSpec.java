@@ -72,6 +72,12 @@ public final class CarSpec {
 
     public String id = "sedan";
 
+    /**
+     * How far the drive torque follows the wheels' loads, 0..1: 0 = open centre differential (fixed shares, a road
+     * car), 1 = locked like a 4×4's low range (an axle that goes light on a steep slope hands its torque to the other).
+     */
+    public double driveLock = 0;
+
     // --- body
     public double mass = 1200;
     /**
@@ -137,13 +143,15 @@ public final class CarSpec {
     public double engineInertia = 0.18;
     /** Automatic clutch: torque it can pass when fully engaged, and the rpm where it's fully engaged (slips below). */
     public double clutchNm = 3000, clutchEngageRpm = 1800;
-    /** Six speeds with a short first gear: Minecraft hills are 1-block steps every few blocks (see climbReach). */
+    /** Six speeds with a short first gear: Minecraft hills are 1-block steps every few blocks (see stepWindow). */
     public double[] gears = {4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
     public double reverseRatio = 3.2, finalDrive = 3.9, efficiency = 0.85;
     public double shiftUpRpm = 6000, shiftDownRpm = 2400, shiftTime = 0.25;
 
     // --- brakes
     public double handbrakeNm = 4000;
+    /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
+    public double coastBrake = 0.05;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
@@ -188,14 +196,12 @@ public final class CarSpec {
     // --- collisions
     public double restitution = 0.15, contactFriction = 0.4;
     /**
-     * A wheel looks this far ahead/behind for a step to climb, up to climbMax high (1 block), and ramps onto it
-     * (docs/CARS-PLAN.md § Steps): Minecraft terrain is made of 1-block steps a real car couldn't take, so every car
-     * can, smoothly, before its bumper reaches the step. Smaller steps (slabs, stairs) ramp over a shorter distance,
-     * reach × (h / climbMax)², so stairs drive like their slope.
+     * The ground a wheel rides is the block tops along its path averaged over ±stepWindow blocks (docs/CARS-PLAN.md
+     * § Steps, {@link Terrain#profile}): Minecraft terrain is made of steps a real car couldn't take, so a 1-block step
+     * is a 2-block ramp, a slab road a smooth 1:2 slope and a stair flight a smooth 45° one. Steps taller than climbMax
+     * are walls (up) or edges (down).
      */
-    public double climbReach = 2.4, climbMax = 1.05;
-    /** Steepest step ramp (rise per run, 0.45 ≈ 24°): stairs and slabs drive as a ramp no steeper than this. */
-    public double maxRampSlope = 0.45;
+    public double stepWindow = 1.0, stepReach = 0.5, climbMax = 1.05;
 
     // --- sleeping (driverless cars cost nothing when at rest)
     public double sleepSpeed = 0.05, sleepTime = 1.0;
@@ -333,12 +339,13 @@ public final class CarSpec {
         torqueScale = f.d("torqueScale", torqueScale);
         idleRpm = f.d("idleRpm", idleRpm); redlineRpm = f.d("redlineRpm", redlineRpm);
         engineBrakeNm = f.d("engineBrakeNm", engineBrakeNm); engineInertia = f.d("engineInertia", engineInertia);
+        driveLock = f.d("driveLock", driveLock);
         clutchNm = f.d("clutchNm", clutchNm); clutchEngageRpm = f.d("clutchEngageRpm", clutchEngageRpm);
         gears = f.da("gears", gears); reverseRatio = f.d("reverseRatio", reverseRatio);
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
@@ -351,8 +358,7 @@ public final class CarSpec {
         fluidDrag = f.d("fluidDrag", fluidDrag); buoyancy = f.d("buoyancy", buoyancy);
         stallDepth = f.d("stallDepth", stallDepth); restartTime = f.d("restartTime", restartTime);
         restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
-        climbReach = f.d("climbReach", climbReach); climbMax = f.d("climbMax", climbMax);
-        maxRampSlope = f.d("maxRampSlope", maxRampSlope);
+        stepWindow = f.d("stepWindow", stepWindow); stepReach = f.d("stepReach", stepReach); climbMax = f.d("climbMax", climbMax);
         sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
     }
 

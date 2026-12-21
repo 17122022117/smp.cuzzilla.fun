@@ -11,7 +11,7 @@ package fun.cuzzilla.smp.cars.physics;
  * world (docs/CARS-PLAN.md § Determinism).
  *
  * <p>Written from the textbook models (raycast vehicle, slip ratio / slip angle tyre, friction ellipse, separating
- * axis test); Kuruma (GPL-3) and Automobility (MIT) were read only as references, no code taken.
+ * axis test). No other mod's source was read for it (only docs/CARS-RESEARCH.md's descriptions of them).
  *
  * <p>Not thread-safe (scratch buffers): one instance per thread; any number of cars of one spec.
  */
@@ -30,6 +30,8 @@ public final class CarSim {
     /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
      * roll before their tyres slide (infinite for the others). */
     private final double cornerLimit;
+    /** Per wheel: the compression at the start of this step (encoded state). */
+    private final double[] lastCompression;
     private final Vec3[] boxCentre, boxHalf;
     private final double bodyBottom;   // lowest body point, car frame y
 
@@ -56,6 +58,7 @@ public final class CarSim {
         normal = new Vec3[n];
         mountW = new Vec3[n];
         surf = new int[n];
+        lastCompression = new double[n];
         double zf = 0, zr = 0;
         int nf = 0, nr = 0;
         for (CarSpec.Wheel w : spec.wheels) {
@@ -134,6 +137,7 @@ public final class CarSim {
 
     // ------------------------------------------------------------------------------------------------- the step
     private void step(CarState s, CarInput in) {
+        bound(s);
         Quat q = s.rotation();
         Vec3 pos = s.position(), vel = s.velocity(), ang = s.angularVelocity();
         Vec3 up = q.rotate(Vec3.UP), fwd = q.rotate(Vec3.FORWARD), down = up.scale(-1);
@@ -169,9 +173,11 @@ public final class CarSim {
         // --- controls: automatic gearbox; in reverse the brake pedal drives and the throttle brakes
         gearbox(s, thr, brk, fwdSpeed);
         double drive = s.gear < 0 ? brk : thr, brake = s.gear < 0 ? thr : brk;
-        // a stopped car nobody drives parks itself; with the engine off it stays parked unless someone pushes it
+        // a stopped car nobody drives parks itself (unless someone pushes it); a driverless car (engine off: the
+        // caller switches it off when the driver leaves) coasts like a car in neutral with a gentle brake, then holds
         boolean pushedNow = pushX != 0 || pushY != 0 || pushZ != 0;
-        boolean hand = in.handbrake || (in.idle() && !pushedNow && (speed < 0.5 || !s.running));
+        boolean hand = in.handbrake || (in.idle() && !pushedNow && speed < 0.5);
+        if (in.idle() && !s.running && !pushedNow && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
         if (!s.running) drive = 0;
 
         // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
@@ -192,6 +198,7 @@ public final class CarSim {
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
             mountW[i] = pos.add(q.rotate(w.mount()));
+            lastCompression[i] = s.compression[i];
             contact[i] = probe(mountW[i], down, up, fwd, w.restLength + w.radius, w.radius, i);
             if (contact[i]) {
                 grounded++;
@@ -217,7 +224,7 @@ public final class CarSim {
             // the damper and the bump stop never kick the car into the air for it
             Vec3 vm = vel.add(ang.cross(mountW[i].sub(pos)));
             double into = vm.dot(down), along = vm.sub(down.scale(into)).length();
-            double reach = Math.abs(into) + along * Math.max(spec.maxRampSlope, 1) + 0.5;
+            double reach = Math.abs(into) + along + 0.5;
             double rate = clamp((comp - s.compression[i]) / DT, -reach, reach);
             double fs = w.spring * comp + w.damper * rate;
             if (comp > w.maxCompression) {
@@ -226,7 +233,9 @@ public final class CarSim {
                 fs += Math.min(spec.bumpStopRate * (comp - w.maxCompression),
                         mEff * Math.max(0, rate) / DT + 3 * mEff * g);
             }
-            load[i] = Math.max(0, fs);
+            // the spring pushes along the axis, the ground along its normal: this is the normal load that does the
+            // spring's work (so riding up a slope costs exactly the height gained)
+            load[i] = Math.max(0, fs) / Math.max(0.5, -down.dot(normal[i]));
             s.compression[i] = comp;
         }
         for (CarSpec.Axle a : spec.axles) {
@@ -368,7 +377,7 @@ public final class CarSim {
         s.setAngularVelocity(ang);
 
         collide(s, prev);
-        s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 0.5
+        s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0
                 && (fwd.y > 0.25 || s.impact > 0);
         sleepCheck(s, in);
     }
@@ -425,78 +434,78 @@ public final class CarSim {
 
     // ------------------------------------------------------------------------------------------------- wheels
     /**
-     * The wheel's ground: its own ray down, plus step ramps ahead and behind. A low horizontal ray finds a step's face;
-     * a ray down from above finds its height h (≤ climbMax; higher is a wall). The wheel then rides a straight ramp
-     * onto it that starts r(h) = max(climbReach·(h/climbMax)², h/maxRampSlope) before the face: a 1-block step over
-     * ~2.2 blocks (~24°, the belly clears the edge), slabs and stairs no steeper than maxRampSlope. Up to 3 faces in a
-     * row (a staircase) take part, each from the tread before it. Going down a step, the probe behind the wheel gives
-     * the same ramp. Exact face distances: the lift is continuous in the car's position (no jitter).
+     * Keeps every state field inside what a car can physically reach, so no state (a decoded claim included) can make
+     * a step slow or blow up: speeds, spins and revs are clamped to generous physical limits, the position to the
+     * world border, the quaternion renormalised. A no-op for any state the simulation itself produces.
+     */
+    private void bound(CarState s) {
+        double vMax = 150, v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
+        if (!(v2 <= vMax * vMax)) {
+            double k = v2 > 0 && v2 < Double.POSITIVE_INFINITY ? vMax / Math.sqrt(v2) : 0;
+            s.vx *= k; s.vy *= k; s.vz *= k;
+        }
+        double wMax = 4 * spec.maxAngularSpeed, w2 = s.wx * s.wx + s.wy * s.wy + s.wz * s.wz;
+        if (!(w2 <= wMax * wMax)) {
+            double k = w2 > 0 && w2 < Double.POSITIVE_INFINITY ? wMax / Math.sqrt(w2) : 0;
+            s.wx *= k; s.wy *= k; s.wz *= k;
+        }
+        s.px = clamp(s.px, -3e7, 3e7); s.py = clamp(s.py, -1e4, 1e4); s.pz = clamp(s.pz, -3e7, 3e7);
+        double qn = s.qw * s.qw + s.qx * s.qx + s.qy * s.qy + s.qz * s.qz;
+        if (!(qn > 0.98 && qn < 1.02)) {
+            if (qn > 0 && qn < Double.POSITIVE_INFINITY) {
+                double k = 1 / Math.sqrt(qn);
+                s.qw *= k; s.qx *= k; s.qy *= k; s.qz *= k;
+            } else { s.qw = 1; s.qx = s.qy = s.qz = 0; }
+        }
+        for (int i = 0; i < n; i++) {
+            s.spin[i] = clamp(s.spin[i], -600, 600);
+            s.compression[i] = clamp(s.compression[i], 0, spec.wheels[i].restLength + spec.wheels[i].radius);
+            s.wear[i] = clamp(s.wear[i], 0, 1);
+        }
+        s.engineSpeed = clamp(s.engineSpeed, 0, 2 * spec.redlineRpm / RAD_TO_RPM);
+        s.steer = clamp(s.steer, -spec.maxSteerTan, spec.maxSteerTan);
+        s.fuel = clamp(s.fuel, 0, 1e6);
+        s.gear = Math.max(-1, Math.min(spec.gears.length, s.gear));
+        if (s.gear == 0) s.gear = 1;
+        s.shiftTimer = clamp(s.shiftTimer, 0, spec.shiftTime);
+        s.powerScale = clamp(s.powerScale, 0, 4);
+        s.topSpeedScale = clamp(s.topSpeedScale, 0, 4);
+    }
+
+    /**
+     * One wheel's ground: how far down the suspension axis it is (dist), its normal and surface; false = in the air.
+     * The ground is the smoothed profile of the block tops along the wheel's path ({@link Terrain#profile}), taken at
+     * the wheel's own foot: continuous as the car moves, with the normal of its real slope.
      */
     private boolean probe(Vec3 mount, Vec3 down, Vec3 up, Vec3 fwd, double L, double radius, int i) {
-        double level = Double.NEGATIVE_INFINITY;      // ground height along `up`, relative to the mount
-        Vec3 nrm = Vec3.UP;
-        int sid = 0;
-        double reach = spec.climbReach, cmax = spec.climbMax;
-        double uy = Math.max(0.5, up.y);
-        // the real ground under the wheel, also below its reach (a raised nose must still see the step's foot); a
-        // wall face is never ground: a pitched body's axis ray can meet a step's face, then look straight down
-        if (terrain.raycast(mount.x, mount.y, mount.z, down.x, down.y, down.z, L + cmax, hit) && hit.ny >= 0.5) {
-            level = -hit.distance;
-            nrm = new Vec3(hit.nx, hit.ny, hit.nz);
-            sid = hit.surface;
-        } else if (terrain.raycast(mount.x, mount.y, mount.z, 0, -1, 0, (L + cmax) * uy, hit) && hit.ny >= 0.5) {
-            level = -hit.distance / uy;
-            nrm = new Vec3(hit.nx, hit.ny, hit.nz);
-            sid = hit.surface;
-        }
-        double base = level == Double.NEGATIVE_INFINITY ? -(L + cmax) : level;
-        // steps are measured in the world (horizontal rays, vertical heights), whatever the body's pitch and roll
-        Vec3 foot = new Vec3(mount.x, mount.y + base * uy, mount.z);   // the ground straight below the mount
+        if (down.y > -0.2) return probeRay(mount, down, L, i);       // on its side: just what the axis touches
+        // where the wheel stands: the foot of the suspension axis at the last step's compression
+        double foot = L - lastCompression[i];
+        double cx = mount.x + down.x * foot, cz = mount.z + down.z * foot;
+        if (!terrain.raycast(cx, mount.y, cz, 0, -1, 0, L + spec.climbMax, hit) || hit.ny < 0.5)
+            return probeRay(mount, down, L, i);
         double hl = Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
-        if (hl < 1e-6) hl = 1e-6;
-        for (int k = 0; k < 2; k++) {
-            double sg = k == 0 ? 1 : -1;
-            Vec3 dir = new Vec3(sg * fwd.x / hl, 0, sg * fwd.z / hl);
-            Vec3 start = new Vec3(foot.x, foot.y + 0.05, foot.z);   // just above the tread the wheel stands on
-            double dTot = 0, hTot = 0;
-            for (int face = 0; face < 3; face++) {
-                double left = reach - dTot;
-                if (left <= 0) break;
-                // a face at the tread or at hub height (a top slab or a trapdoor hangs above the tread)
-                double fd = Double.POSITIVE_INFINITY;
-                for (int hgt = 0; hgt < 2; hgt++) {
-                    double y = start.y + (hgt == 0 ? 0 : 2 * radius - 0.1);
-                    if (terrain.raycast(start.x, y, start.z, dir.x, 0, dir.z, left, hit) && hit.distance > 0
-                            && hit.nx * dir.x + hit.nz * dir.z <= -0.7) fd = Math.min(fd, hit.distance);
-                }
-                if (fd == Double.POSITIVE_INFINITY) break;
-                hit.distance = fd;
-                double d = dTot + hit.distance;
-                Vec3 above = start.addScaled(dir, hit.distance + 0.05);
-                if (!terrain.raycast(above.x, above.y + cmax, above.z, 0, -1, 0, cmax + 0.05, top) || top.distance <= 0) break;
-                if (top.ny < 0.7) break;
-                double h = cmax + 0.05 - top.distance;                // this step's height above the tread
-                if (h < 0.02 || h > cmax || hTot + h > cmax + 1e-9) break;
-                hTot += h;
-                double r = Math.max(reach * (h / cmax) * (h / cmax), h / spec.maxRampSlope);
-                if (d < r) {
-                    double candidate = base + (hTot - d * h / r) / uy;
-                    if (candidate > level) {
-                        level = candidate;
-                        // the ramp's own normal: climbing it costs the energy of the height gained (the spring
-                        // alone would lift the car for free)
-                        nrm = new Vec3(-dir.x * h / r, 1, -dir.z * h / r).normalize();
-                        sid = top.surface;
-                    }
-                }
-                start = new Vec3(above.x, above.y + h, above.z);
-                dTot = d + 0.05;
-            }
-        }
-        if (level == Double.NEGATIVE_INFINITY || -level > L) return false;
-        dist[i] = Math.max(0, -level);
+        double ground = mount.y - hit.distance, dx = fwd.x / hl, dz = fwd.z / hl;
+        surf[i] = hit.surface;
+        terrain.profile(cx, ground, cz, dx, dz, spec.stepWindow, spec.stepReach, spec.climbMax);
+        double level = ground + terrain.profileMean, slope = terrain.profileSlope;
+        Vec3 nrm = new Vec3(-dx * slope, 1, -dz * slope).normalize();
+        // the axis meets the smoothed ground's tangent plane through the foot
+        double along = -down.dot(nrm);
+        if (along < 0.2) return false;
+        double d = new Vec3(mount.x - cx, mount.y - level, mount.z - cz).dot(nrm) / along;
+        if (d > L) return false;
+        dist[i] = Math.max(0, d);
         normal[i] = nrm;
-        surf[i] = sid;
+        return true;
+    }
+
+    /** The plain ground under the axis (a car on its side, a wheel over nothing it can stand on). */
+    private boolean probeRay(Vec3 mount, Vec3 down, double L, int i) {
+        if (!terrain.raycast(mount.x, mount.y, mount.z, down.x, down.y, down.z, L, hit) || hit.ny < 0.5) return false;
+        dist[i] = hit.distance;
+        normal[i] = new Vec3(hit.nx, hit.ny, hit.nz);
+        surf[i] = hit.surface;
         return true;
     }
 
@@ -636,14 +645,18 @@ public final class CarSim {
         double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
         clutchTorque = clamp((te - friction) * sideAtCrank / (spec.engineInertia + sideAtCrank) + ieq * (we - wg) / DT, -cap, cap);
         double ie = spec.engineInertia * total * total * spec.efficiency;
+        double loaded = 0;
+        for (int i = 0; i < n; i++) loaded += spec.wheels[i].drive * load[i];
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
+            // a locked drive line: each wheel's share follows its load (the shares still add up to the whole)
+            double share = loaded > 0 ? w.drive * (1 - spec.driveLock + spec.driveLock * load[i] / loaded) : w.drive;
             if (s.clutchLocked) {
-                wheelInertia[i] = w.inertia + ie * w.drive;
-                wheelTorque[i] = (te - friction) * total * spec.efficiency * w.drive;
+                wheelInertia[i] = w.inertia + ie * share;
+                wheelTorque[i] = (te - friction) * total * spec.efficiency * share;
             } else {
                 wheelInertia[i] = w.inertia;
-                wheelTorque[i] = clutchTorque * total * spec.efficiency * w.drive;
+                wheelTorque[i] = clutchTorque * total * spec.efficiency * share;
             }
         }
         for (CarSpec.Axle a : spec.axles) {
