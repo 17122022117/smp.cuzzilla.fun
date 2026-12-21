@@ -38,7 +38,7 @@ import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.persistence.PersistentDataType;
 
 /**
- * The Car Workshop as a block (docs/CARS-PLAN.md § The Car Workshop), built like the Car Workshop ({@link CarWorkshop}):
+ * The Car Workshop as a block (docs/CARS-PLAN.md § The Car Workshop), built like the Gunsmith's Bench ({@link GunBench}):
  * polished tuff underneath (no screen, not burnable, mined with a pickaxe), our own model on an item display around it
  * (client/icons, make_workshop.py), which blocks are workshops kept in each chunk's data. It only ever comes back from a
  * player's break; explosions, pistons, fire and mobs can't take it. Right-click opens the workshop's menu.

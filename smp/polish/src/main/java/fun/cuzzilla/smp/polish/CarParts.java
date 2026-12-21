@@ -128,8 +128,7 @@ final class CarParts {
     ItemStack car(CarRegistry.Entry e, CarModels.Model m) {
         ItemStack it = new ItemStack(Material.PAPER);
         it.setData(DataComponentTypes.MAX_STACK_SIZE, 1);
-        it.setData(DataComponentTypes.DAMAGE_RESISTANT, io.papermc.paper.datacomponent.item.DamageResistant.damageResistant(
-                io.papermc.paper.registry.keys.tags.DamageTypeTagKeys.IS_FIRE));
+        // (fire, lava and cactus can't hurt it: SurvivalCars cancels every damage to a car item)
         double worst = 0;
         for (double w : e.wear) worst = Math.max(worst, w);
         double most = m == null ? Math.max(1, e.health) : m.health(), tank = m == null ? Math.max(1, e.fuel) : m.tank();

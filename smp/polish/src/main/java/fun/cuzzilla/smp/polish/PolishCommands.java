@@ -177,6 +177,14 @@ final class PolishCommands {
                     for (String line : plugin.lucky().report()) say(c.getSource().getSender(), line);
                     return SINGLE_SUCCESS;
                 }))
+                // cars: the registry / give a car's item back to its owner (docs/CARS-PLAN.md § No dupes)
+                .then(Commands.literal("cars").executes(c -> {
+                    for (String line : plugin.cars().report()) say(c.getSource().getSender(), line);
+                    return SINGLE_SUCCESS;
+                }).then(Commands.literal("restore").then(Commands.argument("id", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1)).executes(c -> {
+                    say(c.getSource().getSender(), plugin.cars().restore(com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "id")));
+                    return SINGLE_SUCCESS;
+                }))))
                 // mailboxes: list them / forget one (its mail stays its owner's; the block stays)
                 .then(Commands.literal("mailboxes").executes(c -> {
                     var l = plugin.mailboxes().list();

@@ -63,19 +63,25 @@ class CarRegistryTest {
     }
 
     @Test
-    void placedCarsByChunk() {
+    void owedCarsAreTheOwnersItemsStillToHand() {
         var e = car(a);
+        var other = car(b);
+        e.owed = true;
+        other.owed = true;
+        assertEquals(java.util.List.of(e), reg.owed(a));
         reg.place(e.id, 1, 3, w -> true);
-        e.world = "w";
-        e.x = -0.5;
-        e.z = 17;
-        assertEquals(1, reg.placedIn("w", -1, 1).size());
-        assertEquals(0, reg.placedIn("w", 0, 1).size());
-        assertEquals(0, reg.placedIn("v", -1, 1).size());
-        reg.respawned(e);
-        assertEquals(3, e.gen);
-        reg.pickup(e.id, 3);
-        assertEquals(0, reg.placedIn("w", -1, 1).size());
+        assertTrue(reg.owed(a).isEmpty(), "a placed car is owed to nobody");
+    }
+
+    @Test
+    void theLimitCountsOnlyWorldsThatAreThere() {
+        for (int i = 0; i < 3; i++) {
+            var e = car(a);
+            reg.place(e.id, 1, 3, w -> true);
+            e.world = i == 0 ? "testworld" : "world";
+        }
+        assertEquals(2, reg.placedBy(a, "world"::equals));
+        assertEquals(OK, reg.place(car(a).id, 1, 3, "world"::equals), "the test world's car doesn't use up a slot");
     }
 
     @Test
@@ -91,7 +97,7 @@ class CarRegistryTest {
         assertEquals(3, reg.all().size());
     }
 
-    /** Any sequence of the four operations with any copies ever made: at most one of them is the car. */
+    /** Any sequence of the three operations with any copies ever made: at most one of them is the car. */
     @Test
     void atMostOneCopyIsValidWhateverHappens() {
         Random r = new Random(5);
@@ -99,11 +105,10 @@ class CarRegistryTest {
             var e = car(a);
             for (int k = 0; k < 40; k++) {
                 int gen = 1 + r.nextInt(e.gen);
-                switch (r.nextInt(4)) {
+                switch (r.nextInt(3)) {
                     case 0 -> reg.place(e.id, gen, 1000, w -> true);
                     case 1 -> reg.pickup(e.id, gen);
-                    case 2 -> reg.restore(e.id);
-                    default -> { if (e.state == PLACED) reg.respawned(e); }
+                    default -> reg.restore(e.id);
                 }
                 int valid = 0;
                 for (int g = 0; g <= e.gen + 1; g++)

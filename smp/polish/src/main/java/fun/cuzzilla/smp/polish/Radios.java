@@ -146,6 +146,8 @@ final class Radios implements Listener {
     List<Integer> listen(Player p) {
         if (!allowed(p)) return List.of();
         List<Integer> chs = new ArrayList<>();
+        int car = plugin.cars() == null ? 0 : plugin.cars().radio(p);             // the car radio: everyone inside hears it
+        if (car > 0) chs.add(car);
         for (ItemStack s : p.getInventory().getContents()) if (isRadio(s)) chs.add(channel(s));   // hotbar, bag, armour, off hand
         return RadioRules.listen(true, chs);
     }

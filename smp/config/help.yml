@@ -35,6 +35,19 @@ general-topics:
       thermal sights (REAP-IR, XL50, FMP13) show living things hot, walls still hide them; armour matters: Projectile Protection is the anti-gun enchant, bosses shrug bullets off
       try every gun first in the fps deathmatch: pause menu → Server Links → fps deathmatch (pick guns, then click Deploy)
       models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
+  Cars:
+    shortText: cars (built at a Car Workshop, season world only)
+    permission: bukkit.command.help
+    fullText: |
+      craft a Car Workshop (recipe book), place it, right-click: make the parts, then the car; the list shows what's missing
+      right-click the ground with the car to park it (3 out at a time); right-click it to get in, a free seat to ride along
+      W/S drive, A/D steer, Space handbrake, H horn, K lights, R car menu (radio, seats, trunk), Shift gets out
+      anyone can drive any car; only its builder can pick it up (sneak + right-click, empty hand) and sees it on the map
+      fuel: right-click the car with coal, charcoal, a coal block or a blaze rod; tyres wear out: swap them at the workshop or right-click a wheel with a tyre
+      a repair kit fixes half in 3 s, the workshop all of it; paint: the workshop's Paint tab with a dye in hand
+      the trunk (click the car's back) holds 9 stacks, anyone can open it; hits at speed hurt; passengers can shoot, the driver can't
+      cars stay out of portals: carry them as an item; slopes too steep for a car need slab roads
+      car models: Immersive Vehicles Official Content Pack (DonBruce64) and Official Automobile Pack (Mr_Mulle), used with permission
   Combat:
     shortText: 1.8 combat (every server)
     permission: bukkit.command.help
@@ -60,6 +73,7 @@ general-topics:
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
       /help guns: guns, attachments, thermal sights (living things glow hot through them)
+      /help cars: build a car at the Car Workshop, drive it, take friends along (season world only)
   Survival:
     shortText: staying alive, farming, loot
     permission: bukkit.command.help

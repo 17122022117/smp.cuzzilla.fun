@@ -916,13 +916,55 @@ final class Mailboxes implements Listener {
     }
 
     void save() {
-        if (broken) return;
+        saved();
+    }
+
+    /** As {@link #save}; false = not on disk. */
+    private boolean saved() {
+        if (broken) return false;
         for (OwnerHolder h : open.values()) stored.put(h.owner, Arrays.copyOf(h.inv.getContents(), size()));
         try {
             SafeYaml.save(toYaml(boxes.values(), stored, unseen, unreadable), file);
+            return true;
         } catch (IOException ex) {
             plugin.getLogger().log(Level.SEVERE, "could not save " + file, ex);
+            return false;
         }
+    }
+
+    /**
+     * From the server itself (a car that came back, docs/CARS-PLAN.md § No car is ever lost): into the owner's mail, all
+     * or nothing, wherever they are. True only if they have a mailbox, it all fits, and the mail is on disk.
+     */
+    boolean deliver(UUID owner, String sender, String letter, List<ItemStack> items) {
+        if (!on() || broken) return false;
+        Box b = boxOf(owner);
+        if (b == null || unreadable.containsKey(owner.toString())) return false;
+        List<ItemStack> all = new ArrayList<>();
+        if (letter != null && !letter.isBlank()) all.add(book(sender, letter));
+        all.addAll(items);
+        Inventory tmp = Bukkit.createInventory(null, size());
+        ItemStack[] was = current(owner), cur = was.clone();
+        for (int i = 0; i < cur.length; i++) tmp.setItem(i, cur[i] == null ? null : cur[i].clone());
+        if (!tmp.addItem(all.stream().map(ItemStack::clone).toArray(ItemStack[]::new)).isEmpty()) return false;
+        put(owner, tmp.getContents());
+        List<Delivery> u = unseen.computeIfAbsent(owner, k -> new ArrayList<>());
+        Delivery d = new Delivery(sender, items.stream().mapToInt(ItemStack::getAmount).sum(), letter != null, plugin.clock().millis());
+        u.add(d);
+        if (!saved()) {
+            put(owner, was);
+            u.remove(d);
+            return false;
+        }
+        look(b);
+        Player p = Bukkit.getPlayer(owner);
+        if (p != null) {
+            plugin.messenger().send(p, "mail-arrived", Messenger.Channel.CHAT, Placeholder.unparsed("who", sender),
+                    Placeholder.unparsed("what", MailRules.what(d.items(), letter == null ? 0 : 1)));
+            p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 0.6f, 1.6f);
+        }
+        plugin.testHooks().log("SMPMAIL", Map.of("event", "sent", "player", sender, "to", b.ownerName(), "items", d.items(), "letter", letter != null, "online", p != null));
+        return true;
     }
 
     void shutdown() {

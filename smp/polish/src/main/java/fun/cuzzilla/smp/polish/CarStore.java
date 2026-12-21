@@ -76,6 +76,7 @@ final class CarStore {
             e.fuel = c.getDouble("fuel");
             for (int i = 0; i < e.wear.length; i++) e.wear[i] = wear.get(i);
             e.paint = c.getInt("paint");
+            e.odometer = c.getDouble("odometer");
             e.radio = c.getInt("radio");
             for (int i = 0; i < e.trunk.length; i++) e.trunk[i] = trunk.get(i).isEmpty() ? null : Base64.getDecoder().decode(trunk.get(i));
             if (e.state == CarRegistry.State.PLACED) {
@@ -115,6 +116,7 @@ final class CarStore {
             for (double w : e.wear) wear.add(w);
             y.set(p + "wear", wear);
             y.set(p + "paint", e.paint);
+            y.set(p + "odometer", e.odometer);
             y.set(p + "radio", e.radio);
             List<String> trunk = new ArrayList<>();
             for (byte[] b : e.trunk) trunk.add(b == null ? "" : Base64.getEncoder().encodeToString(b));

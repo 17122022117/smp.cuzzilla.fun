@@ -41,6 +41,8 @@ public final class CarRegistry {
          * they get the car then, one generation on, so an item that did make it is worth nothing.
          */
         public boolean owed;
+        /** Blocks driven in its life (the dashboard's odometer). */
+        public double odometer;
 
         public Entry(int id, UUID owner, String ownerName, String model, int wheels, int trunkSlots) {
             this.id = id;

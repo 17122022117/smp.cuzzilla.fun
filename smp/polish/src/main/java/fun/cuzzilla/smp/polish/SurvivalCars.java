@@ -24,7 +24,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -93,6 +95,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         CarMenus.Trunk trunk;
         Repair repair;
         long portalSaid, burnt;
+        double lastX = Double.NaN, lastZ;
 
         Live(Entry e, CarModels.Model m, CarNet.Body b) {
             this.e = e;
@@ -609,7 +612,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         CarModels.Model m = models.all.get(e.model);
         String name = m == null ? "car" : m.name();
         var letter = plugin.messenger().render("car-letter-" + why, Messenger.Channel.ACTIONBAR, Placeholder.unparsed("car", name));
-        String text = letter == null ? "" : net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(letter);
+        String text = letter == null ? "" : PlainTextComponentSerializer.plainText().serialize(letter);
         if (plugin.mailboxes() != null && plugin.mailboxes().deliver(e.owner, "smp.cuzzilla.fun", text, List.of(parts.car(e, m)))) {
             e.owed = false;                                     // (the mail was on disk first: a crash in between makes that copy stale)
             save();
@@ -968,6 +971,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 Arrays.fill(l.wearOnItsWay, Double.NaN);
             }
             repairing(l);
+            if (l.lastX != l.lastX) { l.lastX = l.b.at.px; l.lastZ = l.b.at.pz; }
+            double moved = Math.hypot(l.b.at.px - l.lastX, l.b.at.pz - l.lastZ);
+            if (moved < 5) l.e.odometer += moved;                // (a nudge or a teleport isn't driving)
+            l.lastX = l.b.at.px;
+            l.lastZ = l.b.at.pz;
             if (tick % 5 == l.e.id % 5) {
                 governor(l);
                 status(l);
@@ -1184,8 +1192,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     void onDeath(PlayerDeathEvent e) {
         String who = ranOver.get(e.getPlayer().getUniqueId());
         if (who == null) return;
-        var by = net.kyori.adventure.text.Component.text(who.isEmpty() ? "a car" : who);
-        e.deathMessage(e.getPlayer().name().append(net.kyori.adventure.text.Component.text(" was run over by ")).append(by));
+        var by = Component.text(who.isEmpty() ? "a car" : who);
+        e.deathMessage(e.getPlayer().name().append(Component.text(" was run over by ")).append(by));
     }
 
     /** A hit on someone in a closed car lands on the car. */
@@ -1487,6 +1495,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         for (double w : e.wear) wear.add(w);
         m.put("wear", wear);
         m.put("paint", e.paint);
+        m.put("odometer", e.odometer);
         m.put("radio", e.radio);
         int n = 0;
         for (byte[] b : e.trunk) if (b != null) n++;
