@@ -91,8 +91,8 @@ def models():
             "thirdperson_righthand": {"rotation": [0, 180, 0], "translation": [0, 2, 1], "scale": [0.45, 0.45, 0.45]},
             "thirdperson_lefthand": {"rotation": [0, 180, 0], "translation": [0, 2, 1], "scale": [0.45, 0.45, 0.45]},
             # first person: held low and a little turned, display towards you, about the size of a held block
-            "firstperson_righthand": {"rotation": [-8, 165, 6], "translation": [0, 1.5, 0], "scale": [0.42, 0.42, 0.42]},
-            "firstperson_lefthand": {"rotation": [-8, 165, -6], "translation": [0, 1.5, 0], "scale": [0.42, 0.42, 0.42]},
+            "firstperson_righthand": {"rotation": [-8, 165, 6], "translation": [-0.5, 4.75, 0.5], "scale": [0.42, 0.42, 0.42]},
+            "firstperson_lefthand": {"rotation": [-8, 165, -6], "translation": [-0.5, 4.75, 0.5], "scale": [0.42, 0.42, 0.42]},
         },
     }
     (ROOT / "models/item").mkdir(parents=True, exist_ok=True)

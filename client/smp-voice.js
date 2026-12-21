@@ -485,9 +485,9 @@
 		var now = performance.now(), want = "", cls = "";
 		if (pose && !pose.hidden && !pose.dead && S.on && (radio.tx || radio.rx.length)) {
 			var heard = lastCall && now - lastCall.at < 1500 ? lastCall : null;
-			if (heard) { want = "CH " + heard.ch + "  ·  " + heard.who; cls = "rx"; }
-			else if (radio.tx && transmitting) { want = "TX  ·  CH " + radio.tx; cls = "tx"; }
-			else if (radio.tx) { want = "radio CH " + radio.tx + (touchOnly() ? "  ·  hold talk" : "  ·  hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk"); cls = "held"; }
+			if (heard) { want = "CH " + heard.ch + " | " + heard.who; cls = "rx"; }
+			else if (radio.tx && transmitting) { want = "TX | CH " + radio.tx; cls = "tx"; }
+			else if (radio.tx) { want = "radio CH " + radio.tx + (touchOnly() ? " | hold talk" : " | hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk"); cls = "held"; }
 			else { want = "radio CH " + radio.rx.join(", "); cls = "carried"; }
 		}
 		var key = want + "|" + cls;

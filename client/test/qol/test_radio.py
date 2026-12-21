@@ -150,14 +150,17 @@ def test_right_click_tunes_it_and_the_channel_shows_on_the_item_and_the_hud(qol,
     wait(lambda: radio(pa)["tx"] == 99, "holding 99")
     mark = qol.con.mark
     pa.open_screen(pa.use)                                       # right-click: the tuner
-    pa.click(pa.container_slot_xy(1, 7))                         # +1: 99 wraps round to 1
+    st = qol.con.test("state", "radio", A)
+    assert st["dial"] == {"count": 99, "name": "CH 99", "left": "-1  (to CH 98)", "right": "+1  (to CH 1)"}, st
+    pa.click(pa.container_slot_xy(1, 5))                         # +1: 99 wraps round to 1
     st = qol.con.test("state", "radio", A)
     assert st["held"] == 1 and st["name"] == "Radio · CH 1", st
+    assert st["dial"]["count"] == 1 and st["dial"]["name"] == "CH 1", st     # the dial's face follows
     pa.screenshot("radio-tuner")
-    pa.click(pa.container_slot_xy(1, 8))                         # +10
-    pa.click(pa.container_slot_xy(1, 0))                         # -10
-    pa.click(pa.container_slot_xy(1, 1))                         # -1: back on 99... then
-    pa.click(pa.container_slot_xy(1, 7))                         # +1 → 1
+    pa.click(pa.container_slot_xy(1, 6))                         # +10
+    pa.click(pa.container_slot_xy(1, 2))                         # -10
+    pa.click(pa.container_slot_xy(1, 3))                         # -1: back on 99... then
+    pa.click(pa.container_slot_xy(1, 5))                         # +1 → 1
     assert qol.con.test("state", "radio", A)["held"] == 1
     inv = qol.con.inv(A)                                         # the menu's look-alike never lands in the bag / on the cursor
     papers = [v for v in inv["slots"].values() if "paper" in json.dumps(v)]
@@ -213,6 +216,28 @@ def test_pictures_for_the_owner(qol, trio):
         pa.page.keyboard.up("v")
 
 
+def test_pictures_of_the_radio_from_every_side(qol, trio):
+    """Not an assertion test: the radio in an item frame, on the ground, and in A's hand seen by B (third person)."""
+    pa, pb, pc = trio
+    clear_radios(qol, A, B)
+    give(qol, A, 12)
+    model = '{id:"minecraft:paper",count:1,components:{"minecraft:item_model":"smp:radio"}}'
+    qol.con.run(f"setblock {X + 4} {GROUND + 1} {Z} stone")
+    qol.con.run(f"summon item_frame {X + 3} {GROUND + 1} {Z} {{Facing:4b,Fixed:1b,Item:{model}}}")
+    qol.con.run(f"summon item {X + 2.5} {GROUND} {Z + 1.2} {{Item:{model},PickupDelay:32767,Age:-32768}}")
+    try:
+        pa.aim(X, GROUND, Z, at=(X + 3, GROUND + 0.8, Z + 0.4), dy=0.2)
+        pb.aim(X + 1.8, GROUND, Z - 1.8, at=(X, GROUND + 1.0, Z), dy=0.2)
+        pa.page.wait_for_timeout(1500)
+        pa.screenshot("radio-frame-ground")
+        pb.screenshot("radio-third-person")
+    finally:
+        qol.con.run(f"kill @e[type=item_frame,x={X + 3},y={GROUND + 1},z={Z},distance=..2]")
+        qol.con.run(f"kill @e[type=item,x={X + 2},y={GROUND},z={Z},distance=..4]")
+        qol.con.run(f"setblock {X + 4} {GROUND + 1} {Z} air")
+        qol.con.run(f"tp {B} {X + 300} {GROUND} {Z}")
+
+
 def test_zz_a_held_radio_reaches_its_channel_far_away_and_nobody_else(qol, trio):
     pa, pb, pc = trio
     give(qol, A, 12)                    # in A's hand: talks on 12
@@ -229,8 +254,8 @@ def test_zz_a_held_radio_reaches_its_channel_far_away_and_nobody_else(qol, trio)
     pa.page.keyboard.down("v")
     try:
         wait(lambda: heard_radio(pb, A) > rb0 + 20, f"B hears A over the radio 300 blocks away: {radio(pb)}")
-        assert radio(pa)["pill"] == "TX  ·  CH 12", radio(pa)
-        wait(lambda: radio(pb)["pill"] == f"CH 12  ·  {A}", f"B's HUD names the caller: {radio(pb)}", timeout=5)
+        assert radio(pa)["pill"] == "TX | CH 12", radio(pa)
+        wait(lambda: radio(pb)["pill"] == f"CH 12 | {A}", f"B's HUD names the caller: {radio(pb)}", timeout=5)
         def loud():
             sp = [s for s in radio(pb)["speakers"] if s["who"] == A]
             return sp and sp[0]["level"] > 0.001

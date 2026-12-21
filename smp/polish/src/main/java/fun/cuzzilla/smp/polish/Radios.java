@@ -80,9 +80,17 @@ final class Radios implements Listener {
             Player p = Bukkit.getPlayerExact(a.trim());
             if (p == null) return Map.of();
             ItemStack h = p.getInventory().getItemInMainHand();
+            ItemStack face = p.getOpenInventory().getTopInventory().getHolder() instanceof Tuner t ? t.inv.getItem(4) : null;
             return Map.of("tx", transmit(p), "rx", listen(p), "recipe", Bukkit.getRecipe(recipeKey) != null,
-                    "held", isRadio(h) ? channel(h) : 0, "name", isRadio(h) ? plain(h.getItemMeta().displayName()) : "");
+                    "held", isRadio(h) ? channel(h) : 0, "name", isRadio(h) ? plain(h.getItemMeta().displayName()) : "",
+                    "dial", face == null ? Map.of() : Map.of("count", face.getAmount(), "name", plain(face.getItemMeta().displayName()),
+                            "left", plain(t2(p, 3)), "right", plain(t2(p, 5))));
         });
+    }
+
+    private static Component t2(Player p, int slot) {
+        ItemStack b = p.getOpenInventory().getTopInventory().getItem(slot);
+        return b == null ? null : b.getItemMeta().displayName();
     }
 
     private static String plain(Component c) {
@@ -183,7 +191,7 @@ final class Radios implements Listener {
 
     // ------------------------------------------------------------------ the tuner
 
-    private static final int[] STEPS = {-10, -1, 0, 0, 0, 0, 0, 1, 10};
+    private static final int[] STEPS = {0, 0, -10, -1, 0, 1, 10, 0, 0};   // −10 −1 [radio] +1 +10 in the middle of the row
 
     private static final class Tuner implements InventoryHolder {
         Inventory inv;
@@ -212,7 +220,7 @@ final class Radios implements Listener {
         if (!isRadio(r)) return;
         Tuner t = new Tuner();
         t.hand = hand;
-        t.inv = Bukkit.createInventory(t, 9, Component.text("Radio · tune"));
+        t.inv = Bukkit.createInventory(t, 9, Component.text("Radio dial"));
         fill(t, channel(r));
         p.openInventory(t.inv);
         plugin.testHooks().log("SMPRADIO", Map.of("event", "tuner", "player", p.getName(), "channel", channel(r)));
@@ -227,14 +235,26 @@ final class Radios implements Listener {
             }
             ItemStack b;
             if (i == 4) {
-                b = item(ch);                                       // a look-alike, not a radio: nothing in the menu is real
-                b.editMeta(m -> m.getPersistentDataContainer().remove(tag));
+                // the dial's face: a look-alike radio (not a radio: nothing in the menu is real) whose stack count IS the
+                // channel, so the number sits big on the slot without hovering
+                b = item(ch);
+                b.editMeta(m -> {
+                    m.getPersistentDataContainer().remove(tag);
+                    m.setMaxStackSize(99);
+                    m.displayName(Component.text("CH " + ch, Brand.GLOW).decoration(TextDecoration.BOLD, true).decoration(TextDecoration.ITALIC, false));
+                    m.lore(List.of(
+                            Component.text("red: down · green: up", Brand.IRON).decoration(TextDecoration.ITALIC, false),
+                            Component.text("anyone on CH " + ch + " hears you · Esc when done", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
+                });
+                b.setAmount(ch);
             } else {
-                b = new ItemStack(step < 0 ? Material.RED_STAINED_GLASS_PANE : Material.LIME_STAINED_GLASS_PANE);
+                // solid red / green blocks (not faint panes); the count shows the step: 10 or 1
+                b = new ItemStack(step < 0 ? Material.RED_CONCRETE : Material.LIME_CONCRETE, Math.abs(step));
                 int to = RadioRules.tune(ch, step);
                 b.editMeta(m -> {
-                    m.displayName(Component.text((step > 0 ? "+" : "") + step, step < 0 ? Brand.BLOOD : Brand.GLOW).decoration(TextDecoration.ITALIC, false));
-                    m.lore(List.of(Component.text("to CH " + to, Brand.IRON).decoration(TextDecoration.ITALIC, false)));
+                    m.displayName(Component.text((step > 0 ? "+" : "-") + Math.abs(step) + "  (to CH " + to + ")", step < 0 ? Brand.BLOOD : Brand.GLOW)
+                            .decoration(TextDecoration.BOLD, true).decoration(TextDecoration.ITALIC, false));
+                    m.lore(List.of(Component.text(step < 0 ? "channel down" : "channel up", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
                 });
             }
             t.inv.setItem(i, b);
