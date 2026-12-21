@@ -28,6 +28,7 @@ import org.bukkit.block.data.Waterlogged;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -83,6 +84,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final Set<Long> watchers = new HashSet<>();
         final CarView at = new CarView();
         boolean moved = true;
+        int wet;                                        // 0 dry, 1 water, 2 lava
+        long stuckSince = -1;
 
         Body(int id, World world, CarSpec spec, PhysCar sim, ItemDisplay root, double[][] seatAt) {
             this.id = id;
@@ -94,6 +97,71 @@ final class CarNet implements Listener, PluginMessageListener {
             this.seats = new Entity[seatAt.length];
             this.riders = new Player[seatAt.length];
         }
+    }
+
+    /**
+     * What the survival layer hears and decides (worker C implements this and sets it with {@link #rules}). Every call
+     * comes from the main thread, from the server's own authoritative car: nothing here is a client's word.
+     */
+    interface Rules {
+        /** Two cars hit (once per hit): the normal impulse in N·s and the closing speed in m/s. */
+        default void crash(Body a, Body b, double impulse, double closing) {
+        }
+
+        /** The car hit blocks: closing speed in m/s and the direction the blocks pushed back. At most once a tick. */
+        default void impact(Body car, double closing, Vector normal) {
+        }
+
+        /**
+         * A moving car's body is on someone who is not riding a car (at most once per 0.5 s per pair, only above
+         * {@code cars.ram.min-speed}). {@code velocity} is the car's velocity at the victim, m/s. The rule decides
+         * the damage, the knockback, PvP, pets, and whether the car pays for it.
+         */
+        default void ram(Body car, LivingEntity victim, Player driver, Vector velocity) {
+        }
+
+        /** Someone took a seat (0 = the driver's) or left it. */
+        default void seat(Body car, int seat, Player who, boolean in) {
+        }
+
+        /** Driven with the pedal down for 1.5 s and going nowhere; pitch in degrees (nose up positive): too steep, or stuck. */
+        default void stuck(Body car, double pitchDegrees) {
+        }
+
+        /** The car went into or came out of water or lava. */
+        default void fluid(Body car, boolean lava, boolean entered) {
+        }
+
+        /** The car is below the world. */
+        default void voided(Body car) {
+        }
+
+        /** The car's middle is inside a portal block (each tick while it is). */
+        default void portal(Body car, Material portal) {
+        }
+    }
+
+    /** Until the survival layer sets its own: players on foot take damage by speed, nothing else happens. */
+    private final class Placeholder implements Rules {
+        @Override
+        public void ram(Body car, LivingEntity victim, Player driver, Vector velocity) {
+            if (!(victim instanceof Player p) || p.getGameMode() == org.bukkit.GameMode.CREATIVE || p.getGameMode() == org.bukkit.GameMode.SPECTATOR) {
+                return;
+            }
+            double dmg = Math.min(ramMost, (velocity.length() - ramMin) * ramPerSpeed + 1);
+            if (driver != null && driver != p) {
+                p.damage(dmg, driver);
+            } else {
+                p.damage(dmg);
+            }
+            p.setVelocity(new Vector(velocity.getX(), 0, velocity.getZ()).multiply(0.05 * 0.6).add(new Vector(0, 0.35, 0)));
+        }
+    }
+
+    private Rules rules = new Placeholder();
+
+    void rules(Rules r) {
+        rules = r;
     }
 
     private final SmpPolish plugin;
@@ -141,7 +209,10 @@ final class CarNet implements Listener, PluginMessageListener {
 
             @Override
             public void crash(int a, int b, double impulse, double closing) {
-                // the survival layer's hook (damage to the cars, wear); the sound and the picture went out as S_FX
+                Body x = cars.get(a), y = cars.get(b);
+                if (x != null && y != null) {
+                    rules.crash(x, y, impulse, closing);    // (the sound and the picture went out as S_FX)
+                }
             }
 
             @Override
@@ -436,11 +507,17 @@ final class CarNet implements Listener, PluginMessageListener {
     private void tick() {
         long now = now();
         server.tick(now);
-        for (Body b : cars.values()) {
+        for (Body b : new ArrayList<>(cars.values())) {     // (a rule may take a car away)
+            if (!cars.containsKey(b.id)) {
+                continue;
+            }
             if (b.moved) {
                 b.moved = false;
                 place(b);
                 ram(b, now);
+            }
+            if (cars.containsKey(b.id)) {
+                events(b, now);
             }
         }
     }
@@ -467,40 +544,39 @@ final class CarNet implements Listener, PluginMessageListener {
         }
     }
 
-    /** A moving car hurts whoever it runs into, by its speed. Riders are safe; so is anyone it merely brushes slowly. */
+    /** A moving car's body on someone on foot: the server decides that it happened, the rules decide what it does. */
     private void ram(Body b, long now) {
         CarView v = b.at;
-        double speed = v.speed();
-        if (speed < ramMin) {
+        if (v.speed() < ramMin) {
             return;
         }
         fun.cuzzilla.smp.cars.net.CarSpec hull = PhysCar.netSpec(b.spec);
         double reach = Math.max(hull.hx, hull.hz) + 1.5;
         Player driver = b.riders.length > 0 ? b.riders[0] : null;
-        for (Player p : b.world.getNearbyPlayers(new Location(b.world, v.px, v.py, v.pz), reach)) {
-            if (p.isInsideVehicle() && byEntity.containsKey(p.getVehicle().getEntityId()) || p.isDead() || p.getGameMode() == org.bukkit.GameMode.SPECTATOR
-                    || p.getGameMode() == org.bukkit.GameMode.CREATIVE) {
+        for (LivingEntity e : b.world.getNearbyLivingEntities(new Location(b.world, v.px, v.py, v.pz), reach)) {
+            if (e.isDead() || e.isInsideVehicle() && byEntity.containsKey(e.getVehicle().getEntityId())) {
                 continue;
             }
-            // the player's middle in the car's frame, against the hull grown by the player's half width
-            M.unrotate(v.qx, v.qy, v.qz, v.qw, p.getX() - v.px, p.getY() + 0.9 - v.py, p.getZ() - v.pz, t3);
-            if (Math.abs(t3[0] - hull.cx) > hull.hx + 0.35 || Math.abs(t3[1] - hull.cy) > hull.hy + 0.95 || Math.abs(t3[2] - hull.cz) > hull.hz + 0.35) {
+            // the victim's middle in the car's frame, against the hull grown by the victim's half size
+            double half = e.getWidth() / 2, tall = e.getHeight() / 2;
+            double rx = e.getX() - v.px, ry = e.getY() + tall - v.py, rz = e.getZ() - v.pz;
+            M.unrotate(v.qx, v.qy, v.qz, v.qw, rx, ry, rz, t3);
+            if (Math.abs(t3[0] - hull.cx) > hull.hx + half || Math.abs(t3[1] - hull.cy) > hull.hy + tall || Math.abs(t3[2] - hull.cz) > hull.hz + half) {
                 continue;
             }
-            String key = b.id + ":" + p.getEntityId();
+            // the car's velocity at the victim: v + ω × r
+            Vector at = new Vector(v.vx + v.wy * rz - v.wz * ry, v.vy + v.wz * rx - v.wx * rz, v.vz + v.wx * ry - v.wy * rx);
+            if (at.length() < ramMin || at.getX() * rx + at.getZ() * rz < 0) {
+                continue;                                // that part of the car is slow, or moving away from them
+            }
+            String key = b.id + ":" + e.getEntityId();
             Long last = rammed.get(key);
             if (last != null && now - last < 500) {
                 continue;
             }
             rammed.put(key, now);
-            double dmg = Math.min(ramMost, (speed - ramMin) * ramPerSpeed + 1);
-            if (driver != null && driver != p) {
-                p.damage(dmg, driver);
-            } else {
-                p.damage(dmg);
-            }
-            p.setVelocity(new Vector(v.vx, 0, v.vz).multiply(0.05 * 0.6).add(new Vector(0, 0.35, 0)));
-            byte[] fx = CarCodec.fx(b.id, Net.FX_RAM, Math.min(120, speed));
+            rules.ram(b, e, driver, at);
+            byte[] fx = CarCodec.fx(b.id, Net.FX_RAM, Math.min(120, at.length()));
             for (long w : b.watchers) {
                 Player to = players.get(w);
                 if (to != null) {
@@ -510,6 +586,47 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         if (rammed.size() > 256) {
             rammed.values().removeIf(t -> now - t > 1000);
+        }
+    }
+
+    private final double[] n3 = new double[3];
+
+    /** What happened to the car this tick, for the rules. */
+    private void events(Body b, long now) {
+        CarView v = b.at;
+        double hit = b.sim.takeImpact(n3);
+        if (hit > 0.5) {
+            rules.impact(b, hit, new Vector(n3[0], n3[1], n3[2]));
+        }
+        int wet = (v.flags & PhysCar.IN_LAVA) != 0 ? 2 : (v.flags & PhysCar.IN_FLUID) != 0 ? 1 : 0;
+        if (wet != b.wet) {
+            if (b.wet != 0) {
+                rules.fluid(b, b.wet == 2, false);
+            }
+            if (wet != 0) {
+                rules.fluid(b, wet == 2, true);
+            }
+            b.wet = wet;
+        }
+        if (v.py < b.world.getMinHeight() - 16) {
+            rules.voided(b);
+        }
+        int bx = (int) Math.floor(v.px), by = (int) Math.floor(v.py), bz = (int) Math.floor(v.pz);
+        if (by >= b.world.getMinHeight() && by < b.world.getMaxHeight() && b.world.isChunkLoaded(bx >> 4, bz >> 4)) {
+            Material m = b.world.getBlockAt(bx, by, bz).getType();
+            if (m == Material.NETHER_PORTAL || m == Material.END_PORTAL || m == Material.END_GATEWAY) {
+                rules.portal(b, m);
+            }
+        }
+        boolean pushing = b.riders.length > 0 && b.riders[0] != null && fun.cuzzilla.smp.cars.net.CarInput.throttle(v.input) > 0.5 && v.speed() < 0.5;
+        if (!pushing) {
+            b.stuckSince = -1;
+        } else if (b.stuckSince < 0) {
+            b.stuckSince = now;
+        } else if (now - b.stuckSince >= 1500) {
+            b.stuckSince = now;                          // (and again every 1.5 s while it lasts)
+            M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, 1, t3);
+            rules.stuck(b, Math.toDegrees(Math.asin(M.clamp(t3[1], -1, 1))));
         }
     }
 
@@ -623,6 +740,7 @@ final class CarNet implements Listener, PluginMessageListener {
         players.put(id, p);
         b.riders[take] = p;
         seatChanged(b, take, p.getEntityId());
+        rules.seat(b, take, p, true);
         if (take == 0) {
             server.setDriver(b.id, id, now());
         } else {
@@ -650,6 +768,7 @@ final class CarNet implements Listener, PluginMessageListener {
             if (b.riders[i] == p) {
                 b.riders[i] = null;
                 seatChanged(b, i, 0);
+                rules.seat(b, i, p, false);
                 if (i == 0 && cars.containsKey(b.id)) {
                     server.setDriver(b.id, 0, now());    // the car rolls on by itself from here
                 }

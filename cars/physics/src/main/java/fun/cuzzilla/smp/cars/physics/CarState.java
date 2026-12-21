@@ -54,6 +54,12 @@ public final class CarState {
     /** Pedals as applied (after reverse swap / governor), the clutch's slip (0 locked .. 1 open), in a shift. */
     public transient double appliedThrottle, appliedBrake, clutchSlip;
     public transient boolean shifting, airborne;
+    /**
+     * Full throttle in a forward gear, engine running, not moving, and either pitched up more than 14° or pressed
+     * against something: "this slope or step is too much for this car". Instantaneous; the caller debounces it (e.g.
+     * held 2 s) before showing the one-time hint "use a slab road, or an off-roader".
+     */
+    public transient boolean climbBlocked;
     /** Fluid: kind (World.FLUID_*) and depth above the car's lowest point; lava touches (the server damages). */
     public transient int fluidKind;
     public transient double fluidDepth;
