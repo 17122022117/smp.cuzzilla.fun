@@ -449,7 +449,7 @@ per seat, so bigger cars cost a little more leather and wool.
 |---|---|---|---|---|---|---|---|---|---|
 | `quad` | quad (ATV) | 1 | chassis + body at half price | 1 | 18 / 17 | best | 30 | 0.7 | cheapest first vehicle, nearly as fast off-road as on |
 | `cagouille` | classic sedan | 1 | t1 | 5 | 22 / 16 | normal | 40 | 1.0 | **the first car**: the whole group fits, fine on roads |
-| `crocodile` | jeep | 1 | t1 + 2 iron | 2 | 20 / 18 | good | 45 | 1.0 | the off-road starter |
+| `crocodile` | jeep | 1 | t1 + 2 iron | 2 | 20 / 18 | best | 45 | 1.0 | the off-road starter |
 | `prospector` | off-road pickup | 2 | t2 | 2 | 25 / 22 | best | 65 | 1.2 | goes anywhere fast |
 | `diplomat` | sedan | 2 | t2 | 5 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
 | `diplomat_estate` | station wagon | 2 | t2 | 6 | 25 / 18 | normal | 60 | 1.0 | the most seats on a road car |
@@ -459,8 +459,8 @@ per seat, so bigger cars cost a little more leather and wool.
 | `vandal` | sports car | 3 | t3 | 4 | 30 / 16 | poor | 75 | 0.9 | fastest through corners (best grip) |
 | `longhauler` | heavy truck | 3 | t3 + 1 iron block | 2 | 22 / 19 | good | 120 | 1.5 | slow to speed up, toughest, rams hardest |
 
-Climb: best = takes 1-block steps and 45° slopes at speed; good = 1-block steps; normal = slabs/stairs and 30° slopes;
-poor = slabs/stairs only. Grass/dirt are "off-road"; sand, gravel, snow ×0.85 of that; road blocks (below) give the road speed.
+Climb: best = takes 1-block steps and 45° slopes (stair flights), slowly; good = 1-block steps; normal = slab roads and 30° slopes;
+poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/dirt are "off-road"; sand, gravel, snow ×0.85 of that; road blocks (below) give the road speed.
 
 ### Numbers the physics must hit (one source; worker A pins them in tests)
 | What | Target |
@@ -542,7 +542,7 @@ poor = slabs/stairs only. Grass/dirt are "off-road"; sand, gravel, snow ×0.85 o
 | Get out | Shift (vanilla dismount) | the existing sneak button | B |
 | Horn | H (1 s cooldown) | button | L3 |
 | Headlights | K | button | D-pad up |
-| Car menu (fuel, radio dial, seats) | R (guns are off in a car) | button | X |
+| Car menu (fuel, radio dial, seats, trunk) | R (the driver's guns are off; passengers can shoot) | button | X |
 | Camera | F5 (vanilla) | the existing camera button | right stick click |
 
 ### Extras (*owner*)
@@ -658,14 +658,17 @@ limit, not the client: pre-generated land costs it only disk reads.
 4. **Road speed bonus:** the road figures in the car table (+20-80 % over grass, the larger for road cars) are the
    reason to build roads; dirt paths count as road, so a shovel makes a cheap one.
 
-## Questions for the owner (survival)
-1. **Trunk storage:** should cars have a small trunk (9 slots, dupe-safe like the mailbox's parcel), or is that too
-   much (a thief could empty it)?
-2. **3 cars per owner:** OK, or more/fewer?
-3. **Owner-only pickup** (so a thief can drive but not pocket it) and the "X is driving your car" ping: OK?
-4. **Car radio:** listen only (talk with a hand radio, as proposed), or should push-to-talk inside a car transmit too?
-5. **Pre-generating 3,000 blocks around spawn** before the season (~35-40 min on the homelab with nobody online,
-   ~1 GB): recommended (cars and elytras then never wait for new land inside it; the governor covers the rest). OK?
-6. **Shooting from cars:** guns are off for the driver. May passengers shoot (drive-bys)? Options: nobody shoots from
-   cars (simplest) / **passengers can shoot, the driver can't** (recommended if it's cheap for the guns code: fun, and
-   fits "theft is part of the fun") / only from the open-top `highwayman`.
+## Owner decisions on the survival design (2026-12-21)
+All seven questions were answered by the owner; these are decided, not proposals.
+1. **Stairs: keep it real.** No stair assist. Only the three 4×4 off-roaders (`quad`, `prospector`, `crocodile`) climb a
+   45° stair flight, slowly; every car drives slab roads (1 up per 2 blocks). Road cars stall or ground out on stairs,
+   safely. One-time hint when a car stalls on a slope too steep for it: "build hill roads from slabs".
+2. **Pre-generate 3,000 blocks around spawn before cars go live: yes.** An ops step run by the owner on the homelab
+   (Chunky, ~1 GB, ~35-40 min with nobody online); it goes on the cars go-live checklist. Workers never run it. The
+   chunk-ahead governor still covers land beyond it.
+3. **Shooting from cars: passengers only, never the driver.**
+4. **Trunk: yes, 9 slots, anyone can open it** (a thief can empty it). Dupe-safe like the mailbox's parcel; its
+   contents travel with the car item on pickup and are part of the registry's generation rules.
+5. **Up to 3 placed cars per owner.**
+6. **Owner-only pickup**, and the owner gets a one-line note when someone else starts driving their car.
+7. **Car radio: listen only.** Talking needs a hand radio, as before.
