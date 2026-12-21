@@ -10,8 +10,11 @@ allowed use on this PRIVATE server only: the pack this script writes stays gitig
 login, is never published as a mod or pack, and credits them (CREDITS.txt inside the pack). Never commit anything this
 script reads or writes except client/cars.json (pins, no assets).
 
-The IV pack format is read from its data and its public wiki (Pack-Making-JSON-*), never from IV's code (its licence
-forbids reuse for a similar mod). Textures, models' geometry and sounds are copied unmodified; the JSON describing each car
+The IV pack format is read from its data and its public wiki (Pack-Making-JSON-*). Some exact rules the wiki leaves
+open (the edges of blink cycles, how clamps and scaling apply, the order inside variable modifiers, how dashboard gauges
+are laid out and lit, what ambient temperature is) were taken from reading IV's source: those parts are our own Python,
+written after reading it, with the permission of IV's authors DonBruce64 and Mr_Mulle (owner, 2026-12-21: private server
+only; no code of theirs is copied here). Textures, models' geometry and sounds are copied unmodified; the JSON describing each car
 is our own intermediate format (docs/CARS-PLAN.md § Pack), translated from IV's vehicle and part definitions.
 
 The jars are untrusted data: they are read in-process as zip archives (nothing is extracted or executed); run with -I.
@@ -190,8 +193,12 @@ RUNTIME = {
     # engine state and events, wheel contact, motion (wiki Pack-Making-JSON-Animation-Variables)
     "engine_powered", "engine_temp", "engine_backfired", "engine_badshift", "ground_onground", "velocity",
     "acceleration", "lateral_acceleration", "tick", "slip_degrees", "turn_indicator", "snowfall_strength",
-    "engine_temp_ambient",
+    "engine_temp_ambient", "slip", "ground_angular_velocity", "time", "pitch", "roll", "engine_hours", "engine_rpm_safe",
 }
+# The packs' frost build-up reads `temp_ambient`, which IV never defines (so there it is 0 and frosts every parked car,
+# in any biome, in minutes). Its numbers are degrees C with the turning point at 6: the engine's ambient temperature.
+ALIAS = {"temp_ambient": "engine_temp_ambient"}
+DEFAULTS = {"engine_temp_ambient": 25.0}       # a variable nobody set: 0, except these (in IV: 25 * biome temperature + 5)
 DOOR = re.compile(r"^door_[a-z]+(?:_\d+)?$")   # door_X_N: door X of the part in slot N
 SURFACE = re.compile(r"^(?:terrain_|ground_)?blockmaterial_[a-z]+$")   # 1 when the block under the car/wheel is that material
 PISTON = re.compile(r"^engine_piston_(\d+)_(\d+)_(\d+)_(crank|cam)(?:_(\d+))?$")   # 1 while the crank is in sector X of Y
@@ -234,6 +241,7 @@ def variable(raw: str, keep: frozenset = frozenset()):
     car's own variable modifiers compute (evaluated by the client from car.json `modifiers`). A part's `parent_X`
     reads the vehicle's X."""
     name = raw.lstrip("!")
+    name = ALIAS.get(name, name)
     if name.startswith("parent_") and name not in keep:
         inner, idx, extra = variable(name[len("parent_"):], keep)
         return (f"parent_{inner}" if inner in keep and inner not in RUNTIME else inner), idx, extra
@@ -258,7 +266,7 @@ def variable(raw: str, keep: frozenset = frozenset()):
 
 def translate(anims, fold: Fold, engines: int = 1, blend: bool = False, keep: frozenset = frozenset()):
     """IV animation list -> (our ops, hidden). Ops keep IV's semantics (wiki Pack-Making-JSON-Animations): rot/move/scale
-    = value * axis + offset (clamped when clampMin/clampMax are not both 0), show/stop/go = active when
+    = value * axis + offset, clamped (clamp_amount: a clamp of 0 is no clamp), show/stop/go = active when
     clampMin <= value <= clampMax ("blend": visibility fades between the clamps). A variable we don't simulate becomes
     "const"; a const visibility that can be decided before any stop/go is folded away (or hides the object)."""
     ops, gated = [], False
@@ -297,7 +305,7 @@ def translate(anims, fold: Fold, engines: int = 1, blend: bool = False, keep: fr
                     continue
                 else:
                     return ops, True
-            if op in ("rot", "move") and v == 0 and not a.get("offset"):
+            if op in ("rot", "move") and v == 0 and not a.get("offset") and lo <= 0 <= hi:
                 continue                # moves nothing
             o["const"] = v
             inv = absolute = False
@@ -411,6 +419,84 @@ def lights_of(rendering: dict, fold: Fold, engines: int, keep: set[str]) -> list
             d["components"] = comps
         out.append(d)
     return out
+
+
+INSTRUMENT_SHEET = 1024     # IV: every instrument sheet is 1024 x 1024 px; component regions are in its pixels
+INSTRUMENT_LAYER = 0.001 / 16      # blocks between two components of a gauge in IV (RenderableVertices.Z_BUFFER_OFFSET)
+
+
+def instruments_of(packs: Packs, slots, fold: Fold, engines: int, files: dict) -> tuple[list[dict], dict]:
+    """(the gauges in their dashboard slots, {instrument key: definition}) of a car's IV `instruments` section. A slot
+    IV ships empty (no defaultInstrument) keeps `instrument: null`. Schema: docs/CARS-PLAN.md § Pack, Instruments."""
+    out, defs = [], {}
+    for i, sl in enumerate(slots or []):
+        ops, hidden = translate(sl.get("animations"), fold, engines)
+        if hidden:
+            continue
+        s = {"slot": i, "pos": sl["pos"], "rot": sl.get("rot", [0, 0, 0]), "scale": sl.get("scale", 1.0), "instrument": None,
+             "hud": {"x": sl.get("hudX", 0), "y": sl.get("hudY", 0), "scale": sl.get("hudScale", 1.0),
+                     "panel": bool(sl.get("placeOnPanel"))}}
+        if sl.get("optionalPartNumber"):
+            s["engine"] = sl["optionalPartNumber"]
+        if sl.get("applyAfter"):
+            s["after"] = sl["applyAfter"]
+        if ops:
+            s["ops"] = ops
+        ref = sl.get("defaultInstrument")
+        if ref:
+            s["instrument"] = key = part_key(ref, "instrument")
+            if key not in defs:
+                defs[key] = instrument_def(packs, ref, engines, files)
+        out.append(s)
+    return out, defs
+
+
+def instrument_def(packs: Packs, ref: str, engines: int, files: dict) -> dict:
+    found = find_def(packs, ref, "instruments")
+    if not found:
+        sys.exit(f"cars_pack: a dashboard slot asks for an instrument our packs don't have ({ref})")
+    ns, _, _, d = found
+    rel = f"textures/{d.get('textureName') or 'instruments.png'}"
+    tex = f"instruments/{hashlib.sha1(packs.read(ns, rel)).hexdigest()[:12]}.png"
+    files[f"assets/{NS}/{tex}"] = (ns, rel)
+    comps, fold = [], Fold(set())
+    for c in d["components"]:
+        ops, hidden = translate(c.get("animations"), fold, engines)
+        if hidden:
+            continue
+        # IV: a scale of 0 or none means 1
+        o = {"center": [c.get("xCenter", 0), c.get("yCenter", 0)], "scale": c.get("scale") or 1.0}
+        t = c.get("textObject")
+        if t:
+            raw = t["variableName"]
+            name, _, _ = variable(raw, frozenset({"odometer"}))
+            if not name:
+                sys.exit(f"cars_pack: instrument {ref} prints a variable we don't have ({raw})")
+            o["text"] = {"var": name, "factor": t.get("variableFactor", 0.0), "offset": t.get("variableOffset", 0.0),
+                         "format": t["variableFormat"], "pos": t.get("pos", [0, 0, 0])[:2], "scale": t.get("scale", 1.0),
+                         "align": ("center", "left", "right")[t.get("renderPosition", 0)], "color": t.get("color", "FFFFFF")}
+        else:
+            o["tex"] = [c["textureXCenter"], c["textureYCenter"], c["textureWidth"], c["textureHeight"]]
+        for k, short in (("rotateWindow", "rotate_window"), ("extendWindow", "extend_window"),
+                         ("moveComponent", "move_component"), ("lightUpTexture", "lights_up"), ("alwaysLit", "always_lit"),
+                         ("overlayTexture", "overlay")):
+            if c.get(k):
+                o[short] = True
+        if ops:
+            o["ops"] = ops
+        comps.append(o)
+    out = {"name": d.get("general", {}).get("name", ""), "texture": tex, "components": comps}
+    if fold.folded:
+        out["folded"] = dict(sorted(fold.folded.items()))
+    return out
+
+
+def is_seat(typ: str, slot: dict, part: str | None) -> bool:
+    """A slot someone can ride in: a seat slot with a part in it (a seat model, or IV's built-in invisible seat, as on
+    the quad) that stands upright. Left out: the saloons' trunk slot, a permanent built-in standing seat laid on its side
+    (rot -90/-90), which would put a rider lying in the closed, dark trunk."""
+    rx, _, rz = (list(slot.get("rot") or [0, 0, 0]) + [0, 0, 0])[:3]
+    return typ.startswith("seat") and bool(part) and abs(rx) < 30 and abs(rz) < 30
 
 
 def sounds_of(rendering: dict, fold: Fold, engines: int, owner: str, files: dict, packs: Packs, missing: set) -> list[dict]:
@@ -726,6 +812,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         v["rgb"] = rgb
 
     # 5. slots, decals, collisions
+    rideable = {i for i, typ, p, part in slots if is_seat(typ, p, part)}
     slot_out = []
     for i, typ, p, part in slots:
         ops, _ = translate(p.get("animations"), fold, max(engines, 1))
@@ -776,6 +863,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
             outer = max(mates, key=lambda o: abs(o["pos"][0]))
             w["dual"] = "outer" if w is outer else "inner"
 
+    instruments, instrument_defs = instruments_of(packs, d.get("instruments"), fold, max(engines, 1), files)
     m = d.get("motorized", {})
     initial = list(dict.fromkeys(d.get("initialVariables", [])))
     car_json = {
@@ -794,10 +882,11 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         "objects": objects, "lights": lights_of(rendering, fold, max(engines, 1), keep), "slots": slot_out,
         "parts": part_info, "collisions": collisions,
         "seats": [{"slot": s["slot"], "pos": s["pos"], **({"driver": True} if s.get("driver") else {})}
-                  for s in sorted((s for s in slot_out if s["type"] == "seat"), key=lambda s: not s.get("driver"))],
+                  for s in sorted((s for s in slot_out if s["slot"] in rideable), key=lambda s: not s.get("driver"))],
         "wheels": wheels,
         "initial": initial,
         "modifiers": modifiers_of(d.get("variableModifiers"), fold, max(engines, 1)),
+        "instruments": instruments, "instrument_defs": instrument_defs, "instruments_lit_by": m.get("litVariable") or None,
         "sounds": sounds_of(rendering, fold, max(engines, 1), "vehicle", files, packs, missing),
         "folded": dict(sorted(fold.folded.items())),
     }
@@ -916,10 +1005,12 @@ def op_value(o: dict, values: dict, tick: int = 0) -> float:
     if "const" in o:
         return float(o["const"])
     if o["var"] == "cycle":
-        off, on, shift = o["cycle"]
-        v = 1.0 if (tick + shift) % max(off + on, 1) >= off else 0.0
+        # XXX_YYY_ZZZ_cycle: off, on, off again. As IV computes it, both ends are exclusive: on
+        # for ticks XXX+1 .. XXX+YYY-1, one tick less than its wiki says.
+        before, on, after = o["cycle"]
+        v = 1.0 if before < tick % max(before + on + after, 1) < before + on else 0.0
     else:
-        v = float(values.get(o["var"], 0.0))
+        v = float(values.get(o["var"], DEFAULTS.get(o["var"], 0.0)))
     if o.get("inv"):
         v = 1.0 if v == 0 else 0.0
     if o.get("abs"):
@@ -927,15 +1018,28 @@ def op_value(o: dict, values: dict, tick: int = 0) -> float:
     return v
 
 
-def eval_modifiers(mods, values: dict) -> dict:
+def _pow(a: float, b: float) -> float:
+    return a ** b if a > 0 or (float(b).is_integer() and (a or b > 0)) else 0.0
+
+
+def clamp_amount(o: dict, v: float, k: float) -> float:
+    """value * factor + offset, clamped as IV does it: the lower and the upper clamp
+    apply on their own, and one that is 0 (or missing) does not apply at all."""
+    a, lo, hi = v * k + o.get("offset", 0.0), o.get("min", 0.0), o.get("max", 0.0)
+    if lo and a < lo:
+        return lo
+    return hi if hi and a > hi else a
+
+
+def eval_modifiers(mods, values: dict, tick: int = 0) -> dict:
     """One tick of variable modifiers (modifiers_of) from the given values; returns the values with the results."""
     np = _np()
     vals = dict(values)
     for m in mods or []:
-        c = float(m["set"]) if "set" in m else float(vals.get(m["var"], 0.0)) + float(m.get("add", 0.0))
+        c = float(m["set"]) if m.get("set") else float(vals.get(m["var"], 0.0)) + float(m.get("add", 0.0))
         gated, active = False, True
         for o in m.get("ops", []):
-            v = op_value(o, vals)
+            v = op_value(o, vals, tick)
             lo, hi = o.get("min", 0.0), o.get("max", 0.0)
             inside = lo <= v <= hi
             if o["op"] == "stop":
@@ -952,44 +1056,36 @@ def eval_modifiers(mods, values: dict) -> dict:
                     break
                 continue
             x, y, z = (list(o.get("axis", [0, 0, 0])) + [0, 0, 0])[:3]
-            off = o.get("offset", 0.0)
-
-            def amt(k):                                 # axis * V + offset, clamped like any animation
-                a = k * v + off
-                return min(max(a, lo), hi) if lo or hi else a
-            if o["op"] == "move":
-                if x and y:
-                    c *= (x * v) ** y if x * v > 0 or float(y).is_integer() else 0.0
-                elif y and z:
-                    c += (y * v) ** z if y * v > 0 or float(z).is_integer() else 0.0
-                elif z:
-                    c = amt(z)
-                elif x:
-                    c *= amt(x)
+            if o["op"] == "move":                       # as in IV: x wins over y, y over z
+                if x:
+                    a = clamp_amount(o, v, x)
+                    c *= _pow(a, y) if y else a
                 elif y:
-                    c += amt(y)
+                    a = clamp_amount(o, v, y)
+                    c += _pow(a, z) if z else a
+                else:
+                    c = clamp_amount(o, v, z)
             elif o["op"] == "rot":
                 cx, cy, cz = (list(o.get("center", [0, 0, 0])) + [0, 0, 0])[:3]
-                f = (x * math.sin(math.radians(v + cx)) + y * math.cos(math.radians(v + cy))
-                     + (z * math.tan(math.radians(v + cz)) if z else 0.0))
-                c *= f
+                a = clamp_amount(o, v, 1.0)
+                c *= ((x * math.sin(math.radians(a + cx)) if x else 0.0) + (y * math.cos(math.radians(a + cy)) if y else 0.0)
+                      + (z * math.tan(math.radians(a + cz)) if z else 0.0))
         if not active:
             continue
-        if "min" in m:
-            c = max(c, float(m["min"]))
-        if "max" in m:
-            c = min(c, float(m["max"]))
+        lo, hi = float(m.get("min", 0.0)), float(m.get("max", 0.0))
+        if lo or hi:                                    # unlike an op's clamps, these two work as a pair
+            c = min(max(c, lo), hi)
         vals[m["var"]] = c
     return vals
 
 
-def ops_matrix(ops, values: dict, blend: bool = False):
+def ops_matrix(ops, values: dict, blend: bool = False, tick: int = 0):
     """(4x4 matrix, visible) of an op list at the given variable values (no easing: the values are the eased ones).
     Matrices compose in list order (the first op is the outermost transform), as a matrix stack does."""
     np = _np()
     m, gated = np.eye(4), False
     for o in ops or []:
-        v = op_value(o, values)
+        v = op_value(o, values, tick)
         lo, hi = o.get("min", 0.0), o.get("max", 0.0)
         inside = lo <= v <= hi
         if o["op"] == "stop":
@@ -1008,16 +1104,14 @@ def ops_matrix(ops, values: dict, blend: bool = False):
                 return m, False
             continue
         axis = np.asarray(o.get("axis", [0, 0, 0]), float)
+        length = float(np.linalg.norm(axis))
+        amount = clamp_amount(o, v, length)
+        if length == 0:
+            continue
         if o["op"] == "scale":
-            s = [a * v + o.get("offset", 0.0) if a else 1.0 for a in axis]
+            s = [a if a else 1.0 for a in axis / length * amount]        # IV: a factor of 0 counts as 1
             c = np.asarray(o.get("center", [0, 0, 0]), float)
             m = m @ _move(c) @ _scale(s) @ _move(-c)
-            continue
-        length = float(np.linalg.norm(axis))
-        amount = v * length + o.get("offset", 0.0)
-        if lo or hi:
-            amount = min(max(amount, lo), hi)
-        if length == 0:
             continue
         if o["op"] == "rot":
             c = np.asarray(o.get("center", [0, 0, 0]), float)
@@ -1042,18 +1136,18 @@ def instance_values(s: dict) -> dict:
             "part_isspare": float(bool(s.get("spare")))}
 
 
-def blend_alpha(ops, values: dict) -> float:
+def blend_alpha(ops, values: dict, tick: int = 0) -> float:
     """A `blend` object's opacity: its visibility ops fade it in between their clamps."""
     a = 1.0
     for o in ops or []:
         if o["op"] == "show":
             lo, hi = o.get("min", 0.0), o.get("max", 0.0)
             if hi > lo:
-                a = min(a, max(0.0, min(1.0, (op_value(o, values) - lo) / (hi - lo))))
+                a = min(a, max(0.0, min(1.0, (op_value(o, values, tick) - lo) / (hi - lo))))
     return a
 
 
-def object_matrices(objects: list[dict], values: dict) -> dict:
+def object_matrices(objects: list[dict], values: dict, tick: int = 0) -> dict:
     """name -> (matrix, visible) with applyAfter chains (the parent's ops first)."""
     np = _np()
     by = {o["name"]: o for o in objects}
@@ -1065,7 +1159,7 @@ def object_matrices(objects: list[dict], values: dict) -> dict:
         o = by.get(name)
         if o is None or depth > 16:
             return np.eye(4), True                      # not animated (or not in this build): identity
-        m, vis = ops_matrix(o.get("ops"), values, o.get("blend", False))
+        m, vis = ops_matrix(o.get("ops"), values, o.get("blend", False), tick)
         if o.get("after") and o["after"] != name:
             pm, pv = get(o["after"], depth + 1)
             m, vis = pm @ m, vis and pv
@@ -1077,7 +1171,8 @@ def object_matrices(objects: list[dict], values: dict) -> dict:
     return out
 
 
-def scene(j: dict, body: dict, part_meshes: dict, values: dict) -> list[dict]:
+def scene(j: dict, body: dict, part_meshes: dict, values: dict, instruments: bool = False,
+          tick: int = 0) -> list[dict]:
     """Every visible object in world space at the given variable values: [{src, obj, kind, layer, tex, P (n,3,3),
     UV (n,3,2), N (n,3)}]. `src` is "body" or the part key; `tex` the pack path of its texture (body: None = the
     variant's paint)."""
@@ -1102,32 +1197,143 @@ def scene(j: dict, body: dict, part_meshes: dict, values: dict) -> list[dict]:
             fn = nw[idx].sum(1)
             fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
             out.append({"src": src, "obj": o["name"], "kind": o["kind"],
-                        "alpha": blend_alpha(o.get("ops"), vals_of[src]) if o.get("blend") else 1.0, "layer": np.asarray(m.get("L") or [0] * len(idx)), "tex": tex,
+                        "alpha": blend_alpha(o.get("ops"), vals_of[src], tick) if o.get("blend") else 1.0, "layer": np.asarray(m.get("L") or [0] * len(idx)), "tex": tex,
                         "P": vw[idx], "UV": np.asarray(m["uv"], float).reshape(-1, 2)[idx], "N": fn, "M": full})
 
-    values = eval_modifiers(j.get("modifiers"), values)
+    values = eval_modifiers(j.get("modifiers"), values, tick)
     vals_of["body"] = values
-    mats = object_matrices(j["objects"], values)
+    mats = object_matrices(j["objects"], values, tick)
     add("body", body, j["objects"], None, mats, np.eye(4))
     for s in j["slots"]:
         key = s.get("part")
         if not key or key not in part_meshes:
             continue
         info = j["parts"][key]
-        vals = eval_modifiers(info.get("modifiers"), {**values, **instance_values(s)})
+        vals = eval_modifiers(info.get("modifiers"), {**values, **instance_values(s)}, tick)
         vals.update({f"parent_{k}": v for k, v in values.items()})
         pre = np.eye(4)
         if s.get("after"):
             pre = mats.get(s["after"], (np.eye(4), True))[0]
             if not mats.get(s["after"], (None, True))[1]:
                 continue
-        sm, svis = ops_matrix(s.get("ops"), vals)
+        sm, svis = ops_matrix(s.get("ops"), vals, tick=tick)
         if not svis:
             continue
-        mv, mvis = ops_matrix(info.get("movement"), vals)
+        mv, mvis = ops_matrix(info.get("movement"), vals, tick=tick)
         vals_of[key] = vals
         pre = pre @ sm @ slot_matrix(s) @ mv
-        add(key, part_meshes[key], info["objects"], info.get("texture"), object_matrices(info["objects"], vals), pre)
+        add(key, part_meshes[key], info["objects"], info.get("texture"), object_matrices(info["objects"], vals, tick), pre)
+    return out + (instrument_batches(j, values, mats, tick) if instruments else [])
+
+
+def instruments_lit(j: dict, values: dict) -> bool:
+    """IV: dashboard lighting is on while the car's litVariable (the headlights) is on and the battery has over 3 V."""
+    by = j.get("instruments_lit_by")
+    return bool(by) and float(values.get(by, 0.0)) > 0 and float(values.get("electric_power", 0.0)) > 3
+
+
+def component_quad(c: dict, values: dict, tick: int = 0):
+    """(4x4 matrix in gauge pixels (x right, y up), visible, the 4 corners' sheet pixels) of one gauge component, as IV
+    lays it out. Corners: top left, bottom left, bottom right, top right."""
+    np = _np()
+    cx, cy = c["center"]
+    m, gated = np.eye(4), False
+    w, h = c["tex"][2:] if "tex" in c else (0, 0)
+    uv = np.array([[-w / 2, -h / 2], [-w / 2, h / 2], [w / 2, h / 2], [w / 2, -h / 2]], float)
+    for o in c.get("ops", []):
+        v = op_value(o, values, tick)
+        inside = o.get("min", 0.0) <= v <= o.get("max", 0.0)
+        if o["op"] == "stop":
+            gated = gated or inside
+        elif o["op"] == "go":
+            gated = gated and not inside
+        elif gated:
+            continue
+        elif o["op"] == "show":
+            if not inside:
+                return m, False, uv
+        elif o["op"] == "rot":
+            a = -clamp_amount(o, v, o["axis"][2])              # degrees about the axis towards the viewer: > 0 = clockwise
+            px, py = (list(o.get("center", [0, 0])) + [0, 0])[:2]
+            if c.get("rotate_window"):
+                r, p = math.radians(a), np.array([px, py], float)
+                uv = (uv + p) @ np.array([[math.cos(r), math.sin(r)], [-math.sin(r), math.cos(r)]]) - p
+            else:
+                p = np.array([cx + px, -(cy + py), 0.0])
+                m = m @ _move(p) @ _rot([0, 0, 1], a) @ _move(-p)
+        elif o["op"] == "move":
+            dx, dy = (clamp_amount(o, v, k) for k in o["axis"][:2])
+            if c.get("extend_window"):
+                for axis, d in ((0, dx), (1, dy)):
+                    if o["axis"][axis]:
+                        side = uv[:, axis] < 0 if o["axis"][axis] < 0 else uv[:, axis] > 0
+                        uv[side, axis] += d
+            elif c.get("move_component") or "text" in c:
+                m = m @ _move([dx, dy, 0.0])
+            else:
+                uv = uv + [dx if o["axis"][0] else 0.0, dy if o["axis"][1] else 0.0]
+    if "text" in c:
+        return m @ _scale([c["scale"]] * 3) @ _move([*c["text"]["pos"], 0.0]), True, uv
+    return m @ _move([cx, -cy, 0.0]) @ _scale([c["scale"]] * 3), True, uv + c["tex"][:2]
+
+
+def instrument_text(c: dict, values: dict) -> str:
+    t = c["text"]
+    return t["format"] % (float(values.get(t["var"], DEFAULTS.get(t["var"], 0.0))) * t["factor"] + t["offset"])
+
+
+# 5 x 7 digits for the previews' odometers (the client uses the game's font: capitals 7 px high in an 8 px line)
+_DIGITS = {"0": "699BD996", "1": "26222227", "2": "6911248F", "3": "69121196", "4": "1359F111", "5": "F88E1196",
+           "6": "688E9996", "7": "F1122444", "8": "69969996", "9": "69997116", ".": "00000066", "-": "000E0000"}
+
+
+def _text_texture(text: str):
+    np = _np()
+    img = np.zeros((8, 6 * len(text), 4))
+    for k, ch in enumerate(text):
+        for y, row in enumerate(_DIGITS.get(ch, "00000000")):
+            for x in range(4):
+                if int(row, 16) >> (3 - x) & 1:
+                    img[y, 6 * k + x + 1] = 255
+    return img
+
+
+def instrument_batches(j: dict, values: dict, mats: dict, tick: int = 0) -> list[dict]:
+    """The gauges at the given (already modified) values, as `scene` batches: src "instrument", kind solid or overlay."""
+    np = _np()
+    out, lit = [], instruments_lit(j, values)
+    for s in j.get("instruments", []):
+        d = j["instrument_defs"].get(s["instrument"])
+        pre, vis = mats.get(s.get("after"), (np.eye(4), True))
+        m, shown = ops_matrix(s.get("ops"), values, tick=tick)
+        if not d or not vis or not shown:
+            continue
+        # after pos and rot, IV turns every instrument by 180 about y (they face the rear) and works in 1/16 blocks
+        base = pre @ m @ slot_matrix({"pos": s["pos"], "rot": s["rot"]}) @ _rot([0, 1, 0], 180)
+        for i, c in enumerate(d["components"]):
+            local, shown, uv = component_quad(c, values, tick)
+            if not shown:
+                continue
+            full = base @ _move([0, 0, i * INSTRUMENT_LAYER]) @ _scale([s["scale"] / 16] * 3) @ local
+            extra = {}
+            if "text" in c:
+                img = _text_texture(instrument_text(c, values))
+                w, h = img.shape[1] * c["text"]["scale"], 8 * c["text"]["scale"]
+                x0 = {"center": -w / 2, "left": 0.0, "right": -w}[c["text"]["align"]]
+                quad, uv, size = [[x0, 0], [x0, -h], [x0 + w, -h], [x0 + w, 0]], np.array([[0, 0], [0, 1], [1, 1], [1, 0]], float), 1.0
+                img[..., :3] = [int(c["text"]["color"].lstrip("#")[k:k + 2], 16) for k in (0, 2, 4)]
+                extra["image"] = img
+            else:
+                w, h = c["tex"][2:]
+                quad, size = [[-w / 2, h / 2], [-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2]], INSTRUMENT_SHEET
+            p = np.array([[*q, 0.0] for q in quad]) @ full[:3, :3].T + full[:3, 3]
+            t = np.stack([uv[:, 0] / size, 1 - uv[:, 1] / size], 1)
+            n = full[:3, :3] @ [0, 0, 1.0]
+            idx = [[0, 1, 2], [0, 2, 3]]
+            out.append({"src": "instrument", "obj": f"{s['slot']}/{i}", "kind": "overlay" if c.get("overlay") else "solid",
+                        "alpha": 1.0, "layer": np.array([i, i]), "tex": d["texture"], "P": p[idx], "UV": t[idx],
+                        "N": np.tile(n / np.linalg.norm(n), (2, 1)), "M": full,
+                        "lit": bool((lit and c.get("lights_up")) or c.get("always_lit")), **extra})
     return out
 
 
@@ -1601,9 +1807,14 @@ class Raster:
             if mode == "solid":
                 ok = col[:, 3] >= 26                                  # alpha cut-out (< 0.1 discarded)
                 t, px, py, z, col = t[ok], px[ok], py[ok], z[ok], col[ok]
-                if emissive is not None and self.ambient < 1:
-                    em = np.asarray(emissive)
-                    lit = np.clip(col[:, :3] * (self.ambient + float(em.max())) + em * 255 * 0.45, 0, 255)
+                if batch.get("lit"):
+                    lit = col[:, :3]
+                elif emissive is not None and self.ambient < 1:
+                    # IV: an emissive light keeps its texture and gets its colour laid over it at the light's brightness;
+                    # any other lit light shows its own texture at full brightness
+                    em, level, coloured = np.asarray(emissive[:3]), emissive[3], emissive[4]
+                    lit = (col[:, :3] * shade[t, None] * self.ambient * (1 - level) + em * 255 * level if coloured
+                           else col[:, :3])
                 elif emissive is not None:
                     lit = np.clip(col[:, :3] * 0.5 + np.asarray(emissive) * 255 * 0.7, 0, 255)
                 else:
@@ -1624,7 +1835,7 @@ class Raster:
                 order = np.argsort(-z, kind="stable")                # far to near
                 rgbf = self.rgb.reshape(-1, 3)
                 a = col[order, 3:4] / 255.0 * batch.get("alpha", 1.0)
-                c = col[order, :3] * shade[t[order], None] * self.ambient
+                c = col[order, :3] * (1.0 if batch.get("lit") else shade[t[order], None] * self.ambient)
                 for p_, a_, c_ in zip(pix[order], a, c):
                     rgbf[p_] = rgbf[p_] * (1 - a_) + c_ * a_
 
@@ -1679,16 +1890,12 @@ def _light(out, src, l, values, tick, with_level, np):
         ax = o.get("axis", [0, 0, 0])
         if o["op"] == "move":
             moved = True
-
-            def amt(k):
-                a = v * k + o.get("offset", 0.0)
-                return min(max(a, lo), hi) if lo or hi else a
-            if ax[2]:
-                b = amt(ax[2])
-            elif ax[0]:
-                b *= amt(ax[0])
+            if ax[0]:
+                b *= clamp_amount(o, v, ax[0])
             elif ax[1]:
-                b += amt(ax[1])
+                b += clamp_amount(o, v, ax[1])
+            else:
+                b = clamp_amount(o, v, ax[2])
         elif o["op"] == "rot":
             c = np.clip(np.asarray(ax) * v + o.get("offset", 0.0), 0, 1)
             colour = c if colour is None else np.clip(colour + c, 0, 1)
@@ -1742,14 +1949,19 @@ def light_kinds(j: dict) -> dict:
 LIGHTS_ON = {"headlight": 1.0, "running_light": 1.0, "electric_power": 12.0, "engines_running": 1.0,
              "engine_running": 1.0, "engine_magneto": 1.0, "brake": 1.0, "left_turn_signal": 1.0,
              "right_turn_signal": 1.0}
-# night tiles: (label, yaw, values, tick); tick 15 puts every [10, 10, 0] blink cycle in its on half
+# night tiles: (label, yaw, values, tick); tick 12 is in the on part of a [10, 10, 0] blinker and of the last lamp of
+# a sequential one ([0, 5, 15], [5, 5, 10], [10, 5, 5]: ticks 2, 7 and 12 light them one after another)
 _NIGHT_BASE = {"electric_power": 12.0, "engines_running": 1.0, "engine_running": 1.0, "engine_magneto": 1.0}
+_HAZARDS = {"left_turn_signal": 1.0, "right_turn_signal": 1.0}
 NIGHT = [("night: front, headlights", 30, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0}, 0),
          ("night: rear, lights on", 150, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0}, 0),
          ("night: rear, braking", 150, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0, "brake": 1.0}, 0),
          ("night: rear, reversing", 210, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0,
                                          "engine_reversed": 1.0}, 0),
-         ("night: hazards (blink on)", 330, {**_NIGHT_BASE, "left_turn_signal": 1.0, "right_turn_signal": 1.0}, 15)]
+         ("night: hazards (blink on)", 330, {**_NIGHT_BASE, **_HAZARDS}, 12),
+         ("night: rear, hazards tick 2", 150, {**_NIGHT_BASE, **_HAZARDS}, 2),
+         ("night: rear, hazards tick 7", 150, {**_NIGHT_BASE, **_HAZARDS}, 7),
+         ("night: rear, hazards tick 12", 150, {**_NIGHT_BASE, **_HAZARDS}, 12)]
 
 
 class CarRender:
@@ -1773,8 +1985,8 @@ class CarRender:
             self._tex[path] = np.asarray(self.Image.open(io.BytesIO(blob)).convert("RGBA"))
         return self._tex[path]
 
-    def world(self, values):
-        return scene(self.j, self.c["body"], self.c["part_meshes"], values)
+    def world(self, values, tick=0):
+        return scene(self.j, self.c["body"], self.c["part_meshes"], values, instruments=True, tick=tick)
 
     def bounds(self, world):
         np = _np()
@@ -1788,11 +2000,11 @@ class CarRender:
             if not overlays and b["kind"] == "translucent":
                 continue
             path = paint if b["src"] == "body" or b["tex"] == "paint" else b["tex"]
-            tex = self.texture(path) if path else None
+            tex = b["image"] if "image" in b else self.texture(path) if path else None
             if b["kind"] == "window":
                 blend.append((b, None))
                 continue
-            if b["kind"] == "translucent":
+            if b["kind"] in ("translucent", "overlay"):
                 blend.append((b, tex))
                 continue
             em = lights.get((b["src"], b["obj"])) if lights else None
@@ -1884,16 +2096,70 @@ def draw_flares(r: Raster, world, levels: dict) -> int:
 NIGHT_BG = (14, 16, 22)
 
 
+def _night_lamps(levels: dict) -> dict:
+    """light_levels(with_level) -> Raster.draw's night lamps: (r, g, b, brightness, coloured overlay?)."""
+    return {k: (*col, lv, float(bool(l.get("emissive")))) for k, (col, lv, l) in levels.items()}
+
+
 def render_night(cr: CarRender, yaw: float, values: dict, tick: int = 0, size=(300, 225), ss=2):
     """A night picture: dark sky, unlit surfaces at 18 %, the lit lights and their flares."""
     lo, hi = cr.bounds(cr.world({}))
-    world = cr.world(values)
+    world = cr.world(values, tick)
     r = Raster(size[0] * ss, size[1] * ss, bg=NIGHT_BG)
     r.ambient = 0.18
     _view(r, lo, hi, yaw, 18)
     levels = light_levels(cr.j, values, tick, with_level=True)
-    cr.draw(r, world, 0, {k: tuple(x * lv for x in col) for k, (col, lv, _) in levels.items()})
+    cr.draw(r, world, 0, _night_lamps(levels))
     draw_flares(r, world, levels)
+    return r.image(ss)
+
+
+def dash_values(j: dict, state: str) -> dict:
+    """What the gauges read in the dashboard tiles: idle, or high (95 % of the engine's safe rpm at 30 blocks/s)."""
+    e = next(p["engine"] for p in j["parts"].values() if "engine" in p)
+    v = {"engine_rpm_safe": e["maxSafeRPM"], "engines_running": 1.0, "engine_running": 1.0, "engine_magneto": 1.0,
+         "odometer": 1234.5, "engine_hours": 12.3, "engine_temp_ambient": 25.0}
+    if state == "idle":
+        return {**v, "engine_rpm": e["idleRPM"], "speed": 0.0, "fuel": 0.9, "engine_temp": 70.0, "electric_power": 12.0,
+                "engine_gear": 0.0, "time": 6000.0}
+    return {**v, "engine_rpm": 0.95 * e["maxSafeRPM"], "speed": 30.0, "fuel": 0.25, "engine_temp": 110.0,
+            "electric_power": 14.0, "engine_gear": 3.0, "time": 1500.0}
+
+
+def render_dash(cr: CarRender, values: dict, driver=True, night=False, size=(300, 225), ss=3):
+    """The dashboard gauges straight on, from just in front of them: those by the driver, or
+    the others (a clock in the middle of the dash), without whatever stands in front. None when the car has none there."""
+    np = _np()
+    world = cr.world(values)
+    seat = cr.j["seats"][0]["pos"][0]
+    groups = {}
+    for b in world:
+        if b["src"] == "instrument" and b["obj"].endswith("/0"):
+            groups.setdefault(abs(b["P"].mean((0, 1))[0] - seat) < 0.45, []).append(b)
+    dials = groups.get(driver)
+    if not dials:
+        return None
+    pts = np.concatenate([b["P"].reshape(-1, 3) for b in dials])
+    n = np.mean([b["N"][0] for b in dials], 0)
+    at = (pts.min(0) + pts.max(0)) / 2
+    half = np.linalg.norm(pts.max(0) - pts.min(0)) / 2
+    r = Raster(size[0] * ss, size[1] * ss, **({"bg": NIGHT_BG} if night else {}))
+    if night:
+        r.ambient = 0.18
+    fov = 70
+    up = (0, 1, 0) if abs(n[1]) / np.linalg.norm(n) < 0.9 else (0, 0, 1)
+    r.camera(at + n / np.linalg.norm(n) * max(half / math.tan(math.radians(fov / 2)) * 1.15, 0.1), at, up=up, fov=fov)
+    r.span = 0.2                                                 # the decal offset scale for a view this close
+    # cut away what stands between the camera and the dash (the steering wheel); the driver's-eye tile keeps it
+    front = r.fwd @ at - max(0.06, half * 0.25)
+    cut = []
+    for b in world:
+        keep = (b["P"] @ r.fwd).min(1) > front
+        if b["src"] == "instrument" or keep.all():
+            cut.append(b)
+        elif keep.any():
+            cut.append({**b, **{k: b[k][keep] for k in ("P", "UV", "N", "layer")}})
+    cr.draw(r, cut, 0, _night_lamps(light_levels(cr.j, values, with_level=True)) if night else None)
     return r.image(ss)
 
 
@@ -2018,6 +2284,12 @@ def preview(out_dir: Path, cfg: dict | None = None, packs: Packs | None = None, 
             cells.append(render_car(cr, "yaw:215", (300, 225), values=opened)); labels.append("doors open (spawn: initial)")
             cells.append(render_car(cr, "yaw:30", (300, 225), lights=True)); labels.append("lights on")
             cells.append(render_car(cr, "yaw:150", (300, 225), lights=True)); labels.append("lights on, rear")
+            for driver, where in ((True, "gauges"), (False, "other gauges")):
+                for state, extra, lab in (("idle", {}, "idle"), ("high", {}, "95 % of safe rpm, 30 blocks/s"),
+                                          ("high", {"headlight": 1.0}, "the same at night, headlights on")):
+                    im = render_dash(cr, {**dash_values(j, state), **extra}, driver, bool(extra))
+                    if im:
+                        cells.append(im); labels.append(f"{where}: {lab}")
             kinds = light_kinds(j)
             for label, yaw, vals, tick in NIGHT:
                 cells.append(render_night(cr, yaw, vals, tick))

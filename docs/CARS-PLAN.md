@@ -513,7 +513,11 @@ So:
 - `CREDITS.txt` inside it credits the authors.
 
 Textures, geometry and sounds are copied unmodified. The IV format is read from the packs' data and the public wiki
-(Pack-Making-JSON-*), never from IV's code.
+(Pack-Making-JSON-*). Where the wiki leaves an exact rule open (blink-cycle edges, clamps and scaling, the order inside
+variable modifiers, gauge layout and lighting, ambient temperature), the rule was taken from reading IV's source: those
+parts of `tools/cars_pack.py` are our own Python written after reading it, with the permission of IV's authors
+DonBruce64 and Mr_Mulle (asked by the owner, 2026-12-21; private server only). None of their code is copied. Nobody
+reads more of IV's source without asking the owner first.
 
 **Credit wording** (use it everywhere: `CREDITS.txt`, the README line and `/help cars` in wave 2):
 > Cars: Immersive Vehicles Official Content Pack by DonBruce64 and the Immersive Vehicles team, and Official Automobile
@@ -526,10 +530,14 @@ Textures, geometry and sounds are copied unmodified. The IV format is read from 
 - `tools/cars_pack.py preview <dir> [--quick]` → depth-buffered, textured pictures (numpy software rasteriser):
   - `cars-pack-preview-v2.jpg`: 3 angles per car
   - `cars-pack-closeups.jpg`: the worst visible overlap per car
-  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on, and 5 night tiles (front with
-    headlights, rear with lights on, braking, reversing, hazards mid-blink), each labelled with the light kinds that
+  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on, and 8 night tiles (front with
+    headlights, rear with lights on, braking, reversing, hazards from the front, and from the
+    rear at ticks 2, 7, 12), each labelled with the light kinds that
     are on and their brightness. Night tiles draw IV's flares (camera-facing glow, `flareWidth` × `flareHeight`,
     added on top, faded by how much the flare's axis faces the camera, hidden behind nearer faces).
+    Gauge tiles: the dash straight on at idle, at 95 % of the safe rpm and 30 blocks/s, and at night with the
+    headlights on (steering wheel cut away; the driver's-eye tile keeps it). Gauges away from the driver (clocks) get
+    their own three.
   - `lights.json`: every car's lights by kind
   - `sheets/<id>-paints.jpg`: every paint with its index colour
 
@@ -547,8 +555,8 @@ the first's engines, wheels and seats.
 | quad | Quad | ATV | 1 | 8 |
 | prospector | Prospector | off-road pickup | 2 | 17 |
 | crocodile | Crocodile | jeep | 2 | 12 |
-| cagouille | Cagouille | classic saloon | 5 | 18 |
-| diplomat | Diplomat | saloon | 5 | 15 |
+| cagouille | Cagouille | classic saloon | 4 | 18 |
+| diplomat | Diplomat | saloon | 4 | 15 |
 | diplomat_estate | Diplomat Estate | estate | 6 | 14 |
 | hippo | Hippo | van | 6 | 27 |
 | thunderclap | Thunderclap | muscle car | 2 | 12 |
@@ -560,8 +568,8 @@ the first's engines, wheels and seats.
 - Left out: a joke van (loose parts, missing textures), two saloons close to the Cagouille, the fire truck and the bus.
 
 **Sizes:**
-- Up front: **0.9 MB** zipped (car.json, binary meshes, part textures, sounds.json).
-- On demand, one file each: paints 12.4 MB (53–332 KB per paint) and sounds 27.3 MB.
+- Up front: **1.0 MB** zipped (car.json, binary meshes, part textures, the instrument sheet, sounds.json).
+- On demand, one file each: paints 12.4 MB (53–332 KB per paint) and sounds 28.0 MB.
 - `index.json` lists each car's paint files with their sizes and `sound_bytes`.
 - A car's sound set is about 12 MB, but most of it is shared ambient and ground sounds (rain, gravel, wind), so later
   cars need less.
@@ -577,6 +585,7 @@ cars/<id>/body.bin           the body's geometry (binary, below)
 cars/<id>/paint/<k>.png      paint k's texture; <k>_<j>.png its extra textures (burnt...), shared files written once
 parts/<type>_<hash>.bin/.png an installed part (wheel, seat, engine...), shared between cars. Neutral name: <hash> =
                              sha1 of the IV part ref; the ref is in car.json `parts[key].ref` (private pack)
+instruments/<hash>.png       the gauges' texture sheet (1024 x 1024, one for all of today's cars)
 sounds/<pack>/<path>.ogg + sounds.json (event smpcars:<pack>/<path>)
 pack.mcmeta, CREDITS.txt
 ```
@@ -656,7 +665,7 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   | tail+brake | dim with the ignition or lights, full when braking |
   | brake | `brake` only |
   | reverse | `engine_reversed` |
-  | indicator | turn signals (the thunderclap's 3-step sequential tail lamps too) |
+  | indicator | turn signals (the thunderclap's tail lamps too: 3 per side, lit one after another in 5-tick steps, then 5 ticks dark) |
   | interior | glovebox and buttons |
 
   | car | head | tail | tail+brake | brake | reverse | indicator | interior |
@@ -680,8 +689,11 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   modifiers?, folded?}}`.
 - `wheels`: `[{slot, pos, part, steers, side, mirrored, radius, width, axle (0 = front-most), dual?: inner|outer}]`.
   The truck's 8 rear wheels are two dual pairs per axle.
-- `seats`: driver first.
+- `seats`: driver first. Only slots someone can ride in (`cars_pack.is_seat`): a seat slot with a part (a seat model,
+  or IV's built-in invisible seat: the quad's only seat) that stands upright. The Cagouille's and the Diplomat's slot 10
+  is left out: a permanent built-in standing seat laid on its side in the trunk (a rider lying in the closed trunk).
 - `collisions`: `[{boxes, interior?, types?, after?, ops?}]`.
+- `instruments`, `instrument_defs`, `instruments_lit_by`: the dashboard, see "Instruments" below.
 - `sounds`: `[{owner, sounds, active, volume, pitch, looping, ...}]`.
 - **`initial`**: the variables set to 1 when IV places a car (deduplicated). For doors and the hood, **1 = open**: a
   door's op is `rot door_l axis [0, -60, 0]`, so at 1 the door is turned 60°. A freshly spawned IV car has its doors
@@ -698,23 +710,32 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
 Each op is `{"op": rot|move|scale|show|stop|go, "var" | "const", inv?, abs?, center?, axis, offset?, min?, max?,
 cycle?, piston?, inverted?, dur?, fdelay?, rdelay?, ease_f?, ease_r?, skip_f?, skip_r?, snd_fs/fe/rs/re?}`. Ops apply
 in order, composing like a matrix stack (the first op is the outermost).
-- `rot`/`move`: amount = value × |axis| + offset, clamped to min/max unless both are 0. `rot` turns around `center`
+- **Clamps** (as IV applies them, `cars_pack.clamp_amount`): amount = value × factor + offset. `min` and `max` apply on their
+  own, and one that is 0 or missing does not apply: `min: 0, max: 1` only caps at 1, and the amount can go below 0. The
+  same rule holds for lights, sound volume and pitch, modifiers and instruments. A modifier's own `min`/`max` (the
+  result's range) is a pair: both apply unless both are 0.
+- `rot`/`move`: amount with factor |axis|. `rot` turns around `center`
   by the right-hand rule; `move` goes along the axis.
-- `scale`: per axis, axis × value + offset (an axis of 0 = scale 1), around `center`.
+- `scale`: axis direction × amount (factor |axis|), around `center`; a component that comes out 0 counts as 1.
 - `show`: visible when min ≤ value ≤ max (`blend` objects fade between them). `stop`: when active, skip the following
   ops until an active `go`.
 
 **Run-time variables** (the client or server provides them; `cars_pack.RUNTIME`):
 - driving: speed, velocity, rudder, throttle, brake, p_brake, horn, headlight, turn signals, body_roll, body_pitch,
-  acceleration, lateral_acceleration, slip_degrees, turn_indicator, vertical_speed, terrain_distance
+  acceleration, lateral_acceleration, slip_degrees, turn_indicator, vertical_speed, terrain_distance,
+  pitch, roll (degrees), slip (-75 to 75, 75 × the sideways part of the direction of travel: skid sounds start at 2)
 - weather and ground: rain_strength, snowfall_strength, (terrain_|ground_)blockmaterial_*
 - engines: engines_running, engine_* (running, powered, rpm and percents, gear and shift, h-pattern, reversed, sin/cos,
-  starter, magneto, rotation, driveshaft, clutch shifts, backfire and revlimit, badshift, temp, temp_ambient), with
+  starter, magneto, rotation, driveshaft, clutch shifts, backfire and revlimit, badshift, temp, temp_ambient, hours, rpm_safe), with
   `engine_piston` (`piston: [X, Y, offset, crank|cam]`: 1 while the crank is in sector X of Y)
-- wheels: ground_rotation(_normalized), ground_onground
+- **engine_temp_ambient must be real** (°C, IV: 25 × biome temperature + 5). Frost builds up below about 6 °C while the
+  engine is off and melts above it. The packs read it as `temp_ambient`, a name IV never defines (0 there, so in IV
+  every parked car frosts over in 4 minutes, in a desert too); the build points it at the real variable. Unset = 25.
+- wheels: ground_rotation(_normalized), ground_angular_velocity (degrees per tick), ground_onground
 - per slot: part_ismirrored, part_isonfront, part_isspare, seat_occupied
 - doors: door_X(_N)
-- other: damage_totaled, electric_power, fuel(_percent), random, tick, `cycle` (`[off, on, offset]` ticks), and the
+- other: damage_totaled, electric_power, fuel (0 to 1, the share of a full tank), random, time (the
+  world's time of day in ticks), tick, `cycle` (`[x, y, z]`: x ticks off, y on, z off, then again; exactly as IV computes it, on while `x < tick % (x+y+z) < x+y`), and the
   car's own modifier variables
 - A part's `parent_X` is the vehicle's X.
 
@@ -722,6 +743,46 @@ in order, composing like a matrix stack (the first op is the outermost).
 - `part_present_N`, from what we install
 - `config_innerwindows` = 1: the packs' inner glass is on
 - everything else = 0: other config switches, cursor and interaction outlines, sirens, the packs' custom switches
+
+### Instruments (dashboard gauges, laid out as IV does)
+```
+instruments: [{slot, pos, rot, scale, after?, ops?, engine?, instrument: key | null,
+               hud: {x, y, scale, panel}}]
+instrument_defs: {key: {name, texture, components: [{center: [x, y], scale, tex: [cx, cy, w, h],
+               ops?, rotate_window?, extend_window?, move_component?, lights_up?, always_lit?, overlay?,
+               text?: {var, factor, offset, format, pos, scale, align, color}}]}}      (`tex` or `text`, never both)
+instruments_lit_by: "headlight"
+```
+- 44 slots on the 11 cars, 42 filled, 8 different gauges (speedometer, fuel, rpm, clock, temperature in C and in F,
+  gear, volts). Two of the Prospector's slots ship empty (`instrument: null`). None of the installed parts has gauges.
+- **Slot transform:** `after` object · slot `ops` · T(pos) · R(rot) · RotY(180) · S(scale / 16). After it, 1 unit is a
+  gauge pixel, x right and y **up**.
+- **A component** is a w x h quad centred on (`center.x`, -`center.y`), scaled by its `scale`, textured with the w x h
+  pixels around (cx, cy) of the sheet (y down). Draw components in list order. IV puts them only 0.001 / 16 blocks
+  apart, which z-fights: use the decal offset with layer = component index.
+- **ops:** `show`/`stop`/`go` as everywhere.
+  - `rot`: angle = -(value · axis.z + offset, clamped) degrees about the axis towards the viewer (growing = clockwise),
+    around `center` + the op's `center`. With `rotate_window` the texture window turns, not the quad.
+  - `move`: in sheet pixels. Shifts the texture window; with `extend_window` it moves only the window's edge on the
+    axis' side; with `move_component` (and for text) it moves the drawn thing.
+- **text:** `value · factor + offset` through the Java `format`, 1 unit = 1 font pixel, top of the glyphs at `pos.y`,
+  `align` around `pos.x`.
+- **Light:** `lights_up` components are full bright while `instruments_lit_by` is on and `electric_power` > 3;
+  `always_lit` always; the rest take the world's light. `overlay` = a blended pass (none today).
+- `engine`: the engine number the gauge reads (`engine_rpm_2`...); absent = 1 (no car of ours sets it). `hud` is IV's flat HUD, unused by us.
+- **Variables the driving code must supply for the gauges:**
+
+| variable | unit | dial |
+|---|---|---|
+| `speed` | blocks/s | 0-40, 6 degrees each |
+| `engine_rpm`, `engine_rpm_safe` | rpm (safe = the engine's `maxSafeRPM`, start of the red zone) | 0-6000 |
+| `fuel` | 0-1 | E to F |
+| `engine_temp` | C, also for the F gauge (only its printed scale differs) | 0.5625 degrees each |
+| `electric_power` | volts (12 = full; over 3 lights the dash) | |
+| `engine_gear` | -1 R, 0 N, 1... | window shift, 40 px per gear |
+| `time` | world time in ticks | both clock hands |
+| `engine_hours` | hours | text |
+| `odometer` | computed by the car's own `modifiers` from `speed`; **persist it** per car | text |
 
 ### Near-coplanar faces and decals
 `cars_pack.coplanar_pairs` finds same-facing faces that overlap with a gap under 0.01 blocks. It works per triangle
@@ -860,17 +921,17 @@ the recipe book carries the workshop, the tyre and the repair kit only.
 
 ### The launch cars (B's set of 11; ids and seats from `client/cars.json` and the models)
 Every car does everything (drives, passengers, paint, radio); they differ in character. **Obvious first car:** the
-classic sedan `cagouille` (5 seats: the whole group rides; the quad if iron is short). **Obvious dream cars:** the
+classic sedan `cagouille` (4 seats; the quad if iron is short). **Obvious dream cars:** the
 sports car `vandal` and the muscle car `thunderclap`. Seat counts are the models' own (B's survey); seats are priced
 per seat, so bigger cars cost a little more leather and wool.
 
 | Car (id, `client/cars.json`) | Kind | Tier | Price vs tier | Seats | Road / grass top speed (b/s) | Climb | Health | Ram × | Character |
 |---|---|---|---|---|---|---|---|---|---|
 | `quad` | quad (ATV) | 1 | chassis + body at half price | 1 | 18 / 17 | best | 30 | 0.7 | cheapest first vehicle, nearly as fast off-road as on |
-| `cagouille` | classic sedan | 1 | t1 | 5 | 22 / 16 | normal | 40 | 1.0 | **the first car**: the whole group fits, fine on roads |
+| `cagouille` | classic sedan | 1 | t1 | 4 | 22 / 16 | normal | 40 | 1.0 | **the first car**: four ride, fine on roads |
 | `crocodile` | jeep | 1 | t1 + 2 iron | 2 | 20 / 18 | best | 45 | 1.0 | the off-road starter |
 | `prospector` | off-road pickup | 2 | t2 | 2 | 25 / 22 | best | 65 | 1.2 | goes anywhere fast |
-| `diplomat` | sedan | 2 | t2 | 5 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
+| `diplomat` | sedan | 2 | t2 | 4 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
 | `diplomat_estate` | station wagon | 2 | t2 | 6 | 25 / 18 | normal | 60 | 1.0 | the most seats on a road car |
 | `hippo` | van | 2 | t2 | 6 | 23 / 18 | normal | 70 | 1.2 | the party bus |
 | `highwayman` | convertible | 2 | t2 | 2 | 27 / 18 | normal | 50 | 1.0 | open top: its occupants can be hit (and shot) |
