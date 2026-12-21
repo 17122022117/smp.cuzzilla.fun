@@ -55,6 +55,27 @@ public final class DeathmatchRules {
         return out;
     }
 
+    // ------------------------------------------------------------------ the respawn screen (owner 2026-12-21)
+
+    /** Whole seconds left before a waiting player deploys by themselves (rounded up; 0 = now). */
+    public static long deployLeft(long deadline, long now) {
+        return Math.max(0, (deadline - now + 999) / 1000);
+    }
+
+    /** A waiting player deploys by themselves once the time is up, but never while a round's result shows. */
+    public static boolean autoDeploy(long deadline, long now, boolean resting) {
+        return !resting && now >= deadline;
+    }
+
+    /**
+     * Where a waiting player's camera stays: where they died, so they see only what they saw then (no overview, no
+     * walls to look through). Somewhere useless instead (fell out of the map, outside the border): the fallback.
+     */
+    public static Point camera(Point died, boolean insideBorder, double floorY, Point fallback) {
+        if (died == null || !insideBorder || died.y() < floorY - 3) return fallback;
+        return died;
+    }
+
     /** CoD-style health: nothing for `delayMs` after the last hit, then `perSecond` HP back. */
     public static double regen(double health, double max, long lastHurt, long now, long delayMs, double perSecond, double dtSeconds) {
         if (now - lastHurt < delayMs) return health;

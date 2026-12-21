@@ -141,6 +141,9 @@ Starting balance targets (tuned on the deathmatch server, pinned in tests):
   - free-for-all, 10-minute rounds or first to 30;
   - loadout menu (any gun, infinite reserve ammo);
   - spawn points chosen farthest from enemies, 2 s spawn protection, instant respawn;
+  - respawn screen (owner 2026-12-21, DECISIONS § Deathmatch respawn screen): after a death, on joining and between
+    rounds you wait unseen with the loadout menu and appear only on Deploy (or after `fps.deploy-seconds`); the spawn
+    is picked when you deploy;
   - kill feed, streak callouts, per-player sidebar, round results in chat;
   - stats via the existing stats export.
 - Owner tuning loop: `/gun set <id> <stat> <value>` (op only, hidden per the tab-complete rule) + `/gun reload`
@@ -173,7 +176,8 @@ Starting balance targets (tuned on the deathmatch server, pinned in tests):
   - spawn protection,
   - no consent prompt, assets load behind auth only (lockdown test: `/game/smp-guns/` 401 without a session),
   - touch fire button.
-- `qol/test_fps.py`: join via `/fps/`, loadout, kill, respawn, round end. `test_configs.py`: fps wiring like kitpvp.
+- `qol/test_fps.py`: join via `/fps/` (respawn screen, Deploy click, timer), loadout, kill, waiting unseen + unhittable,
+  respawn, round end (no deploying, everyone in at the start), a closed menu back on a key, picks applied on deploy. `test_configs.py`: fps wiring like kitpvp.
 - Cheat checks: a fake `shoot` with an off-angle direction / too-fast rate / no ammo is rejected.
 - `qol/test_zy_perf.py`: 4 bots firing LMGs keep the tick under budget.
 - Visual checks with `SMP_GPU=1` (memory: GPU for visual tests): animations, ADS, muzzle flash under the curated shader packs.

@@ -721,6 +721,23 @@ the browser has the Keyboard Lock API (Chrome, Edge, Brave), because Ctrl+W can'
 10 s without guns or damage, winner + own score on screen, loadout menu usable. Dead players are respawned, never healed:
 healing a dead player leaves a ghost that can't die again.
 
+## Deathmatch respawn screen: pick before spawning (owner, 2026-12-21)
+Against spawn-trapping (killed while choosing, the menu lost): like CoD's respawn screen. Dying, joining and a round's end
+leave you WAITING: hidden from everyone (Paper hidePlayer: no model, no collision, also gone from the others' tab list
+for those seconds), can't be hit or hurt (not even by /kill), can't shoot or touch anything, frozen where you died and
+turned to face whoever killed you, the loadout menu open on the page you had. Picks there are simply yours when you go
+in. You appear only when you click the green Deploy button (bottom right, its number = seconds left) or after
+`fps.deploy-seconds` (10). The spawn is picked at that moment, as far as possible from everyone on the map; then the
+usual 2 s protection. A closed menu comes back with any key or click. During a round's result Deploy is grey and
+everyone deploys together when the next round starts. A joining player's menu opens once their client has the world
+on screen (PlayerClientLoadedWorldEvent): a screen sent while it still loads can be lost.
+- **Camera: where you died, not an overview.** You see only what you saw then: no flying through walls, no view of the
+  whole arena to plan around; the menu covers most of it anyway. Joining (or a death out of the map): a spawn point.
+- **Not spectator mode:** the server ignores a spectator's clicks in a menu (checked in Paper 26.3), so the menu
+  couldn't work there. Adventure mode, hovering with zero speed, instead.
+- Not done: proximity voice still carries a waiting player's voice from the death spot (free-for-all, so it only
+  gives away where they died).
+
 ## Armored elytra (owner, 2026-12-20)
 Smithing table: netherite ingot + chestplate + elytra; grindstone + 5 levels splits them. The elytra is stored whole in the
 chestplate's data, so nothing is lost either way. Flying wears the wings, not the plate; their own Unbreaking and
