@@ -175,6 +175,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     public void onDisable() {
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
+        if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
         if (vault != null) vault.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
         if (lucky != null) lucky.shutdown();
