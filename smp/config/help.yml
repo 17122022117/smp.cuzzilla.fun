@@ -32,6 +32,7 @@ general-topics:
       tier 1 is iron, tier 2 needs the Nether, tier 3 netherite; the bench also repairs the gun in your hand (they wear out)
       ammo is crafted from copper + gunpowder + iron (creepers are the real cost); reloads take it from your inventory
       grenades: frag (never breaks blocks), flashbang (don't look at it), smoke; right-click throws; gunfire draws monsters
+      thermal sights (REAP-IR, XL50, FMP13): living things glow hot through them, walls still hide them
       armour still matters a lot; Projectile Protection is the anti-gun enchant; bosses shrug bullets off
       try every gun first in the fps deathmatch: pause menu → Server Links → fps deathmatch
       models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
@@ -58,6 +59,7 @@ general-topics:
       /help social: warps, vault, trades, pictures, screenshots, voice chat
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
+      /help guns: guns, attachments, thermal sights (living things glow hot through them)
   Survival:
     shortText: staying alive, farming, loot
     permission: bukkit.command.help

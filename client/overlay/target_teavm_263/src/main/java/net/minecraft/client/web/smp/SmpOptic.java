@@ -167,6 +167,8 @@ final class SmpOptic {
 	 * Tells SmpLens where this eyepiece is on the screen and what it shows: at the hip the world around the crosshair,
 	 * magnified; sighted in exactly what is behind it, because then the whole view is zoomed (the reticle must be true).
 	 */
+	private static final float[] SIDE = new float[11];     // a sensor seen from the side: its lens without edge effects
+
 	private static void lookThrough(final Step s, final List<SmpGunModel.Part> eyepiece, final float aim, final float[] lens) {
 		float minX = 9, minY = 9, maxX = -9, maxY = -9;
 		float f = 1 / (float) Math.tan(Math.toRadians(SmpGuns.lastHandFov) / 2);
@@ -177,7 +179,15 @@ final class SmpOptic {
 				p.pose().transformPosition(v.set(q[i], q[i + 1], q[i + 2]));
 				Vector3f e = SmpGuns.toView(s.ps.last().pose().transformPosition(v));
 				if (e.z > -0.01f) {
-					com.mojang.renderpearl.backend.opengl.SmpLens.off();       // beside or behind the eye: plain glass
+					if (com.mojang.renderpearl.backend.opengl.SmpLens.sensor()) {
+						// a thermal sight's screen stays a screen: the whole view, unshifted (the stencil says where). Its
+						// outline can't be placed from here, so no edge effects (TaCZ shows dark glass at this angle anyway)
+						System.arraycopy(lens, 0, SIDE, 0, SIDE.length);
+						SIDE[0] = SIDE[1] = SIDE[2] = SIDE[3] = 0;
+						com.mojang.renderpearl.backend.opengl.SmpLens.aim(0, 0, 4, 4, 0, 0, 1, SIDE);
+					} else {
+						com.mojang.renderpearl.backend.opengl.SmpLens.off();   // beside or behind the eye: plain glass
+					}
 					return;
 				}
 				float x = e.x / -e.z * f, y = e.y / -e.z * f;

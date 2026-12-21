@@ -894,6 +894,7 @@ messages:
   gunsmith-repaired: "<glow>▚</glow> <text>repaired: <item></text>"
   gun-worn: "<text>this gun is worn out</text> <iron>· repair it at a fletching table (the Gunsmith's Bench)</iron>"
   gunsmith-missing: "<text>missing</text> <iron><list></iron>"
+  hint-thermal: "<glow>▚</glow> <text>thermal sight: living things glow hot through it, day or night</text> <iron>· walls still hide them · Z zooms · /help guns</iron>"
   hint-gunsmith: "<glow>▚</glow> <text>gunpowder: guns are made at a fletching table</text> <iron>· it's the Gunsmith's Bench · /help guns</iron>"
   hint-gun: "<glow>▚</glow> <text>right-click aims, R reloads</text> <iron>· ammo is crafted from gunpowder · /help guns</iron>"
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"

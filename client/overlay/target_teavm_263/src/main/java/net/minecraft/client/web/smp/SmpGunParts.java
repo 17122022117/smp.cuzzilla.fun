@@ -109,9 +109,7 @@ final class SmpGunParts {
 	static float[] lens(final JsonObject o) {
 		int tint = color(o != null && o.has("tint") ? o.get("tint").getAsString() : "#70AEE8", 0x70AEE8);
 		float strength = clamp(o, "tint_strength", 0.2f, 0, 1);
-		String[] modes = {"NORMAL", "NIGHT_VISION_GREEN", "NIGHT_VISION_WHITE", "THERMAL_WHITE_HOT", "THERMAL_BLACK_HOT", "THERMAL_IRONBOW"};
-		String mode = o != null && o.has("vision_mode") ? o.get("vision_mode").getAsString() : "NORMAL";
-		int m = java.util.Arrays.asList(modes).indexOf(mode);
+		int m = o != null && o.has("vision_mode") && o.get("vision_mode").isJsonPrimitive() ? SmpThermal.mode(o.get("vision_mode").getAsString()) : 0;
 		return new float[] {clamp(o, "distortion", 0.05f, 0, 0.2f), clamp(o, "aberration", 0.007f, 0, 0.03f),
 			clamp(o, "edge_width", 0.35f, 0, 2), clamp(o, "vignette_strength", 1, 0, 1), clamp(o, "vignette_width", 0.35f, 0, 2),
 			1 + ((tint >> 16 & 255) / 255f - 1) * strength, 1 + ((tint >> 8 & 255) / 255f - 1) * strength, 1 + ((tint & 255) / 255f - 1) * strength,
@@ -333,6 +331,8 @@ final class SmpGunParts {
 		ps.pushPose();
 		m.boneTransform(pos, ps);
 		ps.translate(0, -1.5f, 0);
+		SmpThermal.seen((int) a.lens[8]);         // scope_lens.vision_mode
+		com.mojang.renderpearl.backend.opengl.SmpLens.vision((int) a.lens[8], SmpThermal.mask());
 		a.optic.submit(ps, collector, a.tex, light, aim);
 		beam(a, ps, collector, true);
 		drawTexts(a.model, a.texts, ps, collector, aim);

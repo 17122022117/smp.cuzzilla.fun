@@ -181,6 +181,11 @@ final class AttachMenu implements Listener {
             if (slot >= rows * 9) break;
             List<Component> lore = new ArrayList<>();
             lore.add(grey(effects(id)));
+            String vision = thermal(plugin.guns().attachVision(id));
+            if (vision != null) {
+                lore.add(Component.text(vision, NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false));
+                lore.add(grey("thermal: shows living things, even in the dark"));
+            }
             if (id.equals(on)) lore.add(Component.text("fitted", NamedTextColor.GREEN).decoration(TextDecoration.ITALIC, false));
             else if (!cost.isEmpty()) {
                 lore.add(grey("costs " + list(cost)));
@@ -190,6 +195,17 @@ final class AttachMenu implements Listener {
             next.slots.put(slot++, id);
         }
         p.openInventory(next.inv);
+    }
+
+    /** TaCZ's tooltip for a thermal sight (tooltip.tacz.attachment.thermal_imaging.*); null for any other optic. */
+    static String thermal(String mode) {
+        if (mode == null) return null;
+        return switch (mode) {
+            case "THERMAL_WHITE_HOT" -> "+ White Hot Thermal Imaging";
+            case "THERMAL_BLACK_HOT" -> "+ Black Hot Thermal Imaging";
+            case "THERMAL_IRONBOW" -> "+ Ironbow Thermal Imaging";
+            default -> null;
+        };
     }
 
     /** "recoil -15%": what the config's multipliers do. */
@@ -257,6 +273,7 @@ final class AttachMenu implements Listener {
         String now = join(cur);
         h.target.apply().accept(now);
         if (old != null) plugin.gunsmith().give(p, refund(h.type, h.target));
+        if (thermal(plugin.guns().attachVision(what)) != null) plugin.hints().offerAfterScreen(p, "thermal");
         p.playSound(p.getLocation(), Sound.BLOCK_SMITHING_TABLE_USE, 0.6f, 1.4f);
         plugin.testHooks().log("SMPATTACH", Map.of("player", p.getName(), "gun", h.target.gun(), "now", now));
         open(p, new Target(h.target.gun(), now, h.target.free(), h.target.live(), h.target.apply()));

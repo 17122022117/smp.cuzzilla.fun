@@ -21,6 +21,10 @@ import org.teavm.jso.JSBody;
  * a shader pack the world is several targets (colour, normals, material ...): all of them are copied and bent alike, so
  * the pack's later passes light the picture like the place it shows; tint and vignette go on the colour only.
  *
+ * Thermal sights (SmpThermal): with the heat mask drawn this frame, the glass shows the sensor picture as TaCZ's shader
+ * does: no colour fringes (a digital display), the palette instead of the tint, the mask read at the same bent point as
+ * the world, then the vignette. Without a mask yet it is the ordinary lens, as in TaCZ (ThermalReady 0).
+ *
  * SmpOptic says where the eyepiece is (aim()); raw GL, because all this happens in the middle of a pass. Everything it
  * binds is put back, so the state caches above stay right.
  */
@@ -28,6 +32,7 @@ public final class SmpLens {
 	private static boolean on, copied;
 	private static float x, y, halfW, halfH, fromX, fromY, zoom;
 	private static float[] lens;
+	private static int vision, heat;               // SmpThermal: the optic's vision mode, this frame's heat mask (GL texture, 0 = none)
 	/** Size of the outline map against TaCZ's 512 cells: TaCZ's on a usual GPU, half (256, a quarter of the work) on one the
 	 *  page calls weak (its own test: Chromebooks, 4 GB or less, a weak GPU's name). The flood is most of the lens' cost: on
 	 *  a software renderer, sighted in through the 8x, ~70 ms at 512 (qol/test_lens_bench.py). */
@@ -55,6 +60,18 @@ public final class SmpLens {
 
 	public static void off() {
 		on = false;
+		vision = 0;
+	}
+
+	/** SmpGunParts, before the optic is submitted: its scope_lens vision mode (TaCZ ScopeVisionMode) and SmpThermal's mask. */
+	public static void vision(final int mode, final int heatMask) {
+		vision = mode;
+		heat = heatMask;
+	}
+
+	/** A sensor (night vision, or thermal with its mask) is fitted: its picture replaces the glass. */
+	public static boolean sensor() {
+		return vision != 0 && (vision < 3 || heat != 0);
 	}
 
 	/** The hand pass' first draw is bound, nothing drawn yet. */
@@ -69,8 +86,9 @@ public final class SmpLens {
 				quality = weakGpu() ? 0.5f : 1;
 			}
 			float[] l = lens;
+			boolean thermal = l[8] >= 3 && heat != 0;          // TaCZ ThermalReady
 			jsView(GlApi.smpGl(), ref, x, y, halfW, halfH, fromX, fromY, zoom, l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[7], l[8], l[9], l[10],
-				quality);
+				quality, thermal ? GlApi.smpTexture(heat) : null);
 		}
 	}
 
@@ -119,7 +137,7 @@ public final class SmpLens {
 		+ "if (sc) { gl.enable(gl.SCISSOR_TEST); } S.box = [x0, y0, w, h]; return true;")
 	private static native boolean jsCopy(WebGL2RenderingContext gl, float r, float fx, float fy);
 
-	@JSBody(params = {"gl", "ref", "lx", "ly", "hw", "hh", "fx", "fy", "zoom", "dist", "aber", "edgeW", "vigS", "vigW", "tr", "tg", "tb", "mode", "gain", "noise", "quality"}, script = ""
+	@JSBody(params = {"gl", "ref", "lx", "ly", "hw", "hh", "fx", "fy", "zoom", "dist", "aber", "edgeW", "vigS", "vigW", "tr", "tg", "tb", "mode", "gain", "noise", "quality", "heat"}, script = ""
 		// a test may time it (gl.__smpLensBench, set on the context by the page's test harness; never in play)
 		+ "var bench = gl.__smpLensBench, t0 = 0; if (bench) { gl.finish(); t0 = performance.now(); }\n"
 		+ "if (gl.__smpLensQuality !== undefined) { quality = gl.__smpLensQuality; }\n"
@@ -212,10 +230,16 @@ public final class SmpLens {
 		+ "var P = S.prog[mask];\n"
 		+ "if (!P) {\n"
 		+ "  var f = 'uniform vec4 move;\\nuniform vec4 box;\\nuniform float zoom;\\nuniform vec2 lensR;\\nuniform vec4 crect;\\nuniform vec2 csize;\\nuniform int cready;\\n'\n"
-		+ "    + 'uniform vec4 fx;\\nuniform float vigW;\\nuniform vec3 tint;\\nuniform vec4 vis;\\nuniform int thermal;\\nuniform sampler2D cmap;\\n';\n"
+		+ "    + 'uniform vec4 fx;\\nuniform float vigW;\\nuniform vec3 tint;\\nuniform vec4 vis;\\nuniform int thermal;\\nuniform sampler2D cmap;\\n'\n"
+		+ "    + 'uniform sampler2D heat;\\nuniform vec4 heatMap;\\n';\n"
 		+ "  for (var i = 0; i < n; i++) { if (mask[i] === '1') { f += 'uniform sampler2D t' + i + ';\\nlayout(location=' + i + ') out vec4 o' + i + ';\\n'; } }\n"
 		// move: the eyepiece's centre, then the point it shows; box: size of the copied piece, then of its texture
 		+ "  f += 'vec2 at(vec2 q) { return clamp(move.zw + (q - move.xy) / zoom, vec2(0.5), box.xy - 0.5) / box.zw; }\\n'\n"
+		// the heat mask covers the viewport: where a point of the copied piece lies in it (TaCZ Sampler1 at sampleUv)
+		+ "    + 'vec2 heatAt(vec2 q) { return clamp((at(q) * box.zw + heatMap.xy) / heatMap.zw, vec2(0.0), vec2(1.0)); }\\n'\n"
+		+ "    + 'vec3 ironbow(float h) { vec3 cold = vec3(0.015, 0.01, 0.06), purple = vec3(0.30, 0.025, 0.48), red = vec3(0.90, 0.10, 0.035), yellow = vec3(1.0, 0.82, 0.12);\\n'\n"
+		+ "    + '  if (h < 0.35) { return mix(cold, purple, h / 0.35); } if (h < 0.65) { return mix(purple, red, (h - 0.35) / 0.30); }\\n'\n"
+		+ "    + '  if (h < 0.85) { return mix(red, yellow, (h - 0.65) / 0.20); } return mix(yellow, vec3(1.0), (h - 0.85) / 0.15); }\\n'\n"
 		+ "    + 'float luminance(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }\\n'\n"
 		+ "    + 'float grain() { vec2 pixel = floor(gl_FragCoord.xy); float frame = floor(vis.w * 30.0);\\n'\n"
 		+ "    + '  return fract(sin(dot(pixel, vec2(12.9898, 78.233)) + frame * 37.719) * 43758.5453) - 0.5; }\\n'\n"
@@ -239,11 +263,15 @@ public final class SmpLens {
 		+ "    + '  vec3 scene = vec3(texture(t0, at(q - split)).r, mid.g, texture(t0, at(q + split)).b);\\n  vec3 color = scene * tint;\\n'\n"
 		+ "    + '  if (mode == 1 || mode == 2) {\\n    float signal = 1.0 - exp(-pow(max(luminance(scene), 0.0), 0.65) * vis.y);\\n'\n"
 		+ "    + '    signal = clamp(signal + grain() * vis.z, 0.0, 1.0);\\n'\n"
-		+ "    + '    color = (mode == 1 ? vec3(0.18, 1.0, 0.28) : vec3(0.82, 0.94, 1.0)) * signal;\\n  }\\n'\n"
+		+ "    + '    color = (mode == 1 ? vec3(0.18, 1.0, 0.28) : vec3(0.82, 0.94, 1.0)) * signal;\\n'\n"
+		+ "    + '  } else if (mode >= 3 && thermal != 0) {\\n    float detail = clamp(luminance(scene), 0.0, 1.0);\\n'\n"
+		+ "    + '    float target = texture(heat, heatAt(q)).r;\\n    float h = mix(0.06 + detail * 0.24, 0.78 + detail * 0.20, target);\\n'\n"
+		+ "    + '    h = clamp(h + grain() * vis.z, 0.0, 1.0);\\n'\n"
+		+ "    + '    color = mode == 3 ? vec3(h) : mode == 4 ? vec3(1.0 - h) : ironbow(h);\\n  }\\n'\n"
 		+ "    + '  o0 = vec4(color * (1.0 - edge), mid.a);\\n';\n"
 		+ "  for (var i = 1; i < n; i++) { if (mask[i] === '1') { f += '  o' + i + ' = texture(t' + i + ', at(q));\\n'; } }\n"
 		+ "  f += '}';\n"
-		+ "  var u = ['move', 'box', 'zoom', 'lensR', 'crect', 'csize', 'cready', 'fx', 'vigW', 'tint', 'vis', 'thermal', 'cmap'];\n"
+		+ "  var u = ['move', 'box', 'zoom', 'lensR', 'crect', 'csize', 'cready', 'fx', 'vigW', 'tint', 'vis', 'thermal', 'cmap', 'heat', 'heatMap'];\n"
 		+ "  for (var i = 0; i < n; i++) { u.push('t' + i); }\n"
 		+ "  P = S.prog[mask] = link(f, u);\n"
 		+ "}\n"
@@ -255,7 +283,8 @@ public final class SmpLens {
 		+ "  gl.uniform4f(P.box, B[2], B[3], S.w, S.h); gl.uniform1f(P.zoom, zoom); gl.uniform2f(P.lensR, hwp, hhp);\n"
 		+ "  gl.uniform4f(P.crect, C[0], C[1], C[2], C[3]); gl.uniform2f(P.csize, C[4], C[5]); gl.uniform1i(P.cready, ready);\n"
 		+ "  gl.uniform4f(P.fx, dist, aber, edgeW, vigS); gl.uniform1f(P.vigW, vigW); gl.uniform3f(P.tint, tr, tg, tb);\n"
-		+ "  gl.uniform4f(P.vis, mode, gain, noise, (Date.now() % 60000) / 1000); gl.uniform1i(P.thermal, 0);\n"
+		+ "  gl.uniform4f(P.vis, mode, gain, noise, (Date.now() % 60000) / 1000); gl.uniform1i(P.thermal, heat ? 1 : 0);\n"
+		+ "  if (heat) { bind(7, heat, S.exact); gl.uniform1i(P.heat, 7); gl.uniform4f(P.heatMap, B[0] - V[0], B[1] - V[1], V[2], V[3]); }\n"
 		+ "  var part = mask.indexOf('0') >= 0; if (part) { gl.drawBuffers(K.use); }\n"
 		+ "  gl.stencilFunc(gl.EQUAL, ref, 255); gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
 		+ "  gl.stencilFunc(gl.EQUAL, ~ref & 255, 255); gl.drawArrays(gl.TRIANGLES, 0, 3);\n"
@@ -270,5 +299,5 @@ public final class SmpLens {
 		+ "if (bench) { gl.finish(); bench.push([performance.now() - t0, ready ? C[4] * C[5] : 0, Math.round(hwp * 2), Math.round(hhp * 2)]); }\n")
 	private static native void jsView(WebGL2RenderingContext gl, int ref, float lx, float ly, float hw, float hh, float fx, float fy, float zoom,
 		float dist, float aber, float edgeW, float vigS, float vigW, float tr, float tg, float tb, float mode, float gain, float noise,
-		float quality);
+		float quality, org.teavm.jso.JSObject heat);
 }

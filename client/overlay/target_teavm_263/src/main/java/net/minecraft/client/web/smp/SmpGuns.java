@@ -112,6 +112,7 @@ public final class SmpGuns {
 		net.minecraft.client.renderer.entity.ItemFrameRenderer.webGunItem = (s, ps, c, light) -> world(s, ps, c, light, "fixed");
 		net.minecraft.client.renderer.entity.player.AvatarRenderer.webGunPose = s -> gunId(s) != null;
 		SmpGunNet.install();
+		SmpThermal.install();       // thermal sights: heat sources into a mask
 		SmpGunFx.audioInit();
 		net.minecraft.client.renderer.GameRenderer.webCameraShake = SmpGuns::cameraShake;
 		net.minecraft.client.renderer.GameRenderer.webHandStencil = SmpGuns::handStencil;

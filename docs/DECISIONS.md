@@ -745,3 +745,10 @@ where the flood is most of the cost. Measured with `test_lens_bench` (gl.finish 
 real GPU ≤ 0.4 ms at 512 for every case; software renderer ~80 ms at 512, ~26–49 ms at 256, ~16 ms without an outline
 (noisy: machine load 17–33 during the run). 256 and 512 look the same on screen, so the weak-GPU half costs nothing visible.
 Removing or swapping an attachment in survival returns half its materials, each rounded down (`guns.attachments.refund`).
+
+## Thermal sights show their picture at the hip too (2026-12-21)
+TaCZ draws a thermal optic's heat picture only while aiming (its glass is dark at the hip). Ours shows it whenever
+the glass shows anything (see above): a thermal device's screen is a screen, and a normal picture there would switch to
+heat colours halfway through raising the gun. The mask pass therefore runs whenever a thermal optic is held in first
+person, not only while aiming; it is one extra draw of the visible living things. Everything else is TaCZ's: which
+optics, which things are hot, the palettes and grain, walls hiding heat.
