@@ -2887,7 +2887,9 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
   older trunk already over it still opens and can be emptied.
 - **Riders and their own car:** its three click boxes are hidden from everyone sitting in it (`CarNet.boxes`, shown again
   on every way out), so a rider's right-click is a right-click in the air: food and drink for all, guns and frags for
-  passengers; the driver's weapons are refused with `car-hands-full`, once per drive.
+  passengers; the driver's weapons are refused with `car-hands-full`, once per drive. A driver's click that the
+  driving client swallowed says so with `C_NOTE` (reason 1): the same line, in the same once-per-drive count, only
+  when the server sees them driving with a gun, grenade, bow, crossbow or trident in either hand; else nothing.
 - **Blasts:** a car is hurt once per explosion, at the explosive's `ExplosionPrimeEvent` (a blast that breaks no block,
   mob_griefing off or TNT in water, sends no explode event); explosion damage to someone in a closed car is cancelled,
   never passed on.

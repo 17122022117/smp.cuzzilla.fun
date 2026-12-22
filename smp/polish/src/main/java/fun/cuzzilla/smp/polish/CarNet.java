@@ -124,6 +124,13 @@ final class CarNet implements Listener, PluginMessageListener {
         default void mismatched(Player who, int theirVersion) {
         }
 
+        /**
+         * The player's client says it swallowed something (C_NOTE, reason {@link Net#NOTE_ARMED_CLICK}: a driver's
+         * click with a weapon in hand). A client's word, at most one a second per player: check that it fits.
+         */
+        default void note(Player who, int reason) {
+        }
+
         /** Two cars hit (once per hit): the normal impulse in N·s and the closing speed in m/s. */
         default void crash(Body a, Body b, double impulse, double closing) {
         }
@@ -279,6 +286,14 @@ final class CarNet implements Listener, PluginMessageListener {
                 Body b = p == null ? null : ridden(p);       // only from a seat of that car, whatever the client says
                 if (b != null) {
                     rules.menu(b, p);
+                }
+            }
+
+            @Override
+            public void note(long player, int reason) {
+                Player p = players.get(player);
+                if (p != null && p.isOnline()) {
+                    rules.note(p, reason);                // (the client's word: the rules check that it fits)
                 }
             }
 
