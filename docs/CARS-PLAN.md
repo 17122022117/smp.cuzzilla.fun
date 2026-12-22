@@ -133,6 +133,14 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   slip over 6 s at full throttle for every car with TCS: 0.26-1.55 m/s (the generic tier-3 upshift was 5.9).
 - **Climb class 0**: low sports cars get climbMax 0.6, so a full block is a wall at any speed (their raised bumper
   was lifted over a one-block wall at 5 b/s by the front wheels' smoothed profile before it reached the face).
+- **Real hull from bbox_body**: CarGeometry takes the hull's extent, roof and floor from the pack's `bbox_body`
+  (what is drawn at rest, without the road wheels); the floor is the ground clearance (min 0.1). At rest, real
+  geometry, clearance / roof (blocks): quad 0.31 / 1.29, cagouille 0.25 / 1.94 (roof was 2.19), crocodile 0.31 / 2.25
+  (clearance was 0.56 from the collision boxes), prospector 0.30 / 2.13, diplomat 0.10 / 1.85 (was 0.25 / 2.07; its
+  floor is ~0.05 above the ground, clamped), diplomat_estate 0.10 / 1.85, hippo 0.32 / 2.41, highwayman 0.23 / 1.74,
+  thunderclap 0.26 / 1.98 (roof was 2.23), vandal 0.15 / 1.65, longhauler 0.30 / 2.79. Under a 2-block gap: the
+  cagouille, diplomat and thunderclap now fit (they didn't); quad, estate, highwayman and vandal fit as before;
+  crocodile, prospector, hippo and longhauler don't.
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
