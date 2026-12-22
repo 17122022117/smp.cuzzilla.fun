@@ -194,7 +194,58 @@ def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
     get_out(a)
     assert sv_mid["speed"] < 0.5, f"the server did not park the silent car within 4.7 s: {sv_mid['speed']} m/s\n{text}"
     assert sv_mid["z"] - sv_before["z"] < 110, f"the silent car ran {sv_mid['z'] - sv_before['z']:.0f} blocks on\n{text}"
+    # the driver's picture does not run on with a pedal the server no longer hears: after the first second of the
+    # dead line it stays within 5 blocks of the server's car
+    t_dead = next(r[0] for r in log if r[1].startswith("W, dead line"))
+    ahead = max(abs(r[2][1] - r[3][1]) for r in log if r[1].startswith("W, dead line") and r[0] - t_dead >= 1.0)
+    REPORT["a dead line for 5 s with W held"]["the picture's furthest from the server's car after the first second (blocks)"] = round(ahead, 1)
+    assert ahead <= 5, f"during the dead line the driver's picture was {ahead:.1f} blocks from the server's car\n{text}"
     assert state(a)["corrections"] - c0 == 1, f"{state(a)['corrections'] - c0} corrections, not the one takeover\n{text}"
     assert after["speed"] > 3 and state(a)["driving"] in (car, 0), f"the held pedal did not drive on after the line came back\n{text}"
     assert abs(sv_after["z"] - after["z"]) < 3, f"driving on, the driver and the server are {abs(sv_after['z'] - after['z']):.1f} blocks apart\n{text}"
     assert apart < 1e-3, f"at rest the driver's car and the server's are {apart} apart\n{text}"
+
+
+def test_a_hiccup_of_300_ms_shows_nothing(scene):
+    """The line holds everything for 0.3 s at speed, pedal down: no correction, and the driver's own car moves from
+    frame to frame as it does on a clean line."""
+    env, a, b = scene
+    env.lag.set(0, 0, 0, 0)
+    x, z = 9000.5 + 300 * 8, 3000.5
+    for d in (a, b):
+        if state(d)["car"]:
+            get_out(d)
+    place(env, a, x, z)
+    place(env, b, x - 9, z + 62, yaw=-90, pitch=4)
+    a.page.wait_for_timeout(1200)
+    car = spawn(env, A, MODEL, 4)["car"]
+    wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="no car")
+    get_in(a, car, 0, env)
+    kb = a.page.keyboard
+    c0, s0 = state(a)["corrections"], server(env)
+    kb.down("w")
+    try:
+        a.page.wait_for_timeout(2500)
+        trace_start(a)
+        a.page.wait_for_timeout(1000)
+        clean = smoothness(trace_take(a, car))
+        trace_start(a)
+        env.lag.set(0, 0, 1.0, 300)
+        a.page.wait_for_timeout(120)
+        env.lag.set(0, 0, 0, 0)
+        a.page.wait_for_timeout(1400)
+        hiccup = smoothness(trace_take(a, car))
+    finally:
+        kb.up("w")
+    stop(a, car)
+    a.page.wait_for_timeout(1000)
+    s1 = server(env)
+    end, sc = car_of(state(a), car), server_car(env, car)
+    apart = max(abs(sc[k] - end[k]) for k in "xyz")
+    REPORT["a hiccup of 300 ms with W held"] = {"client corrections": state(a)["corrections"] - c0, "server corrected": s1["corrected"] - s0["corrected"],
+                                                "driver's own car, the second before": clean, "through the hiccup": hiccup, "apart at rest": apart}
+    get_out(a)
+    key = "largest velocity change in a frame (m/s)"
+    assert state(a)["corrections"] == c0 and s1["corrected"] == s0["corrected"], f"a 300 ms hiccup was corrected: {REPORT['a hiccup of 300 ms with W held']}"
+    assert hiccup[key] <= clean[key] * 1.5 + 0.5, f"the hiccup showed on the driver's own car: {hiccup[key]} against {clean[key]}"
+    assert apart < 1e-3, f"at rest the driver's car and the server's are {apart} apart"
