@@ -155,6 +155,30 @@ def test_size_is_the_packs(lab, geometry, car):
         dr.rectangle([xs[0], ys[0], xs[-1], ys[-1]], outline=(255, 0, 255))
         dr.rectangle([px[:, 0].min(), px[:, 1].min(), px[:, 0].max(), px[:, 1].max()], outline=(0, 255, 0))
         pic.save(OUT / f"{car}-size-{yaw}.png")
+        if yaw == 90:
+            # the scale, unambiguously: the wheelbase in pixels (dark tyres low down) against the pack's wheel positions
+            lum = np.asarray(im, float).mean(axis=2)
+            band = np.zeros_like(m)
+            band[int(ys[-1] - (ys[-1] - ys[0]) * 0.3):ys[-1] + 1] = True
+            cols_dark = ((lum < 60) & m & band).sum(0) > 3
+            runs, start = [], None
+            for xcol in range(len(cols_dark) + 1):
+                on = xcol < len(cols_dark) and cols_dark[xcol]
+                if on and start is None:
+                    start = xcol
+                elif not on and start is not None:
+                    runs.append((xcol - start, (start + xcol - 1) / 2))
+                    start = None
+            runs = sorted(sorted(runs)[-2:], key=lambda r: r[1])
+            zs = [w["pos"][2] for w in g["wheels"]]
+            wp = project([(x0, y0 + g["wheels"][0]["pos"][1], z0 + z) for z in (min(zs), max(zs))], eye, at)
+            want_base = abs(wp[1, 0] - wp[0, 0])
+            got_base = abs(runs[1][1] - runs[0][1]) if len(runs) == 2 else 0
+            dr.line([(runs[0][1], ys[-1]), (runs[-1][1], ys[-1])], fill=(255, 255, 0), width=3) if runs else None
+            dr.line([(wp[0, 0], ys[-1] + 4), (wp[1, 0], ys[-1] + 4)], fill=(0, 255, 255), width=3)
+            pic.save(OUT / f"{car}-size-{yaw}.png")
+            assert abs(got_base - want_base) <= 0.06 * want_base, \
+                f"{car}: wheelbase {got_base:.0f} px, the pack's wheels are {want_base:.0f} px apart"
         # the box's near corners are nearer than the car's own outline: the outline may be a little smaller, never bigger
         assert 0.80 * w <= got_w <= w + 4 and 0.80 * h <= got_h <= h + 4, \
             f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
