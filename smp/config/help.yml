@@ -32,12 +32,12 @@ general-topics:
     shortText: guns (crafted, need ammo)
     permission: bukkit.command.help
     fullText: |
-      left-click fires (hold for automatic guns), right-click aims, R reloads, G auto/single, Z scope zoom, I inspects
-      phones: Attack fires, Aim + Reload buttons show with a gun in hand; controllers: RT fire, LT aim, X reload
+      left-click fires (hold for automatic guns), right-click aims, R reloads, G auto/single, Z scope zoom or sight, I inspects
+      phones: Aim + Reload · controller: RT fire, LT aim, X reload
       /help bench: making guns, tiers, repairs, attachments
       /help ammo: ammo, grenades, thermal sights, armour
       /help servers: try every gun first in the fps deathmatch
-      models + sounds: TaCZ (TACZ Dev Team), CC BY-NC-ND 4.0
+      models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0
   Bench:
     shortText: making, fixing and fitting guns
     permission: bukkit.command.help
