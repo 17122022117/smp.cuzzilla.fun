@@ -17,7 +17,7 @@ from qol_fixtures import PLAYERS
 
 from qol_fixtures import Driver
 
-from .carkit import car_of, get_in, get_out, shot, state, wait
+from .carkit import car_of, get_in, get_out, shot, state, to_door, wait
 
 KEEP = os.environ.get("SMP_CAR_KEEP", "") == "1"
 MODELS = [m for m in os.environ.get("SMP_CAR_KEEP_MODELS", "diplomat,quad,thunderclap").split(",") if m]
@@ -117,6 +117,16 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
             took = get_in(d, first, 0, env)
             fuel = state(d)["hud"]["fuel"]
             get_out(d)
+            # the other thing a right-click on a car is: with coal in the hand it is fuel, not the seat, and it says so
+            env.con.run(f"item replace entity {name} weapon.mainhand with coal 4")
+            d.page.wait_for_timeout(500)
+            to_door(env, d, first, 0)
+            d.use()
+            if os.environ.get("SMP_CAR_SHOTS"):
+                shot(d, Path(os.environ["SMP_CAR_SHOTS"]), "keep-coal-in-hand-click")
+            d.page.wait_for_timeout(1500)
+            assert not state(d)["car"], f"a click with coal in the hand seated the player: {state(d)}"
+            env.con.run(f"item replace entity {name} weapon.mainhand with air")
             print(f"KEEP CHECK: in the world, {len(made)} cars loaded, seated {took:.2f} s after one click, fuel {fuel:.2f}", flush=True)
             assert fuel > 0.9, f"the tank is not full: {fuel}"
         end = time.time() + SECONDS if SECONDS > 0 else None
