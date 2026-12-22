@@ -62,6 +62,11 @@ final class Rig implements CarServer.Host {
         private final List<byte[]> held = new ArrayList<>(), echo = new ArrayList<>();
         private double flushAt = -1;
 
+        /** A forged message: past the mute. */
+        void raw(byte[] m) {
+            net.send(up, m, data -> serverRx(id, data));
+        }
+
         void send(byte[] m) {
             if (net.now >= muteAt) {
                 return;

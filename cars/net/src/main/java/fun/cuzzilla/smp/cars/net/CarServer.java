@@ -195,6 +195,8 @@ public final class CarServer {
         /** The versions the driver has not used yet, oldest first (a ramp sends one every few ticks). */
         final java.util.ArrayDeque<Mods> modsQueue = new java.util.ArrayDeque<>();
         long contactUntilMs;
+        /** The car of the hit that set contactUntilMs. */
+        int contactCar;
         boolean resync;
         /** Pushing: the car that pushes this one; has its driver's client taken it into its reports yet; is it on its way out. */
         Car towedBy;
@@ -938,7 +940,15 @@ public final class CarServer {
             b.now.input = b.simInput;
         }
 
-        boolean touching = m.contact != 0 && near(c, st, m.contact, nowMs) || nowMs < c.contactUntilMs || ghostly;
+        // A touch is the driver's word only where our own cars are in contact, and only for what that contact can do
+        // (see inContact, kick): a claim next to a car that is not there is judged like any other state.
+        boolean claimed = m.contact != 0 && inContact(c, st, m.contact, nowMs);
+        boolean touching = claimed || nowMs < c.contactUntilMs || ghostly;
+        Car with = claimed ? cars.get(m.contact) : nowMs < c.contactUntilMs ? cars.get(c.contactCar) : null;
+        double kick = ghostly ? c.spec.maxSpeed : kick(c, with, nowMs);
+        if (m.contact != 0 && !claimed) {
+            touchesRefused++;
+        }
         boolean bad;
         if (!st.finite() || st.speed() > c.spec.maxSpeed * tune.speedFactor + 1 || M.len(st.wx, st.wy, st.wz) > c.spec.maxAngVel * 1.5) {
             bad = true;
@@ -957,7 +967,7 @@ public final class CarServer {
                 st.set(re);                              // carry on from our own result (see Tuning.posTight)
             }
         } else {
-            bad = !withinLimits(c, st, steps, touching);
+            bad = !withinLimits(c, st, steps, touching, kick);
             if (!bad) {
                 c.sim.loadMotion(m.exact);               // nothing to re-simulate against (a touch, inputs missing):
             }                                            // the driver's motion within the car's limits, our fuel and wear
@@ -1178,7 +1188,7 @@ public final class CarServer {
     }
 
     /** No inputs to re-simulate with (or a touch in progress): does the report at least respect the car's limits? */
-    private boolean withinLimits(Car c, CarView st, int steps, boolean touching) {
+    private boolean withinLimits(Car c, CarView st, int steps, boolean touching, double kick) {
         CarView b = c.base;
         double dt = steps * Net.STEP;
         double gain = st.speed() - b.speed();
@@ -1186,7 +1196,11 @@ public final class CarServer {
         if (!touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5) {
             return false;
         }
-        if (touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5 + c.spec.maxSpeed) {
+        if (touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5 + Math.min(c.spec.maxSpeed, kick)) {
+            return false;
+        }
+        // ... and over the whole touch: no faster than before it began, plus what the contact can give, plus the engine
+        if (touching && st.speed() > c.pre.speed() + kick + c.spec.maxAccel * Math.max(0, st.seq - c.pre.seq) * Net.STEP * 1.5 + 0.5) {
             return false;
         }
         // where it should be if the velocity changed smoothly, give or take a sudden change somewhere in between
@@ -1262,6 +1276,55 @@ public final class CarServer {
         double reach = M.len(c.spec.hx, c.spec.hy, c.spec.hz) + M.len(o.spec.hx, o.spec.hy, o.spec.hz)
                 + (st.speed() + o.now.speed()) * tune.rewindMs / 1000.0 + 0.5;
         return M.len(st.px - o.now.px, st.py - o.now.py, st.pz - o.now.pz) <= reach;
+    }
+
+    /** Claimed touches that were not believed (the other car was not there): judged as ordinary states. */
+    public int touchesRefused;
+
+    /**
+     * Is the claimed state in contact with the other car as WE have it: now, or anywhere it was in the last rewindMs
+     * (what the claimant can have been drawing: its picture runs behind by the snapshot delay), its box grown by
+     * rewindGrow plus what it moves between two of our records (one tick)?
+     */
+    private boolean inContact(Car c, CarView st, int other, long nowMs) {
+        Car o = cars.get(other);
+        if (o == null || o == c || o.world != c.world || !near(c, st, other, nowMs)) {
+            return false;
+        }
+        double grow = tune.rewindGrow + o.now.speed() * 0.05;
+        CarSpec grown = o.spec.copy();
+        grown.grow = grow;
+        grown.hx += grow;
+        grown.hy += grow;
+        grown.hz += grow;
+        if (Collide.overlap(st, c.spec, o.now, grown, contact) || Collide.overlap(c.base, c.spec, o.now, grown, contact)) {
+            return true;
+        }
+        for (int i = 0; i < Math.min(HIST, o.histN); i++) {
+            if (nowMs - o.histMs[i] <= tune.rewindMs
+                    && (Collide.overlap(st, c.spec, o.hist[i], grown, contact) || Collide.overlap(c.base, c.spec, o.hist[i], grown, contact))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The most speed a contact with this car can give ours: the two cars' speed against each other before the touch
+     * began (ours then, the other's fastest in the last rewindMs), times what the masses allow at restitution 1
+     * (2·m₂ / (m₁ + m₂)), and never less than once (a car leaning on ours can bring it up to its own speed).
+     */
+    private double kick(Car c, Car o, long nowMs) {
+        if (o == null) {
+            return 0;
+        }
+        double rel = M.len(c.pre.vx - o.now.vx, c.pre.vy - o.now.vy, c.pre.vz - o.now.vz);
+        for (int i = 0; i < Math.min(HIST, o.histN); i++) {
+            if (nowMs - o.histMs[i] <= tune.rewindMs) {
+                rel = Math.max(rel, M.len(c.pre.vx - o.hist[i].vx, c.pre.vy - o.hist[i].vy, c.pre.vz - o.hist[i].vz));
+            }
+        }
+        return Math.max(1, 2 * o.spec.mass / (c.spec.mass + o.spec.mass)) * rel;
     }
 
     /** Did the claimed state overlap the other car where the claimant can have seen it (now or up to rewindMs ago)? */
@@ -2271,6 +2334,8 @@ public final class CarServer {
         h.startMs = h.lastMs = nowMs;
         hits.put(key, h);
         a.contactUntilMs = b.contactUntilMs = nowMs + tune.judgeMs + 400;
+        a.contactCar = b.id;
+        b.contactCar = a.id;
         // what the hit does, from how both were moving before either showed it
         CarView pa = a.mode == DRIVEN ? a.pre : a.now, pb = b.mode == DRIVEN ? b.pre : b.now;
         h.preA.set(pa);
