@@ -6,6 +6,7 @@ watcher's screen from frame to frame, and where everybody ends up.
     SMP_CAR_LAG=1 SMP_STACK=stack-d2 SMP_GPU=1 SMP_SITE=... .venv/bin/python -m pytest -q -s cars/test_link.py
 """
 import json
+import math
 import time
 import os
 
@@ -67,19 +68,43 @@ def test_the_drive_on_this_link(scene, n, link):
     trace_start(a)
     trace_start(b)
     kb = a.page.keyboard
+    log, t0 = [], time.time()
+
+    def note(what):
+        """One line of the drive's log: the driver's own car and pedals as their client has them, the server's car."""
+        st = state(a)
+        c, sv = car_of(st, car), server_car(env, car)
+        log.append((round(time.time() - t0, 2), what, [round(c[k], 1) for k in ("x", "z", "speed")], st["input"],
+                    [round(sv[k], 1) for k in ("x", "z", "speed")], st["driving"]))
+
+    def hold(ms, what):
+        end = time.time() + ms / 1000
+        while True:
+            note(what)
+            left = end - time.time()
+            if left <= 0:
+                break
+            a.page.wait_for_timeout(min(250, left * 1000))
+
     kb.down("w")
-    a.page.wait_for_timeout(2000)
+    hold(2000, "W")
     for key, ms in (("d", 600), ("a", 1200), ("d", 1200), ("a", 600)):      # a slalom at speed
         kb.down(key)
-        a.page.wait_for_timeout(ms)
+        hold(ms, "W+" + key.upper())
         kb.up(key)
-    a.page.wait_for_timeout(800)
+    hold(800, "W")
     top = car_of(state(a), car)["speed"]
     marks = [("slalom done", time.time(), car_of(state(a), car))]
     kb.up("w")
-    stop(a, car)
+    note("W released")
+    try:
+        stop(a, car)
+    finally:
+        note("after the handbrake stop")
     marks.append(("stopped", time.time(), car_of(state(a), car)))
-    a.page.wait_for_timeout(2500)
+    hold(2500, "nothing held")
+    went = math.hypot(log[-1][2][0] - x, log[-1][2][1] - (z + 4))
+    assert went < 150, f"the drive on '{link}' went {went:.0f} blocks (about 113 on a clean link). The log (s, held, client x z speed, client input, server x z speed, driving):\n" + "\n".join(map(str, log))
     rows_a, rows_b = trace_take(a, car), trace_take(b, car)
     env.lag.set(0, 0, 0, 0)
     a.page.wait_for_timeout(1500)

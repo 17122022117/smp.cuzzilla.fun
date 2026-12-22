@@ -13,7 +13,7 @@ import pytest
 from qol_fixtures import PLAYERS
 from stack import STACK
 
-from .carkit import ask, car_of, get_in, get_out, place, shot, spawn, state, wait
+from .carkit import ask, car_of, clicks, get_in, get_out, place, shot, spawn, state, wait
 
 SHOTS = Path(os.environ.get("SMP_CAR_SHOTS", ""))
 A, B = PLAYERS[0][1], PLAYERS[1][1]
@@ -98,3 +98,34 @@ def test_pictures_of_the_chase_view_at_three_angles(scene, model):
     a.key("F5")
     a.key("F5")
     get_out(a)
+
+
+def test_a_second_player_clicks_the_door_beside_a_seated_driver_many_times(scene):
+    """One click by the driver's door with the driver in their seat, twelve times over: every one must seat the
+    second player (the nearest free seat). A miss keeps the picture and what the server saw of the click."""
+    env, a, b = scene
+    x, z = 14000.5 + 200 * next(SPOT), 3000.5
+    place(env, a, x, z, pitch=18)
+    place(env, b, x + 4, z + 2, yaw=60, pitch=10)
+    car = spawn(env, A, "diplomat", 4)["car"]
+    for d in (a, b):
+        wait(lambda: car_of(state(d), car) and car_of(state(d), car)["loaded"], 60, why="the car never arrived")
+    get_in(a, car, 0, env)
+    rows, missed = [], []
+    for i in range(12):
+        place(env, b, x + 2.3, z + 5.4, yaw=90, pitch=12)
+        b.grab()
+        hud = b.g.js("() => window.__smpHud || null")
+        looking = json.loads(hud).get("lookat") if hud else None
+        clicks(env)
+        b.use()
+        try:
+            wait(lambda: state(b)["car"] == car, 3.0, why="not seated")
+            rows.append({"try": i, "seat": state(b)["seat"], "looking at": (looking or {}).get("title")})
+            get_out(b)
+        except AssertionError:
+            shot(b, SHOTS, f"fail-door-click-{i}")
+            missed.append({"try": i, "looking at": looking, "the server saw": clicks(env), "mouse captured": b.locked()})
+    REPORT["door clicks beside a seated driver"] = {"seated": len(rows), "missed": missed, "rows": rows}
+    get_out(a)
+    assert not missed, f"{len(missed)} of 12 clicks seated nobody: {missed}"
