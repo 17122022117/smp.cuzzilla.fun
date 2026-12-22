@@ -39,5 +39,9 @@ def module_baseline(request):
     for d in list(getattr(env, "_drivers", {}).values()):
         try:
             d.close_any_screen()
+            # ... and holding hotbar 1 again: /give and "hotbar.0" land there, and a module that ended on another slot
+            # (the gun tests press 5) made the next one mine and place with an empty hand (full suite 2026-12-22: 24
+            # failures in the mailbox, drop and vein miner files, all with 'held': 4)
+            d.key("1")
         except Exception:  # noqa: BLE001 - a closed phone / browser page
             pass

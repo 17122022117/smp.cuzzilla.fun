@@ -381,7 +381,10 @@ class QolStack(stack_mod.Stack):
         con.test("echo")  # proves the hooks are on before any test starts
         for node in ops_perm_nodes():               # exactly what ./ops.sh perms does in production
             con.run(f"lp group default permission set {node} false")
-        con.run("lp group default permission set bukkit.command.help true", expect=r"bukkit.command.help")
+        # LuckPerms fetches its translations in the background at start and reloads them: an answer printed in that
+        # moment is the bare message key (full suite 2026-12-22: 194 setup errors from this one line). Both mean "set".
+        con.run("lp group default permission set bukkit.command.help true",
+                expect=r"bukkit.command.help|luckperms\.command\.generic\.permission\.(set|already-has)")
         self.console = con
 
     def stop(self):
