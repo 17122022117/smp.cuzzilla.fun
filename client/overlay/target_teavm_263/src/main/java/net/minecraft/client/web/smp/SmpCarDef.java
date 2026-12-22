@@ -132,6 +132,7 @@ final class SmpCarDef {
 	Slot[] slots;
 	Slot[] wheels, seats;                             // in car.json's order (seats: the driver's first)
 	Slot trunk;                                       // the joke seat lying in the trunk (owner, item 8), or null
+	static final int TRUNK = -1;                      // its seat number, apart from the seats
 	String trunkLid;                                  // the door variable that opens its lid
 	final Map<String, Part> parts = new HashMap<>();
 	SmpCarAnim.Mod[] mods;
