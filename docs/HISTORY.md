@@ -11,6 +11,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   hand pushing, the car radio (listen only), headlights through DynamicLights, `/help cars`, every § Discovery hint.
 - Tests: gradle Car* unit tests; real-server e2e `client/test/qol/test_cars.py` driving through `CarBot` (the net module's
   driver side, test hooks only). Go-live checklist: docs/CARS-PLAN.md § Cars go-live checklist (`cars.enabled` stays false).
+- Later the same day: merged the netcode branch and `cars` (A's core 8a32789, pushing, protocol 2); specs now come only
+  from `CarGeometry.forCar` (CarFit keeps seats/paints/ground; the quad roll-inertia stopgap is gone, its sleep test
+  stays); odometer in `S_ADD`; the saloons' trunk place (owner decision 8, `S_STATUS` lid bit); a held right-click no
+  longer opens the trunk of the car it just parked nor re-parks the car it just picked up; e2e 18 of 19 green (the
+  kill -9 test lost a player once under load: smp-return disconnects on Velocity's internal-error kick). Main-thread
+  cost, 12 cars with 3 driven on the loaded dev box: CarNet ~1.0-1.4 ms/tick + survival rules ~0.03-0.06 ms/tick.
 
 ## 2026-12-21: the first visit waits for the gun pack (owner decision)
 - `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen
