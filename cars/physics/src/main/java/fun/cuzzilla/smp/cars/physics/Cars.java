@@ -113,6 +113,9 @@ public final class Cars {
         s.tcsSlip = tcs;
         s.mu = mu;
         s.torqueScale = torqueScale;
+        // shift time by class (the kick-down's rev match and the box's rest between shifts; an upshift under power
+        // keeps its drive, see CarSim.drivetrain): sports cars quick, the quad's sequential box quick, the rest 0.2 s
+        s.shiftTime = id.equals("thunderclap") || id.equals("vandal") ? 0.12 : id.equals("quad") ? 0.15 : 0.2;
         // the model origin is the rear axle on the ground; the centre of mass sits frontShare of the way forward
         double zc = wheelbase * frontShare;
         s.comX = 0;
@@ -210,6 +213,7 @@ public final class Cars {
         t.driveLock = 1;                                // its two rear axles are locked together: one lifts over a crest
         t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
         t.engineInertia = 0.8;
+        t.shiftTime = 0.35;                             // a truck's box: slower shifts
         t.clutchNm = 2600;
         t.finalDrive = 4.6;
         t.redlineRpm = 4200;
