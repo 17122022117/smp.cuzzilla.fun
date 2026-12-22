@@ -20,7 +20,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
 - Proof: each new e2e assertion failed on a mutant (clock always runs / no side-server link / the dropping pit / welcome
   always full). Browser runs on final5: test_lucky + test_lucky_hard + test_new_player 80 passed; test_fps* + crosschat
   + hidden_commands 24 passed, 1 failed: `test_fps_hard::test_a_frag_still_kills_after_its_thrower_died` fails whenever
-  it runs right after test_fps.py, **on the old code too** (e8757b8, same order: same failure); alone it passes. Open.
+  it runs right after test_fps.py, **on the old code too** (e8757b8, same order: same failure); alone it passes. **Fixed: test leftover, no product bug.**
+- **The order-dependent frag test:** `test_fps.py`'s near-miss test gives S Resistance V (immune) for 30 s; the frag
+  test runs ~15 s later, so the frag "hit" S and did nothing (`data get entity` at the blast: resistance, amplifier 4,
+  234 ticks left; health 20). No real player gets effects in the deathmatch. The near-miss test now clears it in a
+  `finally`, and test_fps_hard's `on_the_map` clears both players' effects (holds in any order). test_fps + test_fps_hard
+  on final5: 14 passed twice; test-all green.
 
 ## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
 - **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
