@@ -1,4 +1,4 @@
-"""Package E (docs/QOL2-PLAN.md): client QoL that needs no server — forced V-Sync, sprint off Ctrl (once), no
+"""Package E (docs/QOL2-PLAN.md): client QoL that needs no server — forced V-Sync, sprint on Ctrl like vanilla, no
 leave-page prompt outside the world, the fullscreen keyboard lock (the last two are upstream webcraft features, guarded
 here against upstream bumps). In-world parts live in test_server_flows.py."""
 import pytest
@@ -27,14 +27,15 @@ def boot(ctx, base) -> Game:
     return g
 
 
-def test_fresh_browser_gets_vsync_and_sprint_off_ctrl(shared_context):
+def test_fresh_browser_gets_vsync_and_sprint_on_ctrl(shared_context):
     ctx, base = shared_context
     g = boot(ctx, base)
     o = options(g)
     assert o.get("enableVsync") == "true", o.get("enableVsync")
-    assert o.get("key_key.sprint") == "key.keyboard.x", o.get("key_key.sprint")   # not R: that's reload
+    # Ctrl like vanilla (owner 12-22): not X (vanilla's Load Hotbar Activator / Improved Transparency), not R (reload)
+    assert o.get("key_key.sprint") == "key.keyboard.left.control", o.get("key_key.sprint")
     assert int(o.get("maxFps", "120")) >= 60
-    assert g.js("() => localStorage.getItem('smp.sprint-key')") == "key.keyboard.x"
+    assert g.js("() => localStorage.getItem('smp.sprint-key')") == "key.keyboard.left.control"
 
 
 def with_options(ctx, base, g, changes: dict, marks: dict) -> Game:
@@ -56,15 +57,27 @@ def test_players_on_our_old_r_move_once(shared_context):
     ctx, base = shared_context
     g = with_options(ctx, base, boot(ctx, base), {"key_key.sprint": "key.keyboard.r"},
                      {"smp.sprint-moved": "1", "smp.sprint-key": None})
-    g.wait_until(lambda: options(g).get("key_key.sprint") == "key.keyboard.x", "moved off R", 20000)
+    g.wait_until(lambda: options(g).get("key_key.sprint") == "key.keyboard.left.control", "moved off R", 20000)
     g = with_options(ctx, base, g, {"key_key.sprint": "key.keyboard.r"}, {})           # set back by hand: theirs
     assert options(g).get("key_key.sprint") == "key.keyboard.r"
     assert g.js("() => localStorage.getItem('smp.sprint-key')") == "own"
 
 
-def test_sprint_is_ctrl_in_fullscreen_where_the_game_gets_every_key(shared_context):
+def test_players_we_moved_to_x_go_back_to_ctrl_once_and_a_chosen_x_stays(shared_context):
     ctx, base = shared_context
     g = with_options(ctx, base, boot(ctx, base), {"key_key.sprint": "key.keyboard.x"}, {"smp.sprint-key": "key.keyboard.x"})
+    g.wait_until(lambda: options(g).get("key_key.sprint") == "key.keyboard.left.control", "moved off X", 20000)
+    assert g.js("() => localStorage.getItem('smp.sprint-key')") == "key.keyboard.left.control"
+    g = with_options(ctx, base, g, {"key_key.sprint": "key.keyboard.x"}, {})            # set back by hand: theirs
+    g.page.wait_for_timeout(3000)
+    assert options(g).get("key_key.sprint") == "key.keyboard.x"
+    assert g.js("() => localStorage.getItem('smp.sprint-key')") == "own"
+
+
+def test_sprint_stays_ctrl_in_and_out_of_fullscreen(shared_context):
+    ctx, base = shared_context
+    g = with_options(ctx, base, boot(ctx, base), {"key_key.sprint": "key.keyboard.left.control"},
+                     {"smp.sprint-key": "key.keyboard.left.control"})
     if not g.js("() => !!(navigator.keyboard && navigator.keyboard.lock)"):
         pytest.skip("this browser has no Keyboard Lock API")
     g.js("() => document.addEventListener('mousedown', () => document.documentElement.requestFullscreen(), {once: true})")
@@ -74,7 +87,7 @@ def test_sprint_is_ctrl_in_fullscreen_where_the_game_gets_every_key(shared_conte
     assert options(g).get("key_key.sprint") == "key.keyboard.left.control"
     g.js("() => document.exitFullscreen()")
     g.page.wait_for_timeout(1500)
-    assert options(g).get("key_key.sprint") == "key.keyboard.x"
+    assert options(g).get("key_key.sprint") == "key.keyboard.left.control"
 
 
 def test_vsync_comes_back_but_a_chosen_sprint_key_is_respected(shared_context):
@@ -114,12 +127,20 @@ def test_fullscreen_asks_for_the_keyboard_lock(game):
     # spy on the API (the lock state itself can't be read): fullscreen must lock, leaving it must unlock
     game.js("""() => { const kb = navigator.keyboard, lock = kb.lock.bind(kb), unlock = kb.unlock.bind(kb);
         window.__kb = [];
-        kb.lock = (k) => { window.__kb.push('lock'); return lock(k); };
+        kb.lock = (k) => { window.__kb.push('lock'); window.__codes = k === undefined ? null : Array.from(k);
+            const p = lock(k); window.__lockResult = 'pending';
+            p.then(() => window.__lockResult = 'ok', (e) => window.__lockResult = String(e)); return p; };
         kb.unlock = () => { window.__kb.push('unlock'); return unlock(); };
         document.addEventListener('mousedown', () => document.documentElement.requestFullscreen(), {once: true}); }""")
     game.page.mouse.click(10, 10)
     game.wait_until(lambda: game.js("() => !!document.fullscreenElement"), "fullscreen", 10000)
     game.wait_until(lambda: "lock" in game.js("() => window.__kb"), "a keyboard lock request", 10000)
+    # every key but the Windows keys (owner 12-22: "just make it disable the browser hotkeys"), not lock() = every key
+    codes = game.js("() => window.__codes")
+    assert codes is not None, "lock() without a list takes the Windows key too"
+    assert {"KeyW", "KeyT", "KeyN", "ControlLeft", "Tab", "F5", "F11", "Escape", "BrowserBack"} <= set(codes), sorted(codes)
+    assert not set(codes) & {"MetaLeft", "MetaRight", "OSLeft", "OSRight"}, "the Windows key stays the system's"
+    game.wait_until(lambda: game.js("() => window.__lockResult") == "ok", "Chromium accepting the list", 5000)
     game.js("() => document.exitFullscreen()")
     game.wait_until(lambda: game.js("() => window.__kb.at(-1)") == "unlock", "keyboard unlock", 10000)
 

@@ -120,12 +120,12 @@ def test_gun(stage, gun):
     page.wait_for_timeout(1500)
 
     def run(c):
-        page.keyboard.down("x")                                    # the sprint key
+        page.keyboard.down("Control")                              # the sprint key (Ctrl, like vanilla)
         page.keyboard.down("w")
         return c.now()
     cast(run, [0.15, 0.3, 0.6, 1.0], "run")
     page.keyboard.up("w")
-    page.keyboard.up("x")
+    page.keyboard.up("Control")
     cast(key("2"), [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.6], "put away")
     grid(view, OUT / "view" / f"{gun}.png", 8, 400, 250)
 

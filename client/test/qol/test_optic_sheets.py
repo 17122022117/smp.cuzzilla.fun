@@ -96,11 +96,11 @@ def test_sheets(qol):
         shots += [("reload +0.5", *c.at(0.5)), ("reload +1.2", *c.at(1.2))]
         page.wait_for_timeout(1500)
         with Cast(page) as c:
-            page.keyboard.down("x")
+            page.keyboard.down("Control")            # sprint (Ctrl, like vanilla)
             page.keyboard.down("w")
             page.wait_for_timeout(1300)
             page.keyboard.up("w")
-            page.keyboard.up("x")
+            page.keyboard.up("Control")
         shots += [("run +0.8", *c.at(0.8)), ("run +1.2", *c.at(1.2))]
         shots = [(n, crop(im), t) for n, im, t in shots]
         a.aim(X, GROUND, Z, at=(X, GROUND + 1.62, Z + 14), stand_y=GROUND, dy=0)

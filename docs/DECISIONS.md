@@ -736,10 +736,20 @@ Replies only the asker sees (ephemeral), so #general stays clean. Data: RCON `li
 - The client backports upstream webcraft `adac51e` (renamed translation keys vanishing once any pack adds lang
   entries: raw item names in creative search, owner screenshot 2026-12-14) instead of moving the pin.
 
-## Sprint key (owner, 2026-12-20)
-R was our old default and collided with reload. X outside fullscreen (free, next to WASD); Ctrl only in fullscreen where
-the browser has the Keyboard Lock API (Chrome, Edge, Brave), because Ctrl+W can't be blocked otherwise. localStorage
-`smp.sprint-key` holds the key we set last: anything else in the options is the player's own pick and stays.
+## Sprint key (owner, 2026-12-20; changed 2026-12-22)
+**Now (owner 12-22): Ctrl everywhere, like vanilla.** X clashed with vanilla's Load Hotbar Activator and Toggle Improved
+Transparency. Anyone our code had moved to R or X goes back to Ctrl once; a key a player picked stays. Ctrl+W in a
+window: the leave-page prompt (in a world) catches it; in fullscreen the keyboard lock takes every key except the
+Windows keys (and Print Screen), so browser shortcuts go to the game and the Windows key reaches the system again
+(owner 12-22: "just make it disable the browser hotkeys"). Earlier: R (collided with reload), then X outside fullscreen
+and Ctrl in it. localStorage `smp.sprint-key` holds the key we set last: anything else in the options is the player's
+own pick and stays.
+
+## Server links to our own pages (owner, 2026-12-22)
+A link to one of our game pages (`/`, `/game/`, `/kitpvp/`, `/fps/`, `/season0/` on the page's own origin) switches THIS
+tab on every device (SmpHop disconnects first, then location.replace): a new tab piled up and kicked the old one (newest
+tab wins). Other links: a new tab on a PC, the "open" button only on touch screens. window.open's null result
+means nothing on a PC (the auth vault forces noopener, which always returns null), so it's no longer read as "blocked".
 
 ## Deathmatch round end (owner, 2026-12-20)
 10 s without guns or damage, winner + own score on screen, loadout menu usable. Dead players are respawned, never healed:
