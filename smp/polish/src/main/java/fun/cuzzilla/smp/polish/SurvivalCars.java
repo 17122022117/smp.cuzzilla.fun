@@ -1946,9 +1946,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 List<Component> pages = new ArrayList<>();
                 java.util.Random r = new java.util.Random(7);       // (random text: the item bytes are compressed, a repeated
                 for (int i = 0; i < 100; i++) {                     //  letter weighed 1.3 kB a book)
-                    StringBuilder t = new StringBuilder();
-                    for (int k = 0; k < 1024; k++) t.append((char) (0x4e00 + r.nextInt(0x5000)));
-                    pages.add(Component.text(t.toString()));
+                    StringBuilder text = new StringBuilder();
+                    for (int k = 0; k < 1024; k++) text.append((char) (0x4e00 + r.nextInt(0x5000)));
+                    pages.add(Component.text(text.toString()));
                 }
                 m.pages(pages);
             });
