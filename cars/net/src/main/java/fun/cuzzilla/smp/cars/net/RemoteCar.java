@@ -85,7 +85,7 @@ public final class RemoteCar {
     public void snap(CarCodec.Snap m, double now) {
         snaps++;
         CarView s = m.state;
-        boolean hadPose = !Double.isNaN(lastView);
+        boolean hadPose = !M.nan(lastView);
         boolean guessed = false;
         if (hadPose) {
             sample(play, before);
@@ -141,7 +141,7 @@ public final class RemoteCar {
         }
         // the playback clock: follow the fastest path (the minimum), leak upwards slowly so a route change is noticed
         double d = now - s.seq * Net.STEP;
-        if (Double.isNaN(base) || d < base) {
+        if (M.nan(base) || d < base) {
             base = d;
             aboveN = 0;
         } else if (d - base > 0.06 && (++aboveN >= 20 || d - base > 1.5)) {
@@ -157,9 +157,9 @@ public final class RemoteCar {
             } else {
                 aboveN = 0;
             }
-            double dt = Double.isNaN(lastArrival) ? 0 : now - lastArrival;
+            double dt = M.nan(lastArrival) ? 0 : now - lastArrival;
             base += Math.min(d - base, 0.002 * dt);
-            late *= Math.exp(-dt / 20.0);                // forget old lateness slowly: a steady delay beats a short one
+            late *= Math.exp(M.neg(dt) / 20.0);                // forget old lateness slowly: a steady delay beats a short one
             late = Math.max(late, Math.min(d - base, 0.190));
         }
         lastArrival = now;
@@ -205,7 +205,7 @@ public final class RemoteCar {
 
     /** The car-clock time this car shows at {@code now} (whether or not its {@link #view} ran for this frame yet). */
     private double clock(double now) {
-        return Double.isNaN(lastView) || Double.isNaN(play) ? Double.NaN : play + Math.max(0, now - lastView) * rate;
+        return M.nan(lastView) || M.nan(play) ? Double.NaN : play + Math.max(0, now - lastView) * rate;
     }
 
     /** How far behind the newest snapshot we aim to play, seconds. */
@@ -225,11 +225,11 @@ public final class RemoteCar {
 
     /** The car as it should be drawn at {@code now}. */
     public void view(double now, CarView out) {
-        double dt = Double.isNaN(lastView) ? 0 : Math.max(0, now - lastView);
+        double dt = M.nan(lastView) ? 0 : Math.max(0, now - lastView);
         lastView = now;
         double target = now - base - delay();
         double lead = leader == null ? Double.NaN : leader.clock(now) + leadOff * Net.STEP;
-        if (!Double.isNaN(lead) && !Double.isNaN(play)) {
+        if (!M.nan(lead) && !M.nan(play)) {
             // pushed: on the pushing car's clock. Coming onto it (or it re-timing itself) is blended, never a jump
             if (Math.abs(lead - (play + dt)) > 0.02) {
                 sample(play + dt, before);
@@ -239,7 +239,7 @@ public final class RemoteCar {
             double was = play;
             play = lead;
             crossCuts(was);
-        } else if (Double.isNaN(play) || Math.abs(target - play) > 0.5) {
+        } else if (M.nan(play) || Math.abs(target - play) > 0.5) {
             sample(play, before);
             play = target;
             sample(play, raw);
@@ -254,7 +254,7 @@ public final class RemoteCar {
                 falling = false;
             }
             double want = 1 + M.clamp(off * 2.5, falling ? -0.2 : -0.1, 0.1);
-            rate += (want - rate) * (1 - Math.exp(-dt / 0.25));
+            rate += (want - rate) * (1 - Math.exp(M.neg(dt) / 0.25));
             double was = play;
             play += dt * rate;
             crossCuts(was);
@@ -267,8 +267,8 @@ public final class RemoteCar {
         out.set(raw);
         blend.apply(out);
         // the small parts: a light low-pass rounds the corners of the 20 Hz samples
-        double k = Double.isNaN(fSteer) ? 1 : 1 - Math.exp(-dt / 0.035);
-        if (Double.isNaN(fSteer)) {
+        double k = M.nan(fSteer) ? 1 : 1 - Math.exp(M.neg(dt) / 0.035);
+        if (M.nan(fSteer)) {
             fSteer = out.steer;
             fRpm = out.rpm;
         }
@@ -380,7 +380,7 @@ public final class RemoteCar {
             sided = true;
         }
         if (!Collide.overlap(our, ourSpec, out, spec, c)) {
-            if (heldAt == lastHeldView && !Double.isNaN(heldVx)) {
+            if (heldAt == lastHeldView && !M.nan(heldVx)) {
                 // it was held on our bumper until the last frame, at our speed; from here it has its own: ease over
                 before.set(out);
                 before.px = heldX + heldVx * (lastView - heldAt);
@@ -499,7 +499,7 @@ public final class RemoteCar {
         out.py = h00 * a.py + h10 * (a.vy + hy) + h01 * b.py + h11 * (b.vy + hy);
         out.pz = h00 * a.pz + h10 * (a.vz + hz) + h01 * b.pz + h11 * (b.vz + hz);
         // the velocity the eye sees: the curve's own slope
-        double d00 = (6 * s2 - 6 * s) / span, d10 = (3 * s2 - 4 * s + 1) * ka, d01 = -d00, d11 = (3 * s2 - 2 * s) * kb;
+        double d00 = (6 * s2 - 6 * s) / span, d10 = (3 * s2 - 4 * s + 1) * ka, d01 = M.neg(d00), d11 = (3 * s2 - 2 * s) * kb;
         out.vx = d00 * a.px + d10 * (a.vx + hx) + d01 * b.px + d11 * (b.vx + hx);
         out.vy = d00 * a.py + d10 * (a.vy + hy) + d01 * b.py + d11 * (b.vy + hy);
         out.vz = d00 * a.pz + d10 * (a.vz + hz) + d01 * b.pz + d11 * (b.vz + hz);

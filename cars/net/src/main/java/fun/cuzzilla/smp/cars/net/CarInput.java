@@ -13,10 +13,11 @@ public final class CarInput {
     public static final int HANDBRAKE = 1, HORN = 2, LIGHTS = 4, DOORS = 8;
     public static final int NONE = 0;
 
+    /** (A value that is not a number packs as nothing pressed: M.clamp keeps the NaN, M.round makes it 0.) */
     public static int pack(double throttle, double brake, double steer, int flags) {
-        int t = (int) Math.round(M.clamp(throttle, 0, 1) * 255);
-        int b = (int) Math.round(M.clamp(brake, 0, 1) * 255);
-        int s = (int) Math.round(M.clamp(steer, -1, 1) * 127);
+        int t = (int) M.round(M.clamp(throttle, 0, 1) * 255);
+        int b = (int) M.round(M.clamp(brake, 0, 1) * 255);
+        int s = (int) M.round(M.clamp(steer, -1, 1) * 127);
         return t << 24 | b << 16 | (s & 0xff) << 8 | flags & 0xff;
     }
 

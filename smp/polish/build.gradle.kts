@@ -54,6 +54,27 @@ tasks.jacocoTestCoverageVerification {
     violationRules { rule { limit { counter = "LINE"; minimum = "0.90".toBigDecimal() } } }
 }
 tasks.check { dependsOn(tasks.jacocoTestCoverageVerification) }
+
+// The cars netcode simulator on other draws of jitter and loss (docs/CARS-PLAN.md § Netcode, "Seeds"): `test` runs
+// draw 0, `check` adds draws 1 and 2, `carsNetSweep` runs 1 to 9 (slow; before changing a bar or the netcode).
+val carsNetSeeds = (1..9).map { n ->
+    tasks.register<Test>("carsNetSeed$n") {
+        group = "verification"
+        description = "The cars netcode simulator tests with -Dcars.seed=$n"
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().runtimeClasspath
+        useJUnitPlatform()
+        filter { includeTestsMatching("fun.cuzzilla.smp.cars.net.NetSim*") }
+        systemProperty("cars.seed", n)
+        shouldRunAfter(tasks.test)
+    }
+}
+tasks.check { dependsOn(carsNetSeeds[0], carsNetSeeds[1]) }
+tasks.register("carsNetSweep") {
+    group = "verification"
+    description = "The cars netcode simulator tests on draws 1 to 9"
+    dependsOn(carsNetSeeds)
+}
 tasks.processResources { filesMatching("paper-plugin.yml") { expand("version" to project.version) } }
 tasks.jar { archiveFileName = "smp-polish.jar" }
 

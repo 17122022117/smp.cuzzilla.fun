@@ -31,9 +31,9 @@ package fun.cuzzilla.smp.cars.net;
  *   MODS    u8 9, varint car, u8 version, blob   server-owned values the sim needs (fuel left, wear, wrecked)
  *   TOW     u8 12, varint car, varint by (your car), i32 seq, i32 input, blob exact    you push this car now: simulate it with yours
  *   UNTOW   u8 13, varint car                                                 ... not any more (from your next report on)
- *   PUSHED  u8 14, varint car                                                your car is being pushed (you had no pedal down): watch it, send WHEEL
- *   WHEEL   u8 15, varint car, i32 input                                     the pushed car's own driver steers: its input from your next report on
- * client → server: WHEEL u8 5, varint car, i32 input      my input while my car is being pushed (a pedal, brake or handbrake takes it back)
+ *   (the rest, the survival layer's and the joint simulation's messages S_JOINT 16, S_TIME 17, C_INPUT 6, C_TIME 7:
+ *   docs/CARS-PLAN.md § Netcode "Messages"; ids 5 client → server and 14, 15 server → client were the pushed-driver
+ *   messages of protocol 3 and are not used again)
  * STATE and CORRECT end with the pushed cars: u8 count, then varint car + i32 input + blob exact each (CORRECT: + i32 seq).
  * (blob = varint length + bytes)
  * </pre>
@@ -51,9 +51,9 @@ public final class CarCodec {
     // ------------------------------------------------------------------ state body
 
     public static void writeView(Wire.Out o, CarView s) {
-        o.i40(Math.round(s.px * POS));
-        o.i24((int) M.clamp(Math.round(s.py * POS), -0x800000, 0x7fffff));
-        o.i40(Math.round(s.pz * POS));
+        o.i40(M.round(s.px * POS));
+        o.i24((int) M.clamp(M.round(s.py * POS), -0x800000, 0x7fffff));
+        o.i40(M.round(s.pz * POS));
         o.i48(packQuat(s.qx, s.qy, s.qz, s.qw));
         o.i16(q16(s.vx * VEL)).i16(q16(s.vy * VEL)).i16(q16(s.vz * VEL));
         o.i16(q16(s.wx * ANG)).i16(q16(s.wy * ANG)).i16(q16(s.wz * ANG));
@@ -61,12 +61,12 @@ public final class CarCodec {
         int n = Math.max(0, Math.min(Net.MAX_WHEELS, s.wheels));
         o.u8(n);
         for (int i = 0; i < n; i++) {
-            o.u8((int) Math.round(M.clamp(s.compression[i], 0, 0.5) * 510));
+            o.u8((int) M.round(M.clamp(s.compression[i], 0, 0.5) * 510));
         }
         for (int i = 0; i < n; i++) {
             o.i16(q16(s.spin[i] * SPIN));
         }
-        o.i16((int) M.clamp(Math.round(s.rpm), 0, 65535));
+        o.i16((int) M.clamp(M.round(s.rpm), 0, 65535));
         o.u8(s.gear);
         o.u8(s.flags);
     }
@@ -100,11 +100,15 @@ public final class CarCodec {
     }
 
     private static int q16(double v) {
-        return (int) M.clamp(Math.round(v), -32768, 32767);
+        return (int) M.clamp(M.round(v), -32768, 32767);
     }
 
     static long packQuat(double x, double y, double z, double w) {
         double[] q = {x, y, z, w};
+        if (!M.finite(x + y + z + w)) {              // (no comparison ever sees a NaN: the same bytes on both sides)
+            q[0] = q[1] = q[2] = 0;
+            q[3] = 1;
+        }
         M.normalize(q);
         int big = 0;
         for (int i = 1; i < 4; i++) {
@@ -116,7 +120,7 @@ public final class CarCodec {
         long r = big;
         for (int i = 0; i < 4; i++) {
             if (i != big) {
-                long c = Math.round(q[i] * sign * Q) + 16384;   // 1..32767
+                long c = M.round(q[i] * sign * Q) + 16384;   // 1..32767
                 r = r << 15 | c & 0x7fff;
             }
         }
@@ -606,10 +610,10 @@ public final class CarCodec {
         public int fuel;
 
         public static int fuelLevel(double fuel, double capacity) {
-            if (!(fuel > 0) || !(capacity > 0)) {
+            if (!M.finite(fuel) || !M.finite(capacity) || !(fuel > 0) || !(capacity > 0)) {
                 return 0;
             }
-            return Math.max(1, Math.min(255, (int) Math.round(fuel / capacity * 255)));
+            return Math.max(1, Math.min(255, (int) M.round(fuel / capacity * 255)));
         }
 
         /** Would a watcher notice the difference? Health counts in steps of 1 % of the full health (and its ends). */

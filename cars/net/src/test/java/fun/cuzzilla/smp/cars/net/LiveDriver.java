@@ -125,7 +125,7 @@ public final class LiveDriver {
                 int input = idle || t < 0.5 ? 0 : t < 0.5 + gas ? CarInput.pack(1, 0, 0, 0) : CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
                 for (byte[] m : client.frame(now, input)) {
                     System.out.println("C " + hex(m));
-                    sent++;
+                    sent += m[0] == Net.C_STATE ? 1 : 0;         // (reports: not the echoes of S_TIME, not inputs)
                 }
                 Predictor pred = client.predictor();
                 if (t > 0.5 + gas && pred != null && pred.state().atRest()) {
