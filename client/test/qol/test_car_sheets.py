@@ -344,7 +344,8 @@ def test_dashboard(lab, geometry, car):
                 y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
                 seen = []
                 for i in range(4):
-                    lab.turn((e[0] + 0.00012 * i, e[1] + 0.00008 * i, e[2]), y0, p0)
+                    # a tenth of a pixel a step from 0.4 blocks away: fine print may not move, a z-fight changes anyway
+                    lab.turn((e[0] + 0.00002 * i, e[1] + 0.000013 * i, e[2]), y0, p0)
                     seen.append(lab.shot())
                 count, where = flicker(seen)
                 if count > 25:

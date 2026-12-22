@@ -170,7 +170,7 @@ final class SmpCarGlow {
 
 	/** The nearest cars with their lamps on light the road. */
 	void blocks(final SmpCars.Car c, final ClientLevel world, final double dist) {
-		float front = 0, back = 0;
+		float front = 0, back = 0, backWhite = 0;
 		for (SmpCarScene.Item it : c.scene.items) {
 			if (it.obj.light == null || it.light < 0.3f) {
 				continue;
@@ -180,6 +180,10 @@ final class SmpCarGlow {
 					front = Math.max(front, Math.min(1, it.light));
 				} else if (k.dynamic && k.axis[2] < -0.5f) {
 					back = Math.max(back, Math.min(1, it.light));
+					float[] c = it.obj.light.rgb;
+					if (c != null && Math.min(c[0], Math.min(c[1], c[2])) > 0.6f) {
+						backWhite = Math.max(backWhite, Math.min(1, it.light));     // a reversing lamp
+					}
 				}
 			}
 		}
@@ -201,7 +205,9 @@ final class SmpCarGlow {
 		put(world, 0, front > 0, c, nose, ahead, Math.min(3, free), Math.round(13 * front));
 		put(world, 1, free > 6, c, nose, ahead, Math.min(11, free), Math.round(15 * front));
 		put(world, 2, free > 15, c, nose, ahead, Math.min(20, free), Math.round(14 * front));
-		put(world, 3, back > 0, c, tail, behind, back > 0 ? reach(world, c, tail, behind, 1.5) : 0, Math.round(9 * back));
+		// block light has no colour: a red lamp only lights the road a little (5), a white reversing lamp more (9)
+		put(world, 3, back > 0, c, tail, behind, back > 0 ? reach(world, c, tail, behind, 1.5) : 0,
+			Math.max(Math.round(5 * back), Math.round(9 * backWhite)));
 	}
 
 	private static boolean nearest(final SmpCars.Car me, final double dist) {

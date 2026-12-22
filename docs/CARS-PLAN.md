@@ -472,7 +472,8 @@ The sources are silent here, so these are our own interpretation or design:
 - **Headlight glow on the road** (`SmpCarGlow.blocks`): client only. Each client puts invisible `light` blocks into its
   own copy of the world (`ClientLevel.setBlock`, never sent; the server's DynamicLights isn't involved and needs no
   spots), for the 6 nearest lit cars within 96 blocks: three ahead of the headlamps (3, 11 and 20 blocks, levels 13/15/14,
-  shortened where the beam hits a wall) and one behind for tail/brake/reverse lamps (level 9). Every player computes the
+  shortened where the beam hits a wall) and one behind: level 5 for red lamps (block light has no colour, so a red lamp
+  only lights the road a little), 9 for a white reversing lamp. Every player computes the
   same from the car's synced state, so all see the same glow. Moved at most every 100 ms and only when a spot has moved
   1.25 blocks, the new block set before the old one goes (never a dark frame). At 30 blocks/s that is a move every
   100 ms of 3 blocks, so the glow trails its true place by up to 3 blocks, plus the client's relight (the next frame).
