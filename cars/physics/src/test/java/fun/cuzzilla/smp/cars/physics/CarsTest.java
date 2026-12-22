@@ -20,6 +20,220 @@ class CarsTest {
 
     static Rig at(CarSpec spec, World w) { return new Rig(spec, w, new Vec3(0.5, 0, 0.5), 0); }
 
+    /** A trench dug into the flat ground (floor at y 0): x0..x1, z0..z1 (inclusive), depth blocks deep. */
+    static GridWorld trench(int x0, int x1, int z0, int z1, int depth) {
+        GridWorld w = new GridWorld(R);
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = -depth; y < 0; y++) w.air(x, y, z);
+        return w;
+    }
+
+    /** What one stuck case did: when it slept, how deep it sat, what waking it did. */
+    static final class Stuck {
+        String what;
+        double sleptAt = -1, deepest, restDepth, wakeSpeed, wakeRise, wakeGain, regain, regainAt, hitAt;
+        boolean jitter, overturned, offWheels, sane = true;
+
+        @Override
+        public String toString() {
+            return String.format("%-58s slept at %5.2f s  regained %.3f J/kg (hit %.2f s, at %.2f s)  deepest %.3f  at rest %.3f  jitter %-5s"
+                    + "  overturned %-5s  off its wheels %-5s  floored: top %.2f m/s, rise %.2f, energy +%.1f J/kg", what, sleptAt, regain, hitAt, regainAt,
+                    deepest, restDepth, jitter, overturned, offWheels, wakeSpeed, wakeRise, wakeGain);
+        }
+    }
+
+    /**
+     * Leaves the car alone (nobody in, engine off) for up to 12 s from now, watches it settle and sleep (the deepest
+     * it sits in a block after its first 2 s, how deep at rest, whether a sleeping car's exact state changes from step
+     * to step over 2 s), then puts a driver in with the engine running and floors it, forwards then backwards, 4 s
+     * each: its top speed, how far it rises and how much energy it gains per kg (½v² + g·y).
+     */
+    static Stuck settle(Rig r, String what) {
+        Stuck k = new Stuck();
+        k.what = what;
+        r.s.occupied = false;
+        r.s.running = false;
+        // energy per kg from a second after it hit (its speed halved from the most it had; the bounces played out):
+        // left alone it only ever loses it, so how far it climbs back above the least it had is what the solver gave it
+        Vec3 inertia = r.spec.inertia();
+        double top = 0, least = Double.MAX_VALUE;
+        boolean hit = false;
+        for (int t = 0; t < 240 && !r.s.asleep; t++) {
+            r.sim.tick(r.s, CarInput.NONE, r.world);
+            top = Math.max(top, r.s.speed());
+            if (!hit && r.s.speed() < top / 2) {
+                hit = true;
+                k.hitAt = t / 20.0;
+            }
+            if (hit && t / 20.0 >= k.hitAt + 1) {
+                Vec3 w = r.s.rotation().unrotate(new Vec3(r.s.wx, r.s.wy, r.s.wz));
+                double e = 0.5 * r.s.speed() * r.s.speed() + r.spec.gravity * r.s.py + 0.5 * (inertia.x * w.x * w.x
+                        + inertia.y * w.y * w.y + inertia.z * w.z * w.z) / r.spec.mass;
+                least = Math.min(least, e);
+                if (e - least > k.regain) { k.regain = e - least; k.regainAt = t / 20.0; }
+            }
+            if (t >= 40) k.deepest = Math.max(k.deepest, r.penetration());
+            if (r.s.asleep) k.sleptAt = (t + 1) / 20.0;
+            if (!r.s.sane(r.spec)) k.sane = false;
+        }
+        // the exact state but its last 8 bytes (the substep counter, which runs on while it sleeps)
+        byte[] rest = r.s.encode();
+        for (int t = 0; t < 40; t++) {
+            r.sim.tick(r.s, CarInput.NONE, r.world);
+            byte[] now = r.s.encode();
+            if (!java.util.Arrays.equals(rest, 0, rest.length - 8, now, 0, now.length - 8)) k.jitter = true;
+        }
+        k.restDepth = r.penetration();
+        k.deepest = Math.max(k.deepest, k.restDepth);
+        k.overturned = r.s.overturned();
+        k.offWheels = r.s.offItsWheels();
+        double y0 = r.s.py, g = r.spec.gravity, e0 = g * y0;
+        r.s.occupied = true;
+        r.s.running = true;
+        for (int t = 0; t < 160; t++) {
+            r.sim.tick(r.s, t < 80 ? CarInput.of(1, 0, 0, false) : CarInput.of(0, 1, 0, false), r.world);
+            k.wakeSpeed = Math.max(k.wakeSpeed, r.s.speed());
+            k.wakeRise = Math.max(k.wakeRise, r.s.py - y0);
+            k.wakeGain = Math.max(k.wakeGain, 0.5 * r.s.speed() * r.s.speed() + g * r.s.py - e0);
+            if (!r.s.sane(r.spec)) k.sane = false;
+        }
+        return k;
+    }
+
+    @Test
+    void offItsWheelsIsTheRightingRule() {
+        // CarState.offItsWheels: still a second with no wheel carrying ground load, at any angle. The server rights a
+        // car when it holds. A parked car never; on its roof on the flat, yes; the truck jammed on its side in a gap
+        // two blocks wide (built-in geometry: it ends at 47°, overturned() false), yes; driving, never
+        for (String id : new String[]{"diplomat", "quad", "longhauler"}) {
+            CarSpec spec = spec(id);
+            Rig parked = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            parked.run(200, CarInput.NONE);
+            assertTrue(!parked.s.offItsWheels(), id + ": parked on its wheels, off for " + parked.s.offWheels + " s, asleep "
+                    + parked.s.asleep + ", compression " + java.util.Arrays.toString(parked.s.compression));
+            Rig roof = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            roof.s.setRotation(Quat.axisAngle(Vec3.FORWARD, Math.PI));
+            roof.s.setPosition(new Vec3(0.5, 3, 0.5));
+            roof.run(200, CarInput.NONE);
+            assertTrue(roof.s.offItsWheels(), id + ": on its roof");
+            Rig gap = new Rig(spec, trench(0, 1, -20, 20, 8), new Vec3(1.0, 0, 0.5), 0);
+            gap.s.setRotation(Quat.axisAngle(Vec3.FORWARD, Math.toRadians(90)));
+            gap.s.setPosition(new Vec3(1.0, 32, 0.5));
+            gap.run(240, CarInput.NONE);
+            double up = gap.s.rotation().rotate(Vec3.UP).y;
+            System.out.printf("  %s on its side in a 2-wide gap: up.y %.2f, overturned %s, off its wheels %s, asleep %s%n",
+                    id, up, gap.s.overturned(), gap.s.offItsWheels(), gap.s.asleep);
+            // (a narrow car may roll onto its wheels in the gap: then it's on them, rightly. A car off its wheels
+            // that is then driven may scrabble out onto them: the rule is for a car at rest)
+            if (up < 0.9) assertTrue(gap.s.offItsWheels(), id + ": jammed on its side, up.y " + up);
+            // a car that simply drives is never off its wheels
+            Rig drive = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            drive.s.occupied = true;
+            drive.s.running = true;
+            for (int t = 0; t < 200; t++) {
+                drive.run(1, CarInput.of(t < 100 ? 1 : 0, t < 100 ? 0 : 1, 0, false));
+                assertTrue(!drive.s.offItsWheels(), id + ": driving, tick " + t);
+            }
+        }
+        CarState s = CarState.spawn(spec("quad"), Vec3.ZERO, 0, 1);
+        s.offWheels = 2.5;
+        assertEquals(2.5, CarState.decode(s.encode()).offWheels, "it travels in the encoded state");
+    }
+
+    @Test
+    void theValidatorsQueryNeverChangesTheSimulation() {
+        // the server asks its own simulation how deep a claimed state sits in a wall (CarValidator): that query must
+        // leave the simulation exactly as it was. A guard read the boxes the last gather left behind, so a car
+        // tumbling into a trench came to rest on its wheels with the query called between ticks and on its roof without
+        for (String id : new String[]{"diplomat", "quad", "longhauler"}) {
+            CarSpec spec = spec(id);
+            byte[][] end = new byte[2][];
+            for (int ask = 0; ask < 2; ask++) {
+                Rig r = new Rig(spec, trench(-20, 20, 10, 11, 12), new Vec3(0.5, 0, 0.5), 0);
+                r.s.setRotation(Quat.axisAngle(Vec3.LEFT, Math.toRadians(80)));
+                r.s.setPosition(new Vec3(0.5, 12, 11));
+                for (int t = 0; t < 300; t++) {
+                    r.sim.tick(r.s, t < 200 ? CarInput.NONE : CarInput.of(1, 0, 0.5, false), r.world);
+                    if (ask == 1) r.penetration();
+                }
+                end[ask] = r.s.encode();
+            }
+            assertArrayEquals(end[0], end[1], id + ": the run changed when the validator's query was called between ticks");
+        }
+    }
+
+    @Test
+    void aCarStuckInARavineOrOnItsRoofInAGapSleepsStillAndWakesCalmly() {
+        // the owner's question (what if someone drives into a ravine and can't get out?): a saloon, the quad and the
+        // truck, driven nose first into a trench one block wide and into one a little narrower than the car is long
+        // (it wedges between the walls), dropped nose down into that one from 3, 10 and 30 blocks, upright and rolled
+        // 90°, and dropped on its roof and on its side into a gap two blocks wide. Every one, left alone, sleeps within
+        // a few seconds and then holds its exact state; never sits deeper in a block than the resting contact; a car
+        // on its roof or side reads overturned (the server's "right the car" action); and floored while stuck it
+        // neither explodes nor flies (bounded speed, rise and energy)
+        List<Stuck> all = new ArrayList<>();
+        for (String id : new String[]{"diplomat", "quad", "longhauler"}) {
+            CarSpec spec = spec(id);
+            double z0 = 1e9, z1 = -1e9;
+            for (int b = 0; b < spec.body.length; b += 6) {
+                z0 = Math.min(z0, spec.body[b + 2]);
+                z1 = Math.max(z1, spec.body[b + 5]);
+            }
+            double len = z1 - z0;
+            int wedge = Math.max(1, (int) Math.floor(len - 0.3));
+            for (int wide : new int[]{1, wedge}) {
+                GridWorld w = trench(-20, 20, 10, 9 + wide, 12);
+                Rig r = new Rig(spec, w, new Vec3(0.5, 0, 10 - len - 1), 0);
+                r.s.occupied = true;
+                r.s.running = true;
+                for (int t = 0; t < 200; t++) r.run(1, TerrainTest.hold(r, 2.5));
+                all.add(settle(r, id + " driven into a trench " + wide + " wide"));
+                if (wide == 1 && wedge == 1) break;
+            }
+            Quat nose = Quat.axisAngle(Vec3.LEFT, Math.toRadians(80));
+            for (int h : new int[]{3, 10, 30}) for (int roll : new int[]{0, 90}) {
+                Rig r = new Rig(spec, trench(-20, 20, 10, 9 + wedge, 12), new Vec3(0.5, 0, 0.5), 0);
+                r.s.setRotation(nose.mul(Quat.axisAngle(Vec3.FORWARD, Math.toRadians(roll))));
+                r.s.setPosition(new Vec3(0.5, h + len / 2 + 0.5, 10 + wedge / 2.0));
+                all.add(settle(r, id + " dropped nose down " + h + " into " + wedge + " wide, roll " + roll));
+            }
+            for (int h : new int[]{3, 10, 30}) for (int roll : new int[]{180, 90}) {
+                Rig r = new Rig(spec, trench(0, 1, -20, 20, 8), new Vec3(1.0, 0, 0.5), 0);
+                r.s.setRotation(Quat.axisAngle(Vec3.FORWARD, Math.toRadians(roll)));
+                r.s.setPosition(new Vec3(1.0, h + 2, 0.5));
+                Stuck k = settle(r, id + " dropped " + (roll == 180 ? "on its roof" : "on its side") + " " + h + " into a 2-wide gap");
+                if (!k.overturned) k.what += " NOT OVERTURNED";
+                all.add(k);
+            }
+        }
+        List<String> bad = new ArrayList<>();
+        for (Stuck k : all) {
+            System.out.println("  " + k);
+            CarSpec spec = spec(k.what.substring(0, k.what.indexOf(' ')));
+            double top = spec.topSpeed;
+            // measured (2026-12-22, both geometries): the slowest sleep 6.1 s (the truck dropped nose down 30 blocks
+            // into its wedge-wide ravine, it tips and slides down the far wall before it stops), so 8 s; and after its
+            // first second down at most 3.7 J/kg comes back (0.23 m of height: tyres already deep in the floor when
+            // the probes take over as a car rolls off its side onto its wheels, once), so 5 J/kg. A car rocking for
+            // good never sleeps, which the first bound catches; one pumping energy in breaks the second
+            if (k.sleptAt < 0 || k.sleptAt > 8) bad.add(k.what + ": slept at " + k.sleptAt);
+            if (k.regain > 5) bad.add(k.what + ": regained " + k.regain + " J/kg");
+            if (k.jitter) bad.add(k.what + ": state changes while asleep");
+            if (k.restDepth > 0.01) bad.add(k.what + ": rests " + k.restDepth + " deep in a block");
+            if (k.deepest > 0.05) bad.add(k.what + ": sat " + k.deepest + " deep in a block");
+            if (k.what.contains("on its roof") && k.what.endsWith("NOT OVERTURNED")) bad.add(k.what);
+            // the righting rule holds for every car that came to rest off its wheels, whatever its angle
+            if ((k.what.contains("on its roof") || k.overturned) && !k.offWheels)
+                bad.add(k.what + ": rests overturned but not off its wheels");
+            if (!k.sane) bad.add(k.what + ": not sane");
+            // floored: a car that landed on its wheels drives (along the trench), so the bound is what driving can
+            // give: no faster than its top speed, no higher than a block and a half of scrabbling, no energy beyond
+            if (k.wakeSpeed > top + 1 || k.wakeRise > 2 || k.wakeGain > 0.5 * top * top + 2 * spec.gravity)
+                bad.add(k.what + ": floored, " + k);
+        }
+        for (String b : bad) System.out.println("  STUCK-FAIL " + b);
+        assertTrue(bad.isEmpty(), bad.size() + " stuck cases failed, first: " + (bad.isEmpty() ? "" : bad.get(0)));
+    }
+
     @Test
     void everyCarHitsItsTopSpeedsAndLaunchTime() {
         for (String id : Cars.IDS) {
