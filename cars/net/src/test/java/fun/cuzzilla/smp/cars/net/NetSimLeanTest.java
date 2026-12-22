@@ -498,22 +498,26 @@ class NetSimLeanTest {
         out("| what | ping: one / the other | joints begun / ended | corrections | reports taken after the end | rider sees its car: frame Δv excess (m/s) | own car on its driver's screen: one, other | the other car's picture after the end: one, other | deepest overlap in the joint simulation | the pinned car past the wall face (blocks) |");
         out("|---|---|---|---|---|---|---|---|---|---|");
         double z2 = 2 * Bench.NOSE + 0.1;
-        for (int kindOf = 0; kindOf < 2; kindOf++) {
+        for (int kindOf = 0; kindOf < 3; kindOf++) {
             int kind = kindOf;
             for (double[] ping : PINGS) {
                 // 0: lean 100 % against 60 % from 2 s, at 5 s the first lifts and backs away (brake, then reverse) and the other lifts
                 // 1: the second car has a wall behind it, both press from 2 s to 8 s and then brake to a stop (an automatic
                 //    creeps until it is braked: letting go is not stopping), then its driver gets out at 9 s
-                DoubleToIntFunction sa = kind == 0 ? t -> t < 2 ? 0 : t < 5 ? pedal(1) : t < 8 ? CarInput.pack(0, 1, 0, 0) : 0 : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(1);
-                DoubleToIntFunction sb = kind == 0 ? t -> t < 2 || t > 5 ? 0 : pedal(0.6) : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(0.6);
+                // 2: the same, but both only let go at 8 s: the cars creep into each other, and at 9 s the pinned car's
+                //    driver gets out of a car that is pushing (it parks at that moment, on the server)
+                DoubleToIntFunction sa = kind == 0 ? t -> t < 2 ? 0 : t < 5 ? pedal(1) : t < 8 ? CarInput.pack(0, 1, 0, 0) : 0 : kind == 2 ? t -> t < 2 || t > 8 ? 0 : pedal(1)
+                        : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(1);
+                DoubleToIntFunction sb = kind == 0 ? t -> t < 2 || t > 5 ? 0 : pedal(0.6) : kind == 2 ? t -> t < 2 || t > 8 ? 0 : pedal(0.6)
+                        : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(0.6);
                 Bench.World world = new Bench.World();
                 double face = Math.ceil(z2 + Bench.NOSE + 0.3);
-                if (kind == 1) {
+                if (kind >= 1) {
                     world.wall(-6, face, 6, face + 2);
                 }
                 int[] after = new int[2];
                 Run r = run(ping[0], ping[1], 0, z2, Math.PI, sa, sb, 13, world, true, x -> {
-                    if (kind == 1) {
+                    if (kind >= 1) {
                         x.rig.net.at(9, () -> x.rig.server.setDriver(2, 0, x.rig.ms()));
                     }
                     for (double t = 2; t < 13; t += 0.01) {
@@ -527,17 +531,18 @@ class NetSimLeanTest {
                 });
                 double end = Double.isNaN(r.ended) ? 13 : r.ended;
                 double rider = excess(r.rider.drawn.get(1), r.a.body, 2, 12.5);
-                double ownA = excess(r.a.drawn.get(1), r.a.body, 2, 12.5), ownB = kind == 1 ? excess(r.b.drawn.get(2), r.b.body, 2, 8.9) : excess(r.b.drawn.get(2), r.b.body, 2, 12.5);
-                double backA = excess(r.a.drawn.get(2), r.b.body, end, kind == 1 ? 8.9 : 12.5), backB = kind == 1 ? 0 : excess(r.b.drawn.get(1), r.a.body, end, 12.5);
+                double ownA = excess(r.a.drawn.get(1), r.a.body, 2, 12.5), ownB = kind >= 1 ? excess(r.b.drawn.get(2), r.b.body, 2, 8.9) : excess(r.b.drawn.get(2), r.b.body, 2, 12.5);
+                double backA = excess(r.a.drawn.get(2), r.b.body, end, kind >= 1 ? 8.9 : 12.5), backB = kind >= 1 ? 0 : excess(r.b.drawn.get(1), r.a.body, end, 12.5);
                 double past = 0;
                 for (Rig.Frame fr : r.rig.authority.get(2)) {
                     past = Math.max(past, fr.z + Bench.NOSE - face);
                 }
                 out(f("| %s | %.0f / %.0f ms | %d / %d | %d | %d | %.2f | %.2f, %.2f | %.2f, %.2f | %.3f | %s |",
-                        kind == 0 ? "lean, then the first car backs away at 5 s" : "the second car pinned against a wall, its driver gets out at 9 s", ping[0], ping[1],
+                        kind == 0 ? "lean, then the first car backs away at 5 s" : kind == 1 ? "the second car pinned against a wall, both brake at 8 s, its driver gets out at 9 s"
+                                : "the same, nobody brakes: its driver gets out of a creeping car at 9 s", ping[0], ping[1],
                         r.rig.server.jointsBegun, r.rig.server.jointsEnded, r.a.corrections + r.b.corrections + r.rig.server.corrected, after[1] - after[0], rider, ownA, ownB,
-                        backA, backB, r.deepest, kind == 1 ? f("%.3f", Math.max(0, past)) : "-"));
-                String what = (kind == 0 ? "backing away" : "wall") + " ping " + ping[0] + "/" + ping[1];
+                        backA, backB, r.deepest, kind >= 1 ? f("%.3f", Math.max(0, past)) : "-"));
+                String what = (kind == 0 ? "backing away" : kind == 1 ? "wall" : "creeping") + " ping " + ping[0] + "/" + ping[1];
                 assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": nobody is corrected, going in or coming out");
                 assertTrue(r.rig.server.jointsEnded >= 1, what + ": it ended");
                 assertTrue(after[1] - after[0] > 10, what + ": reports are taken again after it: " + (after[1] - after[0]));
@@ -546,7 +551,7 @@ class NetSimLeanTest {
                 bar(what + ": own car, first driver", ownA, ownBar(ping[0]));
                 bar(what + ": own car, second driver", ownB, ownBar(ping[1]));
                 bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), 1.0);
-                if (kind == 1) {
+                if (kind >= 1) {
                     assertTrue(past < 0.05, what + ": nobody is pushed into the wall: " + past);
                     assertTrue(r.deepest < 0.05, what + ": nor into each other: " + r.deepest);
                 }
