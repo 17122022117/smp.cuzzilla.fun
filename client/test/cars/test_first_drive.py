@@ -111,9 +111,7 @@ def test_get_in_drive_look_and_get_out(scene):
     assert st["corrections"] == 0 and srv["corrected"] == before["corrected"], "an honest drive on a clean link is never corrected"
     assert srv["accepted"] - before["accepted"] > 50 and srv["dropped"] == before["dropped"] and srv["malformed"] == 0
     assert apart < 1e-3, f"the driver's car and the server's ended {apart} apart"
-    # the eyes are put on the seat of the model as it is drawn: the seat the renderer then drew is the seat they were on
-    # (against the physics body the model itself moves: it leans with the acceleration, by design)
-    assert st["cam"]["seatOffMax"] < 1e-6, f"in first person the eyes are rigid to the drawn car: {st['cam']}"
+    eyes = st["cam"]                                      # (judged at the end: the views and getting out run first)
 
     # ---- the chase camera (F5), then the front view, then back to the seat
     a.key("F5")
@@ -150,3 +148,7 @@ def test_get_in_drive_look_and_get_out(scene):
     wait(lambda: car_of(state(b), car)["riders"] == 0, why="the watcher still sees someone in the car")
     shot(a, SHOTS, "07-out-again")
     REPORT["got out"] = True
+
+    # the eyes are put on the seat of the model as it is drawn: the seat the renderer then drew is the seat they were on
+    # (against the physics body the model itself moves: it leans with the acceleration, by design)
+    assert eyes["seatOffMax"] < 1e-6, f"in first person the eyes are rigid to the drawn car: {eyes}"
