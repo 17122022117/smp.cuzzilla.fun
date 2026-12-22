@@ -880,6 +880,20 @@ final class CarNet implements Listener, PluginMessageListener {
         }
     }
 
+    /** Test hooks: every car this player's client holds is sent to it again (REMOVE, then ADD and its seats). */
+    void rewatch(Player p) {
+        long id = pid(p);
+        for (int car : List.copyOf(tracked.getOrDefault(id, Set.of()))) {
+            Body b = cars.get(car);
+            if (b != null && b.watchers.remove(id)) {
+                server.unwatch(id, b.id);
+            }
+            if (b != null && server.saidHello(id)) {
+                watch(id, b);
+            }
+        }
+    }
+
     private void watch(long player, Body b) {
         if (b == null || !b.watchers.add(player)) {
             return;

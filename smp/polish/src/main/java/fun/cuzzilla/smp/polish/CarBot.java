@@ -169,11 +169,12 @@ final class CarBot {
         String what = v.length > 1 ? v[1] : "?";
         Bot b = bots.get(p.getUniqueId());
         if (what.equals("on")) {
-            if (b != null) stop(b);
+            if (b != null) return b.show();              // (already on: keep what it has heard)
             Bot nb = new Bot(p);
             bots.put(p.getUniqueId(), nb);
             net.tap(p, nb::hear);
             net.inject(p, CarCodec.hello());
+            net.rewatch(p);                              // a new bot knows no car yet: send every car it sees again
             if (task == null) task = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
                 double now = System.nanoTime() / 1e9;
                 for (Bot x : List.copyOf(bots.values())) {
