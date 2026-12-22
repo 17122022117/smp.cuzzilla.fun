@@ -282,6 +282,18 @@ def lean(env, a, b, car, model):
     a.page.wait_for_timeout(1500)
     kb.down("d")
     a.page.wait_for_timeout(3000)                              # round and round, steady by now
+    # the watcher stands at the middle of the circle (a slow-steering car's is 35 blocks across: from the start line
+    # it would leave the range in which the server shows a car at all)
+    c0, t0 = car_of(state(a), car), a.g.js("() => performance.now()") / 1000
+    a.page.wait_for_timeout(500)
+    c1, t1 = car_of(state(a), car), a.g.js("() => performance.now()") / 1000
+    rate = math.radians((c1["yaw"] - c0["yaw"] + 180) % 360 - 180) / (t1 - t0)
+    assert rate > 0.1, f"not turning right: {rate} rad/s"
+    r, yaw = c1["speed"] / rate, math.radians(c1["yaw"])
+    mx, mz = c1["x"] - r * math.cos(yaw), c1["z"] - r * math.sin(yaw)      # (the car's right, with yaw 0 = +z)
+    place(env, b, mx, mz, yaw=math.degrees(yaw) - 90, pitch=6)
+    wait(lambda: car_of(state(b), car), why="the watcher at the middle of the circle was never shown the car")
+    a.page.wait_for_timeout(1000)
     pairs, path = [], []
     for i in range(12):
         ca, cb = car_of(state(a), car), car_of(state(b), car)
@@ -289,6 +301,9 @@ def lean(env, a, b, car, model):
         path.append((a.g.js("() => performance.now()") / 1000, ca["x"], ca["z"], ca["yaw"], ca["speed"], ca["tilt"], cb["tilt"]))
         if i in (2, 7):
             shot(a, SHOTS, f"50-lean-{model}-corner-chase-{i}")
+            ahead = math.radians(ca["yaw"]) + 0.35 * rate                     # (where it will be when the picture is taken)
+            env.con.run(f"tp {b.name} {mx} {GROUND} {mz} {math.degrees(ahead) - 90} 6")
+            b.page.wait_for_timeout(350)
             shot(b, SHOTS, f"50-lean-{model}-corner-watcher-{i}")
         a.page.wait_for_timeout(250)
     kb.up("d")
