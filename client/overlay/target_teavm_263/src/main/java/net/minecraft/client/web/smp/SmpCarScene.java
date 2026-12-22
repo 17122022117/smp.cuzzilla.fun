@@ -210,6 +210,16 @@ final class SmpCarScene {
 	private float wheelRadius;
 	private SmpCarVars last;
 
+	/** The lab: whether this item turns with the steering (wheel, hub, column, handlebar). */
+	boolean steering(final Item it) {
+		for (SmpCarAnim.Op o : it.obj.ops) {
+			if (o.type == SmpCarAnim.ROT && "rudder".equals(o.var)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** The steering wheel's object, or null. */
 	Item wheelItem() {
 		Wheel w = wheel();

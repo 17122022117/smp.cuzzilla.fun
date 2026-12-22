@@ -419,10 +419,11 @@ def test_dashboard(lab, geometry, car):
     try:
         for name, v, night in (("idle", idle, False), ("30 blocks/s", fast, False), ("30 blocks/s, night", {**fast, "headlight": True}, True)):
             lab.qol.con.run(f"time set {18000 if night else 5000}")
-            st = lab.show(stand(car, g, vars=v), time=0)["on"]["1"]
-            assert (st["lit"] > 0) == night, f"{car} {name}: {st['lit']} of {st['pieces']} gauge pieces lit"
+            lab.show(stand(car, g, vars=v), time=0)
+            lab.look(tuple(eye), tuple(at))                # (the gauges are counted as drawn: look at them first)
             lab.page.wait_for_timeout(1500 if night else 300)
-            lab.look(tuple(eye), tuple(at))
+            st = lab.state()["on"]["1"]
+            assert (st["lit"] > 0) == night, f"{car} {name}: {st['lit']} of {st['pieces']} gauge pieces lit"
             shots.append((f"{car} {name}, the driver's eye", lab.shot().resize((SW * 2, SH * 2))))
             lab.show(stand(car, g, vars=v, noWheel=True), time=0)   # the steering wheel out of the way
             lab.look(front, tuple(at))
