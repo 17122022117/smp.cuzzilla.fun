@@ -73,6 +73,9 @@ public final class SmpLookAt {
 		if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY) {
 			Entity e = eh.getEntity();
 			long h = e.getId() * 1_000_003L + (e.isInvisibleTo(mc.player) ? 1 : 0);
+			if (e instanceof net.minecraft.world.entity.Interaction) {    // a car's click box: named from outside only
+				h = h * 31 + SmpCarNet.myCar;
+			}
 			if (e instanceof LivingEntity le) {
 				h = h * 31 + Float.floatToIntBits(le.getHealth()) + Float.floatToIntBits(le.getMaxHealth()) * 7L;
 			}

@@ -161,7 +161,7 @@ final class SmpCarDebug {
 
 	// ---- is the camera's own player drawn, and where (the rider hook is the renderer's: the tests listen in on it)
 	private static net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide listening;
-	private static int selfFrame = -9, selfTimes;
+	private static int selfFrame = -9, selfTimes, selfId = -1;
 	private static boolean selfArms;
 	private static double selfOff, selfBelow;
 	private static final double[] SEAT = new double[3];
@@ -180,8 +180,7 @@ final class SmpCarDebug {
 				if (who != Minecraft.getInstance().player) {
 					return;
 				}
-				selfFrame = SmpCarNet.frames;
-				selfTimes++;
+				selfId = state.id;
 				selfArms = SmpCarRiders.selfDriving();
 				SmpCarNet.Seen seen = SmpCarNet.seen(SmpCarNet.myCar);
 				SmpCars.Car car = seen == null ? null : seen.drawn;
@@ -198,6 +197,10 @@ final class SmpCarDebug {
 
 			@Override
 			public boolean turn(final net.minecraft.client.renderer.entity.state.AvatarRenderState state, final com.mojang.blaze3d.vertex.PoseStack poseStack) {
+				if (state.id == selfId) {                    // the model is being put into the picture (not only looked up)
+					selfFrame = SmpCarNet.frames;
+					selfTimes++;
+				}
 				return theirs.turn(state, poseStack);
 			}
 		};
