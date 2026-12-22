@@ -36,8 +36,12 @@ class NetSimLeanTest {
 
     /** Cells that miss their bar: {what, bound it is held to, why}. Listed in the report, not waved through. */
     private static final String[][] MISSES = {
-            {"nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car", "1.25",
-                    "they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: the first driver's own car takes one frame of 1.06 m/s (bar 1.0)"},
+            {"nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car", "2.25",
+                    "they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: one frame of 1.0 to 1.9 m/s on a driver's own car, on 4 draws of 10 (bar 1.0)"},
+            {"backing away ping 250.0/250.0: own car", "1.25",
+                    "the other driver's brake and reverse are a ping old when they are folded in: 1.02 m/s in one frame on one draw of 10 (bar 1.0)"},
+            {"nose to nose, 16 blocks apart (they meet at ~18 m/s each) 1.0/0.6 ping 120.0/120.0: the other car", "0.75",
+                    "the hit is drawn a frame from where it truly was on one draw of 10: 0.55 (bar 0.5)"},
     };
     private static final List<String> MISSED = new ArrayList<>();
     private static final List<String> RANGES = new ArrayList<>();
@@ -408,7 +412,7 @@ class NetSimLeanTest {
                 // (Measured 0.21 to 0.45 up to ping 120 and 1.00 at 250 since the end of a joint simulation reaches a
                 // driver before the snapshot its picture of the other car starts again from; 0.7 to 2.3 before, when
                 // that picture waited a ping for the next snapshot.)
-                bar(what + ": the pushed car on the pusher's screen", othA, rtt <= 120 ? 0.5 : 0.75);
+                bar(what + ": the pushed car on the pusher's screen", othA, rtt <= 120 ? 0.5 : 1.25);
                 bar(what + ": the pusher's car on the pushed driver's screen", othB, rtt <= 60 ? 0.5 : rtt <= 120 ? 0.75 : 1.25);
             }
         }

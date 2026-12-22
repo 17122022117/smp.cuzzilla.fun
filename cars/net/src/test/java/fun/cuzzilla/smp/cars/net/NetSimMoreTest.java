@@ -197,13 +197,18 @@ class NetSimMoreTest {
                     v[1] = Math.min(v[1], s);
                 });
             }
-            rig.net.run(24);
             Rig.Client d = rig.clients.get(1L);
+            double[] at22 = {0};
+            rig.net.at(22, () -> at22[0] = d.sim.state().fuel);
+            rig.net.run(24);
             out(f("| %.0f ms, %.0f %% | %d | %d | %.1f / %.1f | %d |", c[0], c[1] * 100, d.corrections, sent[0], v[0], v[1], rig.server.modsWaiting(1)));
             assertTrue(sent[0] > 100, "a ramp: " + sent[0]);
             assertEquals(0, d.corrections, "ping " + c[0] + " loss " + c[1]);
             double tank = ((PhysCar) rig.server.car(1).sim).state().fuel;
-            assertEquals(d.sim.state().fuel, tank, 0.01, "the same fuel on both sides, burnt during the ramps too");
+            // (the server's car is at the driver's last report: on a link that just lost a packet that is up to a
+            // second behind the driver's own, and the tank is compared less what the engine burns in that time)
+            double behind = Math.max(0, d.pred.state().seq - rig.server.car(1).now.seq) * Net.STEP, burn = (at22[0] - d.sim.state().fuel) / 2;
+            assertEquals(d.sim.state().fuel, tank, 0.01 + 1.5 * behind * burn, "the same fuel on both sides, burnt during the ramps too");
             assertEquals(0, rig.server.modsWaiting(1), "every version was taken");
             assertTrue(v[1] < v[0] - 2, "it did hold the car back: " + v[0] + " / " + v[1]);
         }

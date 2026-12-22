@@ -195,7 +195,7 @@ public final class CarClient {
                 for (int i = 0; i < j.others; i++) {     // every other member the predictor does not simulate yet
                     Known k = cars.get(j.other[i]);
                     if (j.otherExact[i] != null && k != null && pred.jointWants(j.other[i])) {
-                        if (Double.isNaN(k.shownAt)) {
+                        if (M.nan(k.shownAt)) {
                             k.remote.pose(k.shown);
                         }
                         pred.jointBody(j.other[i], sim(j.other[i], j.otherExact[i]), k.remote.spec, k.shown);
@@ -264,13 +264,13 @@ public final class CarClient {
                 if (pred != null) {
                     pred.keepOff(k.remote, k.shown);
                 }
-                if (!Double.isNaN(at) && now - at > 1e-4 && now - at < 0.1) {
+                if (!M.nan(at) && now - at > 1e-4 && now - at < 0.1) {
                     k.shown.vx = (k.shown.px - px) / (now - at);
                     k.shown.vy = (k.shown.py - py) / (now - at);
                     k.shown.vz = (k.shown.pz - pz) / (now - at);
                 }
             }
-            if (!Double.isNaN(at) && now > at && now - at < 0.25) {
+            if (!M.nan(at) && now > at && now - at < 0.25) {
                 for (int i = 0; i < k.shown.wheels; i++) {
                     k.wheelAngle[i] = Math.IEEEremainder(k.wheelAngle[i] + k.shown.spin[i] * (now - at), 2 * Math.PI);
                 }
@@ -283,6 +283,6 @@ public final class CarClient {
     /** Where to draw a car this frame (after {@link #frame}): position of the centre of mass, rotation, wheels, flags. */
     public CarView view(int car) {
         Known k = cars.get(car);
-        return k != null && !Double.isNaN(k.shownAt) ? k.shown : null;
+        return k != null && !M.nan(k.shownAt) ? k.shown : null;
     }
 }

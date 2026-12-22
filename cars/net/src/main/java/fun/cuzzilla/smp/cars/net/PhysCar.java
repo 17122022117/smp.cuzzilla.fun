@@ -162,7 +162,7 @@ public final class PhysCar implements CarSim {
         for (int i = 0; i < d.wheels; i++) {
             sum += d.spin[i] + d.compression[i] + d.wear[i];
         }
-        if (Double.isNaN(sum) || Double.isInfinite(sum)) {
+        if (!M.finite(sum)) {
             throw new IllegalArgumentException("not a number");
         }
         double q = d.qw * d.qw + d.qx * d.qx + d.qy * d.qy + d.qz * d.qz;
@@ -186,7 +186,7 @@ public final class PhysCar implements CarSim {
     }
 
     private static boolean in(double v, double most) {
-        return v >= -most && v <= most;
+        return v >= M.neg(most) && v <= most;
     }
 
     @Override
@@ -273,7 +273,7 @@ public final class PhysCar implements CarSim {
         for (double w : m.wear) {
             sum += w;
         }
-        if (Double.isNaN(sum) || Double.isInfinite(sum)) {
+        if (!M.finite(sum)) {
             throw new IllegalArgumentException("not a number");
         }
         if ((blob[0] & 1) == 0) {

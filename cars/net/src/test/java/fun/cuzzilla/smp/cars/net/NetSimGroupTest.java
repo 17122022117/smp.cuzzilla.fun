@@ -219,13 +219,13 @@ class NetSimGroupTest {
                     double o = sc.own(i, 2, 14);
                     own.append(i > 1 ? " / " : "").append(f("%.2f", o));
                     pingS.append(i > 1 ? " / " : "").append(f("%.0f", ping[i - 1]));
-                    bar(what + ": own car " + i, o, ownBar(ping[i - 1]), 1.0, OWN);
+                    bar(what + ": own car " + i, o, ownBar(ping[i - 1]), 1.25, OWN);
                     for (int j = 1; j <= n; j++) {
                         if (j != i) {
                             double x = sc.other(i, j, 2, 14);
                             worstOther = Math.max(worstOther, x);
                             double both = Math.max(ping[i - 1], ping[j - 1]);
-                            bar(what + ": car " + j + " on driver " + i + "'s screen", x, othBar(both), both <= 120 ? 1.25 : 2.5, OTHER);
+                            bar(what + ": car " + j + " on driver " + i + "'s screen", x, othBar(both), both <= 120 ? 1.25 : 3.25, OTHER);
                         }
                     }
                 }

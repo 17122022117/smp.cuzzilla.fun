@@ -60,9 +60,9 @@ public final class Collide {
                 if (Terrain.obbObb(ca, ua, ea, cb, ub, eb, t) && t.depth > deepest) {
                     any = true;
                     deepest = t.depth;
-                    c.nx = -t.nx;                  // the core's normal pushes A out of B; ours points from A to B
-                    c.ny = -t.ny;
-                    c.nz = -t.nz;
+                    c.nx = M.neg(t.nx);                  // the core's normal pushes A out of B; ours points from A to B
+                    c.ny = M.neg(t.ny);
+                    c.nz = M.neg(t.nz);
                     c.depth = t.depth;
                     c.px = t.px;
                     c.py = t.py;
@@ -75,7 +75,7 @@ public final class Collide {
 
     /** I⁻¹·v for a solid box of the spec's size and mass, in world space. */
     private static void invInertia(CarView s, CarSpec sp, double vx, double vy, double vz, double[] out) {
-        if (Double.isInfinite(sp.mass)) {
+        if (M.infinite(sp.mass)) {
             out[0] = out[1] = out[2] = 0;
             return;
         }
@@ -109,17 +109,17 @@ public final class Collide {
         double rvy = b.vy + (b.wz * rbx - b.wx * rbz) - a.vy - (a.wz * rax - a.wx * raz);
         double rvz = b.vz + (b.wx * rby - b.wy * rbx) - a.vz - (a.wx * ray - a.wy * rax);
         double vn = rvx * c.nx + rvy * c.ny + rvz * c.nz;
-        c.closing = -vn;
+        c.closing = M.neg(vn);
         c.impulse = 0;
         if (vn >= 0) {
             return 0;
         }
         if (e < 0) {
-            e = -vn > REST ? Math.min(sa.restitution, sb.restitution) : 0;
+            e = M.neg(vn) > REST ? Math.min(sa.restitution, sb.restitution) : 0;
         }
-        double ima = Double.isInfinite(sa.mass) ? 0 : 1 / sa.mass, imb = Double.isInfinite(sb.mass) ? 0 : 1 / sb.mass;
+        double ima = M.infinite(sa.mass) ? 0 : 1 / sa.mass, imb = M.infinite(sb.mass) ? 0 : 1 / sb.mass;
         double mu = (sa.friction + sb.friction) / 2;
-        double jn = -(1 + e) * vn / (ima + imb + angular(a, sa, rax, ray, raz, c.nx, c.ny, c.nz) + angular(b, sb, rbx, rby, rbz, c.nx, c.ny, c.nz));
+        double jn = M.neg(1 + e) * vn / (ima + imb + angular(a, sa, rax, ray, raz, c.nx, c.ny, c.nz) + angular(b, sb, rbx, rby, rbz, c.nx, c.ny, c.nz));
         // friction along the sliding direction, at most mu × the normal impulse
         double tx = rvx - vn * c.nx, ty = rvy - vn * c.ny, tz = rvz - vn * c.nz;
         double vt = M.len(tx, ty, tz), jt = 0;
@@ -129,7 +129,7 @@ public final class Collide {
         }
         double jx = (jn * c.nx - jt * tx) * scale, jy = (jn * c.ny - jt * ty) * scale, jz = (jn * c.nz - jt * tz) * scale;
         if (applyA) {
-            push(a, sa, rax, ray, raz, -jx, -jy, -jz);
+            push(a, sa, rax, ray, raz, M.neg(jx), M.neg(jy), M.neg(jz));
         }
         if (applyB) {
             push(b, sb, rbx, rby, rbz, jx, jy, jz);
@@ -147,7 +147,7 @@ public final class Collide {
 
     /** Apply the impulse (jx,jy,jz) at offset r from the body's centre. */
     public static void push(CarView s, CarSpec sp, double rx, double ry, double rz, double jx, double jy, double jz) {
-        if (Double.isInfinite(sp.mass)) {
+        if (M.infinite(sp.mass)) {
             return;
         }
         s.vx += jx / sp.mass;

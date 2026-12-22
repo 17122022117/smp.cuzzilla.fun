@@ -79,7 +79,7 @@ class NetSimStallTest {
                     String what = "stall " + names[k] + " on driver " + who + ", ping " + ping;
                     assertTrue(r.rig.server.car(1).now.finite() && r.rig.server.car(2).now.finite(), what);
                     assertTrue(r.deepest < 0.5, what + ": the two cars never sink into each other: " + r.deepest);
-                    bars(what, ping, k, r.a.corrections + r.b.corrections + r.rig.server.corrected, Math.max(ownA, ownB), Math.max(othA, othB));
+                    bars(what, ping, k == 0 ? 0 : 1, r.a.corrections + r.b.corrections + r.rig.server.corrected, Math.max(ownA, ownB), Math.max(othA, othB));
                 }
             }
         }
@@ -91,13 +91,17 @@ class NetSimStallTest {
      * about its driver, 300 ms late: the bars are the clean link's for the clean rows and measured for the stalled.
      */
     private static void bars(String what, double ping, int stall, int corrections, double own, double other) {
-        assertTrue(corrections <= (stall == 0 ? 0 : STALL_CORRECTIONS), what + ": corrections: " + corrections);
-        assertTrue(own < (stall == 0 ? NetSimGroupTest.ownBar(ping) : STALL_OWN), what + ": own car: " + own);
-        assertTrue(other < (stall == 0 ? NetSimGroupTest.othBar(ping) : STALL_OTHER), what + ": the other car: " + other);
+        assertEquals(0, corrections, what + ": corrections");
+        assertTrue(own < NetSimGroupTest.ownBar(ping), what + ": own car: " + own);
+        assertTrue(other < (ping <= 60 ? OTHER[stall][0] : ping <= 120 ? OTHER[stall][1] : OTHER[stall][2]), what + ": the other car: " + other);
     }
 
-    static final int STALL_CORRECTIONS = 99;
-    static final double STALL_OWN = 99, STALL_OTHER = 99;
+    /**
+     * The other car's picture, by ping (up to 60, 120, 250), worst of 10 draws plus a quarter. {no stall: the crash,
+     * then the first driver brakes from full throttle and reverses at 6 s, which the other screen learns a ping late;
+     * a stall in the pair; a stall as the third car comes in}.
+     */
+    static final double[][] OTHER = {{0.65, 1.0, 2.5}, {1.25, 1.6, 2.5}, {1.0, 1.5, 3.75}};
 
     @Test void aStallWhenAThirdCarComesIn() {
         out("### A 300 ms stall of one driver's link exactly when a third car comes into the simulation (the pile of three: cars 1 and 2 nose to nose on 100 %, car 3 arrives from 30 blocks at about 21 m/s)");
@@ -133,7 +137,7 @@ class NetSimStallTest {
                 assertTrue(sc.deepest < 0.5, what + ": deepest overlap " + sc.deepest);
                 assertTrue(!Double.isNaN(sc.sizeAt(3, 2)), what + ": car 3 comes in");
                 if (who > 0) {
-                    bars(what, ping, 1, sc.corrections(), own, worst);
+                    bars(what, ping, 2, sc.corrections(), own, worst);
                 }
             }
         }
@@ -158,14 +162,13 @@ class NetSimStallTest {
                         Double.isNaN(r.began) ? "-" : f("%.2f", r.began), r.deepest, ownA, ownB, othA, othB));
                 String what = "floored at once, " + names[k] + ", ping " + ping[0] + "/" + ping[1];
                 assertTrue(r.rig.server.car(1).now.finite() && r.rig.server.car(2).now.finite(), what);
-                assertTrue(r.a.corrections + r.b.corrections + r.rig.server.corrected <= FLOORED_CORRECTIONS, what + ": corrections");
-                assertTrue(Math.max(ownA, ownB) < FLOORED_OWN, what + ": own car " + Math.max(ownA, ownB));
-                assertTrue(Math.max(othA, othB) < FLOORED_OTHER, what + ": the other car " + Math.max(othA, othB));
+                double slow = Math.max(ping[0], ping[1]);
+                assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": corrections");
+                assertTrue(Math.max(ownA, ownB) < (slow <= 60 ? 0.5 : 1.25), what + ": own car " + Math.max(ownA, ownB));
+                assertTrue(Math.max(othA, othB) < (slow <= 60 ? 0.75 : 1.25), what + ": the other car " + Math.max(othA, othB));
             }
         }
         out("");
     }
 
-    static final int FLOORED_CORRECTIONS = 99;
-    static final double FLOORED_OWN = 99, FLOORED_OTHER = 99;
 }

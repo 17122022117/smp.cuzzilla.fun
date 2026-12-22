@@ -19,6 +19,6 @@ public final class Seat {
 
     /** The car's heading in Minecraft yaw degrees (0 = south/+Z, 90 = west/−X), for turning the rider's view with it. */
     public static double yawDegrees(CarView drawn) {
-        return -Math.toDegrees(M.yaw(drawn.qx, drawn.qy, drawn.qz, drawn.qw));
+        return M.neg(Math.toDegrees(M.yaw(drawn.qx, drawn.qy, drawn.qz, drawn.qw)));
     }
 }

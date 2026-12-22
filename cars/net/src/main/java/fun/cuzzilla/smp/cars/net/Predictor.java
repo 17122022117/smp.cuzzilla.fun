@@ -118,7 +118,7 @@ public final class Predictor {
         prev.px -= cur.vx * Net.STEP;
         prev.py -= cur.vy * Net.STEP;
         prev.pz -= cur.vz * Net.STEP;
-        M.fromRotVec(-cur.wx * Net.STEP, -cur.wy * Net.STEP, -cur.wz * Net.STEP, q);
+        M.fromRotVec(M.neg(cur.wx) * Net.STEP, M.neg(cur.wy) * Net.STEP, M.neg(cur.wz) * Net.STEP, q);
         double rx = q[0], ry = q[1], rz = q[2], rw = q[3];
         M.mul(rx, ry, rz, rw, cur.qx, cur.qy, cur.qz, cur.qw, q);
         M.normalize(q);
@@ -600,7 +600,7 @@ public final class Predictor {
 
     /** Runs the steps this frame owes. {@code now} in seconds (any monotonic clock). Returns the steps run. */
     public int advance(double now, int input) {
-        if (Double.isNaN(last)) {
+        if (M.nan(last)) {
             last = now;
         }
         double dt = M.clamp(now - last, 0, MAX_STEPS_PER_FRAME * Net.STEP);
@@ -610,7 +610,7 @@ public final class Predictor {
             // back from a hang, restarted at the server's step: we belong as far ahead of its word as we always are
             // (its word is a trip old when it gets here, and our inputs take a trip back), not a hang ahead of it
             anchor = false;
-            acc = (joint ? Math.max(0, Math.min(Net.STEP_HZ, Math.round(lead))) : 0) * Net.STEP;
+            acc = (joint ? Math.max(0, Math.min(Net.STEP_HZ, M.round(lead))) : 0) * Net.STEP;
         }
         blend.advance(dt);
         for (int i = 0; i < nBodies; i++) {
@@ -680,7 +680,7 @@ public final class Predictor {
             if (contact.closing > 1) {                   // a real hit (not leaning on it): show the other car taking it
                 r.kick(other.vx - bvx, other.vy - bvy, other.vz - bvz);
             }
-            double share = Double.isInfinite(r.spec.mass) ? 1 : Math.max(0.5, r.spec.mass / (spec.mass + r.spec.mass));
+            double share = M.infinite(r.spec.mass) ? 1 : Math.max(0.5, r.spec.mass / (spec.mass + r.spec.mass));
             Collide.separate(cur, contact, -1, share);
             contactCar = r.id;
             hit = true;
