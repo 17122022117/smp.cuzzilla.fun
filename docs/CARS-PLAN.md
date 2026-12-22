@@ -435,7 +435,9 @@ positive on both sides), steer (degrees right, NaN = from rudder), travel (block
 renderer fills weather, temperature, the world's time, pitch and roll, ground materials and occupied seats itself.
 
 **Needed from the server, stored per car** (the client only counts on between two updates):
-- `odometer`: thousands of blocks; grows by |speed in blocks/s| x 0.00005 a tick. Set it with `v.odometer(value)`.
+- `odometer`: thousands of blocks; grows by |speed in blocks/s| x 0.00005 a tick. The server keeps it per car and sends
+  it once in S_ADD (u32, tenths of a block): the driving side calls `car.odometerStart(tenths / 10.0)` (blocks; may come
+  before the car's files, kept until then), and the client counts on from there by itself while the car is in view.
 - engine hours: running ticks / 72000. Set `v.engineHours`.
 
 Send both when a car comes into sight; the client's own count is close enough after that.

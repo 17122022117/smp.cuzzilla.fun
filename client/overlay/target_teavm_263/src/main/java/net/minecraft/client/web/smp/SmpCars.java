@@ -165,8 +165,24 @@ public final class SmpCars {
 				scene = new SmpCarScene(d);
 				riders = riders == null ? new int[d.seats.length] : Arrays.copyOf(riders, d.seats.length);
 				def = d;
+				if (!Double.isNaN(odometerStart)) {
+					vars.odometer(odometerStart / 1000);
+				}
 			}
 			return vars;
+		}
+
+		private double odometerStart = Double.NaN;
+
+		/**
+		 * The car's odometer as the server stored it (S_ADD, blocks): from here this client counts on by itself while the
+		 * car is in view (the packs' own modifier from speed). Can come before the car's files.
+		 */
+		public void odometerStart(final double blocks) {
+			odometerStart = blocks;
+			if (vars != null) {
+				vars.odometer(blocks / 1000);
+			}
 		}
 
 		/** Starts over: new variables, clocks and modifiers (the car's files stay). */
