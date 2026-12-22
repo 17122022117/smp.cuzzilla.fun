@@ -777,7 +777,8 @@ exact state of that instant, moving or not. Getting out hands the car to the ser
 table). **What a caller of `setDriver(car, 0)` may not assume:** that the car is `FREE` afterwards. A car whose
 driver gets out while the joint simulation holds it against one other driven car is `TOWED` at once, in that
 driver's simulation (protocol 5, "The end of a joint simulation"); it is `FREE` or `ASLEEP` again when that driver
-backs away. Ask `car.mode`, or wait for `Host.moved`.
+backs away. In a group of three or four it stays `JOINT` (a member with no driver, see Open) while anyone in
+the group still drives. Ask `car.mode`, or wait for `Host.moved`.
 
 **Car against car.** The box test is the core's `Terrain.obbObb` over the shapes the core's own car-against-car
 contact is made of (`PhysCar.contactBoxes`: the hull, every body box below the roof as one box, the body's whole
@@ -1741,18 +1742,18 @@ before that (links not timed yet, the other driver idle or late).
 
 ### Open
 
-- **A driver gets out of a group of three or four that creep into each other: NOT FIXED, required before go-live.**
-  Protocol 5 hands the emptied car over only when two cars are left. In a larger group the emptied car leaves the
-  joint simulation and the cars that lean on it meet it again as a parked car a few steps on: the server's own cars
-  go 0.03 to 0.058 block there and back through the exit (0.000 to 0.001 in the half second before), 18 rows × 10
-  draws (`NetSimGroupTest.oneDriverGetsOutOfAGroupThatCreeps`). Nobody is corrected and a rider sees at most
-  0.30 m/s in a frame (the two-car spring was 0.35 to 1.5), so it is a third of the old defect on a screen, the same
-  size on the server. Listed miss: bar 0.01, held to 0.07 (a pin to tighten to 0.01). Design for the fix: the emptied
-  car stays a member of the joint simulation, stepped with `CarInput.stop` and its engine off, until the group
-  dissolves or the car rests apart from every member; `S_JOINT` already carries members by id, so a client needs no
-  new message, only to keep the body (no `C_INPUT` is expected for it: `inputs()` gives the stop input); the car's
-  mode stays `JOINT` with `driver == 0`, which the plugin must allow for (today it reads a driverless car as
-  `FREE`/`ASLEEP`/`TOWED`); when two driven cars are left the existing hand-over applies.
+- **A driver gets out of a group of three or four: fixed 2026-12-23.** Protocol 5 hands the emptied car over only
+  when two cars are left. In a larger group the emptied car left the joint simulation and the cars leaning on it met
+  it again as a parked car a few steps on: the server's own cars went 0.03 to 0.058 block there and back through the
+  exit (18 rows × 10 draws). Now the car **stays a member** while anyone in the group still drives
+  (`CarServer.setDriver`, `jointsStayed`): on the handbrake, engine off, nobody waits for its inputs; its driver's
+  client gets `S_RELEASE` and the snapshots its pictures start again from, the others hear the handbrake in the next
+  joint state (a replay of a step or two, no new message). It leaves like any member (apart from the others for a
+  while), when someone gets in (it is that driver's, and joins again if it still leans), and when the last driver
+  gets out (the group is over: every car is the server's, rests and sleeps). There and back now: at most 0.0023
+  block on draw 0 (the half second before has 0.0013), bar 0.01; a rider sees at most 0.28 m/s in a frame.
+  **For a caller:** such a car has `driver == 0` and mode `JOINT`, not `FREE`
+  (`NetSimGroupTest.oneDriverGetsOutOfAGroupThatCreeps`, `aCarThatStayedInItsGroupLeavesItInOrder`).
 - **A creeping car pushes an unbraked car along, on purpose.** An automatic in gear creeps until its driver brakes
   (0.98 m/s the quad, 1.12 the cagouille, 1.2 to 1.27 the sedan), and a driver with no pedal down only holds against
   a slope, so the two go on at walking pace until either driver brakes

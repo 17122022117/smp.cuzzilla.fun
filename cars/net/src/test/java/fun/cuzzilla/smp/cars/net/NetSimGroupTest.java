@@ -71,7 +71,6 @@ class NetSimGroupTest {
 
     static final String OTHER = "another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased "
             + "from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.";
-    static final String GROUP_EXIT = "the emptied car leaves the joint simulation and is met again as a parked car a few steps on; with two cars the end of the joint hands it over (protocol 5), a group of three or four does not yet.";
     static final String OWN = "pushed by a car whose driver's pedal is known here a ping (of the slower of the two links) late: one replay when it is.";
 
     static final double Z2 = 2 * Bench.NOSE + 0.1, BACK = 8 + 2 * Bench.NOSE, FAR = 30 + 2 * Bench.NOSE;
@@ -329,17 +328,81 @@ class NetSimGroupTest {
                     // the same bar as two cars at equal pings (NetSimLeanTest.CREEP_END's rule: no spring when a driver gets out)
                     bar(what + ": the rider's car through it", riderSees, 0.5);
                     bar(what + ": own car on the screens of those who stay", own, 0.5);
-                    // They move on: two or three creeping cars push the parked one along, 0.02 to 0.18 block in the
-                    // 0.45 s. And there and back, 0.03 to 0.06 block where there was none in the half second before:
-                    // NOT FIXED. The emptied car leaves the joint simulation (protocol 5 hands it over only when two
-                    // are left) and the cars that lean on it meet it again as a parked car a few steps on. Nobody is
-                    // corrected and the rider sees 0.30 m/s in a frame at most (10 draws), under the 0.5 of a spring;
-                    // but it is the server's own cars that go there and back.
-                    bar(what + ": the cars that stay go there and back on the server through the exit (blocks)", back, 0.01, 0.07, GROUP_EXIT);
+                    // The emptied car stays a member of the joint simulation (CarServer.setDriver), so the cars that
+                    // lean on it never meet it anew: there and back at most 0.0023 block on draw 0, what the half
+                    // second before has too. (Taken out of the joint, as until 2026-12-23, they went 0.03 to 0.058
+                    // block there and back: it was met again as a parked car a few steps on.)
+                    assertEquals(1, sc.rig.server.jointsStayed, what + ": the emptied car stays in the joint simulation");
+                    assertEquals(CarServer.JOINT, mode[0], what + ": the emptied car, 0.3 s on");
+                    bar(what + ": the cars that stay go there and back on the server through the exit (blocks)", back, 0.01);
                 }
             }
         }
         out("");
+    }
+
+/**
+     * What becomes of a car that stayed in its group's joint simulation after its driver got out (three cars creeping
+     * into each other, car 2 against a wall; the driver of car 3 gets out at 9 s): someone gets into it again; a
+     * second driver gets out (that car stays too: one driver leaning on two parked cars is still one simulation);
+     * everyone gets out (the group is over, every car is the server's, comes to rest and sleeps).
+     */
+    @Test void aCarThatStayedInItsGroupLeavesItInOrder() {
+        double len = Bench.NOSE + Bench.TAIL + 0.1;
+        for (int kind = 0; kind < 3; kind++) {
+            Bench.World world = new Bench.World();
+            double face = Math.ceil(Z2 + Bench.TAIL + 0.3);
+            world.wall(-6, face, 6, face + 2);
+            double[][] place = {{0, 0, 0}, {0, Z2, Math.PI}, {0, -len, 0}};
+            DoubleToIntFunction press = t -> t < 2 || t > 8 ? 0 : pedal(1);
+            Scene sc = new Scene(new double[] {60, 60, 60}, place, new DoubleToIntFunction[] {press, press, press}, world);
+            CarServer s = sc.rig.server;
+            String what = new String[] {"its driver gets in again", "a second driver gets out", "everyone gets out"}[kind];
+            sc.rig.net.at(9, () -> s.setDriver(3, 0, sc.rig.ms()));
+            int[] seen = new int[8];
+            sc.rig.net.at(9.9, () -> {
+                seen[0] = s.car(3).mode;
+                seen[1] = s.jointSize(3);
+            });
+            if (kind == 0) {
+                sc.rig.net.at(10, () -> s.setDriver(3, 3, sc.rig.ms()));
+                sc.rig.net.at(12, () -> {
+                    seen[2] = s.car(3).mode;
+                    seen[3] = (int) s.car(3).driver;
+                });
+            } else {
+                sc.rig.net.at(10, () -> s.setDriver(1, 0, sc.rig.ms()));
+                sc.rig.net.at(10.5, () -> {
+                    seen[2] = s.jointSize(1) + s.jointSize(2) + s.jointSize(3);
+                    seen[3] = s.car(3).mode;
+                    seen[4] = s.car(1).mode;
+                });
+                sc.rig.net.at(11.5, () -> seen[5] = s.jointSize(1) + s.jointSize(2) + s.jointSize(3));
+                if (kind == 2) {
+                    sc.rig.net.at(11, () -> s.setDriver(2, 0, sc.rig.ms()));
+                }
+            }
+            sc.run(kind == 2 ? 20 : 14);
+            assertEquals(CarServer.JOINT, seen[0], what + ": first, the emptied car stays in the joint simulation");
+            assertEquals(3, seen[1], what + ": of three");
+            assertEquals(kind == 0 ? 1 : 2, s.jointsStayed, what + ": stayed");
+            assertEquals(0, sc.corrections(), what + ": nobody is corrected");
+            assertTrue(sc.deepest < 0.5, what + ": deepest overlap " + sc.deepest);
+            if (kind == 0) {
+                assertEquals(3, seen[3], what + ": drives it");
+                assertTrue(seen[2] == CarServer.DRIVEN || seen[2] == CarServer.JOINT, what + ": mode " + seen[2]);
+            } else {
+                assertEquals(9, seen[2], what + ": still one simulation of three");
+                assertEquals(CarServer.JOINT, seen[3], what + ": the first emptied car");
+                assertEquals(CarServer.JOINT, seen[4], what + ": the second emptied car");
+                assertEquals(kind == 2 ? 0 : 9, seen[5], what + ": at 11.5 s");
+            }
+            if (kind == 2) {
+                for (int car = 1; car <= 3; car++) {
+                    assertEquals(CarServer.ASLEEP, s.car(car).mode, what + ": car " + car + " sleeps in the end");
+                }
+            }
+        }
     }
 
 /**

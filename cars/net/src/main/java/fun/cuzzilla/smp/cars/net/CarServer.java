@@ -537,6 +537,28 @@ public final class CarServer {
             return;
         }
         boolean handed = false;
+        if (c.joint != null && player == 0 && c.joint.active(c) && c.joint.cars.size() >= 3 && drivers(c.joint, c) >= 1) {
+            // Its driver gets out of a group of three or four in which someone still drives: the car stays a member,
+            // on the handbrake with its engine off, until the group is over for it (apart from every other member,
+            // or nobody drives any more). Taken out, the cars leaning on it met it again as a parked car a few steps
+            // on: they went 0.03 to 0.06 block there and back on the server. (Of two cars, protocol 5 hands the
+            // emptied one to the driver that is left, see leaveJoint.)
+            Joint g = c.joint;
+            long was = c.driver;
+            host.send(was, CarCodec.release(id));
+            takeMods(c);
+            c.sim.engine(false);
+            c.driver = 0;
+            c.pending = 0;
+            c.jHave = c.jAt;                             // (what it sent ahead of the group's step is nobody's driving)
+            jointsStayed++;
+            for (Car o : g.cars) {                       // its picture of every member starts again from here
+                if (o.watchers.contains(was)) {
+                    host.send(was, CarCodec.snap(o.id, o.track, Net.SNAP_SERVER, o.now));
+                }
+            }
+            return;
+        }
         if (c.joint != null) {
             if (player == 0) {
                 c.sim.engine(false);                     // (before the other driver is handed its state)
@@ -2020,10 +2042,13 @@ public final class CarServer {
      * never handed back to two separate ones because one driver went quiet.
      */
     private boolean absent(Car c, long nowMs) {
-        return nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.jGraceMs;
+        return c.driver == 0 || nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.jGraceMs;
     }
 
     private int jointInput(Car c, int seq, long nowMs) {
+        if (c.driver == 0) {
+            return CarInput.park(c.jLast);               // (a member whose driver got out, see setDriver)
+        }
         if (seq <= c.jHave) {
             return c.jIn[seq & JIN - 1];
         }
@@ -2327,7 +2352,43 @@ public final class CarServer {
                     host.send(x.driver, CarCodec.snap(o.id, o.track, Net.SNAP_SERVER, o.now));
                 }
             }
+            if (x.driver == 0 && x.towedBy == null && x.mode == DRIVEN && (x != c || !c.jParked)) {
+                freed(x, nowMs);                         // a member nobody drove (see setDriver): ours to simulate
+            }
         }
+        // Nobody drives any more: the members that stayed (see setDriver) are every one its own again.
+        if (!dissolving && joints.contains(g) && drivers(g, null) == 0) {
+            dissolving = true;
+            while (joints.contains(g) && !g.cars.isEmpty()) {
+                leaveJoint(g.cars.get(g.cars.size() - 1), nowMs);
+            }
+            dissolving = false;
+        }
+    }
+
+    private boolean dissolving;
+    /** Times a car stayed a member of a joint simulation when its driver got out (see setDriver). */
+    public int jointsStayed;
+
+    /** The members of a joint simulation that have a driver, not counting {@code but}. */
+    private static int drivers(Joint g, Car but) {
+        int n = 0;
+        for (Car o : g.cars) {
+            if (o != but && o.driver != 0) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** A car nobody drives is out of its joint simulation: we simulate it from here until it rests. */
+    private void freed(Car c, long nowMs) {
+        c.lastStepMs = nowMs;
+        c.simInput = CarInput.coast(c.now.input);
+        c.stepOwed = 0;
+        c.pending = 0;
+        c.mode = FREE;
+        c.restSteps = 0;
     }
 
     private final Car[] gone = new Car[2];
