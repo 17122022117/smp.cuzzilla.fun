@@ -351,7 +351,7 @@ class NetSimGroupTest {
     @Test void aCreepingCarPushesAnUnbrakedCarAlongAndEitherDriversBrakeStopsBoth() {
         for (int who = 0; who < 3; who++) {                  // nobody brakes, the pusher, the pushed
             int braking = who;
-            double[][] place = {{0, 0, 0}, {0, 2 * Bench.NOSE + 1.5, 0}};
+            double[][] place = {{0, 0, 0}, {0, Bench.NOSE + Bench.TAIL + 1.5, 0}};
             DoubleToIntFunction hand = t -> CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
             DoubleToIntFunction[] s = {t -> t > 2 && t < 4 ? pedal(0.3) : t > 30 && braking == 1 ? hand.applyAsInt(t) : 0, t -> t > 30 && braking == 2 ? hand.applyAsInt(t) : 0};
             Scene sc = new Scene(new double[] {60, 60}, place, s);
@@ -380,8 +380,8 @@ class NetSimGroupTest {
         out("| ping (all) | joint simulations begun / become one / cars that left | four in one simulation at (s) | the pairs met at about (s) | corrections | hits judged | deepest overlap | own car: 1 / 2 / 3 / 4 | worst other car on a screen |");
         out("|---|---|---|---|---|---|---|---|---|");
         for (double ping : new double[] {20, 60, 120, 250}) {
-            double l = 2 * Bench.NOSE;
-            double[][] place = {{0, 0, 0}, {0, l + 0.1, 0}, {0, 50 + 2 * l + 0.1, Math.PI}, {0, 50 + 3 * l + 0.2, Math.PI}};
+            double l = 2 * Bench.NOSE, lt = Bench.NOSE + Bench.TAIL;   // (a pusher stands nose to tail, the pairs meet nose to nose)
+            double[][] place = {{0, 0, 0}, {0, lt + 0.1, 0}, {0, 50 + lt + l + 0.1, Math.PI}, {0, 50 + 2 * lt + l + 0.2, Math.PI}};
             DoubleToIntFunction push = t -> t < 2 || t > 9 ? 0 : pedal(1), led = t -> t < 2 || t > 9 ? 0 : pedal(0.3);
             Scene sc = new Scene(new double[] {ping, ping, ping, ping}, place, new DoubleToIntFunction[] {push, led, led, push});
             sc.run(13);

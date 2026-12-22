@@ -395,7 +395,10 @@ class NetSimLeanTest {
         for (double gap : new double[] {0.1, 8}) {
             double first = Double.NaN;
             for (double rtt : new double[] {20, 60, 120, 250}) {
-                double z2 = 2 * Bench.NOSE + gap;
+                // (nose to tail: a real car's tail is not as long as its nose. With twice the nose the thunderclap stood
+                // 0.3 block off, not 0.1: no joint simulation at rest, and the launch into the other car all within one
+                // ping, the class of "3 blocks apart": 1.79 and 1.52 on its own screens at ping 250 against 0.08 and 0.37)
+                double z2 = Bench.NOSE + Bench.TAIL + gap;
                 DoubleToIntFunction sa = t -> t < 2 || t > 10 ? 0 : pedal(0.6);
                 DoubleToIntFunction sb = t -> t >= 5 && t < 8 ? CarInput.pack(0, 0, 0.5, 0) : 0;
                 Run r = run(rtt, rtt, 0, z2, 0, sa, sb, 14, new Bench.World(), false, null);
