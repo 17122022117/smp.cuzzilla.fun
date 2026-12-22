@@ -30,6 +30,12 @@ server-links:
   - label: "smp.cuzzilla.fun on GitHub"
     url: "https://github.com/17122022117/smp.cuzzilla.fun"
 
+# On a side server (fps deathmatch, kitpvp arena, season 0) these come first: the way back to the smp (the site's
+# front door, which sends a member straight into the game).
+side-server-links:
+  - label: "smp.cuzzilla.fun (back to the smp)"
+    url: "https://play.smp.cuzzilla.fun:8443/"
+
 # Discord bridge (bot: bot/). Messages from the bridged Discord channel are shown with this line; <name> and <msg>
 # are inserted unparsed (no formatting injection). The [SMP] tag is added in front.
 discord:
@@ -539,6 +545,7 @@ fps:
   round-end-seconds: 10       # the result on screen: no guns, no damage, the loadout menu works
   spawn-protection-ms: 2000   # ends early the moment you fire
   deploy-seconds: 10          # the respawn screen: waiting out of sight with the loadout menu; Deploy, or by yourself after this
+  idle-seconds: 30            # ... but only if you touched the game in that wait or this shortly before it (no AFK free kills)
   loadout-swap-ms: 6000       # a loadout picked this soon after deploying is equipped at once; later: next spawn
   regen-delay-ms: 4000        # CoD-style health: nothing for this long after a hit ...
   regen-per-second: 6         # ... then this many HP a second
@@ -1061,9 +1068,16 @@ messages:
   season0-label: "<glow><name></glow>"
   season0-label-by: "<glow><name></glow><newline><iron>set by <owner></iron>"
   fps-welcome: "<glow>▚</glow> <text>deathmatch.</text> <iron>everyone for themselves · pick your guns, then click the green DEPLOY row at the bottom (or wait <s> s) · nobody sees you while you choose · left-click fires, right-click aims, R reloads, I inspects · first to 30 or 10 minutes · your numbers are on the stats page</iron>"
+  fps-welcome-short: "<glow>▚</glow> <text>deathmatch.</text> <iron>pick your guns, click DEPLOY · /help deathmatch</iron>"
   fps-wait: "<iron>out of sight · deploying in <s> · press any key for your loadout</iron>"
   fps-wait-menu: "<glow>click DEPLOY</glow> <iron>(the green row at the bottom) or wait <s> s</iron>"
   fps-deploy-name: "<glow>▶ DEPLOY · <s> s</glow>"
+  # held: someone who touched nothing since they got here is never put on the map by the clock (no free kills); the
+  # clock starts at their first key, click or look around
+  fps-wait-held: "<iron>out of sight · press any key for your loadout</iron>"
+  fps-wait-menu-held: "<glow>click DEPLOY</glow> <iron>(the green row at the bottom) when you're ready</iron>"
+  fps-deploy-name-held: "<glow>▶ DEPLOY</glow>"
+  fps-deploy-lore-held: "<text><primary> + <sidearm></text> <iron>· when you're ready</iron>"
   fps-deploy-rest: "<iron>next round in <s> · everyone deploys then</iron>"
   fps-deploy-lore: "<text><primary> + <sidearm></text> <iron>· by yourself in <s></iron>"
   fps-deploy-lore-rest: "<text><primary> + <sidearm></text>"

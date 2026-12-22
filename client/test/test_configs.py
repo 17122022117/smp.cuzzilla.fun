@@ -59,7 +59,7 @@ def test_every_help_page_fits_closed_chat_as_drawn():
     2026-12-22). Now: header + every line as the client wraps it + the back line, at most 10, on every server."""
     cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
     m = cfg["messages"]
-    for server in ("smp", "kitpvp", "museum"):
+    for server in ("smp", "kitpvp", "museum", "fps"):
         topics = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
         for name, page in topics.items():
             rendered = chat_wrap(_plain(m["help-topic-header"], topic=name.lower(), short=page["shortText"]))
@@ -87,7 +87,7 @@ def test_every_help_page_can_be_reached_by_clicking():
             if link:
                 todo.append(link.group(1))
     assert seen == set(topics), f"no way to click to: {sorted(set(topics) - seen)}"
-    for server in ("kitpvp", "museum"):
+    for server in ("kitpvp", "museum", "fps"):
         t = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
         for page in t.values():
             for link in re.findall(r"(?m)^\s*/help ([a-z0-9]+):", page["fullText"]):
@@ -962,3 +962,16 @@ def test_side_servers_deny_the_same_server_commands_as_ops_perms():
     ours = re.findall(r'"([^"]+)"', block)
     want = [n for n in ops if n.startswith(("bukkit.", "paper.")) or n == "spark"]
     assert sorted(ours) == sorted(want), sorted(set(ours) ^ set(want))
+
+
+def test_the_deathmatch_has_the_help_page_its_welcome_points_to():
+    """The short deathmatch welcome (every join after the first) says "/help deathmatch": the fps server had no help.yml,
+    so /help there was an empty header (owner 12-22: full welcome once, one line after)."""
+    cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
+    import re
+    pages = re.findall(r"/help ([a-z]+)", cfg["messages"]["fps-welcome-short"])
+    assert pages, "the short welcome points to a /help page"
+    t = yaml.safe_load((SMP / "fps" / "config" / "help.yml").read_text())
+    for page in pages:
+        assert page.capitalize() in t["general-topics"], f"/help {page} doesn't exist on the fps server"
+    assert t["index-topics"]["Default"]["commands"], "the fps /help index lists its pages"

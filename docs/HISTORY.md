@@ -2,6 +2,22 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: owner answers after the hard-test phase + the last launch fixes (integrate)
+- **Kept (owner):** hints too wide for the action bar go to chat (2140c36); the radio takes over at 24 blocks, 28 back
+  (567ac26). Both marked owner-confirmed in DECISIONS.md.
+- **Lucky pit + lava ring delete again (owner: "delete like before").** The hard-test pass had them drop built blocks
+  as items (sl #4); reverted, harsh traps anywhere is the design. `test_lucky_hard.py`
+  `test_the_pit_deletes_what_is_built_into_the_floor` (fails on the dropping code). The shutdown payout and the
+  re-register after a crash stay.
+- **Deathmatch welcome:** the 5-line welcome on the first join ever, one short line after (`fps-welcome-short`,
+  `Hints.firstTime`); the fps server has a help.yml now (`/help deathmatch`, `/help guns`). e2e: a rejoin in
+  `test_new_player.py`; `test_configs.py` checks the page the short line names exists.
+- **Idle players stay out of the deathmatch (AFK free kills)** and **the phone's voice question no longer eats the
+  deploy time**: one server rule, the deploy clock only runs for someone who touched the game in this wait (or 30 s
+  before it). `DeathmatchRulesTest`, `test_fps.py` (an idle joiner stays out after the time is up, a key starts the
+  clock), `test_new_player.py` (phone: no clock under the voice question, the loadout after the answer). No client change.
+- **Server Links back to the smp** on the deathmatch, the arena and Season 0 (`side-server-links`, ConfigTest + e2e).
+
 ## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
 - **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
   makes up the kick reason itself ("An internal server connection error occurred.") and smp-return took it for a real

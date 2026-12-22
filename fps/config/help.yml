@@ -1,0 +1,32 @@
+# Bukkit help: no plugin help topics on this side server (players see vanilla only; see CLAUDE.md hard constraints).
+# smp-polish's /help reads this file (HelpCommand); the short deathmatch welcome points to /help deathmatch.
+ignore-plugins:
+  - All
+index-topics:
+  Default:
+    shortText: smp.cuzzilla.fun
+    permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
+    preamble: "the deathmatch: everyone for themselves, first to 30 kills or 10 minutes. Commands you have:"
+    commands:
+      - Deathmatch
+      - Guns
+      - /msg
+general-topics:
+  Deathmatch:
+    shortText: how a round works
+    permission: bukkit.command.help
+    fullText: |
+      pick your guns: click a primary and a sidearm in the menu, then the green DEPLOY row at the bottom
+      nobody sees you while you choose; once you press or click anything, you go in by yourself after 10 s
+      menu closed? press any key; on the map the compass opens it
+      first to 30 kills or 10 minutes; your numbers: the stats page
+      back to the smp: pause menu, Server Links, smp.cuzzilla.fun
+  Guns:
+    shortText: shooting, aiming, attachments
+    permission: bukkit.command.help
+    fullText: |
+      left-click fires (hold for automatic guns), right-click aims, R reloads, G auto/single, I inspects
+      phones: Aim + Reload · controller: RT fire, LT aim, X reload
+      attachments: the two buttons under the guns in the menu, all free here
+      every life: a frag and a flash grenade
+      models, animations and sounds: TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0

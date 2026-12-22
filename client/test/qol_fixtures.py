@@ -263,6 +263,7 @@ class QolStack(stack_mod.Stack):
             "enforce-whitelist=false"]) + "\n")
         glob = (SMP / "fps" / "config" / "config" / "paper-global.yml").read_text()
         (k / "config" / "paper-global.yml").write_text(glob.replace("${CFG_FORWARDING_SECRET}", self.forwarding))
+        (k / "help.yml").write_text((SMP / "fps" / "config" / "help.yml").read_text())   # production: synced from /config
         plugins = k / "plugins"
         (plugins / "SmpPolish").mkdir(parents=True)
         shutil.copy(stack_mod.build_polish(), plugins / "smp-polish.jar")

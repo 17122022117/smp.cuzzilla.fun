@@ -156,7 +156,10 @@ final class TestHooks implements org.bukkit.event.Listener {
                                 .executes(c -> state(c, StringArgumentType.getString(c, "arg")))))))
                 .then(Commands.literal("hints").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .executes(c -> {
-                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            // offline too (before a join: the deathmatch welcome is decided on the join itself)
+                            String n = StringArgumentType.getString(c, "player");
+                            Player on = Bukkit.getPlayerExact(n);
+                            org.bukkit.OfflinePlayer p = on != null ? on : Bukkit.getOfflinePlayerIfCached(n);
                             if (p == null) return answer(c, Map.of("error", "no such player"));
                             plugin.store().hints.remove(p.getUniqueId());
                             plugin.store().save();

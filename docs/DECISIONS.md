@@ -170,7 +170,7 @@
 - **Convention: every player-facing feature is advertised, lightly.** Players must learn that a feature exists without
   it being shoved in their face: a one-time contextual hint per player (action bar, brand voice, never repeated), a
   mention in the first-join welcome and in /help. Applies to all future features, not just this batch.
-  2026-12-22 (skeptic phase, **owner to confirm**): a hint too wide for the action bar (wider than 410 GUI px; it never
+  2026-12-22 (skeptic phase, **owner confirmed 12-22: keep in chat**): a hint too wide for the action bar (wider than 410 GUI px; it never
   wraps, so both ends were cut off on a 16:9 screen) goes to chat instead, whole; 21 hints do. Two action-bar hints at
   the same moment queue (3 s each) instead of the second overwriting the first. The other way would be shorter wording.
 - Sleep implementation: smp-polish sets `players_sleeping_percentage` per QoL world (once a second) so vanilla needs
@@ -769,6 +769,28 @@ then too, so a slow phone doesn't get dropped onto the map before it has seen th
   dead ones, so the gateway neither sends their voice nor gives them anyone's (no gateway change). Not hearing others
   is on purpose: footsteps and callouts near your death spot would be intel from off the map. For up to 3 s after
   dying (the gateway's staleness window) the last position still counts, as on any death screen.
+- **Idle players are never put on the map by the clock (owner 12-22, AFK = free kills).** The deploy clock only runs for
+  someone who is there: they pressed or clicked something in this wait (a key, a click in the menu, closing it, turning
+  the head), or within `fps.idle-seconds` (30) before it, i.e. they were fighting until they died. Anyone else waits
+  out of sight with "▶ DEPLOY" and "when you're ready" (no number) until their first touch, which starts the full
+  `deploy-seconds`. The same at a round's start: everyone who is there goes in together, an idle player stays out.
+  A fresh join is always idle (nothing touched yet), so the clock never runs before the player has done something.
+  Worst case for an AFK player: one more auto-deploy right after their last input, then never again.
+- **Phone's first visit: the voice question no longer races the deploy clock (skeptic sd).** The voice-choice dialog
+  covers the loadout on a phone's very first visit (shared localStorage: only when the deathmatch is the first page they
+  ever open). Fixed by the rule above, not in the client: the dialog's taps never reach the game, so no clock runs
+  while it is open, and the loadout is still there when it closes. Rejected: (a) pausing the timer while the dialog is
+  open needs a new client → gateway → server signal (and a client could claim it forever); (b) asking only after the
+  first deploy puts a modal over the screen the moment the player is visible and shootable.
+- **The welcome: the whole thing once, one line after (owner 12-22).** `fps-welcome` (5 lines in chat) on a player's
+  first join ever (remembered in data.yml like the hints: `Hints.firstTime`, not switched off with the hints); every
+  later join `fps-welcome-short` ("pick your guns, click DEPLOY · /help deathmatch"). The fps server got its own
+  help.yml (index + Deathmatch + Guns pages); before, /help there was an empty header.
+
+## Side servers link back to the smp (skeptic sd, 2026-12-22)
+The pause menu's Server Links on the deathmatch, the arena and Season 0 start with "smp.cuzzilla.fun (back to the smp)"
+(`side-server-links` in config.yml, the site's front door, which sends a member straight into the game); before there
+was no way back but editing the address. The smp itself doesn't show it. The smp's /help servers page says so.
 
 ## Armored elytra (owner, 2026-12-20)
 Smithing table: netherite ingot + chestplate + elytra; grindstone + 5 levels splits them. The elytra is stored whole in the
@@ -809,7 +831,8 @@ with slowing ticks, a near miss (the tier above flashes last), a tier reveal in 
 rare purple, epic pink, jackpot gold; traps red) with a sound per tier, and jackpots the whole server hears. The odds stay
 honest: rolled at the break before the show, published in config.yml, `/help lucky` (a test keeps it equal to the table)
 and `/smppolish lucky`. The tier colours are the one place off the brand palette (`<tier-*>` tags, BRANDING.md).
-Traps change blocks anywhere (owner), but never what other features guard. Table + rules: docs/LUCKY-PLAN.md.
+Traps change blocks anywhere (owner), but never what other features guard. What a trap digs (pit shaft, lava ring)
+is deleted, built blocks included (owner 12-22: "delete like before"; the skeptic pass had made built blocks drop, reverted). Table + rules: docs/LUCKY-PLAN.md.
 
 ## Hand radios (owner, 2026-12-21)
 A craftable radio (smp-polish `Radios`, recipe: lightning rod over iron / redstone / iron, iron / copper / iron) on an
@@ -824,7 +847,7 @@ open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 
 - **Someone in earshot hears your real voice only, no radio copy on top** (no echo; it also keeps deafen/mute and the
   per-player volume the single control). "In earshot" for this is 24 blocks (back to the voice at 24, to the radio past
   28), not the 48-block voice range: the real voice fades to nothing at 48, so a channel mate 40-52 blocks away heard
-  neither (hard-test phase 2026-12-22). Past that line they get the radio instead of the voice, never both.
+  neither (hard-test phase 2026-12-22; **owner confirmed 12-22: keep 24**). Past that line they get the radio instead of the voice, never both.
 - Volume is independent of distance (Options → SMP Settings → Voice → "Radio volume", × that player's own volume).
   Sound: 350 Hz-3.2 kHz band, presence bump, soft clipping, a faint hiss under a call, a squelch click as a call opens
   and a "kssh" as it closes; the talker hears their own click.

@@ -63,6 +63,14 @@ class ConfigTest {
         assertEquals("https://github.com/17122022117/smp.cuzzilla.fun", links.get(8).get("url"));
     }
 
+    /** From a side server (deathmatch, arena, season 0) the pause menu's Server Links lead back to the smp (skeptic sd). */
+    @Test void sideServersLinkBackToTheSmp() throws Exception {
+        var side = config().getMapList("side-server-links");
+        assertEquals(1, side.size());
+        assertEquals("https://play.smp.cuzzilla.fun:8443/", side.get(0).get("url"));
+        assertTrue(String.valueOf(side.get(0).get("label")).startsWith("smp.cuzzilla.fun"), "the full name, never bare cuzzilla.fun");
+    }
+
     /** Every kit and streak reward names real 26.x items, enchantments and effects (a typo would silently drop it). */
     @Test void kitpvpKitsAreRealItems() throws Exception {
         var k = config().getConfigurationSection("kitpvp");

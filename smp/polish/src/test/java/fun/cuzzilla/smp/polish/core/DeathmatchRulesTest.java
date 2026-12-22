@@ -42,6 +42,14 @@ class DeathmatchRulesTest {
         assertFalse(DeathmatchRules.autoDeploy(10_000, 50_000, true), "the round's result: everyone deploys at the next start");
     }
 
+    @Test void onlySomeoneWhoIsThereIsPutOnTheMapByTheClock() {
+        long start = 100_000, now = 110_000, recent = 30_000;
+        assertFalse(DeathmatchRules.present(null, start, now, recent), "never touched anything since joining: held");
+        assertTrue(DeathmatchRules.present(start + 1, start, now, recent), "a key or click in this wait");
+        assertTrue(DeathmatchRules.present(start - 5_000, start, now, recent), "fighting until they died a moment ago");
+        assertFalse(DeathmatchRules.present(start - 40_000, start, now, recent), "idle since before the last life: no free kill");
+    }
+
     @Test void cameraStaysWhereYouDiedUnlessThatIsNowhere() {
         Point fallback = new Point(0.5, 64, -27.5);
         Point died = new Point(3, 64, 4);

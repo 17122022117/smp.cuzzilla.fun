@@ -80,7 +80,8 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     for name, other in ((G, S), (S, G)):
         assert_waiting(fps, name, other)
         assert fps.player(name)["open"] != "CRAFTING", f"{name}: the loadout menu is open"
-        assert 1 <= me(fps, name)["deployS"] <= 60, me(fps, name)
+        # nothing touched since joining: no clock (an idle player is never put on the map by it, owner 12-22)
+        assert me(fps, name)["held"], me(fps, name)
     g = players[G]
     g.page.wait_for_timeout(1500)
     g.screenshot("fps-deploy-menu")
@@ -92,6 +93,14 @@ def test_joining_goes_through_the_respawn_screen(fps, players):
     assert st["protected"] and not st["flying"] and st["seenBy"] == [S], st
     assert fps.player(G)["open"] == "CRAFTING", "the menu closed on deploying"
     assert me(fps, S)["waiting"], "S still picking"
+    mark = fps.mark
+    fps.test("clock", 61)                                   # S touched nothing: the clock doesn't put them on the map
+    players[S].g.page.wait_for_timeout(1500)
+    assert me(fps, S)["waiting"] and me(fps, S)["held"], f"an idle player was auto-deployed (a free kill): {me(fps, S)}"
+    assert me(fps, S)["seenBy"] == [], "S stays out of sight"
+    assert not [l for l in fps.logs("SMPFPS", mark) if l["event"] == "deploy" and l["player"] == S]
+    players[S].g.page.keyboard.press("Escape")              # S closes the menu: they are there, the clock starts
+    wait_for(lambda: not me(fps, S)["held"] and 1 <= me(fps, S)["deployS"] <= 60, "S's key press started the clock", 6)
     fps.test("clock", 61)                                   # S's time runs out: in by themselves
     wait_for(lambda: not me(fps, S)["waiting"], "S deployed by the timer", 6)
     assert me(fps, G)["seenBy"] == [S] and me(fps, S)["seenBy"] == [G], "both see each other on the map"

@@ -687,15 +687,13 @@ final class LuckyBlocks implements Listener {
                         // sunk into the ground around you: at foot level it would flow in and flood the gap too
                         BlockFace f = p.getFacing();
                         Block floor = feet.getRelative(BlockFace.DOWN);
-                        // what the ring digs out that isn't plain ground lands at the opener's feet, not in the lava
-                        yield fill(floor, contained(floor, LuckyTable.lavaRing(f.getModX(), f.getModZ())), Material.LAVA, true,
-                                feet.getLocation().add(0.5, 0.1, 0.5));
+                        yield fill(floor, contained(floor, LuckyTable.lavaRing(f.getModX(), f.getModZ())), Material.LAVA, true);
                     }
-                    case "cage" -> fill(feet, LuckyTable.cage(), Material.IRON_BARS, false, null);
+                    case "cage" -> fill(feet, LuckyTable.cage(), Material.IRON_BARS, false);
                     default -> {
                         int depth = Math.max(3, num("pit-depth", 10));
-                        int dug = fill(feet, LuckyTable.pitShaft(depth), Material.AIR, true, null);
-                        yield dug + fill(feet, LuckyTable.pitWater(depth), Material.WATER, true, null);
+                        int dug = fill(feet, LuckyTable.pitShaft(depth), Material.AIR, true);
+                        yield dug + fill(feet, LuckyTable.pitWater(depth), Material.WATER, true);
                     }
                 };
                 say(p, "lucky-" + id);
@@ -876,7 +874,7 @@ final class LuckyBlocks implements Listener {
      * also digs (dig = true) but never through bedrock-like blocks or block entities (chests, furnaces, heads), and the
      * blocks other features guard drop out of the list through the explosion event they already watch.
      */
-    private int fill(Block origin, List<Cell> cells, Material to, boolean dig, Location spill) {
+    private int fill(Block origin, List<Cell> cells, Material to, boolean dig) {
         World w = origin.getWorld();
         List<Block> list = new ArrayList<>();
         for (Cell c : cells) {
@@ -895,28 +893,12 @@ final class LuckyBlocks implements Listener {
         if (guard.isCancelled()) return 0;
         int n = 0;
         for (Block b : guard.blockList()) {
-            // plain ground vanishes (the floor drops); anything else was put there by someone, or is worth something:
-            // it comes out as itself (a dragon egg, diamond blocks or a glass floor in the shaft were gone for good)
-            List<ItemStack> keep = b.isEmpty() || b.isLiquid() || b.isReplaceable() || ground(b.getType()) ? List.of() : List.copyOf(b.getDrops(DIGGER));
-            Location out = spill != null ? spill : b.getLocation().add(0.5, 0.5, 0.5);
+            // a trap deletes what it digs, whatever it is: harsh traps anywhere is the design (owner 12-22, after the
+            // skeptic pass had them drop built blocks as items)
             b.setType(to, true);
-            for (ItemStack it : keep) if (!it.getType().isAir()) out.getWorld().dropItem(out, it, i -> i.setVelocity(new Vector()));
             n++;
         }
         return n;
-    }
-
-    /** What a trap digs with: everything comes out as the block it was. */
-    private static final ItemStack DIGGER = new ItemStack(Material.NETHERITE_PICKAXE);
-    static { DIGGER.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.SILK_TOUCH, 1); }
-
-    /** Plain ground: what the world is made of, worth nothing. A trap digs it away without a trace. */
-    private static boolean ground(Material m) {
-        return org.bukkit.Tag.BASE_STONE_OVERWORLD.isTagged(m) || org.bukkit.Tag.BASE_STONE_NETHER.isTagged(m)
-                || org.bukkit.Tag.DIRT.isTagged(m) || org.bukkit.Tag.SAND.isTagged(m) || org.bukkit.Tag.TERRACOTTA.isTagged(m)
-                || org.bukkit.Tag.ICE.isTagged(m) || org.bukkit.Tag.SNOW.isTagged(m)
-                || m == Material.GRAVEL || m == Material.SANDSTONE || m == Material.RED_SANDSTONE || m == Material.END_STONE
-                || m == Material.CLAY || m == Material.SOUL_SAND || m == Material.SOUL_SOIL || m == Material.GRASS_BLOCK;
     }
 
     /**

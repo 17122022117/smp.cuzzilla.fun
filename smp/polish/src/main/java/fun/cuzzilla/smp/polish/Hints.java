@@ -82,6 +82,16 @@ final class Hints {
         return plugin.messenger().send(p, key, Messenger.Channel.CHAT, values);
     }
 
+    /**
+     * A once-ever marker that is not a hint (a long welcome, then a short one): true the first time for this player,
+     * false for good after (data.yml, like the hints). Not switched off with the hints: the welcome is not optional.
+     */
+    boolean firstTime(Player p, String id) {
+        if (!plugin.store().hints.computeIfAbsent(p.getUniqueId(), u -> new HashSet<>()).add(id)) return false;
+        plugin.store().save();
+        return true;
+    }
+
     boolean seen(Player p, String id) {
         var s = plugin.store().hints.get(p.getUniqueId());
         return s != null && s.contains(id);

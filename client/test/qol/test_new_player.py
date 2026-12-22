@@ -730,6 +730,12 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     qol.park_all()
     name = FPS_PLAYERS[0][1]
     uid = FPS_PLAYERS[0][0]
+    from qol_fixtures import HarnessError
+    for n in (name, FPS_PLAYERS[1][1]):                   # first-timers, whatever test_fps.py showed these names before
+        try:
+            fps.test("hints", n)                          # (the welcome is decided on the join: reset before it)
+        except HarnessError:
+            pass                                          # never been here: a first-timer already
     ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
     ctx.add_cookies([qol.stack.cookie(uid)])
     g = Game(ctx.new_page(), qol.stack.base)
@@ -738,7 +744,6 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     g.wait_until(lambda: g.in_world, "in the deathmatch", 240000)
     g.page.wait_for_timeout(3000)
     d = Driver(g, name, fps)
-    fps.test("hints", name)                               # a first-timer, whatever test_fps.py showed this name before
     g.page.screenshot(path=str(OUT / "07-fps-first-join.png"))
     seen = lambda m: [f"{x['channel']} {x['key']}: {x.get('plain')}" for x in fps.logs("SMPMSG", m) if x.get("to") == name]
     note(walk, "07-fps-first-join", msgs=seen(mark), chat=chat_lines(g), view=fps.test("view", name),
@@ -771,6 +776,27 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     g.page.keyboard.press("Escape")
     g.page.wait_for_timeout(1200)
     g.page.screenshot(path=str(OUT / "07-fps-pause-menu.png"))
+    links = fps.test("state", "server-links")["links"]
+    note(walk, "07-fps-server-links", links=links)
+    assert links and links[0]["url"].rstrip("/").endswith(":8443") and "back to the smp" in links[0]["label"], \
+        f"the deathmatch's Server Links have a way back to the smp, first: {links}"
+    ctx.close()
+    # the same player again (a page reload, the next evening): one short line instead of the whole welcome
+    t_end = time.time() + 20
+    while name in fps.test("state", "fps")["players"]:
+        assert time.time() < t_end, "the first tab left the deathmatch"
+        time.sleep(0.5)
+    ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
+    ctx.add_cookies([qol.stack.cookie(uid)])
+    g = Game(ctx.new_page(), qol.stack.base)
+    mark = fps.mark
+    g.open("/fps/")
+    g.wait_until(lambda: g.in_world, "back in the deathmatch", 240000)
+    g.page.wait_for_timeout(3000)
+    again = [m for m in seen(mark) if m.startswith("CHAT")]
+    note(walk, "07-fps-rejoin", msgs=seen(mark), chat=chat_lines(g)[-4:])
+    assert [m.split(":")[0] for m in again] == ["CHAT fps-welcome-short"], f"a rejoin gets one short line: {again}"
+    assert "/help deathmatch" in again[0]
     ctx.close()
     # a phone, first ever visit (no voice choice stored): the voice dialog and the loadout timer
     name2, uid2 = FPS_PLAYERS[1][1], FPS_PLAYERS[1][0]
@@ -782,7 +808,23 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     g.wait_until(lambda: g.in_world, "the phone in the deathmatch", 240000)
     g.page.wait_for_timeout(3000)
     g.page.screenshot(path=str(OUT / "07-fps-phone-first-join.png"))
-    note(walk, "07-fps-phone-first-join",
-         voice_dialog=g.js("() => { const b = document.getElementById('smp-voice-choice'); return b ? b.innerText : null; }"),
-         open=fps.player(name2)["open"], state=fps.test("state", "fps")["players"][name2])
+    dialog = lambda: g.js("() => { const b = document.getElementById('smp-voice-choice'); return b ? b.innerText : null; }")
+    st = lambda: fps.test("state", "fps")["players"][name2]
+    note(walk, "07-fps-phone-first-join", voice_dialog=dialog(), open=fps.player(name2)["open"], state=st())
+    # the voice question covers the loadout on a phone's first visit: no clock runs until they touch the game, so
+    # however long they read it, they still get to pick (skeptic sd: the 10 s ran out under the dialog)
+    assert dialog(), "a phone's first visit asks how voice should work"
+    assert st()["waiting"] and st()["held"], f"the deploy clock runs under the voice question: {st()}"
+    fps.test("clock", 61)
+    g.page.wait_for_timeout(1500)
+    assert st()["waiting"] and fps.player(name2)["open"] != "CRAFTING", f"deployed before they could pick: {st()}"
+    choice = g.js("""() => { const e = document.querySelector('#smp-voice-choice [data-mode=off]'); if (!e) return null;
+        const b = e.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }""")
+    g.page.touchscreen.tap(*choice)
+    g.page.wait_for_timeout(800)
+    assert dialog() is None, "the answer closes the question"
+    assert st()["waiting"] and st()["held"] and fps.player(name2)["open"] != "CRAFTING", \
+        f"after the answer: the loadout, still no clock: {st()}"
+    g.page.screenshot(path=str(OUT / "07-fps-phone-after-voice-choice.png"))
+    note(walk, "07-fps-phone-after-voice-choice", state=st())
     ctx.close()
