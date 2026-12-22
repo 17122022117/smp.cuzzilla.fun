@@ -40,3 +40,43 @@ def test_victim():
 """)
     out = pytester.runpytest_subprocess("-p", "no:cacheprovider")
     out.stdout.fnmatch_lines(["*BROWSER TAB CRASHED in this run*", "*http://x/fps/*0.3 GB available*"])
+
+
+def test_a_killed_test_run_takes_its_servers_with_it(tmp_path):
+    """A pytest run that is killed (a timeout, the session ending) used to leave its Paper/Velocity servers running for
+    good: on 12-22 two such stacks, 17 hours old, held 4.6 GB of swap, the swap was full and the kernel killed browser
+    tabs of whatever test was running. Every server the harness starts now dies with the process that started it."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    script = tmp_path / "run.py"
+    script.write_text(
+        "import os, sys, time\n"
+        f"sys.path.insert(0, {str(conftest.HERE)!r})\n"
+        f"os.environ['SMP_STACK'] = {str(tmp_path / 'stack')!r}\n"
+        "import stack\n"
+        "stack.STACK.mkdir(exist_ok=True)\n"
+        "p = stack.Proc('sleeper', ['sleep', '600'], '.')\n"
+        "print(p.p.pid, flush=True)\n"
+        "time.sleep(600)\n")
+    run = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, text=True)
+    child = int(run.stdout.readline())
+    try:
+        os.kill(child, 0)                                    # running
+        run.send_signal(signal.SIGKILL)                      # no chance to clean up
+        run.wait(10)
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                return
+            # a zombie adopted by init counts as gone once reaped; give it a moment
+            time.sleep(0.1)
+        raise AssertionError("the server outlived the test run that started it")
+    finally:
+        try:
+            os.kill(child, signal.SIGKILL)
+        except ProcessLookupError:
+            pass

@@ -57,14 +57,16 @@ def test_the_sound_cache_stays_under_its_budget_and_evicted_sounds_play_again(qo
             return page.evaluate("() => window.__smpMemRead()")
 
         def play(event):
-            qol.con.run(f"playsound smpguns:{event} master {NAME} ~ ~ ~ 1 1")
+            qol.con.run(f"playsound smpguns:{event} master {NAME} 900 {GROUND} 900 1 1")   # at the player's feet
 
         sounds = pack_sounds()[:260]                          # the 260 longest: far more than 48 MB decoded
         first = sounds[0][0]
         base = mem()
+        n0 = page.evaluate("() => window.__starts.length")
         play(first)
-        g.wait_until(lambda: page.evaluate("() => window.__starts.length") >= 1, "the first sound plays", 15000)
-        first_bytes = page.evaluate("() => window.__starts[0]")
+        g.wait_until(lambda: page.evaluate("() => window.__smpMemRead().audioAll") > base["audioAll"] + MB
+                     and page.evaluate("(n) => window.__starts.slice(n).some(b => b > 1048576)", n0), "the first sound plays", 15000)
+        first_bytes = max(page.evaluate("(n) => window.__starts.slice(n)", n0))     # a long inspect: megabytes decoded
         peak = 0
         for i, (event, _) in enumerate(sounds[1:]):
             play(event)
