@@ -1784,6 +1784,36 @@ before that (links not timed yet, the other driver idle or late).
   block on draw 0 (the half second before has 0.0013), bar 0.01; a rider sees at most 0.28 m/s in a frame.
   **For a caller:** such a car has `driver == 0` and mode `JOINT`, not `FREE`
   (`NetSimGroupTest.oneDriverGetsOutOfAGroupThatCreeps`, `aCarThatStayedInItsGroupLeavesItInOrder`).
+- **A dead line's burst (2026-12-23).** A real line gives back what it held in order but over several frames.
+  A takeover over a second old used to be put at the client's present step as it stood, so the first of the burst
+  showed the car of 2.5 s into the stall (still at speed, short of where it was parked) driving on with the held
+  pedal until the next came: 5 corrections and 7 blocks behind the truth for 0.7 s in a real browser, 6 corrections
+  and 2.1 to 2.3 blocks in the simulator with the held messages 40 ms apart (`Rig.Client.deadSpread`). Now a
+  takeover is run on to the present as the server ran it (`CarInput.stop`, ending where the server's stepping ends),
+  later sendings of the same takeover are answered and change nothing (`Predictor.confirmed`), and the inputs since
+  are reported once the last sending is answered: one correction at 3.2 / 5 / 10 s on 10 draws, except draw 3 at 5 s
+  (the car settles as the line comes back: a second correction of 0.146 block, held to 0.2).
+  `NetSimStallTest.aLineThatGivesBackWhatItHeldOverSeveralFramesIsOneCorrection`.
+- **NOT DONE: the driver's picture during the stall.** The client still drives on with the held pedal while its line
+  is silent (23 / 70 / 204 blocks ahead of the server's car after 3.2 / 5 / 10 s; the one correction is that big).
+  Ruled (supervisor, 2026-12-23): the client mirrors the server's ladder by its own measure of the silence. Tried, not
+  merged (patch kept outside the repo): a one-byte `S_BEAT` to every driver every 250 ms (a lone driver hears
+  nothing from the server otherwise, so silence means nothing without it) and `Predictor.heard`: after 0.6 s of
+  silence nothing pressed, from 2.5 s (+ half a beat) `CarInput.stop`, the car kept the server's until the takeover's
+  word arrives. Measured: the picture stays within 2.6 to 3.5 blocks of the server's car after the first second and
+  ends 0.05 to 3 blocks from it; one correction; 300 ms of silence changes nothing. What is open: (1) after the line
+  is back the driver's own new driving runs ahead of the server's car until the last sending is answered (2.1 blocks
+  with 25 held messages 40 ms apart), which the bar "no sample further from the truth than just before" forbids as
+  written; (2) the mirror cannot be exact: the client knows when it last heard the server, not when the server last
+  heard it (± half a beat and a trip); (3) the extra messages shift every jitter and loss draw of the simulator, and
+  cells that sit at their bounds flip (draw 0: "3 blocks apart, ping 250 / 250, own car" 2.264 against its held
+  2.25), so every sweep has to be run again with it.
+- **A faked slow link, measured against an honest link that late (2026-12-23).** Not a usable reference: an honest
+  client whose reports really are 0.45 s late ends 5 to 7 blocks behind per governor ramp, 1 s late 140 behind, while
+  the fake at 0.45 s reads -39.5 / +6.97 / +1.79 on draws 0 / 3 / 7. The sedan's own "at most 1 block" still misses
+  on draws 3 and 7. A cheat that is late for good (0.45 s or 1 s from the start, never taking the new values) ends
+  171 / 180 blocks behind per ramp: the credit is for being later than one's own recent best (`lateBase`, which
+  follows a standing lateness at 2 % a second), so a standing lateness buys nothing.
 - **A creeping car pushes an unbraked car along, on purpose.** An automatic in gear creeps until its driver brakes
   (0.98 m/s the quad, 1.12 the cagouille, 1.2 to 1.27 the sedan), and a driver with no pedal down only holds against
   a slope, so the two go on at walking pace until either driver brakes
