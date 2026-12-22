@@ -218,7 +218,10 @@ public final class CarServer {
          * inputs by step.
          */
         Joint joint;
-        int jS0, jAt, jHave, jLast, jUsed;
+        int jS0, jAt, jHave, jLast, jUsed, jFrom, jTold = -1;
+        /** Until then nothing of this driver's is late (the start has to reach it and its first inputs us); apart from every other member since. */
+        double jGraceMs;
+        long jApartMs = -1;
         int[] jIn;
 
         public Car towedBy() {
@@ -246,19 +249,27 @@ public final class CarServer {
     }
 
     /**
-     * Two driven cars in sustained contact (docs/CARS-PLAN.md § Netcode, "Two drivers leaning on each other"): stepped
-     * here, together, on both drivers' inputs; a is the car with the lower id and body 0 of every step, here and in
-     * both clients.
+     * Driven cars in contact (docs/CARS-PLAN.md § Netcode, "Two driven cars meeting"): two to JOINT_MAX of them,
+     * stepped here together on every driver's inputs, in car id order (here and in every client). Group step k
+     * stands for server time tau + k steps; member c is at its own step c.jS0 + k then, and is stepped with the
+     * group from group step c.jFrom on (before that it runs alone up to there, on its own driver's inputs).
      */
     private static final class Joint {
-        Car a, b;
-        /** Server time (ms) at which both clients ran the step before pair step 1. */
+        final List<Car> cars = new ArrayList<>();        // by car id
         double tau;
-        int n;                                           // pair steps done
-        long apartSinceMs = -1, hitMs, startMs, snapMs, stateMs;
-        /** Until then nothing is late: the start has to reach both clients and their first inputs us. */
-        double graceMs;
-        int toldA = -1, toldB = -1;
+        int n;                                           // group steps done
+        long hitMs, startMs, snapMs, stateMs;
+        /** Another joint this one is to become one with (two pairs that met), when their clocks stand together. */
+        Joint partner;
+        long partnerMs;
+
+        double time() {
+            return tau + n * STEP_MS;
+        }
+
+        boolean active(Car c) {
+            return c.jFrom <= n && c.jAt == c.jS0 + n;
+        }
     }
 
     private final List<Joint> joints = new ArrayList<>();
@@ -266,6 +277,8 @@ public final class CarServer {
     private final CarCodec.Joint jmsg = new CarCodec.Joint();
     /** Joint simulations begun, ended, C_INPUT messages taken, pair steps run, steps run on a late driver's last input. */
     public int jointsBegun, jointsEnded, inputsTaken, jointSteps, jointLateSteps;
+    /** Cars that left a joint simulation; joint simulations that became one with another. */
+    public int jointsLeft, jointsMerged;
 
     /** A hit in progress between two cars. */
     private record Mods(int version, byte[] blob, long ms) {
@@ -368,7 +381,7 @@ public final class CarServer {
             return;
         }
         if (c.joint != null) {
-            endJoint(c.joint, c.lastReportMs);
+            leaveJoint(c, c.lastReportMs);
         }
         order.remove(c);
         if (c.towedBy != null) {
@@ -475,7 +488,7 @@ public final class CarServer {
             return;
         }
         if (c.joint != null) {
-            endJoint(c.joint, nowMs);
+            leaveJoint(c, nowMs);
         }
         if (c.towedBy != null) {
             release(c, nowMs, false);                    // someone takes (or leaves) the wheel of a car being pushed
@@ -587,7 +600,7 @@ public final class CarServer {
             return;
         }
         if (c.joint != null) {
-            endJoint(c.joint, nowMs);
+            leaveJoint(c, nowMs);
         }
         if (c.towedBy != null) {
             release(c, nowMs);
@@ -625,7 +638,7 @@ public final class CarServer {
             return;
         }
         if (c.joint != null) {
-            endJoint(c.joint, nowMs);
+            leaveJoint(c, nowMs);
         }
         if (c.towedBy != null) {
             release(c, nowMs);
@@ -1490,30 +1503,46 @@ public final class CarServer {
                 && c.lateMs >= 0 && c.lateN >= tune.shoveReports && hello.contains(c.driver) && timed(c.driver);
     }
 
-    /** Which pairs of driven cars lean on each other: those become one simulation. Once a tick. */
+    /** A member of a joint simulation that is stepped with its group (not still on its way into it). */
+    private static boolean inGroup(Car c) {
+        return c.joint != null && c.joint.active(c);
+    }
+
+    /**
+     * Which driven cars lean on each other: two free ones become a joint simulation, a free one that reaches a joint
+     * simulation joins it, two joint simulations that meet become one (up to JOINT_MAX cars; past that the newcomer
+     * is judged the older way). Once a tick.
+     */
     private void lean(long nowMs) {
         // (a pair waiting to be joined is not judged meanwhile: only as long as both can still be joined)
         leaning.keySet().removeIf(k -> {
             Car x = cars.get((int) (k >> 32)), y = cars.get((int) (long) k);
-            return x == null || y == null || !canLean(x) || !canLean(y);
+            return x == null || y == null || !(canLean(x) || inGroup(x)) || !(canLean(y) || inGroup(y)) || x.joint != null && x.joint == y.joint;
         });
         for (int i = 0; i < order.size(); i++) {
             Car a = order.get(i);
-            if (!canLean(a)) {
+            if (!canLean(a) && !inGroup(a)) {
                 continue;
             }
             for (int j = i + 1; j < order.size(); j++) {
                 Car b = order.get(j);
-                if (b.world != a.world || !canLean(b)) {
+                if (b.world != a.world || !canLean(b) && !inGroup(b) || a.joint != null && a.joint == b.joint) {
                     continue;
                 }
+                if (!canLean(a) && !inGroup(a)) {
+                    break;                               // (a was joined to something a moment ago, in this loop)
+                }
+                int size = (a.joint != null ? a.joint.cars.size() : 1) + (b.joint != null ? b.joint.cars.size() : 1);
                 long key = a.id < b.id ? (long) a.id << 32 | b.id & 0xffffffffL : (long) b.id << 32 | a.id & 0xffffffffL;
-                boolean ia = CarInput.idle(a.now.input), ib = CarInput.idle(b.now.input);
+                if (size > Net.JOINT_MAX) {
+                    leaning.remove(key);
+                    continue;
+                }
                 // how fast they come together (the reach looks ahead by it: there before the bumpers are; cars moving
                 // apart get no more than the margin, which is less than what ends a joint simulation)
                 double dx = b.now.px - a.now.px, dy = b.now.py - a.now.py, dz = b.now.pz - a.now.pz, dl = Math.max(1e-6, M.len(dx, dy, dz));
                 double closing = Math.max(0, -((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl);
-                boolean on = (withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs)));
+                boolean on = withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs));
                 if (!on) {
                     leaning.remove(key);
                     continue;
@@ -1522,8 +1551,21 @@ public final class CarServer {
                 if (since != null && nowMs - since >= tune.shoveMs) {
                     leaning.remove(key);
                     hits.remove(key);                    // (a touch still being judged: the one simulation has it now)
-                    startJoint(a.id < b.id ? a : b, a.id < b.id ? b : a, nowMs);
-                    break;
+                    if (a.joint == null && b.joint == null) {
+                        Joint g = new Joint();
+                        g.startMs = nowMs;
+                        g.tau = Math.max(ranAt(a, a.base.seq), ranAt(b, b.base.seq));
+                        joints.add(g);
+                        jointsBegun++;
+                        enter(g, a, nowMs);
+                        enter(g, b, nowMs);
+                    } else if (a.joint != null && b.joint != null) {
+                        a.joint.partner = b.joint;       // (made one in shoving(), when their clocks stand together)
+                        b.joint.partner = a.joint;
+                        a.joint.partnerMs = b.joint.partnerMs = nowMs;
+                    } else {
+                        enter(a.joint != null ? a.joint : b.joint, a.joint != null ? b : a, nowMs);
+                    }
                 }
             }
         }
@@ -1610,40 +1652,67 @@ public final class CarServer {
         return seq * STEP_MS + c.offMin - rtt(c.driver) / 2;
     }
 
-    private void startJoint(Car a, Car b, long nowMs) {
-        Joint j = new Joint();
-        j.a = a;
-        j.b = b;
-        j.startMs = nowMs;
-        j.tau = Math.max(ranAt(a, a.base.seq), ranAt(b, b.base.seq));
-        j.graceMs = nowMs + tune.shoveWaitMs + 2.0 * Math.max(0, Math.min(500, Math.max(host.latencyMs(a.driver), host.latencyMs(b.driver))));
-        for (Car c : new Car[] {a, b}) {
-            Car o = c == a ? b : a;
-            c.sim.load(c.baseExact);                     // its last accepted report, exactly
-            takeMods(c);
-            // the car whose report is the older one runs alone, on its driver's inputs, up to the other's instant
-            c.jS0 = c.base.seq + (int) Math.max(0, Math.min(Net.STEP_HZ, Math.round((j.tau - ranAt(c, c.base.seq)) / STEP_MS)));
-            c.jAt = c.jHave = c.base.seq;
-            c.jLast = c.jUsed = c.base.input;
-            if (c.jIn == null) {
-                c.jIn = new int[JIN];
-            }
-            c.joint = j;
-            c.mode = JOINT;
-            c.epoch = c.epoch + 1 & 0xff;                // its reports still on their way are not for this any more
-            c.pending = 0;
-            c.lastReportMs = nowMs;
-            c.restSinceMs = -1;
-            jmsg.car = c.id;
-            jmsg.epoch = c.epoch;
-            jmsg.flags = Net.JOINT_START;
-            jmsg.seq = c.base.seq;
-            jmsg.other = o.id;
-            host.send(c.driver, CarCodec.joint(jmsg));
+    /**
+     * A driven car comes into a joint simulation, from its last accepted report, bit for bit. It is lined up to the
+     * group's clock: it runs alone, on its own driver's inputs, from its report's step up to the first group step
+     * that lies at or after its report's instant and is not yet done, and is stepped with the group from there. The
+     * members already in it are not touched: no new epoch, no restart; their next state names one car more.
+     */
+    private void enter(Joint g, Car c, long nowMs) {
+        double at = ranAt(c, c.base.seq);
+        int k0 = (int) Math.max(g.n, Math.ceil((at - g.tau) / STEP_MS - 1e-6));
+        int solo = (int) Math.max(0, Math.min(Net.STEP_HZ, Math.round((g.tau + k0 * STEP_MS - at) / STEP_MS)));
+        c.sim.load(c.baseExact);                         // its last accepted report, exactly
+        takeMods(c);
+        c.jFrom = k0;
+        c.jS0 = c.base.seq + solo - k0;
+        c.jAt = c.jHave = c.base.seq;
+        c.jLast = c.jUsed = c.base.input;
+        c.jTold = -1;
+        c.jApartMs = -1;
+        c.jGraceMs = nowMs + tune.shoveWaitMs + 2.0 * Math.max(0, Math.min(500, host.latencyMs(c.driver)));
+        if (c.jIn == null) {
+            c.jIn = new int[JIN];
         }
-        joints.add(j);
-        jointsBegun++;
+        c.joint = g;
+        c.mode = JOINT;
+        c.epoch = c.epoch + 1 & 0xff;                    // its reports still on their way are not for this any more
+        c.pending = 0;
+        c.lastReportMs = nowMs;
+        c.restSinceMs = -1;
+        int at0 = 0;
+        while (at0 < g.cars.size() && g.cars.get(at0).id < c.id) {
+            at0++;
+        }
+        g.cars.add(at0, c);
+        jmsg.car = c.id;
+        jmsg.epoch = c.epoch;
+        jmsg.flags = Net.JOINT_START;
+        jmsg.seq = c.base.seq;
+        jmsg.others = 0;
+        for (Car o : g.cars) {
+            if (o != c) {
+                jmsg.other[jmsg.others++] = o.id;
+            }
+        }
+        if (jmsg.others == 0) {
+            first = c;                                   // (the first of a new pair: told when the second is in)
+            return;
+        }
+        byte[] start = CarCodec.joint(jmsg);
+        if (first != null && first.joint == g) {
+            jmsg.car = first.id;
+            jmsg.epoch = first.epoch;
+            jmsg.seq = first.base.seq;
+            jmsg.others = 1;
+            jmsg.other[0] = c.id;
+            host.send(first.driver, CarCodec.joint(jmsg));
+        }
+        first = null;
+        host.send(c.driver, start);
     }
+
+    private Car first;
 
     /** A joint car's driver says what it pressed, step by step. */
     private void inputs(long player, CarCodec.StateMsg m, long nowMs) {
@@ -1708,7 +1777,7 @@ public final class CarServer {
      * never handed back to two separate ones because one driver went quiet.
      */
     private boolean absent(Car c, long nowMs) {
-        return nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.joint.graceMs;
+        return nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.jGraceMs;
     }
 
     private int jointInput(Car c, int seq, long nowMs) {
@@ -1719,72 +1788,145 @@ public final class CarServer {
         return nowMs - c.lastReportMs > tune.holdInputMs ? CarInput.coast(c.jLast) : c.jLast;
     }
 
-    /** Steps every joint simulation as far as both drivers' inputs (or the wait for them) allow. Once a tick. */
+    /** Must the simulation still wait for this driver's inputs for its step seq, which stands for server time ran? */
+    private boolean awaited(Car c, int seq, double ran, long nowMs) {
+        return c.jHave < seq && !absent(c, nowMs) && nowMs <= Math.max(c.jGraceMs, ran + tune.shoveWaitMs);
+    }
+
+    private final Car[] jCars = new Car[Net.JOINT_MAX];
+    private final CarSim[] jSims = new CarSim[Net.JOINT_MAX];
+    private final CarSpec[] jSpecs = new CarSpec[Net.JOINT_MAX];
+    private final int[] jInputs = new int[Net.JOINT_MAX];
+    private final byte[][] jExact = new byte[Net.JOINT_MAX][];
+
+    /** Steps every joint simulation as far as its drivers' inputs (or the wait for them) allow. Once a tick. */
     private void shoving(long nowMs) {
+        // two joint simulations that met: one, as soon as their clocks stand within half a step of each other (the one
+        // that is ahead holds still for the other meanwhile, which is at most the wait for a late driver)
         for (int at = joints.size() - 1; at >= 0; at--) {
-            Joint j = joints.get(at);
-            Car a = j.a, b = j.b;
-            int steps = 0, pairSteps = 0;
-            boolean movedA = false, movedB = false;
-            for (Car c : new Car[] {a, b}) {
-                while (c.jAt < c.jS0 && steps < Net.STEP_HZ) {
+            Joint g = joints.get(at), o = g.partner;
+            if (o == null) {
+                continue;
+            }
+            boolean all = true;
+            for (Car c : g.cars) {
+                all &= g.active(c);
+            }
+            for (Car c : o.cars) {
+                all &= o.active(c);
+            }
+            if (!joints.contains(o) || o.partner != g || g.cars.size() + o.cars.size() > Net.JOINT_MAX || nowMs - g.partnerMs > 2000) {
+                g.partner = null;
+                if (o.partner == g) {
+                    o.partner = null;
+                }
+            } else if (all && Math.abs(g.time() - o.time()) <= STEP_MS / 2 + 1e-6 && joints.indexOf(o) < at) {
+                for (Car c : g.cars) {                   // g's cars go on in o, at the step they are at
+                    c.jFrom = o.n;
+                    c.jS0 = c.jAt - o.n;
+                    c.joint = o;
+                    int at0 = 0;
+                    while (at0 < o.cars.size() && o.cars.get(at0).id < c.id) {
+                        at0++;
+                    }
+                    o.cars.add(at0, c);
+                }
+                o.partner = null;
+                joints.remove(at);
+                jointsMerged++;
+            }
+        }
+        for (int at = joints.size() - 1; at >= 0; at--) {
+            Joint g = joints.get(at);
+            int steps = 0, groupSteps = 0;
+            // a newcomer first runs alone up to the group step it comes in at
+            for (int i = 0; i < g.cars.size(); i++) {
+                Car c = g.cars.get(i);
+                boolean moved = false;
+                while (c.jAt < c.jS0 + c.jFrom && steps < Net.STEP_HZ) {
                     int seq = c.jAt + 1;
-                    if (c.jHave < seq && !absent(c, nowMs) && nowMs <= Math.max(j.graceMs, j.tau + (seq - c.jS0) * STEP_MS + tune.shoveWaitMs)) {
+                    if (awaited(c, seq, g.tau + (seq - c.jS0) * STEP_MS, nowMs)) {
                         break;
                     }
                     c.jUsed = jointInput(c, seq, nowMs);
                     c.sim.step(c.jUsed);
                     c.jAt = seq;
                     steps++;
-                    movedA |= c == a;
-                    movedB |= c == b;
+                    moved = true;
                 }
-            }
-            push.clear();
-            gSims[0] = a.sim;
-            gSims[1] = b.sim;
-            gSpecs[0] = a.spec;
-            gSpecs[1] = b.spec;
-            while (a.jAt >= a.jS0 && b.jAt >= b.jS0 && steps < Net.STEP_HZ) {
-                double ran = j.tau + (j.n + 1) * STEP_MS;
-                if (nowMs < ran - 50) {
-                    break;                               // never ahead of real time
-                }
-                if ((a.jHave <= a.jAt && !absent(a, nowMs) || b.jHave <= b.jAt && !absent(b, nowMs)) && nowMs <= Math.max(j.graceMs, ran + tune.shoveWaitMs)) {
-                    break;                               // a driver's inputs for this step are still on their way
-                }
-                a.jUsed = jointInput(a, a.jAt + 1, nowMs);
-                b.jUsed = jointInput(b, b.jAt + 1, nowMs);
-                gInputs[1] = b.jUsed;
-                push.step(gSims, gSpecs, gInputs, 2, a.jUsed);
-                a.jAt++;
-                b.jAt++;
-                j.n++;
-                steps++;
-                pairSteps++;
-            }
-            jointSteps += pairSteps;
-            resimSteps += steps + pairSteps;
-            movedA |= pairSteps > 0;
-            movedB |= pairSteps > 0;
-            // two cars standing with the same controls held: said once, then four times a second to the watchers and
-            // once a second to the drivers (who predict exactly that)
-            boolean quiet = a.now.atRest() && b.now.atRest() && a.jUsed == j.toldA && b.jUsed == j.toldB;
-            for (Car c : new Car[] {a, b}) {
-                if (c == a ? movedA : movedB) {
+                if (moved) {
                     c.sim.view(c.now);
                     c.now.seq = c.jAt;
                     c.now.input = c.jUsed;
                 }
             }
-            quiet &= a.now.atRest() && b.now.atRest() && a.jUsed == j.toldA && b.jUsed == j.toldB;
-            boolean snaps = !quiet || nowMs - j.snapMs >= 250, states = !quiet || nowMs - j.stateMs >= tune.shoveQuietMs;
-            if (snaps && (movedA || movedB)) {
-                j.snapMs = nowMs;
+            push.clear();
+            boolean stepped = false;
+            while (steps < Net.STEP_HZ) {
+                double ran = g.tau + (g.n + 1) * STEP_MS;
+                if (nowMs < ran - 50) {
+                    break;                               // never ahead of real time
+                }
+                if (g.partner != null && g.time() > g.partner.time() + STEP_MS / 2) {
+                    break;                               // (the other joint simulation catches up, then they are one)
+                }
+                int k = 0;
+                boolean wait = false;
+                for (int i = 0; i < g.cars.size() && !wait; i++) {
+                    Car c = g.cars.get(i);
+                    if (c.jFrom > g.n) {
+                        continue;                        // comes in at a later group step
+                    }
+                    // not there yet (still running alone), or its driver's inputs for this step are still on their way
+                    wait = c.jAt < c.jS0 + g.n || awaited(c, c.jAt + 1, ran, nowMs);
+                    jCars[k++] = c;
+                }
+                if (wait || k < 2) {
+                    break;
+                }
+                for (int i = 0; i < k; i++) {
+                    Car c = jCars[i];
+                    c.jUsed = jointInput(c, c.jAt + 1, nowMs);
+                    jSims[i] = c.sim;
+                    jSpecs[i] = c.spec;
+                    jInputs[i] = c.jUsed;
+                }
+                push.step(jSims, jSpecs, jInputs, k, jInputs[0]);
+                if (push.closing > tune.judgeMin && push.hitA >= 0) {
+                    hitA = jCars[push.hitA];
+                    hitB = jCars[push.hitB];
+                }
+                for (int i = 0; i < k; i++) {
+                    jCars[i].jAt++;
+                }
+                g.n++;
+                steps++;
+                groupSteps++;
+                stepped = true;
             }
-            for (Car c : new Car[] {a, b}) {
-                if ((c == a ? movedA : movedB) && snaps) {
-                    Car o = c == a ? b : a;
+            jointSteps += groupSteps;
+            resimSteps += steps + groupSteps * (g.cars.size() - 1);
+            // who was stepped with the group (and is at its step): they are told, and their states go out
+            int k = 0;
+            boolean quiet = true;
+            for (Car c : g.cars) {
+                if (g.active(c)) {
+                    if (stepped) {
+                        c.sim.view(c.now);
+                        c.now.seq = c.jAt;
+                        c.now.input = c.jUsed;
+                    }
+                    // cars standing with the same controls held: said once, then four times a second to the watchers
+                    // and once a second to the drivers (who predict exactly that)
+                    quiet &= c.now.atRest() && c.jUsed == c.jTold;
+                    jCars[k++] = c;
+                }
+            }
+            boolean snaps = !quiet || nowMs - g.snapMs >= 250, states = !quiet || nowMs - g.stateMs >= tune.shoveQuietMs;
+            if (stepped && snaps) {
+                g.snapMs = nowMs;
+                for (int i = 0; i < k; i++) {
+                    Car c = jCars[i];
                     remember(c, nowMs);
                     if (!c.watchers.isEmpty()) {
                         int flags = Net.SNAP_SERVER;
@@ -1794,7 +1936,7 @@ public final class CarServer {
                         }
                         byte[] m = CarCodec.snap(c.id, c.track, flags, c.now);
                         for (long w : c.watchers) {
-                            if (w != c.driver) {             // (the other driver too: its picture of this car is
+                            if (w != c.driver) {             // (the other drivers too: their picture of this car is
                                 host.send(w, m);             // not drawn meanwhile, but must be there, warm, at the end)
                             }
                         }
@@ -1802,98 +1944,168 @@ public final class CarServer {
                     host.moved(c.id, c.now);
                 }
             }
-            if (pairSteps > 0 && states) {
-                byte[] ea = a.sim.save(), eb = b.sim.save();
-                tellJoint(a, b, ea, eb);
-                tellJoint(b, a, eb, ea);
-                j.stateMs = nowMs;
-                j.toldA = a.jUsed;
-                j.toldB = b.jUsed;
-            }
-            if (pairSteps > 0) {
-                if (push.closing > tune.judgeMin) {
-                    if (nowMs - j.hitMs > 400) {
-                        crashes++;
-                        host.crash(a.id, b.id, push.impulse, push.closing);
-                        byte[] fx = CarCodec.fx(a.id, Net.FX_CRASH, Math.min(120, push.closing));
-                        for (long w : a.watchers) {
-                            host.send(w, fx);
-                        }
-                    }
-                    j.hitMs = nowMs;
+            if (stepped && states && k >= 2) {
+                for (int i = 0; i < k; i++) {
+                    jExact[i] = jCars[i].sim.save();
                 }
+                for (int i = 0; i < k; i++) {
+                    tellJoint(i, k);
+                    jCars[i].jTold = jCars[i].jUsed;
+                }
+                g.stateMs = nowMs;
             }
-            // over?
-            if (within(a, b, tune.shoveApart) || withinNow(a, b, tune.shoveMargin, tune.shoveStay)) {   // (or about to meet again)
-                j.apartSinceMs = -1;
-            } else if (j.apartSinceMs < 0) {
-                j.apartSinceMs = nowMs;
+            if (stepped && push.closing > tune.judgeMin && hitA != null) {
+                if (nowMs - g.hitMs > 400) {
+                    crashes++;
+                    host.crash(hitA.id, hitB.id, push.impulse, push.closing);
+                    byte[] fx = CarCodec.fx(hitA.id, Net.FX_CRASH, Math.min(120, push.closing));
+                    for (long w : hitA.watchers) {
+                        host.send(w, fx);
+                    }
+                }
+                g.hitMs = nowMs;
             }
-            if (j.apartSinceMs >= 0 && nowMs - j.apartSinceMs >= tune.shoveApartMs) {
-                endJoint(j, nowMs);
+            hitA = hitB = null;
+            // over for a member that has been apart from every other one (and not about to meet one again) for a while
+            for (int i = g.cars.size() - 1; i >= 0 && g.cars.size() > 1; i--) {
+                Car c = g.cars.get(i);
+                if (!g.active(c)) {
+                    continue;
+                }
+                boolean near = false;
+                for (Car o : g.cars) {
+                    Car lo = c.id < o.id ? c : o, hi = lo == c ? o : c;      // (one answer for a pair, whoever asks)
+                    near |= o != c && (!g.active(o) || within(lo, hi, tune.shoveApart) || withinNow(lo, hi, tune.shoveMargin, tune.shoveStay));
+                }
+                if (near) {
+                    c.jApartMs = -1;
+                } else if (c.jApartMs < 0) {
+                    c.jApartMs = nowMs;
+                } else if (nowMs - c.jApartMs >= tune.shoveApartMs) {
+                    leaveJoint(c, nowMs);
+                }
             }
         }
     }
 
-    private void tellJoint(Car c, Car o, byte[] exact, byte[] otherExact) {
+    private Car hitA, hitB;
+
+    /** To member i of the k that were stepped (jCars, jExact): its state and every other's, at this step. */
+    private void tellJoint(int i, int k) {
+        Car c = jCars[i];
+        if (c.driver == 0) {
+            return;
+        }
         jmsg.car = c.id;
         jmsg.epoch = c.epoch;
         jmsg.flags = 0;
         jmsg.seq = c.jAt;
-        jmsg.exact = exact;
-        jmsg.other = o.id;
-        jmsg.otherSeq = o.jAt;
-        jmsg.otherInput = o.jUsed;
-        jmsg.otherExact = otherExact;
-        int runs = 0;
-        for (int s = o.jAt + 1; s <= o.jHave; s++) {     // what the other driver did after this step, as far as we know
-            int in = o.jIn[s & JIN - 1];
-            if (runs > 0 && jmsg.runInputs[runs - 1] == in && jmsg.runSteps[runs - 1] < 255) {
-                jmsg.runSteps[runs - 1]++;
-            } else if (runs == CarCodec.MAX_RUNS) {
-                break;
-            } else {
-                jmsg.runSteps[runs] = 1;
-                jmsg.runInputs[runs++] = in;
+        jmsg.exact = jExact[i];
+        jmsg.others = 0;
+        for (int x = 0; x < k; x++) {
+            if (x == i) {
+                continue;
             }
+            Car o = jCars[x];
+            int at = jmsg.others++;
+            jmsg.other[at] = o.id;
+            jmsg.otherSeq[at] = o.jAt;
+            jmsg.otherInput[at] = o.jUsed;
+            jmsg.otherExact[at] = jExact[x];
+            int runs = 0, most = CarCodec.MAX_RUNS / (k - 1);
+            for (int q = o.jAt + 1; q <= o.jHave; q++) { // what that driver did after this step, as far as we know
+                int in = o.jIn[q & JIN - 1];
+                if (runs > 0 && jmsg.runInputs[at][runs - 1] == in && jmsg.runSteps[at][runs - 1] < 255) {
+                    jmsg.runSteps[at][runs - 1]++;
+                } else if (runs == most) {
+                    break;
+                } else {
+                    jmsg.runSteps[at][runs] = 1;
+                    jmsg.runInputs[at][runs++] = in;
+                }
+            }
+            jmsg.runs[at] = runs;
         }
-        jmsg.runs = runs;
         host.send(c.driver, CarCodec.joint(jmsg));
     }
 
-    /** The joint simulation is over: each car is its own driver's again, from exactly the state it has here. */
-    private void endJoint(Joint j, long nowMs) {
-        if (!joints.remove(j)) {
+    /**
+     * The joint simulation is over for this car: it is its own driver's again, from exactly the state it has here.
+     * The others go on, told at once that they are one fewer; the last one left goes too. Every driver first hears
+     * what ends (S_JOINT), then gets the snapshot its picture of the other car starts again from: the other way round
+     * that snapshot would belong to the time before, and the picture would wait for the next one (a ping of jolt).
+     */
+    private void leaveJoint(Car c, long nowMs) {
+        Joint g = c.joint;
+        if (g == null) {
             return;
         }
-        jointsEnded++;
-        for (Car c : new Car[] {j.a, j.b}) {
-            Car o = c == j.a ? j.b : j.a;
-            c.joint = null;
-            c.sim.view(c.now);
-            c.now.seq = c.jAt;
-            c.now.input = c.jUsed;
-            c.mode = DRIVEN;
-            c.epoch = c.epoch + 1 & 0xff;
-            c.pending = 0;
-            c.base.set(c.now);
-            c.baseExact = c.sim.save();
-            c.pre.set(c.now);
-            c.lastReportMs = nowMs;
-            c.idleSinceMs = -1;
-            c.restSinceMs = -1;
-            if (c.driver != 0) {
-                jmsg.car = c.id;
-                jmsg.epoch = c.epoch;
-                jmsg.flags = Net.JOINT_END;
-                jmsg.seq = c.jAt;
-                jmsg.exact = c.baseExact;
-                jmsg.other = o.id;
-                host.send(c.driver, CarCodec.joint(jmsg));
-            }
-            remember(c, nowMs);
-            relay(c, Net.SNAP_SERVER, c.driver);         // (the other driver's picture of it starts again from here)
+        int left = 0;
+        left(g, c, nowMs);
+        gone[left++] = c;
+        if (g.cars.size() == 1) {
+            gone[left++] = g.cars.get(0);
+            left(g, g.cars.get(0), nowMs);
         }
+        if (g.cars.isEmpty()) {
+            if (joints.remove(g)) {
+                jointsEnded++;
+            }
+            if (g.partner != null && g.partner.partner == g) {
+                g.partner.partner = null;
+            }
+        } else {
+            int k = 0;
+            for (Car o : g.cars) {
+                if (g.active(o)) {
+                    jExact[k] = o.sim.save();
+                    jCars[k++] = o;
+                }
+            }
+            for (int i = 0; i < k && k >= 2; i++) {
+                tellJoint(i, k);
+            }
+        }
+        for (int i = 0; i < left; i++) {
+            Car x = gone[i];
+            remember(x, nowMs);
+            relay(x, Net.SNAP_SERVER, x.driver);         // (the other drivers' picture of it starts again from here)
+            for (Car o : g.cars) {                       // and its driver's picture of each car that goes on
+                if (x.driver != 0 && o.watchers.contains(x.driver)) {
+                    host.send(x.driver, CarCodec.snap(o.id, o.track, Net.SNAP_SERVER, o.now));
+                }
+            }
+        }
+    }
+
+    private final Car[] gone = new Car[2];
+
+    private void left(Joint g, Car c, long nowMs) {
+        g.cars.remove(c);
+        c.joint = null;
+        c.sim.view(c.now);
+        c.now.seq = c.jAt;
+        c.now.input = c.jUsed;
+        c.mode = DRIVEN;
+        c.epoch = c.epoch + 1 & 0xff;
+        c.pending = 0;
+        c.base.set(c.now);
+        c.baseExact = c.sim.save();
+        c.pre.set(c.now);
+        c.lastReportMs = nowMs;
+        c.idleSinceMs = -1;
+        c.restSinceMs = -1;
+        c.jApartMs = -1;
+        if (c.driver != 0) {
+            jmsg.car = c.id;
+            jmsg.epoch = c.epoch;
+            jmsg.flags = Net.JOINT_END;
+            jmsg.seq = c.jAt;
+            jmsg.exact = c.baseExact;
+            jmsg.others = 0;
+            host.send(c.driver, CarCodec.joint(jmsg));
+        }
+        jointsLeft++;
     }
 
     // ------------------------------------------------------------------ car against car

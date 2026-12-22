@@ -86,7 +86,7 @@ class NetSimLeanTest {
     static Run run(double pingA, double pingB, double x2, double z2, double yaw2, DoubleToIntFunction sa, DoubleToIntFunction sb, double until, Bench.World world,
             boolean rider, Setup setup) {
         Run r = new Run();
-        r.rig = new Rig(41, world);
+        r.rig = new Rig(Long.getLong("lean.seed", 41), world);
         r.a = r.rig.client(1, pingA, 0.3, 0);
         r.b = r.rig.client(2, pingB, 0.3, 0);
         r.a.script = sa;

@@ -192,12 +192,14 @@ public final class CarClient {
                 if (pred == null || pred.car != j.car) {
                     return;
                 }
-                Known k = cars.get(j.other);
-                if (j.otherExact != null && pred.jointWants() == j.other && k != null) {
-                    if (Double.isNaN(k.shownAt)) {
-                        k.remote.pose(k.shown);
+                for (int i = 0; i < j.others; i++) {     // every other member the predictor does not simulate yet
+                    Known k = cars.get(j.other[i]);
+                    if (j.otherExact[i] != null && k != null && pred.jointWants(j.other[i])) {
+                        if (Double.isNaN(k.shownAt)) {
+                            k.remote.pose(k.shown);
+                        }
+                        pred.jointBody(j.other[i], sim(j.other[i], j.otherExact[i]), k.remote.spec, k.shown);
                     }
-                    pred.jointBody(sim(j.other, j.otherExact), k.remote.spec, k.shown);
                 }
                 pred.joint(j);
                 if ((j.flags & Net.JOINT_START) != 0) {

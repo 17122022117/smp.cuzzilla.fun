@@ -10,7 +10,7 @@ public final class Net {
 
     public static final String CHANNEL = "smp:car";
     /** 2: C_MENU, S_STATUS and S_OWN. 3: C_INPUT and S_JOINT, S_TIME and C_TIME. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     /**
      * The car simulation's fixed step: the physics core's substep (cars/physics CarSim.DT, 6 per 20 Hz game tick).
@@ -35,6 +35,10 @@ public final class Net {
             S_JOINT = 16, S_TIME = 17;
     /** Most cars one driver can be pushing at once (docs/CARS-PLAN.md § Netcode, "Pushing"). */
     public static final int MAX_PUSHED = 2;
+    /** Most driven cars in one joint simulation (docs/CARS-PLAN.md § Netcode, "Two driven cars meeting"). */
+    public static final int JOINT_MAX = 4;
+    /** Most other cars a driver's client simulates with its own: the cars it pushes, or the others of its joint simulation. */
+    public static final int MAX_BODIES = Math.max(MAX_PUSHED, JOINT_MAX - 1);
 
     /**
      * JOINT flags (docs/CARS-PLAN.md § Netcode, "Two drivers leaning on each other"). START: the joint simulation begins,

@@ -256,11 +256,13 @@ final class Rig implements CarServer.Host {
                     CarCodec.Joint j = new CarCodec.Joint();
                     CarCodec.readJoint(in, j);
                     if (pred != null && pred.car == j.car && !modified) {
-                        RemoteCar r = remotes.get(j.other);
-                        if (j.otherExact != null && pred.jointWants() == j.other && r != null) {
-                            fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(j.other));
-                            r.pose(tmp);
-                            pred.jointBody(Bench.client(world, ps, j.otherExact), r.spec, shown.getOrDefault(j.other, tmp));
+                        for (int i = 0; i < j.others; i++) {
+                            RemoteCar r = remotes.get(j.other[i]);
+                            if (j.otherExact[i] != null && r != null && pred.jointWants(j.other[i])) {
+                                fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(j.other[i]));
+                                r.pose(tmp);
+                                pred.jointBody(j.other[i], Bench.client(world, ps, j.otherExact[i]), r.spec, shown.getOrDefault(j.other[i], tmp).copy());
+                            }
                         }
                         pred.joint(j);
                         if ((j.flags & Net.JOINT_START) != 0) {
