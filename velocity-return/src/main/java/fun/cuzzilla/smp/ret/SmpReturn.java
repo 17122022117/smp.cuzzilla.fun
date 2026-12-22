@@ -35,6 +35,8 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * smp.cuzzilla.fun: when the smp goes down, Velocity fails players over to the limbo (NanoLimbo). This brings them
  * back by themselves as soon as the smp answers again, with "signal lost / restored" titles in the brand voice.
+ * A crash (the socket just closes) counts as going down, and a frozen smp is noticed by its unanswered pings: both end
+ * in the waiting room, never on a disconnect screen.
  * Registers no commands (players must only see vanilla commands), and denies players Velocity's own commands: without a
  * permissions plugin Velocity lets everyone run /server (lists the servers, jumps to the limbo) and /velocity (version).
  * Newest tab wins: a second connection with the same name (Season 0 opened from the smp's Server Links, a refresh)
@@ -58,6 +60,8 @@ public final class SmpReturn {
     private final String fpsHost = System.getenv().getOrDefault("SMP_RETURN_FPS_HOST", "fps.arena");
     static final long REPLACE_WAIT_MS = 3000, REPLACE_POLL_MS = 50;
     private final ReturnState state = new ReturnState(2);
+    static final int HANG_PINGS = 3;                                  // x TICK_MS: about ten seconds of silence
+    private final ReturnState.Outage outage = new ReturnState.Outage(HANG_PINGS);
     private final ReturnState.SeenConnections seenLogins = new ReturnState.SeenConnections();
     private final Map<UUID, Long> lastFail = new ConcurrentHashMap<>();
     private final AtomicLong tick = new AtomicLong();
@@ -188,22 +192,41 @@ public final class SmpReturn {
 
     private void tick() {
         RegisteredServer limbo = proxy.getServer(limboName).orElseThrow();
-        List<Player> waiting = List.copyOf(limbo.getPlayersConnected());
-        if (waiting.isEmpty()) {
-            state.ping(false); // nobody waiting: next outage starts from a fresh streak
-            return;
-        }
-        long t = tick.incrementAndGet();
-        Component bar = Component.text("▚ ", GLOW).append(Component.text("reconnecting" + ReturnState.dots(t), TEXT));
-        waiting.forEach(p -> p.sendActionBar(bar));
         RegisteredServer smp = proxy.getServer(smpName).orElseThrow();
+        List<Player> waiting = List.copyOf(limbo.getPlayersConnected());
+        List<Player> playing = List.copyOf(smp.getPlayersConnected());
+        if (waiting.isEmpty()) state.ping(false); // nobody waiting: next outage starts from a fresh streak
+        if (playing.isEmpty()) outage.reset();
+        if (waiting.isEmpty() && playing.isEmpty()) return;
+        if (!waiting.isEmpty()) {
+            long t = tick.incrementAndGet();
+            Component bar = Component.text("▚ ", GLOW).append(Component.text("reconnecting" + ReturnState.dots(t), TEXT));
+            waiting.forEach(p -> p.sendActionBar(bar));
+        }
         smp.ping().orTimeout(PING_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).whenComplete((ping, err) -> {
-            if (!state.ping(err == null && ping != null)) return;
+            boolean up = err == null && ping != null;
+            // a frozen smp: Velocity would drop everyone at its read timeout (no event to catch): the waiting room first
+            if (!playing.isEmpty() && outage.ping(up)) playing.forEach(p -> rescue(p, limbo));
+            if (waiting.isEmpty() || !state.ping(up)) return;
             long now = System.currentTimeMillis(), delay = 0;
             for (Player p : waiting) {
                 if (!ReturnState.mayRetry(lastFail.getOrDefault(p.getUniqueId(), 0L), now, RETRY_MS)) continue;
                 proxy.getScheduler().buildTask(this, () -> send(p, smp)).delay(delay, TimeUnit.MILLISECONDS).schedule();
                 delay += STAGGER_MS;
+            }
+        });
+    }
+
+    /** The smp stopped answering: off it and into the waiting room, before Velocity's read timeout disconnects them. */
+    private void rescue(Player p, RegisteredServer limbo) {
+        Optional<String> on = p.getCurrentServer().map(s -> s.getServerInfo().getName());
+        if (!p.isActive() || !on.equals(Optional.of(smpName))) return;
+        p.createConnectionRequest(limbo).connect().whenComplete((r, err) -> {
+            if (err == null && r.isSuccessful()) {
+                log.info("smp-return: {} isn't answering, {} moved to the waiting room", smpName, p.getUsername());
+            } else {
+                log.info("smp-return: {} isn't answering, {} could not be moved to the waiting room ({})", smpName,
+                        p.getUsername(), err != null ? err.getClass().getSimpleName() : r.getStatus());
             }
         });
     }

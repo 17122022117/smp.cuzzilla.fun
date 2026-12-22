@@ -23,7 +23,44 @@ GONE_GLOBALS = [
 REMOVED_FILES = [
     "minecraft-web-jvm-translator.js", "minecraft-web-jvm-bridge.js", "minecraft-web-modrinth.js",
     "minecraft-web-updater.js", "minecraft-web-jvm-translator.js.gz", "minecraft-web-updater.js.br",
+    "mc-classes.zip", "mc-classes.zip.gz",
 ]
+# Everything the built site may hold at its top level (compressed variants aside). A file upstream starts shipping
+# shows up here first: read what it is before adding it (the engine switch to 7852f0e brought mc-classes.zip.gz, the
+# mod translator's pack of Minecraft's own classes, and nothing removed it).
+KNOWN_SITE_FILES = {
+    "assets", "assets.bin", "assets_index.json", "brand", "favicon.png", "icon-512.png", "icon-maskable-512.png",
+    "index.html", "lang_index.json", "lazy_assets.json", "manifest.webmanifest", "minecraft_blobstore.js",
+    "minecraft-web-auth-vault.js", "minecraft-web.css", "minecraft-web-mesh.js", "minecraft-web-mesh-worker.js",
+    "minecraft-web-net.js", "minecraft-web-shell.js", "minecraft-web-simd-kernels.js", "minecraft-web-wgsl.js", "objects",
+    "objects.bin", "objects_sha.json", "pipelines.json", "shard_meta.json", "smp-packs", "sounds_index.json", "sounds.json",
+    "structures.bin", "structures_index.json", "version.json", "wasm-gc", "wasm-profiles.json", "webcraft-version.json",
+}
+KNOWN_WASM_FILES = {"classes263.wasm", "classes263.wasm-runtime.js"}
+# Every global the engine's page scripts leave on window (ours start with __smp). Upstream adds console surface with
+# nearly every release (7852f0e: __minecraftDirectTcp, __minecraftP2pLan, __webcraftExperiments, the auth vault): a new
+# name fails here until someone has read what it does (and added it to GONE_GLOBALS if it must not be there).
+KNOWN_GLOBALS = set("""
+    MinecraftWeb TeaVM __eaglerBootedModProfile __eaglerModProfiles __eaglerModServerRuntime
+    __eaglerModServerWasm __mcSimdEx __mcWebSimd __minecraftAddCacheHint __minecraftAddCacheHints
+    __minecraftAssetsBinRaw __minecraftAssetsIndex __minecraftAudio __minecraftDb __minecraftDirectTcp
+    __minecraftEarlyIndexesPromise __minecraftEarlyMetaPromise __minecraftEarlyWasmPromise
+    __minecraftEarlyWebGpu __minecraftEarlyWebGpuWanted __minecraftEngineParts __minecraftEngineWanted
+    __minecraftEnsureJvmMods __minecraftEnsureModrinth __minecraftEnsureProfiles __minecraftEnsureStructures
+    __minecraftEnsureWgsl __minecraftEnterFiber __minecraftFetchThenCache __minecraftFiberPending
+    __minecraftFiberPendingRet __minecraftFlushCacheWrites __minecraftHasCacheHints
+    __minecraftHasPendingCacheWrites __minecraftHasSounds __minecraftIdbBackendMulti __minecraftInflateMicros
+    __minecraftInflateMs __minecraftInstallOfflineCache __minecraftInstallWebStore __minecraftLangIndexText
+    __minecraftObjectUrl __minecraftP2pLan __minecraftPanoramaBitmaps __minecraftParsedAssetsIndex
+    __minecraftPendingAssetsCache __minecraftProbeGlRenderer __minecraftPruneStore __minecraftReleaseStructures
+    __minecraftRemoveCacheHint __minecraftSetCacheWritesDeferred __minecraftShaderWarm
+    __minecraftSoundsIndexText __minecraftStartEarlyWebGpu __minecraftStartShaderWarm __minecraftStructuresReady
+    __minecraftTx __minecraftWebGpuState __minecraftWebPixelRatio __minecraftWebSceneScale __minecraftWebServer
+    __minecraftWebSharedModule __minecraftWebStore __minecraftWebWeakGpu __minecraftWebWeakGpuReady
+    __minecraftWorkerAssetsIndex __minecraftWorkerAssetsRaw __sdlDprWatch __shaderPack __shaderPackDebug
+    __shaderPackDump __shaderPackStatus __teavmMemory __twitMesh __twitSimd __webcraftAuthGuard
+    __webcraftAuthVault __webcraftExperiments __webcraftVanillaFiles
+""".split())
 CURATED_SHADER = "SMP-Test-Shader.zip"
 CURATED_RESOURCES = "SMP-Test-Resources.zip"
 
@@ -125,12 +162,44 @@ def test_console_surface_is_gone(game):
     assert not loaded, f"removed scripts were requested: {loaded}"
 
 
+def test_window_globals_are_known(browser, server):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    try:
+        blank = ctx.new_page()
+        blank.goto(f"{server}/game/favicon.png")
+        plain = set(blank.evaluate("() => Object.getOwnPropertyNames(window)"))
+        from conftest import Game
+        g = Game(ctx.new_page(), server).open()
+        g.wait_booted()
+        g.page.wait_for_timeout(8000)
+        own = {n for n in g.js("() => Object.getOwnPropertyNames(window)") if n not in plain and not n.isdigit()}
+        new = sorted(n for n in own if n not in KNOWN_GLOBALS and not n.startswith("__smp"))
+        assert new == [], f"globals nobody has looked at: {new}"
+        assert not own & set(GONE_GLOBALS), sorted(own & set(GONE_GLOBALS))
+    finally:
+        ctx.close()
+
+
 def test_removed_files_are_not_served(game, server):
     for f in REMOVED_FILES:
         r = game.page.request.get(f"{server}/game/{f}")
         assert r.status == 404, (f, r.status)
     profiles = game.page.request.get(f"{server}/game/wasm-profiles.json").json()
     assert [p["id"] for p in profiles["profiles"]] == ["vanilla"]
+
+
+def test_the_built_site_ships_only_files_we_know():
+    """No browser: the site folder itself. Anything new from upstream (a script that phones home, a download) fails
+    here until someone has looked at it."""
+    import re
+    from conftest import SITE
+    strip = lambda n: re.sub(r"\.(br|gz|zst)$", "", n)
+    top = {strip(f.name) for f in SITE.iterdir()}
+    assert sorted(top - KNOWN_SITE_FILES) == [], "new files in the built site: look at them, then remove or list them"
+    wasm = {strip(f.name) for f in (SITE / "wasm-gc").iterdir()}
+    assert sorted(wasm - KNOWN_WASM_FILES) == []
+    for f in REMOVED_FILES:
+        assert not (SITE / f).exists(), f
 
 
 # ---------------------------------------------------------------- drag & drop / file pickers

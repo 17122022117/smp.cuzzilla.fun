@@ -865,6 +865,11 @@ the guns and there is no second one.
 - Never a trap: a failed download starts the game at once, a slow one after 60 s (the boot screen's own give-up is
   90 s) or 15 s with no bytes; then the pack keeps downloading and loads in the world, as before. Later visits (pack
   stored) and new pack versions go through the same path: no wait when stored, one load when not.
+- Hard-test pass 12-22: the download is given up after 2 min without an answer or 30 s without a byte (not 2 min for
+  the whole file: slow lines never finished it); a failed or corrupt download is tried again in the same session
+  (twice, 20 s apart; the pack then loads in the world); an update of a stored pack says "updating the guns… · one
+  time". A crash or freeze of the smp ends in the waiting room, never on a disconnect screen (smp-return: Velocity's own
+  "internal server connection error" is a crash, three unanswered pings in a row are a freeze).
 
 
 ## Cross chat everywhere (owner, 2026-12-21)
