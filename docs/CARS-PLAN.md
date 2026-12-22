@@ -560,8 +560,9 @@ place yet (a stalled line, a third driven car reaching two that are already join
 touch at once on its own car (an impulse against the drawn other car, which is shown yielding) and the server decides
 what really happened: on the first overlap it computes the two-body
 impulse from the velocities before contact; a car the server simulates takes its share at once, a driver has 250 ms to
-report a state that shows it, otherwise gets a `crash` correction. Claims of contact are checked against where the other
-car was in the last 350 ms.
+report a state that shows it, otherwise gets a `crash` correction. A claim of contact counts only where the
+server's own cars are in contact (the other car's last 350 ms), and only for the speed that contact can give ("A claimed
+touch"); otherwise the report is judged like any other.
 
 **Car against player.** The server decides, each tick, with the authoritative car: a player on foot inside the hull of
 a car faster than `cars.ram.min-speed` takes `(speed − min) × damage-per-speed + 1`, at most `max-damage`, credited to
@@ -1372,21 +1373,54 @@ core) in a JVM beside the test (`LiveDriver`). In the second test both speak `sm
 |---|---|
 | a car is placed | the vanilla client is told 6 entities (3 item displays: root and two seats; 3 interactions), nothing at rest, and not one `smp:car` message |
 | it leaves and re-enters view | vanilla: 6 removed, 6 added; the car client: `S_REMOVE`, then `S_ADD` |
-| a 98-block scripted drive | 198 reports, 198 accepted, 0 corrections; client and server 0.00005 block apart at rest |
+| a 98-block scripted drive | 200 reports, 200 accepted, 0 corrections; client and server 0.00005 block apart at rest |
 | what vanilla sees of the drive | the driver as passenger of the seat entity; ordinary relative entity moves, about 50 packets a second for the car's 6 entities |
 | the chunk unloads and comes back | the 307 bytes saved = the bytes restored before any step, bit for bit, and the same bytes 4 s later (the car stays asleep) |
-| the server restarts | the same, then a second drive: 106 reports, 0 corrections |
+| the server restarts | the same, then a second drive: 107 reports, 0 corrections |
 | **pushing an empty car** (a second car 8 blocks ahead, 3 s of full throttle, then the handbrake) | handed to the pusher once (`S_TOW`), given back once; pusher 12.4 blocks, pushed car 8.6 (it stands parked, on its brake, since core e1d8cef: it is dragged, not rolled); 0 corrections, nothing dropped; at rest the pusher's car is 0.00015 block from the server's and the pushed car, as the pusher drew it, 0.0002 |
-| **pushing a car whose driver sits in it and touches nothing** (two clients; 3.5 s of full throttle from the bumper) | one joint simulation begun and ended on the server, 662 steps, 222 `C_INPUT` taken, 0 steps on a late driver's last input; each client predicted the server's states 108 to 109 times and replayed once or twice; pusher 27.1 blocks, pushed car 65.2 (it rolls on); 0 corrections, nothing dropped; both clients 0.00005 block from the server at rest. The sitter is handed the empty car at its bumper (`S_TOW`) until that car gets its own driver: the only hand-over |
+| **pushing a car whose driver sits in it and touches nothing** (two clients; 3.5 s of full throttle from the bumper) | one joint simulation begun and ended on the server, 668 steps, 224 `C_INPUT` taken, 0 steps on a late driver's last input; each client predicted the server's states 108 to 109 times and replayed once or twice; pusher 27.3 blocks, pushed car 65.6 (it rolls on); 0 corrections, nothing dropped; both clients 0.00005 block from the server at rest. The sitter is handed the empty car at its bumper (`S_TOW`) until that car gets its own driver: the only hand-over |
 
 A harness note (2026-12-22): each scripted drive is a fresh `LiveDriver` process that is handed the session's `S_ADD`s. For
 the second push the pusher is now sent out of sight and back first, so it is told where both cars stand; before, its
-picture of the other car was 8 blocks stale, it "touched" it at once and drove off at 16 m/s (accepted as a touch, see
-"The server's rules": a touch is the driver's motion within the car's limits). A real client keeps its picture.
+picture of the other car was 8 blocks stale, it "touched" it at once and drove off at 16 m/s (accepted as a touch then; corrected
+now, see "A claimed touch"). A real client keeps its picture.
 
 Found by it and fixed: a car placed next to players had no watchers (the track events came before the car was in
 `CarNet`'s tables); a chunk unload saved nothing (see "What a car is on the server"). Both clients are on the same machine as the server here (ping ≈ 0): the live run shows the real server's ticks and
 the real transport agree with the simulator, the pings are the simulator's part.
+
+### A claimed touch (`TouchClaimTest`, `CarServer.inContact` / `kick`)
+
+Two drivers' cars that are not one simulation yet touch on the claimant's word: there is nothing to re-simulate
+against, so the report is held to limits instead. Until 2026-12-22 those were the car's own (any speed up to its top
+speed). The live test showed what that allows: a client with an 8-block-stale picture of the car at its bumper
+"touched" it and left at 16 m/s from rest, accepted, and drove through it. Now:
+
+- **The contact must be the server's.** The claimed state (or the state before it) must overlap the other car's box
+  as the server has it, now or anywhere in the last 350 ms (what the claimant can have been drawing: its picture of
+  the other car runs behind by the snapshot delay), grown by 0.3 block plus what that car moves in one tick. A claim
+  that fails this is not a touch: the report is judged like any other (re-simulated, corrected). Counted
+  (`CarServer.touchesRefused`).
+- **The speed must be the contact's.** Over the whole touch the car may be no faster than it was before the touch
+  began, plus what the engine can add, plus the kick: the two cars' speed against each other before the touch (ours
+  then, the other's fastest in those 350 ms) × max(1, 2·m₂ / (m₁ + m₂)): restitution 1 and the masses, and never less
+  than once, so a car leaning on ours can bring it up to its own speed. Per report the same kick bounds the gain
+  (plus the usual tolerance: engine × 1.5 + 0.5 m/s).
+
+| claim | before the rule | now |
+|---|---|---|
+| 16 m/s from rest off the car standing at its bumper (also 6 and 3 m/s) | accepted: the server's car went 45 blocks, through the other | corrected; the server's car moves under 0.3 block |
+| the same beside a car 10 blocks away | corrected (not near) | not a touch (counted); corrected |
+| drives into a standing driver's car at 12.8 m/s and claims 30 m/s out of it (the two never joined) | accepted: 29.5 m/s | corrected; the server's car never above 2 × its arrival speed + 2 |
+
+On the real server (`test_carnet_live.py` with `SMP_CARNET_STALE=1`: the pusher's client is left with its 8-block-stale
+picture): 9 corrections, the largest 0.88 block, the car never through the other, and once its picture is right the
+two join and the push goes on (62 blocks). The test's "out of sight and back" step is therefore not there for safety;
+it stays in the normal run so the driver has the true picture and the run can ask for 0 corrections.
+
+Honest pushes, shoves, head-ons and T-bones: 0 corrections on all 10 draws, as before (every table above). In normal
+play two driven cars are one simulation before they touch, where no report counts at all; the rule covers the time
+before that (links not timed yet, the other driver idle or late).
 
 ### Open
 
@@ -1418,7 +1452,7 @@ the real transport agree with the simulator, the pings are the simulator's part.
   simulation begins 0.7 s after the pedals; a head-on from 16 blocks is joined 0.8 s before the impact. Own car up
   to 1.25 m/s in a frame (bar for that row). Before the fix it was judged as a hit.
 - **A touch, what is left.** A touch is believed only where the server's own cars are in contact and only for what
-  that contact can give (see "A modified client: a claimed touch"). Still the driver's word inside that bound: how the
+  that contact can give (see "A claimed touch"). Still the driver's word inside that bound: how the
   speed the contact can give is split between the two cars, and its direction. The 1.5 s in which a driver may go on naming a pushed car
   the server took back are held to the same bound, against that car.
 - **The cause of one refused state is not found.** On the server worker's Paper run a driven quad set on its roof by
@@ -1452,7 +1486,7 @@ the real transport agree with the simulator, the pings are the simulator's part.
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 4 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to d9e95c9 before anything was deployed, still 4). **The version must match** (`C_HELLO`): a client with another one (a browser
+- Protocol version 4 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to 18b7400 and the survival layer added the odometer to `S_ADD` before anything was deployed, still 4). **The version must match** (`C_HELLO`): a client with another one (a browser
   still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
   drive nothing, and it is told once per connection (`Host.outdated` → `CarNet.Rules.mismatched`, where the survival layer says its
   line `car-client-mismatch` and logs). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every
