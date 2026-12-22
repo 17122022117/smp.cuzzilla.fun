@@ -75,8 +75,16 @@ final class SmpCarShadow {
 		}
 		float fx = f.x / fl, fz = f.z / fl;               // u axis across = the left axis, square to it
 		float lx = fz, lz = -fx;
-		float z0 = d.min[2] * fl - EDGE, z1 = d.max[2] * fl + EDGE, x0 = d.min[0] * ll - EDGE, x1 = d.max[0] * ll + EDGE;
-		double ox = c.x, oz = c.z, bottom = c.y + d.min[1];
+		// the body's box straight down: around its middle as it is turned (a leaning car's shadow stays under it)
+		Vector3f mid = c.rot.transform(new Vector3f((d.min[0] + d.max[0]) / 2, (d.min[1] + d.max[1]) / 2, (d.min[2] + d.max[2]) / 2));
+		float hx = (d.max[0] - d.min[0]) / 2 * ll + EDGE, hz = (d.max[2] - d.min[2]) / 2 * fl + EDGE;
+		float z0 = -hz, z1 = hz, x0 = -hx, x1 = hx;
+		float low = Float.MAX_VALUE;                       // the box's lowest corner as it is turned
+		for (int i = 0; i < 8; i++) {
+			low = Math.min(low, c.rot.transform(new Vector3f((i & 1) == 0 ? d.min[0] : d.max[0], (i & 2) == 0 ? d.min[1] : d.max[1],
+				(i & 4) == 0 ? d.min[2] : d.max[2])).y);
+		}
+		double ox = c.x + mid.x, oz = c.z + mid.z, bottom = c.y + low;
 		double[][] corner = new double[4][];
 		double ax = 1e9, az = 1e9, bx = -1e9, bz = -1e9;
 		for (int i = 0; i < 4; i++) {
@@ -112,7 +120,9 @@ final class SmpCarShadow {
 						float[] poly = new float[32];
 						int n = clip(corner, bX + box.minX, bZ + box.minZ, bX + box.maxX, bZ + box.maxZ, cam, poly);
 						if (n >= 3 && dark > 0.01f) {
-							pieces.add(new Piece(poly, n, (float) (top - cam.pos.y), Math.round(Math.min(1, dark) * 255)));
+							// a hair above the ground, more further off (depth precision), or it fights the block's face
+							float lift = 0.004f + (float) dist * 0.0005f;
+							pieces.add(new Piece(poly, n, (float) (top + lift - cam.pos.y), Math.round(Math.min(1, dark) * 255)));
 						}
 					}
 					if (s.isCollisionShapeFullBlock(world, p)) {

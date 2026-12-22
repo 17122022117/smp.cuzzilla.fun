@@ -23,12 +23,12 @@ class Lab:
         self.cam = None
 
     # ---- cars
-    def show(self, *cars, time=None):
+    def show(self, *cars, time=None, fov=None):
         """cars: dicts as in SmpCarLabHook ("id" is filled in). Returns once they're drawn with their own paint."""
         self.cars = [{"id": i + 1, "ypr": [0, 0, 0], **c} for i, c in enumerate(cars)]
         self.time = time
         self.seq += 1
-        self.page.evaluate("s => { window.__smpCarLab = s; }", json.dumps({"seq": self.seq, "time": time, "cars": self.cars}))
+        self.page.evaluate("s => { window.__smpCarLab = s; }", json.dumps({"seq": self.seq, "time": time, "cars": self.cars, **({"fov": fov} if fov else {})}))
         for _ in range(300):
             s = self.state()
             if s and s.get("seq") == self.seq and len(s["on"]) == len(self.cars) and all(c and c["paint"] for c in s["on"].values()) and not s["loading"] \

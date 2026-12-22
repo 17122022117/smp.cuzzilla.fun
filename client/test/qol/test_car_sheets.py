@@ -446,12 +446,16 @@ def test_riders(lab, geometry, car):
         lab.qol.con.run(f"gamemode creative {lab.name}")
         lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")      # stays at the seat, no falling
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0)
-        lab.turn(eye, 0, 30)
-        shots.append((f"{car} {name}, first person", lab.shot().resize((SW, SH))))
-        lab.page.keyboard.press("F5")
-        lab.page.keyboard.press("F5")
+        lab.turn(eye, 0, 8)                               # looking at the road, as a driver does
+        for fov in (70, 90, 110):                         # the game's default, wide, "Quake Pro"
+            lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=fov)
+            lab.page.wait_for_timeout(300)
+            shots.append((f"{car} {name}, first person, fov {fov}", lab.shot().resize((SW, SH))))
+        lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
+        lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
-        shots.append((f"{car} {name}, third person from the front", lab.shot().resize((SW, SH))))
+        shots.append((f"{car} {name}, third person", lab.shot().resize((SW, SH))))
+        lab.page.keyboard.press("F5")
         lab.page.keyboard.press("F5")
         lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
         lab.qol.con.run(f"gamemode spectator {lab.name}")

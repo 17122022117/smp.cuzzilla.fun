@@ -26,6 +26,7 @@ public final class SmpCarRiders {
 	static final float HIPS = 0.70f;
 	/** A sitting player's eyes above the seat's point (1.62 - 0.75), before the seat's scale. */
 	static final float EYES = 0.87f;
+	private static final float FP_DROP = 5, FP_BACK = 2, FP_IN = 1;   // first person only (pixels of the model)
 
 	private record Ride(SmpCars.Car car, int seat) {
 	}
@@ -156,6 +157,16 @@ public final class SmpCarRiders {
 		// the model is shared by every player: set what shows each time
 		boolean arms = !ARMS_ONLY.isEmpty() && ARMS_ONLY.contains(s.id);
 		model.head.visible = model.body.visible = model.leftLeg.visible = model.rightLeg.visible = !arms;
+		if (arms) {
+			// seen from our own eyes the model's shoulders sit right beside the eye and fill the view: a driver looks over
+			// their arms, so in first person the shoulders go lower, back and a little in (pixels, y down, +z back)
+			model.leftArm.y += FP_DROP;
+			model.rightArm.y += FP_DROP;
+			model.leftArm.z += FP_BACK;
+			model.rightArm.z += FP_BACK;
+			model.leftArm.x -= FP_IN;
+			model.rightArm.x += FP_IN;
+		}
 		Ride r = of(s);
 		if (r == null || r.car.def == null || !r.car.def.seats[r.seat].driver || !r.car.posed) {
 			return;

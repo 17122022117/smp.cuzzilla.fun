@@ -48,6 +48,9 @@ final class SmpCarLabHook {
 			fresh = true;
 			start = SmpCars.now();
 			trace.setLength(0);
+			if (j.has("fov")) {
+				Minecraft.getInstance().options.fov().set(j.get("fov").getAsInt());
+			}
 			traced = 0;
 			seq = j.has("seq") ? j.get("seq").getAsInt() : 0;
 			java.util.Set<Integer> keep = new java.util.HashSet<>();
