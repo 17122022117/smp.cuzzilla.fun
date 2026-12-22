@@ -1712,6 +1712,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("root", l.b.root.getEntityId());
             m.put("box", l.b.boxes[1].getEntityId());
             m.put("speed", l.speed());
+            m.put("throttle", CarInput.throttle(l.b.at.input));          // the input the server steps it with (launch traces)
+            m.put("steps", l.state().steps);
             m.put("lx", l.b.at.px);                                 // where it is now (x y z above: as last saved)
             m.put("ly", l.b.at.py);
             m.put("lz", l.b.at.pz);

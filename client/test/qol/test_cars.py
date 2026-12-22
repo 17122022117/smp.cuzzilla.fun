@@ -237,7 +237,14 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     fx0 = bot(q, C)["crashFx"]
     mark = q.con.mark
     bot(q, A, "drive", 1.0, 0, 0)                            # full throttle until it meets the wall 14 m ahead
-    hurt = wait(lambda: events(q, mark, "hurt"), "the wall crash hurts the car", timeout=10)   # (4 s of throttle only just got there)
+    t0, trace, hurt = time.time(), [], []                    # (4 s of throttle only just got there: the launch, printed)
+    while not hurt and time.time() - t0 < 10:
+        cc = car(q, cid)
+        trace.append(f"{time.time() - t0:.2f}s thr {cc['throttle']:.2f} step {cc['steps']} {cc['speed']:.2f}m/s {cc['x'] - c['x']:.2f}m")
+        hurt = events(q, mark, "hurt")
+        time.sleep(0.2)
+    print("LAUNCH", " | ".join(trace))
+    assert hurt, "the wall crash hurts the car"
     bot(q, A, "drive", 0, 0, 1)
     time.sleep(1.0)
     assert hurt and car(q, cid)["health"] < h0, f"crash damage: {hurt}"
@@ -945,6 +952,26 @@ def test_a_car_nose_down_in_a_ravine(cars):
         refill()
 
 
+def car_fields(b):
+    """CarState.encode() decoded by name (big-endian; FORMAT 2), for messages that say which field differs."""
+    import struct
+    w = b[1]
+    names = ["px", "py", "pz", "qw", "qx", "qy", "qz", "vx", "vy", "vz", "wx", "wy", "wz"]
+    names += [f"spin{i}" for i in range(w)] + [f"compression{i}" for i in range(w)] + [f"wear{i}" for i in range(w)]
+    names += ["steer", "engineSpeed", "shiftTimer", "reverseTimer", "fuel", "crankTimer", "powerScale", "topSpeedScale",
+              "sleepTimer", "offWheels", "spare"]
+    at, out = 2, {}
+    for n in names:
+        out[n] = struct.unpack(">d", b[at:at + 8])[0]
+        at += 8
+    out["gear"], out["flatMask"] = struct.unpack(">ii", b[at:at + 8])
+    fl = b[at + 8]
+    out.update(running=bool(fl & 1), engineEnabled=bool(fl & 2), asleep=bool(fl & 4), clutchLocked=bool(fl & 8),
+               occupied=bool(fl & 16), parked=bool(fl & 32))
+    out["steps"] = struct.unpack(">q", b[at + 9:at + 17])[0]
+    return out
+
+
 def test_the_same_drop_into_a_ravine_rests_the_same_way(cars):
     """The core is deterministic, so the same car dropped the same way rests the same way, bit for bit (supervisor
     2026-12-22, after the ravine car rested once at up 0.38 and once at 0.13). Five drops; the exact state when posed and
@@ -962,13 +989,18 @@ def test_the_same_drop_into_a_ravine_rests_the_same_way(cars):
             c = settled(q, cid, f"drop {k}: the car in the ravine")
             starts.append(base64.b64decode(posed["exact"])[:-8])
             rests.append(base64.b64decode(c["exact"])[:-8])
-            print(f"DROP {k}: start {hash(starts[-1]) & 0xffffffff:08x} rest {hash(rests[-1]) & 0xffffffff:08x} up {c['upY']:.4f} off {c['offWheels']}")
+            st = car_fields(base64.b64decode(c["exact"]))
+            print(f"DROP {k}: start {hash(starts[-1]) & 0xffffffff:08x} rest {hash(rests[-1]) & 0xffffffff:08x} up {c['upY']:.4f} off {c['offWheels']}"
+                  f" steps {st['steps']} asleep {st['asleep']} sleepTimer {st['sleepTimer']!r} offWheels {st['offWheels']!r}")
             q.con.test("reset", "garage")
         def diff(a, b):
             return [i for i in range(len(a)) if a[i] != b[i]]
         for k in range(1, 5):
             assert starts[k] == starts[0], f"drop {k} starts differently: bytes {diff(starts[k], starts[0])}"
         for k in range(1, 5):
+            if rests[k] != rests[0]:
+                fa, fb = car_fields(rests[k] + bytes(8)), car_fields(rests[0] + bytes(8))
+                print(f"DROP {k} vs 0, fields that differ:", {n: (fa[n], fb[n]) for n in fa if fa[n] != fb[n]})
             assert rests[k] == rests[0], f"drop {k} rests differently from the same start: bytes {diff(rests[k], rests[0])}"
     finally:
         refill()

@@ -1163,7 +1163,7 @@ messages:
   hint-car-built: "<glow>▚</glow> <text>right-click the ground to park your car</text> <iron>· anyone can drive it · only you can pick it up</iron>"
   hint-car-enter: "<glow>▚</glow> <text>right-click a car to get in</text>"
   hint-car-drive: "<glow>▚</glow> <text>right-click a free seat to ride along</text> <iron>· Shift gets out</iron>"
-  hint-car-keys: "<glow>▚</glow> <text>W/S drive · A/D steer · Space handbrake</text> <iron>· H horn · K lights · R car menu · Shift gets out</iron>"
+  hint-car-keys: "<glow>▚</glow> <text>W/S drive · A/D steer · Space handbrake</text> <iron>· H horn · K lights · R car menu · F5 view · Shift gets out</iron>"
   hint-car-fuel: "<glow>▚</glow> <text>fuel is low</text> <iron>· right-click the car with coal or charcoal</iron>"
   hint-car-tyres: "<glow>▚</glow> <text>a tyre is wearing out</text> <iron>· swap it at the workshop or right-click the wheel with a tyre</iron>"
   hint-car-wrecked: "<glow>▚</glow> <text>the car is wrecked</text> <iron>· a repair kit from the workshop gets it going</iron>"
