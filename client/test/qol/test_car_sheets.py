@@ -185,10 +185,10 @@ def test_size_is_the_packs(lab, geometry, car):
             pic.save(OUT / f"{car}-size-{yaw}.png")
             assert abs(got_base - want_base) <= 0.04 * want_base, \
                 f"{car}: wheelbase {got_base:.0f} px, the pack's wheels are {want_base:.0f} px apart"
-        # The pack's box also holds parts not shown at rest (a police light bar, snow chains): the height isn't the
-        # body's, so only the length (side) and the width (front, doors and mirrors) are held against it.
-        # (the box's near corners are nearer than the car's own outline: the outline may be a little smaller, never bigger)
-        assert 0.85 * w <= got_w <= w + 4, f"{car} from {yaw}: {got_w} px across, the pack's box is {w:.0f}"
+        # (the pack's box is what is drawn at rest; its near corners are nearer than the car's own outline, so the outline
+        # may be a little smaller, never bigger)
+        assert 0.85 * w <= got_w <= w + 4 and 0.85 * h <= got_h <= h + 4, \
+            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
 
 
 @pytest.mark.parametrize("car", PICK)
