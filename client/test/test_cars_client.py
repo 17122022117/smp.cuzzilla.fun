@@ -255,6 +255,29 @@ def test_carlab_every_car(carlab, tmp_path):
     assert out.count("steering: handlebars") == 1 and out.count("steering: wheel") == 10, out[-4000:]
 
 
+@pytest.mark.skipif(not PACK.exists(), reason="no car pack here (tools/cars_pack.py, private)")
+def test_every_decal_layer_has_its_own_depth_offset():
+    """A mesh's layer k is drawn at depth offset k, k + 1 (translucent, or an emissive lamp's glow over it) or k + 2 (the
+    pane over a covered lamp) in SmpCars; SmpRenderTypes clamps the offset to CAR_LAYERS - 1, so a deeper layer would
+    silently share its offset with the one below and fight it again. The pack's deepest layer (cars_pack
+    DECAL_LAYERS_MAX) + 2 must stay under CAR_LAYERS."""
+    import re
+    src = (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/renderer/rendertype/SmpRenderTypes.java").read_text()
+    car_layers = int(re.search(r"CAR_LAYERS = (\d+);", src).group(1))
+    cars = (SMP / "client/overlay/target_teavm_263/src/main/java/net/minecraft/client/web/smp/SmpCars.java").read_text()
+    assert "k + (over ? 1 : 0)" in cars and "CAR_LIT, k + 1," in cars and "CAR_TRANSLUCENT, k + 2," in cars, \
+        "the offsets SmpCars draws a layer at changed: update this test's + 2"
+    deepest = {}
+    with zipfile.ZipFile(PACK) as z:
+        for name in z.namelist():
+            if name.endswith("/car.json") and "/cars/" in name:
+                j = json.loads(z.read(name))
+                heads = [j["mesh"]["objects"]] + [p["mesh"]["objects"] for p in j.get("parts", {}).values() if p.get("mesh")]
+                deepest[j["id"]] = max(len(h.get("layers") or [0]) - 1 for hs in heads for h in hs.values())
+    assert len(deepest) == 11, deepest
+    assert max(deepest.values()) + 2 < car_layers, f"a layer deeper than CAR_LAYERS {car_layers} allows: {deepest}"
+
+
 def _mips(alpha):
     """SmpCarTexture's levels of one texture's alpha (edges clamp), at most MIPS more and while both sides can halve."""
     import numpy as np
