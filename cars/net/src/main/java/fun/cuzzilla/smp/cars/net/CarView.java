@@ -69,7 +69,7 @@ public final class CarView {
         for (int i = 0; i < wheels; i++) {
             s += compression[i] + spin[i];
         }
-        return !Double.isNaN(s) && !Double.isInfinite(s);
+        return M.finite(s);
     }
 
     /** Standing still (within what the wire can tell apart). */

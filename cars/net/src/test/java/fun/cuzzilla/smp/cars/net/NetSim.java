@@ -46,9 +46,13 @@ final class NetSim {
         l.bytes += data.length;
         l.packets++;
         double t = now + l.oneWay * (1 + l.jitter * (rng.nextDouble() * 2 - 1));
+        // a datagram link (a comparison row: our transport is a WebSocket) carries only the two streams where the
+        // newest message replaces the last, snapshots and reports (type 1 both ways); everything else, which must
+        // arrive and in order (hello, add, drive, corrections), goes the reliable way on it too
+        boolean tcp = l.tcp || data.length == 0 || data[0] != 1;
         if (rng.nextDouble() < l.loss) {
             l.lost++;
-            if (!l.tcp) {
+            if (!tcp) {
                 return;
             }
             t += Math.max(0.2, 3 * l.oneWay);            // retransmission: Linux's minimum RTO, or dup-ack recovery
@@ -59,7 +63,7 @@ final class NetSim {
                 t += l.outageLen - into;
             }
         }
-        if (l.tcp) {
+        if (tcp) {
             t = Math.max(t, l.lastDelivery);             // in order: everything behind a late segment waits for it
             l.lastDelivery = t;
         }

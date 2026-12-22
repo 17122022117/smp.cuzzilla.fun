@@ -111,10 +111,10 @@ public final class CarServer {
         public int hornMs = 1000, menuMs = 250;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
-         * of its speed (so the hand-over is there before the bumpers are, whatever the ping), and taken back when it
+         * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
          * has been further away than that for towApartMs.
          */
-        public double towMargin = 0.5, towLook = 0.6, towMarginMax = 12;
+        public double towMargin = 0.5, towLook = 0.9, towMarginMax = 12;
         public int towApartMs = 500;
         /**
          * Two driven cars that touch become one simulation here (see Joint): within shoveMargin blocks of each other,
@@ -535,6 +535,7 @@ public final class CarServer {
         c.clockSeq = c.now.seq;
         c.clockMs = nowMs;
         c.lateMs = -1;
+        sound(c);
         host.send(player, CarCodec.drive(id, c.epoch, c.now.seq, c.now.input, c.baseExact));
     }
 
@@ -789,7 +790,7 @@ public final class CarServer {
         c.clock += (nowMs - c.clockMs) / 1000.0 * tune.clockSlack;
         c.clockMs = nowMs;
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
-        if (behind < -tune.clockLead) {
+        if (behind < 0 - tune.clockLead) {
             takeOver(c, Net.WHY_RATE, nowMs);
             return;
         }
@@ -1042,7 +1043,11 @@ public final class CarServer {
     private final double[] v3 = new double[3];
 
     private double margin(Car a) {
-        return Math.min(tune.towMarginMax, tune.towMargin + a.now.speed() * tune.towLook);
+        // (the driver's round trip on top: what the server sees is half of it old, the hand-over takes the other half;
+        // without it a ping of 250 left 0.35 s, less than one message sent again: the car then met a parked wall)
+        long driver = a.driver != 0 ? a.driver : a.towedBy != null ? a.towedBy.driver : 0;
+        double look = tune.towLook + (driver != 0 ? rtt(driver) / 1000.0 : 0);
+        return Math.min(tune.towMarginMax, tune.towMargin + a.now.speed() * look);
     }
 
     /** Give driverless cars to the drivers about to touch them, take back the ones left behind. Once a tick. */
@@ -1280,6 +1285,25 @@ public final class CarServer {
     // ------------------------------------------------------------------ corrections and our own simulation
 
     /** The driver's car is, as of now.seq, at c.now: tell it, and simulate here until it answers. */
+    /**
+     * States we were about to hand a driver that our own simulation would refuse to load (a client refuses it the same
+     * way and leaves the seat rather than drive from it). It must stay 0: the simulation's steps and what it accepts are
+     * meant to be one set. Counted, with the last one kept, so a host can log it.
+     */
+    public int unsound;
+    public byte[] lastUnsound;
+    public String lastUnsoundWhy;
+
+    private void sound(Car c) {
+        try {
+            c.sim.load(c.baseExact);                         // (its own state: loading it changes nothing)
+        } catch (IllegalArgumentException e) {
+            unsound++;
+            lastUnsound = c.baseExact.clone();
+            lastUnsoundWhy = String.valueOf(e.getMessage());
+        }
+    }
+
     private void sendCorrection(Car c, int why, long nowMs, int snapFlags) {
         corrected++;
         correctedWhy[why & 7]++;
@@ -1323,6 +1347,7 @@ public final class CarServer {
             seqs[i] = b.now.seq;
             exacts[i] = b.baseExact;
         }
+        sound(c);
         host.send(c.driver, CarCodec.correct(c.id, c.epoch, c.pending, why, c.now.seq, c.baseExact, g, ids, seqs, ins, exacts));
         remember(c, nowMs);
         relay(c, snapFlags, why == Net.WHY_TELEPORT ? 0 : c.driver);
@@ -1394,21 +1419,33 @@ public final class CarServer {
         return n;
     }
 
+    /** One S_TIME to this player if one is due: every tick for the first 32 answers, then every {@code thenMs}. */
+    private void time(long player, long nowMs, long thenMs) {
+        Clock k = clocks.computeIfAbsent(player, p -> new Clock());
+        if (nowMs - k.lastSentMs >= (k.rttN < k.rtt.length ? 45 : thenMs)) {
+            k.lastSentMs = nowMs;
+            int slot = k.sentN++ % k.sent.length;
+            k.sent[slot] = (int) nowMs;
+            k.open[slot] = true;
+            host.send(player, CarCodec.time(Net.S_TIME, (int) nowMs));
+            timesSent++;
+        }
+    }
+
     /** Call every server tick (20 Hz), after the tick's messages. */
     public void tick(long nowMs) {
+        // Every client is timed once when it has said hello, 32 answers long: whoever gets into a car and floors it
+        // into another one within a second has a link the server knows already (found by the row "floored the
+        // moment the car is placed": a head-on 1.5 s after both appeared was judged as a hit at ping 250)
+        for (long p : hello) {
+            time(p, nowMs, Long.MAX_VALUE / 4);
+        }
         for (int i = 0; i < order.size(); i++) {
             Car c = order.get(i);
             if (c.driver != 0 && hello.contains(c.driver) && driverNear(c)) {   // a driver's link is timed (see ranAt)
-                Clock k = clocks.computeIfAbsent(c.driver, p -> new Clock());
-                if (nowMs - k.lastSentMs >= (k.rttN < k.rtt.length ? 45 : tune.timeMs)) {
-                    k.lastSentMs = nowMs;
-                    int slot = k.sentN++ % k.sent.length;
-                    k.sent[slot] = (int) nowMs;
-                    k.open[slot] = true;
-                    host.send(c.driver, CarCodec.time(Net.S_TIME, (int) nowMs));
-                    timesSent++;
-                }
+                time(c.driver, nowMs, tune.timeMs);
             }
+
             switch (c.mode) {
                 case DRIVEN -> {
                     long silent = nowMs - c.lastReportMs;
@@ -1519,7 +1556,7 @@ public final class CarServer {
             return true;
         }
         double dx = b.now.px - a.now.px, dy = b.now.py - a.now.py, dz = b.now.pz - a.now.pz, dl = Math.max(1e-6, M.len(dx, dy, dz));
-        double closing = -((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl;
+        double closing = M.neg((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl;
         // (cars moving apart, or standing, get no more than the margin; any closing at all gets the whole reach: two
         // cars 3 blocks apart meet 0.4 s after the pedals go down, and every step the start is later shows)
         return closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs));
@@ -1629,7 +1666,7 @@ public final class CarServer {
         {
             double rx = bx + q.vx * db - ax - p.vx * da, ry = by + q.vy * db - ay - p.vy * da, rz = bz + q.vz * db - az - p.vz * da;
             double vx = q.vx - p.vx, vy = q.vy - p.vy, vz = q.vz - p.vz, v2 = vx * vx + vy * vy + vz * vz;
-            double t = v2 < 1e-9 ? 0 : M.clamp(-(rx * vx + ry * vy + rz * vz) / v2, 0, look);
+            double t = v2 < 1e-9 ? 0 : M.clamp(M.neg(rx * vx + ry * vy + rz * vz) / v2, 0, look);
             // (their hulls meet before their centres are closest: any instant up to then will do)
             boolean in = false;
             int n = (int) M.clamp(Math.ceil(Math.sqrt(v2) * t), 1, 40);      // (a look every block of the way)
@@ -1679,7 +1716,7 @@ public final class CarServer {
     private void enter(Joint g, Car c, long nowMs) {
         double at = ranAt(c, c.base.seq);
         int k0 = (int) Math.max(g.n, Math.ceil((at - g.tau) / STEP_MS - 1e-6));
-        int solo = (int) Math.max(0, Math.min(Net.STEP_HZ, Math.round((g.tau + k0 * STEP_MS - at) / STEP_MS)));
+        int solo = (int) Math.max(0, Math.min(Net.STEP_HZ, M.round((g.tau + k0 * STEP_MS - at) / STEP_MS)));
         c.sim.load(c.baseExact);                         // its last accepted report, exactly
         takeMods(c);
         c.jFrom = k0;
@@ -1758,7 +1795,7 @@ public final class CarServer {
         c.clock += (nowMs - c.clockMs) / 1000.0 * tune.clockSlack;
         c.clockMs = nowMs;
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
-        if (behind < -tune.clockLead) {
+        if (behind < 0 - tune.clockLead) {
             dropped++;                                   // steps from further ahead than real time allows: not taken
             return;                                      // (the pair goes on with what it has; see absent())
         }
@@ -2205,9 +2242,9 @@ public final class CarServer {
     }
 
     private void flip() {
-        contact.nx = -contact.nx;
-        contact.ny = -contact.ny;
-        contact.nz = -contact.nz;
+        contact.nx = M.neg(contact.nx);
+        contact.ny = M.neg(contact.ny);
+        contact.nz = M.neg(contact.nz);
     }
 
     private void hit0(Car a, Car b, long nowMs) {

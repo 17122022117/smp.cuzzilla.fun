@@ -92,6 +92,15 @@ public final class Predictor {
 
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
+    /**
+     * The server sent a state this car's simulation refuses ({@link PhysCar#load}): never thrown at the caller. The
+     * predictor is over: it steps and reports nothing more, {@link #poll} gives one C_EXIT (out of the seat: the next
+     * click starts from a fresh S_DRIVE) and the host drops it. {@link #refusedWhy} and {@link #refusedExact} are for the log.
+     */
+    public boolean refused;
+    public String refusedWhy;
+    public byte[] refusedExact;
+    private boolean exitSent;
     public double lastCorrection, biggestCorrection;
 
     /** From a DRIVE message: the car's step, the input it held and the physics core's exact state at that step. */
@@ -118,7 +127,7 @@ public final class Predictor {
         prev.px -= cur.vx * Net.STEP;
         prev.py -= cur.vy * Net.STEP;
         prev.pz -= cur.vz * Net.STEP;
-        M.fromRotVec(-cur.wx * Net.STEP, -cur.wy * Net.STEP, -cur.wz * Net.STEP, q);
+        M.fromRotVec(M.neg(cur.wx) * Net.STEP, M.neg(cur.wy) * Net.STEP, M.neg(cur.wz) * Net.STEP, q);
         double rx = q[0], ry = q[1], rz = q[2], rw = q[3];
         M.mul(rx, ry, rz, rw, cur.qx, cur.qy, cur.qz, cur.qw, q);
         M.normalize(q);
@@ -600,7 +609,10 @@ public final class Predictor {
 
     /** Runs the steps this frame owes. {@code now} in seconds (any monotonic clock). Returns the steps run. */
     public int advance(double now, int input) {
-        if (Double.isNaN(last)) {
+        if (refused) {
+            return 0;
+        }
+        if (M.nan(last)) {
             last = now;
         }
         double dt = M.clamp(now - last, 0, MAX_STEPS_PER_FRAME * Net.STEP);
@@ -610,7 +622,7 @@ public final class Predictor {
             // back from a hang, restarted at the server's step: we belong as far ahead of its word as we always are
             // (its word is a trip old when it gets here, and our inputs take a trip back), not a hang ahead of it
             anchor = false;
-            acc = (joint ? Math.max(0, Math.min(Net.STEP_HZ, Math.round(lead))) : 0) * Net.STEP;
+            acc = (joint ? Math.max(0, Math.min(Net.STEP_HZ, M.round(lead))) : 0) * Net.STEP;
         }
         blend.advance(dt);
         for (int i = 0; i < nBodies; i++) {
@@ -680,7 +692,7 @@ public final class Predictor {
             if (contact.closing > 1) {                   // a real hit (not leaning on it): show the other car taking it
                 r.kick(other.vx - bvx, other.vy - bvy, other.vz - bvz);
             }
-            double share = Double.isInfinite(r.spec.mass) ? 1 : Math.max(0.5, r.spec.mass / (spec.mass + r.spec.mass));
+            double share = M.infinite(r.spec.mass) ? 1 : Math.max(0.5, r.spec.mass / (spec.mass + r.spec.mass));
             Collide.separate(cur, contact, -1, share);
             contactCar = r.id;
             hit = true;
@@ -693,6 +705,11 @@ public final class Predictor {
 
     /** The next STATE message to send, or null when none is due. */
     public byte[] poll() {
+        if (refused) {
+            boolean first = !exitSent;
+            exitSent = true;
+            return first ? CarCodec.exit() : null;
+        }
         int owed = cur.seq - sentSeq;
         if (owed <= 0) {
             applyMods();
@@ -703,7 +720,9 @@ public final class Predictor {
         // carry the car on along its last crawl after it has stopped
         boolean change = sentSeq >= oldest && states[sentSeq & HIST - 1].atRest() != idle;
         // (a new driver reports 20 times a second for its first second even standing: the server learns its clock)
-        boolean due = owed >= (idle && !joint && cur.seq - firstSeq > Net.STEP_HZ ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
+        // (... and every frame for its first third of a second: 20 reports, shoveReports, are what the server needs
+        // before this car can be in a joint simulation, and a driver may floor it into another car at once)
+        boolean due = owed >= (cur.seq - firstSeq <= Net.STEP_HZ / 3 ? 2 : idle && !joint && cur.seq - firstSeq > Net.STEP_HZ ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
         if (joint && owed >= 2 && sentSeq >= oldest) {   // a pedal is told at once (the server waits for it), a wheel
             int was = inputs[sentSeq & HIST - 1];        // being turned 20 times a second
             due |= ((was ^ cur.input) & ~0xff00) != 0;
@@ -755,9 +774,19 @@ public final class Predictor {
 
     /** The server moved our car at step m.state.seq: take that, replay what we did since, blend the picture over. */
     public void correct(CarCodec.Correct m) {
-        if (m.car != car || m.epoch != epoch) {
+        if (m.car != car || m.epoch != epoch || refused) {
             return;
         }
+        try {
+            corrected(m);
+        } catch (IllegalArgumentException e) {               // a state the simulation refuses: see {@link #refused}
+            refused = true;
+            refusedWhy = String.valueOf(e.getMessage());
+            refusedExact = m.exact.clone();
+        }
+    }
+
+    private void corrected(CarCodec.Correct m) {
         body(a);
         ack = m.id;
         forceSend = true;
