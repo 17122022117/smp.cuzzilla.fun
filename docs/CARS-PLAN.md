@@ -2258,8 +2258,14 @@ steering wheel and handlebars from the rudder (±45 = full lock); the lean test 
 ### Cameras
 Placed from the car as drawn this frame, never from the player entity (20 positions a second, a tick late). First
 person: the seat's point and eye height from the renderer, turned with the seat in every axis; the mouse looks around
-and the player's yaw is carried with the car. Chase (F5): behind the car on a spring, a little into the turn (up to
-14°), behind the tail when reversing, the mouse orbits it and it comes back after 1.5 s of driving; a block pulls it in
+and the player's yaw is carried with the car. Chase (F5): behind where the car is GOING, not where it points: the
+view's target is the heading plus 0.6 × the slide angle (the angle between the nose and the velocity, low-passed
+0.12 s, capped at 45°, faded in between 3 and 6 blocks/s so a crawl never swings it, none in reverse), followed by a
+critically damped spring of time τ (0.22 s; 0.5 s for the swing behind the tail when reversing) and never more than
+28° behind. So a turn shows a little of the car's side (yaw rate × τ), a slide shows more of it and the road it is
+sliding toward, and at rest or on a straight the view is exactly still (measured: 0.000° frame to frame). From 60 % of
+the car's top speed to all of it the view eases (0.5 s) 0.7 blocks further back and up to 5° wider (times the game's
+"FOV effects" setting; chained after the guns' FOV hook). No turn-in lead from the wheel any more. The mouse orbits it and it comes back after 1.5 s of driving; a block pulls it in
 at once and lets it out smoothly; it never sits inside the car's own box (it rises over the roof, and with no room at
 all the view is the seat's). Front (F5 again): the same from the nose. The trunk place is first person only. Every
 view starts square to the car when F5 changes it, whatever the head did before. The camera runs before the frame is
