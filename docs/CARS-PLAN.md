@@ -1382,7 +1382,7 @@ The sources are silent here, so these are our own interpretation or design:
   calls after each `runFrame`. (SmpCars depends on the game classes, so CarLab can't test it plain-Java.)
 - **First-person arms switch**: `carArms` in this browser's HUD settings (`smp.hud` in localStorage, the HUD command
   `carArms off|on`): off, a driver in first person sees vanilla's hand as on foot, not their own arms on the wheel. On by
-  default until the owner has judged them in game. Handlebars (a rudder axis within ~37° of upright: the quad) keep the
+  default until the owner has judged them in game. Handlebars (turning no more than twice the rudder, as the quad's 1.25: steering wheels turn 3 to 6.1 times it; the axis's tilt can't tell them apart, bus and truck wheels lie flatter than the quad's bars) keep the
   hands on the grips through the whole steering range; wheels let the hands go with the rim up to 70°.
 - **Drawn-triangle masks** (§ Pack): at load, each object with `masks` gets one masked copy of its mesh per mask entry
   (shared by the entry's textures; vertices shared, only the quad list is new), and each frame the object draws the

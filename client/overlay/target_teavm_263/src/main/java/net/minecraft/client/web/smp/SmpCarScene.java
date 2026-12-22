@@ -248,13 +248,13 @@ final class SmpCarScene {
 	}
 
 	/** What the driver holds: the steering wheel or handlebar. */
-	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees) {
+	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees, boolean bars) {
 		/**
 		 * Where a driver's hand holds, in the wheel item's frame: a quarter to three, going with the rim up to where the
-		 * arms would cross; on handlebars (an upright axis) on the grips through the whole steering range.
+		 * arms would cross; on handlebars on the grips through the whole steering range.
 		 */
 		void hold(final boolean left, final org.joml.Vector3f out) {
-			float turn = Math.abs(axis[1]) > 0.6f ? (float) Math.toRadians(degrees)
+			float turn = bars ? (float) Math.toRadians(degrees)
 				: (float) Math.toRadians(70 * Math.tanh(degrees / 70));
 			grip(left, (float) (turn - Math.toRadians(degrees)), out);
 		}
@@ -267,6 +267,13 @@ final class SmpCarScene {
 			out.set(centre[0] + l.x, centre[1] + l.y, centre[2] + l.z);
 		}
 	}
+
+	/**
+	 * Handlebars turn with the road wheels (the quad's 1.25 degrees a degree of rudder); a steering wheel turns through a
+	 * steering ratio (our cars 3 to 6.1). The tilt of the axis can't tell them apart: truck and bus wheels lie flatter
+	 * (24.6 to 35 degrees off upright) than the quad's bars (36.9).
+	 */
+	static final double BARS = 2;
 
 	private boolean wheelSought;
 	private Item wheelItem;
@@ -322,7 +329,7 @@ final class SmpCarScene {
 		double deg = SmpCarAnim.amount(o, SmpCarAnim.value(o, last, 0), o.len);
 		return new Wheel(wheelItem, new float[] {(float) o.cx, (float) o.cy, (float) o.cz},
 			new float[] {(float) (o.ax / o.len), (float) (o.ay / o.len), (float) (o.az / o.len)}, wheelRadius * 0.95f,
-			(float) deg);
+			(float) deg, o.len < BARS);
 	}
 
 	/** The rest pose's box in model space, into the definition. */

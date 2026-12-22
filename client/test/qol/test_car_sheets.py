@@ -684,19 +684,31 @@ def test_riders(lab, geometry, car):
                 shots.append((f"{car} {name}, first person, fov 110, carArms off", bare.resize((SW, SH))))
             if name == "straight":
                 assert changed(arms, bare, 20).sum() > 500, f"{car}: carArms off changes nothing (fov {fov})"
-            # the hands are on the wheel or the grips: the arms change the picture right where the hands hold
+            # the hands are on the wheel or the grips: looking down at them (a driver glancing at their hands), the arms
+            # change the picture right where the hands hold
             if st["grips"]:
-                pitch = math.radians(8)
-                at = (eye[0], eye[1] - math.sin(pitch), eye[2] + math.cos(pitch))
-                diff = changed(arms, bare, 20)
+                mid = [(st["grips"][0][i] + st["grips"][1][i]) / 2 for i in range(3)]
+                dx, dy, dz = mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]
+                yaw_g = math.degrees(math.atan2(-dx, dz))
+                pitch_g = math.degrees(math.atan2(-dy, math.hypot(dx, dz)))
+                lab.turn(eye, yaw_g, pitch_g)
+                lab.page.wait_for_timeout(300)
+                held = lab.shot()
+                lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
+                lab.page.wait_for_timeout(400)
+                bare_g = lab.shot()
+                lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
+                lab.page.wait_for_timeout(400)
+                lab.turn(eye, 0, 8)
+                shots.append((f"{car} {name}, first person, fov {fov}, looking at the hands", held.resize((SW, SH))))
+                yr, pr = math.radians(yaw_g), math.radians(pitch_g)
+                at = (eye[0] - math.sin(yr) * math.cos(pr), eye[1] - math.sin(pr), eye[2] + math.cos(yr) * math.cos(pr))
+                diff = changed(held, bare_g, 20)
                 h, w = diff.shape
                 rr = max(6, int(h * 0.03))
                 for side, (px, py) in zip(("left", "right"), project(st["grips"], eye, at, (w, h), fov)):
                     x0, y0 = int(round(px)), int(round(py))
-                    if not (0 <= x0 < w and 0 <= y0 < h):
-                        # a steering wheel can be below a driver's view of the road; a handlebar's grips never are
-                        assert not st["handlebar"], f"{car} {name} fov {fov}: the {side} grip is off screen ({x0}, {y0})"
-                        continue
+                    assert 0 <= x0 < w and 0 <= y0 < h, f"{car} {name} fov {fov}: the {side} grip is off screen ({x0}, {y0})"
                     patch = diff[max(0, y0 - rr):y0 + rr, max(0, x0 - rr):x0 + rr]
                     assert patch.sum() > rr * rr * 0.4, (f"{car} {name} fov {fov}: no hand on the {side} grip "
                                                          f"({int(patch.sum())} px changed round ({x0}, {y0}))")
@@ -1093,8 +1105,10 @@ def test_body_follows_the_physics(lab, geometry, car):
             st = lab.state()["on"]["1"]
             rows.append((name, st["packRoll"], st["packPitch"]))
         # out of a 2 s corner onto a straight: what the corner put in has to come back out
-        lab.show(stand(car, g, vars=on, drive={"speed": 5, "turn": 45, "turnFor": 2}), time=None)   # (slow: it stays in sight)
-        lab.page.wait_for_timeout(8000)                  # 6 s on: the lean (x 0.75 a tick) is down past 1e-14 by then
+        lab.show(stand(car, g, vars=on, drive={"speed": 2, "turn": 45, "turnFor": 2}), time=None)   # (slow: it stays in sight)
+        # 12 s on: the packs' body lean keeps 0.75 (most cars) or 0.875 (the crocodile) of itself a tick, so what the
+        # corner left is down by 0.875^240 = 1e-14 by then (at 6 s the crocodile still had 1.6e-7 of 1.1e-7 x its peak)
+        lab.page.wait_for_timeout(14000)
         st = lab.state()["on"]["1"]
         rows.append(("straight after the corner", st["packRoll"], st["packPitch"]))
     finally:
@@ -1394,6 +1408,11 @@ def test_trunk_seat(lab, geometry, car):
                 shots.append((f"{car} {name}, lid {'open' if opened else 'closed'}: {n} px changed", im.resize((SW, SH))))
                 if not opened and n > 30:
                     bad.append(f"{name}: {n} px of the stowaway show with the lid closed")
+                    # where: the changed pixels' box, the empty scene beside the closed lid, magnified
+                    ys, xs = np.nonzero(changed(im, empty, 14))
+                    box = (max(0, xs.min() - 20), max(0, ys.min() - 20), min(im.width, xs.max() + 21), min(im.height, ys.max() + 21))
+                    for k, pic in (("empty", empty), ("closed", im)):
+                        shots.append((f"{car} {name}: where ({k}, box {box})", pic.crop(box).resize((SW, SH), Image.NEAREST)))
             lab.show(stand(car, g), time=0)
         if not any("open" in t and int(t.split(": ")[1].split()[0]) > 300 for t, _ in shots):
             bad.append("with the lid open the rider is nowhere to be seen")

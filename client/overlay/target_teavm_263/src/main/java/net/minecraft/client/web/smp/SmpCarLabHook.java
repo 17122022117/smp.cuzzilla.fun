@@ -320,7 +320,7 @@ final class SmpCarLabHook {
 				b.append(']');
 			}
 			b.append(",\"maskMs\":").append(d.ownMaskNanos / 1e6).append(",\"maskQuads\":").append(d.ownMaskQuads);
-			b.append(",\"handlebar\":").append(wh != null && Math.abs(wh.axis()[1]) > 0.6f);
+			b.append(",\"handlebar\":").append(wh != null && wh.bars());
 			b.append(",\"watch\":{");
 			JsonArray wa = WATCH.get(c.id);
 			for (int i = 0; wa != null && c.vars() != null && i < wa.size(); i++) {
