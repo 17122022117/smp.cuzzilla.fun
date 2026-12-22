@@ -469,6 +469,16 @@ The sources are silent here, so these are our own interpretation or design:
 - **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
   arms are aimed at it. The hands follow the rim up to about 70 degrees.
 - Smoke, the ground shadow in the car's shape, light blocks.
+- **Headlight glow on the road** (`SmpCarGlow.blocks`): client only. Each client puts invisible `light` blocks into its
+  own copy of the world (`ClientLevel.setBlock`, never sent; the server's DynamicLights isn't involved and needs no
+  spots), for the 6 nearest lit cars within 96 blocks: three ahead of the headlamps (3, 11 and 20 blocks, levels 13/15/14,
+  shortened where the beam hits a wall) and one behind for tail/brake/reverse lamps (level 9). Every player computes the
+  same from the car's synced state, so all see the same glow. Moved at most every 100 ms and only when a spot has moved
+  1.25 blocks, the new block set before the old one goes (never a dark frame). At 30 blocks/s that is a move every
+  100 ms of 3 blocks, so the glow trails its true place by up to 3 blocks, plus the client's relight (the next frame).
+  Cost: each move relights the area round two blocks (about 15 blocks across), 4 blocks x 10 moves a second per car at
+  most. The glow on the ground is vanilla block light: a Manhattan diamond round each block, so it also reaches the sides
+  (the night sheet sets the same blocks from the server, no car, for comparison). The beam cone itself is drawn geometry.
 - The ground shadow is drawn whatever vanilla's "Entity Shadows" option says (webcraft's fast defaults turn that off for
   everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks.
 
