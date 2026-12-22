@@ -156,6 +156,14 @@ def test_every_operation_the_core_uses_gives_the_same_bits(page, jvm):
              for n, t, g in zip(names, there, got) if n.startswith("setup:")}
     REPORT["operations"] = {"the step, the state and the wire (must be equal)": {n: v["jvm"] == v["browser"] for n, v in core.items()},
                             "setup only (told, not required)": setup, "browser ms": round(here["ms"])}
+    # the cases where a sign of zero, a NaN or a limit could go another way, bit by bit
+    spelled_there = dict(kv.split("=") for kv in jvm.ask("bits").split())
+    spelled_here = dict(kv.split("=") for kv in browser_ask(page, ["bits"])[0]["answer"].split())
+    assert spelled_there.keys() == spelled_here.keys()
+    odd = {k: {"jvm": spelled_there[k], "browser": spelled_here[k]} for k in spelled_there if spelled_there[k] != spelled_here[k]}
+    REPORT["operations"]["spelled out cases"] = len(spelled_there)
+    REPORT["operations"]["spelled out cases that differ"] = odd
+    assert not [k for k in odd if not k.startswith("setup:")], f"these cases give other bits in this browser: {odd}"
     different = [n for n, v in core.items() if v["jvm"] != v["browser"]]
     assert not different, f"these operations give other bits in this browser than on the JVM: {different}"
 

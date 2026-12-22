@@ -593,6 +593,43 @@ public final class CarCheck {
         return h;
     }
 
+    /**
+     * The raw bits of the cases where a sign of zero, a NaN or a limit could go another way, by name ("name=bits ..."):
+     * what {@link #ops} hashes, spelled out, so a difference is read directly. The numbers come from the table (the
+     * compiler folds nothing).
+     */
+    public static String bits() {
+        double pz = AWKWARD[0], nz = AWKWARD[1], one = AWKWARD[2], inf = AWKWARD[19], nan = AWKWARD[21], half = AWKWARD[4];
+        StringBuilder sb = new StringBuilder();
+        Object[] rows = {
+                "neg(+0)", -pz, "neg(-0)", -nz, "0-(+0)", 0.0 - pz, "neg(1)", -one, "neg(nan)", -nan,
+                "-0+0", nz + pz, "+0+-0", pz + nz, "-0+-0", nz + nz, "+0-+0", pz - pz, "-0-+0", nz - pz, "+0*-1", pz * -one,
+                "-0*-0", nz * nz, "1/-0", one / nz, "1/+0", one / pz, "0/0", pz / pz, "inf-inf", inf - inf, "-0/1", nz / one,
+                "min(+0,-0)", Math.min(pz, nz), "min(-0,+0)", Math.min(nz, pz), "max(+0,-0)", Math.max(pz, nz),
+                "max(-0,+0)", Math.max(nz, pz), "min(nan,1)", Math.min(nan, one), "max(1,nan)", Math.max(one, nan),
+                "abs(-0)", Math.abs(nz), "abs(nan)", Math.abs(nan), "sqrt(-0)", Math.sqrt(nz), "sqrt(-1)", Math.sqrt(-one),
+                "floor(-0)", Math.floor(nz), "floor(-0.5)", Math.floor(-half), "floor(-1e-310)", Math.floor(AWKWARD[16]),
+                "ceil(-0.5)", Math.ceil(-half), "ceil(-0)", Math.ceil(nz), "signum(-0)", Math.signum(nz), "signum(+0)", Math.signum(pz),
+                "signum(nan)", Math.signum(nan), "round(-0.5)", (double) Math.round(-half), "round(0.49999999999999994)",
+                (double) Math.round(AWKWARD[10]), "round(2.5)", (double) Math.round(AWKWARD[8]), "round(-2.5)", (double) Math.round(AWKWARD[9]),
+                "round(nan)", (double) Math.round(nan), "round(inf)", (double) Math.round(inf),
+                "int(nan)", (double) (int) nan, "int(inf)", (double) (int) inf, "int(-inf)", (double) (int) -inf,
+                "int(2147483648)", (double) (int) AWKWARD[29], "int(-2147483649)", (double) (int) AWKWARD[32], "int(-0.5)", (double) (int) -half,
+                "long(nan)", (double) (long) nan, "long(inf)", (double) (long) inf, "long(-inf)", (double) (long) -inf,
+                "long(1.8e19)", (double) (long) AWKWARD[35], "float(0.1)", (double) (float) AWKWARD[36], "float(1e300)", (double) (float) AWKWARD[41],
+                "float(-0)", (double) (float) nz, "float(16777217)", (double) (float) AWKWARD[54], "float(1e-46 half)", (double) (float) AWKWARD[58],
+                "float(nan)", (double) (float) nan, "compare(+0,-0)", (double) Double.compare(pz, nz), "+0==-0", pz == nz ? one : pz,
+                "nan==nan", nan == nan ? one : pz, "nan<1", nan < one ? one : pz, "0.1+0.2", AWKWARD[36] + AWKWARD[37],
+                "0.1*3+0.3", AWKWARD[36] * 3 + AWKWARD[38], "setup:sin(-0)", StrictMath.sin(nz), "setup:sin(+0)", StrictMath.sin(pz),
+                "setup:toRadians(-0)", StrictMath.toRadians(nz), "setup:cos(0)", StrictMath.cos(pz), "setup:Math.sin(-0)", Math.sin(nz)};
+        for (int i = 0; i < rows.length; i += 2) {
+            // raw bits, except that every NaN is told as "nan" plus its raw bits apart (which NaN is not Java's to say)
+            double v = (Double) rows[i + 1];
+            sb.append(i == 0 ? "" : " ").append(rows[i]).append('=').append(Double.isNaN(v) ? "nan" : hex(Double.doubleToRawLongBits(v)));
+        }
+        return sb.toString();
+    }
+
     public static String join(long[] hashes) {
         StringBuilder sb = new StringBuilder();
         for (long v : hashes) {
@@ -619,6 +656,8 @@ public final class CarCheck {
                 return hex(driveState(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3])));
             case "ops":
                 return join(ops());
+            case "bits":
+                return bits();
             case "opnames":
                 return String.join("|", OPS);
             case "pair":
