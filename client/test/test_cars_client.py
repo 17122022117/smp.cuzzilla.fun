@@ -214,3 +214,66 @@ def test_carlab_every_car(carlab, tmp_path):
     _reference_poses(tmp_path / "poses.json")
     rc, out = _run(carlab, "pack", PACK, tmp_path / "poses.json")
     assert rc == 0 and out.strip().endswith("OK"), out[-4000:]
+
+
+def _mips(alpha):
+    """SmpCarTexture's levels of one texture's alpha: each coarser texel the mean of four (edges clamp), at most MIPS more
+    and while both sides can still halve."""
+    import numpy as np
+    out = [alpha.astype(np.int64)]
+    a = out[0]
+    h0, w0 = a.shape
+    while len(out) <= 4 and (w0 >> len(out)) > 0 and (h0 >> len(out)) > 0:
+        h, w = a.shape
+        h2, w2 = max(1, h >> 1), max(1, w >> 1)
+        ys, xs = np.arange(h2) * 2, np.arange(w2) * 2
+        y1, x1 = np.minimum(h - 1, ys + 1), np.minimum(w - 1, xs + 1)
+        a = (a[np.ix_(ys, xs)] + a[np.ix_(ys, x1)] + a[np.ix_(y1, xs)] + a[np.ix_(y1, x1)]) // 4
+        out.append(a)
+    return out
+
+
+@pytest.mark.skipif(not PACK.exists(), reason="no car pack here (tools/cars_pack.py, private)")
+def test_no_invisible_triangle_shows_at_a_distance():
+    """A triangle the cars draw but that is see-through at full size (in the texture it wears, in every paint) must stay
+    see-through at every mip level: the alpha-weighted mips would otherwise give it a faint ghost from a distance (a
+    police light bar on a roof). Exact samples: a 45-point grid inside each triangle, nearest texel, cut-out at 0.1."""
+    import sys
+    import numpy as np
+    sys.path.insert(0, str(SMP / "tools"))
+    import cars_pack
+    cfg = cars_pack.config()
+    if not cfg["private"]:
+        pytest.skip("no client/cars.local.json (tools/cars_pack.py)")
+    packs = cars_pack.Packs(cfg, fetch=False)
+    n = 8
+    bary = 0.005 + 0.99 * np.array([(a / n, b / n, 1 - (a + b) / n) for a in range(n + 1) for b in range(n + 1 - a)])
+    bad = []
+    for e in cfg["launch"]:
+        cr = cars_pack.CarRender(packs, cfg, e)
+        car = cr.j["id"]
+        paints = [v["textures"][0] for v in cr.j["variants"] if v["textures"]] or [None]
+        world = cr.world({})
+        levels = {}
+        for b in world:
+            if b["kind"] == "window" or "image" in b:
+                continue
+            paths = paints if b["src"] == "body" or b["tex"] == "paint" else [b["tex"]] if b["tex"] else []
+            uv = np.einsum("kc,tcd->tkd", bary, b["UV"]) % 1.0
+            for path in paths:
+                if path not in levels:
+                    levels[path] = _mips(cr.texture(path)[..., 3])
+                drawn = None
+                for k, a in enumerate(levels[path]):
+                    h, w = a.shape
+                    y = np.clip(((1 - uv[..., 1]) * h).astype(int), 0, h - 1)
+                    x = np.clip((uv[..., 0] * w).astype(int), 0, w - 1)
+                    on = (a[y, x] >= cars_pack.ALPHA_CUT).any(1)
+                    if k == 0:
+                        drawn = on
+                    elif (on & ~drawn).any():
+                        bad.append(f"{car} {b.get('obj')} in {path.split('/')[-1]}: {int((on & ~drawn).sum())} "
+                                   f"see-through triangles show at mip level {k}")
+                        break
+    objs = sorted({" ".join(m.split(" in ")[0].split()[:2]) for m in bad})
+    assert not bad, f"{len(bad)} ghosts in {len(objs)} objects: {objs}; e.g. {bad[:6]}"
