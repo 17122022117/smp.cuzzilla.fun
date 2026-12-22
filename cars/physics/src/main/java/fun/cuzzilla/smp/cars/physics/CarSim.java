@@ -41,9 +41,13 @@ public final class CarSim {
     /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
      * roll before their tyres slide (infinite for the others). */
     private final double cornerLimit;
+    /** The body's front (car frame, from the centre of mass), its half width, and the centre of mass's height at rest. */
+    private final double noseZ, halfWidth, comHeight;
 
     /** The steering assist's cornering limit (m/s², infinite for a car whose tyres slide before it rolls). */
     double cornerLimit() { return cornerLimit; }
+    /** The ground load (N) on wheel i in the last step (tests). */
+    double load(int i) { return load[i]; }
     /** Per standing wheel: how much static friction it uses (0 = rolling), its grip, its brake's hold, its axes and arm. */
     private final double[] standing, grip, heldBy, sumF, sumS, invF, invS;
     private final Vec3[] forwardW, sideW, armW;
@@ -115,6 +119,14 @@ public final class CarSim {
         for (CarSpec.Axle a : spec.axles) halfTrack = Math.min(halfTrack, Math.abs(spec.wheels[a.left].x - spec.wheels[a.right].x) / 2);
         for (CarSpec.Wheel w : spec.wheels) comH += (w.restLength - spec.mass * spec.gravity / n / w.spring + w.radius - w.y) / n;
         double ssf = halfTrack == Double.POSITIVE_INFINITY ? 2 : halfTrack / Math.max(0.2, comH);
+        comHeight = comH;
+        double nz = 0, hw = 0;
+        for (int b = 0; b + 5 < spec.body.length; b += 6) {
+            nz = Math.max(nz, spec.body[b + 5]);
+            hw = Math.max(hw, Math.max(Math.abs(spec.body[b]), Math.abs(spec.body[b + 3])));
+        }
+        noseZ = nz;
+        halfWidth = hw;
         cornerLimit = 0.85 * ssf < spec.mu * 1.1 ? 0.85 * ssf * spec.gravity : Double.POSITIVE_INFINITY;
         int nb = spec.body.length / 6;
         boxCentre = new Vec3[nb];
@@ -242,17 +254,45 @@ public final class CarSim {
         boolean hand = in.handbrake || park > 0;
         if (idle && !s.running && !s.occupied && !byHand && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
         if (!s.running) drive = 0;
+        // idle creep: armed by the drive pedal, disarmed by the brake pedal (in the gear's sense), the handbrake, an
+        // empty seat or a dead engine; armed, an automatic with nothing pressed creeps at walking pace
+        if (!s.occupied || !s.running || brake > 0.05 || in.handbrake) s.creep = false;
+        else if (drive > 0.05) s.creep = true;
+        boolean creeping = s.creep && idle && s.gear != 0 && spec.creepSpeed > 0;
 
         // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
         // (countersteering a drift needs it), rate-limited
         double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
         double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
         double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
-        // and never more lock than a steady turn at this speed can take without rolling (v² tan / L ≤ limit)
-        double vv = fwdSpeed * fwdSpeed;
-        if (vv > 1) tmax = Math.min(tmax, Math.max(tmax * slide, cornerLimit * wheelbase / vv));
-        double ds = spec.steerRate * DT;
-        s.steer += clamp(in.steer11() * tmax - s.steer, M.neg(ds), ds);
+        // and, for a car that would roll before its tyres slide, a roll-stability cap, as a real one works: (1) on the
+        // lock's kinematic lateral (v² tan / L ≤ limit), divided by the understeer it has learnt in the turn it is making
+        // (what it pulls, speed × yaw rate, over that kinematic lateral, learnt over about 1.5 s once the turn pulls
+        // half the limit, forgotten when the wheel turns the other way: rollLearn, encoded); (2) on what it pulls: steering further into the turn slows as that
+        // nears the limit, holds at it and eases back above it (a proportional cap on the steering rate, so it never
+        // hunts). The kinematic cap alone was 40 % conservative (the quad pulled 0.48 g at a 0.81 g cap and needed an
+        // 8-block circle at 8 b/s); what it pulls alone lags a quick flick (the tall van kept 0.03 of its lighter
+        // side's load in a full-lock flick at 14 b/s, 0.12 now; 0.13 on the kinematic cap): learnt slowly and forgotten on
+        // a reversal, a flick is still capped on the kinematic estimate
+        double vv = fwdSpeed * fwdSpeed, ds = spec.steerRate * DT;
+        double yawUp = ang.dot(up), aLat = Math.abs(fwdSpeed * yawUp);
+        double target = in.steer11() * tmax;
+        s.rollCapped = false;
+        if (cornerLimit != Double.POSITIVE_INFINITY && vv > 1) {
+            boolean into = target * yawUp * fwdSpeed < 0;
+            double aKin = vv * Math.abs(s.steer) / wheelbase;
+            double seen = into && aLat > 0.5 * cornerLimit && aKin > 0 ? 1 - clamp(aLat / aKin, 0.4, 1) : 0;
+            s.rollLearn = into ? s.rollLearn + (seen - s.rollLearn) * DT / 1.5 : 0;   // forgotten on a reversal
+            double cap = cornerLimit * wheelbase / (vv * (1 - s.rollLearn));
+            if (into) {
+                double k = clamp((cornerLimit - aLat) / (0.1 * cornerLimit), -1, 1);
+                cap = Math.min(cap, Math.max(0, Math.abs(s.steer) + ds * k));
+            }
+            cap = Math.max(tmax * slide, cap);
+            s.rollCapped = cap < Math.abs(target);
+            target = target > 0 ? Math.min(target, cap) : Math.max(target, M.neg(cap));
+        } else s.rollLearn = 0;
+        s.steer += clamp(target - s.steer, M.neg(ds), ds);
 
         // --- pass 1: suspension rays (the ground profile; a fast tyre bridges a small rise: the window widens)
         // (only near level: on a stair flight the steps must stay steps; and only slab-high steps are bridged: while the
@@ -339,7 +379,7 @@ public final class CarSim {
         s.appliedBrake = brake;
 
         // --- engine, clutch, fuel → drive torque per wheel; brakes
-        drivetrain(s, drive);
+        drivetrain(s, drive, creeping);
         // the slope the car stands on: its pitch, or the steepest ground under a tyre (a wheel against a step pulls
         // harder than the body's tilt shows)
         double groundSin = Math.abs(fwd.y);
@@ -347,8 +387,9 @@ public final class CarSim {
         double holdNeed = s.occupied && brk == 0 && s.gear > 0
                 ? clamp(2 - 2 * speed, 0, 1) * m * g * (groundSin * 1.1 + (idle ? 0.01 : 0)) : 0;
         // idle: the hold acts on the car after the static friction (idleHold); pulling away: a ratchet (after integration)
-        double hillHold = 0, ratchet = !idle && fwd.y > 0.02 ? holdNeed : 0;
-        idleHold = idle ? holdNeed : 0;
+        // (creeping, the hold is the pulling-away ratchet: it can't roll back, and nothing stops it creeping on)
+        double hillHold = 0, ratchet = (!idle || creeping) && fwd.y > 0.02 ? holdNeed : 0;
+        idleHold = idle && !creeping ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
             brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * spec.handbrakeNm : 0)
@@ -520,9 +561,24 @@ public final class CarSim {
 
         touching = false;
         collide(s, prev);
-        s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0
-                && (fwd.y > 0.25 || s.impact > 0 || touching);     // nose up, hit something or high-centred
+        // a climb it can't make (the "too steep for this car" hint): stalled flat out with the nose up on a grade, or
+        // against a step or high-centred on one; not against a wall: something solid 1.5 blocks above the ground the
+        // car stands on, just ahead of its nose (a block and a slab: no car climbs that), is a wall, not a climb
+        boolean stalled = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0;
+        s.climbBlocked = stalled && (fwd.y > 0.25 || (s.impact > 0 || touching) && !wallAhead(s));
         sleepCheck(s, in, pos0, q0);
+    }
+
+    /** Something solid 1.5 blocks above the car's ground, 0.3 ahead of its nose (middle or either side)? */
+    private boolean wallAhead(CarState s) {
+        Quat q = s.rotation();
+        Vec3 at = s.position().addScaled(q.rotate(Vec3.UP), 1.5 - comHeight).addScaled(q.rotate(Vec3.FORWARD), noseZ + 0.3);
+        Vec3 side = q.rotate(Vec3.LEFT).scale(0.6 * halfWidth);
+        for (int k = -1; k <= 1; k++) {
+            Vec3 p = at.addScaled(side, k);
+            if (terrain.solidCell(p.x, p.y, p.z)) return true;
+        }
+        return false;
     }
 
     /** How much faster the driven wheels on the ground turn than the car moves (slip ratio, their drive-weighted mean). */
@@ -666,6 +722,7 @@ public final class CarSim {
         s.reverseTimer = fin(s.reverseTimer, 0); s.fuel = fin(s.fuel, 0); s.crankTimer = fin(s.crankTimer, 0);
         s.powerScale = fin(s.powerScale, 1); s.topSpeedScale = fin(s.topSpeedScale, 1); s.sleepTimer = fin(s.sleepTimer, 0);
         s.offWheels = fin(s.offWheels, 0);
+        s.rollLearn = fin(s.rollLearn, 0);
     }
 
     private void bound(CarState s) {
@@ -699,6 +756,7 @@ public final class CarSim {
         if (s.gear == 0) s.gear = 1;
         s.shiftTimer = clamp(s.shiftTimer, 0, spec.shiftTime);
         s.offWheels = clamp(s.offWheels, 0, 60);
+        s.rollLearn = clamp(s.rollLearn, 0, 0.6);
         s.powerScale = clamp(s.powerScale, 0, 4);
         s.topSpeedScale = clamp(s.topSpeedScale, 0, 4);
     }
@@ -826,9 +884,14 @@ public final class CarSim {
             if (shaft > spec.shiftUpRpm && rpm > spec.shiftUpRpm * 0.95 && s.gear < spec.forwardGears() && thr > 0.05) {
                 s.gear++;
                 s.shiftTimer = spec.shiftTime;
+                s.clutchLocked = false;          // a new ratio: its clutch takes up slipping (locked, the engine's revs
+                                                 // snapped to the new gear's in a step and fell below them, the drive lost)
             } else if (s.gear > 1 && roll * ratio(s.gear - 1) * RAD_TO_RPM < spec.shiftUpRpm * 0.85
-                    && (shaft < spec.shiftDownRpm || (thr > 0.9 && shaft < spec.shiftUpRpm * 0.45))) {
-                s.gear--;                                        // coasting down, or kick-down under full throttle
+                    && (shaft < spec.shiftDownRpm || thr > 0.9)) {
+                // coasting down, or kick-down under full throttle: down to the lowest gear whose revs stay under 85 %
+                // of the upshift point, one gear per shift (only below half that point before: flooring a car at
+                // 3000 rpm in third, second's 4500 rpm went unused and it pulled from third)
+                s.gear--;
                 s.shiftTimer = spec.shiftTime * 0.6;
             }
         } else {
@@ -849,17 +912,29 @@ public final class CarSim {
      * so a rolling car stays coupled): the engine and the wheels each get that torque. Locked, the engine is part of
      * the driven wheels (its inertia reflected through the gear onto them, its torque straight through), solved
      * implicitly with the tyres, and its speed follows the wheels. It unlocks when holding would need more than the
-     * capacity, and locks again when the slip speed crosses zero. During a shift the clutch is open and the engine
-     * matches the new gear's revs (a blip on downshifts). A rev limiter cuts fuel at the redline.
+     * capacity, and locks again when the slip speed crosses zero. An upshift under power hands the drive over (below);
+     * other shifts open the clutch and the engine matches the new gear's revs (a blip on downshifts). A rev limiter cuts fuel at the redline.
      */
-    private void drivetrain(CarState s, double drive) {
+    private void drivetrain(CarState s, double drive, boolean creeping) {
         double total = ratio(s.gear);
         double we = s.engineSpeed, rpm = we * RAD_TO_RPM;
         double wg = drivenSpin(s) * total;                       // drivetrain side, at the crank
         double maxT = spec.torqueAt(rpm) * s.powerScale;
         double te = 0;
+        double friction = we <= 0 ? 0
+                  : engineBrake * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
+        // an upshift under power hands the torque over, as a dual-clutch or an automatic does: the next gear's clutch
+        // takes up while the last lets go, carrying what the engine makes (the wheels keep their drive), and the
+        // engine's own torque is cut back just enough that its revs fall to the new gear's by the end of the shift
+        // (the inertia phase: the flywheel's speed never dumps into the tyres as a kick or a chirp). An open clutch
+        // for the whole shift time left 0.2-0.25 s of no drive at every upshift (slightly negative: rolling and drag),
+        // a flat spot a keyboard driver felt as a bog. Downshifts and lifts still open the clutch and match the revs
+        boolean handover = s.shiftTimer > 0 && drive > 0.02 && (s.clutchLocked || we > wg);
+        double handoverT = handover ? maxT * drive : 0;
         if (s.running) {
-            if (s.shiftTimer > 0) {
+            if (handover && !s.clutchLocked) {
+                te = clamp(handoverT + friction - engineInertia * (we - wg) / Math.max(s.shiftTimer, DT * 3), M.neg(engineBrake), maxT);
+            } else if (s.shiftTimer > 0 && !handover) {
                 double target = Math.max(spec.idleRpm / RAD_TO_RPM, wg);
                 te = clamp(engineInertia * (target - we) / (DT * 3), M.neg(engineBrake), maxT);
             } else {
@@ -868,19 +943,30 @@ public final class CarSim {
             if (rpm < spec.idleRpm) te = Math.max(te, spec.torqueAt(spec.idleRpm) * clamp((spec.idleRpm - rpm) / 150, 0, 1));
             if (rpm >= spec.redlineRpm) te = Math.min(te, 0);       // rev limiter, also during a shift
         }
-        double friction = we <= 0 ? 0
-                  : engineBrake * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
 
         double engage = 0;
-        if (s.shiftTimer <= 0) {
+        if (s.shiftTimer <= 0 || handover) {
             double idleW = spec.idleRpm / RAD_TO_RPM, fullW = spec.clutchEngageRpm / RAD_TO_RPM;
             double byEngine = drive > 0.02 ? clamp((we - idleW) / (fullW - idleW), 0, 1) : 0;
             double byWheels = clamp((wg - idleW) / (fullW - idleW), 0, 1);
             // wheels spinning faster than the engine may turn in this gear never drag it past the limiter
             engage = wg > 1.1 * spec.redlineRpm / RAD_TO_RPM ? 0 : Math.max(byEngine * byEngine, byWheels);
         }
+        // idle creep, an automatic's converter at walking pace: a pull of creepGrade of the weight at the wheels from
+        // the idling engine (its governor holds the revs), tapering to nothing at creepSpeed, so it settles just under
+        // it on any ground and a slope it can't climb holds it (the ratchet stops it rolling back). A converter at
+        // walking pace carries next to no engine braking, so the wheels' coupling fades in only above creepSpeed (the
+        // start-grade first gears turn an idling engine at 0.4-1.4 b/s: coupled, they held the car there)
+        double creepWheel = 0;
+        if (creeping && total != 0) {
+            double v = s.velocity().dot(s.rotation().rotate(Vec3.FORWARD)) * (s.gear < 0 ? -1 : 1);
+            creepWheel = (spec.mass + spec.seatMass) * spec.gravity * spec.creepGrade * driveRadius
+                    * clamp((spec.creepSpeed - v) / 0.4, 0, 1) * (s.gear < 0 ? -1 : 1);
+            engage *= clamp((v - spec.creepSpeed) / 0.4, 0, 1);
+        }
         // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)
-        double cap = engage * Math.min(spec.clutchNm, 1.25 * spec.torqueAt(rpm) * s.powerScale + engineBrake);
+        double cap = engage * Math.min(spec.clutchNm, handover ? handoverT : 1.25 * spec.torqueAt(rpm) * s.powerScale + engineBrake);
+
         if (cap <= 0) s.clutchLocked = false;
         engineTe = te;
         engineFriction = friction;
@@ -958,6 +1044,7 @@ public final class CarSim {
                 wheelInertia[i] = w.inertia;
                 wheelTorque[i] = clutchTorque * total * spec.efficiency * share;
             }
+            wheelTorque[i] += creepWheel * share;
         }
         for (CarSpec.Axle a : spec.axles) {
             if (a.lsd <= 0) continue;

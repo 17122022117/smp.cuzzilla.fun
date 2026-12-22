@@ -147,6 +147,12 @@ public final class CarSpec {
     public double[] gears = {4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
     public double reverseRatio = 3.2, finalDrive = 3.9, efficiency = 0.85;
     public double shiftUpRpm = 6000, shiftDownRpm = 2400, shiftTime = 0.25;
+    /**
+     * Idle creep, as an automatic's converter does with no pedal: up to {@code creepSpeed} (b/s; 0 = none) with a pull of
+     * {@code creepGrade} of the car's weight (it climbs a slope that gentle at walking pace and holds on a steeper one),
+     * once the drive pedal has been pressed and until the brake is (see CarState.creep).
+     */
+    public double creepSpeed = 1.3, creepGrade = 0.12;
 
     // --- brakes
     public double handbrakeNm = 4000;
@@ -237,7 +243,7 @@ public final class CarSpec {
         return s;
     }
 
-    /** A sedan tuned to a tier: 1 = 22 b/s (0→top ≈ 6 s), 2 = 27 (4.5 s), 3 = 30 (3.5 s). */
+    /** A sedan tuned to a tier: 1 = 22 b/s (0→top ≈ 4.9 s), 2 = 27 (3.6 s), 3 = 30 (3.5 s). */
     public static CarSpec tier(int tier) {
         CarSpec s = new CarSpec();
         s.id = "sedan-t" + tier;
@@ -399,6 +405,7 @@ public final class CarSpec {
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
+        creepSpeed = f.d("creepSpeed", creepSpeed); creepGrade = f.d("creepGrade", creepGrade);
         handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);

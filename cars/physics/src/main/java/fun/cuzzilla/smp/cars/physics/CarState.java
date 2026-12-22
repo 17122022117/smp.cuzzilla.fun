@@ -47,10 +47,23 @@ public final class CarState {
     /** Seconds it has rested without a wheel carrying ground load on each side (on its side, roof, belly; any angle). */
     public double offWheels;
     /**
+     * What the roll-stability cap has learnt of this car's understeer in the turn it is making (0 = none: it trusts
+     * the lock's kinematic lateral, v² tan / L; up to 0.6: the car pulls only 0.4 of that), learnt over about 1.5 s
+     * of an established turn and forgotten on a reversal, so a quick flick is capped on the kinematic estimate (CarSim's
+     * steering).
+     */
+    public double rollLearn;
+    /**
      * Its parking brake is on: set when an empty car comes to rest, cleared only when someone drives it (it does not
      * let go at speed: a parked car shoved hard slides on its locked wheels and stops, it never starts rolling).
      */
     public boolean parked;
+    /**
+     * Idle creep is armed: the driver pressed the drive pedal (W, or S in reverse) and hasn't touched the brake pedal
+     * since. Armed, an automatic creeps at walking pace with no pedal; a stop with the brake stays a stop (on a keyboard
+     * the car doesn't creep on into the wall it was stopped short of, nor back once holding S has found reverse).
+     */
+    public boolean creep;
     /** Steps (1/120 s) simulated since spawn: the car's clock (the net layer's sequence numbers count these). */
     public long steps;
 
@@ -70,10 +83,13 @@ public final class CarState {
     public transient boolean shifting, airborne;
     /**
      * Full throttle in a forward gear, engine running, slower than 1 block/s (stalled or sliding back), and either pitched up more than 14° or pressed
-     * against something: "this slope or step is too much for this car". Instantaneous; the caller debounces it (e.g.
+     * against a step or high-centred on one: "this slope or step is too much for this car". Not against a wall: anything
+     * solid 1.5 blocks above the car's ground just ahead of its nose (a block and a slab, more than any car climbs). Instantaneous; the caller debounces it (e.g.
      * held 2 s) before showing the one-time hint "use a slab road, or an off-roader".
      */
     public transient boolean climbBlocked;
+    /** The roll-stability cap held the steering back this step (a car that would roll before its tyres slide). */
+    public transient boolean rollCapped;
     /** Fluid: kind (World.FLUID_*) and depth above the car's lowest point; lava touches (the server damages). */
     public transient int fluidKind;
     public transient double fluidDepth;
@@ -170,7 +186,7 @@ public final class CarState {
         System.arraycopy(o.spinAngle, 0, spinAngle, 0, wheels);
         System.arraycopy(o.surface, 0, surface, 0, wheels);
         appliedThrottle = o.appliedThrottle; appliedBrake = o.appliedBrake; clutchSlip = o.clutchSlip;
-        shifting = o.shifting; airborne = o.airborne; climbBlocked = o.climbBlocked;
+        shifting = o.shifting; airborne = o.airborne; climbBlocked = o.climbBlocked; rollCapped = o.rollCapped;
         fluidKind = o.fluidKind; fluidDepth = o.fluidDepth; inLava = o.inLava;
     }
 
@@ -191,12 +207,12 @@ public final class CarState {
         for (int w = 0; w < wheels; w++) putD(b, at, compression[w]);
         for (int w = 0; w < wheels; w++) putD(b, at, wear[w]);
         double[] e = {steer, engineSpeed, shiftTimer, reverseTimer, fuel, crankTimer, powerScale, topSpeedScale,
-                sleepTimer, offWheels, 0};
+                sleepTimer, offWheels, rollLearn};
         for (double v : e) putD(b, at, v);
         putInt(b, at, gear);
         putInt(b, at, flatMask);
         b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
-                | (occupied ? 16 : 0) | (parked ? 32 : 0));
+                | (occupied ? 16 : 0) | (parked ? 32 : 0) | (creep ? 64 : 0));
         putLong(b, at, steps);
         return b;
     }
@@ -228,7 +244,7 @@ public final class CarState {
         for (int w = 0; w < s.wheels; w++) s.wear[w] = getD(b, at);
         s.steer = getD(b, at); s.engineSpeed = getD(b, at); s.shiftTimer = getD(b, at); s.reverseTimer = getD(b, at);
         s.fuel = getD(b, at); s.crankTimer = getD(b, at); s.powerScale = getD(b, at); s.topSpeedScale = getD(b, at);
-        s.sleepTimer = getD(b, at); s.offWheels = getD(b, at); getD(b, at);
+        s.sleepTimer = getD(b, at); s.offWheels = getD(b, at); s.rollLearn = getD(b, at);
         s.gear = getInt(b, at);
         s.flatMask = getInt(b, at);
         int flags = b[at[0]++] & 0xff;
@@ -238,6 +254,7 @@ public final class CarState {
         s.clutchLocked = (flags & 8) != 0;
         s.occupied = (flags & 16) != 0;
         s.parked = (flags & 32) != 0;
+        s.creep = (flags & 64) != 0;
         s.steps = getLong(b, at);
     }
 
@@ -252,7 +269,7 @@ public final class CarState {
     public boolean sane(CarSpec spec) {
         if (wheels != spec.wheelCount()) return false;
         double[] all = {px, py, pz, vx, vy, vz, qw, qx, qy, qz, wx, wy, wz, steer, engineSpeed, shiftTimer,
-                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer, offWheels};
+                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer, offWheels, rollLearn};
         for (double d : all) if (!(d == d && d != Double.POSITIVE_INFINITY && d != Double.NEGATIVE_INFINITY)) return false;
         double qn = qw * qw + qx * qx + qy * qy + qz * qz;
         if (qn < 0.98 || qn > 1.02) return false;

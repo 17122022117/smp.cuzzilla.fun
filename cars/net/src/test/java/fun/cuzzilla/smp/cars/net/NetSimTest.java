@@ -217,8 +217,8 @@ class NetSimTest {
             // is as smooth as the car; where snapshots come late, each one that was guessed past is blended back.
             boolean clean = c.name.contains("loss 0 %") || c.name.contains("fps");
             boolean fps = c.name.contains("fps");            // (frames of another length cut the bumps after the wall differently)
-            check(failures, c.name, "jerk ratio", w.jerkRatio, fps ? 1.75 : clean ? c.rtt >= 250 ? 1.85 : 1.25 : 4.5);
-            check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 6.0 : rough ? 5.5 : fps ? 1.2 : c.rtt >= 120 ? 0.85 : 0.5);
+            check(failures, c.name, "jerk ratio", w.jerkRatio, fps ? 1.75 : clean ? c.rtt >= 250 ? 1.65 : 1.25 : 3.65);
+            check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 6.0 : rough ? 2.5 : fps ? 1.2 : 0.5);
             check(failures, c.name, "backtrack", w.backtrack, rough ? 0.25 : 0.02);
             check(failures, c.name, "past the wall", r.pastWall, worst ? 2.5 : rough ? 1.0 : 0.02);
             if (!rough) {
@@ -227,10 +227,10 @@ class NetSimTest {
             }
         }
         out("");
-        out("Thresholds: 0 corrections everywhere. Clean link: off the true line p95 ≤ 0.01 / max ≤ 0.1 blocks, frame Δv excess ≤ 0.5 m/s (0.85 from ping 120; 1.2 and jerk 1.75 in the rows at 30 and 144 fps),"
+        out("Thresholds: 0 corrections everywhere. Clean link: off the true line p95 ≤ 0.01 / max ≤ 0.1 blocks, frame Δv excess ≤ 0.5 m/s (1.2 and jerk 1.75 in the rows at 30 and 144 fps),"
                 + " backtrack ≤ 0.02, past the wall ≤ 0.02, heading p95 ≤ 2°, guessed frames ≤ 3 % (10 % at ping 250). Loss, outages, hitches, stalls:"
-                + " p95 ≤ 0.1 / max ≤ 1.0, Δv excess ≤ 5.5, backtrack ≤ 0.25, past the wall ≤ 1.0. Ping 250 with 5 % loss: p95 ≤ 0.2 / max ≤ 2.5,"
-                + " Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.25 on a link that loses nothing (1.85 at ping 250), ≤ 4.5 elsewhere; lag ≤ ping + 260 ms everywhere.");
+                + " p95 ≤ 0.1 / max ≤ 1.0, Δv excess ≤ 2.5, backtrack ≤ 0.25, past the wall ≤ 1.0. Ping 250 with 5 % loss: p95 ≤ 0.2 / max ≤ 2.5,"
+                + " Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.25 on a link that loses nothing (1.65 at ping 250), ≤ 3.65 elsewhere; lag ≤ ping + 260 ms everywhere.");
         out("");
         out(MISSED.isEmpty() ? "Every cell meets its threshold." : "Cells that miss their threshold:");
         for (String m : MISSED) {

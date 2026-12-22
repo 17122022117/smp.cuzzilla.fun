@@ -198,4 +198,72 @@ class HandlingTest {
         int stop = r.until(400, k -> Rig.brake(1), s -> s.speed() < 0.3);
         assertTrue(stop > 0 && r.minUp > 0.9);
     }
+
+    @Test
+    void theRollCapNeverRollsACarOnFlatGroundAndNeverHunts() {
+        // the roll-stability cap acts on what the car pulls (speed × yaw rate), a feedback that could lag: so beyond
+        // steady circles, every car on road and grass: a step to full lock at top speed, full-lock flicks left-right
+        // (0.5 s each) at 8, 14 and top speed, lift-off mid-corner at 14 and at top speed, and the handbrake pulled
+        // mid-corner. Never rolls (the lighter side keeps load: its share of half the weight, the margin, stays above
+        // 0), and while the wheel is held still the applied lock doesn't hunt (it reverses by more than 0.01 at most 3 times)
+        StringBuilder out = new StringBuilder();
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = Cars.spec(id);
+            double worst = 9;
+            String where = "";
+            int hunt = 0;
+            for (int surf : new int[]{Surfaces.ROAD, Surfaces.GRASS}) {
+                double top = (surf == Surfaces.ROAD ? spec.topSpeed : spec.offRoadTopSpeed) - 1;
+                String[] names = {"step at top", "flick 8", "flick 14", "flick top", "lift-off 14", "lift-off top", "handbrake 14", "handbrake top"};
+                double[] speeds = {top, 8, 14, top, 14, top, 14, top};
+                for (int c = 0; c < names.length; c++) {
+                    double v = Math.min(speeds[c], top);
+                    Rig r = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
+                    r.s.occupied = true;
+                    r.until(1600, t -> TerrainTest.hold(r, v), st -> st.speed() >= v - 0.3);
+                    double margin = 9, minUp = 1, ext = r.s.steer;
+                    int flips = 0, dir = 0;
+                    for (int t = 0; t < 100; t++) {
+                        CarInput h = TerrainTest.hold(r, v);
+                        CarInput in;
+                        boolean held;
+                        if (names[c].startsWith("flick")) {
+                            in = CarInput.of(h.throttle01(), 0, (t / 10) % 2 == 0 ? 1 : -1, false);
+                            held = false;
+                        } else if (names[c].startsWith("step")) {
+                            in = CarInput.of(1, 0, 1, false);
+                            held = t >= 10;
+                        } else {
+                            boolean late = t >= 40;
+                            in = CarInput.of(late ? 0 : h.throttle01(), 0, 1, late && names[c].startsWith("handbrake"));
+                            held = t >= 10 && t != 40 && t != 41;
+                        }
+                        r.run(1, in);
+                        double left = 0, right = 0;
+                        for (int i = 0; i < r.s.wheels; i++) if (spec.wheels[i].x > 0) left += r.sim.load(i); else right += r.sim.load(i);
+                        double half = (left + right) / 2;
+                        if (half > 0) margin = Math.min(margin, Math.min(left, right) / half);
+                        minUp = Math.min(minUp, r.s.rotation().rotate(Vec3.UP).y);
+                        // a reversal of the lock by more than 0.01 (tan) from its last extreme, while the wheel is held
+                        double st = r.s.steer;
+                        if (dir >= 0 && st > ext) ext = st;
+                        else if (dir <= 0 && st < ext) ext = st;
+                        if (Math.abs(st - ext) > 0.01) {
+                            if (held && dir != 0) flips++;
+                            dir = st > ext ? 1 : -1;
+                            ext = st;
+                        }
+                    }
+                    if (margin < worst) { worst = margin; where = (surf == Surfaces.ROAD ? "road " : "grass ") + names[c]; }
+                    hunt = Math.max(hunt, flips);
+                    if (minUp < 0.5 || margin <= 0) bad.add(id + " rolls: " + names[c] + (surf == Surfaces.ROAD ? " road" : " grass"));
+                    if (flips > 3) bad.add(id + " hunts: " + names[c] + (surf == Surfaces.ROAD ? " road" : " grass") + " " + flips);
+                }
+            }
+            out.append(String.format("  %-16s smallest wheel-load margin %.2f (%s), lock reversals (> 0.01) at most %d%n", id, worst, where, hunt));
+        }
+        System.out.print(out);
+        assertTrue(bad.isEmpty(), bad + "\n" + out);
+    }
 }
