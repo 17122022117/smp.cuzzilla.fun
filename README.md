@@ -22,6 +22,18 @@ Everything else is classified. Check [smp.cuzzilla.fun](https://smp.cuzzilla.fun
 > browser and connection make the jump. Nothing built there carries over. The link is on the site.
 > (Yes, it's lag-machine-proof. Please stop trying.)
 
+## Intercepted
+
+<table>
+<tr>
+<td width="33%"><img src="docs/img/signal-acquired.jpg" alt="" width="100%"><br><sub><i>signal acquired</i></sub></td>
+<td width="33%"><img src="docs/img/feeling-lucky.jpg" alt="" width="100%"><br><sub><i>odds are posted. nobody reads them.</i></sub></td>
+<td width="33%"><img src="docs/img/youve-got-mail.jpg" alt="" width="100%"><br><sub><i>someone left you something.</i></sub></td>
+</tr>
+</table>
+
+<p align="center"><img src="docs/img/this-is-a-browser-tab.jpg" alt="" width="100%"><br><sub><i>this is a browser tab.</i></sub></p>
+
 ## How it works
 
 ```
