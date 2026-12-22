@@ -92,6 +92,11 @@ public final class Predictor {
 
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
+    /** Corrections that changed nothing a driver can see (the same state we already had: a takeover sent again). */
+    public int confirmed;
+    private int tookAt = Integer.MIN_VALUE;
+    /** The server's Tuning.restSteps: a car it stops is stepped until it has been at rest this long. */
+    static final int REST_STEPS = 120;
     /** Takeovers taken at our present step without a replay (the car was parked while our line was dead). */
     public int jumped;
     /**
@@ -886,6 +891,27 @@ public final class Predictor {
             modsNext.clear();
             mods = modsNewest;
         }
+        // A takeover from before the step at which we already took one: the same braking, an earlier (or the same)
+        // state of it, which we ran on to that step as the server did. It says nothing new; it is answered (ack) and
+        // changes nothing. (A line that was dead gives back the takeover and every time it was sent again, one after
+        // the other; meanwhile the driver's keys are driving again from the step we took the first at.)
+        // (The last word of that braking can be of the very step we took it at or just after: the car has settled.
+        // It too is the state we have for that step.)
+        boolean same = false;
+        if (m.why == Net.WHY_TAKEOVER && m.pushed == 0 && nBodies == 0 && tookAt != Integer.MIN_VALUE && m.seq >= tookAt && m.seq <= cur.seq
+                && m.seq <= tookAt + Net.STEP_HZ) {
+            byte[] ours = sim.save();
+            sim.load(m.exact);
+            sim.view(b);
+            sim.load(ours);
+            CarView had = states[m.seq & HIST - 1];
+            same = M.len(had.px - b.px, had.py - b.py, had.pz - b.pz) < 0.01 && M.len(had.vx - b.vx, had.vy - b.vy, had.vz - b.vz) < 0.05 && had.atRest();
+        }
+        if (same || m.why == Net.WHY_TAKEOVER && m.pushed == 0 && nBodies == 0 && tookAt != Integer.MIN_VALUE && m.seq < tookAt && cur.seq >= tookAt) {
+            confirmed++;
+            sentSeq = Math.min(sentSeq, tookAt);             // (what we reported since went unread: it answered an older sending)
+            return;
+        }
         // the cars we push are, from this step on, exactly the ones the correction names, at its states
         CarView[] was = new CarView[m.pushed];
         Body[] next = new Body[m.pushed];
@@ -928,7 +954,7 @@ public final class Predictor {
                 join(next[i], m.pushedExact[i], m.pushedSeq[i], m.seq, null);
             }
         }
-        int target = cur.seq, from = m.seq;
+        int target = cur.seq, from = m.seq, inputNow = cur.input;
         if (from >= target) {
             restart(from, cur.input, m.exact);               // the server is ahead of us: start there
         } else if (from < oldest || m.why == Net.WHY_TAKEOVER && target - from > Net.STEP_HZ || target - from >= HIST) {
@@ -939,8 +965,25 @@ public final class Predictor {
             // over the steps it carries (CarServer.report, a clock jump).
             // (Replayed, a pedal held through a 10 s dead line carried the car 76 blocks on from where it was parked;
             // and a clock set back to the server's step ran seconds behind real time from then on.)
+            // A takeover is a state of the server's braking, and the server has braked on since: the steps up to our
+            // present are run as it ran them (CarInput.stop), so every sending of one takeover ends on the same
+            // state, wherever in the braking it was taken. (Put at the present step as it stood, the first of a
+            // burst showed the car still at speed and short of where it was parked, until the next one came.)
             int keep = oldest;
-            restart(target, cur.input, m.exact);
+            sim.load(m.exact);
+            sim.view(cur);
+            if (m.why == Net.WHY_TAKEOVER) {
+                for (int s = from, still = 0; s < target && still < REST_STEPS; s++) {
+                    M.unrotate(cur.qx, cur.qy, cur.qz, cur.qw, cur.vx, cur.vy, cur.vz, q);
+                    stepGroup(CarInput.stop(cur.input, q[2], cur.gear));
+                    sim.view(cur);
+                    // (where the server's stepping ends: CarServer.simulate, Tuning.restSteps and CarSim.settling)
+                    still = !cur.atRest() ? 0 : still + 1 < REST_STEPS || !sim.settling() ? still + 1 : still;
+                    replayedSteps++;
+                }
+            }
+            restart(target, inputNow, sim.save());
+            tookAt = m.why == Net.WHY_TAKEOVER ? target : tookAt;
             oldest = Math.min(keep, target);                 // (our inputs since are still ours: a newer word of the
             jumped++;                                        // server's in the same burst is replayed from, as ever)
         } else {
@@ -967,6 +1010,7 @@ public final class Predictor {
                 replayedSteps++;
             }
             sentSeq = from;                                  // the next report carries every replayed input
+            tookAt = m.why == Net.WHY_TAKEOVER ? target : tookAt;
         }
         for (int i = 0, k = 0; i < m.pushed; i++) {
             if (next[i] != null) {
@@ -980,8 +1024,13 @@ public final class Predictor {
             }
         }
         body(b);
-        corrections++;
         lastCorrection = M.len(a.px - b.px, a.py - b.py, a.pz - b.pz);
+        // (nothing to see: under a hundredth of a block and under the 0.5 m/s in a frame every picture is held to)
+        if (lastCorrection < 0.01 && M.len(a.vx - b.vx, a.vy - b.vy, a.vz - b.vz) < 0.5) {
+            confirmed++;
+        } else {
+            corrections++;
+        }
         biggestCorrection = Math.max(biggestCorrection, lastCorrection);
         if (m.why == Net.WHY_TELEPORT) {
             blend.clear();
