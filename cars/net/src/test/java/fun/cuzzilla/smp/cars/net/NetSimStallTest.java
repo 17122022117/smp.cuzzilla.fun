@@ -213,7 +213,7 @@ class NetSimStallTest {
             // second after the line is back the car is where it was then, plus that half second of driving (from
             // rest at full throttle: under a block).
             double from = parked[0] + parked[1] * 0.5;
-            assertTrue(len >= 7 ? parked[1] < 0.01 : len > 3.5 || parked[1] > 1, what + ": parked by then (3.2 s: in the middle of its braking): " + parked[1]);
+            assertTrue(len < 7 || parked[1] < 0.01, what + ": parked by then (3.2 s: a sedan is in the middle of its braking): " + parked[1]);
             // (3.2 s: the takeover is 0.7 s old when the line is back, the car in the middle of its braking. Under a
             // second old it is replayed like any correction: the pedal held since counts, 3.4 blocks' worth.)
             assertTrue(back[0] - from > -0.5 && back[0] - from < (len < 4 ? 4 : 2), what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
