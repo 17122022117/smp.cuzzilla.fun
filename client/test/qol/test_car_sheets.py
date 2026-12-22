@@ -398,6 +398,63 @@ def test_riders(lab, geometry, car):
     grid(shots, OUT / f"{car}-riders.png", 4, SW, SH)
 
 
+def _ring(g, eye, at, inner):
+    """Pixels of the ground in a band round the car's footprint, outside where its body can show from `eye`."""
+    from PIL import ImageDraw
+    x0, x1 = X + g["bbox"]["min"][0], X + g["bbox"]["max"][0]
+    z0, z1 = Z - (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2, Z + (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2
+
+    def poly(m):
+        return [tuple(p) for p in project([(x0 - m, GROUND, z0 - m), (x1 + m, GROUND, z0 - m), (x1 + m, GROUND, z1 + m),
+                                           (x0 - m, GROUND, z1 + m)], eye, at)]
+    im = Image.new("L", VIEW, 0)
+    d = ImageDraw.Draw(im)
+    d.polygon(poly(inner + 0.22), fill=255)
+    d.polygon(poly(inner), fill=0)
+    return np.asarray(im) > 0
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_ground_shadow(lab, geometry, car):
+    """The car's soft shadow on flat ground, a slab and snow, at noon and at night, measured in the pixels of the ground
+    just round its body from straight above (with the car against without it)."""
+    g = geometry[car]
+    tall = g["bbox"]["max"][1] + ground(g)
+    reach = max(abs(v) for v in (g["bbox"]["min"][0], g["bbox"]["max"][0], (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2))
+    h = 18
+    eye, at = (X, GROUND + h, Z), (X, GROUND, Z + 0.001)
+    inner = reach * tall / (h - tall) + 0.06         # the body's top edges look wider than its foot from up here
+    ring = _ring(g, eye, at, inner)
+    sx, sz = int(X - reach - 2), int(Z - reach - 2)
+    ex, ez = int(X + reach + 2), int(Z + reach + 2)
+    shots, bad = [], []
+    try:
+        for floor, fill in (("flat", None), ("a slab", "smooth_stone_slab[type=bottom]"), ("snow", "snow[layers=3]")):
+            if fill:
+                y = GROUND - 1 if "slab" in fill else GROUND
+                lab.qol.con.run(f"fill {sx} {y} {sz} {ex} {y} {ez} minecraft:{fill}")
+            for when, t in (("noon", 6000), ("night", 18000)):
+                lab.qol.con.run(f"time set {t}")
+                lab.show(time=0)
+                lab.look(eye, at)
+                lab.page.wait_for_timeout(600)
+                empty = lab.shot()
+                st = lab.show(stand(car, g), time=0)
+                im = lab.shot()
+                a, b = np.asarray(empty, float).mean(axis=2)[ring].mean(), np.asarray(im, float).mean(axis=2)[ring].mean()
+                k = b / max(a, 1)
+                shots.append((f"{car} on {floor}, {when}: ground {k:.2f} of its light, {st['shadows']} pieces", im.resize((SW * 2, SH * 2))))
+                if when == "noon" and not k < 0.88:
+                    bad.append((floor, when, round(k, 2), st["shadows"]))
+            lab.qol.con.run(f"fill {sx} {GROUND} {sz} {ex} {GROUND} {ez} air")
+            lab.qol.con.run(f"fill {sx} {GROUND - 1} {sz} {ex} {GROUND - 1} {ez} light_gray_concrete")
+    finally:
+        lab.qol.con.run("time set 5000")
+        lab.show(time=0)
+    grid(shots, OUT / f"{car}-shadow.png", 2, SW * 2, SH * 2)
+    assert not bad, f"{car}: no shadow to be seen (floor, time, ground light with/without, pieces): {bad}"
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_armoured_riders(lab, geometry, car):
     """Somebody in full armour with a gun in hand in every seat: nothing of them through the roof, the doors or the

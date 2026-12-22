@@ -469,13 +469,12 @@ The sources are silent here, so these are our own interpretation or design:
 - **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
   arms are aimed at it. The hands follow the rim up to about 70 degrees.
 - Smoke, the ground shadow in the car's shape, light blocks.
+- The ground shadow is drawn whatever vanilla's "Entity Shadows" option says (webcraft's fast defaults turn that off for
+  everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks.
 
 ### Open
 - A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
-- The ground shadow follows vanilla's "Entity Shadows" option, and webcraft's fast defaults turn that off for everyone
-  (`WebMain.applyFastDefaults`), so by default nobody sees it (nor any mob's). The lab turns it on for the sheets.
-  Owner to decide: draw the car's shadow whatever the option (a car looks afloat without one), or leave it to the option.
 - The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
 
 ## § Pack (worker B)

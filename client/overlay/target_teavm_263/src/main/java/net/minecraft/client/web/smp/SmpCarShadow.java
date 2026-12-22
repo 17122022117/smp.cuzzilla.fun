@@ -23,7 +23,7 @@ import net.minecraft.world.phys.AABB;
 import org.joml.Vector3f;
 
 /**
- * The soft shadow under a car: vanilla's entity shadow (same render type, option and fading), but in the shape of the car
+ * The soft shadow under a car: vanilla's entity shadow (same render type and fading, but drawn whatever the option), but in the shape of the car
  * and on every surface under it, slabs, snow and stairs included. Not drawn under shader packs that cast shadows, like
  * vanilla's (webcraft's web263SkipBlobShadows).
  */
@@ -60,7 +60,9 @@ final class SmpCarShadow {
 	}
 
 	static void submit(final SmpCars.Car c, final SubmitNodeCollector collector, final CameraRenderState cam, final ClientLevel world, final double dist) {
-		if (EntityRenderDispatcher.web263SkipBlobShadows || !Minecraft.getInstance().options.entityShadows().get() || dist > 48) {
+		// always drawn, whatever "Entity Shadows" says (webcraft's fast defaults turn that off; a car without one looks
+		// pasted on): supervisor ruling 2026-12-22
+		if (EntityRenderDispatcher.web263SkipBlobShadows || dist > 48) {
 			skipped++;
 			return;
 		}
