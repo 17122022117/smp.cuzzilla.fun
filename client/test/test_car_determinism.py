@@ -149,7 +149,7 @@ KNOWN_DIFFERENT = {
     "is infinite": "Double.isInfinite is true for NaN",
     "less than": "a < b with a NaN can take the true branch",
 }
-KNOWN_SETUP_EQUAL = {"sin(-0.0) sign"}
+KNOWN_SETUP_EQUAL = {"sin(-0.0) sign", "spawn yaw 0"}       # (a car spawned at yaw 0: equal since the core's own negation)
 
 
 def first_differing_input(page, jvm, index):
