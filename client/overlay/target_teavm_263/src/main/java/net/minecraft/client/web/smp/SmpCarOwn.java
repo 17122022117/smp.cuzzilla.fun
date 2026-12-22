@@ -32,17 +32,9 @@ final class SmpCarOwn {
 		return cars;
 	}
 
-	/**
-	 * Is a car in the server's world {@code world} in the dimension this client is in? The server names its worlds
-	 * (world, world_nether, world_the_end); the client only knows the dimension.
-	 */
+	/** Is a car in world {@code world} (the server sends the dimension's key, "minecraft:overworld") in the one we are in? */
 	static boolean here(final Minecraft mc, final String world) {
-		if (mc.level == null) {
-			return false;
-		}
-		String dim = mc.level.dimension().identifier().getPath();
-		boolean nether = world.endsWith("_nether"), end = world.endsWith("_the_end");
-		return dim.equals("the_nether") ? nether : dim.equals("the_end") ? end : !nether && !end;
+		return mc.level != null && mc.level.dimension().identifier().toString().equals(world);
 	}
 
 	/** The mark itself, centred on x, y: a body with a cabin. */
