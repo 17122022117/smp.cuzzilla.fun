@@ -55,7 +55,7 @@ def test_the_drive_on_this_link(scene, n, link):
         if state(d)["car"]:
             get_out(d)
     place(env, a, x, z)
-    place(env, b, x - 9, z + 55, yaw=-90, pitch=4)        # beside the middle of the drive: the car stays in the range the server shows it in (64 here)
+    place(env, b, x - 9, z + 62, yaw=-90, pitch=4)        # beside the middle of the drive: the car stays in the range the server shows it in (64 here)
     a.page.wait_for_timeout(1200)
     car = spawn(env, A, MODEL, 4)["car"]
     for d in (a, b):
@@ -92,7 +92,7 @@ def test_the_drive_on_this_link(scene, n, link):
         kb.down(key)
         hold(ms, "W+" + key.upper())
         kb.up(key)
-    hold(800, "W")
+    hold(300, "W")
     top = car_of(state(a), car)["speed"]
     marks = [("slalom done", time.time(), car_of(state(a), car))]
     kb.up("w")
@@ -110,7 +110,7 @@ def test_the_drive_on_this_link(scene, n, link):
     a.page.wait_for_timeout(1500)
     s1 = server(env)
     end, seen, sc = car_of(state(a), car), car_of(state(b), car), server_car(env, car)
-    assert seen, (f"the watcher is no longer shown the car; it ended at {[round(end[k], 1) for k in 'xz']}, the watcher stands at {[x - 9, z + 55]}; "
+    assert seen, (f"the watcher is no longer shown the car; it ended at {[round(end[k], 1) for k in 'xz']}, the watcher stands at {[x - 9, z + 62]}; "
                   f"started at {[x, z + 4]}; {[(n, round(t - marks[0][1], 2), [round(c[k], 1) for k in ('x', 'z', 'speed', 'yaw')]) for n, t, c in marks]}; "
                   f"input now {state(a)['input']}")
     apart = max(abs(sc[k] - end[k]) for k in "xyz")

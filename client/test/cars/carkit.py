@@ -36,7 +36,11 @@ def spawn(env, player: str, model: str, ahead: float = 6) -> dict:
 
 
 def place(env, d, x, z, yaw=0.0, pitch=0.0):
-    """A player standing at x, z on the flat world's ground, looking along yaw."""
+    """A player standing at x, z on the flat world's ground, looking along yaw. The game has the mouse first: taking
+    it afterwards can turn the view (seen: the first capture of a session left the player looking at the sky, and
+    their click on the car then met nothing)."""
+    if not d.locked():
+        d.grab()
     env.con.run(f"tp {d.name} {x} {GROUND} {z} {yaw} {pitch}")
     d.page.wait_for_timeout(600)
 
