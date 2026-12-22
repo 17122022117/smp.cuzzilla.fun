@@ -106,6 +106,10 @@ final class CarNet implements Listener, PluginMessageListener {
      * comes from the main thread, from the server's own authoritative car: nothing here is a client's word.
      */
     interface Rules {
+        /** The client's car protocol is another version (C_HELLO refused): tell the player, once a session. */
+        default void mismatched(Player who, int theirVersion) {
+        }
+
         /** Two cars hit (once per hit): the normal impulse in N·s and the closing speed in m/s. */
         default void crash(Body a, Body b, double impulse, double closing) {
         }
@@ -173,6 +177,7 @@ final class CarNet implements Listener, PluginMessageListener {
     private final Map<Integer, Body> cars = new HashMap<>();
     private final Map<Integer, Body> byEntity = new HashMap<>();       // any of a car's entities → the car
     private final Map<Long, Player> players = new HashMap<>();
+    private int outdatedCount;
     private final Map<Long, Set<Integer>> tracked = new HashMap<>();   // player → cars whose root the client holds
     private final Map<World, PaperWorld> worlds = new HashMap<>();
     private final Map<String, Long> rammed = new HashMap<>();
@@ -225,6 +230,16 @@ final class CarNet implements Listener, PluginMessageListener {
             }
 
             @Override
+            public void outdated(long player, int version) {
+                Player p = players.get(player);
+                if (p == null) {
+                    return;
+                }
+                rules.mismatched(p, version);            // (the survival layer says the line, once a session, and logs)
+                outdatedCount++;
+            }
+
+            @Override
             public void seat(long player, int car, int seat) {
                 Player p = players.get(player);
                 if (p == null) {
@@ -262,7 +277,7 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
                     "malformed", server.malformed, "saved", new HashMap<>(savedHex), "restored", new HashMap<>(restoredHex), "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count(),
-                    "net", Map.of("tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
+                    "net", Map.of("outdated", outdatedCount, "tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
                             "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers));
         });
     }
