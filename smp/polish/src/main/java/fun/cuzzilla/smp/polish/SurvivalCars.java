@@ -364,7 +364,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private Live stand(Entry e, CarModels.Model m, World w, CarState s) {
         if (e.wear.length != s.wheels) e.wear = Arrays.copyOf(e.wear, s.wheels);
         e.paint = Math.max(0, Math.min(Math.max(0, m.fit().paints().size() - 1), e.paint));
-        CarNet.Body b = net.spawn(w, s, m.spec(), e.model, e.paint, m.fit().seats());
+        CarNet.Body b = net.spawn(w, s, m.spec(), e.model, e.paint, m.fit().seats(), Math.round(e.odometer * 10));
         Live l = new Live(e, m, b);
         l.sentEngine = s.engineEnabled;
         l.sentScale = s.topSpeedScale;
@@ -985,6 +985,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             if (l.lastX != l.lastX) { l.lastX = l.b.at.px; l.lastZ = l.b.at.pz; }
             double moved = Math.hypot(l.b.at.px - l.lastX, l.b.at.pz - l.lastZ);
             if (moved < 5) l.e.odometer += moved;                // (a nudge or a teleport isn't driving)
+            if (tick % 20 == l.e.id % 20) net.odometer(l.b, Math.round(l.e.odometer * 10));
             l.lastX = l.b.at.px;
             l.lastZ = l.b.at.pz;
             if (tick % 5 == l.e.id % 5) {

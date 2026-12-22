@@ -400,6 +400,18 @@ final class CarNet implements Listener, PluginMessageListener {
      * A car of the survival layer: in exactly this state, its root not saved with the chunk (the car registry is the one
      * place that remembers it, so no copy of a car can ever come out of a region file; it is stood up again from there).
      */
+    /** As below, with the odometer its S_ADD carries from the first watcher on (tenths of a block). */
+    Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats, long odometer) {
+        nextOdometer = odometer;
+        try {
+            return spawn(w, s, spec, model, paint, seats);
+        } finally {
+            nextOdometer = 0;
+        }
+    }
+
+    private long nextOdometer;
+
     Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
         ItemDisplay root = w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
             dress(d);
@@ -441,6 +453,12 @@ final class CarNet implements Listener, PluginMessageListener {
 
     void tell(Player p, byte[] msg) {
         send(p, msg);
+    }
+
+    /** The odometer the next S_ADD carries (tenths of a block). */
+    void odometer(Body b, long tenths) {
+        CarServer.Car c = server.car(b.id);
+        if (c != null) c.odometer = tenths;
     }
 
     void status(Body b, CarCodec.Status s) {
@@ -520,7 +538,18 @@ final class CarNet implements Listener, PluginMessageListener {
         c.model = model;
         c.paint = paint;
         c.physSpec = spec.encode();
+        c.odometer = nextOdometer;
         place(b);
+        // spawning tracks the root for the players around at once, inside world.spawn: before this car was known here,
+        // so those track events found nothing. Catch them up now (found by the e2e: a car placed next to you never showed).
+        for (Player p : root.getTrackedBy()) {
+            long pid = pid(p);
+            players.put(pid, p);
+            tracked.computeIfAbsent(pid, k -> new HashSet<>()).add(id);
+            if (server.saidHello(pid)) {
+                watch(pid, b);
+            }
+        }
         return b;
     }
 

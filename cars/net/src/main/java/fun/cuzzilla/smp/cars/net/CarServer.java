@@ -111,6 +111,8 @@ public final class CarServer {
         public String model = "";
         /** For ADD: the physics core's CarSpec.encode() (the client builds its simulation from these exact bytes). */
         public byte[] physSpec = new byte[0];
+        /** For ADD: the odometer (tenths of a block), kept current by the survival layer. */
+        public long odometer;
         public long driver;
         public int mode = ASLEEP;
         /** The authoritative state right now, as a view; {@link #sim} holds the same state exactly. */
@@ -253,6 +255,7 @@ public final class CarServer {
         a.physSpec = c.physSpec;
         a.track = c.track;
         a.state.set(c.now);
+        a.odometer = c.odometer;
         host.send(player, CarCodec.add(a));
         if (c.status != null) {
             host.send(player, CarCodec.status(c.status));

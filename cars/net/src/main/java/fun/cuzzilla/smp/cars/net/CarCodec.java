@@ -274,6 +274,8 @@ public final class CarCodec {
         /** The physics core's CarSpec.encode(): exact, opaque here. The client builds its simulation from it. */
         public byte[] physSpec = new byte[0];
         public final CarView state = new CarView();
+        /** The dashboard's odometer when the car came into view: tenths of a block (u32). The client counts on itself. */
+        public long odometer;
     }
 
     public static byte[] add(Add m) {
@@ -292,6 +294,7 @@ public final class CarCodec {
         for (int i = 0; i < boxes * 6; i++) {
             o.i32(Float.floatToIntBits((float) c.boxes[i]));
         }
+        o.i32((int) Math.max(0, Math.min(0xffffffffL, m.odometer)));
         return o.bytes();
     }
 
@@ -327,6 +330,7 @@ public final class CarCodec {
         for (int i = 0; i < boxes * 6; i++) {
             c.boxes[i] = Float.intBitsToFloat(in.i32());
         }
+        m.odometer = in.i32() & 0xffffffffL;
     }
 
     public static byte[] remove(int car) {

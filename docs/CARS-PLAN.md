@@ -162,7 +162,7 @@ suspension and spin, rpm, gear, flags).
 | 0 | `S_HELLO` | server → client | version | answer to hello |
 | 1 | `S_SNAP` | server → watchers | car, track, flags, seq, input, compact view | each accepted report; each tick for a car the server simulates |
 | 2 | `S_CORRECT` | server → driver | car, epoch, correction id, why, seq, exact state | a report was wrong; a crash was judged; the server moved the car |
-| 3 | `S_ADD` | server → client | car, root entity id, model, paint, hull and limits, track, compact view, the physics spec's exact bytes, the body boxes | the car's root entity enters the client's view |
+| 3 | `S_ADD` | server → client | car, root entity id, model, paint, hull and limits, track, compact view, the physics spec's exact bytes, the body boxes, odometer (u32, tenths of a block: the registry's value now; the client counts on from the car's motion, no later sync) | the car's root entity enters the client's view |
 | 4 | `S_REMOVE` | server → client | car | it leaves the view |
 | 5 | `S_SEAT` | server → watchers | car, seat, player entity id (0 = empty) | someone gets in or out |
 | 6 | `S_DRIVE` | server → new driver | car, epoch, seq, input, exact state | you have the wheel, from exactly this state |
@@ -1112,8 +1112,8 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
   60, extra blocks per governor ramp / with an emptied tank: 0 s −2.8/+10.2, 0.25 s −1.8/+10.7, 0.45 s −15.3/−13.9,
   1 s −57.2/−47.2, 2 s −103/−269 (delay costs more than it gains). Pinned: ≤ 1 block per ramp, ≤ 12 blocks per tank
   (`NetSimMoreTest.aFakedSlowLinkKeepsOldValuesOnlyBriefly`).
-- **Odometer:** `Entry.odometer` (blocks driven, from the server's own motion, saved with the car), ready for the
-  dashboard; not on the wire yet (S_STATUS/S_ADD field to agree with the client worker).
+- **Odometer:** `Entry.odometer` (blocks driven, from the server's own motion, saved with the car), sent in `S_ADD`
+  (tenths of a block); the client counts on by itself (supervisor 2026-12-22).
 
 ### Cars go-live checklist (owner, on the homelab; workers never run these)
 1. `./ops.sh pregen 5000` with nobody online, days before (DEPLOY.md § launch; covers the 3,000-block driving area the

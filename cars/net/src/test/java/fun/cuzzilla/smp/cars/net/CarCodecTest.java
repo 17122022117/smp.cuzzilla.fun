@@ -179,6 +179,7 @@ class CarCodecTest {
             a.spec.hz = 2.5;
             a.track = 11;
             a.state.set(s);
+            a.odometer = 0xfffffff0L;                         // (u32: above Integer.MAX_VALUE survives)
             in = new Wire.In(CarCodec.add(a));
             assertEquals(Net.S_ADD, in.u8());
             CarCodec.readAdd(in, a2);
@@ -190,6 +191,7 @@ class CarCodecTest {
             assertEquals(2.5, a2.spec.hz);
             assertEquals(11, a2.track);
             assertClose(s, a2.state);
+            assertEquals(0xfffffff0L, a2.odometer);
 
             CarCodec.Mods mo = new CarCodec.Mods();
             in = new Wire.In(CarCodec.mods(m.car, 5, new byte[] {1, 2, -3}));

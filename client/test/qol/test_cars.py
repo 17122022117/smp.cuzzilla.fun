@@ -79,21 +79,25 @@ def held_car(qol, who):
     """{slot: (id, gen)} of the car items in a player's inventory."""
     out = {}
     for slot, it in qol.con.inv(who)["slots"].items():
-        m = re.search(r"car-id\"?:(\d+).*car-gen\"?:(\d+)|car-gen\"?:(\d+).*car-id\"?:(\d+)", it["components"])
-        if m and it["type"] == "paper":
-            g = m.groups()
-            out[int(slot)] = (int(g[0] or g[3]), int(g[1] or g[2]))
+        i, g = re.search(r"car-id\W*(\d+)", it["components"]), re.search(r"car-gen\W*(\d+)", it["components"])
+        if it["type"] == "paper" and i and g:
+            out[int(slot)] = (int(i.group(1)), int(g.group(1)))
     return out
 
 
-def park(qol, who, at=(X, Z), timeout=6):
-    """The car item in hotbar 0, right-click the ground two blocks ahead. Returns the SMPCAR 'placed' line."""
-    p = qol.player(who)
+def to_hand(qol, who, pick=None):
+    """A car item (the first, or `pick`'s slot) into hotbar 0, the selected slot."""
     held = held_car(qol, who)
-    if 0 not in held:                     # the car item into hotbar 0 (the selected slot)
-        src = next(iter(held))
+    src = pick if pick is not None else next(iter(held))
+    if src != 0:
         qol.con.run(f"item replace entity {who} hotbar.0 from entity {who} container.{src}")
         qol.con.run(f"item replace entity {who} container.{src} with air")
+
+
+def park(qol, who=A, at=(X, Z), timeout=6):
+    """The car item in hotbar 0, right-click the ground two blocks ahead. Returns the SMPCAR 'placed' line."""
+    p = qol.player(who)
+    to_hand(qol, who)
     p.aim(at[0] - 4, GROUND, at[1], at=(at[0], GROUND - 1, at[1]), dy=1.0)
     mark = qol.con.mark
     for _ in range(2):                    # a slow software frame can swallow a click: one retry, logged
@@ -133,7 +137,11 @@ def drive(qol, who, cid, throttle, steer=0.0, seconds=3.0, brake=0.0):
 
 
 def seat_in(qol, who, cid, seat=0):
-    net = car(qol, cid)["net"]
+    c = car(qol, cid)
+    net = c["net"]
+    if c["riders"].count(who) == 0:                          # (a seat is only taken from within 6 blocks)
+        qol.con.run(f"tp {who} {c['x']:.2f} {GROUND} {c['z'] + 2.5:.2f}")
+        time.sleep(0.3)
     bot(qol, who, "on")
     bot(qol, who, "in", net, seat)
     wait(lambda: car(qol, cid)["riders"][seat] == who, f"{who} in seat {seat}")
@@ -269,6 +277,7 @@ def test_three_cars_out_at_most(cars):
     ids = [build(q) for _ in range(4)]
     for i, cid in enumerate(ids[:3]):
         park(q, at=(X + 8 * i, Z))
+    to_hand(q, A)
     mark = q.con.mark
     p = q.player(A)
     p.aim(X - 14, GROUND, Z + 10, at=(X - 10, GROUND - 1, Z + 10), dy=1.0)
@@ -367,7 +376,7 @@ def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
     p.use()
     p.sneak(False)
     wait(lambda: events(q, mark, "picked-up"), "picked up")
-    led.assert_conserved(before)
+    led.assert_conserved(before, {"paper": 1})               # the car is an item again; the diamonds are in it
     park(q)
     assert car(q, cid)["trunk"] == 1
     led.assert_conserved(before)
