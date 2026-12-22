@@ -389,10 +389,18 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     steering that would put the light side further inside eases back below 0.3 of its half, holds at 0.3 and is free
     above 0.45 (the steering block now runs after pass 2: steer is read only from the drivetrain and the tyres on);
     (c) reversing: the trailing steered wheels swing the car past the lock's lateral about 2× (a reverse flick at
-    7.5 b/s pulled 14 b/s² on a lock good for 8), so the limit is 0.4 while backing up, and the slide exemption
-    doesn't apply in reverse; (d) the slide exemption gives full lock only when countersteering: into the turn the
-    cap holds (a tall car sliding down a slope steered itself over). The cap is off once the car is on its side.
-    Goldens drift, crash and truck moved.
+    7.5 b/s pulled 14 b/s² on a lock good for 8), so the limit falls to 0.4 between 5 and 7.5 b/s backing up, and
+    in reverse the understeer is learnt from a quarter of the limit, not half (parking keeps the whole lock: pin
+    `parkingInReverseKeepsTheWholeLock`, built-in and pack, ≥ 90 % of the lock at 3 and 4 b/s for the saloon,
+    quad and truck; at 6 b/s the pack quad holds 79 %, radius 4.3 blocks, 3.7 before); (d) the slide exemption
+    gives full lock only when countersteering going forward: into the turn the cap holds (a tall car sliding down a
+    slope steered itself over). Both apply only to the cars with a roll limit; the low cars are untouched. The cap
+    is off once the car is on its side. Goldens drift and truck moved.
+  - Feel checks (supervisor): the handbrake turn and the power slide of the thunderclap, vandal and highwayman are
+    the same to the degree before and after (d) (none of them has a roll limit in the pack). Two gaps found that
+    were already there: no car power-slides (full throttle and full lock from 8 b/s reaches 4-6° of slip: the
+    drive governor that keeps cornering tyres from breaking loose stops it), and the pack thunderclap and vandal
+    turn only 38-43° in a 0.6 s handbrake pull at 14 b/s (the highwayman 111°).
     - Margins, built-in: quad 0.40, cagouille 0.33, crocodile 0.23 (side slope), prospector 0.28, diplomat 0.29,
       estate 0.27, hippo 0.10 (side slope; braking flick > 0.10), highwayman 0.34, thunderclap 0.30, vandal 0.38,
       truck 0.23. Pack: quad 0.11 (handbrake at 14), cagouille 0.43, crocodile 0.30, prospector 0.29, diplomat

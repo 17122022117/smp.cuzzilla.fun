@@ -339,8 +339,7 @@ public final class CarSim {
         // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
         // (countersteering a drift needs it), rate-limited
         double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
-        // (going forward only: backing up there is no drift to countersteer, and the full lock fed the swing)
-        double slide = fwdSpeed > 0 ? clamp(3 * vLat / Math.max(speed, 1), 0, 1) : 0;
+        double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
         double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
         // and, for a car that would roll before its tyres slide, a roll-stability cap, as a real one works: (1) on the
         // lock's kinematic lateral (v² tan / L ≤ limit), divided by the understeer it has learnt in the turn it is making
@@ -359,7 +358,7 @@ public final class CarSim {
         if (cornerLimit != Double.POSITIVE_INFINITY && vv > 1 && up.y >= 0.3) {
             boolean into = target * yawUp * fwdSpeed < 0;
             double aKin = vv * Math.abs(s.steer) / wheelbase;
-            double seen = into && aLat > 0.5 * cornerLimit && aKin > 0 ? 1 - clamp(aLat / aKin, 0.4, 1) : 0;
+            double seen = into && aLat > (fwdSpeed < 0 ? 0.25 : 0.5) * cornerLimit && aKin > 0 ? 1 - clamp(aLat / aKin, 0.4, 1) : 0;
             s.rollLearn = into ? s.rollLearn + (seen - s.rollLearn) * DT / 1.5 : 0;   // forgotten on a reversal
             // across a slope gravity leans the car too: the limit is the same share of the tip-over lateral as on the
             // flat, a rigid car's on that slope, (ssf cos φ − sin φ) / (cos φ + ssf sin φ) g, φ the ground's tilt
@@ -387,14 +386,17 @@ public final class CarSim {
             double limit = clamp(cornerLimit * (ssf * cOut - sOut) / (ssf * Math.max(0.05, cOut + ssf * sOut)), 0.1 * cornerLimit, 3 * cornerLimit);
             // backing up, the steered wheels trail and the car's swing overshoots the lock's lateral about twice (a
             // full-lock flick in reverse at 7.5 b/s pulled 14 b/s² on a lock good for 8): reversing, 0.4 of the limit
-            double cap = (fwdSpeed < 0 ? 0.4 : 1) * limit * wheelbase / (vv * (1 - s.rollLearn));
+            // from 7.5 b/s (about any car's top in reverse), faded in from 5 (parking speeds keep the whole lock)
+            double back = fwdSpeed < 0 ? 1 - 0.6 * clamp((M.neg(fwdSpeed) - 5) / 2.5, 0, 1) : 1;
+            double cap = back * limit * wheelbase / (vv * (1 - s.rollLearn));
             if (into) {
                 double k = clamp((limit - aLat) / (0.1 * cornerLimit), -1, 1);
                 cap = Math.min(cap, Math.max(0, Math.abs(s.steer) + ds * k));
             }
             // (a slide gets its full lock back to countersteer it, against the turn; into the turn the cap holds: a
-            // tall car sliding across a slope or out of a flick would otherwise steer itself over)
-            if (!into) cap = Math.max(tmax * slide, cap);
+            // tall car sliding across a slope or out of a flick would otherwise steer itself over; and never backing up:
+            // there is no drift to countersteer, and the full lock fed the swing)
+            if (!into && fwdSpeed > 0) cap = Math.max(tmax * slide, cap);
             // (3) on the wheel loads themselves, this step's: steering that would turn the light side further inside
             // eases back while it carries under 0.3 of its half (holds at 0.3, free above 0.45), whatever the cause
             // (a slope, the body's sway, a soft car's lean); the rate cap again, never a jump

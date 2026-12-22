@@ -325,4 +325,51 @@ class HandlingTest {
         System.out.print(out);
         assertTrue(bad.isEmpty(), bad + "\n" + out);
     }
+
+    @Test
+    void parkingInReverseKeepsTheWholeLock() {
+        reversePin(Cars::spec, "built-in");
+    }
+
+    /**
+     * The roll cap's reverse share (0.4 of the limit near a car's top speed backing up) and its other parts must not
+     * make parking feel like a locked wheel: a full-lock reverse U-turn at 3 and 4 b/s holds at least 90 % of the
+     * lock on average (the saloon, the quad, the truck); the 6 b/s turn is printed
+     */
+    static void reversePin(java.util.function.Function<String, CarSpec> specOf, String label) {
+        StringBuilder out = new StringBuilder("  reverse U-turns, " + label + ":\n");
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        for (String id : new String[]{"diplomat", "quad", "longhauler"}) {
+            CarSpec spec = specOf.apply(id);
+            out.append(String.format("  %-11s", id));
+            for (double v : new double[]{3, 4, 6}) {
+                Rig r = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+                r.s.occupied = true;
+                java.util.function.DoubleFunction<CarInput> ctl = st -> {
+                    double e = v + r.s.velocity().dot(r.s.rotation().rotate(Vec3.FORWARD));      // the speed backing up short of v
+                    return e > 0 ? CarInput.of(0, Math.min(1, 0.15 + e * 0.6), st, false) : CarInput.of(Math.min(1, -e * 0.6), 0, st, false);
+                };
+                r.until(1600, t -> ctl.apply(0), st -> -st.velocity().dot(st.rotation().rotate(Vec3.FORWARD)) >= v - 0.15);
+                Vec3 f = r.s.rotation().rotate(Vec3.FORWARD);
+                double h = Math.atan2(f.x, f.z), turned = 0, x0 = r.s.px, z0 = r.s.pz, time = -1, lock = 0, radius = 0;
+                int n = 0;
+                for (int t = 0; t < 600 && time < 0; t++) {
+                    r.run(1, ctl.apply(1));
+                    f = r.s.rotation().rotate(Vec3.FORWARD);
+                    double hn = Math.atan2(f.x, f.z), d = hn - h;
+                    turned += d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                    h = hn;
+                    lock += Math.abs(r.s.steer) / spec.maxSteerTan;
+                    n++;
+                    if (Math.abs(turned) >= Math.PI) { time = (t + 1) / 20.0; radius = Math.hypot(r.s.px - x0, r.s.pz - z0) / 2; }
+                }
+                lock /= n;
+                out.append(String.format(" | %.0f b/s: %.1f s, radius %.1f, lock %.0f %%", v, time, radius, 100 * lock));
+                if (v <= 4 && (lock < 0.9 || time < 0)) bad.add(id + String.format(" at %.0f b/s: lock %.0f %%", v, 100 * lock));
+            }
+            out.append("\n");
+        }
+        System.out.print(out);
+        assertTrue(bad.isEmpty(), bad + "\n" + out);
+    }
 }

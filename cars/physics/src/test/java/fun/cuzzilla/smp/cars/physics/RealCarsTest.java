@@ -85,4 +85,9 @@ class RealCarsTest extends CarsTest {
     void theRollCapNeverRollsAPackCarOnFlatGroundAndNeverHunts() {
         HandlingTest.rollPin(this::spec, "pack geometry");
     }
+
+    @Test
+    void parkingAPackCarInReverseKeepsTheWholeLock() {
+        HandlingTest.reversePin(this::spec, "pack geometry");
+    }
 }
