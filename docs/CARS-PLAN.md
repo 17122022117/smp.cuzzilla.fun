@@ -1128,8 +1128,14 @@ The fields were agreed with worker A (physics, CarSpec). `{"format": 1, "cars": 
 - `mass` (kg, IV emptyMass), `fuel_capacity` (IV mB), `health`, `drive` (null: the packs don't say), `axle_ratio`,
   `braking_factor`, `drag`, `max_steering_angle`
 - `engine`: IV engine figures (maxRPM, gearRatios, isAutomatic, fuelConsumption...); tuning starting points only
-- `bbox {min, max}`: rest pose, body plus parts
-- `centre_offset`: model origin → bbox centre
+- `bbox {min, max}`: what is really drawn at rest, body plus every installed part (wheels included). Rest = every
+  variable 0: doors, hood and trunk closed, nothing animated in. Counted triangle by triangle
+  (`cars_pack.drawn_triangles`): an object hidden by a visibility op at those values is left out, and so is every
+  triangle whose texture is transparent there (alpha < 26, the cut-out) in **all** the paints we ship. That removes
+  the parts that only show on the police variants we leave out (light bars and their roof mounts, the siren button)
+  and the snow chains, which stay transparent until a part changes their texture. Untextured windows count.
+- `bbox_body`, `bbox_wheels`: the same, split into everything but the road wheels, and the road wheels alone.
+- `centre_offset`: model origin → `bbox` centre
 - `wheels`: `[{slot, pos (hub centre), radius (= IV ground height × scale / 2), width, steers, steer_ratio (wheel angle
   per unit of rudder, from the slot's rudder op; −1 = rear steer the other way), side, axle, dual?}]`. A dual pair
   becomes one physics wheel with tyres = 2 (A).

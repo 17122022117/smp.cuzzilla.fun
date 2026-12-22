@@ -719,3 +719,39 @@ def test_trunk_seat(built, cid):
     lid = next(o for o in j["objects"] if o["name"] == t["lid"])
     assert any(o["op"] == "rot" and o["var"] == t["lid_var"] for o in lid["ops"])
     assert t["lid_var"] == "door_trunk"
+
+
+BBOX_DROPS = {"quad": {"chains"}, "cagouille": {"&lightbar"}, "diplomat": {"&button_siren", "&lightbar_l", "&lightbar_r",
+              "chains"}, "thunderclap": {"&button_siren", "&lightbar", "clock_dial", "sphere", "chains"},
+              "vandal": {"switch_light"}, "longhauler": {"chains"}}
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_bbox_is_what_is_drawn_at_rest(built, cid):
+    c = built[cid]
+    j, g = c["json"], c["geometry"]
+    packs = cars_pack.Packs(CFG, fetch=False)
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    drawn = cars_pack.drawn_triangles(world, packs, c["files"], j)
+    pts = np.concatenate([b["P"][d].reshape(-1, 3) for b, d in zip(world, drawn)])
+    assert g["bbox"] == {"min": [round(float(x), 4) for x in pts.min(0)], "max": [round(float(x), 4) for x in pts.max(0)]}
+    lo, hi = np.array(g["bbox"]["min"]) - 1e-4, np.array(g["bbox"]["max"]) + 1e-4
+    for k in ("bbox_body", "bbox_wheels"):                              # both inside the whole, together the whole
+        assert (np.array(g[k]["min"]) >= lo).all() and (np.array(g[k]["max"]) <= hi).all(), k
+    both = np.minimum(g["bbox_body"]["min"], g["bbox_wheels"]["min"]), np.maximum(g["bbox_body"]["max"], g["bbox_wheels"]["max"])
+    assert np.allclose(both[0], g["bbox"]["min"]) and np.allclose(both[1], g["bbox"]["max"])
+    assert {b["obj"] for b, d in zip(world, drawn) if not d.any()} == BBOX_DROPS.get(cid, set())
+    hidden = cars_pack.object_matrices(j["objects"], cars_pack.eval_modifiers(j["modifiers"], {}))  # hidden at rest: out
+    assert not [b for b in world if b["src"] == "body" and not hidden.get(b["obj"], (0, True))[1]]
+    for w in g["wheels"]:                                               # the wheels' hubs and the seats lie inside
+        assert (np.array(w["pos"]) > lo).all() and (np.array(w["pos"]) < hi).all()
+    for s in g["seats"]:
+        assert (np.array(s["pos"]) > lo).all() and (np.array(s["pos"]) < hi).all()
+
+
+@needs_jars
+def test_police_light_bar_is_not_in_the_diplomats_hull(built):
+    g = built["diplomat"]["geometry"]
+    assert g["bbox"]["max"][1] == 1.4062 and g["bbox_body"]["max"][1] == 1.4062    # the roof, not the bar (1.625)
+    assert g["bbox"]["min"][1] == -0.4125                                           # the tyres, not the chains
