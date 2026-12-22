@@ -235,6 +235,28 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         }
     }
 
+    /** Bukkit's and Paper's own commands a player must not have (the bukkit/paper/spark nodes of `./ops.sh perms`). */
+    static final java.util.List<String> SERVER_COMMAND_NODES = java.util.List.of(
+            "bukkit.command.version", "bukkit.command.plugins", "bukkit.command.reload", "bukkit.command.timings",
+            "bukkit.command.tps", "bukkit.command.paper", "bukkit.command.paper.callback", "paper.command.callback",
+            "bukkit.command.mspt", "bukkit.command.restart", "bukkit.command.spark", "spark");
+
+    /**
+     * A server without a permission plugin (the arena, the deathmatch, Season 0): /plugins and /version are allowed to
+     * everyone by Bukkit's defaults. Those servers only took them out of the tree a player is sent, so they were
+     * invisible but ran: `/plugins` listed the plugins, `/version` the Paper build (hard-test phase 2026-12-22). Here
+     * each non-op gets the same denials LuckPerms gives the default group on the smp, and the server then answers like
+     * for a command that doesn't exist.
+     */
+    @EventHandler(priority = org.bukkit.event.EventPriority.LOWEST)
+    void onJoinDenyServerCommands(org.bukkit.event.player.PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        if (getServer().getPluginManager().getPlugin("LuckPerms") != null || p.hasPermission("smppolish.admin")) return;
+        org.bukkit.permissions.PermissionAttachment a = p.addAttachment(this);
+        for (String node : SERVER_COMMAND_NODES) a.setPermission(node, false);
+        p.updateCommands();
+    }
+
     /**
      * Some plugins register commands through their own frameworks (squaremap: cloud), out of reach of the Bukkit
      * command map above. Removing the names from the tree each player receives hides them for every framework;

@@ -782,3 +782,15 @@ def test_every_static_file_is_behind_the_login_the_gun_pack_too():
     best = max((n for n in names if not n.startswith(("=", "@")) and pack.startswith(n)), key=len)
     assert best == "/game/", best
     assert "smp-packs/resourcepacks" in (SMP / "client" / "post_stage.py").read_text(), "where the gun pack is staged"
+
+
+def test_side_servers_deny_the_same_server_commands_as_ops_perms():
+    """The smp denies Bukkit's and Paper's own commands through LuckPerms (`./ops.sh perms`); the servers without a
+    permission plugin through smp-polish (SmpPolish.SERVER_COMMAND_NODES). One list: they must not drift."""
+    import re
+    ops = re.search(r"cmd_perms\(\) \{\n  local nodes=\((.*?)\)", (SMP / "ops.sh").read_text(), re.S).group(1).split()
+    java = (SMP / "smp/polish/src/main/java/fun/cuzzilla/smp/polish/SmpPolish.java").read_text()
+    block = java.split("SERVER_COMMAND_NODES = java.util.List.of(", 1)[1].split(");", 1)[0]
+    ours = re.findall(r'"([^"]+)"', block)
+    want = [n for n in ops if n.startswith(("bukkit.", "paper.")) or n == "spark"]
+    assert sorted(ours) == sorted(want), sorted(set(ours) ^ set(want))
