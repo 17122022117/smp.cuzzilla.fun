@@ -582,7 +582,7 @@ Cells that miss their threshold:
 - driver → server: 6592 bytes/s in 20.1 messages/s (payload; the exact state dominates)
 - server → each watcher: 1243 bytes/s
 - server → driver: 0 bytes/s (nothing while it is not corrected)
-- server time per report, re-simulation included: 85.0 µs (6 physics steps per report)
+- server time per report, re-simulation included: 87.5 µs (6 physics steps per report)
 
 ### Riders
 
@@ -833,8 +833,8 @@ Cells that miss their bar:
 
 | what | server time per tick (µs) | physics steps per tick |
 |---|---|---|
-| four cars driven apart from each other | 159 | 24 |
-| four cars in one simulation | 389 | 24 |
+| four cars driven apart from each other | 150 | 24 |
+| four cars in one simulation | 302 | 24 |
 
 ### Cells that miss their bar (groups)
 
@@ -899,13 +899,12 @@ the real transport agree with the simulator, the pings are the simulator's part.
   frame at ping 60 / 120 / 250, once, at the launch. The 3.3 m/s jolt of a crash at speed at ping 250 is gone (the
   pair is joined early enough now: 1.1 at most).
 - **Out of a T-bone the other car's picture twitched** on the core before e447208: up to 1.8 m/s in a frame on the
-  hit driver's screen when the pusher drove on past at 25 m/s and its car went back to the snapshot picture (ping 120
-  and up; under 1.0 nose to nose). Cause not established (suspect: the hold-off that keeps a handed-back picture out
-  of one's own hull). **Not measured any more:** with the core's e447208 contact (tyres as cylinders, hull down to
-  the axles) the two T-bone rows stay pressed together for the whole run (a car at 100 % with a nose leaning on its
-  door creeps at 0.25 m/s, and a braked car is no longer shoved sideways), so no row parts out of a T-bone now.
-  Asked the physics worker whether a car held by a nose on its door is meant; a row that parts at speed has to come
-  back once that is settled. The bar for it stays 2.0.
+  hit driver's screen when the pusher drove on past and its car went back to the snapshot picture. Measured again on
+  core 21b11df (the T-bone lock is gone: a car at 100 % shoves a braked car 60 blocks sideways and they part):
+  0.11 to 0.23 m/s up to ping 120 and 0.82 at 20 / 250. Two causes went: the lock itself, and the order of the end
+  of a joint simulation and the snapshot the picture starts again from (the snapshot came first, was taken for the
+  time before, and the picture waited a ping for the next one). Bar now 0.5 up to ping 120 and 1.25 with a 250 link.
+  The row with the other car on its pedal (100 % into the side of a car on 60 %) stays pressed for the whole run.
 - **The same result at every ping, within a step.** With jitter the two clocks are now and then lined up a step
   (8 ms) apart. Nose to nose that is 1.5 % of the distance. Where one frame decides (a crash followed by shoving)
   one ping pair of five differs (27.4 against 29.5 blocks; on the older core a car slipping off a nose: 32.7
@@ -1077,8 +1076,9 @@ driven cars meet, the two become **one simulation on the server**, and each clie
    - **More than four:** the fifth car is judged the older way against each member (see Open).
    - The hash a client keeps per step covers its own car and every other member in id order, ids included; a state
      with another set of cars, another hash, or inputs other than the ones the client assumed is a replay.
-   - Cost: a group of four is one `Push.step` over four bodies per step, 233 µs per tick against 110 µs for the same
-     four cars driven apart (table "What a group of four costs the server").
+   - Cost: a group of four is one `Push.step` over four bodies per step: 2.1 to 2.5 times the server time of the same
+     four cars driven apart, 0.2 to 0.4 ms per 50 ms tick on the shared dev machine (table "What a group of four
+     costs the server"; the absolute numbers move with the machine's load).
 
 ### The survival layer's hook (`CarNet.Rules`, worker C)
 

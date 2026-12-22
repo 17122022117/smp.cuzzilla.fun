@@ -226,7 +226,7 @@ class NetSimLeanTest {
                 // the other's picture going back to the snapshots when they part. Nose to nose: under 1. Out of a
                 // T-bone, with the pusher going past at 25 m/s: up to 1.8 at ping 120 and above on the core before e447208
                 // (cause not established); with that core's contact the T-bone rows no longer part, so this is not exercised
-                bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), side ? Math.max(ping[0], ping[1]) <= 60 ? 1.0 : 2.0 : 1.0);
+                bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), side ? Math.max(ping[0], ping[1]) <= 120 ? 0.5 : 1.25 : 1.0);
                 if (!side) {
                     assertTrue(leastGap(r) > (k == 4 ? -0.4 : -0.3), what + ": never into or through each other, in the joint simulation or out of it: " + leastGap(r));
                 }
@@ -352,10 +352,12 @@ class NetSimLeanTest {
                 assertTrue(Math.abs(moved5 - first) <= 0.05 * first + 0.3, what + ": as far at every ping (by 5 s, before the wheel): " + moved5 + " vs " + first);
                 bar(what + ": own car, pusher", ownA, ownBar(rtt));
                 bar(what + ": own car, pushed", ownB, ownBar(rtt));
-                // The pusher's launch (about 1 g) reaches the pushed driver's screen a ping late and is folded in at once:
-                // the pusher's car there takes that ping's worth of speed in a frame or two.
+                // The pusher's launch (about 1 g) reaches the pushed driver's screen a ping late and is folded in at once.
+                // (Measured 0.21 to 0.45 up to ping 120 and 1.00 at 250 since the end of a joint simulation reaches a
+                // driver before the snapshot its picture of the other car starts again from; 0.7 to 2.3 before, when
+                // that picture waited a ping for the next snapshot.)
                 bar(what + ": the pushed car on the pusher's screen", othA, rtt <= 120 ? 0.5 : 0.75);
-                bar(what + ": the pusher's car on the pushed driver's screen", othB, rtt <= 20 ? 0.5 : rtt <= 60 ? 1.0 : rtt <= 120 ? 1.75 : 2.5);
+                bar(what + ": the pusher's car on the pushed driver's screen", othB, rtt <= 60 ? 0.5 : rtt <= 120 ? 0.75 : 1.25);
             }
         }
         out("");
