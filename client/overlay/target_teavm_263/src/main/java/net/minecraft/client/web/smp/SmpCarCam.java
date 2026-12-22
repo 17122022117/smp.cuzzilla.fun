@@ -94,7 +94,7 @@ final class SmpCarCam {
 			enteredNow = false;
 			lastBaseYaw = baseYaw;
 			p.setYRot(baseYaw);
-			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 14);     // (both outside views look down on the car)
+			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 8);      // (both outside views look down on the car: from behind 8 degrees, from the front 14)
 			lastSetYaw = p.getYRot();
 			chaseYaw = baseYaw;
 			lift = 0;
@@ -110,7 +110,7 @@ final class SmpCarCam {
 		lastType = type;
 		if (viewChanged) {
 			p.setYRot(baseYaw);
-			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 14);     // (both outside views look down on the car)
+			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 8);      // (both outside views look down on the car: from behind 8 degrees, from the front 14)
 			lastSetYaw = p.getYRot();
 			lastBaseYaw = baseYaw;
 			lastMouse = now - 10;

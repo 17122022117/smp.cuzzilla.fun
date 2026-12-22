@@ -1879,7 +1879,11 @@ view starts square to the car when F5 changes it, whatever the head did before. 
 drawn, so it asks the renderer to work this frame's variables and parts out first (`Car.ready()`, once per frame at one
 clock value, the draw then uses the same): the tests hold the eyes on the seat as drawn (gap < 1e-6 blocks).
 Numbers for a later tuning (all in `SmpCarCam`): chase distance 3.2 + 0.9 × the car's length, around a point at the
-middle of the body at 85 % of its height, pitch 14° down at the start, the game's FOV; the eyes are the renderer's
+middle of the body at 85 % of its height, pitch 8° down at the start from behind (chosen from pictures at 8, 10 and
+14°: the most road, and the lowest look through a rear window) and 14° from the front, the game's FOV; a closed car
+hides most of its driver from behind (the head sits at the roof line: in the saloon only the top of the head shows in
+the rear window, behind the fastback's louvres nothing), so the front view is where players see their character: for
+the owner to judge hands-on. The eyes are the renderer's
 `eyes(seat)` (the pack's seat point + the rider's sitting eye height, no offset of ours). For the owner's judgement in
 game: in the saloon the A-pillar and the door mirror are large at the left of the driver's view, and the steering wheel
 and the hotbar cover the lower half of the gauges at FOV 70 (the HUD carries speed, gear, revs and fuel).
