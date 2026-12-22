@@ -1482,6 +1482,41 @@ Found by it and fixed: a car placed next to players had no watchers (the track e
 `CarNet`'s tables); a chunk unload saved nothing (see "What a car is on the server"). Both clients are on the same machine as the server here (ping ≈ 0): the live run shows the real server's ticks and
 the real transport agree with the simulator, the pings are the simulator's part.
 
+### The real pack cars in the simulator (`-Dcars.model=<id>`, `RealPack`; work in progress, 2026-12-22)
+
+Every table above is the tier-2 sedan. `-Dcars.model=<id>` makes every rig spawn that car as players get it
+(`CarGeometry.forCar` over the private geometry; without the file those runs are skipped) and writes its own report
+files. The set, from the physics side: quad (350 kg, no traction control), longhauler (8165 kg, 6 wheels), cagouille
+(lowest grip, rear-driven), diplomat (the nearest saloon), thunderclap (the strongest).
+
+Found so far, by running them:
+
+- **A defect in the netcode, fixed:** a car handed back at speed (a joint simulation ends) landed on its playback's past
+  with a jump when speed × lag passed 12 blocks, the blend's teleport limit: the thunderclap at 29 m/s on a ping-250
+  screen jumped back 13 blocks in one frame. A landing now says how big it may be (`Blend.expect`; `GuessTest`).
+- **A defect in the test rig, fixed:** rigs placed a car's model origin where every script means its centre of mass.
+  The sedan's are the same point; the thunderclap's are 1.36 blocks apart, so "nose to nose" pairs were spawned 2.6
+  blocks into each other (191 missed cells on draw 0, 48 after).
+- **Bars that were the sedan's own numbers, now the car's:** the tail is not as long as the nose; a faked slow link is
+  held to what the grace is worth for that car (an honest driver whose bad news comes a grace later: 12 blocks for the
+  sedan with an emptied tank, 33 for the cagouille, which rolls on for longer); a real engine's idle hunts, so the
+  no-jitter proof holds to 0.1 % instead of the last digit; the steering's own time in a lean is the car's (0.35 s for
+  the thunderclap) and must be the same at every ping.
+
+Missed cells left on draw 0 (six simulator classes, about 1,500 cells a car), **not yet examined frame by frame; no
+10-draw sweep of a real car has been run**:
+
+| car | missed | what |
+|---|---|---|
+| quad | about 10 | one crash correction of an honest driver floored 0.2 s after getting in, nose to nose (the judged fallback before the links are timed: the quad reaches the judging speed over 0.1 block, the sedan does not); "the fence stops it, and only the fence"; a ×1.5 clock cheat gets 0.35 block into the other car; the push result differs by ping (11.05 to 12.61 blocks); a group of four at ping 250 (1.07 against 1.0); the creeping ending (1.50) |
+| longhauler | about 9 | honest-drive jerk ratio 1.9 at every ping, ping 20 included (the sedan: 1.07): to examine first; on 60 % it does not push a parked truck (0.27 block; the expectation is the sedan's); the creeping ending (0.80) |
+| cagouille | 1 | honest-drive jerk ratio 1.47 at ping 60 |
+| diplomat | 3 | a head-on of equal cars ends 2 blocks off the middle at two ping pairs; a watcher's hitch (jerk 3.80 against 3.65) |
+| thunderclap | 17 | honest-drive jerk ratio 1.9 at ping 120 and with a 144 fps driver, 68 at ping 250 with 5 % loss; a pushed idle driver at ping 250 (own car 1.76 and 1.50 against 1.0); floored at once from 16 blocks (own car 2.55); a stall as the joint starts (the other car 1.70); two pairs meeting (own car up to 2.86 against a listed 1.25); the creeping ending (1.10) |
+
+So the bars above are evidence for the sedan and, as far as draw 0 goes, mostly for the diplomat and the cagouille; for
+the strongest, the lightest and the heaviest car they are not shown yet.
+
 ### Sleep is counted in steps, and where else the wall clock reaches the simulation (`SleepTest`)
 
 A car the server simulates (nobody drives it, or its driver went silent and it was taken over) stops being stepped once
@@ -1570,6 +1605,14 @@ before that (links not timed yet, the other driver idle or late).
   that contact can give (see "A claimed touch"). Still the driver's word inside that bound: how the
   speed the contact can give is split between the two cars, and its direction. The 1.5 s in which a driver may go on naming a pushed car
   the server took back are held to the same bound, against that car.
+- **The end of a joint simulation replays the faster driver's car alone.** The joint runs behind the faster driver's
+  own clock by the slower one's lateness (26 steps at pings 20 / 250). `JOINT_END` carries that driver's own state only,
+  so its client replays those steps with nothing in front of its car; a car leaning on the other (two automatics
+  creeping nose to nose when the other driver gets out) springs 6 cm into the other's place, reports it (accepted:
+  inside a touch's bound) and is put back when the emptied car arrives as a pushed car. A rider sees its car move 5 cm
+  forward and back within 0.35 s (0.35 to 0.55 m/s in a frame for the sedan, 1.5 for the quad; bar 0.61 for the sedan).
+  At equal pings, or when the drivers brake to a stop, there is nothing to see. Remedy: the end of a joint names the
+  others' states (protocol 5) so the replay to the present keeps them. Not done.
 - **The cause of one refused state is not found.** On the server worker's Paper run a driven quad set on its roof by
   the pose hook was refused by its bot ("not a state this car can be in"). Not reproduced in `OverturnedTest` or in
   400 random drops; the client now leaves the seat instead of throwing and both sides keep the bytes
