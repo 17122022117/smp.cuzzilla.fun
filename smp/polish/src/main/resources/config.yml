@@ -1137,6 +1137,8 @@ messages:
   car-repair-stopped: "<text>repair stopped</text> <iron>· hold still with the kit in hand for 3 s</iron>"
   car-repairing: "<text>repairing</text> <glow><bar></glow>"
   car-repaired: "<glow>▚</glow> <text>repaired: <pct>%</text>"
+  car-trunk-heavy: "<text>too much for the trunk</text> <iron>· it carries 1 MB of items at most (full books weigh a lot)</iron>"
+  car-no-room-entities: "<text>it can't stand here</text> <iron>· this chunk is full: try a few blocks away</iron>"
   car-full: "<text>every seat is taken</text>"
   car-seat-taken: "<text>someone sits there</text>"
   car-righted: "<text>back on its wheels</text>"

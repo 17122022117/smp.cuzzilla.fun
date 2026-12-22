@@ -671,6 +671,14 @@ final class CarNet implements Listener, PluginMessageListener {
         shelve(b, true);
     }
 
+    /** Every entity of the car is in the world (a spawn a plugin or a per-chunk cap cancelled is not). */
+    boolean whole(Body b) {
+        if (!b.root.isValid()) return false;
+        for (Entity e : b.seats) if (e == null || !e.isValid()) return false;
+        for (Entity e : b.boxes) if (e == null || !e.isValid()) return false;
+        return true;
+    }
+
     /** Server-owned values changed (fuel, wear, flats, engine allowed): PhysCar.modsBlob(). */
     void mods(Body b, byte[] blob) {
         server.setMods(b.id, blob, now());

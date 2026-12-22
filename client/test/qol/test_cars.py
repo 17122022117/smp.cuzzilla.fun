@@ -636,12 +636,19 @@ def test_a_killed_car_entity_takes_its_open_trunk_screen_with_it(cars):
     q.con.run(f"kill {q.con.test('state', 'garage-root', cid)['uuid']}")
     wait(lambda: events(q, mark, "entity-gone"), "the car's entity is gone")
     wait(lambda: car(q, cid)["live"], "it stands again", timeout=10)
+    c = car(q, cid)
+    q.con.run(f"tp {A} {c['x'] - 3.6:.2f} {GROUND} {c['z'] + 1.5:.2f}")   # (aside: B opens the car that stood up)
+    pb = look_at_car(q, B, cid, back=True)
+    pb.open_screen(pb.use)
     time.sleep(0.5)
-    p.click(p.container_slot_xy(2, 0), shift=True)          # take from the old screen, if it is still open
+    p.click(p.container_slot_xy(2, 0), shift=True)          # A takes from the old screen, if it is still open,
+    time.sleep(0.6)
+    pb.click(pb.container_slot_xy(2, 0), shift=True)        # B from the new one
     time.sleep(0.6)
     p.close_any_screen()
+    pb.close_any_screen()
     time.sleep(0.5)
-    led.assert_conserved(before)
+    led.assert_conserved(before)                             # (two screens on one trunk: the diamonds twice)
 
 
 def test_a_car_given_back_while_its_owner_is_dead_arrives_at_respawn(cars):
@@ -716,6 +723,68 @@ def test_an_owed_car_a_hopper_collects_is_no_longer_owed_and_no_mob_takes_one(ca
         q.scene.fill(hx - 2, GROUND - 1, hz + 3, hx + 3, GROUND - 1, hz + 8, "grass_block")
         q.con.run(f"clear {A}")
         q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
+
+
+def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
+    """Audit hole 5 (2026-12-22): every trunk click and every hit wrote the whole cars.yml (a click: synchronously, with
+    an fsync, on the main thread). Changes now mark, and the next tick writes once: 40 hits in one tick are one write.
+    And every trunk rides in cars.yml whole: a shulker of 27 full written books is megabytes (measured here), nine
+    of them stalled every write, so a trunk holds 1 MB at most; the rest is refused with a line."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    w0 = q.con.test("state", "garage-writes")["writes"]
+    r = q.con.test("state", "garage-hurt", cid, 40, 0.1)
+    assert r["writesNow"] == 0, "nothing written in the tick of the hits"
+    time.sleep(0.5)
+    assert q.con.test("state", "garage-writes")["writes"] - w0 == 1, "one write for 40 hits"
+    # the heavy shulker
+    q.con.run(f"clear {A}")
+    sizes = q.con.test("state", "garage-heavy", A)
+    print("HEAVY", sizes)
+    led = q.ledger(AREA)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    mark = q.con.mark
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "shulker_box")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    time.sleep(0.8)
+    p.close_screen()
+    led.assert_conserved(before)
+    if sizes["box"] > 1 << 20:
+        wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "too much for the trunk: the line")
+        assert car(q, cid)["trunk"] == 0
+    else:
+        assert car(q, cid)["trunk"] == 1
+    q.con.run(f"clear {A}")
+
+
+def test_a_car_the_chunk_wont_take_stays_an_item(cars):
+    """Audit nit (2026-12-22): a car is 6 to 9 display entities; where the world refuses them (the test plot's per-chunk
+    cap) half a car stood up and vanished every 10 ticks. Now nothing stands: the item stays in the hand, with a line,
+    and nothing is left in the world."""
+    q = cars
+    cid = build(q, model="cagouille")
+    q.con.test("state", "garage-refuse", "on")
+    try:
+        p = q.player(A)
+        to_hand(q, A)
+        p.aim(X - 4, GROUND, Z, at=(X, GROUND - 1, Z), dy=1.0)
+        mark = q.con.mark
+        p.use()
+        wait(lambda: msgs(q, mark, A, "car-no-room-entities"), "the line: it can't stand here")
+        assert events(q, mark, "entities-refused")
+        c = car(q, cid)
+        assert c["state"] == "ITEM" and not c["live"], c
+        assert cid in [i for i, _ in held_car(q, A).values()], "still in A's inventory"
+        time.sleep(1.0)
+        assert not events(q, mark, "stands"), "nothing stood up"
+    finally:
+        q.con.test("state", "garage-refuse", "off")
+    park(q)                                                  # and where it can stand, it parks as ever
+    assert car(q, cid)["live"]
 
 
 def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
