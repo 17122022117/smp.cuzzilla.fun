@@ -208,13 +208,14 @@ general-topics:
       traps can happen anywhere, so don't open one inside a friend's base
       trap mobs only go for whoever opened it, drop nothing and leave after a minute
   Devices:
-    shortText: controllers and phones
+    shortText: controllers, phones, fullscreen
     permission: bukkit.command.help
     fullText: |
       controllers work: plug one in (Xbox, PlayStation...); every button: Options, Controls, Controller
       phones + tablets: on-screen controls (stick, drag to look, Attack + Use); the ... button has the rest + its settings
-      commands on a phone: the suggestions show under the chat bar; tap one
-      the little icon before a name (chat, tab) shows how they play: keyboard, controller or phone
+      commands on a phone: tap a suggestion under the chat bar
+      the icon before a name: keyboard, pad or phone player
+      browser keys in the way (Ctrl+W)? Options, Video Settings, Fullscreen (Chrome, Edge, Brave)
 ignore-plugins:
   - Chunky
   - LuckPerms
