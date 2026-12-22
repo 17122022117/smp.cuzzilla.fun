@@ -1535,6 +1535,24 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   x+y gives C·(xV)^y, y+z gives C+(yV)^z; `rot`: C ×= x·sin(V+X) + y·cos(V+Y) + z·tan(V+Z), `inverted` uses the
   inverse functions; a false `show` skips the modifier for that tick), then clamp to `min`/`max`. These modifiers
   compute body roll and pitch, mud/frost build-up, `hasOpenTop`, the odometer and the engines' `engine_revpitch`.
+  - **Start value, settled:** a modifier with no `set` starts from the variable's current value (last tick's result),
+    also for a variable no other modifier sets. Wiki (Pack-Making-JSON-Variable-Modifiers): `setValue` "Overrides the
+    current variable value and the addValue portion", and the ops' table works on a running total C. Pack data:
+    `odometer` is `+5e-05 × speed` with no set and no self-term, so it can only count by accumulating. Once per tick
+    with `speed` in blocks/s, it adds 0.001 × the blocks moved, which is kilometres. Smoothing filters say so in the
+    data: `acceleration_modified` = C + 0.75·a − 0.75·C = 0.25·prev + 0.75·a and `body_roll` = 0.75·prev − 0.25·smm
+    have a self-term, while `sideways_movement_math` (C − 0.5·`lateral_acceleration` + 0.005·`turn_indicator`) does
+    not. Under the packs' own rule it is a running sum, so it stays bounded only if those inputs sum to about zero over
+    a turn.
+  - **Inputs, not settled:** the wiki (Pack-Making-JSON-Animation-Variables) says only: `lateral_acceleration`
+    "Centrifugal acceleration around yaw axis", "Unit is in M/Sec/Sec" (no sign); `acceleration` "Change in velocity
+    of the vehicle"; `turn_indicator` "Current change in yaw" (no unit or sign for either). The pack data doesn't fix
+    them, and what was read of IV's source (with permission) didn't cover how they're computed. A steady
+    centripetal `lateral_acceleration` makes the roll chain run away to its clamp and stay there on a straight road.
+    The packs' coefficients point the other way: a once-per-tick value of −0.5 × 5 m/s² gives a 2.5° lean, which is
+    plausible. The pitch chain is bounded for any bounded input (body_pitch settles at −8 × acceleration_modified;
+    the crocodile's at −12 ×), but its size depends on the unit: 5 m/s² clamps it at 12°, while a change of 0.25
+    blocks/s per tick gives 2°. What the driving client feeds these three variables is a separate ruling.
 - `folded`: every variable fixed at build time, with its value.
 
 ### Animation ops (IV semantics, wiki Pack-Making-JSON-Animations)
