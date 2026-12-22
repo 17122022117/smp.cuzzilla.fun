@@ -41,6 +41,8 @@ public final class CarSim {
     /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
      * roll before their tyres slide (infinite for the others). */
     private final double cornerLimit;
+    /** The handbrake's torque per wheel: the spec's, or enough to lock a wheel it carries at rest (1.3 × μ N r). */
+    private final double handNm;
     /** The body's front (car frame, from the centre of mass), its half width, and the centre of mass's height at rest. */
     private final double noseZ, halfWidth, comHeight;
 
@@ -128,6 +130,21 @@ public final class CarSim {
         noseZ = nz;
         halfWidth = hw;
         cornerLimit = 0.85 * ssf < spec.mu * 1.1 ? 0.85 * ssf * spec.gravity : Double.POSITIVE_INFINITY;
+        // the handbrake locks the wheels it acts on, whatever their size and load: a fixed 4000 N·m couldn't lock the
+        // pack's heavier, bigger-wheeled cars (the thunderclap's rear tyres carry 6100 N·m at rest: it turned 37° on a
+        // 0.6 s pull at 14 b/s, where the highwayman, its tyres just under 4000, turned 111°). Each wheel's static load
+        // from the two-axle lever (the wheels sit in the centre-of-mass frame)
+        double zHi = Double.NEGATIVE_INFINITY, zLo = Double.POSITIVE_INFINITY;
+        for (CarSpec.Wheel w : spec.wheels) { zHi = Math.max(zHi, w.z); zLo = Math.min(zLo, w.z); }
+        double hn = spec.handbrakeNm;
+        if (zHi - zLo > 0.1) for (CarSpec.Wheel w : spec.wheels) {
+            if (!w.handbrake) continue;
+            int onAxle = 0;
+            for (CarSpec.Wheel o : spec.wheels) if (Math.abs(o.z - w.z) < 0.05) onAxle++;
+            double share = (w.z < (zHi + zLo) / 2 ? zHi : M.neg(zLo)) / (zHi - zLo);
+            hn = Math.max(hn, 1.3 * spec.mu * spec.mass * spec.gravity * share / onAxle * w.radius);
+        }
+        handNm = hn;
         int nb = spec.body.length / 6;
         boxCentre = new Vec3[nb];
         boxHalf = new Vec3[nb];
@@ -230,7 +247,7 @@ public final class CarSim {
         // --- controls: automatic gearbox; in reverse the brake pedal drives and the throttle brakes
         gearbox(s, thr, brk, fwdSpeed);
         double drive = s.gear < 0 ? brk : thr, brake = s.gear < 0 ? thr : brk;
-        // an empty car that has stopped is parked: its parking brake locks the handbrake wheels (handbrakeNm each), so
+        // an empty car that has stopped is parked: its parking brake locks the handbrake wheels (handNm each), so
         // it holds a push or a slope up to those tyres' grip (μN, the static-friction solve), and a stronger push slides
         // it on them (fading in below 1 m/s as an empty car rolls to a stop, no jump; latched once at rest). A rolling empty car
         // (engine off: the caller switches it off when the driver leaves) coasts like one in neutral with a gentle
@@ -259,40 +276,6 @@ public final class CarSim {
         if (!s.occupied || !s.running || brake > 0.05 || in.handbrake) s.creep = false;
         else if (drive > 0.05) s.creep = true;
         boolean creeping = s.creep && idle && s.gear != 0 && spec.creepSpeed > 0;
-
-        // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
-        // (countersteering a drift needs it), rate-limited
-        double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
-        double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
-        double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
-        // and, for a car that would roll before its tyres slide, a roll-stability cap, as a real one works: (1) on the
-        // lock's kinematic lateral (v² tan / L ≤ limit), divided by the understeer it has learnt in the turn it is making
-        // (what it pulls, speed × yaw rate, over that kinematic lateral, learnt over about 1.5 s once the turn pulls
-        // half the limit, forgotten when the wheel turns the other way: rollLearn, encoded); (2) on what it pulls: steering further into the turn slows as that
-        // nears the limit, holds at it and eases back above it (a proportional cap on the steering rate, so it never
-        // hunts). The kinematic cap alone was 40 % conservative (the quad pulled 0.48 g at a 0.81 g cap and needed an
-        // 8-block circle at 8 b/s); what it pulls alone lags a quick flick (the tall van kept 0.03 of its lighter
-        // side's load in a full-lock flick at 14 b/s, 0.12 now; 0.13 on the kinematic cap): learnt slowly and forgotten on
-        // a reversal, a flick is still capped on the kinematic estimate
-        double vv = fwdSpeed * fwdSpeed, ds = spec.steerRate * DT;
-        double yawUp = ang.dot(up), aLat = Math.abs(fwdSpeed * yawUp);
-        double target = in.steer11() * tmax;
-        s.rollCapped = false;
-        if (cornerLimit != Double.POSITIVE_INFINITY && vv > 1) {
-            boolean into = target * yawUp * fwdSpeed < 0;
-            double aKin = vv * Math.abs(s.steer) / wheelbase;
-            double seen = into && aLat > 0.5 * cornerLimit && aKin > 0 ? 1 - clamp(aLat / aKin, 0.4, 1) : 0;
-            s.rollLearn = into ? s.rollLearn + (seen - s.rollLearn) * DT / 1.5 : 0;   // forgotten on a reversal
-            double cap = cornerLimit * wheelbase / (vv * (1 - s.rollLearn));
-            if (into) {
-                double k = clamp((cornerLimit - aLat) / (0.1 * cornerLimit), -1, 1);
-                cap = Math.min(cap, Math.max(0, Math.abs(s.steer) + ds * k));
-            }
-            cap = Math.max(tmax * slide, cap);
-            s.rollCapped = cap < Math.abs(target);
-            target = target > 0 ? Math.min(target, cap) : Math.max(target, M.neg(cap));
-        } else s.rollLearn = 0;
-        s.steer += clamp(target - s.steer, M.neg(ds), ds);
 
         // --- pass 1: suspension rays (the ground profile; a fast tyre bridges a small rise: the window widens)
         // (only near level: on a stair flight the steps must stay steps; and only slab-high steps are bridged: while the
@@ -370,6 +353,83 @@ public final class CarSim {
             if (contact[a.right]) load[a.right] = Math.max(0, load[a.right] - t * upright[a.right]);
         }
 
+        // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
+        // (countersteering a drift needs it), rate-limited
+        double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
+        double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
+        double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
+        // and, for a car that would roll before its tyres slide, a roll-stability cap, as a real one works: (1) on the
+        // lock's kinematic lateral (v² tan / L ≤ limit), divided by the understeer it has learnt in the turn it is making
+        // (what it pulls, speed × yaw rate, over that kinematic lateral, learnt over about 1.5 s once the turn pulls
+        // half the limit, forgotten when the wheel turns the other way: rollLearn, encoded); (2) on what it pulls: steering further into the turn slows as that
+        // nears the limit, holds at it and eases back above it (a proportional cap on the steering rate, so it never
+        // hunts). The kinematic cap alone was 40 % conservative (the quad pulled 0.48 g at a 0.81 g cap and needed an
+        // 8-block circle at 8 b/s); what it pulls alone lags a quick flick (the tall van kept 0.03 of its lighter
+        // side's load in a full-lock flick at 14 b/s, 0.12 now; 0.13 on the kinematic cap): learnt slowly and forgotten on
+        // a reversal, a flick is still capped on the kinematic estimate
+        double vv = fwdSpeed * fwdSpeed, ds = spec.steerRate * DT;
+        double yawUp = ang.dot(up), aLat = Math.abs(fwdSpeed * yawUp);
+        double target = in.steer11() * tmax;
+        s.rollCapped = false;
+        // (not on its side or roof: there is nothing left to roll, and steering is what scrubs it still)
+        if (cornerLimit != Double.POSITIVE_INFINITY && vv > 1 && up.y >= 0.3) {
+            boolean into = target * yawUp * fwdSpeed < 0;
+            double aKin = vv * Math.abs(s.steer) / wheelbase;
+            double seen = into && aLat > (fwdSpeed < 0 ? 0.25 : 0.5) * cornerLimit && aKin > 0 ? 1 - clamp(aLat / aKin, 0.4, 1) : 0;
+            s.rollLearn = into ? s.rollLearn + (seen - s.rollLearn) * DT / 1.5 : 0;   // forgotten on a reversal
+            // across a slope gravity leans the car too: the limit is the same share of the tip-over lateral as on the
+            // flat, a rigid car's on that slope, (ssf cos φ − sin φ) / (cos φ + ssf sin φ) g, φ the ground's tilt
+            // toward the turn's outside (turning right, the outside is the left: a raised left side unloads it). Taken
+            // from where the wheels meet the ground this step, the left ones' mean height over the right ones' across
+            // the car's heading (block tops are flat: the ground's normals never show a slope), not from the body: its
+            // own lean in a turn is already in the limit
+            double raised = 0;
+            Vec3 side = q.rotate(Vec3.LEFT);
+            double sx = side.x, sz = side.z, sl = Math.sqrt(sx * sx + sz * sz);
+            double ly = 0, ry = 0, lh = 0, rh = 0;
+            int nl = 0, nr = 0;
+            for (int i = 0; i < n; i++) {
+                if (!contact[i]) continue;
+                Vec3 g0 = mountW[i].add(down.scale(dist[i]));
+                double h = sl > 0.1 ? (g0.x * sx + g0.z * sz) / sl : 0;
+                if (spec.wheels[i].x > 0) { ly += g0.y; lh += h; nl++; } else { ry += g0.y; rh += h; nr++; }
+            }
+            if (nl > 0 && nr > 0 && sl > 0.1) {
+                double sep = lh / nl - rh / nr, rise = ly / nl - ry / nr;
+                if (sep > 0.3) raised = clamp(rise / Math.sqrt(sep * sep + rise * rise), -0.7, 0.7);   // sin of the left side's rise
+            }
+            double sOut = target > 0 ? M.neg(raised) : raised, cOut = Math.sqrt(1 - sOut * sOut);
+            double ssf = cornerLimit / (0.85 * spec.gravity);
+            double limit = clamp(cornerLimit * (ssf * cOut - sOut) / (ssf * Math.max(0.05, cOut + ssf * sOut)), 0.1 * cornerLimit, 3 * cornerLimit);
+            // backing up, the steered wheels trail and the car's swing overshoots the lock's lateral about twice (a
+            // full-lock flick in reverse at 7.5 b/s pulled 14 b/s² on a lock good for 8): reversing, 0.4 of the limit
+            // from 7.5 b/s (about any car's top in reverse), faded in from 5 (parking speeds keep the whole lock)
+            double back = fwdSpeed < 0 ? 1 - 0.6 * clamp((M.neg(fwdSpeed) - 5) / 2.5, 0, 1) : 1;
+            double cap = back * limit * wheelbase / (vv * (1 - s.rollLearn));
+            if (into) {
+                double k = clamp((limit - aLat) / (0.1 * cornerLimit), -1, 1);
+                cap = Math.min(cap, Math.max(0, Math.abs(s.steer) + ds * k));
+            }
+            // (a slide gets its full lock back to countersteer it, against the turn; into the turn the cap holds: a
+            // tall car sliding across a slope or out of a flick would otherwise steer itself over; and never backing up:
+            // there is no drift to countersteer, and the full lock fed the swing)
+            if (!into && fwdSpeed > 0) cap = Math.max(tmax * slide, cap);
+            // (3) on the wheel loads themselves, this step's: steering that would turn the light side further inside
+            // eases back while it carries under 0.3 of its half (holds at 0.3, free above 0.45), whatever the cause
+            // (a slope, the body's sway, a soft car's lean); the rate cap again, never a jump
+            double lsum = 0, rsum = 0;
+            for (int i = 0; i < n; i++) if (spec.wheels[i].x > 0) lsum += load[i]; else rsum += load[i];
+            double half = (lsum + rsum) / 2;
+            if (half > 0 && target != 0) {
+                double inside = (target > 0 ? rsum : lsum) / half;               // turning right, the right is inside
+                double km = clamp((inside - 0.3) / 0.15, -1, 1);
+                if (km < 1) cap = Math.min(cap, Math.max(0, (target * s.steer > 0 ? Math.abs(s.steer) : 0) + ds * km));
+            }
+            s.rollCapped = cap < Math.abs(target);
+            target = target > 0 ? Math.min(target, cap) : Math.max(target, M.neg(cap));
+        } else s.rollLearn = 0;
+        s.steer += clamp(target - s.steer, M.neg(ds), ds);
+
         // --- governor
         double vcap = (s.gear < 0 ? spec.reverseTopSpeed : speedFactor) * s.topSpeedScale;
         if (anyFlat) vcap = Math.min(vcap, spec.flatTopSpeed);
@@ -392,7 +452,7 @@ public final class CarSim {
         idleHold = idle && !creeping ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
-            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * spec.handbrakeNm : 0)
+            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * handNm : 0)
                     + hillHold * w.radius;
         }
 
