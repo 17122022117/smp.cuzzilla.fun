@@ -901,3 +901,108 @@ def test_floor_table_in_the_docs():
     rows = {r.split("|")[1].strip(): r.split("|")[2].strip() for r in lines
             if r.startswith("| ") and r.split("|")[1].strip() in FLOORS and len(r.split("|")) == 8}
     assert {k: float(v) for k, v in rows.items()} == FLOORS
+
+
+# ---- the lean inputs are fed as 0 (CARS-PLAN § Pack, `modifiers`): nothing else may read them unnoticed
+ORNAMENT = "parts/generic_ornament_mirror_5eb294d8"
+LEAN_EXTRAS = {                     # beyond the body, its seats and its gauges: what freezes with the zero, decided
+    "quad": {f"objects/{k}_{s}" for k in ("shock", "spring") for s in ("fl", "fr")} | {"objects/spring_rl", "objects/spring_rr"},
+    "crocodile": {"objects/flaps_front", "objects/flaps_rear"},
+    "cagouille": {"objects/antenna"}, "diplomat": {"objects/antenna"}, "diplomat_estate": {"objects/antenna"},
+    "hippo": {"objects/antenna"},
+    "thunderclap": {f"{ORNAMENT}/modifiers/spring{v}{n}" for v in ("ae", "positionae", "pullae") for n in ("", "2")}
+                   | {f"{ORNAMENT}/movement/springpositionae", f"{ORNAMENT}/movement/springpositionae2"},
+}
+
+
+def test_lean_uses_rule():
+    j = {"modifiers": [{"var": "sm", "ops": [{"op": "move", "var": "lateral_acceleration", "axis": [0, -0.5, 0]}]},
+                       {"var": "body_roll", "ops": [{"op": "move", "var": "sm", "axis": [0, -0.25, 0]}]},
+                       {"var": "odometer", "ops": [{"op": "move", "var": "speed", "axis": [0, 1, 0]}]}],
+         "objects": [{"name": "body", "ops": [{"op": "rot", "var": "body_roll"}]}, {"name": "door", "ops": [{"op": "rot", "var": "door"}]}],
+         "lights": [{"ops": [{"op": "show", "var": "sm"}]}],
+         "parts": {"p": {"modifiers": [{"var": "swing", "ops": [{"op": "move", "var": "acceleration"}]}],
+                         "movement": [{"op": "rot", "var": "swing"}]}}}
+    assert cars_pack.lean_uses(j) == {"objects/body": ["body_roll"], "lights/0": ["sm"],
+                                      "parts/p/modifiers/swing": ["acceleration"], "parts/p/movement/swing": ["swing"]}
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_nothing_new_reads_the_lean_inputs(built, cid):
+    """The client feeds acceleration, lateral_acceleration and turn_indicator as 0. Every place that reads them, or
+    anything computed from them, is listed here: the body, its seats and gauges (they lean with it) and the decided
+    extras. A pack revision that adds a reader fails, so the zero never silently freezes a new animation."""
+    j = built[cid]["json"]
+    uses = cars_pack.lean_uses(j)
+    seats = {f"slots/{s['slot']}" for s in j["slots"] if s.get("type") == "seat"}
+    gauges = {f"instruments/{i['slot']}" for i in j["instruments"]}
+    extras = LEAN_EXTRAS.get(cid, set())
+    assert extras <= set(uses), "a decided extra is gone: update LEAN_EXTRAS and CARS-PLAN"
+    for place, vs in uses.items():
+        if place in extras:
+            continue
+        assert place == "objects/body" or place in seats or place in gauges, (place, vs)
+        assert set(vs) <= {"body_roll", "body_pitch"}, (place, vs)
+    assert "objects/body" in uses
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_lean_chains_stay_bounded(built, cid):
+    """Decision 14: the lean inputs come from our physics (CARS-PLAN § Pack, `modifiers`). Each car's own chain, over
+    a 5 s corner at 8 m/s² and a 1 s stop at 8 m/s², leans about 0.5 units per m/s², returns to 0 and never reaches a
+    clamp, and the docs table holds the values."""
+    d = cars_pack.lean_drive(built[cid]["json"])
+    assert 3.5 < d["roll"] < 4.2 and d["roll_peak"] == d["roll"]               # about 0.5 units per m/s², no overshoot
+    assert 0.1 < d["pitch"] < 0.3
+    assert d["roll_peak"] < d["roll_clamp"][1] - 1 and d["pitch_peak"] < d["pitch_clamp"][1] - 1
+    assert d["roll_settle"] <= (1.6 if cid == "crocodile" else 1.0) and d["pitch_settle"] <= 1.0
+    assert d["pitch_still_on_roll"] == 0 and d["roll_still_on_stop"] == 0
+    assert abs(d["turn_indicator_roll"]) < 0.05                                 # degrees per tick: a tiny term
+    if cid == "thunderclap":                                                    # the ornament gets the true values
+        pulls = {k.split("/")[1]: v for k, v in {**d["direct_corner"]}.items()}
+        assert pulls == {"springpullae": 0.0, "springpullae2": 0.24}
+        assert {k.split("/")[1]: v for k, v in d["direct_stop"].items()} == {"springpullae": -0.2, "springpullae2": 0.0}
+    else:
+        assert not d["direct_corner"]
+    row = next(r.strip() for r in (ROOT / "docs" / "CARS-PLAN.md").read_text().splitlines()
+               if r.strip().startswith(f"| {cid} | ") and r.count("|") == 7 and " s / " in r)
+    cells = [x.strip() for x in row.split("|")[1:-1]]
+    assert float(cells[1]) == d["roll"] and float(cells[3]) == d["pitch"]
+    assert cells[5] == f"{d['roll_settle']} s / {d['pitch_settle']} s"
+
+
+def test_delta_rule_and_evaluator():
+    """`delta` (CARS-PLAN § Pack, `modifiers`): a modifier that would sum a lean input reads its change per tick, so
+    its sum follows the true value; the odometer, which sums speed, still accumulates."""
+    sm = {"var": "sm", "ops": [{"op": "move", "var": "lateral_acceleration", "axis": [0, -0.5, 0]},
+                                {"op": "move", "var": "turn_indicator", "axis": [0, 0.005, 0]}]}
+    odo = {"var": "odometer", "min": 0.0, "ops": [{"op": "move", "var": "speed", "axis": [0, 5e-05, 0]}]}
+    smoothed = {"var": "am", "ops": [{"op": "move", "var": "acceleration", "axis": [0, 0.75, 0]},
+                                     {"op": "move", "var": "am", "axis": [0, -0.75, 0]}]}
+    pull = {"var": "pull", "ops": [{"op": "move", "var": "acceleration", "axis": [0, 0, 10]}]}
+    assert cars_pack.delta_inputs(sm) == ["lateral_acceleration", "turn_indicator"]
+    assert cars_pack.delta_inputs(odo) == [] and cars_pack.delta_inputs(smoothed) == [] and cars_pack.delta_inputs(pull) == []
+    assert cars_pack.delta_inputs({**sm, "set": 1}) == []
+    mods = [{**sm, "delta": cars_pack.delta_inputs(sm)}, odo]
+    vals = {}
+    for k in range(40):                                  # 20 ticks of an 8 m/s² corner at 20 b/s, then 20 straight
+        vals.update(lateral_acceleration=8.0 if k < 20 else 0.0, turn_indicator=0.0, speed=20.0)
+        vals = cars_pack.eval_modifiers(mods, vals)
+        if k == 19:
+            assert vals["sm"] == pytest.approx(-4.0)     # follows −0.5 × the true value, not 20 × it
+    assert vals["sm"] == pytest.approx(0.0, abs=1e-12)   # and returns to 0 on the straight
+    assert vals["odometer"] == pytest.approx(40 * 20 * 5e-05)   # 0.04 km for 40 blocks: it accumulates
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_only_the_lean_sum_is_a_delta(built, cid):
+    j = built[cid]["json"]
+    flagged = {m["var"]: m["delta"] for m in j["modifiers"] if m.get("delta")}
+    flagged |= {f"{k}/{m['var']}": m["delta"] for k, p in j["parts"].items() for m in p.get("modifiers") or [] if m.get("delta")}
+    assert flagged == {"sideways_movement_math": ["lateral_acceleration", "turn_indicator"]}
+    odo = next(m for m in j["modifiers"] if m["var"] == "odometer")
+    assert "delta" not in odo
+
