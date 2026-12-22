@@ -473,6 +473,9 @@ The sources are silent here, so these are our own interpretation or design:
 ### Open
 - A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
+- The ground shadow follows vanilla's "Entity Shadows" option, and webcraft's fast defaults turn that off for everyone
+  (`WebMain.applyFastDefaults`), so by default nobody sees it (nor any mob's). The lab turns it on for the sheets.
+  Owner to decide: draw the car's shadow whatever the option (a car looks afloat without one), or leave it to the option.
 - The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
 
 ## § Pack (worker B)

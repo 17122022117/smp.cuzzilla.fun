@@ -41,6 +41,8 @@ final class SmpCarLabHook {
 			cars = j.getAsJsonArray("cars");
 			fresh = true;
 			seq = j.has("seq") ? j.get("seq").getAsInt() : 0;
+			// webcraft's fast defaults turn entity shadows off (WebMain.applyFastDefaults); the sheets show them on
+			net.minecraft.client.Minecraft.getInstance().options.entityShadows().set(!j.has("shadows") || j.get("shadows").getAsBoolean());
 			java.util.Set<Integer> keep = new java.util.HashSet<>();
 			for (JsonElement e : cars) {
 				keep.add(e.getAsJsonObject().get("id").getAsInt());

@@ -330,9 +330,12 @@ def test_dashboard(lab, geometry, car):
                 for i in range(4):
                     lab.turn((e[0] + 0.00012 * i, e[1] + 0.00008 * i, e[2]), y0, p0)
                     seen.append(lab.shot())
-                count, _ = flicker(seen)
+                count, where = flicker(seen)
                 if count > 25:
                     bad.append((name, k, count))
+                    red = np.asarray(seen[0]).copy()
+                    red[where] = (255, 0, 255)
+                    Image.fromarray(red).save(OUT / f"{car}-dash-flicker-{len(bad)}.png")
     finally:
         lab.qol.con.run("time set 5000")
     grid(shots, OUT / f"{car}-dash.png", 2, SW * 2, SH * 2)
