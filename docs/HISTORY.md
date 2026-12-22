@@ -21,6 +21,22 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   switch is gone. DECISIONS.md updated. Client build ~/webcraft-sites/links2 (test packs): 24 targeted e2e passed
   (test_client_qol, test_touch_page, leave-page prompt in a world, test_polish server links, test_server_links, gun
   sprint), tools/test-all.sh green.
+## 2026-12-22: the test plot = everything testable (branch testplot-everything, not deployed)
+Owner: "the 'test plot' is a TEST plot, that is its purpose, anything you ask me to test should be testable there" and
+"add an accessible command to the test plot to switch gamemode". Lucky blocks, mailboxes, vault, trade, warps, /image,
+radios, graves, vein mining, crops, sit, elevators, chunk loaders and the rest said "only in the season worlds" there.
+- smp-polish `Settings.play()` (season worlds or the test plot) for every player feature; season-only systems keep
+  `qol()` (scheduled drops, finale, welcome, SeasonGuard, LagWatch, museum).
+- Lucky traps on the plot: `TestGuard.trusted(type, spawn)` lets exactly the trap's own zombies/creeper/TNT/sheep
+  through; the sheep leave there too. Console/player spawns stay blocked (e2e).
+- `/gamemode` (vanilla) for non-ops on the plot only, own mode only (`TestPlotModes`, permission attachment;
+  core/GamemodeSelf + unit test); /help `Testplot` page (only listed/opened there) + one-time hint.
+- `./ops.sh phase test`: hard + TNT on + day/night (frags did 0 damage in peaceful, trap mobs need > peaceful, nights
+  for thermal sights/sleep). An op's `/smppolish drop now` on the plot lands a test pod near them, never on Discord.
+- Launch wipe already covered mailboxes/vaults/warps/lucky... (TEST_DATA); explicit test added.
+- Tests: qol/test_test_plot.py (new), test_configs (phase test hard/TNT/nights), test_launch (wipe list).
+- Live test plot without re-running the phase: `SMP_DIFFICULTY=hard` in .env (or `./ops.sh phase test`, which recreates
+  the smp) and the rcon lines `difficulty hard`, `gamerule tnt_explodes true`, `gamerule advance_time true`.
 
 ## 2026-12-22: the integrate branch is LIVE
 Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers

@@ -83,7 +83,6 @@ final class TestGuard implements Listener {
 
     private final SmpPolish plugin;
     private final Logger log;
-    private final Set<String> worlds;
     private final ItemRules banned;
     private final Map<String, Integer> caps;
     private final RedstoneMeter<ChunkId> meter;
@@ -93,7 +92,6 @@ final class TestGuard implements Listener {
     private TestGuard(SmpPolish plugin, ConfigurationSection c) {
         this.plugin = plugin;
         this.log = plugin.getLogger();
-        this.worlds = new HashSet<>(c.getStringList("worlds"));
         this.banned = new ItemRules(c.getStringList("banned-items"));
         Map<String, Integer> caps = new LinkedHashMap<>();
         ConfigurationSection cs = c.getConfigurationSection("entity-caps");
@@ -124,13 +122,14 @@ final class TestGuard implements Listener {
         });
         plugin.testHooks().reset("test-guard", () -> { g.testWorlds.clear(); g.recentlyHeld.clear(); });
         Bukkit.getScheduler().runTaskTimer(plugin, g::secondTick, 20, 20);
-        plugin.getLogger().info("test guard: on for worlds " + g.worlds + " (" + g.caps.size() + " entity caps)");
+        plugin.getLogger().info("test guard: on for worlds " + c.getStringList("worlds") + " (" + g.caps.size() + " entity caps)");
     }
 
     /** Test hooks only (SMP_POLISH_TEST=1): worlds guarded on top of the config, so the e2e can try the guard in its world. */
     private final Set<String> testWorlds = new HashSet<>();
 
-    private boolean guarded(World w) { return w != null && (worlds.contains(w.getName()) || testWorlds.contains(w.getName())); }
+    /** The test plot (Settings.testPlot: config test-guard.worlds, re-read on reload) or a test hook's world. */
+    boolean guarded(World w) { return w != null && (plugin.settings().testPlot(w) || testWorlds.contains(w.getName())); }
 
     private boolean banned(ItemStack i) { return i != null && !i.getType().isAir() && banned.banned(i.getType().getKey().getKey()); }
 
@@ -318,10 +317,26 @@ final class TestGuard implements Listener {
         return e instanceof LivingEntity && !(e instanceof Player) && !(e instanceof ArmorStand);
     }
 
+    /** The one kind of entity our own code is spawning right now (null: none). Main thread only. */
+    private static Class<? extends Entity> trustedType;
+
+    /**
+     * One of the plugin's OWN spawns (a lucky block trap's zombies, creeper or TNT, its sheep): let through on the test
+     * plot (no-mobs rule and entity caps), so every outcome can be tried there. Scoped to that single call and that one
+     * kind: anything it drags along (a chicken jockey's chicken), every player's spawn, eggs, spawners, breeding and
+     * dispensers stay under the guard. The callers make what they let in leave again (LuckyBlocks: mob-seconds).
+     */
+    static <T extends Entity> T trusted(Class<T> type, java.util.function.Supplier<T> spawn) {
+        Class<? extends Entity> before = trustedType;
+        trustedType = type;
+        try { return spawn.get(); } finally { trustedType = before; }
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onSpawn(EntitySpawnEvent e) {
         Entity ent = e.getEntity();
         if (!guarded(ent.getWorld())) return;
+        if (trustedType != null && trustedType.isInstance(ent) && Bukkit.isPrimaryThread()) return;
         if (isMob(ent)) { e.setCancelled(true); return; }
         if (overCap(ent, e.getLocation())) {
             e.setCancelled(true);
@@ -427,6 +442,4 @@ final class TestGuard implements Listener {
             }
         }
     }
-
-    List<String> worlds() { return List.copyOf(worlds); }
 }

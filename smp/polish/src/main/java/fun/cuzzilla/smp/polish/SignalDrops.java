@@ -185,6 +185,10 @@ final class SignalDrops implements Listener {
     // ------------------------------------------------------------------ finding a spot
     /** Random spot 500-1500 around spawn, inside the border, on dry solid land. Chunks load async (pregenerated). */
     private void search(World w, int attempt) {
+        search(w, w.getSpawnLocation(), cfg().getInt("radius-min", 500), cfg().getInt("radius-max", 1500), attempt);
+    }
+
+    private void search(World w, Location around, int min, int max, int attempt) {
         if (attempt >= 12) {
             searching = false;
             plugin.getLogger().warning("signal drops: no dry spot found in 12 tries; next slot");
@@ -193,18 +197,17 @@ final class SignalDrops implements Listener {
             return;
         }
         searching = true;
-        Location spawn = w.getSpawnLocation();
+        Location spawn = around;
         double a = rnd.nextDouble() * Math.PI * 2;
-        int min = cfg().getInt("radius-min", 500), max = cfg().getInt("radius-max", 1500);
         double r = min + rnd.nextDouble() * Math.max(0, max - min);
         int x = (int) Math.floor(spawn.getX() + Math.cos(a) * r), z = (int) Math.floor(spawn.getZ() + Math.sin(a) * r);
         if (!w.isChunkGenerated(x >> 4, z >> 4)) {      // never generate terrain for a drop (weak CPU): a failed try
-            search(w, attempt + 1);
+            search(w, around, min, max, attempt + 1);
             return;
         }
         w.getChunkAtAsync(x >> 4, z >> 4, false).whenComplete((c, err) -> {
             if (err != null || c == null) {               // a failed load must not leave the search stuck "searching"
-                search(w, attempt + 1);
+                search(w, around, min, max, attempt + 1);
                 return;
             }
             Block top = w.getHighestBlockAt(x, z);
@@ -212,7 +215,7 @@ final class SignalDrops implements Listener {
                 searching = false;
                 if (pod == null) land(w, top.getRelative(BlockFace.UP));
             } else {
-                search(w, attempt + 1);
+                search(w, around, min, max, attempt + 1);
             }
         });
     }
@@ -262,13 +265,13 @@ final class SignalDrops implements Listener {
         Component sub = plugin.messenger().render("drop-subtitle", Messenger.Channel.ACTIONBAR,
                 Placeholder.unparsed("x", x), Placeholder.unparsed("z", z));
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (!plugin.settings().qol(p.getWorld())) continue;
+            if (!hears(p, w.getName())) continue;
             if (title != null) p.showTitle(Title.title(title, sub == null ? Component.empty() : sub,
                     Title.Times.times(Duration.ofMillis(300), Duration.ofSeconds(4), Duration.ofSeconds(1))));
             plugin.messenger().send(p, "drop-detected", Messenger.Channel.CHAT, Placeholder.unparsed("x", x),
                     Placeholder.unparsed("z", z), Placeholder.unparsed("n", mins));
         }
-        plugin.relay().drop("detected", pod.x, pod.z, (int) cfg().getLong("unlock-minutes", 10), null);
+        if (!testPod(pod.world)) plugin.relay().drop("detected", pod.x, pod.z, (int) cfg().getLong("unlock-minutes", 10), null);
         plugin.testHooks().log("SMPDROP", Map.of("event", "landed", "x", pod.x, "y", pod.y, "z", pod.z));
     }
 
@@ -472,8 +475,8 @@ final class SignalDrops implements Listener {
         save();
         if (announce) {
             for (Player pl : Bukkit.getOnlinePlayers())
-                if (plugin.settings().qol(pl.getWorld())) plugin.messenger().send(pl, "drop-gone", Messenger.Channel.CHAT);
-            plugin.relay().drop("gone", p.x, p.z, 0, p.claimedName);
+                if (hears(pl, p.world)) plugin.messenger().send(pl, "drop-gone", Messenger.Channel.CHAT);
+            if (!testPod(p.world)) plugin.relay().drop("gone", p.x, p.z, 0, p.claimedName);
         }
         plugin.testHooks().log("SMPDROP", Map.of("event", "gone", "claimed", p.claimedName == null ? "" : p.claimedName));
     }
@@ -546,9 +549,9 @@ final class SignalDrops implements Listener {
         claims.merge(p.getUniqueId(), 1L, Long::sum);
         save();
         for (Player o : Bukkit.getOnlinePlayers())
-            if (plugin.settings().qol(o.getWorld())) plugin.messenger().send(o, "drop-claimed", Messenger.Channel.CHAT,
+            if (hears(o, pod.world)) plugin.messenger().send(o, "drop-claimed", Messenger.Channel.CHAT,
                     Placeholder.unparsed("player", p.getName()));
-        plugin.relay().drop("claimed", pod.x, pod.z, 0, p.getName());
+        if (!testPod(pod.world)) plugin.relay().drop("claimed", pod.x, pod.z, 0, p.getName());
         plugin.testHooks().log("SMPDROP", Map.of("event", "claimed", "player", p.getName()));
     }
 
@@ -602,14 +605,31 @@ final class SignalDrops implements Listener {
                 + (!on() ? " (off)" : museumMode() ? " (museum mode: none)" : "");
     }
 
-    String now() {
+    String now(org.bukkit.command.CommandSender by) {
         if (museumMode()) return "museum mode: no drops after the season";
         if (pod != null) return "a pod is already out (cancel it first)";
         if (searching) return "already looking for a spot";
         World w = seasonWorld();
+        if (w == null && by instanceof Player op && plugin.settings().testPlot(op.getWorld())) {
+            // the test plot (owner 12-22: everything testable there): a pod close by, for the people on the plot only,
+            // never on Discord. The scheduled drops stay season-only.
+            search(op.getWorld(), op.getLocation(), 12, 40, 0);
+            return "test plot: looking for a spot 12-40 blocks from you (only the test plot hears of it, not Discord)";
+        }
         if (w == null) return "no season world loaded";
         search(w, 0);
         return "looking for a spot...";
+    }
+
+    /** A pod on the test plot (an op's `/smppolish drop now` there): told to that world only, never to Discord. */
+    private boolean testPod(String world) {
+        World w = Bukkit.getWorld(world);
+        return w != null && plugin.settings().testPlot(w);
+    }
+
+    /** Who is told about a pod in that world: the season worlds, or for a test pod the people on the test plot. */
+    private boolean hears(Player p, String world) {
+        return testPod(world) ? p.getWorld().getName().equals(world) : plugin.settings().qol(p.getWorld());
     }
 
     void cancel() {

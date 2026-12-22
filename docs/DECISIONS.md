@@ -153,6 +153,34 @@
   tick, lower collision/fluid limits). The season world gets neither. Verified on a local Paper 26.3: mobs/TNT/crystals
   /displays blocked, armor stands/minecarts/boats capped at 8 and items at 64 per chunk, a 128-piston observer-clock
   machine (4315 points/s) frozen within a second, MSPT back to 0.3. Minecarts/boats only fire VehicleCreateEvent.
+- **Test plot = everything testable (owner 2026-12-22: "the 'test plot' is a TEST plot, that is its purpose, anything you
+  ask me to test should be testable there").** Supersedes "no SMP experience early" for the plot's features:
+  - smp-polish `Settings.play(world)` = season worlds (`qol.worlds`) OR the test plot (`test-guard.worlds`, the same list
+    TestGuard now reads on every reload). Every player feature uses `play()`: lucky blocks, mailboxes, vault, trade,
+    warps, /image, radios, graves, vein mining, crops, sorting, sit, elevators, chunk loaders, lights, leaf decay, anvil,
+    fishing, AFK/sleep, hints. Season-only systems keep `qol()`: scheduled signal drops, the finale, the season welcome,
+    SeasonGuard (TestGuard does that job on the plot), LagWatch, the museum, milestones.
+  - Lucky block traps: `TestGuard.trusted(type, spawn)` lets exactly one of the plugin's own spawns of that one kind
+    through the no-mobs rule and the caps (the traps' zombies, creeper, TNT, the sheep). Anything else (a chicken jockey's
+    chicken, zombie reinforcements, every player's or console's spawn) stays blocked. The sheep leave after mob-seconds
+    on the plot (a gift that stays in the season).
+  - Vanilla `/gamemode` for every non-op, only while on the plot, only their own mode (smp-polish `TestPlotModes`: a
+    permission attachment for `minecraft.command.gamemode` granted on the plot and taken away elsewhere, so tab-complete
+    shows it only there and the season world needs no permission entry; `/gamemode <mode> <someone else>` is refused
+    before vanilla sees it). Owner: "add an accessible command to the test plot to switch gamemode". Leaving the plot
+    resets a non-op to the server's default mode. /help gets a `Testplot` page (listed and opened only on the plot,
+    `only: test-plot` in help.yml) and a one-time hint on joining the plot.
+  - The test phase is now **hard** with **TNT on** and **day + night** (`./ops.sh phase test`): survival there has to
+    feel like the season (explosion damage is zero in peaceful, so frags did nothing), the traps' mobs need a
+    difficulty above peaceful, the TNT trap needs `tnt_explodes`, a thermal sight / sleeping / the light overlay's night
+    marks need nights. Players still can't get mobs or TNT themselves (TestGuard bans and blocks them).
+  - Signal drops: an op's `/smppolish drop now` on the plot (no season world loaded) lands a test pod 12-40 blocks from
+    them, told to the plot only, never to Discord. Scheduled drops stay season-only.
+  - Nothing carries over: the launch wipes every smp-polish data file except flairs (mailboxes.yml, vaults.yml,
+    warps.yml, lucky.yml, ...; tools/launch.py TEST_DATA, checked by test_launch.py) and the plot is its own world.
+  - Not testable on the plot, on purpose: horse/llama stats (no mobs for players: allowing them would undo the guard's
+    point), natural mob behaviour (gunfire drawing monsters), scheduled signal drops and the finale (season clock; ops
+    can preview both: `/smppolish drop now`, `/smppolish finale preview`).
 
 ## Season QoL (2026-12-04, owner)
 - Season length: about a month (was 14 days). Length + start live only in the private polish file.
@@ -318,7 +346,7 @@
   (SmpLock). Only a drop before reaching the world auto-retries.
 
 ## Owner test feedback (2026-12-05, owner)
-- The season is **hard** difficulty (`./ops.sh phase season`; the test plot stays peaceful).
+- The season is **hard** difficulty (`./ops.sh phase season`); since 12-22 the test plot is hard too (test plot = everything testable).
 - The "Chat messages can't be verified" toast is removed in the client: the server is offline mode on purpose
   (identity comes from the gateway), so the warning only confuses players.
 - V-Sync is forced, so its button is removed rather than shown as a toggle that springs back.

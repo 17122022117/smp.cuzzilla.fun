@@ -24,7 +24,7 @@ final class GalleryHint implements Listener {
     }
 
     private boolean on(Player p) {
-        return plugin.settings().on("gallery.hint") && plugin.settings().qol(p.getWorld());
+        return plugin.settings().on("gallery.hint") && plugin.settings().play(p.getWorld());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

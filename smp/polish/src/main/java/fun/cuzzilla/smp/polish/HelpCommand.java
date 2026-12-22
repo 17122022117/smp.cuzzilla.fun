@@ -44,7 +44,8 @@ final class HelpCommand {
                 .executes(c -> { index(c.getSource().getSender()); return SINGLE_SUCCESS; })
                 .then(Commands.argument("topic", StringArgumentType.greedyString())
                         .suggests((c, b) -> {
-                            for (String t : topics(helpYml()).keySet()) b.suggest(t.toLowerCase(Locale.ROOT));
+                            CommandSender who = c.getSource().getSender();
+                            topics(helpYml()).forEach((t, sec) -> { if (visible(who, sec)) b.suggest(t.toLowerCase(Locale.ROOT)); });
                             return b.buildFuture();
                         })
                         .executes(c -> { topic(c.getSource().getSender(), StringArgumentType.getString(c, "topic")); return SINGLE_SUCCESS; }))
@@ -56,6 +57,13 @@ final class HelpCommand {
         ConfigurationSection g = y.getConfigurationSection("general-topics");
         if (g != null) for (String k : g.getKeys(false)) if (g.isConfigurationSection(k)) out.put(k, g.getConfigurationSection(k));
         return out;
+    }
+
+    /** A page marked {@code only: test-plot} (how /gamemode works there) is for players on the test plot (and the
+     *  console); elsewhere it isn't listed, suggested or opened. */
+    private boolean visible(CommandSender to, ConfigurationSection topic) {
+        if (!"test-plot".equals(topic.getString("only", ""))) return true;
+        return !(to instanceof org.bukkit.entity.Player p) || plugin.settings().testPlot(p.getWorld());
     }
 
     private void line(CommandSender to, String key, String run, net.kyori.adventure.text.minimessage.tag.resolver.TagResolver... v) {
@@ -79,6 +87,7 @@ final class HelpCommand {
         ConfigurationSection desc = plugin.settings().merged().getConfigurationSection("help.descriptions");
         for (String e : entries) {
             ConfigurationSection t = topics.get(e);
+            if (t != null && !visible(to, t)) continue;
             if (t != null) {
                 String cmd = "/help " + e.toLowerCase(Locale.ROOT);
                 line(to, "help-line", cmd, Placeholder.unparsed("cmd", cmd), Placeholder.unparsed("text", t.getString("shortText", "")));
@@ -96,6 +105,7 @@ final class HelpCommand {
     void topic(CommandSender to, String name) {
         YamlConfiguration y = helpYml();
         Map<String, ConfigurationSection> topics = topics(y);
+        topics.values().removeIf(t -> !visible(to, t));
         for (Map.Entry<String, ConfigurationSection> e : topics.entrySet()) {
             if (!e.getKey().equalsIgnoreCase(name.trim())) continue;
             page(to, e.getKey(), e.getValue(), List.of());

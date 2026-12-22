@@ -3,6 +3,12 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **Branch `testplot-everything` (12-22, NOT deployed, waits for the owner's yes):** the test plot = everything
+  testable (DECISIONS § Pre-season test phase). Every player feature works on the plot (lucky blocks with every outcome,
+  mailboxes, vault, trade, warps, radios, graves, ...); `/gamemode survival|creative` for everyone there (own mode only,
+  /help testplot + a hint); test phase hard + TNT + nights; an op's `/smppolish drop now` lands a test pod on the plot.
+  Deploy: smp-polish on smp (+ fps/kitpvp/museum for parity), help.yml, `./ops.sh phase test` (or the 4 rcon lines in
+  HISTORY 12-22). Not testable there on purpose: horse stats, natural mobs, scheduled drops/finale (ops preview them).
 - **LIVE 2026-12-22 ~16:40 (main 230b758 deployed with nobody online, backup first, watchdog 37/37):** everything from the
   `integrate` branch: TaCZ-style scopes + thermal sights, gun actions + balance, Gunsmith's Bench, lucky blocks, hand radios,
   mailboxes, armored elytra, deathmatch pick-before-spawning (+ welcome once, idle never auto-deployed, Server Links back),
@@ -35,6 +41,8 @@ why things are the way they are: docs/DECISIONS.md._
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] Bolt-action rifles (Kar98, M700): your own arm and hand come right up to the camera while working the bolt and reloading. Owner 12-22: "cool", kept as is; look at it in game and say what you think.
+- [ ] **After the testplot-everything deploy, all on the test plot:** lucky block spins incl. traps, a mailbox to a friend,
+      `/gamemode survival` for gun repair, attachment half-back and frags, `/gamemode creative` back, a thermal sight at night.
 - [ ] **12-22 now live** (with the 12-21 list below): 1) first visit on a fresh browser waits for the gun pack; 2) Gunsmith's
       Bench: craft a tier-1 gun, repair one; 3) a lucky block (recipe in the recipe book), a few spins; 4) mailbox: post to a
       friend, they get a ping (and on login); 5) two hand radios on one channel, push-to-talk + the crackle, walk past 24

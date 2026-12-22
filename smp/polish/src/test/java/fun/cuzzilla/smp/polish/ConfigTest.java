@@ -254,7 +254,7 @@ class ConfigTest {
             "hint-fps-deploy", "hint-gallery", "hint-glider", "hint-graves", "hint-gun-bench",
             "hint-gun-bench-moved", "hint-gunsmith", "hint-kitpvp-streaks", "hint-lucky-recipe",
             "hint-mailbox-crafted", "hint-mailbox-placed", "hint-radio", "hint-schematics", "hint-signal-drop",
-            "hint-sleep", "hint-sorting", "hint-thermal", "hint-veinminer");
+            "hint-sleep", "hint-sorting", "hint-test-plot", "hint-thermal", "hint-veinminer");
 
     /** Vanilla's default font: pixels a character advances (most are 6). */
     private static int px(String text) {

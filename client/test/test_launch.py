@@ -347,3 +347,13 @@ def test_every_smp_polish_data_file_is_wiped_or_kept():
         names |= set(re.findall(r'getDataFolder\(\),\s*"([^"/]+)', f.read_text()))
     assert names, "no data files found: the pattern is out of date"
     assert names <= set(launch.TEST_DATA) | set(launch.KEPT_DATA), sorted(names - set(launch.TEST_DATA) - set(launch.KEPT_DATA))
+
+
+def test_what_the_test_plot_keeps_for_players_is_wiped_at_the_launch():
+    """Owner 12-22: everything works on the test plot now, so test mail, vault items, warps, lucky blocks, graves, loaders
+    and elevators made there exist in the plugin's files. None of it may reach the season (creative items in a vault or
+    a mailbox would be free loot): each is in TEST_DATA, which the preparation step deletes (test above)."""
+    for f in ("mailboxes.yml", "vaults.yml", "warps.yml", "lucky.yml", "graves.yml", "loaders.yml", "elevators.yml",
+              "drops.yml", "images.yml", "images"):
+        assert f in launch.TEST_DATA, f
+    assert "hints" not in yaml.safe_dump(launch.KEPT_DATA), "hints seen on the plot are shown again in the season"

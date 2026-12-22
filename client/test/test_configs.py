@@ -256,7 +256,7 @@ def test_map_sync_maps_the_season_world_but_never_the_test_plot(tmp_path):
 
 
 def test_season_phase_is_hard(tmp_path):
-    """./ops.sh phase season with a fake docker: .env gets hard, and the running world is set to hard too."""
+    """./ops.sh phase season (and test) with a fake docker: .env gets hard, and the running world is set to hard too."""
     import shutil
     import subprocess
     shutil.copy(SMP / "ops.sh", tmp_path / "ops.sh")
@@ -277,6 +277,13 @@ def test_season_phase_is_hard(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     lines = (tmp_path / ".env").read_text().splitlines()
     assert any(l.startswith("SMP_TEST_SEED=") and l.split("=", 1)[1].strip('"') for l in lines), "the test plot's own seed"
+    # owner 12-22: everything testable on the test plot. /gamemode survival there must feel like the season (frag damage
+    # is zero in peaceful), and a lucky block's trap mobs and TNT must work (players still can't make either: TestGuard)
+    assert "SMP_DIFFICULTY=hard" in lines, "the test plot is hard like the season"
+    test_log = log.read_text()
+    assert test_log.count("rcon-cli difficulty hard") == 2, test_log
+    assert "rcon-cli gamerule tnt_explodes true" in test_log and "tnt_explodes false" not in test_log, test_log
+    assert "rcon-cli gamerule advance_time true" in test_log, "night comes on the test plot (thermal sights, sleeping)"
 
 
 # ---------------------------------------------------------------- KitPvP arena (docs/KITPVP-PLAN.md)

@@ -143,6 +143,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, e -> commands.register(e.registrar()));
         addServerLinks();
         TestGuard.start(this);
+        getServer().getPluginManager().registerEvents(new TestPlotModes(this), this);   // /gamemode on the test plot
         seasonGuard = new SeasonGuard(this);
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);

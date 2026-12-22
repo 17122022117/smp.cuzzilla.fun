@@ -22,6 +22,7 @@ index-topics:
       - /image
       - Combat
       - Guns
+      - Testplot          # only listed (and only opens) on the test plot: smp-polish HelpCommand, "only: test-plot"
       - Features
 general-topics:
   # Every page fits closed chat: header + lines + the back line are at most 10 lines ON SCREEN (chat is 320 px wide and
@@ -73,6 +74,15 @@ general-topics:
       a weak shot at your own feet launches you (Punch: further)
       enchanted golden apples: Regeneration V like 1.8
       phones + controllers: hold Attack on a mob or player to keep hitting
+  Testplot:
+    shortText: the test plot (switch survival/creative)
+    permission: bukkit.command.help
+    only: test-plot
+    fullText: |
+      /gamemode survival: for what only survival shows (a gun wearing out + its repair, attachments back, frag damage)
+      /gamemode creative: back to creative. Only your own mode, only on the test plot
+      everything else works here too: lucky blocks, mailboxes, radios, vault, trades, warps, graves
+      nothing carries over: the season starts in a new world, and test mail, vaults and warps are wiped
   Features:
     shortText: what works here beyond vanilla (tap a line)
     permission: bukkit.command.help

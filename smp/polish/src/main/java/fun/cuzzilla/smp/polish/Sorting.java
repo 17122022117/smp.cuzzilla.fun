@@ -50,7 +50,7 @@ final class Sorting implements Listener {
     }
 
     private boolean on(Player p) {
-        return plugin.settings().on("sorting.enabled") && plugin.settings().qol(p.getWorld());
+        return plugin.settings().on("sorting.enabled") && plugin.settings().play(p.getWorld());
     }
 
     static boolean sortableTop(Inventory inv, Player viewer) {
