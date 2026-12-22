@@ -118,7 +118,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       hang glider: craft one (recipe book), hold it in your off hand, jump, press Space in the air
-      armored elytra: smithing table, netherite ingot + chestplate + elytra; armour and wings in one
+      armored elytra: smithing table: netherite ingot in the FIRST slot, then a chestplate, then the elytra
       a grindstone takes them apart again (5 levels)
   Machines:
     shortText: chunk loader, schematics

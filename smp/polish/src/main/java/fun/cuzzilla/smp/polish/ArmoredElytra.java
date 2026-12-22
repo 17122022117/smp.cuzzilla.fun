@@ -147,6 +147,22 @@ final class ArmoredElytra implements Listener {
         return c;
     }
 
+    // ------------------------------------------------------------------ how to (owner 12-22: the ingot slot was missed)
+
+    /** The ingot goes in the slot vanilla keeps for an upgrade template: easy to miss. Said once, when it matters. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onElytraPickup(org.bukkit.event.entity.EntityPickupItemEvent e) {
+        if (on() && e.getEntity() instanceof Player p && e.getItem().getItemStack().getType() == Material.ELYTRA)
+            plugin.hints().offer(p, "armored-elytra-how");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onSmithingOpen(org.bukkit.event.inventory.InventoryOpenEvent e) {
+        if (on() && e.getInventory().getType() == org.bukkit.event.inventory.InventoryType.SMITHING
+                && e.getPlayer() instanceof Player p && p.getInventory().contains(Material.ELYTRA))
+            plugin.hints().offer(p, "armored-elytra-how");
+    }
+
     // ------------------------------------------------------------------ putting together
 
     @EventHandler(priority = EventPriority.HIGH)

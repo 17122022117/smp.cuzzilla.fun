@@ -1131,6 +1131,7 @@ messages:
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"
   horse-stats: "<glow>♞</glow> <text><speed> blocks/s</text> <iron>·</iron> <text>jumps <jump> blocks</text> <iron>·</iron> <text><hearts> ❤</text><iron><extra></iron>"
+  hint-armored-elytra-how: "<glow>▚</glow> <text>armored elytra: smithing table</text> <iron>· netherite ingot in the first slot (the template slot), then a chestplate, then the elytra</iron>"
   hint-armored-elytra: "<glow>▚</glow> <text>armour and wings in one</text> <iron>· flying wears the wings, not the plate · a grindstone splits them again for <levels> levels</iron>"
   armored-elytra-levels: "<blood>▚</blood> <text>taking it apart costs <levels> levels</text>"
   armored-elytra-worn: "<blood>▚</blood> <text>the wings are worn out</text> <iron>· split them off at a grindstone and repair the elytra</iron>"
