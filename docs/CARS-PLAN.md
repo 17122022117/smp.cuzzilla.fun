@@ -624,6 +624,42 @@ The overlay build adds `cars/physics/src/main/java` as an extra source directory
 copied. The sources target Java 17 (`options.release = 17`) for TeaVM. smp-polish compiles them through a `sourceSets`
 srcDir (`smp/polish/build.gradle.kts`), and its `./gradlew test` runs these tests too.
 
+### Hand-over at the end of wave 3 (2026-12-22)
+
+Final physics head for wave 3: 1f7abcd. Steering sign: `CarState.steer` and `CarInput` steer are RIGHT positive.
+Any change to a golden or to the exact state goes to the netcode worker first; the driving client reads goldens
+from `DeterminismTest`.
+
+**Open feel item: the rear-drive power slide.** Not in this branch. Three tries are on the local side branch
+`cars-power-slide-wip` (0d9cb7b). What is there: a latched `CarState.slide` (flag bit 128), set by full throttle with
+|steer| >= 0.7 or rear slip tan >= 0.14, cleared by lift, brake, handbrake, speed outside 2-22 b/s, airborne, or rear
+slip tan < 0.09 with yaw rate < 0.3; traction control trimmed on the rear slip (engine free under tan 0.27, peak at
+0.40, zero at 0.62); a steering assist that eases the lock INTO the turn past rear slip tan 0.47 and holds it at 0.58,
+rate-limited. The latch and the assist work (no lock reversals, countersteer never drops the latch). The band does not:
+
+1. Trimming the drive to zero at 32° hands the rear its grip back, so the slide collapses (full lock and full
+   throttle held: the slip swings between 0° and the peak, held 0-0.9 s).
+2. On low grip (grass) the free engine torque below 15-22° overshoots to 60-75° before the trim bites: the band is in
+   slip, the overshoot is in rotation the trim cannot undo.
+
+Idea for a fourth design: hold the slip by trimming toward a target drive force instead of to zero: drive torque =
+r x (the rear's sliding-level force) x (1 + kp x (target - rear slip)), target about tan 0.38 (21°), clamped to
+0.6-1.3 of the sliding level, grip-dependent through tyre mu x surface grip, plus a yaw-rate term so grass does not
+overshoot. Keep the latch and the steering assist.
+
+Bars (supervisor): power slide >= 15° held 2 s with countersteer, never past 40°, yaw rate under 0.3 within 2 s of
+lifting; full lock and full throttle held 6 s stays in 15-35° without a spin; hands-off recovery <= 2.5 s; straight
+full throttle under 3°; the slalom, the golden scripts and the honest drives never latch. No extra key for it
+(Ctrl+W closes a browser tab; the request is implicit).
+
+Pins added in wave 3, green on 1f7abcd, built-in specs and pack geometry (`RealCarsTest`, skipped without the
+private geometry file): `HandlingTest.rollPin` (no car rolls, lighter side's load share > 0.05; lowest: built-in
+hippo 0.07, pack quad 0.11, pack truck 0.12), `reversePin` (>= 90 % of the lock at 3 and 4 b/s in reverse),
+`handbrakePin` (0.8 s pull >= 90° in 2 s, 0.6 s pull >= 75°, recovered within 2.5 s).
+
+How to run: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test --continue`, untimed, with
+`SMP_CARS_GEOMETRY` pointing at the private geometry file for the pack tests.
+
 ## § Netcode (the wire, prediction, what others see)
 
 Code: `cars/net/src/main/java/fun/cuzzilla/smp/cars/net/` (pure Java 17, no threads, no reflection; compiled into
