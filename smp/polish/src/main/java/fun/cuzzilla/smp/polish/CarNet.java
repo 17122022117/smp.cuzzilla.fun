@@ -1085,17 +1085,17 @@ final class CarNet implements Listener, PluginMessageListener {
         if (ridden(p) != null) {
             return;                                      // (seat changes: the car menu, C_ENTER)
         }
-        // the seat by where the car was clicked: the nearest free normal seat to that point, in the car's frame
+        // the seat by where the car was clicked (core/CarSeats): a door takes its seat, anywhere else the wheel if free;
         // the server's own ray from the player's eye, in this click's tick, against the car's box: the click-position
         // event (PlayerInteractAtEntityEvent) was used first, and in the e2e run of 2026-12-22 the server had no
         // position for a click on these Interaction boxes (B got the first free seat instead of the rear door's). Why
         // it didn't arrive wasn't pinned down; the ray needs nothing from the client and it hits the car, not a box
-        double[] point = clicked(b, p);
+        Click at = clicked(b, p);
         boolean[] taken = new boolean[b.riders.length];
         for (int i = 0; i < taken.length; i++) {
             taken[i] = b.riders[i] != null;
         }
-        int seat = fun.cuzzilla.smp.polish.core.CarSeats.choose(b.seatAt, b.normal, taken, point);
+        int seat = fun.cuzzilla.smp.polish.core.CarSeats.choose(b.seatAt, b.normal, taken, at == null ? null : at.point(), at == null ? null : at.face());
         if (seat < 0) {
             rules.full(b, p);
             return;
@@ -1108,7 +1108,11 @@ final class CarNet implements Listener, PluginMessageListener {
      * Where the player's look meets the car's box, in the model's frame (left, up, forward from its origin, as
      * seatAt); null = the look misses it (a click from an odd angle: then the first free seat).
      */
-    double[] clicked(Body b, Player p) {
+    /** Where the look met the car: the point (model frame, as seatAt) and the face of the box it is on. */
+    record Click(double[] point, fun.cuzzilla.smp.polish.core.CarSeats.Face face) {
+    }
+
+    Click clicked(Body b, Player p) {
         CarView v = b.at;
         var n = PhysCar.netSpec(b.spec);
         Location eye = p.getEyeLocation();
@@ -1116,12 +1120,14 @@ final class CarNet implements Listener, PluginMessageListener {
         double[] o = new double[3], r = new double[3];
         M.unrotate(v.qx, v.qy, v.qz, v.qw, eye.getX() - v.px, eye.getY() - v.py, eye.getZ() - v.pz, o);
         M.unrotate(v.qx, v.qy, v.qz, v.qw, d.getX(), d.getY(), d.getZ(), r);
-        double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2],
-                n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz, n.cx + n.hx, n.cy + n.hy, n.cz + n.hz);
+        double[] lo = {n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz}, hi = {n.cx + n.hx, n.cy + n.hy, n.cz + n.hz};
+        double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2], lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
         if (t < 0) {
             return null;
         }
-        return new double[] {o[0] + r[0] * t + b.spec.comX, o[1] + r[1] * t + b.spec.comY, o[2] + r[2] * t + b.spec.comZ};
+        double[] hit = {o[0] + r[0] * t, o[1] + r[1] * t, o[2] + r[2] * t};
+        return new Click(new double[] {hit[0] + b.spec.comX, hit[1] + b.spec.comY, hit[2] + b.spec.comZ},
+                fun.cuzzilla.smp.polish.core.CarSeats.face(hit, lo, hi));
     }
 
     /** Vanilla puts someone who gets out on top of the car: put them beside the door instead (see exitSpot). */

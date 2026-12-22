@@ -175,6 +175,9 @@ def seat_in(qol, who, cid, seat=0):
     wait(lambda: car(qol, cid)["riders"][seat] == who, f"{who} in seat {seat}")
     if seat == 0:
         wait(lambda: bot(qol, who)["driving"], f"{who} has the wheel")
+        bot(qol, who, "drive", 0, 0, 0)                      # hands off: drive() leaves the brake held, and a held
+        #                                                      brake at a standstill is reverse (the wall test reversed
+        #                                                      at 7 m/s for its first second: e2e 2026-12-22)
 
 
 # ---------------------------------------------------------------------------------------------- the loop
@@ -201,7 +204,17 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
 
     seat_in(q, A, cid)
     fuel0, x0 = car(q, cid)["fuel"], car(q, cid)["x"]
-    c = drive(q, A, cid, 1.0, 0, 4)
+    lx0 = car(q, cid)["lx"]
+    bot(q, A, "drive", 1.0, 0, 0)                            # the first launch after getting in, traced (feel: W must pull at once)
+    t0, trace = time.time(), []
+    while time.time() - t0 < 4:
+        cc = car(q, cid)
+        trace.append(f"{time.time() - t0:.2f}s thr {cc['throttle']:.2f} run {cc['running']} parked {cc['parked']} step {cc['steps']} {cc['speed']:.2f}m/s {cc['lx'] - lx0:.2f}m")
+        time.sleep(0.1)
+    print("FIRST LAUNCH", " | ".join(trace))
+    bot(q, A, "drive", 0, 0, 1)
+    time.sleep(1.0)
+    c = car(q, cid)
     assert abs(c["x"] - x0) > 15, f"it drove: {x0} → {c['x']}"
     assert c["fuel"] < fuel0, "driving burns fuel"
     assert max(c["wear"]) > 0, "driving wears tyres"
@@ -233,14 +246,18 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     h0 = c["health"]
     bot(q, C, "on")                                          # a watcher: hears the wall crash too (FX_CRASH for block hits)
     q.con.run(f"tp {C} {c['x']:.1f} {GROUND} {c['z'] + 8:.1f}")
-    time.sleep(1)
+    t0, trace = time.time(), []
+    while time.time() - t0 < 1:                              # (before the throttle: the launch trace starts here)
+        cc = car(q, cid)
+        trace.append(f"{time.time() - t0 - 1:.2f}s thr {cc['throttle']:.2f} step {cc['steps']} {cc['speed']:.2f}m/s {cc['lx'] - c['lx']:.2f}m")
+        time.sleep(0.2)
     fx0 = bot(q, C)["crashFx"]
     mark = q.con.mark
     bot(q, A, "drive", 1.0, 0, 0)                            # full throttle until it meets the wall 14 m ahead
-    t0, trace, hurt = time.time(), [], []                    # (4 s of throttle only just got there: the launch, printed)
+    t0, hurt = time.time(), []                               # (4 s of throttle only just got there: the launch, printed)
     while not hurt and time.time() - t0 < 10:
         cc = car(q, cid)
-        trace.append(f"{time.time() - t0:.2f}s thr {cc['throttle']:.2f} step {cc['steps']} {cc['speed']:.2f}m/s {cc['x'] - c['x']:.2f}m")
+        trace.append(f"{time.time() - t0:.2f}s thr {cc['throttle']:.2f} step {cc['steps']} {cc['speed']:.2f}m/s {cc['lx'] - c['lx']:.2f}m")
         hurt = events(q, mark, "hurt")
         time.sleep(0.2)
     print("LAUNCH", " | ".join(trace))
@@ -384,6 +401,32 @@ def test_a_click_at_a_rear_door_takes_that_seat(cars):
     st = q.con.player(B)
     assert (st["z"] - c["z"]) * side > 0, f"on that seat's side of the car: z {st['z']} vs the car's {c['z']}"
     assert abs(st["x"] - sx) < 0.6, f"level with the seat it left: x {st['x']} vs {sx}"
+
+
+def test_a_click_on_the_bonnet_drives_and_with_the_wheel_taken_rides(cars):
+    """Supervisor ruling 2026-12-22 (core/CarSeats): only a door picks a seat; a click on the front (or the back, the
+    roof, the bonnet) takes the wheel if it is free, else the nearest free seat. Here the bonnet, from in front, on the
+    passenger's side: B drives; then C, the same click, gets the front passenger seat (nearest to that spot)."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    c = car(q, cid)
+    ox, oy, oz, yaw0, hx, hz = c["outline"][0], c["outline"][5], c["outline"][1], c["outline"][2], c["outline"][3], c["outline"][4]
+    px, py, pz = c["seatsAt"][1]                             # the front passenger seat: aim at the bonnet ahead of it
+    fx = ox + (hz + 2.2)                                      # placed facing +x: the front is +x
+    tx, ty, tz = ox + hz - 0.3, oy + 0.9, pz
+    for who, seat in ((B, 0), (C, 1)):
+        eye = GROUND + 1.62
+        dx, dy, dz = tx - fx, ty - eye, tz - pz
+        yaw = -math.degrees(math.atan2(dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        p = q.player(who)
+        p.grab()
+        q.con.run(f"tp {who} {fx:.3f} {GROUND} {pz:.3f} {yaw:.3f} {pitch:.3f}")
+        p.page.wait_for_timeout(500)
+        p.use()
+        wait(lambda: car(q, cid)["riders"][seat] == who, f"{who} in seat {seat}: {car(q, cid)['riders']}")
+        assert car(q, cid)["riders"].count(who) == 1
 
 
 def test_a_passenger_moves_seats_and_takes_the_wheel_from_inside(cars):
