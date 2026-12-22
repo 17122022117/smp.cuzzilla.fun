@@ -30,14 +30,14 @@ class CarsTest {
     /** What one stuck case did: when it slept, how deep it sat, what waking it did. */
     static final class Stuck {
         String what;
-        double sleptAt = -1, deepest, restDepth, wakeSpeed, wakeRise, wakeGain;
+        double sleptAt = -1, deepest, restDepth, wakeSpeed, wakeRise, wakeGain, regain, regainAt, hitAt;
         boolean jitter, overturned, sane = true;
 
         @Override
         public String toString() {
-            return String.format("%-58s slept at %5.2f s  deepest %.3f  at rest %.3f  jitter %-5s  overturned %-5s"
-                    + "  floored: top %.2f m/s, rise %.2f, energy +%.1f J/kg", what, sleptAt, deepest, restDepth, jitter,
-                    overturned, wakeSpeed, wakeRise, wakeGain);
+            return String.format("%-58s slept at %5.2f s  regained %.3f J/kg (hit %.2f s, at %.2f s)  deepest %.3f  at rest %.3f  jitter %-5s"
+                    + "  overturned %-5s  floored: top %.2f m/s, rise %.2f, energy +%.1f J/kg", what, sleptAt, regain, hitAt, regainAt,
+                    deepest, restDepth, jitter, overturned, wakeSpeed, wakeRise, wakeGain);
         }
     }
 
@@ -52,8 +52,25 @@ class CarsTest {
         k.what = what;
         r.s.occupied = false;
         r.s.running = false;
+        // energy per kg from a second after it hit (its speed halved from the most it had; the bounces played out):
+        // left alone it only ever loses it, so how far it climbs back above the least it had is what the solver gave it
+        Vec3 inertia = r.spec.inertia();
+        double top = 0, least = Double.MAX_VALUE;
+        boolean hit = false;
         for (int t = 0; t < 240 && !r.s.asleep; t++) {
             r.sim.tick(r.s, CarInput.NONE, r.world);
+            top = Math.max(top, r.s.speed());
+            if (!hit && r.s.speed() < top / 2) {
+                hit = true;
+                k.hitAt = t / 20.0;
+            }
+            if (hit && t / 20.0 >= k.hitAt + 1) {
+                Vec3 w = r.s.rotation().unrotate(new Vec3(r.s.wx, r.s.wy, r.s.wz));
+                double e = 0.5 * r.s.speed() * r.s.speed() + r.spec.gravity * r.s.py + 0.5 * (inertia.x * w.x * w.x
+                        + inertia.y * w.y * w.y + inertia.z * w.z * w.z) / r.spec.mass;
+                least = Math.min(least, e);
+                if (e - least > k.regain) { k.regain = e - least; k.regainAt = t / 20.0; }
+            }
             if (t >= 40) k.deepest = Math.max(k.deepest, r.penetration());
             if (r.s.asleep) k.sleptAt = (t + 1) / 20.0;
             if (!r.s.sane(r.spec)) k.sane = false;
@@ -152,7 +169,13 @@ class CarsTest {
             System.out.println("  " + k);
             CarSpec spec = spec(k.what.substring(0, k.what.indexOf(' ')));
             double top = spec.topSpeed;
-            if (k.sleptAt < 0 || k.sleptAt > 6) bad.add(k.what + ": slept at " + k.sleptAt);
+            // measured (2026-12-22, both geometries): the slowest sleep 6.1 s (the truck dropped nose down 30 blocks
+            // into its wedge-wide ravine, it tips and slides down the far wall before it stops), so 8 s; and after its
+            // first second down at most 3.7 J/kg comes back (0.23 m of height: tyres already deep in the floor when
+            // the probes take over as a car rolls off its side onto its wheels, once), so 5 J/kg. A car rocking for
+            // good never sleeps, which the first bound catches; one pumping energy in breaks the second
+            if (k.sleptAt < 0 || k.sleptAt > 8) bad.add(k.what + ": slept at " + k.sleptAt);
+            if (k.regain > 5) bad.add(k.what + ": regained " + k.regain + " J/kg");
             if (k.jitter) bad.add(k.what + ": state changes while asleep");
             if (k.restDepth > 0.01) bad.add(k.what + ": rests " + k.restDepth + " deep in a block");
             if (k.deepest > 0.05) bad.add(k.what + ": sat " + k.deepest + " deep in a block");
