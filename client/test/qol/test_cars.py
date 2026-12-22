@@ -884,6 +884,7 @@ def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     assert st["x"] < c["x"] - 1.5, f"put down behind the car (it faces +x): {st['x']} vs {c['x']}"
     assert_beside(q, B, cid, "out of the trunk")
     # in again, then A picks the car up: B is put out, one car item, the diamonds once
+    q.con.run(f"tp {A} {c['x']:.2f} {GROUND} {c['z'] - 4:.2f}")   # (A stood where B clicks from: B's click met A, not the car)
     p = look_at_car(q, B, cid, back=True)
     p.open_screen(p.use)
     p.click(p.container_slot_xy(2, 9))
