@@ -210,7 +210,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         plugin.messenger().send(p, key, Messenger.Channel.ACTIONBAR, v);
     }
 
-    private void log(String event, Object... kv) {
+    void log(String event, Object... kv) {
         if (!plugin.testHooks().active()) return;
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("event", event);
@@ -1973,8 +1973,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (l != null) {
             m.put("net", l.b.id);
             m.put("root", l.b.root.getEntityId());
-            m.put("box", l.b.boxes[1].getEntityId());
+            m.put("box", l.b.boxes[l.b.boxes.length / 2].getEntityId());
             m.put("speed", l.speed());
+            m.put("mode", net.mode(l.b));
             m.put("throttle", CarInput.throttle(l.b.at.input));          // the input the server steps it with (launch traces)
             m.put("steps", l.state().steps);
             m.put("lx", l.b.at.px);                                 // where it is now (x y z above: as last saved)
@@ -1997,7 +1998,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("offWheels", l.state().offItsWheels());
             m.put("exact", java.util.Base64.getEncoder().encodeToString(l.state().encode()));   // (every bit: repeatability checks)
             m.put("upY", l.state().rotation().rotate(Vec3.UP).y);
-            List<List<Double>> boxesAt = new ArrayList<>();                // the three click boxes (feet of each Interaction)
+            List<List<Double>> boxesAt = new ArrayList<>();                // the click boxes (feet of each Interaction)
             for (var bx : l.b.boxes) boxesAt.add(List.of(bx.getLocation().getX(), bx.getLocation().getY(), bx.getLocation().getZ(), (double) bx.getInteractionHeight()));
             m.put("boxesAt", boxesAt);
             m.put("parked", l.state().parked);

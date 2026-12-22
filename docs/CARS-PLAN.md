@@ -808,8 +808,10 @@ the driver, once per 0.5 s. The car does not slow: a player is 80 kg against 120
   once a second while it is awake, and when the plugin stops (by the time `EntitiesUnloadEvent` fires the entity no
   longer takes data: found on the first live run); `EntitiesLoadEvent` restores it, parked, engine off. It shows a scaled minecart item with a 2-tick teleport
   interpolation: that is all a client without our overlay sees. Our client hides it and draws the model from `smp:car`.
-- **Seats: one `ItemDisplay` per seat**, players are its passengers. **Three `Interaction` boxes** along the body take
-  the right-click.
+- **Seats: one `ItemDisplay` per seat**, players are its passengers. **A row of `Interaction` boxes** along the body takes
+  the right-click (`core/CarClickBoxes`: 4 to 6 by the body's length, upright squares laid along the body however it
+  lies and moved out towards its ends the further it stands off the grid, so a look that meets the body meets a box at
+  most 0.4 block later; which box means nothing, the seat rule looks at where the look meets the body's own box).
 - **Nothing moves by itself.** Every tick `CarNet` teleports root, seats (`RETAIN_PASSENGERS`) and boxes to the
   session's pose. So the players' server positions follow the car within a tick (hits, mobs, chunk loading are right).
 - **Why vanilla does not fight it.** A display entity has no controlling passenger, so the client never sends vehicle

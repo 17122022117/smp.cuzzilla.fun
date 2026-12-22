@@ -64,7 +64,7 @@ import java.util.UUID;
  * carry a car, and the {@link CarServer} session that decides where every car is. Off unless {@code cars.enabled}.
  *
  * What a car is to vanilla: one ItemDisplay (the root: no physics, no ticking, persistent; it holds the car's exact
- * state between restarts), one ItemDisplay per seat (players ride these) and three Interaction boxes along the body
+ * state between restarts), one ItemDisplay per seat (players ride these) and a row of Interaction boxes along the body
  * (right-click to get in). None of them moves on its own: every tick they are put where the session says the car is.
  * Nobody controls a display entity, so the vanilla client never sends vehicle moves and Paper's "moved too quickly"
  * checks have nothing to check.
@@ -84,7 +84,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final double[][] seatAt;                        // per seat: left, up, forward from the model origin
         final fun.cuzzilla.smp.polish.core.CarFx fx = new fun.cuzzilla.smp.polish.core.CarFx();   // (block-hit sounds for watchers)
         final Player[] riders;
-        final Interaction[] boxes = new Interaction[3];
+        final Interaction[] boxes;
+        final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt;
         /** The click boxes' size as last sent (see place). */
         double boxWide, boxTall;
         final Set<Long> watchers = new HashSet<>();
@@ -107,6 +108,9 @@ final class CarNet implements Listener, PluginMessageListener {
             this.seats = new Entity[seatAt.length];
             this.riders = new Player[seatAt.length];
             this.normal = seatAt.length;
+            var n = PhysCar.bodySpec(spec);
+            this.boxes = new Interaction[fun.cuzzilla.smp.polish.core.CarClickBoxes.count(new double[] {n.hx, n.hy, n.hz})];
+            this.boxesAt = new fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed(boxes.length);
         }
 
         /** The trunk place's index, or -1. */
@@ -608,7 +612,7 @@ final class CarNet implements Listener, PluginMessageListener {
             });
             byEntity.put(b.seats[i].getEntityId(), b);
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < b.boxes.length; i++) {
             b.boxes[i] = root.getWorld().spawn(here, Interaction.class, e -> {
                 e.setPersistent(false);
                 e.setResponsive(true);
@@ -833,7 +837,8 @@ final class CarNet implements Listener, PluginMessageListener {
         // around the body however it lies (core/CarClickBoxes: on its roof they stood in the air above it)
         var n = PhysCar.bodySpec(b.spec);
         fun.cuzzilla.smp.polish.core.CarClickBoxes.place(new double[] {v.qx, v.qy, v.qz, v.qw}, new double[] {v.px, v.py, v.pz},
-                new double[] {n.cx, n.cy, n.cz}, new double[] {n.hx, n.hy, n.hz}, boxesAt);
+                new double[] {n.cx, n.cy, n.cz}, new double[] {n.hx, n.hy, n.hz}, b.boxesAt);
+        var boxesAt = b.boxesAt;
         // (a new size is a metadata packet to everyone who sees the car: only when it really changed, not for every
         // bump of a slope)
         boolean resize = Math.abs(boxesAt.width - b.boxWide) > 0.05 || Math.abs(boxesAt.height - b.boxTall) > 0.05;
@@ -841,7 +846,7 @@ final class CarNet implements Listener, PluginMessageListener {
             b.boxWide = boxesAt.width;
             b.boxTall = boxesAt.height;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < b.boxes.length; i++) {
             if (resize && b.boxes[i] instanceof Interaction e) {
                 e.setInteractionWidth((float) b.boxWide);
                 e.setInteractionHeight((float) b.boxTall);
@@ -850,8 +855,6 @@ final class CarNet implements Listener, PluginMessageListener {
             b.boxes[i].teleport(new Location(b.world, at[0], at[1], at[2]));
         }
     }
-
-    private final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt = new fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed();
 
     /** A moving car's body on someone on foot: the server decides that it happened, the rules decide what it does. */
     private void ram(Body b, long now) {
@@ -1085,6 +1088,24 @@ final class CarNet implements Listener, PluginMessageListener {
         tracked.remove(id);
         players.remove(id);
         exits.remove(e.getPlayer().getUniqueId());
+    }
+
+    /** Tests only: who simulates the car now (the net layer's mode, by name). */
+    String mode(Body b) {
+        CarServer.Car c = server.car(b.id);
+        if (c == null) {
+            return "NONE";
+        }
+        return switch (c.mode) {
+            case CarServer.DRIVEN -> "DRIVEN";
+            case CarServer.SILENT -> "SILENT";
+            case CarServer.TAKEN -> "TAKEN";
+            case CarServer.FREE -> "FREE";
+            case CarServer.ASLEEP -> "ASLEEP";
+            case CarServer.TOWED -> "TOWED";
+            case CarServer.JOINT -> "JOINT";
+            default -> String.valueOf(c.mode);
+        };
     }
 
     /** Tests only: every right-click on an entity that reaches the server, before anyone may cancel it (did a click arrive?). */
