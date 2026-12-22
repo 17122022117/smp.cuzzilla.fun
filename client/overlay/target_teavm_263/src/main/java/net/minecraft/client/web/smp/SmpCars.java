@@ -136,6 +136,7 @@ public final class SmpCars {
 		private long smokeTick;
 		boolean failed;
 		boolean labFresh, settled, noWheel;          // the lab (SmpCarLabHook)
+		boolean noShadow;                                 // the lab: the same picture without the shadow
 		// this frame
 		final Matrix4f base = new Matrix4f();         // model space to camera-relative world space
 		private final float[] light = new float[4];   // block and sky light (0..240) at the tail, then at the nose
@@ -369,7 +370,9 @@ public final class SmpCars {
 			gauges(c, collector, ps);
 		}
 		c.glow.submit(c, collector, cam, world, dist);
-		SmpCarShadow.submit(c, collector, cam, world, dist);
+		if (!c.noShadow) {
+			SmpCarShadow.submit(c, collector, cam, world, dist);
+		}
 	}
 
 	// ---- the dashboard

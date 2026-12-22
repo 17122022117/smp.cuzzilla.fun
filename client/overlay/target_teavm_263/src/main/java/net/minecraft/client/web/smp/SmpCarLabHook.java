@@ -102,6 +102,7 @@ final class SmpCarLabHook {
 			return;
 		}
 		c.noWheel = j.has("noWheel") && j.get("noWheel").getAsBoolean();
+		c.noShadow = j.has("noShadow") && j.get("noShadow").getAsBoolean();
 		if (j.has("switches")) {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("switches").entrySet()) {
 				v.switches.put(e.getKey(), e.getValue().getAsDouble());

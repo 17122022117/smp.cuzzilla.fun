@@ -149,6 +149,12 @@ def test_size_is_the_packs(lab, geometry, car):
         px = project(corners, eye, at)
         w, h = np.ptp(px[:, 0]), np.ptp(px[:, 1])
         got_w, got_h = xs[-1] - xs[0] + 1, ys[-1] - ys[0] + 1
+        from PIL import ImageDraw
+        pic = im.copy()
+        dr = ImageDraw.Draw(pic)
+        dr.rectangle([xs[0], ys[0], xs[-1], ys[-1]], outline=(255, 0, 255))
+        dr.rectangle([px[:, 0].min(), px[:, 1].min(), px[:, 0].max(), px[:, 1].max()], outline=(0, 255, 0))
+        pic.save(OUT / f"{car}-size-{yaw}.png")
         # the box's near corners are nearer than the car's own outline: the outline may be a little smaller, never bigger
         assert 0.80 * w <= got_w <= w + 4 and 0.80 * h <= got_h <= h + 4, \
             f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
@@ -217,6 +223,25 @@ def _colours(im, ref):
     return int(white.sum()), int(red.sum()), int(amber.sum())
 
 
+def _lamp(car, colour, front):
+    """Whether the car's pack has a lamp of this colour facing ahead (front) or behind that isn't a turn signal (amber
+    ahead counts only when the headlights switch it)."""
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        j = json.loads(z.read(f"assets/smpcars/cars/{car}/car.json"))
+    for light in j.get("lights") or []:
+        rgb = [int(light.get("color", "FFFFFF")[i:i + 2], 16) for i in (0, 2, 4)]
+        kind = "white" if min(rgb) > 150 else "amber" if rgb[0] > 200 and 80 < rgb[1] < 200 and rgb[2] < 80 else "red"
+        if kind != colour:
+            continue
+        vars_ = {op.get("var") for op in light.get("brightness") or []}
+        if colour == "amber" and "headlight" not in vars_:
+            continue
+        if any((c.get("axis") or [0, 0, 0])[2] * (1 if front else -1) > 0.5 for c in light.get("components") or []):
+            return True
+    return False
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_lamps_at_night(lab, geometry, car):
     """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
@@ -255,10 +280,13 @@ def test_lamps_at_night(lab, geometry, car):
         want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
         want(k["left signal", 30][2] > 15, "left signal: no amber")
         want(k["both signals", 200][2] > 15, "both signals: no amber behind")
-        want(k["headlights", 30][2] < 15 and k["tail lights", 200][2] < 15, "amber without a signal")
+        # (no amber check ahead with the headlights on: their light blocks light the car's own amber lenses; which lamps
+        # are lit is checked against the pack itself in CarLab states())
+        want(k["tail lights", 200][2] < 15, "amber behind without a signal")
         want(k["tail lights", 200][1] > 40, "tail lights: no red")
         want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
-        want(k["reversing", 200][0] > 30, "reversing: no white behind")
+        if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
+            want(k["reversing", 200][0] > 30, "reversing: no white behind")
         # the road ahead: from above, the lit ground in front of the nose against behind the tail
         nose, tail = g["bbox"]["max"][2], g["bbox"]["min"][2]
         for heading in (0, 90, 180, 270):
@@ -415,35 +443,15 @@ def test_riders(lab, geometry, car):
     grid(shots, OUT / f"{car}-riders.png", 4, SW, SH)
 
 
-def _ring(g, eye, at, inner):
-    """Pixels of the ground in a band round the car's footprint, outside where its body can show from `eye`."""
-    from PIL import ImageDraw
-    x0, x1 = X + g["bbox"]["min"][0], X + g["bbox"]["max"][0]
-    z0, z1 = Z - (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2, Z + (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2
-
-    def poly(m):
-        return [tuple(p) for p in project([(x0 - m, GROUND, z0 - m), (x1 + m, GROUND, z0 - m), (x1 + m, GROUND, z1 + m),
-                                           (x0 - m, GROUND, z1 + m)], eye, at)]
-    im = Image.new("L", VIEW, 0)
-    d = ImageDraw.Draw(im)
-    d.polygon(poly(inner + 0.22), fill=255)
-    d.polygon(poly(inner), fill=0)
-    return np.asarray(im) > 0
-
-
 @pytest.mark.parametrize("car", PICK)
 def test_ground_shadow(lab, geometry, car):
-    """The car's soft shadow on flat ground, a slab and snow, at noon and at night, measured in the pixels of the ground
-    just round its body from straight above (with the car against without it)."""
+    """The car's soft shadow on flat ground, a slab and snow, at noon and at night: the same picture with and without
+    it (the lab can hide just the shadow), from above at a slant, so what it darkens is measured on the ground itself."""
     g = geometry[car]
-    tall = g["bbox"]["max"][1] + ground(g)
-    reach = max(abs(v) for v in (g["bbox"]["min"][0], g["bbox"]["max"][0], (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2))
-    h = 18
-    eye, at = (X, GROUND + h, Z), (X, GROUND, Z + 0.001)
-    inner = reach * tall / (h - tall) + 0.06         # the body's top edges look wider than its foot from up here
-    ring = _ring(g, eye, at, inner)
-    sx, sz = int(X - reach - 2), int(Z - reach - 2)
-    ex, ez = int(X + reach + 2), int(Z + reach + 2)
+    reach = size(g) / 2 + 2
+    c = middle(g)
+    eye, at = orbit((X, GROUND, Z), size(g) * 1.1 + 2, 35, 62), (X, GROUND, Z)
+    sx, sz, ex, ez = int(X - reach), int(Z - reach), int(X + reach), int(Z + reach)
     shots, bad = [], []
     try:
         for floor, fill in (("flat", None), ("a slab", "smooth_stone_slab[type=bottom]"), ("snow", "snow[layers=3]")):
@@ -452,24 +460,30 @@ def test_ground_shadow(lab, geometry, car):
                 lab.qol.con.run(f"fill {sx} {y} {sz} {ex} {y} {ez} minecraft:{fill}")
             for when, t in (("noon", 6000), ("night", 18000)):
                 lab.qol.con.run(f"time set {t}")
-                lab.show(time=0)
                 lab.look(eye, at)
+                lab.show(stand(car, g, noShadow=True), time=0)
                 lab.page.wait_for_timeout(600)
-                empty = lab.shot()
+                without = np.asarray(lab.shot(), float).mean(axis=2)
                 st = lab.show(stand(car, g), time=0)
                 im = lab.shot()
-                a, b = np.asarray(empty, float).mean(axis=2)[ring].mean(), np.asarray(im, float).mean(axis=2)[ring].mean()
-                k = b / max(a, 1)
-                shots.append((f"{car} on {floor}, {when}: ground {k:.2f} of its light, {st['shadows']} pieces", im.resize((SW * 2, SH * 2))))
-                if when == "noon" and not k < 0.88:
-                    bad.append((floor, when, round(k, 2), st["shadows"]))
+                a = np.asarray(im, float).mean(axis=2)
+                dark = (without - a) / np.maximum(without, 8)
+                shade = dark > 0.06
+                lighter = int(((a - without) > 12).sum())      # nothing but darkening: the car itself is the same
+                depth = float(np.percentile(dark[shade], 90)) if shade.any() else 0.0
+                mark = np.asarray(im).copy()
+                mark[shade] = (mark[shade] * 0.4 + np.array([255, 0, 255]) * 0.6).astype(np.uint8)
+                shots.append((f"{car} on {floor}, {when}: {int(shade.sum())} px darker, by {depth:.2f} (90 %), {st['shadows']} pieces",
+                              Image.fromarray(mark).resize((SW * 2, SH * 2))))
+                if when == "noon" and (shade.sum() < 400 or depth < 0.2 or lighter > 50):
+                    bad.append((floor, int(shade.sum()), round(depth, 2), lighter, st["shadows"]))
             lab.qol.con.run(f"fill {sx} {GROUND} {sz} {ex} {GROUND} {ez} air")
             lab.qol.con.run(f"fill {sx} {GROUND - 1} {sz} {ex} {GROUND - 1} {ez} light_gray_concrete")
     finally:
         lab.qol.con.run("time set 5000")
         lab.show(time=0)
     grid(shots, OUT / f"{car}-shadow.png", 2, SW * 2, SH * 2)
-    assert not bad, f"{car}: no shadow to be seen (floor, time, ground light with/without, pieces): {bad}"
+    assert not bad, f"{car}: shadow too faint (floor, pixels darker, by, pixels lighter, pieces): {bad}"
 
 
 @pytest.mark.parametrize("car", PICK)
