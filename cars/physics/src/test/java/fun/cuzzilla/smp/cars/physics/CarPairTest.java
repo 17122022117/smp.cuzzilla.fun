@@ -115,23 +115,6 @@ class CarPairTest {
     }
 
     @Test
-    void anEmptyCarIsParkedUntilThePushBeatsItsHandbrake() {
-        CarSpec spec = CarSpec.sedan();
-        Rig held = new Rig(FLAT);
-        held.s.running = false;
-        for (int t = 0; t < 100; t++) held.sim.tick(held.s, CarInput.NONE, held.world, new Vec3(0, 0, spec.mass * 1));
-        assertTrue(held.s.pz < Rig.flat(Surfaces.ROAD).s.pz + 0.05, "a nudge doesn't move a parked car: " + held.s.pz);
-        Rig slides = new Rig(FLAT);
-        slides.s.running = false;
-        double z0 = slides.s.pz;
-        // its locked rear axle holds ~0.55 of its weight (μ × the rear's share): a push of 0.75 of its weight slides it
-        for (int t = 0; t < 40; t++) slides.sim.tick(slides.s, CarInput.NONE, slides.world, new Vec3(0, 0, spec.mass * spec.gravity * 0.75));
-        assertTrue(slides.s.pz - z0 > 3, "a push beyond its handbrake moves it: " + (slides.s.pz - z0));
-        slides.run(600, CarInput.NONE);
-        assertTrue(slides.s.speed() < 0.01, "and it parks again");
-    }
-
-    @Test
     void anEqualCarShovesAParkedOneFrom40PercentAQuadNeverShovesTheTruck() {
         StringBuilder out = new StringBuilder();
         for (String id : Cars.IDS) {
@@ -183,6 +166,40 @@ class CarPairTest {
         assertFalse(r.s.parked, "an empty car rolling isn't parked yet");
         r.run(400, CarInput.NONE);
         assertTrue(r.s.parked && r.s.speed() < 0.01, "it parks once at rest");
+    }
+
+    @Test
+    void aParkedCarPushedByHandRollsAtWalkingPaceAndIsHeldAgainWhenLetGo() {
+        // the server's hand push (PhysCar.push: a force while a player leans on it, coast input): the parking brake is
+        // off while it lasts, the car rolls at walking pace, and let go it stops within half a block, parked; on the
+        // 1:2 slab road it never runs away downhill after the push (the netcode's PhysCarTest holds the same on CarServer)
+        for (boolean hill : new boolean[]{false, true}) {
+            CarSpec spec = CarSpec.sedan();
+            Rig r = hill ? CarsTest.at(spec, CarsTest.slabHill()) : new Rig(FLAT);
+            if (hill) {
+                r.s.occupied = true;
+                r.until(400, t -> TerrainTest.drive(r, 5), s -> s.pz > 14);
+                r.until(100, t -> new CarInput(0, 255, 0, false), s -> s.speed() < 0.3);
+                r.s.occupied = false;
+            }
+            r.s.running = false;
+            r.run(40, CarInput.NONE);
+            assertTrue(r.s.parked, "parked");
+            double z0 = r.s.pz, dir = hill ? -1 : 1;              // on the hill: pushed down it
+            for (int t = 0; t < 100; t++) {
+                double v = r.s.velocity().dot(new Vec3(0, 0, dir));
+                double f = spec.mass * 0.89 * Math.max(0, Math.min(2.5, (1.5 - v) * 5));
+                r.sim.tick(r.s, CarInput.NONE, r.world, new Vec3(0, 0, dir * f));
+            }
+            double v = r.s.velocity().dot(new Vec3(0, 0, dir));
+            String where = hill ? "down the slab road" : "on the flat";
+            assertTrue(v > 0.8 && v < 1.6, where + ": walking pace " + v);
+            assertTrue((r.s.pz - z0) * dir > 3, where + ": moved " + (r.s.pz - z0));
+            Vec3 at = r.s.position();
+            r.run(100, CarInput.NONE);
+            assertTrue(r.s.speed() < 0.01 && r.s.position().sub(at).length() < 0.5 && r.s.parked,
+                    where + ": let go it rolled on " + r.s.position().sub(at).length());
+        }
     }
 
     @Test

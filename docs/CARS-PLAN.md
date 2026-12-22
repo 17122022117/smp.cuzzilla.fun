@@ -240,7 +240,11 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   `CarPairTest.aHeadOnShoveAtFullThrottleDoesNotDependOnWhichStepThePedalsLand`.
 - **Parking brake latches (`CarState.parked`, flag bit 32 of the exact state, still 307 bytes for four wheels; older
   states decode unparked and park again at rest)**: set once an empty, untouched car is at rest, cleared when a driver
-  takes the seat (`occupied`; riders don't count) or gives input. Speed never releases it. Before, it faded out
+  takes the seat (`occupied`; riders don't count) or gives input. Speed never releases it. A hand push (the server's
+  push vector: a player leaning on it) takes the parking brake and the empty car's coast brake off while it lasts, as if
+  the pusher let them off: it rolls at walking pace (~1.2 m/s), and let go it is held again at once (the latch stays
+  set): it stops within half a block, on the 1:2 slab road too (`aParkedCarPushedByHandRollsAtWalkingPaceAndIsHeldAgainWhenLetGo`).
+  Car-against-car pushes are contacts, not the push vector, and stay as the latch defines them. Before, it faded out
   between 0.5 and 1 m/s, so a parked car shoved past 1 m/s once became free-rolling: one pedal pushed it 108 blocks
   from one start and not at all from another (netcode sweep). Now a shoved parked car slides on its locked wheels and
   stops. On the 1:2 slab road it never creeps (a minute: 0.000), and shoved downhill for 1 s at 0.8 of its weight it
