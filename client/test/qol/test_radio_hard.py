@@ -408,6 +408,28 @@ def test_the_listeners_own_controls_rule_the_radio(qol, trio):
         pa.page.keyboard.up("v")
 
 
+def test_no_silent_ring_at_the_edge_of_earshot(qol, trio):
+    """40 blocks from the caller the real voice is at a fifth of its volume (nothing at 48): a channel mate there gets
+    the radio instead, never both; with no radio they get the faint voice as before."""
+    pa, pb, pc = trio
+    give(qol, A, 22)
+    give(qol, B, 22, "bag")
+    qol.con.run(f"tp {B} {X + 40} {GROUND} {Z}")
+    qol.con.run(f"tp {C} {X + 40} {GROUND} {Z + 3}")            # C carries no radio
+    wait(lambda: radio(pa)["tx"] == 22 and radio(pb)["rx"] == [22], "A holds 22, B carries 22 forty blocks away")
+    time.sleep(1.5)
+    v0, c0, rc0 = dbg(pb)["recv"].get(A, 0), dbg(pc)["recv"].get(A, 0), heard(pc, A)
+    grab(pa)
+    pa.page.keyboard.down("v")
+    try:
+        wait(lambda: flowing(pb, A, 500) > 5, "40 blocks away on the channel: the radio")
+        pa.page.wait_for_timeout(1000)
+        assert dbg(pb)["recv"].get(A, 0) == v0, "... and not the faint voice on top (no echo)"
+        assert dbg(pc)["recv"].get(A, 0) > c0 + 20 and heard(pc, A) == rc0, "no radio: the real voice, as always"
+    finally:
+        pa.page.keyboard.up("v")
+
+
 def test_that_was_x_on_your_radio_only_when_it_came_over_the_radio(qol, trio):
     """Standing next to the caller you hear their own voice, not the radio (no echo): "that was <who> on your radio"
     there is wrong, and it spends the one-time hint before the first real call."""
@@ -419,12 +441,13 @@ def test_that_was_x_on_your_radio_only_when_it_came_over_the_radio(qol, trio):
     wait(lambda: radio(pa)["tx"] == 33 and radio(pb)["rx"] == [33], "A holds 33, B carries 33 six blocks away")
     time.sleep(1.5)
     mark = qol.con.mark
+    v0, r0 = dbg(pb)["recv"].get(A, 0), heard(pb, A)
     grab(pa)
     pa.page.keyboard.down("v")
     try:
-        wait(lambda: dbg(pb)["recv"].get(A, 0) > 20, "B hears A's own voice")
+        wait(lambda: dbg(pb)["recv"].get(A, 0) > v0 + 20, "B hears A's own voice")
         pa.page.wait_for_timeout(1500)
-        assert heard(pb, A) == 0, "no radio copy next to the caller"
+        assert heard(pb, A) == r0, "no radio copy next to the caller"
         said = [m for m in qol.con.logs("SMPMSG", mark) if m["key"] == "hint-radio-heard" and m["to"] == B]
         assert not said, "B heard A's own voice, and was told it came over the radio"
         qol.con.run(f"tp {B} {X + 300} {GROUND} {Z}")
