@@ -482,6 +482,7 @@ def test_riders(lab, geometry, car):
 def test_ground_shadow(lab, geometry, car):
     """The car's soft shadow on flat ground, a slab and snow, at noon and at night: the same picture with and without
     it (the lab can hide just the shadow), from above at a slant, so what it darkens is measured on the ground itself."""
+    lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")      # nobody else in the picture
     g = geometry[car]
     reach = size(g) / 2 + 2
     c = middle(g)
