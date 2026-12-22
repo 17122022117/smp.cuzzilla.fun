@@ -75,11 +75,11 @@ TeaVM compiler were done by Claude.
 
 | Claude usage so far (from the Claude Code session logs) | |
 |---|---|
-| Tokens written (code, tests, docs, commands) | 9.8 million+ |
-| Tokens read (the context is re-read every step) | 3.69 billion+, ~99% of it from cache |
-| …of which subagents (research, reviews) | ~1.5M written, ~171M read |
-| Model responses | 11,500+ |
-| Lines in the repo | ~25.2k Python · ~31.6k Java · ~2.7k JavaScript · ~1.2k Bash · ~0.5k CSS |
+| Tokens written (code, tests, docs, commands) | 19.5 million+ |
+| Tokens read (the context is re-read every step) | 6.1 billion+, ~98% of it from cache |
+| …of which subagents (research, reviews, parallel builders and testers) | ~10.4M written, ~2.36B read |
+| Model responses | 22,500+ |
+| Lines in the repo | ~37.7k Python · ~43.4k Java · ~3.0k JavaScript · ~1.2k Bash · ~0.5k CSS |
 
 _Updated as the project goes. The "+" is honest: a few days of session logs weren't kept, so those sessions aren't counted._
 
@@ -91,7 +91,7 @@ client/    build pipeline + overlay patches on top of upstream webcraft, Playwri
 smp/       Paper config, plugins/ (TAB config), polish/ (our Paper plugin)
 bot/       Discord bot (Python)                            velocity-return/  our Velocity plugin
 velocity/  proxy config        limbo/  waiting room        nginx/  TLS site + CSP
-museum/, kitpvp/  side servers' config                     tools/  operations helpers
+museum/, kitpvp/, fps/  side servers' config                     tools/  operations helpers
 brand/     shared fonts, favicon, page CSS                  teaser/ smp.cuzzilla.fun (Cloudflare Worker)
 deploy/    one-time homelab root setup                      ops.sh  day-to-day operations
 heartbeat/ outside uptime probe (Cloudflare Worker)         docs/   plan, decisions, status, deploy runbook
