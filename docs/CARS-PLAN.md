@@ -2265,7 +2265,24 @@ critically damped spring of time τ (0.22 s; 0.5 s for the swing behind the tail
 28° behind. So a turn shows a little of the car's side (yaw rate × τ), a slide shows more of it and the road it is
 sliding toward, and at rest or on a straight the view is exactly still (measured: 0.000° frame to frame). From 60 % of
 the car's top speed to all of it the view eases (0.5 s) 0.7 blocks further back and up to 5° wider (times the game's
-"FOV effects" setting; chained after the guns' FOV hook). No turn-in lead from the wheel any more. The mouse orbits it and it comes back after 1.5 s of driving; a block pulls it in
+"FOV effects" setting; chained after the guns' FOV hook). No turn-in lead from the wheel any more. The view goes
+round to the car's other end for reversing only once the car has travelled a block backwards (and back once it has
+travelled a block forwards: a shunt or a roll back leaves it alone), as a swing on a half-second spring, never a jump.
+τ was picked from strips of the same drives at 0.15, 0.22 and 0.30 against the old rigid view (a test switch,
+`cam old|<τ>` on the debug hook, keeps all four for pictures; players cannot reach it). Measured on the fastback on
+grass, degrees (how far round from behind the view got / the largest move of the view about the car in one frame):
+
+| drive | old view | τ 0.15 | τ 0.22 (shipped) | τ 0.30 |
+|---|---|---|---|---|
+| at rest, a straight launch to top speed | 0.0 / 0.000 | | 0.0 / 0.000 | |
+| a steady bend at 48°/s | | 7.2 | 10.6 | 14.6 |
+| slalom | 0.7 / 0.17 | 7.8 / 1.64 | 11.2 / 1.90 | 14.9 / 2.05 |
+| handbrake turn (slide followed: 44°) | 7.2 / 0.65 | 28 / 2.3 | 28 / 1.9 | 28 / 2.8 |
+| full circle | 0.3 / 0.38 | 8.7 / 0.56 | 11.1 / 0.81 | 15.0 / 0.98 |
+| jump, wall crash | 0.0 | 0.0 | 0.0 | 0.0 |
+
+0.15 barely shows the car's side in a plain bend, 0.30 sits far enough round to cover the inside of the bend. At top
+speed on a road (29.8 blocks/s) the view is 9.47 blocks back against 8.78 and 4.9° wider. The mouse orbits it and it comes back after 1.5 s of driving; a block pulls it in
 at once and lets it out smoothly; it never sits inside the car's own box (it rises over the roof, and with no room at
 all the view is the seat's). Front (F5 again): the same from the nose. The trunk place is first person only. Every
 view starts square to the car when F5 changes it, whatever the head did before. The camera runs before the frame is
