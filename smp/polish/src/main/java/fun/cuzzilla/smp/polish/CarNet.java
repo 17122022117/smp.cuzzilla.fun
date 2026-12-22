@@ -335,6 +335,28 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             return Map.of("states", n);
         });
+        // "car-clicks": every right-click on an entity this server saw since the last ask, after every handler ran
+        // (was it one of a car's entities, did a handler cancel it, was the player seated by then): the driving
+        // client's tests tell "the click never reached the server" from "the server refused it" with this.
+        if (plugin.testHooks().active()) {
+            List<Map<String, Object>> clicks = new ArrayList<>();
+            Bukkit.getPluginManager().registerEvents(new Listener() {
+                @EventHandler(priority = EventPriority.MONITOR)
+                public void seen(PlayerInteractEntityEvent e) {
+                    Body b = byEntity.get(e.getRightClicked().getEntityId());
+                    Location l = e.getPlayer().getLocation();
+                    clicks.add(Map.of("player", e.getPlayer().getName(), "type", e.getRightClicked().getType().name(), "car", b == null ? 0 : b.id,
+                            "cancelled", e.isCancelled(), "hand", e.getHand().name(), "seated", e.getPlayer().isInsideVehicle(),
+                            "tick", Bukkit.getCurrentTick(),
+                            "from centre", b == null ? -1 : Math.sqrt(l.distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)))));
+                }
+            }, plugin);
+            plugin.testHooks().state("car-clicks", a -> {
+                List<Map<String, Object>> out = new ArrayList<>(clicks);
+                clicks.clear();
+                return Map.of("clicks", out);
+            });
+        }
         plugin.testHooks().state("cars", a -> {
             List<Map<String, Object>> out = new ArrayList<>();
             for (Body b : cars.values()) {

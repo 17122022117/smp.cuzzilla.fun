@@ -13,7 +13,7 @@ import pytest
 from qol_fixtures import GROUND, PLAYERS
 from stack import STACK
 
-from .carkit import car_of, place, server, shot, smoothness, spawn, state, trace_start, trace_take, wait
+from .carkit import car_of, get_in, place, server, shot, smoothness, spawn, state, strip, trace_start, trace_take, wait
 from .conftest import SHOTS
 
 A, B = PLAYERS[0][1], PLAYERS[1][1]
@@ -59,31 +59,15 @@ def test_get_in_drive_look_and_get_out(scene):
     shot(b, SHOTS, "01-watcher-parked")
 
     # ---- get in: a right click on the car
-    a.grab()
-    a.use()
-
-    def why_not():
-        """What each side knows about the click that did not seat the player."""
-        boxes = []
-        for n in (1, 2, 3):
-            try:
-                m = env.con.run(f"execute at {A} run data get entity @e[type=minecraft:interaction,sort=nearest,limit={n}]", r"entity data: (.*)", 5)
-                boxes.append(m.group(1)[:400])
-            except Exception as e:  # noqa: BLE001
-                boxes.append(str(e)[:200])
-        hud = a.g.js("() => window.__smpHud || null")
-        shot(a, SHOTS, "02-not-seated")
-        return (f"never got the driver's seat.\n client: {state(a)}\n pointer lock: {a.locked()}, screens: {a.g.screens[-4:]},"
-                f" look-at: {json.loads(hud).get('lookat') if hud else None}\n the nearest click box as the server has it: {boxes[-1]}"
-                f"\n server: {server(env)}\n player: {env.con.player(A)}")
-
-    wait(lambda: state(a)["car"] == car and state(a)["seat"] == 0, why=why_not)
+    get_in(a, car, 0, env)
     wait(lambda: state(a)["driving"] == car, why=lambda: f"never got the wheel (S_DRIVE): {state(a)}")
     assert state(a)["cam"]["mode"] == "seat"
     a.page.wait_for_timeout(800)
     shot(a, SHOTS, "02-first-person-in-the-seat")
     wait(lambda: car_of(state(b), car)["riders"] == 1, why="the watcher never saw the driver sit down")
     shot(b, SHOTS, "02-watcher-driver-in")
+    place(env, b, X - 5, Z + 44, yaw=-173, pitch=4)       # the watcher goes ahead, beside the road, looking back at the car
+    wait(lambda: car_of(state(b), car), why="the watcher lost the car on the way")
 
     # ---- drive: full throttle 6 s (a little steering in the middle), lift, brake to a stop
     before = server(env)
@@ -91,10 +75,9 @@ def test_get_in_drive_look_and_get_out(scene):
     trace_start(b)
     kb = a.page.keyboard
     kb.down("w")
-    a.page.wait_for_timeout(1300)
-    shot(b, SHOTS, "03-watcher-under-way")                # (the car passes the watcher about now)
-    a.page.wait_for_timeout(900)
+    strip(b, SHOTS, "03-watcher-car-coming", 8, 180)      # the car drives up to the watcher and past
     shot(a, SHOTS, "03-first-person-under-way")
+    a.page.wait_for_timeout(400)
     kb.down("d")
     a.page.wait_for_timeout(500)
     kb.up("d")

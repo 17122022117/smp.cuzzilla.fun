@@ -94,13 +94,33 @@ def strip(d, folder: Path, name: str, frames: int, every_ms: int = 250):
     return [str(p) for p in out if p]
 
 
-def get_in(d, car: int, seat: int = 0):
-    """Right-click the car in front of the player and wait for that seat (the driver's also for the wheel)."""
+def clicks(env) -> list[dict]:
+    """Every right-click on an entity the server saw since the last ask (the test hook car-clicks)."""
+    return env.con.test("state", "car-clicks")["clicks"]
+
+
+def get_in(d, car: int, seat: int | None = 0, env=None, within: float = 3.0):
+    """One right-click on the car in front of the player, as a player in the game does it (the mouse already
+    captured), then that seat (the driver's also the wheel) within moments. Never clicks twice. `seat` None = any."""
     d.grab()
+    wait(lambda: d.locked(), 5, why=f"{d.name}: the game never captured the mouse")
+    hud = d.g.js("() => window.__smpHud || null")
+    looking = json.loads(hud).get("lookat") if hud else None
+    if env is not None:
+        clicks(env)
+    t0 = time.time()
     d.use()
-    wait(lambda: state(d)["car"] == car and state(d)["seat"] == seat, why=lambda: f"{d.name} never got seat {seat}: {state(d)}")
-    if seat == 0:
-        wait(lambda: state(d)["driving"] == car, why=lambda: f"{d.name} never got the wheel (S_DRIVE): {state(d)}")
+
+    def why():
+        seen = clicks(env) if env is not None else "(not asked)"
+        return (f"{d.name} clicked the car and was not seated within {within} s.\n looking at: {looking}\n clicks the server saw: {seen}"
+                f"\n mouse still captured: {d.locked()}\n client: {state(d)}")
+
+    wait(lambda: state(d)["car"] == car and (seat is None or state(d)["seat"] == seat), within, why=why)
+    took = time.time() - t0
+    if state(d)["seat"] == 0:
+        wait(lambda: state(d)["driving"] == car, 5, why=lambda: f"{d.name} never got the wheel (S_DRIVE): {state(d)}")
+    return took
 
 
 def get_out(d):
