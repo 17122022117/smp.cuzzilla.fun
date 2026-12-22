@@ -595,7 +595,9 @@ public final class CarSim {
         // at 70° against a wall, its lower wheels on the floor. Counted to a minute; asleep it keeps what it had
         boolean left = false, right = false;
         for (int i = 0; i < n; i++) {
-            if (load[i] <= 0) continue;
+            // (a wheel whose axis lies 72° or more off the ground's normal is fading out, not standing: a car nose down
+            // in a ravine at 77°, its front tyres brushing the floor, is off its wheels)
+            if (load[i] <= 0 || upright[i] < 1) continue;
             if (spec.wheels[i].x > 0) left = true;
             else right = true;
         }
