@@ -95,6 +95,7 @@ public final class SmpCarNet {
 			}
 		};
 		Camera.webCar = SmpCarNet::frame;
+		Minecraft.webCarArmedClick = SmpCarNet::armedClick;
 		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0 && !eatsOrDrinks();
 	}
 
@@ -109,6 +110,20 @@ public final class SmpCarNet {
 	/** Seconds on the page's monotonic clock. */
 	static double now() {
 		return SmpCars.now() / 1000;
+	}
+
+	private static final double[] HIT = new double[3];
+	private static double armedAt = -1e9;
+	static int armedClicks;                          // (for the tests: notices sent)
+
+	/** The driver clicked with a gun in hand and nothing happened: tell the server, which says why (once per drive). */
+	private static void armedClick() {
+		double now = System.currentTimeMillis() / 1000.0;
+		if (now - armedAt >= 1) {                       // (the server passes one a second at most)
+			armedAt = now;
+			armedClicks++;
+			send(CarCodec.note(Net.NOTE_ARMED_CLICK));
+		}
 	}
 
 	private static void send(final byte[] data) {
@@ -441,12 +456,15 @@ public final class SmpCarNet {
 		CarCodec.Status st = s.status;
 		if (own != null) {
 			v.fuel = s.spec.fuelCapacity > 0 ? Math.max(0, Math.min(1, own.fuel / s.spec.fuelCapacity)) : 1;
-			if (own.impact > 1.5) {                    // our own crash, the frame it happens
+			// our own crash: every hit against blocks once, from the netcode's latch (the core's own record lasts one
+			// pack tick, less than a frame can be; and a correction that re-runs the crash must not sound again)
+			double hit = client.takeOwnImpact(HIT);
+			if (hit > 1.5) {
 				if (now - s.impactAt >= 0.25) {
 					ownCrashes++;
-					SmpCarInput.rumble(own.impact);
+					SmpCarInput.rumble(hit);
 				}
-				crashed(s, own.impact, now);
+				crashed(s, hit, now);
 			}
 		} else if (st != null) {
 			v.fuel = st.fuel / 255.0;

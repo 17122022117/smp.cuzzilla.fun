@@ -81,7 +81,7 @@ final class SmpCarDebug {
 			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
 			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\"}");
 		sb.append(",\"fx\":{\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
-			.append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
+			.append(",\"armedClicks\":").append(SmpCarNet.armedClicks).append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
 			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
 		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
 		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)

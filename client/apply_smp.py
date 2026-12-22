@@ -661,10 +661,13 @@ PATCH_EDITS = [
         # (no swing, no block breaking, no item use). SmpGuns gets the click counts and reads isDown() for full auto.
         ("      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n",
          "      if (webCarDriver != null && webCarDriver.getAsBoolean()) { // SmpCarNet: both hands on the wheel\n"
-         "         while (this.options.keyAttack.consumeClick()) {\n         }\n"
-         "         while (this.options.keyUse.consumeClick()) {\n         }\n"
+         "         boolean smpClicked = false;\n"
+         "         while (this.options.keyAttack.consumeClick()) {\n            smpClicked = true;\n         }\n"
+         "         while (this.options.keyUse.consumeClick()) {\n            smpClicked = true;\n         }\n"
          "         while (this.options.keyPickItem.consumeClick()) {\n         }\n"
          "         if (this.player.isUsingItem()) {\n            this.gameMode.releaseUsingItem(this.player);\n         }\n"
+         "         if (smpClicked && webCarArmedClick != null && webGunHeld != null && webGunHeld.getAsBoolean()) {\n"
+         "            webCarArmedClick.run(); // the server says why nothing fired\n         }\n"
          "         return;\n      }\n\n"
          "      if (webGunHeld != null && webGunHeld.getAsBoolean()) { // SmpGuns\n"
          "         int smpAttacks = 0;\n         int smpUses = 0;\n"
@@ -677,7 +680,8 @@ PATCH_EDITS = [
         ("   private void handleKeybinds() {\n",
          "   public static java.util.function.@Nullable BooleanSupplier webGunHeld; // SmpGuns: a gun owns attack/use\n"
          "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n"
-         "   public static java.util.function.@Nullable BooleanSupplier webCarDriver; // SmpCarNet: the driver uses nothing\n\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webCarDriver; // SmpCarNet: the driver uses nothing\n"
+         "   public static @Nullable Runnable webCarArmedClick; // SmpCarNet: a driver's click with a weapon in hand, swallowed\n\n"
          "   private void handleKeybinds() {\n"),
     ]),
     ("net/minecraft/client/gui/Hud", [

@@ -133,3 +133,68 @@ def test_the_drive_on_this_link(scene, n, link):
     clean = REPORT.get("clean (same machine)", {}).get("driver's own car on screen", {}).get("largest velocity change in a frame (m/s)")
     if clean is not None and n > 0:
         assert own <= clean * 1.5 + 0.5, f"the driver's own car moved less smoothly on '{link}': {own} against {clean} on the clean link"
+
+
+def test_a_dead_line_for_five_seconds_with_the_pedal_down(scene):
+    """The line goes dead for 5 s at speed with W held all the way through. The server stands in, takes the car and
+    brakes it; when the line is back the driver's client takes the server's car as it is now (one correction, the
+    held pedal drove nothing meanwhile: no replay of the stall), and the same held pedal then drives on from there."""
+    env, a, b = scene
+    env.lag.set(0, 0, 0, 0)
+    x, z = 9000.5 + 300 * 7, 3000.5
+    for d in (a, b):
+        if state(d)["car"]:
+            get_out(d)
+    place(env, a, x, z)
+    place(env, b, x - 9, z + 62, yaw=-90, pitch=4)
+    a.page.wait_for_timeout(1200)
+    car = spawn(env, A, MODEL, 4)["car"]
+    wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="no car")
+    get_in(a, car, 0, env)
+    kb, log, t0 = a.page.keyboard, [], time.time()
+
+    def note(what):
+        st = state(a)
+        c, sv = car_of(st, car), server_car(env, car)
+        log.append((round(time.time() - t0, 2), what, [round(c[k], 1) for k in ("x", "z", "speed")],
+                    [round(sv[k], 1) for k in ("x", "z", "speed")], st["driving"], {k: st[k] for k in ("releases", "corrections", "tows")}))
+        return c, sv
+
+    def hold(ms, what):
+        end = time.time() + ms / 1000
+        while time.time() < end:
+            note(what)
+            a.page.wait_for_timeout(250)
+        return note(what)
+
+    c0 = state(a)["corrections"]
+    kb.down("w")
+    try:
+        before, sv_before = hold(3000, "W")
+        env.lag.set(0, 0, 1.0, 5000)                       # every chunk now waits 5 s: nothing arrives either way
+        a.page.wait_for_timeout(200)
+        env.lag.set(0, 0, 0, 0)                            # (what is already held stays held; the queue behind it too)
+        hold(4500, "W, dead line")
+        mid, sv_mid = note("W, dead line, 4.7 s in")       # (the console is not on the dead line: the server's car is true)
+        hold(2500, "W, line back")
+        after, sv_after = hold(2500, "W, driving on")
+    finally:
+        kb.up("w")
+    stop(a, car)
+    a.page.wait_for_timeout(1500)
+    end, sc = car_of(state(a), car), server_car(env, car)
+    apart = max(abs(sc[k] - end[k]) for k in "xyz")
+    text = "\n".join(map(str, log))
+    REPORT["a dead line for 5 s with W held"] = {
+        "speed when the line died": round(before["speed"], 1),
+        "the server's car 4.7 s into the dead line (speed, blocks past where the line died)": [round(sv_mid["speed"], 2), round(sv_mid["z"] - sv_before["z"], 1)],
+        "the driver's own picture then (speed, blocks past)": [round(mid["speed"], 2), round(mid["z"] - before["z"], 1)],
+        "client corrections": state(a)["corrections"] - c0, "driving again (speed 2.5 s after)": round(after["speed"], 1),
+        "driver and server apart at rest": apart, "log": log}
+    get_out(a)
+    assert sv_mid["speed"] < 0.5, f"the server did not park the silent car within 4.7 s: {sv_mid['speed']} m/s\n{text}"
+    assert sv_mid["z"] - sv_before["z"] < 110, f"the silent car ran {sv_mid['z'] - sv_before['z']:.0f} blocks on\n{text}"
+    assert state(a)["corrections"] - c0 == 1, f"{state(a)['corrections'] - c0} corrections, not the one takeover\n{text}"
+    assert after["speed"] > 3 and state(a)["driving"] in (car, 0), f"the held pedal did not drive on after the line came back\n{text}"
+    assert abs(sv_after["z"] - after["z"]) < 3, f"driving on, the driver and the server are {abs(sv_after['z'] - after['z']):.1f} blocks apart\n{text}"
+    assert apart < 1e-3, f"at rest the driver's car and the server's are {apart} apart\n{text}"
