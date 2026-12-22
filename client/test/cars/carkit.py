@@ -83,3 +83,50 @@ def shot(d, folder: Path, name: str):
     p = folder / f"{name}.jpg"
     d.page.screenshot(path=str(p), type="jpeg", quality=80, timeout=120000)
     return p
+
+
+def strip(d, folder: Path, name: str, frames: int, every_ms: int = 250):
+    """A (private) strip of pictures of what this player sees while something happens: name-00.jpg, name-01.jpg ..."""
+    out = []
+    for i in range(frames):
+        out.append(shot(d, folder, f"{name}-{i:02d}"))
+        d.page.wait_for_timeout(every_ms)
+    return [str(p) for p in out if p]
+
+
+def get_in(d, car: int, seat: int = 0):
+    """Right-click the car in front of the player and wait for that seat (the driver's also for the wheel)."""
+    d.grab()
+    d.use()
+    wait(lambda: state(d)["car"] == car and state(d)["seat"] == seat, why=lambda: f"{d.name} never got seat {seat}: {state(d)}")
+    if seat == 0:
+        wait(lambda: state(d)["driving"] == car, why=lambda: f"{d.name} never got the wheel (S_DRIVE): {state(d)}")
+
+
+def get_out(d):
+    d.sneak(True)
+    wait(lambda: state(d)["car"] == 0 and state(d)["driving"] == 0, why=lambda: f"{d.name} is still in the car: {state(d)}")
+    d.sneak(False)
+
+
+def stop(d, car: int, timeout: float = 30):
+    """Handbrake until the car stands."""
+    kb = d.page.keyboard
+    for k in ("w", "s", "a", "d"):
+        kb.up(k)
+    kb.down("Space")
+    wait(lambda: car_of(state(d), car)["speed"] < 0.05, timeout, why=lambda: f"the car never stopped: {car_of(state(d), car)}")
+    kb.up("Space")
+
+
+def ask(d, what: str):
+    """A request through the client's test hook: "enter <car> <seat>", "exit", "menu"."""
+    d.g.js("(w) => { window.__smpCarAsk = w; }", what)
+
+
+def fill(env, x1, y1, z1, x2, y2, z2, block: str):
+    env.con.run(f"fill {int(x1)} {int(y1)} {int(z1)} {int(x2)} {int(y2)} {int(z2)} {block}")
+
+
+def server_car(env, car: int) -> dict:
+    return next(c for c in server(env)["cars"] if c["car"] == car)

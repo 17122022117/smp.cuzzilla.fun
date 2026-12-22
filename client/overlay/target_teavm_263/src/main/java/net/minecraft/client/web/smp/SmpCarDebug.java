@@ -13,7 +13,8 @@ import org.teavm.jso.JSBody;
  * What the car tests read (client/test/cars): window.__smpCar, a JSON text rewritten every frame, and, while
  * window.__smpCarTrace is an array, one row per frame and car pushed onto it ([ms, car, x, y, z, yaw, speed, camera
  * rel x, y, z, the controls as sampled this frame (throttle + 2 brake + 4 |steer| + 8 handbrake), the packed input of
- * the car as drawn]). Only on a page served from this machine, like the car lab.
+ * the car as drawn]). window.__smpCarAsk = "enter <car> <seat>" | "exit" | "menu" sends that request once (the tests' way
+ * to change seats without the server's menu). Only on a page served from this machine, like the car lab.
  */
 final class SmpCarDebug {
 	private static final boolean HERE = local();
@@ -24,6 +25,21 @@ final class SmpCarDebug {
 	static void frame(final double now) {
 		if (!HERE) {
 			return;
+		}
+		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu"
+		if (ask != null) {
+			String[] a = ask.trim().split(" ");
+			try {
+				switch (a[0]) {
+					case "enter" -> SmpCarNet.enter(Integer.parseInt(a[1]), Integer.parseInt(a[2]));
+					case "exit" -> SmpCarNet.exit();
+					case "menu" -> SmpCarNet.menu();
+					default -> {
+					}
+				}
+			} catch (RuntimeException e) {
+				System.out.println("[smp] cars test request " + ask + ": " + e);
+			}
 		}
 		CarClient c = SmpCarNet.client();
 		if (c == null) {
@@ -52,7 +68,7 @@ final class SmpCarDebug {
 		sb.append(",\"fx\":{\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
 			.append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
 			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
-		sb.append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
+		sb.append(",\"menus\":").append(SmpCarNet.menus).append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
 		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)
 			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
 			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
@@ -83,6 +99,8 @@ final class SmpCarDebug {
 				.append("\",\"x\":").append(num(v.px)).append(",\"y\":").append(num(v.py)).append(",\"z\":").append(num(v.pz))
 				.append(",\"yaw\":").append(num(yaw)).append(",\"speed\":").append(num(v.speed())).append(",\"rpm\":").append(num(v.rpm))
 				.append(",\"gear\":").append(v.gear).append(",\"flags\":").append(v.flags).append(",\"input\":").append(v.input)
+				.append(",\"lights\":").append(fun.cuzzilla.smp.cars.net.CarInput.has(v.input, fun.cuzzilla.smp.cars.net.CarInput.LIGHTS))
+				.append(",\"horn\":").append(fun.cuzzilla.smp.cars.net.CarInput.has(v.input, fun.cuzzilla.smp.cars.net.CarInput.HORN))
 				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
 				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())
 				.append(",\"seats\":\"").append(s == null ? "" : s.riders.toString().replace("\"", ""))
@@ -113,6 +131,9 @@ final class SmpCarDebug {
 
 	@JSBody(params = "s", script = "window.__smpCar = s;")
 	private static native void show(String s);
+
+	@JSBody(script = "var a = window.__smpCarAsk; window.__smpCarAsk = null; return typeof a === 'string' ? a : null;")
+	private static native String asked();
 
 	@JSBody(script = "return Array.isArray(window.__smpCarTrace);")
 	private static native boolean tracing();
