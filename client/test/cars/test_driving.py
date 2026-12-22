@@ -312,13 +312,25 @@ def lean(env, a, b, car, model):
     assert ca and cb, (f"a client lost the car after the corner: driver's {ca and [ca[k] for k in ('x', 'y', 'z', 'speed', 'tilt')]}, "
                        f"watcher's {cb and [cb[k] for k in ('x', 'y', 'z', 'speed')]}; the circle: {[tuple(round(v, 1) for v in p[1:5]) for p in path]}")
     after = ca["bodyRoll"], cb["bodyRoll"]
+    # the watcher turns to where the car will be braking (pictures), then the stop
+    now = car_of(state(a), car)
+    yaw = math.radians(now["yaw"])
+    tx, tz = now["x"] - math.sin(yaw) * (now["speed"] * 0.9 + 8) - mx, now["z"] + math.cos(yaw) * (now["speed"] * 0.9 + 8) - mz
+    env.con.run(f"tp {b.name} {mx} {GROUND} {mz} {math.degrees(math.atan2(-tx, tz))} 4")
+    b.page.wait_for_timeout(500)
+    v0 = car_of(state(a), car)["speed"]
     kb.up("w")
     kb.down("s")
     dips = []
-    wait(lambda: dips.append((car_of(state(a), car)["bodyPitch"], car_of(state(b), car)["bodyPitch"])) or car_of(state(a), car)["speed"] < 2,
-         30, 0.03, why="the car never slowed")
-    shot(a, SHOTS, f"50-lean-{model}-stop-chase")
+
+    def sample(below):
+        dips.append((car_of(state(a), car)["bodyPitch"], car_of(state(b), car)["bodyPitch"]))
+        return car_of(state(a), car)["speed"] < below
+
+    wait(lambda: sample(0.6 * v0), 30, 0.03, why="the car never slowed")
+    shot(a, SHOTS, f"50-lean-{model}-stop-chase")              # in the middle of the stop
     shot(b, SHOTS, f"50-lean-{model}-stop-watcher")
+    wait(lambda: sample(2), 30, 0.03, why="the car never slowed")
     kb.up("s")
     stop(a, car)
     a.page.wait_for_timeout(1200)
