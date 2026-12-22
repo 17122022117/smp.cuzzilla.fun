@@ -634,52 +634,79 @@ def alpha_cut(kind: str) -> int:
     return 1 if kind == "translucent" else ALPHA_CUT
 
 
-def tri_drawn(uv, mask):
-    """Per UV triangle (T x 3 x 2), whether it covers a texel that `mask` (h x w bools) marks drawn: every texel whose
-    square overlaps the triangle counts (separating axes: the square's two axes, the triangle's three edge normals),
-    with wrap-around, texel rows counted from the top as the sampler reads them. Any level-0 sample inside a triangle
-    falls in one of those texels, so a triangle marked not drawn shows nothing at level 0, from any view."""
+_COVER: dict = {}               # tri_cover results, most recent last (the same UVs are tested against many textures)
+
+
+def tri_cover(uv, h: int, w: int):
+    """(triangle, texel) pairs for UV triangles (T x 3 x 2) on an h x w texture: every texel whose square overlaps the
+    triangle (separating axes: the square's two axes, the triangle's three edge normals), with wrap-around, texel rows
+    counted from the top as the sampler reads them. Returns (triangle index, flat texel index row * w + column), both
+    int arrays. Independent of the texels' values, so cached for the last few UV sets."""
+    import hashlib
     np = _np()
-    uv = np.asarray(uv, float)
-    if not len(uv):
-        return np.zeros(0, bool)
-    h, w = mask.shape
+    uv = np.ascontiguousarray(uv, float)
+    key = (hashlib.blake2b(uv.tobytes(), digest_size=16).digest(), uv.shape, h, w)
+    if key in _COVER:
+        _COVER[key] = _COVER.pop(key)
+        return _COVER[key]
     t = np.stack([uv[..., 0] * w, (1 - uv[..., 1]) * h], -1)            # T x 3 x 2, texel units
     x0, y0 = np.floor(t.min(1)).astype(int).T
     x1, y1 = np.floor(t.max(1)).astype(int).T
     bw, bh = x1 - x0 + 1, y1 - y0 + 1
-    out = np.zeros(len(t), bool)
+    # the triangle's edge normals and its extent along each, once per triangle
+    n = np.stack([t[:, :, 1] - np.roll(t, -1, 1)[:, :, 1], np.roll(t, -1, 1)[:, :, 0] - t[:, :, 0]], -1)   # T x 3e x 2
+    pt = np.einsum("tvd,ted->tev", t, n)
+    tmin, tmax = pt.min(2) - 1e-9, pt.max(2) + 1e-9                     # T x 3e
+    nx, ny = n[..., 0], n[..., 1]
+    span = np.abs(nx) + np.abs(ny)                                      # a unit square's extent along each normal ...
+    off = np.minimum(nx, 0) + np.minimum(ny, 0)                         # ... starts this far from its corner's
+    tris, texels = [], []
     for chunk in np.array_split(np.arange(len(t)), max(1, int((bw * bh).sum() // 2_000_000) + 1)):
         cnt = bw[chunk] * bh[chunk]
         tri = np.repeat(chunk, cnt)
         k = np.arange(len(tri)) - np.repeat(np.cumsum(cnt) - cnt, cnt)
         px, py = x0[tri] + k % bw[tri], y0[tri] + k // bw[tri]
-        hit = mask[py % h, px % w]
-        tri, px, py = tri[hit], px[hit], py[hit]
-        ok = np.ones(len(tri), bool)
-        corners = np.stack([np.stack([px + dx, py + dy], -1) for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1))], 1)
-        for e in range(3):
-            a, b = t[tri, e], t[tri, (e + 1) % 3]
-            n = np.stack([a[:, 1] - b[:, 1], b[:, 0] - a[:, 0]], -1)
-            pt = np.einsum("tvd,td->tv", t[tri], n)
-            pc = np.einsum("tcd,td->tc", corners, n)
-            ok &= ~((pc.max(1) < pt.min(1) - 1e-9) | (pc.min(1) > pt.max(1) + 1e-9))
-        out[np.unique(tri[ok])] = True
+        lo = px[:, None] * nx[tri] + py[:, None] * ny[tri] + off[tri]   # the square's interval on each normal
+        ok = ~((lo + span[tri] < tmin[tri]) | (lo > tmax[tri])).any(1)
+        tris.append(tri[ok])
+        texels.append((py[ok] % h) * w + px[ok] % w)
+    out = (np.concatenate(tris) if tris else np.zeros(0, int), np.concatenate(texels) if texels else np.zeros(0, int))
+    _COVER[key] = out
+    while len(_COVER) > 48:
+        _COVER.pop(next(iter(_COVER)))
     return out
+
+
+def tri_drawn(uv, mask):
+    """Per UV triangle (T x 3 x 2), whether it covers a texel that `mask` (h x w bools) marks drawn (the texels
+    tri_cover gives). Any level-0 sample inside a triangle falls in one of those texels, so a triangle marked not drawn
+    shows nothing at level 0, from any view."""
+    np = _np()
+    uv = np.asarray(uv, float)
+    out = np.zeros(len(uv), bool)
+    if not len(uv):
+        return out
+    tri, texel = tri_cover(uv, *mask.shape)
+    out[tri[mask.ravel()[texel]]] = True
+    return out
+
+
+_ALPHA: dict = {}               # decoded alpha channels by source (jar entry or the bytes' sha1), for the whole run
 
 
 def texture_alpha(packs: Packs, files: dict):
     """alpha(path, cut) -> h x w bools, cached."""
     from PIL import Image
     np = _np()
-    raw, cache = {}, {}
+    cache = {}
 
     def alpha(path, cut):
         if (path, cut) not in cache:
-            if path not in raw:
-                src = files[f"assets/{NS}/{path}"]
-                raw[path] = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))[..., 3]
-            cache[path, cut] = raw[path] >= cut
+            src = files[f"assets/{NS}/{path}"]
+            key = src if isinstance(src, tuple) else hashlib.sha1(src).digest()
+            if key not in _ALPHA:
+                _ALPHA[key] = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))[..., 3]
+            cache[path, cut] = _ALPHA[key] >= cut
         return cache[path, cut]
     return alpha
 
@@ -1634,58 +1661,63 @@ def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
             continue
         idx = np.asarray(idx)
         idx = idx[np.argsort(d[idx])]
-        for x in range(len(idx)):
-            i = idx[x]
-            for y in range(x + 1, len(idx)):
-                j = idx[y]
-                gap = d[j] - d[i]
-                if gap > gap_max:
-                    break
-                if np.dot(n[i], n[j]) < 0.999 or (lo[i] > hi[j] + gap_max).any() or (lo[j] > hi[i] + gap_max).any():
-                    continue
-                wa, wb = world[owner[i]], world[owner[j]]
-                if owner[i] == owner[j] and np.allclose(np.sort(UV[i], 0), np.sort(UV[j], 0), atol=1e-5):
-                    continue
-                e1 = P[i, 1] - P[i, 0]
-                e1 /= np.linalg.norm(e1)
-                e2 = np.cross(n[i], e1)
-                a2 = [((p - P[i, 0]) @ e1, (p - P[i, 0]) @ e2) for p in P[i]]
-                b2 = [((p - P[i, 0]) @ e1, (p - P[i, 0]) @ e2) for p in P[j]]
-                ov, poly = _clip(a2, b2)
-                if ov < 1e-6 or ov < 0.02 * min(ar[i], ar[j]) / 2:
-                    continue
-                look = "decal"
-                if sample is not None:
-                    cen = np.mean(poly, 0)
-                    diff, seen = 0.0, False
-                    for q in [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]:
-                        ua = sum(l * UV[i, k] for k, l in enumerate(bary(q, a2)))
-                        ub = sum(l * UV[j, k] for k, l in enumerate(bary(q, b2)))
-                        ca, cb = sample(wa, ua), sample(wb, ub)
-                        if ca[3] < 26 or cb[3] < 26:
-                            continue                    # one of them is cut out there: nothing to fight
-                        seen = True
-                        diff = max(diff, float(np.abs(np.asarray(ca[:3], float) - cb[:3]).sum()))
-                    if not seen or diff < 30:
-                        look = "same_look"
-                if look == "decal" and abs(gap) >= ZFIGHT_GAP:
-                    look = "near"
-                # on top: the face further out along the normal; at gap 0 the smaller one (a detail on a panel)
-                if abs(gap) > 1e-6:
-                    ti, ui = j, i
-                else:
-                    ti, ui = (i, j) if ar[i] < ar[j] or (ar[i] == ar[j] and i > j) else (j, i)
-                top, under = world[owner[ti]], world[owner[ui]]
-                key = ((top["src"], top["obj"]), (under["src"], under["obj"]), look)
-                f = found.setdefault(key, {"a": list(key[0]), "b": list(key[1]), "kind": look, "gap_min": abs(gap),
-                                           "area": 0.0, "tris": 0, "at": None, "n": None, "best": 0.0})
-                f["gap_min"] = min(f["gap_min"], abs(gap))
-                f["area"] += ov
-                f["tris"] += 1
-                if ov > f["best"]:                      # where to look: the largest single overlap
-                    f["best"], f["at"], f["n"] = ov, cen_world(P[ti], P[ui]), n[ti]
-                if look == "decal":
-                    tops.append((int(owner[ti]), int(local[ti]), int(owner[ui]), int(local[ui])))
+        # candidate pairs (x < y, in that order): the next faces up to gap_max further out (d sorted, so a run), facing
+        # the same way, boxes within gap_max of each other
+        end = np.searchsorted(d[idx], d[idx] + gap_max + 1e-9, "right")
+        cnt = end - np.arange(len(idx)) - 1
+        xs = np.repeat(np.arange(len(idx)), cnt)
+        ys = np.arange(len(xs)) - np.repeat(np.cumsum(cnt) - cnt, cnt) + xs + 1
+        I, J = idx[xs], idx[ys]
+        keep = ((d[J] - d[I]) <= gap_max) & ((n[I] * n[J]).sum(1) >= 0.999) \
+            & ~(lo[I] > hi[J] + gap_max).any(1) & ~(lo[J] > hi[I] + gap_max).any(1)
+        I, J = I[keep], J[keep]
+        same = owner[I] == owner[J]                     # one batch's duplicate faces (same UVs) are one face
+        same[same] = np.isclose(np.sort(UV[I[same]], 1), np.sort(UV[J[same]], 1), rtol=1e-5, atol=1e-5).all((1, 2))
+        I, J = I[~same], J[~same]
+        E1 = P[I, 1] - P[I, 0]                          # both triangles in the plane of the first: its edge, its normal
+        E1 /= np.sqrt((E1 * E1).sum(1))[:, None]
+        E2 = np.cross(n[I], E1)
+        A2 = np.stack([np.einsum("tvd,td->tv", P[I] - P[I, :1], E1), np.einsum("tvd,td->tv", P[I] - P[I, :1], E2)], -1)
+        B2 = np.stack([np.einsum("tvd,td->tv", P[J] - P[I, :1], E1), np.einsum("tvd,td->tv", P[J] - P[I, :1], E2)], -1)
+        for i, j, a2, b2 in zip(I, J, A2.tolist(), B2.tolist()):
+            gap = d[j] - d[i]
+            wa, wb = world[owner[i]], world[owner[j]]
+            ov, poly = _clip(a2, b2)
+            if ov < 1e-6 or ov < 0.02 * min(ar[i], ar[j]) / 2:
+                continue
+            look = "decal"
+            if sample is not None:
+                cen = np.mean(poly, 0)
+                diff, seen = 0.0, False
+                for q in [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]:
+                    ua = sum(l * UV[i, k] for k, l in enumerate(bary(q, a2)))
+                    ub = sum(l * UV[j, k] for k, l in enumerate(bary(q, b2)))
+                    ca, cb = sample(wa, ua), sample(wb, ub)
+                    if ca[3] < 26 or cb[3] < 26:
+                        continue                    # one of them is cut out there: nothing to fight
+                    seen = True
+                    diff = max(diff, float(np.abs(np.asarray(ca[:3], float) - cb[:3]).sum()))
+                if not seen or diff < 30:
+                    look = "same_look"
+            if look == "decal" and abs(gap) >= ZFIGHT_GAP:
+                look = "near"
+            # on top: the face further out along the normal; at gap 0 the smaller one (a detail on a panel)
+            if abs(gap) > 1e-6:
+                ti, ui = j, i
+            else:
+                ti, ui = (i, j) if ar[i] < ar[j] or (ar[i] == ar[j] and i > j) else (j, i)
+            top, under = world[owner[ti]], world[owner[ui]]
+            key = ((top["src"], top["obj"]), (under["src"], under["obj"]), look)
+            f = found.setdefault(key, {"a": list(key[0]), "b": list(key[1]), "kind": look, "gap_min": abs(gap),
+                                       "area": 0.0, "tris": 0, "at": None, "n": None, "best": 0.0})
+            f["gap_min"] = min(f["gap_min"], abs(gap))
+            f["area"] += ov
+            f["tris"] += 1
+            if ov > f["best"] + 1e-9:               # where to look: the largest single overlap (the first of equal ones,
+                                                    # mirrored left/right pairs differ only by rounding)
+                f["best"], f["at"], f["n"] = ov, cen_world(P[ti], P[ui]), n[ti]
+            if look == "decal":
+                tops.append((int(owner[ti]), int(local[ti]), int(owner[ui]), int(local[ui])))
     out = []
     for f in found.values():
         f["at"] = [round(float(x), 4) for x in f["at"]]
