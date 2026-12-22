@@ -19,6 +19,16 @@ class CarFxTest {
     }
 
     @Test
+    void aCarCarHitTheServerSentIsNotHeardAgainAsABlockHit() {
+        CarFx f = new CarFx();
+        CarFx.carHit(f, 1000);                                   // (server.tick, before the car's events)
+        assertEquals(0, CarFx.offer(f, 7.0, 1000), "the same hit, through the car's impact");
+        assertEquals(0, CarFx.offer(f, 0, 1200));
+        assertEquals(0, CarFx.offer(f, 0, 1250), "folded into the car-car sound, not held for later");
+        assertEquals(5.0, CarFx.offer(f, 5.0, 1300), "a wall after the window: heard");
+    }
+
+    @Test
     void aLongGrindSendsFourASecond() {
         CarFx f = new CarFx();
         int sent = 0;

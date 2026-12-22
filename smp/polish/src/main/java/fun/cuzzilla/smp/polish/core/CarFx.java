@@ -11,12 +11,13 @@ public final class CarFx {
 
     private long sentMs = Long.MIN_VALUE / 2;
     private double pending;
+    private long carMs = Long.MIN_VALUE / 2;
 
     /**
      * Called every tick with that tick's hit (0 = none). @return the strength to send now, or 0.
      */
     public static double offer(CarFx f, double hit, long nowMs) {
-        if (hit >= MIN) {
+        if (hit >= MIN && nowMs - f.carMs >= WINDOW_MS) {    // (inside a car-car window: that sound covers it)
             f.pending = Math.max(f.pending, hit);
         }
         if (f.pending > 0 && nowMs - f.sentMs >= WINDOW_MS) {
@@ -26,5 +27,16 @@ public final class CarFx {
             return out;
         }
         return 0;
+    }
+
+    /**
+     * The server sent FX_CRASH for a hit between two cars. The core also records that hit in the car's own impact
+     * (CarPair, read by the next substep), so it would come back through {@link #offer} as a block hit and be heard twice:
+     * the car-car sound counts as this window's one, and what this car had pending goes with it.
+     */
+    public static void carHit(CarFx f, long nowMs) {
+        f.sentMs = nowMs;
+        f.carMs = nowMs;
+        f.pending = 0;
     }
 }

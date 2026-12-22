@@ -9,6 +9,7 @@ import fun.cuzzilla.smp.cars.net.Net;
 import fun.cuzzilla.smp.cars.net.PhysCar;
 import fun.cuzzilla.smp.cars.net.Seat;
 import fun.cuzzilla.smp.polish.core.CarExit;
+import fun.cuzzilla.smp.polish.core.CarFx;
 import fun.cuzzilla.smp.cars.physics.CarSim;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
 import fun.cuzzilla.smp.cars.physics.CarState;
@@ -262,6 +263,9 @@ final class CarNet implements Listener, PluginMessageListener {
             @Override
             public void crash(int a, int b, double impulse, double closing) {
                 Body x = cars.get(a), y = cars.get(b);
+                long now = now();
+                if (x != null) CarFx.carHit(x.fx, now);         // (its watchers heard it from the server: not again as a block hit)
+                if (y != null) CarFx.carHit(y.fx, now);
                 if (x != null && y != null) {
                     rules.crash(x, y, impulse, closing);    // (the sound and the picture went out as S_FX)
                 }
