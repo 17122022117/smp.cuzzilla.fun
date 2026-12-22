@@ -851,7 +851,7 @@ def test_nothing_flickers(lab, geometry, car):
     c = middle(g)
     shots, worst, fights = [], [], []
     car_thin = car_edges = car_thin_m = car_edges_m = 0
-    true = None
+    true = worst_m = None
     lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
 
     def views(dist, yaw, scene):
@@ -914,6 +914,8 @@ def test_nothing_flickers(lab, geometry, car):
                 tm, em = thin, edges
             car_thin_m += tm
             car_edges_m += em
+            if worst_m is None or tm > worst_m[0]:
+                worst_m = (tm, dist, yaw, lat)
             if not worst or thin > max(w[0] for w in worst):
                 worst_view = (thin, dist, yaw, seen, _shimmer(seen, mine, where=True)[1])
             worst.append((thin, dist, yaw))
@@ -984,10 +986,30 @@ def test_nothing_flickers(lab, geometry, car):
     # 1.15 x vanilla (supervisor ruling 2026-12-22): 1-px trim aliases a little more than blocks do with no multisampling
     # in the pipeline, a true limit of it; more than that is a place to explain (CARS-PLAN § Client)
     # (a car with a lattice: the bar on the rest of it; the lattice against vanilla's lattices, test_lattices_against_vanilla)
+    carriers = []
+    if car_rate_m > 1.15 * van_rate and worst_m is not None:
+        # over the bar: which objects carry the shimmer, at its worst view: each object under the densest spot left out
+        # in turn, and how much of that view's shimmer goes with it
+        from PIL import ImageFilter
+        tm0, wd2, wy2, lat2 = worst_m
+        seen, mine = views(wd2, wy2, lambda: lab.show(stand(car, g), time=0))
+        region = mine & ~lat2 if lat2 is not None else mine
+        _, tw = _shimmer(seen, region, where=True)
+        dens = np.asarray(Image.fromarray((tw * 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(12)))
+        cy, cx = np.unravel_index(int(dens.argmax()), dens.shape)
+        eye2 = orbit(c, wd2 + (0 if wd2 > 5 else size(g) * 0.4), wy2, 14)
+        base = _shimmer(seen, region)[1]
+        for name in _objects_at(car, g, eye2, c, (float(cx), float(cy)), seen[0].size)[:5]:
+            s2, m2 = views(wd2, wy2, lambda n=name: lab.show(stand(car, g, hide=[n]), time=0))
+            r2 = m2 & ~lat2 if lat2 is not None else m2
+            carriers.append((name, base - _shimmer(s2, r2)[1]))
+        with open(OUT / f"{car}-flicker.txt", "a") as fh:
+            fh.write(f"over the bar; at {wd2} blocks, yaw {wy2} ({base} shimmer px without lattices), left out in turn "
+                     f"(object, shimmer px gone): {carriers}\n")
     if car_rate_m > 1.15 * van_rate:
         bad.append(f"shimmers {car_rate_m:.4f} per edge pixel{' without its lattices' if _lattices(car) else ''}, vanilla "
                    f"{van_rate:.4f} ({car_rate_m / max(van_rate, 1e-9):.2f} x, bar 1.15 x; whole car {car_rate:.4f}); "
-                   f"worst {sorted(worst, reverse=True)[:4]}")
+                   f"worst {sorted(worst, reverse=True)[:4]}; carried by (object, px gone when left out) {carriers}")
     assert not bad, f"{car}: {bad}"
 
 
@@ -1035,8 +1057,13 @@ def test_lattices_against_vanilla(lab, geometry, car):
         for dist in (5, 16, 40, 64):
             for yaw in range(0, 360, 35):
                 eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+                # only where the lattice faces the eye within 40 degrees: from a grazing side the wall of blocks and the
+                # grille don't cover the same screen region (iron bars sit mid-block, a pane edge on)
+                facing = [float(np.dot(np.cross(P[1] - P[0], P[2] - P[0]) / np.linalg.norm(np.cross(P[1] - P[0], P[2] - P[0])),
+                                       (np.asarray(eye) - (P.mean(0) + o)) / np.linalg.norm(np.asarray(eye) - (P.mean(0) + o))))
+                          for _, P in _lattices(car)]
                 region = _lattice_mask(car, g, eye, c)
-                if region.sum() < 100:
+                if max(facing) < math.cos(math.radians(40)) or region.sum() < 100:
                     continue
                 f = [b - a for a, b in zip(eye, c)]
                 y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
