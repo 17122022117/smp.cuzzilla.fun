@@ -93,7 +93,7 @@ test-guard:
     experience_orb: 16
     tnt: 0
     end_crystal: 0
-    display: 0
+    display: 64       # players can't make displays; ours are the bench/mailbox/lucky-block models (1-2 each). 0 hid them
   # Per-chunk redstone throttle. Points: 1 per redstone change, 4 + blocks moved per piston move, 3 per dispense.
   # A piston door is ~50 points, a small clock ~100/s; lag machines run in the thousands.
   redstone:
