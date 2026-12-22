@@ -173,9 +173,12 @@ def test_size_is_the_packs(lab, geometry, car):
                     merged[-1][1] = r[1]
                 else:
                     merged.append(r)
-            merged = sorted(sorted(merged, key=lambda r: r[1] - r[0])[-2:])
+            merged = [r for r in merged if r[1] - r[0] >= 3]   # the front-most and rear-most axles (trucks have three)
+            merged = [merged[0], merged[-1]] if len(merged) >= 2 else merged
             zs = [w["pos"][2] for w in g["wheels"]]
-            wp = project([(x0, y0 + g["wheels"][0]["pos"][1], z0 + z) for z in (min(zs), max(zs))], eye, at)
+            # the tyres we see are the near side's, nearer than the car's middle
+            near = max(w["pos"][0] for w in g["wheels"]) if eye[0] > X else min(w["pos"][0] for w in g["wheels"])
+            wp = project([(x0 + near, y0 + g["wheels"][0]["pos"][1], z0 + z) for z in (min(zs), max(zs))], eye, at)
             want_base = abs(wp[1, 0] - wp[0, 0])
             mids = [(r[0] + r[1]) / 2 for r in merged]
             got_base = abs(mids[1] - mids[0]) if len(mids) == 2 else 0
