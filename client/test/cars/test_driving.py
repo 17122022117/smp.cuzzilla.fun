@@ -78,7 +78,7 @@ def test_a_key_shows_on_the_car_within_a_frame_and_a_step(scene):
     env, a, b = scene
     site(env, a, b)
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     a.g.js("""() => { window.__keys = []; window.addEventListener('keydown', e => { if (!e.repeat) window.__keys.push([e.code, performance.now()]); }, true); }""")
     kb = a.page.keyboard
     trace_start(a)
@@ -116,8 +116,8 @@ def test_a_passenger_rides_and_takes_the_wheel_while_it_rolls(scene):
     env, a, b = scene
     x, z = site(env, a, b, watcher=(0, 0, 0, 0))                  # both at the car: the second rides
     car = new_car(env, a, b)
-    get_in(a, car)
-    get_in(b, car, seat=1)                                        # the next free seat
+    get_in(a, car, 0, env)
+    get_in(b, car, 1, env)                                        # the next free seat
     wait(lambda: car_of(state(a), car)["riders"] == 2, why="the driver never saw the passenger sit down")
     assert state(b)["driving"] == 0 and state(b)["cam"]["mode"] == "seat"
     b.page.wait_for_timeout(600)
@@ -169,7 +169,7 @@ def test_pushing_a_parked_car(scene):
     x, z = site(env, a, b, watcher=(-8, 12, -100, 8))
     pushed = new_car(env, a, b, "quad", ahead=13)
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     start = {d.name: car_of(state(d), pushed) for d in (a, b)}
     before = counters(env, a)
     trace_start(b)
@@ -200,7 +200,7 @@ def test_a_crash_into_a_wall_and_into_a_parked_car(scene):
     x, z = site(env, a, b, watcher=(-9, 30, -100, 5))
     fill(env, x - 4, GROUND, z + 44, x + 4, GROUND + 3, z + 44, "stone")
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     before, fx_a, fx_b = counters(env, a), state(a)["fx"], state(b)["fx"]
     kb = a.page.keyboard
     kb.down("w")
@@ -227,7 +227,7 @@ def test_a_crash_into_a_wall_and_into_a_parked_car(scene):
     x, z = site(env, a, b, watcher=(-9, 30, -100, 5))
     parked = new_car(env, a, b, "hippo", ahead=44)
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     before, fx_a = counters(env, a), state(a)["fx"]
     p0 = car_of(state(a), parked)
     trace_start(b)
@@ -261,7 +261,7 @@ def test_the_lean_in_a_corner_and_a_stop_on_both_screens(scene, model):
     x, z = site(env, a, b, watcher=(-14, 12, -90, 6))
     car = new_car(env, a, b, model=model)
     place(env, a, x, z, pitch=18)                             # (a low car is under a level look)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     a.key("F5")
     wait(lambda: state(a)["cam"]["mode"] == "chase", why="no chase view")
     try:
@@ -418,7 +418,7 @@ def test_strip_on_the_flat(scene, name):
     env, a, b = scene
     site(env, a, b, watcher=(-10, 34, -90, 4))
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     out = drive_strip(env, a, b, name, STRIPS[name], frames=12)
     REPORT[name] = out
     assert out["counters"]["client corrections"] == 0 and out["counters"]["server corrected"] == 0, f"{name}: honest driving was corrected: {out}"
@@ -431,7 +431,7 @@ def test_strip_slab_road_up_and_down(scene):
     x, z = site(env, a, b, watcher=(-11, 26, -90, -4))
     end = slab_road(env, int(math.floor(x)), int(math.floor(z)) + 16)
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     out = drive_strip(env, a, b, "43-slab-road", [("w", 7000)], frames=14, every=450)
     out["road ended at z, car ended at z"] = [end, round(car_of(state(a), car)["z"], 1)]
     REPORT["43-slab-road"] = out
@@ -445,7 +445,7 @@ def test_strip_kerb_at_speed(scene):
     x, z = site(env, a, b, watcher=(-9, 38, -90, 2))
     fill(env, x - 4, GROUND, z + 40, x + 4, GROUND, z + 40, "smooth_stone_slab[type=bottom]")
     car = new_car(env, a, b)
-    get_in(a, car)
+    get_in(a, car, 0, env)
     out = drive_strip(env, a, b, "44-kerb", [("w", 5000)], frames=12, every=350)
     REPORT["44-kerb"] = out
     assert car_of(state(a), car)["z"] > z + 44, "the car took the kerb"
@@ -459,7 +459,7 @@ def test_strip_night_drive(scene):
     env.con.run("time set 18000")
     try:
         car = new_car(env, a, b)
-        get_in(a, car)
+        get_in(a, car, 0, env)
         a.key("k")                                                 # headlights
         wait(lambda: state(a)["input"]["lights"], why="the lights never came on")
         shot(a, SHOTS, "45-night-seat-lights-on")

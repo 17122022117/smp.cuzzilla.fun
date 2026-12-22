@@ -99,9 +99,40 @@ def clicks(env) -> list[dict]:
     return env.con.test("state", "car-clicks")["clicks"]
 
 
+def seats_of(model: str) -> list:
+    """The model's seats as the server numbers them (the driver's first): [left, up, forward] from the model's origin."""
+    import os
+    with open(os.environ["SMP_CARS_GEOMETRY"]) as f:
+        seats = json.load(f)["cars"][model]["seats"]
+    return [s["pos"] for s in seats if s.get("driver")] + [s["pos"] for s in seats if not s.get("driver")]
+
+
+def to_door(env, d, car: int, seat: int):
+    """Stands the player beside the car at that seat's door, looking at it: the server seats a click by where on the
+    car the look lands (the nearest free seat to that point)."""
+    row = next(c for c in env.con.test("state", "cars")["cars"] if c["car"] == car)
+    num = r"(-?[\d.]+(?:E-?\d+)?)[df]"
+    pos = env.con.run(f"data get entity {row['uuid']} Pos", expect=rf"\[{num}, {num}, {num}\]")
+    rot = env.con.run(f"data get entity {row['uuid']} Rotation", expect=rf"\[{num}, {num}\]")
+    ox, oy, oz, yaw = float(pos.group(1)), float(pos.group(2)), float(pos.group(3)), math.radians(float(rot.group(1)))
+    left, up, fwd = seats_of(car_of(state(d), car)["model"])[seat]
+    side = 1 if left >= 0 else -1
+    out = side * 2.3                                              # (left of the car is +x when it heads along +z)
+    x = ox + out * math.cos(yaw) - fwd * math.sin(yaw)
+    z = oz + out * math.sin(yaw) + fwd * math.cos(yaw)
+    eye = GROUND + 1.62
+    pitch = math.degrees(math.atan2(eye - (oy + up + 0.35), 2.3 - abs(left)))
+    place(env, d, x, z, yaw=math.degrees(yaw) + 90 * side, pitch=max(-30.0, min(50.0, pitch)))
+    d.page.wait_for_timeout(400)
+
+
 def get_in(d, car: int, seat: int | None = 0, env=None, within: float = 3.0):
     """One right-click on the car in front of the player, as a player in the game does it (the mouse already
-    captured), then that seat (the driver's also the wheel) within moments. Never clicks twice. `seat` None = any."""
+    captured), then that seat (the driver's also the wheel) within moments. Never clicks twice. `seat` None = any:
+    the player clicks from where they stand; a number = they first walk to that seat's door (needs `env`)."""
+    if seat is not None:
+        assert env is not None, "a named seat needs env: the player goes to that door first"
+        to_door(env, d, car, seat)
     d.grab()
     wait(lambda: d.locked(), 5, why=f"{d.name}: the game never captured the mouse")
     hud = d.g.js("() => window.__smpHud || null")

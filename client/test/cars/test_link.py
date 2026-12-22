@@ -58,7 +58,7 @@ def test_the_drive_on_this_link(scene, n, link):
     car = spawn(env, A, MODEL, 4)["car"]
     for d in (a, b):
         wait(lambda: car_of(state(d), car) and car_of(state(d), car)["loaded"], 60, why=f"{d.name}: no car")
-    get_in(a, car)
+    get_in(a, car, 0, env)
     env.lag.set(*LINKS[link])
     a.page.wait_for_timeout(1500)                      # the link's delay is everyone's by now
     s0, c0 = server(env), state(a)["corrections"]
