@@ -890,6 +890,20 @@ def test_nothing_flickers(lab, geometry, car):
                     if _shimmer(seen2, mine2)[0] == 0:
                         culprits.append(name)
                 fights.append((fight, dist, yaw, culprits or under))
+                # the patch at full size (the sheet's downscaled frames lose a few pixels): first and last of the five
+                # pictures a hair apart, 8x, the jumping pixels outlined, and the objects under it
+                from PIL import ImageDraw
+                x0, y0 = int(px[0]), int(px[1])
+                box = (max(0, x0 - 30), max(0, y0 - 20), min(seen[0].width, x0 + 30), min(seen[0].height, y0 + 20))
+                cells = []
+                for k, pic in (("first", seen[0]), ("last", seen[-1])):
+                    cimg = pic.crop(box).resize(((box[2] - box[0]) * 8, (box[3] - box[1]) * 8), Image.NEAREST)
+                    dr = ImageDraw.Draw(cimg)
+                    for yy, xx in zip(ys, xs):
+                        if box[0] <= xx < box[2] and box[1] <= yy < box[3]:
+                            dr.rectangle([(xx - box[0]) * 8, (yy - box[1]) * 8, (xx - box[0]) * 8 + 7, (yy - box[1]) * 8 + 7], outline=(255, 0, 255))
+                    cells.append((f"{car} {dist} blocks, yaw {yaw}, {k} of 5; under: {', '.join(under)}; gone when hidden: {', '.join(culprits) or 'none'}", cimg))
+                grid(cells, OUT / f"{car}-zfight-{dist}-{yaw}.png", 2, cells[0][1].width, cells[0][1].height)
             if fight or thin > 25:
                 fw, tw = _shimmer(seen, mine, where=True)
                 a = np.asarray(seen[0]).copy()
