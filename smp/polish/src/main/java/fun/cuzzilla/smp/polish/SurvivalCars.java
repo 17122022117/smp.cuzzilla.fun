@@ -1803,6 +1803,25 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             status(l);
             return show(l.e);
         });
+        t.state("garage-click", a -> {                             // `state garage-click <player> <id>`: an entity click on the car
+            String[] v = a.trim().split("\\s+");                  // from where the player stands, as a client (modified or
+            Player p = Bukkit.getPlayerExact(v[0]);                // laggy) can send it while a screen is open
+            Live l = live.get(Integer.parseInt(v[1]));
+            if (p == null || l == null) return Map.of("error", "no");
+            var ev = new org.bukkit.event.player.PlayerInteractEntityEvent(p, l.b.boxes[0], org.bukkit.inventory.EquipmentSlot.HAND);
+            Bukkit.getPluginManager().callEvent(ev);
+            return Map.of("cancelled", ev.isCancelled());
+        });
+        t.state("garage-respawn", a -> {                           // `state garage-respawn <player>`: the death screen's Respawn
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null || !p.isDead()) return Map.of("error", "not dead");
+            p.spigot().respawn();
+            return Map.of("ok", true);
+        });
+        t.state("garage-root", a -> {                              // `state garage-root <id>`: the car's root entity (an op's /kill)
+            Live l = live.get(Integer.parseInt(a.trim()));
+            return l == null ? Map.of("error", "not standing") : Map.of("uuid", l.b.root.getUniqueId().toString());
+        });
         t.state("garage-at", a -> {                                // `state garage-at <id> <x> <y> <z>`: put it somewhere
             String[] v = a.trim().split("\\s+");
             Live l = live.get(Integer.parseInt(v[0]));

@@ -582,6 +582,142 @@ def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
     led.assert_conserved(before)
 
 
+def test_a_second_click_on_an_open_trunk_neither_doubles_nor_loses(cars):
+    """Audit hole 1 (2026-12-22): a second entity click on the car's back while the trunk screen is open (a modified
+    client at will, a held right-click on a slow link) reopened the trunk on top of itself; the close of the first view
+    let go of the trunk, and the screen left open was an orphan: what was taken from it stayed in the trunk (a dupe),
+    what was put in was lost. Take the diamonds out after the second click: they leave the trunk; put one back in: it is
+    there."""
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    q.con.test("state", "garage-set", cid, "trunk", 5)       # 5 diamonds in the trunk's first slot
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)                                          # (past the 250 ms click guard)
+    q.con.test("state", "garage-click", A, cid)              # the second click, the screen still open
+    time.sleep(0.5)
+    p.click(p.container_slot_xy(2, 0), shift=True)          # the diamonds into A's inventory
+    time.sleep(0.6)
+    p.close_screen()
+    time.sleep(0.5)
+    led.assert_conserved(before)
+    assert car(q, cid)["trunk"] == 0, "taken out: no longer in the trunk"
+    # put one back: it is there
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    q.con.test("state", "garage-click", A, cid)
+    time.sleep(0.5)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    time.sleep(0.6)
+    p.close_screen()
+    wait(lambda: car(q, cid)["trunk"] == 1, "put back: in the trunk")
+    led.assert_conserved(before)
+
+
+def test_a_killed_car_entity_takes_its_open_trunk_screen_with_it(cars):
+    """Audit hole 2 (2026-12-22): an op's /kill of the car's root entity: the car stands up again from the registry, and
+    the trunk screen someone had open closes with it (it was left open on the old car: a second inventory on the same
+    trunk, so what was taken from it stayed in the new one)."""
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    q.con.test("state", "garage-set", cid, "trunk", 5)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    mark = q.con.mark
+    q.con.run(f"kill {q.con.test('state', 'garage-root', cid)['uuid']}")
+    wait(lambda: events(q, mark, "entity-gone"), "the car's entity is gone")
+    wait(lambda: car(q, cid)["live"], "it stands again", timeout=10)
+    time.sleep(0.5)
+    p.click(p.container_slot_xy(2, 0), shift=True)          # take from the old screen, if it is still open
+    time.sleep(0.6)
+    p.close_any_screen()
+    time.sleep(0.5)
+    led.assert_conserved(before)
+
+
+def test_a_car_given_back_while_its_owner_is_dead_arrives_at_respawn(cars):
+    """Audit hole 3 (2026-12-22): a car that fell out of the world while its owner (no mailbox) was on the death screen
+    stayed owed, with no word, until their next login. Now it arrives when they respawn, with its line."""
+    q = cars
+    hx, hz = X + 10, Z
+    q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 1, hz + 3, "air")   # through the world's floor
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        q.con.run(f"kill {A}")
+        wait(lambda: q.con.player(A).get("dead"), "A is on the death screen")
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", cid, hx + 0.5, GROUND + 0.5, hz + 0.5, -90, 0, 0)
+        wait(lambda: events(q, mark, "given-back"), "the car is given back", timeout=15)
+        assert car(q, cid)["owed"], "owed while its owner is dead"
+        q.con.test("state", "garage-respawn", A)
+        wait(lambda: cid in [i for i, _ in held_car(q, A).values()], "A has it after respawning", timeout=10)
+        assert msgs(q, mark, A, "car-returned"), "with its line"
+        assert not car(q, cid)["owed"]
+    finally:
+        q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 4, hz + 3, "bedrock")
+        q.scene.fill(hx - 2, GROUND - 3, hz - 3, hx + 3, GROUND - 2, hz + 3, "dirt")
+        q.scene.fill(hx - 2, GROUND - 1, hz - 3, hx + 3, GROUND - 1, hz + 3, "grass_block")
+        q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
+
+
+def test_an_owed_car_a_hopper_collects_is_no_longer_owed_and_no_mob_takes_one(cars):
+    """Audit hole 4 (2026-12-22): a car handed back to a full inventory lies on the ground, owed until someone takes it.
+    A hopper that collected it left it owed: the owner's next login gave it again and the hopper's copy turned to
+    wreckage. A hopper taking it settles it like a player does; a mob (here an allay, which takes paper) never takes
+    a car item, or the car would leave with the mob."""
+    q = cars
+    hx, hz = X + 10, Z
+    q.con.run(f"setblock {hx} {GROUND} {hz} hopper")
+    q.scene.fill(hx - 2, GROUND - 4, hz + 3, hx + 3, GROUND - 1, hz + 8, "air")   # a hole for the car to fall out of
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        q.con.run(f"tp {A} {hx + 0.5} {GROUND + 1} {hz + 0.5}")                    # on the hopper,
+        q.con.run(f"give {A} dirt {36 * 64}")                                     # a full inventory
+        time.sleep(0.5)
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", cid, hx + 0.5, GROUND + 0.5, hz + 5.5, -90, 0, 0)
+        wait(lambda: events(q, mark, "given-back"), "the car is given back", timeout=15)
+        hopper = lambda: [it for it in q.con.container(hx, GROUND, hz)["slots"].values() if it["type"] == "paper"]
+        wait(hopper, "the hopper took the car item", timeout=10)
+        gen = car(q, cid)["gen"]
+        wait(lambda: not car(q, cid)["owed"], "no longer owed once the hopper has it", timeout=5)
+        q.con.run(f"kill {A}")                                # a respawn (and a login) asks what is still owed
+        wait(lambda: q.con.player(A).get("dead"), "A is dead")
+        q.con.test("state", "garage-respawn", A)
+        time.sleep(1.5)
+        assert car(q, cid)["gen"] == gen, "the hopper's copy is still the car"
+        # a mob: an allay holding paper flies to paper on the ground; never to a car item
+        q.con.run(f"setblock {hx} {GROUND} {hz} grass_block")
+        q.con.run(f"clear {A}")
+        c2 = q.con.test("state", "garage-spawn", A, "quad", X + 2, GROUND, Z + 6)["id"]
+        q.con.run(f"give {A} dirt {36 * 64}")
+        q.con.run(f"tp {A} {hx + 0.5} {GROUND} {hz + 0.5}")
+        time.sleep(0.5)
+        q.con.run(f"summon allay {hx + 0.5} {GROUND + 1} {hz + 2.5} {{equipment:{{mainhand:{{id:\"minecraft:paper\",count:1}}}}}}")
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", c2, hx + 0.5, GROUND + 0.5, hz + 5.5, -90, 0, 0)
+        wait(lambda: events(q, mark, "given-back"), "the quad is given back", timeout=15)
+        time.sleep(4)
+        assert car(q, c2)["owed"], "still owed: on the ground, not taken by the allay"
+    finally:
+        q.con.run("kill @e[type=allay]")
+        q.con.run(f"setblock {hx} {GROUND} {hz} grass_block")
+        q.scene.fill(hx - 2, GROUND - 4, hz + 3, hx + 3, GROUND - 4, hz + 8, "bedrock")
+        q.scene.fill(hx - 2, GROUND - 3, hz + 3, hx + 3, GROUND - 2, hz + 8, "dirt")
+        q.scene.fill(hx - 2, GROUND - 1, hz + 3, hx + 3, GROUND - 1, hz + 8, "grass_block")
+        q.con.run(f"clear {A}")
+        q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
+
+
 def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     """The joke seat (owner 2026-12-22): never by seat choice, in through the trunk menu's tenth slot, no items in
     there, the lid bit while the trunk is open, the storage still works with someone inside, sneak out behind the car,
