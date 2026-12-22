@@ -268,10 +268,11 @@ def test_the_lean_in_a_corner_and_a_stop_on_both_screens(scene, model):
     a.page.wait_for_timeout(1500)
     kb.down("d")
     a.page.wait_for_timeout(3000)                              # round and round, steady by now
-    pairs = []
+    pairs, path = [], []
     for i in range(12):
         ca, cb = car_of(state(a), car), car_of(state(b), car)
         pairs.append((ca["bodyRoll"], cb["bodyRoll"], ca["lateral"], cb["lateral"], ca["speed"]))
+        path.append((a.g.js("() => performance.now()") / 1000, ca["x"], ca["z"], ca["yaw"], ca["speed"], ca["tilt"], cb["tilt"]))
         if i in (2, 7):
             shot(a, SHOTS, f"50-lean-{model}-corner-chase-{i}")
             shot(b, SHOTS, f"50-lean-{model}-corner-watcher-{i}")
@@ -292,7 +293,22 @@ def test_the_lean_in_a_corner_and_a_stop_on_both_screens(scene, model):
     rest = [(car_of(state(d), car)["bodyRoll"], car_of(state(d), car)["bodyPitch"]) for d in (a, b)]
     roll_a, roll_b = sum(p[0] for p in pairs) / len(pairs), sum(p[1] for p in pairs) / len(pairs)
     lat_a, lat_b = sum(p[2] for p in pairs) / len(pairs), sum(p[3] for p in pairs) / len(pairs)
+    # the circle itself, from where the car was: radius by a least-squares fit, v²/r, and the yaw rate from the headings
+    import numpy as np
+    xs, zs = np.array([p[1] for p in path]), np.array([p[2] for p in path])
+    A = np.c_[2 * xs, 2 * zs, np.ones(len(xs))]
+    cx, cz, c = np.linalg.lstsq(A, xs ** 2 + zs ** 2, rcond=None)[0]
+    radius = float(np.sqrt(c + cx ** 2 + cz ** 2))
+    speed = sum(p[4] for p in path) / len(path)
+    turned = sum((path[i + 1][3] - path[i][3] + 180) % 360 - 180 for i in range(len(path) - 1))
+    yaw_rate = math.radians(turned) / (path[-1][0] - path[0][0])
+    circle = {"speed (b/s)": round(speed, 2), "radius from the positions (blocks)": round(radius, 2),
+              "fit error (blocks)": round(float(np.max(np.abs(np.hypot(xs - cx, zs - cz) - radius))), 3),
+              "v²/r (m/s²)": round(speed * speed / radius, 2), "yaw rate from the headings (rad/s)": round(yaw_rate, 3),
+              "speed × yaw rate (m/s²)": round(speed * abs(yaw_rate), 2), "path's turn rate v/r (rad/s)": round(speed / radius, 3),
+              "physics tilt (degrees; driver, watcher)": [round(sum(p[5] for p in path) / len(path), 2), round(sum(p[6] for p in path) / len(path), 2)]}
     REPORT[f"lean: {model}"] = out = {
+        "the circle": circle,
         "steady circle": {"speed": round(pairs[-1][4], 2), "lateral acceleration (m/s², driver, watcher)": [round(lat_a, 2), round(lat_b, 2)],
                           "pack body roll (driver, watcher)": [round(roll_a, 3), round(roll_b, 3)],
                           "largest gap between the two at one moment": round(max(abs(p[0] - p[1]) for p in pairs), 3)},
