@@ -716,7 +716,7 @@ def test_headlights_while_driving(lab, geometry, car):
                 car_at = stand(car, g, vars=on, drive={"speed": speed, "turn": turn, "follow": 0})
                 lab.show(car_at, time=None)
                 cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70, "everyNthFrame": 1})
-                lab.page.wait_for_timeout(5000)
+                lab.page.wait_for_timeout(9000)          # the lab page draws ~10 fps while screencasting: 8 s to judge
                 cdp.send("Page.stopScreencast")
                 st = lab.state()
                 lit = [(t / 1000, v) for t, v in st["trace"] if t > 1000]
