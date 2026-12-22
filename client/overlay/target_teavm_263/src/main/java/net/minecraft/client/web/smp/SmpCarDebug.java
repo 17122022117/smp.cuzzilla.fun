@@ -113,6 +113,8 @@ final class SmpCarDebug {
 				.append(",\"sideways\":").append(num(packVar(s, "sideways_movement_math"))).append(",\"accelMath\":").append(num(packVar(s, "acceleration_math")))
 				.append(",\"lateral\":").append(num(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().lateral : 0))
 				.append(",\"travel\":").append(list(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().wheelTravel : null))
+				.append(",\"wheelSteer\":").append(list(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().wheelSteer : null))
+				.append(",\"steerPhys\":").append(steerOf(c.driving() == k.id ? c.ownState() : null))
 				.append(",\"compression\":").append(list(v.compression)).append(",\"wheelOf\":").append(s == null || s.wheelOf == null ? "[]" : java.util.Arrays.toString(s.wheelOf))
 				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
 				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())
@@ -141,6 +143,18 @@ final class SmpCarDebug {
 			sb.append(i == 0 ? "" : ",").append(num(v[i]));
 		}
 		return sb.append(']').toString();
+	}
+
+	/** The physics' own angle of each of its wheels (degrees to the right), for the car this client simulates. */
+	private static String steerOf(final CarState own) {
+		if (own == null) {
+			return "[]";
+		}
+		double[] d = new double[own.steerTan.length];
+		for (int i = 0; i < d.length; i++) {
+			d[i] = Math.toDegrees(Math.atan(own.steerTan[i]));
+		}
+		return list(d);
 	}
 
 	private static String num(final double v) {

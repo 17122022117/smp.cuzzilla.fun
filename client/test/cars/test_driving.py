@@ -299,6 +299,15 @@ def lean(env, a, b, car, model):
         ca, cb = car_of(state(a), car), car_of(state(b), car)
         pairs.append((ca["bodyRoll"], cb["bodyRoll"], ca["lateral"], cb["lateral"], ca["speed"]))
         path.append((a.g.js("() => performance.now()") / 1000, ca["x"], ca["z"], ca["yaw"], ca["speed"], ca["tilt"], cb["tilt"]))
+        if i == 5:                                           # the drawn front wheels are at the physics' own angles
+            fed, phys, of = ca["wheelSteer"], ca["steerPhys"], ca["wheelOf"]
+            steered = [(fed[w], phys[of[w]]) for w in range(len(fed)) if fed[w] is not None]
+            watched = [v for v in cb["wheelSteer"] if v is not None]
+            steer_report = {"fed to the model (degrees right, per steered wheel)": [round(f, 2) for f, _ in steered],
+                            "the physics' wheels": [round(p, 2) for _, p in steered], "on the watcher's client": [round(v, 2) for v in watched]}
+            assert steered and max(abs(p) for _, p in steered) > 3, f"no steered wheel at lock: {steer_report}"
+            assert all(abs(f - p) < 0.5 for f, p in steered), f"drawn wheels off the physics' angle: {steer_report}"
+            assert len(watched) == len(steered) and all(abs(v - f) < 1.5 for v, (f, _) in zip(watched, steered)), f"the watcher's wheels: {steer_report}"
         if i in (2, 7):
             shot(a, SHOTS, f"50-lean-{model}-corner-chase-{i}")
             ahead = math.radians(ca["yaw"]) + 0.35 * rate                     # (where it will be when the picture is taken)
@@ -352,7 +361,7 @@ def lean(env, a, b, car, model):
               "speed × yaw rate (m/s²)": round(speed * abs(yaw_rate), 2), "path's turn rate v/r (rad/s)": round(speed / radius, 3),
               "physics tilt (degrees; driver, watcher)": [round(sum(p[5] for p in path) / len(path), 2), round(sum(p[6] for p in path) / len(path), 2)]}
     REPORT[f"lean: {model}"] = out = {
-        "the circle": circle,
+        "the circle": circle, "wheels at lock": steer_report,
         "steady circle": {"speed": round(pairs[-1][4], 2), "lateral acceleration (m/s², driver, watcher)": [round(lat_a, 2), round(lat_b, 2)],
                           "pack body roll (driver, watcher)": [round(roll_a, 3), round(roll_b, 3)],
                           "largest gap between the two at one moment": round(max(abs(p[0] - p[1]) for p in pairs), 3)},

@@ -48,6 +48,7 @@ public final class SmpCarNet {
 		double[] spinTurns;                         // per physics wheel: degrees rolled since it appeared (never wrapped)
 		double[] lastAngle;
 		int[] wheelOf;                              // renderer wheel → physics wheel
+		double wheelbase;
 		double lastForward = Double.NaN, lastAt;
 		double accel;                               // smoothed, blocks/tick²
 		boolean lights;
@@ -461,6 +462,19 @@ public final class SmpCarNet {
 		}
 		if (s.wheelOf == null) {
 			s.wheelOf = wheelMap(def, s.spec);
+			double zf = 0, zr = 0;                        // the wheelbase as the physics takes it (CarSim)
+			int nf = 0, nr = 0;
+			for (CarSpec.Wheel pw : s.spec.wheels) {
+				if (pw.steer > 0) {
+					zf += pw.z;
+					nf++;
+				} else {
+					zr += pw.z;
+					nr++;
+				}
+			}
+			double wb = nf > 0 && nr > 0 ? zf / nf - zr / nr : 0;
+			s.wheelbase = wb > 0.5 ? wb : 2.6;
 		}
 		for (int i = 0; i < wheels; i++) {                // rolled on, never wrapped (the model reads how fast it turns)
 			double d = Math.IEEEremainder(k.wheelAngle[i] - s.lastAngle[i], 2 * Math.PI);
@@ -474,6 +488,10 @@ public final class SmpCarNet {
 			}
 			CarSpec.Wheel pw = s.spec.wheels[i];
 			v.wheelSpin[w] = s.spinTurns[i];
+			// each steered wheel at the physics' own angle (the inner one turns more), not the pack's ratio of the rudder
+			double t = view.steer * pw.steer;
+			v.wheelSteer[w] = pw.steer == 0 ? Double.NaN
+				: Math.toDegrees(Math.atan(t == 0 ? 0 : s.wheelbase * t / (s.wheelbase + t * pw.x)));
 			// the hub: the mount (from the centre of mass) less what is left of the strut; against the pack's own height
 			v.wheelTravel[w] = pw.y + s.spec.comY - (pw.restLength - view.compression[i]) - def.wheels[w].pos[1];
 			v.wheelGrounded[w] = own != null ? own.grounded[i] : view.compression[i] > 1e-4;
