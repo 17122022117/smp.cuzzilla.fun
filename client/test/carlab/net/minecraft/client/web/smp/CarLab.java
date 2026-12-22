@@ -333,6 +333,7 @@ public final class CarLab {
 				System.out.printf("%s: %d body objects, %d slots, %d wheels, %d seats, %d lights, %d ops, box %.2f x %.2f x %.2f%n", id, d.body.length,
 					d.slots.length, d.wheels.length, d.seats.length, d.lights, d.opCount, d.max[0] - d.min[0], d.max[1] - d.min[1], d.max[2] - d.min[2]);
 				quads(id, z, d);
+				masked(id, z, d);
 				behaviour(id, d);
 				provided(id, d);
 				if (ref != null) {
@@ -380,7 +381,49 @@ public final class CarLab {
 		System.out.println("  body: " + tris + " triangles as " + quads + " quads");
 	}
 
-	/** A triangle's corners from its smallest on: the same winding always reads the same. */
+	/** Each masked mesh draws exactly the triangles its mask keeps (§ Pack "Drawn-triangle masks"), layer by layer. */
+	static void masked(final String id, final ZipFile z, final SmpCarDef d) throws Exception {
+		JsonObject car = JsonParser.parseString(new String(z.getInputStream(z.getEntry("assets/smpcars/cars/" + id + "/car.json")).readAllBytes())).getAsJsonObject();
+		JsonObject masks = car.has("masks") ? car.getAsJsonObject("masks") : new JsonObject();
+		int entries = 0, hidden = 0;
+		for (SmpCarDef.Obj o : d.body) {
+			if (o.mesh == null || !masks.has(o.name)) {
+				is(id + " " + o.name + " no mask, no masked copies", o.masked == null);
+				continue;
+			}
+			for (var e : masks.getAsJsonArray(o.name)) {
+				JsonObject m = e.getAsJsonObject();
+				byte[] bits = java.util.Base64.getDecoder().decode(m.get("drawn").getAsString());
+				for (var t : m.getAsJsonArray("textures")) {
+					SmpCarDef.Mesh got = SmpCarDef.mesh(o, t.getAsString());
+					int from = 0, q = 0;
+					for (int k = 0; k < o.mesh.triLayers.length; k++) {
+						java.util.TreeMap<String, Integer> want = new java.util.TreeMap<>(), have = new java.util.TreeMap<>();
+						for (int tr = from; tr < from + o.mesh.triLayers[k]; tr++) {
+							if ((bits[tr >> 3] >> (tr & 7) & 1) != 0) {
+								want.merge(turn(o.mesh.tri[tr * 3], o.mesh.tri[tr * 3 + 1], o.mesh.tri[tr * 3 + 2]), 1, Integer::sum);
+							} else {
+								hidden++;
+							}
+						}
+						for (int e2 = q + got.layers[k]; q < e2; q++) {
+							have.merge(turn(got.quad[q * 4], got.quad[q * 4 + 1], got.quad[q * 4 + 2]), 1, Integer::sum);
+							if (got.quad[q * 4 + 3] != got.quad[q * 4 + 2]) {
+								have.merge(turn(got.quad[q * 4 + 2], got.quad[q * 4 + 3], got.quad[q * 4]), 1, Integer::sum);
+							}
+						}
+						is(id + " " + o.name + " in " + t.getAsString() + " layer " + k + " draws its mask", want.equals(have));
+						from += o.mesh.triLayers[k];
+					}
+					is(id + " " + o.name + " shares the vertices", got.pos == o.mesh.pos);
+				}
+				entries++;
+			}
+		}
+		System.out.println("  masks: " + entries + " body entries, " + hidden + " triangles left out");
+	}
+
+		/** A triangle's corners from its smallest on: the same winding always reads the same. */
 	static String turn(final int a, final int b, final int c) {
 		return a <= b && a <= c ? a + "," + b + "," + c : b <= c && b <= a ? b + "," + c + "," + a : c + "," + a + "," + b;
 	}
