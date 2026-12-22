@@ -152,8 +152,6 @@ public final class CarSpec {
     public double handbrakeNm = 4000;
     /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
     public double coastBrake = 0.05;
-    /** A parked car resists a push of this many times its weight on the flat (plus what a slope pulls, ×1.1). */
-    public double parkResist = 0.1;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
@@ -312,6 +310,21 @@ public final class CarSpec {
 
     /** Rejects a spec that would make the simulation misbehave. */
     public void validate() {
+        // the door for specs: no NaN or infinity anywhere (the browser build compares NaN differently, CARS-PLAN
+        // § Physics "Determinism"), checked with == only, before any other test compares a field
+        fields(new Fields() {
+            public double d(String name, double v) {
+                if (!M.finite(v)) throw new IllegalStateException("not a finite number: " + name);
+                return v;
+            }
+            public int i(String name, int v) { return v; }
+            public boolean b(String name, boolean v) { return v; }
+            public double[] da(String name, double[] v) { for (double x : v) d(name, x); return v; }
+            public String s(String name, String v) { return v; }
+            public int list(String name, int size) { return size; }
+            public void enter(int index) { }
+            public void exit() { }
+        });
         if (wheels.length < 2 || wheels.length > 16) throw new IllegalStateException("2..16 wheels");
         if (torqueRpm.length != torqueNm.length || torqueRpm.length < 2) throw new IllegalStateException("torque table");
         if (gears.length < 1) throw new IllegalStateException("gears");
@@ -386,7 +399,7 @@ public final class CarSpec {
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); parkResist = f.d("parkResist", parkResist); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);

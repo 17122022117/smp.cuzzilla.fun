@@ -122,14 +122,14 @@ public final class Cars {
         double spring = corner / sag, damper = 2 * 0.55 * Math.sqrt(spring * mass / 4);
         double rest = Math.max(0.3, Math.min(0.5, clearance + 0.15));
         double mountY = radius + rest - sag - comH;                 // the mount's height in the car frame
-        double fz = wheelbase - zc, rz = -zc, hx = track / 2;
+        double fz = wheelbase - zc, rz = M.neg(zc), hx = track / 2;
         double frontBrake = mass * 2.2, rearBrake = mass * 1.4;
         double fd = drive == FWD ? 0.5 : drive == AWD ? 0.25 : 0, rd = drive == RWD ? 0.5 : drive == AWD ? 0.25 : 0;
         s.wheels = new CarSpec.Wheel[]{
                 new CarSpec.Wheel(hx, mountY, fz, 1, fd, frontBrake, false),
-                new CarSpec.Wheel(-hx, mountY, fz, 1, fd, frontBrake, false),
+                new CarSpec.Wheel(M.neg(hx), mountY, fz, 1, fd, frontBrake, false),
                 new CarSpec.Wheel(hx, mountY, rz, 0, rd, rearBrake, true),
-                new CarSpec.Wheel(-hx, mountY, rz, 0, rd, rearBrake, true)};
+                new CarSpec.Wheel(M.neg(hx), mountY, rz, 0, rd, rearBrake, true)};
         for (CarSpec.Wheel w : s.wheels) {
             w.radius = radius;
             w.inertia = 1.2 * (radius / 0.35) * (radius / 0.35) * (mass / 1200);
@@ -146,7 +146,7 @@ public final class Cars {
         double front = fz + frontOh, back = rz - rearOh, hw = width / 2;
         double bumper = Math.max(clearance + 0.25, 0.55), waist = clearance + (roof - clearance) * 0.5;
         s.body = hull(hw, clearance, bumper, waist, roof, rz, fz, back, front, back + (front - back) * 0.12,
-                back + (front - back) * 0.62, 0, -comH, 0);
+                back + (front - back) * 0.62, 0, M.neg(comH), 0);
         // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
         s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
         // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
@@ -170,10 +170,10 @@ public final class Cars {
         double tipF = Math.min(waist - 0.05, bumper + 0.3 * (front - frontAxle));
         double tipB = Math.min(waist - 0.05, bumper + 0.3 * (rearAxle - back));
         double[][] b = {
-                {-hw, clear, rearAxle, hw, waist, frontAxle},
-                {-hw, bumper, frontAxle, hw, waist, fMid}, {-hw, tipF, fMid, hw, waist, front},
-                {-hw, bumper, bMid, hw, waist, rearAxle}, {-hw, tipB, back, hw, waist, bMid},
-                {-hw * 0.95, waist, cabBack, hw * 0.95, roof, cabFront}};
+                {M.neg(hw), clear, rearAxle, hw, waist, frontAxle},
+                {M.neg(hw), bumper, frontAxle, hw, waist, fMid}, {M.neg(hw), tipF, fMid, hw, waist, front},
+                {M.neg(hw), bumper, bMid, hw, waist, rearAxle}, {M.neg(hw), tipB, back, hw, waist, bMid},
+                {M.neg(hw) * 0.95, waist, cabBack, hw * 0.95, roof, cabFront}};
         double[] out = new double[b.length * 6];
         for (int i = 0; i < b.length; i++) {
             out[i * 6] = b[i][0] - cx; out[i * 6 + 1] = b[i][1] + gy; out[i * 6 + 2] = b[i][2] - cz;

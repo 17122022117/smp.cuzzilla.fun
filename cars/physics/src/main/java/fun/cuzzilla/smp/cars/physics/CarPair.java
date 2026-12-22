@@ -9,14 +9,17 @@ package fun.cuzzilla.smp.cars.physics;
  * along its hub line). Every corner of one box
  * inside the other is a contact point; the points are solved together (sequential impulses, accumulated and clamped, with
  * friction), so a bumper pressed flat against another carries a steady force instead of a row of hits. Slow contacts
- * don't bounce. The overlap left over is taken out a fifth per step, positions only, so it never adds speed. No
- * tunnelling: at 30 m/s closing two cars move 0.25 blocks per step, far less than a car is long.
+ * don't bounce. Swept: detection looks as far ahead as the pair can close in the next substep, and a point still apart
+ * may close by its gap and no more (a speculative contact), so no closing speed tunnels or sinks in. The overlap left
+ * over is taken out half per step, positions only, so it never adds speed.
  *
  * <p>Same rules as {@link CarSim}: + − × ÷ and sqrt only, a fixed order, no allocation-dependent state. One instance per
  * pair of specs and thread; nothing is kept between calls.
  */
 public final class CarPair {
     private static final double SLOP = 0.01, BOUNCE_SPEED = 1.5;
+    /** The share of the leftover overlap taken out per step (positions only). */
+    private static final double FIX = 0.5;
     private static final int ROUNDS = 10, MAX_POINTS = 64;
 
     private final CarSpec sa, sb;
@@ -27,7 +30,8 @@ public final class CarPair {
 
     private int count;
     private final Vec3[] normal = new Vec3[MAX_POINTS], ra = new Vec3[MAX_POINTS], rb = new Vec3[MAX_POINTS];
-    private final double[] target = new double[MAX_POINTS], jn = new double[MAX_POINTS];
+    private final double[] target = new double[MAX_POINTS], jn = new double[MAX_POINTS], gap = new double[MAX_POINTS];
+    private double margin, planeA, planeB;
     private final Vec3[] jt = new Vec3[MAX_POINTS];
     private Vec3 va, wa, vb, wb;
     private Quat qa, qb;
@@ -65,9 +69,16 @@ public final class CarPair {
                 x0 = Math.min(x0, s.body[i]); y0 = Math.min(y0, s.body[i + 1]); z0 = Math.min(z0, s.body[i + 2]);
                 x1 = Math.max(x1, s.body[i + 3]); y1 = Math.max(y1, s.body[i + 4]); z1 = Math.max(z1, s.body[i + 5]);
             }
-            // the hull reaches down to the axles too (bumpers and sills are low: a low car doesn't slide under a truck)
-            if (g == 0) for (CarSpec.Wheel w : s.wheels)
-                y0 = Math.min(y0, w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring);
+            // the hull reaches down to the axles too (bumpers and sills are low: a low car doesn't slide under a truck),
+            // and runs the body's whole length (a chassis and rear underride bar under a box body that is all cabin)
+            if (g == 0) {
+                for (CarSpec.Wheel w : s.wheels)
+                    y0 = Math.min(y0, w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring);
+                for (int i = 0; i < s.body.length; i += 6) {
+                    z0 = Math.min(z0, s.body[i + 2]);
+                    z1 = Math.max(z1, s.body[i + 5]);
+                }
+            }
             if (x0 > x1) continue;                               // a one-box body has no separate hull
             centre[g] = new Vec3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
             half[g] = new double[]{(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2};
@@ -110,44 +121,67 @@ public final class CarPair {
         count = 0;
         tyrePa = pa;
         tyrePb = pb;
+        // swept: how far the two can close within the next substep (relative speed of the centres plus what spinning
+        // adds at the hull's reach). Detection looks that far ahead; a point still apart is a speculative contact
+        // that may close at most its gap per step, so no speed tunnels or sinks in, with nothing kept between calls
+        va = a.velocity(); wa = a.angularVelocity(); vb = b.velocity(); wb = b.angularVelocity();
+        margin = (va.sub(vb).length() + wa.length() * radiusA + wb.length() * radiusB) * CarSim.DT + 0.01;
         double depth = 0;
         Vec3 out = Vec3.UP;
         for (int i = 0; i < centreA.length; i++) for (int j = 0; j < centreB.length; j++) {
             if (centreA[i] == null || centreB[j] == null) continue;
             Vec3 ca = pa.add(qa.rotate(centreA[i])), cb = pb.add(qb.rotate(centreB[j]));
             if (i >= 2 || j >= 2) {
-                // a tyre is a cylinder across its car: it meets the other box at the box's point nearest its axle, pushed
-                // along the line from that point to the axle (a face at hub height pushes straight back; an edge above the
-                // hub, like a tall car's bumper, presses the wheel down and back, so a small car's nose is held down)
+                // a tyre is a cylinder across its car (flat sides): it meets the other box at the box's point nearest its
+                // axle, pushed out through the nearer of tread and side; only where the tyre stands proud of its body or
+                // something is under the hubs (a box inside the body's sides at hub height came through the hull)
                 boolean onA = i >= 2;
+                int was = count;
                 double dd = onA ? tyre(ca, ua, halfA[i], cb, ub, halfB[j], true) : tyre(cb, ub, halfB[j], ca, ua, halfA[i], false);
-                if (dd > depth) {
+                if (count > was && dd > depth) {
                     depth = dd;
                     out = normal[count - 1];
                 }
                 continue;
             }
-            if (!Terrain.obbObb(ca, ua, halfA[i], cb, ub, halfB[j], hit)) continue;
+            double[] ia = grow(halfA[i]), ib = grow(halfB[j]);
+            // the real boxes first (their overlap and normal); apart, the grown ones say whether they can meet this
+            // step (their normal is then the speculative contact's; inflation isn't linear along the edge axes, so
+            // the real depth is never derived from the grown boxes)
+            double real;
+            if (Terrain.obbObb(ca, ua, halfA[i], cb, ub, halfB[j], hit)) real = hit.depth;
+            else if (Terrain.obbObb(ca, ua, ia, cb, ub, ib, hit)) real = -1e-9;
+            else continue;
             Vec3 n = new Vec3(hit.nx, hit.ny, hit.nz);
-            if (hit.depth > depth) {
-                depth = hit.depth;
+            if (real > depth) {
+                depth = real;
                 out = n;
             }
+            // each point's own gap to the other real box's face along n (n points from B to A)
+            planeA = ca.dot(n) - extent(ua, halfA[i], n);          // A's face toward B
+            planeB = cb.dot(n) + extent(ub, halfB[j], n);          // B's face toward A
             int before = count;
-            corners(ca, ua, halfA[i], cb, ub, halfB[j], n, pa, pb);
-            corners(cb, ub, halfB[j], ca, ua, halfA[i], n, pa, pb);
-            if (count == before) point(new Vec3(hit.px, hit.py, hit.pz), n, pa, pb);   // edge across edge
+            cornersOf(ca, ua, halfA[i], cb, ub, ib, n, pa, pb, true);
+            cornersOf(cb, ub, halfB[j], ca, ua, ia, n, pa, pb, false);
+            if (count == before)                                   // edge across edge: the support planes' gap
+                point(new Vec3(hit.px, hit.py, hit.pz), n, pa, pb, real > 0 ? M.neg(real) : Math.max(0, planeA - planeB));
         }
         overlap = depth;
         if (count == 0) return false;
+        if (depth <= 0) {                                          // apart yet: the nearest point's normal names the hit
+            int k0 = 0;
+            for (int k = 1; k < count; k++) if (gap[k] < gap[k0]) k0 = k;
+            out = normal[k0];
+        }
 
-        va = a.velocity(); wa = a.angularVelocity(); vb = b.velocity(); wb = b.angularVelocity();
         double e = Math.min(sa.restitution, sb.restitution), mu = (sa.contactFriction + sb.contactFriction) / 2;
         Vec3 where = Vec3.ZERO, before = va;
         for (int k = 0; k < count; k++) {
             double vn = relative(k).dot(normal[k]);
-            closing = Math.max(closing, -vn);
-            target[k] = -vn > BOUNCE_SPEED ? -e * vn : 0;
+            // apart (gap > 0): it may close by its gap within the step and no more; touching: bounce or stop
+            boolean meets = gap[k] <= 0 || M.neg(vn) * CarSim.DT >= gap[k];
+            if (meets) closing = Math.max(closing, M.neg(vn));
+            target[k] = gap[k] > 0 ? M.neg(gap[k]) / CarSim.DT : M.neg(vn) > BOUNCE_SPEED ? M.neg(e) * vn : 0;
             jn[k] = 0;
             jt[k] = Vec3.ZERO;
             where = where.add(ra[k]);
@@ -156,11 +190,11 @@ public final class CarPair {
         for (int round = 0; round < ROUNDS; round++) for (int k = 0; k < count; k++) {
             Vec3 n = normal[k];
             // friction first (bounded by the normal impulse so far), then the normal
-            Vec3 v = relative(k), slide = v.addScaled(n, -v.dot(n));
+            Vec3 v = relative(k), slide = v.addScaled(n, M.neg(v.dot(n)));
             double sl = slide.length();
             if (sl > 1e-9 && jn[k] > 0) {
                 Vec3 t = slide.scale(1 / sl);
-                Vec3 want = jt[k].addScaled(t, -sl / inverseMass(k, t));
+                Vec3 want = jt[k].addScaled(t, M.neg(sl) / inverseMass(k, t));
                 double len = want.length(), max = mu * jn[k];
                 if (len > max) want = want.scale(max / len);
                 apply(k, want.sub(jt[k]));
@@ -191,9 +225,9 @@ public final class CarPair {
             // holds doesn't walk it along); straight up or down, mass alone
             double flat = out.x * out.x + out.z * out.z;
             double ia = (1 / sa.mass) * (1 - flat * held(a)), ib = (1 / sb.mass) * (1 - flat * held(b)), total = ia + ib;
-            double fix = 0.2 * (depth - SLOP);
+            double fix = FIX * (depth - SLOP);
             a.setPosition(pa.addScaled(out, fix * ia / total));
-            b.setPosition(pb.addScaled(out, -fix * ib / total));
+            b.setPosition(pb.addScaled(out, M.neg(fix) * ib / total));
         }
         return pushed;
     }
@@ -214,19 +248,32 @@ public final class CarPair {
         s.impactVx = v.x; s.impactVy = v.y; s.impactVz = v.z;
     }
 
-    /** Box P's corners inside box O (a hair outside counts: a face pressed on a face keeps all its corners). */
-    private void corners(Vec3 cp, Vec3[] up, double[] hp, Vec3 co, Vec3[] uo, double[] ho, Vec3 n, Vec3 pa, Vec3 pb) {
+    /**
+     * Box P's real corners inside box O grown by the margin (a hair outside counts: a face pressed on a face keeps all
+     * its corners), each with its gap to the other car's real face along n.
+     */
+    private void cornersOf(Vec3 cp, Vec3[] up, double[] hp, Vec3 co, Vec3[] uo, double[] ho, Vec3 n, Vec3 pa, Vec3 pb,
+                           boolean pIsA) {
         for (int c = 0; c < 8; c++) {
-            Vec3 w = cp.addScaled(up[0], (c & 1) == 0 ? -hp[0] : hp[0]).addScaled(up[1], (c & 2) == 0 ? -hp[1] : hp[1])
-                    .addScaled(up[2], (c & 4) == 0 ? -hp[2] : hp[2]);
+            Vec3 w = cp.addScaled(up[0], (c & 1) == 0 ? M.neg(hp[0]) : hp[0]).addScaled(up[1], (c & 2) == 0 ? M.neg(hp[1]) : hp[1])
+                    .addScaled(up[2], (c & 4) == 0 ? M.neg(hp[2]) : hp[2]);
             Vec3 l = w.sub(co);
             if (Math.abs(l.dot(uo[0])) <= ho[0] + 0.002 && Math.abs(l.dot(uo[1])) <= ho[1] + 0.002
-                    && Math.abs(l.dot(uo[2])) <= ho[2] + 0.002) point(w, n, pa, pb);
+                    && Math.abs(l.dot(uo[2])) <= ho[2] + 0.002)
+                point(w, n, pa, pb, pIsA ? w.dot(n) - planeB : planeA - w.dot(n));
         }
     }
 
-    private void point(Vec3 w, Vec3 n, Vec3 pa, Vec3 pb) {
+    private double[] grow(double[] h) { return new double[]{h[0] + margin, h[1] + margin, h[2] + margin}; }
+
+    /** How far a box reaches along a direction from its centre. */
+    private static double extent(Vec3[] u, double[] h, Vec3 n) {
+        return h[0] * Math.abs(u[0].dot(n)) + h[1] * Math.abs(u[1].dot(n)) + h[2] * Math.abs(u[2].dot(n));
+    }
+
+    private void point(Vec3 w, Vec3 n, Vec3 pa, Vec3 pb, double g) {
         if (count == MAX_POINTS) return;
+        gap[count] = g;
         normal[count] = n;
         ra[count] = w.sub(pa);
         rb[count++] = w.sub(pb);
@@ -239,27 +286,64 @@ public final class CarPair {
     private double tyre(Vec3 c, Vec3[] u, double[] h, Vec3 co, Vec3[] uo, double[] ho, boolean tyreOnA) {
         if (count == MAX_POINTS) return 0;
         double r = h[1];
-        // nearest points of the axle segment and the box: two alternations settle it for any pose a car meets
+        // the box's point nearest the axle segment: two alternations settle it for any pose a car meets
         Vec3 axle = c, onBox = co;
         for (int it = 0; it < 3; it++) {
             onBox = clampInto(axle, co, uo, ho);
-            double t = Math.max(-h[0], Math.min(h[0], onBox.sub(c).dot(u[0])));
+            double t = Math.max(M.neg(h[0]), Math.min(h[0], onBox.sub(c).dot(u[0])));
             axle = c.addScaled(u[0], t);
         }
-        Vec3 d = axle.sub(onBox);
-        double dist = d.length();
-        if (dist >= r) return 0;
-        Vec3 n;
-        if (dist > 1e-6) n = d.scale(1 / dist);
-        else n = c.sub(co).addScaled(u[0], -c.sub(co).dot(u[0])).normalize();   // the axle inside it: straight apart
+        // the gap to a real cylinder (flat sides at the tyre's width, not a capsule bulging a radius past them), by
+        // separating axes: the box's three faces (the cylinder's reach along each), the axle (the box's reach over the
+        // tyre's width), each box edge across the axle (a corner on a side) and the radial line to the box's point
+        // nearest the axle (a face or edge on the tread). The largest separation is the gap (> 0 apart, < 0 the
+        // shallowest way out), so it never jumps as the box crosses a side; n points from the box to the tyre
+        Vec3 cc = c.sub(co);
+        double gap = Double.NEGATIVE_INFINITY;
+        Vec3 n = Vec3.UP;
+        for (int k = 0; k < 8; k++) {
+            Vec3 m;
+            double reach;
+            if (k < 3) {
+                m = uo[k];
+                double cosA = Math.abs(m.dot(u[0]));
+                reach = ho[k] + cosA * h[0] + r * Math.sqrt(Math.max(0, 1 - cosA * cosA));
+            } else if (k == 3) {
+                m = u[0];
+                reach = h[0] + extent(uo, ho, m);
+            } else {
+                if (k < 7) m = uo[k - 4].cross(u[0]);
+                else {
+                    Vec3 rel = onBox.sub(c);
+                    m = rel.addScaled(u[0], M.neg(rel.dot(u[0])));
+                }
+                double ml = m.length();
+                if (ml < 1e-6) continue;
+                m = m.scale(1 / ml);
+                reach = r + extent(uo, ho, m);
+            }
+            double dm = cc.dot(m), sep = Math.abs(dm) - reach;
+            if (sep > gap) {
+                gap = sep;
+                n = m.scale(dm >= 0 ? 1 : -1);
+            }
+        }
+        if (gap >= margin) return -1;
+        // a tyre's upper half sits in its arch, inside its own hull (which reaches down to the hubs): a box point in
+        // there has come through the hull, which carries that contact; a tyre standing proud of the body, or anything
+        // under the hubs, still meets the tyre
+        Vec3 hc = tyreOnA ? tyrePa.add(qa.rotate(centreA[0])) : tyrePb.add(qb.rotate(centreB[0]));
+        double[] hh = tyreOnA ? halfA[0] : halfB[0];
+        Vec3 inHull = onBox.sub(hc);
+        if (Math.abs(inHull.dot(u[0])) <= hh[0] && Math.abs(inHull.dot(u[1])) <= hh[1] && Math.abs(inHull.dot(u[2])) <= hh[2]) return -1;
         if (!tyreOnA) n = n.scale(-1);
-        point(onBox, n, tyrePa, tyrePb);
-        return r - dist;
+        point(onBox, n, tyrePa, tyrePb, gap);
+        return M.neg(gap);
     }
 
     private static Vec3 clampInto(Vec3 x, Vec3 c, Vec3[] u, double[] h) {
         Vec3 l = x.sub(c), p = c;
-        for (int k = 0; k < 3; k++) p = p.addScaled(u[k], Math.max(-h[k], Math.min(h[k], l.dot(u[k]))));
+        for (int k = 0; k < 3; k++) p = p.addScaled(u[k], Math.max(M.neg(h[k]), Math.min(h[k], l.dot(u[k]))));
         return p;
     }
 

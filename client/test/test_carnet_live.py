@@ -224,7 +224,7 @@ def test_a_car_on_a_real_server(env):
     # first as a browser with an older cached client: the survival layer is told once (Rules.mismatched, counted by
     # the test hook) and gets not one car message, whatever it sends
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))                 # C_HELLO, version 2: not the server's
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, version 3 (the one before): not the server's
     wait(lambda: cars(s)["net"]["outdated"] == 1)
     driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))
     driver.plugin("smp:car", bytes([2, 1, 255]))                      # C_ENTER car 1, any seat: not read
@@ -233,7 +233,7 @@ def test_a_car_on_a_real_server(env):
     assert cars(s)["net"]["outdated"] == 1, "told once"
     REPORT["outdated client"] = {"car messages": 0, "told": 1}
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, version 3 (Net.VERSION)
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 4]))                 # C_HELLO, version 4 (Net.VERSION)
     wait(lambda: 3 in car_msgs(t2))                                   # S_HELLO (0), then S_ADD (3) for the car it sees
     assert car_msgs(t2)[0] == 0
     t2 = time.time()

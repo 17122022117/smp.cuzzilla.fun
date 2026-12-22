@@ -35,6 +35,31 @@ IEEE-exact operations: `+ - * /`, `Math.sqrt`, `abs`, `min`, `max`, `floor`, `si
 Setup-only trigonometry (`Quat.fromYawDegrees`) uses `StrictMath` and runs on one side; the resulting state travels
 as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both sides hold identical numbers.
 
+Browser-equal rules (measured JVM against the built client, 31 operations; four differ in TeaVM, so the car code
+never uses them; `SourceRules` scans cars/physics main in `DeterminismRulesTest` and cars/net main in the netcode's
+tests, and fails on any of them):
+1. **No unary minus on a non-literal.** TeaVM emits `0.0 - x`, which is +0.0 for x = +0.0 where Java gives −0.0
+   (`Quat.fromYawDegrees(0)` differed in one zero). Write `M.neg(x)` (= `0.0 - x`, overloads for float/int/long) so
+   the JVM takes the browser's result. Number literals (`-1.5`) are constants and fine.
+2. **No `Math.round`.** TeaVM rounds halves away from zero (−2.5 → −3) and gets 0.49999999999999994 wrong. `M.round`
+   is Java's definition computed exactly (floor, then `x − floor(x) >= 0.5`, exact for every finite double; NaN → 0,
+   saturating), equal to `Math.round` on every awkward input and 400k random ones (`DeterminismRulesTest`).
+3. **No `Double.isInfinite` / `isNaN` / `isFinite`.** TeaVM's isInfinite is true for NaN. `M.finite`, `M.nan`,
+   `M.infinite` use only `==` and `!=`, which agree with NaN on both sides.
+4. **No NaN reaches a comparison.** javac compiles `a < b ? X : Y` as compare-then-branch and TeaVM folds it into one
+   wasm comparison, so with a NaN operand the browser can take the other branch (`<, <=, >, >=`, either direction;
+   `==` and `Double.compare` are equal). So non-finite values are refused at the door, with `==`/`!=` only, before
+   anything compares them: state (`CarSim.substep` → `finite()`: every NaN/±∞ field back to a safe value, then
+   `bound()` clamps finite numbers; `CarState.sane` for decoded states), input (`CarInput.of`: NaN/±∞ → 0, clamped to
+   −1..1 before rounding, so a huge value can't wrap), push vectors (ignored when not finite), specs
+   (`CarSpec.validate` visits every field). Test: every state field poisoned with NaN/±∞ in turn steps to a sane state,
+   identically twice.
+5. Trigonometry, exp, log, pow and degree conversions only in the named setup-only methods (`Quat.fromYawDegrees`,
+   `Quat.axisAngle`, `CarGeometry`), one side, by design.
+Equal and allowed: `+ − × ÷`, multiply-add (no fusing), sqrt, abs, min, max, floor, ceil, signum, casts, `==`,
+`Double.compare`, bit conversions, int/long arithmetic. The rewrite (82 unary minuses, 7 rounds) moved no golden: no
+golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, before and after: identical).
+
 ### Frames
 
 - World: Minecraft's (x east, y up, z south). Yaw 0 faces +z.
@@ -108,7 +133,7 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   at the middle of the overlap's height (not the deepest corner), and a wheel's spring only rises onto ground it moves
   toward (a car rolling back off a wall doesn't climb the block it left). Steps, slabs and stair flights the suspension
   rides never touch the tyre boxes.
-- **Pair push-out split by ground hold**: the pair's positional correction (positions only) is split by each car's
+- **Pair push-out split by ground hold**: the pair's positional correction (positions only, 50 % of the overlap per step) is split by each car's
   resistance along the normal: along the ground a parked, empty, still car (below 0.5 m/s, fading out by 1 m/s) counts
   10x its mass (its handbrake holds it to the ground); vertically, mass alone. The quad flat out against the parked
   truck now moves it 0.15 blocks in 10 s (tyre creep; was 1.47). A touching-start steady push (sedan-sedan,
@@ -116,12 +141,27 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   gear change and no jump above maxAccel per tick. OPEN: the quad flat out against a tail above its centre of mass
   rocks in a wheelie (the push ~0.66 up takes ~3.9 kN off a ~1.5 kN front axle): real load transfer, printed by the
   pin, not asserted, until the pair has a tyre-on-face contact.
-- **Tyres in car-vs-car**: besides the hull (down to the axles) and the cabin, each tyre is a cylinder across its car.
-  It meets the other car's box at the box's point nearest its axle, pushed along the line from that point to the
-  axle: a face at hub height pushes straight back, an edge above the hub (a tall car's bumper) presses the wheel down
-  and back. The quad flat out against the parked truck no longer wheelies (0 sign changes, the truck moves 0.01-0.02
-  blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN: quad vs
-  parked sedan at 100 % has one tick in gear 1 where the clutch lets go under the load (printed, not asserted).
+- **Tyres in car-vs-car**: besides the hull (down to the axles) and the cabin, each tyre is a true cylinder across its
+  car (flat sides at the tyre's width). Gap and normal by separating axes: the box's three faces (the cylinder's reach
+  along each), the axle (the box's reach over the width), each box edge across the axle (a corner on a side) and the
+  radial line to the box's point nearest the axle (a face or edge on the tread, e.g. a tall bumper above the hub
+  presses the wheel down and back); the largest separation is the gap, so it never jumps as a box crosses a side. A
+  tyre point inside its own hull (the upper half in the arch) is the hull's contact. FIXED (T-bone lock, netcode
+  report): the tyre used to be a capsule (distance to the axle segment), whose round end bulged a radius (0.33) past
+  the tyre's side, so a nose leaning on a door caught the rear tyre's tread at hub height and held a full-throttle car
+  to a 0.25 m/s creep. Pin (`aCarDrivesOutFromANoseLeaningOnItsDoor`, both on full throttle from standstill, nose 0.1
+  off the door between the axles, square and 30° either way): diplomat/diplomat 2.3-3.35 s, quad on the truck's door
+  2.4-3.45 s, truck on the sedan's door 1.8 s and 5.15 s, and at +30° the truck bulldozes the sedan sideways (55 blocks
+  in 8 s, its tyres saturated sideways: honest, not held). FIXED (quad under the truck's tail): with true cylinders
+  the quad's nose fitted under the generic truck's cargo floor (its box body is all cabin, nothing at axle height
+  under it), pushed on the cargo box high up and wheelied against it, its hull nose then hitting the underside: two
+  contacts taking turns, 81 sign changes of stick-slip. The pair's hull now runs the body's whole length (a chassis
+  and rear underride bar; the real geometry's hull already did, from 0.31 up); no other car's hull changes. Pin
+  (`aQuadFlatOutIntoAParkedTruckComesToRestAgainstIt`): over the last 5 of 8 s flat out, pitch 0.130..0.131 (the
+  front squats up under the push), the push per tick constant (−582 N·s), the quad moves 0.013; the steady-push pin
+  asserts 0 sign changes for it again (the truck moves 0.04 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
+  parked sedan at 100 % has one tick in gear 1 where the clutch lets go under a steady load (2 sign changes, the
+  contact adds 0 J); the clutch's lock rule under steady load is the item. The case stays printed with its reason.
 - **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
   blocks side by side) is no surface: a body box meets that block's open top instead (as deep as its deepest corner
   over it), a tyre ignores it. Found with a real-geometry vandal high-centred at the foot of a stair flight, its rear
@@ -133,14 +173,143 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   slip over 6 s at full throttle for every car with TCS: 0.26-1.55 m/s (the generic tier-3 upshift was 5.9).
 - **Climb class 0**: low sports cars get climbMax 0.6, so a full block is a wall at any speed (their raised bumper
   was lifted over a one-block wall at 5 b/s by the front wheels' smoothed profile before it reached the face).
-- **Real hull from bbox_body**: CarGeometry takes the hull's extent, roof and floor from the pack's `bbox_body`
-  (what is drawn at rest, without the road wheels); the floor is the ground clearance (min 0.1). At rest, real
+- **Hull floor from the body shell (`floor`)**: the pack's per-car `floor` (how low the lowest 0.25 block² of the body
+  object's underside reaches: no engine parts, axles or wheels) is the hull's floor; the 0.1 clamp is gone (nothing
+  needs it: the lowest is the vandal at 0.15). Clearance at rest above the tyre bottoms, real geometry: quad 0.375
+  (was 0.313), cagouille 0.250, crocodile 0.313, prospector 0.378 (0.300), diplomat and estate 0.253 (0.100: bbox_body's
+  min was the engine's sump drawn under the pan), hippo 0.319, highwayman 0.235 (0.226), thunderclap 0.261, vandal
+  0.152, longhauler 0.313. Slab road, kerb, slab-edge, wall and stairs tables for all 11: no car changes class (every
+  can/can't climb result holds); diplomat on the slab road 1.7 s (1.8), its slab-then-block clearance 0.23 (0.42),
+  highwayman into 45° stairs stops at y 0.3 (0.0). The quad into a one-block wall at 15 and 17 b/s now stands on
+  its nose (an endo, up 0.42 / 0.30 at the worst) and drops back onto its wheels: allowed for the quad at speed (short
+  and tall, real quads do), asserted to end upright; cars keep min up > 0.6. Goldens unchanged (the determinism
+  scenarios use the built-in specs).
+- **Real hull from bbox_body**: CarGeometry takes the hull's extent and roof from the pack's `bbox_body` (what is
+  drawn at rest, without the road wheels); before `floor`, its min was the floor (min 0.1). At rest, real
   geometry, clearance / roof (blocks): quad 0.31 / 1.29, cagouille 0.25 / 1.94 (roof was 2.19), crocodile 0.31 / 2.25
   (clearance was 0.56 from the collision boxes), prospector 0.30 / 2.13, diplomat 0.10 / 1.85 (was 0.25 / 2.07; its
-  floor is ~0.05 above the ground, clamped), diplomat_estate 0.10 / 1.85, hippo 0.32 / 2.41, highwayman 0.23 / 1.74,
+  floor is ~0.05 above the ground, so it is clamped to the 0.1 minimum until the pack worker confirms what hangs that
+  low on the diplomat and estate; a thin mudflap or exhaust shouldn't define the hull's floor), diplomat_estate 0.10 / 1.85, hippo 0.32 / 2.41, highwayman 0.23 / 1.74,
   thunderclap 0.26 / 1.98 (roof was 2.23), vandal 0.15 / 1.65, longhauler 0.30 / 2.79. Under a 2-block gap: the
   cagouille, diplomat and thunderclap now fit (they didn't); quad, estate, highwayman and vandal fit as before;
   crocodile, prospector, hippo and longhauler don't.
+- **Park hold from the braked axle's grip**: a parked (empty, still) car's parking brake locks its handbrake wheels
+  at full handbrakeNm, so it holds a push or a slope up to those tyres' grip (the static-friction solve), then slides
+  on them; the old flat parkResist (0.1 of the weight) is gone. Per car (generic specs): hold of the locked axle, as
+  kN and share of the car's weight, and the pedal from which an equal car shoves it 3 blocks in 10 s:
+  quad 3.2 kN (0.53) 33 %, cagouille 8.1 (0.50) 39 %, crocodile 13.5 (0.63) 49 %, prospector 16.3 (0.54) 18 %,
+  diplomat 12.8 (0.55) 21 %, diplomat_estate 14.3 (0.58) 22 %, hippo 16.1 (0.50) 25 %, highwayman 12.9 (0.58) 24 %,
+  thunderclap 20.0 (0.78) 14 %, vandal 15.4 (0.72) 18 %, longhauler 44.9 (0.54) 43 %. The threshold follows each
+  pusher's first-gear torque more than the hold. Pins: no equal car shoves its twin at 10 %, every one does by 50 %;
+  the quad flat out moves the parked truck 0.01 blocks.
+- **One-block wall at 5 b/s, coasting vs driven**: coasting (engine off, still in gear), the 4x4s stop at the edge
+  while the sedans and the truck crawl on. Both ride the front wheels' smoothed ramp up to a belly contact on the
+  wall's edge (pitch ~0.35). The diplomat arrives with 1.9 b/s and its momentum carries it over; the crocodile
+  arrives with 1.1 and hangs on its belly. The difference is engine drag. The crocodile's crawler first gear (11.0 ×
+  7.52 = 82.7, all four wheels locked together) multiplies the engine's 60 Nm drag 3.3× more than the diplomat's
+  (24.8) does: on the ramp the crocodile lost more speed than the height it gained, the diplomat less. With the
+  crocodile's engine drag set to 0 it mounts at 2.0 b/s like the diplomat. Driven at 5 b/s, every class 1+ car gets
+  on top in 1.4-2.3 s, class 0 never; at a 1 b/s crawl only the three 4x4s climb (5.3-6.0 s), every road car and
+  the truck needs about 2 b/s: the 4x4s do it most easily (pinned).
+- **Tyres break loose (no torque sink)**: the tyre's secant solve stops at the curve's peak "for the saturated branch",
+  but rho stayed below 1, so that branch never ran: drive torque between one and two times the tyre's peak torque simply
+  vanished (measured: a rear wheel held 2936 N·m against µN·R 2238 for seconds at slip 0.12, never spinning up).
+  Every car's wheelspin was flattened by it. Now the wheel spins up by the excess (explicit, as in the saturated
+  branch). The clutch's take-up torque counts the car's mass behind the driven wheels only while their tyres grip
+  (faded out between one and two peak slips), so a sliding wheel is never flung past the engine's speed (the quad's
+  wheels swung 0.5 ↔ 44 rad/s tick to tick against a parked car). What a player feels: a car without traction
+  control (the quad), flat out, chirps its tyres for ~0.1 s as the clutch takes up after the 1-2 shift (peak slip
+  5.8 m/s, was 0.4; the pull-away itself barely slips and its speed trace is unchanged); cars with traction control
+  launch as before (slip 0.3-1.7 m/s). 0→top times, top speeds (±0.05), grass/sand and
+  braking distances are unchanged for all 11 (table below), as are the wall, stairs and slab tables; HandlingTest's
+  handbrake-turn and slalom pins hold. Pin: `EngineTest.withoutTractionControlAFullThrottleLaunchSpinsTheWheels`.
+- **Traction control caps torque, never cuts to nothing (one rule for every car)**: from the encoded state only, the
+  grip estimate (Σ µ·surface·wear·load·R·along of the driven wheels on the ground; along = √(1 − sy²), never under 0.2, is
+  what the friction ellipse leaves along the car after the tyre's lateral slip sy, so a cornering tyre gets less) caps the clutch's torque, and once the
+  clutch is engaged or locked the engine's torque too (the clutch still closes on time). It goes from the tyres' peak
+  at tcsSlip down to half of it at 2 × tcsSlip: below a sliding tyre's force (slideRatio 0.72), so a spinning wheel
+  always comes back into grip. (Fading only to the sliding level held a spinning wheel spinning for good: two sedans
+  crashing nose to nose from 3 blocks, 100 % against 60 %, stood off on spinning wheels, 1.3-2.3 blocks in 8 s; now
+  the stronger car wins 29.4 / 27.8 / 26.9 blocks from touching / 3 / 16 blocks apart,
+  `theStrongerPedalWinsANoseToNoseShoveFromAnyStartingGap`. Goldens moved: slalom, drift, jump, crash.) Before: (1) the cap applied only above
+  the clutch's full-engage revs, so in a stall shove the car at its stall revs (~1650) passed 403 N·m, above its grip,
+  while the other was held at 305: the shove went to whichever car sat below 1800 rpm; (2) the slip cut took the drive
+  to zero, the wheel snapped loose again within a substep, and a car shoved sideways into its door stood for seconds,
+  the cut chattering. Launch slip, the clutch locking in first gear, and holding slip through the shifts are pinned
+  (`EngineTest`).
+- **Traction control is no limit cycle (shudder study, 2026-12-22)**: the tier-2 sedan, the diplomat and the truck, per
+  substep, flat out from rest to third gear, out of a tight corner, on grass and on sand, and the netcode's 25 s honest
+  drive, against the core before the tyre fix (e8140bb). Away from shifts and pedal changes (0.3 s either side), the
+  largest 0.5 s peak-to-peak of longitudinal acceleration is 0.9-5.5 m/s² at about 1 Hz in every case on both cores:
+  the car settling into its pull, not a cycle. What is left above that, after a 100 ms moving average, is at most
+  0.68 m/s² (the diplomat on sand; 0.45 before), the truck 0.03-0.15. No 10 Hz content, no cycle: no hysteresis or lag
+  needed. Pinned (EngineTest.fullThrottleNeverShudders): under 1 m/s² for those cases. The study found something else.
+  The honest drive's full-throttle slalom spun the tier-2 sedan and the diplomat round (forward speed down to −4.7 and
+  −3.1 m/s, 19.5 and 17.9 m/s² swings). Before the tyre fix the torque sink had hidden that: the diplomat already
+  stalled to 0.1 m/s there. Traction control now credits each tyre only the grip the ellipse leaves along the car.
+  They keep 14.6 and 13.6 m/s through the slalom; pinned, over 8 m/s. Launch, top speed, grass, sand, braking, twin
+  and head-on tables unchanged. Diplomat on diplomat, nose on the door at 0°: out in 6.2 s (5.35 s before), the
+  door bound now 7 s. New goldens: slalom, drift, jump, crash, truck. Plots: osc-<car>-<case>.png in the work scratch.
+- **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
+  pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
+  (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on
+  every timing (22-27 blocks). One discrete event is real and stays: a car that is mid-upshift (clutch open) at the
+  moment of impact briefly gets no drive and loses a little ground. Two equal cars both at their tyres' peak push a
+  neutral balance, so leftover momentum coasts out on rolling resistance. Pin:
+  `CarPairTest.aHeadOnShoveAtFullThrottleDoesNotDependOnWhichStepThePedalsLand`.
+- **Parking brake latches (`CarState.parked`, flag bit 32 of the exact state, still 307 bytes for four wheels; older
+  states decode unparked and park again at rest)**: set once an empty, untouched car is at rest, cleared when a driver
+  takes the seat (`occupied`; riders don't count) or gives input. Speed never releases it. A hand push (the server's
+  push vector: a player leaning on it) takes the parking brake and the empty car's coast brake off while it lasts, as if
+  the pusher let them off: it rolls at walking pace (~1.2 m/s), and let go it is held again at once (the latch stays
+  set): it stops within half a block, on the 1:2 slab road too (`aParkedCarPushedByHandRollsAtWalkingPaceAndIsHeldAgainWhenLetGo`).
+  Car-against-car pushes are contacts, not the push vector, and stay as the latch defines them. Before, it faded out
+  between 0.5 and 1 m/s, so a parked car shoved past 1 m/s once became free-rolling: one pedal pushed it 108 blocks
+  from one start and not at all from another (netcode sweep). Now a shoved parked car slides on its locked wheels and
+  stops. On the 1:2 slab road it never creeps (a minute: 0.000), and shoved downhill for 1 s at 0.8 of its weight it
+  slides 4-5 blocks after the shove and stops (it used to roll on 10-13). Pushing an empty parked car (10 s, then the pusher lifts):
+
+  | pusher → parked | start | 40 % | 60 % | 80 % | 100 % |
+  |---|---|---|---|---|---|
+  | quad → sedan, truck | either | 0 | 0 | 0 | 0 |
+  | sedan → sedan | touching | 0.1 | 0.1 | 57.5 (11 m/s) | 57.7 (11 m/s) |
+  | sedan → sedan | 1 block | 1.3 | 27.6 (3.7 m/s) | 65.9 | 71.8 |
+  | sedan → truck | either | 0 | 0.1 | 0.1 | 0.1 |
+  | truck → sedan | either | 43 (5.8 m/s) | 68 | 87 | 104 (15 m/s) |
+  | truck → truck | touching | 0.1 | 0.1 | 0.2 | 41.4 (4.8 m/s) |
+  | truck → truck | 1 block | 0.4 | 3.0 | 37.9 | 43.2 |
+
+  The jump in a row (sedan → sedan from rest: nothing at 60 %, 57 blocks at 80 %) is the breakaway of static against
+  sliding friction (the locked axle holds at µN, slides at 0.72 µN), not a latch: below it nothing moves, above it the
+  sliding car keeps going. The parked car's locked handbrake axle holds with the same grip the pusher's driven axle has, so it gives way at a
+  breakaway pedal: leaning from rest from 35-85 % (twins), with a block's run-up from 25-65 % (a moving start breaks it
+  loose and sliding grip is 72 % of static). That is static against sliding friction, not a second regime; flat out,
+  every car shoves its parked twin at a useful pace (18-123 blocks in 10 s). On release the parked car slides to a stop
+  on its locked wheels (from 11 m/s about 16 blocks, the coasting pusher behind it included) and stays. Pins:
+  `CarPairTest.theParkingBrakeHoldsUntilSomeoneDrivesTheCar`, `anEqualCarShovesAParkedOneFrom40PercentAQuadNeverShovesTheTruck` (now:
+  flat out > 10 blocks, 10 % < 1), `aParkedCarOnASlabRoadNeverCreeps`.
+- **Drift**: a handbrake entry at 16 m/s and a scripted driver hold the rear-drive sedan (traction control off) at
+  29° for the whole 6.7 s window (`HandlingTest.aHandbrakeTurnStartsADriftThatCountersteeringHolds`, enabled again).
+  The tyres could always do it: 14 of 162 scripted drivers held over 2 s on the old core, 6 of 162 now; the pinned
+  driver failed (countersteer from 5°, half the throttle gain, never fully off the throttle). The pinned one:
+  countersteer ∝ (angle − 10°)/35, throttle 0.5 + (30° − angle)/8, 0-1. A player has to work for it, as in a real car.
+- **Escaping a nose on the door**: idle nose (leaning, not pushing), every pair and angle: B starts its engine (~1.6 s)
+  and is clear within a second (`aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor`). Both on full throttle (the nose
+  ploughing into the door the whole time): diplomat on diplomat out in 5.35 s (0°), 3.35 s (+30°), carried off at −30°;
+  B moves the whole time after its engine starts.
+- **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
+  substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
+  and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to
+  the other car's face: a point still apart may close by its gap within the step and no more, a touching one bounces
+  or stops as before. Tyres do the same with their cylinders. Stateless, CarSim untouched (no sub-stepping, DT fixed).
+  The leftover overlap is taken out 50 % per step (was 20 %), positions only. Pin, 5 cars × 5 targets × 4 angles × 2
+  offsets × 10/20/30/40 m/s closing (800 crashes, 3 s each): deepest overlap 0.122, above 0.1 for at most 2
+  substeps, no solve adds energy beyond rounding or changes the pair's momentum; 3.6-4.9 µs per solve (≈ 25 µs per
+  tick per touching pair, with the cylinder SAT).
+  Found on the way: the depth of grown boxes minus twice the margin isn't the real depth (inflation grows up to √3 ×
+  along the edge axes, and the grown pair's shallowest axis need not separate the real pair): a tipping car's cabin
+  read 0.50 deep against a hull it didn't touch. The old crash grid's allowance (1.5 deep, side-on at 30 m/s was
+  1.32) is now 0.15.
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
@@ -301,7 +470,6 @@ suspension and spin, rpm, gear, flags).
 | 2 | `C_ENTER` | client → server | car, seat (255 = any) | the player asks to get in |
 | 3 | `C_EXIT` | client → server | | the player asks to get out |
 | 4 | `C_MENU` | client → server | nothing | a rider asks for the car menu (fuel, radio dial, seats, trunk); answered at most every 250 ms, ignored on foot |
-| 5 | `C_WHEEL` | pushed driver → server | car, input | while its car is being pushed (after `S_PUSHED`): on every change, a wheel at most 20/s, a pedal at once |
 | 6 | `C_INPUT` | driver → server | car, epoch, seq, the inputs since the last one (run-length); no state | instead of `C_STATE` while the car is in a joint simulation (after `S_JOINT` start): every 6 steps, at once when a pedal changes |
 | 7 | `C_TIME` | driver → server | the number from `S_TIME` | straight back, with the next frame |
 | 0 | `S_HELLO` | server → client | version | answer to hello |
@@ -317,9 +485,7 @@ suspension and spin, rpm, gear, flags).
 | 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
-| 14 | `S_PUSHED` | server → the pushed car's driver | car | you have no pedal down and another driver pushes your car: it is simulated over there now; watch it, send `C_WHEEL` |
-| 15 | `S_WHEEL` | server → pushing driver | car, input | the pushed car's own driver steers: its input from your next report boundary on |
-| 16 | `S_JOINT` | server → both drivers | car, epoch, flags, seq, the other car; start: nothing more (from your report `seq` on, simulate both); otherwise your car's exact state at `seq`, the other car's step, input and exact state at the same instant, and the other's inputs known beyond it; end: your car's exact state, it is yours alone again | two driven cars meet (see "Two driven cars meeting"): start once, then every tick while they move, end once |
+| 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours alone again | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
@@ -416,35 +582,35 @@ where snapshots come late (each one guessed past is blended back); hits are judg
 
 | condition | corrections | watcher lag ms | off the true line p95 / max (blocks) | at fixed lag: pos p95 / max (blocks) | heading p95 / max (°) | jerk: drawn ÷ true, hits left out | frame Δv: drawn / true / excess (m/s) | backtrack (blocks) | frames guessed > 50 ms ahead | drawn past the wall (blocks) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| ping 20 ms, loss 0 % | 0 | 92 | 0.000 / 0.018 | 0.290 / 0.298 | 0.63 / 0.94 | 1.02 | 23.62 / 23.80 / 0.02 | 0.000 | 0.0 % | 0.000 |
-| ping 20 ms, loss 2 % | 0 | 264 | 0.005 / 0.150 | 3.373 / 3.471 | 7.91 / 10.99 | 1.82 | 25.29 / 15.09 / 0.24 | 0.000 | 1.1 % | 0.000 |
-| ping 20 ms, loss 5 % | 0 | 268 | 0.001 / 0.235 | 0.811 / 1.286 | 0.58 / 1.31 | 1.77 | 22.70 / 18.08 / 0.73 | 0.000 | 1.3 % | 0.000 |
-| ping 60 ms, loss 0 % | 0 | 140 | 0.000 / 0.018 | 0.161 / 0.179 | 0.42 / 0.63 | 1.05 | 22.89 / 22.61 / 0.02 | 0.000 | 0.0 % | 0.000 |
-| ping 60 ms, loss 2 % | 0 | 296 | 0.007 / 0.137 | 3.123 / 3.286 | 7.34 / 10.40 | 1.89 | 22.75 / 16.95 / 0.20 | 0.000 | 1.0 % | 0.000 |
-| ping 60 ms, loss 5 % | 0 | 300 | 0.001 / 0.018 | 0.788 / 1.254 | 0.75 / 1.37 | 1.67 | 22.41 / 17.32 / 0.49 | 0.000 | 1.4 % | 0.000 |
-| ping 120 ms, loss 0 % | 0 | 212 | 0.000 / 0.007 | 0.206 / 0.225 | 0.47 / 1.10 | 1.06 | 16.00 / 18.22 / 0.04 | 0.000 | 0.0 % | 0.000 |
-| ping 120 ms, loss 2 % | 0 | 340 | 0.003 / 0.046 | 2.636 / 2.825 | 6.22 / 8.82 | 1.64 | 25.04 / 22.72 / 0.19 | 0.000 | 0.7 % | 0.000 |
-| ping 120 ms, loss 5 % | 0 | 344 | 0.002 / 0.075 | 0.540 / 1.054 | 0.65 / 3.51 | 3.01 | 23.19 / 20.40 / 1.08 | 0.000 | 1.8 % | 0.000 |
-| ping 250 ms, loss 0 % | 0 | 372 | 0.000 / 0.003 | 0.270 / 0.363 | 0.76 / 2.38 | 1.09 | 14.64 / 21.54 / 0.28 | 0.000 | 0.0 % | 0.000 |
-| ping 250 ms, loss 2 % | 0 | 452 | 0.062 / 0.382 | 1.632 / 1.801 | 4.01 / 6.79 | 7.02 | 22.35 / 18.74 / 1.97 | 0.027 | 10.9 % | 0.000 |
-| ping 250 ms, loss 5 % | 0 | 452 | 0.063 / 0.225 | 1.028 / 3.042 | 3.08 / 9.33 | 19.61 | 21.75 / 18.74 / 6.70 | 0.000 | 21.3 % | 0.019 |
-| ping 120, 300 ms outages every 4 s | 0 | 328 | 0.003 / 0.073 | 2.243 / 2.383 | 4.58 / 6.60 | 2.54 | 27.19 / 19.31 / 0.26 | 0.000 | 2.0 % | 0.000 |
-| ping 120, 5 % loss, datagrams (drops + reordering) | 0 | 248 | 0.000 / 0.038 | 0.455 / 0.541 | 1.06 / 2.14 | 1.74 | 25.29 / 14.00 / 0.23 | 0.000 | 0.4 % | 0.000 |
-| ping 60, driver at 30 fps | 0 | 144 | 0.000 / 0.002 | 0.193 / 0.249 | 0.36 / 1.35 | 0.97 | 14.96 / 23.10 / 0.03 | 0.000 | 0.0 % | 0.000 |
-| ping 60, driver at 144 fps | 0 | 144 | 0.000 / 0.020 | 0.108 / 0.171 | 0.37 / 0.57 | 1.04 | 26.88 / 22.05 / 0.41 | 0.000 | 0.0 % | 0.000 |
-| ping 60, watcher at 30 fps | 0 | 140 | 0.000 / 0.018 | 0.159 / 0.179 | 0.42 / 0.63 | 1.03 | 25.07 / 24.92 / 0.15 | 0.000 | 0.0 % | 0.000 |
-| ping 60, watcher at 144 fps | 0 | 140 | 0.000 / 0.021 | 0.162 / 0.179 | 0.42 / 0.63 | 0.56 | 16.35 / 20.12 / 0.01 | 0.000 | 0.0 % | 0.000 |
-| ping 60, driver hitches 500 ms | 0 | 140 | 0.000 / 0.069 | 0.161 / 0.179 | 0.49 / 2.69 | 1.19 | 23.48 / 19.73 / 0.16 | 0.000 | 0.3 % | 0.000 |
-| ping 60, watcher hitches 500 ms | 0 | 140 | 0.000 / 0.108 | 0.167 / 2.181 | 0.43 / 5.46 | 3.30 | 22.89 / 22.61 / 2.14 | 0.000 | 0.0 % | 0.000 |
-| ping 60, server stalls 200 ms | 0 | 216 | 0.000 / 0.048 | 1.786 / 2.147 | 4.10 / 6.99 | 1.20 | 25.42 / 16.22 / 0.06 | 0.000 | 0.4 % | 0.000 |
-| ping 120, 2 % loss, server handles messages on ticks only | 0 | 360 | 0.004 / 0.024 | 2.090 / 2.174 | 4.89 / 6.79 | 2.18 | 14.16 / 21.49 / 0.40 | 0.000 | 1.4 % | 0.000 |
+| ping 20 ms, loss 0 % | 0 | 92 | 0.000 / 0.006 | 0.290 / 0.299 | 0.63 / 0.95 | 1.04 | 22.18 / 21.57 / 0.06 | 0.000 | 0.0 % | 0.000 |
+| ping 20 ms, loss 2 % | 0 | 264 | 0.005 / 0.150 | 3.375 / 3.475 | 7.90 / 10.98 | 1.84 | 16.25 / 20.16 / 0.40 | 0.000 | 1.1 % | 0.000 |
+| ping 20 ms, loss 5 % | 0 | 268 | 0.001 / 0.007 | 0.811 / 1.286 | 0.54 / 1.52 | 1.74 | 22.16 / 17.29 / 0.42 | 0.000 | 0.9 % | 0.000 |
+| ping 60 ms, loss 0 % | 0 | 140 | 0.000 / 0.003 | 0.161 / 0.179 | 0.42 / 0.61 | 1.07 | 22.29 / 18.58 / 0.05 | 0.000 | 0.0 % | 0.000 |
+| ping 60 ms, loss 2 % | 0 | 296 | 0.007 / 0.137 | 3.125 / 3.290 | 7.34 / 10.40 | 1.91 | 14.57 / 20.52 / 0.20 | 0.000 | 1.0 % | 0.000 |
+| ping 60 ms, loss 5 % | 0 | 300 | 0.001 / 0.015 | 0.788 / 1.254 | 0.76 / 1.37 | 1.67 | 21.59 / 19.79 / 0.50 | 0.000 | 1.4 % | 0.000 |
+| ping 120 ms, loss 0 % | 0 | 212 | 0.000 / 0.017 | 0.206 / 0.226 | 0.47 / 1.10 | 1.08 | 25.54 / 20.61 / 0.06 | 0.000 | 0.0 % | 0.000 |
+| ping 120 ms, loss 2 % | 0 | 340 | 0.003 / 0.047 | 2.637 / 2.829 | 6.22 / 8.82 | 1.64 | 15.34 / 18.37 / 0.47 | 0.000 | 0.7 % | 0.000 |
+| ping 120 ms, loss 5 % | 0 | 344 | 0.001 / 0.076 | 0.540 / 1.054 | 0.68 / 3.54 | 3.04 | 13.68 / 20.80 / 1.08 | 0.000 | 1.8 % | 0.000 |
+| ping 250 ms, loss 0 % | 0 | 372 | 0.000 / 0.007 | 0.270 / 0.363 | 0.76 / 2.37 | 1.10 | 22.08 / 16.61 / 0.05 | 0.000 | 0.0 % | 0.000 |
+| ping 250 ms, loss 2 % | 0 | 452 | 0.093 / 0.384 | 1.632 / 1.804 | 4.01 / 6.79 | 7.11 | 13.84 / 16.27 / 1.97 | 0.027 | 11.7 % | 0.000 |
+| ping 250 ms, loss 5 % | 0 | 452 | 0.063 / 0.224 | 1.028 / 3.043 | 3.10 / 9.05 | 19.82 | 14.62 / 16.27 / 6.70 | 0.000 | 21.4 % | 0.020 |
+| ping 120, 300 ms outages every 4 s | 0 | 328 | 0.003 / 0.073 | 2.244 / 2.384 | 4.57 / 6.60 | 2.55 | 18.46 / 20.71 / 0.25 | 0.000 | 2.0 % | 0.000 |
+| ping 120, 5 % loss, datagrams (drops + reordering) | 0 | 248 | 0.000 / 0.013 | 0.455 / 0.541 | 1.07 / 2.14 | 1.69 | 15.84 / 20.03 / 0.23 | 0.000 | 0.4 % | 0.000 |
+| ping 60, driver at 30 fps | 0 | 144 | 0.000 / 0.006 | 0.190 / 0.249 | 0.36 / 1.96 | 1.02 | 21.73 / 19.03 / 0.05 | 0.000 | 0.0 % | 0.000 |
+| ping 60, driver at 144 fps | 0 | 144 | 0.000 / 0.005 | 0.108 / 0.172 | 0.37 / 0.57 | 1.04 | 24.42 / 24.66 / 0.12 | 0.000 | 0.0 % | 0.000 |
+| ping 60, watcher at 30 fps | 0 | 140 | 0.000 / 0.003 | 0.160 / 0.179 | 0.42 / 0.61 | 1.12 | 24.74 / 22.85 / 0.27 | 0.000 | 0.0 % | 0.000 |
+| ping 60, watcher at 144 fps | 0 | 140 | 0.000 / 0.008 | 0.162 / 0.180 | 0.42 / 0.61 | 0.59 | 20.66 / 14.85 / 0.06 | 0.000 | 0.0 % | 0.000 |
+| ping 60, driver hitches 500 ms | 0 | 140 | 0.000 / 0.069 | 0.161 / 0.179 | 0.49 / 2.64 | 1.19 | 20.53 / 21.45 / 0.15 | 0.000 | 0.3 % | 0.000 |
+| ping 60, watcher hitches 500 ms | 0 | 140 | 0.000 / 0.107 | 0.167 / 2.187 | 0.43 / 5.45 | 3.30 | 22.29 / 18.58 / 2.15 | 0.000 | 0.0 % | 0.000 |
+| ping 60, server stalls 200 ms | 0 | 216 | 0.000 / 0.047 | 1.786 / 2.148 | 4.10 / 6.99 | 1.20 | 15.73 / 19.90 / 0.06 | 0.000 | 0.4 % | 0.000 |
+| ping 120, 2 % loss, server handles messages on ticks only | 0 | 360 | 0.004 / 0.024 | 2.092 / 2.177 | 4.87 / 6.79 | 2.20 | 23.65 / 20.89 / 0.41 | 0.000 | 1.4 % | 0.000 |
 
 Thresholds: 0 corrections everywhere. Clean link: off the true line p95 ≤ 0.01 / max ≤ 0.1 blocks, frame Δv excess ≤ 0.5 m/s, backtrack ≤ 0.02, past the wall ≤ 0.02, heading p95 ≤ 2°, guessed frames ≤ 3 % (10 % at ping 250). Loss, outages, hitches, stalls: p95 ≤ 0.1 / max ≤ 1.0, Δv excess ≤ 2.5, backtrack ≤ 0.25, past the wall ≤ 1.0. Ping 250 with 5 % loss: p95 ≤ 0.2 / max ≤ 2.5, Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.5 and lag ≤ ping + 260 ms everywhere.
 
 Cells that miss their threshold:
-- **ping 250 ms, loss 2 %, jerk ratio: 7.016, threshold 3.500 (MISSED).** the same stalls: 17 % of the frames are guesses, each blended back when the late snapshot comes. Held to ≤ 8.5.
-- **ping 250 ms, loss 5 %, jerk ratio: 19.611, threshold 3.500 (MISSED).** the same stalls of over 0.45 s: the picture slides or jumps back onto the car. Held to ≤ 24.
-- **ping 250 ms, loss 5 %, frame Δv excess: 6.699, threshold 6.000 (MISSED).** a stall of over 0.45 s at top speed leaves the picture more than 12 blocks behind: past what a blend slides, so part of it is a jump. Held to ≤ 9.0.
+- **ping 250 ms, loss 2 %, jerk ratio: 7.109, threshold 3.500 (MISSED).** the same stalls: 17 % of the frames are guesses, each blended back when the late snapshot comes. Held to ≤ 8.5.
+- **ping 250 ms, loss 5 %, jerk ratio: 19.817, threshold 3.500 (MISSED).** the same stalls of over 0.45 s: the picture slides or jumps back onto the car. Held to ≤ 24.
+- **ping 250 ms, loss 5 %, frame Δv excess: 6.700, threshold 6.000 (MISSED).** a stall of over 0.45 s at top speed leaves the picture more than 12 blocks behind: past what a blend slides, so part of it is a jump. Held to ≤ 9.0.
 
 ### Input latency (key press to the first frame that draws its effect)
 
@@ -481,7 +647,7 @@ Cells that miss their threshold:
 
 | ping, loss, what ends the road | corrections | highest the car got (blocks above the road) | where it stopped (z) | watcher: off the true line p95 / max | frame Δv excess (m/s) | height error p95 (blocks) |
 |---|---|---|---|---|---|---|
-| 60 ms, 0 %, fence posts at z = 80 | 0 | 1.40 | 78.3 | 0.000 / 0.003 | 0.59 | 0.002 |
+| 60 ms, 0 %, fence posts at z = 80 | 0 | 1.40 | 78.3 | 0.000 / 0.003 | 0.02 | 0.002 |
 | 120 ms, 2 %, fence posts at z = 80 | 0 | 1.40 | 78.3 | 0.000 / 0.003 | 0.14 | 0.005 |
 | 250 ms, 0 %, fence posts at z = 80 | 0 | 1.40 | 78.3 | 0.000 / 0.003 | 0.02 | 0.003 |
 | 120 ms, 2 %, no fence: the loaded world ends at z = 121 | 0 | 1.40 | 118.9 | 0.000 / 0.009 | 0.14 | 0.005 |
@@ -490,27 +656,27 @@ Cells that miss their threshold:
 
 | ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | parked car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |
 |---|---|---|---|---|---|---|
-| 20 ms | 2 | 0 | 9.7 / 21.8 | 12.5 | 0 | 0.01 |
-| 60 ms | 2 | 0 | 9.7 / 21.8 | 12.5 | 0 | 0.01 |
-| 120 ms | 2 | 0 | 9.7 / 21.8 | 12.5 | 0 | 0.01 |
-| 250 ms | 2 | 0 | 9.7 / 21.8 | 12.5 | 0 | 0.01 |
+| 20 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
+| 60 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
+| 120 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
+| 250 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
 
 ### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (one simulation on the server, see "Two driven cars meeting")
 
 | ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | other car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |
 |---|---|---|---|---|---|---|
-| 20 ms | 2 | 0 | 9.7 / 21.8 | 12.5 | 0 | 0.01 |
-| 60 ms | 2 | 0 | 9.7 / 21.8 | 11.8 | 0 | 0.01 |
-| 120 ms | 2 | 0 | 9.7 / 21.8 | 12.5 | 0 | 0.01 |
-| 250 ms | 2 | 0 | 9.7 / 21.8 | 11.8 | 0 | 0.01 |
+| 20 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
+| 60 ms | 2 | 0 | 9.9 / 21.8 | 11.4 | 0 | 0.01 |
+| 120 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
+| 250 ms | 2 | 0 | 9.9 / 21.8 | 12.0 | 0 | 0.01 |
 
 ### Handover: the driver gets out at ~25 m/s (the server rolls the car on), someone else gets in while it still rolls
 
 | ping | first driver's worst frame Δv (m/s) | second driver's | a third watcher's | corrections |
 |---|---|---|---|---|
-| 20 ms | 0.36 | 0.12 | 0.25 | 0 |
-| 60 ms | 0.40 | 0.14 | 0.41 | 0 |
-| 120 ms | 0.47 | 0.13 | 0.40 | 0 |
+| 20 ms | 0.36 | 0.13 | 0.25 | 0 |
+| 60 ms | 0.39 | 0.14 | 0.41 | 0 |
+| 120 ms | 0.47 | 0.13 | 0.41 | 0 |
 | 250 ms | 1.04 | 0.46 | 0.38 | 0 |
 
 ### A modified client (the server's car is what everyone else sees and what counts)
@@ -522,22 +688,22 @@ Cells that miss their threshold:
 | engine ×2.5, for 60 s (honest: 1558) | 170 | 1558 | 26.7 | 845 |
 | car clock ×1.5 | 170 | 0 | 0.0 | 123 |
 | drives through a wall at z = 30 | 170 | 28 | 20.5 | 1 |
-| drives on with an empty tank (honest: rolls out at 108) | 170 | 122 | 21.9 | 1 |
+| drives on with an empty tank (honest: rolls out at 108) | 170 | 121 | 21.8 | 1 |
 
 ### Flood
 
-100 000 reports in one instant: 25 ms on the server, 0 re-simulated steps (the rest dropped unread).
+100 000 reports in one instant: 49 ms on the server, 0 re-simulated steps (the rest dropped unread).
 
 ### Cost (one car driven for 20 s; the exact state of a four-wheel car is 307 bytes)
 
 - driver → server: 6592 bytes/s in 20.1 messages/s (payload; the exact state dominates)
 - server → each watcher: 1243 bytes/s
 - server → driver: 0 bytes/s (nothing while it is not corrected)
-- server time per report, re-simulation included: 54.7 µs (6 physics steps per report)
+- server time per report, re-simulation included: 87.5 µs (6 physics steps per report)
 
 ### Riders
 
-A passenger's seat position against the drawn car over 10 s at ping 120, 5 % loss: moves by at most 1.5e-14 blocks (it is computed from the same pose the car is drawn with).
+A passenger's seat position against the drawn car over 10 s at ping 120, 5 % loss: moves by at most 1.4e-14 blocks (it is computed from the same pose the car is drawn with).
 
 ### The chunk-ahead governor ramps the top speed (a new S_MODS every tick for a second, down and up, four times)
 
@@ -552,188 +718,273 @@ A passenger's seat position against the drawn car over 10 s at ping 120, 5 % los
 
 | car | wheels | exact state (bytes) | watcher view (bytes) | driver → server (bytes/s) | server → watcher (bytes/s) | link | corrections | off the true line p95 / max (blocks) | frame Δv excess (m/s) | guessed frames |
 |---|---|---|---|---|---|---|---|---|---|---|
-| longhauler | 6 | 355 | 56 | 7328 | 1395 | ping 60, loss 0 % | 0 | 0.000 / 0.015 | 0.09 | 0.0 % |
+| longhauler | 6 | 355 | 56 | 7328 | 1394 | ping 60, loss 0 % | 0 | 0.000 / 0.015 | 0.09 | 0.0 % |
 | longhauler | 6 | 355 | 56 | 7316 | 1454 | ping 120, loss 2 % | 0 | 0.001 / 0.019 | 0.17 | 1.2 % |
-| prospector | 4 | 307 | 50 | 6135 | 1232 | ping 60, loss 0 % | 0 | 0.000 / 0.019 | 0.04 | 0.0 % |
-| prospector | 4 | 307 | 50 | 6122 | 1287 | ping 120, loss 2 % | 0 | 0.000 / 0.013 | 0.13 | 0.7 % |
-| crocodile | 4 | 307 | 50 | 6422 | 1285 | ping 60, loss 0 % | 0 | 0.000 / 0.000 | 0.03 | 0.0 % |
+| prospector | 4 | 307 | 50 | 6135 | 1232 | ping 60, loss 0 % | 0 | 0.000 / 0.002 | 0.39 | 0.0 % |
+| prospector | 4 | 307 | 50 | 6122 | 1287 | ping 120, loss 2 % | 0 | 0.000 / 0.013 | 0.15 | 0.7 % |
+| crocodile | 4 | 307 | 50 | 6422 | 1284 | ping 60, loss 0 % | 0 | 0.000 / 0.000 | 0.03 | 0.0 % |
 | crocodile | 4 | 307 | 50 | 6409 | 1339 | ping 120, loss 2 % | 0 | 0.001 / 0.019 | 0.18 | 1.2 % |
 | quad | 4 | 307 | 50 | 6436 | 1289 | ping 60, loss 0 % | 0 | 0.000 / 0.000 | 0.04 | 0.0 % |
 | quad | 4 | 307 | 50 | 6396 | 1336 | ping 120, loss 2 % | 0 | 0.001 / 0.019 | 0.25 | 1.1 % |
-| thunderclap | 4 | 307 | 50 | 6784 | 1356 | ping 60, loss 0 % | 0 | 0.000 / 0.009 | 0.06 | 0.0 % |
+| thunderclap | 4 | 307 | 50 | 6966 | 1391 | ping 60, loss 0 % | 0 | 0.000 / 0.019 | 0.06 | 0.0 % |
 | thunderclap | 4 | 307 | 50 | 6954 | 1445 | ping 120, loss 2 % | 0 | 0.003 / 0.016 | 0.73 | 1.5 % |
 
 ### The launch cars against a 45° flight of 8 stairs (pedal held for 14 s; stairs stay real: some climb, some stall)
 
 | car | link | corrections | highest the car got (blocks) | climb blocked seen | watcher: off the true line p95 / max | height error p95 at one fixed lag | frame Δv excess (m/s) |
 |---|---|---|---|---|---|---|---|
-| longhauler | ping 60, loss 0 % | 0 | 2.37 | yes | 0.000 / 0.000 | 0.001 | 0.01 |
+| longhauler | ping 60, loss 0 % | 0 | 2.01 | yes | 0.000 / 0.001 | 0.001 | 0.11 |
 | longhauler | ping 120, loss 2 % | 0 | 3.15 | yes | 0.000 / 0.001 | 0.006 | 0.30 |
 | prospector | ping 60, loss 0 % | 0 | 8.07 | no | 0.000 / 0.000 | 0.053 | 0.02 |
-| prospector | ping 120, loss 2 % | 0 | 8.07 | no | 0.000 / 0.000 | 0.064 | 0.21 |
-| crocodile | ping 60, loss 0 % | 0 | 8.03 | yes | 0.000 / 0.003 | 0.034 | 0.14 |
-| crocodile | ping 120, loss 2 % | 0 | 8.03 | yes | 0.000 / 0.117 | 0.053 | 3.01 |
+| prospector | ping 120, loss 2 % | 0 | 8.07 | no | 0.000 / 0.000 | 0.036 | 0.22 |
+| crocodile | ping 60, loss 0 % | 0 | 8.02 | yes | 0.000 / 0.003 | 0.036 | 0.04 |
+| crocodile | ping 120, loss 2 % | 0 | 8.02 | yes | 0.000 / 0.082 | 0.043 | 3.01 |
 | quad | ping 60, loss 0 % | 0 | 8.03 | no | 0.000 / 0.000 | 0.062 | 0.01 |
 | quad | ping 120, loss 2 % | 0 | 8.03 | no | 0.000 / 0.000 | 0.035 | 0.25 |
-| thunderclap | ping 60, loss 0 % | 0 | 8.79 | no | 0.000 / 0.001 | 0.066 | 0.04 |
-| thunderclap | ping 120, loss 2 % | 0 | 8.79 | no | 0.000 / 0.001 | 0.045 | 0.56 |
+| thunderclap | ping 60, loss 0 % | 0 | 7.86 | yes | 0.000 / 0.001 | 0.016 | 0.02 |
+| thunderclap | ping 120, loss 2 % | 0 | 8.78 | no | 0.000 / 0.000 | 0.046 | 0.56 |
 
 ### Pushing a car nobody drives, 10 s (an empty, parked sedan; one simulation owns both, see "Pushing")
 
 | ping, loss | pedal, start | hand-overs (given / taken back) | corrections | pushed car moved (blocks) | deepest overlap on the server (blocks) | pusher's own car: frame Δv excess (m/s) | pusher sees the pushed car: worst frame Δv (m/s) | a watcher sees the pushed car: worst frame Δv | drawn inside the pusher, deepest (blocks) |
 |---|---|---|---|---|---|---|---|---|---|
-| 20 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 122.70 | 0.008 | 0.00 | 0.05 | 0.06 | 0.01 |
-| 60 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 122.73 | 0.008 | 0.00 | 0.05 | 0.06 | 0.01 |
-| 120 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 122.36 | 0.008 | 0.00 | 0.05 | 0.07 | 0.01 |
-| 250 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 121.86 | 0.008 | 0.00 | 0.05 | 0.07 | 0.01 |
-| 120 ms, 2 % | 60 %, leaning | 1 / 0 | 0 | 122.35 | 0.008 | 0.00 | 0.05 | 0.09 | 0.01 |
-| 250 ms, 2 % | 60 %, leaning | 1 / 0 | 0 | 119.97 | 0.008 | 0.00 | 0.05 | 0.34 | 0.01 |
-| 20 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 197.17 | 0.008 | 0.00 | 0.06 | 0.06 | 0.01 |
-| 60 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 197.05 | 0.008 | 0.00 | 0.06 | 0.07 | 0.01 |
-| 120 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 196.16 | 0.008 | 0.00 | 0.06 | 0.06 | 0.01 |
-| 250 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 194.69 | 0.008 | 0.00 | 0.06 | 0.07 | 0.01 |
-| 120 ms, 2 % | 100 %, leaning | 1 / 0 | 0 | 196.48 | 0.008 | 0.00 | 0.06 | 0.16 | 0.01 |
-| 250 ms, 2 % | 100 %, leaning | 1 / 0 | 0 | 191.63 | 0.008 | 0.00 | 0.06 | 0.68 | 0.01 |
-| 20 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 127.14 | 0.008 | 0.00 | 3.03 | 5.03 | 0.01 |
-| 60 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 126.75 | 0.008 | 0.00 | 3.03 | 3.78 | 0.01 |
-| 120 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 126.33 | 0.008 | 0.00 | 3.03 | 3.20 | 0.01 |
-| 250 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 125.86 | 0.008 | 0.01 | 3.03 | 4.67 | 0.01 |
-| 120 ms, 2 % | 60 %, 8 blocks back | 1 / 0 | 0 | 126.31 | 0.008 | 0.00 | 3.03 | 3.37 | 0.01 |
-| 250 ms, 2 % | 60 %, 8 blocks back | 1 / 0 | 0 | 123.93 | 0.008 | 0.00 | 3.13 | 2.41 | 0.02 |
-| 20 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 192.41 | 0.025 | 0.15 | 7.09 | 4.21 | 0.03 |
-| 60 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 192.22 | 0.025 | 0.15 | 7.09 | 6.45 | 0.03 |
-| 120 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 192.28 | 0.025 | 0.15 | 7.09 | 5.06 | 0.03 |
-| 250 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 190.18 | 0.025 | 0.15 | 7.09 | 6.00 | 0.03 |
-| 120 ms, 2 % | 100 %, 8 blocks back | 1 / 0 | 0 | 191.38 | 0.036 | 0.15 | 7.06 | 2.08 | 0.04 |
-| 250 ms, 2 % | 100 %, 8 blocks back | 1 / 0 | 0 | 186.89 | 0.037 | 0.16 | 7.07 | 4.36 | 0.04 |
+| 20 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 109.72 | 0.007 | 0.00 | 0.05 | 0.05 | 0.01 |
+| 60 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 109.72 | 0.007 | 0.00 | 0.05 | 0.05 | 0.01 |
+| 120 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 109.34 | 0.007 | 0.00 | 0.05 | 0.05 | 0.01 |
+| 250 ms, 0 % | 60 %, leaning | 1 / 0 | 0 | 108.92 | 0.007 | 0.00 | 0.05 | 0.05 | 0.01 |
+| 120 ms, 2 % | 60 %, leaning | 1 / 0 | 0 | 109.36 | 0.007 | 0.00 | 0.05 | 0.05 | 0.01 |
+| 250 ms, 2 % | 60 %, leaning | 1 / 0 | 0 | 107.40 | 0.007 | 0.00 | 0.05 | 0.30 | 0.01 |
+| 20 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 194.28 | 0.008 | 0.00 | 0.07 | 0.06 | 0.01 |
+| 60 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 194.18 | 0.008 | 0.00 | 0.07 | 0.06 | 0.01 |
+| 120 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 193.28 | 0.008 | 0.00 | 0.07 | 0.07 | 0.01 |
+| 250 ms, 0 % | 100 %, leaning | 1 / 0 | 0 | 191.81 | 0.007 | 0.00 | 0.07 | 0.08 | 0.01 |
+| 120 ms, 2 % | 100 %, leaning | 1 / 0 | 0 | 193.63 | 0.008 | 0.00 | 0.07 | 0.17 | 0.01 |
+| 250 ms, 2 % | 100 %, leaning | 1 / 0 | 0 | 188.76 | 0.007 | 0.00 | 0.07 | 0.67 | 0.01 |
+| 20 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 125.01 | 0.007 | 0.00 | 3.60 | 4.34 | 0.01 |
+| 60 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 124.68 | 0.007 | 0.00 | 3.60 | 2.96 | 0.01 |
+| 120 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 124.28 | 0.007 | 0.00 | 3.60 | 3.66 | 0.01 |
+| 250 ms, 0 % | 60 %, 8 blocks back | 1 / 0 | 0 | 123.86 | 0.007 | 0.00 | 3.59 | 4.18 | 0.01 |
+| 120 ms, 2 % | 60 %, 8 blocks back | 1 / 0 | 0 | 123.74 | 0.007 | 0.00 | 3.59 | 2.63 | 0.01 |
+| 250 ms, 2 % | 60 %, 8 blocks back | 1 / 0 | 0 | 122.45 | 0.007 | 0.00 | 3.82 | 1.40 | 0.01 |
+| 20 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 188.74 | 0.008 | 0.00 | 5.72 | 3.79 | 0.01 |
+| 60 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 188.99 | 0.008 | 0.00 | 5.72 | 6.71 | 0.01 |
+| 120 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 189.17 | 0.007 | 0.00 | 5.72 | 3.84 | 0.01 |
+| 250 ms, 0 % | 100 %, 8 blocks back | 1 / 0 | 0 | 187.39 | 0.007 | 0.00 | 5.73 | 6.69 | 0.01 |
+| 120 ms, 2 % | 100 %, 8 blocks back | 1 / 0 | 0 | 188.77 | 0.008 | 0.00 | 5.19 | 1.99 | 0.01 |
+| 250 ms, 2 % | 100 %, 8 blocks back | 1 / 0 | 0 | 182.66 | 0.007 | 0.01 | 5.12 | 3.71 | 0.01 |
 
 ### Pushing, then backing away; and pushing one empty car into a second one
 
 | what | ping, loss | hand-overs (given / taken back) | corrections | car 2 moved, car 3 moved (blocks) | the pusher sees car 2: worst frame Δv after letting go (m/s) | a watcher sees car 2: worst frame Δv | car 2 where the server has it vs the pusher's last picture (blocks) |
 |---|---|---|---|---|---|---|---|
-| one empty car | 20 ms, 0 % | 1 / 1 | 0 | 62.27, 0.00 | 0.18 | 0.12 | 0.000 |
-| one empty car | 120 ms, 0 % | 1 / 1 | 0 | 62.84, 0.00 | 0.27 | 0.60 | 0.000 |
-| one empty car | 250 ms, 0 % | 1 / 1 | 0 | 63.51, 0.00 | 1.23 | 0.37 | 0.000 |
-| one empty car | 120 ms, 2 % | 1 / 1 | 0 | 62.75, 0.00 | 0.25 | 0.35 | 0.000 |
-| two empty cars in a row | 20 ms, 0 % | 2 / 2 | 0 | 32.10, 26.19 | 0.11 | 0.12 | 0.000 |
-| two empty cars in a row | 120 ms, 0 % | 2 / 2 | 0 | 32.54, 26.63 | 0.17 | 0.14 | 0.000 |
-| two empty cars in a row | 250 ms, 0 % | 2 / 2 | 0 | 32.95, 27.04 | 0.49 | 0.61 | 0.000 |
-| two empty cars in a row | 120 ms, 2 % | 2 / 2 | 0 | 32.40, 26.50 | 0.15 | 0.17 | 0.000 |
+| one empty car | 20 ms, 0 % | 1 / 1 | 0 | 61.11, 0.00 | 0.18 | 0.13 | 0.000 |
+| one empty car | 120 ms, 0 % | 1 / 1 | 0 | 61.68, 0.00 | 0.27 | 0.60 | 0.000 |
+| one empty car | 250 ms, 0 % | 1 / 1 | 0 | 62.30, 0.00 | 1.22 | 0.37 | 0.000 |
+| one empty car | 120 ms, 2 % | 1 / 1 | 0 | 61.59, 0.00 | 0.25 | 0.35 | 0.000 |
+| two empty cars in a row | 20 ms, 0 % | 2 / 2 | 0 | 32.11, 26.20 | 0.11 | 0.12 | 0.000 |
+| two empty cars in a row | 120 ms, 0 % | 2 / 2 | 0 | 32.55, 26.64 | 0.17 | 0.17 | 0.000 |
+| two empty cars in a row | 250 ms, 0 % | 2 / 2 | 0 | 32.93, 27.02 | 0.52 | 0.58 | 0.000 |
+| two empty cars in a row | 120 ms, 2 % | 2 / 2 | 0 | 32.38, 26.47 | 0.15 | 0.17 | 0.000 |
 
 ### A modified client and the car it pushes
 
-The empty car after 6 s of full pedal behind it: honest client 85.2 blocks on, 0 corrections; a client with a ×2.5 engine and a feather-light copy of the pushed car: 85.8 blocks on, 120 corrections (the server keeps its own run of both cars).
+The empty car after 6 s of full pedal behind it: honest client 84.0 blocks on, 0 corrections; a client with a ×2.5 engine and a feather-light copy of the pushed car: 84.6 blocks on, 120 corrections (the server keeps its own run of both cars).
 
 ### Two drivers leaning on each other, pedals down from 2 s to 10 s (one simulation on the server, both clients predict it)
 
 | ping: one / the other | start | pedals | joint began, after the pedals (ms; negative: before) | hits judged before it | corrections: one / other / server | joints begun / ended | joint states as predicted / replayed: one, other | the pair's midpoint at 10 s, along the first car's way (blocks) | steps run on a late driver's last input | deepest overlap in the joint simulation (blocks) | own car on its driver's screen, frame Δv excess (m/s): one, other | the other car on that screen during the joint simulation: one, other | ... and after it (its picture goes back to the snapshots): one, other |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 20 / 20 ms | nose to nose, touching | 100 % / 100 % | -350 | 0 | 0 / 0 / 0 | 1 / 0 | 22 / 3, 22 / 3 | 0.01 | 0 | 0.009 | 0.04, 0.05 | 0.05, 0.05 | 0.00, 0.00 |
-| 60 / 60 ms | nose to nose, touching | 100 % / 100 % | -300 | 0 | 0 / 0 / 0 | 1 / 0 | 23 / 3, 23 / 3 | -0.01 | 0 | 0.009 | 0.13, 0.13 | 0.07, 0.08 | 0.00, 0.00 |
-| 120 / 120 ms | nose to nose, touching | 100 % / 100 % | -200 | 0 | 0 / 0 / 0 | 1 / 0 | 21 / 3, 21 / 3 | 0.01 | 0 | 0.007 | 0.24, 0.25 | 0.27, 0.24 | 0.00, 0.00 |
-| 250 / 250 ms | nose to nose, touching | 100 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 20 / 2, 20 / 2 | -0.02 | 0 | 0.006 | 0.60, 0.59 | 0.58, 0.60 | 0.00, 0.00 |
-| 20 / 250 ms | nose to nose, touching | 100 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 21 / 2, 21 / 2 | -0.01 | 0 | 0.007 | 0.23, 0.58 | 0.24, 0.59 | 0.00, 0.00 |
-| 20 / 20 ms | nose to nose, touching | 100 % / 60 % | -350 | 0 | 0 / 0 / 0 | 1 / 1 | 212 / 3, 212 / 3 | 36.69 | 0 | 0.006 | 0.03, 0.02 | 0.03, 0.05 | 0.14, 0.09 |
-| 60 / 60 ms | nose to nose, touching | 100 % / 60 % | -300 | 0 | 0 / 0 / 0 | 1 / 1 | 211 / 3, 211 / 3 | 36.69 | 0 | 0.006 | 0.04, 0.07 | 0.09, 0.13 | 0.16, 0.25 |
-| 120 / 120 ms | nose to nose, touching | 100 % / 60 % | -200 | 0 | 0 / 0 / 0 | 1 / 1 | 202 / 3, 202 / 3 | 36.69 | 0 | 0.006 | 0.12, 0.21 | 0.17, 0.25 | 0.12, 0.52 |
-| 250 / 250 ms | nose to nose, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 189 / 2, 189 / 2 | 36.20 | 0 | 0.007 | 0.30, 0.43 | 0.40, 0.49 | 0.08, 0.07 |
-| 20 / 250 ms | nose to nose, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 157 / 2, 157 / 2 | 36.69 | 0 | 0.006 | 0.12, 0.29 | 0.17, 0.33 | 0.12, 0.00 |
-| 20 / 20 ms | nose to nose, touching | 60 % / 100 % | -350 | 0 | 0 / 0 / 0 | 1 / 1 | 212 / 3, 212 / 3 | -36.69 | 0 | 0.006 | 0.02, 0.03 | 0.05, 0.03 | 0.09, 0.14 |
-| 60 / 60 ms | nose to nose, touching | 60 % / 100 % | -300 | 0 | 0 / 0 / 0 | 1 / 1 | 211 / 3, 211 / 3 | -36.69 | 0 | 0.006 | 0.04, 0.05 | 0.13, 0.09 | 0.10, 0.35 |
-| 120 / 120 ms | nose to nose, touching | 60 % / 100 % | -200 | 0 | 0 / 0 / 0 | 1 / 1 | 202 / 3, 202 / 3 | -36.69 | 0 | 0.006 | 0.21, 0.12 | 0.25, 0.17 | 0.07, 0.71 |
-| 250 / 250 ms | nose to nose, touching | 60 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 184 / 2, 184 / 2 | -37.10 | 0 | 0.007 | 0.56, 0.27 | 0.63, 0.37 | 0.04, 0.11 |
-| 20 / 250 ms | nose to nose, touching | 60 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 149 / 2, 149 / 2 | -36.69 | 0 | 0.005 | 0.33, 0.24 | 0.37, 0.32 | 0.09, 0.10 |
-| 20 / 20 ms | nose into the other's side, touching | 100 % / brake | -350 | 0 | 0 / 0 / 0 | 1 / 0 | 181 / 3, 181 / 3 | -5.74 | 0 | 0.013 | 0.01, 0.04 | 0.05, 0.03 | 0.00, 0.00 |
-| 60 / 60 ms | nose into the other's side, touching | 100 % / brake | -300 | 0 | 0 / 0 / 0 | 1 / 0 | 180 / 3, 180 / 3 | -5.74 | 0 | 0.015 | 0.01, 0.01 | 0.04, 0.10 | 0.00, 0.00 |
-| 120 / 120 ms | nose into the other's side, touching | 100 % / brake | -200 | 0 | 0 / 0 / 0 | 1 / 0 | 179 / 3, 179 / 3 | -5.74 | 0 | 0.015 | 0.06, 0.15 | 0.21, 0.21 | 0.00, 0.00 |
-| 250 / 250 ms | nose into the other's side, touching | 100 % / brake | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 165 / 2, 165 / 2 | -5.69 | 0 | 0.015 | 0.12, 0.24 | 0.47, 0.25 | 0.00, 0.00 |
-| 20 / 250 ms | nose into the other's side, touching | 100 % / brake | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 135 / 2, 135 / 2 | -5.74 | 0 | 0.015 | 0.06, 0.20 | 0.21, 0.22 | 0.00, 0.00 |
-| 20 / 20 ms | nose into the other's side, touching | 100 % / 60 % | -350 | 0 | 0 / 0 / 0 | 1 / 0 | 179 / 3, 179 / 3 | 1.04 | 0 | 0.013 | 0.03, 0.01 | 0.01, 0.01 | 0.00, 0.00 |
-| 60 / 60 ms | nose into the other's side, touching | 100 % / 60 % | -300 | 0 | 0 / 0 / 0 | 1 / 0 | 178 / 3, 178 / 3 | 1.04 | 0 | 0.013 | 0.03, 0.03 | 0.02, 0.04 | 0.00, 0.00 |
-| 120 / 120 ms | nose into the other's side, touching | 100 % / 60 % | -200 | 0 | 0 / 0 / 0 | 1 / 0 | 170 / 3, 170 / 3 | 1.04 | 0 | 0.013 | 0.04, 0.06 | 0.12, 0.07 | 0.00, 0.00 |
-| 250 / 250 ms | nose into the other's side, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 161 / 2, 161 / 2 | 1.04 | 0 | 0.013 | 0.10, 0.45 | 0.30, 0.09 | 0.00, 0.00 |
-| 20 / 250 ms | nose into the other's side, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 134 / 2, 134 / 2 | 1.04 | 0 | 0.013 | 0.04, 0.17 | 0.12, 0.08 | 0.00, 0.00 |
-| 20 / 20 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 209 / 2, 209 / 2 | 37.31 | 0 | 0.029 | 0.03, 0.02 | 0.03, 0.05 | 0.14, 0.11 |
-| 60 / 60 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 174 / 2, 174 / 2 | 37.31 | 0 | 0.029 | 0.04, 0.06 | 0.09, 0.14 | 0.17, 0.30 |
-| 120 / 120 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 200 | 0 | 0 / 0 / 0 | 1 / 1 | 202 / 2, 202 / 2 | 37.31 | 0 | 0.029 | 0.06, 0.17 | 0.33, 0.46 | 0.12, 0.49 |
-| 250 / 250 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 250 | 0 | 0 / 0 / 0 | 1 / 1 | 177 / 2, 177 / 2 | 37.38 | 0 | 0.007 | 1.06, 0.93 | 0.47, 0.62 | 0.09, 0.22 |
-| 20 / 250 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 155 / 2, 155 / 2 | 37.31 | 0 | 0.029 | 0.06, 0.28 | 0.21, 0.60 | 0.12, 0.00 |
-| 20 / 20 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 400 | 0 | 0 / 0 / 0 | 1 / 0 | 55 / 2, 55 / 2 | -0.03 | 0 | 0.036 | 0.30, 0.30 | 0.30, 0.30 | 0.00, 0.00 |
-| 60 / 60 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 300 | 0 | 0 / 0 / 0 | 1 / 0 | 57 / 2, 57 / 2 | -0.03 | 0 | 0.036 | 0.30, 0.30 | 0.30, 0.30 | 0.00, 0.00 |
-| 120 / 120 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 200 | 0 | 0 / 0 / 0 | 1 / 0 | 52 / 2, 52 / 2 | -0.03 | 0 | 0.036 | 0.30, 0.30 | 0.30, 0.30 | 0.00, 0.00 |
-| 250 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 250 | 0 | 0 / 0 / 0 | 1 / 0 | 47 / 2, 47 / 2 | -0.07 | 0 | 0.122 | 0.54, 0.60 | 0.84, 1.05 | 0.00, 0.00 |
-| 20 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 150 | 0 | 0 / 0 / 0 | 1 / 0 | 47 / 2, 47 / 2 | 0.03 | 0 | 0.036 | 0.33, 0.75 | 0.34, 0.76 | 0.00, 0.00 |
-| 20 / 20 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 400 | 0 | 0 / 0 / 0 | 1 / 1 | 206 / 2, 206 / 2 | 29.54 | 0 | 0.052 | 0.04, 0.04 | 0.04, 0.05 | 0.12, 0.10 |
-| 60 / 60 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 350 | 0 | 0 / 0 / 0 | 1 / 1 | 175 / 2, 175 / 2 | 29.54 | 0 | 0.052 | 0.04, 0.05 | 0.04, 0.06 | 0.14, 0.24 |
-| 120 / 120 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 200 | 0 | 0 / 0 / 0 | 1 / 1 | 200 / 2, 200 / 2 | 29.54 | 0 | 0.052 | 0.06, 0.25 | 0.14, 0.28 | 0.10, 0.11 |
-| 250 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 250 | 0 | 0 / 0 / 0 | 1 / 1 | 180 / 2, 180 / 2 | 27.36 | 0 | 0.005 | 0.35, 0.54 | 0.72, 1.10 | 0.00, 0.00 |
-| 20 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 155 / 2, 155 / 2 | 29.54 | 0 | 0.052 | 0.06, 0.29 | 0.11, 0.41 | 0.10, 0.00 |
+| 20 / 20 ms | nose to nose, touching | 100 % / 100 % | -350 | 0 | 0 / 0 / 0 | 1 / 0 | 22 / 3, 22 / 3 | -0.01 | 0 | 0.003 | 0.03, 0.03 | 0.08, 0.07 | 0.00, 0.00 |
+| 60 / 60 ms | nose to nose, touching | 100 % / 100 % | -300 | 0 | 0 / 0 / 0 | 1 / 0 | 23 / 3, 23 / 3 | -0.01 | 0 | 0.003 | 0.12, 0.12 | 0.13, 0.12 | 0.00, 0.00 |
+| 120 / 120 ms | nose to nose, touching | 100 % / 100 % | -200 | 0 | 0 / 0 / 0 | 1 / 0 | 21 / 3, 21 / 3 | -0.01 | 0 | 0.003 | 0.23, 0.23 | 0.26, 0.27 | 0.00, 0.00 |
+| 250 / 250 ms | nose to nose, touching | 100 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 20 / 2, 20 / 2 | -0.02 | 0 | 0.003 | 0.43, 0.74 | 0.44, 0.76 | 0.00, 0.00 |
+| 20 / 250 ms | nose to nose, touching | 100 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 19 / 2, 19 / 2 | -0.01 | 0 | 0.003 | 0.19, 0.55 | 0.21, 0.56 | 0.00, 0.00 |
+| 20 / 20 ms | nose to nose, touching | 100 % / 60 % | -350 | 0 | 0 / 0 / 0 | 1 / 1 | 210 / 3, 210 / 3 | 36.83 | 0 | 0.003 | 0.03, 0.02 | 0.05, 0.05 | 0.14, 0.10 |
+| 60 / 60 ms | nose to nose, touching | 100 % / 60 % | -300 | 0 | 0 / 0 / 0 | 1 / 1 | 209 / 3, 209 / 3 | 36.85 | 0 | 0.004 | 0.04, 0.05 | 0.07, 0.10 | 0.16, 0.11 |
+| 120 / 120 ms | nose to nose, touching | 100 % / 60 % | -200 | 0 | 0 / 0 / 0 | 1 / 1 | 200 / 3, 200 / 3 | 36.85 | 0 | 0.003 | 0.10, 0.17 | 0.15, 0.22 | 0.11, 0.07 |
+| 250 / 250 ms | nose to nose, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 188 / 2, 188 / 2 | 36.53 | 0 | 0.003 | 0.29, 0.42 | 0.42, 0.51 | 0.39, 0.04 |
+| 20 / 250 ms | nose to nose, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 155 / 2, 155 / 2 | 36.83 | 0 | 0.003 | 0.10, 0.28 | 0.15, 0.34 | 0.12, 0.30 |
+| 20 / 20 ms | nose to nose, touching | 60 % / 100 % | -350 | 0 | 0 / 0 / 0 | 1 / 1 | 210 / 3, 210 / 3 | -36.64 | 0 | 0.004 | 0.03, 0.03 | 0.06, 0.05 | 0.09, 0.14 |
+| 60 / 60 ms | nose to nose, touching | 60 % / 100 % | -300 | 0 | 0 / 0 / 0 | 1 / 1 | 209 / 3, 209 / 3 | -36.64 | 0 | 0.004 | 0.03, 0.05 | 0.10, 0.07 | 0.11, 0.16 |
+| 120 / 120 ms | nose to nose, touching | 60 % / 100 % | -200 | 0 | 0 / 0 / 0 | 1 / 1 | 200 / 3, 200 / 3 | -36.64 | 0 | 0.003 | 0.18, 0.10 | 0.22, 0.15 | 0.07, 0.12 |
+| 250 / 250 ms | nose to nose, touching | 60 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 183 / 2, 183 / 2 | -36.56 | 0 | 0.003 | 0.55, 0.26 | 0.66, 0.39 | 0.04, 0.08 |
+| 20 / 250 ms | nose to nose, touching | 60 % / 100 % | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 147 / 2, 147 / 2 | -36.64 | 0 | 0.003 | 0.32, 0.22 | 0.39, 0.34 | 0.09, 0.50 |
+| 20 / 20 ms | nose into the other's side, touching | 100 % / brake | -350 | 0 | 0 / 0 / 0 | 1 / 1 | 65 / 2, 65 / 2 | 60.65 | 0 | 0.003 | 0.00, 0.00 | 0.00, 0.00 | 0.13, 0.18 |
+| 60 / 60 ms | nose into the other's side, touching | 100 % / brake | -300 | 0 | 0 / 0 / 0 | 1 / 1 | 65 / 2, 65 / 2 | 60.65 | 0 | 0.001 | 0.00, 0.00 | 0.00, 0.12 | 0.12, 0.23 |
+| 120 / 120 ms | nose into the other's side, touching | 100 % / brake | -200 | 0 | 0 / 0 / 0 | 1 / 1 | 65 / 2, 65 / 2 | 60.65 | 0 | 0.000 | 0.00, 0.02 | 0.00, 0.11 | 0.11, 0.22 |
+| 250 / 250 ms | nose into the other's side, touching | 100 % / brake | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 58 / 1, 58 / 1 | 60.79 | 0 | 0.000 | 0.05, 0.02 | 0.03, 0.04 | 0.07, 0.16 |
+| 20 / 250 ms | nose into the other's side, touching | 100 % / brake | -50 | 0 | 0 / 0 / 0 | 1 / 1 | 44 / 1, 44 / 1 | 60.65 | 0 | 0.000 | 0.00, 0.02 | 0.00, 0.04 | 0.12, 0.82 |
+| 20 / 20 ms | nose into the other's side, touching | 100 % / 60 % | -350 | 0 | 0 / 0 / 0 | 1 / 0 | 169 / 3, 169 / 3 | 0.81 | 0 | 0.005 | 0.01, 0.01 | 0.02, 0.01 | 0.00, 0.00 |
+| 60 / 60 ms | nose into the other's side, touching | 100 % / 60 % | -300 | 0 | 0 / 0 / 0 | 1 / 0 | 169 / 3, 169 / 3 | 0.81 | 0 | 0.005 | 0.01, 0.01 | 0.03, 0.01 | 0.00, 0.00 |
+| 120 / 120 ms | nose into the other's side, touching | 100 % / 60 % | -200 | 0 | 0 / 0 / 0 | 1 / 0 | 161 / 3, 161 / 3 | 0.81 | 0 | 0.005 | 0.10, 0.04 | 0.12, 0.11 | 0.00, 0.00 |
+| 250 / 250 ms | nose into the other's side, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 151 / 2, 151 / 2 | 0.81 | 0 | 0.005 | 0.10, 0.34 | 0.16, 0.06 | 0.00, 0.00 |
+| 20 / 250 ms | nose into the other's side, touching | 100 % / 60 % | -50 | 0 | 0 / 0 / 0 | 1 / 0 | 127 / 2, 127 / 2 | 0.81 | 0 | 0.005 | 0.10, 0.25 | 0.12, 0.07 | 0.00, 0.00 |
+| 20 / 20 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 207 / 2, 207 / 2 | 37.51 | 0 | 0.002 | 0.03, 0.03 | 0.08, 0.06 | 0.08, 0.10 |
+| 60 / 60 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 172 / 2, 172 / 2 | 37.51 | 0 | 0.002 | 0.04, 0.05 | 0.08, 0.24 | 0.17, 0.11 |
+| 120 / 120 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 200 | 0 | 0 / 0 / 0 | 1 / 1 | 200 / 2, 200 / 2 | 37.51 | 0 | 0.002 | 0.06, 0.17 | 0.35, 0.45 | 0.12, 0.08 |
+| 250 / 250 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 250 | 0 | 0 / 0 / 0 | 1 / 1 | 175 / 2, 175 / 2 | 38.15 | 0 | 0.001 | 1.05, 0.90 | 0.49, 0.50 | 0.08, 0.05 |
+| 20 / 250 ms | nose to nose, 3 blocks apart | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 153 / 2, 153 / 2 | 37.51 | 0 | 0.002 | 0.06, 0.28 | 0.31, 0.57 | 0.12, 0.25 |
+| 20 / 20 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 400 | 0 | 0 / 0 / 0 | 1 / 0 | 51 / 2, 51 / 2 | 0.02 | 0 | 0.001 | 0.03, 0.03 | 0.07, 0.08 | 0.00, 0.00 |
+| 60 / 60 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 300 | 0 | 0 / 0 / 0 | 1 / 0 | 53 / 2, 53 / 2 | 0.02 | 0 | 0.001 | 0.05, 0.05 | 0.11, 0.11 | 0.00, 0.00 |
+| 120 / 120 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 200 | 0 | 0 / 0 / 0 | 1 / 0 | 47 / 2, 47 / 2 | 0.02 | 0 | 0.001 | 0.23, 0.23 | 0.24, 0.24 | 0.00, 0.00 |
+| 250 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 250 | 0 | 0 / 0 / 0 | 1 / 0 | 43 / 2, 43 / 2 | -0.07 | 0 | 0.002 | 0.47, 0.37 | 0.64, 0.72 | 0.00, 0.00 |
+| 20 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 100 % | 150 | 0 | 0 / 0 / 0 | 1 / 0 | 51 / 2, 51 / 2 | 0.17 | 0 | 0.001 | 0.19, 0.51 | 0.25, 0.62 | 0.00, 0.00 |
+| 20 / 20 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 400 | 0 | 0 / 0 / 0 | 1 / 1 | 204 / 2, 204 / 2 | 27.62 | 0 | 0.004 | 0.03, 0.03 | 0.05, 0.06 | 0.06, 0.07 |
+| 60 / 60 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 350 | 0 | 0 / 0 / 0 | 1 / 1 | 204 / 2, 204 / 2 | 27.62 | 0 | 0.004 | 0.04, 0.03 | 0.05, 0.05 | 0.13, 0.08 |
+| 120 / 120 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 200 | 0 | 0 / 0 / 0 | 1 / 1 | 193 / 2, 193 / 2 | 27.62 | 0 | 0.004 | 0.10, 0.18 | 0.15, 0.22 | 0.10, 0.05 |
+| 250 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 250 | 0 | 0 / 0 / 0 | 1 / 1 | 181 / 2, 181 / 2 | 28.98 | 0 | 0.002 | 0.35, 0.42 | 0.61, 0.76 | 0.29, 0.04 |
+| 20 / 250 ms | nose to nose, 16 blocks apart (they meet at ~18 m/s each) | 100 % / 60 % | 150 | 0 | 0 / 0 / 0 | 1 / 1 | 153 / 2, 153 / 2 | 27.62 | 0 | 0.004 | 0.19, 0.28 | 0.27, 0.41 | 0.11, 0.19 |
 
 Cells that miss their bar:
-- **nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car, first driver: 1.06, bar 1.00 (MISSED).** they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: the first driver's own car takes one frame of 1.06 m/s (bar 1.0). Held to < 1.25.
+- **nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car, first driver: 1.05, bar 1.00 (MISSED).** they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: the first driver's own car takes one frame of 1.06 m/s (bar 1.0). Held to < 1.25.
 
 ### One driver has nothing down and the other pushes ("you steer, I push"): 60 % pedal from 2 s to 10 s, the pushed driver turns the wheel half right from 5 s to 8 s
 
 | ping (both) | start | corrections | pushed car moved by 10 s (blocks) | the wheel at 5 s shows on the pushed driver's own screen after (ms) | ... on the pusher's screen after (ms) | car turned by 10 s (°) | own car, frame Δv excess: pusher, pushed | the other car on that screen: pusher, pushed |
 |---|---|---|---|---|---|---|---|---|
-| 20 ms | touching | 0 | 21.47 | 100 | 117 | 113 | 0.01, 0.01 | 0.09, 0.25 |
-| 60 ms | touching | 0 | 21.47 | 100 | 133 | 113 | 0.01, 0.01 | 0.12, 0.73 |
-| 120 ms | touching | 0 | 21.47 | 100 | 217 | 113 | 0.13, 0.01 | 0.29, 1.70 |
-| 250 ms | touching | 0 | 21.41 | 100 | 300 | 113 | 0.46, 0.41 | 0.58, 2.10 |
-| 20 ms | 8 blocks back | 0 | 17.69 | 83 | 117 | 113 | 0.00, 0.00 | 0.07, 0.20 |
-| 60 ms | 8 blocks back | 0 | 17.69 | 83 | 167 | 113 | 0.08, 0.00 | 0.18, 0.96 |
-| 120 ms | 8 blocks back | 0 | 17.69 | 83 | 250 | 113 | 0.16, 0.00 | 0.37, 1.09 |
-| 250 ms | 8 blocks back | 0 | 17.63 | 83 | 300 | 113 | 0.08, 0.13 | 0.61, 1.60 |
+| 20 ms | touching | 0 | 22.10 | 100 | 150 | 112 | 0.01, 0.00 | 0.14, 0.29 |
+| 60 ms | touching | 0 | 22.10 | 100 | 183 | 112 | 0.03, 0.00 | 0.20, 0.34 |
+| 120 ms | touching | 0 | 22.10 | 100 | 267 | 112 | 0.05, 0.00 | 0.41, 0.25 |
+| 250 ms | touching | 0 | 22.03 | 100 | 317 | 112 | 0.46, 0.41 | 0.58, 0.25 |
+| 20 ms | 8 blocks back | 0 | 18.29 | 100 | 117 | 113 | 0.00, 0.00 | 0.07, 0.21 |
+| 60 ms | 8 blocks back | 0 | 18.29 | 100 | 183 | 113 | 0.03, 0.00 | 0.20, 0.37 |
+| 120 ms | 8 blocks back | 0 | 18.29 | 100 | 250 | 113 | 0.05, 0.00 | 0.36, 0.45 |
+| 250 ms | 8 blocks back | 0 | 18.22 | 100 | 350 | 113 | 0.09, 0.00 | 0.73, 0.81 |
 
 ### The other driver changes pedal and wheel in the middle of it (first car 100 % from 2 s to 10 s; the other: 60 %, lifts at 5 s, floors it at 6.5 s, half right wheel from 8 s, both lift at 10 s)
 
 | ping: one / the other | corrections | joint states as predicted / replayed: one, other | own car on its driver's screen, frame Δv excess (m/s): one, other | the other car on that screen: one, other | the other's wheel at 8 s shows on its own screen after (ms) | ... on the first driver's screen after (ms) |
 |---|---|---|---|---|---|---|
-| 20 / 20 ms | 0 | 174 / 6, 177 / 3 | 0.04, 0.00 | 0.04, 0.01 | 83 | 133 |
-| 60 / 60 ms | 0 | 174 / 6, 177 / 3 | 0.12, 0.00 | 0.11, 0.13 | 83 | 167 |
-| 120 / 120 ms | 0 | 171 / 6, 174 / 3 | 0.24, 0.10 | 0.18, 0.03 | 83 | 200 |
-| 250 / 250 ms | 0 | 159 / 5, 162 / 2 | 0.52, 0.26 | 0.51, 0.08 | 83 | 333 |
-| 20 / 250 ms | 0 | 128 / 5, 131 / 2 | 0.26, 0.28 | 0.30, 0.23 | 83 | 200 |
+| 20 / 20 ms | 0 | 192 / 6, 195 / 3 | 0.04, 0.00 | 0.04, 0.00 | 133 | 150 |
+| 60 / 60 ms | 0 | 191 / 6, 194 / 3 | 0.10, 0.00 | 0.09, 0.10 | 133 | 217 |
+| 120 / 120 ms | 0 | 189 / 6, 192 / 3 | 0.23, 0.10 | 0.18, 0.04 | 133 | 217 |
+| 250 / 250 ms | 0 | 176 / 5, 179 / 2 | 0.53, 0.28 | 0.53, 0.14 | 133 | 350 |
+| 20 / 250 ms | 0 | 140 / 5, 143 / 2 | 0.27, 0.30 | 0.29, 0.22 | 133 | 217 |
 
 ### Getting into it and out of it, with a rider in the first car (the rider is a watcher at ping 60; the two drivers' pings as given)
 
 | what | ping: one / the other | joints begun / ended | corrections | reports taken after the end | rider sees its car: frame Δv excess (m/s) | own car on its driver's screen: one, other | the other car's picture after the end: one, other | deepest overlap in the joint simulation | the pinned car past the wall face (blocks) |
 |---|---|---|---|---|---|---|---|---|---|
-| lean, then the first car backs away at 5 s | 20 / 20 ms | 1 / 1 | 0 | 246 | 0.01 | 0.00, 0.04 | 0.05, 0.10 | 0.006 | - |
-| lean, then the first car backs away at 5 s | 60 / 60 ms | 1 / 1 | 0 | 242 | 0.04 | 0.00, 0.05 | 0.05, 0.23 | 0.006 | - |
-| lean, then the first car backs away at 5 s | 120 / 120 ms | 1 / 1 | 0 | 240 | 0.01 | 0.24, 0.27 | 0.04, 0.56 | 0.006 | - |
-| lean, then the first car backs away at 5 s | 250 / 250 ms | 1 / 1 | 0 | 229 | 0.05 | 0.23, 0.81 | 0.02, 0.78 | 0.007 | - |
-| lean, then the first car backs away at 5 s | 20 / 250 ms | 1 / 1 | 0 | 234 | 0.10 | 0.07, 0.31 | 0.04, 0.06 | 0.006 | - |
-| the second car pinned against a wall, its driver gets out at 9 s | 20 / 20 ms | 1 / 1 | 0 | 16 | 0.07 | 0.01, 0.07 | 0.00, 0.00 | 0.013 | 0.000 |
-| the second car pinned against a wall, its driver gets out at 9 s | 60 / 60 ms | 1 / 1 | 0 | 16 | 0.08 | 0.01, 0.07 | 0.00, 0.00 | 0.013 | 0.000 |
-| the second car pinned against a wall, its driver gets out at 9 s | 120 / 120 ms | 1 / 1 | 0 | 16 | 0.06 | 0.24, 0.10 | 0.00, 0.00 | 0.013 | 0.000 |
-| the second car pinned against a wall, its driver gets out at 9 s | 250 / 250 ms | 1 / 1 | 0 | 15 | 0.07 | 0.36, 0.31 | 0.00, 0.00 | 0.015 | 0.000 |
-| the second car pinned against a wall, its driver gets out at 9 s | 20 / 250 ms | 1 / 1 | 0 | 16 | 0.10 | 0.17, 0.28 | 0.00, 0.00 | 0.013 | 0.000 |
+| lean, then the first car backs away at 5 s | 20 / 20 ms | 1 / 1 | 0 | 246 | 0.01 | 0.00, 0.06 | 0.05, 0.12 | 0.003 | - |
+| lean, then the first car backs away at 5 s | 60 / 60 ms | 1 / 1 | 0 | 242 | 0.01 | 0.00, 0.07 | 0.05, 0.10 | 0.004 | - |
+| lean, then the first car backs away at 5 s | 120 / 120 ms | 1 / 1 | 0 | 240 | 0.07 | 0.23, 0.28 | 0.04, 0.08 | 0.003 | - |
+| lean, then the first car backs away at 5 s | 250 / 250 ms | 1 / 1 | 0 | 229 | 0.18 | 0.22, 0.83 | 0.02, 0.04 | 0.004 | - |
+| lean, then the first car backs away at 5 s | 20 / 250 ms | 1 / 1 | 0 | 235 | 0.10 | 0.07, 0.31 | 0.04, 0.03 | 0.003 | - |
+| the second car pinned against a wall, its driver gets out at 9 s | 20 / 20 ms | 1 / 1 | 0 | 16 | 0.06 | 0.02, 0.08 | 0.00, 0.00 | 0.003 | 0.000 |
+| the second car pinned against a wall, its driver gets out at 9 s | 60 / 60 ms | 1 / 1 | 0 | 17 | 0.06 | 0.02, 0.05 | 0.00, 0.00 | 0.004 | 0.000 |
+| the second car pinned against a wall, its driver gets out at 9 s | 120 / 120 ms | 1 / 1 | 0 | 16 | 0.06 | 0.23, 0.10 | 0.00, 0.00 | 0.003 | 0.000 |
+| the second car pinned against a wall, its driver gets out at 9 s | 250 / 250 ms | 1 / 1 | 0 | 15 | 0.18 | 0.36, 0.31 | 0.00, 0.00 | 0.005 | 0.000 |
+| the second car pinned against a wall, its driver gets out at 9 s | 20 / 250 ms | 1 / 1 | 0 | 16 | 0.15 | 0.19, 0.30 | 0.00, 0.00 | 0.003 | 0.000 |
 
 ### Stalled and modified clients in a lean (ping 60 both, both on 100 % from 2 s to 10 s nose to nose; the second driver's client misbehaves from 4 s)
 
 | the second client | the pair's midpoint at 10 s, towards the second car (blocks) | steps run on a late driver's last input | longest the first car stood without news on the server (ms) | corrections: first / second | messages dropped | joints begun / ended | deepest the two were into each other on the server, any time (blocks; the 700 ms row: while joined) |
 |---|---|---|---|---|---|---|---|
 | honest | -0.01 | 0 | 250 | 0 / 0 | 0 | 1 / 0 | 0.01 |
-| says nothing more (pedal still down on its screen) | 75.76 | 1081 | 450 | 0 / 0 | 1 | 1 / 1 | 0.01 |
-| holds its messages back and sends them every 350 ms | -0.01 | 21 | 450 | 0 / 0 | 0 | 1 / 0 | 0.01 |
-| ... every 700 ms (past the wait) | 58.50 | 997 | 450 | 0 / 0 | 4 | 1 / 1 | 0.01 |
+| says nothing more (pedal still down on its screen) | 76.72 | 1081 | 500 | 0 / 0 | 1 | 1 / 1 | 0.01 |
+| holds its messages back and sends them every 350 ms | -0.01 | 3 | 500 | 0 / 0 | 0 | 1 / 0 | 0.01 |
+| ... every 700 ms (past the wait) | 61.36 | 985 | 500 | 0 / 0 | 15 | 1 / 1 | 0.01 |
 | claims states: its car 30 blocks on, every 100 ms | -0.01 | 0 | 250 | 0 / 0 | 61 | 1 / 0 | 0.01 |
-| car clock ×1.5 | 0.37 | 71 | 545 | 0 / 152 | 13 | 1 / 1 | 0.06 |
+| car clock ×1.5 | 0.37 | 77 | 545 | 0 / 152 | 14 | 1 / 1 | 0.06 |
 | engine ×2.5 in its own copy of the physics | -0.01 | 0 | 300 | 0 / 0 | 0 | 1 / 0 | 0.01 |
-| its browser hangs for 1.5 s at 4 s | 33.59 | 178 | 450 | 0 / 0 | 2 | 1 / 1 | 0.01 |
-| its browser hangs for 0.7 s at 4 s | 12.43 | 76 | 450 | 0 / 0 | 0 | 1 / 0 | 0.01 |
+| its browser hangs for 1.5 s at 4 s | 34.65 | 176 | 500 | 0 / 0 | 2 | 1 / 1 | 0.01 |
+| its browser hangs for 0.7 s at 4 s | 10.96 | 86 | 500 | 0 / 0 | 0 | 1 / 0 | 0.01 |
 
 ### A third driven car rams a leaning pair from behind (cars 1 and 2 nose to nose, both on 100 % from 2 s: a standoff; car 3 starts 30 blocks behind car 1 at 3 s on 100 % and either lifts when it has hit or keeps pushing; all three at the same ping)
 
 | ping | car 3 | car 3 meets car 1 at (s), closing (m/s) | hits the server judged | corrections: 1 / 2 / 3 | the pair stayed one simulation | own car, frame Δv excess from the hit on (m/s): 1 / 2 / 3 | frames with a jolt over 1 m/s on its own screen in the 4 s from the hit: 1 / 3 | car 3's nose past car 1's tail on the server, deepest (blocks) |
 |---|---|---|---|---|---|---|---|---|
-| 20 ms | lifts | 5.59, 21.1 | 3 | 0 / 0 / 0 | yes | 0.77 / 0.91 / 0.00 | 4 / 4 | 0.26 |
-| 60 ms | lifts | 5.62, 21.1 | 3 | 0 / 0 / 0 | yes | 1.05 / 1.14 / 0.00 | 4 / 7 | 0.25 |
-| 120 ms | lifts | 5.65, 21.1 | 3 | 0 / 0 / 0 | yes | 1.63 / 1.24 / 0.00 | 5 / 9 | 0.44 |
-| 20 ms | keeps pushing | 5.59, 21.1 | 3 | 0 / 0 / 0 | yes | 0.77 / 0.91 / 0.07 | 4 / 4 | 0.26 |
-| 60 ms | keeps pushing | 5.62, 21.1 | 5 | 0 / 0 / 0 | yes | 1.05 / 1.14 / 0.09 | 4 / 10 | 0.25 |
-| 120 ms | keeps pushing | 5.65, 21.1 | 7 | 0 / 0 / 0 | yes | 1.63 / 1.24 / 0.10 | 5 / 13 | 0.44 |
+| 20 ms | lifts | 5.60, 21.4 | 2 | 0 / 0 / 0 | yes | 0.00 / 0.00 / 0.00 | 2 / 2 | 0.02 |
+| 60 ms | lifts | 5.65, 21.4 | 2 | 0 / 0 / 0 | yes | 0.05 / 0.05 / 0.00 | 2 / 2 | 0.01 |
+| 120 ms | lifts | 5.70, 21.4 | 2 | 0 / 0 / 0 | yes | 0.12 / 0.12 / 0.00 | 2 / 2 | 0.02 |
+| 20 ms | keeps pushing | 5.60, 21.4 | 2 | 0 / 0 / 0 | yes | 0.00 / 0.00 / 0.00 | 2 / 2 | 0.02 |
+| 60 ms | keeps pushing | 5.65, 21.4 | 2 | 0 / 0 / 0 | yes | 0.00 / 0.00 / 0.00 | 2 / 2 | 0.01 |
+| 120 ms | keeps pushing | 5.70, 21.4 | 2 | 0 / 0 / 0 | yes | 0.00 / 0.00 / 0.00 | 2 / 2 | 0.02 |
+
+### Three and four driven cars in one simulation (cars 1 and 2 nose to nose on 100 % from 2 s; car 3 comes from 30 blocks behind car 1 at 3 s, arrives at about 21 m/s and pushes; car 4 pushes from 8 blocks behind car 2 from 6.5 s; at 9 s car 3 brakes and backs away; all lift at 12 s)
+
+| cars | ping: 1 / 2 / 3 / 4 | joint simulations begun / become one / cars that left | car 3 in at (s) | car 4 in at (s) | car 3 out at (s) | corrections (all clients + server) | deepest overlap (blocks) | own car, frame Δv excess (m/s): 1 / 2 / 3 / 4 | worst other car on a screen | cars 1, 2 around car 3 coming in (±0.5 s): own | ... around car 4 coming in | ... around car 3 going | cars 1, 2 restarted by any of it |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 | 20 / 20 / 20 | 1 / 0 / 3 | 4.25 | - | 10.80 | 0 | 0.036 | 0.04 / 0.04 / 0.00 | 0.30 | 0.00 | - | 0.00 | no |
+| 3 | 60 / 60 / 60 | 1 / 0 / 3 | 4.20 | - | 10.80 | 0 | 0.036 | 0.11 / 0.04 / 0.00 | 0.50 | 0.00 | - | 0.00 | no |
+| 3 | 120 / 120 / 120 | 1 / 0 / 3 | 4.00 | - | 10.85 | 0 | 0.022 | 0.27 / 0.27 / 0.00 | 1.13 | 0.00 | - | 0.00 | no |
+| 3 | 250 / 250 / 250 | 1 / 0 / 3 | 3.55 | - | 10.95 | 0 | 0.010 | 0.55 / 0.46 / 0.00 | 2.19 | 0.00 | - | 0.00 | no |
+| 3 | 20 / 60 / 120 | 1 / 0 / 3 | 4.10 | - | 10.85 | 0 | 0.036 | 0.14 / 0.11 / 0.00 | 0.79 | 0.00 | - | 0.00 | no |
+| 3 | 250 / 120 / 60 | 1 / 0 / 3 | 3.55 | - | 10.90 | 0 | 0.012 | 0.46 / 0.28 / 0.00 | 1.35 | 0.00 | - | 0.00 | no |
+| 4 | 20 / 20 / 20 / 20 | 1 / 0 / 3 | 4.20 | 2.30 | 10.90 | 0 | 0.027 | 0.04 / 0.10 / 0.00 / 0.03 | 0.48 | 0.00 | 0.02 | 0.00 | no |
+| 4 | 60 / 60 / 60 / 60 | 1 / 0 / 2 | 4.10 | 2.35 | 10.90 | 0 | 0.036 | 0.11 / 0.49 / 0.00 / 0.05 | 0.49 | 0.00 | 0.11 | 0.00 | no |
+| 4 | 120 / 120 / 120 / 120 | 1 / 0 / 2 | 4.00 | 2.25 | 10.95 | 0 | 0.031 | 0.26 / 0.19 / 0.15 / 0.14 | 0.70 | 0.00 | 0.16 | 0.00 | no |
+| 4 | 250 / 250 / 250 / 250 | 1 / 0 / 2 | 3.60 | 2.40 | 11.00 | 0 | 0.031 | 0.72 / 0.39 / 0.25 / 0.42 | 1.47 | 0.00 | 0.14 | 0.00 | no |
+| 4 | 20 / 60 / 120 / 250 | 1 / 0 / 2 | 3.90 | 2.35 | 11.00 | 0 | 0.036 | 0.19 / 0.56 / 0.17 / 0.15 | 0.85 | 0.00 | 0.02 | 0.00 | no |
+| 4 | 250 / 120 / 60 / 20 | 1 / 0 / 2 | 3.60 | 2.45 | 11.05 | 0 | 0.036 | 0.58 / 0.38 / 0.02 / 0.03 | 0.94 | 0.00 | 0.15 | 0.00 | no |
+
+### Two pairs meet (car 1 pushes car 2 along +z: 100 % behind 30 %; cars 3 and 4 the same towards them from 50 blocks; pedals from 2 s to 9 s)
+
+| ping (all) | joint simulations begun / become one / cars that left | four in one simulation at (s) | the pairs met at about (s) | corrections | hits judged | deepest overlap | own car: 1 / 2 / 3 / 4 | worst other car on a screen |
+|---|---|---|---|---|---|---|---|---|
+| 20 ms | 2 / 1 / 0 | 3.85 | 4.95 | 0 | 3 | 0.042 | 0.01 / 0.01 / 0.01 / 0.02 | 0.45 |
+| 60 ms | 2 / 1 / 0 | 3.80 | 5.00 | 0 | 3 | 0.030 | 0.01 / 0.01 / 0.03 / 0.02 | 0.50 |
+| 120 ms | 2 / 1 / 0 | 3.65 | 5.00 | 0 | 3 | 0.081 | 0.27 / 0.03 / 0.08 / 0.16 | 0.59 |
+| 250 ms | 2 / 1 / 0 | 3.35 | 5.05 | 0 | 3 | 0.113 | 0.90 / 0.54 / 0.62 / 1.00 | 0.82 |
+
+### A pile of four at ping 60 where one driver is idle or late (as above; car 4's driver misbehaves)
+
+| car 4's driver | four in one simulation at (s) | cars 1-3 midpoint at 8.9 s, against the honest run (blocks) | steps run on a late driver's last input | longest cars 1, 2, 3 stood without news on the server, 6 s to 9 s (ms) | corrections to cars 1-3 | own car, cars 1 / 2 / 3 (m/s) | joint simulations begun / cars that left |
+|---|---|---|---|---|---|---|---|
+| honest | 4.10 | +0.00 | 0 | 50 | 0 | 0.11 / 0.49 / 0.00 | 1 / 2 |
+| presses nothing at all (sits in a car that stands there) | 4.10 | +4.42 | 0 | 50 | 0 | 0.11 / 0.11 / 0.00 | 1 / 4 |
+| holds its messages back and sends them every 700 ms, from 7.5 s | 4.10 | +1.77 | 855 | 350 | 0 | 0.80 / 0.84 / 0.61 | 1 / 1 |
+| says nothing more from 7.5 s (pedal down on its screen) | 4.10 | +1.98 | 561 | 350 | 1 | 0.42 / 0.53 / 0.51 | 1 / 4 |
+| its browser hangs for 1.5 s at 7.5 s | 4.10 | +1.98 | 183 | 350 | 0 | 0.42 / 0.53 / 0.51 | 1 / 1 |
+
+### A modified client in a group of three (cars 1 and 2 nose to nose on 100 %, car 3 pushes behind car 1 from 3 s to 10 s; ping 60; car 3's client is modified from 5 s)
+
+| car 3's client | cars 1-3 midpoint at 10 s (blocks) | against honest | fastest the server's car 3 went (m/s) | corrections: 1 / 2 / 3 | messages dropped | car 3 still in the simulation at 9 s |
+|---|---|---|---|---|---|---|
+| honest | 64.07 | +0.00 | 30.5 | 0 / 0 / 0 | 2 | yes |
+| claims states: its car 30 blocks on, every 100 ms | 64.68 | +0.61 | 30.3 | 0 / 0 / 0 | 53 | yes |
+| car clock ×1.5 | 24.54 | -39.53 | 41.7 | 0 / 0 / 66 | 101 | no |
+| engine ×2.5 in its own copy of the physics | 64.07 | +0.00 | 30.5 | 0 / 0 / 0 | 2 | yes |
+
+### What a group of four costs the server (ping 60, the pile of four; the server's whole car work, messages and ticks, per 50 ms tick)
+
+| what | server time per tick (µs) | physics steps per tick |
+|---|---|---|
+| four cars driven apart from each other | 150 | 24 |
+| four cars in one simulation | 302 | 24 |
+
+### Cells that miss their bar (groups)
+
+- **two pairs, ping 120.0: worst other car on a screen: 0.59, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **two pairs, ping 250.0: own car 4: 1.00, bar 1.00 (MISSED), held to 1.25.** the two pairs meet at about 13 m/s each, and what the far pair's drivers did in the last ping is not known here yet.
+- **pile of four, car 4's driver holds its messages back and sends them every 700 ms, from 7.5 s: own car 1: 0.80, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **pile of four, car 4's driver holds its messages back and sends them every 700 ms, from 7.5 s: own car 2: 0.84, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **pile of four, car 4's driver holds its messages back and sends them every 700 ms, from 7.5 s: own car 3: 0.61, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **pile of four, car 4's driver says nothing more from 7.5 s (pedal down on its screen): own car 2: 0.53, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **pile of four, car 4's driver says nothing more from 7.5 s (pedal down on its screen): own car 3: 0.51, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **pile of four, car 4's driver its browser hangs for 1.5 s at 7.5 s: own car 2: 0.53, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **pile of four, car 4's driver its browser hangs for 1.5 s at 7.5 s: own car 3: 0.51, bar 0.50 (MISSED), held to 1.00.** the late driver's inputs arrive after the group has gone on without them: one replay on every screen when they do.
+- **3 cars, ping [120.0, 120.0, 120.0]: car 3 on driver 1's screen: 1.13, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [120.0, 120.0, 120.0]: car 3 on driver 2's screen: 1.13, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [250.0, 250.0, 250.0]: car 3 on driver 1's screen: 2.19, bar 1.25 (MISSED), held to 2.50.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [250.0, 250.0, 250.0]: car 3 on driver 2's screen: 2.19, bar 1.25 (MISSED), held to 2.50.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [20.0, 60.0, 120.0]: car 3 on driver 1's screen: 0.55, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [20.0, 60.0, 120.0]: car 3 on driver 2's screen: 0.79, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [250.0, 120.0, 60.0]: car 3 on driver 1's screen: 1.35, bar 1.25 (MISSED), held to 2.50.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **3 cars, ping [250.0, 120.0, 60.0]: car 3 on driver 2's screen: 0.68, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [120.0, 120.0, 120.0, 120.0]: car 3 on driver 1's screen: 0.65, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [120.0, 120.0, 120.0, 120.0]: car 3 on driver 2's screen: 0.70, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [120.0, 120.0, 120.0, 120.0]: car 3 on driver 4's screen: 0.60, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [250.0, 250.0, 250.0, 250.0]: car 3 on driver 1's screen: 1.34, bar 1.25 (MISSED), held to 2.50.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [250.0, 250.0, 250.0, 250.0]: car 3 on driver 2's screen: 1.38, bar 1.25 (MISSED), held to 2.50.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [250.0, 250.0, 250.0, 250.0]: car 3 on driver 4's screen: 1.47, bar 1.25 (MISSED), held to 2.50.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [20.0, 60.0, 120.0, 250.0]: car 2 on driver 1's screen: 0.56, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [20.0, 60.0, 120.0, 250.0]: car 3 on driver 1's screen: 0.66, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [20.0, 60.0, 120.0, 250.0]: own car 2: 0.56, bar 0.50 (MISSED), held to 1.00.** pushed by a car whose driver's pedal is known here a ping (of the slower of the two links) late: one replay when it is.
+- **4 cars, ping [20.0, 60.0, 120.0, 250.0]: car 3 on driver 2's screen: 0.67, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [20.0, 60.0, 120.0, 250.0]: car 2 on driver 3's screen: 0.56, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [250.0, 120.0, 60.0, 20.0]: car 3 on driver 2's screen: 0.66, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
+- **4 cars, ping [250.0, 120.0, 60.0, 20.0]: car 3 on driver 4's screen: 0.52, bar 0.50 (MISSED), held to 1.25.** another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.
 
 ### Live: the real CarNet on Paper behind Velocity (`client/test/test_carnet_live.py`)
 
@@ -765,32 +1016,33 @@ the real transport agree with the simulator, the pings are the simulator's part.
   frame at ping 60 / 120 / 250, once, at the launch. The 3.3 m/s jolt of a crash at speed at ping 250 is gone (the
   pair is joined early enough now: 1.1 at most).
 - **Out of a T-bone the other car's picture twitched** on the core before e447208: up to 1.8 m/s in a frame on the
-  hit driver's screen when the pusher drove on past at 25 m/s and its car went back to the snapshot picture (ping 120
-  and up; under 1.0 nose to nose). Cause not established (suspect: the hold-off that keeps a handed-back picture out
-  of one's own hull). **Not measured any more:** with the core's e447208 contact (tyres as cylinders, hull down to
-  the axles) the two T-bone rows stay pressed together for the whole run (a car at 100 % with a nose leaning on its
-  door creeps at 0.25 m/s, and a braked car is no longer shoved sideways), so no row parts out of a T-bone now.
-  Asked the physics worker whether a car held by a nose on its door is meant; a row that parts at speed has to come
-  back once that is settled. The bar for it stays 2.0.
+  hit driver's screen when the pusher drove on past and its car went back to the snapshot picture. Measured again on
+  core 21b11df (the T-bone lock is gone: a car at 100 % shoves a braked car 60 blocks sideways and they part):
+  0.11 to 0.23 m/s up to ping 120 and 0.82 at 20 / 250. Two causes went: the lock itself, and the order of the end
+  of a joint simulation and the snapshot the picture starts again from (the snapshot came first, was taken for the
+  time before, and the picture waited a ping for the next one). Bar now 0.5 up to ping 120 and 1.25 with a 250 link.
+  The row with the other car on its pedal (100 % into the side of a car on 60 %) stays pressed for the whole run.
 - **The same result at every ping, within a step.** With jitter the two clocks are now and then lined up a step
   (8 ms) apart. Nose to nose that is 1.5 % of the distance. Where one frame decides (a crash followed by shoving)
   one ping pair of five differs (27.4 against 29.5 blocks; on the older core a car slipping off a nose: 32.7
-  against 48.0). A step is the resolution of the clocks; without jitter there is no difference at all.
-- **Three driven cars in one pile:** a joint simulation is a pair; a third driven car reaching it is judged the older
-  way against each of the two. Measured (table "A third driven car rams a leaning pair", 21 m/s into a standoff):
-  0 corrections, the pair stays one simulation, never deeper than 0.44 block. The two pair drivers' own cars take
-  0.8 to 1.1 m/s beyond the true hit at ping 20 to 60 and 1.6 at ping 120, in 4 to 5 frames; the third driver's own
-  car is smooth (0.1) but has 4 to 13 frames over 1 m/s in the 4 s after. It reads as a hit with a short shudder after it, worse with ping.
-  Making the joint a group of N: `Push.step` takes N bodies already (`CarPair` is solved pair by pair) and the `Predictor` holds others
-  besides its own; to do are the server's group bookkeeping (join, split, one clock line-up per member), `S_JOINT`
-  with a list of cars, the client's hash and replay over N, and the grids again: about two to three days.
+  against 48.0). A step is the resolution of the clocks; without jitter the two pedals land on the same step at every ping and the results differ by up to 0.06 block of 37 (0.00 until core 21b11df): the joint begins 32 to 60 steps before the pedals depending on the ping, and the core's result now depends a little on how long the two standing cars were in it.
+- **More than four driven cars in one pile:** a joint simulation holds up to four (`Net.JOINT_MAX`); a fifth is judged
+  the older way against each of them, as a third was against a pair until 2026-12-22 (0 corrections, the group stays
+  one simulation, a hit with a short shudder on the group's own screens: 0.8 to 1.6 m/s in 4 to 5 frames). Four was
+  the supervisor's cap; the cost per tick is in "What a group of four costs the server".
+- **Another driver's hard pedal change inside a group** shows on the others' screens a ping late: braking from full
+  throttle at speed in a moving pile is 0.5 to 1.4 m/s of frame Δv on the other screens up to ping 120 and 2.2 at
+  250 (pair bars: 0.5 / 1.25; listed under "Cells that miss their bar (groups)"). Nobody's own car is touched by it
+  beyond its own bar. Not tried: sending pedal changes outside the 20 Hz cadence to the other members.
+- **A car coming into a joint simulation is eased from its late picture to the present** over 0.5 to 0.75 s on the
+  other screens (longer for a picture further behind). Up to 0.5 to 1.0 m/s of frame Δv for a car arriving at
+  21 m/s at ping 60 to 120. A longer ease is gentler but a car still easing when it hits is drawn short of what it
+  hits, so 0.75 s is the cap.
 - After a joint ends with one client sending in 700 ms bursts, the server's car for that client is up to 700 ms
   old and the two server positions are not of one instant (up to 4.8 blocks "inside each other" on paper at
   19 m/s); hits there are judged against the old position.
 - The joint simulation waits up to 400 ms for a driver's inputs: with one driver's line stalled longer, the steps in
   between run on that driver's last input (counted: `jointLateSteps`), and that driver gets a replay when it is back.
-- The older hand-over of an idle driver's car to the pusher (`S_PUSHED`, `C_WHEEL`, `S_WHEEL`, `Towed`) is off and to
-  be deleted, with messages 5, 14 and 15, once joint simulation has run in a browser.
 - A pushed car someone gets into, that a third car hits, or whose server-owned values change, is taken back at once;
   reports still naming it are taken like a touch (limits, not re-simulation) until one comes without it.
 - A report is 330 to 380 bytes (6 to 7 kB/s per driver, about twice that while pushing a car); the server-owned fields
@@ -799,7 +1051,7 @@ the real transport agree with the simulator, the pings are the simulator's part.
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 3 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`). **The version must match** (`C_HELLO`): a client with another one (a browser
+- Protocol version 4 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df). **The version must match** (`C_HELLO`): a client with another one (a browser
   still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
   drive nothing, and it is told once per connection (`Host.outdated` → `CarNet.Rules.mismatched`, where the survival layer says its
   line `car-client-mismatch` and logs). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every
@@ -836,39 +1088,17 @@ simulation owns both cars while they are together.
 7. If the line stalls so long that the bumpers meet before `S_TOW` arrives, the old path answers (the client bumps
    off the picture, the server judges the hit and takes the car back for it); it is given again at the next tick.
 
-### Pushing a car whose driver has no pedal down (`S_PUSHED`, `C_WHEEL`, `S_WHEEL`, `Towed`)
+### The pusher's picture of a car it hands back
 
-**Superseded** by "Two driven cars meeting" below (2026-12-22) and off (`Tuning.towDriven`): kept with its tests until
-the new way has run in a browser. As it was:
+A moment ago the pushed car was on the pusher's bumper in the present; as a picture it is a playback delay in the
+past, which is inside the pusher's own car. So after `RemoteCar.handedBack` the playback goes onto the real line with
+the first snapshot (one blend, no long run of guesses), and until that line is clear of our car (`clearing()`): our
+car does not collide with the picture (the car is ahead of it; a real hit is the server's to judge from the true
+states), and `Predictor.keepOff` draws it no deeper than touching us, easing onto its own speed when it comes free.
 
-"You steer, I push": a friend's stuck car. The same one simulation, with the pushed car's own driver at its wheel.
-
-1. **Who.** A driven car whose driver has had no throttle, brake or handbrake down for `towIdleMs` 300 is given, like
-   an empty one, to a driver within the same margin who is *driving at it*: the pedal that moves the car in its gear
-   is down (throttle forwards, brake in reverse) and the other car lies on that side. Two idle drivers, or two on
-   the pedal, are never given to each other.
-2. **Hand-over.** The server rolls the car on from its driver's last report to this instant, bumps its epoch (reports
-   still on their way are for the old one), tells its driver `S_PUSHED` and the pusher `S_TOW`. Physically it is an
-   occupied car (the core's rule: rolls when pushed, holds only against the slope), not a parked one.
-3. **The wheel.** The pushed driver's client sends `C_WHEEL` (class `Towed`: on change, a wheel at most 20 a second).
-   The server keeps the steering, drops pedals, and passes it to the pusher as `S_WHEEL`; the pusher's client holds it
-   as that car's input from its next report boundary, and every report says which input each pushed car held. The
-   server accepts only a wheel position the pushed driver did send (the last 16, each until `wheelGraceMs` 2 s after
-   the next one), re-simulates with it and keeps its own result as always. At most `wheelsPerSec` 30.
-4. **What the pushed driver sees**: its own car from snapshots like any watcher, on the pusher's playback clock, so
-   the two cars are drawn as they were together. Its steering wheel turns at once (local input).
-5. **Taking it back.** A pedal, the brake or the handbrake in `C_WHEEL`: the car is its driver's again at once.
-   The server rolls its state on, alone, by the age of the pusher's last report plus the time `S_DRIVE` takes to
-   arrive (`Host.latencyMs`, half the vanilla ping), so the driver starts where the car is by then; the pusher gets
-   `S_UNTOW`, and its reports on the way are taken like a touch. Measured: back within one ping, no correction on
-   either side.
-6. **The pusher's picture after that.** A moment ago the car was on its bumper in the present; as a picture it is a
-   playback delay in the past, which is inside the pusher's own car. So after `RemoteCar.handedBack` the playback goes
-   onto the real line with the first snapshot (one blend, no long run of guesses), and until that line is clear of our
-   car (`clearing()`): our car does not collide with the picture (the car is ahead of it; a real hit is the server's
-   to judge from the true states), and `Predictor.keepOff` draws it no deeper than touching us, easing onto its own
-   speed when it comes free.
-7. Left behind for `towApartMs`, the pusher gone, a teleport: handed back the same way with `S_DRIVE`.
+(An older way to push a car whose driver sat in it with no pedal down handed that car to the pusher's client:
+`S_PUSHED` 14, `S_WHEEL` 15, `C_WHEEL` 5, class `Towed`. It made the pushed driver steer through a ping and a half of
+lag, was superseded by the joint simulation below and is deleted since 2026-12-22; the three ids stay unused.)
 
 ### Two driven cars meeting (`S_JOINT`, `C_INPUT`: one simulation on the server, both clients predict it)
 
@@ -926,10 +1156,8 @@ driven cars meet, the two become **one simulation on the server**, and each clie
    its own pedals and nothing else; one that stalls or holds its messages back cannot freeze the other car, and gains
    nothing (table "Stalled and modified clients").
 8. **A driver who touches nothing is in it like any other** ("you steer, I push"): its car is an occupied car in the
-   pair (rolls when pushed), its wheel bites on its own screen at once and a ping later on the pusher's. This replaces
-   the hand-over to the pusher described above (`S_PUSHED`), which made the pushed driver steer through a ping and a
-   half of lag; that path is still in the code behind `Tuning.towDriven` (off) with its tests, to be deleted once
-   this one has run in a browser.
+   pair (rolls when pushed), its wheel bites on its own screen at once and a ping later on the pusher's. (The older hand-over of such a car to the pusher's
+   client is deleted.)
 9. **A frozen frame.** A client frame that owes more than 18 steps (the browser hung) runs all but the last two on the
    controls held before it, coasting after half a second: what the server's stand-in assumed meanwhile, so the two
    agree when the client comes back (`Predictor.advance`). In a joint simulation the server has gone on meanwhile:
@@ -943,6 +1171,31 @@ driven cars meet, the two become **one simulation on the server**, and each clie
 11. **The other driver's snapshots keep coming** to each of the two while they are joined (not drawn), so that
    picture is warm when it takes over again; and going back onto it takes five playback delays (1 to 3 s) instead
    of three: about 0.3 m/s a frame at 25 m/s.
+
+12. **Up to four cars (`Net.JOINT_MAX`).** A joint simulation is a list of cars, stepped in car id order on the
+   server and in every member's client (`Push.step` over all of them, `CarPair` pair by pair). Group step k stands
+   for server time `tau + k` steps; each member has its own step number for it (`jS0 + k`), from its own clock.
+   - **A car comes in** (a driven car that `leans` on any member, same question and dwell as for a pair): it is lined
+     up to the group's clock, not the group to it. It runs alone on its own driver's inputs from its last report to
+     the first group step at or after that report's instant, and is stepped with the group from there. The members
+     are not restarted: same epoch, no start message; their next state names one car more, and each client asks its
+     caller for that car's simulation (`jointWants` → `jointBody`), puts it at the state's exact bytes and replays.
+     Measured on the members' own cars around the moment (±0.5 s): 0.00 to 0.16 m/s (table "Three and four").
+   - **A car leaves** when it has leaned on no member for `shoveApartMs` 1500 (touching within `shoveApart`, or the
+     question that brings a car in: a car that came in on the look-ahead stays while it is still on course). It gets
+     its end with its exact state; the others get a state without it at once and drop that car's simulation (its
+     picture goes back to the snapshots through `handoff`). Each driver hears the end first and then gets the
+     snapshot its picture starts again from (the other order cost a ping of jolt). The last car left goes too.
+     A driver getting out, a teleport, a removed car: the same, for that car only.
+   - **Two joint simulations that meet** (two pairs) become one: the one whose clock is ahead holds still until the
+     other is level within half a step (at most the wait for a late driver; given up after 500 ms and tried again),
+     then its cars go on in the other at the step they are at. Again no restart for anyone.
+   - **More than four:** the fifth car is judged the older way against each member (see Open).
+   - The hash a client keeps per step covers its own car and every other member in id order, ids included; a state
+     with another set of cars, another hash, or inputs other than the ones the client assumed is a replay.
+   - Cost: a group of four is one `Push.step` over four bodies per step: 2.1 to 2.5 times the server time of the same
+     four cars driven apart, 0.2 to 0.4 ms per 50 ms tick on the shared dev machine (table "What a group of four
+     costs the server"; the absolute numbers move with the machine's load).
 
 ### The survival layer's hook (`CarNet.Rules`, worker C)
 
@@ -991,7 +1244,7 @@ riders and the newest authoritative view (`at`).
    | the player asks to get in or out | send `CarCodec.enter(car, 255)` / `CarCodec.exit()`; the server answers with `S_SEAT`, and `S_DRIVE` for the driver's seat |
 
    There is no per-message work beyond `receive`: `S_ADD`, `S_REMOVE`, `S_SNAP`, `S_DRIVE`, `S_RELEASE`,
-   `S_CORRECT`, `S_MODS`, `S_TOW`, `S_UNTOW`, `S_WHEEL`, `S_JOINT`, `S_PUSHED` and `S_TIME` are all handled inside.
+   `S_CORRECT`, `S_MODS`, `S_TOW`, `S_UNTOW`, `S_JOINT` and `S_TIME` are all handled inside.
    The messages `CarClient` ignores are the client's own to read (first byte = type): `S_SEAT` (who sits where),
    `S_FX` (crash, horn, ram sounds), `S_STATUS` and `S_OWN` (the survival layer's: health, radio, flats, paint, fuel
    of cars you do not drive, whose car it is).
@@ -1016,8 +1269,10 @@ riders and the newest authoritative view (`at`).
 6. **Model origin** = drawn position − rotation × `spec.comOffset()`.
 7. **What `CarClient` does inside**, for reference only (do not redo it): `S_ADD` → a `RemoteCar` (its `way` =
    `Terrain.raycast` on your `World`); `S_SNAP` → `follow`, `snap`; `S_DRIVE` → a `PhysCar` and a `Predictor`,
-   `startFrom` the picture; `S_TOW` / `S_JOINT` → the other car's simulation inside the predictor (`tow`,
-   `jointBody` + `joint`), drawn from there (`pushedView`), back to its picture through `handoff` → `handedBack`;
+   `startFrom` the picture; `S_TOW` / `S_JOINT` → the other cars' simulations inside the predictor (`tow`;
+   for every other car of a joint state `jointWants` → `jointBody`, then `joint`), drawn from there (`pushedView`,
+   up to `Net.MAX_BODIES` 3 of them), back to their pictures through `handoff` → `handedBack`. Protocol 4 changed
+   nothing in `receive` / `frame` / `view`: a renderer built on `CarClient` gets the group of four by merging;
    `S_TIME` → `C_TIME` straight back; every frame `others`, `advance`, `poll`, then every other car's
    `remote.view` and `keepOff`. It is the same wiring the simulator's test client and the live test's `LiveDriver` use.
 
@@ -1419,6 +1674,87 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   x+y gives C·(xV)^y, y+z gives C+(yV)^z; `rot`: C ×= x·sin(V+X) + y·cos(V+Y) + z·tan(V+Z), `inverted` uses the
   inverse functions; a false `show` skips the modifier for that tick), then clamp to `min`/`max`. These modifiers
   compute body roll and pitch, mud/frost build-up, `hasOpenTop`, the odometer and the engines' `engine_revpitch`.
+  - **`delta: [input, ...]`** (ours, set by `cars_pack.delta_inputs`): the listed lean inputs reach this modifier's ops
+    as their change since the previous tick (the evaluator keeps each one's value from the last tick, 0 before the
+    first; Python keeps it in the values under `<input>~prev`), and every other variable as usual. Rule: the modifier
+    reads `acceleration`, `lateral_acceleration` or `turn_indicator` and would sum it, because it has no `set`, no term
+    of its own and no z-only `move` that sets the result. Today that is `sideways_movement_math` in all 11 cars
+    (`["lateral_acceleration", "turn_indicator"]`), nothing else. Why: the client feeds the true values, which the
+    direct readers (the mirror ornament) want, and a running sum of a true value never returns to 0. With the change,
+    the sum follows −0.5 × the true value, as the pack's coefficients mean. This departs from the pack's letter
+    (IV sums whatever the input is) to keep its intent. Other inputs are never deltas: the odometer sums `speed` and
+    must accumulate.
+  - **Start value, settled:** a modifier with no `set` starts from the variable's current value (last tick's result),
+    also for a variable no other modifier sets. Wiki (Pack-Making-JSON-Variable-Modifiers): `setValue` "Overrides the
+    current variable value and the addValue portion", and the ops' table works on a running total C. Pack data:
+    `odometer` is `+5e-05 × speed` with no set and no self-term, so it can only count by accumulating. Once per tick
+    with `speed` in blocks/s, it adds 0.001 × the blocks moved, which is kilometres. Smoothing filters say so in the
+    data: `acceleration_modified` = C + 0.75·a − 0.75·C = 0.25·prev + 0.75·a and `body_roll` = 0.75·prev − 0.25·smm
+    have a self-term, while `sideways_movement_math` (C − 0.5·`lateral_acceleration` + 0.005·`turn_indicator`) does
+    not. Under the packs' own rule it is a running sum, so it stays bounded only if those inputs sum to about zero over
+    a turn.
+  - **Inputs, not settled:** the wiki (Pack-Making-JSON-Animation-Variables) says only: `lateral_acceleration`
+    "Centrifugal acceleration around yaw axis", "Unit is in M/Sec/Sec" (no sign); `acceleration` "Change in velocity
+    of the vehicle"; `turn_indicator` "Current change in yaw" (no unit or sign for either). The pack data doesn't fix
+    them, and what was read of IV's source (with permission) didn't cover how they're computed. A steady
+    centripetal `lateral_acceleration` makes the roll chain run away to its clamp and stay there on a straight road.
+    The packs' coefficients point the other way: a once-per-tick value of −0.5 × 5 m/s² gives a 2.5° lean, which is
+    plausible. The pitch chain is bounded for any bounded input (body_pitch settles at −8 × acceleration_modified;
+    the crocodile's at −12 ×), but its size depends on the unit: 5 m/s² clamps it at 12°, while a change of 0.25
+    blocks/s per tick gives 2°.
+  - **Ruling ("Later owner decisions" 14): the client feeds the three inputs as TRUE values from our physics.** The
+    first drive fed them as 0 as a stopgap, but freezing the readers below (riders swaying, aerials, mud flaps, the
+    ornament, the quad's springs) is not acceptable as the final state. Once per tick:
+    - `lateral_acceleration` = the car's true lateral acceleration in m/s² (the wiki's unit; sign so that the body
+      leans to the outside of the turn);
+    - `acceleration` = the change of forward speed per tick, in blocks/tick (m/s² ÷ 400; `cars_pack.LEAN_ACCEL_PER`).
+      In blocks/s per tick, an 8 m/s² stop would tip the bodies 13 to 31°, the crocodile's flaps 222° and the aerials
+      64°;
+    - `turn_indicator` = the yaw rate in degrees per tick (the wiki: "Current change in yaw"). Its coefficient is tiny:
+      at 8 m/s² and 10 m/s it is −0.0115 of the 3.99 roll units. In °/s it would be 0.23; the pack data doesn't
+      settle the unit.
+
+    The one running sum reads them as `delta` (above). The direct readers get the true values. The ornament's two
+    pulls are 0.03 × lateral_acceleration and 10 × acceleration: 0.24 through a steady 8 m/s² corner and 0.2 under an
+    8 m/s² stop. That they match is the sign these units are the ones the pack was written for.
+
+    Check (`cars_pack.lean_drive`, test `test_lean_chains_stay_bounded`): each car's own chain runs through the
+    modifier evaluator (`delta` honoured), with the true inputs, over a 5 s corner at 8 m/s² and 10 m/s, then straight,
+    and a 1 s stop at 8 m/s². Lean units (× the body's degrees per unit):
+
+    | car | body_roll plateau | body °, roll | body_pitch at 1 s of braking | body °, pitch | back within 0.05 (roll / pitch) |
+    |---|---|---|---|---|---|
+    | quad | 3.989 | 2.0 | 0.159 | 0.72 | 0.75 s / 0.2 s |
+    | prospector | 3.989 | 2.0 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | crocodile | 3.989 | 1.4 | 0.223 | 1.56 | 1.6 s / 0.55 s |
+    | cagouille | 3.989 | 1.4 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | diplomat | 3.989 | 1.4 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | diplomat_estate | 3.989 | 1.4 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | hippo | 3.989 | 1.4 | 0.159 | 0.64 | 0.75 s / 0.2 s |
+    | thunderclap | 3.989 | 1.5 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | vandal | 3.989 | 1.4 | 0.159 | 0.80 | 0.75 s / 0.2 s |
+    | highwayman | 3.989 | 1.4 | 0.159 | 0.80 | 0.75 s / 0.2 s |
+    | longhauler | 3.989 | 2.7 | 0.159 | 1.03 | 0.75 s / 0.2 s |
+
+    Neither value ever reaches its clamp (±12, crocodile roll ±14), and the corner leaves pitch at 0 and the stop
+    leaves roll at 0. The crocodile's chain smooths with 0.875 instead of 0.75, so its roll takes 1.6 s, not 1 s, to
+    get back within 0.05.
+
+    The wiki's meaning (quoted above) stays recorded for a later revisit. These are the readers that the stopgap's zero
+    froze, and that these inputs bring back (`cars_pack.lean_uses`; the test
+    `test_nothing_new_reads_the_lean_inputs` fails when a pack revision adds a reader):
+    - every seat and every gauge, in all 11 cars: they lean with the body. Most gauges use the body's exact rotation;
+      the diplomats' gauges roll a bit more (0.5 against the body's 0.35). The seats roll about twice the body
+      (0.6 to 1.1 per unit) and most don't pitch, so the riders sway in their seats;
+    - quad: the front shocks and springs turn with the body, and all four springs scale with `body_pitch`
+      (front 1 − 0.15 × pitch, rear 1 + 0.135 × pitch: they compress and stretch). Item 14 drives them from our real
+      suspension travel per wheel instead;
+    - crocodile: the front and rear mud flaps swing against the pitch (−50 × `body_pitch`) so they keep hanging (they
+      still swing back with `speed`);
+    - cagouille, diplomat, diplomat_estate, hippo: the aerial whips around its base (1.5 × roll, 20 × pitch);
+    - thunderclap: the mirror ornament, a damped spring on two axes. Its pull is set each tick (not summed) from the
+      true `acceleration` (× 10) and `lateral_acceleration` (× 0.03), plus the real `pitch` and `roll`: 0.24 through a
+      steady 8 m/s² corner (it hangs to the outside) and 0.2 under an 8 m/s² stop.
 - `folded`: every variable fixed at build time, with its value.
 
 ### Animation ops (IV semantics, wiki Pack-Making-JSON-Animations)
@@ -1919,3 +2255,26 @@ All seven questions were answered by the owner; these are decided, not proposals
     files; every tracked file uses the neutral ids and names. A test enforces it.
 11. **Reading the mod's source** (2026-12-21): the authors allowed our own reimplementation of a few exact animation
     and gauge rules after reading their source (§ Pack). No further source reading without asking the owner first.
+12. **A car belongs to whoever parks it** (supervisor's default, 2026-12-22): the item carries no owner. Ownership
+    (pickup, map marker, the three-car limit, the "someone drove your car" note) starts when the item is placed and
+    ends at pickup, so a car that is given away or sold is fully the new holder's.
+13. **Browser arithmetic: fix our code, not the compiler** (coordinator, 2026-12-22). The browser proof found four
+    operations where TeaVM's output differs from Java's: unary minus on a floating value (compiled as `0.0 - x`, so
+    a negated `+0.0` stays `+0.0`), `Math.round` (halves away from zero), `Double.isInfinite` (true for NaN) and the
+    ordered comparisons with a NaN operand (the other branch is taken). The car core and the netcode avoid all four
+    (helpers in the core's `M` class, non-finite values refused before any comparison, a source-scan test in gradle;
+    § Physics "Determinism"), and a browser test holds both lists: the operations the core may use must be equal,
+    and the known differences must be exactly these. **Post-launch, possible:** patch TeaVM in `client/fix_teavm.py`
+    to Java's semantics for the whole client (a real negate, Java's round, exact isInfinite, NaN-correct branches).
+    Not done before launch: the whole client was tested on today's arithmetic and would need re-proving.
+14. **The packs' small motions stay alive: lean inputs come from our physics** (coordinator, 2026-12-22; feeding 0 was
+    the stopgap for the first drive only). Riders swaying in their seats, aerials whipping, mud flaps hanging, the
+    mirror ornament swinging and the quad's springs working are part of why these cars feel alive. The client feeds
+    TRUE values: `lateral_acceleration` in m/s² (the body leans to the outside), `acceleration` as the change of
+    forward speed per tick in blocks/tick, `turn_indicator` as the yaw rate in degrees per tick. The one modifier that
+    would sum a lean input without bound (`sideways_movement_math`) carries `delta` in car.json and reads the inputs'
+    change per tick, so it follows the true value and returns to 0 (§ Pack, `modifiers`; the renderer's evaluator
+    honours the same flag). The quad's shocks and springs are driven from our real suspension travel per wheel. Proof:
+    `test_lean_chains_stay_bounded`, about 4 lean units of roll at 8 m/s², 0.16 of pitch under an 8 m/s² stop, never at
+    a clamp, back to 0; § Pack's guard test pins every reader. Still to show: sheets of a steady corner and a hard stop
+    for every car.

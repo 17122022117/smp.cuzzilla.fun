@@ -142,7 +142,7 @@ public final class Terrain {
         if (onPath.length < all) onPath = new int[2 * all];
         int count = 0;
         for (int b = 0; b < all; b++) {
-            double in = -half - reach, out = half + reach;
+            double in = M.neg(half) - reach, out = half + reach;
             for (int a = 0; a < 3; a += 2) {
                 double o = a == 0 ? cx : cz, d = a == 0 ? dx : dz, lo = boxes[b * 6 + a] - o, hi = boxes[b * 6 + a + 3] - o;
                 if (Math.abs(d) < 1e-9) {
@@ -302,8 +302,8 @@ public final class Terrain {
         double sx = 0, sy = 0, sz = 0;
         int n = 0;
         for (int i = 0; i < 8; i++) {
-            Vec3 v = c.addScaled(u0, (i & 1) == 0 ? -e0 : e0).addScaled(u1, (i & 2) == 0 ? -e1 : e1)
-                    .addScaled(u2, (i & 4) == 0 ? -e2 : e2);
+            Vec3 v = c.addScaled(u0, (i & 1) == 0 ? M.neg(e0) : e0).addScaled(u1, (i & 2) == 0 ? M.neg(e1) : e1)
+                    .addScaled(u2, (i & 4) == 0 ? M.neg(e2) : e2);
             if (v.x >= bx0 && v.x <= bx1 && v.y >= by0 && v.y <= by1 && v.z >= bz0 && v.z <= bz1) {
                 sx += v.x; sy += v.y; sz += v.z; n++;
             }
@@ -378,8 +378,8 @@ public final class Terrain {
             Vec3[] u = pass == 0 ? ua : ub, ou = pass == 0 ? ub : ua;
             double[] e = pass == 0 ? ea : eb, oe = pass == 0 ? eb : ea;
             for (int i = 0; i < 8; i++) {
-                Vec3 v = c.addScaled(u[0], (i & 1) == 0 ? -e[0] : e[0]).addScaled(u[1], (i & 2) == 0 ? -e[1] : e[1])
-                        .addScaled(u[2], (i & 4) == 0 ? -e[2] : e[2]);
+                Vec3 v = c.addScaled(u[0], (i & 1) == 0 ? M.neg(e[0]) : e[0]).addScaled(u[1], (i & 2) == 0 ? M.neg(e[1]) : e[1])
+                        .addScaled(u[2], (i & 4) == 0 ? M.neg(e[2]) : e[2]);
                 Vec3 r = v.sub(oc);
                 if (Math.abs(r.dot(ou[0])) <= oe[0] && Math.abs(r.dot(ou[1])) <= oe[1] && Math.abs(r.dot(ou[2])) <= oe[2]) {
                     sum = sum.add(v);

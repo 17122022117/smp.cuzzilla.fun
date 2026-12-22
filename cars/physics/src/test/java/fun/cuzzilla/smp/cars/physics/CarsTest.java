@@ -152,6 +152,48 @@ class CarsTest {
     }
 
     @Test
+    void drivenAt5EveryClimbingCarCrawlsOntoAOneBlockWall() {
+        // coasting, a 4x4 stops at the wall's edge (its crawler first gear drags the engine 3x harder at the wheels:
+        // CARS-PLAN § Physics); driven at 5 b/s every car of climb class 1+ gets on top, class 0 never
+        StringBuilder out = new StringBuilder();
+        List<String> bad = new ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = spec(id);
+            GridWorld w = new GridWorld(R).fill(-30, 0, 80, 30, 0, 120, Shapes.FULL, R);
+            Rig r = at(spec, w);
+            r.s.occupied = true;
+            r.until(1500, t -> along(r, 5, 0), st -> st.pz > 74);
+            int onAt = -1;
+            for (int t = 0; t < 400 && onAt < 0; t++) {
+                r.run(1, along(r, 5, 0));
+                if (r.groundY() > 0.9 && r.s.pz > 80.5 && r.minUp > 0.5) onAt = t;
+            }
+            int cls = Cars.climbClass(id);
+            out.append(String.format("  %-16s class %d: %s%n", id, cls, onAt < 0 ? "stays in front" : String.format("on top in %.1f s", onAt / 20.0)));
+            if (cls >= 1 && onAt < 0) bad.add(id + " doesn't crawl onto it");
+            if (cls == 0 && onAt >= 0) bad.add(id + " (class 0) got on top");
+            if (r.nan || r.minUp < 0.5) bad.add(id + ": flipped or NaN");
+        }
+        // at a 1 b/s crawl (no momentum) only a 4x4 (class 3) climbs it: they do it most easily
+        for (String id : Cars.IDS) {
+            if (Cars.climbClass(id) < 3) continue;
+            GridWorld w = new GridWorld(R).fill(-30, 0, 80, 30, 0, 120, Shapes.FULL, R);
+            Rig r = at(spec(id), w);
+            r.s.occupied = true;
+            r.until(1500, t -> along(r, 1, 0), st -> st.pz > 76);
+            int onAt = -1;
+            for (int t = 0; t < 600 && onAt < 0; t++) {
+                r.run(1, along(r, 1, 0));
+                if (r.groundY() > 0.9 && r.s.pz > 80.5 && r.minUp > 0.5) onAt = t;
+            }
+            out.append(String.format("  %-16s at a 1 b/s crawl: %s%n", id, onAt < 0 ? "stays in front" : String.format("on top in %.1f s", onAt / 20.0)));
+            if (onAt < 0) bad.add(id + " (4x4) doesn't crawl onto it at 1 b/s");
+        }
+        System.out.print("one-block wall, driven at 5 b/s:\n" + out);
+        assertTrue(bad.isEmpty(), "driven onto a one-block wall: " + bad);
+    }
+
+    @Test
     void aFullBlockWallStopsTheCar() {
         // one full block across the road, nothing in front of it (no slab): a wall. Driven into at 5 / 15 / top and
         // coasting from 4 blocks before it. Fast (15+), every car crashes (delta-v) and stays in front, upright. At a
@@ -174,9 +216,12 @@ class CarsTest {
                 }
                 boolean onTop = r.groundY() > 0.6 && r.s.pz > 80;
                 String what = String.format("%s at %.0f", id, v);
-                System.out.printf("  %-16s wall at %4.1f: crash %5.1f b/s, %s, peak %.2f, min up %.2f%n", id, v0, r.maxImpact,
-                        onTop ? "ON TOP" : "stopped in front", top, r.minUp);
-                if (r.minUp <= 0.6) bad.add(what + ": flipped");
+                System.out.printf("  %-16s wall at %4.1f: crash %5.1f b/s, %s, peak %.2f, min up %.2f, up at the end %.2f%n", id, v0,
+                        r.maxImpact, onTop ? "ON TOP" : "stopped in front", top, r.minUp, r.s.rotation().rotate(Vec3.UP).y);
+                // the quad (short and tall, its rider over the front) may stand on its nose against a wall at speed (an
+                // endo: real quads do), as long as it drops back onto its wheels; a car never tips that far
+                boolean endo = id.equals("quad") && v >= 15;
+                if (endo ? r.s.rotation().rotate(Vec3.UP).y < 0.9 || r.minUp <= 0 : r.minUp <= 0.6) bad.add(what + ": flipped");
                 if (maxPen >= 0.1) bad.add(what + String.format(": inside the wall %.2f", maxPen));
                 if (r.nan) bad.add(what + ": NaN");
                 if (onTop && (v >= 15 || Cars.climbClass(id) == 0)) bad.add(what + ": ended on top of the wall");
