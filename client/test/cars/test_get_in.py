@@ -37,7 +37,7 @@ def fresh(env, a):
     if state(a)["car"]:
         get_out(a)
     x, z = 12000.5 + 200 * next(SPOT), 3000.5
-    place(env, a, x, z)
+    place(env, a, x, z, pitch=18)                         # looking at where a car 4 blocks ahead is (a low one too)
     a.page.wait_for_timeout(800)
     return x, z
 
