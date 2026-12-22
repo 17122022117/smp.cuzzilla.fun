@@ -54,7 +54,7 @@ public final class Cars {
                     RWD, 0.25, 1.05, 1.91, 0.52);
             case "highwayman": return car(id, 2, 27, 18, 4.5, 24, 1400, 2.70, 1.50, 0.33, 0.46, 0.15, 0.90, 0.90, 1.80,
                     1.30, RWD, 0.40, 1.15, 1.91, 0.50);
-            case "thunderclap": return car(id, 3, 30, 17, 3.0, 32, 1600, 2.80, 1.55, 0.35, 0.50, 0.15, 1.00, 1.05, 1.90,
+            case "thunderclap": return car(id, 3, 30, 17, 3.0, 32, 1600, 2.80, 1.55, 0.35, 0.42, 0.15, 1.00, 1.05, 1.90,
                     1.35, RWD, 0.40, 1.35, 6.76, 0.42);
             case "vandal": return car(id, 3, 30, 16, 3.5, 32, 1350, 2.50, 1.60, 0.33, 0.42, 0.11, 0.95, 0.85, 1.95,
                     1.20, RWD, 0.50, 1.30, 3.10, 0.45);
@@ -113,6 +113,9 @@ public final class Cars {
         s.tcsSlip = tcs;
         s.mu = mu;
         s.torqueScale = torqueScale;
+        // shift time by class (the kick-down's rev match and the box's rest between shifts; an upshift under power
+        // keeps its drive, see CarSim.drivetrain): sports cars quick, the quad's sequential box quick, the rest 0.2 s
+        s.shiftTime = id.equals("thunderclap") || id.equals("vandal") ? 0.12 : id.equals("quad") ? 0.15 : 0.2;
         // the model origin is the rear axle on the ground; the centre of mass sits frontShare of the way forward
         double zc = wheelbase * frontShare;
         s.comX = 0;
@@ -149,10 +152,18 @@ public final class Cars {
                 back + (front - back) * 0.62, 0, M.neg(comH), 0);
         // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
         s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
-        // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
+        // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace. Their
+        // small engines (calibrated to their 0→top: the quad's is 0.14 of the saloon curve) need all of it: fitted to
+        // a 45° start with every seat full the first gear comes out lower still (quad 14.8, crocodile 13.1; only the
+        // prospector's would be higher, 8.7), so 11 stays, and the box closes the gaps above it: eight speeds about
+        // 1.45 apart instead of jumps of 2.1 and 2.0 (11 → 5.2 → 2.6), which dropped a weak engine to 2800 rpm after
+        // each of its first two shifts
         if (drive == AWD) s.driveLock = 1;
-        if (drive == AWD) s.gears = new double[]{11.0, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82};
+        if (drive == AWD) s.gears = new double[]{11.0, 7.4, 5.0, 3.4, 2.3, 1.55, 1.1, 0.82};
         if (drive == AWD) s.edgeGrip = 0.95;                         // off-road tread bites stair noses
+        // the off-roaders and the van turn tightly at walking pace (35°, a real ATV's or SUV's lock), and keep more of
+        // it as they speed up (their circles at 3 b/s were 8-10 blocks: the lock had shrunk to 80 % by then)
+        if (id.equals("quad") || id.equals("crocodile") || id.equals("hippo")) { s.maxSteerTan = 0.70; s.steerSpeedRef = 18; }
         s.finish();
         return s;
     }
@@ -210,6 +221,9 @@ public final class Cars {
         t.driveLock = 1;                                // its two rear axles are locked together: one lifts over a crest
         t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
         t.engineInertia = 0.8;
+        t.shiftTime = 0.35;                             // a truck's box: slower shifts
+        t.maxSteerTan = 0.70;                           // a truck's lock (its long wheelbase still needs room)
+        t.steerSpeedRef = 18;
         t.clutchNm = 2600;
         t.finalDrive = 4.6;
         t.redlineRpm = 4200;

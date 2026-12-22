@@ -48,6 +48,7 @@ public final class RemoteCar {
     private int n;                                       // snapshots held, oldest first
     private int track;
     private double base = Double.NaN;                    // the smallest "arrival − car clock" seen lately
+    private double shift = Double.NaN;                   // base + delay as the playback follows them (eased)
     private double late = 0.02;                          // how late snapshots have been arriving, decayed
     private double rate = 1;                             // playback speed (1 = real time), eased
     private double lastKick = -9;
@@ -167,11 +168,13 @@ public final class RemoteCar {
             // the car's clock stood still while it slept and ours ran on: set ours by this snapshot now, while the car
             // still stands where it slept (later the picture would run ahead of everything known and jump)
             play = now - base - delay();
+            shift = Double.NaN;
             rate = 1;
             rewrites = true;
         }
         if (landing && (m.flags & Net.SNAP_JUMP) == 0) {
             play = now - base - delay();
+            shift = Double.NaN;
             rate = 1;
             falling = false;
             rewrites = true;
@@ -182,6 +185,9 @@ public final class RemoteCar {
             jumps++;
         } else if (hadPose && (guessed || rewrites)) {
             sample(play, raw);                           // the guess (or the superseded line) against the news
+            if (landing) {
+                blend.expect(before.speed() + 2);            // (its speed × up to a second of lag: a landing, not a teleport)
+            }
             blend.moved(before, raw);
             if (landing) {
                 // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
@@ -227,7 +233,17 @@ public final class RemoteCar {
     public void view(double now, CarView out) {
         double dt = M.nan(lastView) ? 0 : Math.max(0, now - lastView);
         lastView = now;
-        double target = now - base - delay();
+        // The clock's zero and the delay move in steps (a snapshot later than any before raises the delay by its
+        // lateness at once); the playback follows them through a short ease, so the slew below starts without a kink
+        // (a step of 15 ms put 0.07 m/s into one frame of a car at 30 m/s; nothing to see, but it was half the drawn
+        // jerk of a clean ping-250 link). Big moves (a new zero, a handover) go through as they are.
+        double zero = base + delay();
+        if (M.nan(shift) || M.nan(play) || Math.abs(zero - shift) > 0.08) {
+            shift = zero;
+        } else {
+            shift += (zero - shift) * (1 - Math.exp(M.neg(dt) / 0.3));
+        }
+        double target = now - shift;
         double lead = leader == null ? Double.NaN : leader.clock(now) + leadOff * Net.STEP;
         if (!M.nan(lead) && !M.nan(play)) {
             // pushed: on the pushing car's clock. Coming onto it (or it re-timing itself) is blended, never a jump
@@ -321,6 +337,7 @@ public final class RemoteCar {
         late = Math.max(late, 0.05);
         lastArrival = now;
         play = drawn.seq * Net.STEP;
+        shift = Double.NaN;
         lastView = now;
         shown.set(drawn);
         blend.clear();
@@ -586,15 +603,28 @@ public final class RemoteCar {
                 if (sp > 0.5) {
                     double free = way.free(out.px, out.py + SHOULDER, out.pz, vx / sp, 0, vz / sp, d + nose);
                     if (free < d + nose - 1e-6) {
-                        free -= nose;
-                        double k = Math.max(0, free) / d;
-                        out.px += vx * h * k;
-                        out.py += vy * h * k;
-                        out.pz += vz * h * k;
-                        vx = 0;
-                        vy = 0;
-                        vz = 0;
-                        break;
+                        // Blocks are square to the axes: along a wall the car slides on (the true car does, after a
+                        // glancing hit; stopping it dead for the length of a stall and starting it again read as a
+                        // freeze, 5 m/s in a frame). Each axis on its own: the one that is blocked ends, the other goes on.
+                        double ax = Math.abs(vx), az = Math.abs(vz);
+                        boolean xFree = ax > 0.5 && way.free(out.px, out.py + SHOULDER, out.pz, vx / ax, 0, 0, ax * h + nose) >= ax * h + nose - 1e-6;
+                        boolean zFree = az > 0.5 && way.free(out.px, out.py + SHOULDER, out.pz, 0, 0, vz / az, az * h + nose) >= az * h + nose - 1e-6;
+                        if (xFree == zFree) {                // a wall across the way (or a corner): stop at it
+                            free -= nose;
+                            double k = Math.max(0, free) / d;
+                            out.px += vx * h * k;
+                            out.py += vy * h * k;
+                            out.pz += vz * h * k;
+                            vx = 0;
+                            vy = 0;
+                            vz = 0;
+                            break;
+                        }
+                        if (xFree) {
+                            vz = 0;
+                        } else {
+                            vx = 0;
+                        }
                     }
                 }
             }

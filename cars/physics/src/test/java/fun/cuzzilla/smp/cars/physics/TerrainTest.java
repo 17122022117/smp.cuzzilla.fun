@@ -295,4 +295,30 @@ class TerrainTest {
         r.run(40, Rig.throttle(1));
         assertTrue(r.s.speed() > 3);
     }
+
+    @Test
+    void climbBlockedMeansAClimbTheCarCantMakeNotAWall() {
+        // the server's "too steep for this car" hint: a sports car (climb class 0) floored against a 1-block step reports
+        // it; against a 2- or 3-high wall it doesn't, nor does the quad (a wall: anything solid 1.5 blocks above the
+        // car's ground just ahead of its nose, a block and a slab, more than any car climbs). Stuck nose-up on a
+        // grade is pinned in CarsTest (roadCarsOnStairs…)
+        for (String id : new String[]{"thunderclap", "quad"}) {
+            CarSpec spec = Cars.spec(id);
+            for (int h : id.equals("quad") ? new int[]{2, 3} : new int[]{1, 2, 3}) {
+                GridWorld w = new GridWorld(Surfaces.ROAD).fill(-8, 0, 10, 8, h - 1, 30, Shapes.FULL, Surfaces.ROAD);
+                Rig r = new Rig(spec, w, new Vec3(0.5, 0, 0.5), 0);
+                r.s.occupied = true;
+                int blocked = 0;
+                for (int t = 0; t < 200; t++) {
+                    r.run(1, CarInput.of(t < 40 ? 0.5 : 1, 0, 0, false));
+                    if (t >= 160 && r.s.climbBlocked) blocked++;
+                }
+                boolean climbed = r.groundY() > h - 0.5;
+                System.out.printf("  %-11s %d-high: climbed %s, climbBlocked %d of the last 40 ticks%n", id, h, climbed, blocked);
+                if (climbed) continue;
+                if (h >= 2) assertEquals(0, blocked, id + ": a " + h + "-high wall is no climb");
+                else assertTrue(blocked > 30, id + ": stuck at a " + h + "-high step reports it (" + blocked + ")");
+            }
+        }
+    }
 }

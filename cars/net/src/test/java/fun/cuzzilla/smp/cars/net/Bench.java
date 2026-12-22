@@ -24,6 +24,11 @@ final class Bench {
     static String model;
 
     static fun.cuzzilla.smp.cars.physics.CarSpec sedan() {
+        if (model == null && RealPack.MODEL != null) {       // -Dcars.model: every rig spawns that real car
+            fun.cuzzilla.smp.cars.physics.CarSpec real = RealPack.spec(RealPack.MODEL);
+            org.junit.jupiter.api.Assumptions.assumeTrue(real != null, "no private geometry for " + RealPack.MODEL + ": skipped");
+            return real;
+        }
         return model == null ? fun.cuzzilla.smp.cars.physics.CarSpec.tier(2) : fun.cuzzilla.smp.cars.physics.Cars.spec(model);
     }
 
@@ -31,9 +36,20 @@ final class Bench {
         return sedan().encode();
     }
 
-    static final double TOP = sedan().topSpeed;
+    /** For the constants below: the car, or the tier-2 sedan where the asked-for real car is not here (those tests skip). */
+    private static fun.cuzzilla.smp.cars.physics.CarSpec sized() {
+        try {
+            return sedan();
+        } catch (org.opentest4j.TestAbortedException e) {
+            return fun.cuzzilla.smp.cars.physics.CarSpec.tier(2);
+        }
+    }
+
+    static final double TOP = sized().topSpeed;
     /** Centre of mass to the front bumper. */
-    static final double NOSE = PhysCar.netSpec(sedan()).hz + PhysCar.netSpec(sedan()).cz;
+    static final double NOSE = PhysCar.netSpec(sized()).hz + PhysCar.netSpec(sized()).cz;
+    /** Centre of mass to the rear bumper (a real car's centre of mass is not in the middle). */
+    static final double TAIL = PhysCar.netSpec(sized()).hz - PhysCar.netSpec(sized()).cz;
 
     static final class World implements fun.cuzzilla.smp.cars.physics.World {
         /** Walls three blocks high: {minX, minZ, maxX, maxZ} in whole blocks (max exclusive). */
@@ -109,7 +125,11 @@ final class Bench {
 
     /** A parked car (engine off) with its model origin on the road at x, z, turned yaw radians from +z towards +x. */
     static PhysCar car(World w, fun.cuzzilla.smp.cars.physics.CarSpec spec, double x, double z, double yaw) {
-        CarState s = CarState.spawn(spec, new Vec3(x, 0, z), -Math.toDegrees(yaw), spec.fuelCapacity);
+        // (x, z) is where the centre of mass stands: every script measures from there (bumper = centre + NOSE). A real
+        // car's model origin is elsewhere (the thunderclap's is 1.36 blocks behind its centre of mass).
+        fun.cuzzilla.smp.cars.physics.Quat q = fun.cuzzilla.smp.cars.physics.Quat.fromYawDegrees(-Math.toDegrees(yaw));
+        Vec3 off = q.rotate(spec.comOffset());
+        CarState s = CarState.spawn(spec, new Vec3(x - off.x, 0, z - off.z), -Math.toDegrees(yaw), spec.fuelCapacity);
         s.running = false;
         return new PhysCar(new fun.cuzzilla.smp.cars.physics.CarSim(spec, Surfaces.standard()), w, s);
     }

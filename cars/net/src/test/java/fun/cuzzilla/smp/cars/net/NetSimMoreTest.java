@@ -476,15 +476,20 @@ class NetSimMoreTest {
 
     /** Two governor ramps (down to 12, two seconds there, up again) at 6 and 14 s, or the tank emptied at 6 s. */
     private static Rig lateLink(double fakeLate, boolean tank) {
+        return lateLink(fakeLate, tank, 0);
+    }
+
+    /** {@code grace}: the server's bad news (the empty tank, each ramp down) comes this much later (the honest reference). */
+    private static Rig lateLink(double fakeLate, boolean tank, double grace) {
         Rig rig = oneCar(60, 0, new Bench.World(), 1);
         rig.clients.get(1L).fakeLate = fakeLate;
         if (tank) {
-            rig.net.at(6, () -> rig.server.setMods(1, Bench.emptyTank((PhysCar) rig.server.car(1).sim), rig.ms()));
+            rig.net.at(6 + grace, () -> rig.server.setMods(1, Bench.emptyTank((PhysCar) rig.server.car(1).sim), rig.ms()));
         } else {
             for (double at : new double[] {6, 14}) {
                 for (int k = 1; k <= 20; k++) {
                     double low = 12.0 / 27, f = k / 20.0;
-                    rig.net.at(at + k * 0.05, () -> scale(rig, 1 - (1 - low) * f));
+                    rig.net.at(at + grace + k * 0.05, () -> scale(rig, 1 - (1 - low) * f));
                     rig.net.at(at + 3 + k * 0.05, () -> scale(rig, low + (1 - low) * f));
                 }
             }
@@ -505,12 +510,22 @@ class NetSimMoreTest {
         out("| faked delay | further than an honest driver per governor ramp (blocks) | further with an emptied tank (blocks) | corrections: ramps / tank |");
         out("|---|---|---|---|");
         double ramp = reach(lateLink(0, false)), tank = reach(lateLink(0, true));
+        // What the trick can be worth: the server takes its own values for granted after the grace (0.85 s) whatever
+        // the client says, so the most is what an honest driver gets when the same news comes a grace (and a tick)
+        // later. In blocks that is the car's own matter: 12 for the sedan with an emptied tank, 33 for a 2-tonne car
+        // that rolls on for longer on the speed it gained (measured on the real pack cars).
+        double graceS = 0.85 + 0.1;
+        double rampWorth = (reach(lateLink(0, false, graceS)) - ramp) / 2, tankWorth = reach(lateLink(0, true, graceS)) - tank;
         for (double late : new double[] {0.001, 0.25, 0.45, 1, 2}) {
             Rig a = lateLink(late, false), b = lateLink(late, true);
             double perRamp = (reach(a) - ramp) / 2, withTank = reach(b) - tank;
             out(f("| %.2f s | %.1f | %.1f | %d / %d |", late, perRamp, withTank, a.server.corrected, b.server.corrected));
-            assertTrue(perRamp <= 1, "per ramp " + perRamp);
-            assertTrue(withTank <= 12, "emptied tank " + withTank);   // the grace (0.85 s) at cruising speed, and the roll-out
+            assertTrue(perRamp <= rampWorth + 1, "per ramp " + perRamp + ", the grace is worth " + rampWorth);
+            assertTrue(withTank <= tankWorth + 1, "emptied tank " + withTank + ", the grace is worth " + tankWorth);
+            if (RealPack.MODEL == null) {                    // (the sedan's own numbers, as before)
+                assertTrue(perRamp <= 1, "per ramp " + perRamp);
+                assertTrue(withTank <= 12, "emptied tank " + withTank);
+            }
             assertTrue(a.server.corrected > 0 && b.server.corrected > 0);
         }
         out("");

@@ -89,8 +89,14 @@ public final class CarServer {
         public int takeoverMs = 2500;
         /** While a correction is unanswered and the car still moves, the correction is renewed this often. */
         public int renewMs = 500;
-        /** A driverless car at rest for this long goes to sleep. */
-        public int sleepMs = 1000;
+        /**
+         * A car the server simulates (nobody drives it, or its driver went silent) is no longer stepped once it has been
+         * at rest for this many of its own steps in a row (a second): it sleeps. Steps, not time: a tick that comes late
+         * on a loaded machine owes more steps at once, and a rule in wall-clock time (1000 ms at rest, until
+         * 2026-12-22) froze the same drop into the same ravine one step apart. What the simulation holds must not
+         * depend on when the ticks came.
+         */
+        public int restSteps = Net.STEP_HZ;
         /** Car against car: how long a driver has to show its share of a hit before it is corrected. */
         public int judgeMs = 250;
         /** ... hits smaller than this (m/s of velocity change) are left to the clients. */
@@ -168,7 +174,9 @@ public final class CarServer {
         /** The last accepted state that was not touching another car. */
         final CarView pre = new CarView();
         int epoch, track, pending, nextCorr;
-        long lastReportMs, renewedMs, restSinceMs = -1, lastStepMs;
+        long lastReportMs, renewedMs, lastStepMs;
+        /** Steps in a row that ended at rest (counted step by step while the server simulates it). */
+        int restSteps;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
         int simInput, clockSeq;
         final Set<Long> watchers = new HashSet<>();
@@ -199,6 +207,8 @@ public final class CarServer {
         /** The versions the driver has not used yet, oldest first (a ramp sends one every few ticks). */
         final java.util.ArrayDeque<Mods> modsQueue = new java.util.ArrayDeque<>();
         long contactUntilMs;
+        /** The car of the hit that set contactUntilMs. */
+        int contactCar;
         boolean resync;
         /** Pushing: the car that pushes this one; has its driver's client taken it into its reports yet; is it on its way out. */
         Car towedBy;
@@ -522,7 +532,7 @@ public final class CarServer {
         if (player == 0) {
             c.sim.engine(false);
             c.mode = FREE;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
             return;
         }
         if (c.mode == ASLEEP) {
@@ -625,7 +635,7 @@ public final class CarServer {
             c.baseExact = c.sim.save();
             c.mode = c.now.atRest() ? ASLEEP : FREE;
             c.lastStepMs = nowMs;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
             relay(c, Net.SNAP_SERVER | Net.SNAP_JUMP, 0);
             host.moved(c.id, c.now);
         }
@@ -663,7 +673,7 @@ public final class CarServer {
             c.baseExact = c.sim.save();
             c.mode = FREE;
             c.lastStepMs = nowMs;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
             c.track = c.track + 1 & 0xff;
             relay(c, Net.SNAP_SERVER, 0);
             host.moved(c.id, c.now);
@@ -677,7 +687,7 @@ public final class CarServer {
             c.mode = FREE;
             c.resync = true;                             // its clock stood still while it slept
             c.lastStepMs = nowMs;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
         }
     }
 
@@ -952,7 +962,18 @@ public final class CarServer {
             b.now.input = b.simInput;
         }
 
-        boolean touching = m.contact != 0 && near(c, st, m.contact, nowMs) || nowMs < c.contactUntilMs || ghostly;
+        // A touch is the driver's word only where our own cars are in contact, and only for what that contact can do
+        // (see inContact, kick): a claim next to a car that is not there is judged like any other state.
+        boolean claimed = m.contact != 0 && inContact(c, st, m.contact, nowMs);
+        boolean touching = claimed || nowMs < c.contactUntilMs || ghostly;
+        Car with = claimed ? cars.get(m.contact) : nowMs < c.contactUntilMs ? cars.get(c.contactCar) : null;
+        double kick = kick(c, with, nowMs);
+        for (int i = 0; i < c.ghosts; i++) {                 // (a car we took back that it still pushes: the same bound)
+            kick = Math.max(kick, kick(c, cars.get(c.ghost[i]), nowMs));
+        }
+        if (m.contact != 0 && !claimed) {
+            touchesRefused++;
+        }
         boolean bad;
         if (!st.finite() || st.speed() > c.spec.maxSpeed * tune.speedFactor + 1 || M.len(st.wx, st.wy, st.wz) > c.spec.maxAngVel * 1.5) {
             bad = true;
@@ -971,7 +992,7 @@ public final class CarServer {
                 st.set(re);                              // carry on from our own result (see Tuning.posTight)
             }
         } else {
-            bad = !withinLimits(c, st, steps, touching);
+            bad = !withinLimits(c, st, steps, touching, kick);
             if (!bad) {
                 c.sim.loadMotion(m.exact);               // nothing to re-simulate against (a touch, inputs missing):
             }                                            // the driver's motion within the car's limits, our fuel and wear
@@ -1186,13 +1207,13 @@ public final class CarServer {
         b.track = b.track + 1 & 0xff;
         b.lastStepMs = nowMs;
         b.stepOwed = 0;
-        b.restSinceMs = -1;
+        b.restSteps = 0;
         b.base.set(b.now);
         b.baseExact = b.sim.save();
     }
 
     /** No inputs to re-simulate with (or a touch in progress): does the report at least respect the car's limits? */
-    private boolean withinLimits(Car c, CarView st, int steps, boolean touching) {
+    private boolean withinLimits(Car c, CarView st, int steps, boolean touching, double kick) {
         CarView b = c.base;
         double dt = steps * Net.STEP;
         double gain = st.speed() - b.speed();
@@ -1200,7 +1221,11 @@ public final class CarServer {
         if (!touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5) {
             return false;
         }
-        if (touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5 + c.spec.maxSpeed) {
+        if (touching && gain > c.spec.maxAccel * dt * 1.5 + 0.5 + Math.min(c.spec.maxSpeed, kick)) {
+            return false;
+        }
+        // ... and over the whole touch: no faster than before it began, plus what the contact can give, plus the engine
+        if (touching && st.speed() > c.pre.speed() + kick + c.spec.maxAccel * Math.max(0, st.seq - c.pre.seq) * Net.STEP * 1.5 + 0.5) {
             return false;
         }
         // where it should be if the velocity changed smoothly, give or take a sudden change somewhere in between
@@ -1278,6 +1303,55 @@ public final class CarServer {
         return M.len(st.px - o.now.px, st.py - o.now.py, st.pz - o.now.pz) <= reach;
     }
 
+    /** Claimed touches that were not believed (the other car was not there): judged as ordinary states. */
+    public int touchesRefused;
+
+    /**
+     * Is the claimed state in contact with the other car as WE have it: now, or anywhere it was in the last rewindMs
+     * (what the claimant can have been drawing: its picture runs behind by the snapshot delay), its box grown by
+     * rewindGrow plus what it moves between two of our records (one tick)?
+     */
+    private boolean inContact(Car c, CarView st, int other, long nowMs) {
+        Car o = cars.get(other);
+        if (o == null || o == c || o.world != c.world || !near(c, st, other, nowMs)) {
+            return false;
+        }
+        double grow = tune.rewindGrow + o.now.speed() * 0.05;
+        CarSpec grown = o.spec.copy();
+        grown.grow = grow;
+        grown.hx += grow;
+        grown.hy += grow;
+        grown.hz += grow;
+        if (Collide.overlap(st, c.spec, o.now, grown, contact) || Collide.overlap(c.base, c.spec, o.now, grown, contact)) {
+            return true;
+        }
+        for (int i = 0; i < Math.min(HIST, o.histN); i++) {
+            if (nowMs - o.histMs[i] <= tune.rewindMs
+                    && (Collide.overlap(st, c.spec, o.hist[i], grown, contact) || Collide.overlap(c.base, c.spec, o.hist[i], grown, contact))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The most speed a contact with this car can give ours: the two cars' speed against each other before the touch
+     * began (ours then, the other's fastest in the last rewindMs), times what the masses allow at restitution 1
+     * (2·m₂ / (m₁ + m₂)), and never less than once (a car leaning on ours can bring it up to its own speed).
+     */
+    private double kick(Car c, Car o, long nowMs) {
+        if (o == null) {
+            return 0;
+        }
+        double rel = M.len(c.pre.vx - o.now.vx, c.pre.vy - o.now.vy, c.pre.vz - o.now.vz);
+        for (int i = 0; i < Math.min(HIST, o.histN); i++) {
+            if (nowMs - o.histMs[i] <= tune.rewindMs) {
+                rel = Math.max(rel, M.len(c.pre.vx - o.hist[i].vx, c.pre.vy - o.hist[i].vy, c.pre.vz - o.hist[i].vz));
+            }
+        }
+        return Math.max(1, 2 * o.spec.mass / (c.spec.mass + o.spec.mass)) * rel;
+    }
+
     /** Did the claimed state overlap the other car where the claimant can have seen it (now or up to rewindMs ago)? */
     private boolean touched(Car c, CarView st, Car o, long nowMs) {
         CarSpec grown = o.spec.copy();
@@ -1337,7 +1411,7 @@ public final class CarServer {
         c.lastStepMs = nowMs;
         c.renewedMs = nowMs;
         c.stepOwed = 0;
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         c.ghosts = 0;                                    // (the correction names the group: nothing else is carried on)
         // the cars it pushes from this step on: every one we gave it and are not taking back, at our states
         for (int i = c.pushing.size() - 1; i >= 0; i--) {
@@ -1385,6 +1459,8 @@ public final class CarServer {
     }
 
     /** Run our simulation of the car up to nowMs. Returns the steps run. */
+    private final CarView restView = new CarView();
+
     private int simulate(Car c, long nowMs) {
         c.stepOwed += (nowMs - c.lastStepMs) * Net.STEP_HZ / 1000.0;
         c.lastStepMs = nowMs;
@@ -1415,6 +1491,16 @@ public final class CarServer {
                 c.sim.step(in);
             } else {
                 push.step(gSims, gSpecs, gInputs, g + 1, in);
+            }
+            // where the stepping ends is counted in steps, step by step (see Tuning.restSteps)
+            if (c.mode == TAKEN || c.mode == FREE) {
+                c.sim.view(restView);
+                c.restSteps = restView.atRest() ? c.restSteps + 1 : 0;
+                if (c.restSteps >= tune.restSteps) {
+                    n = i + 1;
+                    c.stepOwed = 0;
+                    break;
+                }
             }
         }
         c.sim.view(c.now);
@@ -1484,13 +1570,12 @@ public final class CarServer {
                     }
                 }
                 case TAKEN -> {
-                    if (c.restSinceMs >= 0 && nowMs - c.restSinceMs > tune.sleepMs) {
+                    if (c.restSteps >= tune.restSteps) {
                         c.lastStepMs = nowMs;            // parked, waiting for the driver's answer
                         break;
                     }
                     boolean wasMoving = !c.now.atRest();
                     stepAndTell(c, nowMs);
-                    rest(c, nowMs);
                     boolean stopped = wasMoving && c.now.atRest();
                     if (c.pending != 0 && (stopped || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
                         // the correction the driver has not answered is out of date: replace it
@@ -1501,8 +1586,7 @@ public final class CarServer {
                 }
                 case FREE -> {
                     stepAndTell(c, nowMs);
-                    rest(c, nowMs);
-                    if (c.restSinceMs >= 0 && nowMs - c.restSinceMs > tune.sleepMs) {
+                    if (c.restSteps >= tune.restSteps) { // (simulate stopped at that very step)
                         c.mode = ASLEEP;
                     }
                 }
@@ -1516,14 +1600,6 @@ public final class CarServer {
         }
         shoving(nowMs);
         judge(nowMs);
-    }
-
-    private void rest(Car c, long nowMs) {
-        if (!c.now.atRest()) {
-            c.restSinceMs = -1;
-        } else if (c.restSinceMs < 0) {
-            c.restSinceMs = nowMs;
-        }
     }
 
     private void stepAndTell(Car c, long nowMs) {
@@ -1748,7 +1824,7 @@ public final class CarServer {
         c.epoch = c.epoch + 1 & 0xff;                    // its reports still on their way are not for this any more
         c.pending = 0;
         c.lastReportMs = nowMs;
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         int at0 = 0;
         while (at0 < g.cars.size() && g.cars.get(at0).id < c.id) {
             at0++;
@@ -2164,7 +2240,7 @@ public final class CarServer {
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
         c.idleSinceMs = -1;
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         c.jApartMs = -1;
         if (c.driver != 0) {
             jmsg.car = c.id;
@@ -2285,6 +2361,8 @@ public final class CarServer {
         h.startMs = h.lastMs = nowMs;
         hits.put(key, h);
         a.contactUntilMs = b.contactUntilMs = nowMs + tune.judgeMs + 400;
+        a.contactCar = b.id;
+        b.contactCar = a.id;
         // what the hit does, from how both were moving before either showed it
         CarView pa = a.mode == DRIVEN ? a.pre : a.now, pb = b.mode == DRIVEN ? b.pre : b.now;
         h.preA.set(pa);
@@ -2352,7 +2430,7 @@ public final class CarServer {
         c.now.wy += d[4] * share;
         c.now.wz += d[5] * share;
         place(c, c.now);
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         if (c.mode == TOWED) {                           // (its pusher's next report starts from this)
             c.base.set(c.now);
             c.baseExact = c.sim.save();
