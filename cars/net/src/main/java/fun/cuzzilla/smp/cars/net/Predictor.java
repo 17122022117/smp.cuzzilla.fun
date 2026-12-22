@@ -887,7 +887,7 @@ public final class Predictor {
         } else if (from < oldest || m.why == Net.WHY_TAKEOVER && target - from > Net.STEP_HZ || target - from >= HIST) {
             // The server took the car while our line was dead, and this is where it parked it, over a second ago by
             // our clock (while the car still moves a takeover is sent again every half second), or longer ago than
-            // our history reaches. The steps since were the server's, with the handbrake on: our keys of that time
+            // our history reaches. The steps since were the server's, stopping the car: our keys of that time
             // drove nothing. The car is there, now, and our clock goes on: the server re-simulates our next report
             // over the steps it carries (CarServer.report, a clock jump).
             // (Replayed, a pedal held through a 10 s dead line carried the car 76 blocks on from where it was parked;
@@ -903,6 +903,14 @@ public final class Predictor {
             cur.set(base);
             for (int s = from + 1; s <= target; s++) {
                 prev.set(cur);
+                if (m.why == Net.WHY_TAKEOVER) {
+                    // The server had the car for these steps and was stopping it (CarServer.simulate): they are
+                    // replayed as it ran them, and reported so. Our keys of that time drove nothing: the line was
+                    // dead, or we said nothing for 2.5 s. (Replayed with them, a pedal held through a dead line put
+                    // up to a second of full throttle on the car when the line came back: 8.5 blocks from rest.)
+                    M.unrotate(cur.qx, cur.qy, cur.qz, cur.qw, cur.vx, cur.vy, cur.vz, q);
+                    inputs[s & HIST - 1] = CarInput.stop(cur.input, q[2], cur.gear);
+                }
                 stepGroup(inputs[s & HIST - 1]);
                 sim.view(cur);
                 cur.seq = s;

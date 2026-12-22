@@ -124,7 +124,9 @@ public final class CarServer {
         /** The horn sounds at most this often, and a menu is answered at most this often. */
         public int hornMs = 1000, menuMs = 250;
         /** A client's note (C_NOTE) reaches the host at most this often per player. */
-        public int noteMs = 1000;
+/** A car nobody controls is stopped with the foot brake first (false: the handbrake alone, as until 2026-12-22; for measuring). */
+        public boolean stopBrake = true;
+                public int noteMs = 1000;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
          * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
@@ -308,6 +310,7 @@ public final class CarServer {
     /** Joint simulations begun, ended, C_INPUT messages taken, pair steps run, steps run on a late driver's last input. */
     public int jointsBegun, jointsEnded, inputsTaken, jointSteps, jointLateSteps;
     /** Cars that left a joint simulation; joint simulations that became one with another. */
+    private final double[] stopV = new double[3];
     public int jointsLeft, jointsMerged;
     /** Reports whose clock had jumped past ours (see report): re-simulated over the steps they carry. */
     public int clockJumps;
@@ -835,6 +838,13 @@ public final class CarServer {
             dropped++;                                   // not its car (any more), or one we simulate: its inputs count,
             return;                                      // not its word on where the car is
         }
+        // Sent before our correction arrived: nothing is done with it, so it is not counted against the driver's
+        // reports either. (A line dead for 12 s delivers 240 of them at once when it is back; counted, they emptied
+        // the bank and the first reports after the correction were dropped: the car was corrected a second time.)
+        if (c.pending != 0 && m.ack != c.pending) {
+            ignoredStale++;
+            return;
+        }
         // how many reports
         if (c.reportsMs < 0) {
             c.reports = tune.reportBank;
@@ -848,10 +858,6 @@ public final class CarServer {
         }
         c.reports -= 1;
         if (c.pending != 0) {
-            if (m.ack != c.pending) {
-                ignoredStale++;                          // sent before our correction arrived
-                return;
-            }
             c.pending = 0;
         }
         int steps = m.seq - c.base.seq;
@@ -1537,9 +1543,12 @@ public final class CarServer {
         if (n == 0) {
             return 0;
         }
-        int in = c.driver == 0 ? nowMs < c.pushedMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput)
-                : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
-                : nowMs - c.lastReportMs <= tune.takeoverMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput);
+        // A car nobody controls (its driver is gone, or has said nothing for takeoverMs) is brought to rest: the foot
+        // brake down to walking pace, then the handbrake (CarInput.stop, chosen step by step from the car's own
+        // motion). Until 2026-12-22 it was the handbrake alone: from 25 m/s that took 38 blocks, after the 2.5 s it
+        // had already rolled.
+        boolean stopping = c.driver == 0 ? nowMs >= c.pushedMs : nowMs - c.lastReportMs > tune.takeoverMs;
+        int in = stopping ? CarInput.park(c.simInput) : c.driver == 0 || nowMs - c.lastReportMs > tune.holdInputMs ? CarInput.coast(c.simInput) : c.simInput;
         int seq = c.now.seq;
         int g = 0;
         for (int i = 0; i < c.pushing.size(); i++) {
@@ -1551,6 +1560,11 @@ public final class CarServer {
             group(c, g);
         }
         for (int i = 0; i < n; i++) {
+            if (stopping) {
+                c.sim.view(restView);
+                M.unrotate(restView.qx, restView.qy, restView.qz, restView.qw, restView.vx, restView.vy, restView.vz, stopV);
+                in = tune.stopBrake ? CarInput.stop(c.simInput, stopV[2], restView.gear) : in;
+            }
             if (g == 0) {
                 c.sim.step(in);
             } else {
@@ -1640,12 +1654,17 @@ public final class CarServer {
                     }
                     boolean wasMoving = !c.now.atRest();
                     stepAndTell(c, nowMs);
-                    boolean stopped = wasMoving && c.now.atRest();
-                    if (c.pending != 0 && (stopped || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
+                    // (stopped: under the rest speeds; settled: no longer stepped, this is the state the driver's
+                    // answer is held against. Between the two the body comes up out of its brake dive.)
+                    boolean stopped = wasMoving && c.now.atRest(), settled = c.restSteps >= tune.restSteps;
+                    if (c.pending != 0 && (stopped || settled || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
                         // the correction the driver has not answered is out of date: replace it
                         corrected--;
                         correctedWhy[Net.WHY_TAKEOVER]--;
                         sendCorrection(c, Net.WHY_TAKEOVER, nowMs, Net.SNAP_SERVER);
+                        if (settled) {
+                            c.restSteps = tune.restSteps;    // (it is: that was the last word about this stop)
+                        }
                     }
                 }
                 case FREE -> {
