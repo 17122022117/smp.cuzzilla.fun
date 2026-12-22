@@ -284,7 +284,7 @@ class NetSimMoreTest {
     // ------------------------------------------------------------------ car against car
 
     @Test void ramACarNobodyDrives() {
-        out("### Crash: a driven car rear-ends a parked one (server-simulated) at ~19 m/s");
+        out("### Crash: a driven car rear-ends a parked one at ~19 m/s (one simulation in the hitter's client, see \"Pushing\")");
         out("");
         out("| ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | parked car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |");
         out("|---|---|---|---|---|---|---|");
@@ -303,7 +303,7 @@ class NetSimMoreTest {
     }
 
     @Test void ramACarSomeoneElseDrives() {
-        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (both clients predict, the server judges; with no pedal down it would be pushed in the hitter's simulation, see \"Pushing a car whose driver has no pedal down\")");
+        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (one simulation on the server, see \"Two driven cars meeting\")");
         out("");
         out("| ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | other car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |");
         out("|---|---|---|---|---|---|---|");
@@ -325,6 +325,7 @@ class NetSimMoreTest {
 
     private static void crashRow(Rig rig, double rtt, int hitter, int other) {
         assertFalse(rig.crashes.isEmpty(), "the server saw the crash");
+        assertTrue(rig.server.tows + rig.server.jointsBegun > 0, "and it happened in one simulation (the hitter's for a parked car, the server's for a driven one)");
         double at = rig.crashes.get(0)[0];
         List<Rig.Frame> ha = rig.authority.get(hitter), oa = rig.authority.get(other);
         double[] before = Rig.at(ha, at - 0.15), after = Rig.at(ha, at + 0.25), oAfter = Rig.at(oa, at + 0.25);
@@ -425,7 +426,20 @@ class NetSimMoreTest {
             rig.clients.get(1L).cheatPower = 2.5;
             rig.clients.get(1L).modified = !obeys;
             rig.net.run(9);
-            cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, fair + 1.0);
+            // The server's car is driven by the reported pedals, like the honest one. While a correction is open the
+            // server steps it up to now instead of up to the last report, so at a given moment it stands up to a
+            // report's age further on: never ahead of where the honest driver's own screen has the honest car.
+            java.util.List<Rig.Frame> own = honest.clients.get(1L).body;
+            double ownAt = own.get(own.size() - 1).z;
+            cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, ownAt + 0.25);
+        }
+        {   // the same over a minute: what the cheat is ahead by does not grow with time
+            Rig fairLong = oneCar(60, 0, new Bench.World(), 1), rig = oneCar(60, 0, new Bench.World(), 1);
+            rig.clients.get(1L).cheatPower = 2.5;
+            fairLong.net.run(61);
+            rig.net.run(61);
+            java.util.List<Rig.Frame> own = fairLong.clients.get(1L).body;
+            cheatRow(rig, "engine ×2.5, for 60 s (honest: " + f("%.0f", reach(fairLong)) + ")", fair, own.get(own.size() - 1).z + 0.25);
         }
         {
             Rig rig = oneCar(60, 0, new Bench.World(), 1);
@@ -450,7 +464,7 @@ class NetSimMoreTest {
             coast.net.run(9);
             assertEquals(0, coast.server.corrected, "running dry is not a correction for an honest client");
             rig.net.run(9);
-            cheatRow(rig, "drives on with an empty tank (honest: rolls out at " + f("%.0f", reach(coast)) + ")", fair, reach(coast) + 10);   // at most modsGraceMs (0.5 s) of driving more
+            cheatRow(rig, "drives on with an empty tank (honest: rolls out at " + f("%.0f", reach(coast)) + ")", fair, reach(coast) + 18);   // at most modsGraceMs (0.85 s) of driving more, at ~20 m/s
         }
         out("");
     }

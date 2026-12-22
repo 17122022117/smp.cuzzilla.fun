@@ -33,14 +33,18 @@ final class Rig implements CarServer.Host {
         final Map<Integer, List<Frame>> drawn = new HashMap<>();   // car → what this client drew
         final List<Frame> body = new ArrayList<>();                // the driven car's simulated body (the truth)
         int corrections, releases, tows;
+        final Map<Integer, Double> shownAt = new HashMap<>();
+        final Map<Integer, CarView> shown = new HashMap<>();       // each other car as we last drew it
         Towed towed;                                               // our car is being pushed: we only hold the wheel
-        final List<Double> pushedAt = new ArrayList<>(), drivesAt = new ArrayList<>();
+        final List<Double> pushedAt = new ArrayList<>(), drivesAt = new ArrayList<>(), jointAt = new ArrayList<>(), jointEndAt = new ArrayList<>();
         double firstCorrectionAt = -1;
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
         private boolean hitched;
         private double lastFrame;
-        private int bodySeq = Integer.MAX_VALUE;
+        double lastStepAt;
+        private int bodySeq = Integer.MAX_VALUE, replayed;
+        private final List<Integer> bodySeqs = new ArrayList<>();
 
         Client(long id, NetSim.Link up, NetSim.Link down, Bench.World world) {
             this.id = id;
@@ -54,16 +58,42 @@ final class Rig implements CarServer.Host {
             net.at(net.now, this::frame);
         }
 
+        /** Cheats and bad links: say nothing from muteAt on; hold what we send and let it go together every burst seconds. */
+        double muteAt = Double.MAX_VALUE, burst, burstFrom = Double.MAX_VALUE;
+        private final List<byte[]> held = new ArrayList<>(), echo = new ArrayList<>();
+        private double flushAt = -1;
+
         void send(byte[] m) {
+            if (net.now >= muteAt) {
+                return;
+            }
+            if (burst > 0 && net.now >= burstFrom) {
+                held.add(m);
+                if (flushAt < net.now) {
+                    flushAt = net.now + burst;
+                    net.at(flushAt, () -> {
+                        for (byte[] h : held) {
+                            net.send(up, h, d -> serverRx(id, d));
+                        }
+                        held.clear();
+                    });
+                }
+                return;
+            }
             net.send(up, m, d -> serverRx(id, d));
         }
 
         void frame() {
             double t = net.now;
             lastFrame = t;
+            for (byte[] e : echo) {
+                send(e);
+            }
+            echo.clear();
             if (pred != null) {
                 pred.others(others);
                 pred.advance(t * timeScale, script.applyAsInt(t));
+                lastStepAt = t;
                 byte[] m;
                 while ((m = pred.poll()) != null) {
                     send(m);
@@ -75,9 +105,25 @@ final class Rig implements CarServer.Host {
                 if (bodySeq > newest || newest - bodySeq > 600) {
                     bodySeq = newest - 1;
                 }
+                if (pred.replayedSteps != replayed) {    // a replay rewrote the last steps: the truth is what they are now
+                    replayed = pred.replayedSteps;
+                    for (int i = body.size() - 1; i >= 0 && bodySeqs.get(i) > newest - 600 && bodySeqs.get(i) <= newest; i--) {
+                        if (pred.stateAt(bodySeqs.get(i), tmp)) {
+                            Frame f = body.get(i);
+                            f.x = tmp.px;
+                            f.y = tmp.py;
+                            f.z = tmp.pz;
+                            f.yaw = M.yaw(tmp.qx, tmp.qy, tmp.qz, tmp.qw);
+                            f.vx = tmp.vx;
+                            f.vz = tmp.vz;
+                        }
+                    }
+                }
                 for (int q = bodySeq + 1; q <= newest; q++) {
                     if (pred.stateAt(q, tmp)) {
-                        record(body, t - (newest - q) * Net.STEP, tmp, 0, false);
+                        // (at the instant the step stands for, not at the frame that ran it: up to a step earlier)
+                        record(body, pred.stepTime() / timeScale - (newest - q) * Net.STEP, tmp, 0, false);
+                        bodySeqs.add(q);
                     }
                 }
                 bodySeq = newest;
@@ -100,6 +146,18 @@ final class Rig implements CarServer.Host {
                 if (pred != null) {
                     pred.keepOff(r, tmp);
                 }
+                CarView was = shown.computeIfAbsent(r.id, k -> new CarView());
+                Double wasAt = shownAt.put(r.id, t);
+                double svx = tmp.vx, svy = tmp.vy, svz = tmp.vz;
+                if (wasAt != null && t - wasAt > 1e-4 && t - wasAt < 0.1) {      // the speed the eye sees: frame to frame
+                    svx = (tmp.px - was.px) / (t - wasAt);
+                    svy = (tmp.py - was.py) / (t - wasAt);
+                    svz = (tmp.pz - was.pz) / (t - wasAt);
+                }
+                was.set(tmp);
+                was.vx = svx;
+                was.vy = svy;
+                was.vz = svz;
                 record(drawn.computeIfAbsent(r.id, k -> new ArrayList<>()), t, tmp, r.blend.size(), r.guessedFor() > 0.05);
             }
             double next = t + 1 / fps;
@@ -202,6 +260,26 @@ final class Rig implements CarServer.Host {
                         tows++;
                     }
                 }
+                case Net.S_JOINT -> {
+                    CarCodec.Joint j = new CarCodec.Joint();
+                    CarCodec.readJoint(in, j);
+                    if (pred != null && pred.car == j.car && !modified) {
+                        RemoteCar r = remotes.get(j.other);
+                        if (j.otherExact != null && pred.jointWants() == j.other && r != null) {
+                            fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(j.other));
+                            r.pose(tmp);
+                            pred.jointBody(Bench.client(world, ps, j.otherExact), r.spec, shown.getOrDefault(j.other, tmp));
+                        }
+                        pred.joint(j);
+                        if ((j.flags & Net.JOINT_START) != 0) {
+                            jointAt.add(net.now);
+                        }
+                        if ((j.flags & Net.JOINT_END) != 0) {
+                            jointEndAt.add(net.now);
+                        }
+                    }
+                }
+                case Net.S_TIME -> echo.add(CarCodec.time(Net.C_TIME, in.i32()));
                 case Net.S_WHEEL -> {
                     int car = in.varint(), input = in.i32();
                     if (pred != null) {
@@ -425,7 +503,8 @@ final class Rig implements CarServer.Host {
         double errNowMean, errNowMax; // blocks from where the car truly is at that instant (mostly speed × lag)
         double errMean, errP95, errMax;      // blocks from where the car truly was lagMs ago: the playback's own error
         double headP95, headMax;      // degrees, same comparison
-        double jerkRatio;             // RMS jerk of the drawn path ÷ RMS jerk of the true path at the same frames
+        double jerkDrawn, jerkTrue;   // RMS jerk (m/s³) of the drawn and the true path over the same frames, hits left out
+        double jerkRatio;             // RMS jerk of the drawn path ÷ RMS jerk of the true path at the same frames, hits left out
         double dvMax, dvTrueMax;      // worst frame-to-frame velocity change, drawn and true (m/s)
         double dvExcess;              // worst drawn frame-to-frame velocity change beyond the biggest true one within 0.12 s (m/s)
         double backtrack;             // furthest the drawn car moved backwards while the true one moved forwards (blocks)
@@ -460,6 +539,7 @@ final class Rig implements CarServer.Host {
         List<double[]> dvs = new ArrayList<>();          // {t, drawn Δv, true Δv}
         int ti = 0;
         double jd = 0, jt = 0;
+        List<double[]> jerks = new ArrayList<>();        // {t, drawn jerk², true jerk²}
         int jn = 0, guessed = 0;
         Frame p1 = null, p2 = null, p3 = null;
         double worstPath = -1;
@@ -521,9 +601,7 @@ final class Rig implements CarServer.Host {
                         double pax = (p1.x - p2.x) / dt1 - (p2.x - p3.x) / dt2, paz = (p1.z - p2.z) / dt1 - (p2.z - p3.z) / dt2;
                         double ptax = (tPrev[0] - tPrev2[0]) / dt1 - (tPrev2[0] - tPrev3[0]) / dt2, ptaz = (tPrev[1] - tPrev2[1]) / dt1 - (tPrev2[1] - tPrev3[1]) / dt2;
                         double j = Math.hypot(ax - pax, az - paz) / (dt * dt), tj = Math.hypot(tax - ptax, taz - ptaz) / (dt * dt);
-                        jd += j * j;
-                        jt += tj * tj;
-                        jn++;
+                        jerks.add(new double[] {f.t, j * j, tj * tj});
                     }
                 }
             }
@@ -533,6 +611,27 @@ final class Rig implements CarServer.Host {
         }
         if (r.frames == 0) {
             return r;
+        }
+        // Jerk is about how the driving looks. A hit is not driving: whether the true car's stop at a wall falls into
+        // one frame or two alone moves an RMS over the whole run by half (seen when the core's wheels became solid
+        // against walls: 1.34 → 1.69 in one cell, nothing else changed). Frames within 0.12 s of a true change no tyre
+        // can make are left out here; what a hit looks like is measured by the frame Δv excess below.
+        List<Double> hits = new ArrayList<>();
+        for (double[] d : dvs) {
+            if (d[2] > 60 * nominalDt) {
+                hits.add(d[0]);
+            }
+        }
+        for (double[] j : jerks) {
+            boolean hit = false;
+            for (double h : hits) {
+                hit |= Math.abs(h - j[0]) <= 0.12;
+            }
+            if (!hit) {
+                jd += j[1];
+                jt += j[2];
+                jn++;
+            }
         }
         // a sudden true change (a wall) is drawn over the few frames between two snapshots: compare each drawn change
         // with the biggest true one within 0.12 s of it
@@ -564,7 +663,9 @@ final class Rig implements CarServer.Host {
         r.errMax = errs.get(errs.size() - 1);
         r.headP95 = heads.get((int) (heads.size() * 0.95));
         r.headMax = heads.get(heads.size() - 1);
-        r.jerkRatio = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);
+        r.jerkRatio = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);   // (hits left out, see above)
+        r.jerkDrawn = jn == 0 ? 0 : Math.sqrt(jd / jn);
+        r.jerkTrue = jn == 0 ? 0 : Math.sqrt(jt / jn);
         r.guessed = guessed / (double) r.frames;
         return r;
     }

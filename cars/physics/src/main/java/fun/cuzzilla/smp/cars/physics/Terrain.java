@@ -239,6 +239,16 @@ public final class Terrain {
      * oriented box's corners inside the block box, else of the block box's corners inside the oriented box, else
      * the middle of the overlap of their bounds (edge against edge).
      */
+    /** Is the point inside one of the gathered boxes? (a face between two of them is no surface) */
+    public boolean solidAt(double x, double y, double z) {
+        for (int k = 0; k < boxCount; k++) {
+            int p = k * 6;
+            if (x > boxes[p] && x < boxes[p + 3] && y > boxes[p + 1] && y < boxes[p + 4] && z > boxes[p + 2] && z < boxes[p + 5])
+                return true;
+        }
+        return false;
+    }
+
     public boolean overlap(Vec3 c, Vec3 u0, Vec3 u1, Vec3 u2, double e0, double e1, double e2, int b, Contact out) {
         int p = b * 6;
         double bx0 = boxes[p], by0 = boxes[p + 1], bz0 = boxes[p + 2], bx1 = boxes[p + 3], by1 = boxes[p + 4], bz1 = boxes[p + 5];
