@@ -191,15 +191,21 @@ public final class SmpGamepad {
 		Options o = mc.options;
 		double lx = dz(pad.get(0)), ly = dz(pad.get(1)), rx = dz(pad.get(2)), ry = dz(pad.get(3));
 
-		// driving a car (SmpCarInput): the triggers are the pedals, the left stick steers, A is the handbrake (the jump
-		// binding, as on the keyboard), X the horn, d-pad right the headlights; the rest stays (B gets out, the right
-		// stick looks around, d-pad up changes the camera)
-		boolean car = SmpCarInput.pad(pad.get(4 + RT), pad.get(4 + LT), lx, now[X], pressed(RIGHT));
+		// driving a car (SmpCarInput; docs/CARS-PLAN.md "Driving controls"): the triggers are the pedals, the left stick
+		// steers, A is the handbrake (the jump binding, as on the keyboard), the left stick's click the horn, d-pad up
+		// the headlights. B gets out and the right stick looks around, as always. The camera view moves to d-pad right
+		// (a driver has no hands to swap; the right stick's click stays push-to-talk)
+		boolean car = SmpCarInput.pad(pad.get(4 + RT), pad.get(4 + LT), lx, now[LS], pressed(UP));
 		if (car) {
-			now[X] = false;
+			if (pressed(RIGHT)) {
+				SmpKeys.click(o.keyTogglePerspective);
+			}
+			now[LS] = false;
+			now[UP] = false;
 			now[RIGHT] = false;
 			now[LT] = false;
 			now[RT] = false;
+			now[X] = false;                              // (the car menu's; nothing to drop or reload at the wheel)
 		}
 		boolean fwd = !car && ly < -MOVE_THRESHOLD, back = !car && ly > MOVE_THRESHOLD;
 		boolean left = !car && lx < -MOVE_THRESHOLD, right = !car && lx > MOVE_THRESHOLD;
