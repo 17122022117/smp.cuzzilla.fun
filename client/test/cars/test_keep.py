@@ -22,7 +22,7 @@ KEEP = os.environ.get("SMP_CAR_KEEP", "") == "1"
 MODELS = [m for m in os.environ.get("SMP_CAR_KEEP_MODELS", "diplomat,quad,thunderclap").split(",") if m]
 SECONDS = float(os.environ.get("SMP_CAR_KEEP_SECONDS", "0"))
 KEYS = """
-  right-click a car      get in (the driver's seat first)
+  right-click a car      get in: the seat nearest to where you click (the driver's door = you drive)
   W / S                  throttle / brake, then reverse
   A / D                  steer            Space  handbrake
   F5                     seat -> chase -> front view
