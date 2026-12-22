@@ -35,6 +35,31 @@ IEEE-exact operations: `+ - * /`, `Math.sqrt`, `abs`, `min`, `max`, `floor`, `si
 Setup-only trigonometry (`Quat.fromYawDegrees`) uses `StrictMath` and runs on one side; the resulting state travels
 as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both sides hold identical numbers.
 
+Browser-equal rules (measured JVM against the built client, 31 operations; four differ in TeaVM, so the car code
+never uses them; `SourceRules` scans cars/physics main in `DeterminismRulesTest` and cars/net main in the netcode's
+tests, and fails on any of them):
+1. **No unary minus on a non-literal.** TeaVM emits `0.0 - x`, which is +0.0 for x = +0.0 where Java gives −0.0
+   (`Quat.fromYawDegrees(0)` differed in one zero). Write `M.neg(x)` (= `0.0 - x`, overloads for float/int/long) so
+   the JVM takes the browser's result. Number literals (`-1.5`) are constants and fine.
+2. **No `Math.round`.** TeaVM rounds halves away from zero (−2.5 → −3) and gets 0.49999999999999994 wrong. `M.round`
+   is Java's definition computed exactly (floor, then `x − floor(x) >= 0.5`, exact for every finite double; NaN → 0,
+   saturating), equal to `Math.round` on every awkward input and 400k random ones (`DeterminismRulesTest`).
+3. **No `Double.isInfinite` / `isNaN` / `isFinite`.** TeaVM's isInfinite is true for NaN. `M.finite`, `M.nan`,
+   `M.infinite` use only `==` and `!=`, which agree with NaN on both sides.
+4. **No NaN reaches a comparison.** javac compiles `a < b ? X : Y` as compare-then-branch and TeaVM folds it into one
+   wasm comparison, so with a NaN operand the browser can take the other branch (`<, <=, >, >=`, either direction;
+   `==` and `Double.compare` are equal). So non-finite values are refused at the door, with `==`/`!=` only, before
+   anything compares them: state (`CarSim.substep` → `finite()`: every NaN/±∞ field back to a safe value, then
+   `bound()` clamps finite numbers; `CarState.sane` for decoded states), input (`CarInput.of`: NaN/±∞ → 0, clamped to
+   −1..1 before rounding, so a huge value can't wrap), push vectors (ignored when not finite), specs
+   (`CarSpec.validate` visits every field). Test: every state field poisoned with NaN/±∞ in turn steps to a sane state,
+   identically twice.
+5. Trigonometry, exp, log, pow and degree conversions only in the named setup-only methods (`Quat.fromYawDegrees`,
+   `Quat.axisAngle`, `CarGeometry`), one side, by design.
+Equal and allowed: `+ − × ÷`, multiply-add (no fusing), sqrt, abs, min, max, floor, ceil, signum, casts, `==`,
+`Double.compare`, bit conversions, int/long arithmetic. The rewrite (82 unary minuses, 7 rounds) moved no golden: no
+golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, before and after: identical).
+
 ### Frames
 
 - World: Minecraft's (x east, y up, z south). Yaw 0 faces +z.
@@ -127,10 +152,14 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   to a 0.25 m/s creep. Pin (`aCarDrivesOutFromANoseLeaningOnItsDoor`, both on full throttle from standstill, nose 0.1
   off the door between the axles, square and 30° either way): diplomat/diplomat 2.3-3.35 s, quad on the truck's door
   2.4-3.45 s, truck on the sedan's door 1.8 s and 5.15 s, and at +30° the truck bulldozes the sedan sideways (55 blocks
-  in 8 s, its tyres saturated sideways: honest, not held). OPEN (wave 3): the quad's nose now fits under the parked
-  truck's floor between its rear wheels (the capsule ends used to meet the truck's tyres), so it pushes with its rack
-  high on the cargo box and wheelies against 10 t it can't move: stick-slip (81 sign changes at 100 %; jump and energy
-  bars hold; the truck moves 0.08 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
+  in 8 s, its tyres saturated sideways: honest, not held). FIXED (quad under the truck's tail): with true cylinders
+  the quad's nose fitted under the generic truck's cargo floor (its box body is all cabin, nothing at axle height
+  under it), pushed on the cargo box high up and wheelied against it, its hull nose then hitting the underside: two
+  contacts taking turns, 81 sign changes of stick-slip. The pair's hull now runs the body's whole length (a chassis
+  and rear underride bar; the real geometry's hull already did, from 0.31 up); no other car's hull changes. Pin
+  (`aQuadFlatOutIntoAParkedTruckComesToRestAgainstIt`): over the last 5 of 8 s flat out, pitch 0.130..0.131 (the
+  front squats up under the push), the push per tick constant (−582 N·s), the quad moves 0.013; the steady-push pin
+  asserts 0 sign changes for it again (the truck moves 0.04 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
   parked sedan at 100 % has one tick in gear 1 where the clutch lets go under a steady load (2 sign changes, the
   contact adds 0 J); the clutch's lock rule under steady load is the item. The case stays printed with its reason.
 - **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
@@ -144,8 +173,19 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   slip over 6 s at full throttle for every car with TCS: 0.26-1.55 m/s (the generic tier-3 upshift was 5.9).
 - **Climb class 0**: low sports cars get climbMax 0.6, so a full block is a wall at any speed (their raised bumper
   was lifted over a one-block wall at 5 b/s by the front wheels' smoothed profile before it reached the face).
-- **Real hull from bbox_body**: CarGeometry takes the hull's extent, roof and floor from the pack's `bbox_body`
-  (what is drawn at rest, without the road wheels); the floor is the ground clearance (min 0.1). At rest, real
+- **Hull floor from the body shell (`floor`)**: the pack's per-car `floor` (how low the lowest 0.25 block² of the body
+  object's underside reaches: no engine parts, axles or wheels) is the hull's floor; the 0.1 clamp is gone (nothing
+  needs it: the lowest is the vandal at 0.15). Clearance at rest above the tyre bottoms, real geometry: quad 0.375
+  (was 0.313), cagouille 0.250, crocodile 0.313, prospector 0.378 (0.300), diplomat and estate 0.253 (0.100: bbox_body's
+  min was the engine's sump drawn under the pan), hippo 0.319, highwayman 0.235 (0.226), thunderclap 0.261, vandal
+  0.152, longhauler 0.313. Slab road, kerb, slab-edge, wall and stairs tables for all 11: no car changes class (every
+  can/can't climb result holds); diplomat on the slab road 1.7 s (1.8), its slab-then-block clearance 0.23 (0.42),
+  highwayman into 45° stairs stops at y 0.3 (0.0). The quad into a one-block wall at 15 and 17 b/s now stands on
+  its nose (an endo, up 0.42 / 0.30 at the worst) and drops back onto its wheels: allowed for the quad at speed (short
+  and tall, real quads do), asserted to end upright; cars keep min up > 0.6. Goldens unchanged (the determinism
+  scenarios use the built-in specs).
+- **Real hull from bbox_body**: CarGeometry takes the hull's extent and roof from the pack's `bbox_body` (what is
+  drawn at rest, without the road wheels); before `floor`, its min was the floor (min 0.1). At rest, real
   geometry, clearance / roof (blocks): quad 0.31 / 1.29, cagouille 0.25 / 1.94 (roof was 2.19), crocodile 0.31 / 2.25
   (clearance was 0.56 from the collision boxes), prospector 0.30 / 2.13, diplomat 0.10 / 1.85 (was 0.25 / 2.07; its
   floor is ~0.05 above the ground, so it is clamped to the 0.1 minimum until the pack worker confirms what hangs that
@@ -171,15 +211,92 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   crocodile's engine drag set to 0 it mounts at 2.0 b/s like the diplomat. Driven at 5 b/s, every class 1+ car gets
   on top in 1.4-2.3 s, class 0 never; at a 1 b/s crawl only the three 4x4s climb (5.3-6.0 s), every road car and
   the truck needs about 2 b/s: the 4x4s do it most easily (pinned).
-- **TCS trim only on a flare (no second regime)**: the traction-control grip cap trims the engine to what the driven
-  tyres carry only while the engine runs more than 5 % ahead of the drive line. Trimmed closer in, engine and wheels
-  could accelerate together a few % apart for good with the clutch never closing: a nose-to-nose shove (tier-2 sedan,
-  100 % against 60 %) went 29.5 blocks in 10 s when both pedals landed on the same substep and 36.5/36.9 one substep
-  either way (netcode report). Pin: pedal offset −8..+8 substeps for the tier-2 sedan, diplomat, hippo and truck, no
-  result more than 2 blocks off its neighbours' mean (tier-2 now 33.4 … 39.2, monotone within rounding). The quad has
-  no traction control and is printed only: whichever quad's tyres break loose at the impact loses (sliding grip 72 %
-  of peak) and, at full throttle, keeps spinning (A 23 blocks forward, or 5 back when B launched 3-7 substeps first):
-  real wheelspin, one rider has to lift. Goldens moved: launch, drift, jump, crash.
+- **Tyres break loose (no torque sink)**: the tyre's secant solve stops at the curve's peak "for the saturated branch",
+  but rho stayed below 1, so that branch never ran: drive torque between one and two times the tyre's peak torque simply
+  vanished (measured: a rear wheel held 2936 N·m against µN·R 2238 for seconds at slip 0.12, never spinning up).
+  Every car's wheelspin was flattened by it. Now the wheel spins up by the excess (explicit, as in the saturated
+  branch). The clutch's take-up torque counts the car's mass behind the driven wheels only while their tyres grip
+  (faded out between one and two peak slips), so a sliding wheel is never flung past the engine's speed (the quad's
+  wheels swung 0.5 ↔ 44 rad/s tick to tick against a parked car). What a player feels: a car without traction
+  control (the quad), flat out, chirps its tyres for ~0.1 s as the clutch takes up after the 1-2 shift (peak slip
+  5.8 m/s, was 0.4; the pull-away itself barely slips and its speed trace is unchanged); cars with traction control
+  launch as before (slip 0.3-1.7 m/s). 0→top times, top speeds (±0.05), grass/sand and
+  braking distances are unchanged for all 11 (table below), as are the wall, stairs and slab tables; HandlingTest's
+  handbrake-turn and slalom pins hold. Pin: `EngineTest.withoutTractionControlAFullThrottleLaunchSpinsTheWheels`.
+- **Traction control caps torque, never cuts to nothing (one rule for every car)**: from the encoded state only, the
+  grip estimate (Σ µ·surface·wear·load·R·along of the driven wheels on the ground; along = √(1 − sy²), never under 0.2, is
+  what the friction ellipse leaves along the car after the tyre's lateral slip sy, so a cornering tyre gets less) caps the clutch's torque, and once the
+  clutch is engaged or locked the engine's torque too (the clutch still closes on time). It goes from the tyres' peak
+  at tcsSlip down to half of it at 2 × tcsSlip: below a sliding tyre's force (slideRatio 0.72), so a spinning wheel
+  always comes back into grip. (Fading only to the sliding level held a spinning wheel spinning for good: two sedans
+  crashing nose to nose from 3 blocks, 100 % against 60 %, stood off on spinning wheels, 1.3-2.3 blocks in 8 s; now
+  the stronger car wins 29.4 / 27.8 / 26.9 blocks from touching / 3 / 16 blocks apart,
+  `theStrongerPedalWinsANoseToNoseShoveFromAnyStartingGap`. Goldens moved: slalom, drift, jump, crash.) Before: (1) the cap applied only above
+  the clutch's full-engage revs, so in a stall shove the car at its stall revs (~1650) passed 403 N·m, above its grip,
+  while the other was held at 305: the shove went to whichever car sat below 1800 rpm; (2) the slip cut took the drive
+  to zero, the wheel snapped loose again within a substep, and a car shoved sideways into its door stood for seconds,
+  the cut chattering. Launch slip, the clutch locking in first gear, and holding slip through the shifts are pinned
+  (`EngineTest`).
+- **Traction control is no limit cycle (shudder study, 2026-12-22)**: the tier-2 sedan, the diplomat and the truck, per
+  substep, flat out from rest to third gear, out of a tight corner, on grass and on sand, and the netcode's 25 s honest
+  drive, against the core before the tyre fix (e8140bb). Away from shifts and pedal changes (0.3 s either side), the
+  largest 0.5 s peak-to-peak of longitudinal acceleration is 0.9-5.5 m/s² at about 1 Hz in every case on both cores:
+  the car settling into its pull, not a cycle. What is left above that, after a 100 ms moving average, is at most
+  0.68 m/s² (the diplomat on sand; 0.45 before), the truck 0.03-0.15. No 10 Hz content, no cycle: no hysteresis or lag
+  needed. Pinned (EngineTest.fullThrottleNeverShudders): under 1 m/s² for those cases. The study found something else.
+  The honest drive's full-throttle slalom spun the tier-2 sedan and the diplomat round (forward speed down to −4.7 and
+  −3.1 m/s, 19.5 and 17.9 m/s² swings). Before the tyre fix the torque sink had hidden that: the diplomat already
+  stalled to 0.1 m/s there. Traction control now credits each tyre only the grip the ellipse leaves along the car.
+  They keep 14.6 and 13.6 m/s through the slalom; pinned, over 8 m/s. Launch, top speed, grass, sand, braking, twin
+  and head-on tables unchanged. Diplomat on diplomat, nose on the door at 0°: out in 6.2 s (5.35 s before), the
+  door bound now 7 s. New goldens: slalom, drift, jump, crash, truck. Plots: osc-<car>-<case>.png in the work scratch.
+- **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
+  pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
+  (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on
+  every timing (22-27 blocks). One discrete event is real and stays: a car that is mid-upshift (clutch open) at the
+  moment of impact briefly gets no drive and loses a little ground. Two equal cars both at their tyres' peak push a
+  neutral balance, so leftover momentum coasts out on rolling resistance. Pin:
+  `CarPairTest.aHeadOnShoveAtFullThrottleDoesNotDependOnWhichStepThePedalsLand`.
+- **Parking brake latches (`CarState.parked`, flag bit 32 of the exact state, still 307 bytes for four wheels; older
+  states decode unparked and park again at rest)**: set once an empty, untouched car is at rest, cleared when a driver
+  takes the seat (`occupied`; riders don't count) or gives input. Speed never releases it. A hand push (the server's
+  push vector: a player leaning on it) takes the parking brake and the empty car's coast brake off while it lasts, as if
+  the pusher let them off: it rolls at walking pace (~1.2 m/s), and let go it is held again at once (the latch stays
+  set): it stops within half a block, on the 1:2 slab road too (`aParkedCarPushedByHandRollsAtWalkingPaceAndIsHeldAgainWhenLetGo`).
+  Car-against-car pushes are contacts, not the push vector, and stay as the latch defines them. Before, it faded out
+  between 0.5 and 1 m/s, so a parked car shoved past 1 m/s once became free-rolling: one pedal pushed it 108 blocks
+  from one start and not at all from another (netcode sweep). Now a shoved parked car slides on its locked wheels and
+  stops. On the 1:2 slab road it never creeps (a minute: 0.000), and shoved downhill for 1 s at 0.8 of its weight it
+  slides 4-5 blocks after the shove and stops (it used to roll on 10-13). Pushing an empty parked car (10 s, then the pusher lifts):
+
+  | pusher → parked | start | 40 % | 60 % | 80 % | 100 % |
+  |---|---|---|---|---|---|
+  | quad → sedan, truck | either | 0 | 0 | 0 | 0 |
+  | sedan → sedan | touching | 0.1 | 0.1 | 57.5 (11 m/s) | 57.7 (11 m/s) |
+  | sedan → sedan | 1 block | 1.3 | 27.6 (3.7 m/s) | 65.9 | 71.8 |
+  | sedan → truck | either | 0 | 0.1 | 0.1 | 0.1 |
+  | truck → sedan | either | 43 (5.8 m/s) | 68 | 87 | 104 (15 m/s) |
+  | truck → truck | touching | 0.1 | 0.1 | 0.2 | 41.4 (4.8 m/s) |
+  | truck → truck | 1 block | 0.4 | 3.0 | 37.9 | 43.2 |
+
+  The jump in a row (sedan → sedan from rest: nothing at 60 %, 57 blocks at 80 %) is the breakaway of static against
+  sliding friction (the locked axle holds at µN, slides at 0.72 µN), not a latch: below it nothing moves, above it the
+  sliding car keeps going. The parked car's locked handbrake axle holds with the same grip the pusher's driven axle has, so it gives way at a
+  breakaway pedal: leaning from rest from 35-85 % (twins), with a block's run-up from 25-65 % (a moving start breaks it
+  loose and sliding grip is 72 % of static). That is static against sliding friction, not a second regime; flat out,
+  every car shoves its parked twin at a useful pace (18-123 blocks in 10 s). On release the parked car slides to a stop
+  on its locked wheels (from 11 m/s about 16 blocks, the coasting pusher behind it included) and stays. Pins:
+  `CarPairTest.theParkingBrakeHoldsUntilSomeoneDrivesTheCar`, `anEqualCarShovesAParkedOneFrom40PercentAQuadNeverShovesTheTruck` (now:
+  flat out > 10 blocks, 10 % < 1), `aParkedCarOnASlabRoadNeverCreeps`.
+- **Drift**: a handbrake entry at 16 m/s and a scripted driver hold the rear-drive sedan (traction control off) at
+  29° for the whole 6.7 s window (`HandlingTest.aHandbrakeTurnStartsADriftThatCountersteeringHolds`, enabled again).
+  The tyres could always do it: 14 of 162 scripted drivers held over 2 s on the old core, 6 of 162 now; the pinned
+  driver failed (countersteer from 5°, half the throttle gain, never fully off the throttle). The pinned one:
+  countersteer ∝ (angle − 10°)/35, throttle 0.5 + (30° − angle)/8, 0-1. A player has to work for it, as in a real car.
+- **Escaping a nose on the door**: idle nose (leaning, not pushing), every pair and angle: B starts its engine (~1.6 s)
+  and is clear within a second (`aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor`). Both on full throttle (the nose
+  ploughing into the door the whole time): diplomat on diplomat out in 5.35 s (0°), 3.35 s (+30°), carried off at −30°;
+  B moves the whole time after its engine starts.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
   and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to
