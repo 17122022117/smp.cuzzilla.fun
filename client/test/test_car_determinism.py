@@ -140,6 +140,26 @@ def test_the_cores_golden_scenarios_in_the_browser(page, jvm):
     assert not wrong, f"the physics core differs between this browser and the JVM: {wrong}"
 
 
+def test_every_operation_the_core_uses_gives_the_same_bits(page, jvm):
+    """Each arithmetic operation, rounding, conversion and comparison the step, the state bytes and the wire use, over
+    the awkward numbers (zeros of both signs, subnormals, halves, the int and long limits, infinities, NaN) against
+    each other and a few thousand others. One hash per operation, so a difference names the operation.
+    The "setup:" ones (sines and the like) are used on one side only, where a car is created or drawn: they are
+    reported, and may differ."""
+    names = jvm.ask("opnames").split("|")
+    there = jvm.ask("ops").split()
+    here = browser_ask(page, ["ops"])[0]
+    got = here["answer"].split()
+    assert len(names) == len(there) == len(got)
+    core = {n: {"jvm": t, "browser": g} for n, t, g in zip(names, there, got) if not n.startswith("setup:")}
+    setup = {n[6:]: ("equal" if t == g else "DIFFERENT (one side only computes it: by design)")
+             for n, t, g in zip(names, there, got) if n.startswith("setup:")}
+    REPORT["operations"] = {"the step, the state and the wire (must be equal)": {n: v["jvm"] == v["browser"] for n, v in core.items()},
+                            "setup only (told, not required)": setup, "browser ms": round(here["ms"])}
+    different = [n for n, v in core.items() if v["jvm"] != v["browser"]]
+    assert not different, f"these operations give other bits in this browser than on the JVM: {different}"
+
+
 def test_specs_are_calibrated_to_the_same_bytes_in_the_browser(page, jvm):
     """Cars.spec(id) solves each car's torque scale by running the simulation: the browser gets the same bytes."""
     out = browser_ask(page, [f"spec {c}" for c in CARS])

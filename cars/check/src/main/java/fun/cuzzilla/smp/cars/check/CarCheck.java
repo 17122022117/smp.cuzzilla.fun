@@ -8,6 +8,7 @@ import fun.cuzzilla.smp.cars.physics.CarSpec;
 import fun.cuzzilla.smp.cars.physics.CarState;
 import fun.cuzzilla.smp.cars.physics.Cars;
 import fun.cuzzilla.smp.cars.physics.GridWorld;
+import fun.cuzzilla.smp.cars.physics.Quat;
 import fun.cuzzilla.smp.cars.physics.Shapes;
 import fun.cuzzilla.smp.cars.physics.Surfaces;
 import fun.cuzzilla.smp.cars.physics.Vec3;
@@ -349,12 +350,25 @@ public final class CarCheck {
         return end[0];
     }
 
+    /**
+     * A car standing at a place, turned by a quaternion given as plain numbers. Not {@link CarState#spawn} with a yaw:
+     * that takes a sine and a cosine, which the design leaves to ONE side (the server creates the car and its state
+     * travels as exact bytes). Even a yaw of 0 differs there: the JVM's sine of -0.0 is -0.0, the browser's negation
+     * gives +0.0 first (see {@link #ops}), so the two spawned states differ in the sign of a zero.
+     */
+    static CarState place(CarSpec spec, Vec3 origin, Quat q) {
+        CarState s = CarState.spawn(spec, origin, 0, spec.fuelCapacity);
+        s.setRotation(q);
+        s.setPosition(origin.add(q.rotate(spec.comOffset().add(new Vec3(0, spec.originHeight, 0)))));
+        return s;
+    }
+
     private static long[] drive(byte[] specBytes, long seed, int steps, int every, byte[][] end) {
         CarSpec spec = CarSpec.decode(specBytes);
         GridWorld world = course();
         CarSim sim = new CarSim(spec, Surfaces.standard());
         // (yaw 0: a turned spawn takes sines, which only the server computes; the car turns by driving)
-        CarState s = CarState.spawn(spec, new Vec3(14.5, 0, 0.5), 0, spec.fuelCapacity);
+        CarState s = place(spec, new Vec3(14.5, 0, 0.5), Quat.IDENTITY);
         s.occupied = true;
         double restY = s.py;
         Script script = new Script(seed);
@@ -438,8 +452,9 @@ public final class CarCheck {
         world.fill(-6, 0, 30, 6, 1, 30, Shapes.FULL, Surfaces.STONE);
         Surfaces surfaces = Surfaces.standard();
         PhysCar[] cars = {
-                new PhysCar(new CarSim(a, surfaces), world, CarState.spawn(a, new Vec3(0.5, 0, 0.5), 0, a.fuelCapacity)),
-                new PhysCar(new CarSim(b, surfaces), world, CarState.spawn(b, new Vec3(0.9, 0, 12.5), 20, b.fuelCapacity))};
+                new PhysCar(new CarSim(a, surfaces), world, place(a, new Vec3(0.5, 0, 0.5), Quat.IDENTITY)),
+                // the second stands across the way at an angle (about 33 degrees), written as plain numbers
+                new PhysCar(new CarSim(b, surfaces), world, place(b, new Vec3(0.9, 0, 12.5), new Quat(0.96, 0, -0.28, 0)))};
         fun.cuzzilla.smp.cars.net.CarSpec[] specs = {PhysCar.netSpec(a), PhysCar.netSpec(b)};
         int[] inputs = new int[2];
         Push push = new Push();
@@ -459,6 +474,123 @@ public final class CarCheck {
             }
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------------------------------------ the operations
+
+    private static final double[] AWKWARD = {0.0, -0.0, 1, -1, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 0.49999999999999994, -0.49999999999999994,
+            Double.MIN_VALUE, -Double.MIN_VALUE, Double.MIN_NORMAL, 1e-310, -1e-310, Double.MAX_VALUE, -Double.MAX_VALUE,
+            Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN, 4503599627370496.0, 4503599627370497.0, -4503599627370497.0,
+            9007199254740992.0, 9007199254740993.0, 2147483647.0, 2147483647.5, 2147483648.0, -2147483648.0, -2147483648.5, -2147483649.0,
+            9.223372036854775807e18, -9.223372036854775808e18, 1.8446744073709552e19, 0.1, 0.2, 0.3, 1.0 / 3, 2.0 / 3, 1e300, 1e-300,
+            3.141592653589793, 6.283185307179586, 1e16, 123456.789, -0.001, 255.5, 254.5, 32767.5, 0.9999999999999999, 1.0000000000000002,
+            16777216.0, 16777217.0, 3.4028234663852886e38, 3.4028235677973366e38, 1.401298464324817e-45, 7.006492321624085e-46};
+
+    /** The numbers every operation is tried on: the awkward ones, then a few thousand from the generator (any bit
+     * pattern, and ordinary sizes). */
+    private static double[] numbers() {
+        double[] v = new double[AWKWARD.length + 6000];
+        System.arraycopy(AWKWARD, 0, v, 0, AWKWARD.length);
+        long x = 0x9e3779b97f4a7c15L;
+        for (int i = AWKWARD.length; i < v.length; i++) {
+            x = x * 6364136223846793005L + 1442695040888963407L;
+            long bits = x ^ (x >>> 29);
+            switch (i % 3) {
+                case 0 -> v[i] = Double.longBitsToDouble(bits);                               // anything at all
+                case 1 -> v[i] = ((bits >> 11) * 0x1.0p-52) * 100;                              // within +-200
+                default -> v[i] = ((bits >> 11) * 0x1.0p-52) * ((bits & 7) == 0 ? 1e9 : 3);     // small, sometimes large
+            }
+        }
+        return v;
+    }
+
+    private static long fold(long h, double r) {
+        long bits = Double.doubleToLongBits(r);          // (every NaN as one: which NaN an operation makes is not Java's to say)
+        for (int i = 0; i < 8; i++) {
+            h = (h ^ (bits >>> (i * 8) & 0xff)) * PRIME;
+        }
+        return h;
+    }
+
+    private static long fold(long h, long bits) {
+        for (int i = 0; i < 8; i++) {
+            h = (h ^ (bits >>> (i * 8) & 0xff)) * PRIME;
+        }
+        return h;
+    }
+
+    /** The operations by name, in the order {@link #ops} answers them. The first group is everything the simulation
+     * step, the state bytes and the wire use: each must give the same bits everywhere. The "setup:" ones are only used
+     * where a car is created or drawn, on one side, and are here to be told, not to be equal. */
+    public static final String[] OPS = {"negate", "add", "subtract", "multiply", "divide", "multiply-add", "sqrt", "abs", "min", "max",
+            "floor", "ceil", "signum", "round", "to int", "to long", "to float", "float to double", "int to double", "long to double",
+            "less than", "equals", "compare", "is NaN", "is infinite", "float bits", "double bits", "long multiply", "long shift",
+            "int divide", "long divide",
+            "setup:toRadians", "setup:StrictMath.sin", "setup:StrictMath.cos", "setup:StrictMath.tan", "setup:Math.sin", "setup:Math.cos",
+            "setup:Math.exp", "setup:Math.acos", "setup:Math.atan", "setup:IEEEremainder", "setup:sin(-0.0) sign", "setup:spawn yaw 0"};
+
+    /** One hash per operation of {@link #OPS} over the same numbers (pairs for the two-number ones). */
+    public static long[] ops() {
+        double[] v = numbers();
+        int n = v.length;
+        long[] h = new long[OPS.length];
+        java.util.Arrays.fill(h, FNV);
+        for (int i = 0; i < n; i++) {
+            double a = v[i], b = v[(i * 7 + 3) % n], c = v[(i * 13 + 5) % n];
+            if (i < AWKWARD.length * AWKWARD.length && i >= AWKWARD.length) {         // every awkward number against every other
+                a = AWKWARD[i / AWKWARD.length % AWKWARD.length];
+                b = AWKWARD[i % AWKWARD.length];
+            }
+            int k = 0;
+            h[k] = fold(h[k++], -a);
+            h[k] = fold(h[k++], a + b);
+            h[k] = fold(h[k++], a - b);
+            h[k] = fold(h[k++], a * b);
+            h[k] = fold(h[k++], a / b);
+            h[k] = fold(h[k++], a * b + c);                                   // (a fused multiply-add would round once)
+            h[k] = fold(h[k++], Math.sqrt(a));
+            h[k] = fold(h[k++], Math.abs(a));
+            h[k] = fold(h[k++], Math.min(a, b));
+            h[k] = fold(h[k++], Math.max(a, b));
+            h[k] = fold(h[k++], Math.floor(a));
+            h[k] = fold(h[k++], Math.ceil(a));
+            h[k] = fold(h[k++], Math.signum(a));
+            h[k] = fold(h[k++], Math.round(a));
+            h[k] = fold(h[k++], (long) (int) a);
+            h[k] = fold(h[k++], (long) a);
+            h[k] = fold(h[k++], (long) Float.floatToIntBits((float) a));
+            h[k] = fold(h[k++], (double) (float) a * 3);
+            h[k] = fold(h[k++], (double) (int) Double.doubleToRawLongBits(c) * 0.1);
+            h[k] = fold(h[k++], (double) Double.doubleToRawLongBits(c) * 0.1);
+            h[k] = fold(h[k++], a < b ? 1L : 0L);
+            h[k] = fold(h[k++], a == b ? 1L : 0L);
+            h[k] = fold(h[k++], (long) Double.compare(a, b));
+            h[k] = fold(h[k++], Double.isNaN(a) ? 1L : 0L);
+            h[k] = fold(h[k++], Double.isInfinite(a) ? 1L : 0L);
+            h[k] = fold(h[k++], (double) Float.intBitsToFloat((int) Double.doubleToRawLongBits(c)));
+            h[k] = fold(h[k++], Double.longBitsToDouble(Double.doubleToRawLongBits(a) ^ 1L << (i & 63)));
+            long la = Double.doubleToRawLongBits(c), lb = Double.doubleToRawLongBits(b);
+            h[k] = fold(h[k++], la * lb);
+            h[k] = fold(h[k++], la >> (i & 63) ^ la >>> (i * 5 & 63) ^ la << (i * 3 & 63));
+            h[k] = fold(h[k++], (long) ((int) lb == 0 ? 0 : (int) la / (int) lb + (int) la % (int) lb));
+            h[k] = fold(h[k++], lb == 0 ? 0 : la / lb + la % lb);
+            boolean tame = !Double.isNaN(a) && Math.abs(a) < 1e6;             // the setup functions on ordinary angles
+            double t = tame ? a : 0.25;
+            h[k] = fold(h[k++], StrictMath.toRadians(t));
+            h[k] = fold(h[k++], StrictMath.sin(t));
+            h[k] = fold(h[k++], StrictMath.cos(t));
+            h[k] = fold(h[k++], StrictMath.tan(t));
+            h[k] = fold(h[k++], Math.sin(t));
+            h[k] = fold(h[k++], Math.cos(t));
+            h[k] = fold(h[k++], Math.exp(-Math.abs(t) / 1000));
+            h[k] = fold(h[k++], Math.acos(Math.abs(t) <= 1 ? t : 1 / t));
+            h[k] = fold(h[k++], Math.atan(t));
+            h[k] = fold(h[k++], Math.IEEEremainder(t, 6.283185307179586));
+        }
+        double zero = v[0];                                                   // (from the table: nothing folded by the compiler)
+        h[OPS.length - 2] = fold(FNV, StrictMath.sin(v[1]));                  // the sine of -0.0
+        h[OPS.length - 1] = hash(FNV, CarState.spawn(Cars.spec("diplomat"), new Vec3(zero, zero, zero), zero, 1).encode());
+        return h;
     }
 
     public static String join(long[] hashes) {
@@ -485,6 +617,10 @@ public final class CarCheck {
                 return join(drive(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3]), Integer.parseInt(p[4])));
             case "drivestate":
                 return hex(driveState(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3])));
+            case "ops":
+                return join(ops());
+            case "opnames":
+                return String.join("|", OPS);
             case "pair":
                 return join(pair(unhex(p[1]), unhex(p[2]), Long.parseLong(p[3]), Integer.parseInt(p[4]), Integer.parseInt(p[5])));
             default:
