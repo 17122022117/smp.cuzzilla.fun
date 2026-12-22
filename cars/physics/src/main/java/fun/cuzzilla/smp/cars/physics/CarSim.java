@@ -274,11 +274,15 @@ public final class CarSim {
             // the ground's level is smooth along the car's path but jumps when a wheel slides sideways past a block's
             // edge: the wheel then rises onto it gently (0.25 m/s) instead of loading the spring for nothing
             // (closing on the ground along its own normal: a car pitched down a slope meets the flat at the bottom)
-            double approach = Math.max(Math.abs(into), M.neg(vm.dot(normal[i])) / Math.max(0.5, M.neg(down.dot(normal[i]))));
+            double approach = Math.max(Math.max(0, into), M.neg(vm.dot(normal[i])) / Math.max(0.5, M.neg(down.dot(normal[i]))));
             // riding up a rise: only moving toward it (a car rolling back off a wall doesn't climb the block it left)
             double vf = vm.dot(fwd);
             double toward = vf * riseAlong[i] < 0 ? 0 : Math.abs(vf);
-            comp = Math.min(comp, s.compression[i] + (approach + toward * (Math.abs(riseAlong[i]) + 0.3) + 0.5) * DT);
+            // and the gentle rise onto a ground that jumped never while the wheel leaves that ground: the spring kept
+            // building compression as the car rolled away from it and pushed it on, more work out than in (a quad
+            // resting on its side, its tyres brushing the floor, rocked for good, gaining 37 J a swing)
+            double creep = Math.max(0, 0.5 - Math.max(0, vm.dot(normal[i])));
+            comp = Math.min(comp, s.compression[i] + (approach + toward * (Math.abs(riseAlong[i]) + 0.3) + creep) * DT);
             double rate = clamp((comp - s.compression[i]) / DT, M.neg(reach), reach);
             double fs = w.spring * comp + w.damper * rate;
             if (comp > w.maxCompression) {
