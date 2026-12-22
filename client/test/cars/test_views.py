@@ -13,7 +13,7 @@ import pytest
 from qol_fixtures import PLAYERS
 from stack import STACK
 
-from .carkit import ask, car_of, clicks, get_in, get_out, place, shot, spawn, state, wait
+from .carkit import ask, car_of, clicks, get_in, get_out, place, shot, spawn, state, to_door, wait
 
 SHOTS = Path(os.environ.get("SMP_CAR_SHOTS", ""))
 A, B = PLAYERS[0][1], PLAYERS[1][1]
@@ -142,8 +142,12 @@ def test_riders_eat_in_their_seats_and_the_panel_names_nothing_of_their_own_car(
     for d in (a, b):
         wait(lambda: car_of(state(d), car) and car_of(state(d), car)["loaded"], 60, why="the car never arrived")
     get_in(a, car, 0, env)
+    to_door(env, b, car, 1)
+    b.page.wait_for_timeout(500)
+    named = (json.loads(b.g.js("() => window.__smpHud || null")).get("lookat") or {}).get("title", "")
+    assert named, "from outside the look-at panel does not name the car"
     get_in(b, car, 1, env)
-    got = {}
+    got = {"the car's name on the panel from outside": named}
     for d, name in ((a, A), (b, B)):
         env.con.run(f"effect clear {name}")
         env.con.run(f"item replace entity {name} weapon.mainhand with golden_apple 2")
@@ -169,7 +173,7 @@ def test_riders_eat_in_their_seats_and_the_panel_names_nothing_of_their_own_car(
         shot(d, SHOTS, f"views-eating-{'driver' if d is a else 'passenger'}")
         assert st["car"] == car and st["seat"] == seat, f"{name} ate and is now {st['car']}/{st['seat']}"
         assert left == "1", f"{name} held use for 2.3 s with a golden apple and has {left} of 2 left"
-        assert not any(panels), f"{name}, seated, is shown their own car by the look-at panel: {panels}"
+        assert named not in panels, f"{name}, seated, is shown their own car by the look-at panel: {panels}"   # (the ground through the floor is fine)
     REPORT["eating in a seat"] = got
     get_out(b)
     get_out(a)

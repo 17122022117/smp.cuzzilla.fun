@@ -41,6 +41,7 @@ final class SmpCarCam {
 	// The chase view follows where the car is GOING, on a spring: the car shows its side in a bend and its whole flank
 	// in a slide (docs/CARS-PLAN.md § Driving client, Cameras). tau = how far behind it runs (seconds of yaw rate).
 	static double tau = 0.22;
+	private static boolean swinging;                 // the chase view is on its way round to the car's other end
 	static boolean oldChase;                         // the rigid view with a lead into the turn, kept for comparing pictures
 	private static double chaseVel, slipLow, boost, lastOff = Double.NaN;
 	static double slip, fovAdd, yawStepMax;          // (yawStepMax: the largest frame-to-frame move of the view about the car)
@@ -199,12 +200,22 @@ final class SmpCarCam {
 					chaseVel = 0;
 				}
 				// a critically damped spring: in a steady bend it runs tau seconds of turning behind
-				double w = 2 / (reversing > 0 && reversing < 1 ? 0.5 : tau), e = Math.exp(-w * dt);
-				double off = Mth.wrapDegrees(chaseYaw - want), t = (chaseVel + w * off) * dt;
+				// (going round to the other end of the car, into reverse or out of it, is a swing of its own: half a
+				// second of spring and no limit, until the view is back within the limit)
+				double off = Mth.wrapDegrees(chaseYaw - want);
+				if (viewChanged) {
+					swinging = false;
+				} else if (Math.abs(off) > 90) {
+					swinging = true;
+				}
+				double w = 2 / (swinging ? 0.5 : tau), e = Math.exp(-w * dt);
+				double t = (chaseVel + w * off) * dt;
 				chaseVel = (chaseVel - w * t) * e;
 				chaseYaw = want + (off + t) * e;
-				if (reversing <= 0 || reversing >= 1) {            // never further round than 28 degrees
-					double lag = Mth.wrapDegrees(chaseYaw - head);
+				double lag = Mth.wrapDegrees(chaseYaw - head);
+				if (swinging) {
+					swinging = Math.abs(lag) > 20;
+				} else {                                           // never further round than 28 degrees
 					if (Math.abs(lag) > 28) {
 						chaseYaw = head + Math.copySign(28, lag);
 						chaseVel = yawRate;

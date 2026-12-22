@@ -185,3 +185,6 @@ def test_pictures_of_this_drive_through_each_view(scene, name):
     REPORT[name] = out
     for cam in CAMS[1:]:
         assert out[cam]["largest angle from behind the car (degrees)"] <= 28.5 or name == "reversing", f"{name}: past the clamp: {out}"
+        # going round to the tail for reversing is a swing, never a jump (half a turn on a half-second spring peaks
+        # near 265 degrees a second: 9 degrees a frame at 30 frames a second)
+        assert out[cam]["largest move of the view about the car in one frame (degrees)"] < 20, f"{name}: the view jumped: {out[cam]}"
