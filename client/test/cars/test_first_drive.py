@@ -103,14 +103,17 @@ def test_get_in_drive_look_and_get_out(scene):
                        "server accepted": srv["accepted"] - before["accepted"], "server dropped": srv["dropped"] - before["dropped"],
                        "malformed": srv["malformed"], "client and server apart at rest (blocks)": apart,
                        "driver's own car on screen": smoothness(rows_a), "the car on the watcher's screen": smoothness(rows_b),
-                       "camera to car, largest move in a frame (blocks, first person)": st["cam"]["relMovedMax"],
+                       "eyes to the drawn seat, largest gap (blocks, first person)": st["cam"]["seatOffMax"],
+                       "eyes to the physics body, largest move in a frame (the model leans on it)": st["cam"]["relMovedMax"],
                        "driver's physics step, worst frame (ms)": st["maxStepMs"]}
     assert fast["speed"] > 8, f"the car got up to speed: {fast}"
     assert dist > 40, f"the car drove: {dist}"
     assert st["corrections"] == 0 and srv["corrected"] == before["corrected"], "an honest drive on a clean link is never corrected"
     assert srv["accepted"] - before["accepted"] > 50 and srv["dropped"] == before["dropped"] and srv["malformed"] == 0
     assert apart < 1e-3, f"the driver's car and the server's ended {apart} apart"
-    assert st["cam"]["relMovedMax"] < 1e-6, "in first person the eyes are rigid to the car"
+    # the eyes are put on the seat of the model as it is drawn: the seat the renderer then drew is the seat they were on
+    # (against the physics body the model itself moves: it leans with the acceleration, by design)
+    assert st["cam"]["seatOffMax"] < 1e-6, f"in first person the eyes are rigid to the drawn car: {st['cam']}"
 
     # ---- the chase camera (F5), then the front view, then back to the seat
     a.key("F5")

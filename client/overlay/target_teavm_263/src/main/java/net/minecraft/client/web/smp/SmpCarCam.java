@@ -100,6 +100,8 @@ final class SmpCarCam {
 			reversing = 0;
 			relMovedMax = 0;
 			REL[0] = Double.NaN;
+			seatOffMax = 0;
+			usedSeat = -9;
 		}
 		// the mouse turned the player since we last set the yaw; the car turned the seat
 		float turned = p.getYRot() - lastSetYaw;
@@ -201,34 +203,44 @@ final class SmpCarCam {
 		}
 	}
 
-	private static final Quaternionf MOVE = new Quaternionf();
+	private static final Vector3f SEAT_USED = new Vector3f(), SEAT_DRAWN = new Vector3f();
+	private static final Quaternionf UNTURN = new Quaternionf();
+	private static int usedCar, usedSeat = -9;
+	/** For the tests: how far the seat as it was DRAWN last frame was from the seat the eye was put on (car axes). */
+	static double seatOff, seatOffMax;
 
 	/**
-	 * AT and TURN = the seat's point and facing where the car stands in THIS frame. The renderer knows its seats as it
-	 * last drew them, one frame ago (this runs before the frame is drawn): the car's move since then is put on top, or
-	 * the eyes would trail the car by a frame's travel and the dashboard would shake with every change of speed.
+	 * AT and TURN = the seat's point and facing in THIS frame's picture. The renderer keeps each car's parts as it
+	 * last drew them, a frame ago (this runs before the frame is drawn), and the model's body moves on its car: it
+	 * leans back when pulling away, dips under braking. So the parts are worked out again from this frame's variables
+	 * first (the renderer does the same when it draws), or the eyes would sit a frame behind the dashboard.
 	 */
 	private static boolean seatNow(final SmpCarNet.Seen seen, final SmpCars.Car car, final int seat) {
+		if (car.posed && usedCar == car.id && usedSeat == seat && car.seat(seat, AT, TURN)) {     // what was drawn, against what we used
+			local(car, SEAT_DRAWN);
+			seatOff = SEAT_DRAWN.distance(SEAT_USED);
+			seatOffMax = Math.max(seatOffMax, seatOff);
+		}
+		car.posed = false;
 		if (!car.seat(seat, AT, TURN)) {
+			usedSeat = -9;
 			return false;
 		}
-		if (seen != null && seen.hasPrev) {
-			TMP.set((float) (AT[0] - seen.prevX), (float) (AT[1] - seen.prevY), (float) (AT[2] - seen.prevZ));
-			MOVE.set(seen.prevRot).conjugate();
-			MOVE.transform(TMP);                           // the seat in the car's own axes
-			car.rot.transform(TMP);
-			AT[0] = car.x + TMP.x;
-			AT[1] = car.y + TMP.y;
-			AT[2] = car.z + TMP.z;
-			MOVE.premul(car.rot);                          // the car's turn since then
-			TURN.premul(MOVE);
-		}
+		local(car, SEAT_USED);
+		usedCar = car.id;
+		usedSeat = seat;
 		return true;
+	}
+
+	/** AT in the car's own axes. */
+	private static void local(final SmpCars.Car car, final Vector3f out) {
+		out.set((float) (AT[0] - car.x), (float) (AT[1] - car.y), (float) (AT[2] - car.z));
+		UNTURN.set(car.rot).conjugate().transform(out);
 	}
 
 	/** AT = the eyes of whoever sits in this seat (AT holds the seat's point, TURN its facing). */
 	private static void seatEye(final SmpCars.Car car, final int seat) {
-		seatNow(SmpCarNet.seen(car.id), car, seat);
+		car.seat(seat, AT, TURN);
 		TMP.set(0, car.eyes(seat), 0);
 		TURN.transform(TMP);
 		AT[0] += TMP.x;

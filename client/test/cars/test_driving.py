@@ -129,7 +129,7 @@ def test_a_passenger_rides_and_takes_the_wheel_while_it_rolls(scene):
     shot(b, SHOTS, "11-passenger-under-way")
     riding = state(b)
     assert car_of(riding, car)["speed"] > 6 and riding["hud"]["speed"] > 20, f"the passenger sees the ride: {riding['hud']}"
-    assert riding["cam"]["relMovedMax"] < 0.02, f"the passenger's eyes stay with the car: {riding['cam']}"
+    assert riding["cam"]["seatOffMax"] < 1e-6, f"the passenger's eyes stay on the drawn seat: {riding['cam']}"
     # the driver lets go at speed and gets out; the passenger slides over (the car menu's seat change) while it rolls
     kb.up("w")
     get_out(a)
@@ -151,7 +151,7 @@ def test_a_passenger_rides_and_takes_the_wheel_while_it_rolls(scene):
     sc = server_car(env, car)
     apart = max(abs(sc["x"] - end["x"]), abs(sc["y"] - end["y"]), abs(sc["z"] - end["z"]))
     REPORT["passenger and handover"] = {"speed when the driver left": round(rolling, 2), "speed when the new driver had the wheel": round(took_at, 2),
-                                        "speed after driving on": round(faster, 2), "passenger's eyes, largest move in a frame": riding["cam"]["relMovedMax"],
+                                        "speed after driving on": round(faster, 2), "passenger's eyes to the drawn seat, largest gap": riding["cam"]["seatOffMax"],
                                         "the car on the old driver's screen through the handover": smoothness(rows),
                                         "counters": since(before, counters(env, b)) | {"new driver's corrections": state(b)["corrections"]},
                                         "client and server apart at rest": apart}

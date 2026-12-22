@@ -56,10 +56,6 @@ public final class SmpCarNet {
 		CarCodec.Status status;
 		boolean ridersNew = true;                   // who sits where changed since the picture was told
 		double impactAt;                            // when this car's last crash was heard (one sound per crash)
-		/** Where the model stood before this frame's pose: what the renderer's last drawn scene (its seat points) is in. */
-		double prevX, prevY, prevZ;
-		final Quaternionf prevRot = new Quaternionf();
-		boolean hasPrev;
 
 		Seen(final int id) {
 			this.id = id;
@@ -375,13 +371,6 @@ public final class SmpCarNet {
 			s.drawn = car;
 			s.wheelOf = null;
 			s.ridersNew = true;
-			s.hasPrev = false;
-		} else {
-			s.prevX = car.x;
-			s.prevY = car.y;
-			s.prevZ = car.z;
-			s.prevRot.set(car.rot);
-			s.hasPrev = true;
 		}
 		if (s.ridersNew && car.def() != null) {        // who sits where (the trunk place is the seat after the seats)
 			s.ridersNew = false;
