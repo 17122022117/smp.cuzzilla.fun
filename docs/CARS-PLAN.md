@@ -168,8 +168,8 @@ suspension and spin, rpm, gear, flags).
 | 7 | `S_RELEASE` | server → old driver | car | you no longer have it |
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
 | 9 | `S_MODS` | server → driver | car, version, `CarModifiers.encode()` | a server-owned value changed |
-| 11 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
-| 12 | `S_UNTOW` | server → driver | car | the pushed car is left behind |
+| 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
+| 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind |
 
 Snapshot flags: `SERVER` (the server's own line, not the driver's), `JUMP` (a teleport: do not blend), `RESYNC` (the
 car's clock stood still: a new time zero), `GUESS` (the server stands in for a silent driver; dropped when the driver

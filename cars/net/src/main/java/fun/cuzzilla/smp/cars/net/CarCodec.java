@@ -29,8 +29,8 @@ package fun.cuzzilla.smp.cars.net;
  *   RELEASE u8 7, varint car
  *   FX      u8 8, varint car, u8 kind, i16 strength 1/256
  *   MODS    u8 9, varint car, u8 version, blob   server-owned values the sim needs (fuel left, wear, wrecked)
- *   TOW     u8 11, varint car, varint by (your car), i32 seq, i32 input, blob exact    you push this car now: simulate it with yours
- *   UNTOW   u8 12, varint car                                                 ... not any more (from your next report on)
+ *   TOW     u8 12, varint car, varint by (your car), i32 seq, i32 input, blob exact    you push this car now: simulate it with yours
+ *   UNTOW   u8 13, varint car                                                 ... not any more (from your next report on)
  * STATE and CORRECT end with the pushed cars: u8 count, then varint car + blob exact each (CORRECT: + i32 seq).
  * (blob = varint length + bytes)
  * </pre>
