@@ -11,7 +11,7 @@ package fun.cuzzilla.smp.cars.physics;
  * friction), so a bumper pressed flat against another carries a steady force instead of a row of hits. Slow contacts
  * don't bounce. Swept: detection looks as far ahead as the pair can close in the next substep, and a point still apart
  * may close by its gap and no more (a speculative contact), so no closing speed tunnels or sinks in. The overlap left
- * over is taken out 40 % per step, positions only, so it never adds speed.
+ * over is taken out half per step, positions only, so it never adds speed.
  *
  * <p>Same rules as {@link CarSim}: + − × ÷ and sqrt only, a fixed order, no allocation-dependent state. One instance per
  * pair of specs and thread; nothing is kept between calls.
@@ -19,7 +19,7 @@ package fun.cuzzilla.smp.cars.physics;
 public final class CarPair {
     private static final double SLOP = 0.01, BOUNCE_SPEED = 1.5;
     /** The share of the leftover overlap taken out per step (positions only). */
-    private static final double FIX = 0.4;
+    private static final double FIX = 0.5;
     private static final int ROUNDS = 10, MAX_POINTS = 64;
 
     private final CarSpec sa, sb;
@@ -125,9 +125,9 @@ public final class CarPair {
             if (centreA[i] == null || centreB[j] == null) continue;
             Vec3 ca = pa.add(qa.rotate(centreA[i])), cb = pb.add(qb.rotate(centreB[j]));
             if (i >= 2 || j >= 2) {
-                // a tyre is a cylinder across its car: it meets the other box at the box's point nearest its axle, pushed
-                // along the line from that point to the axle (a face at hub height pushes straight back; an edge above the
-                // hub, like a tall car's bumper, presses the wheel down and back, so a small car's nose is held down)
+                // a tyre is a cylinder across its car (flat sides): it meets the other box at the box's point nearest its
+                // axle, pushed out through the nearer of tread and side; only where the tyre stands proud of its body or
+                // something is under the hubs (a box inside the body's sides at hub height came through the hull)
                 boolean onA = i >= 2;
                 int was = count;
                 double dd = onA ? tyre(ca, ua, halfA[i], cb, ub, halfB[j], true) : tyre(cb, ub, halfB[j], ca, ua, halfA[i], false);
@@ -279,22 +279,59 @@ public final class CarPair {
     private double tyre(Vec3 c, Vec3[] u, double[] h, Vec3 co, Vec3[] uo, double[] ho, boolean tyreOnA) {
         if (count == MAX_POINTS) return 0;
         double r = h[1];
-        // nearest points of the axle segment and the box: two alternations settle it for any pose a car meets
+        // the box's point nearest the axle segment: two alternations settle it for any pose a car meets
         Vec3 axle = c, onBox = co;
         for (int it = 0; it < 3; it++) {
             onBox = clampInto(axle, co, uo, ho);
             double t = Math.max(-h[0], Math.min(h[0], onBox.sub(c).dot(u[0])));
             axle = c.addScaled(u[0], t);
         }
-        Vec3 d = axle.sub(onBox);
-        double dist = d.length();
-        if (dist >= r + margin) return -1;
-        Vec3 n;
-        if (dist > 1e-6) n = d.scale(1 / dist);
-        else n = c.sub(co).addScaled(u[0], -c.sub(co).dot(u[0])).normalize();   // the axle inside it: straight apart
+        // the gap to a real cylinder (flat sides at the tyre's width, not a capsule bulging a radius past them), by
+        // separating axes: the box's three faces (the cylinder's reach along each), the axle (the box's reach over the
+        // tyre's width), each box edge across the axle (a corner on a side) and the radial line to the box's point
+        // nearest the axle (a face or edge on the tread). The largest separation is the gap (> 0 apart, < 0 the
+        // shallowest way out), so it never jumps as the box crosses a side; n points from the box to the tyre
+        Vec3 cc = c.sub(co);
+        double gap = Double.NEGATIVE_INFINITY;
+        Vec3 n = Vec3.UP;
+        for (int k = 0; k < 8; k++) {
+            Vec3 m;
+            double reach;
+            if (k < 3) {
+                m = uo[k];
+                double cosA = Math.abs(m.dot(u[0]));
+                reach = ho[k] + cosA * h[0] + r * Math.sqrt(Math.max(0, 1 - cosA * cosA));
+            } else if (k == 3) {
+                m = u[0];
+                reach = h[0] + extent(uo, ho, m);
+            } else {
+                if (k < 7) m = uo[k - 4].cross(u[0]);
+                else {
+                    Vec3 rel = onBox.sub(c);
+                    m = rel.addScaled(u[0], -rel.dot(u[0]));
+                }
+                double ml = m.length();
+                if (ml < 1e-6) continue;
+                m = m.scale(1 / ml);
+                reach = r + extent(uo, ho, m);
+            }
+            double dm = cc.dot(m), sep = Math.abs(dm) - reach;
+            if (sep > gap) {
+                gap = sep;
+                n = m.scale(dm >= 0 ? 1 : -1);
+            }
+        }
+        if (gap >= margin) return -1;
+        // a tyre's upper half sits in its arch, inside its own hull (which reaches down to the hubs): a box point in
+        // there has come through the hull, which carries that contact; a tyre standing proud of the body, or anything
+        // under the hubs, still meets the tyre
+        Vec3 hc = tyreOnA ? tyrePa.add(qa.rotate(centreA[0])) : tyrePb.add(qb.rotate(centreB[0]));
+        double[] hh = tyreOnA ? halfA[0] : halfB[0];
+        Vec3 inHull = onBox.sub(hc);
+        if (Math.abs(inHull.dot(u[0])) <= hh[0] && Math.abs(inHull.dot(u[1])) <= hh[1] && Math.abs(inHull.dot(u[2])) <= hh[2]) return -1;
         if (!tyreOnA) n = n.scale(-1);
-        point(onBox, n, tyrePa, tyrePb, dist - r);
-        return r - dist;
+        point(onBox, n, tyrePa, tyrePb, gap);
+        return -gap;
     }
 
     private static Vec3 clampInto(Vec3 x, Vec3 c, Vec3[] u, double[] h) {

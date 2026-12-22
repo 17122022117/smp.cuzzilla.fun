@@ -108,7 +108,7 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   at the middle of the overlap's height (not the deepest corner), and a wheel's spring only rises onto ground it moves
   toward (a car rolling back off a wall doesn't climb the block it left). Steps, slabs and stair flights the suspension
   rides never touch the tyre boxes.
-- **Pair push-out split by ground hold**: the pair's positional correction (positions only, 40 % of the overlap per step) is split by each car's
+- **Pair push-out split by ground hold**: the pair's positional correction (positions only, 50 % of the overlap per step) is split by each car's
   resistance along the normal: along the ground a parked, empty, still car (below 0.5 m/s, fading out by 1 m/s) counts
   10x its mass (its handbrake holds it to the ground); vertically, mass alone. The quad flat out against the parked
   truck now moves it 0.15 blocks in 10 s (tyre creep; was 1.47). A touching-start steady push (sedan-sedan,
@@ -116,11 +116,21 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   gear change and no jump above maxAccel per tick. OPEN: the quad flat out against a tail above its centre of mass
   rocks in a wheelie (the push ~0.66 up takes ~3.9 kN off a ~1.5 kN front axle): real load transfer, printed by the
   pin, not asserted, until the pair has a tyre-on-face contact.
-- **Tyres in car-vs-car**: besides the hull (down to the axles) and the cabin, each tyre is a cylinder across its car.
-  It meets the other car's box at the box's point nearest its axle, pushed along the line from that point to the
-  axle: a face at hub height pushes straight back, an edge above the hub (a tall car's bumper) presses the wheel down
-  and back. The quad flat out against the parked truck no longer wheelies (0 sign changes, the truck moves 0.01-0.02
-  blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
+- **Tyres in car-vs-car**: besides the hull (down to the axles) and the cabin, each tyre is a true cylinder across its
+  car (flat sides at the tyre's width). Gap and normal by separating axes: the box's three faces (the cylinder's reach
+  along each), the axle (the box's reach over the width), each box edge across the axle (a corner on a side) and the
+  radial line to the box's point nearest the axle (a face or edge on the tread, e.g. a tall bumper above the hub
+  presses the wheel down and back); the largest separation is the gap, so it never jumps as a box crosses a side. A
+  tyre point inside its own hull (the upper half in the arch) is the hull's contact. FIXED (T-bone lock, netcode
+  report): the tyre used to be a capsule (distance to the axle segment), whose round end bulged a radius (0.33) past
+  the tyre's side, so a nose leaning on a door caught the rear tyre's tread at hub height and held a full-throttle car
+  to a 0.25 m/s creep. Pin (`aCarDrivesOutFromANoseLeaningOnItsDoor`, both on full throttle from standstill, nose 0.1
+  off the door between the axles, square and 30° either way): diplomat/diplomat 2.3-3.35 s, quad on the truck's door
+  2.4-3.45 s, truck on the sedan's door 1.8 s and 5.15 s, and at +30° the truck bulldozes the sedan sideways (55 blocks
+  in 8 s, its tyres saturated sideways: honest, not held). OPEN (wave 3): the quad's nose now fits under the parked
+  truck's floor between its rear wheels (the capsule ends used to meet the truck's tyres), so it pushes with its rack
+  high on the cargo box and wheelies against 10 t it can't move: stick-slip (81 sign changes at 100 %; jump and energy
+  bars hold; the truck moves 0.08 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
   parked sedan at 100 % has one tick in gear 1 where the clutch lets go under a steady load (2 sign changes, the
   contact adds 0 J); the clutch's lock rule under steady load is the item. The case stays printed with its reason.
 - **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
@@ -166,9 +176,10 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to
   the other car's face: a point still apart may close by its gap within the step and no more, a touching one bounces
   or stops as before. Tyres do the same with their cylinders. Stateless, CarSim untouched (no sub-stepping, DT fixed).
-  The leftover overlap is taken out 40 % per step (was 20 %), positions only. Pin, 5 cars × 5 targets × 4 angles × 2
-  offsets × 10/20/30/40 m/s closing (800 crashes, 3 s each): deepest overlap 0.091, never above 0.1, no solve adds
-  energy beyond rounding or changes the pair's momentum; 2.6 µs per solve (≈ 16 µs per tick per touching pair).
+  The leftover overlap is taken out 50 % per step (was 20 %), positions only. Pin, 5 cars × 5 targets × 4 angles × 2
+  offsets × 10/20/30/40 m/s closing (800 crashes, 3 s each): deepest overlap 0.122, above 0.1 for at most 2
+  substeps, no solve adds energy beyond rounding or changes the pair's momentum; 3.6-4.9 µs per solve (≈ 25 µs per
+  tick per touching pair, with the cylinder SAT).
   Found on the way: the depth of grown boxes minus twice the margin isn't the real depth (inflation grows up to √3 ×
   along the edge axes, and the grown pair's shallowest axis need not separate the real pair): a tipping car's cabin
   read 0.50 deep against a hull it didn't touch. The old crash grid's allowance (1.5 deep, side-on at 30 m/s was
