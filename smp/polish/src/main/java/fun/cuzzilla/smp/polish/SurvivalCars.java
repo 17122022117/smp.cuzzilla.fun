@@ -637,13 +637,30 @@ final class SurvivalCars implements Listener, CarNet.Rules {
      */
     void hand(Player p, Entry e, Location at) {
         ItemStack it = parts.car(e, models.all.get(e.model));
-        if (p.getInventory().addItem(it).isEmpty()) {
+        if (intoAFreeSlotNotInHand(p, it) || p.getInventory().addItem(it).isEmpty()) {
             p.saveData();
             e.owed = false;
             save();
         } else {
             at.getWorld().dropItem(at, it, d -> d.setInvulnerable(true));
         }
+    }
+
+    /**
+     * A car that comes back into the inventory never lands in the hand: the right-click that picked it up (empty-handed)
+     * is often still held, and its repeats would park it again at once. The time grace alone isn't enough: a slow
+     * client's repeats come further apart than it (e2e 2026-12-22: picked up and parked 1 s later at the next repeat).
+     */
+    private static boolean intoAFreeSlotNotInHand(Player p, ItemStack it) {
+        var inv = p.getInventory();
+        int held = inv.getHeldItemSlot();
+        for (int i = 0; i < 36; i++) {
+            if (i != held && (inv.getItem(i) == null || inv.getItem(i).isEmpty())) {
+                inv.setItem(i, it);
+                return true;
+            }
+        }
+        return false;                                           // (only the hand is free: the time grace still holds)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
