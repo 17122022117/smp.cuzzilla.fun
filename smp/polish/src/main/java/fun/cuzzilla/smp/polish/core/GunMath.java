@@ -69,17 +69,23 @@ public final class GunMath {
     // ------------------------------------------------------------------ firing rules
 
     /**
-     * Fire-rate check with a little slack for network jitter: a token bucket that refills at the gun's rate, holds at
-     * most `burst` shots. Returns the new bucket state; `ok` says whether this shot may happen.
+     * Fire-rate check with a little slack for network jitter: a token bucket that refills at the gun's rate. It holds
+     * at most `burst` shots, and never more than one shot plus `slackMs` worth of the gun's own rate: the slack is
+     * there for shots that arrive early (jitter, a hitch on the way), and that is a matter of milliseconds, not of
+     * shots. Counted in whole shots (as it was), a paused bolt-action banked a second round and a modified client
+     * could land two sniper shots in the same millisecond, from one rifle or from two (hard-test phase 2026-12-22).
+     * A fast gun (interval under slackMs / (burst - 1)) keeps the whole burst. Returns the new bucket state; `ok` says
+     * whether this shot may happen.
      */
     public record Bucket(double tokens, long at, boolean ok) {
         public static Bucket fresh(long now) {
             return new Bucket(1, now, true);
         }
 
-        public Bucket shoot(Spec s, long now, double burst) {
+        public Bucket shoot(Spec s, long now, double burst, double slackMs) {
             double refill = s.rpm() <= 0 ? 0 : (now - at) / (double) s.intervalMs();
-            double have = Math.min(burst, tokens + Math.max(0, refill));
+            double cap = Math.max(1, Math.min(burst, 1 + Math.max(0, slackMs) / s.intervalMs()));
+            double have = Math.min(cap, tokens + Math.max(0, refill));
             if (have >= 0.999) return new Bucket(have - 1, now, true);
             return new Bucket(have, now, false);
         }
@@ -90,6 +96,16 @@ public final class GunMath {
         double dy = Math.abs(wrap(clientYaw - serverYaw));
         double dp = Math.abs(clientPitch - serverPitch);
         return dy <= maxDeg && dp <= maxDeg;
+    }
+
+    /**
+     * Whether the eye position a client says it fired from is within `max` blocks of where the server has it. Written
+     * so that a position that isn't a number fails: `distance > max` is false for NaN, which let a modified client's
+     * NaN eye through to the ray trace (a round spent on an exception per packet).
+     */
+    public static boolean eyeNear(double cx, double cy, double cz, double sx, double sy, double sz, double max) {
+        double dx = cx - sx, dy = cy - sy, dz = cz - sz;
+        return dx * dx + dy * dy + dz * dz <= max * max;
     }
 
     static double wrap(double deg) {

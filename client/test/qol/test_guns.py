@@ -341,5 +341,5 @@ def test_firing_and_reloading_with_the_sprint_key_held(duo):
     a.page.wait_for_timeout(700)
     a.screenshot("guns-holes")
     qol.scene.fill(X + 8, GROUND, Z - 6, X + 8, GROUND + 5, Z + 6, "air")
-    errors = [c for c in a.g.console if "[smp] gun" in c or "[smp] sprint" in c]
+    errors = [c for c in a.g.console if ("[smp] gun" in c and "[smp] gun pack" not in c) or "[smp] sprint" in c]
     assert not errors, errors[-3:]

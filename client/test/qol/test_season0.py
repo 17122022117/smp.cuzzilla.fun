@@ -122,6 +122,14 @@ def test_smp_commands_are_gone_here(museum, visitor):
     vanilla = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
     assert tree == vanilla | {"go"}, sorted(tree ^ (vanilla | {"go"}))   # no about/version/plugins/namespaced
     assert not tree & {"flair", "stats", "warp", "vault", "trade", "image"}, tree & {"flair", "stats", "warp", "vault", "trade", "image"}
+    # hidden is not enough: without a permission plugin Bukkit lets everyone run these (they listed the plugins)
+    from qol_fixtures import chat_lines
+    n = len(visitor.console)
+    for cmd in ("/plugins", "/version", "/bukkit:pl", "/about"):
+        chat(visitor, cmd)
+    visitor.page.wait_for_timeout(1500)
+    lines = chat_lines(visitor, n)
+    assert sum("Unknown or incomplete command" in l for l in lines) == 4 and not any("Plugins" in l or "Paper" in l for l in lines), lines
     mark = museum.mark
     chat_until(visitor, "/vault", lambda: any(x["key"] == "season0-not-here" for x in museum.logs("SMPMSG", mark)), "not-here message")
 

@@ -205,7 +205,7 @@ final class GunBench implements Listener {
         Player p = e.getPlayer();
         if (p.isSneaking() && e.getItem() != null) return;                    // sneak + item: place it, like vanilla
         e.setCancelled(true);
-        if (e.getHand() == EquipmentSlot.HAND && on()) plugin.gunsmith().open(p);
+        if (e.getHand() == EquipmentSlot.HAND && on()) plugin.gunsmith().open(p, e.getClickedBlock());
     }
 
     // MONITOR: the bench comes back only once the break is final
@@ -219,6 +219,7 @@ final class GunBench implements Listener {
         mark(b, false);
         ItemDisplay d = findLook(b);
         if (d != null) d.remove();
+        plugin.gunsmith().benchGone(b);
         plugin.testHooks().log("SMPGUNSMITH", Map.of("event", "bench-broken", "player", e.getPlayer().getName()));
     }
 

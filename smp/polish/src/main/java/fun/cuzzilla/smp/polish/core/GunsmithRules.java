@@ -60,6 +60,19 @@ public final class GunsmithRules {
         return out;
     }
 
+    /**
+     * "click to make": a left or right click, with or without Shift (ClickType names). Not the third click the client
+     * adds to every double-click (DOUBLE_CLICK: one double-click made three), and not a key pressed while the mouse
+     * happens to be over an entry (Q, Ctrl+Q, a hotbar number, F: each spent the materials, a tier-3 gun's netherite
+     * included).
+     */
+    public static boolean makes(String clickType) {
+        return switch (clickType) {
+            case "LEFT", "RIGHT", "SHIFT_LEFT", "SHIFT_RIGHT" -> true;
+            default -> false;
+        };
+    }
+
     /** "iron_ingot" -> "Iron Ingot", "#planks" -> "Any Planks" (menu lore when no nicer name is known). */
     public static String label(String key) {
         boolean tag = key.startsWith("#");

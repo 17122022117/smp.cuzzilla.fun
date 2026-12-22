@@ -46,6 +46,10 @@ def test_splash_covers_the_mojang_loading_overlay(game):
     # a first visit installs the gun pack and reloads resources right after boot: that overlay is our branded reload
     # screen (qol/test_guns.py::test_resource_reload_screen_is_branded), not Mojang's; judge the boot one before it
     guns = next((i for i, c in enumerate(before) if "[smp] installed " in c and "smp-guns" in c), None)
+    # (since 12-21 a first visit waits for the pack BEFORE the game starts: then it is installed before the first frame,
+    # nothing reloads, and everything up to the splash hiding is the boot; the test used to cut all of it away)
+    if guns is not None and not any(" frame " in c and " overlay=" in c for c in before[:guns]):
+        guns = None
     if guns is not None:
         before = before[:guns]
     status = [c for c in before if " frame " in c and " overlay=" in c]
