@@ -44,6 +44,8 @@ final class SmpCarDebug {
 			.append(",\"input\":{\"throttle\":").append(SmpCarInput.throttle).append(",\"brake\":").append(SmpCarInput.brake)
 			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
 			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
+		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
+			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel)).append("}");
 		CarState own = c.ownState();
 		if (own != null) {
 			sb.append(",\"own\":{\"fuel\":").append(num(own.fuel)).append(",\"gear\":").append(own.gear).append(",\"rpm\":").append(num(own.rpm()))

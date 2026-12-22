@@ -79,6 +79,7 @@ public final class SmpHud {
 			moving |= SmpGunFx.hurtArc(g);          // guns: where that shot came from
 			moving |= SmpGunFx.flashOverlay(g);     // a flashbang's white-out
 			moving |= SmpCarRiders.trunkDark(g);    // cars: lying in a closed trunk
+			moving |= SmpCarHud.draw(g);            // cars: speed, gear, revs, fuel
 			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
