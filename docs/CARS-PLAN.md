@@ -709,6 +709,7 @@ suspension and spin, rpm, gear, flags).
 | 4 | `C_MENU` | client → server | nothing | a rider asks for the car menu (fuel, radio dial, seats, trunk); answered at most every 250 ms, ignored on foot |
 | 6 | `C_INPUT` | driver → server | car, epoch, seq, the inputs since the last one (run-length); no state | instead of `C_STATE` while the car is in a joint simulation (after `S_JOINT` start): every 6 steps, at once when a pedal changes |
 | 7 | `C_TIME` | driver → server | the number from `S_TIME` | straight back, with the next frame |
+| 8 | `C_NOTE` | client → server | a reason (u8) | the client swallowed something the server should answer in words. 1 (`NOTE_ARMED_CLICK`): the driver clicked with a weapon in hand (the driving client swallows a driver's attack and use clicks). `CarServer` passes at most one a second per player to `Host.note(player, reason)` and drops the rest and every reason it does not know, silently; nothing of a car changes |
 | 0 | `S_HELLO` | server → client | version | answer to hello |
 | 1 | `S_SNAP` | server → watchers | car, track, flags, seq, input, compact view (+ the pushing car and its step when `PUSHED`) | each accepted report; each tick for a car the server simulates |
 | 2 | `S_CORRECT` | server → driver | car, epoch, correction id, why, seq, exact state, then the pushed cars (car, step, input, exact state) | a report was wrong; a crash was judged; the server moved the car |

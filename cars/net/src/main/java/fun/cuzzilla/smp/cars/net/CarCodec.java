@@ -380,6 +380,11 @@ public final class CarCodec {
         return new Wire.Out().u8(Net.C_MENU).bytes();
     }
 
+    /** C_NOTE: the client swallowed something the server should answer in words ({@link Net#NOTE_ARMED_CLICK}). One byte. */
+    public static byte[] note(int reason) {
+        return new Wire.Out().u8(Net.C_NOTE).u8(reason).bytes();
+    }
+
     public static byte[] enter(int car, int seat) {
         return new Wire.Out().u8(Net.C_ENTER).varint(car).u8(seat).bytes();
     }

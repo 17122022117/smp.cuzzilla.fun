@@ -51,6 +51,14 @@ public final class CarServer {
         default void menu(long player) {
         }
 
+        /**
+         * A player's client tells what it swallowed, so the host can answer in words (C_NOTE; reason:
+         * {@link Net#NOTE_ARMED_CLICK} = the driver clicked with a weapon in hand). At most one a second per player
+         * reaches here, known reasons only; the host checks that it fits (the seat, the hand). Nothing of a car changes.
+         */
+        default void note(long player, int reason) {
+        }
+
         /** The driver pressed the horn (at most once per hornMs; the watchers' S_FX went out). */
         default void horn(int car) {
         }
@@ -115,6 +123,8 @@ public final class CarServer {
         public int modsLateMs = 1000;
         /** The horn sounds at most this often, and a menu is answered at most this often. */
         public int hornMs = 1000, menuMs = 250;
+        /** A client's note (C_NOTE) reaches the host at most this often per player. */
+        public int noteMs = 1000;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
          * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
@@ -363,7 +373,9 @@ public final class CarServer {
     public int tows, untows;
 
     /** Counters (the /cars debug line, the tests). */
-    private final Map<Long, Long> menuAt = new HashMap<>();
+    private final Map<Long, Long> menuAt = new HashMap<>(), noteAt = new HashMap<>();
+    /** C_NOTE messages passed to the host, and those over the limit or with a reason we do not know (dropped, no error). */
+    public int notes, notesDropped;
     public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
     public final int[] correctedWhy = new int[8];
 
@@ -488,6 +500,7 @@ public final class CarServer {
         outdated.remove(player);
         clocks.remove(player);
         menuAt.remove(player);
+        noteAt.remove(player);
         for (Car c : order) {
             c.watchers.remove(player);
             if (c.driver == player) {
@@ -784,6 +797,20 @@ public final class CarServer {
                     } else {
                         menuAt.put(player, nowMs);
                         host.menu(player);
+                    }
+                }
+                case Net.C_NOTE -> {
+                    int reason = in.u8();
+                    if (in.left() != 0) {
+                        throw new Wire.Malformed("long");
+                    }
+                    Long last = noteAt.get(player);
+                    if (reason < 1 || reason > Net.NOTE_MAX || last != null && nowMs - last < tune.noteMs) {
+                        notesDropped++;                  // (a newer client's reason, or too many: silently)
+                    } else {
+                        noteAt.put(player, nowMs);
+                        notes++;
+                        host.note(player, reason);
                     }
                 }
                 default -> malformed++;
