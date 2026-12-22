@@ -847,6 +847,15 @@ PATCH_EDITS = [
          "      if (webBeforePostPasses != null) { // SmpTv\n         webBeforePostPasses.run();\n      }\n"
          "      net.minecraft.client.web.shaderpack.ShaderPacks.afterLevel(this, projectionMatrix, this.gameRenderState);\n"
          "      if (webAfterPostPasses != null) { // SmpTv\n         webAfterPostPasses.run();\n      }\n", TWIN),
+        # the projection the world is really drawn with (view shake and nausea warp included): SmpTv places its player by it
+        ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
+         "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
+         "   public static final Matrix4f webLevelProjection = new Matrix4f(); // SmpTv\n", TWIN),
+        ("      RenderSystem.setProjectionMatrix(this.levelProjectionMatrixBuffer.getBuffer(projectionMatrix), ProjectionType.PERSPECTIVE);\n"
+         "      profiler.popPush(\"fog\");\n",
+         "      webLevelProjection.set(projectionMatrix); // SmpTv\n"
+         "      RenderSystem.setProjectionMatrix(this.levelProjectionMatrixBuffer.getBuffer(projectionMatrix), ProjectionType.PERSPECTIVE);\n"
+         "      profiler.popPush(\"fog\");\n", TWIN),
         ("public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n",
          "public class GameRenderer implements AutoCloseable, Projector, ResourceManagerReloadListener {\n"
          "   public static java.util.function.@Nullable UnaryOperator<net.minecraft.client.CloudStatus> webCloudFilter; // SmpLock\n"

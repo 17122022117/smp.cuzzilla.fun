@@ -794,6 +794,9 @@ final class Deathmatch implements Listener {
     void onJoin(PlayerJoinEvent e) {
         if (!active()) return;
         streaks.seen(e.getPlayer().getUniqueId(), e.getPlayer().getName());
+        // waiting from this moment (the rest follows next tick): they rejoin with the guns they left with, and for
+        // that one tick nothing said "not on the map yet", so a client that fired at once got a shot off
+        waiting.put(e.getPlayer().getUniqueId(), Long.MAX_VALUE);
         Bukkit.getScheduler().runTask(plugin, () -> {
             Player j = e.getPlayer();
             if (!j.isOnline()) return;

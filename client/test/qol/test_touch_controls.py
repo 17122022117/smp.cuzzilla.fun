@@ -478,6 +478,71 @@ def test_talk_button_is_push_to_talk(qol, phone, f):
     assert log[-2:] == [True, False] and len(log) > n or len(log) == 8, log
 
 
+def test_radio_on_a_phone_talk_button_survives_a_second_finger_and_never_sticks(qol, phone, f):
+    """Skeptic sr: a radio in the hand makes the talk button a transmitter for a whole channel. It must hold while the
+    other thumb turns the camera, let go when the finger slides off and lifts elsewhere or the app goes to the
+    background, and the pill must say what the mic does; tuning works by tapping the dial."""
+    import json
+    from qol_fixtures import stack_mod
+    v = lambda: json.loads(phone.js("() => window.__smpVoice.debug()"))
+    shots = stack_mod.STACK / "shots"
+    shots.mkdir(exist_ok=True)
+
+    def until(cond, what, timeout=10):
+        end = time.time() + timeout
+        while not cond():
+            assert time.time() < end, f"{what}: {v()}"
+            phone.page.wait_for_timeout(150)
+    phone.js("() => { window.__smpVoice.set('mode', 'ptt'); window.__smpVoice.askMic(); }")
+    assert qol.con.test("state", "radio-item", f"{NAME} 17")["given"]
+    try:
+        until(lambda: v()["mic"] == "ok" and v()["radio"]["tx"] == 17, "mic + radio in the hand")
+        until(lambda: v()["radio"]["pill"] == "radio CH 17 | hold talk", "the pill names the talk button")
+        phone.page.screenshot(path=str(shots / "sk-sr-phone-held.png"))
+        x, y, _, _ = rect(phone, ".st-talk")
+        f.start(1, x, y)
+        until(lambda: v()["state"] == "talking" and v()["radio"]["pill"] == "TX | CH 17", "holding talk: on the air")
+        phone.page.screenshot(path=str(shots / "sk-sr-phone-tx.png"))
+        yaw = pos(qol)["yaw"]
+        f.start(2, VIEW[0] * 0.6, VIEW[1] * 0.55)            # the other thumb turns the camera
+        f.move(2, VIEW[0] * 0.8, VIEW[1] * 0.6)
+        phone.page.wait_for_timeout(300)
+        assert abs(pos(qol)["yaw"] - yaw) > 3, "the second finger turned the view"
+        assert v()["state"] == "talking", "a second finger cut the call"
+        f.down.pop(2)                                         # lift only the camera finger (CDP: the points still down;
+        f._send("touchMove")                                  # Finger.end's extra touchEnd lifts every finger)
+        phone.page.wait_for_timeout(300)
+        assert v()["state"] == "talking", "lifting the second finger cut the call"
+        f.move(1, x - 250, y + 220)                           # slides off the button, lifts over the world
+        f.end(1)
+        until(lambda: v()["state"] == "idle" and "TX" not in v()["radio"]["pill"], "finger gone: off the air")
+        f.start(1, x, y)                                      # holding, and the app goes to the background
+        until(lambda: v()["state"] == "talking", "on the air again")
+        phone.js("() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });"
+                 " document.dispatchEvent(new Event('visibilitychange')); }")
+        phone.js("() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); }")
+        until(lambda: v()["state"] == "idle", "back from the background: the mic is closed")
+        f.end(1)
+        # voice-activated (the phone default): the pill must not say "hold talk"
+        phone.js("() => window.__smpVoice.set('mode', 'vad')")
+        until(lambda: v()["radio"]["pill"] in ("radio CH 17 | on air when you speak", "TX | CH 17"), "voice-activated pill")
+        # tuning by touch: the use button opens the dial, a tap on +1 tunes
+        n = len(phone.screens)
+        f.tap(*center(phone, ".st-use"))
+        phone.wait_until(lambda: "ContainerScreen" in phone.screens[n:], "the dial", 5000)
+        phone.page.wait_for_timeout(500)
+        phone.page.screenshot(path=str(shots / "sk-sr-phone-dial.png"))
+        geo = Driver(phone, NAME, qol.con)
+        f.tap(*geo.container_slot_xy(1, 5))
+        until(lambda: qol.con.test("state", "radio", NAME)["held"] == 18, "a tap on +1 tunes to 18")
+        phone.page.keyboard.press("Escape")
+    finally:
+        for i in list(f.down):
+            f.end(i)
+        phone.js("() => { try { delete document.hidden; } catch (e) {} window.__smpVoice.set('mode', 'vad'); }")
+        qol.con.run(f"clear {NAME} minecraft:paper")
+
+
 def test_no_pointer_lock_while_touch_controls_are_on(qol, phone, f):
     """After a menu closes the game asks for pointer lock; with it, a finger's moves went to the canvas and the
     joystick died (found after People nearby). The touch layer refuses it while it's on."""

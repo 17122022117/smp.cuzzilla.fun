@@ -87,7 +87,7 @@ final class Guns implements Listener, PluginMessageListener {
     private Map<String, Spec> specs = Map.of();
     private Map<String, Map<String, Object>> raw = Map.of();
     private Armour armour;
-    private double bossMult, headPlayer, headMob, aimTol, eyeTol, burst, knockback, hear;
+    private double bossMult, headPlayer, headMob, aimTol, eyeTol, burst, burstMs, knockback, hear;
     private int rewindCap;
     private boolean infiniteReserve;
     private final Map<UUID, Bucket> buckets = new HashMap<>();
@@ -148,6 +148,25 @@ final class Guns implements Listener, PluginMessageListener {
             }
             return Map.of("ok", ok);
         });
+        // `state gun-raw <player> <hex>`: a smp:gun message as if that player's client had sent these bytes (what a
+        // modified client can send; the e2e harness has no other way to forge one)
+        plugin.testHooks().state("gun-raw", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player pl = Bukkit.getPlayerExact(v[0]);
+            if (pl == null) return Map.of("ok", false);
+            byte[] data = v.length > 1 ? java.util.HexFormat.of().parseHex(v[1]) : new byte[0];
+            int times = v.length > 2 ? Integer.parseInt(v[2]) : 1;
+            long t0 = System.nanoTime();
+            String thrown = "";
+            for (int i = 0; i < times; i++) {
+                try {
+                    onPluginMessageReceived(CHANNEL, pl, data);
+                } catch (RuntimeException ex) {                 // (Bukkit's messenger would log it with its stack trace)
+                    thrown = ex.toString();
+                }
+            }
+            return Map.of("ok", true, "thrown", thrown, "ms", (System.nanoTime() - t0) / 1_000_000.0, "tick", Bukkit.getCurrentTick());
+        });
         plugin.testHooks().state("gun-recipes", a -> {        // `state gun-recipes <player>`: which ammo recipes they know
             Player pl = Bukkit.getPlayerExact(a.trim());
             Map<String, Object> out = new LinkedHashMap<>();
@@ -191,6 +210,7 @@ final class Guns implements Listener, PluginMessageListener {
         aimTol = c.getDouble("guns.aim-tolerance-deg");
         eyeTol = c.getDouble("guns.eye-tolerance");
         burst = c.getDouble("guns.burst");
+        burstMs = c.getDouble("guns.burst-ms");
         knockback = c.getDouble("guns.knockback");
         hear = c.getDouble("guns.hear-range");
         infiniteReserve = c.getBoolean("guns.infinite-reserve");
@@ -699,6 +719,25 @@ final class Guns implements Listener, PluginMessageListener {
         return GunMath.eyeNear(ex, ey, ez, eye.getX(), eye.getY(), eye.getZ(), eyeTol);
     }
 
+    /**
+     * Where the bullet starts: the eye the client fired from (already within guns.eye-tolerance of ours), unless a
+     * block stands between our eye and it. Then it starts at ours. An honest client's eye is where the server has it,
+     * or a moment away along a path the player really moved (a pose change, a ride): nothing in between. A modified
+     * client could claim an eye on the far side of a one-block wall and shoot whoever stood behind it (hard-test
+     * phase 2026-12-22). Not refused: a shot that was honest after all (a ride round a corner) still fires.
+     */
+    private Location origin(Player p, double ex, double ey, double ez) {
+        Location ours = p.getEyeLocation();
+        Vector to = new Vector(ex - ours.getX(), ey - ours.getY(), ez - ours.getZ());
+        double d = to.length();
+        Location claimed = new Location(p.getWorld(), ex, ey, ez);
+        if (d < 1e-3) return claimed;
+        RayTraceResult wall = p.getWorld().rayTraceBlocks(ours, to.multiply(1 / d), d, FluidCollisionMode.NEVER, true);
+        if (wall == null) return claimed;
+        log(p, Map.of("event", "eye-behind-a-block", "off", d));
+        return new Location(p.getWorld(), ours.getX(), ours.getY(), ours.getZ());
+    }
+
     private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
                        boolean aiming, int clientSeed) {
         ItemStack it = p.getInventory().getItemInMainHand();
@@ -718,7 +757,7 @@ final class Guns implements Listener, PluginMessageListener {
         else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
         else if (!eyeNear(p.getEyeLocation(), ex, ey, ez)) refused = "eye";
         if (refused == null) {
-            Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst);
+            Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst, burstMs);
             buckets.put(p.getUniqueId(), b);
             if (!b.ok()) refused = "rate";
         }
@@ -734,7 +773,7 @@ final class Guns implements Listener, PluginMessageListener {
         long seed = ThreadLocalRandom.current().nextLong();
         double spread = aiming ? s.spreadAds() : s.spreadHip();
         if (p.isSprinting() || !p.isOnGround()) spread = Math.max(spread, s.spreadHip()) * 1.5;
-        Location eye = new Location(p.getWorld(), ex, ey, ez);
+        Location eye = origin(p, ex, ey, ez);
         int rewind = GunMath.rewindTicks(p.getPing(), rewindCap);
         byte best = 0;
         float total = 0;
@@ -1097,7 +1136,9 @@ final class Guns implements Listener, PluginMessageListener {
         Reload r = reloads.get(p.getUniqueId());
         ItemStack it = p.getInventory().getItemInMainHand();
         long now = plugin.clock().millis();
-        if (r == null || !r.gun().equals(gun) || !r.plan().tube || mag(it) <= 0 || now - r.at() >= r.plan().finishing) return;
+        // (the gun may have left the hand in this very tick, by an inventory click: an empty hand has no magazine to read)
+        if (r == null || !r.gun().equals(gun) || !r.gun().equals(gunOf(it)) || !r.plan().tube || mag(it) <= 0
+                || now - r.at() >= r.plan().finishing) return;
         feed(p, now - r.at());
         cancelReload(p);
         ReloadPlan cut = r.plan().cut(now - r.at());

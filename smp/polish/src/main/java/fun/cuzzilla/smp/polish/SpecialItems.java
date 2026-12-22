@@ -68,6 +68,25 @@ final class SpecialItems implements Listener {
         }
     }
 
+    /**
+     * The cartography table only looks at the material too: a map + "paper" makes the bigger map and eats the paper,
+     * and a radio or a hang glider is paper (hard-test phase 2026-12-22: a radio shift-clicked into the table was gone
+     * with the next click). The result (slot 2) can't be taken while either input is one of ours.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    void onCartography(InventoryClickEvent e) {
+        if (e.getView().getTopInventory().getType() != InventoryType.CARTOGRAPHY || e.getRawSlot() != 2) return;
+        for (int i = 0; i < 2; i++) {
+            ItemStack in = e.getView().getTopInventory().getItem(i);
+            if (in != null && special.test(in)) {
+                e.setCancelled(true);
+                if (e.getWhoClicked() instanceof Player p)
+                    plugin.testHooks().log("SMPSPECIAL", Map.of("event", "map-blocked", "player", p.getName()));
+                return;
+            }
+        }
+    }
+
     // a special item on a base that burns (the lucky block is wool) is never fuel: shift-clicking it with a furnace
     // open puts it in the fuel slot, and a hopper feeds it there too
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
