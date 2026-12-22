@@ -167,7 +167,8 @@ def test_get_in_drive_look_and_get_out(scene):
     kb.up("s")
     shot(a, SHOTS, "05-chase-camera-hard-stop")
     REPORT["hard stop"] = {"pack body pitch, largest": round(max(dip), 3), "smallest": round(min(dip), 3)}
-    assert 0.03 < max(dip) < 1.5 and min(dip) > -0.05, f"the pack's body pitch under braking (nose down is positive): {REPORT['hard stop']}"
+    braking = dip[next((i for i, v in enumerate(dip) if v > 0.03), len(dip)):]          # (before that the throttle's own lift fades)
+    assert braking and max(braking) < 1.5 and min(braking) > -0.05, f"the pack's body pitch under braking (nose down is positive): {REPORT['hard stop']}"
     kb.down("Space")
     wait(lambda: car_of(state(a), car)["speed"] < 0.05, 30, why="the car never stopped (chase)")
     kb.up("Space")

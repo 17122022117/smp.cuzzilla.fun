@@ -260,9 +260,23 @@ def test_the_lean_in_a_corner_and_a_stop_on_both_screens(scene, model):
     env, a, b = scene
     x, z = site(env, a, b, watcher=(-14, 12, -90, 6))
     car = new_car(env, a, b, model=model)
+    place(env, a, x, z, pitch=18)                             # (a low car is under a level look)
     get_in(a, car)
     a.key("F5")
     wait(lambda: state(a)["cam"]["mode"] == "chase", why="no chase view")
+    try:
+        lean(env, a, b, car, model)
+    finally:
+        for _ in range(2):                                     # back to the seat's view for whoever comes next
+            if state(a)["cam"]["mode"] != "seat" and a.g.js("() => window.__smpCar") and state(a)["car"]:
+                a.key("F5")
+                a.page.wait_for_timeout(300)
+        for k in ("w", "s", "d"):
+            a.page.keyboard.up(k)
+    get_out(a)
+
+
+def lean(env, a, b, car, model):
     kb = a.page.keyboard
     kb.down("w")
     a.page.wait_for_timeout(1500)
@@ -324,9 +338,10 @@ def test_the_lean_in_a_corner_and_a_stop_on_both_screens(scene, model):
     assert abs(roll_a - roll_b) < 0.1 * abs(roll_a) + 0.1, f"driver and watcher see another lean: {out}"
     assert all(abs(v) < 0.3 for v in after), f"still leaning after the corner: {out}"
     for k in (0, 1):
-        assert 0.03 < max(d[k] for d in dips) < 1.5 and min(d[k] for d in dips) > -0.05, f"the nose dips under braking, a little: {out}"
+        vals = [d[k] for d in dips]
+        braking = vals[next((i for i, v in enumerate(vals) if v > 0.03), len(vals)):]   # (before that the throttle's own lift fades)
+        assert braking and max(braking) < 1.5 and min(braking) > -0.05, f"the nose dips under braking, a little, and never lifts: {out}"
     assert all(abs(v) < 0.05 for r in rest for v in r), f"at rest the body is level: {out}"
-    get_out(a)
 
 
 def slab_road(env, x, z0, rise=4, top=8):
