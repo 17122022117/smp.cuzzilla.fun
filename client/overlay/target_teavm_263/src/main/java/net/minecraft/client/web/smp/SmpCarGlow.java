@@ -180,8 +180,8 @@ final class SmpCarGlow {
 					front = Math.max(front, Math.min(1, it.light));
 				} else if (k.dynamic && k.axis[2] < -0.5f) {
 					back = Math.max(back, Math.min(1, it.light));
-					float[] c = it.obj.light.rgb;
-					if (c != null && Math.min(c[0], Math.min(c[1], c[2])) > 0.6f) {
+					float[] rgb = it.obj.light.rgb;
+					if (rgb != null && Math.min(rgb[0], Math.min(rgb[1], rgb[2])) > 0.6f) {
 						backWhite = Math.max(backWhite, Math.min(1, it.light));     // a reversing lamp
 					}
 				}
