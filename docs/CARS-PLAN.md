@@ -55,7 +55,7 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
 | `CarState.occupied` | Server-owned: someone sits at the wheel. Empty = parked (see Model). Set it when the driver gets in or out; spawned cars are empty. |
 | `CarInput` | Quantised controls: throttle and brake 0-255, steer ±127, flags (bit 0 handbrake; bits 1-3 reserved for the net layer: horn, lights, doors). `pack()` gives 4 bytes. |
 | `CarSpec` | One car model: wheels, axles, `driveLock` (0 open centre diff .. 1 torque follows load), body boxes, comOffset, originHeight, engine, clutch, gearbox, brakes, ABS, TCS, speeds, fuel, wear, fluids, collisions, parking, ground rules. `load(Map)` reads plain data over the defaults; `encode()/decode()` are exact. |
-| `CarSpec.with(Map)` | **Per-car config overrides.** Keys = the spec's field names (every scalar, e.g. `mass`, `topSpeed`, `torqueScale`, `mu`, `parkResist`, `skidHeight`; and the lists `wheels`, `axles`, `body`, `gears`, `torqueRpm`, `torqueNm` replaced whole). An **unknown key or a value of the wrong type throws** (a typo never silently does nothing). A new `mass` or `body` derives the inertia again. Returns a validated copy. |
+| `CarSpec.with(Map)` | **Per-car config overrides.** Keys = the spec's field names (every scalar, e.g. `mass`, `topSpeed`, `torqueScale`, `mu`, `parkResist`, `skidHeight`, `edgeGrip`, `seats`, `startGrade`; and the lists `wheels`, `axles`, `body`, `gears`, `torqueRpm`, `torqueNm` replaced whole). An **unknown key or a value of the wrong type throws** (a typo never silently does nothing). A new `mass` or `body` derives the inertia again. Returns a validated copy. |
 | `Cars` | The 11 launch cars by `client/cars.json` id: `IDS`, `spec(id)` (generic dimensions, calibrated, a copy), `raw(id)`, `zeroToTop(id)`, `climbClass(id)`. The generic dimensions are placeholders for tests; players drive the pack geometry. |
 | `CarGeometry.forCar(id, pack, overrides)` | **The one way a playable spec is built (server):** `Cars.raw(id)` → the pack's geometry (`apply`: mass, wheels with duals merged and axles mirrored, hub-height origin, hull from the real extent, suspension from the real mass) → `with(overrides)` → `calibrate` (torque scale solved on the simulation for the 0→top target; skipped when the overrides set `torqueScale`). Clients get the finished spec's exact bytes. |
 | `CarModifiers` | Server-owned values (engine enabled, power and top-speed scale, flat flags, fuel, wear) with exact bytes; `applyTo(state)` from step N on. |
@@ -99,17 +99,33 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   Rev-matched shifts, rev limiter, automatic gearbox from road speed with kick-down. Holding the brake at a standstill
   engages reverse; the pedals swap in reverse. The three 4×4s have an 11:1 crawler first gear and `driveLock` 1; the
   truck's two rear axles are locked together.
+- **Edge grip** (tyre class, `edgeGrip`): where a tyre's ground is steeper than a slab road the patch sits on step
+  noses; full grip up to a ground slope of 0.6 (1:2 slab roads are 0.5: every car drives them), then down linearly to
+  `edgeGrip` × grip at 0.9 and steeper (a 45° flight is 1.0). Road tread 0.3, off-road tread (the 4×4s) 0.95.
+- **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
+  server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
+  tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
 - **Brakes and parking**: per wheel, ABS, handbrake on the flagged wheels, TCS per car (`tcsSlip`, 0 = off).
   - Empty car (`occupied` false): parked. Its handbrake wheels hold what the slope pulls (×1.1) plus `parkResist`
     (0.1) × its weight, never more than their grip or `handbrakeNm`, fading out between 0.5 and 1 m/s. So an equal car
     shoves it from about 30-40 % pedal, a quad can't move the truck, and it never creeps on a 1:2 road. Rolling with
     the engine off it coasts like a car in neutral with a gentle brake (`coastBrake`, stronger on slopes), then parks.
-  - Driver, no input: rolls freely when pushed (engine on or off); the brakes hold it only against the slope it stands
-    on (hill hold: someone who stops on a hill to type doesn't roll away; any push moves it).
+  - Driver, no input: rolls freely when pushed (engine on or off); a hold stops it only against the slope it stands on
+    (hill hold: someone who stops on a hill to type doesn't roll away; any push moves it). The slope is the steeper of
+    the body's pitch and the ground under any tyre (a wheel against a block step pulls harder than the tilt shows); the
+    hold is an impulse along the car after the static friction, at most that slope's pull ×1.1 + 1 % of the weight.
   - Driver pulling away nose-up on a slope (below 1 m/s, no brake pedal): a ratchet like a hill holder. The car can't
     roll back (up to the slope's pull ×1.1) but nothing resists it going forward, so it pulls away the moment the drive
-    is strong enough, and a pedal too weak for the slope holds instead of rolling back. (A 2000 kg rear-drive van
-    can't restart up a 1:2 road: it stays held.)
+    is strong enough, and a pedal too weak for the slope holds instead of rolling back.
+  - Pulling away (`startGrade`, default 0.5 = a 1:2 slab road): `finish()` raises each car's first-gear ratio (never
+    lowers it; the designed one is kept in `designFirst`) until 70 % of the torque at the clutch's take-up speed lifts
+    the car with every seat full (`seats` × `seatMass` 80 kg, seats from the pack) up that grade, +3 % rolling drag.
+    Calibration refits it at every trial power. A running engine is never locked to a drive line slower than its idle
+    (the automated clutch slips there: no stall, no chatter).
+- **Tyre spin**: the wheel's spin is solved implicitly against the tyre's linear slope, then re-solved (up to 3 times)
+  with the curve's secant stiffness (2 − ρ)/2 while it stays below the peak, so the spin settles where the real force
+  ρ(2 − ρ) balances the torque. Before, a fifth of the drive torque vanished at a standstill (found on the loaded hill
+  starts).
 - **Speed**: a governor near `topSpeed` on road blocks and `offRoadTopSpeed × surface factor` elsewhere (averaged over
   the wheels), × `wadingTopSpeed` wading, × `topSpeedScale`; extra drag above 108 % (downhills); aero drag; rolling
   resistance; a flat tyre caps the car at `flatTopSpeed`. Steering lock shrinks with speed but returns in a slide; cars
@@ -137,13 +153,26 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   20 blocks: no snag, yaw < 8°, sideways < 1.5; the quad (track 0.76: a 41° lean past its 35° tip angle) goes over
   gently (2.1 rad/s), as any quad would.
 - Slab roads (1:2), up and down at 5 / 15 / top: every car.
-- 45° stair flight (owner: keep it real): the three 4×4s climb 10 stairs in 9.0-9.9 s; road cars stall or ground out
-  (no flip, never inside the stairs), report `climbBlocked` and reverse off. OPEN: the real thunderclap climbs the
-  flight on its power and grip (its pin is red in `RealCarsTest`).
-- OPEN: a slab then a block at 15+ b/s vaults road cars onto the block (`CarsTest`, disabled, cause in the test).
-- Parking: an equal car shoves a parked twin 4.6-104 blocks in 10 s at 30 %, more at 40 %; a quad flat out moves the
-  parked truck 0.28; parked on a 1:2 road nothing moves in a minute. Hill hold never rolls back and releases with no
-  lurch (all 11 cars at 30 and 100 % pedal).
+- 45° stair flight (owner: keep it real): the three 4×4s climb 10 stairs in 9.1-10.1 s; every road car (generic and
+  real) stops within the first block (y 0.1-1.0) at a 45-50° nose-up, reports `climbBlocked`, never flips or enters
+  the stairs (edge grip). Slab roads unchanged.
+- A slab then a block is the foot of a 1:2 slab road (0.5, 1.0, 1.5 …), so every car mounts it like that road; at top
+  speed nothing flies more than 0.67 above the plateau, nobody flips, the slab is never a wall (pinned for the 11 real
+  cars at 5 / 15 / top). The earlier "vault" list measured height above the road, i.e. sitting on the block.
+- Loaded hill starts (every seat full, pinned for all 11 cars, generic and real): from a standstill half way up a 1:2
+  slab road, +3 blocks in 1.1-3.3 s (real diplomat 3.3 s, generic cagouille 2.0 s), rolling back 0.000. On the grass
+  hill (a 1-block step every 3), the cars that crawl up it at 1 b/s (quad, crocodile, prospector; the real
+  thunderclap too) restart on its 4th step, +3 blocks in 1.2-6.9 s, rolling back ≤ 0.001; road cars and the loaded
+  truck don't crawl it (edge grip, traction) and aren't asked to.
+- Parking: an equal car shoves a parked twin 4.6-104 blocks in 10 s at 30 %, more at 40 %; parked on a 1:2 road
+  nothing moves in a minute. Hill hold never rolls back and releases without a lurch beyond the tyres' grip (all 11
+  cars at 30 and 100 % pedal). OPEN (red pin): a quad flat out moves the parked truck 1.5 blocks (was 0.28 before
+  the tyre-spin fix gave every car its full drive). A steady 16 kN on the truck moves it 0.006 in 5 s, so the
+  handbrake holds; the quad rams, rebounds and rams again through the pair contact, and the truck creeps under its
+  steady push. Splitting the pair's push-out by approach speed made it worse (1.5) and broke energy conservation,
+  so it was reverted.
+- Car against car at 30 m/s side-on: the bodies overlap up to 1.32 blocks for a few ticks (the pair resolves a fifth
+  per step), then separate, never through (OPEN, bound 1.5 in `crashesNeverGainEnergyOrTunnel`).
 - Validator: honest driving accepted bit for bit in batches of 1-10 ticks; speed, teleport, hover, NaN, through-wall
   and inside-wall claims corrected to the exact re-simulation; many small claims don't add up.
 - Determinism: golden hashes for 7 scenarios (`DeterminismTest.GOLDEN`, re-record on purpose after any arithmetic
@@ -170,6 +199,8 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
 | Fuel | 1 unit = 1 coal ≈ 600-700 blocks of cruising; idle 1 unit per 5 min; full throttle +50 % per block |
 | Tyres | a set lasts about 25 km of normal driving; sliding wears 4×, gravel and sand 1.5×, roads 0.8×; grip is full to 60 % wear, then falls linearly to 60 % at 100 % (flat: extra drag, 8 blocks/s cap) |
 | Ground | stepWindow 1.0, stepReach 0.5, climbMax 1.05, stepWindowSpeed 8 m/s, skidHeight 0.3; floorFriction 0.1, contactFriction 0.4, restitution 0.15 above 1.5 m/s |
+| Tyre class | edgeGrip: road 0.3, off-road (4×4s) 0.95 |
+| Load, start | seats per car (pack), seatMass 80 kg, startGrade 0.5 (first gear fitted, `designFirst` keeps the designed ratio) |
 | Parking | handbrakeNm 4000 (cap), parkResist 0.1, coastBrake 0.05; sleep after 1 s still |
 
 All of these are spec or config values (`with(Map)`), never constants.

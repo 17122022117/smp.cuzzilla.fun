@@ -48,6 +48,7 @@ public final class CarSim {
     // per-substep scratch, per wheel
     private final boolean[] contact;
     private final double[] dist, load, wheelTorque, brakeTorque, wheelInertia;
+    private double idleHold;
     private double engineTe, engineFriction, clutchCap, clutchTorque, wgBefore, weBefore;
     private final Vec3[] normal, mountW;
     private final int[] surf;
@@ -200,12 +201,9 @@ public final class CarSim {
         // Idle, the brakes hold it. With the throttle (nose up) it is a ratchet, like a hill holder: the car can't roll
         // back but nothing resists it going forward, so it pulls away as soon as the drive is strong enough and a
         // pedal too weak for the slope holds instead of rolling back
-        double holdNeed = s.occupied && brk == 0 && s.gear > 0
-                ? clamp(2 - 2 * speed, 0, 1) * m * g * (Math.abs(fwd.y) * 1.1 + (idle ? 0.01 : 0)) : 0;
         boolean hand = in.handbrake || park > 0;
         int handWheels = 0;
         for (int i = 0; i < n; i++) if (spec.wheels[i].handbrake) handWheels++;
-        double parkForce = handWheels > 0 ? park * m * g * (Math.abs(fwd.y) * 1.1 + spec.parkResist) / handWheels : 0;
         if (idle && !s.running && !s.occupied && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
         if (!s.running) drive = 0;
 
@@ -293,8 +291,16 @@ public final class CarSim {
 
         // --- engine, clutch, fuel → drive torque per wheel; brakes
         drivetrain(s, drive);
-        // idle: the brakes hold the slope's pull (any push moves the car); pulling away: a ratchet (after integration)
-        double hillHold = idle ? holdNeed / n : 0, ratchet = !idle && fwd.y > 0.02 ? holdNeed : 0;
+        // the slope the car stands on: its pitch, or the steepest ground under a tyre (a wheel against a step pulls
+        // harder than the body's tilt shows)
+        double groundSin = Math.abs(fwd.y);
+        for (int i = 0; i < n; i++) if (contact[i]) groundSin = Math.max(groundSin, slope[i] / Math.sqrt(1 + slope[i] * slope[i]));
+        double holdNeed = s.occupied && brk == 0 && s.gear > 0
+                ? clamp(2 - 2 * speed, 0, 1) * m * g * (groundSin * 1.1 + (idle ? 0.01 : 0)) : 0;
+        double parkForce = handWheels > 0 ? park * m * g * (groundSin * 1.1 + spec.parkResist) / handWheels : 0;
+        // idle: the hold acts on the car after the static friction (idleHold); pulling away: a ratchet (after integration)
+        double hillHold = 0, ratchet = !idle && fwd.y > 0.02 ? holdNeed : 0;
+        idleHold = idle ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
             brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? spec.handbrakeNm
@@ -330,7 +336,9 @@ public final class CarSim {
             Vec3 vp = vel.add(ang.cross(r));
             double vlong = vp.dot(f), vlat = vp.dot(sd);
             Surfaces.Surface surface = surfaces.get(surf[i]);
-            double mu = spec.mu * surface.grip * wearGrip(s, i);
+            // on stepped ground steeper than a slab road the patch sits on step noses: road tread skates (edgeGrip)
+            double edge = clamp((Math.abs(slope[i]) - 0.6) / 0.3, 0, 1);
+            double mu = spec.mu * surface.grip * wearGrip(s, i) * (1 - (1 - spec.edgeGrip) * edge);
             double D = Math.max(Math.abs(vlong), spec.lowSpeed);
             double stiff = w.tyres > 1 ? 1.3 : 1;
 
@@ -343,6 +351,19 @@ public final class CarSim {
             // combined slip on the friction ellipse
             double sx = (wB * R - vlong) / D / spec.kappaPeak * stiff, sy = vlat / D / spec.alphaPeak * stiff;
             double rho = Math.sqrt(sx * sx + sy * sy);
+            // the linear solve balances the torque against 2·ρ (the curve's slope at zero) but the tyre gives ρ(2 − ρ):
+            // re-solve with the curve's secant stiffness, (2 − ρ)/2, so the wheel spins up until the real force balances
+            // the torque (otherwise a fifth of the drive vanishes at ρ 0.4: a loaded car stalls on a grade it can climb)
+            for (int it = 0; it < 3 && rho > 1e-9 && rho < 1; it++) {
+                double ks = kx * (2 - rho) / 2;
+                double wS = brakeSpin((Iw * w0 / DT + Td + ks * R * vlong) / (Iw / DT + ks * R * R), brakeTorque[i], vlong,
+                        spec.abs && !locked, Iw, w);
+                double sxS = (wS * R - vlong) / D / spec.kappaPeak * stiff, rhoS = Math.sqrt(sxS * sxS + sy * sy);
+                if (rhoS >= 1) break;                  // past the peak: the saturated branch below takes it from here
+                wB = wS;
+                sx = sxS;
+                rho = rhoS;
+            }
             double F = mu * N * curve(rho, spec.slideRatio);
             double fx = rho > 1e-9 ? F * sx / rho : 0, fy = rho > 1e-9 ? -F * sy / rho : 0;
             // saturated: the spin follows the torque balance explicitly, but never past the linear-region solution
@@ -429,6 +450,12 @@ public final class CarSim {
         if (ratchet > 0) {
             double back = -vel.dot(fwd);
             if (back > 0) vel = vel.addScaled(fwd, Math.min(back, ratchet * DT / m));
+        }
+        if (idleHold > 0) {
+            // idle hill hold, completing the brakes' static friction: stops the roll along the car with at most what
+            // the slope pulls ×1.1 (+1 % of the weight), so it stands on any slope it can, and a push still moves it
+            double along = vel.dot(fwd), h = idleHold * DT / m;
+            vel = vel.addScaled(fwd, -clamp(along, -h, h));
         }
         pos = pos.addScaled(vel, DT);
         q = q.integrate(ang, DT);
@@ -800,15 +827,18 @@ public final class CarSim {
     private void finishEngine(CarState s, double fwdSpeed) {
         double total = ratio(s.gear), ie = spec.engineInertia;
         double wg = drivenSpin(s) * total, we = weBefore;
+        // a running engine is never locked to a drive line turning slower than its idle (an automated clutch slips
+        // there: locked, the wheels would drag it toward a stall and the clutch would chatter)
+        double lockMin = s.running ? 0.95 * spec.idleRpm / RAD_TO_RPM : 0;
         if (s.clutchLocked) {
             double weNew = Math.max(0, wg);
             double tc = engineTe - engineFriction - ie * (weNew - we) / DT;   // what the clutch had to hold
-            if (Math.abs(tc) > clutchCap || wg < 0) s.clutchLocked = false;
+            if (Math.abs(tc) > clutchCap || wg < 0 || (s.running && wg < 0.9 * spec.idleRpm / RAD_TO_RPM)) s.clutchLocked = false;
             s.engineSpeed = weNew;
         } else {
             double tc = clutchTorque;
             double weNew = Math.max(0, we + (engineTe - engineFriction - tc) * DT / ie);
-            if (clutchCap > 0 && ((we - wgBefore) * (weNew - wg) <= 0 || Math.abs(weNew - wg) < 0.5)) s.clutchLocked = wg > 0;
+            if (clutchCap > 0 && ((we - wgBefore) * (weNew - wg) <= 0 || Math.abs(weNew - wg) < 0.5)) s.clutchLocked = wg > 0 && wg >= lockMin;
             s.engineSpeed = weNew;
         }
         s.clutchSlip = clutchCap <= 0 ? 1 : s.clutchLocked ? 0 : Math.min(1, Math.abs(s.engineSpeed - wg) / Math.max(s.engineSpeed, 1));
