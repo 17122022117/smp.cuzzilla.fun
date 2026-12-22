@@ -197,7 +197,10 @@ final class CarWorkshop implements Listener {
         Player p = e.getPlayer();
         if (p.isSneaking() && e.getItem() != null) return;                    // sneak + item: place it, like vanilla
         e.setCancelled(true);
-        if (e.getHand() == EquipmentSlot.HAND && on()) plugin.cars().menus().workshop(p, e.getClickedBlock());
+        if (e.getHand() == EquipmentSlot.HAND && on()) {
+            plugin.cars().menus().workshop(p, e.getClickedBlock());
+            if (plugin.cars().owns(p)) plugin.hints().offerAfterScreen(p, "car-paint");   // (once they have a car to paint)
+        }
     }
 
     // MONITOR: the workshop comes back only once the break is final

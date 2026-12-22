@@ -819,6 +819,86 @@ def test_hint_car_trunk_seat_on_climbing_in_once(cars):
     never_again(q, mark, B, "car-trunk-seat")
 
 
+def test_hint_car_radio_for_a_passenger_who_sits_a_while_once(cars):
+    """A passenger has nothing to do: after 5 s in a seat (not the hint that seated them) the car radio. Never the driver
+    (who got the keys), never the trunk place."""
+    q = cars
+    cid = spawn(q)
+    fresh(q, A, B)
+    mark = q.con.mark
+    for i in (1, 2):
+        seat_in(q, B, cid, 1)
+        if i == 1:
+            watch(q, 3.5, lambda: len(hints(q, mark, B, "car-radio")), "the radio hint within the first moments", most=0)
+            first(q, mark, B, "car-radio", timeout=6)
+        else:
+            time.sleep(6)
+        bot(q, B, "out")
+        wait(lambda: B not in car(q, cid)["riders"], f"B out ({i})")
+    never_again(q, mark, B, "car-radio")
+    seat_in(q, A, cid, 0)
+    watch(q, 6.5, lambda: len(hints(q, mark, A, "car-radio")), "the radio hint for the driver", most=0)
+
+
+def test_hint_car_pickup_then_car_trunk_on_getting_out_once(cars):
+    """Getting out of your own car: how to pick it up; the next time out: the trunk. Someone else's car: the trunk only
+    (only its owner can pick it up). Neither on a seat change."""
+    q = cars
+    cid = spawn(q, owner=A)
+    fresh(q, A, B)
+    mark = q.con.mark
+    for i in (1, 2, 3):
+        seat_in(q, A, cid, 0)
+        bot(q, A, "out")
+        wait(lambda: A not in car(q, cid)["riders"], f"A out ({i})")
+        if i == 1:
+            first(q, mark, A, "car-pickup")
+            assert hints(q, mark, A, "car-trunk") == []
+        if i == 2:
+            first(q, mark, A, "car-trunk")
+    never_again(q, mark, A, "car-pickup")
+    never_again(q, mark, A, "car-trunk")
+    seat_in(q, B, cid, 1)
+    bot(q, B, "in", car(q, cid)["net"], 2)                  # a seat change: out of one seat and into another
+    wait(lambda: car(q, cid)["riders"][2] == B, "B moved over")
+    watch(q, 1.0, lambda: len(hints(q, mark, B, "car-trunk")), "the trunk hint on a seat change", most=0)
+    bot(q, B, "out")
+    wait(lambda: B not in car(q, cid)["riders"], "B out")
+    first(q, mark, B, "car-trunk")
+    assert hints(q, mark, B, "car-pickup") == [], "not B's car: they can't pick it up"
+
+
+def test_hint_car_paint_at_the_workshop_once_you_have_a_car(cars):
+    """The Paint tab: told when someone opens a workshop (on closing it: hints wait for the screen) and has a car to
+    paint; nobody without a car."""
+    q = cars
+    fresh(q, A)
+    q.con.test("reset", "garage")
+    p = q.player(A)
+    q.con.run(f"clear {A}")
+    q.con.test("state", "car-workshop-item", A)
+    slot = wait(lambda: next(iter(q.con.inv(A)["slots"]), None), "the workshop item")
+    if slot != "0":
+        q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{slot}")
+        q.con.run(f"item replace entity {A} container.{slot} with air")
+    p.aim(X - 4, GROUND, Z, at=(X - 2, GROUND - 1, Z), dy=1.0)
+    m2 = q.con.mark
+    p.use()
+    wait(lambda: events(q, m2, "workshop-placed"), "the workshop placed")
+    p.close_any_screen()
+    mark = q.con.mark
+    p.aim(X - 4, GROUND, Z, at=(X - 2, GROUND, Z))
+    p.open_screen(p.use)                                     # no car yet
+    p.close_any_screen()
+    watch(q, 2.0, lambda: len(hints(q, mark, A, "car-paint")), "the paint hint with no car", most=0)
+    build(q)
+    for _ in (1, 2):
+        p.open_screen(p.use)
+        p.close_any_screen()
+        first(q, mark, A, "car-paint")
+    never_again(q, mark, A, "car-paint", seconds=2.0)        # (it waits for a closed screen: checked every half second)
+
+
 def test_hint_car_new_land_when_the_world_is_not_made_ahead_once(cars):
     """The chunk-ahead governor's hint. In the flat test world chunks are made faster than a car drives, so the
     governor may never engage here: then there is nothing to count (skipped, said so)."""
@@ -891,12 +971,15 @@ def test_no_car_hint_names_a_wrong_key():
     keys = plain(CAR_HINTS["hint-car-keys"])
     for needle in ("H horn", "K lights", "R car menu", "Shift gets out"):
         assert needle in keys, f"hint-car-keys names '{needle}': {keys}"
-    assert "right-click a car to get in" in plain(CAR_HINTS["hint-car-enter"])
+    # the get-in wording (supervisor ruling 2026-12-22: a click drives unless it is on a door)
+    assert "right-click a car to drive it" in plain(CAR_HINTS["hint-car-enter"])
+    assert "click a door to take that seat" in plain(CAR_HINTS["hint-car-enter"])
 
 
 def test_help_cars_names_every_key_the_client_uses(cars):
     """/help cars as a player gets it (the server's help.yml through our HelpCommand): at most 9 lines, no wrong key,
-    and every car key is on it: R car menu, H horn, K lights, F5 view, Shift gets out, right-click gets in."""
+    and every car key is on it: R car menu, H horn, K lights, F5 view, Shift gets out, and how to get in (right-click
+    a car to drive it; click a door to take that seat: the supervisor's wording of 2026-12-22)."""
     q = cars
     p = q.player(A)
     mark = q.con.mark
@@ -910,6 +993,7 @@ def test_help_cars_names_every_key_the_client_uses(cars):
     assert wrong_keys(text) == [], wrong_keys(text)
     missing = [what for what, rx in (("R car menu", r"\bR car menu"), ("H horn", r"\bH horn"), ("K lights", r"\bK lights"),
                                      ("F5 view", r"\bF5\b"), ("Shift gets out", r"Shift gets out"),
-                                     ("right-click to get in", r"right-click it to get in"))
+                                     ("right-click a car to drive it", r"right-click a car to drive it"),
+                                     ("click a door to take that seat", r"click a door to take that seat"))
                if not re.search(rx, text)]
     assert not missing, f"/help cars doesn't name: {missing}"

@@ -1087,6 +1087,9 @@ final class CarNet implements Listener, PluginMessageListener {
         if (plugin.testHooks().active()) {
             handled.add(p.getUniqueId());
         }
+        if (ridden(p) == b) {
+            return;                                      // (their own car's boxes are hidden from riders: see boxes())
+        }
         if (rules.click(b, p)) {
             return;
         }
@@ -1293,6 +1296,7 @@ final class CarNet implements Listener, PluginMessageListener {
         long id = pid(p);
         players.put(id, p);
         b.riders[take] = p;
+        boxes(b, p, false);
         seatChanged(b, take, p.getEntityId());
         rules.seat(b, take, p, true);
         if (take == 0) {
@@ -1313,10 +1317,25 @@ final class CarNet implements Listener, PluginMessageListener {
         long id = pid(p);
         players.put(id, p);
         b.riders[t] = p;
+        boxes(b, p, false);
         seatChanged(b, t, p.getEntityId());
         rules.seat(b, t, p, true);
         server.wake(b.id, now());
         return true;
+    }
+
+    /**
+     * The car's click boxes, for one of its riders: hidden while they sit in it, so their right-click on their own car
+     * is a right-click in the air (food, a passenger's gun or frag; the driver's weapons are refused with a line). Only
+     * the boxes: the root display and the seats stay tracked (onUntrack acts on the root alone). Shown again on every
+     * way out: each of them (getting out, a seat change, the car removed, a quit) passes onDismount.
+     */
+    private void boxes(Body b, Player p, boolean show) {
+        for (Entity box : b.boxes) {
+            if (box == null) continue;
+            if (show) p.showEntity(plugin, box);
+            else p.hideEntity(plugin, box);
+        }
     }
 
     private void seatChanged(Body b, int seat, int playerEntity) {
@@ -1357,6 +1376,7 @@ final class CarNet implements Listener, PluginMessageListener {
                     }
                 }
                 b.riders[i] = null;
+                boxes(b, p, true);
                 seatChanged(b, i, 0);
                 rules.seat(b, i, p, false);
                 if (i == 0 && cars.containsKey(b.id)) {

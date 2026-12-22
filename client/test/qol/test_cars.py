@@ -237,10 +237,12 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     p.use()
     ev = wait(lambda: events(q, mark, "refuelled"), "refuelled")[0]
     assert ev["items"] >= 1 and car(q, cid)["fuel"] > 0
+    print("AFTER REFUEL", {k: car(q, cid)[k] for k in ("speed", "throttle", "steps", "riders")})
 
     # a crash into a wall hurts the car
     seat_in(q, A, cid)
     c = car(q, cid)
+    print("AFTER SEAT_IN", {k: c[k] for k in ("speed", "throttle", "steps", "riders")}, bot(q, A))
     wx = int(c["x"]) + 14
     q.scene.fill(wx, GROUND, int(c["z"]) - 4, wx, GROUND + 3, int(c["z"]) + 4, "stone")
     h0 = c["health"]
@@ -728,8 +730,8 @@ def test_an_owed_car_a_hopper_collects_is_no_longer_owed_and_no_mob_takes_one(ca
 def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     """Audit hole 5 (2026-12-22): every trunk click and every hit wrote the whole cars.yml (a click: synchronously, with
     an fsync, on the main thread). Changes now mark, and the next tick writes once: 40 hits in one tick are one write.
-    And every trunk rides in cars.yml whole: a shulker of 27 full written books is megabytes (measured here), nine
-    of them stalled every write, so a trunk holds 1 MB at most; the rest is refused with a line."""
+    And every trunk rides in cars.yml whole (and in one packet when opened): a shulker of full written books is megabytes
+    (27 such books: 6 MB, which no client can even hold), so a trunk holds 1 MB at most; the rest is refused with a line."""
     q = cars
     cid = build(q, model="cagouille")
     park(q)
@@ -740,8 +742,9 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     assert q.con.test("state", "garage-writes")["writes"] - w0 == 1, "one write for 40 hits"
     # the heavy shulker
     q.con.run(f"clear {A}")
-    sizes = q.con.test("state", "garage-heavy", A)
+    sizes = q.con.test("state", "garage-heavy", A, 7)        # (27 such books: 6 MB, and the player was kicked: packet too large)
     print("HEAVY", sizes)
+    assert sizes["box"] > 1 << 20, f"the test shulker is over the trunk's megabyte: {sizes}"
     led = q.ledger(AREA)
     before = led.totals()
     p = look_at_car(q, A, cid, back=True)
@@ -753,11 +756,8 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     time.sleep(0.8)
     p.close_screen()
     led.assert_conserved(before)
-    if sizes["box"] > 1 << 20:
-        wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "too much for the trunk: the line")
-        assert car(q, cid)["trunk"] == 0
-    else:
-        assert car(q, cid)["trunk"] == 1
+    wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "too much for the trunk: the line")
+    assert car(q, cid)["trunk"] == 0
     q.con.run(f"clear {A}")
 
 
