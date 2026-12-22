@@ -59,7 +59,7 @@ class NetSimTest {
     }
 
     static Bench.World arena() {
-        return new Bench.World().wall(-145, -145, -140, 145).wall(140, -145, 145, 145).wall(-145, -145, 145, -140).wall(-145, 140, 145, 145);
+        return new Bench.World().wall(-205, -205, -200, 205).wall(60, -205, 65, 205).wall(-205, -205, 205, -200).wall(-205, 200, 205, 205);
     }
 
     static final class Cond {
@@ -126,6 +126,12 @@ class NetSimTest {
             if (b.t > 13 && Math.hypot(a.vx, a.vz) - Math.hypot(b.vx, b.vz) > 8) {
                 r.wallAt = b.t;
                 break;
+            }
+        }
+        if (System.getenv("CARS_PATH") != null && c.name.equals("ping 20 ms, loss 0 %")) {
+            for (double t = 1; t < 24; t += 0.5) {
+                double[] p = Rig.at(truth, t);
+                System.out.println(f("PATH %.1f x %.1f z %.1f v %.1f", t, p[0], p[1], Math.hypot(p[3], p[4])));
             }
         }
         r.wall = Rig.compare(seen, truth, r.wallAt - 0.3, r.wallAt + 1.2, dt);

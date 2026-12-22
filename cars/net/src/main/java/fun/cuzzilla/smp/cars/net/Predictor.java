@@ -18,6 +18,8 @@ public final class Predictor {
      * beyond that is dropped, never run fast afterwards.
      */
     public static final int MAX_STEPS_PER_FRAME = Net.STEP_HZ;
+    /** Steps in one frame from which it counts as a hitch (150 ms), and how long the held controls stay (500 ms). */
+    private static final int HITCH = 18, HOLD = 60;
 
     public final int car;
     /** Changes when a joint simulation begins or ends ({@link #joint}). */
@@ -34,6 +36,7 @@ public final class Predictor {
     private final Collide.Contact contact = new Collide.Contact();
     private final CarCodec.StateMsg msg = new CarCodec.StateMsg();
     private final double[] q = new double[4];
+    private int firstSeq;
     private int oldest;                                  // the oldest seq still in the history
     private int sentSeq;                                 // the last step the server has been told about
     private boolean forceSend;
@@ -97,6 +100,7 @@ public final class Predictor {
         for (int i = 0; i < HIST; i++) {
             states[i] = new CarView();
         }
+        firstSeq = seq;
         restart(seq, input, exact);
     }
 
@@ -536,10 +540,19 @@ public final class Predictor {
         for (int i = 0; i < nBodies; i++) {
             bodies[i].blend.advance(dt);
         }
-        int n = 0;
+        int owed = 0;
+        for (double left = acc; left >= Net.STEP; left -= Net.STEP) {
+            owed++;
+        }
+        // A frame that took longer than HITCH (the browser froze): nobody sampled the controls meanwhile, so the car
+        // went on as the server carries a silent driver's car on for the watchers (CarServer.Tuning.holdInputMs): the
+        // controls it held for half a second, then nothing pressed. The same line on both sides, so nothing jumps for
+        // anyone when the reports resume; the new controls bite from this frame's last two steps.
+        int held = cur.input, n = 0;
+        boolean hitch = owed > HITCH;
         while (acc >= Net.STEP) {
             acc -= Net.STEP;
-            step(input);
+            step(hitch && n < owed - 2 ? n < HOLD ? held : CarInput.coast(held) : input);
             n++;
         }
         return n;
@@ -608,7 +621,8 @@ public final class Predictor {
         // going from rest to moving or back is told at once: a watcher must not wait a heartbeat to see it start, nor
         // carry the car on along its last crawl after it has stopped
         boolean change = sentSeq >= oldest && states[sentSeq & HIST - 1].atRest() != idle;
-        boolean due = owed >= (idle && !joint ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
+        // (a new driver reports 20 times a second for its first second even standing: the server learns its clock)
+        boolean due = owed >= (idle && !joint && cur.seq - firstSeq > Net.STEP_HZ ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
         if (joint && owed >= 2 && sentSeq >= oldest) {   // a pedal is told at once (the server waits for it), a wheel
             int was = inputs[sentSeq & HIST - 1];        // being turned 20 times a second
             due |= ((was ^ cur.input) & ~0xff00) != 0;

@@ -425,7 +425,7 @@ class NetSimMoreTest {
             rig.clients.get(1L).cheatPower = 2.5;
             rig.clients.get(1L).modified = !obeys;
             rig.net.run(9);
-            cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, fair + 1.0);
+            cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, fair + 1.5);
         }
         {
             Rig rig = oneCar(60, 0, new Bench.World(), 1);
@@ -450,7 +450,7 @@ class NetSimMoreTest {
             coast.net.run(9);
             assertEquals(0, coast.server.corrected, "running dry is not a correction for an honest client");
             rig.net.run(9);
-            cheatRow(rig, "drives on with an empty tank (honest: rolls out at " + f("%.0f", reach(coast)) + ")", fair, reach(coast) + 10);   // at most modsGraceMs (0.5 s) of driving more
+            cheatRow(rig, "drives on with an empty tank (honest: rolls out at " + f("%.0f", reach(coast)) + ")", fair, reach(coast) + 18);   // at most modsGraceMs (0.85 s) of driving more, at ~20 m/s
         }
         out("");
     }

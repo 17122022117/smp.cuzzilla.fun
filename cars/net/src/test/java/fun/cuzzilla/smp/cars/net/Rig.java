@@ -42,7 +42,8 @@ final class Rig implements CarServer.Host {
         private final CarView tmp = new CarView();
         private boolean hitched;
         private double lastFrame;
-        private int bodySeq = Integer.MAX_VALUE;
+        private int bodySeq = Integer.MAX_VALUE, replayed;
+        private final List<Integer> bodySeqs = new ArrayList<>();
 
         Client(long id, NetSim.Link up, NetSim.Link down, Bench.World world) {
             this.id = id;
@@ -98,9 +99,24 @@ final class Rig implements CarServer.Host {
                 if (bodySeq > newest || newest - bodySeq > 600) {
                     bodySeq = newest - 1;
                 }
+                if (pred.replayedSteps != replayed) {    // a replay rewrote the last steps: the truth is what they are now
+                    replayed = pred.replayedSteps;
+                    for (int i = body.size() - 1; i >= 0 && bodySeqs.get(i) > newest - 600 && bodySeqs.get(i) <= newest; i--) {
+                        if (pred.stateAt(bodySeqs.get(i), tmp)) {
+                            Frame f = body.get(i);
+                            f.x = tmp.px;
+                            f.y = tmp.py;
+                            f.z = tmp.pz;
+                            f.yaw = M.yaw(tmp.qx, tmp.qy, tmp.qz, tmp.qw);
+                            f.vx = tmp.vx;
+                            f.vz = tmp.vz;
+                        }
+                    }
+                }
                 for (int q = bodySeq + 1; q <= newest; q++) {
                     if (pred.stateAt(q, tmp)) {
                         record(body, t - (newest - q) * Net.STEP, tmp, 0, false);
+                        bodySeqs.add(q);
                     }
                 }
                 bodySeq = newest;
