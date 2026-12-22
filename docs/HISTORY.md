@@ -17,6 +17,10 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   longer opens the trunk of the car it just parked nor re-parks the car it just picked up; e2e 18 of 19 green (the
   kill -9 test lost a player once under load: smp-return disconnects on Velocity's internal-error kick). Main-thread
   cost, 12 cars with 3 driven on the loaded dev box: CarNet ~1.0-1.4 ms/tick + survival rules ~0.03-0.06 ms/tick.
+- Then: merged `cars` cc2fd43; a car belongs to whoever places it (tradeable items); `car-client-mismatch` for the
+  C_HELLO version refusal; e2e for guns in a car (passengers only), a gentle push in both modes (no damage, no fuel
+  burnt, odometer once), a given-away car, side-server refusal (skips without those servers). e2e 23 passed, 2 skipped;
+  the kill -9 test passed 3 of 3 with the fixed smp-return; gradle check 425 tests, 0 failed.
 ## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
 - **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
   makes up the kick reason itself ("An internal server connection error occurred.") and smp-return took it for a real
