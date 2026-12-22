@@ -327,7 +327,7 @@ class NetSimGroupTest {
             out(f("| %s | %.2f | %+.2f | %d | %.0f | %d | %.2f / %.2f / %.2f | %d / %d |", names[k], sc.sizeAt(1, 4), mid - honest, sc.rig.server.jointLateSteps, freeze * 1000, corr, sc.own(1, 2, 13), sc.own(2, 2, 13),
                     sc.own(3, 2, 13), sc.rig.server.jointsBegun, sc.rig.server.jointsLeft));
             String what = "pile of four, car 4's driver " + names[k];
-            // (a group that waits for a late driver waits at most shoveWaitMs, 150 ms, per step; the bar is the pair's)
+            // (a group waits for a late driver's inputs at most shoveWaitMs, 400 ms, behind real time, like a pair)
             assertTrue(freeze <= 0.4, what + ": the others are never frozen: " + freeze);
             if (k != 1) {
                 assertTrue(!Double.isNaN(sc.sizeAt(1, 4)), what + ": four in one simulation");
