@@ -48,4 +48,24 @@ class GuessTest {
         p = after(50, 15, 0.2, 0.6);                         // (a touch of sideways speed is not a way out)
         assertTrue(p[0] <= 60 - nose + 1e-6, "it stopped at the wall: " + p[0]);
     }
+
+    /**
+     * A car handed back at speed lands on its playback's past: its speed × the lag (30 m/s at ping 250: 13 blocks). That
+     * is past what a blend takes for a teleport (12 blocks) and was drawn as a jump back; a landing says how big it may be.
+     */
+    @Test void aLandingAtSpeedIsABlendNotAJump() {
+        CarView before = new CarView(), after = new CarView();
+        before.qw = after.qw = 1;
+        before.pz = 13.1;
+        Blend b = new Blend();
+        b.moved(before, after);
+        assertTrue(!b.active() && b.size() == 0, "13 blocks out of nowhere is a teleport: shown as it is");
+        b.expect(29 + 2);
+        b.moved(before, after);
+        assertTrue(b.active() && Math.abs(b.size() - 13.1) < 1e-9, "a landing: the picture stays where it was drawn");
+        b.advance(10);
+        assertTrue(!b.active(), "and the ease ends");
+        b.moved(before, after);
+        assertTrue(!b.active(), "the room was that landing's, not the next move's");
+    }
 }

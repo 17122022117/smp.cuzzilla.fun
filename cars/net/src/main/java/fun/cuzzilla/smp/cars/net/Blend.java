@@ -28,6 +28,16 @@ public final class Blend {
     private final double[] from = new double[12];   // offset and rate when the current ease began
     private double at = -1;                          // seconds into the ease; < 0 = nothing to do
     private double span;                             // how long this ease takes
+    private double room;                             // this ease may be this big (see expect)
+
+    /**
+     * The next move is no teleport however big it is, up to {@code blocks}: a car handed back at speed goes from the
+     * present onto its playback's past, which is its speed × the playback's lag behind it (30 m/s at ping 250: 13
+     * blocks, past {@link #maxPos}; it was shown as a jump back).
+     */
+    public void expect(double blocks) {
+        room = Math.max(room, blocks);
+    }
 
     /**
      * The body went from {@code before} to {@code after} (same instant). Call with the two states; the drawn pose stays put.
@@ -70,7 +80,7 @@ public final class Blend {
     }
 
     private void limit() {
-        if (M.len(px, py, pz) > maxPos || M.len(rx, ry, rz) > maxRot) {
+        if (M.len(px, py, pz) > Math.max(maxPos, room) || M.len(rx, ry, rz) > maxRot) {
             clear();
             return;
         }
@@ -99,6 +109,7 @@ public final class Blend {
     public void clear() {
         px = py = pz = pvx = pvy = pvz = rx = ry = rz = rvx = rvy = rvz = 0;
         at = -1;
+        room = 0;
     }
 
     /** Move along the ease by dt seconds (exact for any frame rate: the curve is evaluated, not integrated). */

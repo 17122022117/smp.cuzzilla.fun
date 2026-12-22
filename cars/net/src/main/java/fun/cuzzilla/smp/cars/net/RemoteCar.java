@@ -185,6 +185,9 @@ public final class RemoteCar {
             jumps++;
         } else if (hadPose && (guessed || rewrites)) {
             sample(play, raw);                           // the guess (or the superseded line) against the news
+            if (landing) {
+                blend.expect(before.speed() + 2);            // (its speed × up to a second of lag: a landing, not a teleport)
+            }
             blend.moved(before, raw);
             if (landing) {
                 // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
