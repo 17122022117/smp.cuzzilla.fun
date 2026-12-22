@@ -35,10 +35,17 @@ def spawn(env, player: str, model: str, ahead: float = 6) -> dict:
     return env.con.test("state", "car-spawn", player, model, ahead, timeout=60)
 
 
+def hands_off(d):
+    """Every driving key up: a case that failed with a pedal down must not drive (or walk) the next one."""
+    for k in ("w", "s", "a", "d", "Space", "Shift", "h"):
+        d.page.keyboard.up(k)
+
+
 def place(env, d, x, z, yaw=0.0, pitch=0.0):
     """A player standing at x, z on the flat world's ground, looking along yaw. The game has the mouse first: taking
     it afterwards can turn the view (seen: the first capture of a session left the player looking at the sky, and
     their click on the car then met nothing)."""
+    hands_off(d)
     if not d.locked():
         d.grab()
     env.con.run(f"tp {d.name} {x} {GROUND} {z} {yaw} {pitch}")

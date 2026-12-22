@@ -47,8 +47,12 @@ def seated(env, a, build=None):
     car = spawn(env, A, MODEL, 4)["car"]
     wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="the car never arrived")
     get_in(a, car, 0, env)
-    a.key("F5")
-    wait(lambda: state(a)["cam"]["mode"] == "chase", why="no chase view")
+    for _ in range(3):                                     # (the view is kept from the last car)
+        if state(a)["cam"]["mode"] == "chase":
+            break
+        a.key("F5")
+        a.page.wait_for_timeout(400)
+    assert state(a)["cam"]["mode"] == "chase", f"no chase view: {state(a)['cam']}"
     return car
 
 
