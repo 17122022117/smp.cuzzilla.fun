@@ -2,6 +2,19 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: hard-test phase, what the server trusts a client for
+- Read every new feature (guns, bench, attachments, lucky block, mailbox, radio/voice relay, cross chat, commands,
+  gateway routes) for fields a modified client controls. Fixed, each with a test that fails on the old code:
+  `/trade` lost both offers on a server stop; a claimed eye past a one-block wall shot through it; two sniper shots in
+  one tick; a reload cut with an empty hand threw; `/plugins` and `/version` ran on the servers without a permission
+  plugin; a side server's chat event carried newlines / NUL / half emoji into the RCON command and into Discord; a
+  deeply nested voice control message ended the socket with a traceback (Python 3.12). Deathmatch: waiting from the
+  join itself (no repro possible).
+- New tests: `qol/test_guns_forged.py` (the plugin's own smp:gun handler fed raw bytes through a test hook),
+  `qol/test_hidden_commands.py`, `qol/test_bench_inputs.py` (phone + controller), `qol/test_trade_stop.py`,
+  `bot/tests/test_rcon_injection.py` (fuzz against Brigadier quoting + RCON framing), one in `qol/test_crosschat.py`.
+- What stays trusted and why: DECISIONS.md "What the server trusts a client for".
+
 ## 2026-12-21: the first visit waits for the gun pack (owner decision)
 - `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen
   stays up with "downloading the guns… 12 / 34 MB · first visit only" until the pack is stored, so the first resource
