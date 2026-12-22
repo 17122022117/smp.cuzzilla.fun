@@ -270,7 +270,10 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   push-out run to 6 rounds with a rotational correction. The validator's penetration query leaves the simulation
   bit-identical (pinned). **The righting rule: `CarState.offItsWheels()`**. It holds once the car has been still for a
   second without a loaded wheel on each side, at any angle: on its roof, on its side, or jammed on its side in a gap at
-  47° (built-in truck: `overturned()` false). Asleep it keeps its answer. A parked or driven car never reads it
+  47° (built-in truck: `overturned()` false), or nose down in a ravine (a wheel whose axis lies 72° or more off the
+  ground's normal is fading out and does not count). Asleep it keeps its answer. The server worker's ravine placement
+  (cagouille, pitch 80 over a 2×9×3 ravine at x 1410, ground y −60) rests bit-identically over 6 drops, with and
+  without the validator's query between ticks, on both geometries (`theServersRavineDropRestsTheSameEveryTime`). A parked or driven car never reads it
   (`offItsWheels` is the spare double in the exact state, so the state is still 307 bytes; pinned by
   `offItsWheelsIsTheRightingRule`). A car off its wheels that is then driven can scrabble back onto them. What
   moved, against e4930a4, across all 11 cars:
