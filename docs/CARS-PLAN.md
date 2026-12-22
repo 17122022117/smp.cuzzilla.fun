@@ -250,6 +250,39 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   They keep 14.6 and 13.6 m/s through the slalom; pinned, over 8 m/s. Launch, top speed, grass, sand, braking, twin
   and head-on tables unchanged. Diplomat on diplomat, nose on the door at 0°: out in 6.2 s (5.35 s before), the
   door bound now 7 s. New goldens: slalom, drift, jump, crash, truck. Plots: osc-<car>-<case>.png in the work scratch.
+- **A car stuck in a ravine or on its roof sleeps, stays still and wakes calmly (stuck-car pins, 2026-12-22)**: the
+  saloon, the quad and the truck, on the built-in specs and on the pack's geometry, driven nose first into a trench 1
+  block wide and into one a little narrower than the car is long (it wedges), dropped nose down from 3, 10 and 30
+  blocks (upright and rolled 90°), and dropped on the roof and on the side into a 2-wide gap (`CarsTest` /
+  `RealCarsTest.aCarStuckInARavineOrOnItsRoofInAGapSleepsStillAndWakesCalmly`). Left alone every one sleeps, within
+  6.1 s at most (the truck nose down from 30 blocks; bound 8 s). It then holds its exact state, never sits deeper in a
+  block than 0.01 at rest or 0.05 at any point, and gains no more than 3.7 J/kg back after its first second down (bound
+  5). Floored while stuck it stays within top speed, a 2-block rise and driving's energy. What kept cars moving, all
+  fixed in the core (the sleep threshold is unchanged): (1) the push-out took a box out sideways through a block's face
+  where its top was open and nearly as shallow, and at the next step took it out upwards: the two pushes alternated and
+  the truck, hung over a 1-wide trench, bobbed 3.5 mm at 2 Hz. A body box now leaves over the open top when that is
+  within 0.1 of the side. A box pushed back against the first face it met, squeezed between two walls, rides out over
+  the open top. (2) A wheel moving away from the ground kept creeping compression in at 0.5 m/s (the gentle rise onto a
+  step), so the spring built force as the car rolled away and pushed it on: a quad resting on its side, its tyres
+  brushing the floor, rocked forever, gaining 37 J a swing. Creep now falls by the wheel's speed away from the ground.
+  (3) Earlier in the work: probes standing on cells inside a block, a grazing axis standing on the ground, phantom
+  contacts against blocks under blocks, wheel loads and the anti-roll bar faded from 0.3 to 0.2 of axis-on-ground, and
+  push-out run to 6 rounds with a rotational correction. The validator's penetration query leaves the simulation
+  bit-identical (pinned). **The righting rule: `CarState.offItsWheels()`**. It holds once the car has been still for a
+  second without a loaded wheel on each side, at any angle: on its roof, on its side, or jammed on its side in a gap at
+  47° (built-in truck: `overturned()` false). Asleep it keeps its answer. A parked or driven car never reads it
+  (`offItsWheels` is the spare double in the exact state, so the state is still 307 bytes; pinned by
+  `offItsWheelsIsTheRightingRule`). A car off its wheels that is then driven can scrabble back onto them. What
+  moved, against e4930a4, across all 11 cars:
+  - **Wall crashes:** at 15 b/s and at top speed, min up is now 1.00 for every car. It was 0.71 and 0.76 for the quad, 0.96 to
+    0.99 for some others. On the old core the front spring climbed the wall's top as the car bounced back, wheelying the quad
+    half a block up. The peak height reached is 0.14 for the prospector at 15 b/s (was 0.03) and 0.07-0.08 for the crocodile
+    (was 0.04).
+  - **Stairs at full throttle, where each car stops:** cagouille 0.5 (was 0.2), estate 0.2 (0.1), hippo −0.1 (0.0),
+    thunderclap 0.5 (0.8), vandal 0.4 (0.8). The highwayman tops a class-1 step in 1.5 s (2.0).
+  - **Slab hill:** the truck's nose and belly touches come at 8.2 and 7.9 b/s (8.8 and 8.6).
+  - **Slab road:** the hippo's slab-at-60° jolt is 0.0 (0.1), and the shoved truck on the slab road moves 8.42 (8.43).
+  - **Unchanged:** car-vs-car (shove, head-on, nose on the door) and the kerb tables. New goldens: jump and truck.
 - **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
   pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
   (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on

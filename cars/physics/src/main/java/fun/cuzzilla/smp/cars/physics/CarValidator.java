@@ -87,6 +87,7 @@ public final class CarValidator {
         ok.flatMask = re.flatMask;
         ok.asleep = re.asleep;
         ok.sleepTimer = re.sleepTimer;
+        ok.offWheels = re.offWheels;
         ok.steps = re.steps;
         ok.clutchLocked = claimed.clutchLocked;
         ok.impact = re.impact;
