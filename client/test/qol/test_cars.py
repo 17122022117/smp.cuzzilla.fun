@@ -34,6 +34,9 @@ def cars(qol):
         qol.con.food(n, 20)
         qol.con.run(f"gamemode survival {n}")
     qol.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")
+    # B too: a passenger who got out in the last test stands beside the car's door (since getting out puts you there),
+    # which is where this test's car stands, between A and it: A's click on the car hit B (e2e 2026-12-22)
+    qol.con.run(f"tp {B} {X - 30.5} {GROUND} {Z - 3.5}")
     yield qol
     qol.con.test("reset", "car-bot")
     for n in (A, B, C):
@@ -852,10 +855,10 @@ def dig(qol, x1, z1, x2, z2, depth):
 
 def test_a_car_nose_down_in_a_ravine(cars):
     """The owner's question "what if someone drives their car into a ravine" (coordinator 2026-12-22): a car wedged nose
-    down in a ravine. Its passenger gets out up on the ground (beside is blocked: the next free spot); it rests leaning
-    at about 68° (up axis 0.38 above the ground plane), which the physics core doesn't count as overturned (below 0.3),
-    so nobody can set it upright: someone else's sneak-click is the pickup refusal and never pockets it; its owner picks
-    it up from the rim with everything it had."""
+    down in a ravine. Its passenger gets out up on the ground (beside is blocked: the next free spot). The same drop has
+    rested at up 0.38 (not overturned in the core's terms, below 0.3) and at 0.13 (overturned): someone else's sneak-click
+    never pockets it (overturned: the righting is tried and there's no room; else the pickup refusal); its owner picks it
+    up from the rim with everything it had."""
     q = cars
     # the ravine: across the car's way (it faces +x), two blocks wide in x. One block wide was tried first: the car's
     # body (1.4 thick) can't go into it nose first, it tipped back out onto its wheels beside the slot
@@ -872,7 +875,7 @@ def test_a_car_nose_down_in_a_ravine(cars):
         c = settled(q, cid, "the car in the ravine")
         low = min(b[1] for b in c["boxesAt"])
         assert low < GROUND - 0.5 and c["upY"] < 0.5, f"wedged nose down in the ravine: {c}"
-        assert not c["overturned"], f"leaning nose down, not over: {c['upY']}"
+        print(f"RAVINE REST: up {c['upY']:.3f}, overturned {c['overturned']}, centre {c['x']:.3f} {c['y']:.3f} {c['z']:.3f}")
         assert c["riders"][3] == B
 
         # the passenger gets out: not into the ravine, not on the car: up on the ground beside it
@@ -882,13 +885,17 @@ def test_a_car_nose_down_in_a_ravine(cars):
         st = on_top_ground(q, B, "out of the car in the ravine")
         assert st["x"] < rx - 0.3 or st["x"] > rx + 2.3, f"beside the ravine, not over it: {st}"
 
-        # someone else: a sneak-click tries to right it (no room down there) and never picks it up
+        # someone else's sneak-click never pockets it: overturned (up axis below 0.3), the righting is tried (no room
+        # down there); leaning steeper than that, it's the pickup refusal (the same drop has rested both ways)
         top = max(car(q, cid)["boxesAt"], key=lambda b: b[1])
         target = (top[0], top[1] + top[3] / 2, top[2])
         mark = q.con.mark
         q.con.run(f"tp {B} {X - 20.5} {GROUND} {Z + 0.5}")    # (out of the way of the clicks)
         sneak_click(q, C, (rx - 1.5, GROUND, top[2]), target)
-        wait(lambda: msgs(q, mark, C, "car-not-yours") or msgs(q, mark, C, "hint-car-not-yours"), "C told it isn't theirs")
+        if c["overturned"]:
+            wait(lambda: msgs(q, mark, C, "car-right-no-room"), "C told there's no room to set it upright")
+        else:
+            wait(lambda: msgs(q, mark, C, "car-not-yours") or msgs(q, mark, C, "hint-car-not-yours"), "C told it isn't theirs")
         assert car(q, cid)["state"] == "PLACED" and not held_car(q, C)
 
         # its owner, from the rim, empty-handed: picked up, everything as it was
