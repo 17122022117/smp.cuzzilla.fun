@@ -48,8 +48,15 @@ class Walk:
 
 @pytest.fixture(scope="module")
 def walk(qol):
-    p = qol.player(A)
-    return Walk(qol, p)
+    # a first-timer whatever ran before this file: the welcome and every hint are once per player, so they are handed
+    # back and the player joins again (in a full run other files had used this name: no welcome, 2026-12-22)
+    qol.player(A)
+    qol.con.test("hints", A)
+    qol.forget(A)
+    mark = qol.con.mark
+    w = Walk(qol, qol.player(A))
+    w.con_mark = mark
+    return w
 
 
 def keys(rec):
@@ -731,6 +738,7 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     g.wait_until(lambda: g.in_world, "in the deathmatch", 240000)
     g.page.wait_for_timeout(3000)
     d = Driver(g, name, fps)
+    fps.test("hints", name)                               # a first-timer, whatever test_fps.py showed this name before
     g.page.screenshot(path=str(OUT / "07-fps-first-join.png"))
     seen = lambda m: [f"{x['channel']} {x['key']}: {x.get('plain')}" for x in fps.logs("SMPMSG", m) if x.get("to") == name]
     note(walk, "07-fps-first-join", msgs=seen(mark), chat=chat_lines(g), view=fps.test("view", name),
