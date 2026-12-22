@@ -141,8 +141,14 @@ def test_get_in_drive_look_and_get_out(scene):
     shot(a, SHOTS, "05-chase-camera-in-a-turn")
     turning = car_of(state(a), car)
     REPORT["in the turn"] = {k: round(turning[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "lateral", "sideways")}
+    a.page.wait_for_timeout(4100)                         # a 5 s turn in all, then 2 s of straight road
     kb.up("d")
-    a.page.wait_for_timeout(600)
+    a.page.wait_for_timeout(2000)
+    straight = car_of(state(a), car)
+    REPORT["on the straight after a 5 s turn"] = {k: round(straight[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "sideways")}
+    shot(a, SHOTS, "05-chase-camera-straight-after-the-turn")
+    # the drawn body is the physics body: the pack's own lean of the mesh adds nothing (its roll and pitch stay 0)
+    assert abs(straight["bodyRoll"]) < 0.2 and abs(straight["bodyPitch"]) < 0.2, f"the drawn body leans apart from the physics: {straight}"
     kb.up("w")
     kb.down("Space")
     wait(lambda: car_of(state(a), car)["speed"] < 0.05, 30, why="the car never stopped (chase)")

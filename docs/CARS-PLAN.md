@@ -1458,8 +1458,23 @@ person: the seat's point and eye height from the renderer, turned with the seat 
 and the player's yaw is carried with the car. Chase (F5): behind the car on a spring, a little into the turn (up to
 14°), behind the tail when reversing, the mouse orbits it and it comes back after 1.5 s of driving; a block pulls it in
 at once and lets it out smoothly; it never sits inside the car's own box (it rises over the roof, and with no room at
-all the view is the seat's). Front (F5 again): the same from the nose. The trunk place is first person only. The tests
-hold the first-person eye rigid to the car (camera-to-car motion per frame < 1e-6 blocks for the driver).
+all the view is the seat's). Front (F5 again): the same from the nose. The trunk place is first person only. Every
+view starts square to the car when F5 changes it, whatever the head did before. The camera runs before the frame is
+drawn, so it asks the renderer to work this frame's variables and parts out first (`Car.ready()`, once per frame at one
+clock value, the draw then uses the same): the tests hold the eyes on the seat as drawn (gap < 1e-6 blocks).
+Numbers for a later tuning (all in `SmpCarCam`): chase distance 3.2 + 0.9 × the car's length, around a point at the
+middle of the body at 85 % of its height, pitch 14° down at the start, the game's FOV; the eyes are the renderer's
+`eyes(seat)` (the pack's seat point + the rider's sitting eye height, no offset of ours). For the owner's judgement in
+game: in the saloon the A-pillar and the door mirror are large at the left of the driver's view, and the steering wheel
+and the hotbar cover the lower half of the gauges at FOV 70 (the HUD carries speed, gear, revs and fuel).
+
+**The body's lean is the physics' alone.** The drawn pose is the state's quaternion as is (the saloon rolls 2.3° in a
+turn at 10 m/s, sits 0.2° from upright at rest). The packs would lean the body mesh once more through `body_roll` and
+`body_pitch`, computed by their modifiers from `lateral_acceleration`, `turn_indicator` and `acceleration`; one of
+those modifiers accumulates, so after a single bend the body stayed at its clamp (4 to 8° of roll) on the straight and
+at rest, and the units and signs of the three cannot be had from the pack or the wiki. They are fed as 0 (supervisor's
+ruling, 2026-12-22); the tests hold the car level at rest and the pack's roll and pitch at 0 on the straight after a
+5 s turn.
 
 ### HUD
 Bottom right, brand colours, hides with F1: speed (km/h), gear, revs bar (gold from 82 %, red from 94 % of the limit),
