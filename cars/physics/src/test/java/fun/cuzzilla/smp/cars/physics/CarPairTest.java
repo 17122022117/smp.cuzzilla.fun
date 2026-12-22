@@ -298,6 +298,48 @@ class CarPairTest {
     }
 
     @Test
+    void aNoseToNoseShoveDoesNotDependOnWhichStepThePedalsLand() {
+        // nose to nose 0.1 apart, both occupied and running: A at 100 % from substep 240 + max(0, -d), B at 60 % from
+        // 240 + max(0, d), A's distance after 10 s for d = -8..8 lies on a smooth line: no result more than 2 blocks off
+        // its neighbours' mean. The traction-control trim used to hold a slipping clutch a few % open for good, a second
+        // regime one step of pedal timing picked (tier-2 sedan: 29.5 blocks at d = 0, 36.5 and 36.9 either side).
+        // The quad has no traction control and is printed only: whichever quad's tyres break loose at the impact loses
+        // (sliding grip is 72 % of peak) and, at full throttle, stays spinning: real wheelspin, one rider has to lift
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        for (String id : new String[]{"tier2", "diplomat", "hippo", "longhauler", "quad"}) {
+            CarSpec c = id.equals("tier2") ? CarSpec.tier(2) : Cars.spec(id);
+            double lo = 0, hi = 40;
+            for (int it = 0; it < 40; it++) {
+                double mid = (lo + hi) / 2;
+                CarPair p = new CarPair(c, c);
+                p.solve(CarState.spawn(c, Vec3.ZERO, 0, 50), CarState.spawn(c, new Vec3(0, 0, mid), 180, 50));
+                if (p.overlap > 0) lo = mid; else hi = mid;
+            }
+            double[] z = new double[17];
+            for (int d = -8; d <= 8; d++) {
+                Two t = new Two(c, c, new Vec3(0, 0, hi + 0.1), 180, FLAT);
+                t.b.occupied = true;
+                t.a.running = true;
+                t.b.running = true;
+                for (int k = 0; k < 1200; k++) {
+                    t.sa.substep(t.a, k >= 240 + Math.max(0, -d) ? CarInput.of(1, 0, 0, false) : CarInput.NONE, FLAT);
+                    t.sb.substep(t.b, k >= 240 + Math.max(0, d) ? CarInput.of(0.6, 0, 0, false) : CarInput.NONE, FLAT);
+                    t.pair.solve(t.a, t.b);
+                }
+                z[d + 8] = t.a.pz;
+            }
+            StringBuilder row = new StringBuilder();
+            for (int i = 0; i < 17; i++) {
+                row.append(String.format(" %.1f", z[i]));
+                double mean = i == 0 ? z[1] : i == 16 ? z[15] : (z[i - 1] + z[i + 1]) / 2;
+                if (c.tcsSlip > 0 && Math.abs(z[i] - mean) > 2) bad.add(String.format("%s at d = %d: %.2f, neighbours %.2f", id, i - 8, z[i], mean));
+            }
+            System.out.println("  nose to nose " + id + ", d = -8..8:" + row + (c.tcsSlip > 0 ? "" : "  (no traction control: printed)"));
+        }
+        assertTrue(bad.isEmpty(), "a second regime: " + bad);
+    }
+
+    @Test
     void sweptCrashesNeverSinkInAtAnySpeed() {
         // 5 cars x 4 angles x 2 offsets at 10-40 m/s closing (B parked, A coasting in): the overlap never stays above
         // 0.1 block for more than 2 substeps, a solve never adds energy (beyond rounding) and never changes the

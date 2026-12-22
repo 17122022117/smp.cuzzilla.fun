@@ -171,6 +171,15 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   crocodile's engine drag set to 0 it mounts at 2.0 b/s like the diplomat. Driven at 5 b/s, every class 1+ car gets
   on top in 1.4-2.3 s, class 0 never; at a 1 b/s crawl only the three 4x4s climb (5.3-6.0 s), every road car and
   the truck needs about 2 b/s: the 4x4s do it most easily (pinned).
+- **TCS trim only on a flare (no second regime)**: the traction-control grip cap trims the engine to what the driven
+  tyres carry only while the engine runs more than 5 % ahead of the drive line. Trimmed closer in, engine and wheels
+  could accelerate together a few % apart for good with the clutch never closing: a nose-to-nose shove (tier-2 sedan,
+  100 % against 60 %) went 29.5 blocks in 10 s when both pedals landed on the same substep and 36.5/36.9 one substep
+  either way (netcode report). Pin: pedal offset −8..+8 substeps for the tier-2 sedan, diplomat, hippo and truck, no
+  result more than 2 blocks off its neighbours' mean (tier-2 now 33.4 … 39.2, monotone within rounding). The quad has
+  no traction control and is printed only: whichever quad's tyres break loose at the impact loses (sliding grip 72 %
+  of peak) and, at full throttle, keeps spinning (A 23 blocks forward, or 5 back when B launched 3-7 substeps first):
+  real wheelspin, one rider has to lift. Goldens moved: launch, drift, jump, crash.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
   and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to
