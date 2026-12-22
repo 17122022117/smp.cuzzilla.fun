@@ -2372,24 +2372,37 @@ play when their conditions become true. Files are fetched and decoded on demand 
 decoded) with a least-recently-used cache; nothing waits for a sound. Volume follows the game's sound sliders. The packs
 have no body-crash sound (the mod plays its own built-in one), so a crash plays the hardest thing they do have, the
 wheels' impact sounds by strength; the driver hears their own crash the frame it happens, everyone else on `S_FX`.
+The driver's own hit comes from `CarClient.takeOwnImpact` once a frame (every hit against blocks told once: the core's
+own `CarState.impact` lives one pack tick, shorter than a frame can be, and a correction that re-runs the crash must
+not sound again); a second sound within a quarter of a second of the last is dropped.
 
 ### What the server tells beyond the netcode
 `S_SEAT` (who sits where; the seat after the model's seats is the trunk place), `S_STATUS` (health, wrecked, trunk lid,
 radio, flat tyres, paint = the index into the model's variants, fuel for those who don't drive), `S_OWN` (your own
 parked cars: marks on the minimap and the world map, name and state on hover; matched by the dimension key), `S_FX`.
-Getting in is vanilla's right-click on the car (the server picks the seat nearest to where you clicked);
-`C_ENTER(car, seat)` is only a seat change from the car menu.
+Getting in is vanilla's right-click on the car (a door takes its seat, the nose, the tail and the roof the wheel
+if it is free); `C_ENTER(car, seat)` is only a seat change from the car menu. The look-at panel on a car says what
+that click does: "right-click to get in", or with fuel in the hand "right-click to refuel · empty hand to get in";
+nothing about the car one sits in. A driver's attack or use click with a gun in the hand is swallowed by the client
+(no shot, no local effects) and told to the server with `C_NOTE(NOTE_ARMED_CLICK)`, at most one a second; the words
+are the server's (`car-hands-full`, once per drive), and the server refuses a driver's shot whatever the client does.
 
 ### Tests (client/test)
 `test_car_determinism.py` (the gate), `cars/test_world_parity.py`, `cars/test_first_drive.py` (two browsers: get in,
 drive, views, get out; 0 corrections), `cars/test_driving.py` (input latency, passenger and the wheel changing hands
 while rolling, pushing a parked car, crashes into a wall and a parked car, the feel strips: launch, slalom, handbrake
-turn, slab road, kerb, night), `cars/test_link.py` (`SMP_CAR_LAG=1`: the same drive on three links through
-`cars/lagproxy.py`; a drive past 150 blocks fails with a quarter-second log of pedals, wheel and both sides'
-positions), `cars/test_get_in.py` (one click seats, from every side, the moment a car appears, low and tall cars),
-`cars/test_views.py` (one's own body in the outside views, the chase angle pictures, twelve door clicks beside a seated
-driver), `cars/test_camera.py` (the chase view still at rest and on a straight, its lag in a steady bend, strips of
-six drives through each view), `cars/test_keep.py` (`SMP_CAR_KEEP=1`: not a test, the stack kept up with a window to
+turn, slab road, kerb, night; the lean and the drawn wheel angles in a circle on both screens; a driver's click
+with a gun: one line from the server, no shot, no round, and the passenger shoots), `cars/test_link.py`
+(`SMP_CAR_LAG=1`: the same drive on three links through `cars/lagproxy.py`; a drive past 150 blocks fails with a
+quarter-second log of pedals, wheel, both sides' positions and the client's counters; a line dead for 5 s with the
+pedal down: the server parks the car, the driver's picture stays within 5 blocks of it, one correction, the held
+pedal drives on; a 300 ms hiccup shows nothing), `cars/test_get_in.py` (one click seats, the moment a car appears,
+low and tall cars; from the nose, the tail and a corner the wheel, from a side a seat on that side, every passenger
+door of an empty car its own seat), `cars/test_views.py` (one's own body in the outside views, the chase angle
+pictures, twelve door clicks beside a seated driver, driver and passenger eat in their seats and the panel names
+nothing of their own car), `cars/test_camera.py` (the chase view still at rest and on a straight, its lag in a
+steady bend, strips of eight drives through each view, how often and how fast it goes round to the car's other end),
+`cars/test_keep.py` (`SMP_CAR_KEEP=1`: not a test, the stack kept up with a window to
 drive by hand; with `SMP_CAR_KEEP_SECONDS` its own headless check). The harness gives the game the mouse BEFORE it
 aims a player (a first capture after aiming sometimes turned the view to the sky and the click met nothing: every
 "click that never reached the server" on record). They need the private pack and geometry and skip without them. Pictures go to `SMP_CAR_SHOTS`
