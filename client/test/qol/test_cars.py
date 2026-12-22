@@ -132,6 +132,20 @@ def look_at_car(qol, who, cid, side=-1, back=False, sneaking=False):
     return p
 
 
+def assert_beside(qol, who, cid, what):
+    """Out of the car (supervisor ruling 2026-12-22): feet on the ground, outside the car's box seen from above, not on its roof."""
+    st = qol.con.player(who)
+    assert st["vehicle"] is None, f"{what}: {who} still rides"
+    cx, cz, yaw, hx, hz, floor = car(qol, cid)["box"]
+    r = math.radians(yaw)
+    dx, dz = st["x"] - cx, st["z"] - cz
+    along, across = dx * -math.sin(r) + dz * math.cos(r), dx * math.cos(r) + dz * math.sin(r)
+    assert abs(along) >= hz + 0.3 or abs(across) >= hx + 0.3, f"{what}: {who} inside the car's box ({along:.2f}, {across:.2f})"
+    assert abs(st["y"] - floor) <= 1.01, f"{what}: {who}'s feet at {st['y']}, the car's floor at {floor}"
+    below = qol.con.block(math.floor(st["x"]), math.floor(st["y"] - 0.01), math.floor(st["z"]))["type"]
+    assert not below.endswith("air"), f"{what}: {who} stands on {below}"
+
+
 def bot(qol, who, *args):
     return qol.con.test("state", "car-bot", who, *args)
 
@@ -341,6 +355,15 @@ def test_a_click_at_a_rear_door_takes_that_seat(cars):
     p.use()
     wait(lambda: car(q, cid)["riders"][seat] == B, f"B sits in seat {seat}: {car(q, cid)['riders']}")
     assert car(q, cid)["riders"][0] == "", "not the driver's seat, though it was free"
+    # sneak out: beside that door (not on the roof, as vanilla would), on the ground
+    p.sneak(True)
+    wait(lambda: car(q, cid)["riders"][seat] == "", "B is out")
+    p.sneak(False)
+    time.sleep(0.4)
+    assert_beside(q, B, cid, "out of a rear seat")
+    st = q.con.player(B)
+    assert (st["z"] - c["z"]) * side > 0, f"on that seat's side of the car: z {st['z']} vs the car's {c['z']}"
+    assert abs(st["x"] - sx) < 0.6, f"level with the seat it left: x {st['x']} vs {sx}"
 
 
 def test_owner_markers_go_to_the_owner_and_nobody_else(cars):
@@ -529,6 +552,7 @@ def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     st = q.con.player(B)
     assert st["vehicle"] is None
     assert st["x"] < c["x"] - 1.5, f"put down behind the car (it faces +x): {st['x']} vs {c['x']}"
+    assert_beside(q, B, cid, "out of the trunk")
     # in again, then A picks the car up: B is put out, one car item, the diamonds once
     p = look_at_car(q, B, cid, back=True)
     p.open_screen(p.use)
@@ -541,6 +565,10 @@ def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     p.sneak(False)
     wait(lambda: events(q, mark, "picked-up"), "picked up with B inside")
     wait(lambda: q.con.player(B)["vehicle"] is None, "B is out")
+    time.sleep(0.4)
+    st = q.con.player(B)
+    assert abs(st["y"] - GROUND) <= 1.01 and not q.con.block(math.floor(st["x"]), math.floor(st["y"] - 0.01), math.floor(st["z"]))["type"].endswith("air"), \
+        f"the car was picked up with B inside: B on the ground, not in the air ({st})"
     assert len(held_car(q, A)) == 1
     led.assert_conserved(before, {"paper": 1})
     park(q)

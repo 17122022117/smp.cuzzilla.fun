@@ -8,6 +8,7 @@ import fun.cuzzilla.smp.cars.net.M;
 import fun.cuzzilla.smp.cars.net.Net;
 import fun.cuzzilla.smp.cars.net.PhysCar;
 import fun.cuzzilla.smp.cars.net.Seat;
+import fun.cuzzilla.smp.polish.core.CarExit;
 import fun.cuzzilla.smp.cars.physics.CarSim;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
 import fun.cuzzilla.smp.cars.physics.CarState;
@@ -1012,6 +1013,7 @@ final class CarNet implements Listener, PluginMessageListener {
         tracked.remove(id);
         players.remove(id);
         clickedAt.remove(e.getPlayer().getUniqueId());
+        exits.remove(e.getPlayer().getUniqueId());
     }
 
     /** player → where on a car part they last clicked: {entity id, tick, x, y, z} (the client sends it just before the click). */
@@ -1064,6 +1066,83 @@ final class CarNet implements Listener, PluginMessageListener {
     }
 
     /** Anyone may take any free seat; the driver's first. */
+    /** Vanilla puts someone who gets out on top of the car: put them beside the door instead (see exitSpot). */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDismountTo(org.bukkit.event.player.PlayerTeleportEvent e) {
+        if (e.getCause() != org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.DISMOUNT) {
+            return;
+        }
+        Location to = exits.remove(e.getPlayer().getUniqueId());
+        if (to != null) {
+            e.setTo(to);
+        }
+    }
+
+    /**
+     * Where someone leaving place {@code seat} of the car stands (supervisor ruling 2026-12-22, core/CarExit): beside
+     * that seat's door, then the other side, behind, in front, the nearest free spot; null = vanilla's spot. The trunk
+     * place gets out behind the car first.
+     */
+    Location exitSpot(Body b, int seat, Player p) {
+        CarView v = b.at;
+        double[] s = new double[3];
+        double[] sa = b.seatAt[seat];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, sa[0] - b.spec.comX, sa[1] - b.spec.comY, sa[2] - b.spec.comZ, s);
+        boolean trunk = seat == b.trunk();
+        int side = trunk ? 0 : sa[0] >= 0 ? 1 : -1;                                  // (+x: the car's left, the driver's side)
+        CarExit.Car car = exitBox(b);
+        float yaw = (float) car.yaw();
+        double[] at = CarExit.place(new BlocksAround(b.world), car, v.px + s[0], v.pz + s[2], side);
+        return at == null ? null : new Location(b.world, at[0], at[1], at[2], yaw, p.getLocation().getPitch());
+    }
+
+    /** The car's box seen from above and its floor height, as CarExit takes it. */
+    CarExit.Car exitBox(Body b) {
+        CarView v = b.at;
+        var n = PhysCar.netSpec(b.spec);
+        double[] c = new double[3], g = new double[3];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, 0, n.cz, c);                        // the box's centre, from the centre of mass
+        M.rotate(v.qx, v.qy, v.qz, v.qw, b.spec.comX, b.spec.comY + b.spec.originHeight, b.spec.comZ, g);   // centre of mass above the ground
+        return new CarExit.Car(v.px + c[0], v.pz + c[2], Seat.yawDegrees(v), n.hx, n.hz, v.py - g[1]);
+    }
+
+    /** The blocks around a car, for CarExit: chunks that aren't loaded count as walls. */
+    private record BlocksAround(World w) implements CarExit.Terrain {
+        private static final java.util.Set<Material> HARM_IN = java.util.EnumSet.of(Material.FIRE, Material.SOUL_FIRE, Material.COBWEB,
+                Material.SWEET_BERRY_BUSH, Material.WITHER_ROSE, Material.POWDER_SNOW, Material.END_PORTAL, Material.NETHER_PORTAL);
+        private static final java.util.Set<Material> HARM_ON = java.util.EnumSet.of(Material.MAGMA_BLOCK, Material.CAMPFIRE,
+                Material.SOUL_CAMPFIRE, Material.CACTUS, Material.POINTED_DRIPSTONE);
+
+        private org.bukkit.block.Block at(int x, int y, int z) {
+            return y < w.getMinHeight() || y >= w.getMaxHeight() || !w.isChunkLoaded(x >> 4, z >> 4) ? null : w.getBlockAt(x, y, z);
+        }
+
+        @Override
+        public double top(int x, int y, int z) {
+            var b = at(x, y, z);
+            if (b == null) {
+                return Double.NaN;
+            }
+            double top = Double.NaN;
+            for (var box : b.getCollisionShape().getBoundingBoxes()) {
+                top = Double.isNaN(top) ? box.getMaxY() : Math.max(top, box.getMaxY());
+            }
+            return top;
+        }
+
+        @Override
+        public boolean free(int x, int y, int z) {
+            var b = at(x, y, z);
+            return b != null && b.getCollisionShape().getBoundingBoxes().isEmpty() && !b.isLiquid() && !HARM_IN.contains(b.getType());
+        }
+
+        @Override
+        public boolean harmful(int x, int y, int z) {
+            var b = at(x, y, z);
+            return b == null || HARM_ON.contains(b.getType());
+        }
+    }
+
     void enter(Player p, Body b, int seat) {
         boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
         if (change && b.trunk() >= 0 && b.riders[b.trunk()] == p) {
@@ -1083,8 +1162,17 @@ final class CarNet implements Listener, PluginMessageListener {
         if (take < 0) {
             return;
         }
-        if (change && !p.leaveVehicle()) {
-            return;
+        if (change) {
+            changingSeat.add(p.getUniqueId());
+            boolean out;
+            try {
+                out = p.leaveVehicle();
+            } finally {
+                changingSeat.remove(p.getUniqueId());
+            }
+            if (!out) {
+                return;
+            }
         }
         if (!cars.containsKey(b.id) || !b.seats[take].addPassenger(p)) {
             return;
@@ -1128,6 +1216,11 @@ final class CarNet implements Listener, PluginMessageListener {
         }
     }
 
+    /** Players getting out right now → where they stand (vanilla's dismount teleport is pointed there, see onDismountTo). */
+    private final Map<UUID, Location> exits = new HashMap<>();
+    /** Players moving from one seat of a car to another: their dismount places nobody. */
+    private final Set<UUID> changingSeat = new HashSet<>();
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDismount(EntityDismountEvent e) {
         Body b = on ? byEntity.get(e.getDismounted().getEntityId()) : null;
@@ -1136,6 +1229,20 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] == p) {
+                if (!changingSeat.contains(p.getUniqueId())) {
+                    Location to = exitSpot(b, i, p);
+                    if (to != null) {
+                        exits.put(p.getUniqueId(), to);
+                        UUID id = p.getUniqueId();
+                        if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {   // (stopping: the teleport only)    // (a way out that doesn't teleport: next tick)
+                            Location left = exits.remove(id);
+                            Player q = Bukkit.getPlayer(id);
+                            if (left != null && q != null && !q.isDead() && !q.isInsideVehicle()) {
+                                q.teleport(left);
+                            }
+                        });
+                    }
+                }
                 b.riders[i] = null;
                 seatChanged(b, i, 0);
                 rules.seat(b, i, p, false);

@@ -1371,37 +1371,6 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         p.playSound(p.getLocation(), Sound.BLOCK_IRON_TRAPDOOR_CLOSE, 0.8f, 0.7f);
     }
 
-    /** Out of the trunk: behind the car, or the nearest place a player fits. */
-    private void putDown(Player p, CarNet.Body b) {
-        Vector fwd = new Vector(-Math.sin(Math.toRadians(yawOf(b))), 0, Math.cos(Math.toRadians(yawOf(b))));
-        double back = PhysCar.netSpec(b.spec).hz + 0.8;
-        Location want = new Location(b.world, b.at.px - fwd.getX() * back, b.at.py, b.at.pz - fwd.getZ() * back, p.getYaw(), p.getPitch());
-        Location spot = standable(want);
-        if (spot == null) {
-            for (int r = 1; r <= 3 && spot == null; r++)
-                for (int dx = -r; dx <= r && spot == null; dx++)
-                    for (int dz = -r; dz <= r && spot == null; dz++)
-                        if (Math.max(Math.abs(dx), Math.abs(dz)) == r) spot = standable(want.clone().add(dx, 0, dz));
-        }
-        if (spot == null) spot = new Location(b.world, b.at.px, b.at.py + PhysCar.netSpec(b.spec).hy + 0.2, b.at.pz, p.getYaw(), p.getPitch());
-        p.teleport(spot);
-    }
-
-    /** Where a player could stand near this point (2 blocks up or down), or null. */
-    private static Location standable(Location at) {
-        org.bukkit.block.Block feet = at.getBlock();
-        for (int dy : new int[] {0, 1, -1, 2, -2}) {
-            org.bukkit.block.Block f = feet.getRelative(0, dy, 0);
-            if (f.isPassable() && f.getRelative(0, 1, 0).isPassable() && !f.isLiquid() && f.getRelative(0, -1, 0).isSolid())
-                return new Location(at.getWorld(), at.getX(), f.getY(), at.getZ(), at.getYaw(), at.getPitch());
-        }
-        return null;
-    }
-
-    private static double yawOf(CarNet.Body b) {
-        return fun.cuzzilla.smp.cars.net.Seat.yawDegrees(b.at);
-    }
-
     // the trunk rider holds nothing and uses nothing
     @EventHandler(priority = EventPriority.LOW)
     void onTrunkUse(org.bukkit.event.player.PlayerInteractEvent e) {
@@ -1492,9 +1461,6 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (seat == 0) tellOwner(l, true);
         if (seat == b.trunk()) {
             menus.refreshTrunk(l);                              // (the menu shows who is in there)
-            if (!in && who.isOnline() && !who.isDead()) Bukkit.getScheduler().runTask(plugin, () -> {
-                if (who.isOnline() && !who.isInsideVehicle()) putDown(who, b);
-            });
         }
     }
 
@@ -1677,6 +1643,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 seatsAt.add(List.of(l.b.at.px + w[0], l.b.at.py + w[1], l.b.at.pz + w[2]));
             }
             m.put("seatsAt", seatsAt);
+            var box = net.exitBox(l.b);
+            m.put("box", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
             m.put("scale", l.sentScale);
             m.put("running", l.state().running);
             List<String> r = new ArrayList<>();
