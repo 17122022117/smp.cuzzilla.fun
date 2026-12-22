@@ -221,8 +221,19 @@ def test_a_car_on_a_real_server(env):
     # ---- the same for a client that speaks smp:car: REMOVE when the car leaves its view, ADD when it is back
     def car_msgs(since):
         return [p[2][0] for p in driver.payloads if p[1] == "smp:car" and p[0] >= since]
+    # first as a browser with an older cached client: it is told once (chat line cars-outdated, counted by the test
+    # hook after the line went out) and gets not one car message, whatever it sends
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 1]))                 # C_HELLO, version 1
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))                 # C_HELLO, version 2: not the server's
+    wait(lambda: cars(s)["net"]["outdated"] == 1)
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))
+    driver.plugin("smp:car", bytes([2, 1, 255]))                      # C_ENTER car 1, any seat: not read
+    time.sleep(1.5)
+    assert car_msgs(t2) == [], f"an outdated client got car messages: {car_msgs(t2)}"
+    assert cars(s)["net"]["outdated"] == 1, "told once"
+    REPORT["outdated client"] = {"car messages": 0, "told": 1}
+    t2 = time.time()
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, version 3 (Net.VERSION)
     wait(lambda: 3 in car_msgs(t2))                                   # S_HELLO (0), then S_ADD (3) for the car it sees
     assert car_msgs(t2)[0] == 0
     t2 = time.time()
@@ -250,7 +261,8 @@ def test_a_car_on_a_real_server(env):
                        "smp:car messages to the vanilla client": sum(1 for p in watcher.payloads if p[1] == "smp:car")}
     assert res["adds"] == 1 and res["reports"] > 50
     assert after["corrected"] == 0 and res["corrections"] == 0, "an honest drive is never corrected, live too"
-    assert after["accepted"] >= res["reports"] - 2 and after["dropped"] == 0 and after["malformed"] == 0
+    # (dropped 1: the C_ENTER it sent while it was an outdated client, above)
+    assert after["accepted"] >= res["reports"] - 2 and after["dropped"] == 1 and after["malformed"] == 0
     dist = ((car["x"] - before["cars"][0]["x"]) ** 2 + (car["z"] - before["cars"][0]["z"]) ** 2) ** 0.5
     assert dist > 15, f"the car drove: {dist}"
     off = max(abs(car["x"] - res["at"][0]), abs(car["y"] - res["at"][1]), abs(car["z"] - res["at"][2]))

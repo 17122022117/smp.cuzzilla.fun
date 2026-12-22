@@ -799,7 +799,11 @@ the real transport agree with the simulator, the pings are the simulator's part.
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 3 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`). Client → server 4 and server → client 10, 11 are the survival layer's.
+- Protocol version 3 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`). **The version must match** (`C_HELLO`): a client with another one (a browser
+  still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
+  drive nothing, and it is told once per connection (`Host.outdated` → chat line `cars-outdated`, "refresh the page
+  to drive"; logged once per player). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every
+  change to the wire or to what a step computes (the core's goldens changing is such a change). Client → server 4 and server → client 10, 11 are the survival layer's.
 
 ### Pushing a car nobody drives (`Push`, `S_TOW` / `S_UNTOW`)
 

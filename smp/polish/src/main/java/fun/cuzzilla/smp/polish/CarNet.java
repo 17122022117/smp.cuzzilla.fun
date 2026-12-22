@@ -173,6 +173,8 @@ final class CarNet implements Listener, PluginMessageListener {
     private final Map<Integer, Body> cars = new HashMap<>();
     private final Map<Integer, Body> byEntity = new HashMap<>();       // any of a car's entities → the car
     private final Map<Long, Player> players = new HashMap<>();
+    private final Set<java.util.UUID> outdatedLogged = new HashSet<>();
+    private int outdatedCount;
     private final Map<Long, Set<Integer>> tracked = new HashMap<>();   // player → cars whose root the client holds
     private final Map<World, PaperWorld> worlds = new HashMap<>();
     private final Map<String, Long> rammed = new HashMap<>();
@@ -225,6 +227,21 @@ final class CarNet implements Listener, PluginMessageListener {
             }
 
             @Override
+            public void outdated(long player, int version) {
+                Player p = players.get(player);
+                if (p == null) {
+                    return;
+                }
+                // (the wording is the server worker's: config.yml messages, cars-outdated)
+                plugin.messenger().send(p, "cars-outdated", Messenger.Channel.CHAT);
+                if (outdatedLogged.add(p.getUniqueId())) {
+                    plugin.getLogger().info("cars: " + p.getName() + " has car protocol " + version + ", the server " + Net.VERSION
+                            + " (an old cached client): no car messages until the page is reloaded");
+                }
+                outdatedCount++;
+            }
+
+            @Override
             public void seat(long player, int car, int seat) {
                 Player p = players.get(player);
                 if (p == null) {
@@ -262,7 +279,7 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
                     "malformed", server.malformed, "saved", new HashMap<>(savedHex), "restored", new HashMap<>(restoredHex), "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count(),
-                    "net", Map.of("tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
+                    "net", Map.of("outdated", outdatedCount, "tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
                             "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers));
         });
     }

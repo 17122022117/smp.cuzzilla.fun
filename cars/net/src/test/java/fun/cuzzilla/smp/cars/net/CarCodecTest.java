@@ -360,6 +360,10 @@ class CarCodecTest {
             }
             byte[] msg = b;
             assertDoesNotThrow(() -> server.receive(7, msg, 0));
+            if (!server.saidHello(7)) {                   // noise that read as a hello of another version cut it off:
+                server.receive(7, CarCodec.hello(), 0);   // from there nothing is read, so say a good one and go on
+                server.setDriver(1, 7, 0);
+            }
             now += r.nextInt(3);
             long t = now;
             if (i % 50 == 0) {
@@ -441,6 +445,10 @@ class CarCodecTest {
             heard.add("menu " + player);
         }
 
+        public void outdated(long player, int version) {
+            heard.add("outdated " + player + " v" + version);
+        }
+
         public void horn(int car) {
             heard.add("horn " + car);
         }
@@ -497,6 +505,50 @@ class CarCodecTest {
         assertEquals(1, CarCodec.Status.fuelLevel(0.001, 16), "a drop left is not an empty tank");
         assertEquals(0, CarCodec.Status.fuelLevel(0, 16));
         assertEquals(255, CarCodec.Status.fuelLevel(16, 16));
+    }
+
+    /** A browser with a cached older client after a deploy: it must fail cleanly, never half-work. */
+    @Test void aClientOfAnotherVersionGetsNoCarMessagesAndIsNamedOnce() {
+        Ears e = new Ears();
+        CarServer server = new CarServer(e);
+        server.add(1, new CarSpec(), new ToyCar(new ToyCar.World()), ToyCar.at(0, 0, 0), 0);
+        byte[] old = new Wire.Out().u8(Net.C_HELLO).i32(Net.VERSION - 1).bytes();
+        server.receive(9, old, 0);
+        server.receive(9, old, 50);                       // said again: named once
+        server.receive(9, new Wire.Out().u8(Net.C_HELLO).i32(Net.VERSION + 1).bytes(), 60);   // a newer one is as wrong
+        assertEquals(java.util.List.of("outdated 9 v" + (Net.VERSION - 1)), e.heard);
+        assertFalse(server.saidHello(9));
+        server.watch(9, 1);                               // the host shows it the car: nothing goes out
+        server.setDriver(1, 9, 100);
+        server.receive(9, CarCodec.menu(), 200);
+        server.receive(9, CarCodec.enter(1, 255), 200);
+        server.receive(9, new byte[] {Net.C_STATE, 1, 2, 3}, 200);   // not even parsed
+        for (long t = 0; t < 2000; t += 50) {
+            server.tick(t);
+        }
+        assertEquals(java.util.List.of("outdated 9 v" + (Net.VERSION - 1)), e.heard, "nothing it asks for is done");
+        assertEquals(0, e.sent.stream().filter(x -> x.startsWith("9:")).count(), "not one car message: " + e.sent);
+        assertEquals(0, server.malformed);
+
+        // it reloads the page: a new connection with the right version works, and a later stale tab is named again
+        server.quit(9, 2000);
+        server.receive(9, CarCodec.hello(), 2100);
+        assertTrue(server.saidHello(9));
+        assertEquals(1, e.count("9:" + Net.S_HELLO));
+        server.quit(9, 3000);
+        server.receive(9, old, 3100);
+        assertEquals(2, e.heard.size());
+
+        // a client that said a good hello and then a wrong one is cut off like one that left
+        server.receive(8, CarCodec.hello(), 4000);
+        server.watch(8, 1);
+        long before = e.sent.stream().filter(x -> x.startsWith("8:")).count();
+        server.receive(8, old, 4100);
+        for (long t = 4100; t < 6000; t += 50) {
+            server.tick(t);
+        }
+        assertFalse(server.saidHello(8));
+        assertEquals(before, e.sent.stream().filter(x -> x.startsWith("8:")).count());
     }
 
     @Test void theMenuIsRateLimitedAndRefusedWhenMalformed() {
