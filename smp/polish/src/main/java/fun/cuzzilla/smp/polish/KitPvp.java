@@ -541,6 +541,11 @@ final class KitPvp implements Listener {
             meta.displayName(Component.text(k.name(), Brand.GLOW).decoration(TextDecoration.ITALIC, false));
             if (!k.about().isEmpty()) meta.lore(List.of(Component.text(k.about(), Brand.IRON).decoration(TextDecoration.ITALIC, false)));
             icon.setItemMeta(meta);
+            // the icon is a picture, not the kit's item: no "When in Main Hand" lines (they showed 1.8's raised base
+            // speed on a plain mace, "36.6 Attack Speed"); the about line names what the kit really has
+            icon.setData(io.papermc.paper.datacomponent.DataComponentTypes.TOOLTIP_DISPLAY,
+                    io.papermc.paper.datacomponent.item.TooltipDisplay.tooltipDisplay()
+                            .addHiddenComponents(io.papermc.paper.datacomponent.DataComponentTypes.ATTRIBUTE_MODIFIERS).build());
             m.inv.setItem(m.slots.size(), icon);
             m.slots.add(k.id());
         }

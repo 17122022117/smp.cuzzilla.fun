@@ -93,12 +93,16 @@ class ConfigTest {
             items.addAll(fun.cuzzilla.smp.polish.core.KitSpec.items(rw.getStringList(n + ".items")));
             effects.addAll(fun.cuzzilla.smp.polish.core.KitSpec.effects(rw.getStringList(n + ".effects")));
         }
-        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection", "punch");
+        var enchants = Set.of("sharpness", "power", "infinity", "feather_falling", "unbreaking", "knockback", "protection", "punch",
+                "wind_burst", "density");
         for (var it : items) {
             var m = org.bukkit.Material.matchMaterial(it.material());
             assertNotNull(m, it.material());
             for (String e : it.enchants().keySet()) assertTrue(enchants.contains(e), "unknown/unchecked enchantment " + e);
         }
+        // owner 2026-12-22: the mace kit's mace bounces you back up after a smash and hits harder from height
+        assertEquals(java.util.Map.of("wind_burst", 1, "density", 3),
+                fun.cuzzilla.smp.polish.core.KitSpec.item(kits.getStringList("mace.items").get(0)).enchants());
         var known = Set.of("speed", "slowness", "strength", "regeneration", "resistance", "jump_boost");
         for (var e : effects) assertTrue(known.contains(e.type()), "unknown/unchecked effect " + e.type());
     }
