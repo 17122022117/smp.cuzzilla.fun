@@ -97,6 +97,8 @@ final class Guns implements Listener, PluginMessageListener {
     /** Hooks for a game mode (Deathmatch): who may shoot / be shot right now (spawn protection). */
     Predicate<Player> mayShoot = p -> true;
     BiPredicate<Player, LivingEntity> mayHit = (a, b) -> true;
+    /** Not in the game right now (the deathmatch respawn screen): no blast or flash reaches them, their own included. */
+    Predicate<Player> offMap = p -> false;
     /** Deathmatch: a kill by a gun (shooter, victim, gun id). */
     java.util.function.BiConsumer<Player, Player> onKill = (a, b) -> {};
 
@@ -534,6 +536,7 @@ final class Guns implements Listener, PluginMessageListener {
     private void record() {
         tick++;
         if (!on()) return;
+        if (!reloads.isEmpty()) endLostReloads();
         boolean sync = tick % 5 == 0;
         for (Player p : Bukkit.getOnlinePlayers()) {
             BoundingBox[] h = history.computeIfAbsent(p.getUniqueId(), k -> new BoundingBox[20]);
@@ -692,6 +695,10 @@ final class Guns implements Listener, PluginMessageListener {
 
     // ------------------------------------------------------------------ shooting
 
+    private boolean eyeNear(Location eye, double ex, double ey, double ez) {
+        return GunMath.eyeNear(ex, ey, ez, eye.getX(), eye.getY(), eye.getZ(), eyeTol);
+    }
+
     private void shoot(Player p, int seq, String gun, double ex, double ey, double ez, float yaw, float pitch,
                        boolean aiming, int clientSeed) {
         ItemStack it = p.getInventory().getItemInMainHand();
@@ -709,7 +716,7 @@ final class Guns implements Listener, PluginMessageListener {
         else if (worn(it)) refused = "worn";
         else if (!mayShoot.test(p)) refused = "not-allowed";
         else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
-        else if (p.getEyeLocation().toVector().distance(new Vector(ex, ey, ez)) > eyeTol) refused = "eye";
+        else if (!eyeNear(p.getEyeLocation(), ex, ey, ez)) refused = "eye";
         if (refused == null) {
             Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst);
             buckets.put(p.getUniqueId(), b);
@@ -1108,6 +1115,23 @@ final class Guns implements Listener, PluginMessageListener {
         Reload r = reloads.get(p.getUniqueId());
         if (r != null && (!r.gun().equals(gun) || r.slot() != p.getInventory().getHeldItemSlot()
                 || !r.gun().equals(gunOf(p.getInventory().getItemInMainHand())))) cancelReload(p);
+    }
+
+    /**
+     * A reload ends the moment its gun leaves the hand by any route (thrown with Q, a death, an inventory click, a
+     * command), not only on a held-slot change. Otherwise it ran on unseen: a gun thrown in the middle of a long reload
+     * (an LMG's takes 6-10 s) and picked up again came back into the same slot, the server went on loading it and
+     * refused every shot as "reloading" until the old reload's end, while the client showed a gun ready to fire.
+     */
+    private void endLostReloads() {
+        for (UUID id : List.copyOf(reloads.keySet())) {
+            Player p = Bukkit.getPlayer(id);
+            Reload r = reloads.get(id);
+            if (p != null && !p.isDead() && p.getInventory().getHeldItemSlot() == r.slot()
+                    && r.gun().equals(gunOf(p.getInventory().getItemInMainHand()))) continue;
+            for (int task : reloads.remove(id).tasks()) Bukkit.getScheduler().cancelTask(task);
+            if (p != null) log(p, Map.of("event", "reload-lost", "gun", r.gun()));
+        }
     }
 
     private void cancelReload(Player p) {

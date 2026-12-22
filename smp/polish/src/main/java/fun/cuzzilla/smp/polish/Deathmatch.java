@@ -132,6 +132,7 @@ final class Deathmatch implements Listener {
             return true;
         };
         guns.mayHit = (a, v) -> !resting() && !(v instanceof Player vp && (isProtected(vp) || isWaiting(vp)));
+        guns.offMap = this::isWaiting;
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10, 10);
         plugin.testHooks().state("fps", a -> {
             Map<String, Object> players = new LinkedHashMap<>();
@@ -566,7 +567,10 @@ final class Deathmatch implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onDamage(EntityDamageEvent e) {
         if (!active()) return;
-        if (e.getDamageSource().getCausingEntity() instanceof Player atk && isWaiting(atk)) {
+        // a waiting player hurts nobody, except with what they threw or fired while still alive: a frag in the air (or a
+        // launcher round) is still theirs when it goes off, and so is the kill (they can't start one while waiting)
+        if (e.getDamageSource().getCausingEntity() instanceof Player atk && isWaiting(atk)
+                && e.getDamageSource().getDamageType() != org.bukkit.damage.DamageType.PLAYER_EXPLOSION) {
             e.setCancelled(true);
             return;
         }
@@ -615,11 +619,16 @@ final class Deathmatch implements Listener {
         Streaks.Outcome o = streaks.death(p.getUniqueId(), killer == null ? null : killer.getUniqueId(), plugin.clock().millis());
         dirty = true;
         roundDeaths.merge(p.getName(), 1, Integer::sum);
-        String gun = killer == null ? null : plugin.guns().gunOf(killer.getInventory().getItemInMainHand());
+        String held = killer == null ? null : plugin.guns().gunOf(killer.getInventory().getItemInMainHand());
+        // a frag's kill is the frag's, whatever its thrower holds by now (a launcher's blast is the launcher's)
+        var last = p.getLastDamageCause();
+        boolean frag = last != null && last.getDamageSource().getDamageType() == org.bukkit.damage.DamageType.PLAYER_EXPLOSION
+                && (held == null || !(plugin.guns().raw(held).get("blast") instanceof Map<?, ?>));
+        String gun = frag ? "frag" : held;
         if (killer != null && !killer.equals(p)) {
             roundKills.merge(killer.getName(), 1, Integer::sum);
             streaks.seen(killer.getUniqueId(), killer.getName());
-            feed(killer.getName(), gun == null ? "✦" : plugin.guns().name(gun), p.getName());
+            feed(killer.getName(), frag ? plugin.grenades().name("frag") : gun == null ? "✦" : plugin.guns().name(gun), p.getName());
             plugin.messenger().send(killer, "fps-kill", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("victim", p.getName()),
                     Placeholder.unparsed("n", Integer.toString(o.killerStreak())));
             if (o.announce()) broadcast("fps-streak", Placeholder.unparsed("player", killer.getName()),

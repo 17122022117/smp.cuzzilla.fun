@@ -40,6 +40,8 @@ final class SmpGunNet {
 	private static final Map<String, int[]> AMMO = new HashMap<>();   // gun -> {mag, reserve} as the server last said
 	/** What we did since then: shots it hasn't counted yet, rounds our reload put in before its own did. */
 	private static int seqSeen, seqFrom, fed, fedSeen;
+	/** The running reload: `fed` when it began and the rounds its own steps put in since. */
+	private static int planBase, planDone;
 	private static String predicted = "";      // the gun those belong to
 	private static long fedAt;
 
@@ -103,6 +105,7 @@ final class SmpGunNet {
 			return 0;
 		}
 		if (fed != fedSeen && System.currentTimeMillis() - fedAt > 2500) {
+			planBase -= fed - fedSeen;             // (a reload still running counts on from the server's number)
 			fed = fedSeen;                         // the server didn't see it that way (the gun left the hand in time)
 		}
 		return fed - fedSeen;
@@ -122,7 +125,10 @@ final class SmpGunNet {
 	/** A reload step put rounds in (the server does the same a moment later). */
 	static void fed(final String gun, final int rounds) {
 		mine(gun);
-		fed += rounds;
+		// up to where this reload stands, not "more": when our frame is late (a hitch) the server's AMMO has already
+		// counted the same rounds, and adding them again showed a magazine of 2 as 4 (two shots the server refused)
+		planDone += rounds;
+		fed = Math.max(fed, planBase + planDone);
 		fedAt = System.currentTimeMillis();
 	}
 
@@ -152,7 +158,7 @@ final class SmpGunNet {
 		said = c;
 		SPEC.clear();
 		AMMO.clear();
-		seq = seqSeen = seqFrom = fed = fedSeen = 0;
+		seq = seqSeen = seqFrom = fed = fedSeen = planBase = planDone = 0;
 		heldGun = null;
 		c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(REGISTER, CHANNEL.toString().getBytes(StandardCharsets.UTF_8))));
 		try {
@@ -194,6 +200,9 @@ final class SmpGunNet {
 	}
 
 	static void reload(final String gun) {
+		mine(gun);
+		planBase = fed;
+		planDone = 0;
 		told(2, gun);
 	}
 
