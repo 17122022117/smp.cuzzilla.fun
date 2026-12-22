@@ -2,6 +2,21 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: mace kit Wind Burst I + Density III; wind charge launches work again (branch kitpvp-mace-wind)
+- **Owner: "wind charges barely push players, why".** Measured with real throws (`qol/test_wind_charge.py`, legacy-combat
+  off vs on): the thrower's own launch was **6.1 blocks up in vanilla and 0 under 1.8**. Paper names the thrower as the
+  attacker of a wind charge's burst, so Combat's bow-boost rule ("your own projectile hitting you: no push") cancelled
+  the burst's push on the thrower. Blasts are now left to vanilla entirely (Combat.onKnockback returns on EXPLOSION).
+  Pushes on OTHER players were never changed by our layer: same server vectors with 1.8 on and off (direct hit: hurt
+  push 0.40 back + 0.44 up, burst ~0.36 back + ~0.50 up → ~4 blocks back, ~4 up; landing at the feet: ~0.41 + ~0.57 →
+  ~2.3 back, ~1.6 up), the spread between throws is the throw's own inaccuracy. Vanilla gives others a weaker push than
+  the self-launch (1.09 straight up) because the burst is further from their feet; left vanilla, owner can ask for more.
+- **Mace kit (owner):** `"mace wind_burst:1 density:3"`, about line "mace: wind burst + density III, 8 wind charges";
+  kit menu icons no longer show "When in Main Hand" lines (a plain mace icon read "36.6 Attack Speed" under 1.8).
+  Wind Burst's bounce was never touched (Paper raises it without an attacker): smash from 7 blocks bounced 8.3 up, the
+  rival took 33 (a plain mace tops out at 26 from there). e2e `qol/test_kitpvp_mace.py`; ConfigTest pins the enchants.
+- Deploy (not done): `./ops.sh build-polish`, restart kitpvp + smp (+ museum, fps: same jar).
+
 ## 2026-12-22: the integrate branch is LIVE
 Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
 refreshed, the committed `client/test/.venv` symlink untracked (230b758; it had turned the real venv into a self-link).

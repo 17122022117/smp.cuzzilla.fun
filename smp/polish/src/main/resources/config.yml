@@ -702,9 +702,9 @@ kitpvp:
     mace:
       name: mace
       icon: mace
-      about: "mace + wind charges · fall on them"
+      about: "mace: wind burst + density III, 8 wind charges"
       armor: [chainmail_helmet, chainmail_chestplate, chainmail_leggings, "iron_boots feather_falling:4"]
-      items: [mace, "wind_charge 8", golden_apple]
+      items: ["mace wind_burst:1 density:3", "wind_charge 8", golden_apple]   # owner 2026-12-22
       effects: []
     spear:
       name: spear

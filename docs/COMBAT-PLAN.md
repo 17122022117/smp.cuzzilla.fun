@@ -11,6 +11,11 @@
 - [x] Client: SmpCombat (swing-sound + sweep filter via a ClientPacketListener patch, touch/pad hold re-hits every 500 ms, the hit window (was 550 until 2026-12-14))
 - [x] e2e: qol/test_combat.py (12 real-server tests), touch + pad hold-repeat tests, sorting test waits for the stamp
 - [x] Deploy (2026-12-09, nobody online): `./ops.sh build-polish`, restart smp + kitpvp + museum, production client (no PACKS_DIR) pushed; watchdog all ok
+- [x] Wind charges + Wind Burst launch again (owner 12-22 "wind charges barely push players"): Paper names the thrower as
+      the source of a wind charge's burst (and the smasher of Wind Burst's), so the bow boost's self-hit rule cancelled
+      every self-launch (measured: 6.1 blocks up vanilla, 0 under 1.8). Blasts are now left alone entirely. Pushes on
+      OTHER players were never touched (same server vectors both ways; direct hit ~4 back + ~4 up, at the feet ~2.3 back
+      + ~1.6 up). e2e `qol/test_wind_charge.py`, `qol/test_kitpvp_mace.py`
 - [ ] Owner: try it (PC + phone), tune numbers in legacy-combat (private polish.yml overrides work too)
 
 ## Context
@@ -39,8 +44,8 @@ KITPVP-PLAN.md:5, so both get rewritten.
 | Potions | Vanilla (unchanged) |
 | Armour | **Player vs player only** (owner 2026-12-13; mobs, explosions, mace smash: vanilla): 1.8 flat 4% per point + 0.5% per toughness point, cap 86%. Protection enchants vanilla. Breach lowers armour points by 15%/level before the formula |
 | Projectiles | 1.8 rod: a bobber hitting a **player** = tiny hit + 1.8 knockback, no pull (mobs: vanilla pull). **No** ender pearl cooldown. **Bow boosting** (Punch bow self-hit launches you). **1.8 arrow/pearl/snowball trajectory** (OCM `old-projectile-trajectory` + shoot offset) |
-| Kept modern | Offhand, totems, elytra, mace smash + wind charges, spear jab/charge |
-| KitPvP kits | Warrior + fishing rod; axe kit's iron axe gets Sharpness I; archer bow gets Punch I; tank, mace, spear unchanged; `about` texts updated |
+| Kept modern | Offhand, totems, elytra, mace smash + wind charges (+ Wind Burst), spear jab/charge. Explosion pushes are vanilla, your own included (the launch) |
+| KitPvP kits | Warrior + fishing rod; axe kit's iron axe gets Sharpness I; archer bow gets Punch I; tank, spear unchanged; mace gets Wind Burst I + Density III (owner 2026-12-22); `about` texts updated |
 | Touch/pad | Holding Attack (touch) / R trigger (pad) on a mob or player re-hits every 10 ticks; holding on blocks still breaks |
 | Sounds | Client mutes `entity.player.attack.{strong,weak,crit,knockback,nodamage}`; sweep sound and particle muted unless the held sword has Sweeping Edge |
 | Discovery | One-time hint on first sword swing; a `/help` combat page on all 3 servers; half a line in the first-join welcome (SMP + kitpvp) |
