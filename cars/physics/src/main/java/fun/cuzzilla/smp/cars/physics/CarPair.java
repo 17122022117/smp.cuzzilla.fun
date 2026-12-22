@@ -69,9 +69,16 @@ public final class CarPair {
                 x0 = Math.min(x0, s.body[i]); y0 = Math.min(y0, s.body[i + 1]); z0 = Math.min(z0, s.body[i + 2]);
                 x1 = Math.max(x1, s.body[i + 3]); y1 = Math.max(y1, s.body[i + 4]); z1 = Math.max(z1, s.body[i + 5]);
             }
-            // the hull reaches down to the axles too (bumpers and sills are low: a low car doesn't slide under a truck)
-            if (g == 0) for (CarSpec.Wheel w : s.wheels)
-                y0 = Math.min(y0, w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring);
+            // the hull reaches down to the axles too (bumpers and sills are low: a low car doesn't slide under a truck),
+            // and runs the body's whole length (a chassis and rear underride bar under a box body that is all cabin)
+            if (g == 0) {
+                for (CarSpec.Wheel w : s.wheels)
+                    y0 = Math.min(y0, w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring);
+                for (int i = 0; i < s.body.length; i += 6) {
+                    z0 = Math.min(z0, s.body[i + 2]);
+                    z1 = Math.max(z1, s.body[i + 5]);
+                }
+            }
             if (x0 > x1) continue;                               // a one-box body has no separate hull
             centre[g] = new Vec3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
             half[g] = new double[]{(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2};

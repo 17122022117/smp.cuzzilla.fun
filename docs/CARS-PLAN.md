@@ -127,10 +127,14 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   to a 0.25 m/s creep. Pin (`aCarDrivesOutFromANoseLeaningOnItsDoor`, both on full throttle from standstill, nose 0.1
   off the door between the axles, square and 30° either way): diplomat/diplomat 2.3-3.35 s, quad on the truck's door
   2.4-3.45 s, truck on the sedan's door 1.8 s and 5.15 s, and at +30° the truck bulldozes the sedan sideways (55 blocks
-  in 8 s, its tyres saturated sideways: honest, not held). OPEN (wave 3): the quad's nose now fits under the parked
-  truck's floor between its rear wheels (the capsule ends used to meet the truck's tyres), so it pushes with its rack
-  high on the cargo box and wheelies against 10 t it can't move: stick-slip (81 sign changes at 100 %; jump and energy
-  bars hold; the truck moves 0.08 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
+  in 8 s, its tyres saturated sideways: honest, not held). FIXED (quad under the truck's tail): with true cylinders
+  the quad's nose fitted under the generic truck's cargo floor (its box body is all cabin, nothing at axle height
+  under it), pushed on the cargo box high up and wheelied against it, its hull nose then hitting the underside: two
+  contacts taking turns, 81 sign changes of stick-slip. The pair's hull now runs the body's whole length (a chassis
+  and rear underride bar; the real geometry's hull already did, from 0.31 up); no other car's hull changes. Pin
+  (`aQuadFlatOutIntoAParkedTruckComesToRestAgainstIt`): over the last 5 of 8 s flat out, pitch 0.130..0.131 (the
+  front squats up under the push), the push per tick constant (−582 N·s), the quad moves 0.013; the steady-push pin
+  asserts 0 sign changes for it again (the truck moves 0.04 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
   parked sedan at 100 % has one tick in gear 1 where the clutch lets go under a steady load (2 sign changes, the
   contact adds 0 J); the clutch's lock rule under steady load is the item. The case stays printed with its reason.
 - **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
@@ -190,7 +194,8 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   result more than 2 blocks off its neighbours' mean (tier-2 now 33.4 … 39.2, monotone within rounding). The quad has
   no traction control and is printed only: whichever quad's tyres break loose at the impact loses (sliding grip 72 %
   of peak) and, at full throttle, keeps spinning (A 23 blocks forward, or 5 back when B launched 3-7 substeps first):
-  real wheelspin, one rider has to lift. Goldens moved: launch, drift, jump, crash.
+  real wheelspin, one rider has to lift. This is physics, not a bug: don't "fix" it (a car without traction control that breaks its tyres
+  loose against an equal car loses the shove; the netcode's same-result-at-every-ping rows don't use the quad). Goldens moved: launch, drift, jump, crash.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
   and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to

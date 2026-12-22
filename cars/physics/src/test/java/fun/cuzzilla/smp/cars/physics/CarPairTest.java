@@ -106,12 +106,7 @@ class CarPairTest {
             // clutch lets go for a moment under the load (−0.5 m/s² then +1.2): a drive-line slip, not the contact (it
             // adds 0 J); printed, not asserted, until the clutch's lock rule under a steady load is settled
             boolean clutchBlip = p[0].equals("quad") && p[1].equals("diplomat") && pedal == 1.0 && flips <= 2;
-            // OPEN (wave 3): the quad's nose fits under the truck's floor between its rear wheels (true cylinders: the
-            // capsule's round ends used to meet the truck's tyres), so it pushes with its rack high on the cargo box and,
-            // unable to move 10 t, wheelies against it: stick-slip at the contact (the jump and energy bars still hold)
-            boolean underTruck = p[0].equals("quad") && p[1].equals("longhauler");
-            if (underTruck && flips > 0) out.append("    (quad under the truck's tail: wheelie stick-slip, OPEN)\n");
-            if (flips > 0 && !clutchBlip && !underTruck) bad.add(what + ": " + flips + " sign changes");
+            if (flips > 0 && !clutchBlip) bad.add(what + ": " + flips + " sign changes");
             if (gained > 0) bad.add(what + String.format(": the contact added %.1f J beyond rounding", gained));
             if (worstJump >= ca.maxAccel() / 20) bad.add(what + String.format(": a jump of %.3f m/s per tick", worstJump));
         }
@@ -259,6 +254,40 @@ class CarPairTest {
         double yaw = 0;
         for (int k = 0; k < 40; k++) { s.tick(CarInput.NONE); yaw = Math.max(yaw, Math.abs(s.b.rotation().rotate(Vec3.FORWARD).x)); }
         assertTrue(yaw > 0.03 && yaw < 0.95, "an off-centre hit turns it: " + yaw);
+    }
+
+    @Test
+    void aQuadFlatOutIntoAParkedTruckComesToRestAgainstIt() {
+        // the quad flat out against the parked truck's tail: pushed to a stop and resting there, no chatter. Over the
+        // last 5 of 8 s its pitch moves < 0.01 rad, the contact's push per tick stays within 5 % of its mean and the
+        // quad moves < 0.1 block. The generic truck's box body was all cabin, nothing under it at axle height, so the
+        // quad's nose went under its floor and it wheelied against the cargo box (81 sign changes): the pair's hull now
+        // runs the body's whole length (chassis, rear underride bar), as the real geometry's hull already did
+        CarSpec ca = Cars.spec("quad"), cb = Cars.spec("longhauler");
+        Two t = new Two(ca, cb, new Vec3(0, 0, noseToTail(ca, cb, 0.0)), 0, FLAT);
+        for (int k = 0; k < 20; k++) t.tick(CarInput.NONE);
+        double pMin = 9, pMax = -9, iMin = 1e9, iMax = -1e9, iSum = 0, z0 = 0;
+        int n = 0;
+        for (int k = 0; k < 160; k++) {
+            double imp = 0;
+            for (int s = 0; s < CarSim.SUBSTEPS; s++) {
+                t.sa.substep(t.a, CarInput.of(1, 0, 0, false), FLAT);
+                t.sb.substep(t.b, CarInput.NONE, FLAT);
+                t.pair.solve(t.a, t.b);
+                imp += t.pair.impulseZ;
+            }
+            if (k == 60) z0 = t.a.pz;
+            if (k < 60) continue;
+            double pitch = t.a.rotation().rotate(Vec3.FORWARD).y;
+            pMin = Math.min(pMin, pitch); pMax = Math.max(pMax, pitch);
+            iMin = Math.min(iMin, imp); iMax = Math.max(iMax, imp); iSum += imp; n++;
+        }
+        double mean = iSum / n, moved = t.a.pz - z0;
+        System.out.printf("quad flat out against the parked truck, last 5 s: pitch %.3f..%.3f, push %.0f..%.0f N·s per tick, moved %.3f%n",
+                pMin, pMax, iMin, iMax, moved);
+        assertTrue(pMax - pMin < 0.01, "the quad rocks: pitch " + pMin + ".." + pMax);
+        assertTrue(iMax - iMin < 0.05 * Math.abs(mean), "the push chatters: " + iMin + ".." + iMax);
+        assertTrue(Math.abs(moved) < 0.1, "the quad isn't at rest: moved " + moved);
     }
 
     @Test
