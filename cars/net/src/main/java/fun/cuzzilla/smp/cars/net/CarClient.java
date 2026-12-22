@@ -92,6 +92,20 @@ public final class CarClient {
         return own != null && pred != null ? own.state() : null;
     }
 
+    /**
+     * The hardest hit of the car you drive against blocks since the last call: closing speed in m/s (0 = none, also
+     * when you drive nothing or your car is being pushed with no pedal down) and, in {@code normal}, the direction the
+     * blocks pushed back. For the crash sound: call it once a frame. Every hit is told once, at any frame rate (the
+     * core's own CarState.impact is cleared 20 times a second), and not again when a correction runs its steps again.
+     */
+    public double takeOwnImpact(double[] normal) {
+        if (pred == null) {
+            normal[0] = normal[1] = normal[2] = 0;
+            return 0;
+        }
+        return pred.takeImpact(normal);
+    }
+
     private PhysCar own;
 
     private PhysCar sim(int car, byte[] exact) {

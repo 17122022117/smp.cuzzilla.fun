@@ -42,6 +42,39 @@ public final class PhysCar implements CarSim {
     /** What the net layer needs of a physics spec: the hull box around the body boxes (about the centre of mass) and the limits. */
     public static CarSpec netSpec(fun.cuzzilla.smp.cars.physics.CarSpec p) {
         CarSpec c = new CarSpec();
+        c.boxes = contactBoxes(p);
+        double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
+        for (int b = 0; b + 5 < c.boxes.length; b += 6) {
+            x0 = Math.min(x0, c.boxes[b]);
+            y0 = Math.min(y0, c.boxes[b + 1]);
+            z0 = Math.min(z0, c.boxes[b + 2]);
+            x1 = Math.max(x1, c.boxes[b + 3]);
+            y1 = Math.max(y1, c.boxes[b + 4]);
+            z1 = Math.max(z1, c.boxes[b + 5]);
+        }
+        c.mass = p.mass;
+        c.hx = (x1 - x0) / 2;
+        c.hy = (y1 - y0) / 2;
+        c.hz = (z1 - z0) / 2;
+        c.cx = (x1 + x0) / 2;
+        c.cy = (y1 + y0) / 2;
+        c.cz = (z1 + z0) / 2;
+        c.maxSpeed = p.maxSpeed();
+        c.maxAccel = p.maxAccel();
+        c.maxAngVel = p.maxAngular();
+        c.restitution = p.restitution;
+        c.friction = p.contactFriction;
+        return c;
+    }
+
+    /**
+     * The car's body as it is modelled: {@link #netSpec} with the box around every body box (hx, hy, hz about cx, cy,
+     * cz) and the body boxes themselves, instead of the contact shapes. For a host's own geometry: where a player
+     * clicks, where one gets out, how much room a car needs. (netSpec's bounds are around the contact shapes, whose
+     * hull reaches down to the hubs: lower and taller than the body.)
+     */
+    public static CarSpec bodySpec(fun.cuzzilla.smp.cars.physics.CarSpec p) {
+        CarSpec c = netSpec(p);
         double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
         for (int b = 0; b + 5 < p.body.length; b += 6) {
             x0 = Math.min(x0, p.body[b]);
@@ -51,7 +84,6 @@ public final class PhysCar implements CarSim {
             y1 = Math.max(y1, p.body[b + 4]);
             z1 = Math.max(z1, p.body[b + 5]);
         }
-        c.mass = p.mass;
         c.hx = (x1 - x0) / 2;
         c.hy = (y1 - y0) / 2;
         c.hz = (z1 - z0) / 2;
@@ -59,12 +91,64 @@ public final class PhysCar implements CarSim {
         c.cy = (y1 + y0) / 2;
         c.cz = (z1 + z0) / 2;
         c.boxes = p.body.clone();
-        c.maxSpeed = p.maxSpeed();
-        c.maxAccel = p.maxAccel();
-        c.maxAngVel = p.maxAngular();
-        c.restitution = p.restitution;
-        c.friction = p.contactFriction;
         return c;
+    }
+
+    /**
+     * What one car meets another with, as boxes about the centre of mass (min xyz, max xyz each): the shapes the core's
+     * car-against-car contact is made of (physics {@code CarPair}, written again here because that one is private to
+     * the core): the hull (every body box below the roof, as one box, the body's whole length and down to the hubs at
+     * the static ride height) and the cabin (the boxes that reach the roof, as one box). The net layer's own box test
+     * ({@link Collide#overlap}: a touch judged before two cars are one simulation, how near two cars are) has to see
+     * the cars the core will collide. With the raw body boxes it did not: a body drawn as steps (the quad's nose is a
+     * lip 5 cm thick, 26 cm ahead of the next box under it) let two cars that pitch slip past each other's lips, a
+     * quarter of a block each.
+     *
+     * <p>The core's third shape, a cylinder per tyre, is not here. The core lets it count only under the hubs and
+     * where a tyre stands proud of its body; no launch car's tyres reach past its hull's ends, and to the side only
+     * the quad's do (3 cm) and the built-in sedan's (5 cm).
+     */
+    static double[] contactBoxes(fun.cuzzilla.smp.cars.physics.CarSpec s) {
+        double[] out = new double[12];
+        int n = 0;
+        double roof = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i + 5 < s.body.length; i += 6) {
+            roof = Math.max(roof, s.body[i + 4]);
+        }
+        for (int g = 0; g < 2; g++) {
+            double x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+            for (int i = 0; i + 5 < s.body.length; i += 6) {
+                boolean cabin = s.body[i + 4] >= roof - 1e-9;
+                if (cabin != (g == 1)) {
+                    continue;
+                }
+                x0 = Math.min(x0, s.body[i]);
+                y0 = Math.min(y0, s.body[i + 1]);
+                z0 = Math.min(z0, s.body[i + 2]);
+                x1 = Math.max(x1, s.body[i + 3]);
+                y1 = Math.max(y1, s.body[i + 4]);
+                z1 = Math.max(z1, s.body[i + 5]);
+            }
+            if (g == 0) {
+                for (fun.cuzzilla.smp.cars.physics.CarSpec.Wheel w : s.wheels) {
+                    y0 = Math.min(y0, w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring);
+                }
+                for (int i = 0; i + 5 < s.body.length; i += 6) {
+                    z0 = Math.min(z0, s.body[i + 2]);
+                    z1 = Math.max(z1, s.body[i + 5]);
+                }
+            }
+            if (x0 > x1) {
+                continue;                                // (a one-box body has no separate hull)
+            }
+            out[n++] = x0;
+            out[n++] = y0;
+            out[n++] = z0;
+            out[n++] = x1;
+            out[n++] = y1;
+            out[n++] = z1;
+        }
+        return java.util.Arrays.copyOf(out, n);
     }
 
     public fun.cuzzilla.smp.cars.physics.CarSpec spec() {
@@ -109,6 +193,7 @@ public final class PhysCar implements CarSim {
      * The hardest hit against blocks since the last call: closing speed in m/s (0 = none) and, in {@code normal}, the
      * direction the blocks pushed back. For the server's damage rules and the client's crash sound.
      */
+    @Override
     public double takeImpact(double[] normal) {
         double h = hit;
         normal[0] = hitNx;
@@ -236,6 +321,11 @@ public final class PhysCar implements CarSim {
         s.wy = c.wy;
         s.wz = c.wz;
         s.wake();
+    }
+
+    @Override
+    public boolean settling() {
+        return s.offWheels > 0 && !s.offItsWheels();
     }
 
     @Override

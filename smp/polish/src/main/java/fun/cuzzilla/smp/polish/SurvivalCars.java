@@ -383,7 +383,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     }
 
     private static double reach(CarModels.Model m) {
-        var n = PhysCar.netSpec(m.spec());
+        var n = PhysCar.bodySpec(m.spec());
         return M.len(n.hx, 0, n.hz) + M.len(n.cx, 0, n.cz);
     }
 
@@ -531,13 +531,13 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         double y = point != null && point.getY() > on.getY() + 0.01 ? point.getY() : on.getBoundingBox().getMaxY();
         // far enough ahead not to stand in it
         Vector look = new Vector(-Math.sin(Math.toRadians(p.getYaw())), 0, Math.cos(Math.toRadians(p.getYaw())));
-        double ahead = (x - p.getX()) * look.getX() + (z - p.getZ()) * look.getZ(), need = PhysCar.netSpec(m.spec()).hz + 0.7;
+        double ahead = (x - p.getX()) * look.getX() + (z - p.getZ()) * look.getZ(), need = PhysCar.bodySpec(m.spec()).hz + 0.7;
         if (ahead < need) {
             x += look.getX() * (need - ahead);
             z += look.getZ() * (need - ahead);
         }
         // the clicked point is the middle of the car; the model's origin is over the rear axle
-        double back = PhysCar.netSpec(m.spec()).cz + m.spec().comZ;
+        double back = PhysCar.bodySpec(m.spec()).cz + m.spec().comZ;
         CarState s = CarState.spawn(m.spec(), new Vec3(x - look.getX() * back, y, z - look.getZ() * back), p.getYaw(), m.tank());
         Location at = new Location(w, s.px, s.py, s.pz);
         if (spawnProtected(at)) {
@@ -997,7 +997,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     /** Where the player's look meets the car's box, in the car's frame about the centre of mass; null = it misses. */
     private double[] looksAt(Live l, Player p) {
         CarView v = l.b.at;
-        var n = PhysCar.netSpec(l.b.spec);
+        var n = PhysCar.bodySpec(l.b.spec);
         Location eye = p.getEyeLocation();
         Vector d = eye.getDirection();
         double[] o = new double[3], r = new double[3];
@@ -1011,7 +1011,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     /** Standing behind the car and clicking its back (the tail, or the lid on top of its rear quarter): the trunk. */
     private boolean atTheBack(Live l, Player p) {
         CarView v = l.b.at;
-        var n = PhysCar.netSpec(l.b.spec);
+        var n = PhysCar.bodySpec(l.b.spec);
         double[] o = new double[3];
         M.unrotate(v.qx, v.qy, v.qz, v.qw, p.getX() - v.px, p.getY() - v.py, p.getZ() - v.pz, o);
         double[] hit = looksAt(l, p);
@@ -1298,7 +1298,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             for (Live l : live.values()) {
                 if (l.b.world != p.getWorld() || l.b.riders[0] != null) continue;
                 CarView v = l.b.at;
-                var n = PhysCar.netSpec(l.b.spec);
+                var n = PhysCar.bodySpec(l.b.spec);
                 double dx = p.getX() - v.px, dz = p.getZ() - v.pz;
                 if (dx * dx + dz * dz > (n.hz + 3) * (n.hz + 3)) continue;
                 double[] o = new double[3], d = new double[3], fwd = new double[3];
@@ -1561,7 +1561,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         for (Live l : new ArrayList<>(live.values())) {
             if (l.b.world != at.getWorld()) continue;
             CarView v = l.b.at;
-            var n = PhysCar.netSpec(l.b.spec);
+            var n = PhysCar.bodySpec(l.b.spec);
             M.unrotate(v.qx, v.qy, v.qz, v.qw, at.getX() - v.px, at.getY() - v.py, at.getZ() - v.pz, o);
             double dist = M.len(Math.max(0, Math.abs(o[0] - n.cx) - n.hx), Math.max(0, Math.abs(o[1] - n.cy) - n.hy), Math.max(0, Math.abs(o[2] - n.cz) - n.hz));
             if (dist >= r) continue;
@@ -1781,7 +1781,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
      */
     private boolean stepAhead(CarNet.Body b) {
         CarView v = b.at;
-        var n = PhysCar.netSpec(b.spec);
+        var n = PhysCar.bodySpec(b.spec);
         double[] f = new double[3];
         M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, n.cy - n.hy + 0.5, n.cz + n.hz + 0.45, f);   // just past the front bumper, low
         int x = (int) Math.floor(v.px + f[0]), y = (int) Math.floor(v.py + f[1]), z = (int) Math.floor(v.pz + f[2]);
@@ -1870,7 +1870,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         for (Live l : live.values()) {
             if (!CarInput.has(l.b.at.input, CarInput.LIGHTS) || l.wrecked()) continue;
             CarView v = l.b.at;
-            var n = PhysCar.netSpec(l.b.spec);
+            var n = PhysCar.bodySpec(l.b.spec);
             for (int i = 0; i < 2; i++) {
                 M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, n.cz + n.hz + (i == 0 ? 2 : 8), f);
                 spot.accept(new UUID(0x736d702d63617200L + i, l.e.id), new Location(l.b.world, v.px + f[0], v.py + f[1] + 0.3, v.pz + f[2]));
