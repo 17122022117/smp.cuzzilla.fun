@@ -1,0 +1,571 @@
+package fun.cuzzilla.smp.cars.net;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.DoubleToIntFunction;
+
+/**
+ * The whole thing on the simulated network: real {@link CarServer}, real {@link Predictor}s and {@link RemoteCar}s,
+ * the real physics core ({@link Bench}), clients that render at their own frame rate. Records what every client draws each frame.
+ */
+final class Rig implements CarServer.Host {
+    /** One rendered frame of one car on one client. */
+    static final class Frame {
+        double t, x, y, z, yaw, blend;
+        boolean guess;
+        double vx, vz;
+    }
+
+    final class Client {
+        final long id;
+        double fps = 60;
+        double hitchAt = -1, hitchLen;
+        final NetSim.Link up, down;
+        Bench.World world;
+        PhysCar sim;
+        final Map<Integer, byte[]> specs = new HashMap<>();
+        Predictor pred;
+        DoubleToIntFunction script = t -> 0;
+        final Map<Integer, RemoteCar> remotes = new HashMap<>();
+        final List<RemoteCar> others = new ArrayList<>();
+        final Map<Integer, List<Frame>> drawn = new HashMap<>();   // car → what this client drew
+        final List<Frame> body = new ArrayList<>();                // the driven car's simulated body (the truth)
+        int corrections, releases, tows;
+        Towed towed;                                               // our car is being pushed: we only hold the wheel
+        final List<Double> pushedAt = new ArrayList<>(), drivesAt = new ArrayList<>();
+        double firstCorrectionAt = -1;
+        boolean modified;                                          // a hacked client: ignores corrections and mods
+        private final CarView tmp = new CarView();
+        private boolean hitched;
+        private double lastFrame;
+        private int bodySeq = Integer.MAX_VALUE;
+
+        Client(long id, NetSim.Link up, NetSim.Link down, Bench.World world) {
+            this.id = id;
+            this.up = up;
+            this.down = down;
+            this.world = world;
+        }
+
+        void start() {
+            net.send(up, CarCodec.hello(), d -> serverRx(id, d));
+            net.at(net.now, this::frame);
+        }
+
+        void send(byte[] m) {
+            net.send(up, m, d -> serverRx(id, d));
+        }
+
+        void frame() {
+            double t = net.now;
+            lastFrame = t;
+            if (pred != null) {
+                pred.others(others);
+                pred.advance(t * timeScale, script.applyAsInt(t));
+                byte[] m;
+                while ((m = pred.poll()) != null) {
+                    send(m);
+                }
+                pred.view(tmp);
+                record(drawn.computeIfAbsent(pred.car, k -> new ArrayList<>()), t, tmp, pred.blend.size(), false);
+                // the truth: every simulated step, at the time it stands for
+                int newest = pred.state().seq;
+                if (bodySeq > newest || newest - bodySeq > 600) {
+                    bodySeq = newest - 1;
+                }
+                for (int q = bodySeq + 1; q <= newest; q++) {
+                    if (pred.stateAt(q, tmp)) {
+                        record(body, t - (newest - q) * Net.STEP, tmp, 0, false);
+                    }
+                }
+                bodySeq = newest;
+            }
+            if (towed != null) {
+                byte[] m = towed.poll(t, script.applyAsInt(t));
+                if (m != null) {
+                    send(m);
+                }
+            }
+            for (int i = 0; pred != null && i < pred.pushed(); i++) {     // the cars we push: from our own simulation
+                pred.pushedView(i, tmp);
+                record(drawn.computeIfAbsent(pred.pushedCar(i), k -> new ArrayList<>()), t, tmp, 0, false);
+            }
+            for (RemoteCar r : remotes.values()) {
+                if (pred != null && (r.id == pred.car || pred.pushes(r.id))) {
+                    continue;
+                }
+                r.view(t, tmp);
+                if (pred != null) {
+                    pred.keepOff(r, tmp);
+                }
+                record(drawn.computeIfAbsent(r.id, k -> new ArrayList<>()), t, tmp, r.blend.size(), r.guessedFor() > 0.05);
+            }
+            double next = t + 1 / fps;
+            if (!hitched && hitchAt >= 0 && next >= hitchAt) {
+                hitched = true;
+                next += hitchLen;
+            }
+            net.at(next, this::frame);
+        }
+
+        private void record(List<Frame> to, double t, CarView s, double blend, boolean guess) {
+            Frame f = new Frame();
+            f.t = t;
+            f.x = s.px;
+            f.y = s.py;
+            f.z = s.pz;
+            f.yaw = M.yaw(s.qx, s.qy, s.qz, s.qw);
+            f.blend = blend;
+            f.guess = guess;
+            f.vx = s.vx;
+            f.vz = s.vz;
+            to.add(f);
+        }
+
+        void receive(byte[] data) {
+            Wire.In in = new Wire.In(data);
+            switch (in.u8()) {
+                case Net.S_ADD -> {
+                    CarCodec.Add a = new CarCodec.Add();
+                    CarCodec.readAdd(in, a);
+                    RemoteCar r = new RemoteCar(a.car, a.spec, a.state, a.track, net.now);
+                    specs.put(a.car, a.physSpec);
+                    r.way = (x, y, z, dx, dy, dz, dist) -> {
+                        terrain.use(world);
+                        return terrain.raycast(x, y, z, dx, dy, dz, dist, hit) ? hit.distance : dist;
+                    };
+                    remotes.put(a.car, r);
+                    others.add(r);
+                }
+                case Net.S_REMOVE -> {
+                    RemoteCar r = remotes.remove(in.varint());
+                    others.remove(r);
+                }
+                case Net.S_SNAP -> {
+                    CarCodec.Snap s = new CarCodec.Snap();
+                    CarCodec.readSnap(in, s);
+                    RemoteCar r = remotes.get(s.car);
+                    if (r != null) {
+                        r.follow(s.by != 0 ? remotes.get(s.by) : null, s.state.seq - s.bySeq);
+                        r.snap(s, net.now);
+                    }
+                }
+                case Net.S_CORRECT -> {
+                    CarCodec.Correct c = new CarCodec.Correct();
+                    CarCodec.readCorrect(in, c);
+                    if (pred != null && !modified) {
+                        pred.correct(c);
+                        corrections++;
+                        if (firstCorrectionAt < 0) {
+                            firstCorrectionAt = net.now;
+                        }
+                    }
+                }
+                case Net.S_DRIVE -> {
+                    CarCodec.Drive d = new CarCodec.Drive();
+                    CarCodec.readDrive(in, d);
+                    towed = null;
+                    drivesAt.add(net.now);
+                    fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(d.car));
+                    if (cheatPower != 1) {               // a hacked client: its own idea of the engine
+                        ps.torqueScale *= cheatPower;
+                        ps.topSpeed *= cheatPower;
+                        ps.tcsSlip = 0;
+                    }
+                    sim = Bench.client(world, ps, d.exact);
+                    RemoteCar r = remotes.get(d.car);
+                    pred = new Predictor(d.car, d.epoch, sim, r != null ? r.spec : PhysCar.netSpec(ps), d.seq, d.input, d.exact);
+                    if (r != null) {
+                        r.pose(tmp);
+                        pred.startFrom(tmp, lastFrame);
+                    }
+                    pred.handoff = (car, shown) -> {
+                        RemoteCar back = remotes.get(car);
+                        if (back != null) {
+                            back.handedBack(shown, lastFrame);
+                        }
+                    };
+                }
+                case Net.S_TOW -> {
+                    CarCodec.Tow w = new CarCodec.Tow();
+                    CarCodec.readTow(in, w);
+                    RemoteCar r = remotes.get(w.car);
+                    if (pred != null && pred.car == w.by && r != null && !modified) {
+                        fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(w.car));
+                        if (cheatPower != 1) {           // a hacked client: the car it pushes weighs next to nothing
+                            ps.mass /= cheatPower * 4;
+                        }
+                        r.pose(tmp);
+                        pred.tow(w.car, Bench.client(world, ps, w.exact), r.spec, w.seq, w.input, w.exact, tmp);
+                        tows++;
+                    }
+                }
+                case Net.S_WHEEL -> {
+                    int car = in.varint(), input = in.i32();
+                    if (pred != null) {
+                        pred.wheel(car, input);
+                    }
+                }
+                case Net.S_PUSHED -> {
+                    int car = in.varint();
+                    if (pred != null && pred.car == car) {
+                        RemoteCar r = remotes.get(car);
+                        if (r != null) {
+                            pred.view(tmp);
+                            r.handedOver(tmp, lastFrame);
+                        }
+                        pred = null;
+                        towed = new Towed(car);
+                        pushedAt.add(net.now);
+                    }
+                }
+                case Net.S_UNTOW -> {
+                    int car = in.varint();
+                    if (pred != null) {
+                        pred.untow(car);
+                    }
+                }
+                case Net.S_RELEASE -> {
+                    int car = in.varint();
+                    if (pred != null && pred.car == car) {
+                        RemoteCar r = remotes.get(car);
+                        if (r != null) {
+                            pred.view(tmp);
+                            r.handedOver(tmp, lastFrame);
+                        }
+                        pred = null;
+                        towed = null;
+                        releases++;
+                    }
+                }
+                case Net.S_MODS -> {
+                    CarCodec.Mods m = new CarCodec.Mods();
+                    CarCodec.readMods(in, m);
+                    if (pred != null && pred.car == m.car && !modified) {
+                        pred.mods(m.version, m.blob);
+                    }
+                }
+                default -> {
+                }
+            }
+        }
+
+        double cheatPower = 1;
+        /** A cheat: the client's car clock runs this much faster than real time. */
+        double timeScale = 1;
+    }
+
+    final NetSim net;
+    final CarServer server = new CarServer(this);
+    private final fun.cuzzilla.smp.cars.physics.Terrain terrain = new fun.cuzzilla.smp.cars.physics.Terrain();
+    private final fun.cuzzilla.smp.cars.physics.Terrain.Hit hit = new fun.cuzzilla.smp.cars.physics.Terrain.Hit();
+    final Bench.World serverWorld;
+    final Map<Integer, PhysCar> sims = new HashMap<>();
+    final Map<Long, Client> clients = new HashMap<>();
+    /** The server's main thread hangs for stallLen from stallAt (a GC pause, a slow tick): nothing is processed. */
+    double stallAt = -1, stallLen;
+    /** Process messages only on the 20 Hz tick (the worst case; Paper normally handles them between ticks). */
+    boolean onTicksOnly;
+    final List<double[]> crashes = new ArrayList<>();           // {time, a, b, impulse, closing}
+    final List<byte[]> pendingRx = new ArrayList<>();
+    final List<Long> pendingFrom = new ArrayList<>();
+    long serverNanos;
+    int serverCalls;
+
+    Rig(long seed, Bench.World serverWorld) {
+        net = new NetSim(seed);
+        this.serverWorld = serverWorld;
+        net.at(0, this::tick);
+    }
+
+    Client client(long id, double rttMs, double jitter, double loss) {
+        Client c = new Client(id, new NetSim.Link(rttMs / 2000, jitter, loss), new NetSim.Link(rttMs / 2000, jitter, loss), serverWorld.copy());
+        clients.put(id, c);
+        return c;
+    }
+
+    CarServer.Car car(int id, double x, double z, double yaw) {
+        PhysCar sim = Bench.car(serverWorld, x, z, yaw);
+        sims.put(id, sim);
+        CarServer.Car c = server.add(id, PhysCar.netSpec(sim.spec()), sim, Bench.view(sim), ms());
+        c.model = "sedan";
+        c.physSpec = Bench.spec();
+        return c;
+    }
+
+    long ms() {
+        return Math.round(net.now * 1000);
+    }
+
+    private boolean stalled() {
+        return stallAt >= 0 && net.now >= stallAt && net.now < stallAt + stallLen;
+    }
+
+    private void serverRx(long from, byte[] data) {
+        if (stalled()) {
+            net.at(stallAt + stallLen, () -> serverRx(from, data));
+            return;
+        }
+        if (onTicksOnly) {
+            pendingFrom.add(from);
+            pendingRx.add(data);
+            return;
+        }
+        long t0 = System.nanoTime();
+        server.receive(from, data, ms());
+        serverNanos += System.nanoTime() - t0;
+        serverCalls++;
+    }
+
+    private void tick() {
+        if (stalled()) {
+            net.at(stallAt + stallLen, this::tick);
+            return;
+        }
+        for (int i = 0; i < pendingRx.size(); i++) {
+            server.receive(pendingFrom.get(i), pendingRx.get(i), ms());
+        }
+        pendingRx.clear();
+        pendingFrom.clear();
+        long t0 = System.nanoTime();
+        server.tick(ms());
+        serverNanos += System.nanoTime() - t0;
+        net.at(Math.floor(net.now / 0.05 + 1 + 1e-9) * 0.05, this::tick);
+    }
+
+    @Override
+    public void send(long player, byte[] msg) {
+        Client c = clients.get(player);
+        if (c != null) {
+            net.send(c.down, msg, c::receive);
+        }
+    }
+
+    /** What the server says each car did (its authoritative path), per car. */
+    final Map<Integer, List<Frame>> authority = new HashMap<>();
+
+    @Override
+    public void moved(int car, CarView s) {
+        Frame f = new Frame();
+        f.t = net.now;
+        f.x = s.px;
+        f.z = s.pz;
+        f.yaw = M.yaw(s.qx, s.qy, s.qz, s.qw);
+        f.vx = s.vx;
+        f.vz = s.vz;
+        authority.computeIfAbsent(car, k -> new ArrayList<>()).add(f);
+    }
+
+    @Override
+    public void crash(int a, int b, double impulse, double closing) {
+        crashes.add(new double[] {net.now, a, b, impulse, closing});
+    }
+
+    @Override
+    public void seat(long player, int car, int seat) {
+    }
+
+    @Override
+    public int latencyMs(long player) {
+        Client c = clients.get(player);
+        return c == null ? 0 : (int) Math.round(c.down.oneWay * 1000);
+    }
+
+    // ------------------------------------------------------------------ measuring
+
+    /** Position (and yaw) of a recorded track at time t, linear between frames. */
+    static double[] at(List<Frame> f, double t) {
+        int lo = 0, hi = f.size() - 1;
+        if (t <= f.get(0).t) {
+            return new double[] {f.get(0).x, f.get(0).z, f.get(0).yaw, f.get(0).vx, f.get(0).vz};
+        }
+        if (t >= f.get(hi).t) {
+            return new double[] {f.get(hi).x, f.get(hi).z, f.get(hi).yaw, f.get(hi).vx, f.get(hi).vz};
+        }
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (f.get(mid).t <= t) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Frame a = f.get(lo), b = f.get(hi);
+        double s = (t - a.t) / (b.t - a.t);
+        double dyaw = Math.IEEEremainder(b.yaw - a.yaw, 2 * Math.PI);
+        return new double[] {a.x + (b.x - a.x) * s, a.z + (b.z - a.z) * s, a.yaw + dyaw * s, a.vx + (b.vx - a.vx) * s, a.vz + (b.vz - a.vz) * s};
+    }
+
+    /** Height of a recorded track at time t, linear between frames. */
+    static double yAt(List<Frame> f, double t) {
+        int lo = 0, hi = f.size() - 1;
+        if (t <= f.get(0).t) {
+            return f.get(0).y;
+        }
+        if (t >= f.get(hi).t) {
+            return f.get(hi).y;
+        }
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (f.get(mid).t <= t) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        Frame a = f.get(lo), b = f.get(hi);
+        return a.y + (b.y - a.y) * (t - a.t) / (b.t - a.t);
+    }
+
+    /** How one client's picture of a car compares with the car's true motion (the driver's simulated body). */
+    static final class Report {
+        double lagMs;                 // how far in the past the picture runs
+        double errNowMean, errNowMax; // blocks from where the car truly is at that instant (mostly speed × lag)
+        double errMean, errP95, errMax;      // blocks from where the car truly was lagMs ago: the playback's own error
+        double headP95, headMax;      // degrees, same comparison
+        double jerkRatio;             // RMS jerk of the drawn path ÷ RMS jerk of the true path at the same frames
+        double dvMax, dvTrueMax;      // worst frame-to-frame velocity change, drawn and true (m/s)
+        double dvExcess;              // worst drawn frame-to-frame velocity change beyond the biggest true one within 0.12 s (m/s)
+        double backtrack;             // furthest the drawn car moved backwards while the true one moved forwards (blocks)
+        double pathP95, pathMax;      // blocks from the line the car truly drove (whenever it was there)
+        double guessed;               // share of frames drawn more than 50 ms past the newest snapshot
+        int frames;
+        double pathMaxAt, dvExcessAt;     // when the worst of each happened (to look at it)
+    }
+
+    static Report compare(List<Frame> drawn, List<Frame> truth, double from, double to, double nominalDt) {
+        Report r = new Report();
+        // the lag: the shift that fits best
+        double best = Double.MAX_VALUE;
+        for (double lag = 0; lag <= 0.6; lag += 0.004) {
+            double sum = 0;
+            int n = 0;
+            for (Frame f : drawn) {
+                if (f.t < from || f.t > to) {
+                    continue;
+                }
+                double[] p = at(truth, f.t - lag);
+                sum += Math.hypot(f.x - p[0], f.z - p[1]);
+                n++;
+            }
+            if (n > 0 && sum / n < best) {
+                best = sum / n;
+                r.lagMs = lag * 1000;
+            }
+        }
+        double lag = r.lagMs / 1000;
+        List<Double> errs = new ArrayList<>(), heads = new ArrayList<>(), paths = new ArrayList<>();
+        List<double[]> dvs = new ArrayList<>();          // {t, drawn Δv, true Δv}
+        int ti = 0;
+        double jd = 0, jt = 0;
+        int jn = 0, guessed = 0;
+        Frame p1 = null, p2 = null, p3 = null;
+        double worstPath = -1;
+        for (Frame f : drawn) {
+            if (f.t < from || f.t > to) {
+                continue;
+            }
+            r.frames++;
+            if (f.guess) {
+                guessed++;
+            }
+            double[] now = at(truth, f.t), then = at(truth, f.t - lag);
+            double e = Math.hypot(f.x - then[0], f.z - then[1]);
+            errs.add(e);
+            double en = Math.hypot(f.x - now[0], f.z - now[1]);
+            r.errNowMean += en;
+            r.errNowMax = Math.max(r.errNowMax, en);
+            heads.add(Math.abs(Math.toDegrees(Math.IEEEremainder(f.yaw - then[2], 2 * Math.PI))));
+            // nearest point of the true line in the last 0.7 s
+            while (ti < truth.size() - 1 && truth.get(ti).t < f.t - 0.7) {
+                ti++;
+            }
+            double near = Double.MAX_VALUE;
+            for (int k = ti; k < truth.size() && truth.get(k).t <= f.t + 1e-9; k++) {
+                Frame a = truth.get(k), b = truth.get(Math.min(k + 1, truth.size() - 1));
+                double ux = b.x - a.x, uz = b.z - a.z, l2 = ux * ux + uz * uz;
+                double s = l2 < 1e-12 ? 0 : M.clamp(((f.x - a.x) * ux + (f.z - a.z) * uz) / l2, 0, 1);
+                near = Math.min(near, Math.hypot(f.x - a.x - ux * s, f.z - a.z - uz * s));
+            }
+            paths.add(near);
+            if (near > worstPath) {
+                worstPath = near;
+                r.pathMaxAt = f.t;
+            }
+            if (p1 != null && f.t - p1.t < nominalDt * 1.8) {
+                double dt = f.t - p1.t;
+                double[] tPrev = at(truth, p1.t - lag);
+                double dvx = (f.x - p1.x) / dt, dvz = (f.z - p1.z) / dt;
+                double tvx = (then[0] - tPrev[0]) / dt, tvz = (then[1] - tPrev[1]) / dt;
+                double ts = Math.hypot(then[3], then[4]);
+                double[] soon = at(truth, f.t - lag + 0.15), ago = at(truth, f.t - lag - 0.15);
+                boolean steady = soon[3] * then[3] + soon[4] * then[4] > 0 && ago[3] * then[3] + ago[4] * then[4] > 0;
+                if (ts > 2 && steady) {                  // (not while the true car itself is bouncing back off a wall)
+                    double along = ((f.x - p1.x) * then[3] + (f.z - p1.z) * then[4]) / ts;
+                    r.backtrack = Math.max(r.backtrack, -along);
+                }
+                if (p2 != null && p1.t - p2.t < nominalDt * 1.8) {
+                    double dt1 = p1.t - p2.t;
+                    double[] tPrev2 = at(truth, p2.t - lag);
+                    double ax = dvx - (p1.x - p2.x) / dt1, az = dvz - (p1.z - p2.z) / dt1;
+                    double tax = tvx - (tPrev[0] - tPrev2[0]) / dt1, taz = tvz - (tPrev[1] - tPrev2[1]) / dt1;
+                    double dv = Math.hypot(ax, az), tdv = Math.hypot(tax, taz);
+                    r.dvMax = Math.max(r.dvMax, dv);
+                    r.dvTrueMax = Math.max(r.dvTrueMax, tdv);
+                    dvs.add(new double[] {f.t, dv, tdv});
+                    if (p3 != null && p2.t - p3.t < nominalDt * 1.8) {
+                        double dt2 = p2.t - p3.t;
+                        double[] tPrev3 = at(truth, p3.t - lag);
+                        double pax = (p1.x - p2.x) / dt1 - (p2.x - p3.x) / dt2, paz = (p1.z - p2.z) / dt1 - (p2.z - p3.z) / dt2;
+                        double ptax = (tPrev[0] - tPrev2[0]) / dt1 - (tPrev2[0] - tPrev3[0]) / dt2, ptaz = (tPrev[1] - tPrev2[1]) / dt1 - (tPrev2[1] - tPrev3[1]) / dt2;
+                        double j = Math.hypot(ax - pax, az - paz) / (dt * dt), tj = Math.hypot(tax - ptax, taz - ptaz) / (dt * dt);
+                        jd += j * j;
+                        jt += tj * tj;
+                        jn++;
+                    }
+                }
+            }
+            p3 = p2;
+            p2 = p1;
+            p1 = f;
+        }
+        if (r.frames == 0) {
+            return r;
+        }
+        // a sudden true change (a wall) is drawn over the few frames between two snapshots: compare each drawn change
+        // with the biggest true one within 0.12 s of it
+        int lo = 0;
+        for (double[] d : dvs) {
+            while (dvs.get(lo)[0] < d[0] - 0.12) {
+                lo++;
+            }
+            // (a hit, which the true car takes over two or three frames, counts as a whole: frames in a row whose
+            // true change is more than any tyre can make, about 0.02 m/s per millisecond)
+            double most = 0, run = 0;
+            for (int k = lo; k < dvs.size() && dvs.get(k)[0] <= d[0] + 0.12; k++) {
+                run = dvs.get(k)[2] > 60 * nominalDt ? run + dvs.get(k)[2] : 0;
+                most = Math.max(most, Math.max(run, dvs.get(k)[2]));
+            }
+            if (d[1] - most > r.dvExcess) {
+                r.dvExcess = d[1] - most;
+                r.dvExcessAt = d[0];
+            }
+        }
+        errs.sort(null);
+        heads.sort(null);
+        paths.sort(null);
+        r.pathP95 = paths.get((int) (paths.size() * 0.95));
+        r.pathMax = paths.get(paths.size() - 1);
+        r.errNowMean /= r.frames;
+        r.errMean = errs.stream().mapToDouble(Double::doubleValue).average().orElse(0);
+        r.errP95 = errs.get((int) (errs.size() * 0.95));
+        r.errMax = errs.get(errs.size() - 1);
+        r.headP95 = heads.get((int) (heads.size() * 0.95));
+        r.headMax = heads.get(heads.size() - 1);
+        r.jerkRatio = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);
+        r.guessed = guessed / (double) r.frames;
+        return r;
+    }
+}

@@ -1,0 +1,172 @@
+package fun.cuzzilla.smp.cars.net;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import fun.cuzzilla.smp.cars.physics.CarModifiers;
+import org.junit.jupiter.api.Test;
+
+/** The adapter over the real physics core: what the net layer relies on, pinned to the core's API (not to how it drives). */
+class PhysCarTest {
+    private static PhysCar driven() {
+        PhysCar c = Bench.car(new Bench.World(), 0, 0, 0);
+        c.engine(true);
+        return c;
+    }
+
+    private static void run(PhysCar c, int steps, int input) {
+        for (int i = 0; i < steps; i++) {
+            c.step(input);
+        }
+    }
+
+    @Test void resumingFromTheExactBytesGivesTheSameBitsForever() {
+        PhysCar a = driven();
+        run(a, 300, CarInput.pack(1, 0, 0.4, 0));
+        PhysCar b = Bench.client(new Bench.World(), Bench.sedan(), a.save());
+        for (int i = 0; i < 600; i++) {
+            int in = CarInput.pack(i < 300 ? 1 : 0, i < 300 ? 0 : 1, Math.sin(i / 40.0), i % 200 > 180 ? CarInput.HANDBRAKE : 0);
+            a.step(in);
+            b.step(in);
+        }
+        assertArrayEquals(a.save(), b.save());
+        assertTrue(a.save().length <= Net.MAX_EXACT);
+    }
+
+    @Test void hornLightsAndDoorsNeverReachTheSimulation() {
+        PhysCar a = driven(), b = driven();
+        run(a, 240, CarInput.pack(0.7, 0, -0.2, 0));
+        run(b, 240, CarInput.pack(0.7, 0, -0.2, CarInput.HORN | CarInput.LIGHTS | CarInput.DOORS));
+        assertArrayEquals(a.save(), b.save());
+    }
+
+    @Test void theFrameIsMinecrafts() {
+        PhysCar c = driven();
+        run(c, 360, CarInput.pack(1, 0, 0, 0));
+        CarView v = Bench.view(c);
+        assertTrue(v.pz > 5 && Math.abs(v.px) < 0.05, "throttle drives towards +z: " + v.px + " " + v.pz);
+        run(c, 120, CarInput.pack(0.5, 0, 1, 0));                 // steer right
+        c.view(v);
+        assertTrue(v.px < -0.2, "steering right goes to -x (+x is the driver's left): " + v.px);
+        assertTrue(v.steer > 0, "steer is right-positive");
+        assertEquals(4, v.wheels);
+        assertTrue((v.flags & PhysCar.RUNNING) != 0 && v.rpm > 500 && v.gear >= 1);
+    }
+
+    @Test void aClaimedStateNeverBringsItsOwnFuelWearOrClock() {
+        PhysCar server = driven(), cheat = driven();
+        run(server, 120, CarInput.pack(1, 0, 0, 0));
+        run(cheat, 126, CarInput.pack(1, 0, 0, 0));
+        CarModifiers m = CarModifiers.of(cheat.state());
+        m.fuel = 900;                                    // (as much as the core's own sanity check lets through)
+        m.powerScale = 3;
+        m.topSpeedScale = 3;
+        m.wear[0] = 0;
+        cheat.mods(PhysCar.modsBlob(m, true, 1));
+        double fuel = server.state().fuel, wear = server.state().wear[0];
+        long steps = server.state().steps;
+        server.loadMotion(cheat.save());
+        assertEquals(fuel, server.state().fuel, 0);
+        assertEquals(wear, server.state().wear[0], 0);
+        assertEquals(1, server.state().powerScale, 0);
+        assertEquals(1, server.state().topSpeedScale, 0);
+        assertEquals(steps, server.state().steps);
+        assertEquals(cheat.state().pz, server.state().pz, 0, "the motion is the claim's");
+    }
+
+    @Test void aModsBlobSetsOnlyWhatItsMaskNames() {
+        PhysCar c = driven();
+        run(c, 240, CarInput.pack(1, 0, 0, 0));
+        double fuel = c.state().fuel;
+        double[] wear = c.state().wear.clone();
+        CarModifiers m = CarModifiers.of(c.state());
+        m.topSpeedScale = 0.5;
+        m.fuel = 3;
+        java.util.Arrays.fill(m.wear, 0.25);
+        c.mods(PhysCar.modsBlob(m, false, 0b0100));
+        assertEquals(0.5, c.state().topSpeedScale, 0);
+        assertEquals(fuel, c.state().fuel, 0);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(i == 2 ? 0.25 : wear[i], c.state().wear[i], 0);
+        }
+        c.mods(PhysCar.modsBlob(m, true, 0));
+        assertEquals(3, c.state().fuel, 0);
+    }
+
+    @Test void aModsBlobWithAnyNumberThatIsNotFiniteIsRefused() {
+        PhysCar c = driven();
+        byte[] before = c.save();
+        int wheels = c.state().wheels;
+        for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            for (int f = 0; f < 3 + wheels; f++) {
+                CarModifiers m = CarModifiers.of(c.state());
+                switch (f) {
+                    case 0 -> m.powerScale = bad;
+                    case 1 -> m.topSpeedScale = bad;
+                    case 2 -> m.fuel = bad;
+                    default -> m.wear[f - 3] = bad;
+                }
+                for (int mask : new int[] {0, (1 << wheels) - 1}) {      // named by the mask or not
+                    assertThrows(IllegalArgumentException.class, () -> c.mods(PhysCar.modsBlob(m, mask != 0, mask)));
+                }
+            }
+        }
+        CarModifiers ok = CarModifiers.of(c.state());
+        assertThrows(IllegalArgumentException.class, () -> c.mods(PhysCar.modsBlob(ok, false, 1 << wheels)), "a wheel it has not");
+        assertThrows(IllegalArgumentException.class, () -> c.mods(ok.encode()), "no mask");
+        assertArrayEquals(before, c.save(), "a refused blob changes nothing");
+    }
+
+    @Test void anEmptyTankStopsTheEngineOnBothSides() {
+        PhysCar c = driven();
+        run(c, 240, CarInput.pack(1, 0, 0, 0));
+        c.mods(Bench.emptyTank(c));
+        run(c, 12, CarInput.pack(1, 0, 0, 0));
+        assertFalse(c.state().running);
+        c.engine(true);
+        assertFalse(c.state().running, "no fuel, no start");
+    }
+
+    @Test void garbageIsRefused() {
+        PhysCar c = driven();
+        byte[] good = c.save();
+        assertThrows(IllegalArgumentException.class, () -> c.load(new byte[0]));
+        assertThrows(IllegalArgumentException.class, () -> c.load(new byte[good.length - 1]));
+        byte[] nan = good.clone();
+        for (int i = 2; i < 10; i++) {
+            nan[i] = (byte) 0xff;                                 // px = NaN
+        }
+        assertThrows(IllegalArgumentException.class, () -> c.load(nan));
+        assertThrows(IllegalArgumentException.class, () -> c.loadMotion(nan));
+        assertThrows(IllegalArgumentException.class, () -> c.mods(new byte[3]));
+        java.util.Random r = new java.util.Random(5);
+        for (int i = 0; i < 20000; i++) {                         // random damage: refused or loaded, never anything else
+            byte[] b = good.clone();
+            for (int k = 0; k < 1 + r.nextInt(4); k++) {
+                b[r.nextInt(b.length)] = (byte) r.nextInt(256);
+            }
+            try {
+                c.loadMotion(b);
+                c.step(0);
+            } catch (IllegalArgumentException expected) {
+                // fine
+            }
+        }
+        c.load(good);
+        assertArrayEquals(good, c.save());
+    }
+
+    @Test void theNetSpecComesFromThePhysicsSpec() {
+        CarSpec n = PhysCar.netSpec(Bench.sedan());
+        fun.cuzzilla.smp.cars.physics.CarSpec p = Bench.sedan();
+        assertEquals(p.mass, n.mass, 0);
+        assertEquals(p.maxSpeed(), n.maxSpeed, 0);
+        assertEquals(p.maxAccel(), n.maxAccel, 0);
+        assertEquals(p.maxAngular(), n.maxAngVel, 0);
+        assertEquals(2.1, n.hz + n.cz, 1e-9);
+        assertTrue(Bench.spec().length <= Net.MAX_SPEC, "spec bytes " + Bench.spec().length);
+    }
+}
