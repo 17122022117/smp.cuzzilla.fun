@@ -31,17 +31,26 @@ driver's client (webcraft overlay)            server (smp-polish)               
 9.8, for "g". Lean, lateral and braking inputs in m/s² reach about 14-20 (a road car's tyres hold 0.95-1.25 g).
 
 **Surface grip (`Surfaces.standard()`, × the car's tyre μ; owner: roads clearly faster, in a corner too; 2026-12-22)**:
-road 1.00, ground 0.95, stone and planks 0.90, dirt 0.70, grass 0.65, gravel 0.62, sand 0.55, mud 0.48, snow 0.45,
-ice 0.18 (grass, dirt, sand, gravel and mud were 0.85, 0.85, 0.65, 0.75, 0.55). The block → surface map is
-`cars/net/CarBlocks` (grass_block, moss, podzol, mycelium, nylium → grass). The most lateral in a steady turn, measured
-by holding the speed and winding to full lock (`CarsTest`/`RealCarsTest.roadsCornerClearlyFasterThanGrass`), is
-pinned at grass ≤ 0.85 × road for every car whose tyres limit it on a road. Pack geometry: road 0.99-1.24 g,
-grass 0.59-0.80 g, ratio 0.59-0.74. Three cars are held below their tyres by something else and corner about the
-same on both: the pack's quad (15° lock: 0.48 / 0.45 g), the crocodile and the hippo (their lock: 0.84 / 0.77 g,
-0.57 / 0.54 g), and the truck (rollover assist 0.84 g: 0.79 / 0.72 g). At full lock and full throttle every car still
-turns a clean circle on grass (body yaw = path rate within 1 %, drift ≤ 4°). It runs wider at the grip limit (understeer);
-traction control stops a rear-drive saloon from powering round. The diplomat that pulled 0.90 g on live grass had
-grass's old 0.85 grip, so the lookup was right; it now holds 0.68 g (12.2 b/s on a 13.6-block circle).
+road 1.00, ground 0.95, stone and planks 0.90, dirt 0.76, grass 0.72, gravel 0.66, sand 0.58, mud 0.50, snow 0.45,
+ice 0.18. Grass, dirt, sand, gravel and mud were 0.85, 0.85, 0.65, 0.75 and 0.55. Grass at 0.65 was tried and dropped:
+grass launches got 0.4-0.6 s slower to 10 b/s and turn-in 18 % duller. At 0.75 the prospector still cornered at 0.85 of
+its road figure. Rolling resistance (road 0.012, grass/dirt 0.030, gravel 0.045, snow 0.050, sand 0.080, mud 0.090)
+only costs coasting and fuel: the off-road governor (`offRoadTopSpeed`, about 0.82 of the road top for every tier,
+sand/gravel/snow ×0.85) is what makes roads faster flat out. The block → surface map is `cars/net/CarBlocks`
+(grass_block, moss, podzol, mycelium, nylium → grass). The most lateral in a steady turn is measured by holding the
+speed and winding to full lock (`CarsTest`/`RealCarsTest.roadsCornerClearlyFasterThanGrass`). Every car whose tyres
+limit it on a road is pinned at grass ≤ 0.85 × road. Pack geometry: road 0.99-1.24 g, grass 0.61-0.89 g, ratio
+0.62-0.82. Four cars are held below their tyres by something else and corner about the same on both:
+- the pack's quad: 15° lock, 0.48 / 0.46 g;
+- the crocodile and the hippo: their lock, 0.84 / 0.80 g and 0.57 / 0.55 g;
+- the truck: rollover assist 0.84 g, 0.79 / 0.74 g.
+
+At full lock and full throttle every car still turns a clean circle on grass. It runs wider at the grip limit
+(understeer), and traction control stops a rear-drive saloon from powering round. The diplomat that pulled 0.90 g on
+live grass had grass's old 0.85 grip, so the lookup was right; it now holds 0.79 g at most. On grass, pack diplomat:
+- 10 b/s in 1.95 s (1.60 before, 1.30 on a road);
+- braking from 18.7 b/s in 12.9 m (11.2 before);
+- yaw rate in keyboard full-lock taps at 12 b/s 0.52 rad/s (0.58 before, 0.65 on a road).
 
 ### Determinism
 

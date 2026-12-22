@@ -182,7 +182,7 @@ class CarsTest {
             CarSpec spec = spec(id);
             double road = maxLateral(spec, Surfaces.ROAD), grass = maxLateral(spec, Surfaces.GRASS), g = spec.gravity;
             double cap = new CarSim(spec, Surfaces.standard()).cornerLimit();
-            boolean tyres = road >= 0.75 * spec.mu * g;
+            boolean tyres = road >= 0.75 * spec.mu * g && road < 0.9 * cap;
             System.out.printf("  most lateral %-16s road %5.2f m/s² (%.2f g)  grass %5.2f m/s² (%.2f g)  ratio %.2f  %s%n", id,
                     road, road / g, grass, grass / g, grass / road, tyres ? "tyre-limited" : road > 0.9 * cap ? String.format("rollover assist %.2f g", cap / g) : "steering lock");
             if (tyres ? grass > 0.85 * road : grass > road + 0.3) bad.add(id + String.format(": grass %.2f, road %.2f", grass, road));
