@@ -615,6 +615,14 @@ PATCH_EDITS = [
         ("         net.minecraft.client.web.shaderpack.ShaderPacks.onPipelineBound(renderPass.pipeline);\n",
          "         net.minecraft.client.web.shaderpack.ShaderPacks.onPipelineBound(renderPass.pipeline);\n"
          "         SmpStencil.apply();\n", TWIN),
+        # a TV hole's draw turns the colour writes off under a shader pack: back on right after it, not at the next bind
+        # (the pack's own passes bind nothing of ours: with the hole as the last draw before them the world went black)
+        ("         GlApi.glDrawArraysInstanced(renderPass.pipeline.primitiveTopology(), baseVertex, drawCount, instanceCount);\n      }\n",
+         "         GlApi.glDrawArraysInstanced(renderPass.pipeline.primitiveTopology(), baseVertex, drawCount, instanceCount);\n      }\n"
+         "      SmpStencil.afterDraw();\n", TWIN),
+        ("            drawCount,\n            MemoryUtil.memAddress(vertexOffsets)\n         );\n      }\n",
+         "            drawCount,\n            MemoryUtil.memAddress(vertexOffsets)\n         );\n      }\n"
+         "      SmpStencil.afterDraw();\n", TWIN),
         ("      GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));\n"
          "      GlStateManager._depthMask(true);\n      GlStateManager._colorMask(15);\n",
          "      GlStateManager._viewport(0, 0, textureView.getWidth(0), textureView.getHeight(0));\n"

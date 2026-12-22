@@ -54,6 +54,18 @@ public final class SmpStencil {
 		return !want().equals(applied);
 	}
 
+	/** GlCommandEncoder, after every draw. A TV hole under a shader pack was drawn with the colour writes off (apply):
+	 *  they go back on here. Left to the next pipeline bind, they stayed off through the pack's own passes whenever the
+	 *  hole was the last thing drawn before them (another player in view was enough): the whole world went black. */
+	static void afterDraw() {
+		if (hole && holeMasked) {
+			holeMasked = false;
+			GlStateManager._colorMaskAll(true, true, true, true);
+		}
+	}
+
+	private static boolean holeMasked;
+
 	private static boolean isHole() {
 		return net.minecraft.client.renderer.rendertype.SmpRenderTypes.SmpStencil_HOLE.equals(PreparedRenderType.webDrawing);
 	}
@@ -83,6 +95,7 @@ public final class SmpStencil {
 					// a pack: depth only (SmpTvHole punches the hole after its passes). Its program may compute NaN for a
 					// corner near the eye, and blending NaN by zero is still NaN in its float buffers: MakeUp went black
 					GlStateManager._colorMaskAll(false, false, false, false);
+					holeMasked = true;
 				} else {
 					GlStateManager._enableBlend(0);
 					GlStateManager._blendFuncSeparate(0, 0, 0, 0);
