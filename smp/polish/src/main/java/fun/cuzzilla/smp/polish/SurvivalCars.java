@@ -340,18 +340,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             s = CarState.spawn(spec, new Vec3(e.x, e.y, e.z), e.yaw, spec.fuelCapacity);
             s.setPosition(new Vec3(e.x, e.y, e.z));              // (the saved x y z is the centre of mass)
         }
-        s.setVelocity(Vec3.ZERO);
-        s.setAngularVelocity(Vec3.ZERO);
-        Arrays.fill(s.spin, 0);
-        s.running = false;
-        s.gear = 1;
-        s.fuel = Math.max(0, Math.min(spec.fuelCapacity, e.fuel));
-        for (int i = 0; i < s.wheels; i++) s.wear[i] = i < e.wear.length ? Math.max(0, Math.min(1, e.wear[i])) : 0;
-        s.engineEnabled = e.health > 0;
-        s.powerScale = 1;
-        s.topSpeedScale = CarRules.healthSpeed(e.health, m.health());
-        s.flatMask = 0;
-        s.wake();
+        fun.cuzzilla.smp.polish.core.CarRestore.atRest(s, spec, e.fuel, e.wear, e.health > 0, CarRules.healthSpeed(e.health, m.health()));
         return s;
     }
 
@@ -521,6 +510,10 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     /** Would it stand in another car? */
     private boolean onAnother(World w, CarModels.Model m, CarState s) {
+        return onAnother(w, m, s, null);
+    }
+
+    private boolean onAnother(World w, CarModels.Model m, CarState s, CarNet.Body self) {
         CarView v = new CarView();
         v.px = s.px;
         v.py = s.py;
@@ -530,11 +523,68 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         v.qz = s.qz;
         v.qw = s.qw;
         for (CarNet.Body o : net.bodies())
-            if (o.world == w && Collide.overlap(v, PhysCar.netSpec(m.spec()), o.at, PhysCar.netSpec(o.spec), new Collide.Contact())) return true;
+            if (o != self && o.world == w && Collide.overlap(v, PhysCar.netSpec(m.spec()), o.at, PhysCar.netSpec(o.spec), new Collide.Contact())) return true;
         return false;
     }
 
     // ------------------------------------------------------------------ picking up, giving back
+
+    /**
+     * Anyone may set an overturned, still, empty car back on its wheels where it is (coordinator's default 2026-12-22,
+     * the owner may still veto): same spot and heading, at rest and parked; damage and everything else as it was.
+     */
+    private void right(Player p, Live l) {
+        for (Player r : l.b.riders) {
+            if (r != null) {
+                say(p, "car-right-occupied");
+                return;
+            }
+        }
+        if (l.speed() > 0.3) {
+            say(p, "car-right-moving");
+            return;
+        }
+        CarState now = l.state();
+        CarState upright = uprightAt(l.b.world, l.m, now, l.b);
+        if (upright == null) {
+            say(p, "car-right-no-room");
+            return;
+        }
+        net.right(l.b, upright);
+        say(p, "car-righted");
+        l.b.world.playSound(new Location(l.b.world, upright.px, upright.py, upright.pz), Sound.ENTITY_IRON_GOLEM_STEP, 1f, 0.6f);
+        log("right", "car", l.e.id, "by", p.getName(), "at", (int) Math.floor(upright.px), (int) Math.floor(upright.py), (int) Math.floor(upright.pz));
+    }
+
+    /**
+     * The car on its wheels where it lies: the heading it had (its nose's direction; nose-down, where its roof points),
+     * on the ground under its centre of mass, raised in quarter blocks (a slab, a step) up to a block; null = no room.
+     */
+    private CarState uprightAt(World w, CarModels.Model m, CarState s, CarNet.Body self) {
+        var q = s.rotation();
+        var fwd = q.rotate(Vec3.FORWARD);
+        var dir = Math.hypot(fwd.x, fwd.z) > 0.3 ? fwd : q.rotate(Vec3.UP);
+        double yaw = Math.toDegrees(Math.atan2(-dir.x, dir.z));
+        int x = (int) Math.floor(s.px), z = (int) Math.floor(s.pz);
+        Double ground = null;
+        for (int y = (int) Math.floor(s.py) + 1; y >= (int) Math.floor(s.py) - 4 && ground == null; y--) {
+            var b = w.getBlockAt(x, y, z);
+            if (b.getType().isAir() || b.isPassable()) continue;
+            double top = 0;
+            for (var box : b.getCollisionShape().getBoundingBoxes()) top = Math.max(top, box.getMaxY());
+            ground = y + top;
+        }
+        if (ground == null) return null;
+        CarState base = CarState.spawn(m.spec(), new Vec3(s.px, ground, s.pz), yaw, s.fuel);
+        var off = base.position().sub(new Vec3(s.px, ground, s.pz));
+        base.setPosition(new Vec3(s.px, ground + off.y, s.pz));          // (its centre of mass where it lay, seen from above)
+        for (int up = 0; up <= 4; up++) {
+            CarState t = base.copy();
+            t.setPosition(new Vec3(base.px, base.py + up * 0.25 + 0.01, base.pz));
+            if (net.inBlocks(w, m.spec(), t) < 0.02 && !onAnother(w, m, t, self)) return t;
+        }
+        return null;
+    }
 
     private void pickup(Player p, Live l) {
         if (!l.e.owner.equals(p.getUniqueId())) {
@@ -778,10 +828,16 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             if (!busy(p)) startRepair(p, l);
             return true;
         }
+        boolean over = l.state().overturned();
+        if (over && p.isSneaking() && !(hand.isEmpty() && l.e.owner.equals(p.getUniqueId()))) {
+            if (!busy(p)) right(p, l);                          // (its owner with an empty hand picks it up instead)
+            return true;
+        }
         if (p.isSneaking() && hand.isEmpty()) {
             if (!busy(p)) pickup(p, l);
             return true;
         }
+        if (over) plugin.hints().offer(p, "car-overturned");
         if (parts.carOf(hand) != null) return true;              // (putting a car down against another one: not a seat)
         if (atTheBack(l, p)) {
             if (!busy(p)) menus.trunk(p, l);
@@ -1644,7 +1700,13 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             }
             m.put("seatsAt", seatsAt);
             var box = net.exitBox(l.b);
-            m.put("box", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
+            m.put("outline", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
+            m.put("overturned", l.state().overturned());
+            m.put("upY", l.state().rotation().rotate(Vec3.UP).y);
+            List<List<Double>> boxesAt = new ArrayList<>();                // the three click boxes (feet of each Interaction)
+            for (var bx : l.b.boxes) boxesAt.add(List.of(bx.getLocation().getX(), bx.getLocation().getY(), bx.getLocation().getZ(), (double) bx.getInteractionHeight()));
+            m.put("boxesAt", boxesAt);
+            m.put("parked", l.state().parked);
             m.put("scale", l.sentScale);
             m.put("running", l.state().running);
             List<String> r = new ArrayList<>();
@@ -1686,7 +1748,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             Entry e = !on || p == null || m == null ? null : build(p, m);
             return e == null ? Map.of("error", "no") : show(e);
         });
-        t.state("garage-set", a -> {                               // `state garage-set <id> health|fuel|wear|speed <v>`
+        t.state("garage-set", a -> {                               // `state garage-set <id> health|fuel|wear|speed|paint|trunk <v>`
             String[] v = a.trim().split("\\s+");
             Live l = live.get(Integer.parseInt(v[0]));
             if (l == null) return Map.of("error", "not standing");
@@ -1695,6 +1757,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
                 case "health" -> { l.e.health = x; push(l, false, 0); }
                 case "fuel" -> { l.fuelOnItsWay = x; push(l, true, 0); }
                 case "wear" -> { Arrays.fill(l.wearOnItsWay, x); push(l, false, (1 << l.e.wear.length) - 1); }
+                case "paint" -> paint(l, (int) x);
+                case "trunk" -> {                                   // (x diamonds in its first slot; the menu reads it when opened)
+                    menus.closeTrunk(l);
+                    l.e.trunk[0] = new ItemStack(Material.DIAMOND, (int) x).serializeAsBytes();
+                }
                 case "speed" -> {
                     CarView to = l.b.at.copy();
                     double[] f = new double[3];
@@ -1718,6 +1785,27 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             to.py = Double.parseDouble(v[2]);
             to.pz = Double.parseDouble(v[3]);
             to.vx = to.vy = to.vz = 0;
+            net.nudge(l.b, to);
+            return show(l.e);
+        });
+        t.state("garage-pose", a -> {                              // `state garage-pose <id> <x> <y> <z> <yaw> <pitch> <roll>`: dropped there, turned so
+            String[] v = a.trim().split("\\s+");                  // (degrees: pitch + = nose down, roll + = onto its right side)
+            Live l = live.get(Integer.parseInt(v[0]));
+            if (l == null) return Map.of("error", "not standing");
+            double[] y = new double[4], p = new double[4], r = new double[4], yp = new double[4], q = new double[4];
+            M.fromRotVec(0, -Math.toRadians(Double.parseDouble(v[4])), 0, y);       // (Minecraft yaw: clockwise seen from above)
+            M.fromRotVec(Math.toRadians(Double.parseDouble(v[5])), 0, 0, p);        // about the car's left axis: + tips the nose down
+            M.fromRotVec(0, 0, Math.toRadians(Double.parseDouble(v[6])), r);        // about its forward axis
+            M.mul(y[0], y[1], y[2], y[3], p[0], p[1], p[2], p[3], yp);
+            M.mul(yp[0], yp[1], yp[2], yp[3], r[0], r[1], r[2], r[3], q);
+            CarView to = new CarView();
+            to.px = Double.parseDouble(v[1]);
+            to.py = Double.parseDouble(v[2]);
+            to.pz = Double.parseDouble(v[3]);
+            to.qx = q[0];
+            to.qy = q[1];
+            to.qz = q[2];
+            to.qw = q[3];
             net.nudge(l.b, to);
             return show(l.e);
         });

@@ -1096,6 +1096,29 @@ final class CarNet implements Listener, PluginMessageListener {
         return at == null ? null : new Location(b.world, at[0], at[1], at[2], yaw, p.getLocation().getPitch());
     }
 
+    /**
+     * Set the car back on its wheels where it is (the "right the car" action): {@code upright} gives the pose (a
+     * spawned state: on its springs, at rest); everything else of the car's state (fuel, wear, flats, scales) stays.
+     * Parked at once. Everyone sees it jump upright.
+     */
+    void right(Body b, fun.cuzzilla.smp.cars.physics.CarState upright) {
+        var s = b.sim.state();
+        System.arraycopy(upright.compression, 0, s.compression, 0, Math.min(s.compression.length, upright.compression.length));
+        java.util.Arrays.fill(s.spin, 0);
+        s.running = false;
+        s.occupied = false;
+        s.parked = true;
+        CarView v = new CarView();
+        v.px = upright.px;
+        v.py = upright.py;
+        v.pz = upright.pz;
+        v.qx = upright.qx;
+        v.qy = upright.qy;
+        v.qz = upright.qz;
+        v.qw = upright.qw;
+        server.teleport(b.id, v, now());                 // (zero motion: at rest, it sleeps)
+    }
+
     /** The car's box seen from above and its floor height, as CarExit takes it. */
     CarExit.Car exitBox(Body b) {
         CarView v = b.at;

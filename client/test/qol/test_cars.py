@@ -136,7 +136,7 @@ def assert_beside(qol, who, cid, what):
     """Out of the car (supervisor ruling 2026-12-22): feet on the ground, outside the car's box seen from above, not on its roof."""
     st = qol.con.player(who)
     assert st["vehicle"] is None, f"{what}: {who} still rides"
-    cx, cz, yaw, hx, hz, floor = car(qol, cid)["box"]
+    cx, cz, yaw, hx, hz, floor = car(qol, cid)["outline"]
     r = math.radians(yaw)
     dx, dz = st["x"] - cx, st["z"] - cz
     along, across = dx * -math.sin(r) + dz * math.cos(r), dx * math.cos(r) + dz * math.sin(r)
@@ -793,6 +793,150 @@ def test_driving_hints_come_once(cars):
         wait(lambda: car(q, cid)["riders"][0] == "", "out")
     keys = msgs(q, mark, A, "hint-car-keys")
     assert len(keys) <= 1, "the keys hint at most once"
+
+
+# ---------------------------------------------------------------------------------------------- stuck cars
+
+def aim_exact(qol, who, feet, target, sneaking=False):
+    """Stand exactly at `feet` (x, y, z) and look exactly at `target` (no block centres: car parts are small)."""
+    p = qol.player(who)
+    p.grab()
+    eye = feet[1] + (1.27 if sneaking else 1.62)
+    dx, dy, dz = target[0] - feet[0], target[1] - eye, target[2] - feet[2]
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    qol.con.run(f"tp {who} {feet[0]:.3f} {feet[1]:.3f} {feet[2]:.3f} {yaw:.3f} {pitch:.3f}")
+    p.page.wait_for_timeout(500)
+    return p
+
+
+def sneak_click(qol, who, feet, target):
+    p = aim_exact(qol, who, feet, target, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    return p
+
+
+def settled(qol, cid, what, timeout=12.0):
+    """Wait until the car lies still (2 s below 0.05 m/s)."""
+    deadline, still = time.time() + timeout, None
+    while time.time() < deadline:
+        if car(qol, cid)["speed"] < 0.05:
+            still = still or time.time()
+            if time.time() - still > 2:
+                return car(qol, cid)
+        else:
+            still = None
+        time.sleep(0.2)
+    raise AssertionError(f"timed out: {what} never comes to rest ({car(qol, cid)})")
+
+
+def on_top_ground(qol, who, what):
+    st = qol.con.player(who)
+    assert st["vehicle"] is None, f"{what}: {who} still rides"
+    assert abs(st["y"] - GROUND) < 0.01, f"{what}: {who} up on the ground, not down in the hole ({st})"
+    below = qol.con.block(math.floor(st["x"]), GROUND - 1, math.floor(st["z"]))["type"]
+    assert not below.endswith("air"), f"{what}: {who} stands on {below}"
+    return st
+
+
+def dig(qol, x1, z1, x2, z2, depth):
+    """A hole from the ground down; returns how to fill it back (later tests expect the ground whole)."""
+    under = qol.con.block(x1, GROUND - 2, z1)["type"].split(":")[-1]
+    qol.scene.fill(x1, GROUND - depth, z1, x2, GROUND - 1, z2, "air")
+    return lambda: (qol.scene.fill(x1, GROUND - depth, z1, x2, GROUND - 2, z2, under),
+                    qol.scene.fill(x1, GROUND - 1, z1, x2, GROUND - 1, z2, "grass_block"))
+
+
+def test_a_car_nose_down_in_a_ravine(cars):
+    """The owner's question "what if someone drives their car into a ravine" (coordinator 2026-12-22): a car wedged nose
+    down in a one-block ravine. Its passenger gets out up on the ground (beside is blocked: the next free spot); someone
+    else's sneak-click tries to set it upright (no room down there: said so) and never pockets it; its owner picks it up
+    from the rim with everything it had."""
+    q = cars
+    rx = X + 10                                               # the ravine: one block wide in x, across the car's way (it faces +x)
+    refill = dig(q, rx, Z - 4, rx, Z + 4, 7)
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 4, GROUND, Z)["id"]
+        for k, v in (("fuel", 9), ("health", 55), ("paint", 1), ("trunk", 5)):
+            q.con.test("state", "garage-set", cid, k, v)
+        before = car(q, cid)
+        seat_in(q, B, cid, seat=3)
+        q.con.test("state", "garage-pose", cid, rx + 0.5, GROUND + 2.4, Z + 0.5, -90, 80, 0)
+        c = settled(q, cid, "the car in the ravine")
+        assert c["y"] < GROUND and c["upY"] < 0.5, f"wedged nose down in the ravine: {c}"
+        assert c["overturned"], c
+        assert c["riders"][3] == B
+
+        # the passenger gets out: not into the ravine, not on the car: up on the ground beside it
+        bot(q, B, "out")
+        wait(lambda: car(q, cid)["riders"][3] == "", "B is out")
+        time.sleep(0.4)
+        st = on_top_ground(q, B, "out of the car in the ravine")
+        assert abs(st["x"] - (rx + 0.5)) >= 0.8, f"beside the ravine, not over it: {st}"
+
+        # someone else: a sneak-click tries to right it (no room down there) and never picks it up
+        top = max(car(q, cid)["boxesAt"], key=lambda b: b[1])
+        target = (top[0], top[1] + top[3] / 2, top[2])
+        mark = q.con.mark
+        sneak_click(q, C, (rx - 1.5, GROUND, top[2]), target)
+        wait(lambda: msgs(q, mark, C, "car-right-no-room"), "C told there's no room to set it upright")
+        assert car(q, cid)["state"] == "PLACED" and not held_car(q, C)
+
+        # its owner, from the rim, empty-handed: picked up, everything as it was
+        mark = q.con.mark
+        sneak_click(q, A, (rx - 1.5, GROUND, top[2]), target)
+        wait(lambda: events(q, mark, "picked-up"), "A picks the car up from the ravine")
+        after = car(q, cid)
+        assert after["state"] == "ITEM" and cid in [i for i, _ in held_car(q, A).values()]
+        for k in ("fuel", "health", "paint", "trunk"):
+            assert after[k] == before[k], f"{k}: {before[k]} → {after[k]}"
+    finally:
+        refill()
+
+
+def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
+    """A car on its roof down a two-block gap: anyone may set an overturned, still, empty car back on its wheels with a
+    sneak-click (coordinator's default 2026-12-22): same spot and heading, at rest and parked, damage kept. Refused while
+    someone is in it; the passenger who climbs out stands up on the ground."""
+    q = cars
+    refill = dig(q, X + 6, Z - 1, X + 14, Z, 2)                 # two wide (z), along the car (x), two deep
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "quad", X + 2, GROUND, Z)["id"]
+        q.con.test("state", "garage-set", cid, "health", 30)
+        seat_in(q, B, cid, seat=1 if car(q, cid)["seats"] > 1 else 0)
+        q.con.test("state", "garage-pose", cid, X + 10, GROUND + 1.5, Z, -90, 0, 180)
+        c = settled(q, cid, "the car on its roof")
+        assert c["overturned"] and c["upY"] < -0.5, f"on its roof: {c}"
+        assert c["y"] < GROUND, f"down in the gap: {c}"
+        seat = c["riders"].index(B)
+
+        # refused while someone is in it
+        target = (c["x"], c["y"], c["z"])
+        mark = q.con.mark
+        sneak_click(q, C, (c["x"], GROUND, Z + 2.5), target)
+        wait(lambda: msgs(q, mark, C, "car-right-occupied"), "C told someone is in it")
+        assert car(q, cid)["overturned"]
+
+        bot(q, B, "out")
+        wait(lambda: car(q, cid)["riders"][seat] == "", "B is out")
+        time.sleep(0.4)
+        on_top_ground(q, B, "out of the car on its roof")
+
+        # now anyone (C, not the owner) sets it back on its wheels, where it was, facing the same way
+        mark = q.con.mark
+        sneak_click(q, C, (c["x"], GROUND, Z + 2.5), target)
+        wait(lambda: msgs(q, mark, C, "car-righted"), "C set it upright")
+        r = settled(q, cid, "the righted car")
+        assert not r["overturned"] and r["upY"] > 0.9, r
+        assert math.hypot(r["x"] - c["x"], r["z"] - c["z"]) < 0.6, f"where it lay: {c['x']:.2f} {c['z']:.2f} → {r['x']:.2f} {r['z']:.2f}"
+        turn = (r["outline"][2] - -90 + 180) % 360 - 180
+        assert abs(turn) < 5, f"facing the way it was dropped (yaw -90, its nose's direction): {r['outline'][2]}"
+        assert r["health"] == 30 and r["parked"] and r["state"] == "PLACED", r
+        assert not held_car(q, C)
+    finally:
+        refill()
 
 
 # ---------------------------------------------------------------------------------------------- cost
