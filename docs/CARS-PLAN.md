@@ -2083,3 +2083,19 @@ All seven questions were answered by the owner; these are decided, not proposals
     and the known differences must be exactly these. **Post-launch, possible:** patch TeaVM in `client/fix_teavm.py`
     to Java's semantics for the whole client (a real negate, Java's round, exact isInfinite, NaN-correct branches).
     Not done before launch: the whole client was tested on today's arithmetic and would need re-proving.
+14. **The packs' small motions stay alive: lean inputs come from our physics** (coordinator, 2026-12-22; feeding 0 was
+    the stopgap for the first drive only). Riders swaying in their seats, aerials whipping, mud flaps hanging, the
+    mirror ornament swinging and the quad's springs working are part of why these cars feel alive. The client feeds
+    the packs' three lean inputs from the physics state, defined by us so that the packs' own modifier chains stay
+    bounded and in the range their coefficients were written for (about 0.5 lean units per m/s², far inside the
+    packs' clamps of 12 to 14):
+    - `lateral_acceleration`: the per-tick CHANGE of the car's true lateral acceleration (m/s², the wiki's unit; sign
+      so that the body leans to the outside of a turn). The packs sum it (`sideways_movement_math`), so the sum
+      follows the true lateral acceleration and returns to 0 on a straight; at rest the client feeds whatever brings
+      the sum back to exactly 0, so rounding can never leave a lean.
+    - `acceleration`: the change of forward speed per tick, in blocks/s per tick (nose down under braking).
+    - `turn_indicator`: the per-tick change of yaw rate, same idea (its coefficient is tiny).
+    The quad's shocks and springs are driven from our real suspension travel per wheel instead of the packs' pitch
+    illusion. § Pack's guard test (every reader pinned) stays. Proof: sheets and a strip at a steady corner and a hard
+    stop for every car (physics roll/pitch, the packs' extra, the sum), at rest and on a straight the packs' roll and
+    pitch are 0, and nothing leans the wrong way.
