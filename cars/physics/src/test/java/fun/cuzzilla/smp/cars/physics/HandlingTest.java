@@ -201,39 +201,90 @@ class HandlingTest {
 
     @Test
     void theRollCapNeverRollsACarOnFlatGroundAndNeverHunts() {
-        // the roll-stability cap acts on what the car pulls (speed × yaw rate), a feedback that could lag: so beyond
-        // steady circles, every car on road and grass: a step to full lock at top speed, full-lock flicks left-right
-        // (0.5 s each) at 8, 14 and top speed, lift-off mid-corner at 14 and at top speed, and the handbrake pulled
-        // mid-corner. Never rolls (the lighter side keeps load: its share of half the weight, the margin, stays above
-        // 0), and while the wheel is held still the applied lock doesn't hunt (it reverses by more than 0.01 at most 3 times)
-        StringBuilder out = new StringBuilder();
+        rollPin(Cars::spec, "built-in");
+    }
+
+    /** A smooth slope rising toward +x at tan (a test world plane stepped at 1/8 block, not blocks), of one surface. */
+    static World plane(double tan, int surface) {
+        return new World() {
+            public int shape(int x, int y, int z, double[] out) {
+                double top = (x + 0.5) * tan;
+                if (y + 1 <= top) { System.arraycopy(Shapes.FULL, 0, out, 0, 6); return 1; }
+                if (y >= top) return 0;
+                double h = Math.floor((top - y) * 8) / 8;
+                if (h <= 0) return 0;
+                out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 1; out[4] = h; out[5] = 1;
+                return 1;
+            }
+            public int surface(int x, int y, int z) { return surface; }
+            public int fluid(int x, int y, int z) { return World.FLUID_NONE; }
+            public double fluidHeight(int x, int y, int z) { return 0; }
+        };
+    }
+
+    /** A rig across a slope rising toward +x at tan, sitting on it heading +z. */
+    static Rig across(CarSpec spec, double tan, int surface) {
+        Rig r = new Rig(spec, plane(tan, surface), new Vec3(0.5, 0, 0.5), 0);
+        Quat q = Quat.axisAngle(new Vec3(0, 0, 1), Math.atan(tan)).mul(r.s.rotation());
+        r.s.setRotation(q);
+        r.s.setPosition(new Vec3(0.5, 0.5 * tan + 0.02, 0.5).add(q.rotate(spec.comOffset())));
+        return r;
+    }
+
+    /**
+     * The roll-stability cap acts on what the car pulls (speed × yaw rate) and on the understeer it learns, a feedback
+     * that could lag: so beyond steady circles, every car on road and grass: a step to full lock at top speed,
+     * full-lock flicks left-right (0.5 s each) at 8, 14 and top speed, the same flicks braking hard at 14 and top
+     * speed, lift-off mid-corner at 14 and at top speed, the handbrake pulled mid-corner; and for the tall ones (hippo,
+     * truck, crocodile) a step to full lock at 8 b/s on a 1-in-6 side slope, turning up it and down it. Never rolls:
+     * the lighter side keeps more than 0.05 of half the weight (the margin; on the slope's terraces, over 0.15 s); and while the wheel is held still the
+     * applied lock doesn't hunt (it reverses by more than 0.01 at most 3 times). Run on the built-in specs here and on
+     * the pack's geometry in RealCarsTest (what players drive)
+     */
+    static void rollPin(java.util.function.Function<String, CarSpec> specOf, String label) {
+        StringBuilder out = new StringBuilder("  roll pin, " + label + ":\n");
         java.util.List<String> bad = new java.util.ArrayList<>();
         for (String id : Cars.IDS) {
-            CarSpec spec = Cars.spec(id);
-            double worst = 9;
+            CarSpec spec = specOf.apply(id);
+            boolean tall = id.equals("hippo") || id.equals("longhauler") || id.equals("crocodile");
+            double worst = 9, slopeWorst = 9, slopeRaw = 9;
             String where = "";
             int hunt = 0;
             for (int surf : new int[]{Surfaces.ROAD, Surfaces.GRASS}) {
                 double top = (surf == Surfaces.ROAD ? spec.topSpeed : spec.offRoadTopSpeed) - 1;
-                String[] names = {"step at top", "flick 8", "flick 14", "flick top", "lift-off 14", "lift-off top", "handbrake 14", "handbrake top"};
-                double[] speeds = {top, 8, 14, top, 14, top, 14, top};
+                String[] names = {"step at top", "flick 8", "flick 14", "flick top", "braking flick 14", "braking flick top",
+                        "lift-off 14", "lift-off top", "handbrake 14", "handbrake top", "slope up 8", "slope down 8"};
+                double[] speeds = {top, 8, 14, top, 14, top, 14, top, 14, top, 8, 8};
                 for (int c = 0; c < names.length; c++) {
+                    boolean slope = names[c].startsWith("slope");
+                    if (slope && !tall) continue;
                     double v = Math.min(speeds[c], top);
-                    Rig r = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
+                    Rig r = slope ? across(spec, 1.0 / 6, surf) : new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
                     r.s.occupied = true;
                     r.until(1600, t -> TerrainTest.hold(r, v), st -> st.speed() >= v - 0.3);
-                    double margin = 9, minUp = 1, ext = r.s.steer;
+                    // braking flicks start at speed: the pedal goes from the hold to the brake with the first flick
+                    double margin = 9, minUp = 1, ext = r.s.steer, raw = 9;
+                    double[] mean = new double[3];
                     int flips = 0, dir = 0;
+                    // the slope rises toward +x and positive steer turns this car toward -x: down it the turn throws the
+                    // weight up hill; up it, down hill on top of the slope's own lean (the hard one)
+                    double slopeSteer = names[c].equals("slope up 8") ? -1 : 1;
                     for (int t = 0; t < 100; t++) {
                         CarInput h = TerrainTest.hold(r, v);
                         CarInput in;
                         boolean held;
-                        if (names[c].startsWith("flick")) {
+                        if (names[c].startsWith("braking flick")) {
+                            in = CarInput.of(0, 1, (t / 10) % 2 == 0 ? 1 : -1, false);
+                            held = false;
+                        } else if (names[c].startsWith("flick")) {
                             in = CarInput.of(h.throttle01(), 0, (t / 10) % 2 == 0 ? 1 : -1, false);
                             held = false;
                         } else if (names[c].startsWith("step")) {
                             in = CarInput.of(1, 0, 1, false);
                             held = t >= 10;
+                        } else if (slope) {
+                            in = CarInput.of(h.throttle01(), h.brake01(), slopeSteer, false);
+                            held = false;                        // (the hold's pedal moves the lock limit with speed)
                         } else {
                             boolean late = t >= 40;
                             in = CarInput.of(late ? 0 : h.throttle01(), 0, 1, late && names[c].startsWith("handbrake"));
@@ -243,7 +294,12 @@ class HandlingTest {
                         double left = 0, right = 0;
                         for (int i = 0; i < r.s.wheels; i++) if (spec.wheels[i].x > 0) left += r.sim.load(i); else right += r.sim.load(i);
                         double half = (left + right) / 2;
-                        if (half > 0) margin = Math.min(margin, Math.min(left, right) / half);
+                        // (on the slope, the test plane's 1-block terraces knock a wheel's load about at each crossing,
+                        // an impact, not a roll: there the lighter side's share over 0.15 s, the raw minimum printed too)
+                        double share = half > 0 ? Math.min(left, right) / half : 1;
+                        raw = Math.min(raw, share);
+                        mean[t % 3] = share;
+                        if (half > 0) margin = Math.min(margin, slope ? (t < 2 ? 9 : (mean[0] + mean[1] + mean[2]) / 3) : share);
                         minUp = Math.min(minUp, r.s.rotation().rotate(Vec3.UP).y);
                         // a reversal of the lock by more than 0.01 (tan) from its last extreme, while the wheel is held
                         double st = r.s.steer;
@@ -255,13 +311,16 @@ class HandlingTest {
                             ext = st;
                         }
                     }
-                    if (margin < worst) { worst = margin; where = (surf == Surfaces.ROAD ? "road " : "grass ") + names[c]; }
+                    String what = names[c] + (surf == Surfaces.ROAD ? " road" : " grass");
+                    if (slope) { slopeWorst = Math.min(slopeWorst, margin); slopeRaw = Math.min(slopeRaw, raw); }
+                    if (margin < worst) { worst = margin; where = what; }
                     hunt = Math.max(hunt, flips);
-                    if (minUp < 0.5 || margin <= 0) bad.add(id + " rolls: " + names[c] + (surf == Surfaces.ROAD ? " road" : " grass"));
-                    if (flips > 3) bad.add(id + " hunts: " + names[c] + (surf == Surfaces.ROAD ? " road" : " grass") + " " + flips);
+                    if (minUp < 0.5 || margin <= 0.05) bad.add(id + String.format(" margin %.2f: ", margin) + what);
+                    if (flips > 3) bad.add(id + " hunts: " + what + " " + flips);
                 }
             }
-            out.append(String.format("  %-16s smallest wheel-load margin %.2f (%s), lock reversals (> 0.01) at most %d%n", id, worst, where, hunt));
+            out.append(String.format("  %-16s smallest wheel-load margin %.2f (%s)%s, lock reversals (> 0.01) at most %d%n", id, worst, where,
+                    tall ? String.format(", side slope %.2f over 0.15 s (%.2f at an instant)", slopeWorst, slopeRaw) : "", hunt));
         }
         System.out.print(out);
         assertTrue(bad.isEmpty(), bad + "\n" + out);
