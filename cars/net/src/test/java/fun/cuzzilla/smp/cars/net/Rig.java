@@ -358,6 +358,16 @@ final class Rig implements CarServer.Host {
     final List<double[]> crashes = new ArrayList<>();           // {time, a, b, impulse, closing}
     final List<byte[]> pendingRx = new ArrayList<>();
     final List<Long> pendingFrom = new ArrayList<>();
+/**
+     * Time the server's code took, on this thread's own CPU clock: wall time counted the other programs of a busy
+     * machine too (a bar of 200 µs a report read 226 at load 25 and 204 at load 17, 2026-12-22, and under 100 idle).
+     */
+    private static final java.lang.management.ThreadMXBean CPU = java.lang.management.ManagementFactory.getThreadMXBean();
+
+    static long cpuNanos() {
+        return CPU.isCurrentThreadCpuTimeSupported() ? CPU.getCurrentThreadCpuTime() : System.nanoTime();
+    }
+
     long serverNanos;
     int serverCalls;
 
@@ -412,9 +422,9 @@ final class Rig implements CarServer.Host {
             pendingRx.add(data);
             return;
         }
-        long t0 = System.nanoTime();
+        long t0 = cpuNanos();
         server.receive(from, data, ms());
-        serverNanos += System.nanoTime() - t0;
+        serverNanos += cpuNanos() - t0;
         serverCalls++;
     }
 
@@ -428,9 +438,9 @@ final class Rig implements CarServer.Host {
         }
         pendingRx.clear();
         pendingFrom.clear();
-        long t0 = System.nanoTime();
+        long t0 = cpuNanos();
         server.tick(ms());
-        serverNanos += System.nanoTime() - t0;
+        serverNanos += cpuNanos() - t0;
         if (server.unsound != 0) {
             throw new AssertionError("the server handed out a state its own simulation refuses: " + server.lastUnsoundWhy + " at " + net.now);
         }
