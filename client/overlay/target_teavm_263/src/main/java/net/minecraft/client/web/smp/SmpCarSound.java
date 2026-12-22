@@ -366,6 +366,57 @@ final class SmpCarSound {
 		return p;
 	}
 
+	static int crashes;                              // for the tests
+	static String lastCrash = "";
+
+	/**
+	 * A crash of this car's body (into a wall, another car, a hard landing on its belly), {@code strength} = how fast
+	 * the two met in m/s. The packs give a car no body-crash sound of its own (the mod plays its built-in one), so this
+	 * is the hardest thing they do have: the wheels' impact sounds, by how hard (light, medium, hard, something broke),
+	 * at the car, louder for a harder hit, heard as far as the pack says those sounds carry.
+	 */
+	static void crash(final SmpCars.Car car, final String model, final double strength, final boolean inside) {
+		Set set = set(model);
+		if (set == null || strength <= 0) {
+			return;
+		}
+		String want = strength < 4 ? "wheelimpact_low" : strength < 8 ? "wheelimpact_medium" : strength < 13 ? "wheelimpact_hard" : "gearimpact_break";
+		Def best = null;
+		for (Def d : set.defs) {
+			if (d.looping || (inside ? d.exterior : d.interior)) {
+				continue;
+			}
+			String f = d.files[0].substring(d.files[0].lastIndexOf('/') + 1);
+			if (f.startsWith(want) && (best == null || inside && d.interior)) {
+				best = d;
+			}
+		}
+		if (best == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		Camera cam = mc.gameRenderer.mainCamera();
+		Vec3 eye = cam.position();
+		double dx = car.x - eye.x, dy = car.y - eye.y, dz = car.z - eye.z;
+		double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+		// a body hit carries further than a wheel's thump: twice the pack's reach for that sound
+		double g = byDistance(best, dist / 2);
+		double gain = Math.min(1, 0.35 + strength / 16) * Math.min(1, g) * mc.options.getFinalSoundSourceVolume(SoundSource.NEUTRAL);
+		if (gain <= 0.0005) {
+			return;
+		}
+		Vector3fc left = cam.leftVector();
+		double pan = dist < 1e-3 ? 0 : -(dx * left.x() + dy * left.y() + dz * left.z()) / dist * Math.min(1, dist / 3);
+		String file = best.files[(int) (Math.random() * best.files.length) % best.files.length];
+		crashes++;
+		lastCrash = file;
+		if (shot(ROOT + "sounds/" + file + ".ogg", gain, 0.9 + Math.random() * 0.2, pan) < 0) {
+			asked++;
+		} else {
+			shots++;
+		}
+	}
+
 	private static Voice voice(final Def d, final int slot) {
 		Voice v = new Voice();
 		v.def = d;

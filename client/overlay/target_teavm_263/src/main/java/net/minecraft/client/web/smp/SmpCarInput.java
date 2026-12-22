@@ -102,6 +102,21 @@ final class SmpCarInput {
 		return lights;
 	}
 
+	/** A crash felt in the hands: every connected pad that can shake does, harder and longer for a harder hit (m/s). */
+	static void rumble(final double impact) {
+		double strength = Math.max(0.15, Math.min(1, impact / 14));
+		rumbles++;
+		shake(strength, Math.min(1, strength * 1.3), 80 + 260 * strength);
+	}
+
+	static int rumbles;
+
+	@org.teavm.jso.JSBody(params = {"strong", "weak", "ms"}, script = "try { var pads = navigator.getGamepads ? navigator.getGamepads() : [];"
+		+ " for (var i = 0; i < pads.length; i++) { var a = pads[i] && pads[i].vibrationActuator;"
+		+ " if (a && a.playEffect) { a.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(function () {}); } } }"
+		+ " catch (e) {}")
+	private static native void shake(double strong, double weak, double ms);
+
 	/** The controls as they are now, packed for {@link CarClient#frame}. */
 	static int sample(final double now, final CarClient client) {
 		Minecraft mc = Minecraft.getInstance();

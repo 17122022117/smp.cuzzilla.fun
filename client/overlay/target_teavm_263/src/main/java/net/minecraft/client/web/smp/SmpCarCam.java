@@ -72,8 +72,8 @@ final class SmpCarCam {
 		SmpCarNet.Seen seen = SmpCarNet.myCar != 0 ? SmpCarNet.seen(SmpCarNet.myCar) : null;
 		CarView view = seen != null && client != null ? client.view(seen.id) : null;
 		SmpCars.Car car = seen != null ? seen.drawn : null;
-		int seat = SmpCarNet.mySeat;
-		if (p == null || view == null || car == null || seat < 0 || mc.getCameraEntity() != p || !car.seat(seat, AT, TURN)) {
+		int seat = car != null && SmpCarNet.mySeat >= 0 ? SmpCarNet.seatOf(car, SmpCarNet.mySeat) : -2;
+		if (p == null || view == null || car == null || seat < SmpCars.TRUNK || mc.getCameraEntity() != p || !car.seat(seat, AT, TURN)) {
 			active = false;
 			mode = "";
 			return;
@@ -110,7 +110,7 @@ final class SmpCarCam {
 		lastBaseYaw = baseYaw;
 		float rel = Mth.wrapDegrees(yaw - baseYaw);
 		double speed = view.speed();
-		if (!type.isFirstPerson() && now - lastMouse > 1.5 && speed > 1.5) {     // the chase view comes back behind the car
+		if (!type.isFirstPerson() && seat != SmpCars.TRUNK && now - lastMouse > 1.5 && speed > 1.5) {     // the chase view comes back behind the car
 			rel *= (float) Math.exp(-dt * 2.5);
 			yaw = baseYaw + rel;
 		}
@@ -122,7 +122,7 @@ final class SmpCarCam {
 		float pitch = p.getXRot();
 		p.xRotO = pitch;
 		double x, y, z;
-		if (type.isFirstPerson()) {
+		if (type.isFirstPerson() || seat == SmpCars.TRUNK) {           // (lying in the trunk: one's own eyes only)
 			mode = "seat";
 			seatEye(car, seat);
 			x = AT[0];

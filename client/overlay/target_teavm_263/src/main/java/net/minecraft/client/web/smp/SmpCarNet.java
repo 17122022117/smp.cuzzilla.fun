@@ -52,6 +52,10 @@ public final class SmpCarNet {
 		double accel;                               // smoothed, blocks/tick²
 		boolean lights;
 		SmpCarSound.Playing sound;
+		/** The survival layer's word on the car (S_STATUS): health, wreck, trunk lid, radio, flat tyres, paint, fuel. Null until told. */
+		CarCodec.Status status;
+		boolean ridersNew = true;                   // who sits where changed since the picture was told
+		double impactAt;                            // when this car's last crash was heard (one sound per crash)
 
 		Seen(final int id) {
 			this.id = id;
@@ -65,8 +69,13 @@ public final class SmpCarNet {
 	private static final Map<Integer, Integer> ROOTS = new HashMap<>();   // the vanilla stand-in entity → car
 	/** The server answered our hello: it has cars (no answer: cars are simply absent, nothing shows). */
 	static boolean serverSpeaks;
-	/** Where this client's player sits: the car (0 = on foot) and the seat. */
+	/** Where this client's player sits: the car (0 = on foot) and the seat as the server counts (the trunk place comes
+	 *  after the seats). */
 	static int myCar, mySeat = -1;
+	/** The trunk lid bit of S_STATUS's flags (Net.STATUS_LID on the survival layer). */
+	static final int STATUS_LID = 2;
+	/** For the tests: effects heard (S_FX) by kind, crashes of the car we drive, the last status. */
+	static int fxCrash, fxHorn, fxRam, ownCrashes, statuses;
 	private static double lastFrame;
 	// counters, for the debug line and the tests
 	static int frames, sent, received, malformed, maxSteps;
@@ -191,6 +200,7 @@ public final class SmpCarNet {
 		SmpCarSound.silence();
 		SEEN.clear();
 		ROOTS.clear();
+		SmpCarOwn.clear();
 		serverSpeaks = false;
 		myCar = 0;
 		mySeat = -1;
@@ -217,6 +227,7 @@ public final class SmpCarNet {
 				s.spec = CarSpec.decode(a.physSpec);
 				if (old != null) {
 					s.riders.putAll(old.riders);
+					s.status = old.status;
 				}
 				SEEN.put(a.car, s);
 				ROOTS.values().removeIf(v -> v == a.car);
@@ -241,9 +252,7 @@ public final class SmpCarNet {
 					return;
 				}
 				Integer was = who == 0 ? s.riders.remove(seat) : s.riders.put(seat, who);
-				if (s.drawn != null) {
-					s.drawn.sit(seat, who == 0 ? -1 : who);
-				}
+				s.ridersNew = true;
 				int me = mc.player.getId();
 				if (who == me) {
 					myCar = car;
@@ -253,9 +262,62 @@ public final class SmpCarNet {
 					left();
 				}
 			}
+			case Net.S_STATUS -> {
+				CarCodec.Status st = new CarCodec.Status();
+				CarCodec.readStatus(in, st);
+				statuses++;
+				Seen s = SEEN.get(st.car);
+				if (s != null) {
+					s.status = st;
+				}
+			}
+			case Net.S_OWN -> SmpCarOwn.set(CarCodec.readOwn(in));
+			case Net.S_FX -> {
+				int car = in.varint(), kind = in.u8();
+				double strength = in.i16() / 256.0;
+				switch (kind) {
+					case Net.FX_CRASH -> fxCrash++;
+					case Net.FX_HORN -> fxHorn++;            // (the horn itself sounds from the car's horn bit, held as long as it is)
+					case Net.FX_RAM -> fxRam++;
+					default -> {
+					}
+				}
+				Seen s = SEEN.get(car);
+				// the car we drive crashed in our own simulation, a moment before the server said so: heard then
+				if (s != null && kind != Net.FX_HORN && (client == null || client.driving() != car)) {
+					crashed(s, strength, now());
+				}
+			}
 			default -> {
 			}
 		}
+	}
+
+	/** A crash to hear: once per crash (a scrape reports many). */
+	private static void crashed(final Seen s, final double strength, final double now) {
+		if (now - s.impactAt < 0.25 || s.drawn == null) {
+			return;
+		}
+		s.impactAt = now;
+		CarClient.Known k = known(s.id);
+		if (k != null) {
+			SmpCarSound.crash(s.drawn, k.model, strength, s.id == myCar && Minecraft.getInstance().options.getCameraType().isFirstPerson());
+		}
+	}
+
+	private static CarClient.Known known(final int car) {
+		for (CarClient.Known k : client.cars()) {
+			if (k.id == car) {
+				return k;
+			}
+		}
+		return null;
+	}
+
+	/** The seat for the renderer and the camera: car.json's seat number, or SmpCars.TRUNK for the place after them. */
+	static int seatOf(final SmpCars.Car car, final int serverSeat) {
+		SmpCarDef def = car.def();
+		return def != null && serverSeat >= def.seats.length ? SmpCars.TRUNK : serverSeat;
 	}
 
 	private static void left() {
@@ -276,12 +338,27 @@ public final class SmpCarNet {
 		if (view == null || s == null) {
 			return;
 		}
-		SmpCars.Car car = SmpCars.put(k.id, k.model, null);
-		if (car != s.drawn) {                          // a new picture (first time, or the world changed): who sits where
+		// the paint: the model's variant by number (S_STATUS has the newest: a repaint), named once its files are here
+		SmpCars.Car before = SmpCars.get(k.id);
+		SmpCarDef known = before != null && before.carId.equals(k.model) ? before.def() : null;
+		int paint = s.status != null ? s.status.paint : k.add.paint;
+		String paintName = known != null && known.paintNames != null && paint >= 0 && paint < known.paintNames.length ? known.paintNames[paint] : null;
+		SmpCars.Car car = SmpCars.put(k.id, k.model, paintName);
+		if (car != s.drawn) {                          // a new picture (first time, or the world changed)
 			s.drawn = car;
 			s.wheelOf = null;
-			for (Map.Entry<Integer, Integer> e : s.riders.entrySet()) {
-				car.sit(e.getKey(), e.getValue());
+			s.ridersNew = true;
+		}
+		if (s.ridersNew && car.def() != null) {        // who sits where (the trunk place is the seat after the seats)
+			s.ridersNew = false;
+			int seats = car.def().seats.length;
+			for (int i = 0; i < seats; i++) {
+				Integer who = s.riders.get(i);
+				car.sit(i, who == null ? -1 : who);
+			}
+			if (car.def().trunk != null) {
+				Integer who = s.riders.get(seats);
+				car.sitTrunk(who == null ? -1 : who);
 			}
 		}
 		// the model's origin = the drawn centre of mass - rotation x comOffset
@@ -333,8 +410,23 @@ public final class SmpCarNet {
 		v.rpm = v.rpmFrom(view.rpm, s.spec.idleRpm, s.spec.redlineRpm);
 		v.gear = view.gear;
 		CarState own = client.driving() == k.id ? client.ownState() : null;
+		CarCodec.Status st = s.status;
 		if (own != null) {
 			v.fuel = s.spec.fuelCapacity > 0 ? Math.max(0, Math.min(1, own.fuel / s.spec.fuelCapacity)) : 1;
+			if (own.impact > 1.5) {                    // our own crash, the frame it happens
+				if (now - s.impactAt >= 0.25) {
+					ownCrashes++;
+					SmpCarInput.rumble(own.impact);
+				}
+				crashed(s, own.impact, now);
+			}
+		} else if (st != null) {
+			v.fuel = st.fuel / 255.0;
+		}
+		if (st != null) {
+			v.wrecked = (st.flags & Net.STATUS_WRECKED) != 0;
+			car.health(st.health / st.maxHealth);
+			car.trunkOpen((st.flags & STATUS_LID) != 0);
 		}
 		SmpCarDef def = car.def();
 		if (def == null) {
@@ -358,7 +450,7 @@ public final class SmpCarNet {
 			// the hub: the mount (from the centre of mass) less what is left of the strut; against the pack's own height
 			v.wheelTravel[w] = pw.y + s.spec.comY - (pw.restLength - view.compression[i]) - def.wheels[w].pos[1];
 			v.wheelGrounded[w] = own != null ? own.grounded[i] : view.compression[i] > 1e-4;
-			v.wheelFlat[w] = own != null && (own.flatMask >> i & 1) != 0;
+			v.wheelFlat[w] = own != null ? (own.flatMask >> i & 1) != 0 : st != null && (st.flatMask >> i & 1) != 0;
 		}
 		try {
 			boolean inside = k.id == myCar && Minecraft.getInstance().options.getCameraType().isFirstPerson();

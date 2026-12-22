@@ -46,9 +46,16 @@ final class SmpCarDebug {
 			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
 			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
 		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
-			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel)).append("}");
+			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel))
+			.append(",\"health\":").append(num(SmpCarHud.shownHealth)).append(",\"tyres\":\"").append(SmpCarHud.shownTyres)
+			.append("\",\"radio\":").append(SmpCarHud.shownRadio).append(",\"note\":\"").append(SmpCarHud.shownNote).append("\"}");
+		sb.append(",\"fx\":{\"crash\":").append(SmpCarNet.fxCrash).append(",\"horn\":").append(SmpCarNet.fxHorn).append(",\"ram\":").append(SmpCarNet.fxRam)
+			.append(",\"ownCrashes\":").append(SmpCarNet.ownCrashes).append(",\"rumbles\":").append(SmpCarInput.rumbles)
+			.append(",\"statuses\":").append(SmpCarNet.statuses).append("}");
+		sb.append(",\"mine\":").append(SmpCarOwn.state()).append(",\"unloaded\":").append(SmpCarWorld.unloaded);
 		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)
-			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"engine\":\"").append(SmpCarSound.loudest)
+			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"crashes\":").append(SmpCarSound.crashes)
+			.append(",\"lastCrash\":\"").append(SmpCarSound.lastCrash).append("\",\"engine\":\"").append(SmpCarSound.loudest)
 			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
 		CarState own = c.ownState();
 		if (own != null) {
@@ -77,7 +84,16 @@ final class SmpCarDebug {
 				.append(",\"yaw\":").append(num(yaw)).append(",\"speed\":").append(num(v.speed())).append(",\"rpm\":").append(num(v.rpm))
 				.append(",\"gear\":").append(v.gear).append(",\"flags\":").append(v.flags).append(",\"input\":").append(v.input)
 				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
-				.append(",\"riders\":").append(s == null ? 0 : s.riders.size()).append("}");
+				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())
+				.append(",\"seats\":\"").append(s == null ? "" : s.riders.toString().replace("\"", ""))
+				.append("\",\"paint\":\"").append(s != null && s.drawn != null && s.drawn.paint != null ? s.drawn.paint.replace("\"", "") : "");
+			if (s != null && s.status != null) {
+				sb.append("\",\"status\":{\"health\":").append(num(s.status.health)).append(",\"max\":").append(num(s.status.maxHealth))
+					.append(",\"flags\":").append(s.status.flags).append(",\"radio\":").append(s.status.radio).append(",\"flat\":").append(s.status.flatMask)
+					.append(",\"paint\":").append(s.status.paint).append(",\"fuel\":").append(s.status.fuel).append("}}");
+			} else {
+				sb.append("\"}");
+			}
 			if (trace) {
 				row(now * 1000, k.id, v.px, v.py, v.pz, yaw, v.speed(), k.id == SmpCarNet.myCar ? SmpCarCam.REL[0] : 0,
 					k.id == SmpCarNet.myCar ? SmpCarCam.REL[1] : 0, k.id == SmpCarNet.myCar ? SmpCarCam.REL[2] : 0,

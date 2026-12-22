@@ -54,10 +54,13 @@ final class SmpCarWorld implements World {
 	private LevelChunk lastChunk;
 	private int lastCx = Integer.MIN_VALUE, lastCz;
 	static long asked;                  // for the debug overlay and the tests
+	/** Questions this frame about a place whose chunk isn't here (the car's world ends there for now). */
+	static int unloaded;
 
 	/** Every frame: the level the player is in now. */
 	void level(final ClientLevel l) {
 		level = l;
+		unloaded = 0;
 		lastChunk = null;
 		lastCx = Integer.MIN_VALUE;
 		if (l != null) {
@@ -74,6 +77,7 @@ final class SmpCarWorld implements World {
 			lastCz = cz;
 		}
 		if (lastChunk == null) {
+			unloaded++;
 			return null;
 		}
 		return lastChunk.getBlockState(pos.set(x, y, z));

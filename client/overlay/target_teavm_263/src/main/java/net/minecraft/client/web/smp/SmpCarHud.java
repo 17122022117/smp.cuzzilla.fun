@@ -3,7 +3,10 @@
 package net.minecraft.client.web.smp;
 
 import fun.cuzzilla.smp.cars.net.CarClient;
+import fun.cuzzilla.smp.cars.net.CarCodec;
 import fun.cuzzilla.smp.cars.net.CarView;
+import fun.cuzzilla.smp.cars.net.Net;
+import fun.cuzzilla.smp.cars.net.PhysCar;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
 import fun.cuzzilla.smp.cars.physics.CarState;
 import net.minecraft.client.Minecraft;
@@ -12,16 +15,22 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /**
  * What someone in a car reads at a glance, bottom right, in the brand's colours: the speed (km/h: a block is a
  * metre), the gear, the revs as a bar that turns gold near the limit and red at it, and the fuel as a bar that turns
- * red when nearly dry. The driver sees all of it; a passenger the speed. It hides with the rest of the HUD (F1).
+ * red when nearly dry, then the car's health and a dot per tyre (green, gold when worn, red when flat). The driver
+ * sees all of it; a passenger the speed. Above it, only when there is something to say: the car radio's channel, and
+ * one short note (wrecked, out of fuel, a flat tyre, too steep for a car, the world ahead not loaded yet). It hides
+ * with the rest of the HUD (F1).
  */
 final class SmpCarHud {
 	private static final int PANEL = 0xC0050607, WHITE = 0xFFE9ECEF, GREY = 0xFF9AA3A8, GREEN = 0xFF8FD19E, DARK = 0xFF4F7A52,
 		GOLD = 0xFFC8A24A, RED = 0xFFC0504D, TRACK = 0x60FFFFFF;
-	private static final int W = 78, H = 44;
+	private static final int W = 78, H = 53;
+	private static double steepSince = -1, edgeSince = -1;
 	/** For the tests: what was last drawn. */
 	static int shownSpeed = -1;
 	static String shownGear = "";
-	static double shownRevs, shownFuel = -1;
+	static double shownRevs, shownFuel = -1, shownHealth = -1;
+	static String shownNote = "", shownTyres = "";
+	static int shownRadio;
 
 	private SmpCarHud() {
 	}
@@ -33,14 +42,47 @@ final class SmpCarHud {
 		CarView v = seen != null && client != null ? client.view(seen.id) : null;
 		if (v == null || seen.spec == null) {
 			shownSpeed = -1;
+			shownNote = "";
+			shownRadio = 0;
+			steepSince = edgeSince = -1;
 			return false;
 		}
 		Minecraft mc = Minecraft.getInstance();
 		CarSpec spec = seen.spec;
 		boolean driver = client.driving() == seen.id;
-		int x0 = g.guiWidth() - W - 4, y0 = g.guiHeight() - H - 4 - (driver ? 0 : -18);
-		int h = driver ? H : H - 18;
+		int h = driver ? H : 26;
+		int x0 = g.guiWidth() - W - 4, y0 = g.guiHeight() - h - 4;
 		g.fill(x0, y0, x0 + W, y0 + h, PANEL);
+		CarCodec.Status st = seen.status;
+		CarState own = driver ? client.ownState() : null;
+		// above the panel: the radio, and one note at most (the most pressing)
+		double now = SmpCarNet.now();
+		boolean steep = driver && (v.flags & PhysCar.CLIMB_BLOCKED) != 0;
+		steepSince = steep ? steepSince < 0 ? now : steepSince : -1;
+		boolean edge = driver && SmpCarWorld.unloaded > 0;
+		edgeSince = edge ? edgeSince < 0 ? now : edgeSince : -1;
+		double tank = own != null && seen.spec.fuelCapacity > 0 ? own.fuel / seen.spec.fuelCapacity : st != null ? st.fuel / 255.0 : 1;
+		int flat = own != null ? own.flatMask : st != null ? st.flatMask : 0;
+		String note = st != null && (st.flags & Net.STATUS_WRECKED) != 0 ? "wrecked: a repair kit gets it going"
+			: driver && tank <= 0 ? "out of fuel: coal or charcoal"
+			: edge && now - edgeSince > 0.4 ? "the world ahead isn't loaded yet"
+			: steep && now - steepSince > 0.6 ? "too steep for this car: build a slab road"
+			: driver && flat != 0 ? "flat tyre: swap it at the workshop" : "";
+		shownNote = note;
+		int ay = y0 - 11;
+		if (!note.isEmpty()) {
+			int nw = mc.font.width(note);
+			g.fill(x0 + W - nw - 6, ay - 2, x0 + W, ay + 9, PANEL);
+			g.text(mc.font, note, x0 + W - nw - 3, ay, note.startsWith("wrecked") || note.startsWith("out of") ? RED : GOLD, false);
+			ay -= 12;
+		}
+		shownRadio = st != null ? st.radio : 0;
+		if (shownRadio != 0) {
+			String radio = "radio " + shownRadio;
+			int rw = mc.font.width(radio);
+			g.fill(x0 + W - rw - 6, ay - 2, x0 + W, ay + 9, PANEL);
+			g.text(mc.font, radio, x0 + W - rw - 3, ay, GREY, false);
+		}
 		// the speed, large, and its unit
 		int kmh = (int) Math.round(v.speed() * 3.6);
 		shownSpeed = kmh;
@@ -75,13 +117,34 @@ final class SmpCarHud {
 			g.fill(bx + red, by, bx + lit, by + 4, RED);
 		}
 		// the fuel
-		CarState own = client.ownState();
-		double fuel = own != null && spec.fuelCapacity > 0 ? Math.max(0, Math.min(1, own.fuel / spec.fuelCapacity)) : 0;
+		double fuel = Math.max(0, Math.min(1, tank));
 		shownFuel = fuel;
 		int fy = y0 + 35;
 		g.text(mc.font, "F", bx, fy - 2, fuel < 0.12 ? RED : GREY, false);
 		g.fill(bx + 9, fy, bx + bw, fy + 3, TRACK);
 		g.fill(bx + 9, fy, bx + 9 + (int) Math.round((bw - 9) * fuel), fy + 3, fuel < 0.12 ? RED : fuel < 0.25 ? GOLD : DARK);
+		// the car's health (once the server said: a test car has none), and a dot per tyre
+		int hy = y0 + 44;
+		int wheels = Math.min(8, v.wheels);
+		int dotsW = wheels * 5 - 1;
+		double health = st != null && st.maxHealth > 0 ? Math.max(0, Math.min(1, st.health / st.maxHealth)) : -1;
+		shownHealth = health;
+		if (health >= 0) {
+			g.text(mc.font, "+", bx, hy - 2, health < 0.25 ? RED : GREY, false);
+			int hw = bw - 9 - dotsW - 5;
+			g.fill(bx + 9, hy, bx + 9 + hw, hy + 3, TRACK);
+			g.fill(bx + 9, hy, bx + 9 + (int) Math.round(hw * health), hy + 3, health < 0.25 ? RED : health < 0.5 ? GOLD : DARK);
+		}
+		StringBuilder tyres = new StringBuilder();
+		for (int i = 0; i < wheels; i++) {
+			boolean gone = (flat >> i & 1) != 0;
+			double wear = own != null && i < own.wear.length ? own.wear[i] : 0;
+			int c = gone ? RED : wear > 0.6 ? GOLD : GREEN;
+			tyres.append(gone ? 'x' : wear > 0.6 ? 'w' : 'o');
+			int tx = bx + bw - dotsW + i * 5;
+			g.fill(tx, hy - 1, tx + 4, hy + 4, c);
+		}
+		shownTyres = tyres.toString();
 		return true;
 	}
 }
