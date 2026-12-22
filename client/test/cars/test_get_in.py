@@ -27,7 +27,21 @@ def scene(cars):
         env.con.run(cmd)
     a.close_any_screen()
     wait(lambda: state(a) and state(a)["hello"], why="the car channel never came up")
+    # a measurement, not a check: does the game's first capture of the mouse turn the view? (a click on a car then
+    # misses it: seen in suites that aimed first and captured after; the harness moves its mouse to the middle of
+    # the page for that click, a person's mouse is already there)
+    env.con.run(f"tp {A} 11990.5 -60 3000.5 0 18")
+    a.page.wait_for_timeout(800)
+    num = r"(-?[\d.]+(?:E-?\d+)?)f"
+
+    def looks():
+        m = env.con.run(f"data get entity {A} Rotation", expect=rf"\[{num}, {num}\]")
+        return [round(float(m.group(1)), 1), round(float(m.group(2)), 1)]
+
+    before = looks()
     a.grab()
+    a.page.wait_for_timeout(600)
+    REPORT["the view (yaw, pitch) before and after the first mouse capture"] = [before, looks()]
     yield env, a
     (STACK / "car-get-in.json").write_text(json.dumps(REPORT, indent=1))
     print("\nCAR GET IN " + json.dumps(REPORT, indent=1))
