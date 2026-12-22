@@ -336,6 +336,7 @@ public final class RemoteCar {
         land = true;
         clearing = true;
         sided = false;
+        heldAt = lastHeldView = thisHeldView = heldVx = Double.NaN;   // (nothing held over from an earlier hand-back)
     }
 
     private boolean land, clearing, sided;

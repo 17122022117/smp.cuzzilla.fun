@@ -33,8 +33,10 @@ final class Rig implements CarServer.Host {
         final Map<Integer, List<Frame>> drawn = new HashMap<>();   // car → what this client drew
         final List<Frame> body = new ArrayList<>();                // the driven car's simulated body (the truth)
         int corrections, releases, tows;
+        final Map<Integer, Double> shownAt = new HashMap<>();
+        final Map<Integer, CarView> shown = new HashMap<>();       // each other car as we last drew it
         Towed towed;                                               // our car is being pushed: we only hold the wheel
-        final List<Double> pushedAt = new ArrayList<>(), drivesAt = new ArrayList<>();
+        final List<Double> pushedAt = new ArrayList<>(), drivesAt = new ArrayList<>(), jointAt = new ArrayList<>(), jointEndAt = new ArrayList<>();
         double firstCorrectionAt = -1;
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
@@ -54,7 +56,28 @@ final class Rig implements CarServer.Host {
             net.at(net.now, this::frame);
         }
 
+        /** Cheats and bad links: say nothing from muteAt on; hold what we send and let it go together every burst seconds. */
+        double muteAt = Double.MAX_VALUE, burst, burstFrom = Double.MAX_VALUE;
+        private final List<byte[]> held = new ArrayList<>();
+        private double flushAt = -1;
+
         void send(byte[] m) {
+            if (net.now >= muteAt) {
+                return;
+            }
+            if (burst > 0 && net.now >= burstFrom) {
+                held.add(m);
+                if (flushAt < net.now) {
+                    flushAt = net.now + burst;
+                    net.at(flushAt, () -> {
+                        for (byte[] h : held) {
+                            net.send(up, h, d -> serverRx(id, d));
+                        }
+                        held.clear();
+                    });
+                }
+                return;
+            }
             net.send(up, m, d -> serverRx(id, d));
         }
 
@@ -100,6 +123,18 @@ final class Rig implements CarServer.Host {
                 if (pred != null) {
                     pred.keepOff(r, tmp);
                 }
+                CarView was = shown.computeIfAbsent(r.id, k -> new CarView());
+                Double wasAt = shownAt.put(r.id, t);
+                double svx = tmp.vx, svy = tmp.vy, svz = tmp.vz;
+                if (wasAt != null && t - wasAt > 1e-4 && t - wasAt < 0.1) {      // the speed the eye sees: frame to frame
+                    svx = (tmp.px - was.px) / (t - wasAt);
+                    svy = (tmp.py - was.py) / (t - wasAt);
+                    svz = (tmp.pz - was.pz) / (t - wasAt);
+                }
+                was.set(tmp);
+                was.vx = svx;
+                was.vy = svy;
+                was.vz = svz;
                 record(drawn.computeIfAbsent(r.id, k -> new ArrayList<>()), t, tmp, r.blend.size(), r.guessedFor() > 0.05);
             }
             double next = t + 1 / fps;
@@ -200,6 +235,25 @@ final class Rig implements CarServer.Host {
                         r.pose(tmp);
                         pred.tow(w.car, Bench.client(world, ps, w.exact), r.spec, w.seq, w.input, w.exact, tmp);
                         tows++;
+                    }
+                }
+                case Net.S_JOINT -> {
+                    CarCodec.Joint j = new CarCodec.Joint();
+                    CarCodec.readJoint(in, j);
+                    if (pred != null && pred.car == j.car && !modified) {
+                        RemoteCar r = remotes.get(j.other);
+                        if (j.otherExact != null && pred.jointWants() == j.other && r != null) {
+                            fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(j.other));
+                            r.pose(tmp);
+                            pred.jointBody(Bench.client(world, ps, j.otherExact), r.spec, shown.getOrDefault(j.other, tmp));
+                        }
+                        pred.joint(j);
+                        if ((j.flags & Net.JOINT_START) != 0) {
+                            jointAt.add(net.now);
+                        }
+                        if ((j.flags & Net.JOINT_END) != 0) {
+                            jointEndAt.add(net.now);
+                        }
                     }
                 }
                 case Net.S_WHEEL -> {

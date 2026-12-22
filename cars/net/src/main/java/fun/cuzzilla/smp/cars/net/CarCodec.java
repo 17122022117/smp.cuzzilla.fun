@@ -233,6 +233,91 @@ public final class CarCodec {
         }
     }
 
+    /** A driver in a joint simulation: the inputs of its steps up to m.seq (m.runs, oldest first), no state. */
+    public static byte[] input(StateMsg m) {
+        Wire.Out o = new Wire.Out().u8(Net.C_INPUT).varint(m.car).u8(m.epoch).i32(m.seq).u8(m.runs);
+        for (int i = 0; i < m.runs; i++) {
+            o.u8(m.runSteps[i]).i32(m.runInputs[i]);
+        }
+        return o.bytes();
+    }
+
+    /** Reads an INPUT after its type byte (car, epoch, seq and the runs of m). */
+    public static void readInput(Wire.In in, StateMsg m) {
+        m.car = in.varint();
+        m.epoch = in.u8();
+        m.seq = in.i32();
+        m.runs = in.u8();
+        if (m.runs > MAX_RUNS) {
+            throw new Wire.Malformed("runs");
+        }
+        for (int i = 0; i < m.runs; i++) {
+            m.runSteps[i] = in.u8();
+            m.runInputs[i] = in.i32();
+        }
+        if (in.left() != 0) {
+            throw new Wire.Malformed("long");
+        }
+    }
+
+    /**
+     * The joint simulation of two driven cars, to one of the two drivers. START: car, epoch, seq (send inputs from the
+     * step after it), other. END: car, new epoch, seq and exact (yours alone from here). Otherwise both cars at one
+     * instant: car at seq / exact, other at otherSeq / otherExact holding otherInput, and the other's inputs for the
+     * steps after that which the server already knows (runs, oldest first; after them it holds the last).
+     */
+    public static final class Joint {
+        public int car, epoch, flags, seq, other, otherSeq, otherInput;
+        public byte[] exact, otherExact;
+        public int runs;
+        public final int[] runSteps = new int[MAX_RUNS];
+        public final int[] runInputs = new int[MAX_RUNS];
+    }
+
+    public static byte[] joint(Joint m) {
+        Wire.Out o = new Wire.Out().u8(Net.S_JOINT).varint(m.car).u8(m.epoch).u8(m.flags).i32(m.seq).varint(m.other);
+        if ((m.flags & Net.JOINT_START) != 0) {
+            return o.bytes();
+        }
+        o.blob(m.exact);
+        if ((m.flags & Net.JOINT_END) != 0) {
+            return o.bytes();
+        }
+        o.i32(m.otherSeq).i32(m.otherInput).blob(m.otherExact).u8(m.runs);
+        for (int i = 0; i < m.runs; i++) {
+            o.u8(m.runSteps[i]).i32(m.runInputs[i]);
+        }
+        return o.bytes();
+    }
+
+    public static void readJoint(Wire.In in, Joint m) {
+        m.car = in.varint();
+        m.epoch = in.u8();
+        m.flags = in.u8();
+        m.seq = in.i32();
+        m.other = in.varint();
+        m.exact = m.otherExact = null;
+        m.runs = 0;
+        if ((m.flags & Net.JOINT_START) != 0) {
+            return;
+        }
+        m.exact = in.blob(Net.MAX_EXACT);
+        if ((m.flags & Net.JOINT_END) != 0) {
+            return;
+        }
+        m.otherSeq = in.i32();
+        m.otherInput = in.i32();
+        m.otherExact = in.blob(Net.MAX_EXACT);
+        m.runs = in.u8();
+        if (m.runs > MAX_RUNS) {
+            throw new Wire.Malformed("runs");
+        }
+        for (int i = 0; i < m.runs; i++) {
+            m.runSteps[i] = in.u8();
+            m.runInputs[i] = in.i32();
+        }
+    }
+
     /** The rider asks for the car's menu (fuel, radio, seats, trunk). No payload: the server knows where they sit. */
     public static byte[] menu() {
         return new Wire.Out().u8(Net.C_MENU).bytes();

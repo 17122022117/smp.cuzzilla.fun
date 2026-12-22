@@ -20,7 +20,8 @@ public final class Predictor {
     public static final int MAX_STEPS_PER_FRAME = Net.STEP_HZ;
 
     public final int car;
-    public final int epoch;
+    /** Changes when a joint simulation begins or ends ({@link #joint}). */
+    public int epoch;
     public final CarSpec spec;
     public final Blend blend = new Blend();
     private final CarSim sim;
@@ -71,6 +72,17 @@ public final class Predictor {
     private final CarSpec[] gSpecs = new CarSpec[1 + Net.MAX_PUSHED];
     private final int[] gInputs = new int[1 + Net.MAX_PUSHED];
     private final CarView ba = new CarView(), bb = new CarView();
+
+    // ---- a joint simulation with another driver's car (docs/CARS-PLAN.md § Netcode, "Two drivers leaning on each other")
+    private boolean joint;                               // we send inputs, the server simulates, we predict
+    private int jointCar;                                // the other car (bodies[0] once its first state has come)
+    private Body jointBody;                              // (given by the caller, waiting for that first state)
+    private long[] hashes;                               // per step: both exact states as we predicted them
+    private int[] otherIn;                               // per step: the input we let the other car hold over it
+    private int[] plan;                                  // per step: the other's input as the server told it ...
+    private int planTo = Integer.MIN_VALUE, otherHold;   // ... known up to this step; after it, this one
+    /** Joint states that were what we had predicted, and those that were not (each a replay). */
+    public int jointAgreed, jointReplays;
 
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
@@ -127,6 +139,17 @@ public final class Predictor {
         modsNewest = version;
         modsNext.add(blob);
         forceSend = true;
+        if (joint) {
+            takeMods();                                  // (the server's simulation has them already; its states say so)
+        }
+    }
+
+    private void takeMods() {
+        for (byte[] b : modsNext) {
+            sim.mods(b);
+        }
+        modsNext.clear();
+        mods = modsNewest;
     }
 
     private void applyMods() {
@@ -278,8 +301,203 @@ public final class Predictor {
         return find(car) >= 0;
     }
 
+    // ------------------------------------------------------------------ the joint simulation
+
+    /** Are we in a joint simulation (between S_JOINT start and end)? */
+    public boolean inJoint() {
+        return joint;
+    }
+
+    /** The other car of the joint simulation, when its simulation is still wanted from the caller ({@link #jointBody}); else 0. */
+    public int jointWants() {
+        return joint && jointBody == null && nBodies == 0 ? jointCar : 0;
+    }
+
+    /**
+     * The other car's simulation in our world (like {@link #tow}'s) and where its picture is right now: from the next
+     * joint state on it is predicted here, in the present, together with ours.
+     */
+    public void jointBody(CarSim otherSim, CarSpec otherSpec, CarView drawn) {
+        Body b = new Body();
+        b.car = jointCar;
+        b.sim = otherSim;
+        b.spec = otherSpec;
+        b.drawn = new CarView();
+        b.drawn.set(drawn);
+        jointBody = b;
+    }
+
+    /** {@code S_JOINT}. Before a state message, give the other car's simulation if {@link #jointWants} asks. */
+    public void joint(CarCodec.Joint m) {
+        if (m.car != car) {
+            return;
+        }
+        if ((m.flags & Net.JOINT_START) != 0) {
+            while (nBodies > 0) {
+                drop(0);
+            }
+            joining.clear();
+            leaving.clear();
+            joint = true;
+            jointCar = m.other;
+            jointBody = null;
+            epoch = m.epoch;
+            if (hashes == null) {
+                hashes = new long[HIST];
+                otherIn = new int[HIST];
+                plan = new int[HIST];
+            }
+            planTo = Integer.MIN_VALUE;
+            sentSeq = Math.max(oldest, Math.min(cur.seq, m.seq));   // every input since the report it starts from
+            forceSend = true;
+            takeMods();
+            return;
+        }
+        if (!joint || m.epoch != epoch && (m.flags & Net.JOINT_END) == 0) {
+            return;
+        }
+        body(a);
+        boolean had = nBodies == 1;
+        if (had) {
+            bodyView(bodies[0], ba);
+        }
+        if ((m.flags & Net.JOINT_END) != 0) {
+            while (nBodies > 0) {
+                drop(0);                                 // (its picture goes back to the snapshots)
+            }
+            joint = false;
+            jointBody = null;
+            epoch = m.epoch;
+            replayFrom(m.seq, m.exact);
+            sentSeq = Math.min(cur.seq, m.seq);          // our next report covers every step since
+            forceSend = true;
+            body(b);
+            blend.moved(a, b);
+            return;
+        }
+        if (!had && jointBody == null || m.other != jointCar) {
+            return;                                      // (the caller has no simulation for it: we stay as we are)
+        }
+        // what the server knows of the other's inputs after this step
+        int n = m.seq, to = n;
+        otherHold = m.otherInput;
+        for (int i = 0; i < m.runs; i++) {
+            for (int k = 0; k < m.runSteps[i] && to - n < HIST / 2; k++) {
+                plan[++to & HIST - 1] = m.runInputs[i];
+            }
+            otherHold = m.runInputs[i];
+        }
+        planTo = to;
+        boolean same = had && n <= cur.seq && n >= oldest && hashes[n & HIST - 1] == hash(m.exact, m.otherExact);
+        for (int q = n + 1; same && q <= cur.seq; q++) {
+            same = otherIn[q & HIST - 1] == planned(q);
+        }
+        if (same) {
+            jointAgreed++;
+            return;
+        }
+        Body o;
+        if (had) {
+            o = bodies[0];
+        } else {
+            o = jointBody;
+            jointBody = null;
+            ba.set(o.drawn);
+            o.drawn = null;
+            bodies[nBodies++] = o;
+        }
+        o.seq = m.otherSeq - n;
+        o.sim.load(m.otherExact);
+        o.sim.view(o.cur);
+        o.cur.seq = m.otherSeq;
+        o.cur.input = m.otherInput;
+        o.prev.set(o.cur);
+        replayFrom(n, m.exact);
+        jointReplays++;
+        body(b);
+        blend.moved(a, b);
+        bodyView0(o, bb);
+        o.blend.moved(ba, bb);
+        if (!had) {
+            o.blend.stretch(0.5);                        // (from a late picture to the present: gently)
+        }
+    }
+
+    private void bodyView0(Body b, CarView out) {
+        lerp(b.prev, b.cur, acc / Net.STEP, out, q);
+    }
+
+    private int planned(int seq) {
+        return seq <= planTo ? plan[seq & HIST - 1] : otherHold;
+    }
+
+    /** Our car is at {@code exact} at step {@code from}: replay our inputs since (with the joint body, if there is one). */
+    private void replayFrom(int from, byte[] exact) {
+        int target = cur.seq;
+        if (from >= target || from < oldest) {
+            restart(from, cur.input, exact);             // the server is ahead of us (a hitch dropped time): start there
+            noteJoint();
+            return;
+        }
+        CarView base = states[from & HIST - 1];
+        sim.load(exact);
+        sim.view(base);
+        base.seq = from;
+        base.input = inputs[from & HIST - 1];
+        cur.set(base);
+        noteJoint();
+        for (int s = from + 1; s <= target; s++) {
+            prev.set(cur);
+            stepGroup(inputs[s & HIST - 1]);
+            sim.view(cur);
+            cur.seq = s;
+            cur.input = inputs[s & HIST - 1];
+            states[s & HIST - 1].set(cur);
+            noteJoint();
+            replayedSteps++;
+        }
+    }
+
+    /** Remember what we predicted for the step just run (both cars, exactly), to compare with the server's word. */
+    private void noteJoint() {
+        if (joint && nBodies == 1) {
+            hashes[cur.seq & HIST - 1] = hash(sim.save(), bodies[0].sim.save());
+        }
+    }
+
+    private static long hash(byte[] x, byte[] y) {
+        long h = 0xcbf29ce484222325L;
+        for (byte v : x) {
+            h = (h ^ v & 0xff) * 0x100000001b3L;
+        }
+        h = (h ^ 0x1ff) * 0x100000001b3L;
+        for (byte v : y) {
+            h = (h ^ v & 0xff) * 0x100000001b3L;
+        }
+        return h;
+    }
+
     /** One step of our car and the cars it pushes. */
     private void stepGroup(int input) {
+        if (joint && nBodies == 1) {                     // the pair, the lower car id first (as on the server)
+            Body o = bodies[0];
+            int theirs = planned(prev.seq + 1);
+            otherIn[prev.seq + 1 & HIST - 1] = theirs;
+            o.input = theirs;
+            o.prev.set(o.cur);
+            boolean first = car < o.car;
+            gSims[first ? 0 : 1] = sim;
+            gSpecs[first ? 0 : 1] = spec;
+            gSims[first ? 1 : 0] = o.sim;
+            gSpecs[first ? 1 : 0] = o.spec;
+            gInputs[1] = first ? theirs : input;
+            push.clear();
+            push.step(gSims, gSpecs, gInputs, 2, first ? input : theirs);
+            o.sim.view(o.cur);
+            o.cur.seq = prev.seq + 1 + o.seq;
+            o.cur.input = theirs;
+            return;
+        }
         if (nBodies == 0) {
             sim.step(input);
             return;
@@ -342,6 +560,7 @@ public final class Predictor {
         }
         inputs[cur.seq & HIST - 1] = input;
         states[cur.seq & HIST - 1].set(cur);
+        noteJoint();
         if (cur.seq - oldest >= HIST) {
             oldest = cur.seq - HIST + 1;
         }
@@ -389,7 +608,11 @@ public final class Predictor {
         // going from rest to moving or back is told at once: a watcher must not wait a heartbeat to see it start, nor
         // carry the car on along its last crawl after it has stopped
         boolean change = sentSeq >= oldest && states[sentSeq & HIST - 1].atRest() != idle;
-        boolean due = owed >= (idle ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
+        boolean due = owed >= (idle && !joint ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
+        if (joint && owed >= 2 && sentSeq >= oldest) {   // a pedal is told at once (the server waits for it), a wheel
+            int was = inputs[sentSeq & HIST - 1];        // being turned 20 times a second
+            due |= ((was ^ cur.input) & ~0xff00) != 0;
+        }
         if (!forceSend && !due) {
             return null;
         }
@@ -428,6 +651,9 @@ public final class Predictor {
         }
         msg.runs = runs;
         sentSeq = cur.seq;
+        if (joint) {
+            return CarCodec.input(msg);
+        }
         applyMods();
         return CarCodec.state(msg);
     }

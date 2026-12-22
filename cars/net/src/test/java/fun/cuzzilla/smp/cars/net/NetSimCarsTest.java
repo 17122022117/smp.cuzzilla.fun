@@ -146,6 +146,9 @@ class NetSimCarsTest {
     private static PushRun push(double rtt, double loss, double pedal, boolean otherDriven, double gap, long seed) {
         PushRun p = new PushRun();
         Rig rig = p.rig = new Rig(seed, new Bench.World());
+        if (otherDriven) {
+            legacy(rig);
+        }
         Rig.Client d = p.d = rig.client(1, rtt, 0.3, loss), w = p.w = rig.client(2, rtt, 0.3, loss);
         d.script = t -> t < 1 || t > 11 ? 0 : CarInput.pack(pedal, 0, 0, 0);
         rig.car(1, 0, 0, 0);
@@ -302,7 +305,7 @@ class NetSimCarsTest {
     }
 
     @Test void pushingACarWhoseDriverHasNothingDown() {
-        out("### Pushing a car whose driver has no pedal down, 10 s (the pusher's simulation owns both; the pushed driver keeps the wheel and watches)");
+        out("### LEGACY Pushing a car whose driver has no pedal down, 10 s (the pusher's simulation owns both; the pushed driver keeps the wheel and watches)");
         out("");
         out("| ping (both), loss | pedal, start | given / handed back | corrections: pusher / pushed driver / server total | pushed car moved (blocks) | deepest overlap on the server (blocks) | pusher's own car: frame Δv excess (m/s) | pusher sees the pushed car: worst frame Δv (m/s) | the pushed driver sees its own car: worst frame Δv | drawn inside the pusher, deepest (blocks) |");
         out("|---|---|---|---|---|---|---|---|---|---|");
@@ -342,12 +345,13 @@ class NetSimCarsTest {
     }
 
     @Test void thePushedDriverSteers() {
-        out("### \"You steer, I push\": the pushed driver turns the wheel half right from 4 s to 7 s of a 60 % push, then both stop");
+        out("### LEGACY \"You steer, I push\": the pushed driver turns the wheel half right from 4 s to 7 s of a 60 % push, then both stop");
         out("");
         out("| ping (both), loss | corrections: pusher / pushed driver / server | wheel turned → the car turns on the server (ms) | → on the pushed driver's own screen (ms) | → on the pusher's screen (ms) | car turned (degrees) | the car at the end: pusher's picture vs server (blocks) | pushed driver's picture vs server (blocks) | pushed driver sees its own car: worst frame Δv (m/s) |");
         out("|---|---|---|---|---|---|---|---|---|");
         for (double[] link : new double[][] {{20, 0}, {60, 0}, {120, 0}, {250, 0}, {120, 0.02}, {250, 0.02}}) {
             Rig rig = new Rig(31, new Bench.World());
+            legacy(rig);
             Rig.Client d = rig.client(1, link[0], 0.3, link[1]), w = rig.client(2, link[0], 0.3, link[1]);
             d.script = t -> t < 1 ? 0 : t < 9 ? CarInput.pack(0.6, 0, 0, 0) : t < 12 ? CarInput.pack(0, 1, 0, 0) : 0;
             // (the pushed car rolls on when the pusher brakes; its driver stops it: the handbrake, at 12 s)
@@ -384,12 +388,13 @@ class NetSimCarsTest {
     }
 
     @Test void thePushedDriverTakesTheCarBack() {
-        out("### A pedal goes down in the pushed car at 5 s of a 60 % push (full throttle: it drives off; the pusher keeps its pedal)");
+        out("### LEGACY A pedal goes down in the pushed car at 5 s of a 60 % push (full throttle: it drives off; the pusher keeps its pedal)");
         out("");
         out("| ping (both), loss | pedal → the car is the driver's again (ms) | corrections: pusher / pushed driver | hits judged afterwards | the pushed driver sees its own car, 4.5 to 7 s: worst frame Δv (m/s) | the pusher sees it: worst frame Δv | the pusher's own car: frame Δv excess |");
         out("|---|---|---|---|---|---|---|");
         for (double[] link : new double[][] {{20, 0}, {60, 0}, {120, 0}, {250, 0}, {120, 0.02}}) {
             Rig rig = new Rig(37, new Bench.World());
+            legacy(rig);
             Rig.Client d = rig.client(1, link[0], 0.3, link[1]), w = rig.client(2, link[0], 0.3, link[1]);
             d.script = t -> t < 1 || t > 9 ? 0 : CarInput.pack(0.6, 0, 0, 0);
             w.script = t -> t >= 5 && t < 9 ? CarInput.pack(1, 0, 0, 0) : 0;
@@ -427,69 +432,19 @@ class NetSimCarsTest {
         out("");
     }
 
-    @Test void twoDriversPressingAgainstEachOther() {
-        out("### Two drivers, both on the pedal, nose to nose for 8 s (the judged case: each client owns its own car)");
-        out("");
-        out("| ping (both) | pedals, start | hits judged | corrections: one / the other | where the two cars' midpoint ended, along the line (blocks) | sideways, the car that went furthest (blocks) | fastest either car was 1.5 s after they met or later (m/s) | deepest overlap on the server (blocks) | each driver's own car: worst frame Δv (m/s) |");
-        out("|---|---|---|---|---|---|---|---|---|");
-        for (double[] kind : new double[][] {{1, 1, 0}, {1, 0.6, 0}, {1, 1, 8}}) {
-            for (double rtt : new double[] {20, 60, 120, 250}) {
-                Rig rig = new Rig(41, new Bench.World());
-                Rig.Client d = rig.client(1, rtt, 0.3, 0), w = rig.client(2, rtt, 0.3, 0);
-                d.script = t -> t < 1 || t > 9 ? 0 : CarInput.pack(kind[0], 0, 0, 0);
-                w.script = t -> t < 1 || t > 9 ? 0 : CarInput.pack(kind[1], 0, 0, 0);
-                double gap = bodies() + 0.1 + 2 * kind[2];
-                rig.car(1, 0, 0, 0);
-                rig.car(2, 0, gap, Math.PI);
-                d.start();
-                w.start();
-                rig.net.at(0.6, () -> {
-                    for (int car = 1; car <= 2; car++) {
-                        rig.server.watch(1, car);
-                        rig.server.watch(2, car);
-                    }
-                    rig.server.setDriver(1, 1, rig.ms());
-                    rig.server.setDriver(2, 2, rig.ms());
-                });
-                double[] deepest = {0}, fastest = {0};
-                Collide.Contact c = new Collide.Contact();
-                for (double t = 1; t < 11; t += 0.05) {
-                    double at = t;
-                    rig.net.at(t + 0.001, () -> {
-                        CarServer.Car a = rig.server.car(1), b = rig.server.car(2);
-                        if (Collide.overlap(a.now, a.spec, b.now, b.spec, c)) {
-                            deepest[0] = Math.max(deepest[0], c.depth);
-                        }
-                        if (at > 1 + kind[2] * 0.5 + 1.5) {  // (after they have met)
-                            fastest[0] = Math.max(fastest[0], Math.max(a.now.speed(), b.now.speed()));
-                        }
-                    });
-                }
-                rig.net.run(12);
-                CarView a = rig.server.car(1).now, b = rig.server.car(2).now;
-                double meet = (a.pz + b.pz) / 2 - gap / 2;
-                out(f("| %.0f ms | %.0f %% against %.0f %%, %s | %d | %d / %d | %.2f | %.1f | %.1f | %.3f | %.2f, %.2f |", rtt, kind[0] * 100, kind[1] * 100,
-                        kind[2] > 0 ? "8 blocks apart each" : "touching", rig.crashes.size(), d.corrections, w.corrections, meet,
-                        Math.max(Math.abs(a.px), Math.abs(b.px)), fastest[0], deepest[0],
-                        dv(d.drawn.get(1), 2, 11), dv(w.drawn.get(2), 2, 11)));
-                String what = "head-on " + rtt + " " + kind[1] + " " + kind[2];
-                assertTrue(a.finite() && b.finite(), what);
-                assertTrue(deepest[0] < 2.2, what + ": never through each other (half a car is the limit; the deepest is the instant of an 18 m/s head-on, before it is judged): " + deepest[0]);
-                assertTrue(fastest[0] < 25, what + ": nobody is flung away: " + fastest[0]);
-                assertTrue(d.corrections <= 3 && w.corrections <= 3, what + ": no storm of corrections: " + d.corrections + ", " + w.corrections);
-                
-            }
-        }
-        out("");
+    /** Bumper to bumper: the distance between two sedans' centres when they touch nose to tail. */
+    /** The older way to push a car whose driver has no pedal down (the pusher's client simulates both): off by default now. */
+    static void legacy(Rig rig) {
+        rig.server.tune.towDriven = true;
+        rig.server.tune.shove = false;
     }
 
-    /** Bumper to bumper: the distance between two sedans' centres when they touch nose to tail. */
-    private static double bodies() {
+    static double bodies() {
         CarSpec s = PhysCar.netSpec(Bench.sedan());
         return 2 * s.hz;
     }
 
-    private static double dv(List<Rig.Frame> fr, double from, double to) {
+    static double dv(List<Rig.Frame> fr, double from, double to) {
         double worst = 0;
         for (int i = 2; i < fr.size(); i++) {
             Rig.Frame a = fr.get(i - 2), b = fr.get(i - 1), c = fr.get(i);

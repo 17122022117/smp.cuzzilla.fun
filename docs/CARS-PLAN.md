@@ -706,6 +706,41 @@ simulation owns both cars while they are together.
    speed when it comes free.
 7. Left behind for `towApartMs`, the pusher gone, a teleport: handed back the same way with `S_DRIVE`.
 
+### Two drivers leaning on each other (`S_JOINT`, `C_INPUT`: one simulation on the server, both clients predict it)
+
+The judged case (each client owns its car and meets the other as a late picture) cannot hold a steady contact: from
+ping 60 it shoves in jolts. So a sustained touch between two driven cars becomes one simulation, on the server.
+
+1. **When.** Two driven cars (neither pushing nor pushed, no correction open, no unjudged hit between them) within
+   `shoveMargin` 0.25 of each other for `shoveMs` 300 at a relative speed under `shoveSpeed` 3 m/s, and at least one
+   pedal, brake or handbrake down. The first impact is still the judged hit. An idle driver who is *driven at* is the
+   pushing case above and comes first.
+2. **Start, with nothing guessed.** Each car starts from its last accepted report, bit for bit. The two reports are
+   from different instants, so the car whose report is older first runs alone, on its own driver's inputs, up to the
+   other's instant (each client's step clock against the server's is known from its quickest reports and half its
+   ping). Both get `S_JOINT` start (new epoch) and from then send `C_INPUT`: the inputs of every step since that report,
+   no state.
+3. **The server steps the pair** (`Push`, the core's `CarPair`; the lower car id first, everywhere) when it has both
+   drivers' inputs for the step: every driver's input bites at exactly the step its client used it. It waits for a
+   late driver at most `shoveWaitMs` 400 behind real time, then carries on with that driver's last input. After every
+   tick's steps each driver gets `S_JOINT`: both cars' exact states at one step, and the other's inputs that are known
+   beyond it; watchers get ordinary snapshots.
+4. **Each client keeps driving in the present.** Its `Predictor` simulates both cars, its own inputs at once and
+   the other's last known. For every `S_JOINT` it compares the server's two states with what it had predicted for
+   that step (a hash of the exact bytes, kept per step): equal, and the other's inputs as assumed, means nothing to
+   do; otherwise it takes the states, replays its own inputs since and blends the picture over (`Blend`). So a steady
+   lean is exact on both screens with no lag on one's own pedal or wheel; the other driver's *changes* arrive a ping
+   late and are folded in by a replay. This is why not the simpler shape (both watch their own car as a snapshot
+   picture, a ping and a playback delay late): one's own car would steer like the pushed driver's does above.
+5. **End.** Apart (`shoveApart` 0.5) for `shoveApartMs` 500, or both at rest with nothing down for a second, or
+   anything else that touches either car (a driver gets out, a teleport, the car is removed, a driver silent for
+   `takeoverMs`): `S_JOINT` end with the car's exact state at its step and a new epoch. The client replays alone from
+   there and reports again; its first report covers the steps since, the server re-simulates them and agrees. No
+   `S_DRIVE`, no restart, nothing to jump; the other car goes back to its snapshot picture the way a pushed car does
+   (`handedBack`).
+6. **Not trusted.** In the joint simulation a client contributes inputs only, at most real time plus `clockLead`
+   ahead (the same clock rule as reports). A modified client can press its own pedals and nothing else.
+
 ### The survival layer's hook (`CarNet.Rules`, worker C)
 
 `CarNet` owns the transport and the car's body on Paper. Everything survival goes through three calls and one
