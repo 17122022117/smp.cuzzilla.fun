@@ -284,6 +284,62 @@ class NetSimStallTest {
     }
 
     /**
+     * While its line is silent the driver's client shows what the server's own car does (supervisor's ruling,
+     * 2026-12-23): the last controls for half a second, then nothing pressed, and from 2.5 s the brake
+     * (Predictor.advance, by the silence since the server's last word, which comes every 250 ms). Until then the
+     * client drove on with the held pedal: 31 blocks ahead of the truth after 5 s in a real browser (here 70).
+     * A line silent for up to 300 ms changes nothing.
+     */
+    @Test void aSilentLineShowsTheDriverWhatTheServersCarDoes() {
+        for (double len : new double[] {0.3, 3.2, 5, 10}) {
+            Rig rig = new Rig(7, new Bench.World());
+            Rig.Client d = rig.client(1, 60, 0.3, 0);
+            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+            rig.car(1, 0, 0, 0);
+            d.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            d.deadFrom = 3;
+            d.deadUntil = 3 + len;
+            d.deadSpread = 0.04;
+            double[] worst = new double[4];
+            int[] before = new int[1];
+            CarView v = new CarView();
+            for (double t = 3; t < 3 + len + 1.5; t += 1 / 60.0) {
+                double at = t;
+                rig.net.at(t, () -> {
+                    d.pred.bodyNow(v);
+                    double off = Math.abs(rig.server.car(1).now.pz - v.pz);
+                    if (at < 3 + len) {
+                        worst[0] = at > 4 ? Math.max(worst[0], off) : worst[0];      // during, after the first second
+                        worst[1] = off;                                              // just before it is back
+                        before[0] = d.pred.corrections;
+                    } else if (at > 3 + len + 0.1) {
+                        worst[2] = Math.max(worst[2], off);                          // after
+                    }
+                });
+            }
+            rig.net.run(3 + len + 3);
+            String what = "a line silent for " + len + " s, pedal held";
+            if (len <= 0.3) {
+                assertEquals(0, d.pred.mirrored, what + ": the driver's own controls drive every step");
+                assertEquals(0, d.pred.corrections + rig.server.corrected, what + ": nobody is corrected");
+                continue;
+            }
+            assertTrue(d.pred.mirrored > 0, what + ": the client ran the server's ladder");
+            assertTrue(worst[0] < 5, what + ": the picture stays within 5 blocks of the server's car after the first second: " + worst[0]);
+            int seen = d.pred.corrections - before[0];
+            assertTrue(seen <= 1 || seen == 2 && d.pred.lastCorrection < 0.2, what + ": one correction when it is back: " + seen);
+            // (after: the pedal is down again, the client a trip ahead of the server's car as ever)
+            assertTrue(worst[2] <= Math.max(worst[1], 1.5) + 0.01, what + ": no sample further from the truth than just before it came back (" + worst[1] + "): " + worst[2]);
+            System.out.println(String.format("SILENT | %.1f | during, after 1 s: %.2f | just before: %.2f | after: %.2f | corrections %d (%.3f block), confirmed %d |", len, worst[0], worst[1], worst[2], seen,
+                    d.pred.biggestCorrection, d.pred.confirmed));
+        }
+    }
+
+    /**
      * Seconds of driving the server cannot re-simulate are not taken on the car's limits. A client goes quiet for 2.4 s
      * (under the takeover) at about 16 m/s and then says its car stands 30 blocks further on, with inputs for the last
      * 6 steps only. Until 2026-12-22 that passed: 30 blocks is inside what a car may do in 2.4 s. A wall in between

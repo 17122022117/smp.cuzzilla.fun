@@ -147,6 +147,8 @@ public final class CarServer {
         public double shoveAccel = 12;
         /** A driver is sent the time every tick for its first 32 answers, then every timeMs; its link counts as timed from shoveEchoes answers on. */
         public int timeMs = 1000, shoveEchoes = 16;
+        /** Every driver hears from us at least this often (S_BEAT): its client takes a longer silence for a dead line (Predictor.heard). */
+        public int beatMs = 250;
         /** ... while another driven car is within timeRange blocks (3 s at 40 m/s closing). */
         public double timeRange = 128;
         public int shoveMs = 100, shoveWaitMs = 400, shoveApartMs = 1500, shoveQuietMs = 1000;
@@ -188,7 +190,7 @@ public final class CarServer {
         /** The last accepted state that was not touching another car. */
         final CarView pre = new CarView();
         int epoch, track, pending, nextCorr;
-        long lastReportMs, renewedMs, lastStepMs;
+        long lastReportMs, renewedMs, lastStepMs, beatMs;
         /** Steps in a row that ended at rest (counted step by step while the server simulates it). */
         int restSteps;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
@@ -352,6 +354,8 @@ public final class CarServer {
     private final Map<Long, Clock> clocks = new HashMap<>();
 
     /** Another driven car within timeRange: only then two step clocks may have to be lined up. */
+    private static final byte[] BEAT = {(byte) Net.S_BEAT};
+
     private boolean driverNear(Car c) {
         for (int i = 0; i < order.size(); i++) {
             Car o = order.get(i);
@@ -1651,6 +1655,12 @@ public final class CarServer {
             Car c = order.get(i);
             if (c.driver != 0 && hello.contains(c.driver) && driverNear(c)) {   // a driver's link is timed (see ranAt)
                 time(c.driver, nowMs, tune.timeMs);
+            }
+            // and never silent: one byte that asks for no answer (S_BEAT), so a driver's client can tell a dead line
+            // from a quiet road (Predictor.heard)
+            if (c.driver != 0 && hello.contains(c.driver) && nowMs - c.beatMs >= tune.beatMs) {
+                c.beatMs = nowMs;
+                host.send(c.driver, BEAT);
             }
 
             switch (c.mode) {

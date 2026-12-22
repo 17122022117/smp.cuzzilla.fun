@@ -195,6 +195,9 @@ final class Rig implements CarServer.Host {
         }
 
         void receive(byte[] data) {
+            if (pred != null) {
+                pred.heard(net.now * timeScale);
+            }
             Wire.In in = new Wire.In(data);
             switch (in.u8()) {
                 case Net.S_ADD -> {

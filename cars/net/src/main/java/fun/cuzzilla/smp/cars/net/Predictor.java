@@ -95,6 +95,22 @@ public final class Predictor {
     /** Corrections that changed nothing a driver can see (the same state we already had: a takeover sent again). */
     public int confirmed;
     private int tookAt = Integer.MIN_VALUE;
+    /**
+     * The server's word to a driver comes at least every BEAT (CarServer.Tuning.beatMs). No word for SILENT (a beat,
+     * 300 ms that a line may hiccup without the driver seeing anything, and a margin): the line is dead. TAKEN_AFTER:
+     * the server's Tuning.takeoverMs.
+     */
+    static final double BEAT = 0.25, SILENT = BEAT + 0.3 + 0.05, TAKEN_AFTER = 2.5;
+    private double heardAt = Double.NaN;
+    private int silentHeld;
+    private double takenUntil = Double.NEGATIVE_INFINITY;
+    /** Steps run as the server runs a silent driver's car (see advance). */
+    public int mirrored;
+
+    /** Any message of the server's has come, at this instant on the clock of {@link #advance}. Never called: no mirror. */
+    public void heard(double now) {
+        heardAt = now;
+    }
     /** The server's Tuning.restSteps: a car it stops is stepped until it has been at rest this long. */
     static final int REST_STEPS = 120;
     /** Takeovers taken at our present step without a replay (the car was parked while our line was dead). */
@@ -734,9 +750,36 @@ public final class Predictor {
         // anyone when the reports resume; the new controls bite from this frame's last two steps.
         int held = cur.input, n = 0;
         boolean hitch = owed > HITCH;
+        // The line is silent (see heard): the car does what the server's own car does meanwhile. The server holds the
+        // last controls it heard for half a second, then nothing pressed, and after 2.5 s it brakes the car to a
+        // stop; so do we, by our own measure of the silence, and report the steps as run. When the line is back the
+        // picture is near the truth. It cannot be exact: we know when we last heard the server, not when it last
+        // heard us (its word comes every 250 ms, so the line died up to that long after; taken as the middle).
+        double silence = M.nan(heardAt) || joint ? 0 : now - heardAt;
+        // (Silent for longer than the server waits: it has taken the car, and its word of that is on its way behind
+        // whatever else the line held. Until it is here, or a second has passed, the car is still the server's.)
+        if (silence > TAKEN_AFTER + BEAT / 2) {
+            takenUntil = Double.POSITIVE_INFINITY;
+        } else if (takenUntil == Double.POSITIVE_INFINITY) {
+            takenUntil = now + 1;
+        }
+        boolean taken = now < takenUntil;
+        if (silence <= SILENT && !taken) {
+            silentHeld = input;
+        }
         while (acc >= Net.STEP) {
             acc -= Net.STEP;
-            step(hitch && n < owed - 2 ? n < HOLD ? held : CarInput.coast(held) : input);
+            int in = hitch && n < owed - 2 ? n < HOLD ? held : CarInput.coast(held) : input;
+            if (silence > SILENT || taken) {
+                mirrored++;
+                if (taken) {
+                    M.unrotate(cur.qx, cur.qy, cur.qz, cur.qw, cur.vx, cur.vy, cur.vz, q);
+                    in = CarInput.stop(silentHeld, q[2], cur.gear);
+                } else {
+                    in = CarInput.coast(silentHeld);
+                }
+            }
+            step(in);
             n++;
         }
         return n;
@@ -885,6 +928,7 @@ public final class Predictor {
 
     private void corrected(CarCodec.Correct m) {
         body(a);
+        takenUntil = Double.NEGATIVE_INFINITY;               // (the server's word of the car: ours again from here)
         ack = m.id;
         forceSend = true;
         if (!modsNext.isEmpty()) {                           // the server put these into the state it just sent
