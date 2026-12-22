@@ -969,3 +969,13 @@ refuses honest passengers of anything fast; widen it for passengers there (the b
   of the tree a player is sent: `/plugins` and `/version` were invisible but ran. smp-polish now denies each non-op the
   same nodes `./ops.sh perms` denies on the smp (one list, `test_configs` keeps them equal), so they answer like a
   command that doesn't exist.
+
+## Custom menus survive being opened again while open (cars-audit finding, 2026-12-22)
+Opening the same Inventory for someone who already views it (a second right-click on a mailbox or grave, /vault typed
+while the vault is open: a modified client can send either at will) makes Paper close the current view first
+(InventoryCloseEvent, reason OPEN_NEW) and then open it anew in the same call. So a menu that keeps bookkeeping (a holder
+in a map that the screen writes back through) **never drops it inside the close event**: it waits one tick and drops it
+only if `getViewers()` is empty then (Vault, Mailboxes owner view, Graves already did). A screen that holds items
+without such a map (trade, parcel) settles or hands back in the close itself and is never reopened (a new holder each
+time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen.py` with the test hook
+`smppolish test reopen <player>`. A new menu (e.g. the car trunk) follows the same rule.

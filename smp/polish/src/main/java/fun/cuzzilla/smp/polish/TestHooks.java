@@ -325,6 +325,18 @@ final class TestHooks implements org.bukkit.event.Listener {
                                     return answer(c, plugin.fishing().simulate(p, IntegerArgumentType.getInteger(c, "n"),
                                             IntegerArgumentType.getInteger(c, "luck")));
                                 }))))))
+                .then(Commands.literal("reopen").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .executes(c -> {
+                            // what Paper does when a menu is opened again for someone already looking at it (a second
+                            // right-click, a command): close the current view (InventoryCloseEvent, OPEN_NEW), then open
+                            // the very same Inventory again. A menu must keep writing back through this.
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            org.bukkit.inventory.Inventory top = p.getOpenInventory().getTopInventory();
+                            if (top.getHolder(false) == null) return answer(c, Map.of("error", "no custom screen open"));
+                            p.openInventory(top);
+                            return answer(c, Map.of("reopened", top.getType().name(), "viewers", top.getViewers().size()));
+                        }))))
                 .then(Commands.literal("msg").then(id().then(Commands.argument("player", StringArgumentType.word())
                         .then(Commands.argument("key", StringArgumentType.word()).executes(c -> {
                             Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
