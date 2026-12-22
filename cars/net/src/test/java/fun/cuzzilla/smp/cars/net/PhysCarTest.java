@@ -61,9 +61,9 @@ class PhysCarTest {
         run(server, 120, CarInput.pack(1, 0, 0, 0));
         run(cheat, 126, CarInput.pack(1, 0, 0, 0));
         CarModifiers m = CarModifiers.of(cheat.state());
-        m.fuel = 1e6;
-        m.powerScale = 5;
-        m.topSpeedScale = 5;
+        m.fuel = 900;                                    // (as much as the core's own sanity check lets through)
+        m.powerScale = 3;
+        m.topSpeedScale = 3;
         m.wear[0] = 0;
         cheat.mods(m.encode());
         double fuel = server.state().fuel, wear = server.state().wear[0];

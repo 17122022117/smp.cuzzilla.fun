@@ -191,7 +191,7 @@ class NetSimCarsTest {
     }
 
     @Test void pushingACarNobodyDrives() {
-        out("### Pushing a car nobody drives, 10 s (an empty sedan on its handbrake; one simulation owns both, see \"Pushing\")");
+        out("### Pushing a car nobody drives, 10 s (an empty, parked sedan; one simulation owns both, see \"Pushing\"). A parked car holds until the push beats its tyres: 60 % pedal from a standstill barely moves it, full pedal or a run-up does");
         out("");
         out("| ping, loss | pedal, start | hand-overs (given / taken back) | corrections | pushed car moved (blocks) | deepest overlap on the server (blocks) | pusher's own car: frame Δv excess (m/s) | pusher sees the pushed car: worst frame Δv (m/s) | a watcher sees the pushed car: worst frame Δv | drawn inside the pusher, deepest (blocks) |");
         out("|---|---|---|---|---|---|---|---|---|---|");
@@ -204,7 +204,7 @@ class NetSimCarsTest {
                         p.deepest, p.ownExcess, p.other, p.seen, p.inside));
                 String what = f("ping %.0f loss %.2f pedal %.1f gap %.0f", link[0], link[1], kind[0], kind[1]);
                 assertEquals(0, p.d.corrections + p.rig.server.corrected, what + ": pushing is never corrected");
-                assertTrue(p.moved > 5, what + ": the car is pushed along: " + p.moved);
+                assertTrue(p.moved > 0.3, what + ": the car is pushed along: " + p.moved);
                 assertTrue(p.deepest < 0.1, what + ": no sinking into each other: " + p.deepest);
                 assertTrue(p.inside < 0.1, what + ": not drawn inside each other: " + p.inside);
                 if (link[1] == 0) {
@@ -213,7 +213,7 @@ class NetSimCarsTest {
                 least = Math.min(least, p.moved);
                 most = Math.max(most, p.moved);
             }
-            assertTrue(most - least <= 0.05 * most, f("the same push at every ping: %.2f to %.2f blocks", least, most));
+            assertTrue(most - least <= Math.max(0.05 * most, 0.1), f("the same push at every ping: %.2f to %.2f blocks", least, most));
         }
         out("");
     }
@@ -228,7 +228,7 @@ class NetSimCarsTest {
                 Rig rig = new Rig(23, new Bench.World());
                 Rig.Client d = rig.client(1, link[0], 0.3, link[1]), w = rig.client(2, link[0], 0.3, link[1]);
                 // push for 5 s, brake, back away for 3 s, stop
-                d.script = t -> t < 1 ? 0 : t < 6 ? CarInput.pack(0.6, 0, 0, 0) : t < 7.5 ? CarInput.pack(0, 1, 0, 0)
+                d.script = t -> t < 1 ? 0 : t < 6 ? CarInput.pack(1, 0, 0, 0) : t < 7.5 ? CarInput.pack(0, 1, 0, 0)
                         : t < 10.5 ? CarInput.pack(0, 0.6, 0, 0) : 0;
                 rig.car(1, 0, 0, 0);
                 rig.car(2, 0, bodies() + 0.1, 0);
@@ -257,7 +257,7 @@ class NetSimCarsTest {
                 assertEquals(0, d.corrections + rig.server.corrected, what + ": never corrected");
                 assertTrue(rig.server.untows >= 1, what + ": the car was taken back after the pusher left");
                 assertTrue(rig.server.car(2).towedBy() == null && rig.server.car(2).mode == CarServer.ASLEEP, what + ": and sleeps where it was left");
-                assertTrue(m2 > 3 && (!chain || m3 > 1), what + ": pushed " + m2 + ", " + m3);
+                assertTrue(m2 > 0.3 && (!chain || m3 > 0.05), what + ": pushed " + m2 + ", " + m3);
                 assertTrue(end < 0.05, what + ": the pusher's picture of the car ends where the car is: " + end);
                 if (link[1] == 0) {
                     assertTrue(dv(seen, 7.5, 14.5) < 1.5, what + ": no jump when the car is handed back: " + dv(seen, 7.5, 14.5));
