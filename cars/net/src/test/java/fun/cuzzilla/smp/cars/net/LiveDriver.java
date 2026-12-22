@@ -149,7 +149,9 @@ public final class LiveDriver {
                     done = true;
                 }
             } else {
-                client.frame(now, 0);
+                for (byte[] m : client.frame(now, 0)) {
+                    System.out.println("C " + hex(m));
+                }
             }
             System.out.flush();
             Thread.sleep(8);

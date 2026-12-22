@@ -130,9 +130,15 @@ public final class CarServer {
          * inputs at most shoveWaitMs behind real time. Over when they are shoveApart blocks apart for shoveApartMs.
          * While both stand with the same controls held, the drivers hear the state only every shoveQuietMs.
          */
-        public double shoveMargin = 0.25, shoveLook = 0.5, shoveApart = 0.5;
+        public double shoveMargin = 0.25, shoveLook = 0.9, shoveStay = 0.5, shoveApart = 0.5;
         /** ... and each driver's clock is known from at least shoveReports reports (a new driver sends 20 in its first second). */
-        public int shoveReports = 8;
+        public int shoveReports = 20;
+        /** What a car may gain on its straight path while we look ahead (m/s²: a hard launch). */
+        public double shoveAccel = 12;
+        /** A driver is sent the time every tick for its first 32 answers, then every timeMs; its link counts as timed from shoveEchoes answers on. */
+        public int timeMs = 1000, shoveEchoes = 16;
+        /** ... while another driven car is within timeRange blocks (3 s at 40 m/s closing). */
+        public double timeRange = 128;
         public int shoveMs = 100, shoveWaitMs = 400, shoveApartMs = 1500, shoveQuietMs = 1000;
         /** False: never (two drivers in contact stay the judged case). */
         public boolean shove = true;
@@ -181,6 +187,20 @@ public final class CarServer {
         double lateBase;
         long lateMs = -1;
         int lateN;
+        /**
+         * The driver's step clock against ours, for lining two drivers up (ranAt): the quickest of the last 64 reports
+         * (3 s of driving). Not lateBase: that one creeps up by the clock rule's allowance, 20 ms a second.
+         */
+        final double[] offs = new double[64];
+        double offMin;
+
+        void clocked(double offset) {
+            offs[(lateN - 1 & 0x7fffffff) % offs.length] = offset;
+            offMin = offset;
+            for (int i = 0; i < Math.min(lateN, offs.length); i++) {
+                offMin = Math.min(offMin, offs[i]);
+            }
+        }
         /** The versions the driver has not used yet, oldest first (a ramp sends one every few ticks). */
         final java.util.ArrayDeque<Mods> modsQueue = new java.util.ArrayDeque<>();
         long contactUntilMs;
@@ -280,6 +300,38 @@ public final class CarServer {
     private final List<Car> order = new ArrayList<>();
     private final Map<Long, Hit> hits = new HashMap<>();
     private final Set<Long> hello = new HashSet<>();
+    /** A driver's link, timed by our own echo (S_TIME / C_TIME): the quickest of the last round trips. */
+    private static final class Clock {
+        final int[] sent = new int[16];
+        final boolean[] open = new boolean[16];
+        final double[] rtt = new double[32];
+        int sentN, rttN;
+        double rttMin = Double.NaN;
+        long lastSentMs = Long.MIN_VALUE / 2;
+    }
+
+    private final Map<Long, Clock> clocks = new HashMap<>();
+
+    /** Another driven car within timeRange: only then two step clocks may have to be lined up. */
+    private boolean driverNear(Car c) {
+        for (int i = 0; i < order.size(); i++) {
+            Car o = order.get(i);
+            if (o != c && o.driver != 0 && o.world == c.world) {
+                double dx = o.now.px - c.now.px, dy = o.now.py - c.now.py, dz = o.now.pz - c.now.pz;
+                if (dx * dx + dy * dy + dz * dz < tune.timeRange * tune.timeRange) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean timed(long player) {
+        Clock k = clocks.get(player);
+        return k != null && k.rttN >= tune.shoveEchoes;
+    }
+
+    public int timesSent, timesTaken;
     private final CarCodec.StateMsg msg = new CarCodec.StateMsg();
     private final CarView re = new CarView(), claim = new CarView(), tmpA = new CarView(), tmpB = new CarView();
     private final Collide.Contact contact = new Collide.Contact();
@@ -408,6 +460,7 @@ public final class CarServer {
     /** The player left the server. */
     public void quit(long player, long nowMs) {
         hello.remove(player);
+        clocks.remove(player);
         menuAt.remove(player);
         for (Car c : order) {
             c.watchers.remove(player);
@@ -628,6 +681,28 @@ public final class CarServer {
                     CarCodec.readReport(in, msg);
                     report(player, msg, nowMs);
                 }
+                case Net.C_TIME -> {
+                    int stamp = in.i32();
+                    Clock k = clocks.get(player);
+                    boolean ours = false;
+                    for (int i = 0; k != null && i < k.sent.length; i++) {
+                        if (k.open[i] && k.sent[i] == stamp) {       // only an answer to what we asked, once
+                            k.open[i] = false;
+                            ours = true;
+                        }
+                    }
+                    int rtt = (int) nowMs - stamp;
+                    if (!ours || rtt < 0 || rtt > 5000) {
+                        dropped++;
+                        return;
+                    }
+                    k.rtt[k.rttN++ % k.rtt.length] = rtt;
+                    k.rttMin = rtt;
+                    for (int i = 0; i < Math.min(k.rttN, k.rtt.length); i++) {
+                        k.rttMin = Math.min(k.rttMin, k.rtt[i]);
+                    }
+                    timesTaken++;
+                }
                 case Net.C_INPUT -> {
                     CarCodec.readInput(in, msg);
                     inputs(player, msg, nowMs);
@@ -807,6 +882,7 @@ public final class CarServer {
         c.lateBase = c.lateMs < 0 ? offset : Math.min(offset, c.lateBase + (nowMs - c.lateMs) * (tune.clockSlack - 1));
         c.lateN = c.lateMs < 0 ? 1 : c.lateN + 1;
         c.lateMs = nowMs;
+        c.clocked(offset);
         double late = Math.min(tune.modsLateMs, offset - c.lateBase);
         boolean named = false;
         for (Mods q : c.modsQueue) {
@@ -1396,6 +1472,17 @@ public final class CarServer {
     public void tick(long nowMs) {
         for (int i = 0; i < order.size(); i++) {
             Car c = order.get(i);
+            if (c.driver != 0 && hello.contains(c.driver) && driverNear(c)) {   // a driver's link is timed (see ranAt)
+                Clock k = clocks.computeIfAbsent(c.driver, p -> new Clock());
+                if (nowMs - k.lastSentMs >= (k.rttN < k.rtt.length ? 45 : tune.timeMs)) {
+                    k.lastSentMs = nowMs;
+                    int slot = k.sentN++ % k.sent.length;
+                    k.sent[slot] = (int) nowMs;
+                    k.open[slot] = true;
+                    host.send(c.driver, CarCodec.time(Net.S_TIME, (int) nowMs));
+                    timesSent++;
+                }
+            }
             switch (c.mode) {
                 case DRIVEN -> {
                     long silent = nowMs - c.lastReportMs;
@@ -1493,7 +1580,7 @@ public final class CarServer {
 
     private boolean canLean(Car c) {
         return c.mode == DRIVEN && c.driver != 0 && c.pending == 0 && c.towedBy == null && c.pushing.isEmpty() && c.ghosts == 0
-                && c.lateMs >= 0 && c.lateN >= tune.shoveReports && hello.contains(c.driver);
+                && c.lateMs >= 0 && c.lateN >= tune.shoveReports && hello.contains(c.driver) && timed(c.driver);
     }
 
     /** Which pairs of driven cars lean on each other: those become one simulation. Once a tick. */
@@ -1515,7 +1602,7 @@ public final class CarServer {
                 double dx = b.now.px - a.now.px, dy = b.now.py - a.now.py, dz = b.now.pz - a.now.pz, dl = Math.max(1e-6, M.len(dx, dy, dz));
                 double closing = Math.max(0, -((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl);
                 boolean on = !(tune.towDriven && (ia && drivesAt(b, a) || ib && drivesAt(a, b)))   // (the older way: towing())
-                        && (withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b)));
+                        && (withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs)));
                 if (!on) {
                     leaning.remove(key);
                     continue;
@@ -1539,9 +1626,20 @@ public final class CarServer {
      * of their pings and up to a report interval), which at speed is blocks; the older one is carried on along its
      * velocity to the newer one's instant.
      */
-    /** How far ahead two cars' meeting is looked for: shoveLook, and what we know of them is as old as their pings. */
-    private double look(Car a, Car b) {
-        return tune.shoveLook + (Math.max(0, Math.min(500, host.latencyMs(a.driver))) + Math.max(0, Math.min(500, host.latencyMs(b.driver)))) / 1000.0;
+    /**
+     * How far ahead two driven cars' meeting is looked for, so that both clients simulate the pair before the bumpers
+     * meet: shoveLook, plus the age of what we know of them (their last reports), plus the start's way to the slower
+     * client, its first inputs' way back and the first states' way out again (a round trip and a half).
+     */
+    private double look(Car a, Car b, long nowMs) {
+        double age = Math.max(nowMs - ranAt(a, a.now.seq), nowMs - ranAt(b, b.now.seq));
+        return tune.shoveLook + (M.clamp(age, 0, 500) + 1.5 * Math.max(rtt(a.driver), rtt(b.driver))) / 1000.0;
+    }
+
+    /** A driver's round trip in ms: our own echo's quickest, the game's ping until there is one. */
+    private double rtt(long player) {
+        Clock k = clocks.get(player);
+        return k != null && k.rttN > 0 ? Math.min(1000, k.rttMin) : 2.0 * Math.max(0, Math.min(500, host.latencyMs(player)));
     }
 
     private boolean withinNow(Car a, Car b, double margin, double look) {
@@ -1565,7 +1663,9 @@ public final class CarServer {
             boolean in = false;
             int n = (int) M.clamp(Math.ceil(Math.sqrt(v2) * t), 1, 40);      // (a look every block of the way)
             for (int i = 1; i <= n && !in; i++) {
-                in = withinAt(a, b, margin, da + t * i / n, db + t * i / n);
+                // (their paths are straight lines at today's speed; a pedal can add shoveAccel to each meanwhile)
+                double ti = t * i / n;
+                in = withinAt(a, b, margin + tune.shoveAccel * ti * ti, da + ti, db + ti);
             }
             return in;
         }
@@ -1591,11 +1691,12 @@ public final class CarServer {
     }
 
     /**
-     * When (server ms) the driver's client ran step seq of its car: from its quickest reports and half its ping. (Off by
-     * how much the link's usual delay is above its quickest; what matters is the difference between two drivers.)
+     * When (server ms) the driver's client ran step seq of its car: its quickest reports of the last seconds arrived
+     * one quickest trip after their step, and the quickest trip is half the quickest round trip of our own echo
+     * (S_TIME). The game's ping is no good for this: it is an average, refreshed every 15 s, in whole ticks.
      */
     private double ranAt(Car c, int seq) {
-        return seq * STEP_MS + c.lateBase - Math.max(0, Math.min(500, host.latencyMs(c.driver)));
+        return seq * STEP_MS + c.offMin - rtt(c.driver) / 2;
     }
 
     private void startJoint(Car a, Car b, long nowMs) {
@@ -1660,9 +1761,8 @@ public final class CarServer {
         c.clockMs = nowMs;
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
         if (behind < -tune.clockLead) {
-            endJoint(c.joint, nowMs);
-            takeOver(c, Net.WHY_RATE, nowMs);
-            return;
+            dropped++;                                   // steps from further ahead than real time allows: not taken
+            return;                                      // (the pair goes on with what it has; see absent())
         }
         if (behind > tune.clockBehind) {
             c.clock -= behind - tune.clockBehind;
@@ -1685,10 +1785,21 @@ public final class CarServer {
         double offset = nowMs - m.seq * STEP_MS;
         c.lateBase = Math.min(offset, c.lateBase + (nowMs - c.lateMs) * (tune.clockSlack - 1));
         c.lateMs = nowMs;
+        c.lateN++;
+        c.clocked(offset);
         inputsTaken++;
     }
 
     /** The input a joint car holds over step seq: its driver's, or (not here in time) the last one we have. */
+    /**
+     * A joint driver who has said nothing for holdInputMs (a hung browser, a dead line): nobody waits for its inputs,
+     * its car coasts in the pair until it speaks again. The pair stays one simulation: two cars pressed together are
+     * never handed back to two separate ones because one driver went quiet.
+     */
+    private boolean absent(Car c, long nowMs) {
+        return nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.joint.graceMs;
+    }
+
     private int jointInput(Car c, int seq, long nowMs) {
         if (seq <= c.jHave) {
             return c.jIn[seq & JIN - 1];
@@ -1702,18 +1813,12 @@ public final class CarServer {
         for (int at = joints.size() - 1; at >= 0; at--) {
             Joint j = joints.get(at);
             Car a = j.a, b = j.b;
-            Car gone = nowMs - a.lastReportMs > tune.takeoverMs ? a : nowMs - b.lastReportMs > tune.takeoverMs ? b : null;
-            if (gone != null) {
-                endJoint(j, nowMs);
-                takeOver(gone, Net.WHY_TAKEOVER, nowMs);
-                continue;
-            }
             int steps = 0, pairSteps = 0;
             boolean movedA = false, movedB = false;
             for (Car c : new Car[] {a, b}) {
                 while (c.jAt < c.jS0 && steps < Net.STEP_HZ) {
                     int seq = c.jAt + 1;
-                    if (c.jHave < seq && nowMs <= Math.max(j.graceMs, j.tau + (seq - c.jS0) * STEP_MS + tune.shoveWaitMs)) {
+                    if (c.jHave < seq && !absent(c, nowMs) && nowMs <= Math.max(j.graceMs, j.tau + (seq - c.jS0) * STEP_MS + tune.shoveWaitMs)) {
                         break;
                     }
                     c.jUsed = jointInput(c, seq, nowMs);
@@ -1734,7 +1839,7 @@ public final class CarServer {
                 if (nowMs < ran - 50) {
                     break;                               // never ahead of real time
                 }
-                if ((a.jHave <= a.jAt || b.jHave <= b.jAt) && nowMs <= Math.max(j.graceMs, ran + tune.shoveWaitMs)) {
+                if ((a.jHave <= a.jAt && !absent(a, nowMs) || b.jHave <= b.jAt && !absent(b, nowMs)) && nowMs <= Math.max(j.graceMs, ran + tune.shoveWaitMs)) {
                     break;                               // a driver's inputs for this step are still on their way
                 }
                 a.jUsed = jointInput(a, a.jAt + 1, nowMs);
@@ -1808,7 +1913,7 @@ public final class CarServer {
                 }
             }
             // over?
-            if (within(a, b, tune.shoveApart) || withinNow(a, b, tune.shoveMargin, tune.shoveLook)) {   // (or about to meet again)
+            if (within(a, b, tune.shoveApart) || withinNow(a, b, tune.shoveMargin, tune.shoveStay)) {   // (or about to meet again)
                 j.apartSinceMs = -1;
             } else if (j.apartSinceMs < 0) {
                 j.apartSinceMs = nowMs;

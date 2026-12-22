@@ -79,6 +79,8 @@ public final class Predictor {
     // ---- a joint simulation with another driver's car (docs/CARS-PLAN.md § Netcode, "Two drivers leaning on each other")
     private boolean joint;                               // we send inputs, the server simulates, we predict
     private int jointCar;                                // the other car (bodies[0] once its first state has come)
+    private boolean anchor, leadKnown;
+    private double lead;
     private Body jointBody;                              // (given by the caller, waiting for that first state)
     private long[] hashes;                               // per step: both exact states as we predicted them
     private int[] otherIn;                               // per step: the input we let the other car hold over it
@@ -392,6 +394,10 @@ public final class Predictor {
             otherHold = m.runInputs[i];
         }
         planTo = to;
+        if (had && n <= cur.seq && !anchor) {
+            lead += ((cur.seq - n) - lead) * (leadKnown ? 0.1 : 1);     // how far ahead of the server's word we run
+            leadKnown = true;
+        }
         boolean same = had && n <= cur.seq && n >= oldest && hashes[n & HIST - 1] == hash(m.exact, m.otherExact);
         for (int q = n + 1; same && q <= cur.seq; q++) {
             same = otherIn[q & HIST - 1] == planned(q);
@@ -439,8 +445,11 @@ public final class Predictor {
     private void replayFrom(int from, byte[] exact) {
         int target = cur.seq;
         if (from >= target || from < oldest) {
-            restart(from, cur.input, exact);             // the server is ahead of us (a hitch dropped time): start there
+            // The server is ahead of us: our browser hung and the simulation went on without us. Start from its word;
+            // the time this frame thinks it owes is the hang, which the server has already lived through (advance()).
+            restart(from, cur.input, exact);
             noteJoint();
+            anchor = true;
             return;
         }
         CarView base = states[from & HIST - 1];
@@ -536,6 +545,12 @@ public final class Predictor {
         double dt = M.clamp(now - last, 0, MAX_STEPS_PER_FRAME * Net.STEP);
         last = now;
         acc += dt;
+        if (anchor) {
+            // back from a hang, restarted at the server's step: we belong as far ahead of its word as we always are
+            // (its word is a trip old when it gets here, and our inputs take a trip back), not a hang ahead of it
+            anchor = false;
+            acc = (joint ? Math.max(0, Math.min(Net.STEP_HZ, Math.round(lead))) : 0) * Net.STEP;
+        }
         blend.advance(dt);
         for (int i = 0; i < nBodies; i++) {
             bodies[i].blend.advance(dt);
@@ -556,6 +571,11 @@ public final class Predictor {
             n++;
         }
         return n;
+    }
+
+    /** The instant (the clock of {@link #advance}) the newest step stands for: steps are 1/120 s apart from there. */
+    public double stepTime() {
+        return last - acc;
     }
 
     private void step(int input) {

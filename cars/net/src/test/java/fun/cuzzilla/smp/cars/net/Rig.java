@@ -42,6 +42,7 @@ final class Rig implements CarServer.Host {
         private final CarView tmp = new CarView();
         private boolean hitched;
         private double lastFrame;
+        double lastStepAt;
         private int bodySeq = Integer.MAX_VALUE, replayed;
         private final List<Integer> bodySeqs = new ArrayList<>();
 
@@ -59,7 +60,7 @@ final class Rig implements CarServer.Host {
 
         /** Cheats and bad links: say nothing from muteAt on; hold what we send and let it go together every burst seconds. */
         double muteAt = Double.MAX_VALUE, burst, burstFrom = Double.MAX_VALUE;
-        private final List<byte[]> held = new ArrayList<>();
+        private final List<byte[]> held = new ArrayList<>(), echo = new ArrayList<>();
         private double flushAt = -1;
 
         void send(byte[] m) {
@@ -85,9 +86,14 @@ final class Rig implements CarServer.Host {
         void frame() {
             double t = net.now;
             lastFrame = t;
+            for (byte[] e : echo) {
+                send(e);
+            }
+            echo.clear();
             if (pred != null) {
                 pred.others(others);
                 pred.advance(t * timeScale, script.applyAsInt(t));
+                lastStepAt = t;
                 byte[] m;
                 while ((m = pred.poll()) != null) {
                     send(m);
@@ -272,6 +278,7 @@ final class Rig implements CarServer.Host {
                         }
                     }
                 }
+                case Net.S_TIME -> echo.add(CarCodec.time(Net.C_TIME, in.i32()));
                 case Net.S_WHEEL -> {
                     int car = in.varint(), input = in.i32();
                     if (pred != null) {

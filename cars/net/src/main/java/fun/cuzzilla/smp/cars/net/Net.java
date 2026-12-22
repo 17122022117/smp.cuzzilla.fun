@@ -9,7 +9,7 @@ public final class Net {
     }
 
     public static final String CHANNEL = "smp:car";
-    /** 2: C_MENU, S_STATUS and S_OWN. 3: C_INPUT and S_JOINT. */
+    /** 2: C_MENU, S_STATUS and S_OWN. 3: C_INPUT and S_JOINT, S_TIME and C_TIME. */
     public static final int VERSION = 3;
 
     /**
@@ -28,11 +28,11 @@ public final class Net {
     public static final int MAX_EXACT = 1024, MAX_SPEC = 8192, MAX_BOXES = 16;
 
     // client → server
-    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4, C_WHEEL = 5, C_INPUT = 6;
+    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4, C_WHEEL = 5, C_INPUT = 6, C_TIME = 7;
     // server → client
     public static final int S_HELLO = 0, S_SNAP = 1, S_CORRECT = 2, S_ADD = 3, S_REMOVE = 4, S_SEAT = 5, S_DRIVE = 6,
             S_RELEASE = 7, S_FX = 8, S_MODS = 9, S_STATUS = 10, S_OWN = 11, S_TOW = 12, S_UNTOW = 13, S_PUSHED = 14, S_WHEEL = 15,
-            S_JOINT = 16;
+            S_JOINT = 16, S_TIME = 17;
     /** Most cars one driver can be pushing at once (docs/CARS-PLAN.md § Netcode, "Pushing"). */
     public static final int MAX_PUSHED = 2;
 

@@ -44,7 +44,7 @@ public final class CarClient {
     private final Terrain.Hit hit = new Terrain.Hit();
     private final Map<Integer, Known> cars = new HashMap<>();
     private final List<RemoteCar> others = new ArrayList<>();
-    private final List<byte[]> out = new ArrayList<>();
+    private final List<byte[]> out = new ArrayList<>(), echo = new ArrayList<>();
     private final CarView tmp = new CarView();
     private Predictor pred;
     private Towed towed;
@@ -198,6 +198,7 @@ public final class CarClient {
                     jointEnds++;
                 }
             }
+            case Net.S_TIME -> echo.add(CarCodec.time(Net.C_TIME, in.i32()));
             case Net.S_PUSHED -> {
                 int car = in.varint();
                 if (pred != null && pred.car == car) {
@@ -237,6 +238,8 @@ public final class CarClient {
      */
     public List<byte[]> frame(double now, int input) {
         out.clear();
+        out.addAll(echo);                                // the server times the link: straight back
+        echo.clear();
         lastFrame = now;
         if (pred != null) {
             pred.others(others);

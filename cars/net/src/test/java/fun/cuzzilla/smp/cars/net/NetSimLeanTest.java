@@ -71,7 +71,7 @@ class NetSimLeanTest {
             r.rider.start();
         }
         Rig rig = r.rig;
-        rig.net.at(0.6, () -> {
+        rig.net.at(0.3, () -> {
             for (int car = 1; car <= 2; car++) {
                 rig.server.watch(1, car);
                 rig.server.watch(2, car);
@@ -117,6 +117,18 @@ class NetSimLeanTest {
             }
         }
         return r;
+    }
+
+    /** Nose to nose along z: the least the second car was ahead of the first, bumper to bumper, on the server (blocks; < 0: into or through each other). */
+    static double leastGap(Run r) {
+        List<Rig.Frame> au = r.rig.authority.get(1), bu = r.rig.authority.get(2);
+        double least = Double.MAX_VALUE;
+        for (Rig.Frame f : au) {
+            if (f.t > 1 && f.t >= bu.get(0).t && f.t <= bu.get(bu.size() - 1).t) {
+                least = Math.min(least, Rig.at(bu, f.t)[1] - f.z - 2 * Bench.NOSE);
+            }
+        }
+        return least;
     }
 
     private static double dv(List<Rig.Frame> fr, double from, double to) {
@@ -178,6 +190,9 @@ class NetSimLeanTest {
                 }
                 if (k == 4 || k == 1) {   // (they meet at speed: the hit itself may be drawn up to a ping from its true moment)
                     assertTrue(Math.max(Math.max(ownA, ownB), Math.max(othA, othB)) < (Math.max(ping[0], ping[1]) > 200 ? 4 : 2.5), what + ": one hit, no second jolt: " + ownA + " " + ownB + " " + othA + " " + othB);
+                }
+                if (!side) {
+                    assertTrue(leastGap(r) > (k == 4 ? -0.4 : -0.3), what + ": never into or through each other, in the joint simulation or out of it: " + leastGap(r));
                 }
                 if ((k == 0 || k == 4) && kind[1] == kind[2]) {
                     assertTrue(Math.abs(mid) < 0.3, what + ": a standoff: " + mid);
@@ -273,15 +288,17 @@ class NetSimLeanTest {
     @Test void stalledAndModifiedClients() {
         out("### Stalled and modified clients in a lean (ping 60 both, both on 100 % from 2 s to 10 s nose to nose; the second driver's client misbehaves from 4 s)");
         out("");
-        out("| the second client | the pair's midpoint at 10 s, towards the second car (blocks) | steps run on a late driver's last input | longest the first car stood without news on the server (ms) | corrections: first / second | messages dropped |");
-        out("|---|---|---|---|---|---|");
+        out("| the second client | the pair's midpoint at 10 s, towards the second car (blocks) | steps run on a late driver's last input | longest the first car stood without news on the server (ms) | corrections: first / second | messages dropped | joints begun / ended | deepest the two were into each other on the server, any time (blocks) |");
+        out("|---|---|---|---|---|---|---|---|");
         double z2 = 2 * Bench.NOSE + 0.1;
         String[] names = {"honest", "says nothing more (pedal still down on its screen)", "holds its messages back and sends them every 350 ms",
-                "... every 700 ms (past the wait)", "claims states: its car 30 blocks on, every 100 ms", "car clock ×1.5", "engine ×2.5 in its own copy of the physics"};
+                "... every 700 ms (past the wait)", "claims states: its car 30 blocks on, every 100 ms", "car clock ×1.5", "engine ×2.5 in its own copy of the physics", "its browser hangs for 1.5 s at 4 s", "its browser hangs for 0.7 s at 4 s"};
         for (int kind = 0; kind < names.length; kind++) {
             int k = kind;
             DoubleToIntFunction both = t -> t < 2 || t > 10 ? 0 : pedal(1);
+            int[] late6 = new int[1];
             Run r = run(60, 60, 0, z2, Math.PI, both, both, 14, new Bench.World(), false, x -> {
+                x.rig.net.at(6.5, () -> late6[0] = x.rig.server.jointLateSteps);
                 if (k == 1) {
                     x.b.muteAt = 4;
                 } else if (k == 2 || k == 3) {
@@ -306,15 +323,22 @@ class NetSimLeanTest {
                     x.b.timeScale = 1.5;
                 } else if (k == 6) {
                     x.b.cheatPower = 2.5;
+                } else if (k >= 7) {
+                    x.b.hitchAt = 4;
+                    x.b.hitchLen = k == 7 ? 1.5 : 0.7;
                 }
             });
             double mid = (r.rig.server.car(1).now.pz + r.rig.server.car(2).now.pz) / 2 - z2 / 2;
             List<Rig.Frame> au = r.rig.authority.get(1), bu = r.rig.authority.get(2);
             double at10 = (Rig.at(au, 10)[1] + Rig.at(bu, 10)[1]) / 2 - z2 / 2;
-            out(f("| %s | %.2f | %d | %.0f | %d / %d | %d |", names[k], at10, r.rig.server.jointLateSteps, r.longestFreeze * 1000, r.a.corrections, r.b.corrections,
-                    r.rig.server.dropped));
+            int lateEnd = r.rig.server.jointLateSteps;
+            out(f("| %s | %.2f | %d | %.0f | %d / %d | %d | %d / %d | %.2f |", names[k], at10, r.rig.server.jointLateSteps, r.longestFreeze * 1000, r.a.corrections, r.b.corrections,
+                    r.rig.server.dropped, r.rig.server.jointsBegun, r.rig.server.jointsEnded, Math.max(0, -leastGap(r))));
             String what = names[k];
             assertTrue(Double.isFinite(mid), what);
+            // (k == 3: after the pedals lift and the joint has ended, the two roll together again while the second client
+            // still sends in 700 ms bursts: that touch is the judged one, against a position up to 700 ms old)
+            assertTrue(leastGap(r) > (k == 3 ? -0.6 : -0.1), what + ": the two cars never go into or through each other: " + leastGap(r));
             assertTrue(at10 > -1.0, what + ": the misbehaving client gains no ground: " + at10);
             assertTrue(r.longestFreeze <= 1.3, what + ": the other driver's car is never frozen (while both stand pressed, news comes once a second): " + r.longestFreeze);
             assertEquals(0, r.a.corrections, what + ": the honest driver is never corrected");

@@ -333,6 +333,14 @@ public final class CarCodec {
 
     // ------------------------------------------------------------------ server → client
 
+    /**
+     * S_TIME: the server's clock, to a driver; C_TIME: the same number straight back. The round trip is how the server
+     * knows when a driver's client ran a step (two drivers' steps are lined up by it, see CarServer.ranAt).
+     */
+    public static byte[] time(int type, int stamp) {
+        return new Wire.Out().u8(type).i32(stamp).bytes();
+    }
+
     public static byte[] serverHello() {
         return new Wire.Out().u8(Net.S_HELLO).i32(Net.VERSION).bytes();
     }
