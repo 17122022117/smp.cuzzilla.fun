@@ -17,6 +17,10 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   before it). `DeathmatchRulesTest`, `test_fps.py` (an idle joiner stays out after the time is up, a key starts the
   clock), `test_new_player.py` (phone: no clock under the voice question, the loadout after the answer). No client change.
 - **Server Links back to the smp** on the deathmatch, the arena and Season 0 (`side-server-links`, ConfigTest + e2e).
+- Proof: each new e2e assertion failed on a mutant (clock always runs / no side-server link / the dropping pit / welcome
+  always full). Browser runs on final5: test_lucky + test_lucky_hard + test_new_player 80 passed; test_fps* + crosschat
+  + hidden_commands 24 passed, 1 failed: `test_fps_hard::test_a_frag_still_kills_after_its_thrower_died` fails whenever
+  it runs right after test_fps.py, **on the old code too** (e8757b8, same order: same failure); alone it passes. Open.
 
 ## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
 - **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
