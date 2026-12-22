@@ -31,7 +31,10 @@ package fun.cuzzilla.smp.cars.net;
  *   MODS    u8 9, varint car, u8 version, blob   server-owned values the sim needs (fuel left, wear, wrecked)
  *   TOW     u8 12, varint car, varint by (your car), i32 seq, i32 input, blob exact    you push this car now: simulate it with yours
  *   UNTOW   u8 13, varint car                                                 ... not any more (from your next report on)
- * STATE and CORRECT end with the pushed cars: u8 count, then varint car + blob exact each (CORRECT: + i32 seq).
+ *   PUSHED  u8 14, varint car                                                your car is being pushed (you had no pedal down): watch it, send WHEEL
+ *   WHEEL   u8 15, varint car, i32 input                                     the pushed car's own driver steers: its input from your next report on
+ * client → server: WHEEL u8 5, varint car, i32 input      my input while my car is being pushed (a pedal, brake or handbrake takes it back)
+ * STATE and CORRECT end with the pushed cars: u8 count, then varint car + i32 input + blob exact each (CORRECT: + i32 seq).
  * (blob = varint length + bytes)
  * </pre>
  */
@@ -158,6 +161,7 @@ public final class CarCodec {
         public int pushed;
         public final int[] pushedCar = new int[Net.MAX_PUSHED];
         public final byte[][] pushedExact = new byte[Net.MAX_PUSHED][];
+        public final int[] pushedInput = new int[Net.MAX_PUSHED];
 
         /** How many steps the runs cover. */
         public int covered() {
@@ -196,7 +200,7 @@ public final class CarCodec {
         o.blob(m.exact);
         o.u8(m.pushed);
         for (int i = 0; i < m.pushed; i++) {
-            o.varint(m.pushedCar[i]).blob(m.pushedExact[i]);
+            o.varint(m.pushedCar[i]).i32(m.pushedInput[i]).blob(m.pushedExact[i]);
         }
         return o.bytes();
     }
@@ -224,6 +228,7 @@ public final class CarCodec {
         }
         for (int i = 0; i < m.pushed; i++) {
             m.pushedCar[i] = in.varint();
+            m.pushedInput[i] = in.i32();
             m.pushedExact[i] = in.blob(Net.MAX_EXACT);
         }
     }
@@ -283,15 +288,15 @@ public final class CarCodec {
     }
 
     public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact) {
-        return correct(car, epoch, id, why, seq, exact, 0, null, null, null);
+        return correct(car, epoch, id, why, seq, exact, 0, null, null, null, null);
     }
 
     /** A correction with the cars the driver pushes from this step on (exactly these, at these states). */
     public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact, int pushed, int[] pushedCar, int[] pushedSeq,
-            byte[][] pushedExact) {
+            int[] pushedInput, byte[][] pushedExact) {
         Wire.Out o = new Wire.Out().u8(Net.S_CORRECT).varint(car).u8(epoch).u8(id).u8(why).i32(seq).blob(exact).u8(pushed);
         for (int i = 0; i < pushed; i++) {
-            o.varint(pushedCar[i]).i32(pushedSeq[i]).blob(pushedExact[i]);
+            o.varint(pushedCar[i]).i32(pushedSeq[i]).i32(pushedInput[i]).blob(pushedExact[i]);
         }
         return o.bytes();
     }
@@ -300,7 +305,7 @@ public final class CarCodec {
         public int car, epoch, id, why, seq;
         public byte[] exact;
         public int pushed;
-        public final int[] pushedCar = new int[Net.MAX_PUSHED], pushedSeq = new int[Net.MAX_PUSHED];
+        public final int[] pushedCar = new int[Net.MAX_PUSHED], pushedSeq = new int[Net.MAX_PUSHED], pushedInput = new int[Net.MAX_PUSHED];
         public final byte[][] pushedExact = new byte[Net.MAX_PUSHED][];
     }
 
@@ -318,6 +323,7 @@ public final class CarCodec {
         for (int i = 0; i < m.pushed; i++) {
             m.pushedCar[i] = in.varint();
             m.pushedSeq[i] = in.i32();
+            m.pushedInput[i] = in.i32();
             m.pushedExact[i] = in.blob(Net.MAX_EXACT);
         }
     }
@@ -341,6 +347,21 @@ public final class CarCodec {
 
     public static byte[] untow(int car) {
         return new Wire.Out().u8(Net.S_UNTOW).varint(car).bytes();
+    }
+
+    /** To a driver with no pedal down whose car another driver starts to push: the car is simulated over there now. */
+    public static byte[] pushed(int car) {
+        return new Wire.Out().u8(Net.S_PUSHED).varint(car).bytes();
+    }
+
+    /** To the pushing driver: the pushed car's own driver steers (the car's input from the next report boundary on). */
+    public static byte[] towWheel(int car, int input) {
+        return new Wire.Out().u8(Net.S_WHEEL).varint(car).i32(input).bytes();
+    }
+
+    /** From a driver whose car is being pushed: its input now. */
+    public static byte[] wheel(int car, int input) {
+        return new Wire.Out().u8(Net.C_WHEEL).varint(car).i32(input).bytes();
     }
 
     public static final class Add {

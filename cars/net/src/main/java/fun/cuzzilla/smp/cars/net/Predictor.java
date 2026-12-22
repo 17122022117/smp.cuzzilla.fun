@@ -46,6 +46,8 @@ public final class Predictor {
     /** A driverless car this driver pushes: simulated here with our own car (see {@link Push}). */
     private static final class Body {
         int car, input, seq;                             // (seq: waiting to join, its step there; then its step − ours)
+        int nextInput;                                   // its own driver's steering, from the next report boundary on
+        boolean hasNext;
         CarSim sim;
         CarSpec spec;
         final CarView cur = new CarView(), prev = new CarView();
@@ -184,8 +186,33 @@ public final class Predictor {
         return -1;
     }
 
-    /** At a report boundary: who is in the group from here on. */
+    /**
+     * The pushed car's own driver turned the wheel ({@code S_WHEEL}): the car holds this input from our next report
+     * boundary on (every report says which input each pushed car held over it).
+     */
+    public void wheel(int car, int input) {
+        int at = find(car);
+        Body b = at >= 0 ? bodies[at] : null;
+        for (Body j : joining) {
+            if (j.car == car) {
+                b = j;
+            }
+        }
+        if (b != null) {
+            b.nextInput = input;
+            b.hasNext = true;
+            forceSend = true;                                // (so it bites at the next step, not the next report)
+        }
+    }
+
+    /** At a report boundary: who is in the group from here on, and what each pushed car holds. */
     private void regroup() {
+        for (int i = 0; i < nBodies; i++) {
+            if (bodies[i].hasNext) {
+                bodies[i].input = bodies[i].nextInput;
+                bodies[i].hasNext = false;
+            }
+        }
         for (int k = 0; k < leaving.size(); k++) {
             drop(find(leaving.get(k)));
         }
@@ -197,11 +224,15 @@ public final class Predictor {
     }
 
     private void join(Body b, byte[] exact, int seq, int ourSeq, CarView drawn) {
+        if (b.hasNext) {
+            b.input = b.nextInput;
+            b.hasNext = false;
+        }
         b.sim.load(exact);
         b.sim.view(b.cur);
         b.seq = seq - ourSeq;
         b.cur.seq = seq;
-        b.cur.input = CarInput.park(b.input);
+        b.cur.input = b.input;
         b.prev.set(b.cur);
         b.blend.clear();
         if (drawn != null) {
@@ -268,7 +299,7 @@ public final class Predictor {
             Body b = bodies[i];
             b.sim.view(b.cur);
             b.cur.seq = prev.seq + 1 + b.seq;
-            b.cur.input = CarInput.park(b.input);
+            b.cur.input = b.input;
         }
         if (push.closing > Collide.REST) {
             forceSend = true;
@@ -324,6 +355,9 @@ public final class Predictor {
             if (r.id == car || find(r.id) >= 0) {
                 continue;                                // (a car we push is in our own simulation, not a picture)
             }
+            if (r.clearing()) {
+                continue;                                // (just handed back: the car is ahead of its picture)
+            }
             r.pose(other);
             if (!Collide.overlap(cur, spec, other, r.spec, contact)) {
                 continue;
@@ -371,6 +405,7 @@ public final class Predictor {
         msg.pushed = nBodies;
         for (int i = 0; i < nBodies; i++) {
             msg.pushedCar[i] = bodies[i].car;
+            msg.pushedInput[i] = bodies[i].input;
             msg.pushedExact[i] = bodies[i].sim.save();
         }
         // the inputs of the steps since the last report (or since the corrected step), run-length encoded
@@ -447,6 +482,8 @@ public final class Predictor {
             if (next[i] != null) {
                 joining.remove(next[i]);
                 leaving.remove((Integer) next[i].car);
+                next[i].input = m.pushedInput[i];        // (the server's newest: nothing older is still to come)
+                next[i].hasNext = false;
                 join(next[i], m.pushedExact[i], m.pushedSeq[i], m.seq, null);
             }
         }
@@ -494,6 +531,18 @@ public final class Predictor {
     /** The simulated body between the last two steps (no blend). */
     private void body(CarView out) {
         lerp(prev, cur, acc / Net.STEP, out, q);
+    }
+
+    /**
+     * Call for every other car after its {@link RemoteCar#view}: a car just handed back to its own driver is drawn no
+     * deeper than touching ours while its picture falls back into the past (see {@link RemoteCar#clearing}).
+     */
+    public boolean keepOff(RemoteCar r, CarView out) {
+        if (!r.clearing()) {
+            return false;
+        }
+        view(a);
+        return r.keepOff(a, spec, out, contact);
     }
 
     /** The car as it should be drawn right now (after {@link #advance}): the body plus what is left of the blend. */

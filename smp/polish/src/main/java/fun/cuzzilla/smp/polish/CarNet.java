@@ -86,6 +86,8 @@ final class CarNet implements Listener, PluginMessageListener {
         boolean moved = true;
         int wet;                                        // 0 dry, 1 water, 2 lava
         long stuckSince = -1;
+        long savedMs = Long.MIN_VALUE / 2;              // when the exact state last went onto the root entity
+        boolean savedAsleep;
 
         Body(int id, World world, CarSpec spec, PhysCar sim, ItemDisplay root, double[][] seatAt) {
             this.id = id;
@@ -217,6 +219,12 @@ final class CarNet implements Listener, PluginMessageListener {
             }
 
             @Override
+            public int latencyMs(long player) {
+                Player p = players.get(player);
+                return p == null ? 0 : p.getPing() / 2;
+            }
+
+            @Override
             public void seat(long player, int car, int seat) {
                 Player p = players.get(player);
                 if (p == null) {
@@ -250,12 +258,15 @@ final class CarNet implements Listener, PluginMessageListener {
             for (Body b : cars.values()) {
                 CarServer.Car c = server.car(b.id);
                 out.add(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver,
-                        "watchers", b.watchers.size()));
+                        "watchers", b.watchers.size(), "uuid", b.root.getUniqueId().toString(), "exact", java.util.HexFormat.of().formatHex(b.sim.save())));
             }
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
-                    "malformed", server.malformed, "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count());
+                    "malformed", server.malformed, "saved", new HashMap<>(savedHex), "restored", new HashMap<>(restoredHex), "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count());
         });
     }
+
+    /** Tests only (SMP_POLISH_TEST): the exact bytes written when a car was last shelved, and what it was when it came back. */
+    private final Map<String, String> savedHex = new HashMap<>(), restoredHex = new HashMap<>();
 
     boolean on() {
         return on;
@@ -425,8 +436,8 @@ final class CarNet implements Listener, PluginMessageListener {
                 b.riders[i].leaveVehicle();
             }
         }
-        if (b.root.isValid() && !removeRoot) {
-            b.root.getPersistentDataContainer().set(keyState, PersistentDataType.BYTE_ARRAY, b.sim.save());
+        if (!removeRoot) {
+            persist(b);
         }
         for (long w : b.watchers) {
             server.unwatch(w, b.id);
@@ -444,6 +455,21 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         if (removeRoot) {
             b.root.remove();
+        }
+    }
+
+    /**
+     * The exact state onto the root entity. Not only when a car is shelved: by the time a chunk's entities are told to
+     * unload they may no longer take it (found on the first live run: nothing was saved, the car came back at its
+     * entity's position with a fresh state). So also once a second while a car is awake and at the moment it falls
+     * asleep; a sleeping car is saved exactly, a moving one is at most a second old.
+     */
+    private void persist(Body b) {
+        byte[] exact = b.sim.save();
+        b.root.getPersistentDataContainer().set(keyState, PersistentDataType.BYTE_ARRAY, exact);
+        b.savedMs = now();
+        if (plugin.testHooks().active()) {
+            savedHex.put(b.root.getUniqueId().toString(), java.util.HexFormat.of().formatHex(exact));
         }
     }
 
@@ -482,7 +508,10 @@ final class CarNet implements Listener, PluginMessageListener {
                 CarSpec cs = CarSpec.decode(spec);
                 CarState s = state != null ? CarState.decode(state) : CarState.spawn(cs, new Vec3(d.getX(), d.getY(), d.getZ()), d.getYaw(), cs.fuelCapacity);
                 s.running = false;
-                adopt(d, cs, model, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
+                Body b = adopt(d, cs, model, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
+                if (plugin.testHooks().active()) {       // what the car is right after it came back, before any step
+                    restoredHex.put(d.getUniqueId().toString(), java.util.HexFormat.of().formatHex(b.sim.save()));
+                }
             } catch (RuntimeException ex) {
                 plugin.getLogger().warning("car at " + d.getLocation().toVector() + " could not be restored: " + ex);
             }
@@ -522,6 +551,14 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             if (cars.containsKey(b.id)) {
                 events(b, now);
+            }
+            CarServer.Car c = server.car(b.id);
+            if (c != null) {
+                boolean asleep = c.mode == CarServer.ASLEEP;
+                if (asleep != b.savedAsleep || !asleep && now - b.savedMs >= 1000) {
+                    b.savedAsleep = asleep;
+                    persist(b);
+                }
             }
         }
     }

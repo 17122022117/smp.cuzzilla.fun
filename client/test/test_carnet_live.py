@@ -261,19 +261,28 @@ def test_a_car_on_a_real_server(env):
     assert seen_far > 10, f"the car's root entity moved for a vanilla client: {seen_far}"
 
     # ---- the chunk unloads and comes back: the exact state
+    # What is compared: the bytes written when the car was shelved, against the bytes of the car right after it came
+    # back and before any step (bit for bit), and against the car a few seconds later (a car at rest stays asleep: a
+    # car that moved by itself on every reload would creep over a month).
     car = wait(lambda: [c for c in cars(s)["cars"] if c["mode"] == 4], 20, 0.5)[0]      # asleep: nothing moves it now
+    uuid, asleep = car["uuid"], car["exact"]
     at = (car["x"], car["y"], car["z"])
     t5 = time.time()
     tp(s, driver, SPOT[0] + 600, SPOT[1], SPOT[2])
     tp(s, watcher, SPOT[0] + 600, SPOT[1], SPOT[2] + 3)
     wait(lambda: not cars(s)["cars"], 60, 1)
     shelved = time.time() - t5
+    saved = cars(s)["saved"][uuid]
+    assert saved == asleep, "the bytes saved are the sleeping car's"
     tp(s, driver, at[0] + 4, FLOOR, at[2])
     tp(s, watcher, at[0] + 4, FLOOR, at[2] + 3)
-    again = wait(lambda: [c for c in cars(s)["cars"] if c["mode"] == 4], 30, 0.5)
-    apart = max(abs(again[0][k] - v) for k, v in zip("xyz", at))
-    REPORT["chunk unload"] = {"shelved after (s)": round(shelved, 1), "position apart after coming back (blocks)": apart}
-    assert apart < 1e-6, f"the state across an unload: {again[0]} vs {at}"
+    wait(lambda: cars(s)["cars"], 30, 0.5)
+    assert cars(s)["restored"][uuid] == saved, "restored bit for bit, before any step"
+    time.sleep(4)
+    again = cars(s)["cars"][0]
+    assert again["exact"] == saved, f"a car at rest is the same car 4 s after it came back: mode {again['mode']}"
+    REPORT["chunk unload"] = {"shelved after (s)": round(shelved, 1), "bytes compared": len(saved) // 2,
+                              "saved = restored before any step (bit for bit)": True, "still the same bytes 4 s later": True}
 
     # ---- the server restarts
     driver.close()
@@ -286,9 +295,11 @@ def test_a_car_on_a_real_server(env):
     watcher = join(s, WATCHER)
     time.sleep(4.5)
     driver = join(s, DRIVER, ("smp:car",))
-    again = wait(lambda: [c for c in cars(s)["cars"] if c["mode"] == 4], 30, 0.5)
-    apart = max(abs(again[0][k] - v) for k, v in zip("xyz", at))
-    assert apart < 1e-6, f"the state across a restart: {again[0]} vs {at}"
+    wait(lambda: cars(s)["cars"], 30, 0.5)
+    assert cars(s)["restored"][uuid] == saved, "restored bit for bit after a restart, before any step"
+    time.sleep(4)
+    again = cars(s)["cars"]
+    assert again[0]["exact"] == saved, f"a car at rest is the same car 4 s after a restart: mode {again[0]['mode']}"
     t6 = time.time()
     d = Drive(driver, gas=1.5, brake=2)
     res = d.finish()
@@ -296,7 +307,7 @@ def test_a_car_on_a_real_server(env):
     after = cars(s)
     car = after["cars"][0]
     off = max(abs(car["x"] - res["at"][0]), abs(car["y"] - res["at"][1]), abs(car["z"] - res["at"][2]))
-    REPORT["restart"] = {"position apart after the restart (blocks)": apart, "drive after": res, "server": after, "driver info": d.info[:6],
+    REPORT["restart"] = {"saved = restored before any step (bit for bit)": True, "still the same bytes 4 s later": True, "drive after": res, "server": after, "driver info": d.info[:6],
                          "client and server apart at the end (blocks)": off}
     assert after["corrected"] == 0 and res["corrections"] == 0 and off < 1e-3
     assert len(watcher.since(t6 - 30, "add")) >= 6

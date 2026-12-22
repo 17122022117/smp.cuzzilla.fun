@@ -45,6 +45,11 @@ public final class CarInput {
         return keep & (LIGHTS | DOORS);
     }
 
+    /** No pedal, brake or handbrake pressed: a driver whose car another driver may push along. */
+    public static boolean idle(int in) {
+        return (in & 0xffff0000) == 0 && (in & HANDBRAKE) == 0;
+    }
+
     /** Bringing a driverless car to rest: the handbrake. */
     public static int park(int keep) {
         return keep & (LIGHTS | DOORS) | HANDBRAKE;

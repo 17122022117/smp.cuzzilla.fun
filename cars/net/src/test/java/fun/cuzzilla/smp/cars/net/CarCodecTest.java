@@ -210,6 +210,8 @@ class CarCodecTest {
         m.pushed = 2;
         m.pushedCar[0] = 300;
         m.pushedExact[0] = x;
+        m.pushedInput[0] = CarInput.HANDBRAKE;
+        m.pushedInput[1] = CarInput.pack(0, 0, 0.25, CarInput.LIGHTS);
         m.pushedCar[1] = 4;
         m.pushedExact[1] = y;
         Wire.In in = new Wire.In(CarCodec.state(m));
@@ -217,17 +219,32 @@ class CarCodecTest {
         CarCodec.readReport(in, back);
         assertEquals(2, back.pushed);
         assertEquals(300, back.pushedCar[0]);
+        assertEquals(CarInput.HANDBRAKE, back.pushedInput[0]);
+        assertEquals(CarInput.pack(0, 0, 0.25, CarInput.LIGHTS), back.pushedInput[1]);
         assertArrayEquals(x, back.pushedExact[0]);
         assertArrayEquals(y, back.pushedExact[1]);
 
         CarCodec.Correct c = new CarCodec.Correct();
-        in = new Wire.In(CarCodec.correct(7, 3, 9, Net.WHY_MOTION, 55, new byte[] {1}, 1, new int[] {300}, new int[] {-12}, new byte[][] {x}));
+        in = new Wire.In(CarCodec.correct(7, 3, 9, Net.WHY_MOTION, 55, new byte[] {1}, 1, new int[] {300}, new int[] {-12}, new int[] {CarInput.pack(0, 0, -0.5, 0)}, new byte[][] {x}));
         assertEquals(Net.S_CORRECT, in.u8());
         CarCodec.readCorrect(in, c);
         assertEquals(1, c.pushed);
         assertEquals(300, c.pushedCar[0]);
         assertEquals(-12, c.pushedSeq[0]);
+        assertEquals(CarInput.pack(0, 0, -0.5, 0), c.pushedInput[0]);
         assertArrayEquals(x, c.pushedExact[0]);
+
+        in = new Wire.In(CarCodec.wheel(300, CarInput.pack(0, 0, -1, 0)));
+        assertEquals(Net.C_WHEEL, in.u8());
+        assertEquals(300, in.varint());
+        assertEquals(CarInput.pack(0, 0, -1, 0), in.i32());
+        in = new Wire.In(CarCodec.towWheel(300, CarInput.pack(0, 0, 1, 0)));
+        assertEquals(Net.S_WHEEL, in.u8());
+        assertEquals(300, in.varint());
+        assertEquals(CarInput.pack(0, 0, 1, 0), in.i32());
+        in = new Wire.In(CarCodec.pushed(300));
+        assertEquals(Net.S_PUSHED, in.u8());
+        assertEquals(300, in.varint());
 
         CarCodec.Tow t = new CarCodec.Tow();
         in = new Wire.In(CarCodec.tow(300, 7, 99, CarInput.HANDBRAKE, x));
@@ -256,7 +273,7 @@ class CarCodecTest {
 
         // more pushed cars than there can be is malformed, not an array overrun
         byte[] bad = CarCodec.state(m);
-        bad[bad.length - (1 + 2 + 3) - (1 + 1 + 2) - 1] = 9;
+        bad[bad.length - (2 + 4 + 1 + 3) - (1 + 4 + 1 + 2) - 1] = 9;
         Wire.In in2 = new Wire.In(bad);
         in2.u8();
         org.junit.jupiter.api.Assertions.assertThrows(Wire.Malformed.class, () -> CarCodec.readReport(in2, new CarCodec.StateMsg()));

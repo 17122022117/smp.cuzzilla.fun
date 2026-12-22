@@ -35,8 +35,8 @@ public final class Push {
     }
 
     /**
-     * One 120 Hz step of n bodies. {@code input} drives body 0; body k &gt; 0 has nothing pressed but its handbrake
-     * ({@code CarInput.park(inputs[k])}; the physics core parks an empty car by itself).
+     * One 120 Hz step of n bodies. {@code input} drives body 0; body k &gt; 0 holds {@code inputs[k]} (an empty car its
+     * handbrake; a car whose own driver has no pedal down, that driver's steering).
      *
      * With the real physics ({@link PhysCar}) the contacts are the core's own {@code CarPair.solve}: every corner a
      * contact point, solved together, so a bumper pressed flat on another carries a steady force. Any other
@@ -45,7 +45,7 @@ public final class Push {
     public void step(CarSim[] sims, CarSpec[] specs, int[] inputs, int n, int input) {
         sims[0].step(input);
         for (int k = 1; k < n; k++) {
-            sims[k].step(CarInput.park(inputs[k]));
+            sims[k].step(inputs[k]);
         }
         touching = false;
         if (n < 2) {

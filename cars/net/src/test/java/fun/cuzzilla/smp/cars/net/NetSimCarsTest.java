@@ -301,18 +301,183 @@ class NetSimCarsTest {
         assertTrue(got[1] <= got[0] + 1, "the pushed car gets no further than physics allows: " + got[1] + " vs " + got[0]);
     }
 
-    @Test void twoDrivenCarsPushing() {
-        out("### Two driven cars, one pushing the other for 10 s (the other driver's feet are off)");
+    @Test void pushingACarWhoseDriverHasNothingDown() {
+        out("### Pushing a car whose driver has no pedal down, 10 s (the pusher's simulation owns both; the pushed driver keeps the wheel and watches)");
         out("");
-        out("| ping | pedal, start | hits the server saw | crash corrections | all corrections: pusher / the other driver | pushed car moved (blocks) | deepest overlap on the server (blocks) | pusher's own picture: worst frame Δv (m/s) | pusher sees the other car: worst frame Δv | drawn inside the pusher, deepest (blocks) |");
+        out("| ping (both), loss | pedal, start | given / handed back | corrections: pusher / pushed driver / server total | pushed car moved (blocks) | deepest overlap on the server (blocks) | pusher's own car: frame Δv excess (m/s) | pusher sees the pushed car: worst frame Δv (m/s) | the pushed driver sees its own car: worst frame Δv | drawn inside the pusher, deepest (blocks) |");
         out("|---|---|---|---|---|---|---|---|---|---|");
-        for (double[] kind : new double[][] {{0.6, 0}, {0.6, 8}, {1, 8}}) {
+        for (double[] kind : new double[][] {{0.6, 0}, {1, 0}, {0.6, 8}, {1, 8}}) {
+            double least = Double.MAX_VALUE, most = 0;
+            for (double[] link : new double[][] {{20, 0}, {60, 0}, {120, 0}, {250, 0}, {120, 0.02}, {250, 0.02}}) {
+                PushRun p = push(link[0], link[1], kind[0], true, kind[1] + 0.1, 17);
+                out(f("| %.0f ms, %.0f %% | %.0f %%, %s | %d / %d | %d / %d / %d | %.2f | %.3f | %.2f | %.2f | %.2f | %.2f |", link[0], link[1] * 100, kind[0] * 100,
+                        kind[1] > 0 ? "8 blocks back" : "leaning", p.rig.server.tows, p.rig.server.handbacks, p.d.corrections, p.w.corrections,
+                        p.rig.server.corrected, p.moved, p.deepest, p.ownExcess, p.other, p.seen, p.inside));
+                String what = f("idle driver: ping %.0f loss %.2f pedal %.1f gap %.0f", link[0], link[1], kind[0], kind[1]);
+                assertEquals(0, p.d.corrections + p.w.corrections + p.rig.server.corrected, what + ": never corrected");
+                assertEquals(1, p.rig.server.tows, what + ": given once");
+                assertTrue(p.moved > 5, what + ": the car is pushed along: " + p.moved);
+                assertTrue(p.deepest < 0.1, what + ": no sinking into each other: " + p.deepest);
+                assertTrue(p.inside < 0.12, what + ": not drawn inside each other: " + p.inside);
+                if (link[1] == 0) {
+                    assertTrue(p.ownExcess <= 0.5, what + ": the pusher's own car is smooth: " + p.ownExcess);
+                }
+                least = Math.min(least, p.moved);
+                most = Math.max(most, p.moved);
+            }
+            out(f("| | | | | %.1f to %.1f: %.0f %% apart | | | | | |", least, most, (most - least) / most * 100));
+        }
+        out("");
+    }
+
+    /** The first time after {@code from} that a recorded car's heading has turned by more than {@code rad} from what it was at {@code from}. */
+    private static double turnsAt(List<Rig.Frame> fr, double from, double rad) {
+        double yaw0 = Rig.at(fr, from)[2];
+        for (Rig.Frame x : fr) {
+            if (x.t > from && Math.abs(Math.IEEEremainder(x.yaw - yaw0, 2 * Math.PI)) > rad) {
+                return x.t;
+            }
+        }
+        return Double.NaN;
+    }
+
+    @Test void thePushedDriverSteers() {
+        out("### \"You steer, I push\": the pushed driver turns the wheel half right from 4 s to 7 s of a 60 % push, then both stop");
+        out("");
+        out("| ping (both), loss | corrections: pusher / pushed driver / server | wheel turned → the car turns on the server (ms) | → on the pushed driver's own screen (ms) | → on the pusher's screen (ms) | car turned (degrees) | the car at the end: pusher's picture vs server (blocks) | pushed driver's picture vs server (blocks) | pushed driver sees its own car: worst frame Δv (m/s) |");
+        out("|---|---|---|---|---|---|---|---|---|");
+        for (double[] link : new double[][] {{20, 0}, {60, 0}, {120, 0}, {250, 0}, {120, 0.02}, {250, 0.02}}) {
+            Rig rig = new Rig(31, new Bench.World());
+            Rig.Client d = rig.client(1, link[0], 0.3, link[1]), w = rig.client(2, link[0], 0.3, link[1]);
+            d.script = t -> t < 1 ? 0 : t < 9 ? CarInput.pack(0.6, 0, 0, 0) : t < 12 ? CarInput.pack(0, 1, 0, 0) : 0;
+            // (the pushed car rolls on when the pusher brakes; its driver stops it: the handbrake, at 12 s)
+            w.script = t -> t >= 4 && t < 7 ? CarInput.pack(0, 0, 0.5, 0) : t >= 12 ? CarInput.HANDBRAKE : 0;
+            rig.car(1, 0, 0, 0);
+            rig.car(2, 0, bodies() + 0.1, 0);
+            d.start();
+            w.start();
+            rig.net.at(0.6, () -> {
+                for (int car = 1; car <= 2; car++) {
+                    rig.server.watch(1, car);
+                    rig.server.watch(2, car);
+                }
+                rig.server.setDriver(1, 1, rig.ms());
+                rig.server.setDriver(2, 2, rig.ms());
+            });
+            rig.net.run(22);
+            List<Rig.Frame> truth = rig.authority.get(2), mine = w.drawn.get(2), its = d.drawn.get(2);
+            double turn = 0.01;                          // rad: clearly a turn, not noise
+            double srv = (turnsAt(truth, 4, turn) - 4) * 1000, own = (turnsAt(mine, 4, turn) - 4) * 1000, push = (turnsAt(its, 4, turn) - 4) * 1000;
+            CarView end = rig.server.car(2).now;
+            Rig.Frame a = its.get(its.size() - 1), b = mine.get(mine.size() - 1);
+            double endA = Math.hypot(a.x - end.px, a.z - end.pz), endB = Math.hypot(b.x - end.px, b.z - end.pz);
+            double turned = Math.toDegrees(Math.abs(Math.IEEEremainder(M.yaw(end.qx, end.qy, end.qz, end.qw) - truth.get(0).yaw, 2 * Math.PI)));
+            out(f("| %.0f ms, %.0f %% | %d / %d / %d | %.0f | %.0f | %.0f | %.0f | %.3f | %.3f | %.2f |", link[0], link[1] * 100, d.corrections, w.corrections,
+                    rig.server.corrected, srv, own, push, turned, endA, endB, dv(mine, 2, 11.5)));
+            String what = "steering " + link[0] + " " + link[1];
+            assertEquals(0, d.corrections + w.corrections + rig.server.corrected, what + ": never corrected");
+            assertTrue(turned > 10, what + ": the pushed driver's wheel steers the car: " + turned);
+            assertTrue(endA < 0.05 && endB < 0.05, what + ": both pictures end where the car is: " + endA + ", " + endB);
+            assertTrue(srv <= 1.5 * link[0] + 150 + (link[1] > 0 ? 150 : 0), what + ": the wheel bites within a ping, a report or two and the steering's own time: " + srv);
+        }
+        out("");
+    }
+
+    @Test void thePushedDriverTakesTheCarBack() {
+        out("### A pedal goes down in the pushed car at 5 s of a 60 % push (full throttle: it drives off; the pusher keeps its pedal)");
+        out("");
+        out("| ping (both), loss | pedal → the car is the driver's again (ms) | corrections: pusher / pushed driver | hits judged afterwards | the pushed driver sees its own car, 4.5 to 7 s: worst frame Δv (m/s) | the pusher sees it: worst frame Δv | the pusher's own car: frame Δv excess |");
+        out("|---|---|---|---|---|---|---|");
+        for (double[] link : new double[][] {{20, 0}, {60, 0}, {120, 0}, {250, 0}, {120, 0.02}}) {
+            Rig rig = new Rig(37, new Bench.World());
+            Rig.Client d = rig.client(1, link[0], 0.3, link[1]), w = rig.client(2, link[0], 0.3, link[1]);
+            d.script = t -> t < 1 || t > 9 ? 0 : CarInput.pack(0.6, 0, 0, 0);
+            w.script = t -> t >= 5 && t < 9 ? CarInput.pack(1, 0, 0, 0) : 0;
+            rig.car(1, 0, 0, 0);
+            rig.car(2, 0, bodies() + 0.1, 0);
+            d.start();
+            w.start();
+            rig.net.at(0.6, () -> {
+                for (int car = 1; car <= 2; car++) {
+                    rig.server.watch(1, car);
+                    rig.server.watch(2, car);
+                }
+                rig.server.setDriver(1, 1, rig.ms());
+                rig.server.setDriver(2, 2, rig.ms());
+            });
+            rig.net.run(12);
+            double back = Double.NaN;
+            for (double t : w.drivesAt) {
+                if (t > 5 && Double.isNaN(back)) {
+                    back = (t - 5) * 1000;
+                }
+            }
+            double mine = dv(w.drawn.get(2), 4.5, 7), its = dv(d.drawn.get(2), 4.5, 7);
+            double own = Rig.compare(d.drawn.get(1), d.body, 4.5, 7, 1 / 60.0).dvExcess;
+            out(f("| %.0f ms, %.0f %% | %.0f | %d / %d | %d | %.2f | %.2f | %.2f |", link[0], link[1] * 100, back, d.corrections, w.corrections, rig.crashes.size(), mine,
+                    its, own));
+            String what = "taking it back " + link[0] + " " + link[1];
+            assertTrue(back <= link[0] + 120, what + ": back within a ping and a report or two: " + back);
+            assertEquals(0, d.corrections + w.corrections, what + ": nobody is corrected");
+            assertEquals(rig.server.car(2).mode, CarServer.DRIVEN, what + ": its driver has it");
+            if (link[1] == 0) {
+                assertTrue(mine < 1.5 && its < 2.5, what + ": no jump on either screen: " + mine + ", " + its);
+            }
+        }
+        out("");
+    }
+
+    @Test void twoDriversPressingAgainstEachOther() {
+        out("### Two drivers, both on the pedal, nose to nose for 8 s (the judged case: each client owns its own car)");
+        out("");
+        out("| ping (both) | pedals, start | hits judged | corrections: one / the other | where the two cars' midpoint ended, along the line (blocks) | sideways, the car that went furthest (blocks) | fastest either car was 1.5 s after they met or later (m/s) | deepest overlap on the server (blocks) | each driver's own car: worst frame Δv (m/s) |");
+        out("|---|---|---|---|---|---|---|---|---|");
+        for (double[] kind : new double[][] {{1, 1, 0}, {1, 0.6, 0}, {1, 1, 8}}) {
             for (double rtt : new double[] {20, 60, 120, 250}) {
-                PushRun p = push(rtt, 0, kind[0], true, kind[1] + 0.1, 17);
-                out(f("| %.0f ms | %.0f %%, %s | %d | %d | %d / %d | %.1f | %.3f | %.2f | %.2f | %.2f |", rtt, kind[0] * 100,
-                        kind[1] > 0 ? "8 blocks back" : "leaning", p.rig.crashes.size(), p.rig.server.crashCorrections, p.d.corrections, p.w.corrections,
-                        p.moved, p.deepest, p.own, p.other, p.inside));
-                assertTrue(p.deepest < 0.4, "the server never lets them sink into each other: " + p.deepest);
+                Rig rig = new Rig(41, new Bench.World());
+                Rig.Client d = rig.client(1, rtt, 0.3, 0), w = rig.client(2, rtt, 0.3, 0);
+                d.script = t -> t < 1 || t > 9 ? 0 : CarInput.pack(kind[0], 0, 0, 0);
+                w.script = t -> t < 1 || t > 9 ? 0 : CarInput.pack(kind[1], 0, 0, 0);
+                double gap = bodies() + 0.1 + 2 * kind[2];
+                rig.car(1, 0, 0, 0);
+                rig.car(2, 0, gap, Math.PI);
+                d.start();
+                w.start();
+                rig.net.at(0.6, () -> {
+                    for (int car = 1; car <= 2; car++) {
+                        rig.server.watch(1, car);
+                        rig.server.watch(2, car);
+                    }
+                    rig.server.setDriver(1, 1, rig.ms());
+                    rig.server.setDriver(2, 2, rig.ms());
+                });
+                double[] deepest = {0}, fastest = {0};
+                Collide.Contact c = new Collide.Contact();
+                for (double t = 1; t < 11; t += 0.05) {
+                    double at = t;
+                    rig.net.at(t + 0.001, () -> {
+                        CarServer.Car a = rig.server.car(1), b = rig.server.car(2);
+                        if (Collide.overlap(a.now, a.spec, b.now, b.spec, c)) {
+                            deepest[0] = Math.max(deepest[0], c.depth);
+                        }
+                        if (at > 1 + kind[2] * 0.5 + 1.5) {  // (after they have met)
+                            fastest[0] = Math.max(fastest[0], Math.max(a.now.speed(), b.now.speed()));
+                        }
+                    });
+                }
+                rig.net.run(12);
+                CarView a = rig.server.car(1).now, b = rig.server.car(2).now;
+                double meet = (a.pz + b.pz) / 2 - gap / 2;
+                out(f("| %.0f ms | %.0f %% against %.0f %%, %s | %d | %d / %d | %.2f | %.1f | %.1f | %.3f | %.2f, %.2f |", rtt, kind[0] * 100, kind[1] * 100,
+                        kind[2] > 0 ? "8 blocks apart each" : "touching", rig.crashes.size(), d.corrections, w.corrections, meet,
+                        Math.max(Math.abs(a.px), Math.abs(b.px)), fastest[0], deepest[0],
+                        dv(d.drawn.get(1), 2, 11), dv(w.drawn.get(2), 2, 11)));
+                String what = "head-on " + rtt + " " + kind[1] + " " + kind[2];
+                assertTrue(a.finite() && b.finite(), what);
+                assertTrue(deepest[0] < 2.2, what + ": never through each other (half a car is the limit; the deepest is the instant of an 18 m/s head-on, before it is judged): " + deepest[0]);
+                assertTrue(fastest[0] < 25, what + ": nobody is flung away: " + fastest[0]);
+                assertTrue(d.corrections <= 3 && w.corrections <= 3, what + ": no storm of corrections: " + d.corrections + ", " + w.corrections);
+                
             }
         }
         out("");
