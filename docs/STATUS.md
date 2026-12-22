@@ -35,6 +35,12 @@ why things are the way they are: docs/DECISIONS.md._
 
 ## Owner to-do / to-try (tick when confirmed)
 - [ ] Bolt-action rifles (Kar98, M700): your own arm and hand come right up to the camera while working the bolt and reloading. Owner 12-22: "cool", kept as is; look at it in game and say what you think.
+- [ ] **12-22 now live** (with the 12-21 list below): 1) first visit on a fresh browser waits for the gun pack; 2) Gunsmith's
+      Bench: craft a tier-1 gun, repair one; 3) a lucky block (recipe in the recipe book), a few spins; 4) mailbox: post to a
+      friend, they get a ping (and on login); 5) two hand radios on one channel, push-to-talk + the crackle, walk past 24
+      blocks; 6) a thermal sight at night; 7) deathmatch: join, touch nothing (no auto-deploy), DEPLOY, rejoin (one-line
+      welcome), Esc → Server Links → back to the smp; 8) chat on kitpvp/deathmatch/Season 0 shows on the smp + Discord;
+      9) iPhone: a few minutes with guns + radio; 10) Kar98 bolt arm close to the camera: your verdict.
 - [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
       the middle of the glass; 2) aim in/out, reload, run with a few scopes, red dots stay on the sight; 3) HAMR/Vudu: Z
       switches sights; 4) remove an attachment in survival: half the materials back; 5) shoot while running, reload while
