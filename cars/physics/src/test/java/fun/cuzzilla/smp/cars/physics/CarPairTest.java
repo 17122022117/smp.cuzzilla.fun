@@ -136,17 +136,117 @@ class CarPairTest {
         StringBuilder out = new StringBuilder();
         for (String id : Cars.IDS) {
             CarSpec c = Cars.spec(id);
-            // its locked handbrake axle holds up to its grip (0.50-0.78 of its weight): a nudge doesn't move it, an
-            // equal car does from at most half pedal (14-49 %, CARS-PLAN § Physics)
-            double at10 = shove(c, c, 0.1), at50 = shove(c, c, 0.5);
-            out.append(String.format("  %-16s shoves its twin %.1f blocks at 10 %%, %.1f at 50 %%%n", id, at10, at50));
-            assertTrue(at50 > 3, id + " at 50 % pedal shoves a parked twin: " + at50);
+            // its locked handbrake axle holds up to its grip (0.50-0.78 of its weight), the same grip the pusher's
+            // driven axle has: a nudge doesn't move it, an equal car flat out does at a useful pace (from 25-60 % pedal
+            // with a block's run-up, 35-85 % leaning from rest: static against sliding friction, CARS-PLAN § Physics).
+            // (It went from 14-49 % only because the parking brake let go above 1 m/s; it is latched now)
+            double at10 = shove(c, c, 0.1), at100 = shove(c, c, 1.0);
+            out.append(String.format("  %-16s shoves its twin %.1f blocks at 10 %%, %.1f at 100 %%%n", id, at10, at100));
+            assertTrue(at100 > 10, id + " flat out shoves a parked twin: " + at100);
             assertTrue(at10 < 1, id + " at 10 % pedal doesn't shove a parked twin: " + at10);
         }
         double quad = shove(Cars.spec("quad"), Cars.spec("longhauler"), 1.0);
         out.append(String.format("  quad flat out against the parked truck: %.2f blocks%n", quad));
         assertTrue(quad < 0.3, "a quad can't push the parked truck: " + quad);
         System.out.print("pushing parked cars (10 s from a standstill):\n" + out);
+    }
+
+    @Test
+    void theParkingBrakeHoldsUntilSomeoneDrivesTheCar() {
+        // set once an empty car is at rest, carried in the exact state, never released by speed: a shove slides the
+        // parked car on its locked wheels and it stops near where the shove ends (it used to let go above 1 m/s and roll
+        // on, so one pedal moved a parked car 108 blocks from one start and not at all from another)
+        CarSpec spec = CarSpec.sedan();
+        Rig r = new Rig(FLAT);
+        r.s.running = false;
+        r.run(10, CarInput.NONE);
+        assertTrue(r.s.parked, "an empty car at rest is parked");
+        assertTrue(CarState.decode(r.s.encode()).parked, "the exact state carries it");
+        double z0 = r.s.pz, vmax = 0;
+        for (int t = 0; t < 40; t++) {
+            r.sim.tick(r.s, CarInput.NONE, r.world, new Vec3(0, 0, spec.mass * spec.gravity * 0.75));
+            vmax = Math.max(vmax, r.s.speed());
+            assertTrue(r.s.parked, "speed doesn't release it");
+        }
+        assertTrue(vmax > 2 && r.s.pz - z0 > 3, "a hard shove slides it: " + vmax + " m/s, " + (r.s.pz - z0));
+        double z1 = r.s.pz;
+        r.run(200, CarInput.NONE);
+        assertTrue(r.s.speed() < 0.01 && r.s.pz - z1 < 0.5 * vmax * vmax / (spec.slideRatio * spec.mu * spec.gravity * 0.3) + 0.5,
+                "and it stops on its locked wheels: " + (r.s.pz - z1) + " from " + vmax + " m/s");
+        r.s.occupied = true;
+        r.run(1, CarInput.NONE);
+        assertFalse(r.s.parked, "a driver releases it");
+        r.run(40, CarInput.of(1, 0, 0, false));
+        r.s.occupied = false;
+        r.s.running = false;
+        r.run(1, CarInput.NONE);
+        assertFalse(r.s.parked, "an empty car rolling isn't parked yet");
+        r.run(400, CarInput.NONE);
+        assertTrue(r.s.parked && r.s.speed() < 0.01, "it parks once at rest");
+    }
+
+    @Test
+    void aHeadOnShoveAtFullThrottleDoesNotDependOnWhichStepThePedalsLand() {
+        // two tier-2 sedans 16 blocks apart, both flat out, the second pedal d substeps late: the pair's midpoint after
+        // 8 s moves smoothly with d (~0.06 a step). It jumped to 4-6.5 blocks at |d| = 2-3: the tyres swallowed drive
+        // torque between one and two times their grip (no break-loose), and traction control held only the car above
+        // its clutch's engage revs to its grip, so the shove went to whichever car sat at its stall revs
+        CarSpec c = CarSpec.tier(2);
+        double lo = 0, hi = 40;
+        for (int it = 0; it < 40; it++) {
+            double mid = (lo + hi) / 2;
+            CarPair p = new CarPair(c, c);
+            p.solve(CarState.spawn(c, Vec3.ZERO, 0, 50), CarState.spawn(c, new Vec3(0, 0, mid), 180, 50));
+            if (p.overlap > 0) lo = mid; else hi = mid;
+        }
+        StringBuilder out = new StringBuilder();
+        double prev = Double.NaN;
+        for (int d = -4; d <= 4; d++) {
+            Two t = new Two(c, c, new Vec3(0, 0, hi + 16), 180, FLAT);
+            t.b.occupied = true;
+            t.a.running = true;
+            t.b.running = true;
+            double m0 = (t.a.pz + t.b.pz) / 2;
+            for (int k = 0; k < 1200; k++) {
+                t.sa.substep(t.a, k >= 240 ? CarInput.of(1, 0, 0, false) : CarInput.NONE, FLAT);
+                t.sb.substep(t.b, k >= 240 + d ? CarInput.of(1, 0, 0, false) : CarInput.NONE, FLAT);
+                t.pair.solve(t.a, t.b);
+            }
+            double mid = (t.a.pz + t.b.pz) / 2 - m0;
+            out.append(String.format(" %+d: %+.2f", d, mid));
+            assertTrue(Math.abs(mid) < 0.5, "d = " + d + ": the midpoint moved " + mid);
+            if (prev == prev) assertTrue(Math.abs(mid - prev) < 0.2, "d = " + d + ": a jump of " + (mid - prev));
+            prev = mid;
+        }
+        System.out.println("head-on at full throttle, midpoint after 8 s by pedal delay:" + out);
+    }
+
+    @Test
+    void aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor() {
+        // the ordinary case beside the full-throttle pin: the nose car idle (leaning, not pushing). B starts its engine
+        // (~1.6 s), then is clear within a second, every pair and angle
+        String[][] pairs = {{"diplomat", "diplomat"}, {"quad", "longhauler"}, {"longhauler", "diplomat"}};
+        for (String[] p : pairs) for (double off : new double[]{0, 30, -30}) {
+            CarSpec ca = Cars.spec(p[0]), cb = Cars.spec(p[1]);
+            double yaw = 90 + off, lo = 0, hi = 20;
+            for (int i = 0; i < 40; i++) {
+                double mid = (lo + hi) / 2;
+                CarPair probe = new CarPair(ca, cb);
+                probe.solve(CarState.spawn(ca, Vec3.ZERO, 0, 50), CarState.spawn(cb, new Vec3(0, 0, mid), yaw, 50));
+                if (probe.overlap > 0) lo = mid; else hi = mid;
+            }
+            Two t = new Two(ca, cb, new Vec3(0, 0, hi + 0.1), yaw, FLAT);
+            t.b.occupied = true;
+            Vec3 b0 = t.b.position(), fwd0 = t.b.rotation().rotate(Vec3.FORWARD);
+            int started = -1, out = -1;
+            for (int k = 0; k < 160 && out < 0; k++) {
+                t.pair.tick(t.sa, t.a, CarInput.NONE, t.sb, t.b, CarInput.of(1, 0, 0, false), FLAT);
+                if (started < 0 && t.b.running) started = k;
+                if (t.b.position().sub(b0).dot(fwd0) > 3 && t.pair.overlap <= 0) out = k;
+            }
+            String what = p[0] + " idle on " + p[1] + "'s door at " + off + "°";
+            assertTrue(started >= 0 && out >= 0 && out - started <= 20, what + ": engine at " + started + ", out at " + out);
+        }
     }
 
     @Test

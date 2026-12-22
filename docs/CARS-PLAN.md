@@ -211,16 +211,62 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   crocodile's engine drag set to 0 it mounts at 2.0 b/s like the diplomat. Driven at 5 b/s, every class 1+ car gets
   on top in 1.4-2.3 s, class 0 never; at a 1 b/s crawl only the three 4x4s climb (5.3-6.0 s), every road car and
   the truck needs about 2 b/s: the 4x4s do it most easily (pinned).
-- **TCS trim only on a flare (no second regime)**: the traction-control grip cap trims the engine to what the driven
-  tyres carry only while the engine runs more than 5 % ahead of the drive line. Trimmed closer in, engine and wheels
-  could accelerate together a few % apart for good with the clutch never closing: a nose-to-nose shove (tier-2 sedan,
-  100 % against 60 %) went 29.5 blocks in 10 s when both pedals landed on the same substep and 36.5/36.9 one substep
-  either way (netcode report). Pin: pedal offset −8..+8 substeps for the tier-2 sedan, diplomat, hippo and truck, no
-  result more than 2 blocks off its neighbours' mean (tier-2 now 33.4 … 39.2, monotone within rounding). The quad has
-  no traction control and is printed only: whichever quad's tyres break loose at the impact loses (sliding grip 72 %
-  of peak) and, at full throttle, keeps spinning (A 23 blocks forward, or 5 back when B launched 3-7 substeps first):
-  real wheelspin, one rider has to lift. This is physics, not a bug: don't "fix" it (a car without traction control that breaks its tyres
-  loose against an equal car loses the shove; the netcode's same-result-at-every-ping rows don't use the quad). Goldens moved: launch, drift, jump, crash.
+- **Tyres break loose (no torque sink)**: the tyre's secant solve stops at the curve's peak "for the saturated branch",
+  but rho stayed below 1, so that branch never ran: drive torque between one and two times the tyre's peak torque simply
+  vanished (measured: a rear wheel held 2936 N·m against µN·R 2238 for seconds at slip 0.12, never spinning up).
+  Every car's wheelspin was flattened by it. Now the wheel spins up by the excess (explicit, as in the saturated
+  branch). The clutch's take-up torque counts the car's mass behind the driven wheels only while their tyres grip
+  (faded out between one and two peak slips), so a sliding wheel is never flung past the engine's speed (the quad's
+  wheels swung 0.5 ↔ 44 rad/s tick to tick against a parked car). What a player feels: a car without traction
+  control (the quad) now spins its wheels on a full-throttle launch (peak slip 5.8 m/s, was 0.66) and is livelier;
+  cars with traction control launch as before (slip 0.3-1.7 m/s). 0→top times, top speeds (±0.05), grass/sand and
+  braking distances are unchanged for all 11 (table below), as are the wall, stairs and slab tables; HandlingTest's
+  handbrake-turn and slalom pins hold. Pin: `EngineTest.withoutTractionControlAFullThrottleLaunchSpinsTheWheels`.
+- **Traction control caps torque, never cuts to nothing (one rule for every car)**: from the encoded state only, the
+  grip estimate (Σ µ·surface·wear·load·R of the driven wheels on the ground) caps the clutch's torque, and once the
+  clutch is engaged or locked the engine's torque too (the clutch still closes on time). It goes from the tyres' peak
+  at tcsSlip down to what a sliding tyre carries (slideRatio) at 2 × tcsSlip. Before: (1) the cap applied only above
+  the clutch's full-engage revs, so in a stall shove the car at its stall revs (~1650) passed 403 N·m, above its grip,
+  while the other was held at 305: the shove went to whichever car sat below 1800 rpm; (2) the slip cut took the drive
+  to zero, the wheel snapped loose again within a substep, and a car shoved sideways into its door stood for seconds,
+  the cut chattering. Launch slip, the clutch locking in first gear, and holding slip through the shifts are pinned
+  (`EngineTest`).
+- **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
+  pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
+  (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on
+  every timing (22-27 blocks). One discrete event is real and stays: a car that is mid-upshift (clutch open) at the
+  moment of impact briefly gets no drive and loses a little ground. Two equal cars both at their tyres' peak push a
+  neutral balance, so leftover momentum coasts out on rolling resistance. Pin:
+  `CarPairTest.aHeadOnShoveAtFullThrottleDoesNotDependOnWhichStepThePedalsLand`.
+- **Parking brake latches (`CarState.parked`, flag bit 32 of the exact state, still 307 bytes for four wheels; older
+  states decode unparked and park again at rest)**: set once an empty, untouched car is at rest, cleared when a driver
+  takes the seat (`occupied`; riders don't count) or gives input. Speed never releases it. Before, it faded out
+  between 0.5 and 1 m/s, so a parked car shoved past 1 m/s once became free-rolling: one pedal pushed it 108 blocks
+  from one start and not at all from another (netcode sweep). Now a shoved parked car slides on its locked wheels and
+  stops. On the 1:2 slab road it never creeps (a minute: 0.000), and shoved downhill for 1 s at 0.8 of its weight it
+  slides 4-5 blocks after the shove and stops (it used to roll on 10-13). Pushing an empty parked car (10 s, then the pusher lifts):
+
+  | pusher → parked | start | 40 % | 60 % | 80 % | 100 % |
+  |---|---|---|---|---|---|
+  | quad → sedan, truck | either | 0 | 0 | 0 | 0 |
+  | sedan → sedan | touching | 0.1 | 0.1 | 57.5 (11 m/s) | 57.7 (11 m/s) |
+  | sedan → sedan | 1 block | 1.3 | 27.6 (3.7 m/s) | 65.9 | 71.8 |
+  | sedan → truck | either | 0 | 0.1 | 0.1 | 0.1 |
+  | truck → sedan | either | 43 (5.8 m/s) | 68 | 87 | 104 (15 m/s) |
+  | truck → truck | touching | 0.1 | 0.1 | 0.2 | 41.4 (4.8 m/s) |
+  | truck → truck | 1 block | 0.4 | 3.0 | 37.9 | 43.2 |
+
+  The parked car's locked handbrake axle holds with the same grip the pusher's driven axle has, so it gives way at a
+  breakaway pedal: leaning from rest from 35-85 % (twins), with a block's run-up from 25-65 % (a moving start breaks it
+  loose and sliding grip is 72 % of static). That is static against sliding friction, not a second regime; flat out,
+  every car shoves its parked twin at a useful pace (18-123 blocks in 10 s). On release the parked car slides to a stop
+  on its locked wheels (from 11 m/s about 16 blocks, the coasting pusher behind it included) and stays. Pins:
+  `CarPairTest.theParkingBrakeHoldsUntilSomeoneDrivesTheCar`, `anEqualCarShovesAParkedOneFrom40PercentAQuadNeverShovesTheTruck` (now:
+  flat out > 10 blocks, 10 % < 1), `aParkedCarOnASlabRoadNeverCreeps`.
+- **Escaping a nose on the door**: idle nose (leaning, not pushing), every pair and angle: B starts its engine (~1.6 s)
+  and is clear within a second (`aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor`). Both on full throttle (the nose
+  ploughing into the door the whole time): diplomat on diplomat out in 4.1 s (0°), 3.15 s (+30°), carried off at −30°;
+  B moves the whole time after its engine starts.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
   and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to

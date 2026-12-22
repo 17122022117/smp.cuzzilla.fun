@@ -17,6 +17,20 @@ class EngineTest {
     }
 
     @Test
+    void withoutTractionControlAFullThrottleLaunchSpinsTheWheels() {
+        // drive torque beyond the tyres' peak spins the wheel up by the excess (it used to be swallowed by the sub-peak
+        // solve between one and two times the grip, so the quad launched at 0.66 m/s slip: now ~5.8)
+        CarSpec q = Cars.spec("quad");
+        Rig r = CarsTest.at(q, new GridWorld(Surfaces.ROAD));
+        double peak = 0;
+        for (int t = 0; t < 80; t++) {
+            r.run(1, Rig.throttle(1));
+            for (int i = 0; i < q.wheels.length; i++) if (q.wheels[i].drive > 0) peak = Math.max(peak, r.s.slip[i]);
+        }
+        assertTrue(q.tcsSlip <= 0 && peak > 2, "quad launch slip " + peak + " m/s");
+    }
+
+    @Test
     void revsInTheAirHitTheLimiterAndBlipOnDownshifts() {
         Rig r = new Rig(CarSpec.sedan(), new GridWorld(Surfaces.ROAD), new Vec3(0.5, 40, 0.5), 0);   // falling
         double max = 0;

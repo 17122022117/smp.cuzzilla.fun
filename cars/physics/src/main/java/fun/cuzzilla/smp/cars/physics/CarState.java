@@ -44,6 +44,11 @@ public final class CarState {
     // bookkeeping
     public boolean asleep;
     public double sleepTimer;
+    /**
+     * Its parking brake is on: set when an empty car comes to rest, cleared only when someone drives it (it does not
+     * let go at speed: a parked car shoved hard slides on its locked wheels and stops, it never starts rolling).
+     */
+    public boolean parked;
     /** Steps (1/120 s) simulated since spawn: the car's clock (the net layer's sequence numbers count these). */
     public long steps;
 
@@ -181,7 +186,7 @@ public final class CarState {
         putInt(b, at, gear);
         putInt(b, at, flatMask);
         b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
-                | (occupied ? 16 : 0));
+                | (occupied ? 16 : 0) | (parked ? 32 : 0));
         putLong(b, at, steps);
         return b;
     }
@@ -222,6 +227,7 @@ public final class CarState {
         s.asleep = (flags & 4) != 0;
         s.clutchLocked = (flags & 8) != 0;
         s.occupied = (flags & 16) != 0;
+        s.parked = (flags & 32) != 0;
         s.steps = getLong(b, at);
     }
 
