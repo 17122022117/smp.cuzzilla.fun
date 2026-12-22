@@ -1393,6 +1393,16 @@ the real transport agree with the simulator, the pings are the simulator's part.
 - **Floored 0.2 s after both drivers appeared, at ping 250:** the two links are timed 1.2 s after hello, so a joint
   simulation begins 0.7 s after the pedals; a head-on from 16 blocks is joined 0.8 s before the impact. Own car up
   to 1.25 m/s in a frame (bar for that row). Before the fix it was judged as a hit.
+- **A touch is the driver's word, within the car's limits.** While a driver reports contact with a car that is near
+  it on the server (and is not in its group yet), there is nothing to re-simulate against and its motion is only
+  held to what the car can do. A client with a wrong picture of its neighbour, or a modified one, can so claim a
+  crash-sized kick beside another car, until the joint simulation takes the pair over (20 reports). Seen in the live
+  test with a stale picture: 16 m/s from rest, accepted, 0 corrections. Not in the cheat table; bounded by the top
+  speed check and by ending when the pair is joined. To close: judge a touch against the server's own contact.
+- **The cause of one refused state is not found.** On the server worker's Paper run a driven quad set on its roof by
+  the pose hook was refused by its bot ("not a state this car can be in"). Not reproduced in `OverturnedTest` or in
+  400 random drops; the client now leaves the seat instead of throwing and both sides keep the bytes
+  (`Predictor.refusedExact`, `CarServer.lastUnsound`) for the next time.
 - **A hand-over that comes after the bumpers** (a link silent for over half a second right before contact): the car
   meets the parked car as a wall, then pushes it from a standstill. Counted in the pushing table.
 - **More than four driven cars in one pile:** a joint simulation holds up to four (`Net.JOINT_MAX`); a fifth is judged
