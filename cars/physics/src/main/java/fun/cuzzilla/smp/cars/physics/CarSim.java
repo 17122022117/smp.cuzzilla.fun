@@ -27,9 +27,23 @@ public final class CarSim {
     private final Terrain.Contact contactOut = new Terrain.Contact();
     private final int n;
     private final double wheelbase, bodyRadius, bodyHeight, driveRadius;
+    /**
+     * The crank and flywheel the drivetrain turns (kg·m²): the spec's, but never more than 0.4 of the car's mass
+     * reflected through first gear. A small engine's first gear is raised for the start grade (the pack's quad:
+     * 11 × 6.27), and a saloon's flywheel through it weighed twelve quads: it crawled off the line at 2 m/s².
+     */
+    private final double engineInertia;
+
+    /** The crank and flywheel inertia the drivetrain uses (kg·m²; the spec's, bounded: see the field). */
+    double engineInertia() { return engineInertia; }
+    /** Its engine braking (N·m): the spec's, but never more than 0.3 g through first gear (the same small engine). */
+    private final double engineBrake;
     /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
      * roll before their tyres slide (infinite for the others). */
     private final double cornerLimit;
+
+    /** The steering assist's cornering limit (m/s², infinite for a car whose tyres slide before it rolls). */
+    double cornerLimit() { return cornerLimit; }
     /** Per standing wheel: how much static friction it uses (0 = rolling), its grip, its brake's hold, its axes and arm. */
     private final double[] standing, grip, heldBy, sumF, sumS, invF, invS;
     private final Vec3[] forwardW, sideW, armW;
@@ -87,6 +101,13 @@ public final class CarSim {
         double dr = 0;
         for (CarSpec.Wheel w : spec.wheels) dr += w.drive * w.radius;
         driveRadius = dr;
+        double first = spec.gears.length > 0 ? spec.gears[0] * spec.finalDrive : 0;
+        engineInertia = first > 0 && dr > 0
+                ? Math.min(spec.engineInertia, 0.4 * (spec.mass + spec.seatMass) * dr * dr / (first * first * spec.efficiency))
+                : spec.engineInertia;
+        engineBrake = first > 0 && dr > 0
+                ? Math.min(spec.engineBrakeNm, 0.3 * (spec.mass + spec.seatMass) * spec.gravity * dr / (first * spec.efficiency))
+                : spec.engineBrakeNm;
         wheelbase = wb > 0.5 ? wb : 2.6;
         // static stability: half the narrowest track over the centre of mass height above the ground; a narrow, tall
         // car (the quad) would roll before its tyres slide, so the assist keeps its steady cornering under that
@@ -840,7 +861,7 @@ public final class CarSim {
         if (s.running) {
             if (s.shiftTimer > 0) {
                 double target = Math.max(spec.idleRpm / RAD_TO_RPM, wg);
-                te = clamp(spec.engineInertia * (target - we) / (DT * 3), M.neg(spec.engineBrakeNm), maxT);
+                te = clamp(engineInertia * (target - we) / (DT * 3), M.neg(engineBrake), maxT);
             } else {
                 te = rpm >= spec.redlineRpm ? 0 : maxT * drive;
             }
@@ -848,7 +869,7 @@ public final class CarSim {
             if (rpm >= spec.redlineRpm) te = Math.min(te, 0);       // rev limiter, also during a shift
         }
         double friction = we <= 0 ? 0
-                : spec.engineBrakeNm * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
+                  : engineBrake * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
 
         double engage = 0;
         if (s.shiftTimer <= 0) {
@@ -859,7 +880,7 @@ public final class CarSim {
             engage = wg > 1.1 * spec.redlineRpm / RAD_TO_RPM ? 0 : Math.max(byEngine * byEngine, byWheels);
         }
         // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)
-        double cap = engage * Math.min(spec.clutchNm, 1.25 * spec.torqueAt(rpm) * s.powerScale + spec.engineBrakeNm);
+        double cap = engage * Math.min(spec.clutchNm, 1.25 * spec.torqueAt(rpm) * s.powerScale + engineBrake);
         if (cap <= 0) s.clutchLocked = false;
         engineTe = te;
         engineFriction = friction;
@@ -882,7 +903,7 @@ public final class CarSim {
         double gripping = clamp(2 - driveSlip(s, fwd) / spec.kappaPeak, 0, 1);
         if (onGround) side += spec.mass * driveRadius * driveRadius * gripping;
         double sideAtCrank = side / (total * total * spec.efficiency);
-        double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
+        double ieq = engineInertia * sideAtCrank / (engineInertia + sideAtCrank);
         double slipCap = cap;
         if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02) {
             // traction control holds the drive to what the driven tyres carry at their peak (its grip estimate, from the
@@ -922,8 +943,8 @@ public final class CarSim {
                 }
             }
         }
-        clutchTorque = clamp((te - friction) * sideAtCrank / (spec.engineInertia + sideAtCrank) + ieq * (we - wg) / DT, M.neg(slipCap), slipCap);
-        double ie = spec.engineInertia * total * total * spec.efficiency;
+        clutchTorque = clamp((te - friction) * sideAtCrank / (engineInertia + sideAtCrank) + ieq * (we - wg) / DT, M.neg(slipCap), slipCap);
+        double ie = engineInertia * total * total * spec.efficiency;
         double loaded = 0;
         for (int i = 0; i < n; i++) loaded += spec.wheels[i].drive * load[i];
         for (int i = 0; i < n; i++) {
@@ -948,7 +969,7 @@ public final class CarSim {
 
     /** After the tyres: the engine's new speed, the clutch's lock state, fuel. */
     private void finishEngine(CarState s, double fwdSpeed) {
-        double total = ratio(s.gear), ie = spec.engineInertia;
+        double total = ratio(s.gear), ie = engineInertia;
         double wg = drivenSpin(s) * total, we = weBefore;
         // a running engine is never locked to a drive line turning slower than its idle (an automated clutch slips
         // there: locked, the wheels would drag it toward a stall and the clutch would chatter)
