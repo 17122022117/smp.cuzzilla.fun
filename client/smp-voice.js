@@ -151,11 +151,19 @@
 
 	function askMic() {
 		if (micState === "ok" || micState === "asking" || !S.on) { return; }
-		if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !audio()) { micState = "denied"; sendState(); return; }
+		if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !audio()) { micDenied(); return; }
 		micState = "asking";
 		navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
 			.then(function (s) { stream = s; micState = "ok"; startCapture(); sendState(); },
-				function () { micState = "denied"; sendState(); });
+				micDenied);
+	}
+	// The browser said no (the prompt was dismissed, or the site is blocked): say so in words. It used to be only the
+	// small struck-out mic, and a friend holding V wondered why nobody heard them. At most once a minute.
+	var deniedUntil = 0, deniedShown = 0;
+	function micDenied() {
+		micState = "denied"; sendState();
+		var now = performance.now();
+		if (!deniedShown || now - deniedShown > 60000) { deniedShown = now; deniedUntil = now + 8000; }
 	}
 
 	function startCapture() {
@@ -601,7 +609,7 @@
 		var now = performance.now(), mine = myState();
 		// only when what it shows changes (it used to clear a full-screen canvas every frame)
 		var key = (!pose || pose.hidden ? "-" : mine + ":" + (mine === "talking" ? Math.min(2, Math.round(level * 30)) : 0))
-			+ (now < hintUntil ? ":h" : "") + ":" + window.innerWidth + "x" + window.innerHeight;
+			+ (now < hintUntil ? ":h" : "") + (now < deniedUntil ? ":d" : "") + ":" + window.innerWidth + "x" + window.innerHeight;
 		if (key === drawn) { return; }
 		drawn = key;
 		var dpr = window.devicePixelRatio || 1, W = window.innerWidth, H = window.innerHeight;
@@ -617,10 +625,11 @@
 		// never lag behind the player; owner 2026-12-09). This canvas keeps only your own badge and the first hint.
 		// own badge, bottom left, only when it says something (talking / muted / deafened / no mic)
 		if (mine !== "idle" && mine !== "off") { glyph(g, mine, 22, H - 22, 26, level); }
-		if (now < hintUntil) {
+		if (now < hintUntil || now < deniedUntil) {
 			g.font = "13px system-ui, sans-serif"; g.fillStyle = "rgba(5,6,7,0.6)";
 			var key = (S.pttKey || "KeyV").replace(/^Key/, "");
-			var msg = S.mode === "ptt" ? (touchOnly() ? "hold the mic button to talk" : "hold " + key + " to talk") + "  ·  Options → SMP Settings to change"
+			var msg = now < deniedUntil ? "your browser blocked the microphone  ·  allow it for this site (the icon in the address bar)"
+				: S.mode === "ptt" ? (touchOnly() ? "hold the mic button to talk" : "hold " + key + " to talk") + "  ·  Options → SMP Settings to change"
 				: "voice chat on" + (touchOnly() ? ": the mic button mutes" : "") + "  ·  Options → SMP Settings to change";
 			var w = g.measureText(msg).width + 24;
 			g.fillRect(12, H - 62, w, 26);
@@ -761,7 +770,7 @@
 		state: myState,
 		askMic: askMic,
 		debug: function () {                                          // e2e tests
-			return JSON.stringify({ state: myState(), mic: micState, codec: codec, ws: !!(ws && ws.readyState === 1),
+			return JSON.stringify({ state: myState(), mic: micState, notice: performance.now() < deniedUntil ? "mic-blocked" : "", codec: codec, ws: !!(ws && ws.readyState === 1),
 				me: me, sent: stats.sent, recv: stats.recv, icons: stats.icons, ptt: pttLog.slice(),
 				speakers: Object.keys(speakers).filter(function (n) { return !speakers[n].radio; }).map(function (n) {
 					var a = speakers[n].ac || {};

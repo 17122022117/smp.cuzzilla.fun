@@ -16,10 +16,15 @@ general-topics:
     shortText: 1.8 combat (every server)
     permission: bukkit.command.help
     fullText: |
-      no attack cooldown: click fast, a target takes a hit at most twice a second
+      no attack cooldown: click fast, a target takes 2 hits a second
       1.8 damage: swords beat axes again, Sharpness +1.25 per level, sprint-jump hits crit
       right-click a sword to block (empty off hand): half of melee, arrows go through
-      shields: stop arrows + explosions completely, half of melee, axes still break them
+      shields: stop arrows + explosions, half of melee; axes break them
+      /help tricks: healing, rods, pearls, bow boost, golden apples
+  Tricks:
+    shortText: 1.8 combat, the rest
+    permission: bukkit.command.help
+    fullText: |
       health comes back 1/2 heart every 4 s while your food is 18+ (no fast refill)
       the rod knocks players back; ender pearls have no cooldown
       a weak shot at your own feet launches you (Punch: further)

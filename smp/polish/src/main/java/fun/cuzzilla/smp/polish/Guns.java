@@ -505,7 +505,7 @@ final class Guns implements Listener, PluginMessageListener {
         it.setData(DataComponentTypes.ITEM_MODEL, new NamespacedKey("smp", "ammo/" + kind));
         it.editMeta(m -> {
             m.itemName(Component.text(name));
-            m.lore(List.of(line("For", ammoUsers(kind))));
+            m.lore(List.of(line("Ammo for", ammoUsers(kind))));   // "ammo" is the word every other text uses: the recipe book searches name + lore
             m.getPersistentDataContainer().set(ammoKey, PersistentDataType.STRING, kind);
         });
         return it;

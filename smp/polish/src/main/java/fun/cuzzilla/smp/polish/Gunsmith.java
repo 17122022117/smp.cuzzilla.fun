@@ -519,6 +519,38 @@ final class Gunsmith implements Listener {
         plugin.hints().offerAfterScreen(p, "gun-bench-moved");
     }
 
+    // The old bench goes like the real one: when the fletching table is broken, blown up, burnt or pushed away, the
+    // menu opened from it closes (it used to stay open on thin air; the real bench's menu already closed).
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onFletchingBreak(org.bukkit.event.block.BlockBreakEvent e) {
+        if (e.getBlock().getType() == Material.FLETCHING_TABLE) benchGone(e.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onFletchingBurn(org.bukkit.event.block.BlockBurnEvent e) {
+        if (e.getBlock().getType() == Material.FLETCHING_TABLE) benchGone(e.getBlock());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onFletchingExplode(org.bukkit.event.entity.EntityExplodeEvent e) {
+        for (Block b : e.blockList()) if (b.getType() == Material.FLETCHING_TABLE) benchGone(b);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onFletchingBlockExplode(org.bukkit.event.block.BlockExplodeEvent e) {
+        for (Block b : e.blockList()) if (b.getType() == Material.FLETCHING_TABLE) benchGone(b);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onFletchingPushed(org.bukkit.event.block.BlockPistonExtendEvent e) {
+        for (Block b : e.getBlocks()) if (b.getType() == Material.FLETCHING_TABLE) benchGone(b);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onFletchingPulled(org.bukkit.event.block.BlockPistonRetractEvent e) {
+        for (Block b : e.getBlocks()) if (b.getType() == Material.FLETCHING_TABLE) benchGone(b);
+    }
+
     /** The first gunpowder (creepers), or the first gun thing picked up, is when guns become possible: say where they're
      *  made, once (the bench's recipe is in the recipe book). */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

@@ -213,6 +213,27 @@ help:
     /kit: "pick a kit"
     /spawn: "back to spawn (resets your kit)"
     /go: "jump to a place: /go [place]"
+  # /help <word> for words the pages don't contain (page names, near misses like "gun" and words from a page's text
+  # are found without this: core/HelpLookup)
+  aliases:
+    chat: Social
+    crosschat: Servers
+    server: Servers
+    mic: Voice
+    microphone: Voice
+    talk: Voice
+    pvp: Combat
+    fight: Combat
+    attachment: Bench
+    repair: Bench
+    gunsmith: Bench
+    weapon: Guns
+    mail: Mailbox
+    letter: Mailbox
+    elytra: Flying
+    glider: Flying
+    waypoint: Map
+    minimap: Map
 
 crops:
   enabled: true
@@ -424,7 +445,7 @@ guns:
       mag2:     {mag: 1.5}
       mag3:     {mag: 2.0}
     ids: {}
-    # survival: fitting one at the Gunsmith's Bench (taking one off is free; the deathmatch is free)
+    # survival: fitting one at the Gunsmith's Bench costs this (taking one off gives part of it back: refund; the deathmatch is free)
     refund: 0.5               # taking one off (or swapping it) gives back this share of its cost, each material rounded down
     cost:
       scope:        {iron_ingot: 2, glass_pane: 2, redstone: 1}
@@ -852,7 +873,7 @@ messages:
   hint-graves: "<glow>▚</glow> <text>graves: only you can open yours for <protect> min, anyone until <life> min, then it breaks open</text>"
   grave-locked: "<blood>▚</blood> <text><owner>'s grave</text> <iron>· protected for <time> more</iron>"
   grave-break: "<iron>▚ graves can't be broken · right-click to open</iron>"
-  grave-title: "<doom>✝</doom> <text><owner></text>"
+  grave-title: "<doom>✝ <owner></doom>"                           # window titles: dark, or they can't be read on the light grey window (ConfigTest)
   grave-cap-warn: "<ember>▚</ember> <text>you now have <max> graves, the limit</text> <iron>· one more death breaks open the oldest</iron>"
   grave-cap-broke: "<blood>▚</blood> <text>too many graves: the oldest broke open at</text> <ember><x> <y> <z></ember> <iron>(<world>)</iron>"
   grave-opened: "<ember>▚</ember> <text><who> opened your grave</text>"
@@ -990,7 +1011,7 @@ messages:
   hint-warps: "<glow>▚</glow> <text>far from home? /warp set gives this spot a secret code you can share</text>"
   hint-twerk: "<glow>▚</glow> <text>crops grow a little faster if you sneak next to them</text> <iron>· yes, really</iron>"
   anvil-cost: "<ember>▚</ember> <text>costs <cost> levels</text> <iron>· no \"too expensive\" here, it works</iron>"
-  vault-title: "<doom>▣</doom> <text>vault</text>"
+  vault-title: "<doom>▣ vault</doom>"
   vault-off: "<iron>▚ the vault opens in the season worlds</iron>"
   vault-combat: "<blood>▚</blood> <text>not in the middle of a fight</text> <iron>· <time> left</iron>"
   hint-vault: "<glow>▚</glow> <text>/vault keeps 9 slots safe forever, even when you die</text>"
@@ -1005,7 +1026,7 @@ messages:
   trade-request: "<glow>▚</glow> <text><name> wants to trade</text> <click:run_command:'/trade accept <name>'><glow>[accept]</glow></click> <click:run_command:'/trade deny <name>'><iron>[deny]</iron></click> <iron>· <seconds> s</iron>"
   trade-no-request: "<iron>▚ no open trade request from <name></iron>"
   trade-denied: "<iron>▚ <name> said no to the trade</iron>"
-  trade-title: "<doom>⇄</doom> <text><name></text>"
+  trade-title: "<doom>⇄ <name></doom>"
   trade-cancelled: "<iron>▚ trade cancelled (<name>) · your items are back</iron>"
   trade-done: "<glow>▚</glow> <text>traded with <name></text>"
   hint-trade: "<glow>▚</glow> <text>/trade <name> swaps items safely, both have to confirm</text>"
@@ -1087,6 +1108,7 @@ messages:
   kitpvp-spawn-cancel: "<ember>spawn cancelled</ember> <iron>· you moved or got hit</iron>"
   kitpvp-spawn-fight: "<ember>not mid-fight</ember> <iron>· /spawn works once nobody's hit you for a bit</iron>"
   kitpvp-not-here: "<iron>▚ that's an smp thing · here it's /kit and /spawn</iron>"
+  kitpvp-menu-title: "<doom>pick a kit</doom>"
   hint-kitpvp-streaks: "<glow>▚</glow> <text>kill streaks pay:</text> <iron>3 = golden apple · 5 = speed · 10 = strength + 2 apples · and at 5 everyone's hunting you</iron>"
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
@@ -1114,7 +1136,8 @@ messages:
   help-topic-header: "<glow>▚</glow> <text><topic></text> <iron>· <short></iron>"
   help-topic-line: "<iron>·</iron> <text><head></text><iron><rest></iron>"
   help-back: "<iron>‹ /help for the list</iron>"
-  help-unknown: "<iron>no help for that · /help for the list</iron>"
+  help-more: "<iron>‹ <cmd> for the whole page</iron>"
+  help-unknown: "<iron>no help page for that ·</iron> <glow>/help features</glow> <iron>lists everything</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.

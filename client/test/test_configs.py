@@ -6,13 +6,140 @@ import yaml
 SMP = Path(__file__).resolve().parents[2]
 
 
+# ---- what a /help page looks like in chat (skeptic 2026-12-22: "9 lines" in help.yml were 15-24 lines on screen)
+# Vanilla's default font: advance in GUI pixels per character (measured from 26.3's ascii.png; the rest is 6, the
+# symbols we use are listed). Chat is 320 px wide at the default width whatever the GUI scale, wraps at spaces, and
+# shows 10 lines while closed (20 open).
+_GLYPH = {2: "!',.:;i|·", 3: "`l", 4: ' "()*I[]t{}‹›', 5: "<>fk", 7: "@~", 8: "→✉▚"}
+_WIDTH = {ch: w for w, chars in _GLYPH.items() for ch in chars}
+CHAT_WIDTH, CLOSED_CHAT_LINES = 320, 10
+
+
+def chat_px(text: str) -> int:
+    return sum(_WIDTH.get(ch, 6) for ch in text)
+
+
+def chat_wrap(text: str) -> list[str]:
+    lines, cur = [], ""
+    for word in text.split(" "):
+        longer = word if not cur else cur + " " + word
+        if not cur or chat_px(longer) <= CHAT_WIDTH:
+            cur = longer
+        else:
+            lines.append(cur)
+            cur = word
+    return lines + [cur]
+
+
+def _help_parts():
+    d = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())
+    cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
+    return d, cfg
+
+
+def _plain(template: str, **values) -> str:
+    import re
+    out = template
+    for k, v in values.items():
+        out = out.replace(f"<{k}>", v)
+    return re.sub(r"</?[a-z]+>", "", out)
+
+
+def test_chat_wrap_matches_what_the_client_drew():
+    """Calibration against screenshots of the real client (the first-join walkthrough): these lines wrapped exactly so."""
+    assert chat_px("smptester joined the game") == 134
+    line = "· /help social: warps, vault, mailbox, trades, pictures, screenshots, voice chat, radio"
+    assert chat_wrap(line) == ["· /help social: warps, vault, mailbox, trades, pictures,", "screenshots, voice chat, radio"]
+    assert len(chat_wrap("· /help devices: controllers and phones")) == 1
+
+
+def test_every_help_page_fits_closed_chat_as_drawn():
+    """Owner rule: a /help page fits closed chat. The old check counted the lines in help.yml (at most 9), but chat wraps
+    at 320 px: those 9 lines were 15 to 24 lines on screen, so a player saw the bottom half of every page (skeptic
+    2026-12-22). Now: header + every line as the client wraps it + the back line, at most 10, on every server."""
+    cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
+    m = cfg["messages"]
+    for server in ("smp", "kitpvp", "museum"):
+        topics = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
+        for name, page in topics.items():
+            rendered = chat_wrap(_plain(m["help-topic-header"], topic=name.lower(), short=page["shortText"]))
+            for line in page["fullText"].strip().splitlines():
+                rendered += chat_wrap(_plain(m["help-topic-line"], head=line.strip(), rest=""))
+            rendered += chat_wrap(_plain(m["help-back"]))
+            assert len(rendered) <= CLOSED_CHAT_LINES, f"{server} /help {name.lower()} is {len(rendered)} lines on screen:\n" + "\n".join(rendered)
+
+
+def test_every_help_page_can_be_reached_by_clicking():
+    """Pages were split to fit; nobody types page names. From /help (the index) every page is reachable through
+    clickable "/help x: ..." lines, and every such line names a page that exists."""
+    import re
+    d = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())
+    topics = {k.lower(): v for k, v in d["general-topics"].items()}
+    seen, todo = set(), [c.lower() for c in d["index-topics"]["Default"]["commands"] if not c.startswith("/")]
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        assert name in topics, f"/help {name} is linked but doesn't exist"
+        seen.add(name)
+        for line in topics[name]["fullText"].strip().splitlines():
+            link = re.match(r"\s*/help ([a-z0-9]+):", line)
+            if link:
+                todo.append(link.group(1))
+    assert seen == set(topics), f"no way to click to: {sorted(set(topics) - seen)}"
+    for server in ("kitpvp", "museum"):
+        t = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
+        for page in t.values():
+            for link in re.findall(r"(?m)^\s*/help ([a-z0-9]+):", page["fullText"]):
+                assert link.capitalize() in t, f"{server}: /help {link} is linked but doesn't exist"
+
+
+def test_every_help_alias_names_a_page():
+    d, cfg = _help_parts()
+    for word, page in cfg["help"]["aliases"].items():
+        assert page in d["general-topics"], f"help.aliases.{word} points to a page that doesn't exist: {page}"
+        assert word == word.lower() and " " not in word, word
+
+
+def test_the_features_page_fits_closed_chat():
+    """/help features is where the welcome line sends every new player. It was 16 lines on screen: closed chat shows 10,
+    so survival, lucky and building had scrolled away before anyone read them. Each entry is one chat line now."""
+    d, cfg = _help_parts()
+    m, page = cfg["messages"], d["general-topics"]["Features"]
+    rendered = chat_wrap(_plain(m["help-topic-header"], topic="features", short=page["shortText"]))
+    for line in page["fullText"].strip().splitlines():
+        one = chat_wrap(_plain(m["help-topic-line"], head=line.strip(), rest=""))
+        assert len(one) == 1, f"wraps in chat ({chat_px(one[0] + ' ' + one[1])} px of {CHAT_WIDTH}): {line}"
+        rendered += one
+    rendered += chat_wrap(_plain(m["help-back"]))
+    assert len(rendered) <= CLOSED_CHAT_LINES, rendered
+
+
+def test_the_help_index_ends_with_what_only_this_server_has():
+    """/help is 16 lines on screen and closed chat shows the last 10: the pages (features, guns, combat) and our own
+    commands must be in those, vanilla's /msg, /me, /teammsg can scroll off. (Features was the 3rd line: never seen.)"""
+    d, cfg = _help_parts()
+    m, idx = cfg["messages"], d["index-topics"]["Default"]
+    rendered = chat_wrap(_plain(m["help-header"])) + chat_wrap(_plain(m["help-preamble"], line=idx["preamble"]))
+    for e in idx["commands"]:
+        topic = d["general-topics"].get(e)
+        cmd, text = (f"/help {e.lower()}", topic["shortText"]) if topic else (e, cfg["help"]["descriptions"][e])
+        one = chat_wrap(_plain(m["help-line"], cmd=cmd, text=text))
+        assert len(one) == 1, f"an index line wraps: {one}"
+        rendered += one
+    seen = rendered[-CLOSED_CHAT_LINES:]
+    for must in ("/help features", "/help guns", "/help combat", "/flair", "/stats", "/warp", "/vault", "/trade", "/image"):
+        assert any(l.startswith(must + " ") for l in seen), f"{must} has scrolled out of closed chat: {seen}"
+    assert seen[-1].startswith("/help features "), "the last line (the one everybody reads) is the way to everything else"
+
+
 def test_help_yml_parses_and_advertises_every_feature():
     d = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())
     default = d["index-topics"]["Default"]
     pre = "\n".join(t["fullText"] for t in d["general-topics"].values())   # every topic (features index + its pages)
     for line in d["general-topics"]["Features"]["fullText"].strip().splitlines():
         assert line.startswith("/help ") and line.split(":")[0][6:].capitalize() in d["general-topics"], line
-    assert all(len(t["fullText"].strip().splitlines()) <= 9 for t in d["general-topics"].values()), "a page fits closed chat"
+    # "a page fits closed chat" is measured on screen now: test_every_help_page_fits_closed_chat_as_drawn
     assert "Features" in default["commands"] and len(default["preamble"]) < 100, "keep the index on one page"
     for words in ("graves", "sneak while mining", "right-click grown crops", "empty slot sorts", "skip the night",
                   "sneaking next to crops", "too-expensive", "Mending + Infinity", "treasure", "/image", "voice chat", "map", "chunk loader", "signal drops"):
@@ -22,10 +149,13 @@ def test_help_yml_parses_and_advertises_every_feature():
     # 1.8 combat (docs/COMBAT-PLAN.md): its own page on every game server
     assert "Combat" in default["commands"]
     for server in ("smp", "kitpvp", "museum"):
-        topic = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]["Combat"]
-        assert topic["permission"] == "bukkit.command.help"
+        topics = yaml.safe_load((SMP / server / "config" / "help.yml").read_text())["general-topics"]
+        topic = topics["Combat"]
+        assert topic["permission"] == topics["Tricks"]["permission"] == "bukkit.command.help"
+        assert "/help tricks:" in topic["fullText"], "the second half of the page is one click away"
+        both = topic["fullText"] + topics["Tricks"]["fullText"]          # one page on screen is 10 lines: it is two pages
         for words in ("no attack cooldown", "block", "shields", "1/2 heart every 4 s", "rod"):
-            assert words in topic["fullText"], (server, words)
+            assert words in both, (server, words)
 
 
 def test_plugin_configs_parse():
@@ -782,10 +912,22 @@ def test_the_lucky_help_page_shows_the_real_odds():
              "rare": ["books", "diamonds"], "epic": ["tool"], "jackpot": ["netherite", "totem"],
              "trap": ["coal", "zombies", "blind", "launch", "creeper", "lava", "cage", "pit", "tnt"]}
     assert sorted(sum(tiers.values(), [])) == sorted(table), "every outcome in exactly one tier"
-    page = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]["Lucky"]["fullText"]
+    topics = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]
+    assert "/help odds:" in topics["Lucky"]["fullText"] and "/help traps:" in topics["Odds"]["fullText"], "one click each"
+    page = topics["Odds"]["fullText"] + topics["Traps"]["fullText"]   # /help lucky → odds → traps (each fits closed chat)
     shown = {t: int(p) for t, p in re.findall(r"\b(common|uncommon|rare|epic|jackpot|trap) (\d+)%", page)}
     assert shown == {t: sum(table[o] for o in ids) for t, ids in tiers.items()}, shown
     assert "/help lucky" in yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]["Features"]["fullText"]
+
+
+def test_help_says_what_a_confused_player_asked_for():
+    """Walkthrough 2026-12-22 (skeptic sn): things a new player had no way to learn anywhere."""
+    d, _ = _help_parts()
+    page = lambda name: d["general-topics"][name]["fullText"]
+    assert "needs voice chat on" in page("Voice"), "a radio is silent with voice chat off and nothing says why"
+    assert "the grey tag before a name" in page("Servers"), "what [arena] / [deathmatch] / [season 0] in chat mean"
+    assert "Z scope zoom or sight" in page("Guns"), "Z also switches between the sights of a two-sight scope"
+    assert "TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0" in page("Guns"), "the full credit line"
 
 
 def test_every_static_file_is_behind_the_login_the_gun_pack_too():

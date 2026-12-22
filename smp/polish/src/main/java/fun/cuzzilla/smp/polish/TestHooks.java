@@ -53,6 +53,7 @@ import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
  * smppolish test block &lt;id&gt; &lt;world&gt; x y z                    block type + block data
  * smppolish test container &lt;id&gt; &lt;world&gt; x y z                container slots (type, amount, damage, components)
  * smppolish test inv   &lt;id&gt; &lt;player&gt;                         inventory slots (type, amount, damage, components)
+ * smppolish test view  &lt;id&gt; &lt;player&gt;                         the open screen: title + each item's name and lore (plain)
  * smppolish test player &lt;id&gt; &lt;player&gt;                        position, food, exhaustion, xp, sneaking, open GUI
  * smppolish test world &lt;id&gt; &lt;world&gt;                          time of day, full time, players
  * smppolish test food  &lt;id&gt; &lt;player&gt; &lt;0-20&gt;                  set food, full health, saturation + exhaustion 0
@@ -191,6 +192,35 @@ final class TestHooks implements org.bukkit.event.Listener {
                             out.put("cursor", p.getItemOnCursor().getType().isAir() ? null : item(p.getItemOnCursor()));
                             out.put("open", p.getOpenInventory().getTopInventory().getType().name());
                             out.put("held", p.getInventory().getHeldItemSlot());
+                            return answer(c, out);
+                        }))))
+                .then(Commands.literal("view").then(id().then(Commands.argument("player", StringArgumentType.word())
+                        .executes(c -> {
+                            // what the player reads in the screen they have open: the window title and every item's
+                            // name + lore as plain text (the new-player walkthrough records the exact words)
+                            Player p = Bukkit.getPlayerExact(StringArgumentType.getString(c, "player"));
+                            if (p == null) return answer(c, Map.of("error", "no such player"));
+                            var plain = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText();
+                            var view = p.getOpenInventory();
+                            Map<String, Object> slots = new TreeMap<>(java.util.Comparator.comparingInt(Integer::parseInt));
+                            var top = view.getTopInventory();
+                            for (int n = 0; n < top.getSize(); n++) {
+                                ItemStack it = top.getItem(n);
+                                if (it == null || it.getType().isAir()) continue;
+                                Map<String, Object> m = new LinkedHashMap<>();
+                                m.put("type", it.getType().getKey().getKey());
+                                m.put("amount", it.getAmount());
+                                m.put("name", plain.serialize(it.effectiveName()));
+                                List<String> lore = new ArrayList<>();
+                                if (it.lore() != null) for (var l : it.lore()) lore.add(plain.serialize(l));
+                                m.put("lore", lore);
+                                slots.put(String.valueOf(n), m);
+                            }
+                            Map<String, Object> out = new LinkedHashMap<>();
+                            out.put("type", top.getType().name());
+                            out.put("title", plain.serialize(view.title()));
+                            out.put("titleMm", net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().serialize(view.title()));
+                            out.put("slots", slots);
                             return answer(c, out);
                         }))))
                 .then(Commands.literal("player").then(id().then(Commands.argument("player", StringArgumentType.word())
