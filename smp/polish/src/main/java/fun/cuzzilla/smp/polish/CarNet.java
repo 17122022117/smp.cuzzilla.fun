@@ -88,6 +88,8 @@ final class CarNet implements Listener, PluginMessageListener {
         int wet;                                        // 0 dry, 1 water, 2 lava
         long stuckSince = -1;
         long savedMs = Long.MIN_VALUE / 2;              // when the exact state last went onto the root entity
+        /** The seats players choose from: places from here on (the trunk place) are taken only through {@link #enterTrunk}. */
+        int normal;
         boolean savedAsleep;
 
         Body(int id, World world, CarSpec spec, PhysCar sim, ItemDisplay root, double[][] seatAt) {
@@ -99,6 +101,12 @@ final class CarNet implements Listener, PluginMessageListener {
             this.seatAt = seatAt;
             this.seats = new Entity[seatAt.length];
             this.riders = new Player[seatAt.length];
+            this.normal = seatAt.length;
+        }
+
+        /** The trunk place's index, or -1. */
+        int trunk() {
+            return normal < riders.length ? normal : -1;
         }
     }
 
@@ -415,15 +423,27 @@ final class CarNet implements Listener, PluginMessageListener {
      */
     /** As below, with the odometer its S_ADD carries from the first watcher on (tenths of a block). */
     Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats, long odometer) {
+        return spawn(w, s, spec, model, paint, seats, null, odometer);
+    }
+
+    /** As below, plus the trunk place (null: none) after the seats, and the odometer its S_ADD carries (tenths of a block). */
+    Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats, double[] trunk, long odometer) {
         nextOdometer = odometer;
+        nextSeats = seats.length;
+        if (trunk != null) {
+            seats = java.util.Arrays.copyOf(seats, seats.length + 1);
+            seats[seats.length - 1] = trunk;
+        }
         try {
             return spawn(w, s, spec, model, paint, seats);
         } finally {
             nextOdometer = 0;
+            nextSeats = -1;
         }
     }
 
     private long nextOdometer;
+    private int nextSeats = -1;
 
     Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
         ItemDisplay root = w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
@@ -524,6 +544,9 @@ final class CarNet implements Listener, PluginMessageListener {
         int id = nextId++;
         PhysCar sim = new PhysCar(new CarSim(spec, surfaces), world(root.getWorld()), state);
         Body b = new Body(id, root.getWorld(), spec, sim, root, seats);
+        if (nextSeats >= 0) {
+            b.normal = nextSeats;
+        }
         sim.view(b.at);
         Location here = root.getLocation();
         for (int i = 0; i < seats.length; i++) {
@@ -984,12 +1007,15 @@ final class CarNet implements Listener, PluginMessageListener {
     /** Anyone may take any free seat; the driver's first. */
     void enter(Player p, Body b, int seat) {
         boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
+        if (change && b.trunk() >= 0 && b.riders[b.trunk()] == p) {
+            return;                                      // out of the trunk only by getting out (sneak)
+        }
         if (b == null || p.isInsideVehicle() && !change || p.getWorld() != b.world
                 || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6) {
             return;
         }
         int take = -1;
-        for (int i = 0; i < b.riders.length; i++) {
+        for (int i = 0; i < b.normal; i++) {               // (never the trunk place: see enterTrunk)
             if (b.riders[i] == null && (seat == 255 || seat == i)) {
                 take = i;
                 break;
@@ -1014,6 +1040,23 @@ final class CarNet implements Listener, PluginMessageListener {
         } else {
             server.wake(b.id, now());
         }
+    }
+
+    /** The trunk place (the saloons' joke seat): only from the trunk menu, for anyone, when it is free. */
+    boolean enterTrunk(Player p, Body b) {
+        int t = b == null ? -1 : b.trunk();
+        if (t < 0 || b.riders[t] != null || p.isInsideVehicle() || p.getWorld() != b.world
+                || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6
+                || !cars.containsKey(b.id) || !b.seats[t].addPassenger(p)) {
+            return false;
+        }
+        long id = pid(p);
+        players.put(id, p);
+        b.riders[t] = p;
+        seatChanged(b, t, p.getEntityId());
+        rules.seat(b, t, p, true);
+        server.wake(b.id, now());
+        return true;
     }
 
     private void seatChanged(Body b, int seat, int playerEntity) {

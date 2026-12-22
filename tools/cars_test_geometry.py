@@ -52,7 +52,11 @@ def car(cid, base, track, r, width, floor, belt, roof, fo, ro, seats):
             "bbox": {"min": lo, "max": hi}, "centre_offset": [round((p + q) / 2, 4) for p, q in zip(lo, hi)], "wheels": w, "seats": seat,
             "collisions": [{"boxes": boxes, "interior": True},
                            {"boxes": [{"min": [0.1, y(belt), 1.0], "max": [0.2, y(roof + 1), 1.1]}], "animated": True}],
-            "paints": [{"paint": n, "rgb": c} for n, c in PAINTS]}
+            "paints": [{"paint": n, "rgb": c} for n, c in PAINTS],
+            # the saloons' joke place: lying in the closed trunk, behind the rear axle (never one of "seats")
+            "trunk_seat": ({"slot": seats + 1, "pos": [0.0, y(floor + 0.15), round(rear - ro * 0.5, 3)], "rot": [0, 0, 90],
+                            "part": "test:trunk_seat", "lid": "trunk", "lid_var": "door_trunk"}
+                           if cid in ("cagouille", "diplomat") else None)}
 
 
 if __name__ == "__main__":

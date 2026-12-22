@@ -26,8 +26,17 @@ public final class CarFit {
     /**
      * A car ready to spawn. {@code seats}: per seat left, up, forward from the model origin, the driver first.
      * {@code ground}: the height of the ground under a car at rest, from the model origin (negative).
+     * {@code trunk}: the joke place lying in the closed trunk (the saloons, owner 2026-12-22), or null: never one of
+     * {@code seats}, never offered by seat choice, never counted for "the car is full".
      */
-    public record Fitted(CarSpec spec, double[][] seats, double ground, String display, List<Paint> paints) {
+    public record Fitted(CarSpec spec, double[][] seats, double ground, String display, List<Paint> paints, double[] trunk) {
+        /** Every rider place: the seats, then the trunk place if the car has one. */
+        public double[][] places() {
+            if (trunk == null) return seats;
+            double[][] all = java.util.Arrays.copyOf(seats, seats.length + 1);
+            all[seats.length] = trunk;
+            return all;
+        }
     }
 
     /** @param g one car's entry in the geometry file (parsed JSON); {@code spec} built from it by CarGeometry */
@@ -51,7 +60,8 @@ public final class CarFit {
             paints.add(new Paint(String.valueOf(p.get("paint")), (int) c[0], (int) c[1], (int) c[2]));
         }
         Object display = g.get("display") != null ? g.get("display") : g.get("name");
-        return new Fitted(spec, seats.toArray(new double[0][]), -spec.originHeight, display == null ? null : display.toString(), List.copyOf(paints));
+        double[] trunk = g.get("trunk_seat") instanceof Map<?, ?> t ? vec(t.get("pos")) : null;
+        return new Fitted(spec, seats.toArray(new double[0][]), -spec.originHeight, display == null ? null : display.toString(), List.copyOf(paints), trunk);
     }
 
     /**

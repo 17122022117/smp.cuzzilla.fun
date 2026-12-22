@@ -183,7 +183,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         plugin.getLogger().info("cars: " + models.all.size() + " models, " + reg.all().size() + " cars in the registry");
         net.rules(this);
         parts.recipes();
-        plugin.guns().mayShoot = plugin.guns().mayShoot.and(p -> !driving(p));
+        plugin.guns().mayShoot = plugin.guns().mayShoot.and(p -> !driving(p) && !inTrunk(p));
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
         Bukkit.getScheduler().runTaskTimer(plugin, this::saveMoving, 600, 600);
     }
@@ -364,7 +364,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private Live stand(Entry e, CarModels.Model m, World w, CarState s) {
         if (e.wear.length != s.wheels) e.wear = Arrays.copyOf(e.wear, s.wheels);
         e.paint = Math.max(0, Math.min(Math.max(0, m.fit().paints().size() - 1), e.paint));
-        CarNet.Body b = net.spawn(w, s, m.spec(), e.model, e.paint, m.fit().seats(), Math.round(e.odometer * 10));
+        CarNet.Body b = net.spawn(w, s, m.spec(), e.model, e.paint, m.fit().seats(), m.fit().trunk(), Math.round(e.odometer * 10));
         Live l = new Live(e, m, b);
         l.sentEngine = s.engineEnabled;
         l.sentScale = s.topSpeedScale;
@@ -945,7 +945,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         CarCodec.Status s = new CarCodec.Status();
         s.health = (float) Math.max(0, l.e.health);
         s.maxHealth = (float) Math.max(l.m.health(), s.health);
-        s.flags = l.wrecked() ? Net.STATUS_WRECKED : 0;
+        s.flags = (l.wrecked() ? Net.STATUS_WRECKED : 0) | (menus.lidOpen(l) ? Net.STATUS_LID : 0);
         s.radio = l.e.radio;
         for (int i = 0; i < l.e.wear.length && i < 8; i++) if (l.wear(i) >= 1) s.flatMask |= 1 << i;
         s.paint = l.e.paint;
@@ -1322,6 +1322,102 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     // ------------------------------------------------------------------ driving, and what the driver may not
 
+    /** Lying in a saloon's trunk place (the joke seat): no items, no shooting, no driving, no car menu. */
+    boolean inTrunk(Player p) {
+        CarNet.Body b = on ? net.ridden(p) : null;
+        int t = b == null ? -1 : b.trunk();
+        return t >= 0 && b.riders[t] == p;
+    }
+
+    /** The lid opened or closed: everyone who sees the car hears of it (S_STATUS, Net.STATUS_LID). */
+    void lid(Live l) {
+        if (live.containsValue(l)) status(l);
+    }
+
+    /** Climb into the trunk place (the trunk menu's tenth slot). */
+    void climbIn(Player p, Live l) {
+        if (inTrunk(p) || !net.enterTrunk(p, l.b)) return;
+        plugin.hints().offer(p, "car-trunk-seat");
+        p.playSound(p.getLocation(), Sound.BLOCK_IRON_TRAPDOOR_CLOSE, 0.8f, 0.7f);
+    }
+
+    /** Out of the trunk: behind the car, or the nearest place a player fits. */
+    private void putDown(Player p, CarNet.Body b) {
+        Vector fwd = new Vector(-Math.sin(Math.toRadians(yawOf(b))), 0, Math.cos(Math.toRadians(yawOf(b))));
+        double back = PhysCar.netSpec(b.spec).hz + 0.8;
+        Location want = new Location(b.world, b.at.px - fwd.getX() * back, b.at.py, b.at.pz - fwd.getZ() * back, p.getYaw(), p.getPitch());
+        Location spot = standable(want);
+        if (spot == null) {
+            for (int r = 1; r <= 3 && spot == null; r++)
+                for (int dx = -r; dx <= r && spot == null; dx++)
+                    for (int dz = -r; dz <= r && spot == null; dz++)
+                        if (Math.max(Math.abs(dx), Math.abs(dz)) == r) spot = standable(want.clone().add(dx, 0, dz));
+        }
+        if (spot == null) spot = new Location(b.world, b.at.px, b.at.py + PhysCar.netSpec(b.spec).hy + 0.2, b.at.pz, p.getYaw(), p.getPitch());
+        p.teleport(spot);
+    }
+
+    /** Where a player could stand near this point (2 blocks up or down), or null. */
+    private static Location standable(Location at) {
+        org.bukkit.block.Block feet = at.getBlock();
+        for (int dy : new int[] {0, 1, -1, 2, -2}) {
+            org.bukkit.block.Block f = feet.getRelative(0, dy, 0);
+            if (f.isPassable() && f.getRelative(0, 1, 0).isPassable() && !f.isLiquid() && f.getRelative(0, -1, 0).isSolid())
+                return new Location(at.getWorld(), at.getX(), f.getY(), at.getZ(), at.getYaw(), at.getPitch());
+        }
+        return null;
+    }
+
+    private static double yawOf(CarNet.Body b) {
+        return fun.cuzzilla.smp.cars.net.Seat.yawDegrees(b.at);
+    }
+
+    // the trunk rider holds nothing and uses nothing
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkUse(org.bukkit.event.player.PlayerInteractEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkUseOn(org.bukkit.event.player.PlayerInteractEntityEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkHit(io.papermc.paper.event.player.PrePlayerAttackEntityEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkDrop(org.bukkit.event.player.PlayerDropItemEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkEat(org.bukkit.event.player.PlayerItemConsumeEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkPlace(org.bukkit.event.block.BlockPlaceEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkBreak(org.bukkit.event.block.BlockBreakEvent e) {
+        if (inTrunk(e.getPlayer())) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkBow(EntityShootBowEvent e) {
+        if (e.getEntity() instanceof Player p && inTrunk(p)) e.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkThrow(org.bukkit.event.entity.ProjectileLaunchEvent e) {
+        if (e.getEntity().getShooter() instanceof Player p && inTrunk(p)) e.setCancelled(true);
+    }
+
     boolean driving(Player p) {
         CarNet.Body b = net.ridden(p);
         return b != null && b.riders.length > 0 && b.riders[0] == p;
@@ -1364,6 +1460,12 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         if (!in) menus.leftCar(who);
         if (seat == 0) tellOwner(l, true);
+        if (seat == b.trunk()) {
+            menus.refreshTrunk(l);                              // (the menu shows who is in there)
+            if (!in && who.isOnline() && !who.isDead()) Bukkit.getScheduler().runTask(plugin, () -> {
+                if (who.isOnline() && !who.isInsideVehicle()) putDown(who, b);
+            });
+        }
     }
 
     @Override
@@ -1403,7 +1505,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     @Override
     public void menu(CarNet.Body b, Player who) {
         Live l = byBody.get(b);
-        if (l != null) menus.car(who, l);
+        if (l != null && !inTrunk(who)) menus.car(who, l);
     }
 
     @Override
@@ -1527,6 +1629,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             List<String> r = new ArrayList<>();
             for (Player p : l.b.riders) r.add(p == null ? "" : p.getName());
             m.put("riders", r);
+            m.put("seats", l.b.normal);
+            m.put("lid", menus.lidOpen(l));
+            m.put("inTrunk", l.b.trunk() >= 0 && l.b.riders[l.b.trunk()] != null);
         }
         return m;
     }
@@ -1625,7 +1730,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             return show(stand(e, m, w, stateOf(e, m)).e);
         });
         t.state("garage-cost", a -> {                              // `state garage-cost [reset]`: main-thread time on cars
-            if (a.trim().equals("reset")) {
+            if (a != null && a.trim().equals("reset")) {
                 net.busyNanos = 0;
                 busyNanos = 0;
                 costFrom = tick;

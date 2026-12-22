@@ -43,6 +43,7 @@ final class CarBot {
         int input;
         String cheat = "";
         int drives, corrections, releases, mods, statuses, owns;
+        final Map<Integer, Integer> statusFlags = new java.util.TreeMap<>();   // car → its last S_STATUS flags
         final List<CarCodec.Own> own = new ArrayList<>();
         final List<String> got = new ArrayList<>();
 
@@ -50,7 +51,17 @@ final class CarBot {
             this.p = p;
         }
 
+        /**
+         * What the server sent, handled at the bot's own tick: never inside CarNet's send (the bot's client-side work, a
+         * replay after a correction above all, would otherwise run inside the car tick and count as the server's cost).
+         */
+        final java.util.ArrayDeque<byte[]> inbox = new java.util.ArrayDeque<>();
+
         void hear(byte[] msg) {
+            inbox.add(msg);
+        }
+
+        private void handle(byte[] msg) {
             Wire.In in = new Wire.In(msg);
             int type = in.u8();
             got.add(String.valueOf(type));
@@ -99,7 +110,12 @@ final class CarBot {
                     sim = null;
                     releases++;
                 }
-                case Net.S_STATUS -> statuses++;
+                case Net.S_STATUS -> {
+                    CarCodec.Status st = new CarCodec.Status();
+                    CarCodec.readStatus(in, st);
+                    statusFlags.put(st.car, st.flags);
+                    statuses++;
+                }
                 case Net.S_OWN -> {
                     own.clear();
                     own.addAll(CarCodec.readOwn(in));
@@ -110,6 +126,7 @@ final class CarBot {
         }
 
         void tick(double now) {
+            for (byte[] m; (m = inbox.poll()) != null; ) handle(m);
             if (pred == null) return;
             pred.advance(now, input);
             for (byte[] m = pred.poll(); m != null; m = pred.poll()) net.inject(p, m);
@@ -123,6 +140,9 @@ final class CarBot {
             m.put("releases", releases);
             m.put("mods", mods);
             m.put("statuses", statuses);
+            Map<String, Object> fl = new LinkedHashMap<>();
+            statusFlags.forEach((k, f) -> fl.put(String.valueOf(k), f));
+            m.put("flags", fl);
             m.put("owns", owns);
             List<Map<String, Object>> o = new ArrayList<>();
             for (CarCodec.Own c : own) o.add(Map.of("id", c.id, "name", c.name, "world", c.world, "x", c.x, "y", c.y, "z", c.z, "flags", c.flags));

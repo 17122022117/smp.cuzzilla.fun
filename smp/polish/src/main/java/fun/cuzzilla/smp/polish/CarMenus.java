@@ -117,15 +117,67 @@ final class CarMenus implements Listener {
     void trunk(Player p, Live l) {
         if (l.trunk == null) {
             Trunk t = new Trunk(l);
-            t.inv = Bukkit.createInventory(t, TRUNK, Component.text("Trunk"));
+            t.inv = Bukkit.createInventory(t, TRUNK * 2, Component.text("Trunk"));
             ItemStack[] in = new ItemStack[TRUNK];
             for (int i = 0; i < TRUNK && i < l.e.trunk.length; i++) in[i] = l.e.trunk[i] == null ? null : ItemStack.deserializeBytes(l.e.trunk[i]);
             t.inv.setContents(in);
             l.trunk = t;
+            refreshTrunk(l);
         }
         p.openInventory(l.trunk.inv);
         p.playSound(p.getLocation(), Sound.BLOCK_IRON_TRAPDOOR_OPEN, 0.8f, 0.9f);
         log("trunk-open", "car", l.e.id, "player", p.getName());
+        cars.lid(l);
+    }
+
+    /** Is the lid open: someone has the trunk menu open. */
+    boolean lidOpen(Live l) {
+        return l.trunk != null && !l.trunk.inv.getViewers().isEmpty();
+    }
+
+    /**
+     * The second row: the tenth slot is the trunk place (a saloon's: "Climb in" when free, who is in there when not),
+     * the rest blank. Nothing can be put there: every slot holds a one-item button (a shift-click finds no room).
+     */
+    void refreshTrunk(Live l) {
+        if (l.trunk == null) return;
+        int t = l.b.trunk();
+        Player in = t < 0 ? null : l.b.riders[t];
+        for (int i = TRUNK; i < TRUNK * 2; i++) {
+            ItemStack it = i == TRUNK && t >= 0
+                    ? in == null ? button(Material.OAK_TRAPDOOR, "Climb in", "lie down in the trunk · sneak to get out")
+                    : button(Material.PLAYER_HEAD, in.getName() + " is in there", "they get out by sneaking")
+                    : button(Material.GRAY_STAINED_GLASS_PANE, " ");
+            it.editMeta(x -> {
+                x.setMaxStackSize(1);
+                x.getPersistentDataContainer().set(FILLER, org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
+            });
+            l.trunk.inv.setItem(i, it);
+        }
+    }
+
+    private static final org.bukkit.NamespacedKey FILLER = new org.bukkit.NamespacedKey("smppolish", "trunk_button");
+
+    /** The second row is buttons only: the tenth slot climbs in, nothing moves. */
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkButton(InventoryClickEvent e) {
+        if (!(e.getView().getTopInventory().getHolder(false) instanceof Trunk t)) return;
+        boolean button = e.getClickedInventory() == e.getView().getTopInventory() && e.getSlot() >= TRUNK;
+        ItemStack cur = e.getCurrentItem();
+        boolean filler = cur != null && cur.hasItemMeta() && cur.getItemMeta().getPersistentDataContainer().has(FILLER);
+        if (button || filler || e.getAction() == org.bukkit.event.inventory.InventoryAction.COLLECT_TO_CURSOR) e.setCancelled(true);
+        if (button && e.getSlot() == TRUNK && e.getWhoClicked() instanceof Player p && t.l.b.trunk() >= 0 && t.l.b.riders[t.l.b.trunk()] == null) {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                p.closeInventory();
+                cars.climbIn(p, t.l);
+            });
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOW)
+    void onTrunkButtonDrag(InventoryDragEvent e) {
+        if (e.getView().getTopInventory().getHolder(false) instanceof Trunk && e.getRawSlots().stream().anyMatch(s -> s >= TRUNK && s < TRUNK * 2))
+            e.setCancelled(true);
     }
 
     /** The trunk's contents into the registry entry (not yet on disk). */
@@ -192,6 +244,7 @@ final class CarMenus implements Listener {
             written(t.l, e.getPlayer());
             e.getPlayer().getWorld().playSound(e.getPlayer().getLocation(), Sound.BLOCK_IRON_TRAPDOOR_CLOSE, SoundCategory.BLOCKS, 0.8f, 0.9f);
             if (t.inv.getViewers().size() <= 1) t.l.trunk = null;
+            Bukkit.getScheduler().runTask(plugin, () -> cars.lid(t.l));
         }
     }
 
@@ -240,7 +293,7 @@ final class CarMenus implements Listener {
         int ch = l.e.radio;
         put(h, 6, button(Material.NOTE_BLOCK, ch == 0 ? "Radio off" : "Radio: channel " + ch, "click: −1 · right-click: +1", "shift: ∓10 · everyone inside hears it"), "radio");
         put(h, 7, button(Material.BARRIER, "Radio off", "turns the car radio off"), "radio-off");
-        for (int i = 0; i < l.b.riders.length && i < 9; i++) {
+        for (int i = 0; i < l.b.normal && i < 9; i++) {        // (not the trunk place: that is the trunk menu's)
             Player r = l.b.riders[i];
             String name = i == 0 ? "Driver's seat" : "Seat " + (i + 1);
             if (r == null) put(h, 18 + i, button(Material.OAK_STAIRS, name, "free: click to move here"), "seat:" + i);

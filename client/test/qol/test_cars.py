@@ -210,9 +210,9 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     bot(q, A, "out")
 
     # repair kit: 3 s, interruptible, used up only on completion
-    q.con.test("state", "garage-part", A, "repair_kit", 1)
-    q.con.run(f"item replace entity {A} weapon.mainhand with air")
+    q.con.run(f"item replace entity {A} weapon.mainhand with air")      # (before the kit: it may land in the hand)
     q.con.run(f"clear {A} coal")
+    q.con.test("state", "garage-part", A, "repair_kit", 1)
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "iron_nugget")
     q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{slot}")
     q.con.run(f"item replace entity {A} container.{slot} with air") if slot != 0 else None
@@ -269,7 +269,9 @@ def test_owner_markers_go_to_the_owner_and_nobody_else(cars):
     seat_in(q, B, cid)
     wait(lambda: any(o["id"] == cid and o["flags"] & 1 for o in bot(q, A)["own"]), "A sees someone else drives it")
     assert bot(q, B)["owns"] == 0 or all(o["id"] != cid for o in bot(q, B)["own"]), "B never gets A's S_OWN"
-    assert bot(q, C).get("owns", 0) == 0 if "error" not in str(q.con.test("state", "car-bot", C, "on")) else True
+    bot(q, C, "on")                                          # (a hello is answered with your own list: empty for C)
+    time.sleep(0.5)
+    assert bot(q, C)["own"] == [], "C never gets A's S_OWN"
 
 
 def test_three_cars_out_at_most(cars):
@@ -362,9 +364,9 @@ def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
     before = led.totals()
     p = look_at_car(q, A, cid, back=True)
     p.open_screen(p.use)
-    # shift-click the diamonds (hotbar 0 after the car left it) into the trunk (1 row: hotbar starts at 9 + 27)
+    # shift-click the diamonds into the trunk (2 rows: 9 storage slots, then the trunk-place row; hotbar from 18 + 27)
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
-    p.click(p.container_slot_xy(1, 9 + 27 + slot if slot < 9 else 9 + slot - 9), shift=True)
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
     time.sleep(0.6)
     p.close_screen()
     wait(lambda: car(q, cid)["trunk"] == 1, "the diamonds are in the trunk")
@@ -382,6 +384,80 @@ def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
     led.assert_conserved(before)
 
 
+def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
+    """The joke seat (owner 2026-12-22): never by seat choice, in through the trunk menu's tenth slot, no items in
+    there, the lid bit while the trunk is open, the storage still works with someone inside, sneak out behind the car,
+    a pickup puts the rider out and nothing doubles."""
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    c = car(q, cid)
+    net = c["net"]
+    assert c["seats"] == 4 and len(c["riders"]) == 5
+    # seat choice never reaches it, even asked for by number
+    q.con.run(f"tp {C} {c['x']:.2f} {GROUND} {c['z'] + 2.5:.2f}")
+    bot(q, C, "on")
+    bot(q, C, "in", net, 4)
+    time.sleep(1.0)
+    assert car(q, cid)["riders"][4] == "" and C not in car(q, cid)["riders"]
+    # B climbs in from the trunk menu
+    mark = q.con.mark
+    p = look_at_car(q, B, cid, back=True)
+    p.open_screen(p.use)
+    p.click(p.container_slot_xy(2, 9))
+    wait(lambda: car(q, cid)["riders"][4] == B, "B lies in the trunk")
+    assert car(q, cid)["inTrunk"]
+    wait(lambda: msgs(q, mark, B, "hint-car-trunk-seat"), "the trunk-place hint")
+    # no items in there: a snowball stays in the hand
+    q.scene.give(B, "snowball", 4)
+    bp = q.player(B)
+    bp.use()
+    time.sleep(0.8)
+    assert sum(it["amount"] for it in q.con.inv(B)["slots"].values() if it["type"] == "snowball") == 4
+    # A opens the trunk: the lid is open for everyone who sees the car (C's client), and storage works with B inside
+    q.scene.give(A, "diamond", 7)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    wait(lambda: car(q, cid)["lid"], "lid open")
+    wait(lambda: bot(q, C)["flags"].get(str(net), 0) & 2, "a watcher has the lid bit")
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    time.sleep(0.6)
+    p.close_screen()
+    wait(lambda: car(q, cid)["trunk"] == 1, "the diamonds are in the trunk, B too")
+    wait(lambda: not car(q, cid)["lid"], "lid closed")
+    wait(lambda: not bot(q, C)["flags"].get(str(net), 0) & 2, "the watcher has it closed")
+    led.assert_conserved(before)
+    assert car(q, cid)["riders"][4] == B
+    # sneak out: behind the car, on the ground
+    bp.sneak(True)
+    wait(lambda: car(q, cid)["riders"][4] == "", "B is out")
+    bp.sneak(False)
+    time.sleep(0.4)
+    st = q.con.player(B)
+    assert st["vehicle"] is None
+    assert st["x"] < c["x"] - 1.5, f"put down behind the car (it faces +x): {st['x']} vs {c['x']}"
+    # in again, then A picks the car up: B is put out, one car item, the diamonds once
+    p = look_at_car(q, B, cid, back=True)
+    p.open_screen(p.use)
+    p.click(p.container_slot_xy(2, 9))
+    wait(lambda: car(q, cid)["riders"][4] == B, "B is back in")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    wait(lambda: events(q, mark, "picked-up"), "picked up with B inside")
+    wait(lambda: q.con.player(B)["vehicle"] is None, "B is out")
+    assert len(held_car(q, A)) == 1
+    led.assert_conserved(before, {"paper": 1})
+    park(q)
+    assert car(q, cid)["trunk"] == 1
+    led.assert_conserved(before)
+
+
 def test_a_power_cut_mid_drive_leaves_one_car_and_the_trunk_once(cars):
     q = cars
     cid = build(q, model="cagouille")
@@ -390,7 +466,7 @@ def test_a_power_cut_mid_drive_leaves_one_car_and_the_trunk_once(cars):
     p = look_at_car(q, A, cid, back=True)
     p.open_screen(p.use)
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "emerald")
-    p.click(p.container_slot_xy(1, 9 + 27 + slot if slot < 9 else 9 + slot - 9), shift=True)
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
     time.sleep(0.6)
     p.close_screen()
     wait(lambda: car(q, cid)["trunk"] == 1, "in the trunk")

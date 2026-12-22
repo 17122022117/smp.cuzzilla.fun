@@ -143,6 +143,23 @@ class CarFitTest {
     }
 
     @Test
+    void theSaloonsTrunkPlaceIsNeverASeat() {
+        var cars = synthetic();
+        for (String id : List.of("cagouille", "diplomat")) {
+            CarFit.Fitted f = cars.get(id);
+            assertEquals(4, f.seats().length, id + ": seat counts never include the trunk place");
+            assertNotNull(f.trunk(), id);
+            assertEquals(5, f.places().length, id + ": the trunk place comes after the seats");
+            assertSame(f.trunk(), f.places()[4]);
+            assertTrue(f.trunk()[2] < f.seats()[3][2], id + ": behind the back seats");
+        }
+        for (String id : List.of("quad", "vandal", "longhauler")) {
+            assertNull(cars.get(id).trunk(), id);
+            assertSame(cars.get(id).seats(), cars.get(id).places());
+        }
+    }
+
+    @Test
     void aBadEntryIsNamedAndTheOthersStay() {
         Map<String, Object> file = new HashMap<>();
         Map<String, Object> cars = new LinkedHashMap<>();

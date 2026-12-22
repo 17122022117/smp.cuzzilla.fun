@@ -190,7 +190,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "cagouille": {
    "name": "cagouille",
@@ -441,7 +442,23 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": {
+    "slot": 5,
+    "pos": [
+     0.0,
+     -0.0,
+     -0.6
+    ],
+    "rot": [
+     0,
+     0,
+     90
+    ],
+    "part": "test:trunk_seat",
+    "lid": "trunk",
+    "lid_var": "door_trunk"
+   }
   },
   "crocodile": {
    "name": "crocodile",
@@ -664,7 +681,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "prospector": {
    "name": "prospector",
@@ -887,7 +905,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "diplomat": {
    "name": "diplomat",
@@ -1138,7 +1157,23 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": {
+    "slot": 5,
+    "pos": [
+     0.0,
+     -0.0,
+     -0.65
+    ],
+    "rot": [
+     0,
+     0,
+     90
+    ],
+    "part": "test:trunk_seat",
+    "lid": "trunk",
+    "lid_var": "door_trunk"
+   }
   },
   "diplomat_estate": {
    "name": "diplomat_estate",
@@ -1417,7 +1452,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "hippo": {
    "name": "hippo",
@@ -1696,7 +1732,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "highwayman": {
    "name": "highwayman",
@@ -1919,7 +1956,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "thunderclap": {
    "name": "thunderclap",
@@ -2142,7 +2180,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "vandal": {
    "name": "vandal",
@@ -2393,7 +2432,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   },
   "longhauler": {
    "name": "longhauler",
@@ -2708,7 +2748,8 @@
       130
      ]
     }
-   ]
+   ],
+   "trunk_seat": null
   }
  }
 }

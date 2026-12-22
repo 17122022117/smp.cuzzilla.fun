@@ -239,7 +239,7 @@ suspension and spin, rpm, gear, flags).
 | 7 | `S_RELEASE` | server → old driver | car | you no longer have it |
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
 | 9 | `S_MODS` | server → driver | car, version (1–255), field mask (u8: 1 = fuel; u16: bit i = wheel i's wear), `CarModifiers.encode()`; fuel and wear the mask leaves out stay as they are | a server-owned value changed |
-| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
+| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked, 2 trunk lid open), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
 | 11 | `S_OWN` | server → the owner only | up to 32 of their placed cars: registry id, name (≤ 48 chars), world, block x y z, flags (1 someone else drives it, 2 wrecked) | at join, when one is placed/picked up/wrecked, when someone takes or leaves its wheel, when one moved > 4 blocks (checked every 2 s); never sent to anyone else |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
@@ -1407,6 +1407,14 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
   60, extra blocks per governor ramp / with an emptied tank: 0 s −2.8/+10.2, 0.25 s −1.8/+10.7, 0.45 s −15.3/−13.9,
   1 s −57.2/−47.2, 2 s −103/−269 (delay costs more than it gains). Pinned: ≤ 1 block per ramp, ≤ 12 blocks per tank
   (`NetSimMoreTest.aFakedSlowLinkKeepsOldValuesOnlyBriefly`).
+- **Trunk place** (later owner decision 8): the saloons' `trunk_seat` is one more rider place after the seats
+  (`CarFit.Fitted.trunk`, CarNet `Body.normal` = the seat count, so its `S_SEAT` index is the seat count). Seat choice,
+  C_SEAT by number and the car menu never reach it; only the trunk menu's tenth slot ("Climb in", or who is in there;
+  the second row is one-item buttons, so nothing can be stored there). Out by sneaking, put down behind the car or the
+  nearest place a player fits within 3 blocks. Every rule that puts riders out (pickup, wreck, void, portal, stop,
+  quit, death) loops over all places, so it covers this one. Inside: no use, attack, drop, eat, place, break, bow,
+  throw, guns or car menu; crashes, rams and blasts treat them as an occupant. The lid bit (`S_STATUS` flag 2) is set
+  while anyone has the trunk menu open; the client hides the rider with the lid closed, the server sends them as usual.
 - **Odometer:** `Entry.odometer` (blocks driven, from the server's own motion, saved with the car), sent in `S_ADD`
   (tenths of a block); the client counts on by itself (supervisor 2026-12-22).
 

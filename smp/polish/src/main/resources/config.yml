@@ -1161,6 +1161,7 @@ messages:
   hint-car-wrecked: "<glow>▚</glow> <text>the car is wrecked</text> <iron>· a repair kit from the workshop gets it going</iron>"
   hint-car-not-yours: "<glow>▚</glow> <text>only <owner> can pick this car up</text> <iron>· you can drive it</iron>"
   hint-car-steep: "<glow>▚</glow> <text>too steep for this car</text> <iron>· build hill roads from slabs</iron>"
+  hint-car-trunk-seat: "<glow>▚</glow> <text>cosy in here</text> <iron>· they only see you with the lid open · sneak to get out</iron>"
   hint-car-new-land: "<glow>▚</glow> <text>new land ahead: the world is still being made</text> <iron>· cars slow down here</iron>"
   hint-gun: "<glow>▚</glow> <text>right-click aims, R reloads</text> <iron>· ammo is crafted from gunpowder · /help guns</iron>"
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
