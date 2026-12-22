@@ -818,16 +818,15 @@ def sneak_click(qol, who, feet, target):
     return p
 
 
-def settled(qol, cid, what, timeout=12.0):
-    """Wait until the car lies still (2 s below 0.05 m/s)."""
-    deadline, still = time.time() + timeout, None
+def settled(qol, cid, what, timeout=20.0):
+    """Wait until the car lies still: over 3 s its centre moves less than 5 cm."""
+    deadline, seen = time.time() + timeout, []
     while time.time() < deadline:
-        if car(qol, cid)["speed"] < 0.05:
-            still = still or time.time()
-            if time.time() - still > 2:
-                return car(qol, cid)
-        else:
-            still = None
+        c = car(qol, cid)
+        seen.append((time.time(), c["x"], c["y"], c["z"]))
+        old = [s for s in seen if s[0] <= seen[-1][0] - 3]
+        if old and math.dist(old[-1][1:], seen[-1][1:]) < 0.05:
+            return c
         time.sleep(0.2)
     raise AssertionError(f"timed out: {what} never comes to rest ({car(qol, cid)})")
 
@@ -865,7 +864,8 @@ def test_a_car_nose_down_in_a_ravine(cars):
         seat_in(q, B, cid, seat=3)
         q.con.test("state", "garage-pose", cid, rx + 0.5, GROUND + 2.4, Z + 0.5, -90, 80, 0)
         c = settled(q, cid, "the car in the ravine")
-        assert c["y"] < GROUND and c["upY"] < 0.5, f"wedged nose down in the ravine: {c}"
+        low = min(b[1] for b in c["boxesAt"])
+        assert low < GROUND - 0.5 and c["upY"] < 0.5, f"wedged nose down in the ravine: {c}"
         assert c["overturned"], c
         assert c["riders"][3] == B
 
@@ -903,9 +903,9 @@ def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
     q = cars
     refill = dig(q, X + 6, Z - 1, X + 14, Z, 2)                 # two wide (z), along the car (x), two deep
     try:
-        cid = q.con.test("state", "garage-spawn", A, "quad", X + 2, GROUND, Z)["id"]
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
         q.con.test("state", "garage-set", cid, "health", 30)
-        seat_in(q, B, cid, seat=1 if car(q, cid)["seats"] > 1 else 0)
+        seat_in(q, B, cid, seat=1)                           # (a passenger: nobody drives it)
         q.con.test("state", "garage-pose", cid, X + 10, GROUND + 1.5, Z, -90, 0, 180)
         c = settled(q, cid, "the car on its roof")
         assert c["overturned"] and c["upY"] < -0.5, f"on its roof: {c}"

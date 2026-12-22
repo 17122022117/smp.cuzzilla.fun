@@ -829,6 +829,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             return true;
         }
         boolean over = l.state().overturned();
+        if (p.isSneaking()) log("sneak-click", "car", l.e.id, "by", p.getName(), "empty", hand.isEmpty(), "over", over, "inside", inside, "riders0", l.b.riders[0] == null ? "" : l.b.riders[0].getName());
         if (over && p.isSneaking() && !(hand.isEmpty() && l.e.owner.equals(p.getUniqueId()))) {
             if (!busy(p)) right(p, l);                          // (its owner with an empty hand picks it up instead)
             return true;

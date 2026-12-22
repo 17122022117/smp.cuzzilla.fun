@@ -1012,21 +1012,7 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         tracked.remove(id);
         players.remove(id);
-        clickedAt.remove(e.getPlayer().getUniqueId());
         exits.remove(e.getPlayer().getUniqueId());
-    }
-
-    /** player → where on a car part they last clicked: {entity id, tick, x, y, z} (the client sends it just before the click). */
-    private final Map<UUID, double[]> clickedAt = new HashMap<>();
-
-    @EventHandler(ignoreCancelled = true)
-    public void onClickAt(org.bukkit.event.player.PlayerInteractAtEntityEvent e) {
-        Body b = on ? byEntity.get(e.getRightClicked().getEntityId()) : null;
-        if (b == null || e.getHand() != org.bukkit.inventory.EquipmentSlot.HAND) {
-            return;
-        }
-        Location at = e.getRightClicked().getLocation().add(e.getClickedPosition());
-        clickedAt.put(e.getPlayer().getUniqueId(), new double[] {e.getRightClicked().getEntityId(), Bukkit.getCurrentTick(), at.getX(), at.getY(), at.getZ()});
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -1037,7 +1023,6 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         e.setCancelled(true);
         Player p = e.getPlayer();
-        double[] at = clickedAt.remove(p.getUniqueId());
         if (rules.click(b, p)) {
             return;
         }
@@ -1045,14 +1030,8 @@ final class CarNet implements Listener, PluginMessageListener {
             return;                                      // (seat changes: the car menu, C_ENTER)
         }
         // the seat by where the car was clicked: the nearest free normal seat to that point, in the car's frame
-        double[] point = null;
-        if (at != null && (int) at[0] == e.getRightClicked().getEntityId() && Bukkit.getCurrentTick() - (long) at[1] <= 1) {
-            point = new double[3];
-            fun.cuzzilla.smp.cars.net.M.unrotate(b.at.qx, b.at.qy, b.at.qz, b.at.qw, at[2] - b.at.px, at[3] - b.at.py, at[4] - b.at.pz, point);
-            point[0] += b.spec.comX;                     // (car frame about the centre of mass → the model's frame)
-            point[1] += b.spec.comY;
-            point[2] += b.spec.comZ;
-        }
+        double[] point = clicked(b, p);                  // (the player's look on the car's box: not the click packet's spot,
+                                                         //  which the client may or may not send)
         boolean[] taken = new boolean[b.riders.length];
         for (int i = 0; i < taken.length; i++) {
             taken[i] = b.riders[i] != null;
@@ -1066,6 +1045,26 @@ final class CarNet implements Listener, PluginMessageListener {
     }
 
     /** Anyone may take any free seat; the driver's first. */
+    /**
+     * Where the player's look meets the car's box, in the model's frame (left, up, forward from its origin, as
+     * seatAt); null = the look misses it (a click from an odd angle: then the first free seat).
+     */
+    double[] clicked(Body b, Player p) {
+        CarView v = b.at;
+        var n = PhysCar.netSpec(b.spec);
+        Location eye = p.getEyeLocation();
+        org.bukkit.util.Vector d = eye.getDirection();
+        double[] o = new double[3], r = new double[3];
+        M.unrotate(v.qx, v.qy, v.qz, v.qw, eye.getX() - v.px, eye.getY() - v.py, eye.getZ() - v.pz, o);
+        M.unrotate(v.qx, v.qy, v.qz, v.qw, d.getX(), d.getY(), d.getZ(), r);
+        double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2],
+                n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz, n.cx + n.hx, n.cy + n.hy, n.cz + n.hz);
+        if (t < 0) {
+            return null;
+        }
+        return new double[] {o[0] + r[0] * t + b.spec.comX, o[1] + r[1] * t + b.spec.comY, o[2] + r[2] * t + b.spec.comZ};
+    }
+
     /** Vanilla puts someone who gets out on top of the car: put them beside the door instead (see exitSpot). */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDismountTo(org.bukkit.event.player.PlayerTeleportEvent e) {
