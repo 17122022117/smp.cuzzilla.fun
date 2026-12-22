@@ -120,7 +120,7 @@ public final class SmpCars {
 
 	// ----------------------------------------------------------------------------------------------------------- a car
 	/** The seat number of the trunk (car.json's trunk_seat), apart from the seats. */
-	public static final int TRUNK = -1;
+	public static final int TRUNK = SmpCarDef.TRUNK;
 
 	public static final class Car {
 		public final int id;
