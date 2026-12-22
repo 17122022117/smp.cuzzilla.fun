@@ -191,9 +191,9 @@ public final class CarSim {
         // --- controls: automatic gearbox; in reverse the brake pedal drives and the throttle brakes
         gearbox(s, thr, brk, fwdSpeed);
         double drive = s.gear < 0 ? brk : thr, brake = s.gear < 0 ? thr : brk;
-        // an empty car that has stopped is parked: the handbrake wheels hold what the slope pulls (×1.1) plus
-        // parkResist × its weight, never more than their grip or handbrakeNm; fading out between 0.5 and 1 m/s, so a
-        // stronger push (an equal car at about 40 % pedal) slides it and then rolls it, with no jump in between. A rolling empty car
+        // an empty car that has stopped is parked: its parking brake locks the handbrake wheels (handbrakeNm each), so
+        // it holds a push or a slope up to those tyres' grip (μN, the static-friction solve), and a stronger push slides
+        // it on them; fading out between 0.5 and 1 m/s, so it then rolls, with no jump in between. A rolling empty car
         // (engine off: the caller switches it off when the driver leaves) coasts like one in neutral with a gentle
         // brake. With a driver who touches nothing the brakes only hold the car against the slope it stands on (hill
         // hold: a driver reading the chat doesn't roll away), so any push moves it.
@@ -205,8 +205,6 @@ public final class CarSim {
         // back but nothing resists it going forward, so it pulls away as soon as the drive is strong enough and a
         // pedal too weak for the slope holds instead of rolling back
         boolean hand = in.handbrake || park > 0;
-        int handWheels = 0;
-        for (int i = 0; i < n; i++) if (spec.wheels[i].handbrake) handWheels++;
         if (idle && !s.running && !s.occupied && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
         if (!s.running) drive = 0;
 
@@ -303,14 +301,13 @@ public final class CarSim {
         for (int i = 0; i < n; i++) if (contact[i]) groundSin = Math.max(groundSin, slope[i] / Math.sqrt(1 + slope[i] * slope[i]));
         double holdNeed = s.occupied && brk == 0 && s.gear > 0
                 ? clamp(2 - 2 * speed, 0, 1) * m * g * (groundSin * 1.1 + (idle ? 0.01 : 0)) : 0;
-        double parkForce = handWheels > 0 ? park * m * g * (groundSin * 1.1 + spec.parkResist) / handWheels : 0;
         // idle: the hold acts on the car after the static friction (idleHold); pulling away: a ratchet (after integration)
         double hillHold = 0, ratchet = !idle && fwd.y > 0.02 ? holdNeed : 0;
         idleHold = idle ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
-            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? spec.handbrakeNm
-                    : Math.min(spec.handbrakeNm, parkForce * w.radius)) : 0) + hillHold * w.radius;
+            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * spec.handbrakeNm : 0)
+                    + hillHold * w.radius;
         }
 
         // --- pass 3: tyres
@@ -811,12 +808,15 @@ public final class CarSim {
         double sideAtCrank = side / (total * total * spec.efficiency);
         double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
         double slipCap = cap;
-        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02 && we > wg && engage >= 1
+        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02 && we > 1.05 * wg && engage >= 1
                 && driveSlip(s, s.velocity().dot(s.rotation().rotate(Vec3.FORWARD))) < spec.tcsSlip) {
             // with traction control the take-up after an upshift (clutch fully engaged and slipping while the driven
             // wheels still grip) is held to what the driven tyres carry at their peak (its grip estimate): a flaring
             // engine doesn't break them loose. Once they slip, the slip-based cut (traction) decides: an estimate
             // alone would starve a car high-centred on light wheels of the revs its clutch engages at
+            // Only while the engine runs more than 5 % ahead of the drive line (a flare): trimmed closer in, engine and
+            // wheels could accelerate together a few % apart for good, the clutch never closing (a second regime a
+            // one-step change of pedal timing picked: a nose-to-nose shove went 29.5 or 36.9 blocks in 10 s)
             double grip = 0;
             for (int i = 0; i < n; i++) {
                 CarSpec.Wheel w = spec.wheels[i];

@@ -152,8 +152,6 @@ public final class CarSpec {
     public double handbrakeNm = 4000;
     /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
     public double coastBrake = 0.05;
-    /** A parked car resists a push of this many times its weight on the flat (plus what a slope pulls, ×1.1). */
-    public double parkResist = 0.1;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
@@ -386,7 +384,7 @@ public final class CarSpec {
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); parkResist = f.d("parkResist", parkResist); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);

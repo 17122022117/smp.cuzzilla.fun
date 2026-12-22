@@ -161,6 +161,7 @@ class HandlingTest {
     void crawlsSmoothlyWithoutOscillating() {
         for (double target : new double[]{0.2, 0.5, 1, 2}) {
             Rig r = Rig.flat(Surfaces.ROAD);
+            r.s.occupied = true;                                   // a driver crawls it (an empty car is parked)
             double integ = 0, prevV = 0, prevA = 0, maxJerk = 0, minV = 1e9, maxV = 0, maxPitch = 0;
             for (int t = 0; t < 400; t++) {
                 double v = r.fwdSpeed();
