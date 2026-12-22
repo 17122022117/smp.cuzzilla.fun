@@ -70,8 +70,8 @@ final class SmpCarShadow {
 		// shadow is never lighter than the ground (vanilla's terrain fog starts at the view distance less a tenth, 4..64)
 		double view = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0;
 		double fogStart = view - Math.max(4, Math.min(64, view / 10));
-		float fade = (float) Math.max(0, Math.min(1, (fogStart - 8 - dist) / 12));
-		if (fade <= 0) {
+		float fogFade = (float) Math.max(0, Math.min(1, (fogStart - 8 - dist) / 12));
+		if (fogFade <= 0) {
 			skipped++;
 			return;
 		}
@@ -104,7 +104,7 @@ final class SmpCarShadow {
 			bx = Math.max(bx, corner[i][0]);
 			bz = Math.max(bz, corner[i][1]);
 		}
-		float fade = (float) Math.min(1, (48 - dist) / 16);
+		float fade = Math.min(fogFade, (float) Math.min(1, (48 - dist) / 16));
 		List<Piece> pieces = new ArrayList<>();
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int bX = (int) Math.floor(ax); bX <= bx; bX++) {
@@ -131,7 +131,7 @@ final class SmpCarShadow {
 						if (n >= 3 && dark > 0.01f) {
 							// a hair above the ground, more further off (depth precision), or it fights the block's face
 							float lift = 0.004f + (float) dist * 0.0005f;
-							pieces.add(new Piece(poly, n, (float) (top + lift - cam.pos.y), Math.round(Math.min(1, dark) * fade * 255)));
+							pieces.add(new Piece(poly, n, (float) (top + lift - cam.pos.y), Math.round(Math.min(1, dark) * 255)));
 						}
 					}
 					if (s.isCollisionShapeFullBlock(world, p)) {
