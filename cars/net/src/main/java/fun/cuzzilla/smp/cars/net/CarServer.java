@@ -155,6 +155,8 @@ public final class CarServer {
         public String model = "";
         /** For ADD: the physics core's CarSpec.encode() (the client builds its simulation from these exact bytes). */
         public byte[] physSpec = new byte[0];
+        /** For ADD: the odometer (tenths of a block), kept current by the survival layer. */
+        public long odometer;
         public long driver;
         public int mode = ASLEEP;
         /** The authoritative state right now, as a view; {@link #sim} holds the same state exactly. */
@@ -174,6 +176,8 @@ public final class CarServer {
         final long[] histMs = new long[HIST];
         int histN;
         int modsVersion, modsApplied;
+        /** People push it by hand until then: its brakes are off. */
+        long pushedMs = Long.MIN_VALUE;
         /** The quickest a report has come lately (server ms minus its clock), so a held-up one can be told; -1 = none yet. */
         double lateBase;
         long lateMs = -1;
@@ -431,6 +435,7 @@ public final class CarServer {
         a.physSpec = c.physSpec;
         a.track = c.track;
         a.state.set(c.now);
+        a.odometer = c.odometer;
         host.send(player, CarCodec.add(a));
         if (c.status != null) {
             host.send(player, CarCodec.status(c.status));
@@ -675,6 +680,15 @@ public final class CarServer {
             c.resync = true;                             // its clock stood still while it slept
             c.lastStepMs = nowMs;
             c.restSinceMs = -1;
+        }
+    }
+
+    /** People push a car nobody drives: its handbrake is off for the next moment (the force is the simulation's own). */
+    public void pushed(int id, long nowMs) {
+        Car c = cars.get(id);
+        if (c != null && c.driver == 0) {
+            c.pushedMs = nowMs + 150;
+            wake(id, nowMs);
         }
     }
 
@@ -1449,7 +1463,7 @@ public final class CarServer {
         if (n == 0) {
             return 0;
         }
-        int in = c.driver == 0 ? CarInput.park(c.simInput)
+        int in = c.driver == 0 ? nowMs < c.pushedMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput)
                 : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
                 : nowMs - c.lastReportMs <= tune.takeoverMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput);
         int seq = c.now.seq;

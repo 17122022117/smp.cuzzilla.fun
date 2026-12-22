@@ -303,7 +303,18 @@ final class Rig implements CarServer.Host {
                 case Net.S_MODS -> {
                     CarCodec.Mods m = new CarCodec.Mods();
                     CarCodec.readMods(in, m);
-                    if (pred != null && pred.car == m.car && !modified) {
+                    if (fakeLate > 0) {                  // keeps the old values as long as it can, and claims the link is slow
+                        if (honestUp < 0) {
+                            honestUp = up.oneWay;
+                        }
+                        up.oneWay = honestUp + fakeLate;
+                        double until = lateUntil = net.now + 2;
+                        net.at(until, () -> {
+                            if (lateUntil == until) {
+                                up.oneWay = honestUp;
+                            }
+                        });
+                    } else if (pred != null && pred.car == m.car && !modified) {
                         pred.mods(m.version, m.blob);
                     }
                 }
@@ -313,6 +324,9 @@ final class Rig implements CarServer.Host {
         }
 
         double cheatPower = 1;
+        /** A cheat: never switches to the server's new values by itself, and holds its reports back this long after each. */
+        double fakeLate;
+        private double honestUp = -1, lateUntil;
         /** A cheat: the client's car clock runs this much faster than real time. */
         double timeScale = 1;
     }

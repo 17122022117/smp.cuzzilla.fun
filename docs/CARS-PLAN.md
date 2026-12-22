@@ -511,14 +511,16 @@ suspension and spin, rpm, gear, flags).
 | 0 | `S_HELLO` | server → client | version | answer to hello |
 | 1 | `S_SNAP` | server → watchers | car, track, flags, seq, input, compact view (+ the pushing car and its step when `PUSHED`) | each accepted report; each tick for a car the server simulates |
 | 2 | `S_CORRECT` | server → driver | car, epoch, correction id, why, seq, exact state, then the pushed cars (car, step, input, exact state) | a report was wrong; a crash was judged; the server moved the car |
-| 3 | `S_ADD` | server → client | car, root entity id, model, paint, hull and limits, track, compact view, the physics spec's exact bytes, the body boxes | the car's root entity enters the client's view |
+| 3 | `S_ADD` | server → client | car, root entity id, model, paint, hull and limits, track, compact view, the physics spec's exact bytes, the body boxes, odometer (u32, tenths of a block: the registry's value now; the client counts on from the car's motion, no later sync) | the car's root entity enters the client's view |
 | 4 | `S_REMOVE` | server → client | car | it leaves the view |
 | 5 | `S_SEAT` | server → watchers | car, seat, player entity id (0 = empty) | someone gets in or out |
 | 6 | `S_DRIVE` | server → new driver | car, epoch, seq, input, exact state | you have the wheel, from exactly this state |
 | 7 | `S_RELEASE` | server → old driver | car | you no longer have it |
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
 | 9 | `S_MODS` | server → driver | car, version (1–255), field mask (u8: 1 = fuel; u16: bit i = wheel i's wear), `CarModifiers.encode()`; fuel and wear the mask leaves out stay as they are | a server-owned value changed |
-| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
+| (FX) | `S_FX` crash for block hits | server → watchers (not the driver) | car, FX_CRASH, the hit's closing speed | wall and block hits too, not only car-to-car (supervisor 2026-12-22): at most one per 250 ms per car, the hardest of the window, above 1.5 m/s (the core's impact threshold; strength capped at 120), `core/CarFx` |
+| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked, 2 trunk lid open), radio channel (0 off), flat-tyre mask, paint (an index into car.json `variants`, pack order: the server's geometry file lists the paints in that order, CarFitTest checks every car against the built pack), fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
+| 11 | `S_OWN` | server → the owner only | up to 32 of their placed cars: registry id, name (≤ 48 chars), world (the dimension key, e.g. `minecraft:overworld`, as `text`: u8 length + Latin-1 bytes), block x y z, flags (1 someone else drives it, 2 wrecked) | at join, when one is placed/picked up/wrecked, when someone takes or leaves its wheel, when one moved > 4 blocks (checked every 2 s); never sent to anyone else |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
 | 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours alone again | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
@@ -1618,6 +1620,15 @@ interface. C sets its rules with `carNet.rules(...)`; until then a placeholder h
 | `voided(car)` | below the world |
 | `portal(car, material)` | the car's middle is in a portal block (each tick) |
 
+Survival additions (2026-12-22): `spawn(World, CarState, CarSpec, model, paint, seats)` stands a car up from the
+registry with a **non-persistent** root (survival cars are never saved with their chunk; `cars.yml` is the only save path);
+`shelved(car)` (the chunk unloads or the plugin stops: write it back), `click(car, player)` (true = the rule used the click:
+fuel, tyre, repair kit, pickup, trunk; false = get in), `menu(car, rider)`, `horn(car)`, `lean(car, mob, velocity)` (a mob
+against a slow car), `hello(player)` (send `S_OWN`); and `push(car, fx, fz)` / `CarServer.pushed(id, now)` (hand pushing:
+a driverless car rolls at walking pace, handbrake off for 150 ms after the last shove), `nudge(car, view)` (portal
+back-off, tests), `status(car, S_STATUS)`, `inBlocks(world, spec, state)` (how deep a saved spot sits in blocks).
+The old persistent-root path (`spawn(Location, …)` + the PDC restore on entity load) stays for the test phase only.
+
 `Body` gives the car's id, world, spec, the simulation (`sim.state()` for fuel, wear, impact), the root entity, the
 riders and the newest authoritative view (`at`).
 
@@ -2335,7 +2346,8 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 
 ### Anyone can drive (*owner*): what protects a parked car
 - No keys, no locks. Any player can drive any car away: theft is part of the fun.
-- **Only the owner (the builder) can pick the car up** (sneak + right-click with an empty hand, from outside), only
+- **Only the owner (whoever placed it; supervisor ruling 2026-12-22: the item is tradeable and carries no owner, so a
+  friend given or sold a car owns it once they park it) can pick the car up** (sneak + right-click with an empty hand, from outside), only
   from where it stands: no remote recall. A thief can drive it anywhere, but never pocket or hide it.
 - **The owner can always find it:** a marker on their minimap and world map, and a one-line chat note when someone
   else starts driving it ("⚠ <name> is driving your car") with where it was left once they get out. No Discord.
@@ -2352,7 +2364,9 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 - **Pets and villagers:** a car hurts them only above 12 b/s and then exactly like a player's sword hit (no more), so
   griefing a friend's villagers with a car is no easier than with a sword. Hostile mobs: the formula, from 5 b/s.
 - **Cars never break or change blocks:** no trampling farmland, no breaking crops, glass or leaves; they collide.
-- **Passengers:** right-click a free seat; sneak to get out; the driver's seat fills first. Passengers can't steer. If
+- **Passengers:** right-click the car where you want to sit: you get the free seat nearest to the spot you clicked (seen from above, in the car's frame: the right rear door → the right rear seat, the driver's door → the driver's seat; ruling 2026-12-22, `core/CarSeats`); a full car says so and nothing else; a click never puts anyone in the trunk place; with no clicked spot, the first free seat. Seat changes from inside: the car menu (`C_ENTER` from a rider of that car, `core/CarSeats.change`): a free seat → they move, the driver's seat too (they take the wheel, also while it rolls; the owner's note fires as for any new driver); a taken seat → "someone sits there"; the trunk place is never reached from a seat, nor a seat from it. Sneak to get out. **Getting out** (ruling 2026-12-22, `core/CarExit`): beside the door of the seat you left (from the seat point, out to that side by half the car's width + 0.6, on the ground within a block of the car's floor, facing the way the car faces); blocked (no two free blocks for the whole body, no ground, lava, fire, a harmful block) → the other side, behind, in front, the nearest free spot within 3 blocks; vanilla's roof spot only when nothing fits. Never inside the car's box. The same for every way out (sneak, pickup, wreck, the driver replaced, a server stop: vanilla's dismount teleport is pointed there); the trunk place starts behind the car.
+- **Overturned cars** (coordinator's default 2026-12-22, the owner may veto): anyone may set a car that is off its wheels (`CarState.offItsWheels()`: still 1 s or more without a loaded wheel on each side, at any angle: roof, side, jammed in a gap), still and empty, back on its wheels with sneak + right-click: same spot and heading (its nose's direction; nose-down, where its roof points), on the ground under it, at rest and parked, damage and everything else kept. Refused with a line while anyone is in it, while it moves, or with no room to stand it upright (a car nose-down in a narrow ravine: its owner picks it up instead, sneak + right-click with an empty hand, which wins over righting for the owner). One-time hint on clicking an overturned car; /help cars line.
+- **Restored cars are parked at once**: a car stood up from cars.yml is empty and at rest, so its parking-brake latch (`CarState.parked`) is set before its first substep (`core/CarRestore`): it never creeps on a slab road. Passengers can't steer. If
   the driver leaves, the car brakes to a stop. **No mob passengers:** mobs can't ride, can't be led into a seat; cars
   push mobs (collision) but never carry them.
 
@@ -2426,6 +2440,47 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 - **Names (owner ruling):** players see the pack's real car names in game; those come only from the private config
   (gitignored, like `smp/private/polish.yml`) as a display-name override per car id. Tracked files (docs, config,
   tests, help text) use the ids above (`client/cars.json`) and their kinds, which are also the fallback when no override is set.
+
+### Survival, as built (2026-12-22, smp-polish `SurvivalCars`, `CarStore`, `CarModels`, `CarParts`, `CarMenus`, `CarWorkshop`)
+- **One authority:** `cars.yml` (`CarStore`, atomic temp-file + move, fsync). Written in the same tick, before anything is
+  handed over, on every structural change: build, place, pickup, trunk click/close, refuel, tyre, repair, paint, return.
+  Positions follow every 30 s and with the world's own save, off the main thread; an older background picture never
+  lands on a newer one. A file that can't be read turns cars off (admin note, log line) and is never written over.
+- **Items owed:** an entry flagged `owed` is an item its owner hasn't surely got (built, picked up, returned). It clears
+  once the item is in their inventory and their player data is saved, or the mail with it is on disk. Still set at their
+  next login (a crash in between): they get it then, one generation on, so a copy that did make it is wreckage.
+- **Trunk crash window:** each trunk click is written (cars.yml + the clicker's player data) in the next tick, as /vault
+  does. A hard crash inside that one tick (≤ 50 ms) can repeat or undo that one click; a vanilla chest's window is until
+  the next autosave (minutes).
+- **Standing up:** every 0.5 s, a placed car whose surroundings are loaded (chunks with their entities) is stood up from
+  the registry; a saved spot now inside blocks (> 0.4 deep) moves to the nearest free spot up to 6 up / 4 aside, else the
+  car goes back to its owner ("walled in"). Cars whose world isn't a season world here wait untouched (`/smppolish cars`).
+- **Faked slow link (cheat):** a client delaying its acks to keep old server values (modsGraceMs 850): measured at ping
+  60, extra blocks per governor ramp / with an emptied tank: 0 s −2.8/+10.2, 0.25 s −1.8/+10.7, 0.45 s −15.3/−13.9,
+  1 s −57.2/−47.2, 2 s −103/−269 (delay costs more than it gains). Pinned: ≤ 1 block per ramp, ≤ 12 blocks per tank
+  (`NetSimMoreTest.aFakedSlowLinkKeepsOldValuesOnlyBriefly`).
+- **A held right-click** repeats every 4 ticks: the click that parks a car does not also open its trunk or seat the
+  placer, and the click that picks one up does not park it again, for as long as it is held (no gap over 0.45 s; found
+  by the e2e).
+- **Trunk place** (later owner decision 8): the saloons' `trunk_seat` is one more rider place after the seats
+  (`CarFit.Fitted.trunk`, CarNet `Body.normal` = the seat count, so its `S_SEAT` index is the seat count). Seat choice,
+  C_SEAT by number and the car menu never reach it; only the trunk menu's tenth slot ("Climb in", or who is in there;
+  the second row is one-item buttons, so nothing can be stored there). Out by sneaking, put down behind the car or the
+  nearest place a player fits within 3 blocks. Every rule that puts riders out (pickup, wreck, void, portal, stop,
+  quit, death) loops over all places, so it covers this one. Inside: no use, attack, drop, eat, place, break, bow,
+  throw, guns or car menu; crashes, rams and blasts treat them as an occupant. The lid bit (`S_STATUS` flag 2) is set
+  while anyone has the trunk menu open; the client hides the rider with the lid closed, the server sends them as usual.
+- **Odometer:** `Entry.odometer` (blocks driven, from the server's own motion, saved with the car), sent in `S_ADD`
+  (tenths of a block); the client counts on by itself (supervisor 2026-12-22).
+
+### Cars go-live checklist (owner, on the homelab; workers never run these)
+1. `./ops.sh pregen 5000` with nobody online, days before (DEPLOY.md § launch; covers the 3,000-block driving area the
+   owner chose; Chunky, ~1 GB at 3,000, ~35-40 min; more at 5,000). Check with `./ops.sh console` → `chunky progress`.
+2. `smp/private/cars-geometry.json` and the private car pack built (`python3 -I tools/cars_pack.py`), the pack pushed with the client.
+3. `cars.enabled: true` in the season config; restart; the log says `cars: 11 models, … cars in the registry`
+   (else `cars: OFF here: <why>`).
+4. In game: craft a workshop, build a quad, park, drive, pick up; `/smppolish cars` lists it.
+5. Back up `data/smp/plugins/smp-polish/cars.yml` with the world (the backup job copies the plugin folder).
 
 ## World loading and top speed (measured 2026-12-21)
 A car must never outrun the terrain. Two things can fall behind: the server **making** new terrain (world generation)

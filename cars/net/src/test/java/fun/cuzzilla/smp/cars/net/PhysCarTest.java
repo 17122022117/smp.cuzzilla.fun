@@ -130,6 +130,36 @@ class PhysCarTest {
         assertFalse(c.state().running, "no fuel, no start");
     }
 
+    @Test void aParkedCarPushedByHandRollsAtWalkingPaceAndStopsWhenLetGo() {
+        CarServer server = new CarServer(new CarServer.Host() {
+            @Override public void send(long player, byte[] msg) { }
+            @Override public void moved(int car, CarView s) { }
+            @Override public void crash(int a, int b, double impulse, double closing) { }
+            @Override public void seat(long player, int car, int seat) { }
+        });
+        PhysCar sim = Bench.car(new Bench.World(), 0, 0, 0);
+        server.add(1, PhysCar.netSpec(sim.spec()), sim, Bench.view(sim), 0);
+        CarServer.Car c = server.car(1);
+        long t = 0;
+        for (; t < 2000; t += 50) {
+            server.tick(t);
+        }
+        double z0 = c.now.pz;
+        for (; t < 7000; t += 50) {
+            sim.push(0, 0, 1450 * Math.max(0, Math.min(2.5, (1.5 - c.now.vz) * 5)));
+            server.pushed(1, t);
+            server.tick(t);
+        }
+        assertTrue(c.now.vz > 0.8 && c.now.vz < 1.6, "walking pace: " + c.now.vz);
+        assertTrue(c.now.pz - z0 > 3, "moved " + (c.now.pz - z0));
+        sim.push(0, 0, 0);
+        double z1 = c.now.pz;
+        for (; t < 12000; t += 50) {
+            server.tick(t);
+        }
+        assertTrue(c.now.atRest() && c.now.pz - z1 < 0.5, "let go: rolled on " + (c.now.pz - z1));
+    }
+
     @Test void garbageIsRefused() {
         PhysCar c = driven();
         byte[] good = c.save();

@@ -51,6 +51,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     private Deathmatch deathmatch;
     private Gunsmith gunsmith;
     private GunBench gunBench;
+    private SurvivalCars cars;
+    private CarWorkshop carWorkshop;
     private AttachMenu attachMenu;
     private Grenades grenades;
 
@@ -112,6 +114,14 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(loaders, this);
         mailboxes = new Mailboxes(this);                       // owner 2026-12-21
         getServer().getPluginManager().registerEvents(mailboxes, this);
+        cars = new SurvivalCars(this, carNet);                 // cars in survival (docs/CARS-PLAN.md § Survival): season worlds only
+        if (cars.on()) {
+            getServer().getPluginManager().registerEvents(cars, this);
+            getServer().getPluginManager().registerEvents(cars.menus(), this);
+        }
+        if (testHooks().active() && carNet.on()) new CarBot(this, carNet);   // real-server tests: a scripted car client
+        carWorkshop = new CarWorkshop(this);                   // the Car Workshop block (refused as an item where cars are off)
+        getServer().getPluginManager().registerEvents(carWorkshop, this);
         // mod-style pack (owner 2026-12-10)
         getServer().getPluginManager().registerEvents(new FastLeafDecay(this), this);
         getServer().getPluginManager().registerEvents(new DurabilityWarning(this), this);
@@ -130,7 +140,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(armored, this);
         // special items on vanilla bases never feed a vanilla recipe or the stonecutter (review MODS-14)
         getServer().getPluginManager().registerEvents(new SpecialItems(this, s -> elevators.isElevatorItem(s) || glider.isGlider(s) || radios.isRadio(s) || armored.isArmored(s) || guns.isGun(s) || guns.isAmmo(s) || gunsmith.isPart(s) || grenades.isGrenade(s)
-                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s)
+                || (loaders != null && loaders.isLoaderItem(s)) || lucky.isLuckyItem(s) || gunBench.isBenchItem(s) || carWorkshop.isWorkshopItem(s) || cars.parts().ours(s)
                 || (mailboxes != null && mailboxes.isMailboxItem(s))), this);
         new LightOverlay(this);
         getServer().getPluginManager().registerEvents(new DynamicLights(this), this);
@@ -176,7 +186,8 @@ public final class SmpPolish extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
-        if (carNet != null) carNet.disable();
+        if (carNet != null) carNet.disable();               // (every standing car is shelved into the registry first)
+        if (cars != null) cars.shutdown();
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
         if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
@@ -306,6 +317,9 @@ public final class SmpPolish extends JavaPlugin implements Listener {
     Deathmatch deathmatch() { return deathmatch; }
     Gunsmith gunsmith() { return gunsmith; }
     GunBench gunBench() { return gunBench; }
+    SurvivalCars cars() { return cars; }
+    CarWorkshop carWorkshop() { return carWorkshop; }
+    CarNet carNet() { return carNet; }
     /** Survival guns are on here: the bench, its recipe, ammo recipes. */
     boolean gunsmithOn() { return guns != null && guns.survival(); }
     AttachMenu attachMenu() { return attachMenu; }
