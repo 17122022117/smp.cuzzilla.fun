@@ -588,13 +588,23 @@ def test_twenty_cars(lab, geometry):
     rows = []
     centre = (X, GROUND + 1, Z)
     lab.look(orbit(centre, 24, 20, 25), centre)
+    lab.qol.con.run("time set 18000")
     frames = """ms => new Promise(r => { const t = []; let last = performance.now(), end = last + ms;
         const f = n => { t.push(n - last); last = n; n < end ? requestAnimationFrame(f) : r(t.slice(2).sort((a, b) => a - b)); };
         requestAnimationFrame(f); })"""
-    for n in (0, 5, 20, 20):
-        lit = len(rows) == 3
+    for n in (0, 5, 20, 20, 6):
+        lit = len(rows) >= 3
+        driving = len(rows) == 4                    # 6 lit cars driving circles past the camera: moving light blocks
         cars = []
         for i in range(n):
+            if driving:
+                car = CARS[i % len(CARS)]
+                st = stand(car, geometry[car], vars={"running": True, "rpm": 3000, "headlight": True},
+                           drive={"speed": 20, "turn": 40 + 5 * i}, ypr=[60 * i, 0, 0])
+                st["at"][0] += (i % 3 - 1) * 6
+                st["at"][2] += (i // 3 - 0.5) * 10
+                cars.append(st)
+                continue
             car = CARS[i % len(CARS)]
             st = stand(car, geometry[car], vars={"running": True, "rpm": 3000, "speed": 10, "velocity": 10, "headlight": lit})
             st["at"][0] += (i % 5 - 2) * 4
@@ -604,13 +614,14 @@ def test_twenty_cars(lab, geometry):
         lab.page.wait_for_timeout(2000)
         t = lab.page.evaluate(frames, 6000)
         s = lab.state()
-        rows.append({"cars": n, "lamps": lit, "median ms": round(t[len(t) // 2], 2), "95 % ms": round(t[int(len(t) * .95)], 2),
+        rows.append({"cars": n, "lamps": lit, "driving": driving, "median ms": round(t[len(t) // 2], 2), "95 % ms": round(t[int(len(t) * .95)], 2),
                      "fps": round(1000 * len(t) / sum(t), 1), "ours ms": round(s["ms"], 2), "quads": s["quads"], "drawn": s["drawn"]})
         assert s["drawn"] == n
     lab.shot().save(OUT / "twenty.png")
     (OUT / f"twenty-{'gpu' if os.environ.get('SMP_GPU') == '1' else 'swiftshader'}.json").write_text(json.dumps(rows, indent=1))
     print("\n" + "\n".join(map(str, rows)))
     lab.show(time=0)
+    lab.qol.con.run("time set 5000")
 
 
 def _road(eye_h, size):
