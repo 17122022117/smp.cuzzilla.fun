@@ -114,3 +114,13 @@ def test_control_characters_from_a_side_server_never_reach_the_command(name, msg
     one_packet_one_command(cmd)
     _, got_name, got_msg = brigadier(cmd, ["smppolish", "fromserver"], word=True)
     assert all(ord(c) >= 32 for c in got_name + got_msg)
+
+
+def test_half_an_emoji_never_reaches_discord_either():
+    """The same lone surrogate on the way to Discord: the whole batch (other players' lines of that second too) would be
+    refused with it. Game chat can't hold one; a side server's /event can."""
+    from smpbot import voice
+    line = voice.chat_line("half\ud83d", "text \ude00 more", "fl\udc00", None, "season 0")
+    assert not [c for c in line if 0xD800 <= ord(c) <= 0xDFFF], ascii(line)
+    line.encode("utf-8")
+    assert "text" in line and "more" in line and "half" in line
