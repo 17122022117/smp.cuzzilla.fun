@@ -455,6 +455,8 @@ class NetSimLeanTest {
             double gap = leastGap(r, Double.MAX_VALUE);
             // (pedals at 2 s, one simulation from 2.55 s: the half second between is the judged way, where two floored
             // sedans stand 0.11 to 0.12 into each other on 10 draws; without the bound: 47 steps alone)
+            // 0.15 is a pin, not a design bar: the measured 0.12 and a margin. Tighten it if the joint simulation
+            // can begin sooner after a hang (the half second is the judged way's, not this test's subject).
             assertTrue(gap > -0.15, what + ": the two cars never go into or through each other: " + gap);
             assertEquals(0, r.a.corrections, what + ": the other driver is not corrected");
         }
