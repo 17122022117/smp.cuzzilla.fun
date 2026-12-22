@@ -46,6 +46,9 @@ final class SmpCarDebug {
 			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
 		sb.append(",\"hud\":{\"speed\":").append(SmpCarHud.shownSpeed).append(",\"gear\":\"").append(SmpCarHud.shownGear)
 			.append("\",\"revs\":").append(num(SmpCarHud.shownRevs)).append(",\"fuel\":").append(num(SmpCarHud.shownFuel)).append("}");
+		sb.append(",\"sound\":{\"loops\":").append(SmpCarSound.loops).append(",\"shots\":").append(SmpCarSound.shots)
+			.append(",\"asked\":").append(SmpCarSound.asked).append(",\"engine\":\"").append(SmpCarSound.loudest)
+			.append("\",\"gain\":").append(num(SmpCarSound.loudestGain)).append(",\"rate\":").append(num(SmpCarSound.loudestRate)).append("}");
 		CarState own = c.ownState();
 		if (own != null) {
 			sb.append(",\"own\":{\"fuel\":").append(num(own.fuel)).append(",\"gear\":").append(own.gear).append(",\"rpm\":").append(num(own.rpm()))

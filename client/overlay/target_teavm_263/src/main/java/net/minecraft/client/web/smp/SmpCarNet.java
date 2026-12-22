@@ -51,6 +51,7 @@ public final class SmpCarNet {
 		double lastForward = Double.NaN, lastAt;
 		double accel;                               // smoothed, blocks/tick²
 		boolean lights;
+		SmpCarSound.Playing sound;
 
 		Seen(final int id) {
 			this.id = id;
@@ -183,9 +184,11 @@ public final class SmpCarNet {
 
 	private static void reset() {
 		IN.clear();
-		for (Integer id : SEEN.keySet()) {
-			SmpCars.remove(id);
+		for (Seen s : SEEN.values()) {
+			SmpCarSound.stop(s.sound);
+			SmpCars.remove(s.id);
 		}
+		SmpCarSound.silence();
 		SEEN.clear();
 		ROOTS.clear();
 		serverSpeaks = false;
@@ -207,6 +210,9 @@ public final class SmpCarNet {
 				CarCodec.Add a = new CarCodec.Add();
 				CarCodec.readAdd(in, a);
 				Seen old = SEEN.remove(a.car);
+				if (old != null) {
+					SmpCarSound.stop(old.sound);
+				}
 				Seen s = new Seen(a.car);
 				s.spec = CarSpec.decode(a.physSpec);
 				if (old != null) {
@@ -218,7 +224,10 @@ public final class SmpCarNet {
 			}
 			case Net.S_REMOVE -> {
 				int car = in.varint();
-				SEEN.remove(car);
+				Seen gone = SEEN.remove(car);
+				if (gone != null) {
+					SmpCarSound.stop(gone.sound);
+				}
 				ROOTS.values().removeIf(v -> v == car);
 				SmpCars.remove(car);
 				if (car == myCar) {
@@ -350,6 +359,12 @@ public final class SmpCarNet {
 			v.wheelTravel[w] = pw.y + s.spec.comY - (pw.restLength - view.compression[i]) - def.wheels[w].pos[1];
 			v.wheelGrounded[w] = own != null ? own.grounded[i] : view.compression[i] > 1e-4;
 			v.wheelFlat[w] = own != null && (own.flatMask >> i & 1) != 0;
+		}
+		try {
+			boolean inside = k.id == myCar && Minecraft.getInstance().options.getCameraType().isFirstPerson();
+			s.sound = SmpCarSound.frame(s.sound, car, k.model, inside);
+		} catch (Throwable t) {
+			complain("sound", t);
 		}
 	}
 
