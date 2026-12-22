@@ -442,21 +442,6 @@ public final class CarCodec {
         return new Wire.Out().u8(Net.S_UNTOW).varint(car).bytes();
     }
 
-    /** To a driver with no pedal down whose car another driver starts to push: the car is simulated over there now. */
-    public static byte[] pushed(int car) {
-        return new Wire.Out().u8(Net.S_PUSHED).varint(car).bytes();
-    }
-
-    /** To the pushing driver: the pushed car's own driver steers (the car's input from the next report boundary on). */
-    public static byte[] towWheel(int car, int input) {
-        return new Wire.Out().u8(Net.S_WHEEL).varint(car).i32(input).bytes();
-    }
-
-    /** From a driver whose car is being pushed: its input now. */
-    public static byte[] wheel(int car, int input) {
-        return new Wire.Out().u8(Net.C_WHEEL).varint(car).i32(input).bytes();
-    }
-
     public static final class Add {
         public int car, entity, paint, track;
         public String model = "";

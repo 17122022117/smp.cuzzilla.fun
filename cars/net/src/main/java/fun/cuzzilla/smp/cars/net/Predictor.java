@@ -50,8 +50,6 @@ public final class Predictor {
     /** A driverless car this driver pushes: simulated here with our own car (see {@link Push}). */
     private static final class Body {
         int car, input, seq;                             // (seq: waiting to join, its step there; then its step − ours)
-        int nextInput;                                   // its own driver's steering, from the next report boundary on
-        boolean hasNext;
         CarSim sim;
         CarSpec spec;
         final CarView cur = new CarView(), prev = new CarView();
@@ -215,33 +213,8 @@ public final class Predictor {
         return -1;
     }
 
-    /**
-     * The pushed car's own driver turned the wheel ({@code S_WHEEL}): the car holds this input from our next report
-     * boundary on (every report says which input each pushed car held over it).
-     */
-    public void wheel(int car, int input) {
-        int at = find(car);
-        Body b = at >= 0 ? bodies[at] : null;
-        for (Body j : joining) {
-            if (j.car == car) {
-                b = j;
-            }
-        }
-        if (b != null) {
-            b.nextInput = input;
-            b.hasNext = true;
-            forceSend = true;                                // (so it bites at the next step, not the next report)
-        }
-    }
-
     /** At a report boundary: who is in the group from here on, and what each pushed car holds. */
     private void regroup() {
-        for (int i = 0; i < nBodies; i++) {
-            if (bodies[i].hasNext) {
-                bodies[i].input = bodies[i].nextInput;
-                bodies[i].hasNext = false;
-            }
-        }
         for (int k = 0; k < leaving.size(); k++) {
             drop(find(leaving.get(k)));
         }
@@ -253,10 +226,6 @@ public final class Predictor {
     }
 
     private void join(Body b, byte[] exact, int seq, int ourSeq, CarView drawn) {
-        if (b.hasNext) {
-            b.input = b.nextInput;
-            b.hasNext = false;
-        }
         b.sim.load(exact);
         b.sim.view(b.cur);
         b.seq = seq - ourSeq;
@@ -743,7 +712,6 @@ public final class Predictor {
                 joining.remove(next[i]);
                 leaving.remove((Integer) next[i].car);
                 next[i].input = m.pushedInput[i];        // (the server's newest: nothing older is still to come)
-                next[i].hasNext = false;
                 join(next[i], m.pushedExact[i], m.pushedSeq[i], m.seq, null);
             }
         }

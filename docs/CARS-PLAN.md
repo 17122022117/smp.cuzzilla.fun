@@ -344,7 +344,6 @@ suspension and spin, rpm, gear, flags).
 | 2 | `C_ENTER` | client → server | car, seat (255 = any) | the player asks to get in |
 | 3 | `C_EXIT` | client → server | | the player asks to get out |
 | 4 | `C_MENU` | client → server | nothing | a rider asks for the car menu (fuel, radio dial, seats, trunk); answered at most every 250 ms, ignored on foot |
-| 5 | `C_WHEEL` | pushed driver → server | car, input | while its car is being pushed (after `S_PUSHED`): on every change, a wheel at most 20/s, a pedal at once |
 | 6 | `C_INPUT` | driver → server | car, epoch, seq, the inputs since the last one (run-length); no state | instead of `C_STATE` while the car is in a joint simulation (after `S_JOINT` start): every 6 steps, at once when a pedal changes |
 | 7 | `C_TIME` | driver → server | the number from `S_TIME` | straight back, with the next frame |
 | 0 | `S_HELLO` | server → client | version | answer to hello |
@@ -360,8 +359,6 @@ suspension and spin, rpm, gear, flags).
 | 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
-| 14 | `S_PUSHED` | server → the pushed car's driver | car | you have no pedal down and another driver pushes your car: it is simulated over there now; watch it, send `C_WHEEL` |
-| 15 | `S_WHEEL` | server → pushing driver | car, input | the pushed car's own driver steers: its input from your next report boundary on |
 | 16 | `S_JOINT` | server → both drivers | car, epoch, flags, seq, the other car; start: nothing more (from your report `seq` on, simulate both); otherwise your car's exact state at `seq`, the other car's step, input and exact state at the same instant, and the other's inputs known beyond it; end: your car's exact state, it is yours alone again | two driven cars meet (see "Two driven cars meeting"): start once, then every tick while they move, end once |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
 
@@ -832,8 +829,6 @@ the real transport agree with the simulator, the pings are the simulator's part.
   19 m/s); hits there are judged against the old position.
 - The joint simulation waits up to 400 ms for a driver's inputs: with one driver's line stalled longer, the steps in
   between run on that driver's last input (counted: `jointLateSteps`), and that driver gets a replay when it is back.
-- The older hand-over of an idle driver's car to the pusher (`S_PUSHED`, `C_WHEEL`, `S_WHEEL`, `Towed`) is off and to
-  be deleted, with messages 5, 14 and 15, once joint simulation has run in a browser.
 - A pushed car someone gets into, that a third car hits, or whose server-owned values change, is taken back at once;
   reports still naming it are taken like a touch (limits, not re-simulation) until one comes without it.
 - A report is 330 to 380 bytes (6 to 7 kB/s per driver, about twice that while pushing a car); the server-owned fields
@@ -879,39 +874,17 @@ simulation owns both cars while they are together.
 7. If the line stalls so long that the bumpers meet before `S_TOW` arrives, the old path answers (the client bumps
    off the picture, the server judges the hit and takes the car back for it); it is given again at the next tick.
 
-### Pushing a car whose driver has no pedal down (`S_PUSHED`, `C_WHEEL`, `S_WHEEL`, `Towed`)
+### The pusher's picture of a car it hands back
 
-**Superseded** by "Two driven cars meeting" below (2026-12-22) and off (`Tuning.towDriven`): kept with its tests until
-the new way has run in a browser. As it was:
+A moment ago the pushed car was on the pusher's bumper in the present; as a picture it is a playback delay in the
+past, which is inside the pusher's own car. So after `RemoteCar.handedBack` the playback goes onto the real line with
+the first snapshot (one blend, no long run of guesses), and until that line is clear of our car (`clearing()`): our
+car does not collide with the picture (the car is ahead of it; a real hit is the server's to judge from the true
+states), and `Predictor.keepOff` draws it no deeper than touching us, easing onto its own speed when it comes free.
 
-"You steer, I push": a friend's stuck car. The same one simulation, with the pushed car's own driver at its wheel.
-
-1. **Who.** A driven car whose driver has had no throttle, brake or handbrake down for `towIdleMs` 300 is given, like
-   an empty one, to a driver within the same margin who is *driving at it*: the pedal that moves the car in its gear
-   is down (throttle forwards, brake in reverse) and the other car lies on that side. Two idle drivers, or two on
-   the pedal, are never given to each other.
-2. **Hand-over.** The server rolls the car on from its driver's last report to this instant, bumps its epoch (reports
-   still on their way are for the old one), tells its driver `S_PUSHED` and the pusher `S_TOW`. Physically it is an
-   occupied car (the core's rule: rolls when pushed, holds only against the slope), not a parked one.
-3. **The wheel.** The pushed driver's client sends `C_WHEEL` (class `Towed`: on change, a wheel at most 20 a second).
-   The server keeps the steering, drops pedals, and passes it to the pusher as `S_WHEEL`; the pusher's client holds it
-   as that car's input from its next report boundary, and every report says which input each pushed car held. The
-   server accepts only a wheel position the pushed driver did send (the last 16, each until `wheelGraceMs` 2 s after
-   the next one), re-simulates with it and keeps its own result as always. At most `wheelsPerSec` 30.
-4. **What the pushed driver sees**: its own car from snapshots like any watcher, on the pusher's playback clock, so
-   the two cars are drawn as they were together. Its steering wheel turns at once (local input).
-5. **Taking it back.** A pedal, the brake or the handbrake in `C_WHEEL`: the car is its driver's again at once.
-   The server rolls its state on, alone, by the age of the pusher's last report plus the time `S_DRIVE` takes to
-   arrive (`Host.latencyMs`, half the vanilla ping), so the driver starts where the car is by then; the pusher gets
-   `S_UNTOW`, and its reports on the way are taken like a touch. Measured: back within one ping, no correction on
-   either side.
-6. **The pusher's picture after that.** A moment ago the car was on its bumper in the present; as a picture it is a
-   playback delay in the past, which is inside the pusher's own car. So after `RemoteCar.handedBack` the playback goes
-   onto the real line with the first snapshot (one blend, no long run of guesses), and until that line is clear of our
-   car (`clearing()`): our car does not collide with the picture (the car is ahead of it; a real hit is the server's
-   to judge from the true states), and `Predictor.keepOff` draws it no deeper than touching us, easing onto its own
-   speed when it comes free.
-7. Left behind for `towApartMs`, the pusher gone, a teleport: handed back the same way with `S_DRIVE`.
+(An older way to push a car whose driver sat in it with no pedal down handed that car to the pusher's client:
+`S_PUSHED` 14, `S_WHEEL` 15, `C_WHEEL` 5, class `Towed`. It made the pushed driver steer through a ping and a half of
+lag, was superseded by the joint simulation below and is deleted since 2026-12-22; the three ids stay unused.)
 
 ### Two driven cars meeting (`S_JOINT`, `C_INPUT`: one simulation on the server, both clients predict it)
 
@@ -969,10 +942,8 @@ driven cars meet, the two become **one simulation on the server**, and each clie
    its own pedals and nothing else; one that stalls or holds its messages back cannot freeze the other car, and gains
    nothing (table "Stalled and modified clients").
 8. **A driver who touches nothing is in it like any other** ("you steer, I push"): its car is an occupied car in the
-   pair (rolls when pushed), its wheel bites on its own screen at once and a ping later on the pusher's. This replaces
-   the hand-over to the pusher described above (`S_PUSHED`), which made the pushed driver steer through a ping and a
-   half of lag; that path is still in the code behind `Tuning.towDriven` (off) with its tests, to be deleted once
-   this one has run in a browser.
+   pair (rolls when pushed), its wheel bites on its own screen at once and a ping later on the pusher's. (The older hand-over of such a car to the pusher's
+   client is deleted.)
 9. **A frozen frame.** A client frame that owes more than 18 steps (the browser hung) runs all but the last two on the
    controls held before it, coasting after half a second: what the server's stand-in assumed meanwhile, so the two
    agree when the client comes back (`Predictor.advance`). In a joint simulation the server has gone on meanwhile:
@@ -1034,7 +1005,7 @@ riders and the newest authoritative view (`at`).
    | the player asks to get in or out | send `CarCodec.enter(car, 255)` / `CarCodec.exit()`; the server answers with `S_SEAT`, and `S_DRIVE` for the driver's seat |
 
    There is no per-message work beyond `receive`: `S_ADD`, `S_REMOVE`, `S_SNAP`, `S_DRIVE`, `S_RELEASE`,
-   `S_CORRECT`, `S_MODS`, `S_TOW`, `S_UNTOW`, `S_WHEEL`, `S_JOINT`, `S_PUSHED` and `S_TIME` are all handled inside.
+   `S_CORRECT`, `S_MODS`, `S_TOW`, `S_UNTOW`, `S_JOINT` and `S_TIME` are all handled inside.
    The messages `CarClient` ignores are the client's own to read (first byte = type): `S_SEAT` (who sits where),
    `S_FX` (crash, horn, ram sounds), `S_STATUS` and `S_OWN` (the survival layer's: health, radio, flats, paint, fuel
    of cars you do not drive, whose car it is).

@@ -117,18 +117,6 @@ public final class CarServer {
         public double towMargin = 0.5, towLook = 0.6, towMarginMax = 12;
         public int towApartMs = 500;
         /**
-         * A car whose driver has had no pedal, brake or handbrake down for towIdleMs is pushed the same way by a driver
-         * who has one down; its own driver keeps the wheel (at most wheelsPerSec messages) and has the car back at the
-         * first pedal. A report may name a wheel position that is up to wheelGraceMs old.
-         */
-        public int towIdleMs = 300, wheelGraceMs = 2000;
-        /**
-         * The above is superseded and off: two driven cars that touch are one simulation on the server (shove, below),
-         * whatever their pedals, and each driver keeps its own controls with no delay. True (with shove false) brings
-         * the older way back.
-         */
-        public boolean towDriven = false;
-        /**
          * Two driven cars that touch become one simulation here (see Joint): within shoveMargin blocks of each other,
          * or on their way to be within the next shoveLook seconds, for shoveMs. A step waits for a late driver's
          * inputs at most shoveWaitMs behind real time. Over when they are shoveApart blocks apart for shoveApartMs.
@@ -148,7 +136,6 @@ public final class CarServer {
         public boolean shove = true;
         /** Reports may go on naming a pushed car we took back at once for this long (see Car.ghost). */
         public int ghostMs = 1500;
-        public double wheelsPerSec = 30, wheelBank = 10;
     }
 
     public static final int DRIVEN = 0, SILENT = 1, TAKEN = 2, FREE = 3, ASLEEP = 4;
@@ -215,12 +202,7 @@ public final class CarServer {
         long apartSinceMs = -1, groupHitMs;
         /** The cars this one pushes, in the order they were attached. */
         final List<Car> pushing = new ArrayList<>();
-        /** Its driver's last word while it is pushed, the wheel positions sent on to the pusher lately, and since when its driver has had nothing down. */
-        int wheel;
-        final int[] wheels = new int[16];
-        final long[] wheelsMs = new long[16];
-        int wheelsN;
-        long idleSinceMs = -1, wheelMs = -1;
+        long idleSinceMs = -1;
         /**
          * Cars we took back from this driver at once (their own driver put a pedal down, a third car hit them...):
          * its reports still on their way name them, pushed as before. Those reports are taken like a touch (the car's
@@ -347,7 +329,7 @@ public final class CarServer {
     private final Car[] gCars = new Car[1 + Net.MAX_PUSHED];
     private final int[] gAt = new int[1 + Net.MAX_PUSHED];
     private final CarView[] gClaim = {new CarView(), new CarView()};
-    public int tows, untows, handbacks;
+    public int tows, untows;
 
     /** Counters (the /cars debug line, the tests). */
     private final Map<Long, Long> menuAt = new HashMap<>();
@@ -735,13 +717,6 @@ public final class CarServer {
                 }
                 case Net.C_ENTER -> host.seat(player, in.varint(), in.u8());
                 case Net.C_EXIT -> host.seat(player, 0, 0);
-                case Net.C_WHEEL -> {
-                    int car = in.varint(), input = in.i32();
-                    if (in.left() != 0) {
-                        throw new Wire.Malformed("long");
-                    }
-                    wheel(player, car, input, nowMs);
-                }
                 case Net.C_MENU -> {
                     if (in.left() != 0) {
                         throw new Wire.Malformed("long");
@@ -1093,10 +1068,8 @@ public final class CarServer {
                 if (b == a || b.world != a.world || b.towedBy != null || !b.watchers.contains(a.driver)) {
                     continue;
                 }
-                if (b.driver == 0 ? b.mode != FREE && b.mode != ASLEEP
-                        : !tune.towDriven || b.mode != DRIVEN || b.pending != 0 || !b.pushing.isEmpty() || b.idleSinceMs < 0 || nowMs - b.idleSinceMs < tune.towIdleMs
-                        || nowMs - b.lastReportMs > tune.silentMs && !b.now.atRest() || !drivesAt(a, b) || !hello.contains(b.driver)) {
-                    continue;                            // (an idle driver's car goes to a driver who has a pedal down)
+                if (b.driver != 0 || b.mode != FREE && b.mode != ASLEEP) {
+                    continue;                            // (only a car nobody drives; two driven cars: lean())
                 }
                 boolean ghost = false;
                 for (int k = 0; k < a.ghosts; k++) {
@@ -1118,24 +1091,7 @@ public final class CarServer {
     }
 
     private void attach(Car a, Car b, long nowMs) {
-        if (b.mode == DRIVEN) {                          // its driver has nothing down: ours from its last report on
-            b.lastStepMs = Math.max(b.lastReportMs, nowMs - 1000);
-            b.simInput = CarInput.coast(b.now.input) | b.now.input & 0xff00;      // (the wheel stays where it is held)
-            b.stepOwed = 0;
-            liveMods(b);
-            b.mode = SILENT;
-            simulate(b, nowMs);
-            takeMods(b);
-            b.track = b.track + 1 & 0xff;
-            b.epoch = b.epoch + 1 & 0xff;                // its reports still on their way are not for this car any more
-            b.pending = 0;
-            b.wheel = b.simInput;
-            b.wheelsN = 0;
-            noteWheel(b, b.wheel, nowMs);
-            b.wheelBudget = tune.wheelBank;
-            b.wheelMs = nowMs;
-            host.send(b.driver, CarCodec.pushed(b.id));
-        } else if (b.mode == FREE) {
+        if (b.mode == FREE) {
             simulate(b, nowMs);                          // up to this instant
             b.simInput = CarInput.coast(b.simInput);     // (nothing pressed: the core parks an empty car itself, and
         } else {                                         // lets it go when the push beats its tyres)
@@ -1165,55 +1121,9 @@ public final class CarServer {
         release(b, nowMs, true);
     }
 
-    /** Does the pushed car's input in a report stand: the handbrake of an empty car, or a wheel its driver did hold? */
+    /** Does the pushed car's input in a report stand: an empty car holds what we gave it (its handbrake). */
     private boolean held(Car b, int input, long nowMs) {
-        if (b.driver == 0) {
-            return input == b.simInput;
-        }
-        for (int i = 0; i < b.wheelsN; i++) {
-            if (b.wheels[i] == input && (i == b.wheelsN - 1 || nowMs - b.wheelsMs[i + 1] <= tune.wheelGraceMs)) {
-                return true;                             // (a position counts until wheelGraceMs after the next one came)
-            }
-        }
-        return false;
-    }
-
-    private void noteWheel(Car b, int input, long nowMs) {
-        if (b.wheelsN == b.wheels.length) {
-            System.arraycopy(b.wheels, 1, b.wheels, 0, --b.wheelsN);
-            System.arraycopy(b.wheelsMs, 1, b.wheelsMs, 0, b.wheelsN);
-        }
-        b.wheels[b.wheelsN] = input;
-        b.wheelsMs[b.wheelsN++] = nowMs;
-    }
-
-    /** A driver whose car is being pushed turns the wheel, or puts a pedal down and so takes the car back. */
-    private void wheel(long player, int id, int input, long nowMs) {
-        Car b = cars.get(id);
-        if (b == null || b.driver != player || b.towedBy == null) {
-            dropped++;                                   // (not pushed any more: its reports say what it does)
-            return;
-        }
-        b.wheelBudget = Math.min(tune.wheelBank, b.wheelBudget + (nowMs - b.wheelMs) * tune.wheelsPerSec / 1000.0);
-        b.wheelMs = nowMs;
-        if (b.wheelBudget < 1) {
-            dropped++;
-            return;
-        }
-        b.wheelBudget -= 1;
-        if (!CarInput.idle(input)) {
-            release(b, nowMs);                           // its driver's again at once, from where we have it
-            return;
-        }
-        int in = CarInput.coast(input) | input & 0xff00;
-        if (in == b.wheel || b.untowing) {
-            return;
-        }
-        b.wheel = in;
-        noteWheel(b, in, nowMs);
-        if (b.towedBy.driver != 0) {
-            host.send(b.towedBy.driver, CarCodec.towWheel(b.id, in));
-        }
+        return input == b.simInput;
     }
 
     private void release(Car b, long nowMs, boolean giveBack) {
@@ -1241,29 +1151,6 @@ public final class CarServer {
         b.restSinceMs = -1;
         b.base.set(b.now);
         b.baseExact = b.sim.save();
-        if (b.driver != 0 && giveBack && nowMs != 0) {   // its own driver has it again, from exactly here
-            if (wasJoined && a.mode == DRIVEN) {         // what we have is as old as the pusher's last report: roll it
-                b.lastStepMs = Math.max(a.lastReportMs, nowMs - 1000);   // on to this instant, the wheel as it is held
-                b.lastReportMs = nowMs;
-                b.simInput = b.wheel;
-                simulate(b, nowMs + Math.max(0, Math.min(250, host.latencyMs(b.driver))));   // (where it will be when its driver has it)
-                b.lastStepMs = nowMs;
-                b.base.set(b.now);
-                b.baseExact = b.sim.save();
-            }
-            b.mode = DRIVEN;
-            b.epoch = b.epoch + 1 & 0xff;
-            b.pending = 0;
-            b.pre.set(b.now);
-            b.lastReportMs = nowMs;
-            b.clock = 0;
-            b.clockSeq = b.now.seq;
-            b.clockMs = nowMs;
-            b.lateMs = -1;
-            b.idleSinceMs = -1;
-            handbacks++;
-            host.send(b.driver, CarCodec.drive(b.id, b.epoch, b.now.seq, b.now.input, b.baseExact));
-        }
     }
 
     /** No inputs to re-simulate with (or a touch in progress): does the report at least respect the car's limits? */
@@ -1412,9 +1299,6 @@ public final class CarServer {
             }
             b.base.set(b.now);
             b.baseExact = b.sim.save();
-            if (b.driver != 0) {
-                b.simInput = b.wheel;
-            }
             ids[i] = b.id;
             ins[i] = b.simInput;
             seqs[i] = b.now.seq;
@@ -1463,9 +1347,6 @@ public final class CarServer {
         for (int i = 0; i < c.pushing.size(); i++) {
             if (c.pushing.get(i).joined) {
                 gCars[++g] = c.pushing.get(i);
-                if (gCars[g].driver != 0) {
-                    gCars[g].simInput = gCars[g].wheel;  // (its own driver's wheel, as it comes)
-                }
             }
         }
         if (g > 0) {
@@ -1632,8 +1513,7 @@ public final class CarServer {
                 // apart get no more than the margin, which is less than what ends a joint simulation)
                 double dx = b.now.px - a.now.px, dy = b.now.py - a.now.py, dz = b.now.pz - a.now.pz, dl = Math.max(1e-6, M.len(dx, dy, dz));
                 double closing = Math.max(0, -((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl);
-                boolean on = !(tune.towDriven && (ia && drivesAt(b, a) || ib && drivesAt(a, b)))   // (the older way: towing())
-                        && (withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs)));
+                boolean on = (withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs)));
                 if (!on) {
                     leaning.remove(key);
                     continue;

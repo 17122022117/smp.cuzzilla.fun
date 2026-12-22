@@ -234,18 +234,6 @@ class CarCodecTest {
         assertEquals(CarInput.pack(0, 0, -0.5, 0), c.pushedInput[0]);
         assertArrayEquals(x, c.pushedExact[0]);
 
-        in = new Wire.In(CarCodec.wheel(300, CarInput.pack(0, 0, -1, 0)));
-        assertEquals(Net.C_WHEEL, in.u8());
-        assertEquals(300, in.varint());
-        assertEquals(CarInput.pack(0, 0, -1, 0), in.i32());
-        in = new Wire.In(CarCodec.towWheel(300, CarInput.pack(0, 0, 1, 0)));
-        assertEquals(Net.S_WHEEL, in.u8());
-        assertEquals(300, in.varint());
-        assertEquals(CarInput.pack(0, 0, 1, 0), in.i32());
-        in = new Wire.In(CarCodec.pushed(300));
-        assertEquals(Net.S_PUSHED, in.u8());
-        assertEquals(300, in.varint());
-
         CarCodec.Tow t = new CarCodec.Tow();
         in = new Wire.In(CarCodec.tow(300, 7, 99, CarInput.HANDBRAKE, x));
         assertEquals(Net.S_TOW, in.u8());

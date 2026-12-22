@@ -13,7 +13,7 @@ import java.util.Map;
 /**
  * One client's whole car netcode behind three calls: {@link #receive} for every smp:car payload, {@link #frame} once a
  * rendered frame (it returns what to send), {@link #view} for where to draw each car. It only wires the pieces
- * together (Predictor, RemoteCar, Towed) in the order they need; no rule of its own lives here.
+ * together (Predictor, RemoteCar) in the order they need; no rule of its own lives here.
  *
  * Not thread-safe: call everything from the render thread. Time is seconds on one monotonic clock.
  */
@@ -52,7 +52,6 @@ public final class CarClient {
     private final List<byte[]> out = new ArrayList<>(), echo = new ArrayList<>();
     private final CarView tmp = new CarView();
     private Predictor pred;
-    private Towed towed;
     private double lastFrame;
     /** Counters, for tests and a debug overlay. */
     public int corrections, tows, joints, jointEnds, releases;
@@ -76,7 +75,7 @@ public final class CarClient {
 
     /** The car this client drives now (0: none). */
     public int driving() {
-        return pred != null ? pred.car : towed != null ? towed.car : 0;
+        return pred != null ? pred.car : 0;
     }
 
     /** The driven car's predictor (null when not driving, or while the car is being pushed with no pedal down). */
@@ -145,7 +144,6 @@ public final class CarClient {
                 if (k == null) {
                     return;
                 }
-                towed = null;
                 own = sim(d.car, d.exact);
                 pred = new Predictor(d.car, d.epoch, own, k.remote.spec, d.seq, d.input, d.exact);
                 k.remote.pose(tmp);
@@ -188,12 +186,6 @@ public final class CarClient {
                     pred.untow(car);
                 }
             }
-            case Net.S_WHEEL -> {
-                int car = in.varint(), input = in.i32();
-                if (pred != null) {
-                    pred.wheel(car, input);
-                }
-            }
             case Net.S_JOINT -> {
                 CarCodec.Joint j = new CarCodec.Joint();
                 CarCodec.readJoint(in, j);
@@ -216,20 +208,10 @@ public final class CarClient {
                 }
             }
             case Net.S_TIME -> echo.add(CarCodec.time(Net.C_TIME, in.i32()));
-            case Net.S_PUSHED -> {
-                int car = in.varint();
-                if (pred != null && pred.car == car) {
-                    handOver(car);
-                    towed = new Towed(car);
-                }
-            }
             case Net.S_RELEASE -> {
                 int car = in.varint();
                 if (pred != null && pred.car == car) {
                     handOver(car);
-                    releases++;
-                } else if (towed != null && towed.car == car) {
-                    towed = null;
                     releases++;
                 }
             }
@@ -245,7 +227,6 @@ public final class CarClient {
             k.remote.handedOver(tmp, lastFrame);
         }
         pred = null;
-        towed = null;
     }
 
     /**
@@ -263,12 +244,6 @@ public final class CarClient {
             pred.advance(now, input);
             byte[] m;
             while ((m = pred.poll()) != null) {
-                out.add(m);
-            }
-        }
-        if (towed != null) {
-            byte[] m = towed.poll(now, input);
-            if (m != null) {
                 out.add(m);
             }
         }
