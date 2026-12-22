@@ -54,7 +54,7 @@ def level(d, car: int) -> dict:
            "pack body pitch": round(c["bodyPitch"], 3), "pack sideways_movement_math": round(c["sideways"], 3),
            "pack acceleration_math": round(c["accelMath"], 3), "lateral acceleration fed": round(c["lateral"], 4),
            "camera from square behind (degrees)": round(cam["yawOff"], 2)}
-    assert c["tilt"] < 0.5 and abs(c["bodyRoll"]) < 0.5 and abs(c["bodyPitch"]) < 0.5, f"the car at rest is not level: {got}"
+    assert c["tilt"] < 0.5 and abs(c["bodyRoll"]) < 0.05 and abs(c["bodyPitch"]) < 0.05, f"the car at rest is not level: {got}"
     assert abs(cam["yawOff"]) < 1, f"the chase camera is not square behind the car at rest: {got}"
     return got
 
@@ -140,22 +140,46 @@ def test_get_in_drive_look_and_get_out(scene):
     kb.down("d")
     a.page.wait_for_timeout(900)
     shot(a, SHOTS, "05-chase-camera-in-a-turn")
+    a.page.wait_for_timeout(2600)                         # well into a steady turn
     turning = car_of(state(a), car)
     REPORT["in the turn"] = {k: round(turning[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "lateral", "sideways")}
-    a.page.wait_for_timeout(4100)                         # a 5 s turn in all, then 2 s of straight road
+    shot(a, SHOTS, "05-chase-camera-steady-turn")
+    # the pack's own lean of the body on its springs: half a unit per m/s² of the true lateral acceleration, to the
+    # same side as it, short of the clamp (12); the sum behind it follows the acceleration and does not pile up
+    assert abs(turning["lateral"]) > 2, f"not much of a turn: {turning}"
+    assert 0.3 < turning["bodyRoll"] / turning["lateral"] < 0.7 and abs(turning["bodyRoll"]) < 11, f"the pack's body roll in a steady turn: {REPORT['in the turn']}"
+    assert abs(turning["sideways"] + 0.5 * turning["lateral"]) < 0.25 * abs(turning["lateral"]), f"the pack's sum follows the acceleration: {REPORT['in the turn']}"
+    a.page.wait_for_timeout(1500)                         # a 5 s turn in all
     kb.up("d")
+    a.page.wait_for_timeout(1000)
+    REPORT["a second after straightening"] = {k: round(car_of(state(a), car)[k], 3) for k in ("speed", "bodyRoll", "lateral")}
+    assert abs(car_of(state(a), car)["bodyRoll"]) < 0.3, f"the body is still leaning a second after the turn: {REPORT['a second after straightening']}"
     a.page.wait_for_timeout(2000)
     straight = car_of(state(a), car)
     REPORT["on the straight after a 5 s turn"] = {k: round(straight[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "sideways")}
     shot(a, SHOTS, "05-chase-camera-straight-after-the-turn")
-    # the drawn body is the physics body: the pack's own lean of the mesh adds nothing (its roll and pitch stay 0)
-    assert abs(straight["bodyRoll"]) < 0.2 and abs(straight["bodyPitch"]) < 0.2, f"the drawn body leans apart from the physics: {straight}"
+    # on the straight the pack's lean is gone (the car still gathers a little speed: a trace of pitch)
+    assert abs(straight["bodyRoll"]) < 0.05 and abs(straight["bodyPitch"]) < 0.1, f"the body leans on a straight road: {straight}"
     kb.up("w")
+    kb.down("s")                                          # a hard stop on the brake: the nose dips, a little
+    dip = []
+    wait(lambda: dip.append(car_of(state(a), car)["bodyPitch"]) or car_of(state(a), car)["speed"] < 3, 30, 0.03, why="the car never slowed")
+    kb.up("s")
+    shot(a, SHOTS, "05-chase-camera-hard-stop")
+    REPORT["hard stop"] = {"pack body pitch, largest": round(max(dip), 3), "smallest": round(min(dip), 3)}
+    assert 0.03 < max(dip) < 1.5 and min(dip) > -0.05, f"the pack's body pitch under braking (nose down is positive): {REPORT['hard stop']}"
     kb.down("Space")
     wait(lambda: car_of(state(a), car)["speed"] < 0.05, 30, why="the car never stopped (chase)")
     kb.up("Space")
     a.page.wait_for_timeout(1000)                         # a second after the stop the car sits still and level
     REPORT["at rest after the turn"] = level(a, car)
+    # the hubs sit where the physics' springs put them: per wheel, travel less compression is one constant, whatever the load
+    rest_w, turn_w = car_of(state(a), car), turning
+    gaps = [[round(c["travel"][w] - c["compression"][c["wheelOf"][w]], 6) for w in range(len(c["wheelOf"])) if c["wheelOf"][w] >= 0] for c in (rest_w, turn_w)]
+    REPORT["wheel travel less compression (at rest, in the turn)"] = gaps
+    REPORT["compression in the turn"] = [round(x, 3) for x in turn_w["compression"]]
+    assert len(gaps[0]) >= 4 and all(abs(g0 - g1) < 1e-6 for g0, g1 in zip(*gaps)), f"wheel travel is not the physics' compression: {gaps}"
+    assert max(turn_w["compression"]) - min(turn_w["compression"]) > 0.02, f"the springs did not load up in the turn: {turn_w['compression']}"
     shot(a, SHOTS, "05-chase-camera-at-rest-after-the-turn")
     REPORT["chase drive"] = {"driver's own car on screen": smoothness(trace_take(a, car)), "corrections": state(a)["corrections"]}
     a.key("F5")

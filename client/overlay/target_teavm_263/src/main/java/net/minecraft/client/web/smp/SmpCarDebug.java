@@ -41,6 +41,7 @@ final class SmpCarDebug {
 				System.out.println("[smp] cars test request " + ask + ": " + e);
 			}
 		}
+		watchSelf();
 		CarClient c = SmpCarNet.client();
 		if (c == null) {
 			return;
@@ -60,6 +61,8 @@ final class SmpCarDebug {
 			.append(",\"seatOff\":").append(num(SmpCarCam.seatOff)).append(",\"seatOffMax\":").append(num(SmpCarCam.seatOffMax))
 			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
 			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")
+			.append(",\"self\":{\"drawn\":").append(SmpCarNet.frames - selfFrame <= 1).append(",\"armsOnly\":").append(selfArms)
+			.append(",\"offSeat\":").append(num(selfOff)).append(",\"belowSeat\":").append(num(selfBelow)).append(",\"times\":").append(selfTimes).append('}')
 			.append(",\"input\":{\"throttle\":").append(SmpCarInput.throttle).append(",\"brake\":").append(SmpCarInput.brake)
 			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
 			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
@@ -108,6 +111,8 @@ final class SmpCarDebug {
 				.append(",\"bodyRoll\":").append(num(packVar(s, "body_roll"))).append(",\"bodyPitch\":").append(num(packVar(s, "body_pitch")))
 				.append(",\"sideways\":").append(num(packVar(s, "sideways_movement_math"))).append(",\"accelMath\":").append(num(packVar(s, "acceleration_math")))
 				.append(",\"lateral\":").append(num(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().lateral : 0))
+				.append(",\"travel\":").append(list(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().wheelTravel : null))
+				.append(",\"compression\":").append(list(v.compression)).append(",\"wheelOf\":").append(s == null || s.wheelOf == null ? "[]" : java.util.Arrays.toString(s.wheelOf))
 				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
 				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())
 				.append(",\"seats\":\"").append(s == null ? "" : s.riders.toString().replace("\"", ""))
@@ -129,6 +134,14 @@ final class SmpCarDebug {
 		show(sb.toString());
 	}
 
+	private static String list(final double[] v) {
+		StringBuilder sb = new StringBuilder("[");
+		for (int i = 0; v != null && i < v.length; i++) {
+			sb.append(i == 0 ? "" : ",").append(num(v[i]));
+		}
+		return sb.append(']').toString();
+	}
+
 	private static String num(final double v) {
 		return Double.isNaN(v) || Double.isInfinite(v) ? "null" : Double.toString(v);
 	}
@@ -144,6 +157,51 @@ final class SmpCarDebug {
 
 	@JSBody(script = "return Array.isArray(window.__smpCarTrace);")
 	private static native boolean tracing();
+
+	// ---- is the camera's own player drawn, and where (the rider hook is the renderer's: the tests listen in on it)
+	private static net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide listening;
+	private static int selfFrame = -9, selfTimes;
+	private static boolean selfArms;
+	private static double selfOff, selfBelow;
+	private static final double[] SEAT = new double[3];
+	private static final org.joml.Quaternionf SEAT_TURN = new org.joml.Quaternionf();
+
+	private static void watchSelf() {
+		net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide theirs = net.minecraft.client.renderer.entity.player.AvatarRenderer.webRide;
+		if (theirs == null || theirs == listening) {
+			return;
+		}
+		listening = new net.minecraft.client.renderer.entity.player.AvatarRenderer.WebRide() {
+			@Override
+			public void extract(final net.minecraft.world.entity.Avatar who, final net.minecraft.client.renderer.entity.state.AvatarRenderState state,
+				final float partial) {
+				theirs.extract(who, state, partial);
+				if (who != Minecraft.getInstance().player) {
+					return;
+				}
+				selfFrame = SmpCarNet.frames;
+				selfTimes++;
+				selfArms = SmpCarRiders.selfDriving();
+				SmpCarNet.Seen seen = SmpCarNet.seen(SmpCarNet.myCar);
+				SmpCars.Car car = seen == null ? null : seen.drawn;
+				selfOff = selfBelow = Double.NaN;
+				if (car != null && car.seat(SmpCarNet.seatOf(car, SmpCarNet.mySeat), SEAT, SEAT_TURN)) {
+					// the body's root against the seat's point: how far below it along the seat's up, how far off to the side
+					org.joml.Vector3f up = SEAT_TURN.transform(new org.joml.Vector3f(0, 1, 0));
+					double dx = state.x - SEAT[0], dy = state.y - SEAT[1], dz = state.z - SEAT[2];
+					double along = dx * up.x + dy * up.y + dz * up.z;
+					selfBelow = -along;
+					selfOff = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - along * along));
+				}
+			}
+
+			@Override
+			public boolean turn(final net.minecraft.client.renderer.entity.state.AvatarRenderState state, final com.mojang.blaze3d.vertex.PoseStack poseStack) {
+				return theirs.turn(state, poseStack);
+			}
+		};
+		net.minecraft.client.renderer.entity.player.AvatarRenderer.webRide = listening;
+	}
 
 	private static double packVar(final SmpCarNet.Seen s, final String name) {
 		SmpCarVars v = s == null || s.drawn == null ? null : s.drawn.vars();

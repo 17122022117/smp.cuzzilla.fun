@@ -48,6 +48,8 @@ public final class SmpCarNet {
 		double[] spinTurns;                         // per physics wheel: degrees rolled since it appeared (never wrapped)
 		double[] lastAngle;
 		int[] wheelOf;                              // renderer wheel → physics wheel
+		double lastForward = Double.NaN, lastAt;
+		double accel;                               // smoothed, blocks/tick²
 		boolean lights;
 		SmpCarSound.Playing sound;
 		/** The survival layer's word on the car (S_STATUS): health, wreck, trunk lid, radio, flat tyres, paint, fuel. Null until told. */
@@ -404,13 +406,25 @@ public final class SmpCarNet {
 		v.speed = Math.abs(forward);
 		v.velocity = view.speed();
 		v.verticalSpeed = view.vy;
-		// The body's roll and pitch are the physics' alone (the state's pose, drawn as is). The packs would lean the body
-		// mesh once more from these three variables, with rules that pile up turn after turn (a car stayed leaning on
-		// the straight and at rest after one bend), and neither their units nor their signs can be had from the pack or
-		// the wiki: they are fed as nothing (docs/CARS-PLAN.md § Driving client).
-		v.acceleration = 0;
-		v.lateral = 0;
-		v.yawRate = 0;
+		// What the packs' own small motions run on (the body's lean on its springs, riders swaying, aerials, an ornament
+		// on a mirror), true values from the physics each frame (docs/CARS-PLAN.md decision 14, § Pack "modifiers"):
+		// lateral_acceleration m/s² (centripetal: speed × yaw rate, positive in a right turn), acceleration = the change of
+		// forward speed in blocks per tick per tick (m/s² ÷ 400), turn_indicator = yaw rate in degrees per tick. The one
+		// pack rule that would sum an input for ever takes its change per tick instead (the car file's "delta").
+		M.unrotate(view.qx, view.qy, view.qz, view.qw, view.wx, view.wy, view.wz, V3);
+		double yawRight = -V3[1];                       // rad/s, to the right positive (a turn about +y goes left)
+		double dt = now - s.lastAt;
+		if (!Double.isNaN(s.lastForward) && dt > 1e-4 && dt < 0.25) {
+			double a = (forward - s.lastForward) / dt / 400;              // blocks/s² → blocks/tick²
+			s.accel += (a - s.accel) * (1 - Math.exp(-dt / 0.05));        // (over a pack tick: a frame's difference alone is noise)
+		} else {
+			s.accel = 0;
+		}
+		s.lastForward = forward;
+		s.lastAt = now;
+		v.acceleration = s.accel;
+		v.lateral = forward * yawRight;
+		v.yawRate = Math.toDegrees(yawRight) / 20;
 		v.slip = v.velocity > 1 ? Math.toDegrees(Math.atan2(-left, Math.abs(forward))) : 0;
 		v.rudder = Math.max(-45, Math.min(45, 45 * view.steer / s.spec.maxSteerTan));
 		v.throttle = CarInput.throttle(view.input);
