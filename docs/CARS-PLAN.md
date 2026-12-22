@@ -602,6 +602,23 @@ The empty car after 6 s of full pedal behind it: honest client 75.2 blocks on, 0
 | 120 ms | 100 % against 100 %, 8 blocks apart each | 3 | 0 / 0 | 13.99 | 11.4 | 15.6 | 1.802 | 11.34, 15.66 |
 | 250 ms | 100 % against 100 %, 8 blocks apart each | 2 | 0 / 0 | -3.01 | 0.5 | 15.8 | 1.800 | 17.72, 14.97 |
 
+### Live: the real CarNet on Paper behind Velocity (`client/test/test_carnet_live.py`)
+
+No browser: two bare protocol clients (`client/test/mcclient.py`) join through the real Velocity; one is plain vanilla,
+the other's `smp:car` messages come from the real `Predictor` and physics core in a JVM beside the test (`LiveDriver`).
+
+| Step | Result |
+|---|---|
+| a car is placed | the vanilla client is told 6 entities (3 item displays: root and two seats; 3 interactions), nothing at rest, and not one `smp:car` message |
+| it leaves and re-enters view | vanilla: 6 removed, 6 added; the car client: `S_REMOVE`, then `S_ADD` |
+| a 95-block scripted drive | 179 reports, 179 accepted, 0 corrections; client and server 0.00005 block apart at rest |
+| what vanilla sees of the drive | the driver as passenger of the seat entity; ordinary relative entity moves, about 50 packets a second for the car's 6 entities |
+| the chunk unloads and comes back | the 307 bytes saved = the bytes restored before any step, bit for bit, and the same bytes 4 s later (the car stays asleep) |
+| the server restarts | the same, then a second drive: 91 reports, 0 corrections |
+
+Found by it and fixed: a car placed next to players had no watchers (the track events came before the car was in
+`CarNet`'s tables); a chunk unload saved nothing (see "What a car is on the server"). Pushing is not in the live run yet.
+
 ### Open
 
 - The two missed cells above (ping 250 with loss): accepted as documented limits, held to their bounds.
