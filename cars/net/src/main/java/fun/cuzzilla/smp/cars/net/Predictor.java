@@ -363,13 +363,56 @@ public final class Predictor {
         }
         body(a);
         if ((m.flags & Net.JOINT_END) != 0) {
-            while (nBodies > 0) {
-                drop(0);                                 // (its picture goes back to the snapshots)
+            // The joint ran behind our own clock by the slowest driver's lateness, so there are steps to replay to our
+            // present. A car the message names lost its driver and is ours to push from the joint's last step: it
+            // stays in our simulation through the replay and after it, as if S_TOW had come at that step. (Replayed
+            // alone, a car leaning on it sprang into its place for those steps.) Every other member has left.
+            int n = m.seq, kept = 0;
+            for (int i = nBodies - 1; i >= 0; i--) {
+                if (m.find(bodies[i].car) < 0) {
+                    drop(i);
+                }
+            }
+            for (int k = 0; k < m.others; k++) {
+                int at = find(m.other[k]);
+                Body o = at >= 0 ? bodies[at] : null;
+                for (int w = 0; o == null && w < jointWaiting.size(); w++) {
+                    o = jointWaiting.get(w).car == m.other[k] ? jointWaiting.get(w) : null;
+                }
+                if (o == null) {
+                    continue;                            // (the caller has no simulation for it: the server takes it back)
+                }
+                if (before[kept] == null) {
+                    before[kept] = new CarView();
+                }
+                if (at >= 0) {
+                    bodyView0(o, before[kept]);
+                } else {
+                    before[kept].set(o.drawn);
+                    o.blend.clear();
+                    bodies[nBodies++] = o;
+                }
+                listed[kept++] = o;
+                o.sim.load(m.otherExact[k]);
+                o.sim.view(o.cur);
+                o.seq = m.otherSeq[k] - n;
+                o.input = m.otherInput[k];
+                o.cur.seq = m.otherSeq[k];
+                o.cur.input = o.input;
+                o.prev.set(o.cur);
+                o.exact = null;
+                o.drawn = null;
             }
             jointWaiting.clear();
+            joining.clear();
+            leaving.clear();
             joint = false;
             epoch = m.epoch;
-            replayFrom(m.seq, m.exact);
+            replayFrom(n, m.exact);
+            for (int k = 0; k < kept; k++) {
+                bodyView0(listed[k], bb);
+                listed[k].blend.moved(before[k], bb);
+            }
             sentSeq = Math.min(cur.seq, m.seq);          // our next report covers every step since
             forceSend = true;
             body(b);

@@ -233,6 +233,8 @@ public final class CarServer {
          */
         Joint joint;
         int jS0, jAt, jHave, jLast, jUsed, jFrom, jTold = -1;
+        /** Leaving a joint simulation because its driver got out (see leaveJoint). */
+        boolean jParked;
         /** Until then nothing of this driver's is late (the start has to reach it and its first inputs us); apart from every other member since. */
         double jGraceMs;
         long jApartMs = -1;
@@ -293,6 +295,8 @@ public final class CarServer {
     public int jointsBegun, jointsEnded, inputsTaken, jointSteps, jointLateSteps;
     /** Cars that left a joint simulation; joint simulations that became one with another. */
     public int jointsLeft, jointsMerged;
+    /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
+    public int jointsHanded;
 
     /** A hit in progress between two cars. */
     private record Mods(int version, byte[] blob, long ms) {
@@ -508,10 +512,17 @@ public final class CarServer {
         if (c == null || c.driver == player) {
             return;
         }
+        boolean handed = false;
         if (c.joint != null) {
+            if (player == 0) {
+                c.sim.engine(false);                     // (before the other driver is handed its state)
+                c.jParked = true;
+            }
             leaveJoint(c, nowMs);
+            c.jParked = false;
+            handed = c.towedBy != null;                  // (the end of the joint made it the other driver's pushed car)
         }
-        if (c.towedBy != null) {
+        if (c.towedBy != null && !handed) {
             release(c, nowMs, false);                    // someone takes (or leaves) the wheel of a car being pushed
         }
         while (!c.pushing.isEmpty()) {
@@ -531,7 +542,9 @@ public final class CarServer {
         c.pending = 0;
         if (player == 0) {
             c.sim.engine(false);
-            c.mode = FREE;
+            if (!handed) {
+                c.mode = FREE;
+            }
             c.restSteps = 0;
             return;
         }
@@ -2186,12 +2199,20 @@ public final class CarServer {
         if (g == null) {
             return;
         }
+        // A car whose driver got out while the joint held it against another: the driver that is left gets it as a
+        // pushed car in the same message that ends the joint (protocol 5), from the joint's own last step. Its client
+        // replays to its present with the car in place, and its reports carry it from their first step, so we
+        // re-simulate them with it. Ended without it, that client replayed up to the slower link's lateness with its
+        // car alone, and a car leaning on the emptied one sprang into its place and was put back a message later.
+        Car parked = c.jParked && g.cars.size() == 2 && g.active(c) ? c : null;
         int left = 0;
-        left(g, c, nowMs);
+        left(g, c, nowMs, null);
         gone[left++] = c;
         if (g.cars.size() == 1) {
-            gone[left++] = g.cars.get(0);
-            left(g, g.cars.get(0), nowMs);
+            Car o = g.cars.get(0);
+            gone[left++] = o;
+            left(g, o, nowMs, parked != null && g.active(o) && o.driver != 0 && o.world == c.world && c.watchers.contains(o.driver)
+                    && c.towedBy == null && c.pushing.isEmpty() && o.pushing.size() < Net.MAX_PUSHED ? parked : null);
         }
         if (g.cars.isEmpty()) {
             if (joints.remove(g)) {
@@ -2225,8 +2246,8 @@ public final class CarServer {
     }
 
     private final Car[] gone = new Car[2];
-
-    private void left(Joint g, Car c, long nowMs) {
+    /** {@code with}: a car that has just left the same joint without a driver and is this driver's to push from here. */
+    private void left(Joint g, Car c, long nowMs, Car with) {
         g.cars.remove(c);
         c.joint = null;
         c.sim.view(c.now);
@@ -2249,6 +2270,26 @@ public final class CarServer {
             jmsg.seq = c.jAt;
             jmsg.exact = c.baseExact;
             jmsg.others = 0;
+            if (with != null) {                          // (as attach() does, at the joint's last step and without S_TOW)
+                with.mode = TOWED;
+                with.towedBy = c;
+                with.joined = false;
+                with.untowing = false;
+                with.apartSinceMs = -1;
+                with.simInput = CarInput.coast(with.now.input);
+                with.now.input = with.simInput;
+                with.base.set(with.now);
+                with.baseExact = with.sim.save();
+                c.pushing.add(with);
+                tows++;
+                jointsHanded++;
+                jmsg.others = 1;
+                jmsg.other[0] = with.id;
+                jmsg.otherSeq[0] = with.now.seq;
+                jmsg.otherInput[0] = with.simInput;
+                jmsg.otherExact[0] = with.baseExact;
+                jmsg.runs[0] = 0;
+            }
             host.send(c.driver, CarCodec.joint(jmsg));
         }
         jointsLeft++;

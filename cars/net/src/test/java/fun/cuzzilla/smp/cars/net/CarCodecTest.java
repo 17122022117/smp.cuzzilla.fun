@@ -662,14 +662,14 @@ class CarCodecTest {
             j.seq = r.nextInt();
             j.exact = new byte[1 + r.nextInt(400)];
             r.nextBytes(j.exact);
-            j.others = j.flags == Net.JOINT_END ? 0 : 1 + r.nextInt(Net.JOINT_MAX - 1);
+            j.others = j.flags == Net.JOINT_END ? r.nextInt(Net.JOINT_MAX) : 1 + r.nextInt(Net.JOINT_MAX - 1);   // (an end: the cars handed over, often none)
             for (int o = 0; o < j.others; o++) {
                 j.other[o] = 1 + r.nextInt(100000);
                 j.otherExact[o] = new byte[1 + r.nextInt(400)];
                 r.nextBytes(j.otherExact[o]);
                 j.otherSeq[o] = r.nextInt();
                 j.otherInput[o] = r.nextInt();
-                j.runs[o] = r.nextInt(CarCodec.MAX_RUNS + 1);
+                j.runs[o] = j.flags == Net.JOINT_END ? 0 : r.nextInt(CarCodec.MAX_RUNS + 1);
                 for (int k = 0; k < j.runs[o]; k++) {
                     j.runSteps[o][k] = 1 + r.nextInt(255);
                     j.runInputs[o][k] = r.nextInt();
@@ -691,7 +691,7 @@ class CarCodecTest {
             }
             for (int o = 0; o < j.others; o++) {
                 assertEquals(j.other[o], k2.other[o]);
-                if (j.flags == 0) {
+                if (j.flags != Net.JOINT_START) {
                     assertArrayEquals(j.otherExact[o], k2.otherExact[o]);
                     assertEquals(j.otherSeq[o], k2.otherSeq[o]);
                     assertEquals(j.otherInput[o], k2.otherInput[o]);
