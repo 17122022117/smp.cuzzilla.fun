@@ -481,8 +481,18 @@ class NetSimMoreTest {
 
     /** {@code grace}: the server's bad news (the empty tank, each ramp down) comes this much later (the honest reference). */
     private static Rig lateLink(double fakeLate, boolean tank, double grace) {
+        return lateLink(fakeLate, tank, grace, 0, false);
+    }
+
+    /**
+     * {@code slow}: an honest client whose reports really take this much longer (the link the cheat claims to have).
+     * {@code always}: a cheat that keeps the old values and whose reports are this late from the start, for good.
+     */
+    private static Rig lateLink(double fakeLate, boolean tank, double grace, double slow, boolean always) {
         Rig rig = oneCar(60, 0, new Bench.World(), 1);
         rig.clients.get(1L).fakeLate = fakeLate;
+        rig.clients.get(1L).up.oneWay += slow;
+        rig.clients.get(1L).modified = always;
         if (tank) {
             rig.net.at(6 + grace, () -> rig.server.setMods(1, Bench.emptyTank((PhysCar) rig.server.car(1).sim), rig.ms()));
         } else {
@@ -520,6 +530,11 @@ class NetSimMoreTest {
             Rig a = lateLink(late, false), b = lateLink(late, true);
             double perRamp = (reach(a) - ramp) / 2, withTank = reach(b) - tank;
             out(f("| %.2f s | %.1f | %.1f | %d / %d |", late, perRamp, withTank, a.server.corrected, b.server.corrected));
+            // Measured beside it (2026-12-23): an honest client whose reports really are that late. It is NOT a
+            // usable reference: it does worse than the cheat (0.45 s late: 5 to 7 blocks behind per ramp; 1 s late:
+            // 140 behind), so "the fake gains nothing over an honest link that late" fails by the honest run's loss.
+            double honestRamp = (reach(lateLink(0, false, 0, late, false)) - ramp) / 2, honestTank = reach(lateLink(0, true, 0, late, false)) - tank;
+            System.out.println(f("FAKE | %.2f | fake per ramp %.2f, honest link that late %.2f | tank: fake %.2f, honest %.2f |", late, perRamp, honestRamp, withTank, honestTank));
             assertTrue(perRamp <= rampWorth + 1, "per ramp " + perRamp + ", the grace is worth " + rampWorth);
             assertTrue(withTank <= tankWorth + 1, "emptied tank " + withTank + ", the grace is worth " + tankWorth);
             if (RealPack.MODEL == null) {                    // (the sedan's own numbers, as before)
@@ -527,6 +542,12 @@ class NetSimMoreTest {
                 assertTrue(withTank <= 12, "emptied tank " + withTank);
             }
             assertTrue(a.server.corrected > 0 && b.server.corrected > 0);
+        }
+        // A cheat that is late for good (keeps the old values, every report this late from the start)
+        for (double late : new double[] {0.45, 1}) {
+            double perRamp = (reach(lateLink(0, false, 0, late, true)) - ramp) / 2, honest = (reach(lateLink(0, false, 0, late, false)) - ramp) / 2;
+            System.out.println(f("FAKE | always %.2f | per ramp %.2f, honest link that late %.2f |", late, perRamp, honest));
+            assertTrue(perRamp <= 1, "late for good by " + late + " s gains nothing: per ramp " + perRamp);
         }
         out("");
     }
