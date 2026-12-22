@@ -882,3 +882,26 @@ one list of servers (`SmpBot.servers`: event label -> tag + RCON); smp-polish ac
 (`DiscordRelay.SERVER_TAG`, `_` shows as a space), so a new side server is one line in the bot plus its RCON + event
 secret. Discord <-> every server is unchanged. Also fixed: the bot logged every relayed line as "refused" (RCON hands back
 the broadcast's console echo); only the plugin's "refused: ..." answer counts now.
+
+## What the server trusts a client for (hard-test phase, 2026-12-22)
+A member can join with a modified client (CLIENT-1), so every new feature was read for what it believes. Changed:
+- **Fire rate: the slack is time, not shots.** The bucket banked whole shots, so a paused bolt-action held a second
+  round and two sniper shots could land in one millisecond (from one rifle or two). Now: at most one shot plus
+  `guns.burst-ms` (300) of the gun's own rate. Guns at 200 rpm and up are judged exactly as before; an honest shot may
+  still arrive 300 ms early on any gun (GunMathTest proves both).
+- **Where a bullet starts.** The client's eye is used when it is within `guns.eye-tolerance` AND no block stands
+  between the server's eye and it; else the server's eye. Not refused: a shot that was honest after all still fires.
+  An honest client's eye is where the server has it (same packet stream, in order), or a pose change / a ride away.
+- **Deathmatch: waiting from the join itself**, not a tick later (they rejoin holding the guns they left with).
+- **/trade and a server stop:** both offers go back in `onDisable` (they sat in the screens and were lost).
+- **Cross chat:** names and messages from a side server lose control characters before they become an RCON command.
+Left as they are, on purpose (cheats that need a modified client and that a tighter server check would not stop, or
+that would cost honest players): the "aiming" flag of a shot (the server has no ADS state; sprinting and jumping still
+force hip spread), draw time after a slot switch, an eye up to 1.5 blocks off in open air (over cover), the 25°
+aim tolerance, a shot while a server screen is open, rewind by a ping the client inflated (capped at 200 ms).
+For the cars: a passenger's eye lags the server's by the ride's speed × (ping + interpolation), so `eye-tolerance` 1.5
+refuses honest passengers of anything fast; widen it for passengers there (the block check above still holds).
+- **Servers without a permission plugin** (arena, deathmatch, Season 0) only took Bukkit's and Paper's own commands out
+  of the tree a player is sent: `/plugins` and `/version` were invisible but ran. smp-polish now denies each non-op the
+  same nodes `./ops.sh perms` denies on the smp (one list, `test_configs` keeps them equal), so they answer like a
+  command that doesn't exist.

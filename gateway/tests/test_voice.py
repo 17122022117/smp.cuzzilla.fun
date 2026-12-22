@@ -551,3 +551,52 @@ def test_no_silent_ring_between_earshot_and_radio():
         got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS + 1, rx=[12])])
         assert got["walker"] == [2]
     asyncio.run(go())
+
+
+def test_a_deeply_nested_control_message_does_not_end_the_socket(tmp_path, monkeypatch):
+    """A text frame of 4000 '[' (hard-test phase, skeptic "sx"). The production image runs Python 3.12, whose JSON
+    parser answers that with RecursionError, which is not a ValueError: the handler fell over (a traceback in the log
+    per message, the sender's own voice socket closed). Newer Pythons raise JSONDecodeError, so the 3.12 answer is
+    played here by hand when this interpreter doesn't give it."""
+    import sys
+    import smpgate.voice as voice
+    deep = "[" * 4000
+    real = json.loads
+    try:
+        real(deep)
+        raises_recursion = False
+    except RecursionError:
+        raises_recursion = True
+    except ValueError:
+        raises_recursion = False
+
+    def loads_312(s, *a, **k):
+        if isinstance(s, str) and s.startswith("[" * 1500):
+            raise RecursionError("maximum recursion depth exceeded while decoding a JSON array from a unicode string")
+        return real(s, *a, **k)
+
+    if not raises_recursion:
+        monkeypatch.setattr(voice.json, "loads", loads_312)
+    assert sys.version_info >= (3, 12)
+
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret = VSECRET
+        discord = FakeDiscord()
+        discord.members |= {"111"}
+        app = create_app(cfg, discord=discord)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            app["db"].login("111", "alice")
+            w = await client.ws_connect("/voice", headers=session_header("111"))
+            assert real((await w.receive(timeout=5)).data)["t"] == "hello"
+            await w.send_str(deep)
+            await w.send_str('{"t": "state", "s": "muted"}')
+            await asyncio.sleep(0.3)
+            assert not w.closed and "alice" in app["voice"].peers, "the socket survived the nested message"
+            assert app["voice"].peers["alice"].state == "muted", "and the next message was still read"
+            await w.close()
+        finally:
+            await client.close()
+    asyncio.run(go())

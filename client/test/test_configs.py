@@ -786,3 +786,37 @@ def test_the_lucky_help_page_shows_the_real_odds():
     shown = {t: int(p) for t, p in re.findall(r"\b(common|uncommon|rare|epic|jackpot|trap) (\d+)%", page)}
     assert shown == {t: sum(table[o] for o in ids) for t, ids in tiers.items()}, shown
     assert "/help lucky" in yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]["Features"]["fullText"]
+
+
+def test_every_static_file_is_behind_the_login_the_gun_pack_too():
+    """The gun pack (TaCZ assets, private-use permission) is a static file of the build, /game/smp-packs/resourcepacks/
+    smp-guns.zip, and the same file under /fps/, /kitpvp/ and /season0/. Every top-level nginx location that serves
+    files from disk must ask the gateway first, and no exact or regex location may answer for a path under them."""
+    import re
+    conf = (SMP / "nginx" / "mc.conf").read_text()
+    blocks = re.findall(r"\n    location ([^\n{]+?) \{[^\n}]*\n(.*?)\n    \}", conf, re.S)   # (one-line blocks serve no files)
+    names = re.findall(r"^    location ([^\n{]+?) \{", conf, re.M)
+    assert len(names) >= 25 and len(blocks) >= 18, "the config's top-level locations (4-space indent)"
+    static = [(n, b) for n, b in blocks if re.search(r"^\s*(root|alias)\s", b, re.M)]
+    assert {"/game/", "/fps/", "/kitpvp/", "/season0/", "/download/"} <= {n for n, _ in static}, [n for n, _ in static]
+    for name, body in static:
+        assert "auth_request /_auth;" in body.split("location ", 1)[0], f"location {name} serves files without the login"
+    for name in names:
+        assert not name.startswith(("~", "^~")), f"a regex location ({name}) could answer before the guarded prefixes"
+    pack = "/game/smp-packs/resourcepacks/smp-guns.zip"
+    assert "= " + pack not in names
+    best = max((n for n in names if not n.startswith(("=", "@")) and pack.startswith(n)), key=len)
+    assert best == "/game/", best
+    assert "smp-packs/resourcepacks" in (SMP / "client" / "post_stage.py").read_text(), "where the gun pack is staged"
+
+
+def test_side_servers_deny_the_same_server_commands_as_ops_perms():
+    """The smp denies Bukkit's and Paper's own commands through LuckPerms (`./ops.sh perms`); the servers without a
+    permission plugin through smp-polish (SmpPolish.SERVER_COMMAND_NODES). One list: they must not drift."""
+    import re
+    ops = re.search(r"cmd_perms\(\) \{\n  local nodes=\((.*?)\)", (SMP / "ops.sh").read_text(), re.S).group(1).split()
+    java = (SMP / "smp/polish/src/main/java/fun/cuzzilla/smp/polish/SmpPolish.java").read_text()
+    block = java.split("SERVER_COMMAND_NODES = java.util.List.of(", 1)[1].split(");", 1)[0]
+    ours = re.findall(r'"([^"]+)"', block)
+    want = [n for n in ops if n.startswith(("bukkit.", "paper.")) or n == "spark"]
+    assert sorted(ours) == sorted(want), sorted(set(ours) ^ set(want))

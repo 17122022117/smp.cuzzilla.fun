@@ -250,6 +250,14 @@ def test_smp_commands_are_gone_and_spawn_resets_the_kit(arena, fighters):
     tree = set(arena.test("tree", RIVAL)["commands"])
     vanilla = {"?", "help", "me", "msg", "teammsg", "tell", "tm", "trigger", "w"}
     assert tree == vanilla | {"kit", "spawn"}, sorted(tree ^ (vanilla | {"kit", "spawn"}))
+    # hidden is not enough: without a permission plugin Bukkit lets everyone run these (they listed the plugins)
+    n = len(d.g.console)
+    for cmd in ("/plugins", "/version", "/bukkit:pl", "/about"):
+        d.chat(cmd)
+    d.page.wait_for_timeout(1500)
+    from qol_fixtures import chat_lines
+    lines = chat_lines(d.g, n)
+    assert sum("Unknown or incomplete command" in l for l in lines) == 4 and not any("Plugins" in l or "Paper" in l for l in lines), lines
     assert me(arena, RIVAL)["kit"] == "archer"
     put(arena, RIVAL, outside(arena))
     d.chat("/spawn")
