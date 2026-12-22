@@ -22,7 +22,13 @@ public final class CarInput {
 
     /** From analogue values (throttle/brake 0..1, steer -1..1), quantised. */
     public static CarInput of(double throttle, double brake, double steer, boolean handbrake) {
-        return new CarInput((int) Math.round(throttle * 255), (int) Math.round(brake * 255), (int) Math.round(steer * 127), handbrake);
+        return new CarInput(q(throttle, 255), q(brake, 255), q(steer, 127), handbrake);
+    }
+
+    /** v × scale rounded, v clamped to −1..1 first; a NaN or infinite value is refused as 0 (the door for input). */
+    private static int q(double v, int scale) {
+        if (!M.finite(v)) return 0;
+        return (int) M.round((v < -1 ? -1 : v > 1 ? 1 : v) * scale);
     }
 
     private static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }

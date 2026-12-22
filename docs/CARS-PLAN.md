@@ -35,6 +35,31 @@ IEEE-exact operations: `+ - * /`, `Math.sqrt`, `abs`, `min`, `max`, `floor`, `si
 Setup-only trigonometry (`Quat.fromYawDegrees`) uses `StrictMath` and runs on one side; the resulting state travels
 as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both sides hold identical numbers.
 
+Browser-equal rules (measured JVM against the built client, 31 operations; four differ in TeaVM, so the car code
+never uses them; `SourceRules` scans cars/physics main in `DeterminismRulesTest` and cars/net main in the netcode's
+tests, and fails on any of them):
+1. **No unary minus on a non-literal.** TeaVM emits `0.0 - x`, which is +0.0 for x = +0.0 where Java gives −0.0
+   (`Quat.fromYawDegrees(0)` differed in one zero). Write `M.neg(x)` (= `0.0 - x`, overloads for float/int/long) so
+   the JVM takes the browser's result. Number literals (`-1.5`) are constants and fine.
+2. **No `Math.round`.** TeaVM rounds halves away from zero (−2.5 → −3) and gets 0.49999999999999994 wrong. `M.round`
+   is Java's definition computed exactly (floor, then `x − floor(x) >= 0.5`, exact for every finite double; NaN → 0,
+   saturating), equal to `Math.round` on every awkward input and 400k random ones (`DeterminismRulesTest`).
+3. **No `Double.isInfinite` / `isNaN` / `isFinite`.** TeaVM's isInfinite is true for NaN. `M.finite`, `M.nan`,
+   `M.infinite` use only `==` and `!=`, which agree with NaN on both sides.
+4. **No NaN reaches a comparison.** javac compiles `a < b ? X : Y` as compare-then-branch and TeaVM folds it into one
+   wasm comparison, so with a NaN operand the browser can take the other branch (`<, <=, >, >=`, either direction;
+   `==` and `Double.compare` are equal). So non-finite values are refused at the door, with `==`/`!=` only, before
+   anything compares them: state (`CarSim.substep` → `finite()`: every NaN/±∞ field back to a safe value, then
+   `bound()` clamps finite numbers; `CarState.sane` for decoded states), input (`CarInput.of`: NaN/±∞ → 0, clamped to
+   −1..1 before rounding, so a huge value can't wrap), push vectors (ignored when not finite), specs
+   (`CarSpec.validate` visits every field). Test: every state field poisoned with NaN/±∞ in turn steps to a sane state,
+   identically twice.
+5. Trigonometry, exp, log, pow and degree conversions only in the named setup-only methods (`Quat.fromYawDegrees`,
+   `Quat.axisAngle`, `CarGeometry`), one side, by design.
+Equal and allowed: `+ − × ÷`, multiply-add (no fusing), sqrt, abs, min, max, floor, ceil, signum, casts, `==`,
+`Double.compare`, bit conversions, int/long arithmetic. The rewrite (82 unary minuses, 7 rounds) moved no golden: no
+golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, before and after: identical).
+
 ### Frames
 
 - World: Minecraft's (x east, y up, z south). Yaw 0 faces +z.

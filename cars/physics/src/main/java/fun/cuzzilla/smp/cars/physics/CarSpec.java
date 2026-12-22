@@ -310,6 +310,21 @@ public final class CarSpec {
 
     /** Rejects a spec that would make the simulation misbehave. */
     public void validate() {
+        // the door for specs: no NaN or infinity anywhere (the browser build compares NaN differently, CARS-PLAN
+        // § Physics "Determinism"), checked with == only, before any other test compares a field
+        fields(new Fields() {
+            public double d(String name, double v) {
+                if (!M.finite(v)) throw new IllegalStateException("not a finite number: " + name);
+                return v;
+            }
+            public int i(String name, int v) { return v; }
+            public boolean b(String name, boolean v) { return v; }
+            public double[] da(String name, double[] v) { for (double x : v) d(name, x); return v; }
+            public String s(String name, String v) { return v; }
+            public int list(String name, int size) { return size; }
+            public void enter(int index) { }
+            public void exit() { }
+        });
         if (wheels.length < 2 || wheels.length > 16) throw new IllegalStateException("2..16 wheels");
         if (torqueRpm.length != torqueNm.length || torqueRpm.length < 2) throw new IllegalStateException("torque table");
         if (gears.length < 1) throw new IllegalStateException("gears");
