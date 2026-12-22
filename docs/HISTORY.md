@@ -2,6 +2,22 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: the test plot = everything testable (branch testplot-everything, not deployed)
+Owner: "the 'test plot' is a TEST plot, that is its purpose, anything you ask me to test should be testable there" and
+"add an accessible command to the test plot to switch gamemode". Lucky blocks, mailboxes, vault, trade, warps, /image,
+radios, graves, vein mining, crops, sit, elevators, chunk loaders and the rest said "only in the season worlds" there.
+- smp-polish `Settings.play()` (season worlds or the test plot) for every player feature; season-only systems keep
+  `qol()` (scheduled drops, finale, welcome, SeasonGuard, LagWatch, museum).
+- Lucky traps on the plot: `TestGuard.trusted(type, spawn)` lets exactly the trap's own zombies/creeper/TNT/sheep
+  through; the sheep leave there too. Console/player spawns stay blocked (e2e).
+- `/gamemode` (vanilla) for non-ops on the plot only, own mode only (`TestPlotModes`, permission attachment;
+  core/GamemodeSelf + unit test); /help `Testplot` page (only listed/opened there) + one-time hint.
+- `./ops.sh phase test`: hard + TNT on + day/night (frags did 0 damage in peaceful, trap mobs need > peaceful, nights
+  for thermal sights/sleep). An op's `/smppolish drop now` on the plot lands a test pod near them, never on Discord.
+- Launch wipe already covered mailboxes/vaults/warps/lucky... (TEST_DATA); explicit test added.
+- Tests: qol/test_test_plot.py (new), test_configs (phase test hard/TNT/nights), test_launch (wipe list).
+  See STATUS for the run numbers and the deploy steps.
+
 ## 2026-12-22: the integrate branch is LIVE
 Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
 refreshed, the committed `client/test/.venv` symlink untracked (230b758; it had turned the real venv into a self-link).

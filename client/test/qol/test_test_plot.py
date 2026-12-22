@@ -161,7 +161,13 @@ def test_lucky_blocks_place_open_and_every_outcome_happens_on_the_test_plot(qol,
         p.aim(bx - 2, GROUND, bz, at=(bx, GROUND - 1, bz), dy=0.9)
         mark = qol.con.mark
         p.use()
-        wait(lambda: [l["event"] for l in qol.con.logs("SMPLUCKY", mark)] == ["placed"], "placed on the test plot")
+        # (creative keeps the stack and a held click can place a second one next to it: the first one is ours)
+        wait(lambda: [l["event"] for l in qol.con.logs("SMPLUCKY", mark)][:1] == ["placed"], "placed on the test plot")
+        time.sleep(0.5)
+        first, *extra = [l for l in qol.con.logs("SMPLUCKY", mark) if l["event"] == "placed"]
+        bx, bz = first["x"], first["z"]
+        for e in extra:                                                  # out of the way of the first one
+            qol.scene.set(e["x"], e["y"], e["z"], "air")
         assert not msgs(qol, mark, A, "lucky-block-world")
         logs = tl.open_it(qol, p, bx, GROUND, bz, "coal")
         assert tl.opened(logs)["outcome"] == "coal"
@@ -262,6 +268,8 @@ def test_an_op_lands_a_test_signal_pod_near_them_that_never_reaches_discord(qol,
     pa, pb = two
     qol.con.test("reset", "drops")
     qol.con.run(f"op {A}")
+    # like production (`ops.sh perms` denies smppolish.admin to the default group): an op with the node of their own
+    qol.con.run(f"lp user {A} permission set smppolish.admin true")
     try:
         with plot(qol):
             events, mark = len(qol.stack.bot_events), qol.con.mark
@@ -275,6 +283,7 @@ def test_an_op_lands_a_test_signal_pod_near_them_that_never_reaches_discord(qol,
             assert not [e for e in qol.stack.bot_events[events:] if "drop" in str(e)], qol.stack.bot_events[events:]
             qol.con.run("smppolish drop cancel")
     finally:
+        qol.con.run(f"lp user {A} permission unset smppolish.admin")
         qol.con.run(f"deop {A}")
         qol.con.test("reset", "drops")
 
