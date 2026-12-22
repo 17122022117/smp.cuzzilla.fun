@@ -102,6 +102,12 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
 - **Edge grip** (tyre class, `edgeGrip`): where a tyre's ground is steeper than a slab road the patch sits on step
   noses; full grip up to a ground slope of 0.6 (1:2 slab roads are 0.5: every car drives them), then down linearly to
   `edgeGrip` × grip at 0.9 and steeper (a 45° flight is 1.0). Road tread 0.3, off-road tread (the 4×4s) 0.95.
+- **Solid tyres against walls**: each wheel has a box at its hub (0.6 r below the hub to r above, 0.9 r fore and aft)
+  that meets only blocks taller than the wheel's ground + the current step limit (what its suspension can't ride), and
+  only their faces; the tyres are solved before the body. A wall is met at hub height, the push of a face contact acts
+  at the middle of the overlap's height (not the deepest corner), and a wheel's spring only rises onto ground it moves
+  toward (a car rolling back off a wall doesn't climb the block it left). Steps, slabs and stair flights the suspension
+  rides never touch the tyre boxes.
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
@@ -156,6 +162,9 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
 - 45° stair flight (owner: keep it real): the three 4×4s climb 10 stairs in 9.1-10.1 s; every road car (generic and
   real) stops within the first block (y 0.1-1.0) at a 45-50° nose-up, reports `climbBlocked`, never flips or enters
   the stairs (edge grip). Slab roads unchanged.
+- One-block wall (all 11 cars, generic and real, at 5 / 15 / top, coasting): fast, every car crashes (delta-v 14-30
+  b/s), stays in front of it, upright (lowest "up" 0.74, the quad), leaving the ground by at most 0.15; at 5 b/s the
+  climb class 1+ cars may crawl onto it as designed, class 0 never.
 - A slab then a block is the foot of a 1:2 slab road (0.5, 1.0, 1.5 …), so every car mounts it like that road; at top
   speed nothing flies more than 0.67 above the plateau, nobody flips, the slab is never a wall (pinned for the 11 real
   cars at 5 / 15 / top). The earlier "vault" list measured height above the road, i.e. sitting on the block.

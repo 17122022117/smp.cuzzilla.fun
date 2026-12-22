@@ -34,13 +34,15 @@ public final class CarSim {
     private final double[] standing, grip, heldBy, sumF, sumS, invF, invS;
     private final Vec3[] forwardW, sideW, armW;
     /** Per wheel: how steep its ground rises along the car's path (rise per run). */
-    private final double[] slope;
+    private final double[] slope, riseAlong;
     /** Body contacts of one step: normal, point, arm, target speed, accumulated impulses. */
     private final Vec3[] cN = new Vec3[48], cP = new Vec3[48], cR = new Vec3[48], cJt = new Vec3[48];
     private final double[] cTarget = new double[48], cJn = new double[48], cEff = new double[48];
     /** Per wheel: the compression at the start of this step (encoded state). */
     private final double[] lastCompression;
     private final Vec3[] boxCentre, boxHalf;
+    private final Vec3[] wheelCentre = new Vec3[16], wheelHalf = new Vec3[16];
+    private final double[] wheelFloor = new double[16];
     private boolean touching;          // the body rests on or against blocks this step
     private double window;             // this step's profile half-width
     private final double bodyBottom;   // lowest body point, car frame y
@@ -71,6 +73,7 @@ public final class CarSim {
         surf = new int[n];
         lastCompression = new double[n];
         slope = new double[n];
+        riseAlong = new double[n];
         standing = new double[n]; grip = new double[n]; heldBy = new double[n];
         sumF = new double[n]; sumS = new double[n]; invF = new double[n]; invS = new double[n];
         forwardW = new Vec3[n]; sideW = new Vec3[n]; armW = new Vec3[n];
@@ -259,7 +262,10 @@ public final class CarSim {
             // edge: the wheel then rises onto it gently (0.25 m/s) instead of loading the spring for nothing
             // (closing on the ground along its own normal: a car pitched down a slope meets the flat at the bottom)
             double approach = Math.max(Math.abs(into), -vm.dot(normal[i]) / Math.max(0.5, -down.dot(normal[i])));
-            comp = Math.min(comp, s.compression[i] + (approach + Math.abs(vm.dot(fwd)) * (slope[i] + 0.3) + 0.5) * DT);
+            // riding up a rise: only moving toward it (a car rolling back off a wall doesn't climb the block it left)
+            double vf = vm.dot(fwd);
+            double toward = vf * riseAlong[i] < 0 ? 0 : Math.abs(vf);
+            comp = Math.min(comp, s.compression[i] + (approach + toward * (Math.abs(riseAlong[i]) + 0.3) + 0.5) * DT);
             double rate = clamp((comp - s.compression[i]) / DT, -reach, reach);
             double fs = w.spring * comp + w.damper * rate;
             if (comp > w.maxCompression) {
@@ -639,6 +645,7 @@ public final class CarSim {
         dist[i] = Math.max(0, d);
         normal[i] = nrm;
         slope[i] = Math.abs(rise);
+        riseAlong[i] = rise;
         return true;
     }
 
@@ -648,6 +655,7 @@ public final class CarSim {
         dist[i] = hit.distance;
         normal[i] = new Vec3(hit.nx, hit.ny, hit.nz);
         slope[i] = Math.sqrt(Math.max(0, 1 - hit.ny * hit.ny)) / Math.max(hit.ny, 0.5);
+        riseAlong[i] = slope[i];
         surf[i] = hit.surface;
         return true;
     }
@@ -876,6 +884,18 @@ public final class CarSim {
                 Math.max(prev.x, pos.x) + hx + rr, Math.max(prev.y, pos.y) + hy + rr, Math.max(prev.z, pos.z) + hz + rr);
         if (terrain.boxCount == 0) return;
         double ground = groundLine(s);
+        // the tyres are solid against what their suspension can't climb: a box per wheel at its hub (0.6 r below it to
+        // r above, 0.9 r fore and aft) meets only blocks taller than the wheel's ground + the current step limit, so a
+        // wall is hit at hub height (below a low car's centre of mass: it pitches forward, not up), while steps, slabs
+        // and stair flights the suspension rides are never touched by it
+        double wallStep = window > spec.stepWindow ? Math.min(spec.climbMax, 0.55) : spec.climbMax;
+        for (int i = 0; i < n; i++) {
+            CarSpec.Wheel w = spec.wheels[i];
+            double hub = w.y - (w.restLength - s.compression[i]);
+            wheelCentre[i] = new Vec3(w.x, hub + 0.2 * w.radius, w.z);
+            wheelHalf[i] = new Vec3(Math.min(0.15, 0.4 * w.radius) * w.tyres, 0.8 * w.radius, 0.9 * w.radius);
+            wheelFloor[i] = pos.add(q.rotate(new Vec3(w.x, hub, w.z))).y - w.radius + wallStep;
+        }
         int steps = (int) Math.min(16, Math.floor(travel / 0.1) + 1);
         if (steps > 1) {
             for (int k = 1; k < steps; k++) {
@@ -891,18 +911,24 @@ public final class CarSim {
         // body only rests on it from above (bellying out on a crest) and is lifted onto it, never stopped or thrown
         int count = 0;
         double lifted = 0, sinking = Math.max(0, -s.velocity().y) * DT;
+        int nBody = boxCentre.length;
         for (int iter = 0; iter < 3; iter++) {
             boolean any = false;
-            for (int b = 0; b < boxCentre.length; b++) {
-                Vec3 h = boxHalf[b], rel = q.rotate(boxCentre[b]);
+            // the tyres first: a wall the front wheels and the bumper reach together is met by the wheels
+            for (int bb = 0; bb < n + nBody; bb++) {
+                boolean tyre = bb < n;
+                int b = tyre ? bb + nBody : bb - n;
+                Vec3 h = tyre ? wheelHalf[b - nBody] : boxHalf[b], rel = q.rotate(tyre ? wheelCentre[b - nBody] : boxCentre[b]);
                 pos = s.position();
                 Vec3 c = pos.add(rel);
                 for (int k = 0; k < terrain.boxCount; k++) {
+                    double top = terrain.boxes[k * 6 + 4];
+                    if (tyre && top <= wheelFloor[b - nBody]) continue;      // the suspension rides this one
                     if (!terrain.overlap(c, u0, u1, u2, h.x, h.y, h.z, k, contactOut)) continue;
                     Vec3 nrm = new Vec3(contactOut.nx, contactOut.ny, contactOut.nz);
-                    double top = terrain.boxes[k * 6 + 4];
+                    if (tyre && nrm.y > 0.7) continue;                       // a tyre only meets faces (it rolls on tops)
                     double over = new Vec3(contactOut.px, top, contactOut.pz).sub(pos).dot(u1);
-                    if (stepHigh(over, ground, u1)) {
+                    if (!tyre && stepHigh(over, ground, u1)) {
                         boolean face = nrm.y < 0.7;                           // it would hit this, not slide on it
                         // straight up: along the car's own up a pitched car moving forward would 'approach' it
                         double under = (over - skidBottom(b, ground)) / u1.y;    // skid bottom below the top, vertically
@@ -914,6 +940,13 @@ public final class CarSim {
                         if (face) lifted = Math.max(lifted, under - 0.005 - sinking);
                         contactOut.py = top;
                     } else {
+                        if (nrm.y < 0.7 && nrm.y > -0.7) {
+                            // a face pressed on a face: the push acts at the middle of the overlap's height, not at
+                            // whichever corner is deepest (a top corner would pitch a car up off every wall)
+                            double ey = h.x * Math.abs(u0.y) + h.y * Math.abs(u1.y) + h.z * Math.abs(u2.y);
+                            double y0 = Math.max(c.y - ey, terrain.boxes[k * 6 + 1]), y1 = Math.min(c.y + ey, top);
+                            if (y1 > y0) contactOut.py = (y0 + y1) / 2;
+                        }
                         s.setPosition(pos.addScaled(nrm, Math.max(0, contactOut.depth - 0.005)));
                         pos = s.position();
                         c = pos.add(rel);

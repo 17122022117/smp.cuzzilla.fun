@@ -66,10 +66,10 @@ class DeterminismTest {
         GOLDEN.put("launch", 0x2a7fa898adbb35b2L);
         GOLDEN.put("slalom", 0xbb40ac973efd1c79L);
         GOLDEN.put("drift", 0x5b32e36e98778c37L);
-        GOLDEN.put("jump", 0x73a938ddd9ee79a0L);
-        GOLDEN.put("crash", 0xcc64459084d835ccL);
+        GOLDEN.put("jump", 0xee857e736df86e16L);
+        GOLDEN.put("crash", 0xac7e8820181c47daL);
         GOLDEN.put("stairs", 0xe9922c9a79479155L);
-        GOLDEN.put("truck", 0x5d0ba9085b394a9bL);
+        GOLDEN.put("truck", 0xa6ee4ecc885e305aL);
     }
 
     @Test
