@@ -171,6 +171,11 @@ def test_storage_that_refuses_writes_still_lets_the_player_in(ctx, server, what)
           throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); }
         return put.apply(this, arguments);
       };
+      window.__draws = 0;                                    // is the game still drawing? (its frame log is sparse)
+      for (const n of ['drawArrays', 'drawElements', 'drawElementsInstanced', 'drawArraysInstanced']) {
+        const o = WebGL2RenderingContext.prototype[n];
+        WebGL2RenderingContext.prototype[n] = function () { window.__draws++; return o.apply(this, arguments); };
+      }
     })();""" % what)
     g = Game(ctx.new_page(), server).open()
     boot_seconds(g, 180)
@@ -179,9 +184,9 @@ def test_storage_that_refuses_writes_still_lets_the_player_in(ctx, server, what)
     dead = [c for c in g.console if "Couldn't start" in c]
     assert not dead, dead
     assert not g.crashed
-    n = len(g.console)
+    n = g.js("() => window.__draws")
     g.page.wait_for_timeout(3000)
-    assert any(" frame " in c for c in g.console[n:]), "the game still draws frames"
+    assert g.js("() => window.__draws") > n + 30, "the game still draws frames"
     assert g.screens[-1] in ("SmpScreen", "ConnectScreen"), g.screens[-4:]
 
 

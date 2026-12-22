@@ -37,6 +37,30 @@ KNOWN_SITE_FILES = {
     "structures.bin", "structures_index.json", "version.json", "wasm-gc", "wasm-profiles.json", "webcraft-version.json",
 }
 KNOWN_WASM_FILES = {"classes263.wasm", "classes263.wasm-runtime.js"}
+# Every global the engine's page scripts leave on window (ours start with __smp). Upstream adds console surface with
+# nearly every release (7852f0e: __minecraftDirectTcp, __minecraftP2pLan, __webcraftExperiments, the auth vault): a new
+# name fails here until someone has read what it does (and added it to GONE_GLOBALS if it must not be there).
+KNOWN_GLOBALS = set("""
+    MinecraftWeb TeaVM __eaglerBootedModProfile __eaglerModProfiles __eaglerModServerRuntime
+    __eaglerModServerWasm __mcSimdEx __mcWebSimd __minecraftAddCacheHint __minecraftAddCacheHints
+    __minecraftAssetsBinRaw __minecraftAssetsIndex __minecraftAudio __minecraftDb __minecraftDirectTcp
+    __minecraftEarlyIndexesPromise __minecraftEarlyMetaPromise __minecraftEarlyWasmPromise
+    __minecraftEarlyWebGpu __minecraftEarlyWebGpuWanted __minecraftEngineParts __minecraftEngineWanted
+    __minecraftEnsureJvmMods __minecraftEnsureModrinth __minecraftEnsureProfiles __minecraftEnsureStructures
+    __minecraftEnsureWgsl __minecraftEnterFiber __minecraftFetchThenCache __minecraftFiberPending
+    __minecraftFiberPendingRet __minecraftFlushCacheWrites __minecraftHasCacheHints
+    __minecraftHasPendingCacheWrites __minecraftHasSounds __minecraftIdbBackendMulti __minecraftInflateMicros
+    __minecraftInflateMs __minecraftInstallOfflineCache __minecraftInstallWebStore __minecraftLangIndexText
+    __minecraftObjectUrl __minecraftP2pLan __minecraftPanoramaBitmaps __minecraftParsedAssetsIndex
+    __minecraftPendingAssetsCache __minecraftProbeGlRenderer __minecraftPruneStore __minecraftReleaseStructures
+    __minecraftRemoveCacheHint __minecraftSetCacheWritesDeferred __minecraftShaderWarm
+    __minecraftSoundsIndexText __minecraftStartEarlyWebGpu __minecraftStartShaderWarm __minecraftStructuresReady
+    __minecraftTx __minecraftWebGpuState __minecraftWebPixelRatio __minecraftWebSceneScale __minecraftWebServer
+    __minecraftWebSharedModule __minecraftWebStore __minecraftWebWeakGpu __minecraftWebWeakGpuReady
+    __minecraftWorkerAssetsIndex __minecraftWorkerAssetsRaw __sdlDprWatch __shaderPack __shaderPackDebug
+    __shaderPackDump __shaderPackStatus __teavmMemory __twitMesh __twitSimd __webcraftAuthGuard
+    __webcraftAuthVault __webcraftExperiments __webcraftVanillaFiles
+""".split())
 CURATED_SHADER = "SMP-Test-Shader.zip"
 CURATED_RESOURCES = "SMP-Test-Resources.zip"
 
@@ -136,6 +160,24 @@ def test_console_surface_is_gone(game):
     game.page.wait_for_timeout(1500)
     loaded = [u for u in game.requests if any(f in u for f in REMOVED_FILES)]
     assert not loaded, f"removed scripts were requested: {loaded}"
+
+
+def test_window_globals_are_known(browser, server):
+    ctx = browser.new_context(viewport={"width": 1280, "height": 720})
+    try:
+        blank = ctx.new_page()
+        blank.goto(f"{server}/game/favicon.png")
+        plain = set(blank.evaluate("() => Object.getOwnPropertyNames(window)"))
+        from conftest import Game
+        g = Game(ctx.new_page(), server).open()
+        g.wait_booted()
+        g.page.wait_for_timeout(8000)
+        own = {n for n in g.js("() => Object.getOwnPropertyNames(window)") if n not in plain and not n.isdigit()}
+        new = sorted(n for n in own if n not in KNOWN_GLOBALS and not n.startswith("__smp"))
+        assert new == [], f"globals nobody has looked at: {new}"
+        assert not own & set(GONE_GLOBALS), sorted(own & set(GONE_GLOBALS))
+    finally:
+        ctx.close()
 
 
 def test_removed_files_are_not_served(game, server):
