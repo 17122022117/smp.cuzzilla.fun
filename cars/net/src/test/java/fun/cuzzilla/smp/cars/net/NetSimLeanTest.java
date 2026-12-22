@@ -270,7 +270,7 @@ class NetSimLeanTest {
                     assertTrue(Math.abs(mid) < 0.3, what + ": a standoff: " + mid);
                 }
                 if ((k <= 1 || k == 4) && kind[1] != kind[2]) {
-                    assertTrue(mid * (kind[1] - kind[2]) > 0.4, what + ": the stronger pedal wins (by a block and more): " + mid);
+                    assertTrue(mid * (kind[1] - kind[2]) > 5, what + ": the stronger pedal wins: " + mid);
                 }
             }
             // The same result at every ping. Without jitter it is the same to the last digit (noJitterNoDifference);
@@ -284,8 +284,8 @@ class NetSimLeanTest {
             // and the other sign: the tyres never broke loose and traction control favoured one car).
             double[] core = coreRange(k, kind[1], kind[2], 4);
             if (core != null) {
-                RANGES.add(f("- %s, %.0f %% / %.0f %%: the two cars with no network, the second pedal 4 steps early to 4 steps late: the midpoint at 10 s is %.2f to %.2f blocks; over the pings here: %.2f to %.2f.",
-                        starts[k] + (k == 2 ? " (the other on the brake)" : ""), kind[1] * 100, kind[2] * 100, core[0], core[1], java.util.Arrays.stream(mids).min().getAsDouble(), java.util.Arrays.stream(mids).max().getAsDouble()));
+                RANGES.add(f("- %s, %.0f %% / %s: the two cars with no network, the second pedal 4 steps early to 4 steps late: the midpoint at 10 s is %.2f to %.2f blocks; over the pings here: %.2f to %.2f.",
+                        starts[k], kind[1] * 100, k == 2 ? "brake" : f("%.0f %%", kind[2] * 100), core[0], core[1], java.util.Arrays.stream(mids).min().getAsDouble(), java.util.Arrays.stream(mids).max().getAsDouble()));
             }
             if (core != null && CORE_RANGE) {
                 for (double m : mids) {
