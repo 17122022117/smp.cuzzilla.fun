@@ -1223,6 +1223,13 @@ The sources are silent here, so these are our own interpretation or design:
 - `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
 - `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **Seam for the driving side's camera: one pose per frame.** The camera is placed before the cars are drawn. Call
+  `car.ready()` first: it steps the car's variables (surroundings, the pack's per-tick modifiers) at the frame's clock
+  (`SmpCars.frameClock()`, read once per frame at first use) and poses the scene, once per frame. Then `car.seat(...)`
+  / `car.eyes(seat)` answer for the very pose the draw uses: the draw skips those steps for a car already ready this
+  frame. A car nobody readies draws as before (the draw does the steps itself, at the same frame clock); calling
+  ready() twice in a frame does nothing the second time. The frame counter moves in `SmpCars.frame()`, which SmpLock
+  calls after each `runFrame`. (SmpCars depends on the game classes, so CarLab can't test it plain-Java.)
 - **First-person arms switch**: `carArms` in this browser's HUD settings (`smp.hud` in localStorage, the HUD command
   `carArms off|on`): off, a driver in first person sees vanilla's hand as on foot, not their own arms on the wheel. On by
   default until the owner has judged them in game. Handlebars (a rudder axis within ~37° of upright: the quad) keep the

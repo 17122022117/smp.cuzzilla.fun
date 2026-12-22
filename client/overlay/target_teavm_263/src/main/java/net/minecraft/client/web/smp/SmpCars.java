@@ -104,8 +104,25 @@ public final class SmpCars {
 		return Double.isNaN(frozenAt) ? (System.nanoTime() - T0) / 50e6 : frozenAt;
 	}
 
+	/**
+	 * The frame's own clock (the driving side's seam, § Client): read once per frame at first use, so the camera, which
+	 * is placed before the cars are drawn, and the draw pose the car from the same moment. SmpLock calls frame() after
+	 * each runFrame, which starts the next frame.
+	 */
+	private static long frameNo;
+	private static double frameTicks = Double.NaN;
+
+	static double frameClock() {
+		if (Double.isNaN(frameTicks)) {
+			frameTicks = ticks();
+		}
+		return frameTicks;
+	}
+
 	/** Every frame (SmpLock). */
 	static void frame() {
+		frameNo++;
+		frameTicks = Double.NaN;
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.level != world) {                      // left, or another dimension: whoever owns the cars puts them again
 			clear();
@@ -138,6 +155,7 @@ public final class SmpCars {
 		final SmpCarGlow glow = new SmpCarGlow();
 		int variant;
 		boolean posed;                                // its scene is from this or an earlier frame, not empty
+		long readyFrame = -1;                         // the frame its variables were stepped and its scene posed for
 		private long smokeTick;
 		boolean failed;
 		boolean labFresh, settled, noWheel;          // the lab (SmpCarLabHook)
@@ -255,6 +273,26 @@ public final class SmpCars {
 			SmpCarRiders.changed(this);
 		}
 
+		/**
+		 * Steps the variables (surroundings, the pack's per-tick modifiers at the frame's clock) and poses the scene for
+		 * this frame, once: the draw then skips those steps, so a camera put on {@link #seat} / {@link #eyes} after
+		 * ready() sees the very pose that is drawn. Harmless to call again in the same frame. False: not loaded yet.
+		 */
+		public boolean ready() {
+			SmpCarVars v = vars();
+			if (v == null || world == null) {
+				return false;
+			}
+			if (readyFrame != frameNo) {
+				surroundings(this, v);
+				v.advance(frameClock());
+				scene.pose(v);
+				posed = true;
+				readyFrame = frameNo;
+			}
+			return true;
+		}
+
 		/** The seat's point in the world as last drawn, and in {@code turn} (if given) which way it faces. A rider's hips
 		 *  are there; their eyes {@link #eyes} above it. */
 		public boolean seat(final int seat, final double[] out, final Quaternionf turn) {
@@ -325,7 +363,7 @@ public final class SmpCars {
 			return;
 		}
 		double t0 = now();
-		double ticks = ticks();
+		double ticks = frameClock();
 		for (Car c : CARS.values()) {
 			try {
 				car(c, collector, cam, ticks);
@@ -353,10 +391,13 @@ public final class SmpCars {
 			c.glow.clear(world);
 			return;
 		}
-		surroundings(c, v);
-		v.advance(ticks);
-		c.scene.pose(v);
-		c.posed = true;
+		if (c.readyFrame != frameNo) {                   // (the driving side's camera may have done it already: ready())
+			surroundings(c, v);
+			v.advance(ticks);
+			c.scene.pose(v);
+			c.posed = true;
+			c.readyFrame = frameNo;
+		}
 		c.smoke(world);
 		c.base.translation((float) dx, (float) dy, (float) dz).rotate(c.rot);
 		c.glow.blocks(c, world, dist);
