@@ -37,8 +37,9 @@ public final class Predictor {
     private int sentSeq;                                 // the last step the server has been told about
     private boolean forceSend;
     private int ack, contactCar, mods;
-    private byte[] modsNext;
-    private int modsNextVersion = -1;
+    /** Versions still to apply, in the order they came (one may leave out what an earlier one set). */
+    private final java.util.ArrayDeque<byte[]> modsNext = new java.util.ArrayDeque<>();
+    private int modsNewest;
     private double last = Double.NaN, acc;
     private List<RemoteCar> others;
 
@@ -121,16 +122,18 @@ public final class Predictor {
      * server re-simulates every report with the numbers the client used and nothing has to be corrected.
      */
     public void mods(int version, byte[] blob) {
-        modsNextVersion = version;
-        modsNext = blob;
+        modsNewest = version;
+        modsNext.add(blob);
         forceSend = true;
     }
 
     private void applyMods() {
-        if (modsNextVersion >= 0) {
-            sim.mods(modsNext);
-            mods = modsNextVersion;
-            modsNextVersion = -1;
+        if (!modsNext.isEmpty()) {
+            for (byte[] b : modsNext) {
+                sim.mods(b);
+            }
+            modsNext.clear();
+            mods = modsNewest;
         }
         regroup();
     }
@@ -402,6 +405,10 @@ public final class Predictor {
         body(a);
         ack = m.id;
         forceSend = true;
+        if (!modsNext.isEmpty()) {                           // the server put these into the state it just sent
+            modsNext.clear();
+            mods = modsNewest;
+        }
         // the cars we push are, from this step on, exactly the ones the correction names, at its states
         CarView[] was = new CarView[m.pushed];
         Body[] next = new Body[m.pushed];

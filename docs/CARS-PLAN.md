@@ -158,6 +158,7 @@ suspension and spin, rpm, gear, flags).
 | 1 | `C_STATE` | driver → server | car, epoch, last correction answered, mods version, car touched, seq, the inputs since the last report (run-length), exact state, then the pushed cars (car, exact state) | every 6 steps moving (20/s), every 30 at rest, at once on stop/start and on a hit |
 | 2 | `C_ENTER` | client → server | car, seat (255 = any) | the player asks to get in |
 | 3 | `C_EXIT` | client → server | | the player asks to get out |
+| 4 | `C_MENU` | client → server | nothing | a rider asks for the car menu (fuel, radio dial, seats, trunk); answered at most every 250 ms, ignored on foot |
 | 0 | `S_HELLO` | server → client | version | answer to hello |
 | 1 | `S_SNAP` | server → watchers | car, track, flags, seq, input, compact view (+ the pushing car and its step when `PUSHED`) | each accepted report; each tick for a car the server simulates |
 | 2 | `S_CORRECT` | server → driver | car, epoch, correction id, why, seq, exact state, then the pushed cars (car, step, exact state) | a report was wrong; a crash was judged; the server moved the car |
@@ -167,9 +168,13 @@ suspension and spin, rpm, gear, flags).
 | 6 | `S_DRIVE` | server → new driver | car, epoch, seq, input, exact state | you have the wheel, from exactly this state |
 | 7 | `S_RELEASE` | server → old driver | car | you no longer have it |
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
-| 9 | `S_MODS` | server → driver | car, version, `CarModifiers.encode()` | a server-owned value changed |
+| 9 | `S_MODS` | server → driver | car, version (1–255), field mask (u8: 1 = fuel; u16: bit i = wheel i's wear), `CarModifiers.encode()`; fuel and wear the mask leaves out stay as they are | a server-owned value changed |
+| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind |
+
+The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
+second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
 
 Snapshot flags: `SERVER` (the server's own line, not the driver's), `JUMP` (a teleport: do not blend), `RESYNC` (the
 car's clock stood still: a new time zero), `GUESS` (the server stands in for a silent driver; dropped when the driver
@@ -615,7 +620,11 @@ Textures, geometry and sounds are copied unmodified. The IV format is read from 
 - `tools/cars_pack.py preview <dir> [--quick]` → depth-buffered, textured pictures (numpy software rasteriser):
   - `cars-pack-preview-v2.jpg`: 3 angles per car
   - `cars-pack-closeups.jpg`: the worst visible overlap per car
-  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on
+  - `sheets/<id>.jpg`: 8 yaws, top, underside, driver's eye, doors open, lights on, and 5 night tiles (front with
+    headlights, rear with lights on, braking, reversing, hazards mid-blink), each labelled with the light kinds that
+    are on and their brightness. Night tiles draw IV's flares (camera-facing glow, `flareWidth` × `flareHeight`,
+    added on top, faded by how much the flare's axis faces the camera, hidden behind nearer faces).
+  - `lights.json`: every car's lights by kind
   - `sheets/<id>-paints.jpg`: every paint with its index colour
 
   They contain the authors' assets: private.
@@ -694,8 +703,22 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   degrees; the launch set only uses single-axis rotations) · scale(`scale`) · the part's `movement` ops · the part
   object's ops.
 - **`mirrored` never flips geometry** (wiki Part-Slots: it only sets `part_ismirrored`). The right-side wheels are
-  turned by `rot [0, 180, 0]`. One pack quirk: on the crocodile, two right-side wheels have no rot, so their hub
-  faces inward exactly as in IV.
+  turned by `rot [0, 180, 0]` and mirrored (IV negates a mirrored ground device's rotation, so it still rolls
+  forward). Wheel models have their hub on +x.
+- **Road wheels are normalised to that convention at build time** (`hub_out`, slot marked `hub_fixed`). Only the
+  crocodile breaks it:
+
+  | slot | position | pack data | in IV |
+  |---|---|---|---|
+  | 1 | rear left | yaw 180, mirrored | back face out |
+  | 2 | rear right | no yaw, not flagged | back face out, rolls backwards |
+  | 3 | front right | no yaw, not flagged | back face out, rolls backwards |
+  | 4 | front left | no yaw, mirrored | hub out, rolls backwards |
+
+  The wiki is the evidence: `isMirrored` only sets the flag and negates the ground device's rotation; there is no
+  automatic turn or flip. The wheel parts have no ops keyed on `part_ismirrored` either (checked for all 4 wheel
+  types in the launch set). The off-road wheel's rim is the same on both sides (identical UVs), so in IV it barely
+  shows. The spin direction does show, and our client must not copy it.
 - `part_ismirrored` = (x < 0 or `mirrored`) xor `inverse_mirroring`. With `part_isonfront` and `part_isspare` it is
   computed per slot.
 - `texture: "paint"` = the part is drawn with the car's paint texture (IV `useVehicleTexture`: the pickup's bed).
@@ -714,7 +737,37 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   config). The engine figures (gear ratios, rpm, automatic or manual) are references too.
 - `objects`: `[{name, kind: solid|glass|window|light|translucent, mesh, after?, blend?, ops?}]`.
 - `lights`: `[{object, color, emissive, covered, isElectric, after?, brightness: ops, components}]`. Brightness
-  follows the wiki: it starts at 0, `move` y adds, x multiplies, z sets, `show` gates, `rot` sets the colour.
+  follows the wiki: it starts at 0, `move` y adds, x multiplies, z sets (each amount clamped like an animation),
+  `show` gates, `rot` sets the colour. **A light with no active `move` is on at 100 %**. Before this fix the preview
+  left such lights dark, which is why tail lights looked off. A part's lights (the pickup bed's brake, reverse and
+  rear indicator lamps) read the car's variables.
+- Light kinds come from what switches a lamp, not from its name:
+
+  | kind | switched by |
+  |---|---|
+  | head | `headlight` |
+  | tail | the ignition (`engine_magneto`) |
+  | tail+brake | dim with the ignition or lights, full when braking |
+  | brake | `brake` only |
+  | reverse | `engine_reversed` |
+  | indicator | turn signals (the thunderclap's 3-step sequential tail lamps too) |
+  | interior | glovebox and buttons |
+
+  | car | head | tail | tail+brake | brake | reverse | indicator | interior |
+  |---|---|---|---|---|---|---|---|
+  | quad | 1 | 1 | 1 | | | 2 | |
+  | prospector | 2 | | 1 (bed) | | 1 (bed) | 8 (4 on the bed) | 1 |
+  | crocodile | 2 | | 1 | 1 | 1 | 2 | 1 |
+  | cagouille | 2 | | 1 | | 1 | 2 | 1 |
+  | diplomat | 2 | 1 | 1 | | 1 | 2 | 1 |
+  | diplomat_estate | 2 | | 2 | | 1 | 2 | 1 |
+  | hippo | 2 | | 1 | | 1 | 2 | |
+  | thunderclap | 2 | 1 | 1 | | 1 | 8 | 1 |
+  | vandal | 2 | | 1 | | 1 | 2 | 1 |
+  | highwayman | 2 | | 1 | | | 2 | |
+  | longhauler | 3 (roof bar) | 1 | 1 | | 1 | 4 | 1 |
+
+  Two cars have no reverse lamp in their pack: the quad and the highwayman.
 - `slots`: `{slot, type, pos, rot?, scale?, mirrored?, inverse_mirroring?, steers?, driver?, after?, spare?, min?, max?,
   part?, ops?}`.
 - `parts`: `{key: {ref, type, name, mesh, texture, objects, lights, movement?, ground?, engine?, seat?, sounds,

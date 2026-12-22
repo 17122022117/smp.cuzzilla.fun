@@ -353,4 +353,219 @@ class CarCodecTest {
         assertTrue(car.now.finite());
         assertTrue(car.now.speed() <= new CarSpec().maxSpeed * 1.2 + 1, "garbage never makes the car fast: " + car.now.speed());
     }
+
+    private static CarCodec.Status status(Random r) {
+        CarCodec.Status s = new CarCodec.Status();
+        s.car = r.nextInt(100000);
+        s.maxHealth = 1 + r.nextFloat() * 200;
+        s.health = s.maxHealth * r.nextFloat();
+        s.flags = r.nextInt(256);
+        s.radio = r.nextInt(100);
+        s.flatMask = r.nextInt(256);
+        s.paint = r.nextInt(64);
+        s.fuel = r.nextInt(256);
+        return s;
+    }
+
+    @Test void statusRoundTripsAndRefusesMalformed() {
+        Random r = new Random(9);
+        for (int i = 0; i < 500; i++) {
+            CarCodec.Status a = status(r), b = new CarCodec.Status();
+            byte[] m = CarCodec.status(a);
+            Wire.In in = new Wire.In(m);
+            assertEquals(Net.S_STATUS, in.u8());
+            CarCodec.readStatus(in, b);
+            assertEquals(a.car, b.car);
+            assertEquals(a.health, b.health);
+            assertEquals(a.maxHealth, b.maxHealth);
+            assertEquals(a.flags, b.flags);
+            assertEquals(a.radio, b.radio);
+            assertEquals(a.flatMask, b.flatMask);
+            assertEquals(a.paint, b.paint);
+            assertEquals(a.fuel, b.fuel);
+            for (int cut = 1; cut < m.length; cut++) {    // every shorter one, and a longer one
+                byte[] s = java.util.Arrays.copyOf(m, cut);
+                assertThrows(Wire.Malformed.class, () -> readStatus(s));
+            }
+            assertThrows(Wire.Malformed.class, () -> readStatus(java.util.Arrays.copyOf(m, m.length + 1)));
+        }
+        for (float[] bad : new float[][] {{Float.NaN, 10}, {1, Float.NaN}, {-1, 10}, {11, 10}, {0, 0}, {1, Float.POSITIVE_INFINITY}}) {
+            CarCodec.Status a = new CarCodec.Status();
+            a.health = bad[0];
+            a.maxHealth = bad[1];
+            assertThrows(Wire.Malformed.class, () -> readStatus(CarCodec.status(a)), bad[0] + "/" + bad[1]);
+        }
+    }
+
+    private static void readStatus(byte[] m) {
+        Wire.In in = new Wire.In(m);
+        in.u8();
+        CarCodec.readStatus(in, new CarCodec.Status());
+    }
+
+    /** Messages the server sent, by player and type; what the host heard. */
+    private static final class Ears implements CarServer.Host {
+        final java.util.List<String> sent = new java.util.ArrayList<>(), heard = new java.util.ArrayList<>();
+
+        public void send(long player, byte[] msg) {
+            sent.add(player + ":" + msg[0] + (msg[0] == Net.S_FX ? "/" + msg[2] : ""));
+        }
+
+        public void moved(int car, CarView s) {
+        }
+
+        public void crash(int a, int b, double impulse, double closing) {
+        }
+
+        public void seat(long player, int car, int seat) {
+        }
+
+        public void menu(long player) {
+            heard.add("menu " + player);
+        }
+
+        public void horn(int car) {
+            heard.add("horn " + car);
+        }
+
+        long count(String what) {
+            return sent.stream().filter(what::equals).count();
+        }
+    }
+
+    private static CarServer server(Ears e) {
+        CarServer server = new CarServer(e);
+        server.add(1, new CarSpec(), new ToyCar(new ToyCar.World()), ToyCar.at(0, 0, 0), 0);
+        for (long p : new long[] {7, 8}) {
+            server.receive(p, CarCodec.hello(), 0);
+        }
+        return server;
+    }
+
+    @Test void statusGoesOutAfterAddAndOnlyWhenAWatcherCouldTell() {
+        Ears e = new Ears();
+        CarServer server = server(e);
+        server.watch(7, 1);
+        assertEquals(0, e.count("7:" + Net.S_STATUS), "nothing to say yet");
+        CarCodec.Status a = new CarCodec.Status();
+        a.health = a.maxHealth = 40;
+        a.fuel = 200;
+        server.setStatus(1, a);
+        server.watch(8, 1);
+        assertEquals(1, e.count("7:" + Net.S_STATUS));
+        assertEquals("8:" + Net.S_ADD, e.sent.get(e.sent.size() - 2), "the car first");
+        assertEquals("8:" + Net.S_STATUS, e.sent.get(e.sent.size() - 1), "then its status");
+        for (int i = 1; i <= 100; i++) {                  // a crash worth 4 health, in 100 crumbs
+            CarCodec.Status s = new CarCodec.Status();
+            s.maxHealth = 40;
+            s.health = 40 - i * 0.04f;
+            s.fuel = 200;
+            server.setStatus(1, s);
+        }
+        long n = e.count("7:" + Net.S_STATUS) - 1;
+        assertTrue(n >= 8 && n <= 10, "10 % of the health is about ten messages, not 100: " + n);
+        for (int field = 0; field < 5; field++) {
+            CarCodec.Status s = new CarCodec.Status();
+            s.maxHealth = 40;
+            s.health = 36;
+            s.fuel = field == 0 ? 199 : 200;
+            s.paint = field == 1 ? 3 : 0;
+            s.flatMask = field == 2 ? 4 : 0;
+            s.radio = field == 3 ? 12 : 0;
+            s.flags = field == 4 ? Net.STATUS_WRECKED : 0;
+            long before = e.count("7:" + Net.S_STATUS);
+            server.setStatus(1, s);
+            assertEquals(before + 1, e.count("7:" + Net.S_STATUS), "field " + field);
+        }
+        assertEquals(1, CarCodec.Status.fuelLevel(0.001, 16), "a drop left is not an empty tank");
+        assertEquals(0, CarCodec.Status.fuelLevel(0, 16));
+        assertEquals(255, CarCodec.Status.fuelLevel(16, 16));
+    }
+
+    @Test void theMenuIsRateLimitedAndRefusedWhenMalformed() {
+        Ears e = new Ears();
+        CarServer server = server(e);
+        server.receive(7, CarCodec.menu(), 1000);
+        server.receive(7, CarCodec.menu(), 1100);
+        server.receive(8, CarCodec.menu(), 1100);         // someone else's limit is their own
+        server.receive(7, CarCodec.menu(), 1250);
+        assertEquals(java.util.List.of("menu 7", "menu 8", "menu 7"), e.heard);
+        int bad = server.malformed;
+        server.receive(7, new byte[] {Net.C_MENU, 1}, 5000);
+        assertEquals(bad + 1, server.malformed);
+        assertEquals(3, e.heard.size());
+    }
+
+    @Test void theHornSoundsOnThePressOncePerSecond() {
+        Ears e = new Ears();
+        CarServer server = server(e);
+        server.tune.resim = false;
+        server.watch(7, 1);
+        server.watch(8, 1);
+        server.setDriver(1, 7, 0);
+        int horn = CarInput.pack(0, 0, 0, CarInput.HORN), quiet = CarInput.pack(0, 0, 0, 0);
+        // held for 2 s: one horn; pressed again: another; tapped twice within a second: one
+        int[] at = {0};
+        java.util.function.IntConsumer report = in -> {
+            CarCodec.StateMsg m = new CarCodec.StateMsg();
+            m.car = 1;
+            m.epoch = server.car(1).epoch();
+            m.runs = 1;
+            m.runSteps[0] = 6;
+            m.runInputs[0] = in;
+            m.seq = at[0] += 6;
+            m.exact = new ToyCar(new ToyCar.World()).save();
+            server.receive(7, CarCodec.state(m), at[0] * 1000L / 120);
+        };
+        for (int i = 0; i < 40; i++) report.accept(horn);
+        assertEquals(java.util.List.of("horn 1"), e.heard);
+        report.accept(quiet);
+        report.accept(horn);
+        assertEquals(2, e.heard.size());
+        report.accept(quiet);
+        report.accept(horn);
+        assertEquals(2, e.heard.size(), "within the second");
+        assertEquals(2, e.count("8:" + Net.S_FX + "/" + Net.FX_HORN));
+        assertEquals(0, e.count("7:" + Net.S_FX + "/" + Net.FX_HORN), "the driver's client plays its own");
+    }
+
+    @Test void ownRoundTripsCapsTheNameAndRefusesMalformed() {
+        java.util.List<CarCodec.Own> cars = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            CarCodec.Own o = new CarCodec.Own();
+            o.id = 1000 * i + 7;
+            o.name = "x".repeat(i * 40);
+            o.world = "minecraft:the_nether";
+            o.x = -30_000_000 + i;
+            o.y = -64;
+            o.z = 12;
+            o.flags = i;
+            cars.add(o);
+        }
+        byte[] m = CarCodec.own(cars);
+        java.util.List<CarCodec.Own> back = readOwn(m);
+        assertEquals(3, back.size());
+        for (int i = 0; i < 3; i++) {
+            assertEquals(cars.get(i).id, back.get(i).id);
+            assertEquals(Math.min(Net.MAX_NAME, i * 40), back.get(i).name.length());
+            assertEquals("minecraft:the_nether", back.get(i).world);
+            assertEquals(cars.get(i).x, back.get(i).x);
+            assertEquals(-64, back.get(i).y);
+            assertEquals(12, back.get(i).z);
+            assertEquals(i, back.get(i).flags);
+        }
+        for (int cut = 1; cut < m.length; cut++) {
+            byte[] s = java.util.Arrays.copyOf(m, cut);
+            assertThrows(Wire.Malformed.class, () -> readOwn(s));
+        }
+        assertThrows(Wire.Malformed.class, () -> readOwn(java.util.Arrays.copyOf(m, m.length + 1)));
+        assertThrows(Wire.Malformed.class, () -> readOwn(new byte[] {Net.S_OWN, (byte) 200}));
+        assertTrue(readOwn(CarCodec.own(java.util.List.of())).isEmpty());
+    }
+
+    private static java.util.List<CarCodec.Own> readOwn(byte[] m) {
+        Wire.In in = new Wire.In(m);
+        assertEquals(Net.S_OWN, in.u8());
+        return CarCodec.readOwn(in);
+    }
 }

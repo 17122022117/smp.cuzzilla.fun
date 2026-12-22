@@ -133,6 +133,6 @@ final class Bench {
     static byte[] emptyTank(PhysCar c) {
         CarModifiers m = CarModifiers.of(c.state());
         m.fuel = 0;
-        return m.encode();
+        return PhysCar.modsBlob(m, true, 0);
     }
 }

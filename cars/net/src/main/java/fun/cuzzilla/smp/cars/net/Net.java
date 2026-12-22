@@ -9,7 +9,8 @@ public final class Net {
     }
 
     public static final String CHANNEL = "smp:car";
-    public static final int VERSION = 1;
+    /** 2: C_MENU, S_STATUS and S_OWN. */
+    public static final int VERSION = 2;
 
     /**
      * The car simulation's fixed step: the physics core's substep (cars/physics CarSim.DT, 6 per 20 Hz game tick).
@@ -27,12 +28,10 @@ public final class Net {
     public static final int MAX_EXACT = 1024, MAX_SPEC = 8192, MAX_BOXES = 16;
 
     // client → server
-    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3;
+    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4;
     // server → client
     public static final int S_HELLO = 0, S_SNAP = 1, S_CORRECT = 2, S_ADD = 3, S_REMOVE = 4, S_SEAT = 5, S_DRIVE = 6,
-            S_RELEASE = 7, S_FX = 8, S_MODS = 9;
-    
-    public static final int S_TOW = 12, S_UNTOW = 13;
+            S_RELEASE = 7, S_FX = 8, S_MODS = 9, S_STATUS = 10, S_OWN = 11, S_TOW = 12, S_UNTOW = 13;
     /** Most cars one driver can be pushing at once (docs/CARS-PLAN.md § Netcode, "Pushing"). */
     public static final int MAX_PUSHED = 2;
 
@@ -50,6 +49,14 @@ public final class Net {
     public static final int WHY_CRASH = 3;     // a collision the server decided
     public static final int WHY_TAKEOVER = 4;  // the driver was silent too long; this is where the car ended up
     public static final int WHY_TELEPORT = 5;  // moved by the server (command, rescue): snap, no blending
+
+    /** STATUS flags. */
+    public static final int STATUS_WRECKED = 1;
+
+    /** OWN flags. */
+    public static final int OWN_DRIVEN = 1, OWN_WRECKED = 2;
+    /** The most cars in one S_OWN, and the longest name in it. */
+    public static final int MAX_OWN = 32, MAX_NAME = 48;
 
     /** FX kinds. */
     public static final int FX_CRASH = 1, FX_HORN = 2, FX_RAM = 3;

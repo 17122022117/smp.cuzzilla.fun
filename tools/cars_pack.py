@@ -568,6 +568,28 @@ def paint_rgb(blobs: list[bytes]) -> list[list[int]]:
     return res
 
 
+def hub_out(s: dict) -> None:
+    """Put a road wheel the way the packs' own convention has it: a wheel model's hub faces +x, so a left wheel (x > 0)
+    has no yaw and is not mirrored, a right wheel (x < 0) is turned by rot y 180 and mirrored (IV then negates its
+    ground_rotation, so it rolls forward). A few slots break this (the crocodile: rear-left turned 180, rear-right
+    and front-right not turned, front-left flagged mirrored); in IV those wheels show their back face outward and
+    three of them spin backwards. We rewrite them to the convention and mark the slot `hub_fixed`."""
+    right = s["pos"][0] < 0
+    rot = list(s.get("rot") or [0.0, 0.0, 0.0])
+    want = 180.0 if right else 0.0
+    mirrored = (right or bool(s.get("mirrored"))) != bool(s.get("inverse_mirroring"))
+    if round(rot[1] % 360, 3) == want and mirrored == right:
+        return
+    rot[1] = want
+    s["rot"] = rot
+    s.pop("inverse_mirroring", None)
+    if right:
+        s["mirrored"] = True
+    else:
+        s.pop("mirrored", None)
+    s["hub_fixed"] = True
+
+
 def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
     """One vehicle -> {"json": our car.json, "files": {pack path: (ns, rel) or bytes}, "stats", "body", "part_meshes",
     "geometry"}. `ref` is a launch entry (or a bare IV ref for the survey)."""
@@ -717,6 +739,8 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
             s["part"] = part_models[chosen[i]]["key"]
         if ops:
             s["ops"] = ops
+        if typ == "ground_wheel" and not s.get("spare"):
+            hub_out(s)
         slot_out.append(s)
 
     collisions = []
@@ -741,7 +765,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         sc = s.get("scale", [1, 1, 1])
         wheels.append({"slot": s["slot"], "pos": s["pos"], "part": s["part"], "steers": bool(s.get("steers")),
                        "side": "left" if s["pos"][0] > 0 else "right",
-                       "mirrored": bool(s.get("mirrored")) or s["pos"][0] < 0,
+                       "mirrored": (bool(s.get("mirrored")) or s["pos"][0] < 0) != bool(s.get("inverse_mirroring")),
                        "radius": round(g.get("height", 1.0) * sc[1] / 2, 5), "width": round(g.get("width", 0.5) * sc[0], 5)})
     zs = sorted({round(w["pos"][2], 3) for w in wheels}, reverse=True)
     for w in wheels:
@@ -1079,7 +1103,7 @@ def scene(j: dict, body: dict, part_meshes: dict, values: dict) -> list[dict]:
             fn /= np.maximum(np.linalg.norm(fn, axis=1, keepdims=True), 1e-12)
             out.append({"src": src, "obj": o["name"], "kind": o["kind"],
                         "alpha": blend_alpha(o.get("ops"), vals_of[src]) if o.get("blend") else 1.0, "layer": np.asarray(m.get("L") or [0] * len(idx)), "tex": tex,
-                        "P": vw[idx], "UV": np.asarray(m["uv"], float).reshape(-1, 2)[idx], "N": fn})
+                        "P": vw[idx], "UV": np.asarray(m["uv"], float).reshape(-1, 2)[idx], "N": fn, "M": full})
 
     values = eval_modifiers(j.get("modifiers"), values)
     vals_of["body"] = values
@@ -1476,6 +1500,7 @@ class Raster:
         self.rgb = np.empty((h, w, 3))
         self.rgb[:] = bg
         self.covered = np.zeros((h, w), bool)
+        self.ambient = 1.0                                         # < 1: night (unlit surfaces darkened)
 
     def camera(self, eye, target, up=(0, 1, 0), fov=None, span=None):
         """fov (degrees) = perspective; span (blocks across the shorter side) = orthographic."""
@@ -1575,10 +1600,13 @@ class Raster:
             if mode == "solid":
                 ok = col[:, 3] >= 26                                  # alpha cut-out (< 0.1 discarded)
                 t, px, py, z, col = t[ok], px[ok], py[ok], z[ok], col[ok]
-                if emissive is not None:
+                if emissive is not None and self.ambient < 1:
+                    em = np.asarray(emissive)
+                    lit = np.clip(col[:, :3] * (self.ambient + float(em.max())) + em * 255 * 0.45, 0, 255)
+                elif emissive is not None:
                     lit = np.clip(col[:, :3] * 0.5 + np.asarray(emissive) * 255 * 0.7, 0, 255)
                 else:
-                    lit = col[:, :3] * shade[t, None]
+                    lit = col[:, :3] * shade[t, None] * self.ambient
                 pix = py * self.w + px
                 order = np.lexsort((z, pix))
                 pix, z, lit = pix[order], z[order], lit[order]
@@ -1595,7 +1623,7 @@ class Raster:
                 order = np.argsort(-z, kind="stable")                # far to near
                 rgbf = self.rgb.reshape(-1, 3)
                 a = col[order, 3:4] / 255.0 * batch.get("alpha", 1.0)
-                c = col[order, :3] * shade[t[order], None]
+                c = col[order, :3] * shade[t[order], None] * self.ambient
                 for p_, a_, c_ in zip(pix[order], a, c):
                     rgbf[p_] = rgbf[p_] * (1 - a_) + c_ * a_
 
@@ -1606,57 +1634,121 @@ class Raster:
         return img.resize((self.w // ss, self.h // ss), Image.LANCZOS) if ss > 1 else img
 
 
-def light_levels(j: dict, values: dict) -> dict:
+def light_levels(j: dict, values: dict, tick: int = 0, with_level: bool = False) -> dict:
     """light object -> (r, g, b) emissive colour when on (wiki Pack-Making-JSON-Lights: brightness starts at 0;
-    move y adds, x multiplies, z sets; visibility gates; rot sets the colour)."""
+    move y adds, x multiplies, z sets; visibility gates; rot sets the colour; a light with no active translation is
+    on at 100%). Keys are (source, object): source "body" or the installed part's key (a part's lights read the
+    car's variables, as IV's parts fall through to their vehicle). with_level: (colour, brightness 0..1, light dict)."""
     np = _np()
     out = {}
-    for l in j["lights"]:
-        b, gated, colour = 0.0, False, None
-        on = True
-        for o in l.get("brightness", []):
-            v = op_value(o, values)
-            lo, hi = o.get("min", 0.0), o.get("max", 0.0)
-            inside = lo <= v <= hi
-            if o["op"] == "stop":
-                gated = gated or inside
-                continue
-            if o["op"] == "go":
-                gated = gated and not inside
-                continue
-            if gated:
-                continue
-            if o["op"] == "show" and not inside:
-                on = False
-                break
-            ax = o.get("axis", [0, 0, 0])
-            if o["op"] == "move":
-                if ax[2]:
-                    b = v * ax[2] + o.get("offset", 0.0)
-                elif ax[0]:
-                    b *= v * ax[0] + o.get("offset", 0.0)
-                elif ax[1]:
-                    b += v * ax[1] + o.get("offset", 0.0)
-            elif o["op"] == "rot":
-                c = np.clip(np.asarray(ax) * v + o.get("offset", 0.0), 0, 1)
-                colour = c if colour is None else np.clip(colour + c, 0, 1)
-        if not l.get("brightness"):
-            b = 1.0
-        if l.get("isElectric"):
-            b *= min(values.get("electric_power", 0.0) / 12.0, 1.0)
-        if on and b > 0.05:
-            if colour is None:
-                hexc = str(l.get("color", "#FFFFFF")).lstrip("#")
-                try:
-                    colour = np.array([int(hexc[k:k + 2], 16) / 255 for k in (0, 2, 4)])
-                except ValueError:
-                    colour = np.ones(3)
-            out[l["object"]] = tuple(float(x) * min(b, 1.0) for x in colour)
+    pvals = {**values, **{f"parent_{k}": v for k, v in values.items()}}
+    for src, l in _all_lights(j):
+        vals = values if src == "body" else pvals
+        _light(out, src, l, vals, tick, with_level, np)
     return out
 
 
+def _all_lights(j: dict):
+    for l in j["lights"]:
+        yield "body", l
+    for key, info in sorted(j.get("parts", {}).items()):
+        for l in info.get("lights", []):
+            yield key, l
+
+
+def _light(out, src, l, values, tick, with_level, np):
+    """One light into out (see light_levels)."""
+    b, gated, colour = 0.0, False, None
+    on, moved = True, False
+    for o in l.get("brightness", []):
+        v = op_value(o, values, tick)
+        lo, hi = o.get("min", 0.0), o.get("max", 0.0)
+        inside = lo <= v <= hi
+        if o["op"] == "stop":
+            gated = gated or inside
+            continue
+        if o["op"] == "go":
+            gated = gated and not inside
+            continue
+        if gated:
+            continue
+        if o["op"] == "show" and not inside:
+            on = False
+            break
+        ax = o.get("axis", [0, 0, 0])
+        if o["op"] == "move":
+            moved = True
+
+            def amt(k):
+                a = v * k + o.get("offset", 0.0)
+                return min(max(a, lo), hi) if lo or hi else a
+            if ax[2]:
+                b = amt(ax[2])
+            elif ax[0]:
+                b *= amt(ax[0])
+            elif ax[1]:
+                b += amt(ax[1])
+        elif o["op"] == "rot":
+            c = np.clip(np.asarray(ax) * v + o.get("offset", 0.0), 0, 1)
+            colour = c if colour is None else np.clip(colour + c, 0, 1)
+    if not moved:
+        b = 1.0
+    if l.get("isElectric"):
+        b *= min(values.get("electric_power", 0.0) / 12.0, 1.0)
+    if on and b > 0.05:
+        if colour is None:
+            hexc = str(l.get("color", "#FFFFFF")).lstrip("#")
+            try:
+                colour = np.array([int(hexc[k:k + 2], 16) / 255 for k in (0, 2, 4)])
+            except ValueError:
+                colour = np.ones(3)
+        level = min(b, 1.0)
+        rgb = tuple(float(x) * level for x in colour)
+        out[(src, l["object"])] = (tuple(float(x) for x in colour), level, l) if with_level else rgb
+
+
+def light_kinds(j: dict) -> dict:
+    """light object -> kind, from what switches it (the packs name their variables, not their lamps):
+    head (headlight), brake, tail+brake (dim with the ignition or lights, bright when braking), reverse (engine_reversed), indicator (turn signals), tail (on with the ignition,
+    behind the cabin), interior (buttons/dash: player_interacting, or ignition lights inside the cabin),
+    beacon (cycle only), always (no switch)."""
+    kinds = {}
+    for src, l in _all_lights(j):
+        vs = {o.get("var") for o in l.get("brightness", [])} - {None}
+        name = l["object"].lower()
+        if vs & {"left_turn_signal", "right_turn_signal"}:
+            k = "indicator"
+        elif "brake" in vs:
+            k = "tail+brake" if vs & {"engine_magneto", "headlight", "running_light"} else "brake"
+        elif "headlight" in vs or "running_light" in vs:
+            k = "head"
+        elif "engine_reversed" in vs:
+            k = "reverse"
+        elif vs & {"player_interacting", "player_cursor_hovered"} or "glovebox" in name or "dash" in name:
+            k = "interior"
+        elif "engine_magneto" in vs:
+            k = "tail" if ("tail" in name or "rear" in name or "back" in name) else "running"
+        elif vs == {"cycle"}:
+            k = "beacon"
+        elif not vs:
+            k = "always"
+        else:
+            k = "other"
+        kinds[l["object"] if src == "body" else f"{src}/{l['object']}"] = k
+    return kinds
+
+
 LIGHTS_ON = {"headlight": 1.0, "running_light": 1.0, "electric_power": 12.0, "engines_running": 1.0,
-             "engine_running": 1.0, "brake": 1.0, "left_turn_signal": 1.0, "right_turn_signal": 1.0}
+             "engine_running": 1.0, "engine_magneto": 1.0, "brake": 1.0, "left_turn_signal": 1.0,
+             "right_turn_signal": 1.0}
+# night tiles: (label, yaw, values, tick); tick 15 puts every [10, 10, 0] blink cycle in its on half
+_NIGHT_BASE = {"electric_power": 12.0, "engines_running": 1.0, "engine_running": 1.0, "engine_magneto": 1.0}
+NIGHT = [("night: front, headlights", 30, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0}, 0),
+         ("night: rear, lights on", 150, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0}, 0),
+         ("night: rear, braking", 150, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0, "brake": 1.0}, 0),
+         ("night: rear, reversing", 210, {**_NIGHT_BASE, "headlight": 1.0, "running_light": 1.0,
+                                         "engine_reversed": 1.0}, 0),
+         ("night: hazards (blink on)", 330, {**_NIGHT_BASE, "left_turn_signal": 1.0, "right_turn_signal": 1.0}, 15)]
 
 
 class CarRender:
@@ -1702,7 +1794,7 @@ class CarRender:
             if b["kind"] == "translucent":
                 blend.append((b, tex))
                 continue
-            em = lights.get(b["obj"]) if lights and b["src"] == "body" else None
+            em = lights.get((b["src"], b["obj"])) if lights else None
             if highlight and (b["src"], b["obj"]) in highlight:
                 em = highlight[(b["src"], b["obj"])]
             r.draw(b, tex, emissive=em, offset=offset)
@@ -1750,6 +1842,60 @@ def render_car(cr: CarRender, view: str, size=(360, 270), ss=2, variant=0, value
     return r.image(ss)
 
 
+def draw_flares(r: Raster, world, levels: dict) -> int:
+    """IV's flares: a soft disc per lit blendable component with a flare size, at its pos (moved with its light's
+    object), seen only from in front of its axis and only where nothing nearer hides it. Returns how many were drawn."""
+    np = _np()
+    yy, xx = np.mgrid[0:r.h, 0:r.w]
+    drawn = 0
+    for b in world:
+        if (b["src"], b["obj"]) not in levels:
+            continue
+        colour, level, l = levels[(b["src"], b["obj"])]
+        m = b["M"]
+        if level <= 0.05:
+            continue
+        for c in l.get("components", []):
+            if not c.get("flareWidth"):
+                continue
+            pos = m[:3, :3] @ np.asarray(c["pos"], float) + m[:3, 3]
+            axis = m[:3, :3] @ np.asarray(c.get("axis", [0, 0, 1]), float)
+            to_eye = (r.eye - pos) if r.fov else -r.fwd
+            facing = float(axis @ to_eye) / max(np.linalg.norm(axis) * np.linalg.norm(to_eye), 1e-9)
+            if facing <= 0.05:
+                continue
+            sx, sy, sz = (a[0] for a in r._project(pos[None, :]))
+            if not (0 <= sx < r.w and 0 <= sy < r.h):
+                continue
+            span = 2 * math.tan(math.radians(r.fov) / 2) * sz if r.fov else r.span
+            rx = c["flareWidth"] / 2 / span * r.w                # IV: a camera-facing quad, width x height
+            ry = c.get("flareHeight", c["flareWidth"]) / 2 / span * r.w
+            if r.z[int(sy), int(sx)] < sz - max(0.15, 0.02 * (r.span or 4)):
+                continue                                   # behind something
+            d2 = ((xx - sx) / max(rx, 1.0)) ** 2 + ((yy - sy) / max(ry, 1.0)) ** 2
+            g = (np.clip(1 - np.sqrt(d2), 0, 1) ** 1.5 * level * facing)[..., None]
+            r.rgb = r.rgb + np.asarray(colour) * 255 * g          # IV blends flares additively
+            drawn += 1
+    r.rgb = np.clip(r.rgb, 0, 255)
+    return drawn
+
+
+NIGHT_BG = (14, 16, 22)
+
+
+def render_night(cr: CarRender, yaw: float, values: dict, tick: int = 0, size=(300, 225), ss=2):
+    """A night picture: dark sky, unlit surfaces at 18 %, the lit lights and their flares."""
+    lo, hi = cr.bounds(cr.world({}))
+    world = cr.world(values)
+    r = Raster(size[0] * ss, size[1] * ss, bg=NIGHT_BG)
+    r.ambient = 0.18
+    _view(r, lo, hi, yaw, 18)
+    levels = light_levels(cr.j, values, tick, with_level=True)
+    cr.draw(r, world, 0, {k: tuple(x * lv for x in col) for k, (col, lv, _) in levels.items()})
+    draw_flares(r, world, levels)
+    return r.image(ss)
+
+
 def overlay_check(cr: CarRender, size=(200, 150)) -> float:
     """How much the translucent layers (mud, frost, snow build-up) change a clean car at rest: the mean colour
     difference over the car's pixels between a side view with them and one without (0 = nothing shows). A whole-body
@@ -1780,8 +1926,17 @@ def _sheet(cells, cols, cell, labels, title_rows=None, pad=6, head=0):
     for k, (im, lab) in enumerate(zip(cells, labels)):
         x, y = pad + (k % cols) * (cell[0] + pad), head + pad + (k // cols) * (cell[1] + pad)
         sheet.paste(im, (x, y))
-        d.rectangle((x, y, x + len(lab) * 7 + 8, y + 16), fill=(24, 24, 28))
-        d.text((x + 4, y + 1), lab, font=small, fill=(235, 235, 235))
+        lines, cur = [], ""
+        for word in lab.split(" "):                       # wrap to the cell
+            if cur and d.textlength(cur + " " + word, font=small) > cell[0] - 10:
+                lines.append(cur)
+                cur = word
+            else:
+                cur = f"{cur} {word}".strip()
+        lines.append(cur)
+        for i, line in enumerate(lines):
+            d.rectangle((x, y + 15 * i, x + d.textlength(line, font=small) + 8, y + 15 * i + 15), fill=(24, 24, 28))
+            d.text((x + 4, y + 1 + 15 * i), line, font=small, fill=(235, 235, 235))
     return sheet, d, bold, small
 
 
@@ -1841,7 +1996,7 @@ def preview(out_dir: Path, cfg: dict | None = None, packs: Packs | None = None, 
     entries = entries or cfg["launch"]
     out_dir.mkdir(parents=True, exist_ok=True)
     cell = (360, 270)
-    rows, closeups, report = [], [], {}
+    rows, closeups, report, light_report = [], [], {}, {}
     for e in entries:
         cr = CarRender(packs, cfg, e)
         j = cr.j
@@ -1862,8 +2017,20 @@ def preview(out_dir: Path, cfg: dict | None = None, packs: Packs | None = None, 
             cells.append(render_car(cr, "yaw:215", (300, 225), values=opened)); labels.append("doors open (spawn: initial)")
             cells.append(render_car(cr, "yaw:30", (300, 225), lights=True)); labels.append("lights on")
             cells.append(render_car(cr, "yaw:150", (300, 225), lights=True)); labels.append("lights on, rear")
+            kinds = light_kinds(j)
+            for label, yaw, vals, tick in NIGHT:
+                cells.append(render_night(cr, yaw, vals, tick))
+                lit = {}
+                for (src, obj), (_, lv, _) in light_levels(j, vals, tick, with_level=True).items():
+                    k = kinds[obj if src == "body" else f"{src}/{obj}"]
+                    lit[k] = max(lit.get(k, 0.0), lv)
+                labels.append(label + ": " + (", ".join(f"{k} {lv:.0%}" for k, lv in sorted(lit.items())) or "none"))
             sheet, d, bold, small = _sheet(cells, 4, (300, 225), labels, head=30)
-            d.text((8, 7), f"{j['id']}  ·  {j['name']}  ·  {len(j['variants'])} paints", font=bold, fill=(255, 230, 120))
+            counts = {k: list(kinds.values()).count(k) for k in dict.fromkeys(sorted(kinds.values()))}
+            light_list = ", ".join(f"{k} {n}" for k, n in counts.items()) or "none"
+            d.text((8, 7), f"{j['id']}  ·  {j['name']}  ·  {len(j['variants'])} paints  ·  lights: {light_list}",
+                   font=bold, fill=(255, 230, 120))
+            light_report[j["id"]] = {"kinds": counts, "objects": kinds}
             (out_dir / "sheets").mkdir(exist_ok=True)
             sheet.save(out_dir / "sheets" / f"{j['id']}.jpg", quality=90)
             sw = [render_car(cr, "yaw:35", (150, 112), 2, variant=k) for k in range(len(j["variants"]))]
@@ -1922,6 +2089,8 @@ def preview(out_dir: Path, cfg: dict | None = None, packs: Packs | None = None, 
             d.text((x0, y0 + 24 + 16 * i), line, font=small, fill=(220, 220, 220))
     sheet.save(out_dir / "cars-pack-closeups.jpg", quality=90)
     (out_dir / "coplanar.json").write_text(json.dumps(report, indent=1))
+    if light_report:
+        (out_dir / "lights.json").write_text(json.dumps(light_report, indent=1))
     print(f"cars_pack: previews in {out_dir}")
 
 
