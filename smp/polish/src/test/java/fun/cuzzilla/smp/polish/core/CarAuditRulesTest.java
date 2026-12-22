@@ -92,13 +92,14 @@ class CarAuditRulesTest {
                     }
                     double[][] seats = new double[places][];
                     for (int i = 0; i < places; i++) seats[i] = new double[] {i % 2 == 0 ? 0.4 : -0.4, 0.5, -i / 2};
-                    for (double[] point : new double[][] {null, {0.4, 0.5, 0}, {-9, 0, -9}, {Double.NaN, 0, 0}}) {
-                        int seat = CarSeats.choose(seats, normal, taken, point);
-                        if (seat >= 0) assertTrue(seat < normal && !taken[seat], "a click got place " + seat + " of " + normal + " mask " + mask);
-                        boolean free = false;
-                        for (int i = 0; i < normal; i++) free |= !taken[i];
-                        if (!free) assertEquals(-1, seat);
-                    }
+                    for (double[] point : new double[][] {null, {0.4, 0.5, 0}, {-9, 0, -9}, {Double.NaN, 0, 0}})
+                        for (CarSeats.Face face : new CarSeats.Face[] {null, CarSeats.Face.SIDE, CarSeats.Face.END, CarSeats.Face.TOP}) {
+                            int seat = CarSeats.choose(seats, normal, taken, point, face);   // (every face: the seat rule of 12-22)
+                            if (seat >= 0) assertTrue(seat < normal && !taken[seat], "a click got place " + seat + " of " + normal + " mask " + mask);
+                            boolean free = false;
+                            for (int i = 0; i < normal; i++) free |= !taken[i];
+                            if (!free) assertEquals(-1, seat);
+                        }
                 }
             }
         }
