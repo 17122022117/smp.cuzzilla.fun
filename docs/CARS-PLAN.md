@@ -224,7 +224,8 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   braking distances are unchanged for all 11 (table below), as are the wall, stairs and slab tables; HandlingTest's
   handbrake-turn and slalom pins hold. Pin: `EngineTest.withoutTractionControlAFullThrottleLaunchSpinsTheWheels`.
 - **Traction control caps torque, never cuts to nothing (one rule for every car)**: from the encoded state only, the
-  grip estimate (Σ µ·surface·wear·load·R of the driven wheels on the ground) caps the clutch's torque, and once the
+  grip estimate (Σ µ·surface·wear·load·R·along of the driven wheels on the ground; along = √(1 − sy²), never under 0.2, is
+  what the friction ellipse leaves along the car after the tyre's lateral slip sy, so a cornering tyre gets less) caps the clutch's torque, and once the
   clutch is engaged or locked the engine's torque too (the clutch still closes on time). It goes from the tyres' peak
   at tcsSlip down to half of it at 2 × tcsSlip: below a sliding tyre's force (slideRatio 0.72), so a spinning wheel
   always comes back into grip. (Fading only to the sliding level held a spinning wheel spinning for good: two sedans
@@ -236,6 +237,19 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   to zero, the wheel snapped loose again within a substep, and a car shoved sideways into its door stood for seconds,
   the cut chattering. Launch slip, the clutch locking in first gear, and holding slip through the shifts are pinned
   (`EngineTest`).
+- **Traction control is no limit cycle (shudder study, 2026-12-22)**: the tier-2 sedan, the diplomat and the truck, per
+  substep, flat out from rest to third gear, out of a tight corner, on grass and on sand, and the netcode's 25 s honest
+  drive, against the core before the tyre fix (e8140bb). Away from shifts and pedal changes (0.3 s either side), the
+  largest 0.5 s peak-to-peak of longitudinal acceleration is 0.9-5.5 m/s² at about 1 Hz in every case on both cores:
+  the car settling into its pull, not a cycle. What is left above that, after a 100 ms moving average, is at most
+  0.68 m/s² (the diplomat on sand; 0.45 before), the truck 0.03-0.15. No 10 Hz content, no cycle: no hysteresis or lag
+  needed. Pinned (EngineTest.fullThrottleNeverShudders): under 1 m/s² for those cases. The study found something else.
+  The honest drive's full-throttle slalom spun the tier-2 sedan and the diplomat round (forward speed down to −4.7 and
+  −3.1 m/s, 19.5 and 17.9 m/s² swings). Before the tyre fix the torque sink had hidden that: the diplomat already
+  stalled to 0.1 m/s there. Traction control now credits each tyre only the grip the ellipse leaves along the car.
+  They keep 14.6 and 13.6 m/s through the slalom; pinned, over 8 m/s. Launch, top speed, grass, sand, braking, twin
+  and head-on tables unchanged. Diplomat on diplomat, nose on the door at 0°: out in 6.2 s (5.35 s before), the
+  door bound now 7 s. New goldens: slalom, drift, jump, crash, truck. Plots: osc-<car>-<case>.png in the work scratch.
 - **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
   pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
   (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on

@@ -845,10 +845,23 @@ public final class CarSim {
         if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02) {
             // traction control holds the drive to what the driven tyres carry at their peak (its grip estimate, from the
             // encoded state only, so a corrected client computes the same), so a wheel doesn't break loose under it
+            // Each tyre's share is what is left along the car after what it carries sideways (the friction ellipse:
+            // √(1 − sy²) of its peak, sy its lateral slip over the peak slip, as the tyre computes it, faded out below
+            // lowSpeed like the tyre's own static blend, never under 0.2): full drive on tyres already cornering broke
+            // the rear loose (a full-throttle slalom spun the tier-2 sedan round, the torque sink had hidden it)
             double grip = 0;
+            Quat q = s.rotation();
+            Vec3 vl = q.unrotate(s.velocity()), wl = q.unrotate(s.angularVelocity());
             for (int i = 0; i < n; i++) {
                 CarSpec.Wheel w = spec.wheels[i];
-                if (w.drive > 0 && contact[i]) grip += spec.mu * surfaces.get(surf[i]).grip * wearGrip(s, i) * load[i] * w.radius;
+                if (w.drive <= 0 || !contact[i]) continue;
+                Vec3 vp = vl.add(wl.cross(new Vec3(w.x, 0, w.z)));
+                double tw = w.steer != 0 ? ackermann(s.steer * w.steer, M.neg(w.x)) : 0, nn = Math.sqrt(1 + tw * tw);
+                double vlong = (vp.z - tw * vp.x) / nn, vlat = (vp.x + tw * vp.z) / nn;
+                double b = clamp(1 - Math.sqrt(vlong * vlong + vlat * vlat) / spec.lowSpeed, 0, 1);
+                double sy = vlat / Math.max(Math.abs(vlong), spec.lowSpeed) / spec.alphaPeak * (w.tyres > 1 ? 1.3 : 1) * (1 - b);
+                double along = Math.sqrt(Math.max(0.04, 1 - sy * sy));
+                grip += spec.mu * surfaces.get(surf[i]).grip * wearGrip(s, i) * load[i] * w.radius * along;
             }
             // ... and once they slip past tcsSlip, down to half the peak at 2 × tcsSlip: a continuous cap, not a cut to
             // nothing (that snapped the wheel loose again within a step: a car shoved sideways into its door stood still

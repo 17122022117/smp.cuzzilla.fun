@@ -17,6 +17,68 @@ class EngineTest {
     }
 
     @Test
+    void fullThrottleNeverShudders() {
+        // traction control is a feedback (slip up, torque down): it must never become a limit cycle a driver feels as a
+        // shudder. Tier-2 sedan, diplomat, truck: flat out from rest on road, grass and sand and out of a tight corner;
+        // away from gear shifts (0.3 s either side), what is left of the car's longitudinal acceleration after its
+        // 100 ms moving average stays under 1 m/s² peak to peak (measured: at most 0.68, the diplomat on sand, 0.45 on
+        // the core before the tyre fix). And the full-throttle slalom of the netcode's honest drive stays composed: the
+        // cars with traction control keep going forward (it spun the tier-2 sedan before the grip estimate knew the
+        // friction ellipse)
+        for (String id : new String[]{"tier2", "diplomat", "longhauler"}) {
+            CarSpec spec = id.equals("tier2") ? CarSpec.tier(2) : Cars.spec(id);
+            for (String sc : new String[]{"road", "grass", "sand", "corner"}) {
+                World world = new GridWorld(sc.equals("grass") ? Surfaces.GRASS : sc.equals("sand") ? Surfaces.SAND : Surfaces.ROAD);
+                CarSim sim = new CarSim(spec, Surfaces.standard());
+                CarState s = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
+                int n = 12 * 120;
+                double[] ax = new double[n];
+                boolean[] event = new boolean[n];
+                double prev = 0;
+                int gear = s.gear;
+                for (int k = 0; k < n; k++) {
+                    double t = k / 120.0;
+                    CarInput in = !sc.equals("corner") ? CarInput.of(1, 0, 0, false)
+                            : t < 4 ? CarInput.of(s.speed() < 7 ? 0.5 : 0, 0, 1, false) : CarInput.of(1, 0, Math.max(0, 1 - (t - 4) / 2), false);
+                    sim.substep(s, in, world);
+                    double v = s.velocity().dot(s.rotation().rotate(Vec3.FORWARD));
+                    ax[k] = (v - prev) * 120;
+                    prev = v;
+                    event[k] = s.gear != gear || s.shiftTimer > 0 || (sc.equals("corner") && Math.abs(t - 4) < 0.01);
+                    gear = s.gear;
+                }
+                double worst = 0;
+                // the corner's lead-in holds 7 m/s by blipping the throttle: only the steady full throttle out of it counts
+                for (int k0 = sc.equals("corner") ? 4 * 120 : 120; k0 + 60 <= n - 6; k0 += 6) {
+                    boolean skip = false;
+                    for (int k = Math.max(0, k0 - 42); k < Math.min(n, k0 + 102) && !skip; k++) skip = event[k];
+                    if (skip) continue;
+                    double lo = 1e9, hi = -1e9;
+                    for (int k = k0; k < k0 + 60; k++) {
+                        double m = 0;
+                        for (int j = k - 6; j < k + 6; j++) m += ax[j] / 12;
+                        lo = Math.min(lo, ax[k] - m);
+                        hi = Math.max(hi, ax[k] - m);
+                    }
+                    worst = Math.max(worst, hi - lo);
+                }
+                assertTrue(worst < 1.0, id + " " + sc + ": a shudder of " + worst + " m/s² peak to peak");
+            }
+            if (spec.tcsSlip > 0) {
+                CarSim sim = new CarSim(spec, Surfaces.standard());
+                CarState s = CarState.spawn(spec, new Vec3(0.5, 0, 0.5), 0, spec.fuelCapacity);
+                double least = 99;
+                for (int k = 0; k < 9 * 120; k++) {
+                    double t = k / 120.0;
+                    sim.substep(s, t < 1 ? CarInput.NONE : CarInput.of(1, 0, t > 3 ? 0.8 * Math.sin(2 * Math.PI * (t - 3) / 3) : 0, false), new GridWorld(Surfaces.ROAD));
+                    if (t > 3) least = Math.min(least, s.velocity().dot(s.rotation().rotate(Vec3.FORWARD)));
+                }
+                assertTrue(least > 8, id + " spun in the full-throttle slalom: forward speed down to " + least);
+            }
+        }
+    }
+
+    @Test
     void withoutTractionControlTheFirstUpshiftChirpsTheWheels() {
         // drive torque beyond the tyres' peak spins the wheel up by the excess (it used to be swallowed by the sub-peak
         // solve between one and two times the grip): the quad, flat out, chirps its tyres for ~0.1 s as the clutch takes
