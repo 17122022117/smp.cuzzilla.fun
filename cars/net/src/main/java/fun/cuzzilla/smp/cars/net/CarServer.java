@@ -89,8 +89,14 @@ public final class CarServer {
         public int takeoverMs = 2500;
         /** While a correction is unanswered and the car still moves, the correction is renewed this often. */
         public int renewMs = 500;
-        /** A driverless car at rest for this long goes to sleep. */
-        public int sleepMs = 1000;
+        /**
+         * A car the server simulates (nobody drives it, or its driver went silent) is no longer stepped once it has been
+         * at rest for this many of its own steps in a row (a second): it sleeps. Steps, not time: a tick that comes late
+         * on a loaded machine owes more steps at once, and a rule in wall-clock time (1000 ms at rest, until
+         * 2026-12-22) froze the same drop into the same ravine one step apart. What the simulation holds must not
+         * depend on when the ticks came.
+         */
+        public int restSteps = Net.STEP_HZ;
         /** Car against car: how long a driver has to show its share of a hit before it is corrected. */
         public int judgeMs = 250;
         /** ... hits smaller than this (m/s of velocity change) are left to the clients. */
@@ -168,7 +174,9 @@ public final class CarServer {
         /** The last accepted state that was not touching another car. */
         final CarView pre = new CarView();
         int epoch, track, pending, nextCorr;
-        long lastReportMs, renewedMs, restSinceMs = -1, lastStepMs;
+        long lastReportMs, renewedMs, lastStepMs;
+        /** Steps in a row that ended at rest (counted step by step while the server simulates it). */
+        int restSteps;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
         int simInput, clockSeq;
         final Set<Long> watchers = new HashSet<>();
@@ -524,7 +532,7 @@ public final class CarServer {
         if (player == 0) {
             c.sim.engine(false);
             c.mode = FREE;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
             return;
         }
         if (c.mode == ASLEEP) {
@@ -627,7 +635,7 @@ public final class CarServer {
             c.baseExact = c.sim.save();
             c.mode = c.now.atRest() ? ASLEEP : FREE;
             c.lastStepMs = nowMs;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
             relay(c, Net.SNAP_SERVER | Net.SNAP_JUMP, 0);
             host.moved(c.id, c.now);
         }
@@ -665,7 +673,7 @@ public final class CarServer {
             c.baseExact = c.sim.save();
             c.mode = FREE;
             c.lastStepMs = nowMs;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
             c.track = c.track + 1 & 0xff;
             relay(c, Net.SNAP_SERVER, 0);
             host.moved(c.id, c.now);
@@ -679,7 +687,7 @@ public final class CarServer {
             c.mode = FREE;
             c.resync = true;                             // its clock stood still while it slept
             c.lastStepMs = nowMs;
-            c.restSinceMs = -1;
+            c.restSteps = 0;
         }
     }
 
@@ -1199,7 +1207,7 @@ public final class CarServer {
         b.track = b.track + 1 & 0xff;
         b.lastStepMs = nowMs;
         b.stepOwed = 0;
-        b.restSinceMs = -1;
+        b.restSteps = 0;
         b.base.set(b.now);
         b.baseExact = b.sim.save();
     }
@@ -1403,7 +1411,7 @@ public final class CarServer {
         c.lastStepMs = nowMs;
         c.renewedMs = nowMs;
         c.stepOwed = 0;
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         c.ghosts = 0;                                    // (the correction names the group: nothing else is carried on)
         // the cars it pushes from this step on: every one we gave it and are not taking back, at our states
         for (int i = c.pushing.size() - 1; i >= 0; i--) {
@@ -1451,6 +1459,8 @@ public final class CarServer {
     }
 
     /** Run our simulation of the car up to nowMs. Returns the steps run. */
+    private final CarView restView = new CarView();
+
     private int simulate(Car c, long nowMs) {
         c.stepOwed += (nowMs - c.lastStepMs) * Net.STEP_HZ / 1000.0;
         c.lastStepMs = nowMs;
@@ -1481,6 +1491,16 @@ public final class CarServer {
                 c.sim.step(in);
             } else {
                 push.step(gSims, gSpecs, gInputs, g + 1, in);
+            }
+            // where the stepping ends is counted in steps, step by step (see Tuning.restSteps)
+            if (c.mode == TAKEN || c.mode == FREE) {
+                c.sim.view(restView);
+                c.restSteps = restView.atRest() ? c.restSteps + 1 : 0;
+                if (c.restSteps >= tune.restSteps) {
+                    n = i + 1;
+                    c.stepOwed = 0;
+                    break;
+                }
             }
         }
         c.sim.view(c.now);
@@ -1550,13 +1570,12 @@ public final class CarServer {
                     }
                 }
                 case TAKEN -> {
-                    if (c.restSinceMs >= 0 && nowMs - c.restSinceMs > tune.sleepMs) {
+                    if (c.restSteps >= tune.restSteps) {
                         c.lastStepMs = nowMs;            // parked, waiting for the driver's answer
                         break;
                     }
                     boolean wasMoving = !c.now.atRest();
                     stepAndTell(c, nowMs);
-                    rest(c, nowMs);
                     boolean stopped = wasMoving && c.now.atRest();
                     if (c.pending != 0 && (stopped || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
                         // the correction the driver has not answered is out of date: replace it
@@ -1567,8 +1586,7 @@ public final class CarServer {
                 }
                 case FREE -> {
                     stepAndTell(c, nowMs);
-                    rest(c, nowMs);
-                    if (c.restSinceMs >= 0 && nowMs - c.restSinceMs > tune.sleepMs) {
+                    if (c.restSteps >= tune.restSteps) { // (simulate stopped at that very step)
                         c.mode = ASLEEP;
                     }
                 }
@@ -1582,14 +1600,6 @@ public final class CarServer {
         }
         shoving(nowMs);
         judge(nowMs);
-    }
-
-    private void rest(Car c, long nowMs) {
-        if (!c.now.atRest()) {
-            c.restSinceMs = -1;
-        } else if (c.restSinceMs < 0) {
-            c.restSinceMs = nowMs;
-        }
     }
 
     private void stepAndTell(Car c, long nowMs) {
@@ -1814,7 +1824,7 @@ public final class CarServer {
         c.epoch = c.epoch + 1 & 0xff;                    // its reports still on their way are not for this any more
         c.pending = 0;
         c.lastReportMs = nowMs;
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         int at0 = 0;
         while (at0 < g.cars.size() && g.cars.get(at0).id < c.id) {
             at0++;
@@ -2230,7 +2240,7 @@ public final class CarServer {
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
         c.idleSinceMs = -1;
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         c.jApartMs = -1;
         if (c.driver != 0) {
             jmsg.car = c.id;
@@ -2420,7 +2430,7 @@ public final class CarServer {
         c.now.wy += d[4] * share;
         c.now.wz += d[5] * share;
         place(c, c.now);
-        c.restSinceMs = -1;
+        c.restSteps = 0;
         if (c.mode == TOWED) {                           // (its pusher's next report starts from this)
             c.base.set(c.now);
             c.baseExact = c.sim.save();

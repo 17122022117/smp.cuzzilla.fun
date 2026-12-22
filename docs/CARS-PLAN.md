@@ -1468,6 +1468,28 @@ Found by it and fixed: a car placed next to players had no watchers (the track e
 `CarNet`'s tables); a chunk unload saved nothing (see "What a car is on the server"). Both clients are on the same machine as the server here (ping ≈ 0): the live run shows the real server's ticks and
 the real transport agree with the simulator, the pings are the simulator's part.
 
+### Sleep is counted in steps, and where else the wall clock reaches the simulation (`SleepTest`)
+
+A car the server simulates (nobody drives it, or its driver went silent and it was taken over) stops being stepped once
+it has ended `restSteps` (120, a second) of its own steps in a row at rest; the count is made step by step inside the
+tick's stepping. Until 2026-12-22 the rule was 1000 ms of wall clock at rest: a tick that came late on a loaded machine
+owed more steps at once, and the same drop from the same state froze one step apart (the survival layer's ravine test:
+233 against 234 steps). `SleepTest` throws an empty car and stalls the server's ticks for 37 ms to 0.95 s at 100 different
+moments, the second before it sleeps included: the same number of steps and the same 307 bytes every time (with the old
+rule: different bytes).
+
+Every other place where wall-clock time decides something, and whether it reaches what a simulation holds:
+
+| decision | clock | reaches the simulated state? |
+|---|---|---|
+| how many steps a tick runs (the time since the last tick, at most a second's worth) | wall | when a step happens, never what it does: a stalled server's cars are behind in time, on the same line |
+| a silent driver's car: its last input for `holdInputMs`, then no pedal, then the handbrake and the takeover at `takeoverMs` | wall (the link's) | yes, by design: a link timeout. The car's path after its driver vanished depends on when the server noticed |
+| a late driver in a joint simulation: its input held, then no pedal | wall (the link's) | yes, the same |
+| a hand push: the handbrake is off for 150 ms after each push the survival layer reports | wall (the game tick that reports it) | yes: a push is a player's action in game ticks, like the force itself |
+| server-owned values (fuel out, governor) bind a driver's reports after a grace | wall (the link's) | which reports are accepted, not the server's own stepping |
+| who simulates: tow handed back after `towApartMs` apart, a joint begun after `shoveMs` and ended after `shoveApartMs` | wall | no: the same contact physics on either side of the handover (one simulation or two) |
+| crash judging (250 ms to show a share, 400 ms between hits), corrections renewed, report rate, clock slack | wall | corrections and sounds only |
+
 ### A claimed touch (`TouchClaimTest`, `CarServer.inContact` / `kick`)
 
 Two drivers' cars that are not one simulation yet touch on the claimant's word: there is nothing to re-simulate
