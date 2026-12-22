@@ -926,6 +926,7 @@ def test_a_car_nose_down_in_a_ravine(cars):
         else:
             wait(lambda: msgs(q, mark, C, "car-not-yours") or msgs(q, mark, C, "hint-car-not-yours"), "C told it isn't theirs")
         assert car(q, cid)["state"] == "PLACED" and not held_car(q, C)
+        q.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")    # (A clicks from the same spot next)
 
         # its owner, from the rim, empty-handed: picked up, everything as it was
         mark = q.con.mark

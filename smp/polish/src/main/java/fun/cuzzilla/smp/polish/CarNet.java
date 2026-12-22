@@ -1158,6 +1158,7 @@ final class CarNet implements Listener, PluginMessageListener {
         s.running = false;
         s.occupied = false;
         s.parked = true;
+        s.offWheels = 0;                                 // (on its wheels now: asleep it would keep the old answer)
         CarView v = new CarView();
         v.px = upright.px;
         v.py = upright.py;
