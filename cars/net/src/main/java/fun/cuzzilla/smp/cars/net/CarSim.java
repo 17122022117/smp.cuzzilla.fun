@@ -44,6 +44,14 @@ public interface CarSim {
     void engine(boolean on);
 
     /**
+     * The hardest hit against blocks since the last call: closing speed in m/s (0 = none) and, in {@code normal}, the
+     * direction the blocks pushed back. Calling it forgets the hit.
+     */
+    default double takeImpact(double[] normal) {
+        return 0;
+    }
+
+    /**
      * True while the simulation, at rest, still counts towards an answer it will only have some steps on (the core:
      * a second without a loaded wheel on each side before a car is "off its wheels"). The server goes on stepping a
      * car at rest until this is false, so no such count is frozen short of its answer when the car is put to sleep.

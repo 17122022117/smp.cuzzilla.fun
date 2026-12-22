@@ -143,6 +143,51 @@ public final class Predictor {
         sentSeq = cur.seq;
     }
 
+    private final double[] hitN = new double[3], ownHitN = new double[3];
+    private double ownHit, hitLast;
+    private int hitSeq = Integer.MIN_VALUE;
+    private static final int FIRST_RUN = Integer.MIN_VALUE;
+
+    /**
+     * The simulation's hit at this step, kept for {@link #takeImpact}. A step that is run again (a correction's
+     * replay, from step {@code first}; FIRST_RUN: a step run for the first time) tells its hit only when none was told in the steps being run again or the
+     * tenth of a second before them: the same crash is heard once, and a crash that only the server's version of
+     * those steps has (we had predicted past the wall) is still heard, late.
+     */
+    private void hit(int step, int first) {
+        double h = sim.takeImpact(hitN);
+        if (h <= 0 || first != FIRST_RUN && hitSeq > first - Net.STEP_HZ / 10) {
+            return;
+        }
+        // (the core keeps a hit until its next 20 Hz tick: the steps up to there show the same one again)
+        boolean same = step > hitSeq && step - hitSeq < Net.SEND_EVERY && h <= hitLast;
+        if (same) {
+            return;
+        }
+        hitSeq = Math.max(hitSeq, step);
+        hitLast = h;
+        if (h > ownHit) {
+            ownHit = h;
+            ownHitN[0] = hitN[0];
+            ownHitN[1] = hitN[1];
+            ownHitN[2] = hitN[2];
+        }
+    }
+
+    /**
+     * The driver's own car's hardest hit against blocks since the last call (closing speed in m/s, 0 = none; in
+     * {@code normal} the direction the blocks pushed back), each hit once whatever the frame rate and however often
+     * its steps are run again. Calling it forgets the hit.
+     */
+    public double takeImpact(double[] normal) {
+        double h = ownHit;
+        normal[0] = ownHitN[0];
+        normal[1] = ownHitN[1];
+        normal[2] = ownHitN[2];
+        ownHit = 0;
+        return h;
+    }
+
     /** The other cars to bump into (their drawn poses). Null or empty = none. */
     public void others(List<RemoteCar> list) {
         others = list;
@@ -541,6 +586,7 @@ public final class Predictor {
         for (int s = from + 1; s <= target; s++) {
             prev.set(cur);
             stepGroup(inputs[s & HIST - 1]);
+            hit(s, from + 1);
             sim.view(cur);
             cur.seq = s;
             cur.input = inputs[s & HIST - 1];
@@ -702,6 +748,7 @@ public final class Predictor {
         sim.view(cur);
         cur.seq = prev.seq + 1;
         cur.input = input;
+        hit(cur.seq, FIRST_RUN);
         if (others != null) {
             bump();
         }
@@ -912,6 +959,7 @@ public final class Predictor {
                     inputs[s & HIST - 1] = CarInput.stop(cur.input, q[2], cur.gear);
                 }
                 stepGroup(inputs[s & HIST - 1]);
+                hit(s, from + 1);
                 sim.view(cur);
                 cur.seq = s;
                 cur.input = inputs[s & HIST - 1];
