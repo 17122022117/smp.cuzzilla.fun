@@ -140,13 +140,19 @@ def test_get_in_drive_look_and_get_out(scene):
     wait(lambda: state(a)["cam"]["mode"] == "seat", why="not back in the seat's view")
     assert state(a)["corrections"] == 0
 
-    # ---- get out: sneak
+    # ---- get out: sneak (the watcher comes along first: the car is some 250 blocks from where they stood)
+    at = car_of(state(a), car)
+    place(env, b, at["x"] - 5, at["z"] - 5, yaw=-45, pitch=8)
+    wait(lambda: car_of(state(b), car) and car_of(state(b), car)["riders"] == 1, 20, why=lambda: f"the watcher never saw the car and its driver again: {state(b)}")
+    b.page.wait_for_timeout(1500)
+    shot(b, SHOTS, "07-watcher-driver-still-in")
     a.sneak(True)
     wait(lambda: state(a)["car"] == 0 and state(a)["driving"] == 0, why=lambda: f"still in the car: {state(a)}")
     a.sneak(False)
     a.page.wait_for_timeout(600)
     wait(lambda: car_of(state(b), car)["riders"] == 0, why="the watcher still sees someone in the car")
     shot(a, SHOTS, "07-out-again")
+    shot(b, SHOTS, "07-watcher-driver-out")
     REPORT["got out"] = True
 
     # the eyes are put on the seat of the model as it is drawn: the seat the renderer then drew is the seat they were on
