@@ -708,6 +708,29 @@ def test_riders(lab, geometry, car):
         lab.page.keyboard.press("F5")
         lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
         lab.qol.con.run(f"gamemode spectator {lab.name}")
+    # the people beside you, first person: the passenger looks at the driver and the driver at the passenger (a rider's
+    # head 0.6 blocks from the eye: the near plane, and the light it is drawn with, sampled inside the car)
+    eyes = lab.show(stand(car, g), time=0)["on"]["1"]["eyes"]
+    e0 = eyes[0]
+    others = [i for i, e in enumerate(eyes) if i and e]
+    beside = min(others, key=lambda i: abs(eyes[i][2] - e0[2]) + (0 if (eyes[i][0] - e0[0]) * e0[0] < 0 else 5)) if others else None
+    if beside is not None:
+        lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")
+        for k, me_seat, them_seat in (("the passenger looks at the driver", beside, 0),
+                                      ("the driver looks at the passenger", 0, beside)):
+            me, them = eyes[me_seat], eyes[them_seat]
+            lab.qol.con.run(f"tp {b.name} {them[0]:.4f} {them[1] - 1.62:.4f} {them[2]:.4f}")
+            lab.show(stand(car, g, riders={str(me_seat): lab.name, str(them_seat): b.name}), time=0)
+            yaw = math.degrees(math.atan2(-(them[0] - me[0]), them[2] - me[2]))
+            lab.turn(me, yaw, 10)
+            lab.page.wait_for_timeout(600)
+            pic = lab.shot()
+            dark = (np.asarray(pic.convert("L")) < 12).mean()
+            shots.append((f"{car} {k}, first person ({dark:.0%} near black)", pic.resize((SW, SH))))
+            print(f"{car}: {k}: seat {me_seat} -> {them_seat}, {dark:.1%} of the picture near black")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
+        lab.qol.con.run(f"gamemode spectator {lab.name}")
     for name, ypr in (("nose down", [0, 25, 0]), ("leaning", [0, 0, 25])):
         s = stand(car, g, riders={"0": b.name}, ypr=ypr)
         s["at"][1] += 2
