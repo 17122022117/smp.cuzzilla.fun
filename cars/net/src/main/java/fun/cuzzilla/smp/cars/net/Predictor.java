@@ -321,6 +321,14 @@ public final class Predictor {
 
     /** {@code S_JOINT}. Before a state message, give the simulation of every other car {@link #jointWants} asks for. */
     public void joint(CarCodec.Joint m) {
+        try {
+            joint0(m);
+        } finally {
+            jointWaiting.clear();                        // (a simulation not taken now is asked for again, with a fresh picture)
+        }
+    }
+
+    private void joint0(CarCodec.Joint m) {
         if (m.car != car) {
             return;
         }
@@ -414,7 +422,7 @@ public final class Predictor {
             }
             boolean had = o.drawn == null;
             if (had) {
-                bodyView(o, before[k]);
+                bodyView0(o, before[k]);                 // (the body itself: its blend's offset is carried on, not counted twice)
             } else {
                 before[k].set(o.drawn);
                 jointWaiting.remove(o);
@@ -438,7 +446,10 @@ public final class Predictor {
             bodyView0(o, bb);
             o.blend.moved(before[k], bb);
             if (o.exact == NEW) {
-                o.blend.stretch(0.5);                    // (from a late picture to the present: gently)
+                // from a late picture to the present, gently: the further behind it was, the longer (the ease's hardest
+                // frame stays under about half a m/s up to 2 blocks), but done before the look-ahead it came in with is
+                // over: a car still easing when it hits is drawn short of what it hits
+                o.blend.stretch(M.clamp(Math.sqrt(o.blend.size() / 4), 0.5, 0.75));
                 o.exact = null;
                 o.drawn = null;
             }
@@ -709,8 +720,8 @@ public final class Predictor {
         contactCar = 0;
         msg.seq = cur.seq;
         msg.exact = sim.save();
-        msg.pushed = nBodies;
-        for (int i = 0; i < nBodies; i++) {
+        msg.pushed = joint ? 0 : nBodies;               // (in a joint simulation only inputs are sent)
+        for (int i = 0; i < msg.pushed; i++) {
             msg.pushedCar[i] = bodies[i].car;
             msg.pushedInput[i] = bodies[i].input;
             msg.pushedExact[i] = bodies[i].sim.save();

@@ -276,7 +276,8 @@ class NetSimLeanTest {
                 assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, names[k]);
                 // (met in motion, the two clocks are lined up to the nearest step, 8 ms, at whatever instant the start
                 // falls on: up to 0.15 block, 0.5 %, after a crash and 7 s of shoving)
-                assertEquals(first, mid, k == 2 ? 0.2 : 0.01, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                // (touching: 0.04 since core 21b11df, where one step between the two pedals is worth up to 0.35 block)
+                assertEquals(first, mid, k == 2 ? 0.2 : 0.1, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
             }
         }
     }

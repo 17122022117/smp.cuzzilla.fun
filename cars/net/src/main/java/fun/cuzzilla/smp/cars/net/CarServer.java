@@ -400,6 +400,12 @@ public final class CarServer {
         hits.values().removeIf(h -> h.a == c || h.b == c);
     }
 
+    /** How many cars the joint simulation this car is in has (0: it is in none). */
+    public int jointSize(int car) {
+        Car c = cars.get(car);
+        return c == null || c.joint == null ? 0 : c.joint.cars.size();
+    }
+
     public Car car(int id) {
         return cars.get(id);
     }
@@ -1503,6 +1509,22 @@ public final class CarServer {
                 && c.lateMs >= 0 && c.lateN >= tune.shoveReports && hello.contains(c.driver) && timed(c.driver);
     }
 
+    /**
+     * Do these two driven cars lean on each other, or are about to? Touching (within shoveMargin), or coming together
+     * and within reach in the time the look-ahead covers (there before the bumpers are). The
+     * same question brings a car into a joint simulation and keeps it there.
+     */
+    private boolean leans(Car a, Car b, long nowMs) {
+        if (withinNow(a, b, tune.shoveMargin, 0)) {
+            return true;
+        }
+        double dx = b.now.px - a.now.px, dy = b.now.py - a.now.py, dz = b.now.pz - a.now.pz, dl = Math.max(1e-6, M.len(dx, dy, dz));
+        double closing = -((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl;
+        // (cars moving apart, or standing, get no more than the margin; any closing at all gets the whole reach: two
+        // cars 3 blocks apart meet 0.4 s after the pedals go down, and every step the start is later shows)
+        return closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs));
+    }
+
     /** A member of a joint simulation that is stepped with its group (not still on its way into it). */
     private static boolean inGroup(Car c) {
         return c.joint != null && c.joint.active(c);
@@ -1538,11 +1560,7 @@ public final class CarServer {
                     leaning.remove(key);
                     continue;
                 }
-                // how fast they come together (the reach looks ahead by it: there before the bumpers are; cars moving
-                // apart get no more than the margin, which is less than what ends a joint simulation)
-                double dx = b.now.px - a.now.px, dy = b.now.py - a.now.py, dz = b.now.pz - a.now.pz, dl = Math.max(1e-6, M.len(dx, dy, dz));
-                double closing = Math.max(0, -((b.now.vx - a.now.vx) * dx + (b.now.vy - a.now.vy) * dy + (b.now.vz - a.now.vz) * dz) / dl);
-                boolean on = withinNow(a, b, tune.shoveMargin, 0) || closing > 0 && withinNow(a, b, tune.shoveMargin, look(a, b, nowMs));
+                boolean on = leans(a, b, nowMs);
                 if (!on) {
                     leaning.remove(key);
                     continue;
@@ -1802,7 +1820,8 @@ public final class CarServer {
     /** Steps every joint simulation as far as its drivers' inputs (or the wait for them) allow. Once a tick. */
     private void shoving(long nowMs) {
         // two joint simulations that met: one, as soon as their clocks stand within half a step of each other (the one
-        // that is ahead holds still for the other meanwhile, which is at most the wait for a late driver)
+        // that is ahead holds still for the other meanwhile, which is at most the wait for a late driver; given up
+        // after half a second, and tried again if they still lean on each other)
         for (int at = joints.size() - 1; at >= 0; at--) {
             Joint g = joints.get(at), o = g.partner;
             if (o == null) {
@@ -1815,7 +1834,7 @@ public final class CarServer {
             for (Car c : o.cars) {
                 all &= o.active(c);
             }
-            if (!joints.contains(o) || o.partner != g || g.cars.size() + o.cars.size() > Net.JOINT_MAX || nowMs - g.partnerMs > 2000) {
+            if (!joints.contains(o) || o.partner != g || g.cars.size() + o.cars.size() > Net.JOINT_MAX || nowMs - g.partnerMs > 500) {
                 g.partner = null;
                 if (o.partner == g) {
                     o.partner = null;
@@ -1867,8 +1886,8 @@ public final class CarServer {
                 if (nowMs < ran - 50) {
                     break;                               // never ahead of real time
                 }
-                if (g.partner != null && g.time() > g.partner.time() + STEP_MS / 2) {
-                    break;                               // (the other joint simulation catches up, then they are one)
+                if (g.partner != null && g.time() + STEP_MS > g.partner.time() + STEP_MS / 2 + 1e-6) {
+                    break;                               // (no further than level with the other one: then they are one)
                 }
                 int k = 0;
                 boolean wait = false;
@@ -1975,7 +1994,7 @@ public final class CarServer {
                 boolean near = false;
                 for (Car o : g.cars) {
                     Car lo = c.id < o.id ? c : o, hi = lo == c ? o : c;      // (one answer for a pair, whoever asks)
-                    near |= o != c && (!g.active(o) || within(lo, hi, tune.shoveApart) || withinNow(lo, hi, tune.shoveMargin, tune.shoveStay));
+                    near |= o != c && (!g.active(o) || within(lo, hi, tune.shoveApart) || withinNow(lo, hi, tune.shoveMargin, tune.shoveStay) || leans(lo, hi, nowMs));
                 }
                 if (near) {
                     c.jApartMs = -1;
