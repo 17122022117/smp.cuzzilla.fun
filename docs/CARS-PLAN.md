@@ -1755,6 +1755,12 @@ The sources are silent here, so these are our own interpretation or design:
   fixed length would leave the hands short of a lowered wheel's rim, so the shoulder slides along the line to the grip
   until the hand is on it (`SmpCarRiders.HAND`): on the grip at any reach, steering lock and field of view. The riders
   sheet checks every grip at fov 70/90/110 and three locks (a hand drawn where the grip projects).
+- **Steering as drawn**: the front wheels show the driving side's per-wheel `wheelSteer` (degrees, right +: the
+  physics' real angle) where it is given, else `rudder` (±45 = full lock) through each wheel's own ratio. A steering
+  wheel turns with `rudder` through its ratio. Handlebars are fixed to the fork, so they (and what the pack hangs on
+  them: the quad's levers and gauges) turn exactly as far as the front wheels are drawn (`SmpCarVars.frontAngle`;
+  the quad's pack turned its bars 1.25 and its wheels 0.65 per degree of rudder). CarLab checks the bars against the
+  wheels and the levers' and gauges' own motion on the bars against the pack tool.
 - **Springs and shocks follow the suspension** (`SmpCarDef.Strut`): a body object named `spring_*`/`shock_*` whose ops
   read `body_pitch` (the quad's 6) is paired with the nearest wheel. Its lower end (the lower half of its vertices) sits
   on the wheel's hub, moved by the wheel's travel; its upper end on the body object above, as posed; between them it is

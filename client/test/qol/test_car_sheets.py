@@ -645,7 +645,7 @@ def test_riders(lab, geometry, car):
     lab.page.wait_for_timeout(1500)
     g = geometry[car]
     c, d = middle(g), size(g) * 0.8 + 0.6
-    shots = []
+    shots, hands_bad = [], []
     for name, rudder in (("straight", 0), ("full left", -45), ("full right", 45)):
         s = lab.show(stand(car, g, riders={"0": b.name}, vars={"rudder": rudder}), time=0)
         eye = s["on"]["1"]["eyes"][0]
@@ -708,10 +708,20 @@ def test_riders(lab, geometry, car):
                 rr = max(6, int(h * 0.03))
                 for side, (px, py) in zip(("left", "right"), project(st["grips"], eye, at, (w, h), fov)):
                     x0, y0 = int(round(px)), int(round(py))
-                    assert 0 <= x0 < w and 0 <= y0 < h, f"{car} {name} fov {fov}: the {side} grip is off screen ({x0}, {y0})"
+                    if not (0 <= x0 < w and 0 <= y0 < h):
+                        hands_bad.append(f"{name} fov {fov}: the {side} grip is off screen ({x0}, {y0})")
+                        continue
                     patch = diff[max(0, y0 - rr):y0 + rr, max(0, x0 - rr):x0 + rr]
-                    assert patch.sum() > rr * rr * 0.4, (f"{car} {name} fov {fov}: no hand on the {side} grip "
-                                                         f"({int(patch.sum())} px changed round ({x0}, {y0}))")
+                    if patch.sum() <= rr * rr * 0.4:
+                        hands_bad.append(f"{name} fov {fov}: no hand on the {side} grip ({int(patch.sum())} px changed "
+                                         f"round ({x0}, {y0}))")
+                        box = (max(0, x0 - 4 * rr), max(0, y0 - 3 * rr), min(w, x0 + 4 * rr), min(h, y0 + 3 * rr))
+                        for k, pic in (("arms", held), ("carArms off", bare_g)):
+                            g2 = pic.crop(box).resize((SW, SH), Image.NEAREST)
+                            from PIL import ImageDraw
+                            ImageDraw.Draw(g2).rectangle([SW / 2 - SW * rr / (box[2] - box[0]), SH / 2 - SH * rr / (box[3] - box[1]),
+                                                          SW / 2 + SW * rr / (box[2] - box[0]), SH / 2 + SH * rr / (box[3] - box[1])], outline=(255, 0, 255))
+                            shots.append((f"{car} {name} fov {fov}, the {side} grip ({k})", g2))
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
         lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
@@ -753,6 +763,7 @@ def test_riders(lab, geometry, car):
         lab.look(orbit(at, d, 60, 15), at)
         shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
     grid(shots, OUT / f"{car}-riders.png", 4, SW, SH)
+    assert not hands_bad, f"{car}: {hands_bad}; see {OUT / f'{car}-riders.png'}"
 
 
 @pytest.mark.parametrize("car", PICK)

@@ -332,7 +332,8 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 			case "part_isonfront": return b(s.front);
 			case "part_isspare": return b(s.spare);
 			case "seat_occupied": return b(s.seatIndex >= 0 && seatTaken[s.seatIndex]);
-			case "rudder": return w >= 0 && s.steer != 0 && !Double.isNaN(wheelSteer[w]) ? wheelSteer[w] / s.steer : Double.NaN;
+			case "rudder":                             // a wheel: its fed angle through its own ratio, else the rudder itself
+				return w < 0 ? Double.NaN : s.steer != 0 && !Double.isNaN(wheelSteer[w]) ? wheelSteer[w] / s.steer : rawRudder();
 			case "ground_rotation": return w < 0 ? 0 : s.mirrored ? -wheelSpin[w] : wheelSpin[w];
 			case "ground_rotation_normalized": return w < 0 ? 0 : (s.mirrored ? -1 : 1) * (wheelSpin[w] - 360 * Math.floor(wheelSpin[w] / 360));
 			case "ground_angular_velocity": return w < 0 ? 0 : s.mirrored ? -turned[w] : turned[w];
@@ -343,7 +344,31 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 		}
 	}
 
+	/**
+	 * The steered front wheels' mean angle as drawn (degrees, right +): the driving side's wheelSteer where given (the
+	 * physics' real angle), else the rudder through the wheel's own ratio. Handlebars are drawn at it.
+	 */
+	double frontAngle() {
+		double sum = 0;
+		int n = 0;
+		for (SmpCarDef.Slot s : def.slots) {
+			if (s.wheel >= 0 && s.front && s.steer != 0) {
+				sum += Double.isNaN(wheelSteer[s.wheel]) ? rawRudder() * s.steer : wheelSteer[s.wheel];
+				n++;
+			}
+		}
+		return n == 0 ? rawRudder() : sum / n;
+	}
+
+	/** The rudder as given (the lab's forced value, else the driving side's). */
+	private double rawRudder() {
+		return forced != null && forced.containsKey("rudder") ? forced.get("rudder") : rudder;
+	}
+
 	private double ofCar(final String var) {
+		if ("rudder".equals(var)) {                  // (before the forced values: handlebars follow the wheels, forced or not)
+			return def.bars > 0 ? frontAngle() / def.bars : rawRudder();
+		}
 		if (forced != null && forced.containsKey(var)) {
 			return forced.get(var);
 		}
@@ -360,7 +385,6 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 			case "roll": return roll;
 			case "time": return time;
 			case "terrain_distance": return terrainDistance;
-			case "rudder": return rudder;
 			case "throttle": return throttle;
 			case "brake": return brake;
 			case "p_brake": return b(parkingBrake);

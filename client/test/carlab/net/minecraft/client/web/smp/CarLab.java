@@ -496,6 +496,59 @@ public final class CarLab {
 		}
 	}
 
+	/** Handlebars (and what is fixed to them) turn exactly as far as the front wheels are drawn steered. */
+	static void bars(final String what, final SmpCarDef d, final SmpCarVars v, final SmpCarScene.Item i) {
+		for (SmpCarAnim.Op o : i.obj.ops) {
+			if (o.type == SmpCarAnim.ROT && "rudder".equals(o.var)) {
+				near(what + " turned as far as the front wheels", SmpCarAnim.amount(o, SmpCarAnim.value(o, v, 0), o.len), v.frontAngle(), 1e-9);
+			}
+		}
+	}
+
+	/**
+	 * Something fixed to the handlebars (the quad's levers, after: steering): its own motion on the bars must be the
+	 * pack's, the bars themselves turning with the front wheels (bars()). False = not on bars, compare as usual.
+	 */
+	static boolean onBars(final String at, final String key, final SmpCarDef d, final SmpCarScene s, final SmpCarScene.Item i,
+			final Map<String, SmpCarScene.Item> got, final JsonArray items, final double tol) {
+		if (d.bars <= 0 || i.part != null || i.obj.after < 0) {
+			return false;
+		}
+		String pk = i.slot + " " + d.body[i.obj.after].name;
+		SmpCarScene.Item parent = got.get(pk);
+		if (parent == null || !s.steering(parent)) {
+			return false;
+		}
+		Matrix4f want = null, parentRef = null;
+		for (var je : items) {
+			JsonArray b = je.getAsJsonArray();
+			String k2 = b.get(0).getAsInt() + " " + b.get(1).getAsString();
+			if (k2.equals(key) || k2.equals(pk)) {
+				Matrix4f mm = new Matrix4f();
+				for (int r = 0; r < 3; r++) {
+					for (int c = 0; c < 4; c++) {
+						mm.set(c, r, (float) b.get(2 + r * 4 + c).getAsDouble());
+					}
+				}
+				if (k2.equals(key)) {
+					want = mm;
+				} else {
+					parentRef = mm;
+				}
+			}
+		}
+		is(at + key + " its bars in the reference", want != null && parentRef != null);
+		if (want != null && parentRef != null) {
+			Matrix4f rel = new Matrix4f(parent.m).invert().mul(i.m), relRef = parentRef.invert().mul(want);
+			for (int r = 0; r < 3; r++) {
+				for (int c = 0; c < 4; c++) {
+					near(at + key + " on its bars m" + r + c, rel.get(c, r), relRef.get(c, r), tol);
+				}
+			}
+		}
+		return true;
+	}
+
 	/** Every variable a car's animations read has a provider (doors are switches). */
 	static void provided(final String id, final SmpCarDef d) {
 		SmpCarVars v = new SmpCarVars(d);
@@ -648,6 +701,14 @@ public final class CarLab {
 					strut(at + key, s, d, v, i);                  // ours follows the real suspension, not the pack's pitch
 					continue;
 				}
+				if (i != null && d.bars > 0 && i.part == null && s.steering(i)) {
+					bars(at + key, d, v, i);                      // ours turn with the front wheels, not the pack's ratio
+					continue;
+				}
+				if (i != null && onBars(at, key, d, s, i, got, items, 5e-4)) {
+					near(at + key + " alpha", i.obj.blend ? i.alpha : 1, a.get(14).getAsDouble(), 1e-3);
+					continue;
+				}
 				for (int n = 0; i != null && n < 12; n++) {
 					near(at + key + " m" + n, i.m.get(n % 4, n / 4), a.get(2 + n).getAsDouble(), 5e-4);
 				}
@@ -670,7 +731,19 @@ public final class CarLab {
 			for (SmpCarScene.Item i : s.items) {
 				is(at + i.slot + " " + i.obj.name + " dark", i.light <= 0.051 || st.getAsJsonObject("lights").has(i.slot + " " + i.obj.name));
 			}
+			// the pack's gauges as the tool places them (the reference turns handlebar gauges by the pack's ratio); ours
+			// turn with the front wheels, checked after
+			double keepBars = d.bars;
+			d.bars = 0;
 			s.gauges(v);
+			d.bars = keepBars;
+			for (SmpCarDef.Gauge g : d.bars > 0 ? d.gauges : new SmpCarDef.Gauge[0]) {
+				for (SmpCarAnim.Op o : g.ops) {
+					if (o.type == SmpCarAnim.ROT && "rudder".equals(o.var)) {
+						near(at + "a gauge on the bars turned as far as the front wheels", SmpCarAnim.amount(o, SmpCarAnim.value(o, v, 0), o.len), v.frontAngle(), 1e-9);
+					}
+				}
+			}
 			JsonArray want = st.getAsJsonArray("gauges");
 			is(at + "gauge pieces " + s.pieces.size() + " / " + want.size(), s.pieces.size() == want.size());
 			for (int i = 0; i < Math.min(want.size(), s.pieces.size()); i++) {
@@ -723,6 +796,13 @@ public final class CarLab {
 					continue;
 				}
 				seen++;
+				if (d.bars > 0 && i.part == null && s.steering(i)) {
+					bars(at + key, d, v, i);                      // ours turn with the front wheels, not the pack's ratio
+					continue;
+				}
+				if (onBars(at, key, d, s, i, got, pose.getAsJsonArray("items"), 2e-4)) {
+					continue;
+				}
 				for (int r = 0; r < 3; r++) {
 					for (int c = 0; c < 4; c++) {
 						near(at + key + " m" + r + c, i.m.get(c, r), a.get(2 + r * 4 + c).getAsDouble(), 2e-4);
