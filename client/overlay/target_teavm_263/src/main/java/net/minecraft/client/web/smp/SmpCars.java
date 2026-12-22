@@ -161,6 +161,8 @@ public final class SmpCars {
 		boolean labFresh, settled, noWheel;          // the lab (SmpCarLabHook)
 		boolean noShadow;                                 // the lab: the same picture without the shadow
 		boolean noMasks;                                  // the lab: every triangle, as before the drawn-triangle masks
+		String twin;                                      // the lab: an object drawn twice over itself (a planted z-fight)
+		int twinLayer;                                    // ... the copy this many layers up (0: the fight, 1: held apart)
 		java.util.Set<String> hide;                       // the lab: objects left out by name (which one a flicker is in)
 		// this frame
 		final Matrix4f base = new Matrix4f();         // model space to camera-relative world space
@@ -446,6 +448,9 @@ public final class SmpCars {
 				}
 				if (l != null && l.covered) {                           // ... behind a pane
 					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_TRANSLUCENT, k + 2, SmpCarPack.white()), it, mesh, k, 0x30E6F0F5, false));
+				}
+				if (c.twin != null && c.twin.equals(it.obj.name) && !over) {  // the lab: a planted fight (or its layer apart)
+					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_CUTOUT, k + c.twinLayer, tex), it, mesh.twisted(), k, 0xFFFF60FF, false));
 				}
 			}
 		}

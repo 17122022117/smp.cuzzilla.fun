@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from car_sheets import VIEW, Lab, changed, flicker, magenta, orbit, project
+from car_sheets import FOV, VIEW, Lab, changed, flicker, magenta, orbit, project
 from gun_sheets import grid
 from qol_fixtures import GROUND, PLAYERS
 from stack import SMP, STACK
@@ -850,7 +850,8 @@ def test_nothing_flickers(lab, geometry, car):
     g = geometry[car]
     c = middle(g)
     shots, worst, fights = [], [], []
-    car_thin = car_edges = 0
+    car_thin = car_edges = car_thin_m = car_edges_m = 0
+    true = None
     lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
 
     def views(dist, yaw, scene):
@@ -872,38 +873,52 @@ def test_nothing_flickers(lab, geometry, car):
         for yaw in (0, 35, 90, 180, 215):
             seen, mine = views(dist, yaw, lambda: lab.show(stand(car, g), time=0))
             fight, thin, edges = _shimmer(seen, mine)
+            patch_px = fight
+            true = np.zeros(mine.shape, bool)
+            if fight:
+                # a patch is a z-fight only where a depth tie can happen (the two nearest drawn front-facing surfaces
+                # within ZFIGHT_GAP, same layer); the rest of it is thin shimmer (dense edges moving by a pixel), counted
+                fw, _ = _shimmer(seen, mine, where=True)
+                eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+                true, pairs = _true_fights(car, g, eye, c, fw)
+                thin += fight - int(true.sum())
+                fight = int(true.sum())
+                if fight:
+                    fights.append((fight, dist, yaw, sorted(pairs.items(), key=lambda x: -x[1])))
+                if patch_px >= 8 or fight:
+                    # the patch at full size for a human to look at (the sheet's downscaled frames lose it): first and
+                    # last of the five pictures a hair apart, 8x, the patch's pixels outlined (magenta a true fight)
+                    from PIL import ImageDraw
+                    ys, xs = np.nonzero(fw)
+                    x0, y0 = int(np.median(xs)), int(np.median(ys))
+                    box = (max(0, x0 - 30), max(0, y0 - 20), min(seen[0].width, x0 + 30), min(seen[0].height, y0 + 20))
+                    under = _objects_at(car, g, eye, c, (float(x0), float(y0)), seen[0].size)
+                    cells = []
+                    for k, pic in (("first", seen[0]), ("last", seen[-1])):
+                        cimg = pic.crop(box).resize(((box[2] - box[0]) * 8, (box[3] - box[1]) * 8), Image.NEAREST)
+                        dr = ImageDraw.Draw(cimg)
+                        for yy, xx in zip(ys, xs):
+                            if box[0] <= xx < box[2] and box[1] <= yy < box[3]:
+                                dr.rectangle([(xx - box[0]) * 8, (yy - box[1]) * 8, (xx - box[0]) * 8 + 7, (yy - box[1]) * 8 + 7],
+                                             outline=(255, 0, 255) if true[yy, xx] else (255, 200, 0))
+                        cells.append((f"{car} {dist} blocks, yaw {yaw}, {k} of 5: {patch_px} px patch, {fight} a depth tie "
+                                      f"{dict(pairs) or ''}; under: {', '.join(under)}", cimg))
+                    grid(cells, OUT / f"{car}-zfight-{dist}-{yaw}.png", 2, cells[0][1].width, cells[0][1].height)
+            # the car without its lattices (a grille over the fan: compared with vanilla's own lattices on its own,
+            # test_lattices_against_vanilla); the bar applies to this share
+            lat = _lattice_mask(car, g, orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14), c) if _lattices(car) else None
+            if lat is not None and lat.any():
+                fm, tm, em = _shimmer(seen, mine & ~lat)
+                tm += fm - (int((true & ~lat).sum()) if patch_px else 0)
+            else:
+                tm, em = thin, edges
+            car_thin_m += tm
+            car_edges_m += em
             if not worst or thin > max(w[0] for w in worst):
                 worst_view = (thin, dist, yaw, seen, _shimmer(seen, mine, where=True)[1])
             worst.append((thin, dist, yaw))
             car_thin += thin
             car_edges += edges
-            if fight:
-                # which object it is in: leave out, one at a time, every object drawn under the patch's middle
-                fw, _ = _shimmer(seen, mine, where=True)
-                ys, xs = np.nonzero(fw)
-                px = (float(xs.mean()), float(ys.mean()))
-                eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
-                under = _objects_at(car, g, eye, c, px, seen[0].size)
-                culprits = []
-                for name in under:
-                    seen2, mine2 = views(dist, yaw, lambda n=name: lab.show(stand(car, g, hide=[n]), time=0))
-                    if _shimmer(seen2, mine2)[0] == 0:
-                        culprits.append(name)
-                fights.append((fight, dist, yaw, culprits or under))
-                # the patch at full size (the sheet's downscaled frames lose a few pixels): first and last of the five
-                # pictures a hair apart, 8x, the jumping pixels outlined, and the objects under it
-                from PIL import ImageDraw
-                x0, y0 = int(px[0]), int(px[1])
-                box = (max(0, x0 - 30), max(0, y0 - 20), min(seen[0].width, x0 + 30), min(seen[0].height, y0 + 20))
-                cells = []
-                for k, pic in (("first", seen[0]), ("last", seen[-1])):
-                    cimg = pic.crop(box).resize(((box[2] - box[0]) * 8, (box[3] - box[1]) * 8), Image.NEAREST)
-                    dr = ImageDraw.Draw(cimg)
-                    for yy, xx in zip(ys, xs):
-                        if box[0] <= xx < box[2] and box[1] <= yy < box[3]:
-                            dr.rectangle([(xx - box[0]) * 8, (yy - box[1]) * 8, (xx - box[0]) * 8 + 7, (yy - box[1]) * 8 + 7], outline=(255, 0, 255))
-                    cells.append((f"{car} {dist} blocks, yaw {yaw}, {k} of 5; under: {', '.join(under)}; gone when hidden: {', '.join(culprits) or 'none'}", cimg))
-                grid(cells, OUT / f"{car}-zfight-{dist}-{yaw}.png", 2, cells[0][1].width, cells[0][1].height)
             if fight or thin > 25:
                 fw, tw = _shimmer(seen, mine, where=True)
                 a = np.asarray(seen[0]).copy()
@@ -943,9 +958,12 @@ def test_nothing_flickers(lab, geometry, car):
     finally:
         clear()
     car_rate, van_rate = car_thin / max(1, car_edges), van_thin / max(1, van_edges)
+    car_rate_m = car_thin_m / max(1, car_edges_m)
     (OUT / f"{car}-flicker.txt").write_text(f"z-fight pixels: {sum(f[0] for f in fights)} {fights}\n"
                                             f"thin shimmer: car {car_thin} of {car_edges} edge px ({car_rate:.4f}), "
                                             f"vanilla {van_thin} of {van_edges} ({van_rate:.4f})\n"
+                                            f"without its lattices ({len(_lattices(car))} faces): car {car_thin_m} of "
+                                            f"{car_edges_m} edge px ({car_rate_m:.4f}, {car_rate_m / max(van_rate, 1e-9):.2f} x)\n"
                                             f"vanilla by view (blocks, yaw, shimmer px, edge px): {van_views}\n")
     if shots:
         grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)
@@ -965,10 +983,282 @@ def test_nothing_flickers(lab, geometry, car):
         bad.append(f"z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}")
     # 1.15 x vanilla (supervisor ruling 2026-12-22): 1-px trim aliases a little more than blocks do with no multisampling
     # in the pipeline, a true limit of it; more than that is a place to explain (CARS-PLAN § Client)
-    if car_rate > 1.15 * van_rate:
-        bad.append(f"shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} ({car_rate / max(van_rate, 1e-9):.2f} x, "
-                   f"bar 1.15 x); worst {sorted(worst, reverse=True)[:4]}")
+    # (a car with a lattice: the bar on the rest of it; the lattice against vanilla's lattices, test_lattices_against_vanilla)
+    if car_rate_m > 1.15 * van_rate:
+        bad.append(f"shimmers {car_rate_m:.4f} per edge pixel{' without its lattices' if _lattices(car) else ''}, vanilla "
+                   f"{van_rate:.4f} ({car_rate_m / max(van_rate, 1e-9):.2f} x, bar 1.15 x; whole car {car_rate:.4f}); "
+                   f"worst {sorted(worst, reverse=True)[:4]}")
     assert not bad, f"{car}: {bad}"
+
+
+ZFIGHT_GAP = 0.002     # cars_pack.ZFIGHT_GAP: closer than this, two same-facing faces could tie in depth
+
+
+def _region_shimmer(seen, region):
+    """(jumping pixels, edge pixels) inside a screen region over pictures a hair apart (_shimmer's measures)."""
+    s = np.stack([np.asarray(i, np.int16) for i in seen])
+    jump = (s.max(axis=0) - s.min(axis=0)).max(axis=2) > 36
+    a = s[0]
+    edge = np.zeros(jump.shape, bool)
+    edge[:, 1:] = np.abs(np.diff(a, axis=1)).max(axis=2) > 24
+    edge[1:] |= np.abs(np.diff(a, axis=0)).max(axis=2) > 24
+    return int((jump & region).sum()), int((edge & region).sum())
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_lattices_against_vanilla(lab, geometry, car):
+    """A car's cut-out lattice (the longhauler's grille) against vanilla's own lattices (supervisor ruling 2026-12-22):
+    the same screen region, the same distances and eye motion as the flicker test, with an iron-bars wall where the
+    lattice is (and an oak-leaves wall as a second reference). The lattice may shimmer up to 1.15 x the iron bars per
+    edge pixel."""
+    if not _lattices(car):
+        pytest.skip(f"{car} has no cut-out lattice")
+    g = geometry[car]
+    c = middle(g)
+    o = np.asarray(stand(car, g)["at"], float)
+    W = np.concatenate([P for _, P in _lattices(car)]) + o
+    lo, hi = np.floor(W.min(0)).astype(int), np.floor(W.max(0)).astype(int)
+    z = int(np.floor(W[:, 2].mean())) if hi[2] - lo[2] <= hi[0] - lo[0] else None
+    x = None if z is not None else int(np.floor(W[:, 0].mean()))
+    box = (f"{lo[0]} {lo[1]} {z} {hi[0]} {hi[1]} {z}" if z is not None else f"{x} {lo[1]} {lo[2]} {x} {hi[1]} {hi[2]}")
+    sums = {"car": [0, 0], "iron bars": [0, 0], "oak leaves": [0, 0]}
+    rows, shots = [], []
+
+    def shots5(eye, y0, p0, dist):
+        out = []
+        for k in range(5):
+            e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
+            lab.turn(e, y0, p0)
+            out.append(lab.shot())
+        return out
+    try:
+        for dist in (5, 16, 40, 64):
+            for yaw in range(0, 360, 35):
+                eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+                region = _lattice_mask(car, g, eye, c)
+                if region.sum() < 100:
+                    continue
+                f = [b - a for a, b in zip(eye, c)]
+                y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+                line = []
+                for name, setup in (("car", lambda: lab.show(stand(car, g), time=0)),
+                                    ("iron bars", lambda: lab.qol.con.run(f"fill {box} minecraft:iron_bars")),
+                                    ("oak leaves", lambda: lab.qol.con.run(f"fill {box} minecraft:oak_leaves[persistent=true]"))):
+                    lab.show(time=0)
+                    lab.qol.con.run(f"fill {box} minecraft:air")
+                    setup()
+                    lab.page.wait_for_timeout(800)
+                    seen = shots5(eye, y0, p0, dist)
+                    jumps, edges = _region_shimmer(seen, region)
+                    assert edges > 0, f"{name} at {dist} blocks, yaw {yaw}: no edges in the lattice's region (a test error)"
+                    sums[name][0] += jumps
+                    sums[name][1] += edges
+                    line.append(f"{name} {jumps}/{edges}")
+                    if dist in (5, 16):
+                        a = np.asarray(seen[0]).copy()
+                        a[~region] = a[~region] // 3
+                        shots.append((f"{car} {dist} blocks, yaw {yaw}: {name}, {jumps} of {edges} edge px jump", Image.fromarray(a).resize((SW, SH))))
+                rows.append(f"{dist} blocks, yaw {yaw} ({int(region.sum())} px): " + ", ".join(line))
+    finally:
+        lab.qol.con.run(f"fill {box} minecraft:air")
+        lab.show(time=0)
+    rate = {k: v[0] / max(1, v[1]) for k, v in sums.items()}
+    rows.append("per edge pixel: " + ", ".join(f"{k} {v:.4f}" for k, v in rate.items())
+                + f"; lattice / iron bars {rate['car'] / max(rate['iron bars'], 1e-9):.2f} x, "
+                  f"/ oak leaves {rate['car'] / max(rate['oak leaves'], 1e-9):.2f} x")
+    (OUT / f"{car}-lattice.txt").write_text("\n".join(rows) + "\n")
+    if shots:
+        grid(shots, OUT / f"{car}-lattice.png", 3, SW, SH)
+    print("\n" + "\n".join(rows))
+    assert rows[:-1], f"{car}: its lattice is never in view (a test error)"
+    assert rate["car"] <= 1.15 * rate["iron bars"], f"{car}: the lattice shimmers {rows[-1]}"
+
+
+@pytest.mark.parametrize("car", [c for c in ("diplomat",) if c in PICK] or PICK[:1])
+def test_a_planted_fight_is_caught(lab, geometry, car):
+    """The flicker test's controls (supervisor ruling 2026-12-22): a lab-only copy of the left door drawn over itself
+    (SmpCars twin: the same faces split along the other diagonal, tinted) is a true depth tie, and the detector must
+    fail it, naming the door and its copy, at 5, 16 and 40 blocks; the same copy one decal layer up is held apart by its
+    depth offset and must pass."""
+    g = geometry[car]
+    c = middle(g)
+    obj = "door_l"
+    j, tris, _ = _rest_scene(car)
+    door = next(t for t in tris if t["obj"] == obj)
+    o = np.asarray(stand(car, g)["at"], float)
+    P = door["P"] + o
+    nrm = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+    area = np.linalg.norm(nrm, axis=1)
+    # the side the door faces most: the orbit yaw that sees the most door area face on
+    yaw = max(range(0, 360, 15), key=lambda y: float((np.maximum(0, (nrm * (np.asarray(orbit(c, 10, y, 14)) - P[:, 0])).sum(1))
+                                                    / np.maximum(area, 1e-12) / 10 * area).sum()))
+    rows, bad, shots = [], [], []
+    try:
+        for dist in (5, 16, 40):
+            eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+            f = [b - a for a, b in zip(eye, c)]
+            y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+            for layer in (0, 1):
+                lab.show(time=0)
+                lab.turn(eye, y0, p0)
+                empty = lab.shot()
+                lab.show(stand(car, g, twin={"obj": obj, "layer": layer}), time=0)
+                seen = []
+                for k in range(5):
+                    e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
+                    lab.turn(e, y0, p0)
+                    seen.append(lab.shot())
+                mine = changed(seen[0], empty, 10)
+                fw, _ = _shimmer(seen, mine, where=True)
+                true, pairs = _true_fights(car, g, eye, c, fw, twin=(obj, layer))
+                n = int(true.sum())
+                rows.append(f"{car} {obj} copy {layer} layer(s) up, {dist} blocks, yaw {yaw}: {int(fw.sum())} px patch, "
+                            f"{n} a depth tie {dict(pairs)}")
+                a = np.asarray(seen[0]).copy()
+                a[fw & ~true] = (255, 200, 0)
+                a[true] = (255, 0, 255)
+                shots.append((rows[-1], Image.fromarray(a).resize((SW, SH))))
+                named = any(obj in p[0] and obj in p[1] for p in pairs)
+                if layer == 0 and not (n > 0 and named):
+                    bad.append(f"{dist} blocks: the planted fight was not caught ({n} px, pairs {dict(pairs)})")
+                if layer == 1 and n > 0:
+                    bad.append(f"{dist} blocks: the copy a layer up counted as a fight ({n} px, pairs {dict(pairs)})")
+    finally:
+        lab.show(time=0)
+    grid(shots, OUT / f"{car}-planted-fight.png", 2, SW, SH)
+    (OUT / f"{car}-planted-fight.txt").write_text("\n".join(rows) + "\n")
+    print("\n" + "\n".join(rows))
+    assert not bad, f"{car}: {bad}"
+
+
+_LATTICES = {}
+
+
+def _lattices(car):
+    """The car's front grille as a cut-out lattice: a face of at least 0.5 block² facing forwards within a quarter block
+    of the nose, its texture between 15 and 85 % holes over 45 samples: [(object, triangle corners in car space)]. The
+    longhauler's grille (two body triangles of 0.72 block² over the fan) is one."""
+    if car not in _LATTICES:
+        j, tris, paint = _rest_scene(car)
+        zmax = max(float(t["P"][:, :, 2].max()) for t in tris if len(t["P"]))
+        out = []
+        k = 8
+        bary = np.array([(x / k, y / k) for x in range(k + 1) for y in range(k + 1 - x)])
+        bary = np.c_[1 - bary.sum(1), bary]
+        for t in tris:
+            if not len(t["P"]) or t["kind"] in ("translucent", "window", "glass"):
+                continue
+            img = paint[0] if not t.get("tex") else _part_tex(t["tex"])
+            if img is None:
+                continue
+            h, w = img.shape[:2]
+            nrm = np.cross(t["P"][:, 1] - t["P"][:, 0], t["P"][:, 2] - t["P"][:, 0])
+            area = np.linalg.norm(nrm, axis=1) / 2
+            front = (nrm[:, 2] / np.maximum(2 * area, 1e-12) > 0.9) & (t["P"][:, :, 2].mean(1) > zmax - 0.25)
+            for i in np.nonzero((area >= 0.5) & front)[0]:
+                u = bary @ t["UV"][i]
+                al = img[np.clip(((1 - u[:, 1] % 1) * h).astype(int), 0, h - 1), np.clip((u[:, 0] % 1 * w).astype(int), 0, w - 1), 3]
+                holes = float((al < 26).mean())
+                if 0.15 <= holes <= 0.85:
+                    out.append((t["obj"], t["P"][i]))
+        _LATTICES[car] = out
+    return _LATTICES[car]
+
+
+def _lattice_mask(car, g, eye, at):
+    """Where the car's lattices are on screen (bool, VIEW), front faces only."""
+    from PIL import ImageDraw
+    o = np.asarray(stand(car, g)["at"], float)
+    m = Image.new("L", VIEW, 0)
+    dr = ImageDraw.Draw(m)
+    e = np.asarray(eye, float)
+    fwd = np.asarray(at, float) - e
+    for _, P in _lattices(car):
+        W = P + o
+        nrm = np.cross(W[1] - W[0], W[2] - W[0])
+        if np.dot(nrm, e - W[0]) <= 0 or ((W - e) @ fwd <= 0).any():
+            continue
+        dr.polygon([tuple(p) for p in project(W, eye, at).tolist()], fill=255)
+    return np.asarray(m) > 0
+
+
+def _surfaces_at(car, g, eye, at, pixels, twin=None):
+    """For each screen pixel (x, y) of a view from `eye` towards `at` (the car at rest, as the flicker test shows it):
+    the two nearest drawn, front-facing surfaces along its ray, [(dist, object, layer, gap)] where gap is the second
+    one's distance from the first one's plane. A hit on a texel under the cut-out is no surface (the GPU discards it):
+    the ray goes on to what is behind. Windows and blended overlays don't take part. `twin` = (object, layers up): the
+    lab's planted copy of an object (SmpCars twin), its faces added with their layer raised."""
+    j, tris, paint = _rest_scene(car)
+    o = np.asarray(stand(car, g)["at"], float)
+    e = np.asarray(eye, float)
+    f = np.asarray(at, float) - e
+    f /= np.linalg.norm(f)
+    r = np.cross(f, [0, 1, 0])
+    r /= np.linalg.norm(r)
+    u = np.cross(r, f)
+    k = VIEW[1] / 2 / math.tan(math.radians(FOV) / 2)
+    batches = [t for t in tris if len(t["P"]) and t["kind"] not in ("translucent", "window", "glass")]
+    if twin:
+        batches += [{**t, "obj": t["obj"] + " (planted copy)", "layer": np.asarray(t["layer"]) + twin[1]}
+                    for t in batches if t["obj"] == twin[0]]
+    P = np.concatenate([t["P"] for t in batches]) + o
+    UV = np.concatenate([t["UV"] for t in batches])
+    L = np.concatenate([np.asarray(t["layer"]) for t in batches])
+    owner = np.concatenate([[t["obj"]] * len(t["P"]) for t in batches])
+    tex = np.concatenate([[t.get("tex") or ""] * len(t["P"]) for t in batches])
+    A, B, C = P[:, 0], P[:, 1], P[:, 2]
+    N = np.cross(B - A, C - A)
+    N /= np.maximum(np.linalg.norm(N, axis=1), 1e-12)[:, None]
+    front = (N * (e - A)).sum(1) > 0
+    out = []
+    for px, py in pixels:
+        d = f + (px + 0.5 - VIEW[0] / 2) / k * r - (py + 0.5 - VIEW[1] / 2) / k * u
+        d /= np.linalg.norm(d)
+        e1, e2 = B - A, C - A
+        pv = np.cross(d, e2)
+        det = (e1 * pv).sum(1)
+        ok = (np.abs(det) > 1e-12) & front
+        inv = np.where(ok, 1 / np.where(ok, det, 1), 0)
+        tv = e - A
+        bu = (tv * pv).sum(1) * inv
+        qv = np.cross(tv, e1)
+        bv = (d * qv).sum(1) * inv
+        tt = (e2 * qv).sum(1) * inv
+        hit = np.nonzero(ok & (bu >= 0) & (bv >= 0) & (bu + bv <= 1) & (tt > 0))[0]
+        hit = hit[np.argsort(tt[hit])]
+        got = []
+        for hi in hit:
+            uv = (1 - bu[hi] - bv[hi]) * UV[hi, 0] + bu[hi] * UV[hi, 1] + bv[hi] * UV[hi, 2]
+            img = paint[0] if not tex[hi] else _part_tex(tex[hi])
+            if img is not None:
+                h, w = img.shape[:2]
+                if img[int(np.clip((1 - uv[1] % 1) * h, 0, h - 1)), int(np.clip((uv[0] % 1) * w, 0, w - 1)), 3] < 26:
+                    continue                                 # a cut-out hole: nothing drawn here, look behind
+            got.append((float(tt[hi]), str(owner[hi]), int(L[hi]), hi))
+            if len(got) == 2:
+                break
+        if len(got) == 2:
+            p2 = e + d * got[1][0]
+            gap = abs(float(np.dot(p2 - A[got[0][3]], N[got[0][3]])))
+            out.append([(got[0][0], got[0][1], got[0][2], 0.0), (got[1][0], got[1][1], got[1][2], gap)])
+        else:
+            out.append([(x[0], x[1], x[2], 0.0) for x in got])
+    return out
+
+
+def _true_fights(car, g, eye, at, patch, twin=None):
+    """Of a view's patch pixels (bool h x w: the screen detector's z-fight candidates), those where a depth tie can
+    happen: the two nearest drawn front-facing surfaces within ZFIGHT_GAP in the same layer (supervisor ruling
+    2026-12-22). Returns (bool mask of the true fights, {(object, object): pixels})."""
+    ys, xs = np.nonzero(patch)
+    true = np.zeros(patch.shape, bool)
+    pairs = {}
+    for (x, y), s2 in zip(zip(xs, ys), _surfaces_at(car, g, eye, at, list(zip(xs, ys)), twin)):
+        if len(s2) == 2 and s2[1][3] < ZFIGHT_GAP and s2[0][2] == s2[1][2]:
+            true[y, x] = True
+            key = tuple(sorted((s2[0][1], s2[1][1])))
+            pairs[key] = pairs.get(key, 0) + 1
+    return true, pairs
 
 
 def _objects_at(car, g, eye, at, px, size_):

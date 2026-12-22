@@ -29,6 +29,28 @@ final class SmpCarDef {
 		 * The same mesh drawing only the triangles whose bit is set (§ Pack "Drawn-triangle masks": bit k = triangle k,
 		 * least significant first): what the texture shows at full size, so no mip level can bring the rest back.
 		 */
+		/**
+		 * The lab's planted z-fight (the flicker test's positive control): the same faces, each quad drawn from its next
+		 * corner, so the GPU splits it along the other diagonal and the two copies' depths round differently.
+		 */
+		Mesh twisted() {
+			Mesh m = new Mesh();
+			m.pos = pos;
+			m.uv = uv;
+			m.n = n;
+			m.layers = layers;
+			m.tri = tri;
+			m.triLayers = triLayers;
+			m.quad = new char[quad.length];
+			for (int q = 0; q < quad.length; q += 4) {      // each quad from its next corner: split along the other diagonal
+				m.quad[q] = quad[q + 1];
+				m.quad[q + 1] = quad[q + 2];
+				m.quad[q + 2] = quad[q + 3];
+				m.quad[q + 3] = quad[q];
+			}
+			return m;
+		}
+
 		Mesh only(final byte[] drawn) {
 			Mesh m = new Mesh();
 			m.pos = pos;
