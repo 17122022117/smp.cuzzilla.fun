@@ -12,7 +12,8 @@ import org.teavm.jso.JSBody;
 /**
  * What the car tests read (client/test/cars): window.__smpCar, a JSON text rewritten every frame, and, while
  * window.__smpCarTrace is an array, one row per frame and car pushed onto it ([ms, car, x, y, z, yaw, speed, camera
- * rel x, y, z]). Only on a page served from this machine, like the car lab.
+ * rel x, y, z, the controls as sampled this frame (throttle + 2 brake + 4 |steer| + 8 handbrake), the packed input of
+ * the car as drawn]). Only on a page served from this machine, like the car lab.
  */
 final class SmpCarDebug {
 	private static final boolean HERE = local();
@@ -79,7 +80,8 @@ final class SmpCarDebug {
 				.append(",\"riders\":").append(s == null ? 0 : s.riders.size()).append("}");
 			if (trace) {
 				row(now * 1000, k.id, v.px, v.py, v.pz, yaw, v.speed(), k.id == SmpCarNet.myCar ? SmpCarCam.REL[0] : 0,
-					k.id == SmpCarNet.myCar ? SmpCarCam.REL[1] : 0, k.id == SmpCarNet.myCar ? SmpCarCam.REL[2] : 0);
+					k.id == SmpCarNet.myCar ? SmpCarCam.REL[1] : 0, k.id == SmpCarNet.myCar ? SmpCarCam.REL[2] : 0,
+					SmpCarInput.throttle + 2 * SmpCarInput.brake + 4 * Math.abs(SmpCarInput.steer) + (SmpCarInput.handbrake ? 8 : 0), v.input);
 			}
 		}
 		sb.append("]}");
@@ -99,7 +101,8 @@ final class SmpCarDebug {
 	@JSBody(script = "return Array.isArray(window.__smpCarTrace);")
 	private static native boolean tracing();
 
-	@JSBody(params = {"t", "id", "x", "y", "z", "yaw", "speed", "rx", "ry", "rz"},
-		script = "if (window.__smpCarTrace.length < 200000) { window.__smpCarTrace.push([t, id, x, y, z, yaw, speed, rx, ry, rz]); }")
-	private static native void row(double t, int id, double x, double y, double z, double yaw, double speed, double rx, double ry, double rz);
+	@JSBody(params = {"t", "id", "x", "y", "z", "yaw", "speed", "rx", "ry", "rz", "keys", "input"},
+		script = "if (window.__smpCarTrace.length < 200000) { window.__smpCarTrace.push([t, id, x, y, z, yaw, speed, rx, ry, rz, keys, input]); }")
+	private static native void row(double t, int id, double x, double y, double z, double yaw, double speed, double rx, double ry, double rz,
+		double keys, int input);
 }
