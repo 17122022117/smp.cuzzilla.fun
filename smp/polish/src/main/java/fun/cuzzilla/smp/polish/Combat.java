@@ -550,6 +550,9 @@ final class Combat implements Listener {
         if (Guns.inShot()) return; // bullets: Guns owns their damage and knockback (docs/GUNS-PLAN.md)
         Spec s = spec();
         if (!s.enabled()) return;
+        // blasts push the vanilla way, the thrower's own too: Paper names the thrower as the source of a wind charge's
+        // burst (and the smasher of Wind Burst's), so the self-hit rule below cancelled every wind charge launch (owner 12-22)
+        if (e.getCause() == Cause.EXPLOSION) return;
         LivingEntity v = e.getEntity();
         Entity src = e.getHitBy();
         if (e.getCause() == Cause.SWEEP_ATTACK) {
@@ -613,6 +616,21 @@ final class Combat implements Listener {
             l.put("after", List.of(out.x(), out.y(), out.z()));
             plugin.testHooks().log("SMPCOMBAT", l);
         }
+    }
+
+    /** Tests: every knockback a player gets, as it finally goes out (blasts, wind charges and Wind Burst included). */
+    @EventHandler(priority = EventPriority.MONITOR)
+    void logKnockback(EntityKnockbackByEntityEvent e) {
+        if (!plugin.testHooks().active() || !(e.getEntity() instanceof Player v)) return;
+        Vector k = e.getKnockback();
+        Map<String, Object> l = new LinkedHashMap<>();
+        l.put("event", "push");
+        l.put("victim", v.getName());
+        l.put("cause", e.getCause().name());
+        l.put("by", e.getHitBy() instanceof Player p ? p.getName() : e.getHitBy().getType().getKey().getKey());
+        l.put("push", List.of(k.getX(), k.getY(), k.getZ()));
+        l.put("cancelled", e.isCancelled());
+        plugin.testHooks().log("SMPCOMBAT", l);
     }
 
     private static double resistance(LivingEntity v) {
