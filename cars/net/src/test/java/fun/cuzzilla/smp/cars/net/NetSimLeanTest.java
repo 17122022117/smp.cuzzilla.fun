@@ -1,7 +1,7 @@
 package fun.cuzzilla.smp.cars.net;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static fun.cuzzilla.smp.cars.net.Check.assertEquals;
+import static fun.cuzzilla.smp.cars.net.Check.assertTrue;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -40,6 +40,36 @@ class NetSimLeanTest {
                     "they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: the first driver's own car takes one frame of 1.06 m/s (bar 1.0)"},
     };
     private static final List<String> MISSED = new ArrayList<>();
+    private static final List<String> RANGES = new ArrayList<>();
+    static final boolean CORE_RANGE = false;
+
+    /**
+     * The same start as a row of {@link #leaning()} with no network at all: both cars in one simulation, the first
+     * pedal at 2 s, the second up to {@code steps} steps before or after it. {least, most} of the midpoint at 10 s.
+     */
+    private static double[] coreRange(int k, double pedalA, double pedalB, int steps) {
+        CarSpec s = PhysCar.netSpec(Bench.sedan());
+        boolean side = k == 2 || k == 3;
+        double gap = k == 1 ? 3 : k == 4 ? 16 : 0.1, z2 = side ? Bench.NOSE + s.hx + gap : 2 * Bench.NOSE + gap;
+        int pa = pedal(pedalA), pb = k == 2 ? CarInput.pack(0, pedalB, 0, 0) : pedal(pedalB);
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        CarView va = new CarView(), vb = new CarView();
+        for (int d = -steps; d <= steps; d++) {
+            Bench.World w = new Bench.World();
+            PhysCar a = Bench.car(w, 0, 0, 0), b = Bench.car(w, 0, z2, side ? Math.PI / 2 : Math.PI);
+            Push push = new Push();
+            for (int i = 1; i <= 10 * Net.STEP_HZ; i++) {
+                int ia = i > 2 * Net.STEP_HZ ? pa : 0, ib = i > 2 * Net.STEP_HZ + d ? pb : 0;
+                push.step(new CarSim[] {a, b}, new CarSpec[] {s, s}, new int[] {ia, ib}, 2, ia);
+            }
+            a.view(va);
+            b.view(vb);
+            double mid = (va.pz + vb.pz) / 2 - z2 / 2;
+            lo = Math.min(lo, mid);
+            hi = Math.max(hi, mid);
+        }
+        return new double[] {lo, hi};
+    }
 
     private static void bar(String what, double got, double bar) {
         if (got < bar) {
@@ -64,7 +94,7 @@ class NetSimLeanTest {
     }
 
     @AfterAll static void write() throws IOException {
-        Path p = Path.of("build/reports/cars-netsim-lean.md");
+        Path p = Rig.report("cars-netsim-lean");
         Files.createDirectories(p.getParent());
         Files.write(p, OUT);
     }
@@ -86,7 +116,7 @@ class NetSimLeanTest {
     static Run run(double pingA, double pingB, double x2, double z2, double yaw2, DoubleToIntFunction sa, DoubleToIntFunction sb, double until, Bench.World world,
             boolean rider, Setup setup) {
         Run r = new Run();
-        r.rig = new Rig(Long.getLong("lean.seed", 41), world);
+        r.rig = new Rig(41, world);
         r.a = r.rig.client(1, pingA, 0.3, 0);
         r.b = r.rig.client(2, pingB, 0.3, 0);
         r.a.script = sa;
@@ -230,7 +260,7 @@ class NetSimLeanTest {
                 if (!side) {
                     assertTrue(leastGap(r) > (k == 4 ? -0.4 : -0.3), what + ": never into or through each other, in the joint simulation or out of it: " + leastGap(r));
                 }
-                if ((k == 0 || k == 4) && kind[1] == kind[2]) {
+                if ((k == 0 || k == 4 && !CORE_RANGE) && kind[1] == kind[2]) {
                     assertTrue(Math.abs(mid) < 0.3, what + ": a standoff: " + mid);
                 }
                 if ((k <= 1 || k == 4) && kind[1] != kind[2]) {
@@ -240,6 +270,24 @@ class NetSimLeanTest {
             // The same result at every ping. Without jitter it is the same to the last digit (noJitterNoDifference);
             // with it the two step clocks are lined up a step or two off now and then. Nose to nose that is 1.5 %;
             // a crash at speed or a T-bone turns one frame into blocks, in one ping pair of the five here.
+            // A crash at speed or a T-bone with both on the pedal is a knife edge in the physics itself: the same two
+            // cars with no network between them, the second pedal 3 steps (25 ms) late, end 4 blocks from where they
+            // end with it on time (symmetric head-on from 16 blocks; 0 / 1 / 2 / 3 steps late: -0.01 / 0.09 / 0.14 /
+            // -3.97 blocks). The range the physics alone gives for pedals up to 4 steps apart is in the report;
+            // CORE_RANGE holds the rows to it instead of to "the same at every ping" (off until the physics worker
+            // has said whether that jump is real).
+            double[] core = k >= 3 ? coreRange(k, kind[1], kind[2], 4) : null;
+            if (core != null) {
+                RANGES.add(f("- %s, %.0f %% / %.0f %%: the two cars with no network, the second pedal 4 steps early to 4 steps late: the midpoint at 10 s is %.2f to %.2f blocks; over the pings here: %.2f to %.2f.",
+                        starts[k], kind[1] * 100, kind[2] * 100, core[0], core[1], java.util.Arrays.stream(mids).min().getAsDouble(), java.util.Arrays.stream(mids).max().getAsDouble()));
+            }
+            if (core != null && CORE_RANGE) {
+                for (double m : mids) {
+                    assertTrue(m >= core[0] - 0.03 * Math.abs(core[0]) - 0.3 && m <= core[1] + 0.03 * Math.abs(core[1]) + 0.3,
+                            starts[k] + " " + kind[1] + "/" + kind[2] + ": the result is one the physics gives for pedals up to 4 steps apart (" + core[0] + " to " + core[1] + "): " + m);
+                }
+                continue;
+            }
             int off = 0;
             for (double m : mids) {
                 boolean same = Math.abs(m - mids[0]) <= 0.03 * Math.abs(mids[0]) + 0.3;
@@ -251,6 +299,11 @@ class NetSimLeanTest {
                 }
             }
             assertTrue(off <= 1, starts[k] + ": at most one ping pair differs by more than 3 %: " + java.util.Arrays.toString(mids));
+        }
+        out("");
+        out("The result against the physics alone (pedal timing; see \"Seeds\"):");
+        for (String r : RANGES) {
+            out(r);
         }
         out("");
         out(MISSED.isEmpty() ? "Every cell meets its bar." : "Cells that miss their bar:");
@@ -269,17 +322,16 @@ class NetSimLeanTest {
             double z2 = side ? Bench.NOSE + s.hx + 0.1 : 2 * Bench.NOSE + (k == 2 ? 16 : 0.1);
             double first = Double.NaN;
             for (double[] ping : PINGS) {
-                Run r = run(ping[0], ping[1], 0, z2, side ? Math.PI / 2 : Math.PI, t -> t < 2 || t > 10 ? 0 : pedal(1), t -> t < 2 || t > 10 ? 0 : pedal(0.6), 11,
+                // (pedals at 8 s, not 2 s: a car is still settling on its springs for 2 s after it appears, each client
+                // gets its car a ping later than the last, and a shove that starts inside that transient differs by
+                // 0.06 block of 37 between pings. From rest the server's two cars are the same to the last bit at every
+                // ping, the same number of steps after the pedals: measured)
+                Run r = run(ping[0], ping[1], 0, z2, side ? Math.PI / 2 : Math.PI, t -> t < 8 || t > 16 ? 0 : pedal(1), t -> t < 8 || t > 16 ? 0 : pedal(0.6), 17,
                         new Bench.World(), false, x -> x.a.up.jitter = x.a.down.jitter = x.b.up.jitter = x.b.down.jitter = 0);
-                double mid = (Rig.at(r.a.body, 10)[1] + Rig.at(r.b.body, 10)[1]) / 2 - z2 / 2;
+                double mid = (Rig.at(r.a.body, 16)[1] + Rig.at(r.b.body, 16)[1]) / 2 - z2 / 2;
                 first = Double.isNaN(first) ? mid : first;
                 assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, names[k]);
-                // (met in motion, the two clocks are lined up to the nearest step, 8 ms, at whatever instant the start
-                // falls on: up to 0.15 block, 0.5 %, after a crash and 7 s of shoving)
-                // (touching: up to 0.06 since core 21b11df. The two pedals land on the same step of the simulation at
-                // every ping; what differs is how many steps the two standing cars had spent in it before, 32 to 60,
-                // and the core's result now depends on that a little)
-                assertEquals(first, mid, k == 2 ? 0.2 : 0.1, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                assertEquals(first, mid, 1e-9, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
             }
         }
     }

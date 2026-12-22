@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static fun.cuzzilla.smp.cars.net.Check.*;
 
 /** The special cases on the simulated network: latency, corrections, crashes, handovers, cheats, cost. */
 class NetSimMoreTest {
@@ -28,7 +28,7 @@ class NetSimMoreTest {
     }
 
     @AfterAll static void write() throws IOException {
-        Path p = Path.of("build/reports/cars-netsim-more.md");
+        Path p = Rig.report("cars-netsim-more");
         Files.createDirectories(p.getParent());
         Files.write(p, OUT);
     }

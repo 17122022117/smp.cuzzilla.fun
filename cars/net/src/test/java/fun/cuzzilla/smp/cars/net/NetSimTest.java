@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static fun.cuzzilla.smp.cars.net.Check.*;
 
 /**
  * Driver + server + watcher on a simulated network (docs/CARS-PLAN.md § Netcode, "Measured"). Every number asserted here
@@ -30,7 +30,7 @@ class NetSimTest {
     }
 
     @AfterAll static void write() throws IOException {
-        Path p = Path.of("build/reports/cars-netsim.md");
+        Path p = Rig.report("cars-netsim");
         Files.createDirectories(p.getParent());
         Files.write(p, OUT);
     }

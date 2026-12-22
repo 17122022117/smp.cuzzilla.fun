@@ -111,7 +111,7 @@ public final class CarServer {
         public int hornMs = 1000, menuMs = 250;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
-         * of its speed (so the hand-over is there before the bumpers are, whatever the ping), and taken back when it
+         * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
          * has been further away than that for towApartMs.
          */
         public double towMargin = 0.5, towLook = 0.6, towMarginMax = 12;
@@ -1042,7 +1042,11 @@ public final class CarServer {
     private final double[] v3 = new double[3];
 
     private double margin(Car a) {
-        return Math.min(tune.towMarginMax, tune.towMargin + a.now.speed() * tune.towLook);
+        // (the driver's round trip on top: what the server sees is half of it old, the hand-over takes the other half;
+        // without it a ping of 250 left 0.35 s, less than one message sent again: the car then met a parked wall)
+        long driver = a.driver != 0 ? a.driver : a.towedBy != null ? a.towedBy.driver : 0;
+        double look = tune.towLook + (driver != 0 ? rtt(driver) / 1000.0 : 0);
+        return Math.min(tune.towMarginMax, tune.towMargin + a.now.speed() * look);
     }
 
     /** Give driverless cars to the drivers about to touch them, take back the ones left behind. Once a tick. */
@@ -1394,19 +1398,31 @@ public final class CarServer {
         return n;
     }
 
+    /** One S_TIME to this player if one is due: every tick for the first 32 answers, then every {@code thenMs}. */
+    private void time(long player, long nowMs, long thenMs) {
+        Clock k = clocks.computeIfAbsent(player, p -> new Clock());
+        if (nowMs - k.lastSentMs >= (k.rttN < k.rtt.length ? 45 : thenMs)) {
+            k.lastSentMs = nowMs;
+            int slot = k.sentN++ % k.sent.length;
+            k.sent[slot] = (int) nowMs;
+            k.open[slot] = true;
+            host.send(player, CarCodec.time(Net.S_TIME, (int) nowMs));
+            timesSent++;
+        }
+    }
+
     /** Call every server tick (20 Hz), after the tick's messages. */
     public void tick(long nowMs) {
         for (int i = 0; i < order.size(); i++) {
             Car c = order.get(i);
             if (c.driver != 0 && hello.contains(c.driver) && driverNear(c)) {   // a driver's link is timed (see ranAt)
-                Clock k = clocks.computeIfAbsent(c.driver, p -> new Clock());
-                if (nowMs - k.lastSentMs >= (k.rttN < k.rtt.length ? 45 : tune.timeMs)) {
-                    k.lastSentMs = nowMs;
-                    int slot = k.sentN++ % k.sent.length;
-                    k.sent[slot] = (int) nowMs;
-                    k.open[slot] = true;
-                    host.send(c.driver, CarCodec.time(Net.S_TIME, (int) nowMs));
-                    timesSent++;
+                time(c.driver, nowMs, tune.timeMs);
+            }
+            // ... and everyone's who sees a car, once, 32 answers long: whoever gets in and floors it into another car
+            // within a second has a link the server knows already (found by "floored the moment the car is placed")
+            for (long w : c.watchers) {
+                if (hello.contains(w)) {
+                    time(w, nowMs, Long.MAX_VALUE / 4);
                 }
             }
             switch (c.mode) {

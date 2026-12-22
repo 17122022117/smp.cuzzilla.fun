@@ -703,7 +703,9 @@ public final class Predictor {
         // carry the car on along its last crawl after it has stopped
         boolean change = sentSeq >= oldest && states[sentSeq & HIST - 1].atRest() != idle;
         // (a new driver reports 20 times a second for its first second even standing: the server learns its clock)
-        boolean due = owed >= (idle && !joint && cur.seq - firstSeq > Net.STEP_HZ ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
+        // (... and every frame for its first third of a second: 20 reports, shoveReports, are what the server needs
+        // before this car can be in a joint simulation, and a driver may floor it into another car at once)
+        boolean due = owed >= (cur.seq - firstSeq <= Net.STEP_HZ / 3 ? 2 : idle && !joint && cur.seq - firstSeq > Net.STEP_HZ ? Net.SEND_EVERY_IDLE : Net.SEND_EVERY) || change;
         if (joint && owed >= 2 && sentSeq >= oldest) {   // a pedal is told at once (the server waits for it), a wheel
             int was = inputs[sentSeq & HIST - 1];        // being turned 20 times a second
             due |= ((was ^ cur.input) & ~0xff00) != 0;

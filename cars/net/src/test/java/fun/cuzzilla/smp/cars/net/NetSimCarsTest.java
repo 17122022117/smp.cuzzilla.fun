@@ -1,7 +1,7 @@
 package fun.cuzzilla.smp.cars.net;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static fun.cuzzilla.smp.cars.net.Check.assertEquals;
+import static fun.cuzzilla.smp.cars.net.Check.assertTrue;
 
 import fun.cuzzilla.smp.cars.physics.CarState;
 import fun.cuzzilla.smp.cars.physics.Shapes;
@@ -29,7 +29,7 @@ class NetSimCarsTest {
     }
 
     @AfterAll static void write() throws IOException {
-        Path p = Path.of("build/reports/cars-netsim-cars.md");
+        Path p = Rig.report("cars-netsim-cars");
         Files.createDirectories(p.getParent());
         Files.write(p, OUT);
     }
