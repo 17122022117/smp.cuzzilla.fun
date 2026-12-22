@@ -29,7 +29,14 @@ final class SmpCarCheck {
 		double t0 = SmpCars.now();
 		String answer;
 		try {
-			answer = CarCheck.answer(line);
+			// "blocks from to x y z": this client's world adapter, state by state (the parity test); else the checker's own
+			if (line.startsWith("blocks ")) {
+				String[] p = line.split(" ");
+				answer = SmpCarWorld.describeText(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3]),
+					Integer.parseInt(p[4]), Integer.parseInt(p[5]));
+			} else {
+				answer = CarCheck.answer(line);
+			}
 		} catch (Throwable t) {
 			answer = "error " + t;
 		}

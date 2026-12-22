@@ -148,18 +148,8 @@ final class SmpCarWorld implements World {
 			return UNKNOWN;
 		}
 		Info i = info(s);
-		if (i.boxes == null) {              // its shape depends on where it is: the level's own answer, moved back into the cell
-			VoxelShape shape = s.getCollisionShape(level, pos.set(x, y, z));
-			int n = boxes(shape, out);
-			for (int k = 0; k < n; k++) {
-				out[k * 6] -= x;
-				out[k * 6 + 3] -= x;
-				out[k * 6 + 1] -= y;
-				out[k * 6 + 4] -= y;
-				out[k * 6 + 2] -= z;
-				out[k * 6 + 5] -= z;
-			}
-			return n;
+		if (i.boxes == null) {              // its shape depends on where it is: the level's own answer (in the cell's own measure)
+			return boxes(s.getCollisionShape(level, pos.set(x, y, z)), out);
 		}
 		if (i.count > 0) {
 			System.arraycopy(i.boxes, 0, out, 0, i.count * 6);
@@ -185,18 +175,33 @@ final class SmpCarWorld implements World {
 		return s == null ? 0 : info(s).fluidHeight;
 	}
 
-	/** Tests (the world-adapter parity check): one block state's answers as text, the same words the server's hook uses. */
-	static String describeText(final BlockState s) {
-		Info i = describe(s);
+	/**
+	 * Tests (the world-adapter parity check): the answers for the block states numbered from..to-1 as text, the same
+	 * words as the server's "car-blocks" hook, one line each; a shape that depends on the place is taken at x, y, z.
+	 * Empty past the last state.
+	 */
+	static String describeText(final int from, final int to, final int x, final int y, final int z) {
 		StringBuilder sb = new StringBuilder();
-		sb.append(i.surface).append(' ').append(i.fluid).append(' ').append(Double.doubleToLongBits(i.fluidHeight)).append(' ');
-		if (i.boxes == null) {
-			sb.append("placed");
-		} else {
-			sb.append(i.count);
-			for (int k = 0; k < i.count * 6; k++) {
-				sb.append(' ').append(Double.doubleToLongBits(i.boxes[k]));
+		BlockPos at = new BlockPos(x, y, z);
+		double[] placed = new double[6 * MAX_BOXES];
+		for (int id = from; id < to && id < Block.BLOCK_STATE_REGISTRY.size(); id++) {
+			BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
+			if (s == null) {
+				continue;
 			}
+			Info i = describe(s);
+			double[] boxes = i.boxes;
+			int count = i.count;
+			if (boxes == null) {
+				boxes = placed;
+				count = boxes(s.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, at), placed);
+			}
+			sb.append(net.minecraft.commands.arguments.blocks.BlockStateParser.serialize(s)).append('|').append(i.surface).append(' ')
+				.append(i.fluid).append(' ').append(Double.doubleToLongBits(i.fluidHeight)).append(' ').append(count);
+			for (int k = 0; k < count * 6; k++) {
+				sb.append(' ').append(Double.doubleToLongBits(boxes[k]));
+			}
+			sb.append('\n');
 		}
 		return sb.toString();
 	}
