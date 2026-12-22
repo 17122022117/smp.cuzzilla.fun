@@ -778,9 +778,9 @@ the real transport agree with the simulator, the pings are the simulator's part.
   against 48.0). A step is the resolution of the clocks; without jitter there is no difference at all.
 - **Three driven cars in one pile:** a joint simulation is a pair; a third driven car reaching it is judged the older
   way against each of the two. Measured (table "A third driven car rams a leaning pair", 21 m/s into a standoff):
-  0 corrections, the pair stays one simulation, never deeper than 0.25 block. The two pair drivers' own cars take
-  0.8 to 1.1 m/s beyond the true hit at ping 20 to 60 and 1.7 at ping 120, in 3 to 9 frames over the next seconds;
-  the third driver's own car is smooth. It reads as a hit with a short shudder after it, worse with ping.
+  0 corrections, the pair stays one simulation, never deeper than 0.44 block. The two pair drivers' own cars take
+  0.8 to 1.1 m/s beyond the true hit at ping 20 to 60 and 1.6 at ping 120, in 4 to 5 frames; the third driver's own
+  car is smooth (0.1) but has 4 to 13 frames over 1 m/s in the 4 s after. It reads as a hit with a short shudder after it, worse with ping.
   Making the joint a group of N: `Push.step` takes N bodies already (`CarPair` is solved pair by pair) and the `Predictor` holds others
   besides its own; to do are the server's group bookkeeping (join, split, one clock line-up per member), `S_JOINT`
   with a list of cars, the client's hash and replay over N, and the grids again: about two to three days.
@@ -799,7 +799,11 @@ the real transport agree with the simulator, the pings are the simulator's part.
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 3 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`). Client → server 4 and server → client 10, 11 are the survival layer's.
+- Protocol version 3 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`). **The version must match** (`C_HELLO`): a client with another one (a browser
+  still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
+  drive nothing, and it is told once per connection (`Host.outdated` → `CarNet.Rules.mismatched`, where the survival layer says its
+  line `car-client-mismatch` and logs). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every
+  change to the wire or to what a step computes (the core's goldens changing is such a change). Client → server 4 and server → client 10, 11 are the survival layer's.
 
 ### Pushing a car nobody drives (`Push`, `S_TOW` / `S_UNTOW`)
 
@@ -1081,6 +1085,10 @@ The sources are silent here, so these are our own interpretation or design:
 - `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
 - `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **First-person arms switch**: `carArms` in this browser's HUD settings (`smp.hud` in localStorage, the HUD command
+  `carArms off|on`): off, a driver in first person sees vanilla's hand as on foot, not their own arms on the wheel. On by
+  default until the owner has judged them in game. Handlebars (a rudder axis within ~37° of upright: the quad) keep the
+  hands on the grips through the whole steering range; wheels let the hands go with the rim up to 70°.
 - **Drawn-triangle masks** (§ Pack): at load, each object with `masks` gets one masked copy of its mesh per mask entry
   (shared by the entry's textures; vertices shared, only the quad list is new), and each frame the object draws the
   copy for the texture it wears now (the paint, the wrecked paint, or its part's texture); no entry = every triangle.

@@ -380,7 +380,7 @@ public final class SmpCars {
 		for (SmpCarScene.Item it : c.scene.items) {
 			boolean painted = it.part == null || it.part.texture.equals("paint");
 			Identifier tex = painted ? skin : SmpCarPack.texture(it.part.texture);
-			if (tex == null || it.obj.blend && it.alpha < 0.01f || c.noWheel && it == c.scene.wheelItem()) {
+			if (tex == null || it.obj.blend && it.alpha < 0.01f || c.noWheel && c.scene.steering(it)) {
 				continue;
 			}
 			boolean over = it.obj.kind != SmpCarDef.SOLID;

@@ -44,6 +44,10 @@ public final class CarServer {
             return 0;
         }
 
+        /** This player's client said hello with another protocol version (once per connection): it gets no car messages. */
+        default void outdated(long player, int version) {
+        }
+
         default void menu(long player) {
         }
 
@@ -300,6 +304,7 @@ public final class CarServer {
     private final List<Car> order = new ArrayList<>();
     private final Map<Long, Hit> hits = new HashMap<>();
     private final Set<Long> hello = new HashSet<>();
+    private final Set<Long> outdated = new HashSet<>();
     /** A driver's link, timed by our own echo (S_TIME / C_TIME): the quickest of the last round trips. */
     private static final class Clock {
         final int[] sent = new int[16];
@@ -460,6 +465,7 @@ public final class CarServer {
     /** The player left the server. */
     public void quit(long player, long nowMs) {
         hello.remove(player);
+        outdated.remove(player);
         clocks.remove(player);
         menuAt.remove(player);
         for (Car c : order) {
@@ -479,6 +485,9 @@ public final class CarServer {
      * not, on the car's own clock, so nothing jumps for anyone; a car that loses its driver rolls on here.
      */
     public void setDriver(int id, long player, long nowMs) {
+        if (player != 0 && !hello.contains(player)) {
+            player = 0;                                  // a client that does not speak this protocol drives nothing
+        }
         Car c = cars.get(id);
         if (c == null || c.driver == player) {
             return;
@@ -671,9 +680,26 @@ public final class CarServer {
     public void receive(long player, byte[] data, long nowMs) {
         try {
             Wire.In in = new Wire.In(data);
-            switch (in.u8()) {
+            int type = in.u8();
+            if (type != Net.C_HELLO && !hello.contains(player)) {
+                dropped++;                               // no hello, or one of another version: nothing is half done
+                return;
+            }
+            switch (type) {
                 case Net.C_HELLO -> {
-                    in.i32();
+                    int version = in.i32();
+                    if (version != Net.VERSION) {
+                        // A browser with an older (cached) client after a deploy. It gets no car message at all, not
+                        // even the answer, and nothing it sends is read: cars are plain entities for it until it reloads.
+                        if (hello.contains(player)) {
+                            quit(player, nowMs);         // (said a good hello before: as if it had left)
+                        }
+                        if (outdated.add(player)) {
+                            host.outdated(player, version);
+                        }
+                        return;
+                    }
+                    outdated.remove(player);
                     hello.add(player);
                     host.send(player, CarCodec.serverHello());
                 }

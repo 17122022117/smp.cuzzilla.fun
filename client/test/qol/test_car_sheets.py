@@ -276,6 +276,32 @@ def _lamp(car, colour, front):
     return False
 
 
+def _lights(car):
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        return json.loads(z.read(f"assets/smpcars/cars/{car}/car.json")).get("lights") or []
+
+
+def _kind(light):
+    rgb = [int(light.get("color", "FFFFFF")[i:i + 2], 16) for i in (0, 2, 4)]
+    return "white" if min(rgb) > 150 else "amber" if rgb[0] > 200 and 80 < rgb[1] < 200 and rgb[2] < 80 else "red"
+
+
+def _signal(car, colour, front):
+    """Whether a turn signal lamp of this colour faces ahead (front) or behind, by the pack."""
+    for light in _lights(car):
+        vars_ = {op.get("var") for op in light.get("brightness") or []}
+        if _kind(light) == colour and vars_ & {"left_turn_signal", "right_turn_signal"} and \
+                any((c.get("axis") or [0, 0, 0])[2] * (1 if front else -1) > 0.5 for c in light.get("components") or []):
+            return True
+    return False
+
+
+def _amber_with_lights(car):
+    """Whether an amber lamp comes on with the headlights (marker lamps), by the pack."""
+    return any(_kind(l) == "amber" and "headlight" in {op.get("var") for op in l.get("brightness") or []} for l in _lights(car))
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_lamps_at_night(lab, geometry, car):
     """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
@@ -313,10 +339,14 @@ def test_lamps_at_night(lab, geometry, car):
         want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
         want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
         want(k["left signal", 30][2] > 15, "left signal: no amber")
-        want(k["both signals", 200][2] > 15, "both signals: no amber behind")
+        if _signal(car, "amber", front=False):         # (some cars signal behind in red: the tail lamps blink)
+            want(k["both signals", 200][2] > 15, "both signals: no amber behind")
+        else:
+            want(k["both signals", 200][1] > k["off", 200][1] + 40, "both signals: nothing blinks behind")
         # (no amber check ahead with the headlights on: their light blocks light the car's own amber lenses; which lamps
         # are lit is checked against the pack itself in CarLab states())
-        want(k["tail lights", 200][2] < 15, "amber behind without a signal")
+        if not _amber_with_lights(car):                 # (a truck's amber roof markers come on with the headlights)
+            want(k["tail lights", 200][2] < 15, "amber behind without a signal")
         want(k["tail lights", 200][1] > 40, "tail lights: no red")
         want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
         if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
@@ -389,10 +419,11 @@ def test_dashboard(lab, geometry, car):
     try:
         for name, v, night in (("idle", idle, False), ("30 blocks/s", fast, False), ("30 blocks/s, night", {**fast, "headlight": True}, True)):
             lab.qol.con.run(f"time set {18000 if night else 5000}")
-            st = lab.show(stand(car, g, vars=v), time=0)["on"]["1"]
-            assert (st["lit"] > 0) == night, f"{car} {name}: {st['lit']} of {st['pieces']} gauge pieces lit"
+            lab.show(stand(car, g, vars=v), time=0)
+            lab.look(tuple(eye), tuple(at))                # (the gauges are counted as drawn: look at them first)
             lab.page.wait_for_timeout(1500 if night else 300)
-            lab.look(tuple(eye), tuple(at))
+            st = lab.state()["on"]["1"]
+            assert (st["lit"] > 0) == night, f"{car} {name}: {st['lit']} of {st['pieces']} gauge pieces lit"
             shots.append((f"{car} {name}, the driver's eye", lab.shot().resize((SW * 2, SH * 2))))
             lab.show(stand(car, g, vars=v, noWheel=True), time=0)   # the steering wheel out of the way
             lab.look(front, tuple(at))
@@ -716,7 +747,7 @@ def test_headlights_while_driving(lab, geometry, car):
                 car_at = stand(car, g, vars=on, drive={"speed": speed, "turn": turn, "follow": 0})
                 lab.show(car_at, time=None)
                 cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70, "everyNthFrame": 1})
-                lab.page.wait_for_timeout(5000)
+                lab.page.wait_for_timeout(9000)          # the lab page draws ~10 fps while screencasting: 8 s to judge
                 cdp.send("Page.stopScreencast")
                 st = lab.state()
                 lit = [(t / 1000, v) for t, v in st["trace"] if t > 1000]

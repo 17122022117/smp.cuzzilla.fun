@@ -28,7 +28,7 @@ public final class SmpCarRiders {
 	static final float EYES = 0.87f;
 	/** A standing player's eyes above the feet (the trunk's rider "stands" in a frame laid on its side). */
 	static final float STANDING_EYES = 1.62f;
-	private static final float FP_DROP = 5, FP_BACK = 2, FP_IN = 1;   // first person only (pixels of the model)
+	private static final float FP_DROP = 6, FP_BACK = 2, FP_IN = 1;   // first person only (pixels of the model)
 
 	private record Ride(SmpCars.Car car, int seat) {
 	}
@@ -58,7 +58,7 @@ public final class SmpCarRiders {
 	/** The local player drives and looks through their own eyes: only their arms are drawn, on the wheel. */
 	static boolean selfDriving() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || !mc.options.getCameraType().isFirstPerson() || mc.getCameraEntity() != mc.player) {
+		if (!SmpHud.carArms || mc.player == null || !mc.options.getCameraType().isFirstPerson() || mc.getCameraEntity() != mc.player) {
 			return false;
 		}
 		Ride r = RIDES.get(mc.player.getId());
@@ -232,8 +232,10 @@ public final class SmpCarRiders {
 		Matrix4f toSeat = seat.invert(new Matrix4f()).mul(w.item().m);
 		Vector3f point = new Vector3f();
 		for (int side = 0; side < 2; side++) {
-			// the hands hold a quarter to three and go with the rim, up to where arms would cross
-			float turn = (float) Math.toRadians(70 * Math.tanh(w.degrees() / 70));
+			// the hands hold a quarter to three and go with the rim, up to where arms would cross; on handlebars (an
+			// upright axis) the hands stay on the grips through the whole steering range
+			float turn = Math.abs(w.axis()[1]) > 0.6f ? (float) Math.toRadians(w.degrees())
+				: (float) Math.toRadians(70 * Math.tanh(w.degrees() / 70));
 			w.grip(side == 0, (float) (turn - Math.toRadians(w.degrees())), point);
 			toSeat.transformPosition(point);
 			float[] k = r.car.def.seats[r.seat].scale;  // into the scaled rider's own measures
