@@ -191,8 +191,18 @@ public final class SmpGamepad {
 		Options o = mc.options;
 		double lx = dz(pad.get(0)), ly = dz(pad.get(1)), rx = dz(pad.get(2)), ry = dz(pad.get(3));
 
-		boolean fwd = ly < -MOVE_THRESHOLD, back = ly > MOVE_THRESHOLD;
-		boolean left = lx < -MOVE_THRESHOLD, right = lx > MOVE_THRESHOLD;
+		// driving a car (SmpCarInput): the triggers are the pedals, the left stick steers, A is the handbrake (the jump
+		// binding, as on the keyboard), X the horn, d-pad right the headlights; the rest stays (B gets out, the right
+		// stick looks around, d-pad up changes the camera)
+		boolean car = SmpCarInput.pad(pad.get(4 + RT), pad.get(4 + LT), lx, now[X], pressed(RIGHT));
+		if (car) {
+			now[X] = false;
+			now[RIGHT] = false;
+			now[LT] = false;
+			now[RT] = false;
+		}
+		boolean fwd = !car && ly < -MOVE_THRESHOLD, back = !car && ly > MOVE_THRESHOLD;
+		boolean left = !car && lx < -MOVE_THRESHOLD, right = !car && lx > MOVE_THRESHOLD;
 		if (pressed(LS)) {
 			sprintToggled = !sprintToggled;
 		}
@@ -300,6 +310,7 @@ public final class SmpGamepad {
 	}
 
 	private static void releaseWorld(Minecraft mc) {
+		SmpCarInput.padGone();
 		if (!held) {
 			return;
 		}

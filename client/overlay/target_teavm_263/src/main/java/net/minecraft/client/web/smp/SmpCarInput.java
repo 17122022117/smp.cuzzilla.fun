@@ -23,6 +23,8 @@ final class SmpCarInput {
 	/** What other input devices hold (SmpGamepad, SmpTouch): NaN = not in use. */
 	static double padThrottle = Double.NaN, padBrake = Double.NaN, padSteer = Double.NaN;
 	static boolean padHandbrake, padHorn;
+	private static double touchThrottle, touchBrake, touchSteer;
+	private static boolean touchHandbrake, touchHorn;
 	/** The last sample, for the HUD and the tests. */
 	static double throttle, brake, steer;
 	static boolean handbrake, horn;
@@ -38,6 +40,56 @@ final class SmpCarInput {
 		all[others.length] = keyHorn;
 		all[others.length + 1] = keyLights;
 		return all;
+	}
+
+	/**
+	 * SmpGamepad, every frame in the world: the pad's pedals and stick. True while this player drives (the pad's
+	 * buttons then mean the car's). Triggers are analog; the stick's curve gives fine steering near the middle.
+	 */
+	static boolean pad(final double rt, final double lt, final double stick, final boolean hornHeld, final boolean lightsPressed) {
+		CarClient c = SmpCarNet.client();
+		if (c == null || c.driving() == 0) {
+			padGone();
+			return false;
+		}
+		padThrottle = rt < 0.04 ? 0 : rt;
+		padBrake = lt < 0.04 ? 0 : lt;
+		padSteer = Math.signum(stick) * Math.pow(Math.abs(stick), 1.6);       // (the dead zone is already taken off)
+		padHorn = hornHeld;
+		if (lightsPressed) {
+			lights = !lights;
+		}
+		return true;
+	}
+
+	/** This client's player has the wheel of a car. */
+	static boolean driving() {
+		CarClient c = SmpCarNet.client();
+		return c != null && c.driving() != 0;
+	}
+
+	static void toggleLights() {
+		lights = !lights;
+	}
+
+	/** SmpTouch, every frame in the world while driving: the page's pedals and steering buttons. */
+	static void touch(final double gas, final double brake, final double steerRight, final boolean hand, final boolean hornHeld) {
+		touchThrottle = gas;
+		touchBrake = brake;
+		touchSteer = steerRight;
+		touchHandbrake = hand;
+		touchHorn = hornHeld;
+	}
+
+	static void touchGone() {
+		touchThrottle = touchBrake = touchSteer = 0;
+		touchHandbrake = touchHorn = false;
+	}
+
+	/** No pad, or a screen is open: it holds nothing. */
+	static void padGone() {
+		padThrottle = padBrake = padSteer = Double.NaN;
+		padHandbrake = padHorn = false;
 	}
 
 	static void reset() {
@@ -75,8 +127,13 @@ final class SmpCarInput {
 			if (!Double.isNaN(padSteer) && s == 0) {
 				s = padSteer;
 			}
-			hand |= padHandbrake;
-			hornNow |= padHorn;
+			hand |= padHandbrake | touchHandbrake;
+			hornNow |= padHorn | touchHorn;
+			t = Math.max(t, touchThrottle);
+			b = Math.max(b, touchBrake);
+			if (s == 0) {
+				s = touchSteer;
+			}
 		} else if (keyLights != null) {
 			while (keyLights.consumeClick()) {         // typed into a text box: not a switch
 			}
