@@ -5,7 +5,8 @@ package fun.cuzzilla.smp.cars.physics;
  * Call it once per substep after both cars have stepped ({@link #tick} does that for a whole tick), with the pair always
  * in the same order (the lower car id first): client and server then get the same bits.
  *
- * <p>Each car is two oriented boxes, its hull and its cabin (unions of the spec's body boxes). Every corner of one box
+ * <p>Each car is oriented boxes: its hull and its cabin (unions of the spec's body boxes) and one per tyre (touching
+ * along its hub line). Every corner of one box
  * inside the other is a contact point; the points are solved together (sequential impulses, accumulated and clamped, with
  * friction), so a bumper pressed flat against another carries a steady force instead of a row of hits. Slow contacts
  * don't bounce. The overlap left over is taken out a fifth per step, positions only, so it never adds speed. No
@@ -19,8 +20,8 @@ public final class CarPair {
     private static final int ROUNDS = 10, MAX_POINTS = 64;
 
     private final CarSpec sa, sb;
-    private final Vec3[] centreA = new Vec3[2], centreB = new Vec3[2];
-    private final double[][] halfA = new double[2][], halfB = new double[2][];
+    private final Vec3[] centreA, centreB;
+    private final double[][] halfA, halfB;
     private final double radiusA, radiusB;
     private final Terrain.Contact hit = new Terrain.Contact();
 
@@ -30,6 +31,7 @@ public final class CarPair {
     private final Vec3[] jt = new Vec3[MAX_POINTS];
     private Vec3 va, wa, vb, wb;
     private Quat qa, qb;
+    private Vec3 tyrePa, tyrePb;
 
     /** Results of the last {@link #solve}: closing speed at the contact before it (m/s), the impulse on A (N·s, world). */
     public double closing, impulseX, impulseY, impulseZ;
@@ -41,11 +43,16 @@ public final class CarPair {
     public CarPair(CarSpec a, CarSpec b) {
         sa = a;
         sb = b;
+        centreA = new Vec3[2 + a.wheels.length]; halfA = new double[2 + a.wheels.length][];
+        centreB = new Vec3[2 + b.wheels.length]; halfB = new double[2 + b.wheels.length][];
         radiusA = boxes(a, centreA, halfA);
         radiusB = boxes(b, centreB, halfB);
     }
 
-    /** The hull (every body box below the roof) and the cabin (the boxes that reach it); returns the bounding radius. */
+    /**
+     * The hull (every body box below the roof), the cabin (the boxes that reach it) and a box per tyre (its width, its
+     * diameter tall and long, centred on the hub at the static ride height); returns the bounding radius.
+     */
     private static double boxes(CarSpec s, Vec3[] centre, double[][] half) {
         double roof = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < s.body.length; i += 6) roof = Math.max(roof, s.body[i + 4]);
@@ -58,13 +65,20 @@ public final class CarPair {
                 x0 = Math.min(x0, s.body[i]); y0 = Math.min(y0, s.body[i + 1]); z0 = Math.min(z0, s.body[i + 2]);
                 x1 = Math.max(x1, s.body[i + 3]); y1 = Math.max(y1, s.body[i + 4]); z1 = Math.max(z1, s.body[i + 5]);
             }
-            // the wheels are solid too: the hull reaches down to the axles (nothing low slides under a truck)
+            // the hull reaches down to the axles too (bumpers and sills are low: a low car doesn't slide under a truck)
             if (g == 0) for (CarSpec.Wheel w : s.wheels)
                 y0 = Math.min(y0, w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring);
             if (x0 > x1) continue;                               // a one-box body has no separate hull
             centre[g] = new Vec3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
             half[g] = new double[]{(x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2};
             radius = Math.max(radius, centre[g].length() + new Vec3(half[g][0], half[g][1], half[g][2]).length());
+        }
+        for (int i = 0; i < s.wheels.length; i++) {
+            CarSpec.Wheel w = s.wheels[i];
+            double hub = w.y - w.restLength + s.mass * s.gravity / s.wheels.length / w.spring;
+            centre[2 + i] = new Vec3(w.x, hub, w.z);
+            half[2 + i] = new double[]{Math.max(0.1, 0.2 * w.radius * w.tyres), w.radius, w.radius};
+            radius = Math.max(radius, centre[2 + i].length() + 1.5 * w.radius);
         }
         return radius;
     }
@@ -94,11 +108,25 @@ public final class CarPair {
         Vec3[] ua = {qa.rotate(Vec3.LEFT), qa.rotate(Vec3.UP), qa.rotate(Vec3.FORWARD)};
         Vec3[] ub = {qb.rotate(Vec3.LEFT), qb.rotate(Vec3.UP), qb.rotate(Vec3.FORWARD)};
         count = 0;
+        tyrePa = pa;
+        tyrePb = pb;
         double depth = 0;
         Vec3 out = Vec3.UP;
-        for (int i = 0; i < 2; i++) for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < centreA.length; i++) for (int j = 0; j < centreB.length; j++) {
             if (centreA[i] == null || centreB[j] == null) continue;
             Vec3 ca = pa.add(qa.rotate(centreA[i])), cb = pb.add(qb.rotate(centreB[j]));
+            if (i >= 2 || j >= 2) {
+                // a tyre is a cylinder across its car: it meets the other box at the box's point nearest its axle, pushed
+                // along the line from that point to the axle (a face at hub height pushes straight back; an edge above the
+                // hub, like a tall car's bumper, presses the wheel down and back, so a small car's nose is held down)
+                boolean onA = i >= 2;
+                double dd = onA ? tyre(ca, ua, halfA[i], cb, ub, halfB[j], true) : tyre(cb, ub, halfB[j], ca, ua, halfA[i], false);
+                if (dd > depth) {
+                    depth = dd;
+                    out = normal[count - 1];
+                }
+                continue;
+            }
             if (!Terrain.obbObb(ca, ua, halfA[i], cb, ub, halfB[j], hit)) continue;
             Vec3 n = new Vec3(hit.nx, hit.ny, hit.nz);
             if (hit.depth > depth) {
@@ -202,6 +230,37 @@ public final class CarPair {
         normal[count] = n;
         ra[count] = w.sub(pa);
         rb[count++] = w.sub(pb);
+    }
+
+    /**
+     * Tyre (axle along its car's x, radius = its half height) against box O: adds the contact point and returns its
+     * depth, 0 if apart. tyreOnA says which car the tyre belongs to (the normal always points from B to A).
+     */
+    private double tyre(Vec3 c, Vec3[] u, double[] h, Vec3 co, Vec3[] uo, double[] ho, boolean tyreOnA) {
+        if (count == MAX_POINTS) return 0;
+        double r = h[1];
+        // nearest points of the axle segment and the box: two alternations settle it for any pose a car meets
+        Vec3 axle = c, onBox = co;
+        for (int it = 0; it < 3; it++) {
+            onBox = clampInto(axle, co, uo, ho);
+            double t = Math.max(-h[0], Math.min(h[0], onBox.sub(c).dot(u[0])));
+            axle = c.addScaled(u[0], t);
+        }
+        Vec3 d = axle.sub(onBox);
+        double dist = d.length();
+        if (dist >= r) return 0;
+        Vec3 n;
+        if (dist > 1e-6) n = d.scale(1 / dist);
+        else n = c.sub(co).addScaled(u[0], -c.sub(co).dot(u[0])).normalize();   // the axle inside it: straight apart
+        if (!tyreOnA) n = n.scale(-1);
+        point(onBox, n, tyrePa, tyrePb);
+        return r - dist;
+    }
+
+    private static Vec3 clampInto(Vec3 x, Vec3 c, Vec3[] u, double[] h) {
+        Vec3 l = x.sub(c), p = c;
+        for (int k = 0; k < 3; k++) p = p.addScaled(u[k], Math.max(-h[k], Math.min(h[k], l.dot(u[k]))));
+        return p;
     }
 
     /** A's velocity relative to B at contact k. */

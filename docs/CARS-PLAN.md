@@ -116,6 +116,23 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   gear change and no jump above maxAccel per tick. OPEN: the quad flat out against a tail above its centre of mass
   rocks in a wheelie (the push ~0.66 up takes ~3.9 kN off a ~1.5 kN front axle): real load transfer, printed by the
   pin, not asserted, until the pair has a tyre-on-face contact.
+- **Tyres in car-vs-car**: besides the hull (down to the axles) and the cabin, each tyre is a cylinder across its car.
+  It meets the other car's box at the box's point nearest its axle, pushed along the line from that point to the
+  axle: a face at hub height pushes straight back, an edge above the hub (a tall car's bumper) presses the wheel down
+  and back. The quad flat out against the parked truck no longer wheelies (0 sign changes, the truck moves 0.01-0.02
+  blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN: quad vs
+  parked sedan at 100 % has one tick in gear 1 where the clutch lets go under the load (printed, not asserted).
+- **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
+  blocks side by side) is no surface: a body box meets that block's open top instead (as deep as its deepest corner
+  over it), a tyre ignores it. Found with a real-geometry vandal high-centred at the foot of a stair flight, its rear
+  bumper pinned by the seam between two ground blocks so it couldn't reverse off.
+- **Traction control on upshifts**: with TCS, a fully engaged clutch still slipping while the driven wheels grip (the
+  take-up after an upshift, the engine above the new gear's revs) passes at most what the driven tyres carry at
+  their peak (sum of mu·N·r through the gearing), and the engine is trimmed to it, so the flare falls away through
+  the engine's own friction instead of breaking the tyres loose. Once they slip, the slip-based cut decides. Launch
+  slip over 6 s at full throttle for every car with TCS: 0.26-1.55 m/s (the generic tier-3 upshift was 5.9).
+- **Climb class 0**: low sports cars get climbMax 0.6, so a full block is a wall at any speed (their raised bumper
+  was lifted over a one-block wall at 5 b/s by the front wheels' smoothed profile before it reached the face).
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.

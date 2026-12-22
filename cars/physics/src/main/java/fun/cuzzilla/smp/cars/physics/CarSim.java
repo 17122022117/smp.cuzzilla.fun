@@ -483,6 +483,11 @@ public final class CarSim {
      */
     private double traction(CarState s, double fwdSpeed) {
         if (spec.tcsSlip <= 0) return 1;
+        return clamp(1 - (driveSlip(s, fwdSpeed) - spec.tcsSlip) / spec.tcsSlip, 0, 1);
+    }
+
+    /** How much faster the driven wheels on the ground turn than the car moves (slip ratio, their drive-weighted mean). */
+    private double driveSlip(CarState s, double fwdSpeed) {
         double k = 0, share = 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
@@ -490,9 +495,7 @@ public final class CarSim {
             k += w.drive * (s.spin[i] * w.radius - fwdSpeed) / Math.max(Math.abs(fwdSpeed), spec.lowSpeed);
             share += w.drive;
         }
-        if (share <= 0) return 1;
-        double slip = Math.abs(k / share);
-        return clamp(1 - (slip - spec.tcsSlip) / spec.tcsSlip, 0, 1);
+        return share <= 0 ? 0 : Math.abs(k / share);
     }
 
     /** 1 / the mass a push along dir at arm (from the centre of mass) feels, measured at the point `at`. */
@@ -807,7 +810,27 @@ public final class CarSim {
         if (onGround) side += spec.mass * driveRadius * driveRadius;
         double sideAtCrank = side / (total * total * spec.efficiency);
         double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
-        clutchTorque = clamp((te - friction) * sideAtCrank / (spec.engineInertia + sideAtCrank) + ieq * (we - wg) / DT, -cap, cap);
+        double slipCap = cap;
+        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02 && we > wg && engage >= 1
+                && driveSlip(s, s.velocity().dot(s.rotation().rotate(Vec3.FORWARD))) < spec.tcsSlip) {
+            // with traction control the take-up after an upshift (clutch fully engaged and slipping while the driven
+            // wheels still grip) is held to what the driven tyres carry at their peak (its grip estimate): a flaring
+            // engine doesn't break them loose. Once they slip, the slip-based cut (traction) decides: an estimate
+            // alone would starve a car high-centred on light wheels of the revs its clutch engages at
+            double grip = 0;
+            for (int i = 0; i < n; i++) {
+                CarSpec.Wheel w = spec.wheels[i];
+                if (w.drive > 0 && contact[i]) grip += spec.mu * surfaces.get(surf[i]).grip * wearGrip(s, i) * load[i] * w.radius;
+            }
+            slipCap = Math.min(cap, grip / Math.abs(total * spec.efficiency));
+            // and the engine is trimmed to it while the clutch slips ahead of the wheels: launch revs hold, an upshift's
+            // flare falls away through the engine's own friction
+            if (!s.clutchLocked && slipCap < cap && te > slipCap) {
+                te = slipCap;
+                engineTe = te;
+            }
+        }
+        clutchTorque = clamp((te - friction) * sideAtCrank / (spec.engineInertia + sideAtCrank) + ieq * (we - wg) / DT, -slipCap, slipCap);
         double ie = spec.engineInertia * total * total * spec.efficiency;
         double loaded = 0;
         for (int i = 0; i < n; i++) loaded += spec.wheels[i].drive * load[i];
@@ -926,6 +949,40 @@ public final class CarSim {
                     if (tyre && top <= wheelFloor[b - nBody]) continue;      // the suspension rides this one
                     if (!terrain.overlap(c, u0, u1, u2, h.x, h.y, h.z, k, contactOut)) continue;
                     Vec3 nrm = new Vec3(contactOut.nx, contactOut.ny, contactOut.nz);
+                    if (nrm.y < 0.7 && nrm.y > -0.7) {
+                        // a ghost edge: pushed out through a side face that another block covers (two ground blocks
+                        // side by side) is no surface. A body box is met by the open top instead (as deep as its
+                        // deepest corner over this block), a tyre not at all; otherwise a car whose bumper dips into
+                        // the ground is pinned by the seam between two blocks
+                        int p6 = k * 6;
+                        boolean alongX = Math.abs(nrm.x) >= Math.abs(nrm.z);
+                        double fx = alongX ? (nrm.x > 0 ? terrain.boxes[p6 + 3] + 0.01 : terrain.boxes[p6] - 0.01)
+                                : clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01);
+                        double fz = alongX ? clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01)
+                                : (nrm.z > 0 ? terrain.boxes[p6 + 5] + 0.01 : terrain.boxes[p6 + 2] - 0.01);
+                        double fy = clamp(contactOut.py, terrain.boxes[p6 + 1] + 0.01, top - 0.01);
+                        if (terrain.solidAt(fx, fy, fz)) {
+                            if (tyre || terrain.solidAt(clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01),
+                                    top + 0.01, clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01)))
+                                continue;
+                            double deepest = 0, dx = 0, dz = 0;
+                            for (int cc = 0; cc < 8; cc++) {
+                                Vec3 w = c.addScaled(u0, (cc & 1) == 0 ? -h.x : h.x).addScaled(u1, (cc & 2) == 0 ? -h.y : h.y)
+                                        .addScaled(u2, (cc & 4) == 0 ? -h.z : h.z);
+                                if (w.x < terrain.boxes[p6] || w.x > terrain.boxes[p6 + 3] || w.z < terrain.boxes[p6 + 2]
+                                        || w.z > terrain.boxes[p6 + 5] || top - w.y <= deepest) continue;
+                                deepest = top - w.y;
+                                dx = w.x;
+                                dz = w.z;
+                            }
+                            if (deepest <= 0) continue;                       // the neighbour's own contact takes it
+                            nrm = Vec3.UP;
+                            contactOut.depth = deepest;
+                            contactOut.px = dx;
+                            contactOut.py = top;
+                            contactOut.pz = dz;
+                        }
+                    }
                     if (tyre && nrm.y > 0.7) continue;                       // a tyre only meets faces (it rolls on tops)
                     double over = new Vec3(contactOut.px, top, contactOut.pz).sub(pos).dot(u1);
                     if (!tyre && stepHigh(over, ground, u1)) {

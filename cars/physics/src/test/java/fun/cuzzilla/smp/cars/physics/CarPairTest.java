@@ -76,8 +76,17 @@ class CarPairTest {
             for (int k = 0; k < 20; k++) t.tick(CarInput.NONE);
             double v = t.a.vz, prevA = 0, worstJump = 0, z0 = t.b.pz;
             int flips = 0, sinceShift = 99, gear = t.a.gear;
+            double gained = 0;
             for (int k = 0; k < 200; k++) {
-                t.tick(CarInput.of(pedal, 0, 0, false));
+                // the tick by hand: the engine may add energy, the contact never
+                CarInput in = CarInput.of(pedal, 0, 0, false);
+                for (int sub = 0; sub < CarSim.SUBSTEPS; sub++) {
+                    t.sa.substep(t.a, in, FLAT);
+                    t.sb.substep(t.b, CarInput.NONE, FLAT);
+                    double before = t.energy();
+                    t.pair.solve(t.a, t.b);
+                    gained = Math.max(gained, t.energy() - before);
+                }
                 double acc = (t.a.vz - v) * 20;
                 v = t.a.vz;
                 // a gear change drops the drive for a moment (that dip is the shift, not a pulse): 0.3 s around it skipped
@@ -90,15 +99,15 @@ class CarPairTest {
                 prevA = acc;
             }
             String what = String.format("%s pushing parked %s at %.0f %%", p[0], p[1], pedal * 100);
-            out.append(String.format("  %-44s sign changes %d, largest jump %.3f m/s per tick, moved it %.2f%n", what, flips,
-                    worstJump, t.b.pz - z0));
-            // OPEN (reported to the supervisor): the quad flat out against a car whose tail is above its centre of mass
-            // wheelies (the push ~0.66 up takes ~3.9 kN off a ~1.5 kN front axle: nose up ~15°, the front lets go, it
-            // drops back): a real rocking, not a solver pulse; printed, not asserted, until the pair's tyre-on-face
-            // contact decides how a front wheel meets a tail
-            boolean wheelie = p[0].equals("quad") && (p[1].equals("longhauler") || pedal == 1.0);
-            if (flips > 0 && !wheelie) bad.add(what + ": " + flips + " sign changes");
-            if (!wheelie && worstJump >= ca.maxAccel() / 20) bad.add(what + String.format(": a jump of %.3f m/s per tick", worstJump));
+            out.append(String.format("  %-44s sign changes %d, largest jump %.3f m/s per tick, moved it %.2f, contact energy %+.2f J%n", what,
+                    flips, worstJump, t.b.pz - z0, gained));
+            // OPEN (reported): the quad flat out against the parked sedan has one tick in gear 1 (~4600 rpm) where its
+            // clutch lets go for a moment under the load (−0.5 m/s² then +1.2): a drive-line slip, not the contact (it
+            // adds 0 J); printed, not asserted, until the clutch's lock rule under a steady load is settled
+            boolean clutchBlip = p[0].equals("quad") && p[1].equals("diplomat") && pedal == 1.0 && flips <= 2;
+            if (flips > 0 && !clutchBlip) bad.add(what + ": " + flips + " sign changes");
+            if (gained > 1) bad.add(what + String.format(": the contact added %.1f J", gained));
+            if (worstJump >= ca.maxAccel() / 20) bad.add(what + String.format(": a jump of %.3f m/s per tick", worstJump));
         }
         System.out.print(out);
         assertTrue(bad.isEmpty(), "a steady push: " + bad);
