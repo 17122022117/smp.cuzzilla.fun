@@ -78,7 +78,7 @@ class NetSimTest {
     static final class Result {
         Rig rig;
         Rig.Client driver, watcher;
-        Rig.Report whole, braking, wall, pressing;
+        Rig.Report whole, braking, wall;
         double wallAt, pastWall;
     }
 
@@ -128,13 +128,7 @@ class NetSimTest {
             }
         }
         r.wall = Rig.compare(seen, truth, r.wallAt - 0.3, r.wallAt + 1.2, dt);
-        // The drive is judged up to 1.5 s after the wall. From then on the car stands against it flat out with its
-        // tyres spinning (since core e1d8cef they break loose) and shakes by 0.05 m/s: a ratio of two jerks that
-        // are both nothing says nothing (drawn 110 against 15 m/s³, 0.8 mm a frame), so that stretch is held to
-        // the frame Δv excess and the line instead.
-        double end = r.wallAt > 0 ? Math.min(24.5, r.wallAt + 1.5) : 24.5;
-        r.whole = Rig.compare(seen, truth, 1.5, end, dt);
-        r.pressing = end < 24 ? Rig.compare(seen, truth, end, 24.5, dt) : null;
+        r.whole = Rig.compare(seen, truth, 1.5, 24.5, dt);
         // how much closer to the arena's walls the drawn car got than the true car ever did
         double truest = 0, drawnMost = 0;
         for (Rig.Frame x : truth) {
@@ -226,10 +220,6 @@ class NetSimTest {
             check(failures, c.name, "jerk ratio", w.jerkRatio, fps ? 1.75 : clean ? c.rtt >= 250 ? 1.85 : 1.25 : 4.5);
             check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 6.0 : rough ? 5.5 : fps ? 1.2 : c.rtt >= 120 ? 0.85 : 0.5);
             check(failures, c.name, "backtrack", w.backtrack, rough ? 0.25 : 0.02);
-            if (r.pressing != null) {
-                check(failures, c.name, "against the wall afterwards: frame Δv excess", r.pressing.dvExcess, worst ? 6.0 : rough ? 2.5 : 0.5);
-                check(failures, c.name, "against the wall afterwards: off the true line max", r.pressing.pathMax, worst ? 2.5 : rough ? 1.0 : 0.1);
-            }
             check(failures, c.name, "past the wall", r.pastWall, worst ? 2.5 : rough ? 1.0 : 0.02);
             if (!rough) {
                 check(failures, c.name, "heading p95 at fixed lag", w.headP95, 2.0);
@@ -240,7 +230,7 @@ class NetSimTest {
         out("Thresholds: 0 corrections everywhere. Clean link: off the true line p95 ≤ 0.01 / max ≤ 0.1 blocks, frame Δv excess ≤ 0.5 m/s (0.85 from ping 120; 1.2 and jerk 1.75 in the rows at 30 and 144 fps),"
                 + " backtrack ≤ 0.02, past the wall ≤ 0.02, heading p95 ≤ 2°, guessed frames ≤ 3 % (10 % at ping 250). Loss, outages, hitches, stalls:"
                 + " p95 ≤ 0.1 / max ≤ 1.0, Δv excess ≤ 5.5, backtrack ≤ 0.25, past the wall ≤ 1.0. Ping 250 with 5 % loss: p95 ≤ 0.2 / max ≤ 2.5,"
-                + " Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.25 on a link that loses nothing (1.85 at ping 250), ≤ 4.5 elsewhere; lag ≤ ping + 260 ms everywhere. Judged up to 1.5 s after the wall; the seconds after it, flat out against the wall on spinning tyres, by the frame Δv excess and the line only.");
+                + " Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.25 on a link that loses nothing (1.85 at ping 250), ≤ 4.5 elsewhere; lag ≤ ping + 260 ms everywhere.");
         out("");
         out(MISSED.isEmpty() ? "Every cell meets its threshold." : "Cells that miss their threshold:");
         for (String m : MISSED) {
@@ -255,19 +245,19 @@ class NetSimTest {
      * report with its number, and held to a bound so it cannot get worse unnoticed. {condition, what, bound, why}.
      */
     private static final String[][] MISSES = {
-            {"ping 250 ms, loss 2 %", "off the true line p95", "0.4",
+            {"ping 250 ms, loss 2 %", "off the true line p95", "0.1",
                     "a lost packet stalls the stream for longer than the 250 ms the picture may run behind, so 17 % of the frames are guesses, and a guess holds the turn rate while the slalom changes it"},
             {"ping 250 ms, loss 5 %", "frame Δv excess", "26",
                     "a stall of over 0.45 s at top speed leaves the picture more than 12 blocks behind: past what a blend slides, so part of it is a jump"},
-            {"ping 250 ms, loss 2 %", "jerk ratio", "40",
+            {"ping 250 ms, loss 2 %", "jerk ratio", "10.5",
                     "the same stalls: 17 % of the frames are guesses, each blended back when the late snapshot comes"},
-            {"ping 250 ms, loss 5 %", "jerk ratio", "85",
+            {"ping 250 ms, loss 5 %", "jerk ratio", "46",
                     "the same stalls of over 0.45 s: the picture slides or jumps back onto the car"},
-            {"ping 250 ms, loss 2 %", "frame Δv excess", "14",
+            {"ping 250 ms, loss 2 %", "frame Δv excess", "6",
                     "on 2 draws of 10 a stall falls on the full stop or the wall at top speed: part of the way back is a jump (6.5 and 11.1)"},
             {"ping 250 ms, loss 2 %", "off the true line max", "1.75",
                     "the same stalls: a guess holds the turn rate through the slalom for 0.4 s (1.4 on 2 draws of 10)"},
-            {"ping 250 ms, loss 5 %", "off the true line p95", "0.9",
+            {"ping 250 ms, loss 5 %", "off the true line p95", "0.3",
                     "on 2 draws of 10 a fifth of the run is spent in stalls (0.26 and 0.71)"},
     };
     // (the bounds of the ping-250 cells with loss are the worst of 10 draws plus a quarter: a lost packet is a stall

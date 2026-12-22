@@ -558,6 +558,14 @@ the driver, once per 0.5 s. The car does not slow: a player is 80 kg against 120
 - **Disconnect mid-drive.** `quit` frees the wheel: the server rolls the car on from the last report with the engine
   off. A frozen browser: stand-in after 150 ms, takeover after 2.5 s.
 - **Server restart.** `onDisable` writes every car's exact state to its root. Mid-drive players reconnect on foot.
+- **A state the client's simulation refuses.** The core refuses states no car of that spec can be in
+  (`CarState.sane`). If an `S_DRIVE` or `S_CORRECT` carries one, the client never throws: `Predictor.refused` is set
+  (with `refusedWhy` and the bytes, for the log), it steps and reports nothing more and sends one `C_EXIT`; the player
+  is out of the seat and the next click starts from a fresh `S_DRIVE`. `CarClient` does the same and counts
+  `refused`. The server checks every state it hands a driver against its own simulation (`CarServer.unsound`, must
+  stay 0; the simulator rig fails on it). An overturned car is a legal state: `OverturnedTest` sets a driven sedan,
+  quad and cagouille on the roof, on either side and on nose and tail, at rest and driving, onto flat ground and into
+  a trench: one correction each, taken, nothing after it.
 - **A block changes in front of the car.** The server knows first. Up to the ping's worth of driving the client may be
   wrong and get one correction (table below).
 
@@ -608,20 +616,20 @@ What the draws found (each fixed or bounded; the tables are after the fixes):
 | a symmetric head-on ended 4 to 6 blocks to one side on some pings; 100 % against 60 % ended on three plateaus | 6 draws | PHYSICS (found here, fixed by the physics worker in e1d8cef and 64e9622): tyres never broke loose and traction control favoured one car, so 3 steps of pedal timing decided who won | pair rows are now held to what the two cars do with no network and pedals up to 4 steps apart ("The result against the physics alone") |
 | "cars 1 and 2 when car 4 comes in" 0.5 to 0.64 | every draw at ping 250 | TEST: the window held the moment the pair learns each other's pedal (2 s + a ping), which is the own-car bar's replay | windows that hold it get the own-car bar; the others stay at 0.25 |
 | the tank differed between server and client after the ramps | 1 draw | TEST: compared at different instants (the server's car is at the last report, up to a second old after a lost packet) | compared less what the engine burns in that time |
-| a clean link's jerk ratio 1.4 at pings 20 to 120 | every draw, from core e1d8cef | METRIC: the car now reaches the wall 4 s earlier and stands against it on spinning tyres, shaking by 0.05 m/s; the ratio of two jerks that are both nothing | the drive is judged up to 1.5 s after the wall (1.10 there), the rest by frame Δv excess and line |
+| a clean link's jerk ratio 1.4 at pings 20 to 120 | every draw, on cores e1d8cef to 64e9622 | PHYSICS (fixed by the physics worker in e4930a4): the sedan spun round in the full-throttle slalom, so the drawn car and the true car were compared through a spin. I had read it as the car shaking against the wall and cut the judged window at the wall + 1.5 s: wrong, and taken back | the whole 25 s are judged again; on e4930a4 the ratio is back under its bar |
 
 Bars that moved because of the draws (bound: old → new; measured worst of 10 and the draw; cause):
 
 | bound | old → new | measured | cause |
 |---|---|---|---|
-| clean link, frame Δv excess, ping ≥ 120 | 0.5 → 0.85 | 0.70 (draw 5) | a hard event (the stop, the handbrake turn, the wall and the bump after it) drawn a frame off when a jittered snapshot comes late |
-| clean link, jerk ratio at ping 250 | 1.25 → 1.85 | 1.47 (draw 5, core e4930a4; 1.27 on 64e9622) | the same |
-| lossy link, jerk ratio | 3.5 → 4.5 | 3.53 (draw 3, ping 60 with 5 %) | one more guess blended back |
-| lossy link, frame Δv excess | 2.5 → 5.5 | 4.43 (draw 4, ping 20 with 5 %, core e4930a4; 2.80 on 64e9622) | a stall on a hard event: part of the way back in one frame |
-| ping 250, loss 2 %: line p95 (listed miss) | held 0.25 → 0.4 | 0.31 (draw 4) | a fifth of the frames are guesses |
-| ping 250, loss 2 %: jerk ratio / Δv excess / line max | 8.5 → 40 / 2.5 → 14 / 1.0 → 1.75 | 31.3 / 11.1 / 1.40 (draw 7, 7, 3) | a lost packet is a stall of 375 ms and more; what it costs depends on whether it falls on the slalom, the stop or the wall |
-| ping 250, loss 5 %: jerk ratio / Δv excess / line p95 | 24 → 85 / 9 → 26 / 0.2 → 0.9 | 65.6 / 20.9 / 0.71 (draw 7, 7, 4) | the same, more often |
-| rows at 30 and 144 fps: Δv excess / jerk ratio | 0.5 → 1.2 / 1.25 → 1.75 | 0.94 / 1.41 (draw 1, 8; core 9d9ac9f) | frames of another length cut the bumps after the wall differently |
+| clean link, frame Δv excess, ping ≥ 120 | 0.5 → 0.85 | 0.52 (draw 9, ping 250; 0.70 on core 9d9ac9f) | a hard event (the stop, the handbrake turn, the wall and the bump after it) drawn a frame off when a jittered snapshot comes late |
+| clean link, jerk ratio at ping 250 | 1.25 → 1.85 | 1.47 (draw 5) | the same |
+| lossy link, jerk ratio | 3.5 → 4.5 | 3.28 (draw 4, ping 60 with 5 %; 3.53 on core 9d9ac9f) | one more guess blended back |
+| lossy link, frame Δv excess | 2.5 → 5.5 | 4.43 (draw 4, ping 20 with 5 %) | a stall on a hard event: part of the way back in one frame |
+| ping 250, loss 2 %: line p95 (listed miss) | held 0.25 → 0.1 | 0.064 (draw 7; 0.31 while the sedan still spun in the slalom, cores up to 64e9622) | a sixth of the frames are guesses |
+| ping 250, loss 2 %: jerk ratio / Δv excess / line max | 8.5 → 10.5 / 2.5 → 6 / 1.0 → 1.75 | 8.04 / 4.61 / 1.38 (draw 9, 3, 7; 31.3 / 11.1 / 1.40 on cores up to 64e9622) | a lost packet is a stall of 375 ms and more; what it costs depends on whether it falls on the slalom, the stop or the wall |
+| ping 250, loss 5 %: jerk ratio / Δv excess / line p95 | 24 → 46 / 9 → 26 / 0.2 → 0.3 | 36.9 / 20.5 / 0.23 (draw 7, 7, 6; 65.6 / 20.9 / 0.71 on cores up to 64e9622) | the same, more often |
+| rows at 30 and 144 fps: Δv excess / jerk ratio | 0.5 → 1.2 / 1.25 → 1.75 | 0.85 / 1.48 (draw 4, 7) | frames of another length cut the bumps after the wall differently |
 | stairs, watcher's height p95 | 0.1 → 0.15 | 0.106 (draw 1) | compared at one fixed lag |
 | 3 blocks apart, pings 250: own car (listed miss) | held 1.25 → 2.25 | 1.87 (draw 7) | they meet 0.4 s after the pedals, each with the other's pedal a ping old |
 | backing away, pings 250: own car | 1.0 → listed miss, held 1.25 | 1.02 (draw 9) | the other's brake and reverse a ping old |
@@ -660,11 +668,11 @@ Bars that moved because of the draws (bound: old → new; measured worst of 10 a
 | ping 60, server stalls 200 ms | 0 | 212 | 0.000 / 0.027 | 1.858 / 2.312 | 4.16 / 7.75 | 1.22 | 14.07 / 9.63 / 0.04 | 0.000 | 0.5 % | 0.000 |
 | ping 120, 2 % loss, server handles messages on ticks only | 0 | 360 | 0.001 / 0.021 | 0.530 / 0.820 | 0.64 / 2.85 | 1.30 | 8.11 / 7.41 / 0.52 | 0.000 | 1.8 % | 0.000 |
 
-Thresholds: 0 corrections everywhere. Clean link: off the true line p95 ≤ 0.01 / max ≤ 0.1 blocks, frame Δv excess ≤ 0.5 m/s (0.85 from ping 120; 1.2 and jerk 1.75 in the rows at 30 and 144 fps), backtrack ≤ 0.02, past the wall ≤ 0.02, heading p95 ≤ 2°, guessed frames ≤ 3 % (10 % at ping 250). Loss, outages, hitches, stalls: p95 ≤ 0.1 / max ≤ 1.0, Δv excess ≤ 5.5, backtrack ≤ 0.25, past the wall ≤ 1.0. Ping 250 with 5 % loss: p95 ≤ 0.2 / max ≤ 2.5, Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.25 on a link that loses nothing (1.85 at ping 250), ≤ 4.5 elsewhere; lag ≤ ping + 260 ms everywhere. Judged up to 1.5 s after the wall; the seconds after it, flat out against the wall on spinning tyres, by the frame Δv excess and the line only.
+Thresholds: 0 corrections everywhere. Clean link: off the true line p95 ≤ 0.01 / max ≤ 0.1 blocks, frame Δv excess ≤ 0.5 m/s (0.85 from ping 120; 1.2 and jerk 1.75 in the rows at 30 and 144 fps), backtrack ≤ 0.02, past the wall ≤ 0.02, heading p95 ≤ 2°, guessed frames ≤ 3 % (10 % at ping 250). Loss, outages, hitches, stalls: p95 ≤ 0.1 / max ≤ 1.0, Δv excess ≤ 5.5, backtrack ≤ 0.25, past the wall ≤ 1.0. Ping 250 with 5 % loss: p95 ≤ 0.2 / max ≤ 2.5, Δv excess ≤ 6, past the wall ≤ 2.5. Jerk ratio ≤ 1.25 on a link that loses nothing (1.85 at ping 250), ≤ 4.5 elsewhere; lag ≤ ping + 260 ms everywhere.
 
 Cells that miss their threshold:
-- **ping 250 ms, loss 2 %, jerk ratio: 5.348, threshold 4.500 (MISSED).** the same stalls: 17 % of the frames are guesses, each blended back when the late snapshot comes. Held to ≤ 40.
-- **ping 250 ms, loss 5 %, jerk ratio: 11.356, threshold 4.500 (MISSED).** the same stalls of over 0.45 s: the picture slides or jumps back onto the car. Held to ≤ 85.
+- **ping 250 ms, loss 2 %, jerk ratio: 5.348, threshold 4.500 (MISSED).** the same stalls: 17 % of the frames are guesses, each blended back when the late snapshot comes. Held to ≤ 10.5.
+- **ping 250 ms, loss 5 %, jerk ratio: 11.356, threshold 4.500 (MISSED).** the same stalls of over 0.45 s: the picture slides or jumps back onto the car. Held to ≤ 46.
 - **ping 250 ms, loss 5 %, frame Δv excess: 12.432, threshold 6.000 (MISSED).** a stall of over 0.45 s at top speed leaves the picture more than 12 blocks behind: past what a blend slides, so part of it is a jump. Held to ≤ 26.
 
 ### Input latency (key press to the first frame that draws its effect)
@@ -747,14 +755,14 @@ Cells that miss their threshold:
 
 ### Flood
 
-100 000 reports in one instant: 47 ms on the server, 0 re-simulated steps (the rest dropped unread).
+100 000 reports in one instant: 36 ms on the server, 0 re-simulated steps (the rest dropped unread).
 
 ### Cost (one car driven for 20 s; the exact state of a four-wheel car is 307 bytes)
 
 - driver → server: 6596 bytes/s in 20.8 messages/s (payload; the exact state dominates)
 - server → each watcher: 1243 bytes/s
 - server → driver: 3 bytes/s (nothing while it is not corrected)
-- server time per report, re-simulation included: 223.5 µs (6 physics steps per report)
+- server time per report, re-simulation included: 63.8 µs (6 physics steps per report)
 
 ### Riders
 
@@ -1018,8 +1026,8 @@ Cells that miss their bar:
 
 | what | server time per tick (µs) | physics steps per tick |
 |---|---|---|
-| four cars driven apart from each other | 101 | 24 |
-| four cars in one simulation | 229 | 24 |
+| four cars driven apart from each other | 120 | 24 |
+| four cars in one simulation | 260 | 24 |
 
 ### Cells that miss their bar (groups)
 
@@ -1268,7 +1276,7 @@ Cells that miss their bar:
 | A pile of four at ping 60 where one driver is idle or late… | own car, cars 1 / 2 / 3 (m/s) → 3: 3 (m/s) | 0.46 | 0.51 | 1 |
 | A pile of four at ping 60 where one driver is idle or late… | joint simulations begun / cars that left → 1: joint simulations begun | 1 | 1 | 0 |
 | A pile of four at ping 60 where one driver is idle or late… | joint simulations begun / cars that left → 2: cars that left | 2 | 3 | 8 |
-| What a group of four costs the server (ping 60, the pile o… | server time per tick (µs) | 276 | 327 | 8 |
+| What a group of four costs the server (ping 60, the pile o… | server time per tick (µs) | 261 | 428 | 8 |
 | What a group of four costs the server (ping 60, the pile o… | physics steps per tick | 24 | 24 | 0 |
 | Three and four driven cars in one simulation (cars 1 and 2… | joint simulations begun / become one / cars that left → 1: joint simulations begun | 1 | 1 | 0 |
 | Three and four driven cars in one simulation (cars 1 and 2… | joint simulations begun / become one / cars that left → 3: cars that left | 3 | 3 | 0 |
@@ -1304,12 +1312,17 @@ core) in a JVM beside the test (`LiveDriver`). In the second test both speak `sm
 |---|---|
 | a car is placed | the vanilla client is told 6 entities (3 item displays: root and two seats; 3 interactions), nothing at rest, and not one `smp:car` message |
 | it leaves and re-enters view | vanilla: 6 removed, 6 added; the car client: `S_REMOVE`, then `S_ADD` |
-| a 98-block scripted drive | 188 reports, 188 accepted, 0 corrections; client and server 0.00005 block apart at rest |
+| a 98-block scripted drive | 198 reports, 198 accepted, 0 corrections; client and server 0.00005 block apart at rest |
 | what vanilla sees of the drive | the driver as passenger of the seat entity; ordinary relative entity moves, about 50 packets a second for the car's 6 entities |
 | the chunk unloads and comes back | the 307 bytes saved = the bytes restored before any step, bit for bit, and the same bytes 4 s later (the car stays asleep) |
-| the server restarts | the same, then a second drive: 104 reports, 0 corrections |
-| **pushing an empty car** (a second car 8 blocks ahead, 3 s of full throttle, then the handbrake) | handed to the pusher once (`S_TOW`), given back once; pusher 20.2 blocks, pushed car 20.7; 0 corrections, nothing dropped; at rest the pusher's car is 0.00005 block from the server's and the pushed car, as the pusher drew it, 0.0001 |
-| **pushing a car whose driver sits in it and touches nothing** (two clients; 3.5 s of full throttle from 8.5 blocks back) | one joint simulation begun and ended on the server, 572 steps, 193 `C_INPUT` taken, 0 steps on a late driver's last input; each client predicted the server's states 93 to 94 times and replayed 1 to 2 times; 0 corrections, nothing dropped, no takeover; both cars at rest 0.00005 block from the server's on their own driver's screen (the hit car rolled 68 blocks: nobody braked it) |
+| the server restarts | the same, then a second drive: 106 reports, 0 corrections |
+| **pushing an empty car** (a second car 8 blocks ahead, 3 s of full throttle, then the handbrake) | handed to the pusher once (`S_TOW`), given back once; pusher 12.4 blocks, pushed car 8.6 (it stands parked, on its brake, since core e1d8cef: it is dragged, not rolled); 0 corrections, nothing dropped; at rest the pusher's car is 0.00015 block from the server's and the pushed car, as the pusher drew it, 0.0002 |
+| **pushing a car whose driver sits in it and touches nothing** (two clients; 3.5 s of full throttle from the bumper) | one joint simulation begun and ended on the server, 662 steps, 222 `C_INPUT` taken, 0 steps on a late driver's last input; each client predicted the server's states 108 to 109 times and replayed once or twice; pusher 27.1 blocks, pushed car 65.2 (it rolls on); 0 corrections, nothing dropped; both clients 0.00005 block from the server at rest. The sitter is handed the empty car at its bumper (`S_TOW`) until that car gets its own driver: the only hand-over |
+
+A harness note (2026-12-22): each scripted drive is a fresh `LiveDriver` process that is handed the session's `S_ADD`s. For
+the second push the pusher is now sent out of sight and back first, so it is told where both cars stand; before, its
+picture of the other car was 8 blocks stale, it "touched" it at once and drove off at 16 m/s (accepted as a touch, see
+"The server's rules": a touch is the driver's motion within the car's limits). A real client keeps its picture.
 
 Found by it and fixed: a car placed next to players had no watchers (the track events came before the car was in
 `CarNet`'s tables); a chunk unload saved nothing (see "What a car is on the server"). Both clients are on the same machine as the server here (ping ≈ 0): the live run shows the real server's ticks and
