@@ -92,6 +92,15 @@ public final class Predictor {
 
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
+    /**
+     * The server sent a state this car's simulation refuses ({@link PhysCar#load}): never thrown at the caller. The
+     * predictor is over: it steps and reports nothing more, {@link #poll} gives one C_EXIT (out of the seat: the next
+     * click starts from a fresh S_DRIVE) and the host drops it. {@link #refusedWhy} and {@link #refusedExact} are for the log.
+     */
+    public boolean refused;
+    public String refusedWhy;
+    public byte[] refusedExact;
+    private boolean exitSent;
     public double lastCorrection, biggestCorrection;
 
     /** From a DRIVE message: the car's step, the input it held and the physics core's exact state at that step. */
@@ -600,6 +609,9 @@ public final class Predictor {
 
     /** Runs the steps this frame owes. {@code now} in seconds (any monotonic clock). Returns the steps run. */
     public int advance(double now, int input) {
+        if (refused) {
+            return 0;
+        }
         if (M.nan(last)) {
             last = now;
         }
@@ -693,6 +705,11 @@ public final class Predictor {
 
     /** The next STATE message to send, or null when none is due. */
     public byte[] poll() {
+        if (refused) {
+            boolean first = !exitSent;
+            exitSent = true;
+            return first ? CarCodec.exit() : null;
+        }
         int owed = cur.seq - sentSeq;
         if (owed <= 0) {
             applyMods();
@@ -757,9 +774,19 @@ public final class Predictor {
 
     /** The server moved our car at step m.state.seq: take that, replay what we did since, blend the picture over. */
     public void correct(CarCodec.Correct m) {
-        if (m.car != car || m.epoch != epoch) {
+        if (m.car != car || m.epoch != epoch || refused) {
             return;
         }
+        try {
+            corrected(m);
+        } catch (IllegalArgumentException e) {               // a state the simulation refuses: see {@link #refused}
+            refused = true;
+            refusedWhy = String.valueOf(e.getMessage());
+            refusedExact = m.exact.clone();
+        }
+    }
+
+    private void corrected(CarCodec.Correct m) {
         body(a);
         ack = m.id;
         forceSend = true;

@@ -535,6 +535,7 @@ public final class CarServer {
         c.clockSeq = c.now.seq;
         c.clockMs = nowMs;
         c.lateMs = -1;
+        sound(c);
         host.send(player, CarCodec.drive(id, c.epoch, c.now.seq, c.now.input, c.baseExact));
     }
 
@@ -1284,6 +1285,25 @@ public final class CarServer {
     // ------------------------------------------------------------------ corrections and our own simulation
 
     /** The driver's car is, as of now.seq, at c.now: tell it, and simulate here until it answers. */
+    /**
+     * States we were about to hand a driver that our own simulation would refuse to load (a client refuses it the same
+     * way and leaves the seat rather than drive from it). It must stay 0: the simulation's steps and what it accepts are
+     * meant to be one set. Counted, with the last one kept, so a host can log it.
+     */
+    public int unsound;
+    public byte[] lastUnsound;
+    public String lastUnsoundWhy;
+
+    private void sound(Car c) {
+        try {
+            c.sim.load(c.baseExact);                         // (its own state: loading it changes nothing)
+        } catch (IllegalArgumentException e) {
+            unsound++;
+            lastUnsound = c.baseExact.clone();
+            lastUnsoundWhy = String.valueOf(e.getMessage());
+        }
+    }
+
     private void sendCorrection(Car c, int why, long nowMs, int snapFlags) {
         corrected++;
         correctedWhy[why & 7]++;
@@ -1327,6 +1347,7 @@ public final class CarServer {
             seqs[i] = b.now.seq;
             exacts[i] = b.baseExact;
         }
+        sound(c);
         host.send(c.driver, CarCodec.correct(c.id, c.epoch, c.pending, why, c.now.seq, c.baseExact, g, ids, seqs, ins, exacts));
         remember(c, nowMs);
         relay(c, snapFlags, why == Net.WHY_TELEPORT ? 0 : c.driver);

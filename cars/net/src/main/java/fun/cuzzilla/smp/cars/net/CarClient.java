@@ -144,8 +144,14 @@ public final class CarClient {
                 if (k == null) {
                     return;
                 }
-                own = sim(d.car, d.exact);
-                pred = new Predictor(d.car, d.epoch, own, k.remote.spec, d.seq, d.input, d.exact);
+                try {
+                    own = sim(d.car, d.exact);
+                    pred = new Predictor(d.car, d.epoch, own, k.remote.spec, d.seq, d.input, d.exact);
+                } catch (IllegalArgumentException e) {       // a state the simulation refuses: out of the seat, never a throw
+                    pred = null;
+                    refused(String.valueOf(e.getMessage()), d.exact);
+                    return;
+                }
                 k.remote.pose(tmp);
                 pred.startFrom(tmp, lastFrame);
                 pred.handoff = (car, drawn) -> {
@@ -161,6 +167,11 @@ public final class CarClient {
                 if (pred != null) {
                     pred.correct(c);
                     corrections++;
+                    if (pred.refused) {
+                        String why = pred.refusedWhy;
+                        handOver(pred.car);
+                        refused(why, c.exact);
+                    }
                 }
             }
             case Net.S_MODS -> {
@@ -220,6 +231,18 @@ public final class CarClient {
             default -> {
             }
         }
+    }
+
+    /** States from the server that our simulation refused (each one put us out of the seat); the last one, for the log. */
+    public int refused;
+    public String refusedWhy;
+    public byte[] refusedExact;
+
+    private void refused(String why, byte[] exact) {
+        refused++;
+        refusedWhy = why;
+        refusedExact = exact.clone();
+        echo.add(CarCodec.exit());                           // (goes out with the next frame)
     }
 
     private void handOver(int car) {

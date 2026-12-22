@@ -209,6 +209,9 @@ final class Rig implements CarServer.Host {
                     if (pred != null && !modified) {
                         pred.correct(c);
                         corrections++;
+                        if (pred.refused) {
+                            throw new AssertionError("the driver's simulation refused the server's state: " + pred.refusedWhy + " at " + net.now);
+                        }
                         if (firstCorrectionAt < 0) {
                             firstCorrectionAt = net.now;
                         }
@@ -316,6 +319,8 @@ final class Rig implements CarServer.Host {
     final Bench.World serverWorld;
     final Map<Integer, PhysCar> sims = new HashMap<>();
     final Map<Long, Client> clients = new HashMap<>();
+    /** Players without a simulated client: every message the server sends them, as sent. */
+    final Map<Long, List<byte[]>> taps = new HashMap<>();
     /** The server's main thread hangs for stallLen from stallAt (a GC pause, a slow tick): nothing is processed. */
     double stallAt = -1, stallLen;
     /** Process messages only on the 20 Hz tick (the worst case; Paper normally handles them between ticks). */
@@ -395,6 +400,9 @@ final class Rig implements CarServer.Host {
         long t0 = System.nanoTime();
         server.tick(ms());
         serverNanos += System.nanoTime() - t0;
+        if (server.unsound != 0) {
+            throw new AssertionError("the server handed out a state its own simulation refuses: " + server.lastUnsoundWhy + " at " + net.now);
+        }
         net.at(Math.floor(net.now / 0.05 + 1 + 1e-9) * 0.05, this::tick);
     }
 
@@ -403,6 +411,10 @@ final class Rig implements CarServer.Host {
         Client c = clients.get(player);
         if (c != null) {
             net.send(c.down, msg, c::receive);
+        }
+        List<byte[]> tap = taps.get(player);
+        if (tap != null) {
+            tap.add(msg);
         }
     }
 
