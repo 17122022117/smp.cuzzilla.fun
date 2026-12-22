@@ -1727,6 +1727,24 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (toldHands.add(p.getUniqueId())) say(p, "car-hands-full");
     }
 
+    /** What a driver's hands can't use at the wheel: a gun, a grenade, a bow, a crossbow, a trident. */
+    private boolean weapon(ItemStack it) {
+        if (it == null || it.getType().isAir()) return false;
+        Material m = it.getType();
+        return m == Material.BOW || m == Material.CROSSBOW || m == Material.TRIDENT || plugin.guns().isGun(it) || plugin.grenades().isGrenade(it);
+    }
+
+    /**
+     * The driver's client swallowed a click with a weapon in hand (it never reaches the server as a shot, so nothing
+     * above would say why nothing happened): the same line, once per drive. Only if it is true here: they drive, and a
+     * weapon is in one of their hands; anything else is ignored without a word.
+     */
+    @Override
+    public void note(Player who, int reason) {
+        if (reason != fun.cuzzilla.smp.cars.net.Net.NOTE_ARMED_CLICK || !driving(who)) return;
+        if (weapon(who.getInventory().getItemInMainHand()) || weapon(who.getInventory().getItemInOffHand())) handsFull(who);
+    }
+
     @Override
     public void seat(CarNet.Body b, int seat, Player who, boolean in) {
         Live l = byBody.get(b);

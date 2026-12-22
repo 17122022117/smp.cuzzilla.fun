@@ -292,6 +292,53 @@ def test_a_passenger_throws_a_grenade_with_a_real_right_click(range_):
     assert car(q, cid)["riders"][1] == B
 
 
+def test_the_drivers_swallowed_click_with_a_weapon_is_answered_once_a_drive(cars):
+    """Protocol 5: the driving client swallows a driver's clicks, so a click with a gun in hand never reaches the server
+    as a shot; the client says so (C_NOTE, reason 1 = armed click) and the server answers with the hands-full line, once
+    per drive. It is a client's word: a passenger's note, or a driver's with bread in hand, is ignored without a word."""
+    q = cars
+    cid = spawn(q)
+    seat_in(q, A, cid, 0)
+    seat_in(q, B, cid, 1)
+    arm(q, A)
+    arm(q, B)
+    note = "0801"                                            # C_NOTE, NOTE_ARMED_CLICK
+    mark = q.con.mark
+    bot(q, A, "raw", note)
+    wait(lambda: len(msgs(q, mark, A, REFUSAL)) == 1, "the driver reads the hands-full line")
+    time.sleep(1.2)                                          # (the net layer passes one note a second per player)
+    bot(q, A, "raw", note)
+    watch(q, 1.5, lambda: len(msgs(q, mark, A, REFUSAL)), "the line again in the same drive")
+    bot(q, B, "raw", note)
+    watch(q, 1.5, lambda: len(msgs(q, mark, B, REFUSAL)), "the line to a passenger for their note", most=0)
+    # the gun in the other hand, bread in the main one: still a weapon in hand; a new drive, so told again
+    bot(q, A, "out")
+    wait(lambda: A not in car(q, cid)["riders"], "A is out")
+    q.con.run(f"item replace entity {A} weapon.offhand from entity {A} hotbar.0")
+    q.con.run(f"item replace entity {A} hotbar.0 with bread")
+    wait(lambda: q.con.inv(A)["slots"].get("0", {}).get("type") == "bread", "bread in A's hand")
+    seat_in(q, A, cid, 0)
+    bot(q, A, "raw", note)
+    wait(lambda: len(msgs(q, mark, A, REFUSAL)) == 2, "told again on the next drive (the gun in the off hand)")
+    # bread only: nothing, however often
+    bot(q, A, "out")
+    wait(lambda: A not in car(q, cid)["riders"], "A is out again")
+    q.con.run(f"item replace entity {A} weapon.offhand with air")
+    seat_in(q, A, cid, 0)
+    m2 = q.con.mark
+    for _ in range(2):
+        bot(q, A, "raw", note)
+        time.sleep(1.2)
+    watch(q, 1.0, lambda: len(msgs(q, m2, A, REFUSAL)), "the line to a driver with bread in hand", most=0)
+    # and someone on foot who says they are a driver
+    bot(q, A, "out")
+    wait(lambda: A not in car(q, cid)["riders"], "A is out for good")
+    arm(q, A)
+    m3 = q.con.mark
+    bot(q, A, "raw", note)
+    watch(q, 1.5, lambda: len(msgs(q, m3, A, REFUSAL)), "the line to someone on foot", most=0)
+
+
 # ---------------------------------------------------------------------------------------------- hits on the car
 
 def test_a_bullet_from_outside_hurts_the_car_and_not_who_sits_in_it(range_):
