@@ -106,6 +106,38 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"post_stage: packs: {len(manifest['shaderpacks'])} shader, {len(manifest['resourcepacks'])} resource")
+    stage_cars(site)
+
+
+def stage_cars(site: Path) -> None:
+    """The car pack (tools/cars_pack.py, Immersive Vehicles assets: all rights reserved, used with the authors' permission
+    on this private server only) as loose files under site/smp-cars/, behind the login like everything in /game/. The
+    client fetches index.json and each car's up-front files after join, and a paint texture only when a car wearing it
+    comes into view (docs/CARS-PLAN.md § Client). Meshes and JSON also get a .gz twin (nginx gzip_static)."""
+    import gzip
+    import zipfile
+    out = site / "smp-cars"
+    shutil.rmtree(out, ignore_errors=True)
+    pack = HERE / "cars" / "smp-cars.zip"
+    if not pack.is_file():
+        print("post_stage: no car pack (client/cars/smp-cars.zip): the client has no cars")
+        return
+    n = 0
+    with zipfile.ZipFile(pack) as z:
+        for info in z.infolist():
+            if info.is_dir():
+                continue
+            rel = Path(info.filename)
+            if rel.is_absolute() or ".." in rel.parts:
+                sys.exit(f"post_stage: bad path in the car pack: {info.filename}")
+            dst = out / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            data = z.read(info)
+            dst.write_bytes(data)
+            if dst.suffix in (".json", ".bin"):
+                dst.with_name(dst.name + ".gz").write_bytes(gzip.compress(data, 9, mtime=0))
+            n += 1
+    print(f"post_stage: car pack: {n} files in smp-cars/")
 
 if __name__ == "__main__":
     main()

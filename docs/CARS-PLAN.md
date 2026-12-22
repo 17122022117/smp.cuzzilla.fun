@@ -1017,6 +1017,117 @@ riders and the newest authoritative view (`at`).
    `S_TIME` → `C_TIME` straight back; every frame `others`, `advance`, `poll`, then every other car's
    `remote.view` and `keepOff`. It is the same wiring the simulator's test client and the live test's `LiveDriver` use.
 
+## § Client (worker D1: drawing the cars)
+
+Written from the pack data, § Pack and the public Immersive Vehicles wiki; IV's source was not read for it. (§ Pack's own
+exact rules partly were, with the authors' permission: see there.)
+Classes in `client/overlay/.../web/smp/`:
+
+| class | what |
+|---|---|
+| `SmpCarAnim`, `SmpCarDef`, `SmpCarVars`, `SmpCarScene` | plain Java: ops, clocks, modifiers, lamps; car.json + meshes; the variables; assembly |
+| `SmpCarPack` | loads `/game/smp-cars/` in the background, paints on demand |
+| `SmpCars` | the public API and drawing |
+| `SmpCarGlow`, `SmpCarShadow`, `SmpCarRiders` | flares, beams and light blocks; ground shadow; people in seats |
+| `SmpCarLabHook` | the lab: works only on a page served from localhost |
+
+### API (for the channel and the driving client)
+```java
+SmpCars.Car c = SmpCars.put(id, "diplomat", "Black");  // again = other paint (or car)
+c.pose(x, y, z, rotation);        // every frame: the MODEL origin = drawn position - rotation x comOffset
+SmpCarVars v = c.vars();          // null until the car's files are here
+c.sit(seat, entityId);            // car.json's seat order, driver first; -1 = nobody
+c.seat(seat, out, turn);          // the seat's point in the world; the rider's eyes c.eyes(seat) above it
+c.health(0.4);                    // smokes below a half
+SmpCars.remove(id);               // clear() happens by itself on a world change: put the cars again
+```
+Fields of `SmpCarVars` to fill each frame (units in the class; `slip` is an angle, IV's 75 x sine comes from it): speed, velocity, verticalSpeed, acceleration, lateral,
+yawRate, slip, rudder, throttle, brake, parkingBrake, horn, headlight, signals, `switches` (doors), running, starter,
+ignition, rpm (through `rpmFrom`), gear, badShift, backfired, fuel, wrecked; per wheel spin (degrees rolled, forward
+positive on both sides), steer (degrees right, NaN = from rudder), travel (blocks above rest), grounded, flat. The
+renderer fills weather, temperature, the world's time, pitch and roll, ground materials and occupied seats itself.
+
+**Needed from the server, stored per car** (the client only counts on between two updates):
+- `odometer`: thousands of blocks; grows by |speed in blocks/s| x 0.00005 a tick. The server keeps it per car and sends
+  it once in S_ADD (u32, tenths of a block): the driving side calls `car.odometerStart(tenths / 10.0)` (blocks; may come
+  before the car's files, kept until then), and the client counts on from there by itself while the car is in view.
+- engine hours: running ticks / 72000. Set `v.engineHours`.
+
+Send both when a car comes into sight; the client's own count is close enough after that.
+
+### Drawing
+- Everything goes through the level's own submits (`LevelRenderer.webWorldSubmit`), so light, fog and shader packs apply.
+- Decal layer k has its own pipeline: vanilla's `entity_cutout_cull` with depth bias (k, k). Depth is reversed in 26.3,
+  so positive is nearer.
+- Pipeline names matter: webcraft's pack runtime picks the pack's program by them ("translucent", "eyes").
+- **Gauges** (within 16 blocks): one quad per piece, piece k on decal layer k. The numbers use the game's own digits
+  (`textures/font/ascii.png`) as quads too, so they keep their place between the pieces.
+- **Riders** sit with their hips on the seat's point, scaled by the seat slot's scale (wiki Part-Slots: a seat's scaling
+  applies to its rider), eyes 0.87 x that above the point. The server keeps a rider's entity at its seat (Minecraft only
+  draws an entity whose own position is in view). A driver in first person sees their own bare arms on the wheel and no
+  vanilla hand or held item (owner: drivers can't use items); passengers keep vanilla's hand. Hooks: `LevelExtractor`
+  (draw the camera's own entity) and `GameRenderer` (no first-person hand), both through `SmpCarRiders`.
+- Light is sampled at the nose and the tail and blended along the car.
+- Headlights put invisible `light` blocks into this client's copy of the world, nearest 6 cars, at most 10 moves a second.
+  A block is taken back only if it is still ours.
+
+### Ours, not from the wiki or the pack
+The sources are silent here, so these are our own interpretation or design:
+- Timed ops run 0..1, commanded by value > 0, and turn round where they are.
+- `acceleration` = change of forward speed per tick, derived from how the packs' modifiers use it.
+- `lateral_acceleration` is positive in a right turn.
+- Flare and beam shapes, their strength, and how daylight washes them out. The pack has no textures for them.
+- The engine's temperature: to 90 C in about a minute (15 more under load), back to the air's when off.
+- `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
+- `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
+- A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **Drawn-triangle masks** (§ Pack): at load, each object with `masks` gets one masked copy of its mesh per mask entry
+  (shared by the entry's textures; vertices shared, only the quad list is new), and each frame the object draws the
+  copy for the texture it wears now (the paint, the wrecked paint, or its part's texture); no entry = every triangle.
+  The lamp glow and the pane over a covered lamp use the same copy, as the pack's preview does. Load cost is in the lab
+  state (`maskMs`, `maskQuads`). The lab's `noMasks` draws every triangle (the "before" of the ghost sheet).
+  `test_no_invisible_triangle_shows_at_a_distance` (no browser) fails if any triangle the client draws is see-through
+  at full size but covers a drawn texel at a coarser mip level; `test_no_ghost_at_a_distance` shows it from 2 to 64 blocks.
+- **The trunk seat** (owner, item 8): `car.sitTrunk(entityId)` (-1 = empty) and `car.trunkOpen(bool)` (the server's
+  lid bit; it also turns the lid's door variable, `trunk_seat.lid_var`). `SmpCars.TRUNK` (-1) is its seat number for
+  `car.seat(...)` and `car.eyes(...)` (a standing player's eyes along the laid-down slot: the lying head). The rider is
+  drawn in the standing pose in that frame, scaled by the slot; with the lid closed nobody else draws them or their name
+  tag (`SmpCarRiders.hidden`, a LevelExtractor hook). Their own first-person view is covered black (97 %, a faint seam
+  of daylight) while the lid is closed, fading in 0.4 s (the body is drawn from outside only, so the world would show
+  through it otherwise). Seam for the driving side: the trunk rider's camera is first person only, at `car.eyes(TRUNK)`.
+- **First-person arms**: in first person the model's shoulders would sit right beside the eye and fill a third of the
+  view, so for our own view only they are moved 5 px lower, 2 back and 1 in (`SmpCarRiders.FP_*`): we look over our
+  arms and see forearms and hands low down. The player's own skin and sleeves; no armour or held item.
+- The ground shadow lies under the body's box as it is turned (a leaning car's stays under it), from its lowest corner,
+  a hair above the ground (more further off) so it never fights the block's face.
+- **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
+  arms are aimed at it. The hands follow the rim up to about 70 degrees.
+- Smoke, the ground shadow in the car's shape, light blocks.
+- **Headlight glow on the road** (`SmpCarGlow.blocks`): client only. Each client puts invisible `light` blocks into its
+  own copy of the world (`ClientLevel.setBlock`, never sent; the server's DynamicLights isn't involved and needs no
+  spots), for the 6 nearest lit cars within 96 blocks: three ahead of the headlamps (3, 11 and 20 blocks, levels 13/15/14,
+  shortened where the beam hits a wall) and one behind: level 5 for red lamps (block light has no colour, so a red lamp
+  only lights the road a little), 9 for a white reversing lamp. Every player computes the
+  same from the car's synced state, so all see the same glow. Moved at most every 100 ms and only when a spot has moved
+  1.25 blocks, the new block set before the old one goes (never a dark frame). At 30 blocks/s that is a move every
+  100 ms of 3 blocks, so the glow trails its true place by up to 3 blocks, plus the client's relight (the next frame).
+  Cost: each move relights the area round two blocks (about 15 blocks across), 4 blocks x 10 moves a second per car at
+  most. The glow on the ground is vanilla block light: a Manhattan diamond round each block, so it also reaches the sides
+  (the night sheet sets the same blocks from the server, no car, for comparison). The beam cone itself is drawn geometry.
+- **Mip levels** (`SmpCarTexture`): car textures (paints, decals, gauge faces) have 4 mip levels below the full size
+  (vanilla's terrain limit), sampled nearest like terrain: up close a car looks exactly as without them, far off its
+  windscreen and grille don't shimmer. Each level is an alpha-weighted average, so the clear gaps between the packs'
+  UV islands never darken an island's edge. Gauge digits use vanilla's font texture as is.
+- The ground shadow is drawn whatever vanilla's "Entity Shadows" option says (webcraft's fast defaults turn that off for
+  everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks.
+
+### Open
+- **Seam for the driving side (cameras):** vanilla's third-person cameras only stop at blocks, so the front view (F5
+  twice) ends up inside the car's own bonnet. The car cameras must keep their distance from the car's geometry.
+- A gauge slot for a second engine is refused at load (no car of ours has one).
+- webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
+- The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
+
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
 `smp/private/cars-geometry.json` (gitignored) from the two pinned Immersive Vehicles (IV) packs.

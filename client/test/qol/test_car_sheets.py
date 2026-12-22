@@ -1,0 +1,912 @@
+"""Every car from every side (docs/CARS-PLAN.md § Client): eight sides, above, below, from every seat, doors open, lamps at
+night, every paint, near and far; plus checks a computer can make: nothing missing or see-through, the size on screen is
+the pack's, nothing flickers when the camera moves by a hair. For eyes, so the sheets only run when asked:
+
+    SMP_SHEETS=all SMP_GPU=1 SMP_SITE=... .venv/bin/python -m pytest -q qol/test_car_sheets.py
+    SMP_SHEETS=diplomat,quad ... ; SMP_CAR_PACKS=1 adds the shader pack sheets
+
+The pictures show the private pack: they stay in the stack folder (gitignored), never commit them.
+"""
+import json
+import io
+import math
+import os
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from car_sheets import VIEW, Lab, changed, flicker, magenta, orbit, project
+from gun_sheets import grid
+from qol_fixtures import GROUND, PLAYERS
+from stack import SMP, STACK
+
+WANT = os.environ.get("SMP_SHEETS", "")
+GEOMETRY = SMP / "smp/private/cars-geometry.json"
+CARS = list(json.loads(GEOMETRY.read_text())["cars"]) if GEOMETRY.exists() else []
+pytestmark = [pytest.mark.skipif(not WANT, reason="SMP_SHEETS not set"),
+              pytest.mark.skipif(not GEOMETRY.exists(), reason="no car pack here (tools/cars_pack.py, private)")]
+PICK = [c for c in CARS if WANT == "all" or c in WANT.split(",")]
+A = PLAYERS[0][1]
+X, Z = 900.5, 400.5
+OUT = STACK / "shots" / "cars"
+PACKS = ["MakeUp-UltraFast-9.6b.zip", "ComplementaryReimagined_r5.10.zip", "miniature-shader-2.19.zip"]
+THREE = ["diplomat", "quad", "longhauler"]
+SW, SH = 480, 270
+
+
+@pytest.fixture(scope="module")
+def geometry():
+    return json.loads(GEOMETRY.read_text())["cars"]
+
+
+@pytest.fixture(scope="module")
+def lab(qol):
+    p = qol.player(A)
+    p.close_any_screen()
+    # an open, plain place: light grey ground, nothing else in sight
+    qol.con.run(f"gamemode spectator {A}")
+    qol.con.run(f"tp {A} {X} {GROUND + 4} {Z}")
+    qol.scene.clear_area(int(X), int(Z), r=24)
+    for dx in (-32, 0):
+        for dz in (-32, 0):
+            qol.con.run(f"fill {int(X) + dx} {GROUND - 1} {int(Z) + dz} {int(X) + dx + 31} {GROUND - 1} {int(Z) + dz + 31} light_gray_concrete")
+    for rule in ("advance_time", "advance_weather", "spawn_mobs"):
+        qol.con.run(f"gamerule {rule} false")
+    qol.con.run("weather clear")
+    qol.con.run("time set 5000")
+    p.grab()
+    p.page.keyboard.press("F1")
+    p.page.wait_for_timeout(1500)
+    return Lab(qol, p)
+
+
+def ground(g):
+    """How high the model's origin (the rear axle) is over the ground when it stands on its wheels."""
+    return max(w["radius"] - w["pos"][1] for w in g["wheels"])
+
+
+def stand(car, g, **more):
+    """A car on the ground, its middle at X Z."""
+    mid = (g["bbox"]["min"][2] + g["bbox"]["max"][2]) / 2
+    return {"car": car, "at": [X, GROUND + ground(g), Z - mid], **more}
+
+
+def middle(g):
+    return (X, GROUND + ground(g) + (g["bbox"]["min"][1] + g["bbox"]["max"][1]) / 2, Z)
+
+
+def size(g):
+    return max(b - a for a, b in zip(g["bbox"]["min"], g["bbox"]["max"]))
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_all_sides(lab, geometry, car):
+    g = geometry[car]
+    c, d = middle(g), size(g) * 1.05 + 0.6
+    shots = []
+    lab.show(time=0)
+    views = [(f"{y}", orbit(c, d, y, 18), c) for y in range(0, 360, 45)] + [("above", orbit(c, d * 1.2, 1, 88), c)]
+    for name, eye, at in views:
+        lab.look(eye, at)
+        empty = lab.shot()
+        st = lab.show(stand(car, g), time=0)
+        im = lab.shot()
+        lab.show(time=0)
+        assert magenta(im) == 0, f"{car} {name}: missing texture"
+        assert st["shadows"] > 0, f"{car} {name}: no ground shadow ({st['shadowsSkipped']} skipped)"
+        assert changed(im, empty).mean() > 0.03, f"{car} {name}: hardly anything drawn"
+        shots.append((f"{car} {name}", im.resize((SW, SH))))
+    # below: the car hangs in the air
+    up = 6
+    high = stand(car, g)
+    high["at"][1] += up
+    at = (c[0], c[1] + up, c[2])
+    lab.show(high, time=0)
+    for name, pitch in (("below", -80), ("below, side", -35)):
+        lab.look(orbit(at, d if pitch > -70 else d * 1.1, 60, pitch), at)
+        im = lab.shot()
+        assert magenta(im) == 0
+        shots.append((f"{car} {name}", im.resize((SW, SH))))
+    # far away: 16 and 64 blocks (2 blocks: close to the nose); an armour stand beside it fogs as an entity does
+    lab.show(stand(car, g), time=0)
+    lab.qol.con.run(f"summon armor_stand {X + size(g) / 2 + 1.5} {GROUND} {Z} {{NoGravity:1b,Tags:[\"carlab\"]}}")
+    for dist in (2, 16, 64):
+        nose = (X, c[1], Z + (g["bbox"]["max"][2] - g["bbox"]["min"][2]) / 2)
+        lab.look(orbit(nose if dist == 2 else c, dist, 30, 12), nose if dist == 2 else c)
+        im = lab.shot()
+        if dist == 64:
+            im = im.crop((VIEW[0] // 2 - 120, VIEW[1] // 2 - 68, VIEW[0] // 2 + 120, VIEW[1] // 2 + 67))
+        shots.append((f"{car} from {dist} blocks" + (" (cut out)" if dist == 64 else ""), im.resize((SW, SH))))
+    lab.qol.con.run("kill @e[tag=carlab]")
+    grid(shots, OUT / f"{car}-sides.png", 4, SW, SH)
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_size_is_the_packs(lab, geometry, car):
+    """From the side and from the front the car's outline is as wide and high as the pack says (cars-geometry.json)."""
+    g = geometry[car]
+    c, lo, hi = middle(g), g["bbox"]["min"], g["bbox"]["max"]
+    up = 8                                      # in the air, so its shadow isn't measured with it
+    at = (c[0], c[1] + up, c[2])
+    for yaw, across in ((90, 2), (0, 0)):
+        eye = orbit(at, 14, yaw, 0)
+        lab.show(time=0)
+        lab.look(eye, at)
+        empty = lab.shot()
+        s = stand(car, g)
+        s["at"][1] += up
+        lab.show(s, time=0)
+        im = lab.shot()
+        lab.show(time=0)
+        empty2 = lab.shot()
+        # what the car changed, and not what changed anyway (clouds drift)
+        m = changed(im, empty, 10) & changed(im, empty2, 10) & ~changed(empty, empty2, 6)
+        rows, cols = m.sum(1), m.sum(0)
+        ys, xs = np.nonzero(rows)[0], np.nonzero(cols)[0]      # (an aerial is one pixel wide)
+        x0, y0, z0 = X, s["at"][1], s["at"][2]
+        corners = [(x0 + (hi if i & 1 else lo)[0], y0 + (hi if i & 2 else lo)[1], z0 + (hi if i & 4 else lo)[2]) for i in range(8)]
+        px = project(corners, eye, at)
+        w, h = np.ptp(px[:, 0]), np.ptp(px[:, 1])
+        got_w, got_h = xs[-1] - xs[0] + 1, ys[-1] - ys[0] + 1
+        from PIL import ImageDraw
+        pic = im.copy()
+        dr = ImageDraw.Draw(pic)
+        dr.rectangle([xs[0], ys[0], xs[-1], ys[-1]], outline=(255, 0, 255))
+        dr.rectangle([px[:, 0].min(), px[:, 1].min(), px[:, 0].max(), px[:, 1].max()], outline=(0, 255, 0))
+        pic.save(OUT / f"{car}-size-{yaw}.png")
+        if yaw == 90:
+            # the scale, unambiguously: the wheelbase in pixels against the pack's wheel positions. The car hangs in the
+            # air, so its lowest 3 pixel rows are the tyres' bottoms: two clusters, front and rear, under the axles.
+            low = m[max(ys[-1] - 2, 0):ys[-1] + 1].any(axis=0)
+            runs, start = [], None
+            for xcol in range(len(low) + 1):
+                on = xcol < len(low) and low[xcol]
+                if on and start is None:
+                    start = xcol
+                elif not on and start is not None:
+                    runs.append([start, xcol - 1])
+                    start = None
+            merged = []
+            for r in runs:                                     # (a tread's gaps are no gap between wheels)
+                if merged and r[0] - merged[-1][1] <= 4:
+                    merged[-1][1] = r[1]
+                else:
+                    merged.append(r)
+            merged = [r for r in merged if r[1] - r[0] >= 3]   # the front-most and rear-most axles (trucks have three)
+            merged = [merged[0], merged[-1]] if len(merged) >= 2 else merged
+            zs = [w["pos"][2] for w in g["wheels"]]
+            # the tyres we see are the near side's, nearer than the car's middle
+            near = max(w["pos"][0] for w in g["wheels"]) if eye[0] > X else min(w["pos"][0] for w in g["wheels"])
+            wp = project([(x0 + near, y0 + g["wheels"][0]["pos"][1], z0 + z) for z in (min(zs), max(zs))], eye, at)
+            want_base = abs(wp[1, 0] - wp[0, 0])
+            mids = [(r[0] + r[1]) / 2 for r in merged]
+            got_base = abs(mids[1] - mids[0]) if len(mids) == 2 else 0
+            if mids:
+                dr.line([(mids[0], ys[-1] + 2), (mids[-1], ys[-1] + 2)], fill=(255, 255, 0), width=2)
+            dr.line([(wp[0, 0], ys[-1] + 6), (wp[1, 0], ys[-1] + 6)], fill=(0, 255, 255), width=2)
+            pic.save(OUT / f"{car}-size-{yaw}.png")
+            assert abs(got_base - want_base) <= 0.04 * want_base, \
+                f"{car}: wheelbase {got_base:.0f} px, the pack's wheels are {want_base:.0f} px apart"
+        # (the pack's box is what is drawn at rest; its near corners are nearer than the car's own outline, so the outline
+        # may be a little smaller, never bigger)
+        assert 0.85 * w <= got_w <= w + 4 and 0.85 * h <= got_h <= h + 4, \
+            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_inside_doors_and_paints(lab, geometry, car):
+    g = geometry[car]
+    c, d = middle(g), size(g) * 1.05 + 0.6
+    s = lab.show(stand(car, g), time=0)
+    shots = []
+    for i, eye in enumerate(s["on"]["1"]["eyes"]):
+        if eye is None:
+            continue                                             # an empty slot (no seat in it)
+        for name, yaw, pitch in (("ahead", 0, 12), ("down at the dash", 0, 40), ("left", -90, 10), ("back", 180, 10)):
+            lab.turn(eye, yaw, pitch)
+            im = lab.shot()
+            assert magenta(im) == 0
+            shots.append((f"{car} seat {i + 1}, {name}", im.resize((SW, SH))))
+            if name == "ahead":
+                bright = (np.asarray(im, int).sum(axis=2) > 450).mean()
+                assert bright > 0.05, f"{car} seat {i + 1}: the eye sees no daylight ahead ({bright:.3f}): inside the body?"
+    doors = ["door_l", "door_r", "door_fl", "door_fr", "door_rl", "door_rr", "door_hood", "door_trunk", "door_hatch",
+             "door_tailgate", "door_tailgate_8"]
+    lab.show(stand(car, g, switches={k: 1 for k in doors}))      # the clock runs: they swing open
+    lab.page.wait_for_timeout(2500)
+    for yaw in (40, 140, 220, 320):
+        lab.look(orbit(c, d, yaw, 25), c)
+        shots.append((f"{car} open, {yaw}", lab.shot().resize((SW, SH))))
+    grid(shots, OUT / f"{car}-inside.png", 4, SW, SH)
+
+    index = json.loads((SMP_SITE() / "smp-cars/assets/smpcars/index.json").read_text())
+    paints = [v["paint"] for v in next(x for x in index["cars"] if x["id"] == car)["variants"]]
+    shots, seen = [], []
+    lab.look(orbit(c, d, 40, 18), c)
+    for p in paints:
+        lab.show(stand(car, g, paint=p), time=0)
+        im = lab.shot()
+        assert magenta(im) == 0, p
+        seen.append(im)
+        shots.append((f"{car} {p}", im.resize((SW, SH))))
+    lab.show(stand(car, g, paint=paints[0], vars={"wrecked": True}, health=0), time=0)
+    lab.page.wait_for_timeout(1500)
+    shots.append((f"{car} wrecked", lab.shot().resize((SW, SH))))
+    lab.show(stand(car, g, health=0.25))
+    lab.page.wait_for_timeout(3000)
+    shots.append((f"{car} a quarter of its health", lab.shot().resize((SW, SH))))
+    grid(shots, OUT / f"{car}-paints.png", 5, SW, SH)
+    for i in range(1, len(seen)):
+        assert changed(seen[i], seen[0], 8).mean() > 0.005, f"{paints[i]} looks like {paints[0]}"
+
+
+def SMP_SITE():
+    from conftest import SITE
+    return SITE
+
+
+def _colours(im, ref):
+    """Pixels the lamps added over `ref`: (white, red, amber) counts."""
+    a, o = np.asarray(im, int), np.asarray(ref, int)
+    up = (a - o).max(axis=2) > 60
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    white = up & (b > 170) & (r > 170) & (g > 170)
+    red = up & (r > 120) & (g < r * 0.55) & (b < r * 0.55)
+    amber = up & (r > 170) & (g > r * 0.45) & (g < r * 0.85) & (b < r * 0.45)     # (warmly lit road is paler)
+    return int(white.sum()), int(red.sum()), int(amber.sum())
+
+
+def _lamp(car, colour, front):
+    """Whether the car's pack has a lamp of this colour facing ahead (front) or behind that isn't a turn signal (amber
+    ahead counts only when the headlights switch it)."""
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        j = json.loads(z.read(f"assets/smpcars/cars/{car}/car.json"))
+    for light in j.get("lights") or []:
+        rgb = [int(light.get("color", "FFFFFF")[i:i + 2], 16) for i in (0, 2, 4)]
+        kind = "white" if min(rgb) > 150 else "amber" if rgb[0] > 200 and 80 < rgb[1] < 200 and rgb[2] < 80 else "red"
+        if kind != colour:
+            continue
+        vars_ = {op.get("var") for op in light.get("brightness") or []}
+        if colour == "amber" and "headlight" not in vars_:
+            continue
+        if any((c.get("axis") or [0, 0, 0])[2] * (1 if front else -1) > 0.5 for c in light.get("components") or []):
+            return True
+    return False
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_lamps_at_night(lab, geometry, car):
+    """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
+    red behind, more red braking, white behind reversing, amber only with a signal), and the light on the road from
+    above: ahead of the car, at four headings."""
+    g = geometry[car]
+    c, d = middle(g), size(g) * 1.05 + 1.5
+    lab.qol.con.run("time set 18000")
+    try:
+        lab.page.wait_for_timeout(2500)
+        on = {"running": True, "rpm": 900}
+        looks = [("off", 30, {}), ("off", 200, {}), ("headlights", 30, {**on, "headlight": True}),
+                 ("headlights", 335, {**on, "headlight": True}), ("tail lights", 200, {**on, "headlight": True}),
+                 ("braking", 200, {**on, "headlight": True, "brake": 1}), ("reversing", 200, {**on, "gear": -1}),
+                 ("left signal", 30, {**on, "leftSignal": True}), ("both signals", 200, {**on, "leftSignal": True, "rightSignal": True})]
+        shots, seen = [], {}
+        for name, yaw, v in looks:
+            best = None
+            for t in ((0, 4, 8, 12, 16, 24, 32) if "signal" in name else (0,)):   # a blinker: its brightest moment
+                lab.show(stand(car, g, vars=v), time=1000 + t)
+                lab.look(orbit(c, d, yaw, 14), c)
+                lab.page.wait_for_timeout(700)               # light blocks relight the road
+                im = lab.shot()
+                if best is None or _colours(im, seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), im))[2] > \
+                        _colours(best, seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), best))[2]:
+                    best = im
+            assert magenta(best) == 0
+            seen[name, yaw] = best
+            ref = seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), best)
+            w, rd, am = _colours(best, ref)
+            shots.append((f"{car} {name} (white {w}, red {rd}, amber {am})", best.resize((SW, SH))))
+        k = {key: _colours(im, seen["off", 30 if key[1] < 90 or key[1] > 270 else 200]) for key, im in seen.items()}
+        problems = []
+        want = lambda ok, what: ok or problems.append(what)
+        want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
+        want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
+        want(k["left signal", 30][2] > 15, "left signal: no amber")
+        want(k["both signals", 200][2] > 15, "both signals: no amber behind")
+        # (no amber check ahead with the headlights on: their light blocks light the car's own amber lenses; which lamps
+        # are lit is checked against the pack itself in CarLab states())
+        want(k["tail lights", 200][2] < 15, "amber behind without a signal")
+        want(k["tail lights", 200][1] > 40, "tail lights: no red")
+        want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
+        if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
+            want(k["reversing", 200][0] > 30, "reversing: no white behind")
+        # the road ahead: from above, the lit ground in front of the nose against behind the tail
+        nose, tail = g["bbox"]["max"][2], g["bbox"]["min"][2]
+        for heading in (0, 90, 180, 270):
+            car_at = stand(car, g, vars={**on, "headlight": True}, ypr=[heading, 0, 0])
+            mid = (X, GROUND, Z)
+            lab.show(car_at, time=1000)
+            lab.look((X + 0.01, GROUND + 26, Z + 0.01), mid)
+            lab.page.wait_for_timeout(900)
+            im = lab.shot()
+            fwd = (-math.sin(math.radians(heading)), math.cos(math.radians(heading)))
+            mz = (nose + tail) / 2
+            def ground(dist):
+                pts = [(X + fwd[0] * (dist + k2) , GROUND, Z + fwd[1] * (dist + k2)) for k2 in (-1, 0, 1)]
+                px = project(pts, (X + 0.01, GROUND + 26, Z + 0.01), mid)
+                a = np.asarray(im, int).sum(axis=2)
+                return float(np.mean([a[int(y) - 6:int(y) + 6, int(x) - 6:int(x) + 6].mean() for x, y in px]))
+            ahead, behind = ground(nose - mz + 6), ground(tail - mz - 6)
+            shots.append((f"{car} heading {heading} from above: ahead {ahead:.0f}, behind {behind:.0f}", im.resize((SW, SH))))
+            want(ahead > behind * 1.3, f"heading {heading}: the road ahead ({ahead:.0f}) is no brighter than behind ({behind:.0f})")
+        # the glow on the road is block light: the same light blocks put there by the server, no car, look the same
+        spots = lab.show(stand(car, g, vars={**on, "headlight": True}), time=1000)["on"]["1"]["spots"]
+        lab.look((X + 0.01, GROUND + 26, Z + 0.01), (X, GROUND, Z))
+        lab.page.wait_for_timeout(900)
+        shots.append((f"{car} heading 0, its light blocks {[sp[3] for sp in spots]}", lab.shot().resize((SW, SH))))
+        lab.show(time=0)
+        try:
+            for x, y, z, level in spots:
+                lab.qol.con.run(f"setblock {x} {y} {z} minecraft:light[level={level}]")
+            lab.page.wait_for_timeout(1500)
+            shots.append(("the same light blocks set by the server, no car", lab.shot().resize((SW, SH))))
+        finally:
+            for x, y, z, level in spots:
+                lab.qol.con.run(f"setblock {x} {y} {z} minecraft:air")
+        lab.page.wait_for_timeout(1000)
+        # from the driver's seat: the road ahead is lit
+        s = lab.show(stand(car, g, vars={**on, "headlight": True}), time=1000)
+        lab.turn(s["on"]["1"]["eyes"][0], 0, 6)
+        lab.page.wait_for_timeout(700)
+        shots.append((f"{car} the driver's view", lab.shot().resize((SW, SH))))
+        lab.show(time=0)
+        lab.page.wait_for_timeout(700)
+        shots.append(("the same place, no car", lab.shot().resize((SW, SH))))
+        want(lab.state()["lights"] == 0, "light blocks left behind")
+        grid(shots, OUT / f"{car}-night.png", 4, SW, SH)
+        assert not problems, f"{car}: {problems}; {k}"
+    finally:
+        lab.qol.con.run("time set 5000")
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_dashboard(lab, geometry, car):
+    """The gauges from the driver's eye and straight on: idle, fast, and fast at night with the dash lit; and no piece
+    of a gauge fights another when the eye moves by a hair."""
+    g = geometry[car]
+    idle = {"running": True, "rpm": 900, "gear": 0, "engineTemp": 70, "fuel": 0.9, "odometer": 1234.5, "engineHours": 12.3}
+    fast = {**idle, "rpm": 5200, "gear": 3, "speed": 30, "velocity": 30, "engineTemp": 100, "fuel": 0.25}
+    shots, bad, faces = [], [], []
+    s = lab.show(stand(car, g, vars=idle), time=0)["on"]["1"]
+    eye, dials = s["eyes"][0], s["gauges"]
+    assert dials, f"{car} has no gauges"
+    near = [d for d in dials if abs(d[0] - eye[0]) < 0.45] or dials
+    at = [sum(d[k] for d in near) / len(near) for k in range(3)]
+    spread = max(math.dist(d[:3], at) for d in near)
+    n = [sum(d[3 + k] for d in near) / len(near) for k in range(3)]
+    front = tuple(a + b * (0.12 + spread * 1.1) for a, b in zip(at, n))
+    try:
+        for name, v, night in (("idle", idle, False), ("30 blocks/s", fast, False), ("30 blocks/s, night", {**fast, "headlight": True}, True)):
+            lab.qol.con.run(f"time set {18000 if night else 5000}")
+            st = lab.show(stand(car, g, vars=v), time=0)["on"]["1"]
+            assert (st["lit"] > 0) == night, f"{car} {name}: {st['lit']} of {st['pieces']} gauge pieces lit"
+            lab.page.wait_for_timeout(1500 if night else 300)
+            lab.look(tuple(eye), tuple(at))
+            shots.append((f"{car} {name}, the driver's eye", lab.shot().resize((SW * 2, SH * 2))))
+            lab.show(stand(car, g, vars=v, noWheel=True), time=0)   # the steering wheel out of the way
+            lab.look(front, tuple(at))
+            im = lab.shot()
+            faces.append(im)
+            assert magenta(im) == 0
+            shots.append((f"{car} {name}, straight on", im.resize((SW * 2, SH * 2))))
+            for k, off in enumerate(((0.05, 0.03, 0), (-0.06, 0.05, 0))):
+                e = tuple(a + b for a, b in zip(front, off))
+                f = [b - a for a, b in zip(e, at)]
+                y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+                seen = []
+                for i in range(4):
+                    # a tenth of a pixel a step from 0.4 blocks away: fine print may not move, a z-fight changes anyway
+                    lab.turn((e[0] + 0.00002 * i, e[1] + 0.000013 * i, e[2]), y0, p0)
+                    seen.append(lab.shot())
+                count, where = flicker(seen)
+                if count > 25:
+                    bad.append((name, k, count))
+                    red = np.asarray(seen[0]).copy()
+                    red[where] = (255, 0, 255)
+                    Image.fromarray(red).save(OUT / f"{car}-dash-flicker-{len(bad)}.png")
+    finally:
+        lab.qol.con.run("time set 5000")
+    grid(shots, OUT / f"{car}-dash.png", 2, SW * 2, SH * 2)
+    assert changed(faces[0], faces[1], 30).mean() > 0.002, f"{car}: the gauges read the same at idle and at 30 blocks/s"
+    assert not bad, f"{car}: gauges flicker (state, view, pixels): {bad}"
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_riders(lab, geometry, car):
+    """Somebody else at the wheel, straight ahead and at full lock both ways, from outside, close up and from their eyes;
+    then the car on a slope: the driver leans with it."""
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    lab.qol.con.run(f"tp {b.name} {X + 6} {GROUND} {Z + 6} 0 0")
+    lab.page.wait_for_timeout(1500)
+    g = geometry[car]
+    c, d = middle(g), size(g) * 0.8 + 0.6
+    shots = []
+    for name, rudder in (("straight", 0), ("full left", -45), ("full right", 45)):
+        s = lab.show(stand(car, g, riders={"0": b.name}, vars={"rudder": rudder}), time=0)
+        eye = s["on"]["1"]["eyes"][0]
+        lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")   # where the server keeps a rider
+        lab.page.wait_for_timeout(600)
+        chest = (eye[0], eye[1] - 0.45, eye[2] + 0.2)
+        lab.look(orbit(c, d, 60, 22), c)
+        shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
+        back = next((e for e in s["on"]["1"]["eyes"][1:] if e and e[2] < eye[2] - 0.3), None)
+        views = [("from ahead", (eye[0], eye[1] + 0.1, eye[2] + 1.6), chest)]
+        if back:                                           # from the back seat, over the driver's shoulder
+            views.append(("from the back seat", (eye[0] + (back[0] - eye[0]) * 0.5, back[1] + 0.1, back[2]), (eye[0], eye[1] - 0.35, eye[2] + 0.5)))
+        else:
+            views.append(("from beside", (eye[0] + 1.6, eye[1] + 0.2, eye[2] + 0.2), chest))
+        for k, at, to in views:
+            lab.look(at, to)
+            shots.append((f"{car} {name}, {k}", lab.shot().resize((SW, SH))))
+        # in the driver's seat ourselves: first person (our own body isn't drawn, as in vanilla), and from behind (F5)
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")      # stays at the seat, no falling
+        lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0)
+        lab.turn(eye, 0, 8)                               # looking at the road, as a driver does
+        for fov in (70, 90, 110):                         # the game's default, wide, "Quake Pro"
+            lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=fov)
+            lab.page.wait_for_timeout(300)
+            shots.append((f"{car} {name}, first person, fov {fov}", lab.shot().resize((SW, SH))))
+        lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
+        lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
+        lab.page.wait_for_timeout(500)
+        shots.append((f"{car} {name}, third person", lab.shot().resize((SW, SH))))
+        lab.page.keyboard.press("F5")
+        lab.page.keyboard.press("F5")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
+        lab.qol.con.run(f"gamemode spectator {lab.name}")
+    for name, ypr in (("nose down", [0, 25, 0]), ("leaning", [0, 0, 25])):
+        s = stand(car, g, riders={"0": b.name}, ypr=ypr)
+        s["at"][1] += 2
+        e = lab.show(s, time=0)["on"]["1"]["eyes"][0]
+        lab.qol.con.run(f"tp {b.name} {e[0]:.4f} {e[1] - 1.62:.4f} {e[2]:.4f}")
+        lab.page.wait_for_timeout(600)
+        at = (c[0], c[1] + 2, c[2])
+        lab.look(orbit(at, d, 60, 15), at)
+        shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
+    grid(shots, OUT / f"{car}-riders.png", 4, SW, SH)
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_ground_shadow(lab, geometry, car):
+    """The car's soft shadow on flat ground, a slab and snow, at noon and at night: the same picture with and without
+    it (the lab can hide just the shadow), from above at a slant, so what it darkens is measured on the ground itself."""
+    lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")      # nobody else in the picture
+    g = geometry[car]
+    reach = size(g) / 2 + 2
+    c = middle(g)
+    eye, at = orbit((X, GROUND, Z), size(g) * 1.1 + 2, 35, 62), (X, GROUND, Z)
+    sx, sz, ex, ez = int(X - reach), int(Z - reach), int(X + reach), int(Z + reach)
+    shots, bad = [], []
+    try:
+        for floor, fill in (("flat", None), ("a slab", "smooth_stone_slab[type=bottom]"), ("snow", "snow[layers=3]")):
+            if fill:
+                y = GROUND - 1 if "slab" in fill else GROUND
+                lab.qol.con.run(f"fill {sx} {y} {sz} {ex} {y} {ez} minecraft:{fill}")
+            for when, t in (("noon", 6000), ("night", 18000)):
+                lab.qol.con.run(f"time set {t}")
+                lab.look(eye, at)
+                lab.show(stand(car, g, noShadow=True), time=0)
+                lab.page.wait_for_timeout(600)
+                without = np.asarray(lab.shot(), float).mean(axis=2)
+                st = lab.show(stand(car, g), time=0)
+                im = lab.shot()
+                a = np.asarray(im, float).mean(axis=2)
+                dark = (without - a) / np.maximum(without, 8)
+                shade = dark > 0.06
+                lighter = int(((a - without) > 12).sum())      # nothing but darkening: the car itself is the same
+                depth = float(np.percentile(dark[shade], 90)) if shade.any() else 0.0
+                mark = np.asarray(im).copy()
+                mark[shade] = (mark[shade] * 0.4 + np.array([255, 0, 255]) * 0.6).astype(np.uint8)
+                shots.append((f"{car} on {floor}, {when}: {int(shade.sum())} px darker, by {depth:.2f} (90 %), {st['shadows']} pieces",
+                              Image.fromarray(mark).resize((SW * 2, SH * 2))))
+                if when == "noon" and (shade.sum() < 400 or depth < 0.2 or lighter > 50):
+                    bad.append((floor, int(shade.sum()), round(depth, 2), lighter, st["shadows"]))
+            lab.qol.con.run(f"fill {sx} {GROUND} {sz} {ex} {GROUND} {ez} air")
+            lab.qol.con.run(f"fill {sx} {GROUND - 1} {sz} {ex} {GROUND - 1} {ez} light_gray_concrete")
+    finally:
+        lab.qol.con.run("time set 5000")
+        lab.show(time=0)
+    grid(shots, OUT / f"{car}-shadow.png", 2, SW * 2, SH * 2)
+    assert not bad, f"{car}: shadow too faint (floor, pixels darker, by, pixels lighter, pieces): {bad}"
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_armoured_riders(lab, geometry, car):
+    """Somebody in full armour with a gun in hand in every seat: nothing of them through the roof, the doors or the
+    windows, from both sides, ahead and above."""
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    for slot, item in (("head", "netherite_helmet"), ("chest", "netherite_chestplate"), ("legs", "netherite_leggings"),
+                       ("feet", "netherite_boots")):
+        lab.qol.con.run(f"item replace entity {b.name} armor.{slot} with minecraft:{item}")
+    lab.qol.con.test("state", "gun-give", f"{b.name} m4a1")
+    g = geometry[car]
+    c, d = middle(g), size(g) * 0.75 + 1
+    shots = []
+    try:
+        eyes = lab.show(stand(car, g), time=0)["on"]["1"]["eyes"]
+        for i, eye in enumerate(eyes):
+            if eye is None:
+                continue
+            lab.show(stand(car, g, riders={str(i): b.name}), time=0)
+            lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")
+            lab.page.wait_for_timeout(800)
+            for name, yaw, pitch in (("left", 90, 8), ("right", 270, 8), ("ahead", 20, 10), ("above", 200, 55)):
+                lab.look(orbit(c, d, yaw, pitch), c)
+                shots.append((f"{car} seat {i + 1}, {name}", lab.shot().resize((SW, SH))))
+    finally:
+        lab.qol.con.run(f"clear {b.name}")
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+    grid(shots, OUT / f"{car}-armour.png", 4, SW, SH)
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_nothing_flickers(lab, geometry, car):
+    """Decals over panels, lenses over lamps: the same view from places less than a pixel apart must look the same."""
+    g = geometry[car]
+    c = middle(g)
+    shots, worst = [], []
+    lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
+    for dist in (5, 16, 40, 64):
+        for yaw in (0, 35, 90, 180, 215):
+            eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+            f = [b - a for a, b in zip(eye, c)]
+            y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+            lab.show(time=0)
+            lab.turn(eye, y0, p0)
+            empty = lab.shot()
+            lab.show(stand(car, g), time=0)
+            seen = []
+            for k in range(5):
+                e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
+                lab.turn(e, y0, p0)
+                seen.append(lab.shot())
+            from PIL import ImageFilter
+            where = np.asarray(Image.fromarray((changed(seen[0], empty, 10) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
+            n, bad = flicker(seen, where)                   # the car's own pixels only
+            worst.append((n, dist, yaw))
+            if n > 25:
+                a = np.asarray(seen[0]).copy()
+                a[bad] = (255, 0, 255)
+                shots.append((f"{car} {dist} blocks, {yaw}: {n} px", Image.fromarray(a).resize((SW * 2, SH * 2))))
+    if shots:
+        grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)
+    assert not shots, f"{car} flickers (pixels, blocks, yaw): {sorted(worst, reverse=True)[:6]}; see {OUT / f'{car}-flicker.png'}"
+
+
+# ---------------------------------------------------------------------------------------------------- shader packs, speed
+def _pack(lab, name):
+    g = lab.p.g
+    g.js("(n) => window.__shaderPack(n)", name)
+    if name:
+        g.wait_until(lambda: (g.js("() => window.__shaderPackStatus()") or "\n").split("\n")[1].strip() == "Active",
+                     f"{name} active", 240000)
+    lab.page.wait_for_timeout(4000)
+
+
+@pytest.mark.skipif(not os.environ.get("SMP_CAR_PACKS"), reason="SMP_CAR_PACKS not set")
+@pytest.mark.parametrize("pack", PACKS)
+def test_shader_pack(lab, geometry, pack):
+    """The same views under each curated shader pack: sides, above, inside, doors open, lamps at night, far away."""
+    _pack(lab, pack)
+    try:
+        for car in [c for c in PICK if c in THREE]:
+            g = geometry[car]
+            c, d = middle(g), size(g) * 1.05 + 0.6
+            shots, on = [], {"running": True, "rpm": 900, "headlight": True}
+            s = lab.show(stand(car, g), time=0)
+            views = [(str(y), orbit(c, d, y, 18), c) for y in (20, 65, 110, 155, 200, 245, 290, 335)]
+            views += [("above", orbit(c, d * 1.2, 1, 80), c), ("2 blocks", orbit(c, size(g) / 2 + 1.5, 30, 12), c), ("16 blocks", orbit(c, 16, 30, 12), c)]
+            for name, eye, at in views:
+                lab.look(eye, at)
+                lab.page.wait_for_timeout(600)
+                im = lab.shot()
+                assert magenta(im) == 0
+                shots.append((f"{car} {name}", im.resize((SW, SH))))
+            lab.turn(s["on"]["1"]["eyes"][0], 0, 20)
+            lab.page.wait_for_timeout(600)
+            shots.append((f"{car} inside", lab.shot().resize((SW, SH))))
+            lab.qol.con.run("time set 18000")
+            lab.page.wait_for_timeout(2000)
+            for name, yaw, v in (("night, off", 30, {}), ("headlights", 30, on), ("headlights", 335, on), ("braking", 200, {**on, "brake": 1})):
+                lab.show(stand(car, g, vars=v), time=1000)
+                lab.look(orbit(c, d, yaw, 14), c)
+                lab.page.wait_for_timeout(1500)
+                shots.append((f"{car} {name} {yaw}", lab.shot().resize((SW, SH))))
+            lab.qol.con.run("time set 5000")
+            lab.page.wait_for_timeout(1500)
+            grid(shots, OUT / f"{car}-pack-{pack.split('-')[0].split('_')[0].lower()}.png", 4, SW, SH)
+    finally:
+        lab.qol.con.run("time set 5000")
+        _pack(lab, None)
+
+
+def test_twenty_cars(lab, geometry):
+    """What 20 moving cars in view cost (written down in § Client). Numbers, not a pass mark: the machine decides them."""
+    rows = []
+    centre = (X, GROUND + 1, Z)
+    lab.look(orbit(centre, 24, 20, 25), centre)
+    lab.qol.con.run("time set 18000")
+    frames = """ms => new Promise(r => { const t = []; let last = performance.now(), end = last + ms;
+        const f = n => { t.push(n - last); last = n; n < end ? requestAnimationFrame(f) : r(t.slice(2).sort((a, b) => a - b)); };
+        requestAnimationFrame(f); })"""
+    for n in (0, 5, 20, 20, 6):
+        lit = len(rows) >= 3
+        driving = len(rows) == 4                    # 6 lit cars driving circles past the camera: moving light blocks
+        cars = []
+        for i in range(n):
+            if driving:
+                car = CARS[i % len(CARS)]
+                st = stand(car, geometry[car], vars={"running": True, "rpm": 3000, "headlight": True},
+                           drive={"speed": 20, "turn": 40 + 5 * i}, ypr=[60 * i, 0, 0])
+                st["at"][0] += (i % 3 - 1) * 6
+                st["at"][2] += (i // 3 - 0.5) * 10
+                cars.append(st)
+                continue
+            car = CARS[i % len(CARS)]
+            st = stand(car, geometry[car], vars={"running": True, "rpm": 3000, "speed": 10, "velocity": 10, "headlight": lit})
+            st["at"][0] += (i % 5 - 2) * 4
+            st["at"][2] += (i // 5 - 1.5) * 8
+            cars.append(st)
+        lab.show(*cars)
+        lab.page.wait_for_timeout(2000)
+        t = lab.page.evaluate(frames, 6000)
+        s = lab.state()
+        rows.append({"cars": n, "lamps": lit, "driving": driving, "median ms": round(t[len(t) // 2], 2), "95 % ms": round(t[int(len(t) * .95)], 2),
+                     "fps": round(1000 * len(t) / sum(t), 1), "ours ms": round(s["ms"], 2), "quads": s["quads"], "drawn": s["drawn"]})
+        assert s["drawn"] == n or driving and 0 < s["drawn"] <= n    # (driving circles take some out of view)
+    lab.shot().save(OUT / "twenty.png")
+    (OUT / f"twenty-{'gpu' if os.environ.get('SMP_GPU') == '1' else 'swiftshader'}.json").write_text(json.dumps(rows, indent=1))
+    print("\n" + "\n".join(map(str, rows)))
+    lab.show(time=0)
+    lab.qol.con.run("time set 5000")
+
+
+def _road(eye_h, size):
+    """Pixels of the road 5-15 blocks ahead and 1.5 to each side, from a driver's eye looking 8 degrees down."""
+    from PIL import ImageDraw
+    at = (0, eye_h - math.tan(math.radians(8)) * 10, 10)
+    pts = project([(-1.5, 0, 5), (1.5, 0, 5), (1.5, 0, 15), (-1.5, 0, 15)], (0.0001, eye_h, 0), at)
+    kx, ky = size[0] / VIEW[0], size[1] / VIEW[1]
+    im = Image.new("L", size, 0)
+    ImageDraw.Draw(im).polygon([(x * kx, y * ky) for x, y in pts], fill=255)
+    return np.asarray(im) > 0
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_headlights_while_driving(lab, geometry, car):
+    """At night, from the driver's eye, at 10/20/30 blocks/s on a straight and in a turn: the road 5-15 blocks ahead per
+    frame (screen pixels and the client's block light there). Looks for pulsing and for the car outrunning its light."""
+    import base64
+    g = geometry[car]
+    on = {"running": True, "rpm": 2500, "gear": 3, "headlight": True}
+    lab.qol.con.run(f"gamemode spectator {lab.name}")
+    lab.qol.con.run("time set 18000")
+    cdp = lab.page.context.new_cdp_session(lab.page)
+    frames = []
+
+    def got(e):
+        frames.append((e["metadata"]["timestamp"], e["data"]))
+        cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+    cdp.on("Page.screencastFrame", got)
+    rows, plots = [], []
+    try:
+        for speed in (10, 20, 30):
+            for turn in (0, 45):
+                lab.show(time=None)
+                lab.qol.con.run(f"tp {lab.name} {X} {GROUND + 2} {Z}")       # back where the chunks are loaded
+                lab.page.wait_for_timeout(2500)
+                frames.clear()
+                car_at = stand(car, g, vars=on, drive={"speed": speed, "turn": turn, "follow": 0})
+                lab.show(car_at, time=None)
+                cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70, "everyNthFrame": 1})
+                lab.page.wait_for_timeout(5000)
+                cdp.send("Page.stopScreencast")
+                st = lab.state()
+                lit = [(t / 1000, v) for t, v in st["trace"] if t > 1000]
+                pix, ts = [], []
+                mask = None
+                for t, data in frames:
+                    im = Image.open(io.BytesIO(base64.b64decode(data))).convert("L")
+                    if mask is None:
+                        mask = _road(max(0.6, GROUND_EYE(st)), im.size)
+                    pix.append(float(np.asarray(im, float)[mask].mean()))
+                    ts.append(t)
+                ts = [t - ts[0] for t in ts] if ts else []
+                keep = [i for i, t in enumerate(ts) if t > 1.0]
+                p = np.array([pix[i] for i in keep]) if keep else np.zeros(1)
+                steps = np.abs(np.diff(p)) / max(p.mean(), 1) if len(p) > 1 else np.zeros(1)
+                lv = np.array([v for _, v in lit]) if lit else np.zeros(1)
+                lsteps = np.abs(np.diff(lv)) if len(lv) > 1 else np.zeros(1)
+                name = f"{speed} blocks/s, {'turning' if turn else 'straight'}"
+                rows.append((name, round(float(p.mean()), 1), round(float(p.std() / max(p.mean(), 1)), 3),
+                             round(float(np.percentile(steps, 95)), 3), round(float(lv.mean()), 2), round(float(lv.min()), 2), len(lv),
+                             round(float(np.percentile(lsteps, 95)), 2), round(float(lsteps.max()), 2), len(p)))
+                plots.append((name, [ts[i] for i in keep], list(p), lit))
+                if frames:
+                    last = Image.open(io.BytesIO(base64.b64decode(frames[-1][1]))).convert("RGB")
+                    last.save(OUT / f"{car}-drive-{speed}-{'turn' if turn else 'straight'}.png")
+    finally:
+        try:
+            cdp.send("Page.stopScreencast")
+        except Exception:
+            pass
+        lab.show(time=0)
+        lab.qol.con.run("time set 5000")
+    _trace_picture(plots, OUT / f"{car}-drive-trace.png")
+    text = "\n".join(f"{r[0]:>26}: block light ahead mean {r[4]:5.2f} min {r[5]:5.2f}, frame step 95% {r[7]:.2f} max {r[8]:.2f} "
+                     f"({r[6]} frames); screen road {r[1]:6.1f}, spread {r[2]:.3f}, step 95% {r[3]:.3f} ({r[9]} screencast frames)" for r in rows)
+    (OUT / f"{car}-drive.txt").write_text(text + "\n")
+    print("\n" + text)
+    # the client's own light on the road ahead, every frame (the screencast drops frames: its pixels are only a picture)
+    assert all(r[6] > 60 for r in rows), f"{car}: too few frames to judge: {rows}"
+    assert all(r[5] > 6 for r in rows), f"{car}: the car outruns its own light (block light ahead fell to {min(r[5] for r in rows)})"
+    assert all(r[7] < 1.0 for r in rows), f"{car}: the light on the road pulses (95 % of frame steps under {max(r[7] for r in rows)} levels)"
+
+
+def GROUND_EYE(st):
+    return st["on"]["1"]["eyes"][0][1] - GROUND
+
+
+def _trace_picture(plots, path):
+    from PIL import ImageDraw
+    w, h = 900, 160
+    im = Image.new("RGB", (w, h * len(plots)), (20, 20, 20))
+    d = ImageDraw.Draw(im)
+    for k, (name, ts, p, lit) in enumerate(plots):
+        y0 = k * h
+        d.text((6, y0 + 4), name + "  (white: road pixels; orange: block light x 10)", fill=(230, 230, 230))
+        if len(p) > 1:
+            lo, hi = min(p) - 2, max(p) + 2
+            pts = [(40 + (t - 1) / 4 * (w - 60), y0 + h - 12 - (v - lo) / max(hi - lo, 1) * (h - 30)) for t, v in zip(ts, p)]
+            d.line(pts, fill=(255, 255, 255), width=1)
+        if len(lit) > 1:
+            pts = [(40 + (t - 1) / 4 * (w - 60), y0 + h - 12 - v * 10 / 150 * (h - 30)) for t, v in lit]
+            d.line(pts, fill=(255, 150, 40), width=1)
+    im.save(path)
+
+
+def _has_trunk(car):
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        return bool(json.loads(z.read(f"assets/smpcars/cars/{car}/car.json")).get("trunk_seat"))
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_trunk_seat(lab, geometry, car):
+    """The joke seat (owner, item 8): someone in full armour lying in the trunk. Lid closed: nothing of them is seen
+    from anywhere, name tag included, nothing pokes through the bodywork. Lid open: there they are. And their own view:
+    dark with the lid closed, light coming in when it opens."""
+    if not _has_trunk(car):
+        pytest.skip(f"{car} has no trunk seat")
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    for slot, item in (("head", "netherite_helmet"), ("chest", "netherite_chestplate"), ("legs", "netherite_leggings"),
+                       ("feet", "netherite_boots")):
+        lab.qol.con.run(f"item replace entity {b.name} armor.{slot} with minecraft:{item}")
+    g = geometry[car]
+    c, d = middle(g), size(g) * 0.75 + 1.2
+    views = [("left", 90, 12), ("right", 270, 12), ("behind", 180, 20), ("above", 160, 70)]
+    shots, bad = [], []
+    try:
+        eye = lab.show(stand(car, g), time=0)["on"]["1"]["trunkEye"]
+        assert eye, f"{car}: no trunk eye"
+        for name, yaw, pitch in views:
+            lab.look(orbit(c, d, yaw, pitch), c)
+            lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+            lab.show(stand(car, g), time=0)
+            lab.page.wait_for_timeout(400)
+            empty = lab.shot()
+            for opened in (False, True):
+                lab.show(stand(car, g, trunk={"rider": b.name, "open": opened}), time=0)
+                lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")    # where the server keeps them
+                lab.page.wait_for_timeout(1200 if opened else 600)                                # the lid swings
+                im = lab.shot()
+                n = int(changed(im, empty, 14).sum())
+                shots.append((f"{car} {name}, lid {'open' if opened else 'closed'}: {n} px changed", im.resize((SW, SH))))
+                if not opened and n > 30:
+                    bad.append(f"{name}: {n} px of the stowaway show with the lid closed")
+            lab.show(stand(car, g), time=0)
+        if not any("open" in t and int(t.split(": ")[1].split()[0]) > 300 for t, _ in shots):
+            bad.append("with the lid open the rider is nowhere to be seen")
+        # our own view from inside
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")
+        light = {}
+        for opened in (False, True):
+            lab.show(stand(car, g, trunk={"rider": lab.name, "open": opened}), time=0)
+            lab.turn(eye, 180, -70)                         # lying on our back, looking up at the lid
+            lab.page.wait_for_timeout(1200)
+            im = lab.shot()
+            light[opened] = float(np.asarray(im, float).mean())
+            shots.append((f"{car} our own view, lid {'open' if opened else 'closed'}: mean {light[opened]:.0f}", im.resize((SW, SH))))
+        if not light[False] < 25:
+            bad.append(f"inside the closed trunk it isn't dark (mean {light[False]:.0f})")
+        if not light[True] > light[False] + 30:
+            bad.append(f"opening the lid lets no light in ({light[False]:.0f} -> {light[True]:.0f})")
+    finally:
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
+        lab.qol.con.run(f"gamemode spectator {lab.name}")
+        lab.qol.con.run(f"clear {b.name}")
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.show(time=0)
+    grid(shots, OUT / f"{car}-trunk.png", 3, SW, SH)
+    assert not bad, f"{car}: {bad}"
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_no_ghost_at_a_distance(lab, geometry, car):
+    """The drawn-triangle masks (§ Pack): triangles a texture leaves see-through (a light bar only police paints show,
+    slivers) must not come back as a mip ghost far away. From 2 to 64 blocks, slightly above, the same picture with the
+    masks off ("before") and on: with them, nothing is drawn above the roof (the pack's box is what is drawn) and up
+    close the two pictures are the same (the masks only take away what was never visible)."""
+    lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
+    g = geometry[car]
+    lo, hi = g["bbox"]["min"], g["bbox"]["max"]
+    y0 = GROUND + ground(g)
+    mid = (lo[2] + hi[2]) / 2
+    c = middle(g)
+    shots, bad, rows = [], [], []
+    try:
+        lab.qol.con.run("time set 6000")
+        for d in (2, 4, 8, 16, 32, 48, 64):
+            for yaw in (90, 30):
+                eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 12)
+                at = (X, y0 + hi[1] - 0.3, Z)
+                lab.look(eye, at)
+                lab.show(time=0)
+                lab.page.wait_for_timeout(400)
+                empty = lab.shot()
+                lab.show(stand(car, g, noMasks=True), time=0)
+                lab.page.wait_for_timeout(500)
+                before = lab.shot()
+                lab.show(stand(car, g), time=0)
+                lab.page.wait_for_timeout(300)
+                after = lab.shot()
+                # above the roof: every pixel above the projected top face of the box (+1 px), within its columns
+                top = project([(X + x, y0 + hi[1], Z - mid + z) for x in (lo[0], hi[0]) for z in (lo[2], hi[2])], eye, at)
+                xs = [p[0] for p in top]
+                x1, x2 = int(max(0, min(xs) - 2)), int(min(VIEW[0] - 1, max(xs) + 2))
+                ymin = int(min(p[1] for p in top)) - 1
+                region = np.zeros((VIEW[1], VIEW[0]), bool)
+                if ymin > 0:
+                    region[:ymin, x1:x2 + 1] = True
+                ghost_b = int((changed(before, empty, 6) & region).sum())
+                ghost_a = int((changed(after, empty, 6) & region).sum())
+                diff = int(changed(before, after, 6).sum())
+                rows.append(f"{car} {d:>2} blocks yaw {yaw}: above the roof before {ghost_b} px, after {ghost_a} px; "
+                            f"before vs after {diff} px")
+                if ghost_a:
+                    bad.append(f"{d} blocks yaw {yaw}: {ghost_a} px above the roof with the masks")
+                if d <= 4 and diff > 40:
+                    bad.append(f"{d} blocks yaw {yaw}: masks change {diff} px up close")
+                k = max(1.0, 160 / max(1, x2 - x1))
+                box = (max(0, x1 - 20), max(0, ymin - 40), min(VIEW[0], x2 + 20), min(VIEW[1], ymin + 120))
+                for name, im in (("before", before), ("after", after)):
+                    crop = im.crop(box)
+                    crop = crop.resize((int(crop.width * k), int(crop.height * k)), Image.NEAREST)
+                    shots.append((f"{car} {d} b yaw {yaw} {name}", crop.resize((SW, SH))))
+    finally:
+        lab.qol.con.run("time set 5000")
+        lab.show(time=0)
+    (OUT / f"{car}-ghost.txt").write_text("\n".join(rows) + "\n")
+    grid(shots, OUT / f"{car}-ghost.png", 4, SW, SH)
+    assert not bad, f"{car}: {bad}"
