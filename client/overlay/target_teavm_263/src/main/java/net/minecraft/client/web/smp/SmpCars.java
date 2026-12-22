@@ -161,6 +161,7 @@ public final class SmpCars {
 		boolean labFresh, settled, noWheel;          // the lab (SmpCarLabHook)
 		boolean noShadow;                                 // the lab: the same picture without the shadow
 		boolean noMasks;                                  // the lab: every triangle, as before the drawn-triangle masks
+		java.util.Set<String> hide;                       // the lab: objects left out by name (which one a flicker is in)
 		// this frame
 		final Matrix4f base = new Matrix4f();         // model space to camera-relative world space
 		private final float[] light = new float[4];   // block and sky light (0..240) at the tail, then at the nose
@@ -421,7 +422,8 @@ public final class SmpCars {
 		for (SmpCarScene.Item it : c.scene.items) {
 			boolean painted = it.part == null || it.part.texture.equals("paint");
 			Identifier tex = painted ? skin : SmpCarPack.texture(it.part.texture);
-			if (tex == null || it.obj.blend && it.alpha < 0.01f || c.noWheel && c.scene.steering(it)) {
+			if (tex == null || it.obj.blend && it.alpha < 0.01f || c.noWheel && c.scene.steering(it)
+					|| c.hide != null && c.hide.contains(it.obj.name)) {
 				continue;
 			}
 			boolean over = it.obj.kind != SmpCarDef.SOLID;

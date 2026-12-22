@@ -249,6 +249,16 @@ final class SmpCarScene {
 
 	/** What the driver holds: the steering wheel or handlebar. */
 	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees) {
+		/**
+		 * Where a driver's hand holds, in the wheel item's frame: a quarter to three, going with the rim up to where the
+		 * arms would cross; on handlebars (an upright axis) on the grips through the whole steering range.
+		 */
+		void hold(final boolean left, final org.joml.Vector3f out) {
+			float turn = Math.abs(axis[1]) > 0.6f ? (float) Math.toRadians(degrees)
+				: (float) Math.toRadians(70 * Math.tanh(degrees / 70));
+			grip(left, (float) (turn - Math.toRadians(degrees)), out);
+		}
+
 		/** Where a hand is on the rim: at a quarter to (left) or a quarter past, turned on by {@code turn} radians. */
 		void grip(final boolean left, final float turn, final org.joml.Vector3f out) {
 			// the direction to the car's left that lies in the rim's plane

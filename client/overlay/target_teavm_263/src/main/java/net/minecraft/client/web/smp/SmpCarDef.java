@@ -427,7 +427,10 @@ final class SmpCarDef {
 			x.mesh = h == null ? null : mesh(h, bin);
 		}
 		if (j.has("masks") && j.get("masks").isJsonObject()) {
+			long n0 = maskNanos, q0 = maskQuads;
 			masks(out, j.getAsJsonObject("masks"));
+			ownMaskNanos += maskNanos - n0;
+			ownMaskQuads += maskQuads - q0;
 		}
 		for (int i = 0; i < out.length; i++) {
 			JsonObject o = a.get(i).getAsJsonObject();
@@ -501,8 +504,9 @@ final class SmpCarDef {
 		maskNanos += System.nanoTime() - t0;
 	}
 
-	/** Load cost of the masked meshes, all cars so far (window.__smpCars, § Client). */
+	/** Load cost of the masked meshes, all cars so far (window.__smpCars, § Client); own*: this car's. */
 	static long maskNanos, maskQuads;
+	long ownMaskNanos, ownMaskQuads;
 
 	/** The mesh this object draws when it wears texture {@code path}. */
 	static Mesh mesh(final Obj o, final String path) {

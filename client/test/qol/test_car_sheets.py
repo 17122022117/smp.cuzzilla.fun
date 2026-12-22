@@ -311,31 +311,144 @@ def _amber_with_lights(car):
     return any(_kind(l) == "amber" and "headlight" in {op.get("var") for op in l.get("brightness") or []} for l in _lights(car))
 
 
-def _lamp_px(car, g, names, eye, at):
-    """How many pixels the lens of the lamp objects `names` covers on screen from `eye` (its front-facing triangles, as
-    the car stands at rest at stand(); occlusion ignored, lenses sit on the surface): the bar a lit lamp is held to."""
-    import struct
+_SCENES = {}
+
+
+def _rest_scene(car):
+    """The car at rest by the pack tool (cars_pack.scene): every drawn triangle in model space with its object, kind,
+    texture layer and UVs; the masks' left-out triangles dropped. Cached per car."""
+    if car in _SCENES:
+        return _SCENES[car]
+    import base64
     import zipfile
     sys.path.insert(0, str(STACK.parent.parent.parent / "tools"))
     import cars_pack
     with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
-        j = json.loads(z.read(f"assets/smpcars/cars/{car}/car.json"))
-        heads = j["mesh"]["objects"]
-        keys = {o.get("mesh", o["name"]) for o in j["objects"] if o["name"] in names}
-        meshes = cars_pack.mesh_from_bin({k: heads[k] for k in keys if k in heads}, z.read(f"assets/smpcars/{j['mesh']['bin']}"))
-    o = stand(car, g)["at"]
-    area = 0.0
-    for m in meshes.values():
-        v = np.asarray(m["v"], float).reshape(-1, 3) + o
-        tri = np.asarray(m["i"], int).reshape(-1, 3)
-        p = project(v, eye, at)
-        a, b, c = p[tri[:, 0]], p[tri[:, 1]], p[tri[:, 2]]
-        cross = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
-        # facing the eye: the triangle's normal points at it (screen y runs down, so its winding reads the other way)
-        n = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
-        facing = (n * (np.asarray(eye, float) - v[tri[:, 0]])).sum(1) > 0
-        area += float(np.abs(cross[facing]).sum() / 2)
-    return area
+        read = lambda p: z.read(f"assets/smpcars/{p}")
+        j = json.loads(read(f"cars/{car}/car.json"))
+        body = cars_pack.mesh_from_bin(j["mesh"]["objects"], read(j["mesh"]["bin"]))
+        parts = {k: cars_pack.mesh_from_bin(p["mesh"]["objects"], read(p["mesh"]["bin"])) for k, p in j["parts"].items()}
+        paint = [np.asarray(Image.open(io.BytesIO(read(j["variants"][0]["textures"][0]))).convert("RGBA"))]
+    on = {v: 1.0 for v in j["initial"] if not v.startswith("door_")}
+    tris = []
+    for w in cars_pack.scene(j, body, parts, on):
+        n = len(w["P"])
+        layer = np.zeros(n, int)
+        if w["src"] == "body":
+            head = j["mesh"]["objects"].get(w["obj"], {})
+            acc = 0
+            for li, cnt in enumerate(head.get("layers") or []):
+                layer[acc:acc + cnt] = li
+                acc += cnt
+        keep = np.ones(n, bool)
+        if w["src"] == "body":                          # a mask is per texture: the paint's first, as the car wears at rest
+            for entry in (j.get("masks") or {}).get(w["obj"]) or []:
+                if j["variants"][0]["textures"][0] in entry["textures"]:
+                    bits = np.unpackbits(np.frombuffer(base64.b64decode(entry["drawn"]), np.uint8), bitorder="little")
+                    keep &= np.r_[bits, np.zeros(max(0, n - len(bits)), np.uint8)][:n].astype(bool)
+        tris.append({"obj": w["obj"], "src": w["src"], "kind": w["kind"], "P": w["P"][keep], "UV": w["UV"][keep],
+                     "layer": layer[keep], "tex": w["tex"]})
+    _SCENES[car] = (j, tris, paint)
+    return _SCENES[car]
+
+
+_PART_TEX = {}
+
+
+def _part_tex(path):
+    """A part's own texture (RGBA), by its pack path; None if it isn't in the pack."""
+    if path not in _PART_TEX:
+        import zipfile
+        with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+            try:
+                _PART_TEX[path] = np.asarray(Image.open(io.BytesIO(z.read(f"assets/smpcars/{path}"))).convert("RGBA"))
+            except KeyError:
+                _PART_TEX[path] = None
+    return _PART_TEX[path]
+
+
+def _texel_lit(rgba, kind, emissive):
+    """Whether texels show as this lamp colour when the lamp is lit (the same classes as _colours): an emissive lamp
+    lights every opaque texel in its colour; a plain one shows its own texture at full brightness."""
+    r, g, b, a = (rgba[..., i].astype(int) for i in range(4))
+    solid = a >= 26
+    if emissive:
+        return solid
+    if kind == "white":
+        return solid & (r > 170) & (g > 170) & (b > 170)
+    if kind == "red":
+        return solid & (r > 120) & (g < r * 0.55) & (b < r * 0.55)
+    return solid & (r > 170) & (g > r * 0.45) & (g < r * 0.85) & (b < r * 0.45)
+
+
+def _lamp_px(car, g, names, eye, at):
+    """How many pixels of the lamp objects `names` light up on screen from `eye`: their lens triangles facing the eye,
+    sampled, counting only samples on texels that show the lamp's colour when lit (the pack's own texture) and that the
+    car's other drawn, solid triangles don't hide from the eye. The bar a lit lamp is held to."""
+    j, tris, paint = _rest_scene(car)
+    lights = {l.get("object"): l for l in j.get("lights") or []}
+    o = np.asarray(stand(car, g)["at"], float)
+    e = np.asarray(eye, float)
+    occ = [t for t in tris if t["kind"] not in ("translucent", "window", "glass") and len(t["P"])]
+    O = np.concatenate([t["P"] for t in occ]) + o if occ else np.zeros((0, 3, 3))
+    owner = np.concatenate([[t["obj"]] * len(t["P"]) for t in occ]) if occ else np.zeros(0, object)
+    OUV = np.concatenate([t["UV"] for t in occ]) if occ else np.zeros((0, 3, 2))
+    otex = np.concatenate([[t["tex"] or ""] * len(t["P"]) for t in occ]) if occ else np.zeros(0, object)
+    k = 6
+    bary = np.array([(i / k, jj / k) for i in range(k + 1) for jj in range(k + 1 - i)])
+    bary = np.c_[1 - bary.sum(1), bary]
+    total = 0.0
+    for t in tris:
+        if t["obj"] not in names or t["src"] != "body" or not len(t["P"]):
+            continue
+        light = lights.get(t["obj"], {})
+        kind = _kind(light) if light else "white"
+        P = t["P"] + o
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        facing = (n * (e - P[:, 0])).sum(1) > 0
+        for ti in np.nonzero(facing)[0]:
+            tex = paint[0]                                 # (every decal layer wears the paint's texture: § Pack)
+            pts = bary @ P[ti]
+            uv = bary @ t["UV"][ti]
+            h, w = tex.shape[:2]
+            tx = np.clip((uv[:, 0] % 1) * w, 0, w - 1).astype(int)
+            ty = np.clip((1 - uv[:, 1] % 1) * h, 0, h - 1).astype(int)   # stored v is OBJ's, bottom up (tri_drawn)
+            lit = _texel_lit(tex[ty, tx], kind, bool(light.get("emissive")))
+            if not lit.any():
+                continue
+            seen = lit.copy()
+            others = owner != t["obj"]
+            A, B, C = O[others, 0], O[others, 1], O[others, 2]
+            UVo, To = OUV[others], otex[others]
+            for si in np.nonzero(lit)[0]:
+                d = e - pts[si]
+                dist = np.linalg.norm(d)
+                d /= dist
+                e1, e2 = B - A, C - A                          # Moller-Trumbore, every occluder at once
+                pv = np.cross(d, e2)
+                det = (e1 * pv).sum(1)
+                ok = np.abs(det) > 1e-12
+                inv = np.where(ok, 1 / np.where(ok, det, 1), 0)
+                tv = pts[si] - A
+                u = (tv * pv).sum(1) * inv
+                qv = np.cross(tv, e1)
+                v = (d * qv).sum(1) * inv
+                tt = (e2 * qv).sum(1) * inv
+                hit = np.nonzero(ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (tt > 2e-3) & (tt < dist))[0]   # (flush: not hidden)
+                for hi in hit:                                 # hidden only where the occluder's texel is drawn (cut-out)
+                    huv = (1 - u[hi] - v[hi]) * UVo[hi, 0] + u[hi] * UVo[hi, 1] + v[hi] * UVo[hi, 2]
+                    otx = paint[0] if not To[hi] else _part_tex(To[hi])
+                    if otx is None:
+                        seen[si] = False
+                        break
+                    oh, ow = otx.shape[:2]
+                    if otx[int(np.clip((1 - huv[1] % 1) * oh, 0, oh - 1)), int(np.clip((huv[0] % 1) * ow, 0, ow - 1)), 3] >= 26:
+                        seen[si] = False
+                        break
+            p2 = project(P[ti], eye, at)
+            area = abs((p2[1, 0] - p2[0, 0]) * (p2[2, 1] - p2[0, 1]) - (p2[1, 1] - p2[0, 1]) * (p2[2, 0] - p2[0, 0])) / 2
+            total += area * seen.sum() / len(bary)
+    return total
 
 
 def _lamp_names(car, colour=None, var=None, front=None):
@@ -394,8 +507,9 @@ def test_lamps_at_night(lab, geometry, car):
         want = lambda ok, what: ok or problems.append(what)
         want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
         want(k["left signal", sig][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
-        # a lit lens shows on at least 30 % of its projected size (grazing edges, the glare's white core)
-        want(k["left signal", sig][2] > max(15, 0.3 * lens(left, sig)), f"left signal from {sig}: no amber "
+        # a lit lamp shows on at least 30 % of the lit texels of its lens that the eye can see (grazing edges, the glare's
+        # white core); a lens the bodywork hides still has to show (its flare), 8 px at least
+        want(k["left signal", sig][2] > max(8, 0.3 * lens(left, sig)), f"left signal from {sig}: no amber "
              f"({k['left signal', sig][2]} px, lens {lens(left, sig):.0f})")
         if _signal(car, "amber", front=False):         # (some cars signal behind in red: the tail lamps blink)
             want(k["both signals", 200][2] > 15, "both signals: no amber behind")
@@ -413,7 +527,7 @@ def test_lamps_at_night(lab, geometry, car):
         want(moved > max(40, 0.3 * lens(brake, 200)), f"braking changes {moved} px, its lamps' lens is {lens(brake, 200):.0f} px")
         if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
             back = _lamp_names(car, "white", "engine_reversed", front=False)
-            want(k["reversing", 200][0] > 0.3 * lens(back, 200), f"reversing: {k['reversing', 200][0]} px white, "
+            want(k["reversing", 200][0] > max(40, 0.3 * lens(back, 200)), f"reversing: {k['reversing', 200][0]} px white, "
                  f"its lens is {lens(back, 200):.0f} px")
         # the road ahead: from above, the lit ground in front of the nose against behind the tail
         nose, tail = g["bbox"]["max"][2], g["bbox"]["min"][2]
@@ -556,19 +670,36 @@ def test_riders(lab, geometry, car):
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0)
         lab.turn(eye, 0, 8)                               # looking at the road, as a driver does
         for fov in (70, 90, 110):                         # the game's default, wide, "Quake Pro"
-            lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=fov)
+            st = lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=fov)["on"]["1"]
             lab.page.wait_for_timeout(300)
             arms = lab.shot()
             shots.append((f"{car} {name}, first person, fov {fov}", arms.resize((SW, SH))))
-        # the owner's switch: carArms off, no arms of our own (vanilla's hand, hidden like the HUD in these pictures)
-        lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
-        lab.page.wait_for_timeout(400)
-        bare = lab.shot()
-        lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
-        lab.page.wait_for_timeout(400)
-        shots.append((f"{car} {name}, first person, fov 110, carArms off", bare.resize((SW, SH))))
-        if name == "straight":
-            assert changed(arms, bare, 20).sum() > 500, f"{car}: carArms off changes nothing"
+            # the owner's switch: carArms off, no arms of our own (vanilla's hand, hidden like the HUD in these pictures)
+            lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
+            lab.page.wait_for_timeout(400)
+            bare = lab.shot()
+            lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
+            lab.page.wait_for_timeout(400)
+            if fov == 110:
+                shots.append((f"{car} {name}, first person, fov 110, carArms off", bare.resize((SW, SH))))
+            if name == "straight":
+                assert changed(arms, bare, 20).sum() > 500, f"{car}: carArms off changes nothing (fov {fov})"
+            # the hands are on the wheel or the grips: the arms change the picture right where the hands hold
+            if st["grips"]:
+                pitch = math.radians(8)
+                at = (eye[0], eye[1] - math.sin(pitch), eye[2] + math.cos(pitch))
+                diff = changed(arms, bare, 20)
+                h, w = diff.shape
+                rr = max(6, int(h * 0.03))
+                for side, (px, py) in zip(("left", "right"), project(st["grips"], eye, at, (w, h), fov)):
+                    x0, y0 = int(round(px)), int(round(py))
+                    if not (0 <= x0 < w and 0 <= y0 < h):
+                        # a steering wheel can be below a driver's view of the road; a handlebar's grips never are
+                        assert not st["handlebar"], f"{car} {name} fov {fov}: the {side} grip is off screen ({x0}, {y0})"
+                        continue
+                    patch = diff[max(0, y0 - rr):y0 + rr, max(0, x0 - rr):x0 + rr]
+                    assert patch.sum() > rr * rr * 0.4, (f"{car} {name} fov {fov}: no hand on the {side} grip "
+                                                         f"({int(patch.sum())} px changed round ({x0}, {y0}))")
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
         lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
@@ -695,11 +826,24 @@ def test_nothing_flickers(lab, geometry, car):
         for yaw in (0, 35, 90, 180, 215):
             seen, mine = views(dist, yaw, lambda: lab.show(stand(car, g), time=0))
             fight, thin, edges = _shimmer(seen, mine)
+            if not worst or thin > max(w[0] for w in worst):
+                worst_view = (thin, dist, yaw, seen, _shimmer(seen, mine, where=True)[1])
             worst.append((thin, dist, yaw))
             car_thin += thin
             car_edges += edges
             if fight:
-                fights.append((fight, dist, yaw))
+                # which object it is in: leave out, one at a time, every object drawn under the patch's middle
+                fw, _ = _shimmer(seen, mine, where=True)
+                ys, xs = np.nonzero(fw)
+                px = (float(xs.mean()), float(ys.mean()))
+                eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+                under = _objects_at(car, g, eye, c, px, seen[0].size)
+                culprits = []
+                for name in under:
+                    seen2, mine2 = views(dist, yaw, lambda n=name: lab.show(stand(car, g, hide=[n]), time=0))
+                    if _shimmer(seen2, mine2)[0] == 0:
+                        culprits.append(name)
+                fights.append((fight, dist, yaw, culprits or under))
             if fight or thin > 25:
                 fw, tw = _shimmer(seen, mine, where=True)
                 a = np.asarray(seen[0]).copy()
@@ -707,33 +851,79 @@ def test_nothing_flickers(lab, geometry, car):
                 a[fw] = (255, 0, 255)                       # z-fight: magenta
                 shots.append((f"{car} {dist} blocks, {yaw}: z-fight {fight} px, thin {thin} of {edges} edge px",
                               Image.fromarray(a).resize((SW * 2, SH * 2))))
-    # vanilla's thin things at the car's place, seen the same way (the car gone)
+    # vanilla's thin things at the car's place, seen from the same places (the car gone): each view's "empty" picture is
+    # taken before they are put, so their own pixels are what is measured; a view without them in frame is a test error
     lab.show(time=0)
     put = [f"setblock {int(X) - 1} {GROUND} {int(Z)} minecraft:end_rod", f"setblock {int(X) + 1} {GROUND} {int(Z)} minecraft:iron_bars",
            f"setblock {int(X) + 1} {GROUND + 1} {int(Z)} minecraft:iron_bars", f"setblock {int(X) - 1} {GROUND + 1} {int(Z)} minecraft:end_rod",
            f"summon minecraft:armor_stand {X} {GROUND} {Z + 1} {{NoGravity:1b,ShowArms:1b,Tags:[\"carref\"]}}"]
-    for cmd in put:
-        lab.qol.con.run(cmd)
+
+    def clear():
+        lab.qol.con.run("kill @e[tag=carref]")
+        lab.qol.con.run(f"fill {int(X) - 1} {GROUND} {int(Z)} {int(X) + 1} {GROUND + 1} {int(Z)} air")
+
+    def place():
+        for cmd in put:
+            lab.qol.con.run(cmd)
+        lab.page.wait_for_timeout(600)
+
     van_thin = van_edges = 0
+    van_views = []
     try:
         for dist in (5, 16, 40, 64):
-            for yaw in (0, 90):
-                seen, mine = views(dist, yaw, lambda: lab.page.wait_for_timeout(300))
+            for yaw in (0, 35, 90, 180, 215):
+                clear()
+                lab.page.wait_for_timeout(400)
+                seen, mine = views(dist, yaw, place)
                 _, thin, edges = _shimmer(seen, mine)
+                assert edges > 0, f"vanilla reference out of frame at {dist} blocks, yaw {yaw}: a test error, not a pass"
+                van_views.append((dist, yaw, thin, edges))
                 van_thin += thin
                 van_edges += edges
     finally:
-        lab.qol.con.run("kill @e[tag=carref]")
-        lab.qol.con.run(f"fill {int(X) - 1} {GROUND} {int(Z)} {int(X) + 1} {GROUND + 1} {int(Z)} air")
+        clear()
     car_rate, van_rate = car_thin / max(1, car_edges), van_thin / max(1, van_edges)
     (OUT / f"{car}-flicker.txt").write_text(f"z-fight pixels: {sum(f[0] for f in fights)} {fights}\n"
                                             f"thin shimmer: car {car_thin} of {car_edges} edge px ({car_rate:.4f}), "
-                                            f"vanilla {van_thin} of {van_edges} ({van_rate:.4f})\n")
+                                            f"vanilla {van_thin} of {van_edges} ({van_rate:.4f})\n"
+                                            f"vanilla by view (blocks, yaw, shimmer px, edge px): {van_views}\n")
     if shots:
         grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)
+    # the worst place of the worst view, two of its pictures a hair apart side by side, 6x (what shimmers there)
+    thin_px, wd, wy, wseen, wmask = worst_view
+    if wmask.any():
+        from PIL import ImageFilter
+        dens = np.asarray(Image.fromarray((wmask * 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(12)))
+        cy, cx = np.unravel_index(int(dens.argmax()), dens.shape)
+        box = (max(0, cx - 40), max(0, cy - 25), cx + 40, cy + 25)
+        pair = [wseen[0].crop(box).resize((480, 300), Image.NEAREST), wseen[-1].crop(box).resize((480, 300), Image.NEAREST)]
+        grid([(f"{car} {wd} blocks, yaw {wy}: picture 1 of 5", pair[0]), (f"picture 5 of 5 ({thin_px} shimmer px in the view)", pair[1])],
+             OUT / f"{car}-shimmer-worst.png", 2, 480, 300)
     assert not fights, f"{car} z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}"
     assert car_rate <= van_rate, (f"{car} shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} "
                                   f"({car_rate / max(van_rate, 1e-9):.1f} x); worst {sorted(worst, reverse=True)[:4]}")
+
+
+def _objects_at(car, g, eye, at, px, size_):
+    """The pack objects (body and parts, at rest) with a triangle under screen pixel `px`, nearest first."""
+    j, tris, _ = _rest_scene(car)
+    o = np.asarray(stand(car, g)["at"], float)
+    e = np.asarray(eye, float)
+    hits = {}
+    for t in tris:
+        if not len(t["P"]):
+            continue
+        P = t["P"] + o
+        q = project(P.reshape(-1, 3), eye, at, size_).reshape(-1, 3, 2)
+        a, b, cc = q[:, 0], q[:, 1], q[:, 2]
+        def side(p1, p2):
+            return (p2[:, 0] - p1[:, 0]) * (px[1] - p1[:, 1]) - (p2[:, 1] - p1[:, 1]) * (px[0] - p1[:, 0])
+        s1, s2, s3 = side(a, b), side(b, cc), side(cc, a)
+        inside = ((s1 >= 0) & (s2 >= 0) & (s3 >= 0)) | ((s1 <= 0) & (s2 <= 0) & (s3 <= 0))
+        if inside.any():
+            dist = float(np.linalg.norm(P[inside].mean(1) - e, axis=1).min())
+            hits[t["obj"]] = min(hits.get(t["obj"], 1e9), dist)
+    return sorted(hits, key=hits.get)[:8]
 
 
 def _shimmer(seen, mine, where=False):
@@ -840,6 +1030,13 @@ def test_twenty_cars(lab, geometry):
                      "fps": round(1000 * len(t) / sum(t), 1), "ours ms": round(s["ms"], 2), "quads": s["quads"], "drawn": s["drawn"]})
         assert s["drawn"] == n or driving and 0 < s["drawn"] <= n    # (driving circles take some out of view)
     lab.shot().save(OUT / "twenty.png")
+    # what the drawn-triangle masks cost when a car's files arrive (built once per car model, § Client)
+    masks = []
+    for car in CARS:
+        o = lab.show(stand(car, geometry[car]), time=0)["on"]["1"]
+        masks.append(f"{car}: masked meshes built in {o['maskMs']:.1f} ms, {o['maskQuads']} quads")
+    (OUT / "twenty-masks.txt").write_text("\n".join(masks) + "\n")
+    print("\n" + "\n".join(masks))
     (OUT / f"twenty-{'gpu' if os.environ.get('SMP_GPU') == '1' else 'swiftshader'}.json").write_text(json.dumps(rows, indent=1))
     print("\n" + "\n".join(map(str, rows)))
     lab.show(time=0)
@@ -859,26 +1056,175 @@ def _road(eye_h, size):
 
 @pytest.mark.parametrize("car", PICK)
 def test_body_follows_the_physics(lab, geometry, car):
-    """Body roll and pitch come from the physics pose alone (supervisor ruling 2026-12-22): the driving client feeds the
-    pack's lateral_acceleration, turn_indicator and acceleration as 0, so the pack's body_roll / body_pitch modifiers add
-    no rotation of their own. At rest, on a straight and in a turn, after the modifiers have run for a while: both 0."""
+    """At rest and on a straight the packs' own body roll and pitch are 0 (CARS-PLAN Later owner decisions, item 14):
+    the lean inputs are fed as true values and the pack's running sum ("delta") follows them, so nothing is left over;
+    also right after a corner, once the car is back on a straight."""
     g = geometry[car]
     on = {"running": True, "rpm": 2500, "gear": 3}
     rows = []
     try:
         for name, drive in (("at rest", None), ("straight 20 blocks/s", {"speed": 20}),
                             ("turning 20 blocks/s", {"speed": 20, "turn": 45})):
-            scene = stand(car, g, vars=on, **({"drive": drive} if drive else {}))
-            lab.show(scene, time=None)
+            lab.show(stand(car, g, vars=on, **({"drive": drive} if drive else {})), time=None)
             lab.page.wait_for_timeout(3000)              # 60 ticks of the car's own modifiers
             st = lab.state()["on"]["1"]
             rows.append((name, st["packRoll"], st["packPitch"]))
+        # out of a 2 s corner onto a straight: what the corner put in has to come back out
+        lab.show(stand(car, g, vars=on, drive={"speed": 5, "turn": 45, "turnFor": 2}), time=None)   # (slow: it stays in sight)
+        lab.page.wait_for_timeout(8000)                  # 6 s on: the lean (x 0.75 a tick) is down past 1e-14 by then
+        st = lab.state()["on"]["1"]
+        rows.append(("straight after the corner", st["packRoll"], st["packPitch"]))
     finally:
         lab.show(time=0)
-    text = "\n".join(f"{n:>22}: pack body_roll {r:+.4f}, body_pitch {p:+.4f}" for n, r, p in rows)
+    text = "\n".join(f"{n:>26}: pack body_roll {r:+.6f}, body_pitch {p:+.6f}" for n, r, p in rows)
     (OUT / f"{car}-body.txt").write_text(text + "\n")
     print("\n" + text)
-    assert all(r == 0 and p == 0 for _, r, p in rows), f"{car}: the pack adds its own body rotation: {rows}"
+    # a fresh car at rest or on a straight: exactly 0. After a corner the running sum gets back what went in, but the
+    # yaw term (0.005 x turn_indicator) adds in floating point, so a rounding remainder near 1e-17 can stay: 1e-9 units
+    # is a billionth of a degree of lean
+    bad = [r for r in rows if r[0] in ("at rest", "straight 20 blocks/s") and (r[1] != 0 or r[2] != 0)]
+    bad += [r for r in rows if r[0] == "straight after the corner" and (abs(r[1]) > 1e-9 or abs(r[2]) > 1e-9)]
+    assert not bad, f"{car}: the pack leans the body with no corner or stop: {bad}"
+
+
+@pytest.fixture(scope="module")
+def physics_lean(tmp_path_factory):
+    """Every car's physics in a steady 8 m/s² corner at 50 km/h and a hard stop (client/test/physprobe LeanProbe on the
+    cars/physics library, with the pack's geometry): roll, pitch and each wheel's travel."""
+    import subprocess
+    out = tmp_path_factory.mktemp("physprobe")
+    root = STACK.parent.parent.parent
+    src = [str(p) for p in (root / "cars/physics/src/main/java").rglob("*.java")]
+    src += [str(root / "cars/physics/src/test/java/fun/cuzzilla/smp/cars/physics/Json.java"),
+            str(root / "client/test/physprobe/fun/cuzzilla/smp/cars/physics/LeanProbe.java")]
+    r = subprocess.run(["javac", "-nowarn", "-d", str(out), *src], capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0, r.stderr[-3000:]
+    r = subprocess.run(["java", "-cp", str(out), "fun.cuzzilla.smp.cars.physics.LeanProbe", str(GEOMETRY)],
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr[-3000:]
+    return json.loads(r.stdout)
+
+
+def _lean_readers(car):
+    """Every op in the pack that turns something by body_roll / body_pitch: (where, var, axis) with where = an object
+    name or "seat <n>" (a slot), and the body object's own axis for the sum."""
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        j = json.loads(z.read(f"assets/smpcars/cars/{car}/car.json"))
+    out = []
+    for o in j["objects"]:
+        for op in o.get("ops") or []:
+            if op.get("op") == "rot" and op.get("var") in ("body_roll", "body_pitch"):
+                out.append((o["name"], op["var"], op.get("axis") or [0, 0, 0]))
+    for sl in j["slots"]:
+        for op in sl.get("ops") or []:
+            if op.get("op") == "rot" and op.get("var") in ("body_roll", "body_pitch"):
+                out.append((f"{sl.get('type', 'slot')} {sl['slot']}", op["var"], op.get("axis") or [0, 0, 0]))
+    direct = {}
+    for sl in j["slots"]:
+        part = j["parts"].get(sl.get("part") or "", {})
+        for m in part.get("modifiers") or []:
+            if any(op.get("var") in ("acceleration", "lateral_acceleration") for op in m.get("ops") or []):
+                direct.setdefault(sl["slot"], []).extend(mm["var"] for mm in part["modifiers"])
+    return j, out, {k: sorted(set(v)) for k, v in direct.items()}
+
+
+def _wheel_travel(j, probe):
+    """The physics' wheel travel (by wheel position) in car.json's wheel order: nearest by side and axle."""
+    out = []
+    for w in j["wheels"]:
+        x, z = w["pos"][0], w["pos"][2]
+        best = min(probe, key=lambda p: (np.sign(p[0]) != np.sign(x), abs(p[1] - z) + abs(p[0] - x)))
+        out.append(best[2])
+    return out
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_lean(lab, geometry, physics_lean, car):
+    """The packs' small motions with the lean inputs fed as true values (CARS-PLAN Later owner decisions, item 14), on top
+    of our physics' own lean: a steady 8 m/s² corner at 50 km/h and the peak of a hard stop, each with the physics' roll,
+    pitch and wheel travel, someone at the wheel; and the pack's largest seat lean (its clamp). Printed: the physics'
+    lean, the pack's extra on the body, the sum, and what every other reader does (seats, aerials, flaps, the
+    ornament). Checked: the pack's extra leans the same way as the physics (outwards in the corner, nose down braking),
+    and at the largest seat lean the rider's head stays inside the car."""
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    g = geometry[car]
+    ph = physics_lean[car]
+    j, readers, direct = _lean_readers(car)
+    watch = ["body_roll", "body_pitch", "sideways_movement_math", "acceleration_math"] + \
+        [f"{sl}:{v}" for sl, vs in direct.items() for v in vs]
+    body_k = {var: next((ax for name, v, ax in readers if name == "body" and v == var), [0, 0, 0]) for var in ("body_roll", "body_pitch")}
+    on = {"running": True, "rpm": 2500, "gear": 3, "ignition": True}
+    c = middle(g)
+    d = size(g) * 0.9 + 1.5
+    shots, lines, bad = [], [], []
+    cor, stop = ph["corner"], ph["stop"]
+    right = 1 if cor["yawRight"] else -1
+    scenes = [("corner", [0, cor["pitch"], cor["roll"]], _wheel_travel(j, cor["travel"]),
+               {**on, "speed": cor["speed"], "velocity": cor["speed"], "lateral": right * cor["lateral"],
+                "yawRate": right * math.degrees(cor["lateral"] / cor["speed"]) / 20}),
+              ("hard stop", [0, stop["peakPitch"], 0], _wheel_travel(j, stop["travel"]),
+               {**on, "speed": stop["atSpeed"], "velocity": stop["atSpeed"], "brake": 1, "acceleration": -stop["decelAtPeak"] / 400}),
+              ("largest seat lean", [0, 0, 0], [0] * len(j["wheels"]),
+               {**on, "speed": 14, "velocity": 14, "lateral": 40.0, "yawRate": 0.0})]
+    try:
+        for name, ypr, travel, vars_ in scenes:
+            lab.qol.con.run(f"tp {b.name} {X + 6} {GROUND} {Z + 6} 0 0")
+            st = lab.show(stand(car, g, ypr=ypr, riders={"0": b.name}, vars={**vars_, "wheelTravel": travel}, watch=watch), time=None)
+            lab.page.wait_for_timeout(3000)            # 60 ticks: the chains settle
+            st = lab.state()["on"]["1"]
+            eye = st["eyes"][0]
+            lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")
+            lab.page.wait_for_timeout(600)
+            st = lab.state()["on"]["1"]
+            wv = st["watch"]
+            roll_u, pitch_u = wv["body_roll"], wv["body_pitch"]
+            # the body object's extra turn: units x its axis (z turns about the length: + raises the left side = leans
+            # right; x about the width: + drops the nose), the right-hand rule as the ops apply it
+            extra_roll = roll_u * body_k["body_roll"][2]
+            extra_pitch = pitch_u * body_k["body_pitch"][0]
+            phys_roll, phys_pitch = ypr[2], ypr[1]
+            lines.append(f"{name}: physics roll {phys_roll:+.2f}°, pitch {phys_pitch:+.2f}° | pack body_roll {roll_u:+.3f} u, "
+                         f"body_pitch {pitch_u:+.3f} u -> body extra roll {extra_roll:+.2f}°, pitch {extra_pitch:+.2f}° | "
+                         f"sum roll {phys_roll + extra_roll:+.2f}°, pitch {phys_pitch + extra_pitch:+.2f}°")
+            for where, var, ax in readers:
+                if where == "body":
+                    continue
+                u = roll_u if var == "body_roll" else pitch_u
+                lines.append(f"    {where}: {var} turns it {u * ax[0]:+.2f}° about x, {u * ax[1]:+.2f}° about y, {u * ax[2]:+.2f}° about z")
+            for k2, v in wv.items():
+                if ":" in k2:
+                    lines.append(f"    part slot {k2}: {v:+.4f}")
+            if name == "corner" and abs(phys_roll) > 0.2 and extra_roll * phys_roll < 0:
+                bad.append(f"corner: the pack leans the body {extra_roll:+.2f}° against the physics' {phys_roll:+.2f}°")
+            if name == "hard stop" and phys_pitch > 0.2 and extra_pitch < 0:
+                bad.append(f"hard stop: the pack lifts the nose {extra_pitch:+.2f}° while the physics dives {phys_pitch:+.2f}°")
+            if name == "largest seat lean":
+                # the head: a 0.5 block cube on the eyes; inside the car's box with the roof and doors around it
+                lo, hi = np.asarray(g["bbox"]["min"], float), np.asarray(g["bbox"]["max"], float)
+                o = np.asarray(stand(car, g)["at"], float)
+                he = np.asarray(eye, float) - o
+                top = he[1] + 0.25
+                side = max(abs(he[0]) + 0.25 - max(abs(lo[0]), abs(hi[0])), 0)
+                lines.append(f"    the driver's head at the largest seat lean: top {top:.2f} (car's top {hi[1]:.2f}), "
+                             f"{side:.2f} past the side")
+                if side > 0:
+                    bad.append(f"largest seat lean: the head pokes {side:.2f} out of the side")
+            for k2, (yaw, pit) in (("from behind", (180, 12)), ("from the side", (90, 8))):
+                lab.look(orbit(c, d, yaw, pit), c)
+                shots.append((f"{car} {name}, {k2}", lab.shot().resize((SW, SH))))
+            if name == "largest seat lean":
+                lab.look((eye[0], eye[1] + 0.15, eye[2] + 1.4), eye)
+                shots.append((f"{car} {name}, the driver from ahead", lab.shot().resize((SW, SH))))
+    finally:
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.show(time=0)
+    grid(shots, OUT / f"{car}-lean.png", 2, SW, SH)
+    (OUT / f"{car}-lean.txt").write_text("\n".join(lines) + "\n")
+    print("\n" + "\n".join(lines))
+    assert not bad, f"{car}: {bad}"
 
 
 @pytest.mark.parametrize("car", PICK)
