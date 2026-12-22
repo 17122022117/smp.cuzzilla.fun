@@ -51,6 +51,12 @@ public final class CarState {
      * let go at speed: a parked car shoved hard slides on its locked wheels and stops, it never starts rolling).
      */
     public boolean parked;
+    /**
+     * Idle creep is armed: the driver pressed the drive pedal (W, or S in reverse) and hasn't touched the brake pedal
+     * since. Armed, an automatic creeps at walking pace with no pedal; a stop with the brake stays a stop (on a keyboard
+     * the car doesn't creep on into the wall it was stopped short of, nor back once holding S has found reverse).
+     */
+    public boolean creep;
     /** Steps (1/120 s) simulated since spawn: the car's clock (the net layer's sequence numbers count these). */
     public long steps;
 
@@ -196,7 +202,7 @@ public final class CarState {
         putInt(b, at, gear);
         putInt(b, at, flatMask);
         b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
-                | (occupied ? 16 : 0) | (parked ? 32 : 0));
+                | (occupied ? 16 : 0) | (parked ? 32 : 0) | (creep ? 64 : 0));
         putLong(b, at, steps);
         return b;
     }
@@ -238,6 +244,7 @@ public final class CarState {
         s.clutchLocked = (flags & 8) != 0;
         s.occupied = (flags & 16) != 0;
         s.parked = (flags & 32) != 0;
+        s.creep = (flags & 64) != 0;
         s.steps = getLong(b, at);
     }
 

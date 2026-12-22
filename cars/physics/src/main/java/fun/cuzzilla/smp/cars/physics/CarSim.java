@@ -242,6 +242,11 @@ public final class CarSim {
         boolean hand = in.handbrake || park > 0;
         if (idle && !s.running && !s.occupied && !byHand && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
         if (!s.running) drive = 0;
+        // idle creep: armed by the drive pedal, disarmed by the brake pedal (in the gear's sense), the handbrake, an
+        // empty seat or a dead engine; armed, an automatic with nothing pressed creeps at walking pace
+        if (!s.occupied || !s.running || brake > 0.05 || in.handbrake) s.creep = false;
+        else if (drive > 0.05) s.creep = true;
+        boolean creeping = s.creep && idle && s.gear != 0 && spec.creepSpeed > 0;
 
         // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
         // (countersteering a drift needs it), rate-limited
@@ -339,7 +344,7 @@ public final class CarSim {
         s.appliedBrake = brake;
 
         // --- engine, clutch, fuel → drive torque per wheel; brakes
-        drivetrain(s, drive);
+        drivetrain(s, drive, creeping);
         // the slope the car stands on: its pitch, or the steepest ground under a tyre (a wheel against a step pulls
         // harder than the body's tilt shows)
         double groundSin = Math.abs(fwd.y);
@@ -347,8 +352,9 @@ public final class CarSim {
         double holdNeed = s.occupied && brk == 0 && s.gear > 0
                 ? clamp(2 - 2 * speed, 0, 1) * m * g * (groundSin * 1.1 + (idle ? 0.01 : 0)) : 0;
         // idle: the hold acts on the car after the static friction (idleHold); pulling away: a ratchet (after integration)
-        double hillHold = 0, ratchet = !idle && fwd.y > 0.02 ? holdNeed : 0;
-        idleHold = idle ? holdNeed : 0;
+        // (creeping, the hold is the pulling-away ratchet: it can't roll back, and nothing stops it creeping on)
+        double hillHold = 0, ratchet = (!idle || creeping) && fwd.y > 0.02 ? holdNeed : 0;
+        idleHold = idle && !creeping ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
             brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * spec.handbrakeNm : 0)
@@ -857,7 +863,7 @@ public final class CarSim {
      * capacity, and locks again when the slip speed crosses zero. An upshift under power hands the drive over (below);
      * other shifts open the clutch and the engine matches the new gear's revs (a blip on downshifts). A rev limiter cuts fuel at the redline.
      */
-    private void drivetrain(CarState s, double drive) {
+    private void drivetrain(CarState s, double drive, boolean creeping) {
         double total = ratio(s.gear);
         double we = s.engineSpeed, rpm = we * RAD_TO_RPM;
         double wg = drivenSpin(s) * total;                       // drivetrain side, at the crank
@@ -894,8 +900,21 @@ public final class CarSim {
             // wheels spinning faster than the engine may turn in this gear never drag it past the limiter
             engage = wg > 1.1 * spec.redlineRpm / RAD_TO_RPM ? 0 : Math.max(byEngine * byEngine, byWheels);
         }
+        // idle creep, an automatic's converter at walking pace: a pull of creepGrade of the weight at the wheels from
+        // the idling engine (its governor holds the revs), tapering to nothing at creepSpeed, so it settles just under
+        // it on any ground and a slope it can't climb holds it (the ratchet stops it rolling back). A converter at
+        // walking pace carries next to no engine braking, so the wheels' coupling fades in only above creepSpeed (the
+        // start-grade first gears turn an idling engine at 0.4-1.4 b/s: coupled, they held the car there)
+        double creepWheel = 0;
+        if (creeping && total != 0) {
+            double v = s.velocity().dot(s.rotation().rotate(Vec3.FORWARD)) * (s.gear < 0 ? -1 : 1);
+            creepWheel = (spec.mass + spec.seatMass) * spec.gravity * spec.creepGrade * driveRadius
+                    * clamp((spec.creepSpeed - v) / 0.4, 0, 1) * (s.gear < 0 ? -1 : 1);
+            engage *= clamp((v - spec.creepSpeed) / 0.4, 0, 1);
+        }
         // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)
         double cap = engage * Math.min(spec.clutchNm, handover ? handoverT : 1.25 * spec.torqueAt(rpm) * s.powerScale + engineBrake);
+
         if (cap <= 0) s.clutchLocked = false;
         engineTe = te;
         engineFriction = friction;
@@ -973,6 +992,7 @@ public final class CarSim {
                 wheelInertia[i] = w.inertia;
                 wheelTorque[i] = clutchTorque * total * spec.efficiency * share;
             }
+            wheelTorque[i] += creepWheel * share;
         }
         for (CarSpec.Axle a : spec.axles) {
             if (a.lsd <= 0) continue;
