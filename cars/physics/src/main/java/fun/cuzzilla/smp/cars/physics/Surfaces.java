@@ -50,18 +50,21 @@ public final class Surfaces {
 
     /** The default table (tuning starting point; docs/CARS-PLAN.md § Tuning). */
     public static Surfaces standard() {
-        // grass/road top speed ≈ 0.82 for every tier (18/22, 22/27, 25/30 blocks/s)
+        // grass/road top speed ≈ 0.82 for every tier (18/22, 22/27, 25/30 blocks/s). Grip: roads clearly faster in a
+        // corner too (owner): open ground under three quarters of a road (grass 0.72: 0.65 made grass launches and
+        // turn-in dull, 0.75 left the prospector cornering 0.85 of its road figure), loose ground less (gravel, sand,
+        // mud), snow and ice least; stone and planks near a road
         return new Surfaces(
                 new Surface("ground", false, 0.95, 0.020, 1.00, 1.0),
                 new Surface("road", true, 1.00, 0.012, 1.00, 0.8),   // concrete, asphalt-like blocks, dirt path, smooth stone
-                new Surface("grass", false, 0.85, 0.030, 1.00, 1.0),
-                new Surface("dirt", false, 0.85, 0.030, 1.00, 1.0),
-                new Surface("sand", false, 0.65, 0.080, 0.85, 1.5),
-                new Surface("gravel", false, 0.75, 0.045, 0.85, 1.5),
+                new Surface("grass", false, 0.72, 0.030, 1.00, 1.0),
+                new Surface("dirt", false, 0.76, 0.030, 1.00, 1.0),
+                new Surface("sand", false, 0.58, 0.080, 0.85, 1.5),
+                new Surface("gravel", false, 0.66, 0.045, 0.85, 1.5),
                 new Surface("snow", false, 0.45, 0.050, 0.85, 0.7),
                 new Surface("ice", false, 0.18, 0.010, 1.00, 0.3),
                 new Surface("stone", false, 0.90, 0.020, 1.00, 1.1),
                 new Surface("wood", false, 0.90, 0.018, 1.00, 0.9),
-                new Surface("mud", false, 0.55, 0.090, 0.70, 1.2));
+                new Surface("mud", false, 0.50, 0.090, 0.70, 1.2));
     }
 }
