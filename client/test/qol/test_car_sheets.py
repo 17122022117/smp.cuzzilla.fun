@@ -8,6 +8,7 @@ the pack's, nothing flickers when the camera moves by a hair. For eyes, so the s
 The pictures show the private pack: they stay in the stack folder (gitignored), never commit them.
 """
 import json
+import io
 import math
 import os
 
@@ -610,3 +611,102 @@ def test_twenty_cars(lab, geometry):
     (OUT / f"twenty-{'gpu' if os.environ.get('SMP_GPU') == '1' else 'swiftshader'}.json").write_text(json.dumps(rows, indent=1))
     print("\n" + "\n".join(map(str, rows)))
     lab.show(time=0)
+
+
+def _road(eye_h, size):
+    """Pixels of the road 5-15 blocks ahead and 1.5 to each side, from a driver's eye looking 8 degrees down."""
+    from PIL import ImageDraw
+    at = (0, eye_h - math.tan(math.radians(8)) * 10, 10)
+    pts = project([(-1.5, 0, 5), (1.5, 0, 5), (1.5, 0, 15), (-1.5, 0, 15)], (0.0001, eye_h, 0), at)
+    kx, ky = size[0] / VIEW[0], size[1] / VIEW[1]
+    im = Image.new("L", size, 0)
+    ImageDraw.Draw(im).polygon([(x * kx, y * ky) for x, y in pts], fill=255)
+    return np.asarray(im) > 0
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_headlights_while_driving(lab, geometry, car):
+    """At night, from the driver's eye, at 10/20/30 blocks/s on a straight and in a turn: the road 5-15 blocks ahead per
+    frame (screen pixels and the client's block light there). Looks for pulsing and for the car outrunning its light."""
+    import base64
+    g = geometry[car]
+    on = {"running": True, "rpm": 2500, "gear": 3, "headlight": True}
+    lab.qol.con.run(f"gamemode spectator {lab.name}")
+    lab.qol.con.run("time set 18000")
+    cdp = lab.page.context.new_cdp_session(lab.page)
+    frames = []
+
+    def got(e):
+        frames.append((e["metadata"]["timestamp"], e["data"]))
+        cdp.send("Page.screencastFrameAck", {"sessionId": e["sessionId"]})
+    cdp.on("Page.screencastFrame", got)
+    rows, plots = [], []
+    try:
+        for speed in (10, 20, 30):
+            for turn in (0, 45):
+                lab.show(time=None)
+                lab.qol.con.run(f"tp {lab.name} {X} {GROUND + 2} {Z}")       # back where the chunks are loaded
+                lab.page.wait_for_timeout(2500)
+                frames.clear()
+                car_at = stand(car, g, vars=on, drive={"speed": speed, "turn": turn, "follow": 0})
+                lab.show(car_at, time=None)
+                cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 70, "everyNthFrame": 1})
+                lab.page.wait_for_timeout(5000)
+                cdp.send("Page.stopScreencast")
+                st = lab.state()
+                lit = [(t / 1000, v) for t, v in st["trace"] if t > 1000]
+                pix, ts = [], []
+                mask = None
+                for t, data in frames:
+                    im = Image.open(io.BytesIO(base64.b64decode(data))).convert("L")
+                    if mask is None:
+                        mask = _road(max(0.6, GROUND_EYE(st)), im.size)
+                    pix.append(float(np.asarray(im, float)[mask].mean()))
+                    ts.append(t)
+                ts = [t - ts[0] for t in ts] if ts else []
+                keep = [i for i, t in enumerate(ts) if t > 1.0]
+                p = np.array([pix[i] for i in keep]) if keep else np.zeros(1)
+                steps = np.abs(np.diff(p)) / max(p.mean(), 1) if len(p) > 1 else np.zeros(1)
+                lv = np.array([v for _, v in lit]) if lit else np.zeros(1)
+                name = f"{speed} blocks/s, {'turning' if turn else 'straight'}"
+                rows.append((name, round(float(p.mean()), 1), round(float(p.std() / max(p.mean(), 1)), 3),
+                             round(float(np.percentile(steps, 95)), 3), round(float(lv.mean()), 2), round(float(lv.min()), 2), len(p)))
+                plots.append((name, [ts[i] for i in keep], list(p), lit))
+                if frames:
+                    last = Image.open(io.BytesIO(base64.b64decode(frames[-1][1]))).convert("RGB")
+                    last.save(OUT / f"{car}-drive-{speed}-{'turn' if turn else 'straight'}.png")
+    finally:
+        try:
+            cdp.send("Page.stopScreencast")
+        except Exception:
+            pass
+        lab.show(time=0)
+        lab.qol.con.run("time set 5000")
+    _trace_picture(plots, OUT / f"{car}-drive-trace.png")
+    text = "\n".join(f"{r[0]:>26}: road {r[1]:6.1f}, spread {r[2]:.3f}, 95% frame step {r[3]:.3f}, block light mean {r[4]:5.2f} min {r[5]:5.2f}, {r[6]} frames" for r in rows)
+    (OUT / f"{car}-drive.txt").write_text(text + "\n")
+    print("\n" + text)
+    assert all(r[6] > 60 for r in rows), f"{car}: too few frames to judge: {rows}"
+    assert all(r[5] > 3 for r in rows), f"{car}: the car outruns its own light (block light ahead fell to {min(r[5] for r in rows)})"
+
+
+def GROUND_EYE(st):
+    return st["on"]["1"]["eyes"][0][1] - GROUND
+
+
+def _trace_picture(plots, path):
+    from PIL import ImageDraw
+    w, h = 900, 160
+    im = Image.new("RGB", (w, h * len(plots)), (20, 20, 20))
+    d = ImageDraw.Draw(im)
+    for k, (name, ts, p, lit) in enumerate(plots):
+        y0 = k * h
+        d.text((6, y0 + 4), name + "  (white: road pixels; orange: block light x 10)", fill=(230, 230, 230))
+        if len(p) > 1:
+            lo, hi = min(p) - 2, max(p) + 2
+            pts = [(40 + (t - 1) / 4 * (w - 60), y0 + h - 12 - (v - lo) / max(hi - lo, 1) * (h - 30)) for t, v in zip(ts, p)]
+            d.line(pts, fill=(255, 255, 255), width=1)
+        if len(lit) > 1:
+            pts = [(40 + (t - 1) / 4 * (w - 60), y0 + h - 12 - v * 10 / 150 * (h - 30)) for t, v in lit]
+            d.line(pts, fill=(255, 150, 40), width=1)
+    im.save(path)
