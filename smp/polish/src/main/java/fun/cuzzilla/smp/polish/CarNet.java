@@ -106,6 +106,10 @@ final class CarNet implements Listener, PluginMessageListener {
      * comes from the main thread, from the server's own authoritative car: nothing here is a client's word.
      */
     interface Rules {
+        /** The client's car protocol is another version (C_HELLO refused): tell the player, once a session. */
+        default void mismatched(Player who, int theirVersion) {
+        }
+
         /** Two cars hit (once per hit): the normal impulse in N·s and the closing speed in m/s. */
         default void crash(Body a, Body b, double impulse, double closing) {
         }
@@ -173,7 +177,6 @@ final class CarNet implements Listener, PluginMessageListener {
     private final Map<Integer, Body> cars = new HashMap<>();
     private final Map<Integer, Body> byEntity = new HashMap<>();       // any of a car's entities → the car
     private final Map<Long, Player> players = new HashMap<>();
-    private final Set<java.util.UUID> outdatedLogged = new HashSet<>();
     private int outdatedCount;
     private final Map<Long, Set<Integer>> tracked = new HashMap<>();   // player → cars whose root the client holds
     private final Map<World, PaperWorld> worlds = new HashMap<>();
@@ -232,12 +235,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 if (p == null) {
                     return;
                 }
-                // (the wording is the server worker's: config.yml messages, cars-outdated)
-                plugin.messenger().send(p, "cars-outdated", Messenger.Channel.CHAT);
-                if (outdatedLogged.add(p.getUniqueId())) {
-                    plugin.getLogger().info("cars: " + p.getName() + " has car protocol " + version + ", the server " + Net.VERSION
-                            + " (an old cached client): no car messages until the page is reloaded");
-                }
+                rules.mismatched(p, version);            // (the survival layer says the line, once a session, and logs)
                 outdatedCount++;
             }
 

@@ -221,8 +221,8 @@ def test_a_car_on_a_real_server(env):
     # ---- the same for a client that speaks smp:car: REMOVE when the car leaves its view, ADD when it is back
     def car_msgs(since):
         return [p[2][0] for p in driver.payloads if p[1] == "smp:car" and p[0] >= since]
-    # first as a browser with an older cached client: it is told once (chat line cars-outdated, counted by the test
-    # hook after the line went out) and gets not one car message, whatever it sends
+    # first as a browser with an older cached client: the survival layer is told once (Rules.mismatched, counted by
+    # the test hook) and gets not one car message, whatever it sends
     t2 = time.time()
     driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))                 # C_HELLO, version 2: not the server's
     wait(lambda: cars(s)["net"]["outdated"] == 1)

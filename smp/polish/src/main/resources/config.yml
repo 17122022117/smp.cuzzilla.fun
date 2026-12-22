@@ -1045,8 +1045,6 @@ messages:
   guard-text: "<iron>▚ that's too much text</iron>"
   museum-start: "<glow>▚</glow> <text>the season is over.</text> <iron>the world stays open as a museum: walk around, look, chat; nothing changes. the site stays up: come back and walk around any time, like season 0.</iron>"
   museum-closed: "<iron>▚ the season is over, the world is a museum now</iron>"
-  # a browser still running the client from before an update: cars are switched off for it until it reloads
-  cars-outdated: "<glow>▚</glow> <text>your game is a version behind, so cars are off for you</text> <iron>· refresh the page to drive</iron>"
   season0-unknown: "<iron>▚ no landmark called <name> · tab shows them</iron>"
   season0-welcome: "<glow>▚</glow> <text>season 0: last year's world.</text> <iron>fly around, nothing here changes · /go + a place name jumps there (tab lists them) · /go = spawn</iron>"
   season0-not-here: "<iron>▚ that's an smp thing · here it's just looking around (/go)</iron>"
