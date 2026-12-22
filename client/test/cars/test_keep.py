@@ -16,7 +16,7 @@ from qol_fixtures import PLAYERS
 
 from qol_fixtures import Driver
 
-from .carkit import car_of, get_in, get_out, spawn, state, wait
+from .carkit import car_of, get_in, get_out, state, wait
 
 KEEP = os.environ.get("SMP_CAR_KEEP", "") == "1"
 MODELS = [m for m in os.environ.get("SMP_CAR_KEEP_MODELS", "diplomat,quad,thunderclap").split(",") if m]
@@ -30,6 +30,32 @@ KEYS = """
   Left Shift             get out
   gamepad: RT/LT pedals, left stick steers, d-pad right = view, X = menu
 """
+
+
+def road(env, x: int, z: int):
+    """A road beside the cars, to feel it against the grass: 7 wide, 130 blocks north to south on the player's left
+    hand side (x + 14), a bend of radius 30, then 90 blocks more."""
+    import math
+    y, block = -61, "gray_concrete"
+    env.con.run(f"forceload add {x} {z - 30} {x + 150} {z + 150}")
+    env.con.run(f"fill {x + 14} {y} {z - 20} {x + 20} {y} {z + 110} {block}")
+    cx, cz = x + 17 + 30, z + 110
+    for deg in range(0, 91, 3):                           # the bend, from heading +z round to heading +x
+        a = math.radians(deg)
+        px, pz = round(cx - 30 * math.cos(a)), round(cz + 30 * math.sin(a))
+        env.con.run(f"fill {px - 3} {y} {pz - 3} {px + 3} {y} {pz + 3} {block}")
+    env.con.run(f"fill {cx} {y} {cz + 27} {cx + 90} {y} {cz + 33} {block}")
+    env.con.run(f"forceload remove {x} {z - 30} {x + 150} {z + 150}")
+
+
+def kit(env, name: str):
+    """What the survival side of a car takes: fuel, repairs, a workshop, paint, something for the trunk."""
+    for cmd in (f"give {name} coal 16", f"give {name} red_dye 4", f"give {name} blue_dye 4", f"give {name} white_dye 4",
+                f"give {name} black_dye 4", f"give {name} diamond 8", f"give {name} cooked_beef 8"):
+        env.con.run(cmd)
+    env.con.test("state", "garage-part", name, "repair_kit", "3")
+    env.con.test("state", "garage-part", name, "tyre", "4")
+    env.con.test("state", "car-workshop-item", name, "1")
 
 
 @pytest.mark.skipif(not KEEP, reason="SMP_CAR_KEEP=1 keeps the car stack up to drive by hand")
@@ -50,14 +76,18 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
         for cmd in ("gamerule spawn_mobs false", "time set 6000", "weather clear", f"gamemode survival {name}"):
             env.con.run(cmd)
         x, z = 20000.5, 3000.5
-        made = []
-        for i, model in enumerate(MODELS):                # side by side, 5 blocks apart, 6 ahead of where the player ends up
-            env.con.run(f"tp {name} {x + 5 * (i - (len(MODELS) - 1) / 2)} -60 {z} 0 10")
-            g.page.wait_for_timeout(500)
-            made.append((model, spawn(env, name, model, 6)))
         env.con.run(f"tp {name} {x} -60 {z} 0 10")
+        g.page.wait_for_timeout(800)
+        road(env, int(x), int(z))
+        made = []
+        for i, model in enumerate(MODELS):                # side on, 7 blocks ahead, 6 apart: real survival cars, the player's own
+            got = env.con.test("state", "garage-spawn", name, model, str(x + 6 * (i - (len(MODELS) - 1) / 2)), "-60", str(z + 7))
+            made.append((model, {"car": got["net"], "id": got["id"]} if got and "net" in got else {"error": got}))
+        kit(env, name)
         print(f"\n\nCARS TO DRIVE BY HAND\n  address   {env.stack.base}/game/   (this window is logged in as {name}; another browser has no session)"
-              f"\n  cars      {', '.join(m for m, _ in made)}, in front of you{KEYS}"
+              f"\n  cars      {', '.join(m for m, _ in made)}, in front of you, yours; a road on your left (grey), grass everywhere else"
+              f"\n  in your inventory: coal (right-click a car from outside = fuel), repair kits and tyres (right-click a damaged car / a worn"
+              f"\n  wheel), a workshop (place it, right-click), dyes (the workshop's paint tab), diamonds for a trunk (click a car's back){KEYS}"
               f"  close the window or press Ctrl-C here to end.\n", flush=True)
         assert all("car" in m for _, m in made), f"a car did not spawn: {made}"
         if headless:                                      # the check of this file: the cars are there and one click seats
