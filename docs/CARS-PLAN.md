@@ -314,8 +314,8 @@ suspension and spin, rpm, gear, flags).
 | 7 | `S_RELEASE` | server → old driver | car | you no longer have it |
 | 8 | `S_FX` | server → watchers | car, kind (crash, horn, ram), strength | once per event |
 | 9 | `S_MODS` | server → driver | car, version (1–255), field mask (u8: 1 = fuel; u16: bit i = wheel i's wear), `CarModifiers.encode()`; fuel and wear the mask leaves out stay as they are | a server-owned value changed |
-| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked, 2 trunk lid open), radio channel (0 off), flat-tyre mask, paint, fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
-| 11 | `S_OWN` | server → the owner only | up to 32 of their placed cars: registry id, name (≤ 48 chars), world, block x y z, flags (1 someone else drives it, 2 wrecked) | at join, when one is placed/picked up/wrecked, when someone takes or leaves its wheel, when one moved > 4 blocks (checked every 2 s); never sent to anyone else |
+| 10 | `S_STATUS` | server → watchers | car, health and full health (f32), flags (1 wrecked, 2 trunk lid open), radio channel (0 off), flat-tyre mask, paint (an index into car.json `variants`, pack order: the server's geometry file lists the paints in that order, CarFitTest checks every car against the built pack), fuel (1/255 of the tank) | after `S_ADD`, then only when it changes (health in steps of 1 %) |
+| 11 | `S_OWN` | server → the owner only | up to 32 of their placed cars: registry id, name (≤ 48 chars), world (the dimension key, e.g. `minecraft:overworld`, as `text`: u8 length + Latin-1 bytes), block x y z, flags (1 someone else drives it, 2 wrecked) | at join, when one is placed/picked up/wrecked, when someone takes or leaves its wheel, when one moved > 4 blocks (checked every 2 s); never sent to anyone else |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
 | 14 | `S_PUSHED` | server → the pushed car's driver | car | you have no pedal down and another driver pushes your car: it is simulated over there now; watch it, send `C_WHEEL` |
@@ -1624,7 +1624,7 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 - **Pets and villagers:** a car hurts them only above 12 b/s and then exactly like a player's sword hit (no more), so
   griefing a friend's villagers with a car is no easier than with a sword. Hostile mobs: the formula, from 5 b/s.
 - **Cars never break or change blocks:** no trampling farmland, no breaking crops, glass or leaves; they collide.
-- **Passengers:** right-click a free seat; sneak to get out; the driver's seat fills first. Passengers can't steer. If
+- **Passengers:** right-click the car where you want to sit: you get the free seat nearest to the spot you clicked (seen from above, in the car's frame: the right rear door → the right rear seat, the driver's door → the driver's seat; ruling 2026-12-22, `core/CarSeats`); a full car says so and nothing else; a click never puts anyone in the trunk place; with no clicked spot, the first free seat. Seat changes from inside: the car menu (`C_ENTER`). Sneak to get out. Passengers can't steer. If
   the driver leaves, the car brakes to a stop. **No mob passengers:** mobs can't ride, can't be led into a seat; cars
   push mobs (collision) but never carry them.
 

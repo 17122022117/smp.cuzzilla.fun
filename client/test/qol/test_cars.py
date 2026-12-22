@@ -319,6 +319,30 @@ def test_a_car_given_away_belongs_to_whoever_parks_it(cars):
     park(q, who=A, at=(X + 12, Z + 12))                     # A's own count is untouched by the car A built for B
 
 
+def test_a_click_at_a_rear_door_takes_that_seat(cars):
+    """Supervisor ruling: the seat is the free one nearest to where the car was clicked (here a four-seater's rear door
+    on the far side from the driver), never the first free seat by number."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    c = car(q, cid)
+    seat = 3                                                 # the rear seat on the passenger side
+    sx, sy, sz = c["seatsAt"][seat]
+    side = 1 if sz > c["z"] else -1                          # placed facing +x: the doors face ±z
+    fx, fy, fz = sx, GROUND, sz + side * 2.4                 # straight out from that seat (exact, not block centres:
+    eye = fy + 1.62                                          # front and rear seats are less than a block apart)
+    dx, dy, dz = sx - fx, sy + 0.4 - eye, sz - fz
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    p = q.player(B)
+    p.grab()
+    q.con.run(f"tp {B} {fx:.3f} {fy} {fz:.3f} {yaw:.3f} {pitch:.3f}")
+    p.page.wait_for_timeout(500)
+    p.use()
+    wait(lambda: car(q, cid)["riders"][seat] == B, f"B sits in seat {seat}: {car(q, cid)['riders']}")
+    assert car(q, cid)["riders"][0] == "", "not the driver's seat, though it was free"
+
+
 def test_owner_markers_go_to_the_owner_and_nobody_else(cars):
     q = cars
     bot(q, A, "on")
@@ -326,6 +350,8 @@ def test_owner_markers_go_to_the_owner_and_nobody_else(cars):
     cid = build(q)
     park(q)
     wait(lambda: any(o["id"] == cid for o in bot(q, A)["own"]), "A's map has the car")
+    mine = next(o for o in bot(q, A)["own"] if o["id"] == cid)
+    assert mine["world"] == "minecraft:overworld", f"the dimension key, not the world's folder name: {mine['world']}"
     seat_in(q, B, cid)
     wait(lambda: any(o["id"] == cid and o["flags"] & 1 for o in bot(q, A)["own"]), "A sees someone else drives it")
     assert bot(q, B)["owns"] == 0 or all(o["id"] != cid for o in bot(q, B)["own"]), "B never gets A's S_OWN"

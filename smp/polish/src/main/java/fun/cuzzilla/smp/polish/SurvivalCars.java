@@ -1541,6 +1541,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private final Set<UUID> toldMismatch = new HashSet<>();
 
     @Override
+    public void full(CarNet.Body b, Player who) {
+        plugin.messenger().send(who, "car-full", Messenger.Channel.ACTIONBAR);
+    }
+
+    @Override
     public void mismatched(Player who, int theirVersion) {
         log("client-mismatch", "player", who.getName(), "version", theirVersion, "ours", Net.VERSION);
         if (toldMismatch.add(who.getUniqueId())) say(who, "car-client-mismatch");
@@ -1665,6 +1670,13 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("lx", l.b.at.px);                                 // where it is now (x y z above: as last saved)
             m.put("ly", l.b.at.py);
             m.put("lz", l.b.at.pz);
+            List<List<Double>> seatsAt = new ArrayList<>();                // each normal seat, in the world (x, y, z)
+            for (int i = 0; i < l.b.normal; i++) {
+                double[] w = new double[3], sa = l.b.seatAt[i];
+                M.rotate(l.b.at.qx, l.b.at.qy, l.b.at.qz, l.b.at.qw, sa[0] - l.b.spec.comX, sa[1] - l.b.spec.comY, sa[2] - l.b.spec.comZ, w);
+                seatsAt.add(List.of(l.b.at.px + w[0], l.b.at.py + w[1], l.b.at.pz + w[2]));
+            }
+            m.put("seatsAt", seatsAt);
             m.put("scale", l.sentScale);
             m.put("running", l.state().running);
             List<String> r = new ArrayList<>();

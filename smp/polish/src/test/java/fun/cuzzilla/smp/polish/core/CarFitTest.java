@@ -189,4 +189,34 @@ class CarFitTest {
         assertEquals(Cars.spec("quad").mass, s.mass);
         assertEquals(18, Cars.spec("quad").topSpeed);
     }
+
+    /**
+     * S_STATUS sends a paint as an index the client reads into car.json {@code variants} in pack order: the server's
+     * paints (CarFit, from the private geometry file) must be the same list in the same order, for every car. Only
+     * where the private pack and geometry were built (never in CI: both stay out of git).
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void everyPaintIndexMeansTheSamePaintAsThePacksVariants() throws Exception {
+        File zip = new File("../../client/cars/smp-cars.zip"), geo = new File("../private/cars-geometry.json");
+        org.junit.jupiter.api.Assumptions.assumeTrue(zip.isFile() && geo.isFile(), "no private pack here");
+        Map<String, CarFit.Fitted> cars;
+        try (Reader r = Files.newBufferedReader(geo.toPath())) { cars = load(r); }
+        int checked = 0;
+        try (var z = new java.util.zip.ZipFile(zip)) {
+            Map<String, Object> index = new Gson().fromJson(new InputStreamReader(z.getInputStream(z.getEntry("assets/smpcars/index.json")), StandardCharsets.UTF_8), Map.class);
+            for (Object o : (List<Object>) index.get("cars")) {
+                Map<String, Object> c = (Map<String, Object>) o;
+                String id = (String) c.get("id");
+                Map<String, Object> car = new Gson().fromJson(new InputStreamReader(z.getInputStream(z.getEntry("assets/smpcars/" + c.get("car"))), StandardCharsets.UTF_8), Map.class);
+                List<String> pack = new ArrayList<>();
+                for (Object v : (List<Object>) car.get("variants")) pack.add(String.valueOf(((Map<String, Object>) v).get("paint")));
+                assertTrue(cars.containsKey(id), id + " is in the pack but not in the server's geometry");
+                List<String> server = cars.get(id).paints().stream().map(CarFit.Paint::name).toList();
+                assertEquals(pack, server, id + ": paint index i is variants[i] on both sides");
+                checked++;
+            }
+        }
+        assertEquals(cars.size(), checked, "every server car is in the pack");
+    }
 }

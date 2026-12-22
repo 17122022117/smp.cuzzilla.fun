@@ -164,6 +164,10 @@ final class CarNet implements Listener, PluginMessageListener {
         default void horn(Body car) {
         }
 
+        /** Every seat is taken: say so (a click asked for one). */
+        default void full(Body car, Player who) {
+        }
+
         /** The client's car protocol is another version (C_HELLO refused): tell the player, once a session. */
         default void mismatched(Player who, int theirVersion) {
         }
@@ -996,6 +1000,20 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         tracked.remove(id);
         players.remove(id);
+        clickedAt.remove(e.getPlayer().getUniqueId());
+    }
+
+    /** player → where on a car part they last clicked: {entity id, tick, x, y, z} (the client sends it just before the click). */
+    private final Map<UUID, double[]> clickedAt = new HashMap<>();
+
+    @EventHandler(ignoreCancelled = true)
+    public void onClickAt(org.bukkit.event.player.PlayerInteractAtEntityEvent e) {
+        Body b = on ? byEntity.get(e.getRightClicked().getEntityId()) : null;
+        if (b == null || e.getHand() != org.bukkit.inventory.EquipmentSlot.HAND) {
+            return;
+        }
+        Location at = e.getRightClicked().getLocation().add(e.getClickedPosition());
+        clickedAt.put(e.getPlayer().getUniqueId(), new double[] {e.getRightClicked().getEntityId(), Bukkit.getCurrentTick(), at.getX(), at.getY(), at.getZ()});
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -1005,9 +1023,33 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         e.setCancelled(true);
-        if (!rules.click(b, e.getPlayer())) {
-            enter(e.getPlayer(), b, 255);
+        Player p = e.getPlayer();
+        double[] at = clickedAt.remove(p.getUniqueId());
+        if (rules.click(b, p)) {
+            return;
         }
+        if (ridden(p) != null) {
+            return;                                      // (seat changes: the car menu, C_ENTER)
+        }
+        // the seat by where the car was clicked: the nearest free normal seat to that point, in the car's frame
+        double[] point = null;
+        if (at != null && (int) at[0] == e.getRightClicked().getEntityId() && Bukkit.getCurrentTick() - (long) at[1] <= 1) {
+            point = new double[3];
+            fun.cuzzilla.smp.cars.net.M.unrotate(b.at.qx, b.at.qy, b.at.qz, b.at.qw, at[2] - b.at.px, at[3] - b.at.py, at[4] - b.at.pz, point);
+            point[0] += b.spec.comX;                     // (car frame about the centre of mass → the model's frame)
+            point[1] += b.spec.comY;
+            point[2] += b.spec.comZ;
+        }
+        boolean[] taken = new boolean[b.riders.length];
+        for (int i = 0; i < taken.length; i++) {
+            taken[i] = b.riders[i] != null;
+        }
+        int seat = fun.cuzzilla.smp.polish.core.CarSeats.choose(b.seatAt, b.normal, taken, point);
+        if (seat < 0) {
+            rules.full(b, p);
+            return;
+        }
+        enter(p, b, seat);
     }
 
     /** Anyone may take any free seat; the driver's first. */
