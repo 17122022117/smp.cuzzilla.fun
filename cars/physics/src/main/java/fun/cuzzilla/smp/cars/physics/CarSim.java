@@ -41,6 +41,8 @@ public final class CarSim {
     /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
      * roll before their tyres slide (infinite for the others). */
     private final double cornerLimit;
+    /** The handbrake's torque per wheel: the spec's, or enough to lock a wheel it carries at rest (1.3 × μ N r). */
+    private final double handNm;
     /** The body's front (car frame, from the centre of mass), its half width, and the centre of mass's height at rest. */
     private final double noseZ, halfWidth, comHeight;
 
@@ -128,6 +130,21 @@ public final class CarSim {
         noseZ = nz;
         halfWidth = hw;
         cornerLimit = 0.85 * ssf < spec.mu * 1.1 ? 0.85 * ssf * spec.gravity : Double.POSITIVE_INFINITY;
+        // the handbrake locks the wheels it acts on, whatever their size and load: a fixed 4000 N·m couldn't lock the
+        // pack's heavier, bigger-wheeled cars (the thunderclap's rear tyres carry 6100 N·m at rest: it turned 37° on a
+        // 0.6 s pull at 14 b/s, where the highwayman, its tyres just under 4000, turned 111°). Each wheel's static load
+        // from the two-axle lever (the wheels sit in the centre-of-mass frame)
+        double zHi = Double.NEGATIVE_INFINITY, zLo = Double.POSITIVE_INFINITY;
+        for (CarSpec.Wheel w : spec.wheels) { zHi = Math.max(zHi, w.z); zLo = Math.min(zLo, w.z); }
+        double hn = spec.handbrakeNm;
+        if (zHi - zLo > 0.1) for (CarSpec.Wheel w : spec.wheels) {
+            if (!w.handbrake) continue;
+            int onAxle = 0;
+            for (CarSpec.Wheel o : spec.wheels) if (Math.abs(o.z - w.z) < 0.05) onAxle++;
+            double share = (w.z < (zHi + zLo) / 2 ? zHi : M.neg(zLo)) / (zHi - zLo);
+            hn = Math.max(hn, 1.3 * spec.mu * spec.mass * spec.gravity * share / onAxle * w.radius);
+        }
+        handNm = hn;
         int nb = spec.body.length / 6;
         boxCentre = new Vec3[nb];
         boxHalf = new Vec3[nb];
@@ -230,7 +247,7 @@ public final class CarSim {
         // --- controls: automatic gearbox; in reverse the brake pedal drives and the throttle brakes
         gearbox(s, thr, brk, fwdSpeed);
         double drive = s.gear < 0 ? brk : thr, brake = s.gear < 0 ? thr : brk;
-        // an empty car that has stopped is parked: its parking brake locks the handbrake wheels (handbrakeNm each), so
+        // an empty car that has stopped is parked: its parking brake locks the handbrake wheels (handNm each), so
         // it holds a push or a slope up to those tyres' grip (μN, the static-friction solve), and a stronger push slides
         // it on them (fading in below 1 m/s as an empty car rolls to a stop, no jump; latched once at rest). A rolling empty car
         // (engine off: the caller switches it off when the driver leaves) coasts like one in neutral with a gentle
@@ -435,7 +452,7 @@ public final class CarSim {
         idleHold = idle && !creeping ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
-            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * spec.handbrakeNm : 0)
+            brakeTorque[i] = brake * w.brakeNm + (hand && w.handbrake ? (in.handbrake ? 1 : park) * handNm : 0)
                     + hillHold * w.radius;
         }
 

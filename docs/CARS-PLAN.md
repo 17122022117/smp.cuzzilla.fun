@@ -396,6 +396,16 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     gives full lock only when countersteering going forward: into the turn the cap holds (a tall car sliding down a
     slope steered itself over). Both apply only to the cars with a roll limit; the low cars are untouched. The cap
     is off once the car is on its side. Goldens drift and truck moved.
+  - **Handbrake turns (2026-12-22, item 5)**: the handbrake's torque per wheel is the spec's or enough to lock the
+    wheel it carries at rest, whichever is more (1.3·µ·N·r, N from the two-axle lever); a fixed 4000 N·m couldn't
+    lock the pack's bigger, heavier cars (the thunderclap's rear tyres carry 6100 N·m: it turned 37° on a 0.6 s
+    pull at 14 b/s). The parking brake uses the same torque. Pin `theRearHandbrakeTurnsAndRecovers` (built-in and
+    pack): thunderclap, vandal, highwayman on road and grass, at 14 b/s: 0.8 s pull ≥ 90° in 2 s, 0.6 s tap ≥ 75°,
+    back within 2.5 s on a keyboard recovery (full opposite lock while the slip is over 10° and not falling fast);
+    pack 100-154° / 84-146°, back 0.45-1.45 s; built-in 127-160° / 119-163°. Full throttle in a straight line never
+    slides (0.0°). The built-in thunderclap's centre of mass is lowered (0.50 → 0.42) so that, like the pack's, it
+    has no roll limit. The rear-drive power slide on request is on hold (side branch, supervisor's call). Goldens
+    drift and stairs moved.
   - Feel checks (supervisor): the handbrake turn and the power slide of the thunderclap, vandal and highwayman are
     the same to the degree before and after (d) (none of them has a roll limit in the pack). Two gaps found that
     were already there: no car power-slides (full throttle and full lock from 8 b/s reaches 4-6° of slip: the

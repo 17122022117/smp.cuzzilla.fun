@@ -372,4 +372,81 @@ class HandlingTest {
         System.out.print(out);
         assertTrue(bad.isEmpty(), bad + "\n" + out);
     }
+
+    @Test
+    void theRearHandbrakeTurnsAndRecovers() {
+        handbrakePin(Cars::spec, "built-in");
+    }
+
+    /** The slip angle at the centre of mass (rad; positive: moving toward the car's left of its nose). */
+    static double slipAngle(Rig r) {
+        Vec3 v = r.s.velocity();
+        return Math.atan2(v.dot(r.s.rotation().rotate(Vec3.LEFT)), Math.abs(v.dot(r.s.rotation().rotate(Vec3.FORWARD))));
+    }
+
+    static double headingOf(Rig r) {
+        Vec3 f = r.s.rotation().rotate(Vec3.FORWARD);
+        return Math.atan2(f.x, f.z);
+    }
+
+    static double yawRate(Rig r) { return Math.abs(r.s.angularVelocity().dot(r.s.rotation().rotate(Vec3.UP))); }
+
+    static double unit(double x) { return Math.max(-1, Math.min(1, x)); }
+
+    /**
+     * Handbrake turns, the rear-drive cars (thunderclap, vandal, highwayman) on road and grass, at 14 b/s: full lock
+     * with the handbrake held 0.8 s (a driver holds the lever until the car has turned) or tapped 0.6 s, then a
+     * keyboard recovery (full opposite lock while the slip is over 10° and not falling fast, centred otherwise, no
+     * throttle): at least 90° of yaw within 2 s for the pull, 75° for the tap, and back (slip under 5°, yaw rate
+     * under 0.3) within 2.5 s of letting go; and full throttle in a straight line from rest never slides (under 3°)
+     */
+    static void handbrakePin(java.util.function.Function<String, CarSpec> specOf, String label) {
+        StringBuilder out = new StringBuilder("  handbrake turns, " + label + ":\n");
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        for (String id : new String[]{"thunderclap", "vandal", "highwayman"}) {
+            CarSpec spec = specOf.apply(id);
+            for (int surf : new int[]{Surfaces.ROAD, Surfaces.GRASS}) {
+                String what = id + (surf == Surfaces.ROAD ? " road" : " grass");
+                double[] yaw = new double[2], back = new double[2];
+                for (int k = 0; k < 2; k++) {
+                    int pull = k == 0 ? 16 : 12;
+                    Rig r = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
+                    r.s.occupied = true;
+                    r.until(1600, t -> TerrainTest.hold(r, 14), st -> st.speed() >= 13.7);
+                    double h = headingOf(r), turned = 0, last = Math.abs(slipAngle(r));
+                    back[k] = -1;
+                    for (int t = 0; t < 100 && back[k] < 0; t++) {
+                        CarInput in;
+                        if (t < pull) in = CarInput.of(0, 0, 1, true);
+                        else {
+                            double b = slipAngle(r), fall = Math.abs(b) - last;
+                            in = CarInput.of(0, 0, Math.abs(b) > Math.toRadians(10) && fall > -0.015 ? -Math.signum(b) : 0, false);
+                        }
+                        last = Math.abs(slipAngle(r));
+                        r.run(1, in);
+                        double hn = headingOf(r), d = hn - h;
+                        turned += d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                        h = hn;
+                        if (t < 40) yaw[k] = Math.max(yaw[k], Math.abs(turned));
+                        if (t >= pull && Math.abs(slipAngle(r)) < Math.toRadians(5) && yawRate(r) < 0.3) back[k] = (t + 1 - pull) / 20.0;
+                    }
+                }
+                if (Math.toDegrees(yaw[0]) < 90 || Math.toDegrees(yaw[1]) < 75 || back[0] < 0 || back[0] > 2.5 || back[1] < 0 || back[1] > 2.5)
+                    bad.add(String.format("%s handbrake: %.0f° (0.8 s) / %.0f° (0.6 s) in 2 s, recovered %.2f / %.2f s", what,
+                            Math.toDegrees(yaw[0]), Math.toDegrees(yaw[1]), back[0], back[1]));
+                Rig g = new Rig(spec, new GridWorld(surf), new Vec3(0.5, 0, 0.5), 0);
+                g.s.occupied = true;
+                double straight = 0;
+                for (int t = 0; t < 160; t++) {
+                    g.run(1, CarInput.of(1, 0, 0, false));
+                    if (g.s.speed() > 1) straight = Math.max(straight, Math.abs(slipAngle(g)));
+                }
+                if (Math.toDegrees(straight) >= 3) bad.add(String.format("%s straight full throttle slides %.1f°", what, Math.toDegrees(straight)));
+                out.append(String.format("  %-18s %3.0f° (0.8 s pull) / %3.0f° (0.6 s tap) in 2 s, back %4.2f / %4.2f s | straight %.1f°%n",
+                        what, Math.toDegrees(yaw[0]), Math.toDegrees(yaw[1]), back[0], back[1], Math.toDegrees(straight)));
+            }
+        }
+        System.out.print(out);
+        assertTrue(bad.isEmpty(), bad + "\n" + out);
+    }
 }

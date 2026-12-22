@@ -90,4 +90,9 @@ class RealCarsTest extends CarsTest {
     void parkingAPackCarInReverseKeepsTheWholeLock() {
         HandlingTest.reversePin(this::spec, "pack geometry");
     }
+
+    @Test
+    void theRearHandbrakePackCarsTurnAndRecover() {
+        HandlingTest.handbrakePin(this::spec, "pack geometry");
+    }
 }
