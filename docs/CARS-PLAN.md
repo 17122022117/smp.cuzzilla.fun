@@ -39,7 +39,7 @@ pinned at grass ≤ 0.85 × road for every car whose tyres limit it on a road. P
 grass 0.59-0.80 g, ratio 0.59-0.74. Three cars are held below their tyres by something else and corner about the
 same on both: the pack's quad (15° lock: 0.48 / 0.45 g), the crocodile and the hippo (their lock: 0.84 / 0.77 g,
 0.57 / 0.54 g), and the truck (rollover assist 0.84 g: 0.79 / 0.72 g). At full lock and full throttle every car still
-turns a clean circle on grass (body yaw = path rate, drift ≤ 3°). It runs wider at the grip limit (understeer);
+turns a clean circle on grass (body yaw = path rate within 1 %, drift ≤ 4°). It runs wider at the grip limit (understeer);
 traction control stops a rear-drive saloon from powering round. The diplomat that pulled 0.90 g on live grass had
 grass's old 0.85 grip, so the lookup was right; it now holds 0.68 g (12.2 b/s on a 13.6-block circle).
 
