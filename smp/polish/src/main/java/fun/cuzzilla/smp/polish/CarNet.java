@@ -1030,8 +1030,11 @@ final class CarNet implements Listener, PluginMessageListener {
             return;                                      // (seat changes: the car menu, C_ENTER)
         }
         // the seat by where the car was clicked: the nearest free normal seat to that point, in the car's frame
-        double[] point = clicked(b, p);                  // (the player's look on the car's box: not the click packet's spot,
-                                                         //  which the client may or may not send)
+        // the server's own ray from the player's eye, in this click's tick, against the car's box: the click-position
+        // event (PlayerInteractAtEntityEvent) was used first, and in the e2e run of 2026-12-22 the server had no
+        // position for a click on these Interaction boxes (B got the first free seat instead of the rear door's). Why
+        // it didn't arrive wasn't pinned down; the ray needs nothing from the client and it hits the car, not a box
+        double[] point = clicked(b, p);
         boolean[] taken = new boolean[b.riders.length];
         for (int i = 0; i < taken.length; i++) {
             taken[i] = b.riders[i] != null;
