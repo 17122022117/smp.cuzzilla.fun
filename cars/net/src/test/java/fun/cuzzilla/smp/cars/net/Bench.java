@@ -123,7 +123,11 @@ final class Bench {
 
     /** A parked car (engine off) with its model origin on the road at x, z, turned yaw radians from +z towards +x. */
     static PhysCar car(World w, fun.cuzzilla.smp.cars.physics.CarSpec spec, double x, double z, double yaw) {
-        CarState s = CarState.spawn(spec, new Vec3(x, 0, z), -Math.toDegrees(yaw), spec.fuelCapacity);
+        // (x, z) is where the centre of mass stands: every script measures from there (bumper = centre + NOSE). A real
+        // car's model origin is elsewhere (the thunderclap's is 1.36 blocks behind its centre of mass).
+        fun.cuzzilla.smp.cars.physics.Quat q = fun.cuzzilla.smp.cars.physics.Quat.fromYawDegrees(-Math.toDegrees(yaw));
+        Vec3 off = q.rotate(spec.comOffset());
+        CarState s = CarState.spawn(spec, new Vec3(x - off.x, 0, z - off.z), -Math.toDegrees(yaw), spec.fuelCapacity);
         s.running = false;
         return new PhysCar(new fun.cuzzilla.smp.cars.physics.CarSim(spec, Surfaces.standard()), w, s);
     }
