@@ -2,6 +2,26 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: Server Links back to the smp, Windows key in fullscreen, sprint on Ctrl (branch fix-server-links)
+- **Server Links (owner, live test):** "back to the smp" from the deathmatch opened a NEW tab every click (which then
+  kicked the old one) and a PC got the phone's "open" button too. Cause, smp-guard.js `__smpOpen`: only touch screens
+  switched game pages in place, and the root `/` (the side servers' link) wasn't counted as a game page anyway; on a PC
+  window.open's null result was read as "blocked", but the auth vault forces noopener on every popup and a noopener
+  window.open always returns null, so the button appeared on top of every new tab. Now our own game pages (`/`,
+  `/game/`, `/kitpvp/`, `/fps/`, `/season0/`, same origin) switch this tab on every device (SmpHop disconnects first);
+  other links: a plain new tab on a PC, the button only on touch. e2e `qol/test_server_links.py` runs the page on the
+  real origin (local TLS proxy on :8443 + Chromium host mapping) and clicks the real link: on the deployed build
+  (final5) it fails exactly like the owner saw (second tab, "open" box, old tab kicked: "the smp opened in another
+  tab"), on this branch it passes (same tab, history replaced, back on the smp, GitHub link = new tab, no box).
+- **Fullscreen keyboard lock (owner):** upstream's `navigator.keyboard.lock()` took every key, the Windows key too.
+  apply_smp.py now locks a list of every key except MetaLeft/MetaRight (and Print Screen): browser shortcuts still go
+  to the game, Escape stays in (hold to leave fullscreen).
+- **Sprint key (owner):** Ctrl everywhere like vanilla; X clashed with vanilla's Load Hotbar Activator / Improved
+  Transparency. Players our code moved to R or X go back to Ctrl once; their own picks stay. The per-frame fullscreen
+  switch is gone. DECISIONS.md updated. Client build ~/webcraft-sites/links2 (test packs): 24 targeted e2e passed
+  (test_client_qol, test_touch_page, leave-page prompt in a world, test_polish server links, test_server_links, gun
+  sprint), tools/test-all.sh green.
+
 ## 2026-12-22: the integrate branch is LIVE
 Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
 refreshed, the committed `client/test/.venv` symlink untracked (230b758; it had turned the real venv into a self-link).

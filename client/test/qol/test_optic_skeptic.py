@@ -238,11 +238,11 @@ def test_scenes(qol):
             page.wait_for_timeout(1800)
             page.wait_for_timeout(1200)
             t3 = c.now()
-            page.keyboard.down("x")
+            page.keyboard.down("Control")            # sprint (Ctrl, like vanilla)
             page.keyboard.down("w")
             page.wait_for_timeout(1300)
             page.keyboard.up("w")
-            page.keyboard.up("x")
+            page.keyboard.up("Control")
             page.wait_for_timeout(300)
         for label, t in ([(f"raise+{d:.2f}", t0 + d) for d in (0.06, 0.12, 0.18, 0.26)] + [(f"lower+{d:.2f}", t1 + d) for d in (0.06, 0.14, 0.24)]
                          + [(f"reload+{d:.1f}", t2 + d) for d in (0.4, 0.9, 1.4)] + [(f"run+{d:.1f}", t3 + d) for d in (0.5, 0.9, 1.2)]):
