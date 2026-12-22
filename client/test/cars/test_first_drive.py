@@ -66,7 +66,7 @@ def test_get_in_drive_look_and_get_out(scene):
     shot(a, SHOTS, "02-first-person-in-the-seat")
     wait(lambda: car_of(state(b), car)["riders"] == 1, why="the watcher never saw the driver sit down")
     shot(b, SHOTS, "02-watcher-driver-in")
-    place(env, b, X - 5, Z + 44, yaw=-173, pitch=4)       # the watcher goes ahead, beside the road, looking back at the car
+    place(env, b, X - 4, Z + 30, yaw=-172, pitch=6)       # the watcher goes ahead, beside the road, looking back at the car
     wait(lambda: car_of(state(b), car), why="the watcher lost the car on the way")
 
     # ---- drive: full throttle 6 s (a little steering in the middle), lift, brake to a stop
@@ -75,7 +75,7 @@ def test_get_in_drive_look_and_get_out(scene):
     trace_start(b)
     kb = a.page.keyboard
     kb.down("w")
-    strip(b, SHOTS, "03-watcher-car-coming", 8, 180)      # the car drives up to the watcher and past
+    strip(b, SHOTS, "03-watcher-car-coming", 14, 250)     # the car drives up to the watcher and past
     shot(a, SHOTS, "03-first-person-under-way")
     a.page.wait_for_timeout(400)
     kb.down("d")
