@@ -188,8 +188,13 @@ def test_every_operation_the_core_uses_gives_the_same_bits(page, jvm):
         "setup only (one side computes it)": {n: "equal" if same else "different" for n, same in setup.items()},
         "browser ms": round(here["ms"])}
     # the cases where a sign of zero, a NaN or a limit could go another way, bit by bit
-    spelled_there = dict(kv.rsplit("=", 1) for kv in jvm.ask("bits").split())
-    spelled_here = dict(kv.rsplit("=", 1) for kv in browser_ask(page, ["bits"])[0]["answer"].split())
+    def spelled(text: str) -> dict:                       # "name=bits name=bits ..." (a name may hold a space)
+        got = dict(re.findall(r"(\S.*?)=(nan(?:[0-9a-f]{16})?|[0-9a-f]{16})(?: |$)", text))
+        assert got and " ".join(f"{k}={v}" for k, v in got.items()) == text.strip(), "the spelled cases did not parse whole"
+        return got
+
+    spelled_there = spelled(jvm.ask("bits"))
+    spelled_here = spelled(browser_ask(page, ["bits"])[0]["answer"])
     assert spelled_there.keys() == spelled_here.keys()
     odd = {k: {"jvm": spelled_there[k], "browser": spelled_here[k]} for k in spelled_there if spelled_there[k] != spelled_here[k]}
     REPORT["operations"]["spelled out cases"] = len(spelled_there)
