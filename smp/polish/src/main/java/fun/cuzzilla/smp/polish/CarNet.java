@@ -814,10 +814,15 @@ final class CarNet implements Listener, PluginMessageListener {
             M.rotate(v.qx, v.qy, v.qz, v.qw, s[0], s[1], s[2], t3);
             b.seats[i].teleport(new Location(b.world, ox + t3[0], oy + t3[1], oz + t3[2], yaw, 0), TeleportFlag.EntityState.RETAIN_PASSENGERS);
         }
-        double reach = PhysCar.netSpec(b.spec).hz * 0.62;
+        // the click boxes along the car's body box (not the model origin: for a car whose origin isn't at the middle of
+        // its body, the boxes sat 1.35 blocks behind it and its bonnet couldn't be clicked; e2e 2026-12-22), the end
+        // ones flush with its front and back, their bottom at the body's bottom
+        var n = PhysCar.netSpec(b.spec);
+        double half = b.boxes[0] instanceof Interaction i0 ? i0.getInteractionWidth() / 2.0 : n.hx;
+        double reach = Math.max(0, n.hz - half);
         for (int i = 0; i < 3; i++) {
-            M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, (i - 1) * reach, t3);
-            b.boxes[i].teleport(new Location(b.world, ox + t3[0], oy + t3[1], oz + t3[2]));
+            M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, n.cy - n.hy, n.cz + (i - 1) * reach, t3);
+            b.boxes[i].teleport(new Location(b.world, v.px + t3[0], v.py + t3[1], v.pz + t3[2]));
         }
     }
 

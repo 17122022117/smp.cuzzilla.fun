@@ -237,12 +237,10 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     p.use()
     ev = wait(lambda: events(q, mark, "refuelled"), "refuelled")[0]
     assert ev["items"] >= 1 and car(q, cid)["fuel"] > 0
-    print("AFTER REFUEL", {k: car(q, cid)[k] for k in ("speed", "throttle", "steps", "riders")})
 
     # a crash into a wall hurts the car
     seat_in(q, A, cid)
     c = car(q, cid)
-    print("AFTER SEAT_IN", {k: c[k] for k in ("speed", "throttle", "steps", "riders")}, bot(q, A))
     wx = int(c["x"]) + 14
     q.scene.fill(wx, GROUND, int(c["z"]) - 4, wx, GROUND + 3, int(c["z"]) + 4, "stone")
     h0 = c["health"]

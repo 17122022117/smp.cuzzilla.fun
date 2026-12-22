@@ -1972,7 +1972,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             var box = net.exitBox(l.b);
             m.put("outline", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
             List<List<Double>> clickBoxes = new ArrayList<>();      // the click boxes: x y z (bottom centre), width, height
-            for (var e : l.b.boxes) if (e instanceof org.bukkit.entity.Interaction i)
+            for (var bx : l.b.boxes) if (bx instanceof org.bukkit.entity.Interaction i)
                 clickBoxes.add(List.of(i.getX(), i.getY(), i.getZ(), (double) i.getInteractionWidth(), (double) i.getInteractionHeight()));
             m.put("clickBoxes", clickBoxes);
             m.put("overturned", l.state().overturned());
