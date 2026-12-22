@@ -23,6 +23,8 @@ why things are the way they are: docs/DECISIONS.md._
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
 - **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
+- **Chest shops (owner 12-22, to do):** players sell items from chests to each other. Implementation to be brainstormed with
+  the owner first.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Survival
