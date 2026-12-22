@@ -778,9 +778,9 @@ the real transport agree with the simulator, the pings are the simulator's part.
   against 48.0). A step is the resolution of the clocks; without jitter there is no difference at all.
 - **Three driven cars in one pile:** a joint simulation is a pair; a third driven car reaching it is judged the older
   way against each of the two. Measured (table "A third driven car rams a leaning pair", 21 m/s into a standoff):
-  0 corrections, the pair stays one simulation, never deeper than 0.25 block. The two pair drivers' own cars take
-  0.8 to 1.1 m/s beyond the true hit at ping 20 to 60 and 1.7 at ping 120, in 3 to 9 frames over the next seconds;
-  the third driver's own car is smooth. It reads as a hit with a short shudder after it, worse with ping.
+  0 corrections, the pair stays one simulation, never deeper than 0.44 block. The two pair drivers' own cars take
+  0.8 to 1.1 m/s beyond the true hit at ping 20 to 60 and 1.6 at ping 120, in 4 to 5 frames; the third driver's own
+  car is smooth (0.1) but has 4 to 13 frames over 1 m/s in the 4 s after. It reads as a hit with a short shudder after it, worse with ping.
   Making the joint a group of N: `Push.step` takes N bodies already (`CarPair` is solved pair by pair) and the `Predictor` holds others
   besides its own; to do are the server's group bookkeeping (join, split, one clock line-up per member), `S_JOINT`
   with a list of cars, the client's hash and replay over N, and the grids again: about two to three days.
