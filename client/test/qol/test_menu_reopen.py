@@ -40,14 +40,12 @@ def test_vault_reopened_while_open_still_writes_back(qol, vp):
     vp.move(vp.container_slot_xy(1, HOTBAR0), vp.container_slot_xy(1, 0))           # diamonds in
     time.sleep(0.5)
     assert vault_types(qol, OWNER) == ["diamond"]
-    reopen(qol, OWNER, 3)                                                           # the re-click, three times
-    qol.con.run(f"execute as {OWNER} run vault")                                    # and /vault itself while open
-    time.sleep(0.6)
+    reopen(qol, OWNER, 3)                                                           # /vault again, three times
     assert qol.con.player(OWNER)["open"] == "CHEST" and vault(qol, OWNER)["open"]
     vp.move(vp.container_slot_xy(1, 0), vp.container_slot_xy(1, HOTBAR0 + 5))       # diamonds out again
     vp.move(vp.container_slot_xy(1, HOTBAR0 + 1), vp.container_slot_xy(1, 3))       # gold in
     time.sleep(0.6)
-    assert vault_types(qol, OWNER) == [None, None, None, "gold_ingot", None, None, None, None, None], vault(qol, OWNER)
+    assert vault_types(qol, OWNER) == ["gold_ingot"], vault(qol, OWNER)
     led.assert_conserved(before)
     vp.close_screen()
     time.sleep(0.6)
@@ -57,7 +55,7 @@ def test_vault_reopened_while_open_still_writes_back(qol, vp):
     assert inv_count(qol, OWNER, "diamond") == 10 and inv_count(qol, OWNER, "gold_ingot") == 0
     led.assert_conserved(before)
     open_vault(qol, vp)                                                             # opened fresh: the same contents
-    assert vault_types(qol, OWNER)[3] == "gold_ingot"
+    assert vault_types(qol, OWNER) == ["gold_ingot"]
     vp.close_screen()
 
 
@@ -76,9 +74,21 @@ def test_mailbox_reopened_while_open_still_gives_each_item_once(qol, mb):
     time.sleep(0.5)
     assert mail(qol)["open"]
     reopen(qol, A, 3)
-    pa.click(pa.container_slot_xy(O_ROWS, 0), shift=True)                           # take the emeralds out
+    # a plain pick-up and put-down (not a shift-click): the stack object itself moves to the cursor, so a screen
+    # that stopped writing back would leave the emeralds in the stored copy as well
+    pa.move(pa.container_slot_xy(O_ROWS, 0), pa.container_slot_xy(O_ROWS, O_HOT + 4))
     time.sleep(0.8)
     assert mail(qol)["slots"] == [] and inv_count(qol, A, "emerald") == 20, mail(qol)
+    led.assert_conserved(before)
+    # new mail lands in the reopened view itself (a view that lost its bookkeeping would never show it) and comes out once
+    stock(qol, B, "hotbar.0", "gold_ingot", 5)
+    before = led.totals()
+    open_parcel(qol, pb)
+    send_from_hotbar(qol, pb)
+    assert [s["type"] for s in mail(qol)["slots"]] == ["gold_ingot"]
+    pa.move(pa.container_slot_xy(O_ROWS, 0), pa.container_slot_xy(O_ROWS, O_HOT + 5))
+    time.sleep(0.8)
+    assert mail(qol)["slots"] == [] and inv_count(qol, A, "gold_ingot") == 5, (mail(qol), qol.con.inv(A))
     led.assert_conserved(before)
     pa.close_screen()
     time.sleep(2.5)                                                                 # the debounced save
@@ -101,7 +111,7 @@ def test_grave_reopened_while_open_gives_each_item_once(qol, players):
     time.sleep(0.5)
     assert qol.con.player(VICTIM)["open"] == "CHEST"
     reopen(qol, VICTIM, 3)
-    p.click(p.container_slot_xy(1, 0), shift=True)                                  # one stack out
+    p.move(p.container_slot_xy(1, 0), p.container_slot_xy(1, 9 + 27 + 4))           # one stack out, picked up whole
     time.sleep(0.8)
     led.assert_conserved(before)
     left = grave_at(qol, *SPOT)

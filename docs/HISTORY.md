@@ -2,6 +2,18 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: menus opened again while open: no live dupe (branch fix-menu-reopen)
+A cars audit found that the car trunk (cars branch, not live) loses its holder when it is opened again while it is open.
+That happens because Paper closes the view before it reopens it. Every live menu was checked for the same thing:
+Vault, Mailboxes (owner view + parcel), Graves, Trade, AttachMenu, Gunsmith, Radios, Deathmatch loadout, KitPvp. No live
+dupe. The three with bookkeeping (vault, mailbox owner view, graves) decide "last viewer left" one tick later with
+`getViewers().isEmpty()`, so the reopened view keeps writing back. Trade settles on any close and is never reopened. The
+parcel builds a new holder every time. The rest are button menus that cancel every click. LuckyBlocks and GunBench have
+no custom inventory. New test hook `smppolish test reopen <player>` (exactly what Paper does on the re-click) and the e2e
+`client/test/qol/test_menu_reopen.py`: take out and put in after 3 reopens, ledger conserved, stored copy right, holder
+let go once closed. It passes. Mutants that drop the holder in the close event fail it: the vault loses what is put in, and the mailbox never shows mail that arrives in the reopened view. The grave test can't fail on a mutant, because an orphaned grave or mail screen still can't dupe a take: `getContents()` copies are CraftItemStack mirrors and a take shrinks the original stack. Rule in
+DECISIONS.md § Custom menus survive being opened again while open. Runs on final5: test_menu_reopen 3/3 (twice). Vault + mailbox + mailbox_hard + graves + trade + trade_stop: 53 passed, 1 failed, `test_mailbox::test_placed_it_wears_its_look_a_label_and_hints_once`, which fails the same way on its own (the broken mailbox's drop never reaches the owner's inventory; this branch changes no game code, so it isn't from this branch; still open). gradle test green.
+
 ## 2026-12-22: the integrate branch is LIVE
 Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
 refreshed, the committed `client/test/.venv` symlink untracked (230b758; it had turned the real venv into a self-link).
