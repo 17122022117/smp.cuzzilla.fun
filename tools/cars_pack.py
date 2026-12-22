@@ -499,6 +499,32 @@ def is_seat(typ: str, slot: dict, part: str | None) -> bool:
     return typ.startswith("seat") and bool(part) and abs(rx) < 30 and abs(rz) < 30
 
 
+def is_trunk_seat(typ: str, slot: dict, part: str | None) -> bool:
+    """The saloons' joke place: a seat slot with a part that is laid on its side, so the rider lies down (in the trunk)."""
+    return typ.startswith("seat") and bool(part) and not is_seat(typ, slot, part)
+
+
+def trunk_seat_of(slots, objects: list[dict]) -> dict | None:
+    """car.json `trunk_seat` (docs/CARS-PLAN.md § Pack): the lying place, and the lid that opens onto it (the object
+    turned by a door variable with "trunk" in its name)."""
+    found = [(i, p, part) for i, typ, p, part in slots if is_trunk_seat(typ, p, part)]
+    if not found:
+        return None
+    if len(found) > 1:
+        sys.exit(f"cars_pack: more than one lying seat slot ({[i for i, _, _ in found]}); only one trunk seat is supported")
+    i, p, part = found[0]
+    lid = next(((o["name"], op["var"]) for o in objects for op in o.get("ops", [])
+                if op["op"] == "rot" and op.get("var", "").startswith("door") and "trunk" in op["var"]), None)
+    if not lid:
+        sys.exit(f"cars_pack: a lying seat (slot {i}) but no trunk lid opened by a door variable")
+    out = {"slot": i, "pos": p.get("pos", [0, 0, 0]), "rot": p.get("rot", [0, 0, 0]), "part": part,
+           "lid": lid[0], "lid_var": lid[1]}
+    for k, short in (("partScale", "scale"), ("applyAfter", "after")):
+        if k in p:
+            out[short] = p[k]
+    return out
+
+
 def sounds_of(rendering: dict, fold: Fold, engines: int, owner: str, files: dict, packs: Packs, missing: set) -> list[dict]:
     out = []
     for s in rendering.get("sounds", []):
@@ -597,6 +623,62 @@ def texture_sampler(packs: Packs, files: dict, j: dict):
         h, w = tex.shape[:2]
         return tex[int(min(max((1 - uv[1] % 1.0) * h, 0), h - 1)), int(min(max((uv[0] % 1.0) * w, 0), w - 1))]
     return sample
+
+
+ALPHA_CUT = 26                  # texels below this alpha are discarded (cut-out at 0.1, as the preview draws them)
+_BARY = None
+
+
+def drawn_triangles(world: list[dict], packs: Packs, files: dict, j: dict) -> list:
+    """Per batch, which triangles are really drawn: an untextured window always; otherwise a triangle shows if a sample
+    inside it (a 45-point barycentric grid, corners pulled in by 1 %) is opaque in its texture, for the body in at least
+    one paint we ship. Objects the packs keep fully transparent outside the variants we leave out (the police light
+    bar) or until a part changes texture (snow chains) are not drawn at all."""
+    from PIL import Image
+    np = _np()
+    global _BARY
+    if _BARY is None:
+        n = 8
+        pts = [(a / n, b / n) for a in range(n + 1) for b in range(n + 1 - a)]
+        _BARY = 0.005 + 0.99 * np.array([(a, b, 1 - a - b) for a, b in pts])
+    cache = {}
+
+    def tex(path):
+        if path not in cache:
+            src = files[f"assets/{NS}/{path}"]
+            img = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))
+            cache[path] = img[..., 3] >= ALPHA_CUT
+        return cache[path]
+    paints = [v["textures"][0] for v in j["variants"] if v["textures"]]
+    out = []
+    for b in world:
+        if b["kind"] == "window" or "image" in b:
+            out.append(np.ones(len(b["P"]), bool))
+            continue
+        paths = paints if b["src"] == "body" or b["tex"] == "paint" else [b["tex"]] if b["tex"] else []
+        if not paths:
+            out.append(np.ones(len(b["P"]), bool))
+            continue
+        uv = np.einsum("kc,tcd->tkd", _BARY, b["UV"]) % 1.0           # triangles x samples x (u, v)
+        seen = np.zeros(len(b["P"]), bool)
+        for path in paths:
+            m = tex(path)
+            h, w = m.shape
+            y = np.clip(((1 - uv[..., 1]) * h).astype(int), 0, h - 1)
+            x = np.clip((uv[..., 0] * w).astype(int), 0, w - 1)
+            seen |= m[y, x].any(1)
+        out.append(seen)
+    return out
+
+
+def drawn_bbox(world: list[dict], drawn: list, keep=lambda b: True):
+    """(min, max) of the drawn triangles of the batches `keep` accepts; None when there are none."""
+    np = _np()
+    pts = [b["P"][d].reshape(-1, 3) for b, d in zip(world, drawn) if keep(b) and d.any()]
+    if not pts:
+        return None
+    pts = np.concatenate(pts)
+    return pts.min(0), pts.max(0)
 
 
 def mesh_from_bin(head: dict, blob: bytes) -> dict:
@@ -883,6 +965,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         "parts": part_info, "collisions": collisions,
         "seats": [{"slot": s["slot"], "pos": s["pos"], **({"driver": True} if s.get("driver") else {})}
                   for s in sorted((s for s in slot_out if s["slot"] in rideable), key=lambda s: not s.get("driver"))],
+        "trunk_seat": trunk_seat_of(slots, objects),
         "wheels": wheels,
         "initial": initial,
         "modifiers": modifiers_of(d.get("variableModifiers"), fold, max(engines, 1)),
@@ -914,7 +997,8 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
                   "missing": sorted(missing), "seats": len(car_json["seats"]), "mass": m.get("emptyMass")})
     return {"json": car_json, "files": files, "stats": stats, "body": body,
             "part_meshes": {v["key"]: v["mesh"] for v in part_models.values()}, "part_defs": part_defs,
-            "geometry": geometry(car_json, body, part_models, part_defs, world)}
+            "geometry": geometry(car_json, body, part_models, part_defs, world,
+                                 drawn_triangles(world, packs, files, car_json))}
 
 
 # ---------------------------------------------------------------------------------------------------- sound coverage
@@ -1538,10 +1622,17 @@ def box(b: dict) -> dict:
 EYE_ABOVE_SEAT = 0.87
 
 
-def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: list[dict]) -> dict:
+def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: list[dict], drawn: list) -> dict:
+    """The private geometry for the server. The boxes cover what is drawn at rest (every variable 0: doors closed),
+    triangle by triangle (drawn_triangles)."""
     np = _np()
-    pts = np.concatenate([w["P"].reshape(-1, 3) for w in world]) if world else np.zeros((1, 3))
-    lo, hi = pts.min(0), pts.max(0)
+    wheel = {s["part"] for s in j["slots"] if s["type"] == "ground_wheel" and s.get("part")}
+    lo, hi = drawn_bbox(world, drawn) or (np.zeros(3), np.zeros(3))
+    boxes = {"bbox_body": drawn_bbox(world, drawn, lambda b: b["src"] not in wheel),
+             "bbox_wheels": drawn_bbox(world, drawn, lambda b: b["src"] in wheel)}
+
+    def rnd(box):
+        return None if box is None else {"min": [round(float(x), 4) for x in box[0]], "max": [round(float(x), 4) for x in box[1]]}
     seats = []
     for s in j["seats"]:
         slot = next(x for x in j["slots"] if x["slot"] == s["slot"])
@@ -1562,7 +1653,7 @@ def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: lis
         "drive": ({"front": bool(ph.get("isFrontWheelDrive")), "rear": bool(ph.get("isRearWheelDrive"))}
                   if "isFrontWheelDrive" in ph or "isRearWheelDrive" in ph else None),   # None: the pack does not say
         "max_steering_angle": ph.get("maxSteeringAngle"),
-        "bbox": {"min": [round(float(x), 4) for x in lo], "max": [round(float(x), 4) for x in hi]},
+        "bbox": rnd((lo, hi)), **{k: rnd(v) for k, v in boxes.items()},
         "centre_offset": [round(float(x), 4) for x in (lo + hi) / 2],
         "wheels": [{**{k: w[k] for k in ("slot", "pos", "radius", "width", "steers", "side", "axle", "dual") if k in w},
                     "steer_ratio": steer_ratio(j, w["slot"])} for w in j["wheels"]],
@@ -1570,6 +1661,7 @@ def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: lis
         "engine": next((dict(j["parts"][s["part"]]["engine"]) for s in j["slots"]
                         if s["type"].startswith("engine") and s.get("part") and j["parts"][s["part"]].get("engine")), None),
         "seats": seats,
+        "trunk_seat": j.get("trunk_seat"),
         "collisions": [{"boxes": [box(b) for b in c["boxes"]],
                         **({"interior": True} if c.get("interior") else {}),
                         **({"moves_with": c["after"]} if c.get("after") else {}),

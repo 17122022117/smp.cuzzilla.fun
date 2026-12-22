@@ -74,7 +74,8 @@ final class Rig {
     double penetration() { return sim.maxPenetration(s, world); }
 
     /** The car's origin on the ground (model space origin) height. */
-    double groundY() { return s.py - s.rotation().rotate(spec.comOffset()).y; }
+    /** The height of the ground point under the model origin (what spawn took), from the body pose. */
+    double groundY() { return s.py - s.rotation().rotate(spec.comOffset().add(new Vec3(0, spec.originHeight, 0))).y; }
 
     static CarInput throttle(double t) { return CarInput.of(t, 0, 0, false); }
 
@@ -83,43 +84,5 @@ final class Rig {
     static CarInput steer(double t, double st) { return CarInput.of(t, 0, st, false); }
 
     /** A 6-wheel truck: steered front axle, two driven rear axles with dual tyres (the launch set's heavy truck). */
-    static CarSpec truck() {
-        CarSpec t = new CarSpec();
-        t.id = "truck";
-        t.mass = 5200;
-        t.comY = 0.95;
-        t.body = new double[]{-1.25, -0.05, -3.6, 1.25, 1.9, 2.2, -1.25, 0.15, 2.2, 1.25, 1.5, 3.4};
-        double y = -0.135, r = 0.5;                                  // centre of mass 0.95 above the ground at rest
-        t.wheels = new CarSpec.Wheel[]{
-                new CarSpec.Wheel(1.05, y, 2.3, 1, 0, 9000, false), new CarSpec.Wheel(-1.05, y, 2.3, 1, 0, 9000, false),
-                new CarSpec.Wheel(1.05, y, -1.2, 0, 0.25, 7000, true), new CarSpec.Wheel(-1.05, y, -1.2, 0, 0.25, 7000, true),
-                new CarSpec.Wheel(1.05, y, -2.6, 0, 0.25, 7000, true), new CarSpec.Wheel(-1.05, y, -2.6, 0, 0.25, 7000, true)};
-        for (CarSpec.Wheel w : t.wheels) {
-            w.radius = r;
-            w.inertia = 6;
-            w.spring = 75000;
-            w.damper = 7500;
-            w.restLength = 0.5;
-            w.maxCompression = 0.45;
-            if (w.z < 0) w.tyres = 2;
-        }
-        t.axles = new CarSpec.Axle[]{new CarSpec.Axle(0, 1, 40000, 0), new CarSpec.Axle(2, 3, 30000, 150),
-                new CarSpec.Axle(4, 5, 30000, 150)};
-        t.torqueScale = 4.5;
-        t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
-        t.engineInertia = 0.8;
-        t.clutchNm = 2600;
-        t.finalDrive = 4.6;
-        t.redlineRpm = 4200;
-        t.shiftUpRpm = 3800;
-        t.shiftDownRpm = 1500;
-        t.torqueRpm = new double[]{800, 1400, 2200, 3200, 4200};
-        t.idleRpm = 700;
-        t.clutchEngageRpm = 1300;
-        t.topSpeed = 22;
-        t.handbrakeNm = 9000;
-        t.drag = 1.2;
-        t.angularDamping = 600;
-        return t.finish();
-    }
+    static CarSpec truck() { return Cars.longhauler(); }
 }
