@@ -216,6 +216,19 @@ def book_craft(qol, walk, query, shot, hotbar=0):
     return got
 
 
+@pytest.fixture(autouse=True)
+def nothing_left_open(request):
+    """One failed step must not take every later goal with it: each test starts with no screen open."""
+    if "walk" in request.fixturenames:
+        p = request.getfixturevalue("walk").p
+        for _ in range(3):
+            if not p.g.screens or p.g.screens[-1] in ("-", ""):
+                break
+            p.page.keyboard.press("Escape")
+            p.page.wait_for_timeout(500)
+    yield
+
+
 @pytest.fixture(scope="module")
 def corner(qol, walk):
     p = walk.p
@@ -228,17 +241,24 @@ def corner(qol, walk):
     qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z + 0.5}")
     p.page.wait_for_timeout(1500)
     yield p
-    if BOOK["open"]:                      # the client remembers the book as open: later modules click blind otherwise
-        p.close_any_screen()
-        p.aim(X, GROUND, Z, at=TABLE, dy=0.6)
-        try:
-            p.open_screen(p.use, name="CraftingScreen")
-            _, _, gw, gh = p.gui()
-            p.click(p.gui_xy((gw - 176) // 2 + 77 + 5 + 10, gh // 2 - 49 + 9))
-            p.page.wait_for_timeout(500)
-            p.close_screen()
-        except AssertionError:
-            pass
+    close_book(p)
+
+
+def close_book(p):
+    """The client remembers the recipe book as open: later modules click blind otherwise."""
+    if not BOOK["open"]:
+        return
+    BOOK["open"] = False
+    p.close_any_screen()
+    p.aim(X, GROUND, Z, at=TABLE, dy=0.6)
+    try:
+        p.open_screen(p.use, name="CraftingScreen")
+        _, _, gw, gh = p.gui()
+        p.click(p.gui_xy((gw - 176) // 2 + 77 + 5 + 10, gh // 2 - 49 + 9))
+        p.page.wait_for_timeout(500)
+        p.close_screen()
+    except AssertionError:
+        pass
 
 
 # ------------------------------------------------------------------------------------------------ 2. make a gun
@@ -269,6 +289,9 @@ def test_the_bench_says_what_is_missing(qol, walk, corner):
     walk.mark()
     p.use()
     wait_for(lambda: qol.con.block(X, GROUND, Z + 2)["type"] != "air", "the bench placed")
+    p.page.wait_for_timeout(500)
+    if p.g.screens[-1] not in ("-", ""):                 # run 4: the held right-click placed it and opened it too
+        p.close_screen()
     p.aim(X, GROUND, Z, at=(X, GROUND, Z + 2), stand_y=GROUND, dy=0.5)
     p.page.wait_for_timeout(900)
     look = lookat(p)
@@ -317,13 +340,17 @@ def test_make_parts_a_gun_and_ammo_then_fire(qol, walk, corner):
     note(walk, "02-bench-menu-after-gun", view=view(qol, A))
     p.page.screenshot(path=str(OUT / "02-bench-made-gun.png"))
     p.close_screen()
+    p.page.wait_for_timeout(2000)                        # the key hint waits until the menu is closed
     rec = walk.step("02-gun-made")
     note(walk, "02-gun-made", inventory=items(qol, A))
+    assert "hint-gun" in keys(rec), rec["msgs"]
     # ammo: the recipe book at a normal crafting table
     for q in ("ammo", "rounds", "bullet"):
         book_search(qol, walk, q, f"02-book-search-{q}")
         p.close_screen()
-    got = book_craft(qol, walk, "pistol", "02-book-craft-ammo", hotbar=5)
+    any_ammo = book_craft(qol, walk, "ammo", "02-book-craft-by-the-word-ammo", hotbar=7)
+    assert "smppolish:ammo" in str(any_ammo), f"searching the book for 'ammo' finds nothing to craft: {any_ammo}"
+    got = book_craft(qol, walk, "pistol", "02-book-craft-ammo", hotbar=8)
     assert "ammo" in str(got) and got.get("amount") == 6, got
     # hold the gun: the one-time key hint
     slots = qol.con.inv(A)["slots"]
@@ -333,8 +360,7 @@ def test_make_parts_a_gun_and_ammo_then_fire(qol, walk, corner):
     p.key(str(gun + 1))
     p.page.wait_for_timeout(2500)
     rec = walk.step("02-gun-in-hand")
-    note(walk, "02-gun-in-hand", hud=hud(p))
-    assert "hint-gun" in keys(rec), rec["msgs"]
+    assert "hint-gun" not in keys(rec), "the key hint came a second time"
     p.grab()
     p.key("r")
     p.page.wait_for_timeout(3500)
@@ -422,6 +448,7 @@ def test_radio_from_the_book_and_what_it_says(qol, walk, corner):
          voice=json.loads(p.g.js("() => window.__smpVoice.debug()")))
     p.page.screenshot(path=str(OUT / "04-radio-held.png"))
     walk.mark()
+    p.aim(X, GROUND, Z, at=(X + 6, GROUND + 9, Z + 6))    # at the sky: a crafting table in the crosshair opens instead
     p.open_screen(p.use)                                  # right-click: the dial
     note(walk, "04-radio-dial", view=view(qol, A))
     p.page.screenshot(path=str(OUT / "04-radio-dial.png"))
@@ -511,7 +538,13 @@ def test_mailbox_from_the_book_placing_and_what_everyone_sees(qol, walk, corner)
     b.close_any_screen()
     wb.mark()
     b.attack_hold(1500)
-    wb.step("05-visitor-tries-to-break-it", shot=False)
+    wb.step("05-visitor-punches-it", shot=False)
+    wb.mark()
+    qol.con.test("break", B, X + 4, GROUND, Z + 4)       # smooth stone by hand: 10 s; the hook is the same break event
+    b.page.wait_for_timeout(700)
+    rec = wb.step("05-visitor-tries-to-break-it", shot=False)
+    assert "mailbox-not-yours" in keys(rec), rec["msgs"]
+    assert qol.con.block(X + 4, GROUND, Z + 4)["type"] != "air"
 
 
 def test_mail_arrives_the_ping_online_and_at_next_login(qol, walk, corner):
@@ -584,6 +617,7 @@ def test_lucky_block_from_the_book_to_the_reveal(qol, walk, corner):
     p.page.wait_for_timeout(1500)
     walk.step("06-lucky-right-clicked")
     qol.con.test("state", "lucky-next", "tnt")           # a trap
+    qol.con.run(f"effect give {A} minecraft:resistance 20 4 true")   # read the words, keep the walk going (run 3: it kills)
     walk.mark()
     p.mine_until_gone((lx, ly, lz), timeout=15)
     p.page.wait_for_timeout(9000)
@@ -684,6 +718,7 @@ def test_a_blocked_microphone_is_said_in_words(qol, walk, corner):
 def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     from conftest import Game
     from qol_fixtures import FPS_PLAYERS, Driver, cap_frames
+    close_book(walk.p)
     fps = qol.stack.start_fps()
     qol.park_all()
     name = FPS_PLAYERS[0][1]
@@ -700,6 +735,9 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     seen = lambda m: [f"{x['channel']} {x['key']}: {x.get('plain')}" for x in fps.logs("SMPMSG", m) if x.get("to") == name]
     note(walk, "07-fps-first-join", msgs=seen(mark), chat=chat_lines(g), view=fps.test("view", name),
          state=fps.test("state", "fps")["players"][name])
+    first = [m for m in seen(mark) if m.startswith("CHAT")]
+    assert [m.split(":")[0] for m in first] == ["CHAT fps-welcome"], \
+        f"a first join gets the welcome and nothing stacked on it: {[m[:40] for m in first]}"
     # do nothing: the timer runs out (60 s in the test stack, 10 s live)
     mark = fps.mark
     g.page.keyboard.press("Escape")                      # the friend closes the menu by reflex
@@ -718,6 +756,7 @@ def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
     g.page.screenshot(path=str(OUT / "07-fps-after-death.png"))
     note(walk, "07-fps-after-death", msgs=seen(mark), chat=chat_lines(g)[-6:], open=fps.player(name)["open"],
          view=fps.test("view", name))
+    assert sum(m.startswith("CHAT hint-fps-deploy") for m in seen(mark)) == 1, "the deploy hint: once, at the first death"
     # pause menu → Server Links: is there a way back to the smp?
     g.page.keyboard.press("Escape")
     g.page.wait_for_timeout(800)
