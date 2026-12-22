@@ -170,6 +170,7 @@ final class SmpCarDef {
 	String gaugesLitBy;                               // the variable that lights them, null = none
 	Obj[] body;
 	Slot[] slots;
+	double bars;                                    // handlebars: degrees of bar per degree of rudder (0: a wheel)
 	Slot[] wheels, seats;                             // in car.json's order (seats: the driver's first)
 	Slot trunk;                                       // the joke seat lying in the trunk (owner, item 8), or null
 	static final int TRUNK = -1;                      // its seat number, apart from the seats
@@ -266,6 +267,7 @@ final class SmpCarDef {
 			d.trunkLid = t.has("lid_var") ? t.get("lid_var").getAsString() : null;
 		}
 		d.struts();
+		d.bars = d.barsRatio();
 		d.mods = SmpCarAnim.mods(c.get("modifiers"), ids);
 		JsonArray va = c.getAsJsonArray("variants");
 		d.paints = new String[va.size()][];
@@ -293,6 +295,23 @@ final class SmpCarDef {
 	}
 
 	/** Finds the body's springs and shocks (named spring_* / shock_*, moved by body_pitch) and the wheel each sits on. */
+	/**
+	 * Degrees of handlebar per degree of rudder when the driver holds handlebars (SmpCarScene.BARS: the steering object
+	 * turns at most twice the rudder), else 0. Bars are fixed to the fork, so they are drawn at the front wheels' angle
+	 * (SmpCarVars "rudder" on the body): the quad's pack turns its bars 1.25 and its wheels 0.65 per degree of rudder.
+	 */
+	private double barsRatio() {
+		double most = 0;
+		for (Obj o : body) {
+			for (SmpCarAnim.Op op : o.ops == null ? new SmpCarAnim.Op[0] : o.ops) {
+				if (op.type == SmpCarAnim.ROT && "rudder".equals(op.var) && o.mesh != null) {
+					most = Math.max(most, op.len);
+				}
+			}
+		}
+		return most > 0 && most < SmpCarScene.BARS ? most : 0;
+	}
+
 	private void struts() {
 		int bodyObj = -1;
 		for (int i = 0; i < body.length; i++) {

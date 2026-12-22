@@ -645,7 +645,7 @@ def test_riders(lab, geometry, car):
     lab.page.wait_for_timeout(1500)
     g = geometry[car]
     c, d = middle(g), size(g) * 0.8 + 0.6
-    shots = []
+    shots, hands_bad = [], []
     for name, rudder in (("straight", 0), ("full left", -45), ("full right", 45)):
         s = lab.show(stand(car, g, riders={"0": b.name}, vars={"rudder": rudder}), time=0)
         eye = s["on"]["1"]["eyes"][0]
@@ -684,28 +684,73 @@ def test_riders(lab, geometry, car):
                 shots.append((f"{car} {name}, first person, fov 110, carArms off", bare.resize((SW, SH))))
             if name == "straight":
                 assert changed(arms, bare, 20).sum() > 500, f"{car}: carArms off changes nothing (fov {fov})"
-            # the hands are on the wheel or the grips: the arms change the picture right where the hands hold
+            # the hands are on the wheel or the grips: looking down at them (a driver glancing at their hands), the arms
+            # change the picture right where the hands hold
             if st["grips"]:
-                pitch = math.radians(8)
-                at = (eye[0], eye[1] - math.sin(pitch), eye[2] + math.cos(pitch))
-                diff = changed(arms, bare, 20)
+                mid = [(st["grips"][0][i] + st["grips"][1][i]) / 2 for i in range(3)]
+                dx, dy, dz = mid[0] - eye[0], mid[1] - eye[1], mid[2] - eye[2]
+                yaw_g = math.degrees(math.atan2(-dx, dz))
+                pitch_g = math.degrees(math.atan2(-dy, math.hypot(dx, dz)))
+                lab.turn(eye, yaw_g, pitch_g)
+                lab.page.wait_for_timeout(300)
+                held = lab.shot()
+                lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
+                lab.page.wait_for_timeout(400)
+                bare_g = lab.shot()
+                lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
+                lab.page.wait_for_timeout(400)
+                lab.turn(eye, 0, 8)
+                shots.append((f"{car} {name}, first person, fov {fov}, looking at the hands", held.resize((SW, SH))))
+                yr, pr = math.radians(yaw_g), math.radians(pitch_g)
+                at = (eye[0] - math.sin(yr) * math.cos(pr), eye[1] - math.sin(pr), eye[2] + math.cos(yr) * math.cos(pr))
+                diff = changed(held, bare_g, 20)
                 h, w = diff.shape
                 rr = max(6, int(h * 0.03))
                 for side, (px, py) in zip(("left", "right"), project(st["grips"], eye, at, (w, h), fov)):
                     x0, y0 = int(round(px)), int(round(py))
                     if not (0 <= x0 < w and 0 <= y0 < h):
-                        # a steering wheel can be below a driver's view of the road; a handlebar's grips never are
-                        assert not st["handlebar"], f"{car} {name} fov {fov}: the {side} grip is off screen ({x0}, {y0})"
+                        hands_bad.append(f"{name} fov {fov}: the {side} grip is off screen ({x0}, {y0})")
                         continue
                     patch = diff[max(0, y0 - rr):y0 + rr, max(0, x0 - rr):x0 + rr]
-                    assert patch.sum() > rr * rr * 0.4, (f"{car} {name} fov {fov}: no hand on the {side} grip "
-                                                         f"({int(patch.sum())} px changed round ({x0}, {y0}))")
+                    if patch.sum() <= rr * rr * 0.4:
+                        hands_bad.append(f"{name} fov {fov}: no hand on the {side} grip ({int(patch.sum())} px changed "
+                                         f"round ({x0}, {y0}))")
+                        box = (max(0, x0 - 4 * rr), max(0, y0 - 3 * rr), min(w, x0 + 4 * rr), min(h, y0 + 3 * rr))
+                        for k, pic in (("arms", held), ("carArms off", bare_g)):
+                            g2 = pic.crop(box).resize((SW, SH), Image.NEAREST)
+                            from PIL import ImageDraw
+                            ImageDraw.Draw(g2).rectangle([SW / 2 - SW * rr / (box[2] - box[0]), SH / 2 - SH * rr / (box[3] - box[1]),
+                                                          SW / 2 + SW * rr / (box[2] - box[0]), SH / 2 + SH * rr / (box[3] - box[1])], outline=(255, 0, 255))
+                            shots.append((f"{car} {name} fov {fov}, the {side} grip ({k})", g2))
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
         lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
         shots.append((f"{car} {name}, third person", lab.shot().resize((SW, SH))))
         lab.page.keyboard.press("F5")
         lab.page.keyboard.press("F5")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
+        lab.qol.con.run(f"gamemode spectator {lab.name}")
+    # the people beside you, first person: the passenger looks at the driver and the driver at the passenger (a rider's
+    # head 0.6 blocks from the eye: the near plane, and the light it is drawn with, sampled inside the car)
+    eyes = lab.show(stand(car, g), time=0)["on"]["1"]["eyes"]
+    e0 = eyes[0]
+    others = [i for i, e in enumerate(eyes) if i and e]
+    beside = min(others, key=lambda i: abs(eyes[i][2] - e0[2]) + (0 if (eyes[i][0] - e0[0]) * e0[0] < 0 else 5)) if others else None
+    if beside is not None:
+        lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")
+        for k, me_seat, them_seat in (("the passenger looks at the driver", beside, 0),
+                                      ("the driver looks at the passenger", 0, beside)):
+            me, them = eyes[me_seat], eyes[them_seat]
+            lab.qol.con.run(f"tp {b.name} {them[0]:.4f} {them[1] - 1.62:.4f} {them[2]:.4f}")
+            lab.show(stand(car, g, riders={str(me_seat): lab.name, str(them_seat): b.name}), time=0)
+            yaw = math.degrees(math.atan2(-(them[0] - me[0]), them[2] - me[2]))
+            lab.turn(me, yaw, 10)
+            lab.page.wait_for_timeout(600)
+            pic = lab.shot()
+            dark = (np.asarray(pic.convert("L")) < 12).mean()
+            shots.append((f"{car} {k}, first person ({dark:.0%} near black)", pic.resize((SW, SH))))
+            print(f"{car}: {k}: seat {me_seat} -> {them_seat}, {dark:.1%} of the picture near black")
         lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
         lab.qol.con.run(f"gamemode spectator {lab.name}")
     for name, ypr in (("nose down", [0, 25, 0]), ("leaning", [0, 0, 25])):
@@ -718,6 +763,7 @@ def test_riders(lab, geometry, car):
         lab.look(orbit(at, d, 60, 15), at)
         shots.append((f"{car} {name}", lab.shot().resize((SW, SH))))
     grid(shots, OUT / f"{car}-riders.png", 4, SW, SH)
+    assert not hands_bad, f"{car}: {hands_bad}; see {OUT / f'{car}-riders.png'}"
 
 
 @pytest.mark.parametrize("car", PICK)
@@ -844,6 +890,20 @@ def test_nothing_flickers(lab, geometry, car):
                     if _shimmer(seen2, mine2)[0] == 0:
                         culprits.append(name)
                 fights.append((fight, dist, yaw, culprits or under))
+                # the patch at full size (the sheet's downscaled frames lose a few pixels): first and last of the five
+                # pictures a hair apart, 8x, the jumping pixels outlined, and the objects under it
+                from PIL import ImageDraw
+                x0, y0 = int(px[0]), int(px[1])
+                box = (max(0, x0 - 30), max(0, y0 - 20), min(seen[0].width, x0 + 30), min(seen[0].height, y0 + 20))
+                cells = []
+                for k, pic in (("first", seen[0]), ("last", seen[-1])):
+                    cimg = pic.crop(box).resize(((box[2] - box[0]) * 8, (box[3] - box[1]) * 8), Image.NEAREST)
+                    dr = ImageDraw.Draw(cimg)
+                    for yy, xx in zip(ys, xs):
+                        if box[0] <= xx < box[2] and box[1] <= yy < box[3]:
+                            dr.rectangle([(xx - box[0]) * 8, (yy - box[1]) * 8, (xx - box[0]) * 8 + 7, (yy - box[1]) * 8 + 7], outline=(255, 0, 255))
+                    cells.append((f"{car} {dist} blocks, yaw {yaw}, {k} of 5; under: {', '.join(under)}; gone when hidden: {', '.join(culprits) or 'none'}", cimg))
+                grid(cells, OUT / f"{car}-zfight-{dist}-{yaw}.png", 2, cells[0][1].width, cells[0][1].height)
             if fight or thin > 25:
                 fw, tw = _shimmer(seen, mine, where=True)
                 a = np.asarray(seen[0]).copy()
@@ -899,9 +959,16 @@ def test_nothing_flickers(lab, geometry, car):
         pair = [wseen[0].crop(box).resize((480, 300), Image.NEAREST), wseen[-1].crop(box).resize((480, 300), Image.NEAREST)]
         grid([(f"{car} {wd} blocks, yaw {wy}: picture 1 of 5", pair[0]), (f"picture 5 of 5 ({thin_px} shimmer px in the view)", pair[1])],
              OUT / f"{car}-shimmer-worst.png", 2, 480, 300)
-    assert not fights, f"{car} z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}"
-    assert car_rate <= van_rate, (f"{car} shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} "
-                                  f"({car_rate / max(van_rate, 1e-9):.1f} x); worst {sorted(worst, reverse=True)[:4]}")
+    # both bars reported together: a z-fight failure must not hide the shimmer number
+    bad = []
+    if fights:
+        bad.append(f"z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}")
+    # 1.15 x vanilla (supervisor ruling 2026-12-22): 1-px trim aliases a little more than blocks do with no multisampling
+    # in the pipeline, a true limit of it; more than that is a place to explain (CARS-PLAN § Client)
+    if car_rate > 1.15 * van_rate:
+        bad.append(f"shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} ({car_rate / max(van_rate, 1e-9):.2f} x, "
+                   f"bar 1.15 x); worst {sorted(worst, reverse=True)[:4]}")
+    assert not bad, f"{car}: {bad}"
 
 
 def _objects_at(car, g, eye, at, px, size_):
@@ -1070,8 +1137,10 @@ def test_body_follows_the_physics(lab, geometry, car):
             st = lab.state()["on"]["1"]
             rows.append((name, st["packRoll"], st["packPitch"]))
         # out of a 2 s corner onto a straight: what the corner put in has to come back out
-        lab.show(stand(car, g, vars=on, drive={"speed": 5, "turn": 45, "turnFor": 2}), time=None)   # (slow: it stays in sight)
-        lab.page.wait_for_timeout(8000)                  # 6 s on: the lean (x 0.75 a tick) is down past 1e-14 by then
+        lab.show(stand(car, g, vars=on, drive={"speed": 2, "turn": 45, "turnFor": 2}), time=None)   # (slow: it stays in sight)
+        # 12 s on: the packs' body lean keeps 0.75 (most cars) or 0.875 (the crocodile) of itself a tick, so what the
+        # corner left is down by 0.875^240 = 1e-14 by then (at 6 s the crocodile still had 1.6e-7 of 1.1e-7 x its peak)
+        lab.page.wait_for_timeout(14000)
         st = lab.state()["on"]["1"]
         rows.append(("straight after the corner", st["packRoll"], st["packPitch"]))
     finally:
@@ -1160,7 +1229,7 @@ def test_lean(lab, geometry, physics_lean, car):
     on = {"running": True, "rpm": 2500, "gear": 3, "ignition": True}
     c = middle(g)
     d = size(g) * 0.9 + 1.5
-    shots, lines, bad = [], [], []
+    shots, lines, bad, big_shots = [], [], [], []
     cor, stop = ph["corner"], ph["stop"]
     right = 1 if cor["yawRight"] else -1
     scenes = [("corner", [0, cor["pitch"], cor["roll"]], _wheel_travel(j, cor["travel"]),
@@ -1224,7 +1293,10 @@ def test_lean(lab, geometry, physics_lean, car):
                     bad.append(f"largest seat lean: the head pokes {side:.2f} out of the side")
             for k2, (yaw, pit) in (("from behind", (180, 12)), ("from the side", (90, 8))):
                 lab.look(orbit(c, d, yaw, pit), c)
-                shots.append((f"{car} {name}, {k2}", lab.shot().resize((SW, SH))))
+                full = lab.shot()
+                shots.append((f"{car} {name}, {k2}", full.resize((SW, SH))))
+                if name == "hard stop" and k2 == "from the side":
+                    big_shots.append((f"{car} hard stop from the side", full))
             if name == "largest seat lean":
                 lab.look((eye[0], eye[1] + 0.15, eye[2] + 1.4), eye)
                 shots.append((f"{car} {name}, the driver from ahead", lab.shot().resize((SW, SH))))
@@ -1232,6 +1304,9 @@ def test_lean(lab, geometry, physics_lean, car):
         lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
         lab.show(time=0)
     grid(shots, OUT / f"{car}-lean.png", 2, SW, SH)
+    big = big_shots[0][1] if big_shots else None
+    if big is not None:
+        big.save(OUT / f"{car}-lean-stop.png")              # the hard stop from the side at full size, to judge the dive
     (OUT / f"{car}-lean.txt").write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines))
     assert not bad, f"{car}: {bad}"
@@ -1371,6 +1446,11 @@ def test_trunk_seat(lab, geometry, car):
                 shots.append((f"{car} {name}, lid {'open' if opened else 'closed'}: {n} px changed", im.resize((SW, SH))))
                 if not opened and n > 30:
                     bad.append(f"{name}: {n} px of the stowaway show with the lid closed")
+                    # where: the changed pixels' box, the empty scene beside the closed lid, magnified
+                    ys, xs = np.nonzero(changed(im, empty, 14))
+                    box = (max(0, xs.min() - 20), max(0, ys.min() - 20), min(im.width, xs.max() + 21), min(im.height, ys.max() + 21))
+                    for k, pic in (("empty", empty), ("closed", im)):
+                        shots.append((f"{car} {name}: where ({k}, box {box})", pic.crop(box).resize((SW, SH), Image.NEAREST)))
             lab.show(stand(car, g), time=0)
         if not any("open" in t and int(t.split(": ")[1].split()[0]) > 300 for t, _ in shots):
             bad.append("with the lid open the rider is nowhere to be seen")

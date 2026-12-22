@@ -2109,7 +2109,7 @@ The sources are silent here, so these are our own interpretation or design:
   calls after each `runFrame`. (SmpCars depends on the game classes, so CarLab can't test it plain-Java.)
 - **First-person arms switch**: `carArms` in this browser's HUD settings (`smp.hud` in localStorage, the HUD command
   `carArms off|on`): off, a driver in first person sees vanilla's hand as on foot, not their own arms on the wheel. On by
-  default until the owner has judged them in game. Handlebars (a rudder axis within ~37° of upright: the quad) keep the
+  default until the owner has judged them in game. Handlebars (turning no more than twice the rudder, as the quad's 1.25: steering wheels turn 3 to 6.1 times it; the axis's tilt can't tell them apart, bus and truck wheels lie flatter than the quad's bars) keep the
   hands on the grips through the whole steering range; wheels let the hands go with the rim up to 70°.
 - **Drawn-triangle masks** (§ Pack): at load, each object with `masks` gets one masked copy of its mesh per mask entry
   (shared by the entry's textures; vertices shared, only the quad list is new), and each frame the object draws the
@@ -2136,6 +2136,12 @@ The sources are silent here, so these are our own interpretation or design:
   fixed length would leave the hands short of a lowered wheel's rim, so the shoulder slides along the line to the grip
   until the hand is on it (`SmpCarRiders.HAND`): on the grip at any reach, steering lock and field of view. The riders
   sheet checks every grip at fov 70/90/110 and three locks (a hand drawn where the grip projects).
+- **Steering as drawn**: the front wheels show the driving side's per-wheel `wheelSteer` (degrees, right +: the
+  physics' real angle) where it is given, else `rudder` (±45 = full lock) through each wheel's own ratio. A steering
+  wheel turns with `rudder` through its ratio. Handlebars are fixed to the fork, so they (and what the pack hangs on
+  them: the quad's levers and gauges) turn exactly as far as the front wheels are drawn (`SmpCarVars.frontAngle`;
+  the quad's pack turned its bars 1.25 and its wheels 0.65 per degree of rudder). CarLab checks the bars against the
+  wheels and the levers' and gauges' own motion on the bars against the pack tool.
 - **Springs and shocks follow the suspension** (`SmpCarDef.Strut`): a body object named `spring_*`/`shock_*` whose ops
   read `body_pitch` (the quad's 6) is paired with the nearest wheel. Its lower end (the lower half of its vertices) sits
   on the wheel's hub, moved by the wheel's travel; its upper end on the body object above, as posed; between them it is
@@ -2147,6 +2153,12 @@ The sources are silent here, so these are our own interpretation or design:
   the tool's synthetic corner and stop, every car and part slot, relative 1e-12). Sheets: `test_body_follows_the_physics`
   (0 at rest, on a straight and back on a straight after a corner) and `test_lean` (the physics' lean from
   `client/test/physprobe/LeanProbe` plus the pack's extra and every reader, the head at the largest seat lean).
+- **Flicker bars** (`test_nothing_flickers`): z-fight patches 0. Thin shimmer (pixels jumping between pictures a hair
+  apart, per edge pixel of the car) at most **1.15 x vanilla's** over the same views (5 yaws x 4 distances, the vanilla
+  blocks placed after each view's empty picture; a view with no reference edges is a test error). Supervisor ruling
+  2026-12-22: 1-px trim (lamp frames, chrome lines) aliases a little more than blocks do without multisampling, a true
+  limit of the pipeline (the thunderclap's worst place, its tail lamps at 5 blocks, shows edges moving by a pixel and
+  nothing a player would call flicker); above the bar a car's places are explained one by one.
 - **Reach, three numbers**: the client draws a car out to **192** blocks (`SmpCars.FAR`). The server sends one within
   **128** (its root is an ItemDisplay: Spigot's `entity-tracking-range.display`, default, not set in our spigot.yml;
   supervisor ruling 2026-12-22: stays at the default, the homelab's CPU is weak, 5 s of warning at top speed), capped by
