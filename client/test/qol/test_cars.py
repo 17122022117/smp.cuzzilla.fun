@@ -233,8 +233,10 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     time.sleep(1)
     fx0 = bot(q, C)["crashFx"]
     mark = q.con.mark
-    drive(q, A, cid, 1.0, 0, 4)
-    hurt = events(q, mark, "hurt")
+    bot(q, A, "drive", 1.0, 0, 0)                            # full throttle until it meets the wall 14 m ahead
+    hurt = wait(lambda: events(q, mark, "hurt"), "the wall crash hurts the car", timeout=10)   # (4 s of throttle only just got there)
+    bot(q, A, "drive", 0, 0, 1)
+    time.sleep(1.0)
     assert hurt and car(q, cid)["health"] < h0, f"crash damage: {hurt}"
     assert bot(q, C)["crashFx"] > fx0, "the watcher was told of the wall crash"
     bot(q, A, "out")
