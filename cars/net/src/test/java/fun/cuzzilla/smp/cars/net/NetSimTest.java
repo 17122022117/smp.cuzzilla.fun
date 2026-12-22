@@ -128,12 +128,6 @@ class NetSimTest {
                 break;
             }
         }
-        if (System.getenv("CARS_PATH") != null && c.name.equals("ping 20 ms, loss 0 %")) {
-            for (double t = 1; t < 24; t += 0.5) {
-                double[] p = Rig.at(truth, t);
-                System.out.println(f("PATH %.1f x %.1f z %.1f v %.1f", t, p[0], p[1], Math.hypot(p[3], p[4])));
-            }
-        }
         r.wall = Rig.compare(seen, truth, r.wallAt - 0.3, r.wallAt + 1.2, dt);
         // how much closer to the arena's walls the drawn car got than the true car ever did
         double truest = 0, drawnMost = 0;

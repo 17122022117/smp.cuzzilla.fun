@@ -1,15 +1,10 @@
 package fun.cuzzilla.smp.cars.net;
 
-import fun.cuzzilla.smp.cars.physics.CarSim;
-import fun.cuzzilla.smp.cars.physics.CarState;
 import fun.cuzzilla.smp.cars.physics.Shapes;
-import fun.cuzzilla.smp.cars.physics.Surfaces;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 
 /**
  * A driver's client without a browser, for the live test (client/test/test_carnet_live.py): the real Predictor and the
@@ -18,7 +13,8 @@ import java.util.Map;
  *
  * The world it knows is the test server's: Minecraft's default flat world (grass at y = floor - 1, dirt below).
  * Arguments: floorY (the top of the grass), seconds of full throttle, least seconds on the handbrake afterwards (it
- * reports DONE once the car has stood still for 1.5 s).
+ * reports DONE once the car has stood still for 1.5 s), the car to get into (0: the first it is told about), "idle" (touch
+ * nothing at all: the driver who is pushed).
  */
 public final class LiveDriver {
     private LiveDriver() {
@@ -27,6 +23,8 @@ public final class LiveDriver {
     public static void main(String[] args) throws Exception {
         int floor = Integer.parseInt(args[0]);
         double gas = Double.parseDouble(args[1]), brake = Double.parseDouble(args[2]);
+        int want = args.length > 3 ? Integer.parseInt(args[3]) : 0;
+        boolean idle = args.length > 4 && args[4].equals("idle");
         fun.cuzzilla.smp.cars.physics.World world = new fun.cuzzilla.smp.cars.physics.World() {
             @Override
             public int shape(int x, int y, int z, double[] out) {
@@ -53,16 +51,13 @@ public final class LiveDriver {
             }
         };
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
-        Map<Integer, byte[]> specs = new HashMap<>();
-        Map<Integer, CarSpec> hulls = new HashMap<>();
-        Predictor pred = null;
+        CarClient client = new CarClient(world);
         double driveAt = -1;
-        int adds = 0, snaps = 0, corrections = 0, seats = 0, sent = 0;
-        CarView v = new CarView();
-        boolean done = false;
+        int adds = 0, snaps = 0, seats = 0, sent = 0;
+        boolean done = false, entered = false;
         double restFor = 0;
         long t0 = System.nanoTime();
-        System.out.println("C " + hex(CarCodec.hello()));
+        System.out.println("C " + hex(client.hello()));
         System.out.flush();
         while (!done) {
             double now = (System.nanoTime() - t0) / 1e9;
@@ -75,80 +70,94 @@ public final class LiveDriver {
                 if (!line.startsWith("S ")) {
                     continue;
                 }
-                Wire.In w = new Wire.In(unhex(line.substring(2).trim()));
-                switch (w.u8()) {
+                byte[] data = unhex(line.substring(2).trim());
+                int was = client.driving();
+                client.receive(data, now);
+                switch (data[0]) {
                     case Net.S_ADD -> {
                         CarCodec.Add a = new CarCodec.Add();
+                        Wire.In w = new Wire.In(data);
+                        w.u8();
                         CarCodec.readAdd(w, a);
-                        specs.put(a.car, a.physSpec);
-                        hulls.put(a.car, a.spec);
                         adds++;
                         System.out.println(String.format(Locale.ROOT, "INFO add car %d entity %d model %s wheels %d at %.3f %.3f %.3f boxes %d", a.car, a.entity,
                                 a.model, a.state.wheels, a.state.px, a.state.py, a.state.pz, a.spec.boxCount()));
-                        System.out.println("C " + hex(CarCodec.enter(a.car, 255)));
+                        if (!entered && (want == 0 || want == a.car)) {
+                            entered = true;
+                            System.out.println("C " + hex(CarCodec.enter(a.car, 255)));
+                        }
                     }
                     case Net.S_SNAP -> snaps++;
                     case Net.S_SEAT -> seats++;
                     case Net.S_DRIVE -> {
-                        CarCodec.Drive d = new CarCodec.Drive();
-                        CarCodec.readDrive(w, d);
-                        fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(d.car));
-                        PhysCar sim = new PhysCar(new CarSim(ps, Surfaces.standard()), world, CarState.decode(d.exact));
-                        pred = new Predictor(d.car, d.epoch, sim, hulls.get(d.car), d.seq, d.input, d.exact);
-                        driveAt = now;
-                        System.out.println("INFO drive car " + d.car + " seq " + d.seq);
+                        if (driveAt < 0) {
+                            driveAt = now;
+                        }
+                        System.out.println("INFO drive car " + client.driving() + " seq " + (client.predictor() != null ? client.predictor().state().seq : -1));
                     }
                     case Net.S_CORRECT -> {
                         CarCodec.Correct c = new CarCodec.Correct();
+                        Wire.In w = new Wire.In(data);
+                        w.u8();
                         CarCodec.readCorrect(w, c);
-                        corrections++;
-                        if (pred != null) {
-                            pred.correct(c);
-                            System.out.println(String.format(Locale.ROOT, "INFO correction why %d size %.4f", c.why, pred.lastCorrection));
-                        }
+                        System.out.println(String.format(Locale.ROOT, "INFO correction why %d size %.4f", c.why,
+                                client.predictor() != null ? client.predictor().lastCorrection : -1));
                     }
-                    case Net.S_MODS -> {
-                        CarCodec.Mods m = new CarCodec.Mods();
-                        CarCodec.readMods(w, m);
-                        if (pred != null && pred.car == m.car) {
-                            pred.mods(m.version, m.blob);
+                    case Net.S_TOW -> System.out.println("INFO tow");
+                    case Net.S_UNTOW -> System.out.println("INFO untow");
+                    case Net.S_JOINT -> {
+                        if (client.joints + client.jointEnds != jointNotes) {
+                            jointNotes = client.joints + client.jointEnds;
+                            System.out.println("INFO joint begun " + client.joints + " ended " + client.jointEnds);
                         }
                     }
                     case Net.S_RELEASE -> {
-                        System.out.println("INFO released");
-                        pred = null;
+                        if (was != 0 && client.driving() == 0) {
+                            System.out.println("INFO released");
+                        }
                     }
                     default -> {
                     }
                 }
             }
-            if (pred != null) {
+            if (client.driving() != 0 && driveAt >= 0) {
                 double t = now - driveAt;
-                int input = t < 0.5 ? 0 : t < 0.5 + gas ? CarInput.pack(1, 0, 0, 0) : CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
-                pred.advance(now, input);
-                byte[] m;
-                while ((m = pred.poll()) != null) {
+                int input = idle || t < 0.5 ? 0 : t < 0.5 + gas ? CarInput.pack(1, 0, 0, 0) : CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
+                for (byte[] m : client.frame(now, input)) {
                     System.out.println("C " + hex(m));
                     sent++;
                 }
-                if (t > 0.5 + gas && pred.state().atRest()) {
+                Predictor pred = client.predictor();
+                if (t > 0.5 + gas && pred != null && pred.state().atRest()) {
                     restFor += 0.008;
                 } else {
                     restFor = 0;
                 }
                 if (t > 0.5 + gas + brake && restFor > 1.5 || t > 40) {
-                    pred.view(v);
-                    System.out.println(String.format(Locale.ROOT, "DONE adds %d snaps %d seats %d reports %d corrections %d at %.4f %.4f %.4f", adds, snaps,
-                            seats, sent, corrections, v.px, v.py, v.pz));
+                    CarView v = client.view(client.driving());
+                    StringBuilder all = new StringBuilder();
+                    for (CarClient.Known k : client.cars()) {
+                        CarView o = client.view(k.id);
+                        if (o != null) {
+                            all.append(String.format(Locale.ROOT, "%s%d:%.4f:%.4f:%.4f", all.length() > 0 ? "," : "", k.id, o.px, o.py, o.pz));
+                        }
+                    }
+                    System.out.println(String.format(Locale.ROOT, "DONE adds %d snaps %d seats %d reports %d corrections %d at %.4f %.4f %.4f tows %d joints %d ends %d agreed %d replays %d cars %s",
+                            adds, snaps, seats, sent, client.corrections, v.px, v.py, v.pz, client.tows, client.joints, client.jointEnds,
+                            pred != null ? pred.jointAgreed : 0, pred != null ? pred.jointReplays : 0, all));
                     System.out.println("C " + hex(CarCodec.exit()));
                     done = true;
                 }
+            } else {
+                client.frame(now, 0);
             }
             System.out.flush();
             Thread.sleep(8);
         }
         System.out.flush();
     }
+
+    private static int jointNotes;
 
     private static String hex(byte[] b) {
         StringBuilder sb = new StringBuilder();

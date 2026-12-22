@@ -284,7 +284,7 @@ class NetSimMoreTest {
     // ------------------------------------------------------------------ car against car
 
     @Test void ramACarNobodyDrives() {
-        out("### Crash: a driven car rear-ends a parked one (server-simulated) at ~19 m/s");
+        out("### Crash: a driven car rear-ends a parked one at ~19 m/s (one simulation in the hitter's client, see \"Pushing\")");
         out("");
         out("| ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | parked car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |");
         out("|---|---|---|---|---|---|---|");
@@ -303,7 +303,7 @@ class NetSimMoreTest {
     }
 
     @Test void ramACarSomeoneElseDrives() {
-        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (both clients predict, the server judges; with no pedal down it would be pushed in the hitter's simulation, see \"Pushing a car whose driver has no pedal down\")");
+        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (one simulation on the server, see \"Two driven cars meeting\")");
         out("");
         out("| ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | other car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |");
         out("|---|---|---|---|---|---|---|");
@@ -325,6 +325,7 @@ class NetSimMoreTest {
 
     private static void crashRow(Rig rig, double rtt, int hitter, int other) {
         assertFalse(rig.crashes.isEmpty(), "the server saw the crash");
+        assertTrue(rig.server.tows + rig.server.jointsBegun > 0, "and it happened in one simulation (the hitter's for a parked car, the server's for a driven one)");
         double at = rig.crashes.get(0)[0];
         List<Rig.Frame> ha = rig.authority.get(hitter), oa = rig.authority.get(other);
         double[] before = Rig.at(ha, at - 0.15), after = Rig.at(ha, at + 0.25), oAfter = Rig.at(oa, at + 0.25);

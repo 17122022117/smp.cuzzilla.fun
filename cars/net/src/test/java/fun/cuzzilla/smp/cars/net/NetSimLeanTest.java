@@ -194,4 +194,199 @@ class NetSimLeanTest {
         }
         out("");
     }
+
+    private static double turnsAt(List<Rig.Frame> f, double from, double by) {
+        double yaw0 = Rig.at(f, from)[2];
+        for (Rig.Frame x : f) {
+            if (x.t > from && Math.abs(Math.IEEEremainder(x.yaw - yaw0, 2 * Math.PI)) > by) {
+                return x.t;
+            }
+        }
+        return Double.NaN;
+    }
+
+    @Test void theOtherDriverChanges() {
+        out("### The other driver changes pedal and wheel in the middle of it (first car 100 % from 2 s to 10 s; the other: 60 %, lifts at 5 s, floors it at 6.5 s, half right wheel from 8 s, both lift at 10 s)");
+        out("");
+        out("| ping: one / the other | corrections | joint states as predicted / replayed: one, other | own car on its driver's screen, frame Δv excess (m/s): one, other | the other car on that screen: one, other | the other's wheel at 8 s shows on its own screen after (ms) | ... on the first driver's screen after (ms) |");
+        out("|---|---|---|---|---|---|---|");
+        double z2 = 2 * Bench.NOSE + 0.1;
+        for (double[] ping : PINGS) {
+            DoubleToIntFunction sa = t -> t < 2 || t > 10 ? 0 : pedal(1);
+            DoubleToIntFunction sb = t -> t < 2 || t > 10 ? 0 : t < 5 ? pedal(0.6) : t < 6.5 ? 0 : CarInput.pack(1, 0, t < 8 ? 0 : 0.5, 0);
+            Run r = run(ping[0], ping[1], 0, z2, Math.PI, sa, sb, 14, new Bench.World(), false, null);
+            double ownA = excess(r.a.drawn.get(1), r.a.body, 2, 10), ownB = excess(r.b.drawn.get(2), r.b.body, 2, 10);
+            double othA = excess(r.a.drawn.get(2), r.b.body, 2, 10), othB = excess(r.b.drawn.get(1), r.a.body, 2, 10);
+            double own = (turnsAt(r.b.drawn.get(2), 8, 0.01) - 8) * 1000, seen = (turnsAt(r.a.drawn.get(2), 8, 0.01) - 8) * 1000;
+            out(f("| %.0f / %.0f ms | %d | %d / %d, %d / %d | %.2f, %.2f | %.2f, %.2f | %.0f | %.0f |", ping[0], ping[1],
+                    r.a.corrections + r.b.corrections + r.rig.server.corrected, r.a.pred.jointAgreed, r.a.pred.jointReplays, r.b.pred.jointAgreed, r.b.pred.jointReplays,
+                    ownA, ownB, othA, othB, own, seen));
+            String what = "changes, ping " + ping[0] + "/" + ping[1];
+            assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": nobody is corrected");
+            double bar = Math.max(ping[0], ping[1]) > 200 ? 2.0 : SMOOTH;
+            assertTrue(ownA < bar && ownB < bar, what + ": one's own car stays smooth while the other changes: " + ownA + ", " + ownB);
+            assertTrue(othA < bar && othB < bar, what + ": the other car too: " + othA + ", " + othB);
+            assertTrue(own < 250, what + ": one's own wheel bites at once (the steering's own time): " + own);
+        }
+        out("");
+    }
+
+    @Test void oneDriverIdle() {
+        out("### One driver has nothing down and the other pushes (\"you steer, I push\"): 60 % pedal from 2 s to 10 s, the pushed driver turns the wheel half right from 5 s to 8 s");
+        out("");
+        out("| ping (both) | start | corrections | pushed car moved by 10 s (blocks) | the wheel at 5 s shows on the pushed driver's own screen after (ms) | ... on the pusher's screen after (ms) | car turned by 10 s (°) | own car, frame Δv excess: pusher, pushed | the other car on that screen: pusher, pushed |");
+        out("|---|---|---|---|---|---|---|---|---|");
+        for (double gap : new double[] {0.1, 8}) {
+            double first = Double.NaN;
+            for (double rtt : new double[] {20, 60, 120, 250}) {
+                double z2 = 2 * Bench.NOSE + gap;
+                DoubleToIntFunction sa = t -> t < 2 || t > 10 ? 0 : pedal(0.6);
+                DoubleToIntFunction sb = t -> t >= 5 && t < 8 ? CarInput.pack(0, 0, 0.5, 0) : 0;
+                Run r = run(rtt, rtt, 0, z2, 0, sa, sb, 14, new Bench.World(), false, null);
+                double moved = Rig.at(r.b.body, 10)[1] - z2;
+                double moved5 = Rig.at(r.b.body, 5)[1] - z2;
+                double own = (turnsAt(r.b.drawn.get(2), 5, 0.01) - 5) * 1000, seen = (turnsAt(r.a.drawn.get(2), 5, 0.01) - 5) * 1000;
+                double turned = Math.toDegrees(Math.abs(Math.IEEEremainder(Rig.at(r.b.body, 10)[2] - Rig.at(r.b.body, 4.9)[2], 2 * Math.PI)));
+                double ownA = excess(r.a.drawn.get(1), r.a.body, 2, 10), ownB = excess(r.b.drawn.get(2), r.b.body, 2, 10);
+                double othA = excess(r.a.drawn.get(2), r.b.body, 2, 10), othB = excess(r.b.drawn.get(1), r.a.body, 2, 10);
+                out(f("| %.0f ms | %s | %d | %.2f | %.0f | %.0f | %.0f | %.2f, %.2f | %.2f, %.2f |", rtt, gap > 1 ? "8 blocks back" : "touching",
+                        r.a.corrections + r.b.corrections + r.rig.server.corrected, moved, own, seen, turned, ownA, ownB, othA, othB));
+                String what = "idle driver pushed, ping " + rtt + " gap " + gap;
+                assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": nobody is corrected");
+                assertEquals(0, r.rig.server.tows, what + ": one simulation on the server, not the pusher's");
+                assertTrue(moved > 5, what + ": pushed along: " + moved);
+                assertTrue(turned > 10, what + ": the pushed driver steers: " + turned);
+                assertTrue(own < 250, what + ": with no lag on its own screen: " + own);
+                if (Double.isNaN(first)) {
+                    first = moved5;
+                }
+                assertTrue(Math.abs(moved5 - first) <= 0.05 * first + 0.3, what + ": as far at every ping (by 5 s, before the wheel): " + moved5 + " vs " + first);
+                double bar = rtt > 200 ? 2.0 : SMOOTH;
+                // (the first touch is a small hit, a real one after a run-up; a hit to the other car is drawn up to a ping late)
+                assertTrue(ownA < (gap > 1 ? 2.5 : bar) && ownB < (gap > 1 ? 2.5 : bar) && othA < 2.5 && othB < 2.5,
+                        what + ": smooth: " + ownA + " " + ownB + " " + othA + " " + othB);
+            }
+        }
+        out("");
+    }
+
+    @Test void stalledAndModifiedClients() {
+        out("### Stalled and modified clients in a lean (ping 60 both, both on 100 % from 2 s to 10 s nose to nose; the second driver's client misbehaves from 4 s)");
+        out("");
+        out("| the second client | the pair's midpoint at 10 s, towards the second car (blocks) | steps run on a late driver's last input | longest the first car stood without news on the server (ms) | corrections: first / second | messages dropped |");
+        out("|---|---|---|---|---|---|");
+        double z2 = 2 * Bench.NOSE + 0.1;
+        String[] names = {"honest", "says nothing more (pedal still down on its screen)", "holds its messages back and sends them every 350 ms",
+                "... every 700 ms (past the wait)", "claims states: its car 30 blocks on, every 100 ms", "car clock ×1.5", "engine ×2.5 in its own copy of the physics"};
+        for (int kind = 0; kind < names.length; kind++) {
+            int k = kind;
+            DoubleToIntFunction both = t -> t < 2 || t > 10 ? 0 : pedal(1);
+            Run r = run(60, 60, 0, z2, Math.PI, both, both, 14, new Bench.World(), false, x -> {
+                if (k == 1) {
+                    x.b.muteAt = 4;
+                } else if (k == 2 || k == 3) {
+                    x.b.burstFrom = 4;
+                    x.b.burst = k == 2 ? 0.35 : 0.7;
+                } else if (k == 4) {
+                    PhysCar far = Bench.car(new Bench.World(), 0, z2 + 30, Math.PI);
+                    for (double t = 4; t < 10; t += 0.1) {
+                        x.rig.net.at(t, () -> {
+                            CarCodec.StateMsg m = new CarCodec.StateMsg();
+                            m.car = 2;
+                            m.epoch = x.b.pred.epoch;
+                            m.seq = x.b.pred.state().seq;
+                            m.runs = 1;
+                            m.runSteps[0] = 6;
+                            m.runInputs[0] = pedal(1);
+                            m.exact = far.save();
+                            x.b.send(CarCodec.state(m));
+                        });
+                    }
+                } else if (k == 5) {
+                    x.b.timeScale = 1.5;
+                } else if (k == 6) {
+                    x.b.cheatPower = 2.5;
+                }
+            });
+            double mid = (r.rig.server.car(1).now.pz + r.rig.server.car(2).now.pz) / 2 - z2 / 2;
+            List<Rig.Frame> au = r.rig.authority.get(1), bu = r.rig.authority.get(2);
+            double at10 = (Rig.at(au, 10)[1] + Rig.at(bu, 10)[1]) / 2 - z2 / 2;
+            out(f("| %s | %.2f | %d | %.0f | %d / %d | %d |", names[k], at10, r.rig.server.jointLateSteps, r.longestFreeze * 1000, r.a.corrections, r.b.corrections,
+                    r.rig.server.dropped));
+            String what = names[k];
+            assertTrue(Double.isFinite(mid), what);
+            assertTrue(at10 > -1.0, what + ": the misbehaving client gains no ground: " + at10);
+            assertTrue(r.longestFreeze <= 1.3, what + ": the other driver's car is never frozen (while both stand pressed, news comes once a second): " + r.longestFreeze);
+            assertEquals(0, r.a.corrections, what + ": the honest driver is never corrected");
+            if (k == 1) {
+                assertTrue(at10 > 3, what + ": a silent driver's pedal is let go after half a second, and it is pushed back: " + at10);
+            }
+            if (k == 4) {
+                assertTrue(r.rig.server.dropped >= 50, what + ": every claim is dropped");
+            }
+        }
+        out("");
+    }
+
+    @Test void endingsWithARiderAndAWall() {
+        out("### Getting into it and out of it, with a rider in the first car (the rider is a watcher at ping 60; the two drivers' pings as given)");
+        out("");
+        out("| what | ping: one / the other | joints begun / ended | corrections | reports taken after the end | rider sees its car: frame Δv excess (m/s) | own car on its driver's screen: one, other | the other car's picture after the end: one, other | deepest overlap in the joint simulation | the pinned car past the wall face (blocks) |");
+        out("|---|---|---|---|---|---|---|---|---|---|");
+        double z2 = 2 * Bench.NOSE + 0.1;
+        for (int kindOf = 0; kindOf < 2; kindOf++) {
+            int kind = kindOf;
+            for (double[] ping : PINGS) {
+                // 0: lean 100 % against 60 % from 2 s, at 5 s the first lifts and backs away (brake, then reverse) and the other lifts
+                // 1: the second car has a wall behind it, both press from 2 s to 8 s, then its driver gets out at 9 s
+                DoubleToIntFunction sa = kind == 0 ? t -> t < 2 ? 0 : t < 5 ? pedal(1) : t < 8 ? CarInput.pack(0, 1, 0, 0) : 0 : t -> t < 2 || t > 8 ? 0 : pedal(1);
+                DoubleToIntFunction sb = kind == 0 ? t -> t < 2 || t > 5 ? 0 : pedal(0.6) : t -> t < 2 || t > 8 ? 0 : pedal(0.6);
+                Bench.World world = new Bench.World();
+                double face = Math.ceil(z2 + Bench.NOSE + 0.3);
+                if (kind == 1) {
+                    world.wall(-6, face, 6, face + 2);
+                }
+                int[] after = new int[2];
+                Run r = run(ping[0], ping[1], 0, z2, Math.PI, sa, sb, 13, world, true, x -> {
+                    if (kind == 1) {
+                        x.rig.net.at(9, () -> x.rig.server.setDriver(2, 0, x.rig.ms()));
+                    }
+                    for (double t = 2; t < 13; t += 0.01) {
+                        x.rig.net.at(t, () -> {
+                            if (x.rig.server.jointsEnded == 0) {
+                                after[0] = x.rig.server.accepted;
+                            }
+                            after[1] = x.rig.server.accepted;
+                        });
+                    }
+                });
+                double end = Double.isNaN(r.ended) ? 13 : r.ended;
+                double rider = excess(r.rider.drawn.get(1), r.a.body, 2, 12.5);
+                double ownA = excess(r.a.drawn.get(1), r.a.body, 2, 12.5), ownB = kind == 1 ? excess(r.b.drawn.get(2), r.b.body, 2, 8.9) : excess(r.b.drawn.get(2), r.b.body, 2, 12.5);
+                double backA = excess(r.a.drawn.get(2), r.b.body, end, kind == 1 ? 8.9 : 12.5), backB = kind == 1 ? 0 : excess(r.b.drawn.get(1), r.a.body, end, 12.5);
+                double past = 0;
+                for (Rig.Frame fr : r.rig.authority.get(2)) {
+                    past = Math.max(past, fr.z + Bench.NOSE - face);
+                }
+                out(f("| %s | %.0f / %.0f ms | %d / %d | %d | %d | %.2f | %.2f, %.2f | %.2f, %.2f | %.3f | %s |",
+                        kind == 0 ? "lean, then the first car backs away at 5 s" : "the second car pinned against a wall, its driver gets out at 9 s", ping[0], ping[1],
+                        r.rig.server.jointsBegun, r.rig.server.jointsEnded, r.a.corrections + r.b.corrections + r.rig.server.corrected, after[1] - after[0], rider, ownA, ownB,
+                        backA, backB, r.deepest, kind == 1 ? f("%.3f", Math.max(0, past)) : "-"));
+                String what = (kind == 0 ? "backing away" : "wall") + " ping " + ping[0] + "/" + ping[1];
+                assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": nobody is corrected, going in or coming out");
+                assertTrue(r.rig.server.jointsEnded >= 1, what + ": it ended");
+                assertTrue(after[1] - after[0] > 10, what + ": reports are taken again after it: " + (after[1] - after[0]));
+                assertEquals(CarServer.DRIVEN, r.rig.server.car(1).mode, what + ": the first car is its driver's");
+                double bar = Math.max(ping[0], ping[1]) > 200 ? 2.0 : SMOOTH;
+                assertTrue(rider < bar, what + ": the rider's car is smooth through it: " + rider);
+                assertTrue(ownA < bar && ownB < bar, what + ": so is each driver's own: " + ownA + ", " + ownB);
+                assertTrue(backA < 2.0 && backB < 2.0, what + ": the other's picture goes back to the snapshots without a jump: " + backA + ", " + backB);
+                if (kind == 1) {
+                    assertTrue(past < 0.05, what + ": nobody is pushed into the wall: " + past);
+                    assertTrue(r.deepest < 0.05, what + ": nor into each other: " + r.deepest);
+                }
+            }
+        }
+        out("");
+    }
 }
