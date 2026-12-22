@@ -1527,13 +1527,18 @@ middle of the body at 85 % of its height, pitch 14° down at the start, the game
 game: in the saloon the A-pillar and the door mirror are large at the left of the driver's view, and the steering wheel
 and the hotbar cover the lower half of the gauges at FOV 70 (the HUD carries speed, gear, revs and fuel).
 
-**The body's lean is the physics' alone.** The drawn pose is the state's quaternion as is (the saloon rolls 2.3° in a
-turn at 10 m/s, sits 0.2° from upright at rest). The packs would lean the body mesh once more through `body_roll` and
-`body_pitch`, computed by their modifiers from `lateral_acceleration`, `turn_indicator` and `acceleration`; one of
-those modifiers accumulates, so after a single bend the body stayed at its clamp (4 to 8° of roll) on the straight and
-at rest, and the units and signs of the three cannot be had from the pack or the wiki. They are fed as 0 (supervisor's
-ruling, 2026-12-22); the tests hold the car level at rest and the pack's roll and pitch at 0 on the straight after a
-5 s turn.
+**The body's lean: the physics', plus the packs' small motions on true values.** The drawn pose is the state's
+quaternion as is (the saloon rolls 2.4° in a turn at 12 m/s, sits 0.2° from upright at rest). On top, the packs move
+the body on its springs, sway the riders, whip aerials and swing an ornament through `body_roll` and `body_pitch`,
+which their modifiers compute from three variables; the driving client feeds those with true values every frame
+(decision 14, § Pack "modifiers"): `lateral_acceleration` = speed × yaw rate in m/s² (positive in a right turn),
+`acceleration` = the change of forward speed in blocks per tick per tick (m/s² ÷ 400, smoothed over a pack tick),
+`turn_indicator` = yaw rate in degrees per tick. A first attempt showed why the data needs its "delta" mark: one
+modifier sums its input for ever, so after one bend the body stayed leaning on the straight and at rest (measured: the
+sum at 2.3 standing still); with the mark it takes the change per tick and follows the acceleration. Tests: at rest
+and on a straight the packs' roll and pitch are within 0.05 of nothing; in a steady circle the roll is half a unit per
+m/s², short of the clamp, the same on the driver's and a watcher's screen; gone a second after straightening; a hard
+stop dips the nose a little and never lifts it; wheel travel is the physics' spring compression per wheel.
 
 ### HUD
 Bottom right, brand colours, hides with F1: speed (km/h), gear, revs bar (gold from 82 %, red from 94 % of the limit),
