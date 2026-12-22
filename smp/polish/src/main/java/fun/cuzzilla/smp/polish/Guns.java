@@ -97,6 +97,8 @@ final class Guns implements Listener, PluginMessageListener {
     /** Hooks for a game mode (Deathmatch): who may shoot / be shot right now (spawn protection). */
     Predicate<Player> mayShoot = p -> true;
     BiPredicate<Player, LivingEntity> mayHit = (a, b) -> true;
+    /** Not in the game right now (the deathmatch respawn screen): no blast or flash reaches them, their own included. */
+    Predicate<Player> offMap = p -> false;
     /** Deathmatch: a kill by a gun (shooter, victim, gun id). */
     java.util.function.BiConsumer<Player, Player> onKill = (a, b) -> {};
 

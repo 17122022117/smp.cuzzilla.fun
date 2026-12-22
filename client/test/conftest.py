@@ -26,7 +26,9 @@ def free_port() -> int:
 @pytest.fixture(scope="session")
 def server():
     port = free_port()
-    proc = subprocess.Popen([sys.executable, str(HERE / "devserver.py"), str(SITE), str(port)])
+    import stack                         # (its servers die with this process: stack.die_with_parent)
+    proc = subprocess.Popen([sys.executable, str(HERE / "devserver.py"), str(SITE), str(port)],
+                            preexec_fn=stack.die_with_parent)
     for _ in range(100):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
