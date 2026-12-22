@@ -51,6 +51,14 @@ public final class CarServer {
         default void menu(long player) {
         }
 
+        /**
+         * A player's client tells what it swallowed, so the host can answer in words (C_NOTE; reason:
+         * {@link Net#NOTE_ARMED_CLICK} = the driver clicked with a weapon in hand). At most one a second per player
+         * reaches here, known reasons only; the host checks that it fits (the seat, the hand). Nothing of a car changes.
+         */
+        default void note(long player, int reason) {
+        }
+
         /** The driver pressed the horn (at most once per hornMs; the watchers' S_FX went out). */
         default void horn(int car) {
         }
@@ -115,6 +123,10 @@ public final class CarServer {
         public int modsLateMs = 1000;
         /** The horn sounds at most this often, and a menu is answered at most this often. */
         public int hornMs = 1000, menuMs = 250;
+        /** A client's note (C_NOTE) reaches the host at most this often per player. */
+/** A car nobody controls is stopped with the foot brake first (false: the handbrake alone, as until 2026-12-22; for measuring). */
+        public boolean stopBrake = true;
+                public int noteMs = 1000;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
          * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
@@ -138,6 +150,8 @@ public final class CarServer {
         /** ... while another driven car is within timeRange blocks (3 s at 40 m/s closing). */
         public double timeRange = 128;
         public int shoveMs = 100, shoveWaitMs = 400, shoveApartMs = 1500, shoveQuietMs = 1000;
+        /** A car coming into a joint simulation: how much later than its quickest trip its last report may have arrived (see enter). */
+        public int soloSlackMs = 150;
         /** False: never (two drivers in contact stay the judged case). */
         public boolean shove = true;
         /** Reports may go on naming a pushed car we took back at once for this long (see Car.ghost). */
@@ -189,6 +203,8 @@ public final class CarServer {
         /** The quickest a report has come lately (server ms minus its clock), so a held-up one can be told; -1 = none yet. */
         double lateBase;
         long lateMs = -1;
+        /** The step our base is at was run by the driver's client no earlier than this (server ms): when the report with it came, less the quickest trip and soloSlackMs. */
+        double baseRanMs = Double.NEGATIVE_INFINITY;
         int lateN;
         /**
          * The driver's step clock against ours, for lining two drivers up (ranAt): the quickest of the last 64 reports
@@ -233,6 +249,8 @@ public final class CarServer {
          */
         Joint joint;
         int jS0, jAt, jHave, jLast, jUsed, jFrom, jTold = -1;
+        /** Leaving a joint simulation because its driver got out (see leaveJoint). */
+        boolean jParked;
         /** Until then nothing of this driver's is late (the start has to reach it and its first inputs us); apart from every other member since. */
         double jGraceMs;
         long jApartMs = -1;
@@ -292,7 +310,14 @@ public final class CarServer {
     /** Joint simulations begun, ended, C_INPUT messages taken, pair steps run, steps run on a late driver's last input. */
     public int jointsBegun, jointsEnded, inputsTaken, jointSteps, jointLateSteps;
     /** Cars that left a joint simulation; joint simulations that became one with another. */
+    private final double[] stopV = new double[3];
     public int jointsLeft, jointsMerged;
+    /** Reports whose clock had jumped past ours (see report): re-simulated over the steps they carry. */
+    public int clockJumps;
+    /** The most steps a car ran alone on its way into a joint simulation (see enter). */
+    public int soloLongest;
+    /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
+    public int jointsHanded;
 
     /** A hit in progress between two cars. */
     private record Mods(int version, byte[] blob, long ms) {
@@ -359,7 +384,9 @@ public final class CarServer {
     public int tows, untows;
 
     /** Counters (the /cars debug line, the tests). */
-    private final Map<Long, Long> menuAt = new HashMap<>();
+    private final Map<Long, Long> menuAt = new HashMap<>(), noteAt = new HashMap<>();
+    /** C_NOTE messages passed to the host, and those over the limit or with a reason we do not know (dropped, no error). */
+    public int notes, notesDropped;
     public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
     public final int[] correctedWhy = new int[8];
 
@@ -484,6 +511,7 @@ public final class CarServer {
         outdated.remove(player);
         clocks.remove(player);
         menuAt.remove(player);
+        noteAt.remove(player);
         for (Car c : order) {
             c.watchers.remove(player);
             if (c.driver == player) {
@@ -508,10 +536,39 @@ public final class CarServer {
         if (c == null || c.driver == player) {
             return;
         }
-        if (c.joint != null) {
-            leaveJoint(c, nowMs);
+        boolean handed = false;
+        if (c.joint != null && player == 0 && c.joint.active(c) && c.joint.cars.size() >= 3 && drivers(c.joint, c) >= 1) {
+            // Its driver gets out of a group of three or four in which someone still drives: the car stays a member,
+            // on the handbrake with its engine off, until the group is over for it (apart from every other member,
+            // or nobody drives any more). Taken out, the cars leaning on it met it again as a parked car a few steps
+            // on: they went 0.03 to 0.06 block there and back on the server. (Of two cars, protocol 5 hands the
+            // emptied one to the driver that is left, see leaveJoint.)
+            Joint g = c.joint;
+            long was = c.driver;
+            host.send(was, CarCodec.release(id));
+            takeMods(c);
+            c.sim.engine(false);
+            c.driver = 0;
+            c.pending = 0;
+            c.jHave = c.jAt;                             // (what it sent ahead of the group's step is nobody's driving)
+            jointsStayed++;
+            for (Car o : g.cars) {                       // its picture of every member starts again from here
+                if (o.watchers.contains(was)) {
+                    host.send(was, CarCodec.snap(o.id, o.track, Net.SNAP_SERVER, o.now));
+                }
+            }
+            return;
         }
-        if (c.towedBy != null) {
+        if (c.joint != null) {
+            if (player == 0) {
+                c.sim.engine(false);                     // (before the other driver is handed its state)
+                c.jParked = true;
+            }
+            leaveJoint(c, nowMs);
+            c.jParked = false;
+            handed = c.towedBy != null;                  // (the end of the joint made it the other driver's pushed car)
+        }
+        if (c.towedBy != null && !handed) {
             release(c, nowMs, false);                    // someone takes (or leaves) the wheel of a car being pushed
         }
         while (!c.pushing.isEmpty()) {
@@ -531,7 +588,9 @@ public final class CarServer {
         c.pending = 0;
         if (player == 0) {
             c.sim.engine(false);
-            c.mode = FREE;
+            if (!handed) {
+                c.mode = FREE;
+            }
             c.restSteps = 0;
             return;
         }
@@ -546,6 +605,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
+        c.baseRanMs = nowMs - tune.soloSlackMs;
         c.clock = 0;
         c.clockSeq = c.now.seq;
         c.clockMs = nowMs;
@@ -633,7 +693,7 @@ public final class CarServer {
         } else {
             c.base.set(c.now);
             c.baseExact = c.sim.save();
-            c.mode = c.now.atRest() ? ASLEEP : FREE;
+            c.mode = c.now.atRest() && !c.sim.settling() ? ASLEEP : FREE;
             c.lastStepMs = nowMs;
             c.restSteps = 0;
             relay(c, Net.SNAP_SERVER | Net.SNAP_JUMP, 0);
@@ -773,6 +833,20 @@ public final class CarServer {
                         host.menu(player);
                     }
                 }
+                case Net.C_NOTE -> {
+                    int reason = in.u8();
+                    if (in.left() != 0) {
+                        throw new Wire.Malformed("long");
+                    }
+                    Long last = noteAt.get(player);
+                    if (reason < 1 || reason > Net.NOTE_MAX || last != null && nowMs - last < tune.noteMs) {
+                        notesDropped++;                  // (a newer client's reason, or too many: silently)
+                    } else {
+                        noteAt.put(player, nowMs);
+                        notes++;
+                        host.note(player, reason);
+                    }
+                }
                 default -> malformed++;
             }
         } catch (Wire.Malformed | IllegalArgumentException e) {
@@ -785,6 +859,13 @@ public final class CarServer {
         if (c == null || c.driver != player || m.epoch != c.epoch || c.joint != null) {
             dropped++;                                   // not its car (any more), or one we simulate: its inputs count,
             return;                                      // not its word on where the car is
+        }
+        // Sent before our correction arrived: nothing is done with it, so it is not counted against the driver's
+        // reports either. (A line dead for 12 s delivers 240 of them at once when it is back; counted, they emptied
+        // the bank and the first reports after the correction were dropped: the car was corrected a second time.)
+        if (c.pending != 0 && m.ack != c.pending) {
+            ignoredStale++;
+            return;
         }
         // how many reports
         if (c.reportsMs < 0) {
@@ -799,10 +880,6 @@ public final class CarServer {
         }
         c.reports -= 1;
         if (c.pending != 0) {
-            if (m.ack != c.pending) {
-                ignoredStale++;                          // sent before our correction arrived
-                return;
-            }
             c.pending = 0;
         }
         int steps = m.seq - c.base.seq;
@@ -816,6 +893,8 @@ public final class CarServer {
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
         if (behind < 0 - tune.clockLead) {
             takeOver(c, Net.WHY_RATE, nowMs);
+            c.lateMs = -1;                               // what its reports said about its clock counts for nothing:
+            c.lateN = 0;                                 // no joint simulation until shoveReports sound ones (canLean)
             return;
         }
         if (behind > tune.clockBehind) {
@@ -940,6 +1019,16 @@ public final class CarServer {
             named &= q.version != m.mods;
         }
         int n = Math.min(steps, tune.maxResimSteps), have = m.covered();
+        // The driver's clock is over a second past ours and it has inputs for the last steps only: its client took our
+        // state at its own present step (a takeover it heard of late: the car was parked while its line was dead).
+        // Those steps are re-simulated from our state and the time in between is nobody's driving.
+        // (With no inputs at all the claim has to be our state as it stands. A touch changes nothing here: over a
+        // second without inputs is not a touch being answered.)
+        boolean jump = !covered && have <= tune.maxResimSteps && steps - have > Net.STEP_HZ;
+        if (jump) {
+            n = have;
+            clockJumps++;
+        }
         group(c, g);
         push.clear();
         for (int k = n - 1; k >= 0; k--) {
@@ -958,7 +1047,7 @@ public final class CarServer {
             Car b = gCars[k];
             int seq = b.base.seq;
             b.sim.view(b.now);
-            b.now.seq = seq + n;
+            b.now.seq = seq + (jump ? steps : n);
             b.now.input = b.simInput;
         }
 
@@ -977,7 +1066,7 @@ public final class CarServer {
         boolean bad;
         if (!st.finite() || st.speed() > c.spec.maxSpeed * tune.speedFactor + 1 || M.len(st.wx, st.wy, st.wz) > c.spec.maxAngVel * 1.5) {
             bad = true;
-        } else if (tune.resim && covered && !touching) {
+        } else if (tune.resim && (covered && !touching || jump)) {
             double pos = M.len(st.px - re.px, st.py - re.py, st.pz - re.pz);
             double vel = M.len(st.vx - re.vx, st.vy - re.vy, st.vz - re.vz);
             double rot = M.angle(st.qx, st.qy, st.qz, st.qw, re.qx, re.qy, re.qz, re.qw);
@@ -991,6 +1080,8 @@ public final class CarServer {
             if (!bad) {
                 st.set(re);                              // carry on from our own result (see Tuning.posTight)
             }
+        } else if (tune.resim && steps > tune.maxResimSteps) {
+            bad = true;                                  // (seconds of driving we cannot re-simulate are not taken on limits)
         } else {
             bad = !withinLimits(c, st, steps, touching, kick);
             if (!bad) {
@@ -1251,6 +1342,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.now.set(st);
         c.lastReportMs = nowMs;
+        c.baseRanMs = nowMs - rtt(c.driver) / 2 - tune.soloSlackMs;
         if (m.contact == 0 && nowMs >= c.contactUntilMs) {
             c.pre.set(st);
         }
@@ -1392,6 +1484,11 @@ public final class CarServer {
         }
     }
 
+    /** Nobody controls this car (its driver is gone, or has said nothing for takeoverMs): we bring it to rest. */
+    private boolean stopping(Car c, long nowMs) {
+        return c.driver == 0 ? nowMs >= c.pushedMs : nowMs - c.lastReportMs > tune.takeoverMs;
+    }
+
     private void sendCorrection(Car c, int why, long nowMs, int snapFlags) {
         corrected++;
         correctedWhy[why & 7]++;
@@ -1473,9 +1570,12 @@ public final class CarServer {
         if (n == 0) {
             return 0;
         }
-        int in = c.driver == 0 ? nowMs < c.pushedMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput)
-                : nowMs - c.lastReportMs <= tune.holdInputMs ? c.simInput
-                : nowMs - c.lastReportMs <= tune.takeoverMs ? CarInput.coast(c.simInput) : CarInput.park(c.simInput);
+        // A car nobody controls (its driver is gone, or has said nothing for takeoverMs) is brought to rest: the foot
+        // brake down to walking pace, then the handbrake (CarInput.stop, chosen step by step from the car's own
+        // motion). Until 2026-12-22 it was the handbrake alone: from 25 m/s that took 38 blocks, after the 2.5 s it
+        // had already rolled.
+        boolean stopping = stopping(c, nowMs);
+        int in = stopping ? CarInput.park(c.simInput) : c.driver == 0 || nowMs - c.lastReportMs > tune.holdInputMs ? CarInput.coast(c.simInput) : c.simInput;
         int seq = c.now.seq;
         int g = 0;
         for (int i = 0; i < c.pushing.size(); i++) {
@@ -1487,6 +1587,11 @@ public final class CarServer {
             group(c, g);
         }
         for (int i = 0; i < n; i++) {
+            if (stopping) {
+                c.sim.view(restView);
+                M.unrotate(restView.qx, restView.qy, restView.qz, restView.qw, restView.vx, restView.vy, restView.vz, stopV);
+                in = tune.stopBrake ? CarInput.stop(c.simInput, stopV[2], restView.gear) : in;
+            }
             if (g == 0) {
                 c.sim.step(in);
             } else {
@@ -1495,7 +1600,9 @@ public final class CarServer {
             // where the stepping ends is counted in steps, step by step (see Tuning.restSteps)
             if (c.mode == TAKEN || c.mode == FREE) {
                 c.sim.view(restView);
-                c.restSteps = restView.atRest() ? c.restSteps + 1 : 0;
+                // (not the last one while the core still counts towards an answer: 120 steps at rest are
+                // 0.9999999999999989 s of the second after which a car is off its wheels, see CarSim.settling)
+                c.restSteps = !restView.atRest() ? 0 : c.restSteps + 1 < tune.restSteps || !c.sim.settling() ? c.restSteps + 1 : c.restSteps;
                 if (c.restSteps >= tune.restSteps) {
                     n = i + 1;
                     c.stepOwed = 0;
@@ -1576,12 +1683,20 @@ public final class CarServer {
                     }
                     boolean wasMoving = !c.now.atRest();
                     stepAndTell(c, nowMs);
-                    boolean stopped = wasMoving && c.now.atRest();
-                    if (c.pending != 0 && (stopped || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
+                    // (stopped: under the rest speeds; settled: no longer stepped, this is the state the driver's
+                    // answer is held against. Between the two the body comes up out of its brake dive.)
+                    boolean stopped = wasMoving && c.now.atRest(), settled = c.restSteps >= tune.restSteps;
+                    if (c.pending != 0 && (stopped || settled || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
                         // the correction the driver has not answered is out of date: replace it
+                        // ("takeover" only while we brake the car: the client replays a takeover's steps as braked
+                        // ones. A driver whose answer is merely late drove on with its own keys.)
+                        int why = stopping(c, nowMs) ? Net.WHY_TAKEOVER : Net.WHY_MOTION;
                         corrected--;
-                        correctedWhy[Net.WHY_TAKEOVER]--;
-                        sendCorrection(c, Net.WHY_TAKEOVER, nowMs, Net.SNAP_SERVER);
+                        correctedWhy[why]--;
+                        sendCorrection(c, why, nowMs, Net.SNAP_SERVER);
+                        if (settled) {
+                            c.restSteps = tune.restSteps;    // (it is: that was the last word about this stop)
+                        }
                     }
                 }
                 case FREE -> {
@@ -1804,9 +1919,14 @@ public final class CarServer {
      * members already in it are not touched: no new epoch, no restart; their next state names one car more.
      */
     private void enter(Joint g, Car c, long nowMs) {
-        double at = ranAt(c, c.base.seq);
+        // (When its client ran that step, by its reports' timing; but no earlier than that report can have been on its
+        // way: the quickest trip plus soloSlackMs of jitter, see baseRanMs. The steps from there to the group's clock it runs alone,
+        // through whatever stands in front of it, so they are only ever a link's lateness. A client whose clock ran
+        // fast had this estimate a second in the past: its car crept alone through the one it was joining.)
+        double at = Math.max(ranAt(c, c.base.seq), c.baseRanMs);
         int k0 = (int) Math.max(g.n, Math.ceil((at - g.tau) / STEP_MS - 1e-6));
         int solo = (int) Math.max(0, Math.min(Net.STEP_HZ, M.round((g.tau + k0 * STEP_MS - at) / STEP_MS)));
+        soloLongest = Math.max(soloLongest, solo);
         c.sim.load(c.baseExact);                         // its last accepted report, exactly
         takeMods(c);
         c.jFrom = k0;
@@ -1922,10 +2042,13 @@ public final class CarServer {
      * never handed back to two separate ones because one driver went quiet.
      */
     private boolean absent(Car c, long nowMs) {
-        return nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.jGraceMs;
+        return c.driver == 0 || nowMs - c.lastReportMs > tune.holdInputMs && nowMs > c.jGraceMs;
     }
 
     private int jointInput(Car c, int seq, long nowMs) {
+        if (c.driver == 0) {
+            return CarInput.park(c.jLast);               // (a member whose driver got out, see setDriver)
+        }
         if (seq <= c.jHave) {
             return c.jIn[seq & JIN - 1];
         }
@@ -2186,12 +2309,20 @@ public final class CarServer {
         if (g == null) {
             return;
         }
+        // A car whose driver got out while the joint held it against another: the driver that is left gets it as a
+        // pushed car in the same message that ends the joint (protocol 5), from the joint's own last step. Its client
+        // replays to its present with the car in place, and its reports carry it from their first step, so we
+        // re-simulate them with it. Ended without it, that client replayed up to the slower link's lateness with its
+        // car alone, and a car leaning on the emptied one sprang into its place and was put back a message later.
+        Car parked = c.jParked && g.cars.size() == 2 && g.active(c) ? c : null;
         int left = 0;
-        left(g, c, nowMs);
+        left(g, c, nowMs, null);
         gone[left++] = c;
         if (g.cars.size() == 1) {
-            gone[left++] = g.cars.get(0);
-            left(g, g.cars.get(0), nowMs);
+            Car o = g.cars.get(0);
+            gone[left++] = o;
+            left(g, o, nowMs, parked != null && g.active(o) && o.driver != 0 && o.world == c.world && c.watchers.contains(o.driver)
+                    && c.towedBy == null && c.pushing.isEmpty() && o.pushing.size() < Net.MAX_PUSHED ? parked : null);
         }
         if (g.cars.isEmpty()) {
             if (joints.remove(g)) {
@@ -2221,12 +2352,48 @@ public final class CarServer {
                     host.send(x.driver, CarCodec.snap(o.id, o.track, Net.SNAP_SERVER, o.now));
                 }
             }
+            if (x.driver == 0 && x.towedBy == null && x.mode == DRIVEN && (x != c || !c.jParked)) {
+                freed(x, nowMs);                         // a member nobody drove (see setDriver): ours to simulate
+            }
+        }
+        // Nobody drives any more: the members that stayed (see setDriver) are every one its own again.
+        if (!dissolving && joints.contains(g) && drivers(g, null) == 0) {
+            dissolving = true;
+            while (joints.contains(g) && !g.cars.isEmpty()) {
+                leaveJoint(g.cars.get(g.cars.size() - 1), nowMs);
+            }
+            dissolving = false;
         }
     }
 
-    private final Car[] gone = new Car[2];
+    private boolean dissolving;
+    /** Times a car stayed a member of a joint simulation when its driver got out (see setDriver). */
+    public int jointsStayed;
 
-    private void left(Joint g, Car c, long nowMs) {
+    /** The members of a joint simulation that have a driver, not counting {@code but}. */
+    private static int drivers(Joint g, Car but) {
+        int n = 0;
+        for (Car o : g.cars) {
+            if (o != but && o.driver != 0) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** A car nobody drives is out of its joint simulation: we simulate it from here until it rests. */
+    private void freed(Car c, long nowMs) {
+        c.lastStepMs = nowMs;
+        c.simInput = CarInput.coast(c.now.input);
+        c.stepOwed = 0;
+        c.pending = 0;
+        c.mode = FREE;
+        c.restSteps = 0;
+    }
+
+    private final Car[] gone = new Car[2];
+    /** {@code with}: a car that has just left the same joint without a driver and is this driver's to push from here. */
+    private void left(Joint g, Car c, long nowMs, Car with) {
         g.cars.remove(c);
         c.joint = null;
         c.sim.view(c.now);
@@ -2239,6 +2406,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
+        c.baseRanMs = g.time() - tune.soloSlackMs;       // (the group's clock is when its client ran that step)
         c.idleSinceMs = -1;
         c.restSteps = 0;
         c.jApartMs = -1;
@@ -2249,6 +2417,26 @@ public final class CarServer {
             jmsg.seq = c.jAt;
             jmsg.exact = c.baseExact;
             jmsg.others = 0;
+            if (with != null) {                          // (as attach() does, at the joint's last step and without S_TOW)
+                with.mode = TOWED;
+                with.towedBy = c;
+                with.joined = false;
+                with.untowing = false;
+                with.apartSinceMs = -1;
+                with.simInput = CarInput.coast(with.now.input);
+                with.now.input = with.simInput;
+                with.base.set(with.now);
+                with.baseExact = with.sim.save();
+                c.pushing.add(with);
+                tows++;
+                jointsHanded++;
+                jmsg.others = 1;
+                jmsg.other[0] = with.id;
+                jmsg.otherSeq[0] = with.now.seq;
+                jmsg.otherInput[0] = with.simInput;
+                jmsg.otherExact[0] = with.baseExact;
+                jmsg.runs[0] = 0;
+            }
             host.send(c.driver, CarCodec.joint(jmsg));
         }
         jointsLeft++;

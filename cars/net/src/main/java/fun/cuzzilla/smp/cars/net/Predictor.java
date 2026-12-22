@@ -92,6 +92,8 @@ public final class Predictor {
 
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
+    /** Takeovers taken at our present step without a replay (the car was parked while our line was dead). */
+    public int jumped;
     /**
      * The server sent a state this car's simulation refuses ({@link PhysCar#load}): never thrown at the caller. The
      * predictor is over: it steps and reports nothing more, {@link #poll} gives one C_EXIT (out of the seat: the next
@@ -139,6 +141,51 @@ public final class Predictor {
         inputs[cur.seq & HIST - 1] = cur.input;
         oldest = cur.seq;
         sentSeq = cur.seq;
+    }
+
+    private final double[] hitN = new double[3], ownHitN = new double[3];
+    private double ownHit, hitLast;
+    private int hitSeq = Integer.MIN_VALUE;
+    private static final int FIRST_RUN = Integer.MIN_VALUE;
+
+    /**
+     * The simulation's hit at this step, kept for {@link #takeImpact}. A step that is run again (a correction's
+     * replay, from step {@code first}; FIRST_RUN: a step run for the first time) tells its hit only when none was told in the steps being run again or the
+     * tenth of a second before them: the same crash is heard once, and a crash that only the server's version of
+     * those steps has (we had predicted past the wall) is still heard, late.
+     */
+    private void hit(int step, int first) {
+        double h = sim.takeImpact(hitN);
+        if (h <= 0 || first != FIRST_RUN && hitSeq > first - Net.STEP_HZ / 10) {
+            return;
+        }
+        // (the core keeps a hit until its next 20 Hz tick: the steps up to there show the same one again)
+        boolean same = step > hitSeq && step - hitSeq < Net.SEND_EVERY && h <= hitLast;
+        if (same) {
+            return;
+        }
+        hitSeq = Math.max(hitSeq, step);
+        hitLast = h;
+        if (h > ownHit) {
+            ownHit = h;
+            ownHitN[0] = hitN[0];
+            ownHitN[1] = hitN[1];
+            ownHitN[2] = hitN[2];
+        }
+    }
+
+    /**
+     * The driver's own car's hardest hit against blocks since the last call (closing speed in m/s, 0 = none; in
+     * {@code normal} the direction the blocks pushed back), each hit once whatever the frame rate and however often
+     * its steps are run again. Calling it forgets the hit.
+     */
+    public double takeImpact(double[] normal) {
+        double h = ownHit;
+        normal[0] = ownHitN[0];
+        normal[1] = ownHitN[1];
+        normal[2] = ownHitN[2];
+        ownHit = 0;
+        return h;
     }
 
     /** The other cars to bump into (their drawn poses). Null or empty = none. */
@@ -363,13 +410,56 @@ public final class Predictor {
         }
         body(a);
         if ((m.flags & Net.JOINT_END) != 0) {
-            while (nBodies > 0) {
-                drop(0);                                 // (its picture goes back to the snapshots)
+            // The joint ran behind our own clock by the slowest driver's lateness, so there are steps to replay to our
+            // present. A car the message names lost its driver and is ours to push from the joint's last step: it
+            // stays in our simulation through the replay and after it, as if S_TOW had come at that step. (Replayed
+            // alone, a car leaning on it sprang into its place for those steps.) Every other member has left.
+            int n = m.seq, kept = 0;
+            for (int i = nBodies - 1; i >= 0; i--) {
+                if (m.find(bodies[i].car) < 0) {
+                    drop(i);
+                }
+            }
+            for (int k = 0; k < m.others; k++) {
+                int at = find(m.other[k]);
+                Body o = at >= 0 ? bodies[at] : null;
+                for (int w = 0; o == null && w < jointWaiting.size(); w++) {
+                    o = jointWaiting.get(w).car == m.other[k] ? jointWaiting.get(w) : null;
+                }
+                if (o == null) {
+                    continue;                            // (the caller has no simulation for it: the server takes it back)
+                }
+                if (before[kept] == null) {
+                    before[kept] = new CarView();
+                }
+                if (at >= 0) {
+                    bodyView0(o, before[kept]);
+                } else {
+                    before[kept].set(o.drawn);
+                    o.blend.clear();
+                    bodies[nBodies++] = o;
+                }
+                listed[kept++] = o;
+                o.sim.load(m.otherExact[k]);
+                o.sim.view(o.cur);
+                o.seq = m.otherSeq[k] - n;
+                o.input = m.otherInput[k];
+                o.cur.seq = m.otherSeq[k];
+                o.cur.input = o.input;
+                o.prev.set(o.cur);
+                o.exact = null;
+                o.drawn = null;
             }
             jointWaiting.clear();
+            joining.clear();
+            leaving.clear();
             joint = false;
             epoch = m.epoch;
-            replayFrom(m.seq, m.exact);
+            replayFrom(n, m.exact);
+            for (int k = 0; k < kept; k++) {
+                bodyView0(listed[k], bb);
+                listed[k].blend.moved(before[k], bb);
+            }
             sentSeq = Math.min(cur.seq, m.seq);          // our next report covers every step since
             forceSend = true;
             body(b);
@@ -496,6 +586,7 @@ public final class Predictor {
         for (int s = from + 1; s <= target; s++) {
             prev.set(cur);
             stepGroup(inputs[s & HIST - 1]);
+            hit(s, from + 1);
             sim.view(cur);
             cur.seq = s;
             cur.input = inputs[s & HIST - 1];
@@ -657,6 +748,7 @@ public final class Predictor {
         sim.view(cur);
         cur.seq = prev.seq + 1;
         cur.input = input;
+        hit(cur.seq, FIRST_RUN);
         if (others != null) {
             bump();
         }
@@ -837,8 +929,20 @@ public final class Predictor {
             }
         }
         int target = cur.seq, from = m.seq;
-        if (from >= target || from < oldest) {
-            restart(from, cur.input, m.exact);               // the server is ahead of us (or far behind): start there
+        if (from >= target) {
+            restart(from, cur.input, m.exact);               // the server is ahead of us: start there
+        } else if (from < oldest || m.why == Net.WHY_TAKEOVER && target - from > Net.STEP_HZ || target - from >= HIST) {
+            // The server took the car while our line was dead, and this is where it parked it, over a second ago by
+            // our clock (while the car still moves a takeover is sent again every half second), or longer ago than
+            // our history reaches. The steps since were the server's, stopping the car: our keys of that time
+            // drove nothing. The car is there, now, and our clock goes on: the server re-simulates our next report
+            // over the steps it carries (CarServer.report, a clock jump).
+            // (Replayed, a pedal held through a 10 s dead line carried the car 76 blocks on from where it was parked;
+            // and a clock set back to the server's step ran seconds behind real time from then on.)
+            int keep = oldest;
+            restart(target, cur.input, m.exact);
+            oldest = Math.min(keep, target);                 // (our inputs since are still ours: a newer word of the
+            jumped++;                                        // server's in the same burst is replayed from, as ever)
         } else {
             CarView base = states[from & HIST - 1];
             sim.load(m.exact);
@@ -846,7 +950,16 @@ public final class Predictor {
             cur.set(base);
             for (int s = from + 1; s <= target; s++) {
                 prev.set(cur);
+                if (m.why == Net.WHY_TAKEOVER) {
+                    // The server had the car for these steps and was stopping it (CarServer.simulate): they are
+                    // replayed as it ran them, and reported so. Our keys of that time drove nothing: the line was
+                    // dead, or we said nothing for 2.5 s. (Replayed with them, a pedal held through a dead line put
+                    // up to a second of full throttle on the car when the line came back: 8.5 blocks from rest.)
+                    M.unrotate(cur.qx, cur.qy, cur.qz, cur.qw, cur.vx, cur.vy, cur.vz, q);
+                    inputs[s & HIST - 1] = CarInput.stop(cur.input, q[2], cur.gear);
+                }
                 stepGroup(inputs[s & HIST - 1]);
+                hit(s, from + 1);
                 sim.view(cur);
                 cur.seq = s;
                 cur.input = inputs[s & HIST - 1];

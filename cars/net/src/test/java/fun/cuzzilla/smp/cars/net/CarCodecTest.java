@@ -435,6 +435,10 @@ class CarCodecTest {
             heard.add("menu " + player);
         }
 
+        public void note(long player, int reason) {
+            heard.add("note " + player + " " + reason);
+        }
+
         public void outdated(long player, int version) {
             heard.add("outdated " + player + " v" + version);
         }
@@ -539,6 +543,30 @@ class CarCodecTest {
         }
         assertFalse(server.saidHello(8));
         assertEquals(before, e.sent.stream().filter(x -> x.startsWith("8:")).count());
+    }
+
+    @Test void aNoteReachesTheHostOnceASecondAndUnknownReasonsAreDropped() {
+        Ears e = new Ears();
+        CarServer server = server(e);
+        assertArrayEquals(new byte[] {Net.C_NOTE, 1}, CarCodec.note(Net.NOTE_ARMED_CLICK));
+        int bad = server.malformed, dropped = server.dropped;
+        server.receive(7, CarCodec.note(Net.NOTE_ARMED_CLICK), 1000);
+        server.receive(7, CarCodec.note(Net.NOTE_ARMED_CLICK), 1500);    // within the second: silently gone
+        server.receive(8, CarCodec.note(Net.NOTE_ARMED_CLICK), 1500);    // someone else's limit is their own
+        server.receive(7, CarCodec.note(0), 2100);                       // reasons we do not know: no error, and
+        server.receive(7, CarCodec.note(200), 2100);                     // they do not use up the second
+        server.receive(7, CarCodec.note(Net.NOTE_ARMED_CLICK), 2100);
+        assertEquals(java.util.List.of("note 7 1", "note 8 1", "note 7 1"), e.heard);
+        assertEquals(3, server.notes);
+        assertEquals(3, server.notesDropped);
+        assertEquals(bad, server.malformed, "none of that is an error");
+        assertEquals(dropped, server.dropped);
+        server.receive(7, new byte[] {Net.C_NOTE}, 5000);                // no reason at all, or more than one byte
+        server.receive(7, new byte[] {Net.C_NOTE, 1, 1}, 5000);
+        assertEquals(bad + 2, server.malformed);
+        assertEquals(3, e.heard.size());
+        server.receive(99, CarCodec.note(Net.NOTE_ARMED_CLICK), 6000);   // no hello: not read
+        assertEquals(3, e.heard.size());
     }
 
     @Test void theMenuIsRateLimitedAndRefusedWhenMalformed() {
@@ -662,14 +690,14 @@ class CarCodecTest {
             j.seq = r.nextInt();
             j.exact = new byte[1 + r.nextInt(400)];
             r.nextBytes(j.exact);
-            j.others = j.flags == Net.JOINT_END ? 0 : 1 + r.nextInt(Net.JOINT_MAX - 1);
+            j.others = j.flags == Net.JOINT_END ? r.nextInt(Net.JOINT_MAX) : 1 + r.nextInt(Net.JOINT_MAX - 1);   // (an end: the cars handed over, often none)
             for (int o = 0; o < j.others; o++) {
                 j.other[o] = 1 + r.nextInt(100000);
                 j.otherExact[o] = new byte[1 + r.nextInt(400)];
                 r.nextBytes(j.otherExact[o]);
                 j.otherSeq[o] = r.nextInt();
                 j.otherInput[o] = r.nextInt();
-                j.runs[o] = r.nextInt(CarCodec.MAX_RUNS + 1);
+                j.runs[o] = j.flags == Net.JOINT_END ? 0 : r.nextInt(CarCodec.MAX_RUNS + 1);
                 for (int k = 0; k < j.runs[o]; k++) {
                     j.runSteps[o][k] = 1 + r.nextInt(255);
                     j.runInputs[o][k] = r.nextInt();
@@ -691,7 +719,7 @@ class CarCodecTest {
             }
             for (int o = 0; o < j.others; o++) {
                 assertEquals(j.other[o], k2.other[o]);
-                if (j.flags == 0) {
+                if (j.flags != Net.JOINT_START) {
                     assertArrayEquals(j.otherExact[o], k2.otherExact[o]);
                     assertEquals(j.otherSeq[o], k2.otherSeq[o]);
                     assertEquals(j.otherInput[o], k2.otherInput[o]);

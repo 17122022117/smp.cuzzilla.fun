@@ -67,8 +67,19 @@ final class Rig implements CarServer.Host {
             net.send(up, m, data -> serverRx(id, data));
         }
 
+        /** The line is dead from deadFrom to deadUntil, both ways (TCP: nothing is lost, all of it comes when it is back, in order). */
+        double deadFrom = Double.MAX_VALUE, deadUntil;
+
+        boolean dead() {
+            return net.now >= deadFrom && net.now < deadUntil;
+        }
+
         void send(byte[] m) {
             if (net.now >= muteAt) {
+                return;
+            }
+            if (dead()) {
+                net.at(deadUntil, () -> net.send(up, m, d -> serverRx(id, d)));
                 return;
             }
             if (burst > 0 && net.now >= burstFrom) {
@@ -347,6 +358,16 @@ final class Rig implements CarServer.Host {
     final List<double[]> crashes = new ArrayList<>();           // {time, a, b, impulse, closing}
     final List<byte[]> pendingRx = new ArrayList<>();
     final List<Long> pendingFrom = new ArrayList<>();
+/**
+     * Time the server's code took, on this thread's own CPU clock: wall time counted the other programs of a busy
+     * machine too (a bar of 200 µs a report read 226 at load 25 and 204 at load 17, 2026-12-22, and under 100 idle).
+     */
+    private static final java.lang.management.ThreadMXBean CPU = java.lang.management.ManagementFactory.getThreadMXBean();
+
+    static long cpuNanos() {
+        return CPU.isCurrentThreadCpuTimeSupported() ? CPU.getCurrentThreadCpuTime() : System.nanoTime();
+    }
+
     long serverNanos;
     int serverCalls;
 
@@ -401,9 +422,9 @@ final class Rig implements CarServer.Host {
             pendingRx.add(data);
             return;
         }
-        long t0 = System.nanoTime();
+        long t0 = cpuNanos();
         server.receive(from, data, ms());
-        serverNanos += System.nanoTime() - t0;
+        serverNanos += cpuNanos() - t0;
         serverCalls++;
     }
 
@@ -417,9 +438,9 @@ final class Rig implements CarServer.Host {
         }
         pendingRx.clear();
         pendingFrom.clear();
-        long t0 = System.nanoTime();
+        long t0 = cpuNanos();
         server.tick(ms());
-        serverNanos += System.nanoTime() - t0;
+        serverNanos += cpuNanos() - t0;
         if (server.unsound != 0) {
             throw new AssertionError("the server handed out a state its own simulation refuses: " + server.lastUnsoundWhy + " at " + net.now);
         }
@@ -429,7 +450,9 @@ final class Rig implements CarServer.Host {
     @Override
     public void send(long player, byte[] msg) {
         Client c = clients.get(player);
-        if (c != null) {
+        if (c != null && c.dead()) {
+            net.at(c.deadUntil, () -> net.send(c.down, msg, c::receive));
+        } else if (c != null) {
             net.send(c.down, msg, c::receive);
         }
         List<byte[]> tap = taps.get(player);

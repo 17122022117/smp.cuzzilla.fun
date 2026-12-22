@@ -531,6 +531,23 @@ class NetSimMoreTest {
         out("");
     }
 
+    /**
+     * A correction the driver answers late (over the 500 ms after which the server sends it again) is not a takeover:
+     * the server has not braked the car, so the client must not replay the steps since as braked ones. The second
+     * sending used to say "takeover" whatever the reason, and since a takeover is replayed as the server ran it
+     * (CarInput.stop), a driver on a link half a second late lost 11 m/s at every correction: with an emptied tank the
+     * car came to rest 155 blocks short of an honest one's. A sending says "takeover" only while the server brakes.
+     */
+    @Test void aCorrectionAnsweredLateIsNotABrake() {
+        double honest = reach(lateLink(0, true));
+        for (double late : new double[] {0.25, 0.45, 0.6}) {
+            Rig rig = lateLink(late, true);
+            assertTrue(rig.server.corrected > 0, "link " + late + " s late: corrected");
+            assertEquals(0, rig.server.correctedWhy[Net.WHY_TAKEOVER], "link " + late + " s late: nothing was taken over");
+            assertTrue(reach(rig) > honest - 5, "link " + late + " s late: the car rolls out as an honest one's does (" + honest + "): " + reach(rig));
+        }
+    }
+
     private static void cheatRow(Rig rig, String name, double fair, double limit) {
         double fastest = 0;
         for (Rig.Frame x : rig.authority.get(1)) {
@@ -649,27 +666,36 @@ class NetSimMoreTest {
     // ------------------------------------------------------------------ what it costs
 
     @Test void bandwidthAndServerTime() {
-        Rig rig = new Rig(42, NetSimTest.arena());
-        Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
-        d.script = NetSimTest::drive;
-        rig.car(1, 0, 0, 0);
-        d.start();
-        w.start();
-        rig.net.at(0.6, () -> {
-            rig.server.watch(1, 1);
-            rig.server.watch(2, 1);
-            rig.server.setDriver(1, 1, rig.ms());
-        });
-        rig.net.run(1);
-        long up0 = d.up.bytes, wd0 = w.down.bytes, dd0 = d.down.bytes, p0 = d.up.packets;
-        rig.serverNanos = 0;
-        rig.serverCalls = 0;
-        rig.net.run(21);
-        double up = (d.up.bytes - up0) / 20.0, wd = (w.down.bytes - wd0) / 20.0, dd = (d.down.bytes - dd0) / 20.0;
-        double perReport = rig.serverNanos / 1000.0 / Math.max(1, rig.serverCalls);
+        // The time is this thread's CPU time (Rig.cpuNanos) and the least of three passes of the same 20 s: the first
+        // pass also pays for the JIT compiling the code (177 µs cold where a warm pass takes about 50), and wall time
+        // on a busy machine counted its other programs (226 µs at load 25). The bar is what it was.
+        double up = 0, wd = 0, dd = 0, perReport = Double.MAX_VALUE, messages = 0;
+        for (int pass = 0; pass < 3; pass++) {
+            Rig rig = new Rig(42, NetSimTest.arena());
+            Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+            d.script = NetSimTest::drive;
+            rig.car(1, 0, 0, 0);
+            d.start();
+            w.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.watch(2, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            rig.net.run(1);
+            long up0 = d.up.bytes, wd0 = w.down.bytes, dd0 = d.down.bytes, p0 = d.up.packets;
+            rig.serverNanos = 0;
+            rig.serverCalls = 0;
+            rig.net.run(21);
+            up = (d.up.bytes - up0) / 20.0;
+            wd = (w.down.bytes - wd0) / 20.0;
+            dd = (d.down.bytes - dd0) / 20.0;
+            messages = (d.up.packets - p0) / 20.0;
+            perReport = Math.min(perReport, rig.serverNanos / 1000.0 / Math.max(1, rig.serverCalls));
+        }
         out("### Cost (one car driven for 20 s; the exact state of a four-wheel car is " + fun.cuzzilla.smp.cars.physics.CarState.exactBytes(4) + " bytes)");
         out("");
-        out(f("- driver → server: %.0f bytes/s in %.1f messages/s (payload; the exact state dominates)", up, (d.up.packets - p0) / 20.0));
+        out(f("- driver → server: %.0f bytes/s in %.1f messages/s (payload; the exact state dominates)", up, messages));
         out(f("- server → each watcher: %.0f bytes/s", wd));
         out(f("- server → driver: %.0f bytes/s (nothing while it is not corrected)", dd));
         out(f("- server time per report, re-simulation included: %.1f µs (6 physics steps per report)", perReport));

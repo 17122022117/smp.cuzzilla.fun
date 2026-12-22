@@ -57,6 +57,21 @@ final class RealPack {
         return pack != null;
     }
 
+    /** Every car of a geometry file (this one need not be the private one: the plugin's test geometry is tracked). */
+    @SuppressWarnings("unchecked")
+    static Map<String, fun.cuzzilla.smp.cars.physics.CarSpec> all(Path f) {
+        Map<String, fun.cuzzilla.smp.cars.physics.CarSpec> out = new java.util.TreeMap<>();
+        try {
+            Map<String, ?> cars = (Map<String, ?>) ((Map<String, ?>) new Reader(Files.readString(f)).value()).get("cars");
+            for (String id : cars.keySet()) {
+                out.put(id, CarGeometry.forCar(id, (Map<String, ?>) cars.get(id)));
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return out;
+    }
+
     /** The real spec of a car, or null when the geometry is not here or does not know it. */
     @SuppressWarnings("unchecked")
     static synchronized fun.cuzzilla.smp.cars.physics.CarSpec spec(String id) {

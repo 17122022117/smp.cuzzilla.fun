@@ -51,8 +51,28 @@ public final class CarInput {
         return (in & 0xffff0000) == 0 && (in & HANDBRAKE) == 0;
     }
 
-    /** Bringing a driverless car to rest: the handbrake. */
+    /** Holding a driverless car at rest: the handbrake. */
     public static int park(int keep) {
         return keep & (LIGHTS | DOORS) | HANDBRAKE;
+    }
+
+    /** Above this speed along its gear a car nobody controls is on the foot brake, below it on the handbrake (m/s). */
+    public static final double STOP_SPEED = 1;
+
+    /**
+     * Bringing a car nobody controls to rest, as a careful driver would: the foot brake, full (the core's ABS keeps the
+     * wheels turning, so it stays straight), until it is under {@link #STOP_SPEED}, then the handbrake. The pedal that
+     * brakes is the one the driver would press: in reverse gear the throttle brakes and the brake pedal drives. A car
+     * that is not moving the way its gear points (rolling back in a forward gear, sliding sideways) gets the handbrake
+     * only: there the pedal would change gear after 0.3 s and drive.
+     *
+     * @param along the car's speed along its nose (m/s, negative backwards)
+     * @param gear  its gear (negative: reverse)
+     */
+    public static int stop(int keep, double along, int gear) {
+        if ((gear < 0 ? M.neg(along) : along) > STOP_SPEED) {
+            return keep & (LIGHTS | DOORS) | 255 << (gear < 0 ? 24 : 16);
+        }
+        return park(keep);
     }
 }

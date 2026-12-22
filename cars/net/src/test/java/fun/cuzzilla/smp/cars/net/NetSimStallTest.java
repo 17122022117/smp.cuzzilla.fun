@@ -171,4 +171,237 @@ class NetSimStallTest {
         out("");
     }
 
+
+    /**
+     * A driver's line is dead for seconds with the pedal held down (the browser itself runs on). The server stands in
+     * after 150 ms, takes the car after 2.5 s and parks it. When the line is back the car is where the server parked
+     * it and drives on from there. (Until 2026-12-22 the client replayed every step since the server's last word with
+     * the keys it held, up to 8.5 s of full throttle from the parked state, and the server took the result within its
+     * loose limits because a report of more than 3 s is not re-simulated: the car jumped as far as it would have
+     * driven, as if the handbrake had never been on.)
+     */
+    @Test void aDeadLineForSecondsLeavesTheCarWhereTheServerParkedIt() {
+        for (double len : new double[] {3.2, 4, 7, 10, 12, 40}) {
+            Rig rig = new Rig(7, new Bench.World());
+            Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+            rig.car(1, 0, 0, 0);
+            d.start();
+            w.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.watch(2, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            d.deadFrom = 3;
+            d.deadUntil = 3 + len;
+            double[] parked = new double[2], back = new double[3];
+            rig.net.at(3 + len - 0.01, () -> {
+                parked[0] = rig.server.car(1).now.pz;
+                parked[1] = rig.server.car(1).now.speed();
+            });
+            rig.net.at(3 + len + 0.5, () -> {
+                CarView v = new CarView();
+                d.pred.bodyNow(v);
+                back[0] = v.pz;
+                back[1] = rig.server.car(1).now.pz;
+                back[2] = rig.server.car(1).mode;
+            });
+            rig.net.run(3 + len + 3);
+            String what = "a line dead for " + len + " s, pedal held";
+            // The server takes the car after 2.5 s and brakes it: it stands about 4 s after the line died. Half a
+            // second after the line is back the car is where it was then, plus that half second of driving (from
+            // rest at full throttle: under a block).
+            double from = parked[0] + parked[1] * 0.5;
+            assertTrue(len < 7 || parked[1] < 0.01, what + ": parked by then (3.2 s: a sedan is in the middle of its braking): " + parked[1]);
+            // (3.2 s: the takeover is 0.7 s old when the line is back, the car in the middle of its braking. Under a
+            // second old it is replayed like any correction: the pedal held since counts, 3.4 blocks' worth.)
+            assertTrue(back[0] - from > -0.5 && back[0] - from < (len < 4 ? 4 : 2), what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
+            assertTrue(back[1] - from > -1.5 && back[1] - from < (len < 4 ? 4 : 2), what + ": and so is the server's: " + (back[1] - from));
+            assertEquals(CarServer.DRIVEN, (int) back[2], what + ": the car is its driver's again");
+            assertEquals(1, rig.server.correctedWhy[Net.WHY_TAKEOVER], what + ": one takeover, nothing else: " + java.util.Arrays.toString(rig.server.correctedWhy));
+            assertEquals(1, rig.server.corrected, what + ": " + java.util.Arrays.toString(rig.server.correctedWhy) + " jumps " + rig.server.clockJumps + " client jumped " + d.pred.jumped + " corrections " + d.corrections);
+            if (len >= 7) {
+                assertTrue(d.pred.jumped >= 1, what + ": the takeover is taken at the client's present step, without a replay");
+                assertEquals(1, rig.server.clockJumps, what + ": and its next report is re-simulated over the steps it carries");
+                assertTrue(Math.abs(d.pred.state().seq - rig.server.car(1).now.seq) < 60 && rig.server.car(1).now.seq > (len + 5) * Net.STEP_HZ,
+                        what + ": the car's clock is the present on both sides: " + d.pred.state().seq + " / " + rig.server.car(1).now.seq);
+            }
+        }
+    }
+
+    /**
+     * Seconds of driving the server cannot re-simulate are not taken on the car's limits. A client goes quiet for 2.4 s
+     * (under the takeover) at about 16 m/s and then says its car stands 30 blocks further on, with inputs for the last
+     * 6 steps only. Until 2026-12-22 that passed: 30 blocks is inside what a car may do in 2.4 s. A wall in between
+     * would not have been looked at.
+     */
+    @Test void aQuietClientCannotClaimDrivingItDidNotReport() {
+        for (int steps : new int[] {6, 0}) {
+            Rig rig = new Rig(7, new Bench.World());
+            Rig.Client d = rig.client(1, 60, 0.3, 0);
+            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+            rig.car(1, 0, 0, 0);
+            d.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            d.muteAt = 3;
+            double[] z = new double[3];
+            rig.net.at(5.4, () -> {
+                z[0] = rig.server.car(1).now.pz;
+                PhysCar far = Bench.car(new Bench.World(), 0, z[0] + 30, 0);
+                CarCodec.StateMsg m = new CarCodec.StateMsg();
+                m.car = 1;
+                m.epoch = d.pred.epoch;
+                m.seq = d.pred.state().seq;
+                m.runs = steps == 0 ? 0 : 1 + (steps - 1) / 255;
+                for (int i = 0, left = steps; i < m.runs; i++, left -= 255) {
+                    m.runSteps[i] = Math.min(255, left);
+                    m.runInputs[i] = CarInput.pack(1, 0, 0, 0);
+                }
+                m.exact = far.save();
+                d.raw(CarCodec.state(m));
+            });
+            for (double t = 5.4; t < 6.4; t += 0.01) {
+                rig.net.at(t, () -> z[1] = Math.max(z[1], rig.server.car(1).now.pz));
+            }
+            rig.net.run(6.5);
+            String what = "quiet for 2.4 s, then 30 blocks on with inputs for " + steps + " steps";
+            assertTrue(z[1] - z[0] < 20, what + ": the server's car is not put there (it rolls on by itself): " + (z[1] - z[0]));
+            assertTrue(rig.server.corrected >= 1, what + ": the client is corrected");
+        }
+    }
+
+    /**
+     * A car nobody controls stops as a careful driver would stop it: the foot brake down to walking pace, then the
+     * handbrake. Two ways to get there: the driver's line dies with the pedal down (the server stands in for 150 ms,
+     * holds the pedal for 500 ms, coasts until 2.5 s and then takes the car), and the driver is gone from a moving car
+     * (quit, kicked, dead: setDriver(car, 0)). The car stays straight: the core's ABS keeps the wheels turning.
+     */
+    @Test void aCarNobodyControlsBrakesToAStop() {
+        System.out.println("STOP | car | how | from (m/s) | handbrake alone: blocks, s | foot brake: blocks, s | of that after the takeover: blocks, s | sideways (blocks) | turned (deg) |");
+        for (int how = 0; how < 2; how++) {
+            for (double v0 : new double[] {16, 25, 1000}) {
+                double[][] got = new double[2][];
+                for (int brake = 0; brake < 2; brake++) {
+                    Rig rig = new Rig(7, new Bench.World());
+                    rig.server.tune.stopBrake = brake == 1;
+                    Rig.Client d = rig.client(1, 60, 0.3, 0);
+                    d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+                    rig.car(1, 0, 0, 0);
+                    d.start();
+                    rig.net.at(0.6, () -> {
+                        rig.server.watch(1, 1);
+                        rig.server.setDriver(1, 1, rig.ms());
+                    });
+                    // {t0, z0, v0, t taken, z taken, t rest, z rest, worst |x|, worst yaw}
+                    double[] m = new double[9];
+                    int gone = how;
+                    for (double t = 1; t < 90; t += 0.01) {
+                        double tt = t;
+                        rig.net.at(t, () -> {
+                            CarView v = rig.server.car(1).now;
+                            if (m[0] == 0 && (v.speed() >= v0 || tt >= 45)) {
+                                m[0] = tt;
+                                m[1] = v.pz;
+                                m[2] = v.speed();
+                                if (gone == 1) {
+                                    rig.server.setDriver(1, 0, rig.ms());
+                                    d.muteAt = tt;
+                                } else {
+                                    d.deadFrom = tt;
+                                    d.deadUntil = 1000;
+                                }
+                            }
+                            if (m[0] != 0) {
+                                if (m[3] == 0 && rig.server.car(1).mode == CarServer.TAKEN) {
+                                    m[3] = tt;
+                                    m[4] = v.pz;
+                                }
+                                if (m[5] == 0 && v.speed() < 0.05) {
+                                    m[5] = tt;
+                                    m[6] = v.pz;
+                                }
+                                m[7] = Math.max(m[7], Math.abs(v.px));
+                                m[8] = Math.max(m[8], Math.toDegrees(2 * Math.atan2(Math.abs(v.qy), Math.abs(v.qw))));
+                            }
+                        });
+                    }
+                    rig.net.run(90);
+                    got[brake] = m;
+                }
+                double[] a = got[0], b = got[1];
+                String what = (RealPack.MODEL == null ? "sedan" : RealPack.MODEL) + (how == 0 ? ", the line dies with the pedal down" : ", the driver is gone") + f(" at %.1f m/s", b[2]);
+                System.out.println(f("STOP | %s | %s | %.1f | %.1f, %.2f | %.1f, %.2f | %s | %.3f | %.2f |", RealPack.MODEL == null ? "sedan" : RealPack.MODEL,
+                        how == 0 ? "the line dies, pedal down" : "the driver is gone", b[2], a[6] - a[1], a[5] - a[0], b[6] - b[1], b[5] - b[0],
+                        how == 0 ? f("%.1f, %.2f", b[6] - b[4], b[5] - b[3]) : "-", b[7], b[8]));
+                assertTrue(b[5] > 0, what + ": it stops");
+                assertTrue(b[7] < 0.3 && b[8] < 3, what + ": and stays straight: " + b[7] + " blocks sideways, turned " + b[8] + " deg");
+                assertTrue(b[6] - b[1] <= a[6] - a[1] + 0.5, what + ": never further than on the handbrake alone: " + (b[6] - b[1]) + " against " + (a[6] - a[1]));
+                // braking at 0.7 g or better from the moment the brake is on (a = v² / 2 d)
+                double from = how == 0 ? b[4] : b[1];
+                assertTrue(b[6] - from < b[2] * b[2] / (2 * 0.7 * 9.81) + 3, what + ": the foot brake's distance: " + (b[6] - from));
+            }
+        }
+    }
+
+    /** The same in a bend: the driver is gone from a car turning at full lock at speed. It stops turning less than on the handbrake (locked rear wheels spun it). */
+    @Test void aCarNobodyControlsStopsInABendWithoutSpinning() {
+        for (double steer : new double[] {0.3, 1}) {
+            double[][] got = new double[2][];
+            for (int brake = 0; brake < 2; brake++) {
+                Rig rig = new Rig(7, new Bench.World());
+                rig.server.tune.stopBrake = brake == 1;
+                Rig.Client d = rig.client(1, 60, 0.3, 0);
+                d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, t < 4.5 ? 0 : steer, 0);
+                rig.car(1, 0, 0, 0);
+                d.start();
+                rig.net.at(0.6, () -> {
+                    rig.server.watch(1, 1);
+                    rig.server.setDriver(1, 1, rig.ms());
+                });
+                // {yaw before, turned (sum of |steps|), speed, x0, z0, distance, last yaw, t rest}
+                double[] m = new double[8];
+                rig.net.at(5.5, () -> {
+                    CarView v = rig.server.car(1).now;
+                    m[0] = m[6] = yaw(v);
+                    m[2] = v.speed();
+                    m[3] = v.px;
+                    m[4] = v.pz;
+                    rig.server.setDriver(1, 0, rig.ms());
+                    d.muteAt = 5.5;
+                });
+                for (double t = 5.51; t < 20; t += 0.01) {
+                    double tt = t;
+                    rig.net.at(t, () -> {
+                        CarView v = rig.server.car(1).now;
+                        double y = yaw(v), dy = Math.IEEEremainder(y - m[6], 2 * Math.PI);
+                        m[1] += Math.abs(dy);
+                        m[6] = y;
+                        if (m[7] == 0 && v.speed() < 0.05) {
+                            m[7] = tt;
+                            m[5] = Math.hypot(v.px - m[3], v.pz - m[4]);
+                        }
+                    });
+                }
+                rig.net.run(20);
+                got[brake] = m;
+            }
+            double[] a = got[0], b = got[1];
+            String what = (RealPack.MODEL == null ? "sedan" : RealPack.MODEL) + f(", steering %.0f %% at %.1f m/s when the driver is gone", steer * 100, b[2]);
+            System.out.println(f("BEND | %s | %.0f %% | %.1f | handbrake alone: turned %.0f deg, %.1f blocks, %.2f s | foot brake: turned %.0f deg, %.1f blocks, %.2f s |", RealPack.MODEL == null ? "sedan" : RealPack.MODEL,
+                    steer * 100, b[2], Math.toDegrees(a[1]), a[5], a[7] - 5.5, Math.toDegrees(b[1]), b[5], b[7] - 5.5));
+            assertTrue(b[7] > 0, what + ": it stops");
+            assertTrue(Math.toDegrees(b[1]) < 45, what + ": without spinning: turned " + Math.toDegrees(b[1]) + " deg");
+            assertTrue(b[5] <= a[5] + 0.5, what + ": never further than on the handbrake alone: " + b[5] + " against " + a[5]);
+        }
+    }
+
+    private static double yaw(CarView v) {
+        double[] o = new double[3];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, 1, o);
+        return Math.atan2(o[0], o[2]);
+    }
 }

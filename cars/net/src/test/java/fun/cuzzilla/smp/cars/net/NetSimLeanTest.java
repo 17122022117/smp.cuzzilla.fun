@@ -395,7 +395,10 @@ class NetSimLeanTest {
         for (double gap : new double[] {0.1, 8}) {
             double first = Double.NaN;
             for (double rtt : new double[] {20, 60, 120, 250}) {
-                double z2 = 2 * Bench.NOSE + gap;
+                // (nose to tail: a real car's tail is not as long as its nose. With twice the nose the thunderclap stood
+                // 0.3 block off, not 0.1: no joint simulation at rest, and the launch into the other car all within one
+                // ping, the class of "3 blocks apart": 1.79 and 1.52 on its own screens at ping 250 against 0.08 and 0.37)
+                double z2 = Bench.NOSE + Bench.TAIL + gap;
                 DoubleToIntFunction sa = t -> t < 2 || t > 10 ? 0 : pedal(0.6);
                 DoubleToIntFunction sb = t -> t >= 5 && t < 8 ? CarInput.pack(0, 0, 0.5, 0) : 0;
                 Run r = run(rtt, rtt, 0, z2, 0, sa, sb, 14, new Bench.World(), false, null);
@@ -428,6 +431,35 @@ class NetSimLeanTest {
             }
         }
         out("");
+    }
+
+    /**
+     * A car comes into a joint simulation from its last report and runs alone up to the group's clock, through whatever
+     * stands in front of it. How far back that report lies is taken from the timing of the driver's reports of the last
+     * seconds, and a client whose car clock fell behind in that time (a browser that hung for a second; a clock that ran
+     * fast and was put back) made the estimate a second too old: the car drove alone for up to 120 steps. So the estimate
+     * is held to when the report came (CarServer.enter, baseRanMs).
+     */
+    @Test void aCarComesIntoAJointSimulationAloneOnlyForItsLinksLateness() {
+        double z2 = 2 * Bench.NOSE + 0.1;
+        // (1.4 s: the pair that stood joined at rest is taken apart during the hang, and comes together again at 2.55 s)
+        for (double hang : new double[] {1.4}) {
+            DoubleToIntFunction both = t -> t < 2 || t > 6 ? 0 : pedal(1);
+            Run r = run(60, 60, 0, z2, Math.PI, both, both, 8, new Bench.World(), false, x -> {
+                x.b.hitchAt = 1.95 - hang;                // (back just before the pedals go down)
+                x.b.hitchLen = hang;
+            });
+            String what = "its browser hung for " + hang + " s until just before both floor it nose to nose";
+            assertTrue(r.rig.server.jointsBegun >= 1, what + ": they are one simulation");
+            assertTrue(r.rig.server.soloLongest <= 30, what + ": the car runs alone for a link's lateness, no more (steps): " + r.rig.server.soloLongest);
+            double gap = leastGap(r, Double.MAX_VALUE);
+            // (pedals at 2 s, one simulation from 2.55 s: the half second between is the judged way, where two floored
+            // sedans stand 0.11 to 0.12 into each other on 10 draws; without the bound: 47 steps alone)
+            // 0.15 is a pin, not a design bar: the measured 0.12 and a margin. Tighten it if the joint simulation
+            // can begin sooner after a hang (the half second is the judged way's, not this test's subject).
+            assertTrue(gap > -0.15, what + ": the two cars never go into or through each other: " + gap);
+            assertEquals(0, r.a.corrections, what + ": the other driver is not corrected");
+        }
     }
 
     @Test void stalledAndModifiedClients() {
@@ -486,6 +518,11 @@ class NetSimLeanTest {
             double gap = leastGap(r, k == 3 && !Double.isNaN(r.ended) ? r.ended : Double.MAX_VALUE);
             assertTrue(gap > -0.1, what + ": the two cars never go into or through each other: " + gap);
             assertTrue(at10 > -1.0, what + ": the misbehaving client gains no ground: " + at10);
+            // A car runs alone from its last report to the group's clock when it comes into a joint simulation, through
+            // whatever stands in front of it: only ever a link's lateness (here: half of ping 60, 150 ms of slack, a
+            // report's 50 ms). With the client's clock ×1.5 the estimate was a second in the past, and a quad crept
+            // alone through the car it was joining (9.4 blocks through it on 4 draws of 10).
+            assertTrue(r.rig.server.soloLongest <= 30, what + ": a car coming into a joint simulation runs alone for a link's lateness, no more (steps): " + r.rig.server.soloLongest);
             assertTrue(r.longestFreeze <= 1.3, what + ": the other driver's car is never frozen (while both stand pressed, news comes once a second): " + r.longestFreeze);
             // (k == 3, after the joint has ended: the two roll into each other again, and that touch is judged against
             // the second car's last report, up to 700 ms old; one correction to the honest driver since core 88838aa,
@@ -502,12 +539,25 @@ class NetSimLeanTest {
     }
 
     /**
-     * A PIN OF TODAY'S BEHAVIOUR, NOT AN ACCEPTED BAR: see the creeping case below. The sedan's worst of 10 draws is 0.55
-     * (+ 10 %); the quad measures 1.50 and the thunderclap 1.10, which is visible. To tighten to the equal-ping class
-     * (0.05) with the fix that is required before cars go live: the end of a joint names the others' states (protocol 5;
-     * the design is in docs/CARS-PLAN.md § Netcode, Open).
+     * The creeping ending at unequal pings (see the case below). The rule (supervisor, 2026-12-22): unequal pings are
+     * no worse than equal pings, so each car's bar is its own worst at equal pings over 10 draws × 1.1, and its row at
+     * 20 / 250 has to be under it. Sedan 0.13 → 0.15, quad 0.22 → 0.25, thunderclap 0.28 → 0.31, diplomat 0.20 → 0.22,
+     * longhauler 0.14 → 0.16, cagouille 0.06 → 0.07; any other car is held to the sedan's. (Until protocol 5 this was a
+     * pin of a defect, 0.61: the sedan measured up to 0.55 over 10 draws, the quad 1.50, the thunderclap 1.10. With
+     * the emptied car handed over in the message that ends the joint the 20 / 250 rows measure 0.09, 0.15 and 0.12.)
      */
-    static final double CREEP_END = RealPack.MODEL == null ? 0.61 : Double.parseDouble(System.getProperty("cars.creepEnd", "0.61"));
+    static final double CREEP_END = creepEnd(RealPack.MODEL);
+
+    static double creepEnd(String model) {
+        return switch (model == null ? "" : model) {
+            case "quad" -> 0.25;
+            case "thunderclap" -> 0.31;
+            case "diplomat" -> 0.22;
+            case "longhauler" -> 0.16;
+            case "cagouille" -> 0.07;
+            default -> 0.15;
+        };
+    }
 
     @Test void endingsWithARiderAndAWall() {
         out("### Getting into it and out of it, with a rider in the first car (the rider is a watcher at ping 60; the two drivers' pings as given)");
@@ -533,9 +583,16 @@ class NetSimLeanTest {
                     world.wall(-6, face, 6, face + 2);
                 }
                 int[] after = new int[2];
+                double[] span = {Double.MAX_VALUE, -Double.MAX_VALUE};
                 Run r = run(ping[0], ping[1], 0, z2, Math.PI, sa, sb, 13, world, true, x -> {
                     if (kind >= 1) {
                         x.rig.net.at(9, () -> x.rig.server.setDriver(2, 0, x.rig.ms()));
+                        for (double t = 8.95; t < 9.4; t += 0.005) {     // the first car on the server, through the end
+                            x.rig.net.at(t, () -> {
+                                span[0] = Math.min(span[0], x.rig.server.car(1).now.pz);
+                                span[1] = Math.max(span[1], x.rig.server.car(1).now.pz);
+                            });
+                        }
                     }
                     for (double t = 2; t < 13; t += 0.01) {
                         x.rig.net.at(t, () -> {
@@ -564,14 +621,21 @@ class NetSimLeanTest {
                 assertTrue(r.rig.server.jointsEnded >= 1, what + ": it ended");
                 assertTrue(after[1] - after[0] > 10, what + ": reports are taken again after it: " + (after[1] - after[0]));
                 assertEquals(CarServer.DRIVEN, r.rig.server.car(1).mode, what + ": the first car is its driver's");
-                // The creeping case with unequal pings has its own bar. The joint simulation runs behind the faster
-                // driver's own clock by the slower one's lateness (26 steps at 20 / 250). When it ends, that driver's
-                // client replays those steps with its car alone (JOINT_END carries its own state only; the emptied car
-                // comes back as a pushed car a message later), and a car leaning on the other with its creep pull
-                // springs 6 cm into the other's place and is put back: reported, accepted (within a touch's bound) and
-                // relayed, so the rider sees its car move 5 cm forward and back within 0.35 s. Measured over 10 draws:
-                // 0.05 to 0.55 m/s in a frame for the sedan. Braked (the case above) or at equal pings there is nothing
-                // to see (0.05). The remedy is in the protocol (the end of a joint names the others' states): listed open.
+                // The joint simulation runs behind the faster driver's own clock by the slower one's lateness (26 steps
+                // at 20 / 250). When the pinned car's driver gets out, the message that ends the joint hands that car to
+                // the driver who is left as a pushed car, from the joint's last step (protocol 5): its client replays
+                // those steps with the car in place and reports it from the first step, and the server re-simulates
+                // with it. Before, the client replayed with its car alone: leaning on the other with its creep pull it
+                // sprang 6 cm into the other's place and was put back, and a rider saw its car move 5 cm forward and
+                // back within 0.35 s (0.35 to 0.55 m/s in a frame for the sedan, 1.5 for the quad).
+                if (kind >= 1) {
+                    assertEquals(1, r.rig.server.jointsHanded, what + ": the emptied car goes to the driver who is left with the end of the joint");
+                    // (creeping, it goes on at about 0.015 m/s: 0.007 block over the window; the spring was 0.058.
+                    // Braked, the first car is in reverse by then: not measured)
+                    if (kind == 2) {
+                        bar(what + ": the first car on the server through the end moves (blocks)", span[1] - span[0], 0.01);
+                    }
+                }
                 bar(what + ": the rider's car through it", rider, kind == 2 && ping[0] != ping[1] ? CREEP_END : 0.5);
                 bar(what + ": own car, first driver", ownA, ownBar(ping[0]));
                 bar(what + ": own car, second driver", ownB, ownBar(ping[1]));
