@@ -49,7 +49,12 @@ def garage(qol):
 
 
 def car(qol, cid):
-    return next(c for c in garage(qol)["cars"] if c["id"] == cid)
+    """The registry's entry; x y z = where a standing car is now (the saved position stays in saved_x/y/z)."""
+    c = next(c for c in garage(qol)["cars"] if c["id"] == cid)
+    if "lx" in c:
+        c["saved_x"], c["saved_y"], c["saved_z"] = c["x"], c["y"], c["z"]
+        c["x"], c["y"], c["z"] = c["lx"], c["ly"], c["lz"]
+    return c
 
 
 def events(qol, mark, ev=None):
