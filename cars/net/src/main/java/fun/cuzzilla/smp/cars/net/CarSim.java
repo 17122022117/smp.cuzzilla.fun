@@ -42,4 +42,13 @@ public interface CarSim {
      * off, so the car rolls out and can sleep). The driver's client learns it through the exact state it is handed.
      */
     void engine(boolean on);
+
+    /**
+     * True while the simulation, at rest, still counts towards an answer it will only have some steps on (the core:
+     * a second without a loaded wheel on each side before a car is "off its wheels"). The server goes on stepping a
+     * car at rest until this is false, so no such count is frozen short of its answer when the car is put to sleep.
+     */
+    default boolean settling() {
+        return false;
+    }
 }

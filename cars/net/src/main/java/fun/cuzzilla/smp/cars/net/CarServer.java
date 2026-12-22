@@ -671,8 +671,8 @@ public final class CarServer {
         } else {
             c.base.set(c.now);
             c.baseExact = c.sim.save();
-            c.mode = c.now.atRest() ? ASLEEP : FREE;
-            c.lastStepMs = nowMs;
+            c.mode = FREE;                               // (stepped until it rests where it was put: it may be in
+            c.lastStepMs = nowMs;                        // the air, or in a pose the core has yet to judge)
             c.restSteps = 0;
             relay(c, Net.SNAP_SERVER | Net.SNAP_JUMP, 0);
             host.moved(c.id, c.now);
@@ -1573,7 +1573,9 @@ public final class CarServer {
             // where the stepping ends is counted in steps, step by step (see Tuning.restSteps)
             if (c.mode == TAKEN || c.mode == FREE) {
                 c.sim.view(restView);
-                c.restSteps = restView.atRest() ? c.restSteps + 1 : 0;
+                // (not the last one while the core still counts towards an answer: 120 steps at rest are
+                // 0.9999999999999989 s of the second after which a car is off its wheels, see CarSim.settling)
+                c.restSteps = !restView.atRest() ? 0 : c.restSteps + 1 < tune.restSteps || !c.sim.settling() ? c.restSteps + 1 : c.restSteps;
                 if (c.restSteps >= tune.restSteps) {
                     n = i + 1;
                     c.stepOwed = 0;

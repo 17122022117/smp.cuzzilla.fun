@@ -296,6 +296,11 @@ public final class PhysCar implements CarSim {
     }
 
     @Override
+    public boolean settling() {
+        return s.offWheels > 0 && !s.offItsWheels();
+    }
+
+    @Override
     public void engine(boolean on) {
         s.occupied = on;                                     // (a driver at the wheel: it rolls when pushed; empty: parked)
         s.running = on && s.engineEnabled && s.fuel > 0;

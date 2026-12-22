@@ -165,4 +165,49 @@ class OverturnedTest {
         assertFalse(client.predictor().refused);
         assertEquals(0, rig.server.unsound);
     }
+
+    /**
+     * An empty car set on its roof or its side is "off its wheels" (the core's word: at rest for a second without a
+     * loaded wheel on each side; players may then set it upright), and stays so once the server no longer steps it.
+     * The server ended its stepping after restSteps = 120 steps at rest, the core counts to 1 s in steps of 1/120 s,
+     * and 120 of those add up to 0.9999999999999989: a car that came to rest in the pose it was set in was put to
+     * sleep one step short of the answer, for good (found by the real-server tests 2026-12-22: upY −1, never off its
+     * wheels). The stepping now goes on while a count of the core's that started at rest has not reached its answer.
+     */
+    @Test void anEmptyCarOffItsWheelsSaysSoBeforeTheServerLetsItSleep() {
+        double[][] poses = {{0, 0, 180}, {-90, 0, 180}, {0, 0, 90}, {0, 0, -90}};
+        int onWheels = 0;
+        for (String model : new String[] {null, "quad", "cagouille"}) {
+            Bench.model = model;
+            for (double[] ypr : poses) {
+                for (double drop : new double[] {0, 0.02, 1.5}) {
+                    String what = (model == null ? "sedan" : model) + " yaw " + ypr[0] + " roll " + ypr[2] + " set " + drop + " above where it lies";
+                    Rig rig = new Rig(5, new Bench.World());
+                    rig.car(1, 0, 0, 0);
+                    // where it lies in this pose: let one fall and rest first
+                    rig.net.at(0.5, () -> rig.server.nudge(1, pose(0.5, rig.server.car(1).now.py + 1.5, 10, ypr[0], 0, ypr[2]), rig.ms()));
+                    rig.net.at(8, () -> {
+                        CarView lies = rig.server.car(1).now.copy();
+                        lies.py += drop;
+                        lies.vx = lies.vy = lies.vz = lies.wx = lies.wy = lies.wz = 0;
+                        rig.server.nudge(1, lies, rig.ms());
+                    });
+                    rig.net.run(16);
+                    CarServer.Car c = rig.server.car(1);
+                    fun.cuzzilla.smp.cars.physics.CarState st = fun.cuzzilla.smp.cars.physics.CarState.decode(c.sim.save());
+                    double[] up = new double[3];
+                    M.rotate(c.now.qx, c.now.qy, c.now.qz, c.now.qw, 0, 1, 0, up);
+                    assertEquals(CarServer.ASLEEP, c.mode, what + ": the server no longer steps it");
+                    if (up[1] > 0.5) {                       // (a quad set on its side falls back onto its wheels)
+                        assertTrue(model != null && ypr[2] != 180, what + ": only a narrow car set on its side lands on its wheels, up " + up[1]);
+                        assertTrue(!st.offItsWheels(), what + ": on its wheels again");
+                        onWheels++;
+                    } else {
+                        assertTrue(st.offItsWheels(), what + ": off its wheels, counted to " + st.offWheels + " (up " + up[1] + ")");
+                    }
+                }
+            }
+        }
+        assertTrue(onWheels <= 12, "most of them stay as they were set: " + onWheels + " of 36 landed on their wheels");
+    }
 }
