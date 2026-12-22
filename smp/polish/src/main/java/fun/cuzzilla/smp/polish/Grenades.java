@@ -67,6 +67,16 @@ final class Grenades implements Listener {
             if (p != null && it != null) p.getInventory().addItem(it);
             return Map.of("given", p != null && it != null);
         });
+        // `state grenade-use <player>`: a right-click in the air with what they hold, as their client sends it, through
+        // every listener (the e2e can't prove that a click which threw nothing arrived at all: a driver's refused throw)
+        plugin.testHooks().state("grenade-use", a -> {
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null) return Map.of("ok", false);
+            ItemStack held = p.getInventory().getItemInMainHand();
+            Bukkit.getPluginManager().callEvent(new PlayerInteractEvent(p, Action.RIGHT_CLICK_AIR, held, null,
+                    org.bukkit.block.BlockFace.SELF, EquipmentSlot.HAND));
+            return Map.of("ok", true, "grenade", isGrenade(held));
+        });
     }
 
     private ConfigurationSection cfg(String kind) {

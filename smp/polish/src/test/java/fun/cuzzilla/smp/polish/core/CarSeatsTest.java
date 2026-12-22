@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Seat by where the car was clicked: every car of the test geometry, a point at each seat's door. */
+/** Seat by where the car was clicked: a door takes its seat, anywhere else the wheel if free (every car of the test geometry). */
 class CarSeatsTest {
     @SuppressWarnings("unchecked")
     private static Map<String, CarFit.Fitted> cars() {
@@ -31,7 +31,7 @@ class CarSeatsTest {
             double[][] seats = e.getValue().places();
             int normal = e.getValue().seats().length;
             for (int i = 0; i < normal; i++) {
-                assertEquals(i, CarSeats.choose(seats, normal, new boolean[seats.length], door(seats[i])), e.getKey() + ": the door of seat " + i);
+                assertEquals(i, CarSeats.choose(seats, normal, new boolean[seats.length], door(seats[i]), CarSeats.Face.SIDE), e.getKey() + ": the door of seat " + i);
             }
         }
     }
@@ -44,26 +44,81 @@ class CarSeatsTest {
         boolean[] taken = new boolean[seats.length];
         double[] rear = door(seats[3]);
         taken[3] = true;
-        assertEquals(1, CarSeats.choose(seats, normal, taken, rear), "seat 3 taken: the front seat on the same side is nearest, not across the car");
+        assertEquals(1, CarSeats.choose(seats, normal, taken, rear, CarSeats.Face.SIDE), "seat 3 taken: the front seat on the same side is nearest, not across the car");
         for (int i = 0; i < normal; i++) taken[i] = true;
-        assertEquals(-1, CarSeats.choose(seats, normal, taken, rear), "full: the trunk place is never offered");
-        assertEquals(-1, CarSeats.choose(seats, normal, taken, null));
+        assertEquals(-1, CarSeats.choose(seats, normal, taken, rear, CarSeats.Face.SIDE), "full: the trunk place is never offered");
+        assertEquals(-1, CarSeats.choose(seats, normal, taken, null, null));
     }
 
     @Test
     void theTrunkPlaceIsNeverChosenEvenAtTheBack() {
         var f = cars().get("cagouille");
         double[][] seats = f.places();
+        int normal = f.seats().length;
         double[] behind = {0, f.trunk()[1], f.trunk()[2] - 0.5};
-        int got = CarSeats.choose(seats, f.seats().length, new boolean[seats.length], behind);
-        assertTrue(got >= 2 && got < f.seats().length, "a back seat, not the trunk: " + got);
+        boolean[] taken = new boolean[seats.length];
+        taken[0] = true;                                         // (driver's seat free: the back drives, see below)
+        int got = CarSeats.choose(seats, normal, taken, behind, CarSeats.Face.END);
+        assertTrue(got >= 2 && got < normal, "a back seat, not the trunk: " + got);
     }
 
     @Test
-    void noPointMeansTheFirstFreeSeat() {
+    void anywhereButADoorDrivesWhenTheWheelIsFree() {
+        for (var e : cars().entrySet()) {
+            double[][] seats = e.getValue().places();
+            int normal = e.getValue().seats().length;
+            for (int i = 0; i < normal; i++) {
+                double[] p = door(seats[i]);
+                assertEquals(0, CarSeats.choose(seats, normal, new boolean[seats.length], p, CarSeats.Face.END), e.getKey() + ": front/back face");
+                assertEquals(0, CarSeats.choose(seats, normal, new boolean[seats.length], p, CarSeats.Face.TOP), e.getKey() + ": roof/bonnet");
+            }
+            double[] behind = {0, 0.5, -3};
+            assertEquals(0, CarSeats.choose(seats, normal, new boolean[seats.length], behind, CarSeats.Face.END), e.getKey() + ": from straight behind");
+        }
+    }
+
+    @Test
+    void anEndOrRoofClickWithTheWheelTakenGivesTheNearestFreeSeat() {
+        var f = cars().get("cagouille");
+        double[][] seats = f.places();
+        int normal = f.seats().length;
+        boolean[] taken = new boolean[seats.length];
+        taken[0] = true;
+        double[] rearRight = {seats[3][0], seats[3][1] + 1, seats[3][2] - 0.2};   // the roof over seat 3
+        assertEquals(3, CarSeats.choose(seats, normal, taken, rearRight, CarSeats.Face.TOP));
+        double[] front = {seats[1][0], seats[1][1], seats[1][2] + 2};             // the bonnet end, passenger's side
+        assertEquals(1, CarSeats.choose(seats, normal, taken, front, CarSeats.Face.END));
+    }
+
+    @Test
+    void aCarWithoutSideDoorsDrivesFromAnySideElseThePillion() {
+        double[][] quad = {{0, 0.4, 0.7}, {0, 0.5, 0.1}};            // driver and pillion on the centre line
+        assertFalse(CarSeats.sideDoors(quad, 2));
+        double[] besideThePillion = {1.0, 0.6, 0.1};
+        assertEquals(0, CarSeats.choose(quad, 2, new boolean[2], besideThePillion, CarSeats.Face.SIDE), "a side click drives");
+        assertEquals(1, CarSeats.choose(quad, 2, new boolean[] {true, false}, besideThePillion, CarSeats.Face.SIDE), "else the pillion");
+        assertEquals(-1, CarSeats.choose(quad, 2, new boolean[] {true, true}, besideThePillion, CarSeats.Face.END));
+        var test = cars().get("quad");
+        assertFalse(CarSeats.sideDoors(test.places(), test.seats().length), "the test quad too");
+        assertTrue(CarSeats.sideDoors(cars().get("cagouille").places(), 4));
+    }
+
+    @Test
+    void theFaceIsTheOneThePointIsNearest() {
+        double[] lo = {-1, -0.5, -2}, hi = {1, 1, 2};
+        assertEquals(CarSeats.Face.SIDE, CarSeats.face(new double[] {1, 0.2, 1.5}, lo, hi), "left side, by the front");
+        assertEquals(CarSeats.Face.SIDE, CarSeats.face(new double[] {-1, 0.9, 0}, lo, hi), "right side, high up");
+        assertEquals(CarSeats.Face.END, CarSeats.face(new double[] {0.9, 0, -2}, lo, hi), "the back, by the corner");
+        assertEquals(CarSeats.Face.END, CarSeats.face(new double[] {0, 0.2, 2}, lo, hi), "the front");
+        assertEquals(CarSeats.Face.TOP, CarSeats.face(new double[] {0.5, 1, 1}, lo, hi), "the roof");
+        assertEquals(CarSeats.Face.TOP, CarSeats.face(new double[] {0.2, -0.5, 0}, lo, hi), "underneath counts as the top");
+    }
+
+    @Test
+    void noPointMeansTheWheelElseTheFirstFreeSeat() {
         double[][] seats = {{0.45, 0, 1}, {-0.45, 0, 1}, {0.45, 0, 0}};
-        assertEquals(0, CarSeats.choose(seats, 3, new boolean[3], null));
-        assertEquals(1, CarSeats.choose(seats, 3, new boolean[] {true, false, false}, null));
+        assertEquals(0, CarSeats.choose(seats, 3, new boolean[3], null, null));
+        assertEquals(1, CarSeats.choose(seats, 3, new boolean[] {true, false, false}, null, null));
     }
 
     @Test

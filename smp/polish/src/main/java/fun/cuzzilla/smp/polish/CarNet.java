@@ -760,6 +760,14 @@ final class CarNet implements Listener, PluginMessageListener {
         shelve(b, true);
     }
 
+    /** Every entity of the car is in the world (a spawn a plugin or a per-chunk cap cancelled is not). */
+    boolean whole(Body b) {
+        if (!b.root.isValid()) return false;
+        for (Entity e : b.seats) if (e == null || !e.isValid()) return false;
+        for (Entity e : b.boxes) if (e == null || !e.isValid()) return false;
+        return true;
+    }
+
     /** Server-owned values changed (fuel, wear, flats, engine allowed): PhysCar.modsBlob(). */
     void mods(Body b, byte[] blob) {
         server.setMods(b.id, blob, now());
@@ -895,10 +903,15 @@ final class CarNet implements Listener, PluginMessageListener {
             M.rotate(v.qx, v.qy, v.qz, v.qw, s[0], s[1], s[2], t3);
             b.seats[i].teleport(new Location(b.world, ox + t3[0], oy + t3[1], oz + t3[2], yaw, 0), TeleportFlag.EntityState.RETAIN_PASSENGERS);
         }
-        double reach = PhysCar.netSpec(b.spec).hz * 0.62;
+        // the click boxes along the car's body box (not the model origin: for a car whose origin isn't at the middle of
+        // its body, the boxes sat 1.35 blocks behind it and its bonnet couldn't be clicked; e2e 2026-12-22), the end
+        // ones flush with its front and back, their bottom at the body's bottom
+        var n = PhysCar.netSpec(b.spec);
+        double half = b.boxes[0] instanceof Interaction i0 ? i0.getInteractionWidth() / 2.0 : n.hx;
+        double reach = Math.max(0, n.hz - half);
         for (int i = 0; i < 3; i++) {
-            M.rotate(v.qx, v.qy, v.qz, v.qw, 0, 0, (i - 1) * reach, t3);
-            b.boxes[i].teleport(new Location(b.world, ox + t3[0], oy + t3[1], oz + t3[2]));
+            M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, n.cy - n.hy, n.cz + (i - 1) * reach, t3);
+            b.boxes[i].teleport(new Location(b.world, v.px + t3[0], v.py + t3[1], v.pz + t3[2]));
         }
     }
 
@@ -1168,23 +1181,26 @@ final class CarNet implements Listener, PluginMessageListener {
         if (plugin.testHooks().active()) {
             handled.add(p.getUniqueId());
         }
+        if (ridden(p) == b) {
+            return;                                      // (their own car's boxes are hidden from riders: see boxes())
+        }
         if (rules.click(b, p)) {
             return;
         }
         if (ridden(p) != null) {
             return;                                      // (seat changes: the car menu, C_ENTER)
         }
-        // the seat by where the car was clicked: the nearest free normal seat to that point, in the car's frame
+        // the seat by where the car was clicked (core/CarSeats): a door takes its seat, anywhere else the wheel if free;
         // the server's own ray from the player's eye, in this click's tick, against the car's box: the click-position
         // event (PlayerInteractAtEntityEvent) was used first, and in the e2e run of 2026-12-22 the server had no
         // position for a click on these Interaction boxes (B got the first free seat instead of the rear door's). Why
         // it didn't arrive wasn't pinned down; the ray needs nothing from the client and it hits the car, not a box
-        double[] point = clicked(b, p);
+        Click at = clicked(b, p);
         boolean[] taken = new boolean[b.riders.length];
         for (int i = 0; i < taken.length; i++) {
             taken[i] = b.riders[i] != null;
         }
-        int seat = fun.cuzzilla.smp.polish.core.CarSeats.choose(b.seatAt, b.normal, taken, point);
+        int seat = fun.cuzzilla.smp.polish.core.CarSeats.choose(b.seatAt, b.normal, taken, at == null ? null : at.point(), at == null ? null : at.face());
         if (seat < 0) {
             rules.full(b, p);
             return;
@@ -1197,7 +1213,11 @@ final class CarNet implements Listener, PluginMessageListener {
      * Where the player's look meets the car's box, in the model's frame (left, up, forward from its origin, as
      * seatAt); null = the look misses it (a click from an odd angle: then the first free seat).
      */
-    double[] clicked(Body b, Player p) {
+    /** Where the look met the car: the point (model frame, as seatAt) and the face of the box it is on. */
+    record Click(double[] point, fun.cuzzilla.smp.polish.core.CarSeats.Face face) {
+    }
+
+    Click clicked(Body b, Player p) {
         CarView v = b.at;
         var n = PhysCar.netSpec(b.spec);
         Location eye = p.getEyeLocation();
@@ -1205,12 +1225,14 @@ final class CarNet implements Listener, PluginMessageListener {
         double[] o = new double[3], r = new double[3];
         M.unrotate(v.qx, v.qy, v.qz, v.qw, eye.getX() - v.px, eye.getY() - v.py, eye.getZ() - v.pz, o);
         M.unrotate(v.qx, v.qy, v.qz, v.qw, d.getX(), d.getY(), d.getZ(), r);
-        double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2],
-                n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz, n.cx + n.hx, n.cy + n.hy, n.cz + n.hz);
+        double[] lo = {n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz}, hi = {n.cx + n.hx, n.cy + n.hy, n.cz + n.hz};
+        double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2], lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
         if (t < 0) {
             return null;
         }
-        return new double[] {o[0] + r[0] * t + b.spec.comX, o[1] + r[1] * t + b.spec.comY, o[2] + r[2] * t + b.spec.comZ};
+        double[] hit = {o[0] + r[0] * t, o[1] + r[1] * t, o[2] + r[2] * t};
+        return new Click(new double[] {hit[0] + b.spec.comX, hit[1] + b.spec.comY, hit[2] + b.spec.comZ},
+                fun.cuzzilla.smp.polish.core.CarSeats.face(hit, lo, hi));
     }
 
     /** Vanilla puts someone who gets out on top of the car: put them beside the door instead (see exitSpot). */
@@ -1368,6 +1390,7 @@ final class CarNet implements Listener, PluginMessageListener {
         long id = pid(p);
         players.put(id, p);
         b.riders[take] = p;
+        boxes(b, p, false);
         seatChanged(b, take, p.getEntityId());
         rules.seat(b, take, p, true);
         if (take == 0) {
@@ -1388,10 +1411,25 @@ final class CarNet implements Listener, PluginMessageListener {
         long id = pid(p);
         players.put(id, p);
         b.riders[t] = p;
+        boxes(b, p, false);
         seatChanged(b, t, p.getEntityId());
         rules.seat(b, t, p, true);
         server.wake(b.id, now());
         return true;
+    }
+
+    /**
+     * The car's click boxes, for one of its riders: hidden while they sit in it, so their right-click on their own car
+     * is a right-click in the air (food, a passenger's gun or frag; the driver's weapons are refused with a line). Only
+     * the boxes: the root display and the seats stay tracked (onUntrack acts on the root alone). Shown again on every
+     * way out: each of them (getting out, a seat change, the car removed, a quit) passes onDismount.
+     */
+    private void boxes(Body b, Player p, boolean show) {
+        for (Entity box : b.boxes) {
+            if (box == null) continue;
+            if (show) p.showEntity(plugin, box);
+            else p.hideEntity(plugin, box);
+        }
     }
 
     private void seatChanged(Body b, int seat, int playerEntity) {
@@ -1432,6 +1470,7 @@ final class CarNet implements Listener, PluginMessageListener {
                     }
                 }
                 b.riders[i] = null;
+                boxes(b, p, true);
                 seatChanged(b, i, 0);
                 rules.seat(b, i, p, false);
                 if (i == 0 && cars.containsKey(b.id)) {

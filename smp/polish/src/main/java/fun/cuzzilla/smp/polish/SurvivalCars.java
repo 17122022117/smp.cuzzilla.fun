@@ -153,7 +153,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private final Map<CarNet.Body, Live> byBody = new HashMap<>();
     private final Map<UUID, Long> used = new HashMap<>();                     // one interaction per 250 ms
     private final Map<UUID, String> ranOver = new HashMap<>();                // victim → who drove, for the death message
-    private final Map<UUID, Float> primed = new HashMap<>();                  // explosives → their power
+    private final Map<UUID, Float> primed = new HashMap<>();                  // explosives that went off (their power): hurt at the prime
     private final java.util.Set<Integer> noted = new java.util.HashSet<>();   // cars that can't be stood up: said once
     private final boolean on;
     private long tick;
@@ -163,7 +163,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         this.net = net;
         this.parts = new CarParts(plugin);
         this.menus = new CarMenus(plugin, this);
-        this.store = new CarStore(new File(plugin.getDataFolder(), "cars.yml"), plugin.getLogger());
+        this.store = new CarStore(new File(plugin.getDataFolder(), storeName(Bukkit.getWorlds().get(0).getName())), plugin.getLogger());
         if (!net.on()) {
             this.models = new CarModels();
             models.why = "cars.enabled is false, or no season world here";
@@ -188,7 +188,13 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         plugin.getLogger().info("cars: " + models.all.size() + " models, " + reg.all().size() + " cars in the registry");
         net.rules(this);
         parts.recipes();
-        plugin.guns().mayShoot = plugin.guns().mayShoot.and(p -> !driving(p) && !inTrunk(p));
+        plugin.guns().mayShoot = plugin.guns().mayShoot.and(p -> {   // (asked only on a try: a shot, a throw)
+            if (driving(p)) {
+                handsFull(p);
+                return false;
+            }
+            return !inTrunk(p);
+        });
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
         Bukkit.getScheduler().runTaskTimer(plugin, this::saveMoving, 600, 600);
     }
@@ -242,6 +248,59 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         return store.save(reg);
     }
 
+    /**
+     * One registry per world set (audit 2026-12-22): `phase test` (testworld) and `phase season` (world) shared one
+     * cars.yml, so a car-id tag forged in the creative test world could reach a season car. Launch day archives the test
+     * phase's (tools/launch.py TEST_DATA).
+     */
+    static String storeName(String level) {
+        return "cars-" + level + ".yml";
+    }
+
+    // at most one write a tick (audit 2026-12-22: every trunk click wrote the whole cars.yml with an fsync on the main
+    // thread, every hurt() built the whole YAML): changes mark, the next tick writes once
+    private boolean flushQueued, dirtyNow, dirtySoon;
+    private final Set<Player> dirtyPlayers = new HashSet<>();
+
+    /** An exchange between a player and a car (the trunk): the registry, then their data, on disk next tick, together. */
+    void saveWith(org.bukkit.entity.HumanEntity who) {
+        dirtyNow = true;
+        if (who instanceof Player p) dirtyPlayers.add(p);
+        queueFlush();
+    }
+
+    /** Nothing changed hands (damage, the radio): soon, off the main thread. */
+    void saveLater() {
+        dirtySoon = true;
+        queueFlush();
+    }
+
+    private void queueFlush() {
+        if (flushQueued || !plugin.isEnabled()) return;
+        flushQueued = true;
+        Bukkit.getScheduler().runTask(plugin, this::flush);
+    }
+
+    /** (also from shutdown: whatever is marked is written before the plugin stops) */
+    void flush() {
+        flushQueued = false;
+        if (dirtyNow) {
+            dirtyNow = dirtySoon = false;
+            save();
+            for (Player p : dirtyPlayers) if (p.isOnline()) p.saveData();
+            dirtyPlayers.clear();
+            writes++;
+        } else if (dirtySoon) {
+            dirtySoon = false;
+            for (Live l : live.values()) capture(l);
+            store.saveSoon(reg);
+            writes++;
+        }
+    }
+
+    /** (tests: how many writes the coalescing let through) */
+    long writes;
+
     private void saveMoving() {
         boolean any = false;
         for (Live l : live.values()) {
@@ -260,6 +319,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     void shutdown() {                                          // (after CarNet.disable: every car was shelved into its entry)
         if (on) store.save(reg);
+        for (Player p : dirtyPlayers) if (p.isOnline()) p.saveData();
+        dirtyPlayers.clear();
         store.close();
     }
 
@@ -294,6 +355,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private void standUp() {
         for (Entry e : new ArrayList<>(reg.all())) {
             if (e.state != State.PLACED || live.containsKey(e.id)) continue;
+            Long wait = notBefore.get(e.id);
+            if (wait != null && tick < wait) continue;           // (its entities were refused: not every 10 ticks)
             World w = Bukkit.getWorld(e.world);
             CarModels.Model m = models.all.get(e.model);
             if (w == null || m == null || !plugin.settings().qol(w)) {
@@ -355,10 +418,29 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         return null;
     }
 
+    /** (tests: a per-chunk entity cap, as the test plot's TestGuard has) */
+    private boolean refuseDisplays;
+
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onTestRefuse(org.bukkit.event.entity.EntitySpawnEvent e) {
+        if (refuseDisplays && e.getEntity() instanceof org.bukkit.entity.ItemDisplay) e.setCancelled(true);
+    }
+
+    /** Cars whose entities were refused (a per-chunk entity cap): when to try again (ticks). */
+    private final Map<Integer, Long> notBefore = new HashMap<>();
+
+    /** null: the world refused some of its entities (a per-chunk cap, a protection plugin): nothing stands, nothing is left. */
     private Live stand(Entry e, CarModels.Model m, World w, CarState s) {
         if (e.wear.length != s.wheels) e.wear = Arrays.copyOf(e.wear, s.wheels);
         e.paint = Math.max(0, Math.min(Math.max(0, m.fit().paints().size() - 1), e.paint));
         CarNet.Body b = net.spawn(w, s, m.spec(), e.model, e.paint, m.fit().seats(), m.fit().trunk(), Math.round(e.odometer * 10));
+        if (!net.whole(b)) {                                     // (half a car would stand up and vanish every 10 ticks)
+            net.remove(b);
+            notBefore.put(e.id, tick + 200);
+            log("entities-refused", "car", e.id);
+            return null;
+        }
+        notBefore.remove(e.id);
         Live l = new Live(e, m, b);
         l.sentEngine = s.engineEnabled;
         l.sentScale = s.topSpeedScale;
@@ -395,7 +477,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK && e.getAction() != Action.RIGHT_CLICK_AIR || it == null) return;
         if (on && driving(p) && (it.getType() == Material.BOW || it.getType() == Material.CROSSBOW || it.getType() == Material.TRIDENT)) {
             e.setUseItemInHand(Event.Result.DENY);
-            say(p, "car-hands-full");
+            handsFull(p);
             return;
         }
         int[] c = parts.carOf(it);
@@ -498,6 +580,18 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             return;
         }
         Live l = stand(e, m, w, stateOf(e, m));
+        if (l == null) {                                         // the world won't have its entities here: still an item
+            e.state = State.ITEM;
+            e.gen = gen;
+            e.owed = owed;
+            e.owner = wasOwner;
+            e.ownerName = wasName;
+            e.exact = null;
+            e.world = "";
+            save();
+            say(p, "car-no-room-entities");
+            return;
+        }
         p.getInventory().setItem(hand, null);
         p.saveData();
         l.placer = p.getUniqueId();
@@ -663,22 +757,40 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         return false;                                           // (only the hand is free: the time grace still holds)
     }
 
+    /** A mob never takes a car item (an allay, a fox, a zombie): the car would leave with it, or vanish when it despawns. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    void onMobPickItem(EntityPickupItemEvent e) {
+        if (on && !(e.getEntity() instanceof Player) && parts.carOf(e.getItem().getItemStack()) != null) e.setCancelled(true);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onPickItem(EntityPickupItemEvent e) {
         if (!on) return;
         ItemStack it = e.getItem().getItemStack();
+        if (e.getEntity() instanceof Player p) taken(it, p);
+        if (e.getEntity() instanceof Player p && it.getType() == Material.IRON_BLOCK && plugin.settings().qol(p.getWorld())) plugin.hints().offer(p, "cars");
+    }
+
+    /** A hopper (or a hopper minecart) collects a car item: settled as when a player takes it up (audit 2026-12-22). */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onHopperPickItem(org.bukkit.event.inventory.InventoryPickupItemEvent e) {
+        if (on) taken(e.getItem().getItemStack(), null);
+    }
+
+    /** An owed car's item was taken up: no longer owed (its holder's data, then the registry, on disk). */
+    private void taken(ItemStack it, Player by) {
         int[] c = parts.carOf(it);
         if (c != null) {
             Entry x = reg.get(c[0]);
             if (x != null && x.owed && x.gen == c[1]) {
                 x.owed = false;
+                log("owed-taken", "car", x.id, "by", by == null ? "hopper" : by.getName());
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (e.getEntity() instanceof Player p) p.saveData();
+                    if (by != null) by.saveData();
                     save();
                 });
             }
         }
-        if (e.getEntity() instanceof Player p && it.getType() == Material.IRON_BLOCK && plugin.settings().qol(p.getWorld())) plugin.hints().offer(p, "cars");
     }
 
     /**
@@ -726,6 +838,23 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             CarModels.Model m = models.all.get(e.model);
             plugin.messenger().send(p, "car-returned", Messenger.Channel.CHAT, Placeholder.unparsed("car", m == null ? "car" : m.name()));
         }
+    }
+
+    /** Owed while on the death screen (a car given back meanwhile): it arrives when they respawn (audit 2026-12-22). */
+    @EventHandler
+    void onRespawn(org.bukkit.event.player.PlayerRespawnEvent e) {
+        if (!on) return;
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (p.isOnline() && !p.isDead() && plugin.settings().qol(p.getWorld())) giveOwed(p);
+        });
+    }
+
+    /** ...or when they come into a season world from somewhere else. */
+    @EventHandler
+    void onChangedWorld(org.bukkit.event.player.PlayerChangedWorldEvent e) {
+        Player p = e.getPlayer();
+        if (on && !p.isDead() && plugin.settings().qol(p.getWorld())) giveOwed(p);
     }
 
     @EventHandler
@@ -1075,6 +1204,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         if (tick % 10 == 0) standUp();
         for (Live l : new ArrayList<>(live.values())) {
             if (!l.b.root.isValid() && live.get(l.e.id) == l) {  // /kill, a plugin: the registry still has it
+                menus.closeTrunk(l);                             // (its screen goes too: the car that stands up has its own)
                 capture(l);
                 forget(l);
                 net.remove(l.b);
@@ -1117,7 +1247,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         boolean clear = true;
         if (l.b.riders[0] != null && Math.hypot(v.vx, v.vz) > 3)
             for (long c : CarRules.chunksAhead(v.px, v.pz, v.vx, v.vz))
-                if (!l.b.world.isChunkLoaded(CarRules.chunkX(c), CarRules.chunkZ(c))) {
+                if (!l.b.world.isChunkLoaded(CarRules.chunkX(c), CarRules.chunkZ(c)) || CarRules.chunkX(c) * 16 >= unmadeFromX) {
                     clear = false;
                     break;
                 }
@@ -1226,7 +1356,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             if (l.repair != null) l.repair = null;
         }
         push(l, false, 0);
-        store.saveSoon(reg);
+        saveLater();                                        // (a bullet, a lava tick: one write a tick at most)
         status(l);
     }
 
@@ -1320,6 +1450,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Live l = b == null ? null : byBody.get(b);
         if (l == null || l.m.open()) return;
         e.setCancelled(true);
+        if (e.getCause() == EntityDamageEvent.DamageCause.ENTITY_EXPLOSION || e.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION) {
+            return;                                               // (the blast hurts the car itself, once: onPrime, onExplode)
+        }
         Entity d = e.getDamager();
         Player by = d instanceof Player a ? a : d instanceof Projectile pr && pr.getShooter() instanceof Player a ? a : null;
         if (by == null || net.ridden(by) != b) hurt(l, e.getDamage(), "hit", by);
@@ -1378,16 +1511,31 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         return l != null && !l.m.open();
     }
 
+    /** Someone in a closed car and a bed, an anchor (a block's blast): the car takes it (blast() hurts it once). */
+    @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
+    void onRiderBlockBlast(org.bukkit.event.entity.EntityDamageByBlockEvent e) {
+        if (on && e.getCause() == EntityDamageEvent.DamageCause.BLOCK_EXPLOSION && e.getEntity() instanceof Player p && shielded(p)) e.setCancelled(true);
+    }
+
+    /**
+     * An explosive about to go off: the car is hurt here, as the blast goes off right after at the same spot. Not in
+     * onExplode: that event only comes for a blast that may break blocks (none with mob_griefing off, nor TNT in water),
+     * and the blast hurts every entity either way.
+     */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onPrime(ExplosionPrimeEvent e) {
-        if (on) primed.put(e.getEntity().getUniqueId(), e.getRadius());
+        if (!on) return;
+        UUID id = e.getEntity().getUniqueId();
+        primed.put(id, e.getRadius());
+        Bukkit.getScheduler().runTask(plugin, () -> primed.remove(id));   // (the blast comes in this tick, if at all)
+        explosion(e.getEntity().getLocation(), e.getRadius(), null);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onExplode(EntityExplodeEvent e) {
         if (!on) return;
-        Float r = primed.remove(e.getEntity().getUniqueId());
-        explosion(e.getLocation(), r == null ? 3 : r, null);
+        if (primed.remove(e.getEntity().getUniqueId()) != null) return;   // (onPrime hurt the car already)
+        explosion(e.getLocation(), 3, null);                     // (one without a prime: a power-3 blast)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -1506,8 +1654,77 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     void onBow(EntityShootBowEvent e) {
         if (on && e.getEntity() instanceof Player p && driving(p)) {
             e.setCancelled(true);
-            say(p, "car-hands-full");
+            handsFull(p);
         }
+    }
+
+    /** Tests: {a written book of 100 random 1024-character pages, a shulker box of `books` copies of it}. */
+    private static ItemStack[] heavyBox(int books) {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK);
+        book.editMeta(org.bukkit.inventory.meta.BookMeta.class, m -> {
+            m.setTitle("heavy");
+            m.setAuthor("test");
+            List<Component> pages = new ArrayList<>();
+            java.util.Random r = new java.util.Random(7);       // (random text: the item bytes are compressed, a repeated
+            for (int i = 0; i < 100; i++) {                     //  letter weighed 1.3 kB a book)
+                StringBuilder text = new StringBuilder();
+                for (int k = 0; k < 1024; k++) text.append((char) (0x4e00 + r.nextInt(0x5000)));
+                pages.add(Component.text(text.toString()));
+            }
+            m.pages(pages);
+        });
+        ItemStack box = new ItemStack(Material.SHULKER_BOX);   // (copies: a book is ~300 kB raw, past the compressor's 32 kB window)
+        box.editMeta(org.bukkit.inventory.meta.BlockStateMeta.class, m -> {
+            var sb = (org.bukkit.block.ShulkerBox) m.getBlockState();
+            for (int i = 0; i < books; i++) sb.getInventory().setItem(i, book.clone());
+            m.setBlockState(sb);
+        });
+        return new ItemStack[] {book, box};
+    }
+
+    /** Tests (`state garage-unmade`): chunks from this block x eastwards count as not made yet. */
+    private int unmadeFromX = Integer.MAX_VALUE;
+
+    /**
+     * Where cars are off (the side servers): a car item that got there anyway is refused with a line, at most once in
+     * 2 s (a held right-click repeats every 4 ticks), and stays in hand.
+     */
+    final class Off implements Listener {
+        private final Map<UUID, Long> told = new HashMap<>();
+
+        @EventHandler(priority = EventPriority.HIGH)
+        void onUse(PlayerInteractEvent e) {
+            if (e.getAction() != Action.RIGHT_CLICK_BLOCK && e.getAction() != Action.RIGHT_CLICK_AIR || parts.carOf(e.getItem()) == null) return;
+            e.setCancelled(true);
+            if (e.getHand() != EquipmentSlot.HAND) return;
+            long now = plugin.clock().millis();
+            Long last = told.get(e.getPlayer().getUniqueId());
+            if (last != null && now - last < 2000) return;
+            told.put(e.getPlayer().getUniqueId(), now);
+            say(e.getPlayer(), "car-not-here");
+        }
+
+        @EventHandler
+        void onQuit(org.bukkit.event.player.PlayerQuitEvent e) {
+            told.remove(e.getPlayer().getUniqueId());
+        }
+    }
+
+    /** How long a passenger sits before the car-radio hint (5 s). */
+    static final long RADIO_HINT_TICKS = 100;
+
+    /** This player has a car in the registry (parked, carried or owed). */
+    boolean owns(Player p) {
+        for (Entry x : reg.all()) if (x.owner.equals(p.getUniqueId())) return true;
+        return false;
+    }
+
+    /** Drivers told this drive why their weapon did nothing (a held trigger asks many times a second). */
+    private final Set<UUID> toldHands = new HashSet<>();
+
+    /** The driver's weapon refused: the line once per drive. */
+    void handsFull(Player p) {
+        if (toldHands.add(p.getUniqueId())) say(p, "car-hands-full");
     }
 
     @Override
@@ -1517,6 +1734,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         log("seat", "car", l.e.id, "seat", seat, "player", who.getName(), "in", in);
         Player owner = Bukkit.getPlayer(l.e.owner);
         boolean other = !l.e.owner.equals(who.getUniqueId());
+        if (seat == 0) toldHands.remove(who.getUniqueId());      // (a new drive: told again)
         if (seat == 0 && in) {
             boolean again = who.getUniqueId().equals(l.driver);
             l.driver = who.getUniqueId();
@@ -1533,6 +1751,18 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         if (!in) menus.leftCar(who);
         if (seat == 0) tellOwner(l, true);
+        if (in && seat != 0 && seat != b.trunk()) {             // a passenger with nothing to do: the radio, once they sit a while
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {   // (not over the hint that seated them)
+                if (who.isOnline() && net.ridden(who) == b && b.riders[seat] == who) plugin.hints().offer(who, "car-radio");
+            }, RADIO_HINT_TICKS);
+        }
+        if (!in && seat != b.trunk()) {                         // out (next tick: a seat change is out and in again)
+            boolean own = !other;
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                if (!who.isOnline() || who.isInsideVehicle()) return;
+                if (!(own && plugin.hints().offer(who, "car-pickup"))) plugin.hints().offer(who, "car-trunk");
+            });
+        }
         if (seat == b.trunk()) {
             menus.refreshTrunk(l);                              // (the menu shows who is in there)
         }
@@ -1542,7 +1772,22 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     public void stuck(CarNet.Body b, double pitch) {
         Player p = b.riders[0];
         if (p == null || byBody.get(b) == null) return;
-        if (pitch > 14 || (b.at.flags & PhysCar.CLIMB_BLOCKED) != 0) plugin.hints().offer(p, "car-steep");
+        if (pitch > 14 || (b.at.flags & PhysCar.CLIMB_BLOCKED) != 0 && stepAhead(b)) plugin.hints().offer(p, "car-steep");
+    }
+
+    /**
+     * What stops the car is a step (a block at its wheels with room above it: stairs, a ledge), not a wall: slabs would
+     * get it up there. The physics' climb-blocked flag is also set by a wall it drives into (an impact, touching).
+     */
+    private boolean stepAhead(CarNet.Body b) {
+        CarView v = b.at;
+        var n = PhysCar.netSpec(b.spec);
+        double[] f = new double[3];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, n.cy - n.hy + 0.5, n.cz + n.hz + 0.45, f);   // just past the front bumper, low
+        int x = (int) Math.floor(v.px + f[0]), y = (int) Math.floor(v.py + f[1]), z = (int) Math.floor(v.pz + f[2]);
+        if (!b.world.isChunkLoaded(x >> 4, z >> 4)) return false;
+        org.bukkit.block.Block low = b.world.getBlockAt(x, y, z);
+        return !low.isPassable() && low.getRelative(org.bukkit.block.BlockFace.UP).isPassable();
     }
 
     @Override
@@ -1613,7 +1858,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     void tune(Live l, int channel) {
         l.e.radio = channel;
-        store.saveSoon(reg);
+        saveLater();
         status(l);
         log("radio", "car", l.e.id, "channel", channel);
     }
@@ -1712,6 +1957,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("root", l.b.root.getEntityId());
             m.put("box", l.b.boxes[1].getEntityId());
             m.put("speed", l.speed());
+            m.put("throttle", CarInput.throttle(l.b.at.input));          // the input the server steps it with (launch traces)
+            m.put("steps", l.state().steps);
             m.put("lx", l.b.at.px);                                 // where it is now (x y z above: as last saved)
             m.put("ly", l.b.at.py);
             m.put("lz", l.b.at.pz);
@@ -1724,6 +1971,10 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("seatsAt", seatsAt);
             var box = net.exitBox(l.b);
             m.put("outline", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
+            List<List<Double>> clickBoxes = new ArrayList<>();      // the click boxes: x y z (bottom centre), width, height
+            for (var bx : l.b.boxes) if (bx instanceof org.bukkit.entity.Interaction i)
+                clickBoxes.add(List.of(i.getX(), i.getY(), i.getZ(), (double) i.getInteractionWidth(), (double) i.getInteractionHeight()));
+            m.put("clickBoxes", clickBoxes);
             m.put("overturned", l.state().overturned());
             m.put("offWheels", l.state().offItsWheels());
             m.put("exact", java.util.Base64.getEncoder().encodeToString(l.state().encode()));   // (every bit: repeatability checks)
@@ -1800,6 +2051,60 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             }
             status(l);
             return show(l.e);
+        });
+        t.state("garage-click", a -> {                             // `state garage-click <player> <id>`: an entity click on the car
+            String[] v = a.trim().split("\\s+");                  // from where the player stands, as a client (modified or
+            Player p = Bukkit.getPlayerExact(v[0]);                // laggy) can send it while a screen is open
+            Live l = live.get(Integer.parseInt(v[1]));
+            if (p == null || l == null) return Map.of("error", "no");
+            var ev = new org.bukkit.event.player.PlayerInteractEntityEvent(p, l.b.boxes[0], org.bukkit.inventory.EquipmentSlot.HAND);
+            Bukkit.getPluginManager().callEvent(ev);
+            return Map.of("cancelled", ev.isCancelled());
+        });
+        t.state("garage-heavy", a -> {                             // `state garage-heavy <player> <books>`: a shulker of full written books
+            String[] hv = a.trim().split("\\s+");                 // (100 pages of 1024 random characters each; 27 of them made a
+            Player p = Bukkit.getPlayerExact(hv[0]);               //  6 MB item: the player holding it was kicked, packet too large)
+            if (p == null) return Map.of("error", "no");
+            ItemStack[] bb = heavyBox(Integer.parseInt(hv[1]));
+            ItemStack book = bb[0], box = bb[1];
+            p.getInventory().addItem(box);
+            return Map.of("book", book.serializeAsBytes().length, "box", box.serializeAsBytes().length);
+        });
+        t.state("garage-overfull", a -> {                          // `state garage-overfull <id> <books>`: a trunk over the cap, as
+            String[] v = a.trim().split("\\s+");                  // one filled before the cap was the rule
+            Live l = live.get(Integer.parseInt(v[0]));
+            if (l == null) return Map.of("error", "not standing");
+            menus.closeTrunk(l);
+            byte[] box = heavyBox(Integer.parseInt(v[1]))[1].serializeAsBytes();
+            l.e.trunk[0] = box;
+            return Map.of("box", box.length);
+        });
+        t.state("garage-writes", a -> Map.of("writes", writes));
+        t.state("garage-unmade", a -> {                            // `state garage-unmade <x>|off`: land from block x on counts as
+            unmadeFromX = a.trim().equals("off") ? Integer.MAX_VALUE : Integer.parseInt(a.trim());   // not made yet (the governor)
+            return Map.of("unmadeFromX", unmadeFromX);
+        });
+        t.state("garage-refuse", a -> {                            // `state garage-refuse on|off`: item displays may not spawn
+            refuseDisplays = a.trim().equals("on");                // (as a per-chunk entity cap does)
+            return Map.of("refusing", refuseDisplays);
+        });
+        t.state("garage-hurt", a -> {                              // `state garage-hurt <id> <n> <amount>`: n hits in this tick
+            String[] v = a.trim().split("\\s+");
+            Live l = live.get(Integer.parseInt(v[0]));
+            if (l == null) return Map.of("error", "not standing");
+            long w0 = writes;
+            for (int i = 0; i < Integer.parseInt(v[1]); i++) hurt(l, Double.parseDouble(v[2]), "test", null);
+            return Map.of("writesNow", writes - w0, "health", l.e.health);
+        });
+        t.state("garage-respawn", a -> {                           // `state garage-respawn <player>`: the death screen's Respawn
+            Player p = Bukkit.getPlayerExact(a.trim());
+            if (p == null || !p.isDead()) return Map.of("error", "not dead");
+            p.spigot().respawn();
+            return Map.of("ok", true);
+        });
+        t.state("garage-root", a -> {                              // `state garage-root <id>`: the car's root entity (an op's /kill)
+            Live l = live.get(Integer.parseInt(a.trim()));
+            return l == null ? Map.of("error", "not standing") : Map.of("uuid", l.b.root.getUniqueId().toString());
         });
         t.state("garage-at", a -> {                                // `state garage-at <id> <x> <y> <z>`: put it somewhere
             String[] v = a.trim().split("\\s+");
