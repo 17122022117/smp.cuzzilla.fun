@@ -443,8 +443,8 @@ class CarPairTest {
         // from standstill, A's nose 0.1 off B's door between B's axles (square, 30° either way), both occupied, both on
         // full throttle: B slides along A's nose (door friction) and gets away, 3 blocks along and clear of A within 7 s
         // (6.2 s for diplomat on diplomat at 0°: its rear tyres carry the shove sideways, and traction control leaves
-        // them only what the friction ellipse has left along the car; B keeps moving, shoved back once, then out)
-        // (the netcode's T-bone hand-back), or, shoved by a truck, is carried off sideways (its tyres saturated sideways:
+        // them only what the friction ellipse has left along the car; B keeps moving, shoved back once, then out; never held
+        // over half a second once its engine runs) (the netcode's T-bone hand-back), or, shoved by a truck, is carried off sideways (its tyres saturated sideways:
         // bulldozed, honestly, never held). A tyre was a capsule here, its round end a radius past its side, so a nose on
         // the door caught the rear tyre's tread and held B to a 0.25 m/s creep
         String[][] pairs = {{"diplomat", "diplomat"}, {"quad", "longhauler"}, {"longhauler", "diplomat"}};
@@ -461,15 +461,23 @@ class CarPairTest {
             Two t = new Two(ca, cb, new Vec3(0, 0, hi + 0.1), yaw, FLAT);
             t.b.occupied = true;
             Vec3 b0 = t.b.position(), fwd0 = t.b.rotation().rotate(Vec3.FORWARD);
-            int out = -1;
+            int out = -1, still = 0, longest = 0;
+            Vec3 last = b0;
             for (int k = 0; k < 160 && out < 0; k++) {
                 t.pair.tick(t.sa, t.a, CarInput.of(1, 0, 0, false), t.sb, t.b, CarInput.of(1, 0, 0, false), FLAT);
                 if (t.b.position().sub(b0).dot(fwd0) > 3 && t.pair.overlap <= 0) out = k;
+                // once B's engine runs it never stands held: moving under 0.2 m/s for longer than half a second fails
+                if (t.b.running) {
+                    still = t.b.position().sub(last).length() < 0.01 ? still + 1 : 0;
+                    longest = Math.max(longest, still);
+                }
+                last = t.b.position();
             }
             String what = p[0] + " nose on " + p[1] + "'s door at " + off + "°";
             double carried = t.b.position().sub(b0).length();
-            System.out.printf("  %-44s %s%n", what, out >= 0 ? "drives out in " + (out + 1) / 20.0 + " s"
-                    : String.format("carried off %.1f blocks in 8 s (B %.1f m/s)", carried, t.b.speed()));
+            System.out.printf("  %-44s %-50s longest held once running %.2f s%n", what, out >= 0 ? "drives out in " + (out + 1) / 20.0 + " s"
+                    : String.format("carried off %.1f blocks in 8 s (B %.1f m/s)", carried, t.b.speed()), longest / 20.0);
+            if (longest > 10) bad.add(what + ": held " + longest / 20.0 + " s");
             if (out >= 0 ? out >= 140 : carried < 10) bad.add(what);
             if (!t.a.sane(ca) || !t.b.sane(cb)) bad.add(what + ": not sane");
         }
