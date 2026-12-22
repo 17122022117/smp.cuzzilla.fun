@@ -6,6 +6,7 @@ watcher's screen from frame to frame, and where everybody ends up.
     SMP_CAR_LAG=1 SMP_STACK=stack-d2 SMP_GPU=1 SMP_SITE=... .venv/bin/python -m pytest -q -s cars/test_link.py
 """
 import json
+import time
 import os
 
 import pytest
@@ -74,15 +75,19 @@ def test_the_drive_on_this_link(scene, n, link):
         kb.up(key)
     a.page.wait_for_timeout(800)
     top = car_of(state(a), car)["speed"]
+    marks = [("slalom done", time.time(), car_of(state(a), car))]
     kb.up("w")
     stop(a, car)
+    marks.append(("stopped", time.time(), car_of(state(a), car)))
     a.page.wait_for_timeout(2500)
     rows_a, rows_b = trace_take(a, car), trace_take(b, car)
     env.lag.set(0, 0, 0, 0)
     a.page.wait_for_timeout(1500)
     s1 = server(env)
     end, seen, sc = car_of(state(a), car), car_of(state(b), car), server_car(env, car)
-    assert seen, f"the watcher is no longer shown the car; it ended at {[round(end[k], 1) for k in 'xz']}, the watcher stands at {[x - 9, z + 55]}"
+    assert seen, (f"the watcher is no longer shown the car; it ended at {[round(end[k], 1) for k in 'xz']}, the watcher stands at {[x - 9, z + 55]}; "
+                  f"started at {[x, z + 4]}; {[(n, round(t - marks[0][1], 2), [round(c[k], 1) for k in ('x', 'z', 'speed', 'yaw')]) for n, t, c in marks]}; "
+                  f"input now {state(a)['input']}")
     apart = max(abs(sc[k] - end[k]) for k in "xyz")
     watcher_apart = max(abs(sc[k] - seen[k]) for k in "xyz")
     REPORT[link] = {"top speed": round(top, 2), "client corrections": state(a)["corrections"] - c0,
