@@ -732,11 +732,11 @@ Cells that miss their threshold:
 | 60 ms | 3 | 1 | 0.04 | 230 | drawn at most 0.24 past the wall face |
 | 60 ms | 6 | 0 | 0.00 | 0 | drawn at most 0.01 past the wall face |
 | 60 ms | 40 | 0 | 0.00 | 0 | drawn at most 0.01 past the wall face |
-| 120 ms | 3 | 1 | 4.53 | 450 | drawn at most 3.22 past the wall face |
+| 120 ms | 3 | 1 | 0.55 | 267 | drawn at most 2.13 past the wall face |
 | 120 ms | 6 | 0 | 0.00 | 0 | drawn at most 0.01 past the wall face |
 | 120 ms | 40 | 0 | 0.00 | 0 | drawn at most 0.01 past the wall face |
 | 250 ms | 3 | 1 | 5.98 | 521 | drawn at most 5.68 past the wall face |
-| 250 ms | 6 | 1 | 8.62 | 653 | drawn at most 3.84 past the wall face |
+| 250 ms | 6 | 1 | 0.49 | 253 | drawn at most 2.91 past the wall face |
 | 250 ms | 40 | 0 | 0.00 | 0 | drawn at most 0.01 past the wall face |
 
 ### Terrain (flat out over a slab, onto a one-block platform and off it, into a line of fence posts or the edge of the loaded world)
@@ -788,14 +788,14 @@ Cells that miss their threshold:
 
 ### Flood
 
-100 000 reports in one instant: 36 ms on the server, 0 re-simulated steps (the rest dropped unread).
+100 000 reports in one instant: 33 ms on the server, 0 re-simulated steps (the rest dropped unread).
 
 ### Cost (one car driven for 20 s; the exact state of a four-wheel car is 307 bytes)
 
 - driver → server: 6596 bytes/s in 20.8 messages/s (payload; the exact state dominates)
 - server → each watcher: 1243 bytes/s
 - server → driver: 3 bytes/s (nothing while it is not corrected)
-- server time per report, re-simulation included: 63.8 µs (6 physics steps per report)
+- server time per report, re-simulation included: 62.1 µs (6 physics steps per report)
 
 ### Riders
 
@@ -814,8 +814,8 @@ A passenger's seat position against the drawn car over 10 s at ping 120, 5 % los
 
 | car | wheels | exact state (bytes) | watcher view (bytes) | driver → server (bytes/s) | server → watcher (bytes/s) | link | corrections | off the true line p95 / max (blocks) | frame Δv excess (m/s) | guessed frames |
 |---|---|---|---|---|---|---|---|---|---|---|
-| longhauler | 6 | 355 | 56 | 7547 | 1442 | ping 60, loss 0 % | 0 | 0.000 / 0.009 | 0.24 | 0.0 % |
-| longhauler | 6 | 355 | 56 | 7530 | 1480 | ping 120, loss 2 % | 0 | 0.000 / 0.013 | 0.16 | 0.8 % |
+| longhauler | 6 | 355 | 56 | 7547 | 1439 | ping 60, loss 0 % | 0 | 0.000 / 0.009 | 0.24 | 0.0 % |
+| longhauler | 6 | 355 | 56 | 7530 | 1483 | ping 120, loss 2 % | 0 | 0.000 / 0.013 | 0.16 | 0.8 % |
 | prospector | 4 | 307 | 50 | 6585 | 1321 | ping 60, loss 0 % | 0 | 0.000 / 0.007 | 0.04 | 0.0 % |
 | prospector | 4 | 307 | 50 | 6572 | 1378 | ping 120, loss 2 % | 0 | 0.000 / 0.007 | 0.43 | 0.9 % |
 | crocodile | 4 | 307 | 50 | 6586 | 1323 | ping 60, loss 0 % | 0 | 0.000 / 0.013 | 0.03 | 0.0 % |
@@ -832,13 +832,13 @@ A passenger's seat position against the drawn car over 10 s at ping 120, 5 % los
 | longhauler | ping 60, loss 0 % | 0 | 3.32 | yes | 0.000 / 0.000 | 0.004 | 0.01 |
 | longhauler | ping 120, loss 2 % | 0 | 3.30 | yes | 0.000 / 0.000 | 0.005 | 0.61 |
 | prospector | ping 60, loss 0 % | 0 | 8.09 | no | 0.000 / 0.000 | 0.069 | 0.36 |
-| prospector | ping 120, loss 2 % | 0 | 8.09 | no | 0.000 / 0.000 | 0.041 | 0.13 |
+| prospector | ping 120, loss 2 % | 0 | 8.09 | no | 0.000 / 0.000 | 0.041 | 0.12 |
 | crocodile | ping 60, loss 0 % | 0 | 8.02 | yes | 0.000 / 0.009 | 0.039 | 0.13 |
 | crocodile | ping 120, loss 2 % | 0 | 8.02 | yes | 0.000 / 0.008 | 0.031 | 0.19 |
 | quad | ping 60, loss 0 % | 0 | 8.03 | no | 0.000 / 0.000 | 0.051 | 0.05 |
 | quad | ping 120, loss 2 % | 0 | 8.03 | no | 0.000 / 0.000 | 0.047 | 0.12 |
-| thunderclap | ping 60, loss 0 % | 0 | 7.95 | yes | 0.000 / 0.000 | 0.010 | 0.02 |
-| thunderclap | ping 120, loss 2 % | 0 | 8.17 | no | 0.000 / 0.008 | 0.050 | 0.69 |
+| thunderclap | ping 60, loss 0 % | 0 | 7.94 | yes | 0.000 / 0.000 | 0.010 | 0.01 |
+| thunderclap | ping 120, loss 2 % | 0 | 8.87 | no | 0.000 / 0.000 | 0.026 | 0.69 |
 
 ### Pushing a car nobody drives, 10 s (an empty, parked sedan; one simulation owns both, see "Pushing")
 
@@ -1059,8 +1059,8 @@ Cells that miss their bar:
 
 | what | server time per tick (µs) | physics steps per tick |
 |---|---|---|
-| four cars driven apart from each other | 120 | 24 |
-| four cars in one simulation | 260 | 24 |
+| four cars driven apart from each other | 173 | 24 |
+| four cars in one simulation | 306 | 24 |
 
 ### Cells that miss their bar (groups)
 
@@ -1219,9 +1219,9 @@ Cells that miss their bar:
 | A forced 1-block correction (the server shoves a car sidew… | watcher's worst frame Δv (m/s) | 1.13 | 1.13 | 0 |
 | A wall appears in front of a car at ~27 m/s (the server kn… | wall ahead (blocks) | 40 | 40 | 0 |
 | A wall appears in front of a car at ~27 m/s (the server kn… | corrections | 1 | 1 | 0 |
-| A wall appears in front of a car at ~27 m/s (the server kn… | biggest (blocks) | 8.62 | 47.9 | 4 |
-| A wall appears in front of a car at ~27 m/s (the server kn… | blend gone after ms | 653 | 653 | 0 |
-| A wall appears in front of a car at ~27 m/s (the server kn… | the driver's own picture | 5.68 | 6.13 | 2 |
+| A wall appears in front of a car at ~27 m/s (the server kn… | biggest (blocks) | 5.98 | 10.4 | 4 |
+| A wall appears in front of a car at ~27 m/s (the server kn… | blend gone after ms | 521 | 699 | 4 |
+| A wall appears in front of a car at ~27 m/s (the server kn… | the driver's own picture | 5.68 | 9.88 | 4 |
 | Input latency (key press to the first frame that draws its… | worst ms | 33.3 | 33.3 | 0 |
 | Input latency (key press to the first frame that draws its… | mean ms | 16.7 | 16.7 | 0 |
 | Input latency (key press to the first frame that draws its… | bound: one frame + one 120 Hz step | 41.7 | 41.7 | 0 |
@@ -1234,9 +1234,9 @@ Cells that miss their bar:
 | The launch cars: the honest drive (same 25 s script as the… | off the true line p95 / max (blocks) → 2: max (blocks) | 0.042 | 0.147 | 1 |
 | The launch cars: the honest drive (same 25 s script as the… | frame Δv excess (m/s) | 0.43 | 4.44 | 9 |
 | The launch cars: the honest drive (same 25 s script as the… | guessed frames | 1.2 | 1.8 | 1 |
-| The launch cars against a 45° flight of 8 stairs (pedal he… | highest the car got (blocks) | 8.17 | 8.17 | 0 |
-| The launch cars against a 45° flight of 8 stairs (pedal he… | watcher: off the true line p95 / max → 2: max | 0.009 | 0.017 | 3 |
-| The launch cars against a 45° flight of 8 stairs (pedal he… | height error p95 at one fixed lag | 0.069 | 0.269 | 3 |
+| The launch cars against a 45° flight of 8 stairs (pedal he… | highest the car got (blocks) | 8.87 | 8.87 | 0 |
+| The launch cars against a 45° flight of 8 stairs (pedal he… | watcher: off the true line p95 / max → 2: max | 0.009 | 0.019 | 8 |
+| The launch cars against a 45° flight of 8 stairs (pedal he… | height error p95 at one fixed lag | 0.069 | 0.272 | 3 |
 | The launch cars against a 45° flight of 8 stairs (pedal he… | frame Δv excess (m/s) | 0.69 | 5.3 | 5 |
 | Pushing, then backing away; and pushing one empty car into… | hand-overs (given / taken back) → 1: hand-overs (given | 2 | 2 | 0 |
 | Pushing, then backing away; and pushing one empty car into… | hand-overs (given / taken back) → 2: taken back) | 2 | 2 | 0 |
@@ -1309,7 +1309,7 @@ Cells that miss their bar:
 | A pile of four at ping 60 where one driver is idle or late… | own car, cars 1 / 2 / 3 (m/s) → 3: 3 (m/s) | 0.46 | 0.51 | 1 |
 | A pile of four at ping 60 where one driver is idle or late… | joint simulations begun / cars that left → 1: joint simulations begun | 1 | 1 | 0 |
 | A pile of four at ping 60 where one driver is idle or late… | joint simulations begun / cars that left → 2: cars that left | 2 | 3 | 8 |
-| What a group of four costs the server (ping 60, the pile o… | server time per tick (µs) | 261 | 428 | 8 |
+| What a group of four costs the server (ping 60, the pile o… | server time per tick (µs) | 253 | 307 | 2 |
 | What a group of four costs the server (ping 60, the pile o… | physics steps per tick | 24 | 24 | 0 |
 | Three and four driven cars in one simulation (cars 1 and 2… | joint simulations begun / become one / cars that left → 1: joint simulations begun | 1 | 1 | 0 |
 | Three and four driven cars in one simulation (cars 1 and 2… | joint simulations begun / become one / cars that left → 3: cars that left | 3 | 3 | 0 |
@@ -1417,7 +1417,7 @@ the real transport agree with the simulator, the pings are the simulator's part.
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 4 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to 64e9622 before anything was deployed, still 4). **The version must match** (`C_HELLO`): a client with another one (a browser
+- Protocol version 4 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to d9e95c9 before anything was deployed, still 4). **The version must match** (`C_HELLO`): a client with another one (a browser
   still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
   drive nothing, and it is told once per connection (`Host.outdated` → `CarNet.Rules.mismatched`, where the survival layer says its
   line `car-client-mismatch` and logs). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every
