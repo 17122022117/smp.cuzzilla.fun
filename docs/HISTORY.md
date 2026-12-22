@@ -2,6 +2,14 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: the integrate branch is LIVE
+Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
+refreshed, the committed `client/test/.venv` symlink untracked (230b758; it had turned the real venv into a self-link).
+Deploy with nobody online on any server: backup, production client (webcraft 7852f0e, gun pack 38 guns), smp-polish built
+on the homelab (smp, fps, kitpvp, museum), smp-return built, gateway + bot rebuilt, proxy + 4 servers restarted; all healthy,
+watchdog 37/37 ok, `/gun dump` on smp + fps only. The frag test's order fault was test-only (e587bfa: a Resistance V effect
+leaked from the near-miss test).
+
 ## 2026-12-22: owner answers after the hard-test phase + the last launch fixes (integrate)
 - **Kept (owner):** hints too wide for the action bar go to chat (2140c36); the radio takes over at 24 blocks, 28 back
   (567ac26). Both marked owner-confirmed in DECISIONS.md.

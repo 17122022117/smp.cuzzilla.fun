@@ -3,21 +3,16 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
-- **12-22 (integrate):** owner answers applied: hints in chat + radio at 24 blocks kept; lucky pit/lava delete blocks again;
-  deathmatch welcome once in full, one line after (+ fps /help); idle players are never auto-deployed (also fixes the
-  phone voice question over the loadout); Server Links back to the smp from every side server. Server-only (no client
-  rebuild); deploy needs the new smp-polish jar on smp, fps, kitpvp, museum and fps/config/help.yml.
-- **Branch `integrate` (2026-12-21, NOT on main, NOT deployed): the swarm's work merged so far.** Main's 12-20/21 work
-  (scopes TaCZ-style + see-through glass, gun actions, fixes, armored elytra) plus: deathmatch pick-before-spawning
-  (DEPLOY row, waiting players off voice + radio), phone memory fixes, flaky-test fixes, thermal sights (REAP-IR, XL50,
-  FMP13), lucky blocks (docs/LUCKY-PLAN.md; odds approved by the owner 12-21), guns survival pass + the Gunsmith's
-  Bench block + the owner's balance (Kar98 tier 2, netherite ingot for tier 3, tiered repair, 5 rifle rounds;
-  docs/GUNS-SURVIVAL-REVIEW.md), hand radios, mailboxes. Gradle 241/241, configs + gateway green on the merge.
-  Still to merge: TaCZ lens edge (+ thermal merge, two scope-glass WebGL fixes that main also needs), TV step 2a,
-  first visit waits for the gun pack (owner 12-21), and the **engine switch to webcraft 7852f0e (owner 12-21: switch now)**.
-  Then one build, the full suite, the skeptic swarm led by a Fable agent (owner 12-21; brief prepared in the session scratchpad: 8 testers incl. a confused new player), docs + README teaser shots
-  (owner approves pictures), then deploy with nobody online **only after the owner's yes**.
-- **Waiting for the owner:** deploy approval; README pictures (later).
+- **LIVE 2026-12-22 ~16:40 (main 230b758 deployed with nobody online, backup first, watchdog 37/37):** everything from the
+  `integrate` branch: TaCZ-style scopes + thermal sights, gun actions + balance, Gunsmith's Bench, lucky blocks, hand radios,
+  mailboxes, armored elytra, deathmatch pick-before-spawning (+ welcome once, idle never auto-deployed, Server Links back),
+  cross chat on every server, engine webcraft 7852f0e, the skeptic swarm's fixes. Production client pushed, smp-polish on
+  smp/fps/kitpvp/museum, smp-return rebuilt, gateway + bot rebuilt. `/gun dump` answers on smp + fps only (as intended).
+  README teaser pictures + numbers pushed (owner approved).
+- **Next:** owner test list (below), cars (branch `cars`, supervisor + workers), the 15 engagement features in waves
+  (docs/ENGAGEMENT-PLAN.md), chest shops brainstorm, TV step 2 (needs the vault iframe exception).
+- **Known open (skeptics):** no GPU context-loss handling upstream; aiming flag trusted by the server; eye tolerance 1.5 vs
+  passengers shooting from fast cars (revisit with cars); iPhone/Safari, real lag and real mics untested by agents.
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in
   progress; the full build (plastic, screens, cable, YouTube/Twitch) only once 2a is clean.
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
