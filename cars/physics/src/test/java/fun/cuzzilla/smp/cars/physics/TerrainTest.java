@@ -60,14 +60,15 @@ class TerrainTest {
         assertTrue(lostKe >= gainedPe * 0.9, "the climb cost its height: lost " + lostKe + " J for " + gainedPe + " J");
     }
 
-    /** Kinetic (linear + rotational) + potential + spring energy. */
+    /** Kinetic (linear + rotational) + potential + spring energy, + what spins in the engine and the wheels. */
     static double energy(Rig r) {
         CarState s = r.s;
         Vec3 w = s.rotation().unrotate(s.angularVelocity()), I = r.spec.inertia();
         double e = 0.5 * r.spec.mass * s.speed() * s.speed() + r.spec.mass * r.spec.gravity * s.py
                 + 0.5 * (I.x * w.x * w.x + I.y * w.y * w.y + I.z * w.z * w.z);
-        for (int i = 0; i < s.wheels; i++) e += 0.5 * r.spec.wheels[i].spring * s.compression[i] * s.compression[i];
-        return e;
+        for (int i = 0; i < s.wheels; i++) e += 0.5 * r.spec.wheels[i].spring * s.compression[i] * s.compression[i]
+                + 0.5 * r.spec.wheels[i].inertia * s.spin[i] * s.spin[i];
+        return e + 0.5 * r.spec.engineInertia * s.engineSpeed * s.engineSpeed;
     }
 
     @Test

@@ -373,6 +373,28 @@ final class Trade implements Listener {
         plugin.testHooks().log("SMPTRADE", l);
     }
 
+    /**
+     * The server stops (or the plugin is disabled) with trades open: each offer goes back to its owner now. A disabling
+     * plugin gets no close events and may not schedule anything, so the usual cancel() never ran and both offers were
+     * gone after the restart (hard-test phase 2026-12-22: 5 diamonds on a trade screen, a `stop`, an empty inventory).
+     */
+    void shutdown() {
+        for (Session s : new java.util.HashSet<>(sessions.values())) {
+            if (!s.flow.settle()) continue;
+            sessions.remove(s.a);
+            sessions.remove(s.b);
+            for (boolean a : new boolean[]{true, false}) {
+                List<ItemStack> back = takeOffer(s.side(a));
+                UUID u = a ? s.a : s.b;
+                Player p = Bukkit.getPlayer(u);
+                if (p == null) { dropAtLastKnown(u, back); continue; }
+                give(p, back);
+                p.closeInventory();                                 // the cursor's stack goes back too (vanilla)
+                p.saveData();
+            }
+        }
+    }
+
     private static List<ItemStack> takeOffer(Side sd) {
         List<ItemStack> l = new ArrayList<>();
         if (sd == null) return l;

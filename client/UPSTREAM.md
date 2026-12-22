@@ -56,6 +56,8 @@ matches**, and the build stops with `apply_smp: anchor found 0x ...` (or `fix_te
    - The pause menu must keep showing server links ("Server Links…"): that is how the GitHub link reaches players
      (smp-polish `server-links`; test: `test_polish.py::test_github_repo_is_the_one_link_via_pause_server_links`).
 5. Run the lockdown suite: `cd client/test && .venv/bin/python -m pytest -v`. All must pass.
+   New shipped files fail `test_lockdown::test_the_built_site_ships_only_files_we_know` until looked at (7852f0e brought
+   `mc-classes.zip.gz`, the mod translator's class pack: removed by post_stage).
    Then add tests for anything new upstream added (new globals → `GONE_GLOBALS`, new screens → `SmpLock.isEscape`
    and `FORBIDDEN`, new URL params are already stripped).
 6. Re-check the curated shader packs in webcraft's shader engine: `cd client/test && .venv/bin/python check_packs.py`

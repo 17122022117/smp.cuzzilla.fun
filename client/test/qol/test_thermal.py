@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from qol_fixtures import GROUND, PLAYERS
+from qol_fixtures import GROUND, PLAYERS, gun_errors
 from gun_sheets import Cast, crop, grid, past_tutorial
 from stack import STACK
 
@@ -109,7 +109,7 @@ def test_thermal_sights(qol):
                         bad.append(f"{optic} {when} {name}: villager {centre}, beside {side}")
             grid([(f"{optic} · {gun} · {when} · {name} ({t:.2f} s)", crop(im)) for name, im, t in shots],
                  OUT / f"{optic}-{when}.png", 3)
-    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
+    errors = gun_errors(a.g.console)
     assert not errors, errors[-3:]
     assert not bad, bad
 

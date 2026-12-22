@@ -107,3 +107,28 @@ The table below is the proposal as it was put to the owner.
   base would break every gun already in the world, so the leaks are guarded instead (above).
 - Parts are shown in row 0 (max 8 with the attachments and repair buttons at slots 6 and 7): there are 5 now, room for 1 more
   without moving those buttons.
+
+## Hard-test pass (2026-12-21, bench + survival economy)
+Tests: `client/test/qol/test_guns_bench_abuse.py` (each bug below failed there first), `GunsmithRulesTest.onlyRealClicksMake`.
+
+Fixed:
+1. **Repairing a gun that is like new took the materials.** The Repair button showed for any gun in hand and charged
+   the barrel + iron (+ quartz / diamond) for nothing. A gun without wear now shows "like new: nothing to repair" and a
+   click takes nothing.
+2. **Keys made things.** Q, Ctrl+Q, a hotbar number or F pressed with the mouse over a bench entry (or an attachment)
+   counted as "click to make" and spent the materials; so did the third "collect" click the client adds to a
+   double-click. Only left/right clicks (with or without Shift) act now.
+3. **The recipe book's fill took ammo or a gun part as the iron nugget** of the ammo recipes (they are iron nuggets
+   underneath and came first in the hotbar): no result in the grid. When one of our special items could be picked for
+   the clicked recipe, `SpecialItems.onBook` does the fill from plain items only. The client still shows such a recipe
+   as craftable when the only "nuggets" are rounds (its own count, cosmetic): the click then lays out what is really
+   there, or nothing.
+4. **A broken bench kept its menu open** for whoever was using it. It closes now (the attachment screens too), like a
+   crafting table's.
+
+Checked and sound (each has a test in the file): a full inventory when a part is made or an attachment's refund comes
+back (at the feet, picked up later, nothing doubled); removing an attachment twice; the anvil (rename, Mending +
+Unbreaking book, two guns), the grindstone and the crafting grid (vanilla's merge-repair) give nothing for guns; a
+zombie that picks a gun up drops it whole; a reload with one round; a death in the middle of a shell-by-shell reload
+(shells in the gun + shells left = shells before); a bench over a restart and a chunk unload (one bench, one look, no
+ghost after breaking it).

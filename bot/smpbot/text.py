@@ -96,8 +96,15 @@ def rcon_command(name: str, msg: str) -> str:
     return f'smppolish discord "{q}" {msg}'
 
 
+def relay_safe(s: str) -> str:
+    """One line of plain text for an RCON command: no control characters (a newline in a name drew a second, fake chat
+    line; a NUL ends the command early on the server), no half emoji (can't be encoded: the relay task died), no § codes.
+    Game chat never has any of these (the server refuses them); a side server's /event could send them."""
+    return _clean(s)
+
+
 def server_command(where: str, name: str, msg: str) -> str:
     """`smppolish fromserver <smp|arena> "<name>" <message>`: the other server's game chat (one line, plugin caps 256)."""
-    q = name.replace("\\", "\\\\").replace('"', '\\"')
-    flat = " ".join(msg.split())[:256]
+    q = relay_safe(name).replace("\\", "\\\\").replace('"', '\\"')
+    flat = relay_safe(msg)[:256]
     return f'smppolish fromserver {where} "{q}" {flat}'

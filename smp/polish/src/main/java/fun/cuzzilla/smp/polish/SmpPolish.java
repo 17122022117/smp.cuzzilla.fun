@@ -179,8 +179,10 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         if (carNet != null) carNet.disable();
         if (graves != null) graves.shutdown();
         if (seats != null) seats.shutdown();
+        if (trade != null) trade.shutdown();                 // before the vault and the mail: offers go home first
         if (vault != null) vault.shutdown();
         if (mailboxes != null) mailboxes.shutdown();
+        if (lucky != null) lucky.shutdown();
         if (images != null) images.shutdown();
         if (season0 != null) season0.shutdown();
         if (kitpvp != null) kitpvp.shutdown();
@@ -235,6 +237,28 @@ public final class SmpPolish extends JavaPlugin implements Listener {
             c.setPermission("smppolish.admin");
             getLogger().info("hid /" + name + " from players");
         }
+    }
+
+    /** Bukkit's and Paper's own commands a player must not have (the bukkit/paper/spark nodes of `./ops.sh perms`). */
+    static final java.util.List<String> SERVER_COMMAND_NODES = java.util.List.of(
+            "bukkit.command.version", "bukkit.command.plugins", "bukkit.command.reload", "bukkit.command.timings",
+            "bukkit.command.tps", "bukkit.command.paper", "bukkit.command.paper.callback", "paper.command.callback",
+            "bukkit.command.mspt", "bukkit.command.restart", "bukkit.command.spark", "spark");
+
+    /**
+     * A server without a permission plugin (the arena, the deathmatch, Season 0): /plugins and /version are allowed to
+     * everyone by Bukkit's defaults. Those servers only took them out of the tree a player is sent, so they were
+     * invisible but ran: `/plugins` listed the plugins, `/version` the Paper build (hard-test phase 2026-12-22). Here
+     * each non-op gets the same denials LuckPerms gives the default group on the smp, and the server then answers like
+     * for a command that doesn't exist.
+     */
+    @EventHandler(priority = org.bukkit.event.EventPriority.LOWEST)
+    void onJoinDenyServerCommands(org.bukkit.event.player.PlayerJoinEvent e) {
+        Player p = e.getPlayer();
+        if (getServer().getPluginManager().getPlugin("LuckPerms") != null || p.hasPermission("smppolish.admin")) return;
+        org.bukkit.permissions.PermissionAttachment a = p.addAttachment(this);
+        for (String node : SERVER_COMMAND_NODES) a.setPermission(node, false);
+        p.updateCommands();
     }
 
     /**

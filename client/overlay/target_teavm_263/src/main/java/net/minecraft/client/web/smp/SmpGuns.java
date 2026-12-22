@@ -608,7 +608,7 @@ public final class SmpGuns {
 		List<SmpGunModel.Part> parts = m.snapshot();   // frozen now: the callback runs later in the frame
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutoutCull(g.texture),
 			(p, vc) -> SmpGunModel.draw(parts, p, vc, light, OverlayTexture.NO_OVERLAY));
-		SmpGunParts.draw(m, h.look, ps, collector, light, true);
+		SmpGunParts.draw(m, h.look, ps, collector, light, true, true);
 		muzzleFlash(h, m, ps, collector, now);
 		shells(h, m, ps, collector, light, now);
 		arm(m, "lefthand_pos", false, ps, collector, playerState, light);
@@ -741,7 +741,7 @@ public final class SmpGuns {
 		ps.translate(0, -1.5f, 0);
 		collector.submitCustomGeometry(ps, RenderTypes.entityCutoutCull(g.texture),
 			(pose, vc) -> SmpGunModel.draw(parts, pose, vc, light, OverlayTexture.NO_OVERLAY));
-		SmpGunParts.draw(m, look, ps, collector, light, false);
+		SmpGunParts.draw(m, look, ps, collector, light, false, !at.equals("ground") && !at.equals("fixed"));
 		ps.popPose();
 		return true;
 	}

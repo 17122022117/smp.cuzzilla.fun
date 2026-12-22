@@ -23,6 +23,9 @@ from .reveals import RevealTracker
 
 log = logging.getLogger("smpbot")
 NONE = discord.AllowedMentions.none()
+# A relayed line that waited longer than this for its server (a lag spike: every line before it timed out) is dropped:
+# chat that pours in a minute late is worse than a missed line.
+RELAY_FRESH = 15.0
 
 
 class SmpBot(discord.Client):
@@ -44,6 +47,7 @@ class SmpBot(discord.Client):
         self.site_state: dict | None = None
         self.http_session: aiohttp.ClientSession | None = None
         self.inbox: asyncio.Queue[discord.Message] = asyncio.Queue(maxsize=200)   # #general -> game, in arrival order
+        self.relaying: set[asyncio.Task] = set()   # lines on their way to a server (kept: a bare task can be collected)
 
     async def setup_hook(self) -> None:
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
@@ -201,8 +205,8 @@ class SmpBot(discord.Client):
             log.warning("chat bridge behind: a Discord line was dropped")
 
     async def inbox_loop(self) -> None:
-        """One at a time: each line's name lookups and relays finish before the next starts, so lines reach the game in
-        the order they were written."""
+        """One at a time: each line's name lookups finish before the next line starts and each server takes its lines
+        in turn (relay), so lines reach the game in the order they were written."""
         while True:
             m = await self.inbox.get()
             try:
@@ -239,8 +243,12 @@ class SmpBot(discord.Client):
             who = text.display_name(m.author.display_name)
             if await asyncio.to_thread(names.is_player_name, self.cfg.gateway_db, who):
                 who = text.not_a_player(who)
-        # every server people play on: the smp, the arena, deathmatch, Season 0 (a stopped one just misses the line)
-        await asyncio.gather(*(self.relay(r, who, msg) for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon)))
+        # every server people play on: the smp, the arena, deathmatch, Season 0 (a stopped one just misses the line).
+        # Not awaited: a server that is slow to answer must not hold the next line back from the others.
+        for r in (self.rcon, self.kitpvp_rcon, self.museum_rcon, self.fps_rcon):
+            t = asyncio.ensure_future(self.relay(r, who, msg))
+            self.relaying.add(t)
+            t.add_done_callback(self.relaying.discard)
 
     async def mentions_as_players(self, m: discord.Message) -> str:
         """clean_content, with a mention of a member who plays shown as their game name ("@bob", not "@Bobby 🌙"), so
@@ -275,20 +283,29 @@ class SmpBot(discord.Client):
                                for w, (_t, r) in servers.items() if w != where))
 
     async def relay(self, r: Rcon, who: str, msg: str, command: str | None = None) -> None:
+        """One line to one server. Each server takes its lines one after the other, in the order they came."""
         if time.monotonic() < getattr(r, "quiet_until", 0.0):
             return                               # not installed (no such host): tried again in a minute
-        try:
-            reply = await r.command(command or text.rcon_command(who, msg))
-            # RCON also hands back what the broadcast printed to the console: only "refused: ..." is a refusal
-            if reply.strip().lower().startswith("refused"):
-                log.info("%s refused a relayed line from %s: %s", r.host, who, reply.strip()[:200])
-        except RconError as e:
-            # a server that isn't installed has no host name: one line a minute, not one per Discord message (BOT-15)
-            if isinstance(e.__cause__, socket.gaierror):
-                r.quiet_until = time.monotonic() + 60.0
-                log.info("%s isn't reachable (no such host): chat to it paused for a minute", r.host)
+        turn = getattr(r, "relay_turn", None)
+        if turn is None:
+            turn = r.relay_turn = asyncio.Lock()
+        born = time.monotonic()
+        async with turn:
+            if time.monotonic() - born > RELAY_FRESH:
+                log.info("%s is behind: a line from %s waited too long for it and was dropped", r.host, who)
                 return
-            log.info("not relayed to %s (%s): %s", r.host, e, who)
+            try:
+                reply = await r.command(command or text.rcon_command(who, msg))
+                # RCON also hands back what the broadcast printed to the console: only "refused: ..." is a refusal
+                if reply.strip().lower().startswith("refused"):
+                    log.info("%s refused a relayed line from %s: %s", r.host, who, reply.strip()[:200])
+            except RconError as e:
+                # a server that isn't installed has no host name: one line a minute, not one per Discord message (BOT-15)
+                if isinstance(e.__cause__, socket.gaierror):
+                    r.quiet_until = time.monotonic() + 60.0
+                    log.info("%s isn't reachable (no such host): chat to it paused for a minute", r.host)
+                    return
+                log.info("not relayed to %s (%s): %s", r.host, e, who)
 
     # ---- transmissions ---------------------------------------------------------------------------------------
     async def fetch_state(self) -> dict | None:

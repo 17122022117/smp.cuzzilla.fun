@@ -773,3 +773,108 @@ def test_lucky_is_not_for_side_servers():
             r = await c.post("/event", json={"type": "lucky", "player": "a", "outcome": "totem"}, headers={"X-SMP-Secret": "k" * 32})
             assert r.status == 403
     run(go())
+
+
+async def stuck_rcon(password, seen, stuck):
+    """A server in a long lag spike: RCON logs in at once, a command gets no answer while `stuck` is set (it is kept
+    and runs afterwards, like the real thing)."""
+    async def handle(r, w):
+        try:
+            while True:
+                n = struct.unpack("<i", await r.readexactly(4))[0]
+                data = await r.readexactly(n)
+                rid, kind = struct.unpack("<ii", data[:8])
+                body = data[8:-2].decode()
+                if kind == 3:
+                    w.write(packet(rid if body == password else -1, 2, ""))
+                elif stuck.is_set():
+                    continue
+                else:
+                    seen.append(body)
+                    w.write(packet(rid, 0, ""))
+                await w.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass
+    srv = await asyncio.start_server(handle, "127.0.0.1", 0)
+    return srv, srv.sockets[0].getsockname()[1]
+
+
+def _relay_bot(tmp_path, rcons):
+    """SmpBot's relay half on real Rcon clients (no Discord): on_message → inbox_loop → to_game → relay."""
+    from types import SimpleNamespace
+    from smpbot.main import SmpBot
+    db = tmp_path / "gateway.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE players (discord_id TEXT PRIMARY KEY, discord_username TEXT, mc_name TEXT, banned INTEGER DEFAULT 0)")
+    c.execute("INSERT INTO players VALUES ('1', 'u1', 'Smptester', 0)")
+    c.commit()
+    c.close()
+    bot = SimpleNamespace(cfg=SimpleNamespace(gateway_db=str(db), channel_id=7), inbox=asyncio.Queue(maxsize=200),
+                          relaying=set(), **rcons)
+    for name in ("on_message", "inbox_loop", "to_game", "mentions_as_players", "relay", "mirror", "servers"):
+        setattr(bot, name, getattr(SmpBot, name).__get__(bot))
+    return bot
+
+
+def _discord_line(content):
+    from types import SimpleNamespace
+    return SimpleNamespace(channel=SimpleNamespace(id=7), author=SimpleNamespace(id=1, display_name="Bob", bot=False),
+                           webhook_id=None, guild=object(), reference=None, attachments=[], stickers=[],
+                           flags=SimpleNamespace(voice=False), clean_content=content, mentions=[], message_snapshots=[], poll=None)
+
+
+def test_a_lagging_side_server_does_not_hold_up_chat_to_the_others(tmp_path):
+    """One server in a lag spike (RCON connects, the command gets no answer for seconds): every Discord line waited for
+    its time-out before the NEXT line went to anyone, so #general reached the smp seconds late, later with every line.
+    Each server has its own queue now; game chat (mirror) too."""
+    async def go():
+        smp_seen, lag_seen, stuck = [], [], asyncio.Event()
+        stuck.set()
+        smp_srv, smp_port = await fake_rcon("pw", smp_seen)
+        lag_srv, lag_port = await stuck_rcon("pw", lag_seen, stuck)
+        gone = lambda: Rcon("127.0.0.1", 1, "pw", timeout=0.2)          # not running: refuses at once
+        bot = _relay_bot(tmp_path, dict(rcon=Rcon("127.0.0.1", smp_port, "pw"), museum_rcon=Rcon("127.0.0.1", lag_port, "pw", timeout=1.0),
+                                        kitpvp_rcon=gone(), fps_rcon=gone()))
+        loop = asyncio.ensure_future(bot.inbox_loop())
+        t0 = asyncio.get_running_loop().time()
+        for i in range(4):
+            await bot.on_message(_discord_line(f"line {i}"))
+        while len(smp_seen) < 4 and asyncio.get_running_loop().time() - t0 < 8:
+            await asyncio.sleep(0.02)
+        took = asyncio.get_running_loop().time() - t0
+        assert smp_seen == [f'smppolish discord "Smptester" line {i}' for i in range(4)], smp_seen
+        assert took < 0.8, f"the smp got its four lines after {took:.1f} s, behind the lagging server's time-outs"
+        # game chat from the arena: the smp shows it at once as well
+        m = asyncio.ensure_future(bot.mirror("kitpvp", "bob", "gg"))
+        await asyncio.sleep(0.3)
+        assert smp_seen[-1] == 'smppolish fromserver arena "bob" gg', smp_seen
+        loop.cancel()
+        m.cancel()
+        for t in list(bot.relaying):
+            t.cancel()
+        for s in (smp_srv, lag_srv):
+            s.close()
+    run(go())
+
+
+def test_lines_stuck_behind_a_lagging_server_are_dropped_not_shown_minutes_late(tmp_path, monkeypatch):
+    """What queued up for a server that did not answer is old news once it answers again: lines that waited longer than
+    RELAY_FRESH are dropped (a minute-old conversation used to pour in at once), newer ones still arrive, in order."""
+    import smpbot.main as main
+
+    async def go():
+        monkeypatch.setattr(main, "RELAY_FRESH", 0.5, raising=False)
+        lag_seen, stuck = [], asyncio.Event()
+        stuck.set()
+        lag_srv, lag_port = await stuck_rcon("pw", lag_seen, stuck)
+        r = Rcon("127.0.0.1", lag_port, "pw", timeout=0.4)
+        bot = _relay_bot(tmp_path, dict(rcon=r, museum_rcon=r, kitpvp_rcon=r, fps_rcon=r))
+        old = [asyncio.ensure_future(bot.relay(r, "bob", f"old {i}")) for i in range(6)]
+        await asyncio.sleep(0.9)                                         # two of them timed out; the rest still wait
+        stuck.clear()                                                    # the lag spike is over
+        new = [asyncio.ensure_future(bot.relay(r, "bob", f"new {i}")) for i in range(2)]
+        await asyncio.wait_for(asyncio.gather(*old, *new), 5)
+        assert [c for c in lag_seen if " new " in c] == ['smppolish discord "bob" new 0', 'smppolish discord "bob" new 1'], lag_seen
+        assert [c for c in lag_seen if " old " in c] == [], f"stale lines were shown late: {lag_seen}"
+        lag_srv.close()
+    run(go())

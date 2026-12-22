@@ -20,6 +20,7 @@ REMOVE_PREFIXES = (
     "minecraft-web-jvm-bridge.js",
     "minecraft-web-modrinth.js",
     "minecraft-web-updater.js",
+    "mc-classes.zip",  # upstream 7852f0e: Minecraft's own classes for the mod translator (deleted above): 13.6 MB nobody loads
     "boot-logo.png",  # the splash shows the smp.cuzzilla.fun wordmark instead (client/smp-brand.css)
     "minecraft-web-touch.js",  # touch controls are ours (client/smp-touch.js)
 )

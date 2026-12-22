@@ -162,6 +162,7 @@ class StabilityTest {
             Rig r = new Rig(spec, w, new Vec3(0.5, 0, 0.5), 0);
             double cruise = Math.min(v, spec.topSpeed - 1);
             r.until(900, t -> TerrainTest.drive(r, cruise), s -> s.pz > 74);
+            r.s.running = false;                              // coasting: no engine work (idle creep would add energy)
             double y0 = r.s.py, e0 = energy(r), peak = 0, e = 0;
             for (int t = 0; t < 80; t++) {
                 r.run(1, CarInput.NONE);

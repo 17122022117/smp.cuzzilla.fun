@@ -123,7 +123,9 @@ final class LuckyBlocks implements Listener {
     private final Map<UUID, Long> lastOpened = new HashMap<>();
     private final Map<UUID, Tally> tallies = new LinkedHashMap<>();
     private final Map<UUID, UUID> mobs = new HashMap<>();              // trap mob -> the opener it hunts
-    private final Set<UUID> spinners = new HashSet<>();                // openings still spinning (their item displays)
+    /** An opening between the break and the reveal: the block is gone already, its result not yet handed out. */
+    private record Spin(Player player, Location at, String pick, ItemDisplay display, org.bukkit.scheduler.BukkitTask[] task) {}
+    private final List<Spin> spinning = new ArrayList<>();
     private final Deque<String> recent = new ArrayDeque<>();           // the last results, newest first
     private final Random rnd = new Random();
     private String forced;                                             // test hook: the next result ("guns:ammo" etc.)
@@ -152,6 +154,12 @@ final class LuckyBlocks implements Listener {
         }
         Bukkit.getScheduler().runTaskTimer(plugin, this::verify, 1200, 1200);
         Bukkit.getScheduler().runTaskTimer(plugin, this::seen, 40, 40);
+        // chunks that were loaded before this plugin listened (spawn, force-loaded ones): their looks are checked once
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            boolean adopted = false;
+            for (World w : Bukkit.getWorlds()) for (ItemDisplay d : w.getEntitiesByClass(ItemDisplay.class)) adopted |= adopt(d);
+            if (adopted) save();
+        });
         testHooks();
     }
 
@@ -163,7 +171,8 @@ final class LuckyBlocks implements Listener {
                 Block b = block(k);
                 String[] v = k.split(":");
                 l.add(Map.of("world", v[0], "x", Integer.parseInt(v[1]), "y", Integer.parseInt(v[2]), "z", Integer.parseInt(v[3]),
-                        "look", b != null && findLook(b) != null, "block", b == null ? "" : b.getType().getKey().getKey()));
+                        "look", b != null && findLook(b) != null, "looks", b == null ? 0 : looks(b).size(),
+                        "block", b == null ? "" : b.getType().getKey().getKey()));
             }
             List<Map<String, Object>> m = new ArrayList<>();
             mobs.forEach((id, opener) -> {
@@ -175,7 +184,7 @@ final class LuckyBlocks implements Listener {
             Map<String, Object> tal = new LinkedHashMap<>();
             tallies.forEach((id, x) -> tal.put(x.name, Map.of("opened", x.opened, "best", x.best == null ? "" : x.best)));
             return Map.of("blocks", l, "recipe", Bukkit.getRecipe(recipeKey) != null, "problems", LuckyTable.problems(weights()),
-                    "mobs", m, "recent", List.copyOf(recent), "tally", tal, "spinning", spinners.size());
+                    "mobs", m, "recent", List.copyOf(recent), "tally", tal, "spinning", spinning.size());
         });
         t.state("lucky-item", a -> {                       // `state lucky-item <player> [n]`
             String[] v = a.trim().split("\\s+");
@@ -367,7 +376,9 @@ final class LuckyBlocks implements Listener {
     // a plain block placed where a stale record sits (a /setblock replaced the lucky block) is no lucky block
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onPlainPlace(BlockPlaceEvent e) {
-        if (!isLuckyItem(e.getItemInHand()) && blocks.remove(key(e.getBlockPlaced()))) save();
+        if (isLuckyItem(e.getItemInHand()) || !blocks.remove(key(e.getBlockPlaced()))) return;
+        removeLook(e.getBlockPlaced());                                // or the look would claim the plain block (adopt)
+        save();
     }
 
     // ------------------------------------------------------------------ break = open
@@ -445,12 +456,15 @@ final class LuckyBlocks implements Listener {
             x.setInterpolationDuration(2);
             x.setTeleportDuration(2);
         });
-        spinners.add(d.getUniqueId());
+        Spin spin = new Spin(p, at, pick, d, new org.bukkit.scheduler.BukkitTask[1]);
+        spinning.add(spin);
         float[] angle = {0};
         int[] t = {0}, next = {0};
-        Bukkit.getScheduler().runTaskTimer(plugin, task -> {
+        spin.task()[0] = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
             int now = t[0]++;
-            if (!d.isValid()) { task.cancel(); spinners.remove(d.getUniqueId()); return; }
+            // the show can be cut short (its chunk unloaded, an op's /kill): the result was rolled at the break and is
+            // owed all the same
+            if (!d.isValid()) { settle(spin, false); return; }
             float k = now / (float) total;
             angle[0] += (float) (0.9 * (1 - k) + 0.08);                // spins fast, slows to a crawl
             float rise = 0.35f * Math.min(1, now / 8f);
@@ -468,13 +482,25 @@ final class LuckyBlocks implements Listener {
                         "tick", now, "sound", tick.key().value()));
                 next[0]++;
             }
-            if (now >= total) {
-                task.cancel();
-                spinners.remove(d.getUniqueId());
-                d.remove();
-                reveal(p, at, pick, tier);
-            }
+            if (now >= total) settle(spin, false);
         }, 0, 1);
+    }
+
+    /** Ends an opening: the show stops and the result is handed out (once). stopping: the server is going down. */
+    private void settle(Spin spin, boolean stopping) {
+        if (!spinning.remove(spin)) return;
+        if (spin.task()[0] != null) spin.task()[0].cancel();
+        spin.display().remove();
+        if (stopping) open(spin.player(), spin.at(), spin.pick(), true);
+        else reveal(spin.player(), spin.at(), spin.pick(), LuckyTable.tier(idOf(spin.pick())));
+    }
+
+    /**
+     * Server stop in the middle of an opening: the block was taken at the break, so what it rolled is paid out now
+     * (loot drops where the block was and is saved with the world). A trap is skipped, like for an opener who left.
+     */
+    void shutdown() {
+        for (Spin spin : List.copyOf(spinning)) settle(spin, true);
     }
 
     private void reveal(Player p, Location at, String pick, Tier tier) {
@@ -505,15 +531,17 @@ final class LuckyBlocks implements Listener {
             plugin.testHooks().log("SMPLUCKY", Map.of("event", "reveal", "player", p.getName(), "tier", tier.name().toLowerCase(),
                     "title", head == null ? "" : plain(head), "sound", sound.key().value(), "heard", heard));
         }
-        open(p, at, pick);
+        open(p, at, pick, false);
     }
 
-    private void open(Player p, Location at, String pick) {
+    private void open(Player p, Location at, String pick, boolean stopping) {
         String id = idOf(pick);
         String sub = pick.contains(":") ? pick.substring(pick.indexOf(':') + 1) : null;
         String detail;
         if (!p.isOnline() && LuckyTable.kind(id) == LuckyTable.Kind.BAD) {
             detail = "left before the reveal: no trap";           // loot still drops where the block was
+        } else if (stopping && (LuckyTable.kind(id) == LuckyTable.Kind.BAD || id.equals("confetti"))) {
+            detail = "server stopped before the reveal: " + (id.equals("confetti") ? "no show" : "no trap");
         } else {
             try {
                 detail = run(p, at, id, sub);
@@ -533,7 +561,7 @@ final class LuckyBlocks implements Listener {
         recent.addFirst(line);
         while (recent.size() > RECENT) recent.removeLast();
         if (LuckyTable.announced(id)) announce(p, id);
-        if (p.isOnline() && !plugin.hints().seen(p, "lucky-after"))     // after their first: where the rest is explained
+        if (!stopping && p.isOnline() && !plugin.hints().seen(p, "lucky-after"))     // after their first: where the rest is explained
             Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) plugin.hints().offer(p, "lucky-after"); }, 80);
         plugin.testHooks().log("SMPLUCKY", Map.of("event", "opened", "player", p.getName(), "outcome", id, "detail", detail,
                 "tier", LuckyTable.tier(id).name().toLowerCase(), "x", at.getBlockX(), "y", at.getBlockY(), "z", at.getBlockZ()));
@@ -627,7 +655,7 @@ final class LuckyBlocks implements Listener {
                 for (int i = 0; i < 3; i++) {
                     double a = 2 * Math.PI * i / 3 + rnd.nextDouble();
                     Location l = standable(p.getLocation().add(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5), p.getLocation());
-                    hunt(w.spawn(l, Zombie.class, this::dress), p);
+                    hunt(l.getWorld().spawn(l, Zombie.class, this::dress), p);   // the opener's world: they may have left the block's
                 }
                 say(p, "lucky-zombies", Placeholder.unparsed("s", Integer.toString(num("mob-seconds", 60))));
                 return "";
@@ -636,7 +664,7 @@ final class LuckyBlocks implements Listener {
                 Vector ahead = p.getLocation().getDirection().setY(0);
                 if (ahead.lengthSquared() < 1e-4) ahead = new Vector(0, 0, 1);
                 Location l = standable(p.getLocation().add(ahead.normalize().multiply(3)), p.getLocation());
-                hunt(w.spawn(l, Creeper.class, cr -> cr.setPowered(true)), p);
+                hunt(l.getWorld().spawn(l, Creeper.class, cr -> cr.setPowered(true)), p);
                 say(p, "lucky-creeper");
                 return "";
             }
@@ -659,20 +687,22 @@ final class LuckyBlocks implements Listener {
                         // sunk into the ground around you: at foot level it would flow in and flood the gap too
                         BlockFace f = p.getFacing();
                         Block floor = feet.getRelative(BlockFace.DOWN);
-                        yield fill(floor, contained(floor, LuckyTable.lavaRing(f.getModX(), f.getModZ())), Material.LAVA, true);
+                        // what the ring digs out that isn't plain ground lands at the opener's feet, not in the lava
+                        yield fill(floor, contained(floor, LuckyTable.lavaRing(f.getModX(), f.getModZ())), Material.LAVA, true,
+                                feet.getLocation().add(0.5, 0.1, 0.5));
                     }
-                    case "cage" -> fill(feet, LuckyTable.cage(), Material.IRON_BARS, false);
+                    case "cage" -> fill(feet, LuckyTable.cage(), Material.IRON_BARS, false, null);
                     default -> {
                         int depth = Math.max(3, num("pit-depth", 10));
-                        int dug = fill(feet, LuckyTable.pitShaft(depth), Material.AIR, true);
-                        yield dug + fill(feet, LuckyTable.pitWater(depth), Material.WATER, true);
+                        int dug = fill(feet, LuckyTable.pitShaft(depth), Material.AIR, true, null);
+                        yield dug + fill(feet, LuckyTable.pitWater(depth), Material.WATER, true, null);
                     }
                 };
                 say(p, "lucky-" + id);
                 return changed + " blocks";
             }
             case "tnt" -> {
-                w.spawn(p.getLocation(), TNTPrimed.class, x -> {
+                p.getWorld().spawn(p.getLocation(), TNTPrimed.class, x -> {
                     x.setFuseTicks(num("tnt-fuse-ticks", 50));
                     x.setSource(p);
                 });
@@ -846,7 +876,7 @@ final class LuckyBlocks implements Listener {
      * also digs (dig = true) but never through bedrock-like blocks or block entities (chests, furnaces, heads), and the
      * blocks other features guard drop out of the list through the explosion event they already watch.
      */
-    private int fill(Block origin, List<Cell> cells, Material to, boolean dig) {
+    private int fill(Block origin, List<Cell> cells, Material to, boolean dig, Location spill) {
         World w = origin.getWorld();
         List<Block> list = new ArrayList<>();
         for (Cell c : cells) {
@@ -865,10 +895,28 @@ final class LuckyBlocks implements Listener {
         if (guard.isCancelled()) return 0;
         int n = 0;
         for (Block b : guard.blockList()) {
+            // plain ground vanishes (the floor drops); anything else was put there by someone, or is worth something:
+            // it comes out as itself (a dragon egg, diamond blocks or a glass floor in the shaft were gone for good)
+            List<ItemStack> keep = b.isEmpty() || b.isLiquid() || b.isReplaceable() || ground(b.getType()) ? List.of() : List.copyOf(b.getDrops(DIGGER));
+            Location out = spill != null ? spill : b.getLocation().add(0.5, 0.5, 0.5);
             b.setType(to, true);
+            for (ItemStack it : keep) if (!it.getType().isAir()) out.getWorld().dropItem(out, it, i -> i.setVelocity(new Vector()));
             n++;
         }
         return n;
+    }
+
+    /** What a trap digs with: everything comes out as the block it was. */
+    private static final ItemStack DIGGER = new ItemStack(Material.NETHERITE_PICKAXE);
+    static { DIGGER.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.SILK_TOUCH, 1); }
+
+    /** Plain ground: what the world is made of, worth nothing. A trap digs it away without a trace. */
+    private static boolean ground(Material m) {
+        return org.bukkit.Tag.BASE_STONE_OVERWORLD.isTagged(m) || org.bukkit.Tag.BASE_STONE_NETHER.isTagged(m)
+                || org.bukkit.Tag.DIRT.isTagged(m) || org.bukkit.Tag.SAND.isTagged(m) || org.bukkit.Tag.TERRACOTTA.isTagged(m)
+                || org.bukkit.Tag.ICE.isTagged(m) || org.bukkit.Tag.SNOW.isTagged(m)
+                || m == Material.GRAVEL || m == Material.SANDSTONE || m == Material.RED_SANDSTONE || m == Material.END_STONE
+                || m == Material.CLAY || m == Material.SOUL_SAND || m == Material.SOUL_SOIL || m == Material.GRASS_BLOCK;
     }
 
     /**
@@ -876,19 +924,26 @@ final class LuckyBlocks implements Listener {
      * solid or another ring cell, so nothing ever flows out into the world or in onto the player's floor.
      */
     private static List<Cell> contained(Block floor, List<Cell> ring) {
-        Set<String> in = new HashSet<>();
-        for (Cell c : ring) in.add(c.dx() + ":" + c.dz());
         List<Cell> out = new ArrayList<>();
         for (Cell c : ring) {
             Block b = floor.getRelative(c.dx(), c.dy(), c.dz());
-            if (!b.getType().isSolid() || !b.getRelative(BlockFace.DOWN).getType().isSolid()
-                    || !b.getRelative(BlockFace.UP).isPassable()) continue;
-            boolean sealed = true;
-            for (BlockFace f : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
-                boolean ringCell = in.contains((c.dx() + f.getModX()) + ":" + (c.dz() + f.getModZ()));
-                if (!ringCell && !b.getRelative(f).getType().isSolid()) { sealed = false; break; }
+            if (b.getType().isSolid() && b.getRelative(BlockFace.DOWN).getType().isSolid()
+                    && b.getRelative(BlockFace.UP).isPassable()) out.add(c);
+        }
+        // a side only counts as "another ring cell" while that cell really gets lava: a ring cell that is a hole (a
+        // trench, a stair down) stays empty, and its neighbours would pour into it. Dropping a cell can unseal the
+        // next one, so repeat until nothing changes.
+        for (boolean changed = true; changed; ) {
+            changed = false;
+            Set<String> in = new HashSet<>();
+            for (Cell c : out) in.add(c.dx() + ":" + c.dz());
+            for (Cell c : List.copyOf(out)) {
+                Block b = floor.getRelative(c.dx(), c.dy(), c.dz());
+                for (BlockFace f : new BlockFace[]{BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST}) {
+                    boolean lava = in.contains((c.dx() + f.getModX()) + ":" + (c.dz() + f.getModZ()));
+                    if (!lava && !b.getRelative(f).getType().isSolid()) { out.remove(c); changed = true; break; }
+                }
             }
-            if (sealed) out.add(c);
         }
         return out;
     }
@@ -946,8 +1001,31 @@ final class LuckyBlocks implements Listener {
 
     @EventHandler
     void onEntitiesLoad(EntitiesLoadEvent e) {                        // a restart mid-hunt: the leftovers go
-        for (Entity en : e.getEntities())
+        boolean adopted = false;
+        for (Entity en : e.getEntities()) {
             if (en.getPersistentDataContainer().has(mobKey, PersistentDataType.STRING) && !mobs.containsKey(en.getUniqueId())) en.remove();
+            else if (en instanceof ItemDisplay d) adopted |= adopt(d);
+        }
+        if (adopted) save();
+    }
+
+    /**
+     * lucky.yml is written at every change, the world only at its next save: after a crash the world can be older
+     * than the file. A look that comes back over its wool block without a record (the block was opened after the last
+     * world save) is that block again: without this it would be plain wool in a lucky block's clothes, 113 iron that
+     * no break ever opens. A look without its wool goes. Players can't make or move a look, so it is a safe witness.
+     */
+    private boolean adopt(ItemDisplay d) {
+        String k = d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING);
+        if (k == null || blocks.contains(k) || broken) return false;
+        Block b = block(k);
+        if (b == null || !b.getWorld().equals(d.getWorld()) || b.getType() != BASE) {
+            d.remove();
+            return false;
+        }
+        blocks.add(k);
+        plugin.getLogger().warning("lucky block at " + k + " was in the world but not in lucky.yml (a crash rolled the world back): it is a lucky block again");
+        return true;
     }
 
     // ------------------------------------------------------------------ nothing but a player's break takes it
@@ -967,7 +1045,10 @@ final class LuckyBlocks implements Listener {
     private void look(Block b) {
         if (findLook(b) != null) return;
         ItemStack model = new ItemStack(BASE);
-        model.editMeta(m -> m.setItemModel(MODEL));
+        model.editMeta(m -> {
+            m.setItemModel(MODEL);
+            m.displayName(Component.text("Lucky Block"));              // the client's look-at panel names the block by it
+        });
         b.getWorld().spawn(b.getLocation().add(0.5, 0.5, 0.5), ItemDisplay.class, d -> {
             d.setItemStack(model);
             d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.NONE);
@@ -993,10 +1074,17 @@ final class LuckyBlocks implements Listener {
     }
 
     private ItemDisplay findLook(Block b) {
-        if (!b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) return null;
+        List<ItemDisplay> l = looks(b);
+        return l.isEmpty() ? null : l.get(0);
+    }
+
+    /** Every look display that belongs to this block (one, unless something went wrong). */
+    private List<ItemDisplay> looks(Block b) {
+        List<ItemDisplay> out = new ArrayList<>();
+        if (!b.getWorld().isChunkLoaded(b.getX() >> 4, b.getZ() >> 4)) return out;
         for (ItemDisplay d : b.getWorld().getNearbyEntitiesByType(ItemDisplay.class, b.getLocation().add(0.5, 0.5, 0.5), 0.8))
-            if (key(b).equals(d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING))) return d;
-        return null;
+            if (key(b).equals(d.getPersistentDataContainer().get(lookKey, PersistentDataType.STRING))) out.add(d);
+        return out;
     }
 
     private void removeLook(Block b) {

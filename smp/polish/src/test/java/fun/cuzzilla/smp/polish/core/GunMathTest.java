@@ -206,24 +206,104 @@ class GunMathTest {
         assertTrue(stopped.intervalMs() > 1_000_000_000L);
     }
 
+    static final double BURST = cfg.getDouble("guns.burst"), BURST_MS = cfg.getDouble("guns.burst-ms");
+
     @Test void bucketAllowsTheRateAndASmallBurstOnly() {
         Spec s = GunMath.spec("t", Map.of("rpm", 600));       // 100 ms
         Bucket b = Bucket.fresh(0);
-        b = b.shoot(s, 0, 2);
+        b = b.shoot(s, 0, 2, 300);
         assertTrue(b.ok());
-        b = b.shoot(s, 10, 2);
+        b = b.shoot(s, 10, 2, 300);
         assertFalse(b.ok(), "10 ms later: too fast");
-        b = b.shoot(s, 100, 2);
+        b = b.shoot(s, 100, 2, 300);
         assertTrue(b.ok());
         // a 1 s pause banks at most `burst` shots
-        b = b.shoot(s, 1100, 2);
+        b = b.shoot(s, 1100, 2, 300);
         assertTrue(b.ok());
-        b = b.shoot(s, 1101, 2);
+        b = b.shoot(s, 1101, 2, 300);
         assertTrue(b.ok(), "the second banked shot");
-        b = b.shoot(s, 1102, 2);
+        b = b.shoot(s, 1102, 2, 300);
         assertFalse(b.ok(), "no third");
         Spec stopped = GunMath.spec("z", Map.of("rpm", 0));
-        assertFalse(new Bucket(0, 0, true).shoot(stopped, 100000, 2).ok());
+        assertFalse(new Bucket(0, 0, true).shoot(stopped, 100000, 2, 300).ok());
+    }
+
+    /**
+     * The slack is time, not shots (hard-test phase 2026-12-22). Counted in whole shots, a paused bolt-action banked a
+     * second round, and one bucket serves all of a player's guns: a modified client landed two sniper shots in the same
+     * millisecond, from one rifle or from two in neighbouring slots (the AWP kills a bare player with one).
+     */
+    @Test void aPausedBoltActionNeverFiresTwiceAtOnce() {
+        assertTrue(BURST >= 2 && BURST_MS > 0 && BURST_MS <= 500, "shipped: guns.burst " + BURST + ", guns.burst-ms " + BURST_MS);
+        for (String id : new String[] {"ai_awp", "kar98", "m700", "m107", "m870", "spas_12", "rpg7"}) {
+            Spec bolt = g(id);
+            long i = bolt.intervalMs();
+            Bucket b = Bucket.fresh(0).shoot(bolt, 0, BURST, BURST_MS);
+            b = b.shoot(bolt, 60_000, BURST, BURST_MS);
+            assertTrue(b.ok(), id + ": the shot after a long pause");
+            assertFalse(b.shoot(bolt, 60_001, BURST, BURST_MS).ok(), id + ": the same gun again, 1 ms later");
+            assertFalse(b.shoot(g("ai_awp"), 60_001, BURST, BURST_MS).ok(), id + ": or a sniper rifle from the next slot");
+            assertFalse(b.shoot(bolt, 60_000 + i - (long) BURST_MS - 20, BURST, BURST_MS).ok(), id + ": still too early");
+            assertTrue(b.shoot(bolt, 60_000 + i - (long) BURST_MS + 5, BURST, BURST_MS).ok(), id + ": early by the slack: allowed");
+            Bucket whole = Bucket.fresh(0).shoot(bolt, 0, BURST, 1e9).shoot(bolt, 60_000, BURST, 1e9);
+            assertTrue(whole.shoot(bolt, 60_001, BURST, 1e9).ok(), id + ": (what whole banked shots allowed)");
+        }
+    }
+
+    /**
+     * What the time slack costs an honest player: nothing. Every shipped gun, fired as fast as its client lets it (one
+     * shot per interval), each shot held up on the way by anything up to the slack (so some arrive that much early
+     * after a late one): none is refused. For a fast gun the slack is what it always was, one whole interval.
+     */
+    @Test void honestFireAtFullRateIsNeverRefused_everyGun_withJitter() {
+        java.util.Random rnd = new java.util.Random(20261222);
+        for (Spec s : guns.values()) {
+            long i = s.intervalMs();
+            double jitter = Math.min(BURST_MS, (BURST - 1) * i) - 1;
+            for (int round = 0; round < 50; round++) {
+                Bucket b = Bucket.fresh(-i);
+                long last = Long.MIN_VALUE;
+                for (int k = 0; k < 60; k++) {
+                    long sent = 1000 + k * i;
+                    long arrives = Math.max(last, sent + (long) (rnd.nextDouble() * jitter));   // in order, like TCP
+                    last = arrives;
+                    b = b.shoot(s, arrives, BURST, BURST_MS);
+                    assertTrue(b.ok(), s.id() + " shot " + k + " (round " + round + ") refused with " + jitter + " ms of jitter, " + b);
+                }
+            }
+        }
+    }
+
+    /** A fast gun (most of them) is judged exactly as before, whatever arrives, honest or not: the same answers. */
+    @Test void fastGunsAreJudgedExactlyAsBefore() {
+        java.util.Random rnd = new java.util.Random(7);
+        int fast = 0;
+        for (Spec s : guns.values()) {
+            if (s.intervalMs() > BURST_MS / (BURST - 1)) continue;
+            fast++;
+            Bucket now = Bucket.fresh(0), before = Bucket.fresh(0);
+            long t = 0;
+            for (int k = 0; k < 2000; k++) {
+                t += rnd.nextInt(4) == 0 ? rnd.nextInt(3000) : rnd.nextInt((int) s.intervalMs() * 2);
+                now = now.shoot(s, t, BURST, BURST_MS);
+                before = before.shoot(s, t, BURST, 1e9);
+                assertEquals(before, now, s.id() + " at " + t);
+            }
+        }
+        assertTrue(fast >= 25, "every automatic and every pistol: " + fast + " of " + guns.size());
+        assertTrue(g("m4a1").intervalMs() <= BURST_MS / (BURST - 1) && g("glock_17").intervalMs() <= BURST_MS / (BURST - 1));
+    }
+
+    @Test void anEyeThatIsNotANumberIsNotNearAnything() {
+        assertTrue(GunMath.eyeNear(10, 64, 10, 10.5, 64.5, 10.5, 1.5));
+        assertFalse(GunMath.eyeNear(10, 64, 10, 12, 64, 10, 1.5));
+        for (double bad : new double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY}) {
+            assertFalse(GunMath.eyeNear(bad, 64, 10, 10, 64, 10, 1.5), "x " + bad);
+            assertFalse(GunMath.eyeNear(10, bad, 10, 10, 64, 10, 1.5), "y " + bad);
+            assertFalse(GunMath.eyeNear(10, 64, bad, 10, 64, 10, 1.5), "z " + bad);
+        }
+        assertFalse(GunMath.aimPlausible(Float.NaN, 0, 0, 0, 25));
+        assertFalse(GunMath.aimPlausible(0, Float.NaN, 0, 0, 25));
     }
 
     @Test void aimPlausibility() {
