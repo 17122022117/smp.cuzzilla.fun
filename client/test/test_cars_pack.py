@@ -899,3 +899,48 @@ def test_floor_table_in_the_docs():
     rows = {r.split("|")[1].strip(): r.split("|")[2].strip() for r in lines
             if r.startswith("| ") and r.split("|")[1].strip() in FLOORS and len(r.split("|")) == 8}
     assert {k: float(v) for k, v in rows.items()} == FLOORS
+
+
+# ---- the lean inputs are fed as 0 (CARS-PLAN § Pack, `modifiers`): nothing else may read them unnoticed
+ORNAMENT = "parts/generic_ornament_mirror_5eb294d8"
+LEAN_EXTRAS = {                     # beyond the body, its seats and its gauges: what freezes with the zero, decided
+    "quad": {f"objects/{k}_{s}" for k in ("shock", "spring") for s in ("fl", "fr")} | {"objects/spring_rl", "objects/spring_rr"},
+    "crocodile": {"objects/flaps_front", "objects/flaps_rear"},
+    "cagouille": {"objects/antenna"}, "diplomat": {"objects/antenna"}, "diplomat_estate": {"objects/antenna"},
+    "hippo": {"objects/antenna"},
+    "thunderclap": {f"{ORNAMENT}/modifiers/spring{v}{n}" for v in ("ae", "positionae", "pullae") for n in ("", "2")}
+                   | {f"{ORNAMENT}/movement/springpositionae", f"{ORNAMENT}/movement/springpositionae2"},
+}
+
+
+def test_lean_uses_rule():
+    j = {"modifiers": [{"var": "sm", "ops": [{"op": "move", "var": "lateral_acceleration", "axis": [0, -0.5, 0]}]},
+                       {"var": "body_roll", "ops": [{"op": "move", "var": "sm", "axis": [0, -0.25, 0]}]},
+                       {"var": "odometer", "ops": [{"op": "move", "var": "speed", "axis": [0, 1, 0]}]}],
+         "objects": [{"name": "body", "ops": [{"op": "rot", "var": "body_roll"}]}, {"name": "door", "ops": [{"op": "rot", "var": "door"}]}],
+         "lights": [{"ops": [{"op": "show", "var": "sm"}]}],
+         "parts": {"p": {"modifiers": [{"var": "swing", "ops": [{"op": "move", "var": "acceleration"}]}],
+                         "movement": [{"op": "rot", "var": "swing"}]}}}
+    assert cars_pack.lean_uses(j) == {"objects/body": ["body_roll"], "lights/0": ["sm"],
+                                      "parts/p/modifiers/swing": ["acceleration"], "parts/p/movement/swing": ["swing"]}
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_nothing_new_reads_the_lean_inputs(built, cid):
+    """The client feeds acceleration, lateral_acceleration and turn_indicator as 0. Every place that reads them, or
+    anything computed from them, is listed here: the body, its seats and gauges (they lean with it) and the decided
+    extras. A pack revision that adds a reader fails, so the zero never silently freezes a new animation."""
+    j = built[cid]["json"]
+    uses = cars_pack.lean_uses(j)
+    seats = {f"slots/{s['slot']}" for s in j["slots"] if s.get("type") == "seat"}
+    gauges = {f"instruments/{i['slot']}" for i in j["instruments"]}
+    extras = LEAN_EXTRAS.get(cid, set())
+    assert extras <= set(uses), "a decided extra is gone: update LEAN_EXTRAS and CARS-PLAN"
+    for place, vs in uses.items():
+        if place in extras:
+            continue
+        assert place == "objects/body" or place in seats or place in gauges, (place, vs)
+        assert set(vs) <= {"body_roll", "body_pitch"}, (place, vs)
+    assert "objects/body" in uses
+

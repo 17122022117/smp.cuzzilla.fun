@@ -1552,7 +1552,25 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
     The packs' coefficients point the other way: a once-per-tick value of −0.5 × 5 m/s² gives a 2.5° lean, which is
     plausible. The pitch chain is bounded for any bounded input (body_pitch settles at −8 × acceleration_modified;
     the crocodile's at −12 ×), but its size depends on the unit: 5 m/s² clamps it at 12°, while a change of 0.25
-    blocks/s per tick gives 2°. What the driving client feeds these three variables is a separate ruling.
+    blocks/s per tick gives 2°.
+  - **Ruling (supervisor, 2026-12-22): the client feeds `acceleration`, `lateral_acceleration` and `turn_indicator` as
+    0.** Then `sideways_movement_math`, `acceleration_modified`, `body_roll` and `body_pitch` stay 0, and the drawn body
+    follows the physics pose exactly. Why: the packs' lean chains fake body roll and pitch for a mod whose vehicles
+    have none, ours has a real suspension that rolls and pitches the body, and the units the chains expect can't be
+    established from the sources we may use. The wiki's meaning (quoted above) stays recorded here for a later
+    revisit. What the zero freezes besides the body (`cars_pack.lean_uses`; the test
+    `test_nothing_new_reads_the_lean_inputs` fails when a pack revision adds a reader):
+    - every seat and every gauge, in all 11 cars: they lean with the body. Most gauges use the body's exact rotation;
+      the diplomats' gauges roll a bit more (0.5 against the body's 0.35). The seats roll about twice the body
+      (0.6 to 1.1 per unit) and most don't pitch, so the riders sway in their seats;
+    - quad: the front shocks and springs turn with the body, and all four springs scale with `body_pitch`
+      (front 1 − 0.15 × pitch, rear 1 + 0.135 × pitch: they compress and stretch);
+    - crocodile: the front and rear mud flaps swing against the pitch (−50 × `body_pitch`) so they keep hanging (they
+      still swing back with `speed`);
+    - cagouille, diplomat, diplomat_estate, hippo: the aerial whips around its base (1.5 × roll, 20 × pitch);
+    - thunderclap: the mirror ornament, a damped spring on two axes. Its pull reads `acceleration` (× 10) and
+      `lateral_acceleration` (× 0.03) directly, plus the real `pitch` and `roll`, so with the zero it still swings
+      when the car tilts.
 - `folded`: every variable fixed at build time, with its value.
 
 ### Animation ops (IV semantics, wiki Pack-Making-JSON-Animations)

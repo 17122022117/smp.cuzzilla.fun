@@ -1266,6 +1266,48 @@ def clamp_amount(o: dict, v: float, k: float) -> float:
     return hi if hi and a > hi else a
 
 
+LEAN_INPUTS = ("acceleration", "lateral_acceleration", "turn_indicator")   # fed as 0 (CARS-PLAN § Pack, "modifiers")
+
+
+def lean_uses(j: dict) -> dict:
+    """Where a car reads the three lean inputs or anything computed from them, outside the vehicle's own lean chains
+    (its modifiers that compute from them: sideways_movement_math, acceleration_modified, acceleration_math, body_roll,
+    body_pitch). {place: sorted variables}, place = "objects/<name>", "slots/<n>", "instruments/<n>",
+    "parts/<key>/<what>", "lights/<n>", "sounds/<n>", ... Feeding the inputs 0 freezes every one of these."""
+    vars_ = set(LEAN_INPUTS)
+    mods = list(j.get("modifiers") or []) + [m for p in j.get("parts", {}).values() for m in p.get("modifiers") or []]
+    grew = True
+    while grew:
+        grew = False
+        for m in mods:
+            if m["var"] not in vars_ and any(o.get("var") in vars_ for o in m.get("ops", [])):
+                vars_.add(m["var"])
+                grew = True
+    chain = {id(m) for m in j.get("modifiers") or [] if m["var"] in vars_}
+    out: dict = {}
+
+    def walk(x, place):
+        if isinstance(x, dict):
+            if id(x) in chain:
+                return
+            if x.get("var") in vars_ and "ops" not in x:        # a modifier's own `var` is what it writes
+                out.setdefault(place, set()).add(x["var"])
+            for k, v in x.items():
+                if isinstance(v, (dict, list)):
+                    walk(v, place if place.count("/") >= (3 if place.startswith("parts/") else 1) else f"{place}/{k}")
+        elif isinstance(x, list):
+            for i, v in enumerate(x):
+                label = next((v[k] for k in ("name", "var", "slot") if isinstance(v, dict) and v.get(k) is not None), i)
+                walk(v, f"{place}/{label}" if place.count("/") < (3 if place.startswith("parts/") else 1) else place)
+    for k, v in j.items():
+        if k == "parts":
+            for key, part in v.items():
+                walk(part, f"parts/{key}")
+        elif k != "folded":
+            walk(v, k)
+    return {k: sorted(v) for k, v in sorted(out.items())}
+
+
 def eval_modifiers(mods, values: dict, tick: int = 0) -> dict:
     """One tick of variable modifiers (modifiers_of) from the given values; returns the values with the results."""
     np = _np()
