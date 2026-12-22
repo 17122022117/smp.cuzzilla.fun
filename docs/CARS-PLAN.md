@@ -1797,7 +1797,7 @@ before that (links not timed yet, the other driver idle or late).
 - **NOT DONE: the driver's picture during the stall.** The client still drives on with the held pedal while its line
   is silent (23 / 70 / 204 blocks ahead of the server's car after 3.2 / 5 / 10 s; the one correction is that big).
   Ruled (supervisor, 2026-12-23): the client mirrors the server's ladder by its own measure of the silence. Tried, not
-  merged (patch kept outside the repo): a one-byte `S_BEAT` to every driver every 250 ms (a lone driver hears
+  merged (kept as the local branch `cars-stall-mirror-wip`, c5bc331, on e510560): a one-byte `S_BEAT` to every driver every 250 ms (a lone driver hears
   nothing from the server otherwise, so silence means nothing without it) and `Predictor.heard`: after 0.6 s of
   silence nothing pressed, from 2.5 s (+ half a beat) `CarInput.stop`, the car kept the server's until the takeover's
   word arrives. Measured: the picture stays within 2.6 to 3.5 blocks of the server's car after the first second and
