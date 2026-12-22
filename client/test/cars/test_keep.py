@@ -14,7 +14,9 @@ import pytest
 
 from qol_fixtures import PLAYERS
 
-from .carkit import spawn
+from qol_fixtures import Driver
+
+from .carkit import car_of, get_in, get_out, spawn, state, wait
 
 KEEP = os.environ.get("SMP_CAR_KEEP", "") == "1"
 MODELS = [m for m in os.environ.get("SMP_CAR_KEEP_MODELS", "diplomat,quad,thunderclap").split(",") if m]
@@ -36,6 +38,7 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
     env = cars
     uid, name = PLAYERS[0]
     headless = SECONDS > 0
+    # the window for a person: on the graphics card (as SMP_GPU=1 gives the suites), at the screen's own size
     gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"]
     window = browser if headless else browser.browser_type.launch(headless=False, args=gpu + ["--start-maximized"])
     ctx = window.new_context(viewport={"width": 1280, "height": 720}) if headless else window.new_context(no_viewport=True)
@@ -57,6 +60,16 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
               f"\n  cars      {', '.join(m for m, _ in made)}, in front of you{KEYS}"
               f"  close the window or press Ctrl-C here to end.\n", flush=True)
         assert all("car" in m for _, m in made), f"a car did not spawn: {made}"
+        if headless:                                      # the check of this file: the cars are there and one click seats
+            d = Driver(g, name, env.con)
+            for model, m in made:
+                wait(lambda: car_of(state(d), m["car"]) and car_of(state(d), m["car"])["loaded"], 90, why=f"{model} never arrived")
+            first = made[0][1]["car"]
+            took = get_in(d, first, 0, env)
+            fuel = state(d)["hud"]["fuel"]
+            get_out(d)
+            print(f"KEEP CHECK: in the world, {len(made)} cars loaded, seated {took:.2f} s after one click, fuel {fuel:.2f}", flush=True)
+            assert fuel > 0.9, f"the tank is not full: {fuel}"
         end = time.time() + SECONDS if SECONDS > 0 else None
         try:
             while not g.page.is_closed() and (end is None or time.time() < end):
