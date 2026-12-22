@@ -1104,7 +1104,7 @@ The sources are silent here, so these are our own interpretation or design:
   of daylight) while the lid is closed, fading in 0.4 s (the body is drawn from outside only, so the world would show
   through it otherwise). Seam for the driving side: the trunk rider's camera is first person only, at `car.eyes(TRUNK)`.
 - **First-person arms**: in first person the model's shoulders would sit right beside the eye and fill a third of the
-  view, so for our own view only they are moved 5 px lower, 2 back and 1 in (`SmpCarRiders.FP_*`): we look over our
+  view, so for our own view only they are moved 6 px lower, 2 back and 1 in (`SmpCarRiders.FP_*`): we look over our
   arms and see forearms and hands low down. The player's own skin and sleeves; no armour or held item.
 - The ground shadow lies under the body's box as it is turned (a leaning car's stays under it), from its lowest corner,
   a hair above the ground (more further off) so it never fights the block's face.
@@ -1124,10 +1124,13 @@ The sources are silent here, so these are our own interpretation or design:
   (the night sheet sets the same blocks from the server, no car, for comparison). The beam cone itself is drawn geometry.
 - **Mip levels** (`SmpCarTexture`): car textures (paints, decals, gauge faces) have 4 mip levels below the full size
   (vanilla's terrain limit), sampled nearest like terrain: up close a car looks exactly as without them, far off its
-  windscreen and grille don't shimmer. Each level is an alpha-weighted average, so the clear gaps between the packs'
-  UV islands never darken an island's edge. Gauge digits use vanilla's font texture as is.
+  windscreen and grille don't shimmer. A coarser texel is drawn when at least two of its four were (their mean alpha and
+  alpha-weighted colour), else it stays under the cut-out (a blended overlay keeps its faint alpha): a plain mean would
+  draw where one of four was and bleed a window frame's colour over the see-through pane far away, and the clear gaps
+  between the packs' UV islands never darken an island's edge. Gauge digits use vanilla's font texture as is.
 - The ground shadow is drawn whatever vanilla's "Entity Shadows" option says (webcraft's fast defaults turn that off for
-  everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks.
+  everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks, fading out
+  over 12 blocks before vanilla's terrain fog starts (fog would tint the dark quad pale: never lighter than the ground).
 
 ### Open
 - **Seam for the driving side (cameras):** vanilla's third-person cameras only stop at blocks, so the front view (F5
@@ -1135,6 +1138,14 @@ The sources are silent here, so these are our own interpretation or design:
 - A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
 - The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
+- Shimmer on sub-pixel parts (hood ornament, grille and bumper edges, mirrors) when the eye moves a tenth of a pixel:
+  geometry aliasing (no MSAA), not z-fighting. Ruling: split the flicker test into z-fighting (car-interior pixels, hard
+  0) and thin-feature shimmer measured against a vanilla reference (armour stand, end rod, iron bars); not done yet.
+- Night lamp checks still open: thunderclap braking lights a separate `&brakelights` object of the same colour (ask for
+  more lit area, not redder); cagouille's reversing lens is small (bar from its projected size); vandal's left signal
+  needs a camera that sees the front-left corner.
+- crocodile: the dash close-up still reads the same at idle and at 30 blocks/s (the hub objects are now hidden too);
+  its width from ahead is 102 px against 103 (0.85 x the box).
 
 ## § Pack (worker B)
 **What:** `tools/cars_pack.py` builds `client/cars/smp-cars.zip` (gitignored) and the server's private
