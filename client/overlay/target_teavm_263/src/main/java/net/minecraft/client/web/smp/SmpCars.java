@@ -142,6 +142,7 @@ public final class SmpCars {
 		boolean failed;
 		boolean labFresh, settled, noWheel;          // the lab (SmpCarLabHook)
 		boolean noShadow;                                 // the lab: the same picture without the shadow
+		boolean noMasks;                                  // the lab: every triangle, as before the drawn-triangle masks
 		// this frame
 		final Matrix4f base = new Matrix4f();         // model space to camera-relative world space
 		private final float[] light = new float[4];   // block and sky light (0..240) at the tail, then at the nose
@@ -384,7 +385,7 @@ public final class SmpCars {
 			}
 			boolean over = it.obj.kind != SmpCarDef.SOLID;
 			int alpha = it.obj.blend ? (int) (it.alpha * 255) : 255;
-			SmpCarDef.Mesh mesh = SmpCarDef.mesh(it.obj, painted ? skinPath : it.part.texture);   // what this texture shows
+			SmpCarDef.Mesh mesh = c.noMasks ? it.obj.mesh : SmpCarDef.mesh(it.obj, painted ? skinPath : it.part.texture);   // what this texture shows
 			int layers = mesh.layers.length;
 			for (int k = 0; k < layers; k++) {
 				if (mesh.layers[k] == 0) {

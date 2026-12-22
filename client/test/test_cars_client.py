@@ -235,9 +235,10 @@ def _mips(alpha):
 
 @pytest.mark.skipif(not PACK.exists(), reason="no car pack here (tools/cars_pack.py, private)")
 def test_no_invisible_triangle_shows_at_a_distance():
-    """A triangle the cars draw but that is see-through at full size (in the texture it wears, in every paint) must stay
-    see-through at every mip level: the alpha-weighted mips would otherwise give it a faint ghost from a distance (a
-    police light bar on a roof). Exact samples: a 45-point grid inside each triangle, nearest texel, cut-out at 0.1."""
+    """A triangle the client draws (the pack's drawn-triangle masks applied, as SmpCarDef.mesh does, for every texture it
+    can wear) that is see-through at full size must stay see-through at every mip level of SmpCarTexture: the
+    alpha-weighted mips would otherwise give it a faint ghost from a distance (a police light bar on a roof). Exact rule
+    (cars_pack.tri_drawn: every texel the UV triangle overlaps), cut 26, 1 for blended overlays."""
     import sys
     import numpy as np
     sys.path.insert(0, str(SMP / "tools"))
@@ -246,34 +247,33 @@ def test_no_invisible_triangle_shows_at_a_distance():
     if not cfg["private"]:
         pytest.skip("no client/cars.local.json (tools/cars_pack.py)")
     packs = cars_pack.Packs(cfg, fetch=False)
-    n = 8
-    bary = 0.005 + 0.99 * np.array([(a / n, b / n, 1 - (a + b) / n) for a in range(n + 1) for b in range(n + 1 - a)])
-    bad = []
+    bad, masked = [], 0
     for e in cfg["launch"]:
         cr = cars_pack.CarRender(packs, cfg, e)
-        car = cr.j["id"]
-        paints = [v["textures"][0] for v in cr.j["variants"] if v["textures"]] or [None]
-        world = cr.world({})
+        car, j = cr.j["id"], cr.j
         levels = {}
-        for b in world:
-            if b["kind"] == "window" or "image" in b:
+        for b in cr.world({}):
+            if b["kind"] == "window" or "image" in b or b["src"] == "instrument":
                 continue
-            paths = paints if b["src"] == "body" or b["tex"] == "paint" else [b["tex"]] if b["tex"] else []
-            uv = np.einsum("kc,tcd->tkd", bary, b["UV"]) % 1.0
-            for path in paths:
-                if path not in levels:
-                    levels[path] = _mips(cr.texture(path)[..., 3])
-                drawn = None
-                for k, a in enumerate(levels[path]):
-                    h, w = a.shape
-                    y = np.clip(((1 - uv[..., 1]) * h).astype(int), 0, h - 1)
-                    x = np.clip((uv[..., 0] * w).astype(int), 0, w - 1)
-                    on = (a[y, x] >= cars_pack.ALPHA_CUT).any(1)
-                    if k == 0:
-                        drawn = on
-                    elif (on & ~drawn).any():
-                        bad.append(f"{car} {b.get('obj')} in {path.split('/')[-1]}: {int((on & ~drawn).sum())} "
+            texs = cars_pack.object_textures(j, b["src"]) if b["src"] == "body" or b["tex"] == "paint" else \
+                [b["tex"]] if b["tex"] else None
+            if not texs:
+                continue
+            own = j["masks"] if b["src"] == "body" else j["parts"].get(b["src"], {}).get("masks", {})
+            cut = cars_pack.alpha_cut(b["kind"])
+            for path in texs:
+                entry = next((x for x in own.get(b["obj"], []) if path in x["textures"]), None)
+                draws = cars_pack.mask_bits(entry, len(b["UV"])) if entry else np.ones(len(b["UV"]), bool)
+                masked += int((~draws).sum())
+                if (path, cut) not in levels:
+                    levels[path, cut] = [a >= cut for a in _mips(cr.texture(path)[..., 3])]
+                full = cars_pack.tri_drawn(b["UV"], levels[path, cut][0])
+                for k, m in enumerate(levels[path, cut][1:], 1):
+                    ghost = draws & ~full & cars_pack.tri_drawn(b["UV"], m)
+                    if ghost.any():
+                        bad.append(f"{car} {b['src']}/{b['obj']} in {path.split('/')[-1]}: {int(ghost.sum())} "
                                    f"see-through triangles show at mip level {k}")
                         break
     objs = sorted({" ".join(m.split(" in ")[0].split()[:2]) for m in bad})
     assert not bad, f"{len(bad)} ghosts in {len(objs)} objects: {objs}; e.g. {bad[:6]}"
+    assert masked > 0, "the masks hide nothing: are they in the pack?"

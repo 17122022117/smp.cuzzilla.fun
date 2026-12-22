@@ -850,3 +850,63 @@ def test_trunk_seat(lab, geometry, car):
         lab.show(time=0)
     grid(shots, OUT / f"{car}-trunk.png", 3, SW, SH)
     assert not bad, f"{car}: {bad}"
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_no_ghost_at_a_distance(lab, geometry, car):
+    """The drawn-triangle masks (§ Pack): triangles a texture leaves see-through (a light bar only police paints show,
+    slivers) must not come back as a mip ghost far away. From 2 to 64 blocks, slightly above, the same picture with the
+    masks off ("before") and on: with them, nothing is drawn above the roof (the pack's box is what is drawn) and up
+    close the two pictures are the same (the masks only take away what was never visible)."""
+    lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
+    g = geometry[car]
+    lo, hi = g["bbox"]["min"], g["bbox"]["max"]
+    y0 = GROUND + ground(g)
+    mid = (lo[2] + hi[2]) / 2
+    c = middle(g)
+    shots, bad, rows = [], [], []
+    try:
+        lab.qol.con.run("time set 6000")
+        for d in (2, 4, 8, 16, 32, 48, 64):
+            for yaw in (90, 30):
+                eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 12)
+                at = (X, y0 + hi[1] - 0.3, Z)
+                lab.look(eye, at)
+                lab.show(time=0)
+                lab.page.wait_for_timeout(400)
+                empty = lab.shot()
+                lab.show(stand(car, g, noMasks=True), time=0)
+                lab.page.wait_for_timeout(500)
+                before = lab.shot()
+                lab.show(stand(car, g), time=0)
+                lab.page.wait_for_timeout(300)
+                after = lab.shot()
+                # above the roof: every pixel above the projected top face of the box (+1 px), within its columns
+                top = project([(X + x, y0 + hi[1], Z - mid + z) for x in (lo[0], hi[0]) for z in (lo[2], hi[2])], eye, at)
+                xs = [p[0] for p in top]
+                x1, x2 = int(max(0, min(xs) - 2)), int(min(VIEW[0] - 1, max(xs) + 2))
+                ymin = int(min(p[1] for p in top)) - 1
+                region = np.zeros((VIEW[1], VIEW[0]), bool)
+                if ymin > 0:
+                    region[:ymin, x1:x2 + 1] = True
+                ghost_b = int((changed(before, empty, 6) & region).sum())
+                ghost_a = int((changed(after, empty, 6) & region).sum())
+                diff = int(changed(before, after, 6).sum())
+                rows.append(f"{car} {d:>2} blocks yaw {yaw}: above the roof before {ghost_b} px, after {ghost_a} px; "
+                            f"before vs after {diff} px")
+                if ghost_a:
+                    bad.append(f"{d} blocks yaw {yaw}: {ghost_a} px above the roof with the masks")
+                if d <= 4 and diff > 40:
+                    bad.append(f"{d} blocks yaw {yaw}: masks change {diff} px up close")
+                k = max(1.0, 160 / max(1, x2 - x1))
+                box = (max(0, x1 - 20), max(0, ymin - 40), min(VIEW[0], x2 + 20), min(VIEW[1], ymin + 120))
+                for name, im in (("before", before), ("after", after)):
+                    crop = im.crop(box)
+                    crop = crop.resize((int(crop.width * k), int(crop.height * k)), Image.NEAREST)
+                    shots.append((f"{car} {d} b yaw {yaw} {name}", crop.resize((SW, SH))))
+    finally:
+        lab.qol.con.run("time set 5000")
+        lab.show(time=0)
+    (OUT / f"{car}-ghost.txt").write_text("\n".join(rows) + "\n")
+    grid(shots, OUT / f"{car}-ghost.png", 4, SW, SH)
+    assert not bad, f"{car}: {bad}"

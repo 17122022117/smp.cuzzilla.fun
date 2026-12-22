@@ -834,6 +834,13 @@ The sources are silent here, so these are our own interpretation or design:
 - `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
 - `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **Drawn-triangle masks** (§ Pack): at load, each object with `masks` gets one masked copy of its mesh per mask entry
+  (shared by the entry's textures; vertices shared, only the quad list is new), and each frame the object draws the
+  copy for the texture it wears now (the paint, the wrecked paint, or its part's texture); no entry = every triangle.
+  The lamp glow and the pane over a covered lamp use the same copy, as the pack's preview does. Load cost is in the lab
+  state (`maskMs`, `maskQuads`). The lab's `noMasks` draws every triangle (the "before" of the ghost sheet).
+  `test_no_invisible_triangle_shows_at_a_distance` (no browser) fails if any triangle the client draws is see-through
+  at full size but covers a drawn texel at a coarser mip level; `test_no_ghost_at_a_distance` shows it from 2 to 64 blocks.
 - **The trunk seat** (owner, item 8): `car.sitTrunk(entityId)` (-1 = empty) and `car.trunkOpen(bool)` (the server's
   lid bit; it also turns the lid's door variable, `trunk_seat.lid_var`). `SmpCars.TRUNK` (-1) is its seat number for
   `car.seat(...)` and `car.eyes(...)` (a standing player's eyes along the laid-down slot: the lying head). The rider is
