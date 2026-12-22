@@ -531,16 +531,46 @@ public final class CarCheck {
 
     /** One hash per operation of {@link #OPS} over the same numbers (pairs for the two-number ones). */
     public static long[] ops() {
+        return ops(-1, null);
+    }
+
+    /** The hash of operation {@code op} after each input in turn: where it first differs is the input that differs. */
+    public static long[] opTrail(int op) {
+        long[] trail = new long[numbers().length];
+        ops(op, trail);
+        return trail;
+    }
+
+    /** The three numbers input {@code i} tries the operations on, as raw bits. */
+    public static long[] opInput(int i) {
+        double[] abc = new double[3];
+        pick(numbers(), i, abc);
+        return new long[] {Double.doubleToRawLongBits(abc[0]), Double.doubleToRawLongBits(abc[1]), Double.doubleToRawLongBits(abc[2])};
+    }
+
+    private static void pick(double[] v, int i, double[] abc) {
+        int n = v.length;
+        abc[0] = v[i];
+        abc[1] = v[(i * 7 + 3) % n];
+        abc[2] = v[(i * 13 + 5) % n];
+        if (i < AWKWARD.length * AWKWARD.length && i >= AWKWARD.length) {             // every awkward number against every other
+            abc[0] = AWKWARD[i / AWKWARD.length % AWKWARD.length];
+            abc[1] = AWKWARD[i % AWKWARD.length];
+        }
+    }
+
+    private static long[] ops(int trailOf, long[] trail) {
         double[] v = numbers();
         int n = v.length;
         long[] h = new long[OPS.length];
         java.util.Arrays.fill(h, FNV);
+        double[] abc = new double[3];
         for (int i = 0; i < n; i++) {
-            double a = v[i], b = v[(i * 7 + 3) % n], c = v[(i * 13 + 5) % n];
-            if (i < AWKWARD.length * AWKWARD.length && i >= AWKWARD.length) {         // every awkward number against every other
-                a = AWKWARD[i / AWKWARD.length % AWKWARD.length];
-                b = AWKWARD[i % AWKWARD.length];
+            if (i > 0 && trail != null) {
+                trail[i - 1] = h[trailOf];
             }
+            pick(v, i, abc);
+            double a = abc[0], b = abc[1], c = abc[2];
             int k = 0;
             h[k] = fold(h[k++], -a);
             h[k] = fold(h[k++], a + b);
@@ -587,6 +617,9 @@ public final class CarCheck {
             h[k] = fold(h[k++], Math.atan(t));
             h[k] = fold(h[k++], Math.IEEEremainder(t, 6.283185307179586));
         }
+        if (trail != null) {
+            trail[n - 1] = h[trailOf];
+        }
         double zero = v[0];                                                   // (from the table: nothing folded by the compiler)
         h[OPS.length - 2] = fold(FNV, StrictMath.sin(v[1]));                  // the sine of -0.0
         h[OPS.length - 1] = hash(FNV, CarState.spawn(Cars.spec("diplomat"), new Vec3(zero, zero, zero), zero, 1).encode());
@@ -619,7 +652,25 @@ public final class CarCheck {
                 "long(1.8e19)", (double) (long) AWKWARD[35], "float(0.1)", (double) (float) AWKWARD[36], "float(1e300)", (double) (float) AWKWARD[41],
                 "float(-0)", (double) (float) nz, "float(16777217)", (double) (float) AWKWARD[54], "float(1e-46 half)", (double) (float) AWKWARD[58],
                 "float(nan)", (double) (float) nan, "compare(+0,-0)", (double) Double.compare(pz, nz), "+0==-0", pz == nz ? one : pz,
-                "nan==nan", nan == nan ? one : pz, "nan<1", nan < one ? one : pz, "0.1+0.2", AWKWARD[36] + AWKWARD[37],
+                "nan==nan", nan == nan ? one : pz, "nan!=nan", nan != nan ? one : pz, "0.1+0.2", AWKWARD[36] + AWKWARD[37],
+                // every comparison with a NaN on either side, as a conditional value and as an if (each compiles to
+                // another branch shape), and with ordinary numbers for the same shapes
+                "lt(nan,1)", nan < one ? one : pz, "lt(1,nan)", one < nan ? one : pz, "le(nan,1)", nan <= one ? one : pz,
+                "le(1,nan)", one <= nan ? one : pz, "gt(nan,1)", nan > one ? one : pz, "gt(1,nan)", one > nan ? one : pz,
+                "ge(nan,1)", nan >= one ? one : pz, "ge(1,nan)", one >= nan ? one : pz, "lt(nan,nan)", nan < nan ? one : pz,
+                "le(nan,nan)", nan <= nan ? one : pz, "lt(if:nan,1)", ifLess(nan, one), "lt(if:1,nan)", ifLess(one, nan),
+                "lt(if:not:nan,1)", ifNotLess(nan, one), "le(if:nan,1)", ifLessOrEqual(nan, one), "gt(if:nan,1)", ifGreater(nan, one),
+                "ge(if:nan,1)", ifGreaterOrEqual(nan, one), "ge(ifnot:1,nan)", ifNotGreaterOrEqual(one, nan),
+                "lt(and:nan,1)", nan < one && one < inf ? one : pz, "lt(or:nan,1)", nan < one || nan > one ? one : pz,
+                "lt(0,1)", pz < one ? one : pz, "lt(1,0)", one < pz ? one : pz, "le(-0,+0)", nz <= pz ? one : pz,
+                "lt(-0,+0)", nz < pz ? one : pz, "ge(+0,-0)", pz >= nz ? one : pz, "lt(1,inf)", one < inf ? one : pz,
+                "lt(if:0,1)", ifLess(pz, one), "lt(ifnot:0,1)", ifNotLess(pz, one), "ge(if:1,0)", ifGreaterOrEqual(one, pz),
+                "isInfinite(nan)", Double.isInfinite(nan) ? one : pz, "isInfinite(inf)", Double.isInfinite(inf) ? one : pz,
+                "isInfinite(-inf)", Double.isInfinite(-inf) ? one : pz, "isInfinite(1)", Double.isInfinite(one) ? one : pz,
+                "isNaN(nan)", Double.isNaN(nan) ? one : pz, "isNaN(inf)", Double.isNaN(inf) ? one : pz,
+                "round(-1.5)", (double) Math.round(AWKWARD[7]), "round(-0.49999999999999994)", (double) Math.round(AWKWARD[11]),
+                "round(0.5)", (double) Math.round(half), "round(1.5)", (double) Math.round(AWKWARD[6]),
+                "round(floor:-0.5)", Math.floor(-half + 0.5), "round(floor:-2.5)", Math.floor(AWKWARD[9] + 0.5),
                 "0.1*3+0.3", AWKWARD[36] * 3 + AWKWARD[38], "setup:sin(-0)", StrictMath.sin(nz), "setup:sin(+0)", StrictMath.sin(pz),
                 "setup:toRadians(-0)", StrictMath.toRadians(nz), "setup:cos(0)", StrictMath.cos(pz), "setup:Math.sin(-0)", Math.sin(nz)};
         for (int i = 0; i < rows.length; i += 2) {
@@ -628,6 +679,48 @@ public final class CarCheck {
             sb.append(i == 0 ? "" : " ").append(rows[i]).append('=').append(Double.isNaN(v) ? "nan" : hex(Double.doubleToRawLongBits(v)));
         }
         return sb.toString();
+    }
+
+    private static double ifLess(double a, double b) {
+        if (a < b) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static double ifNotLess(double a, double b) {
+        if (!(a < b)) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static double ifLessOrEqual(double a, double b) {
+        if (a <= b) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static double ifGreater(double a, double b) {
+        if (a > b) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static double ifGreaterOrEqual(double a, double b) {
+        if (a >= b) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private static double ifNotGreaterOrEqual(double a, double b) {
+        if (!(a >= b)) {
+            return 1;
+        }
+        return 0;
     }
 
     public static String join(long[] hashes) {
@@ -658,6 +751,10 @@ public final class CarCheck {
                 return join(ops());
             case "bits":
                 return bits();
+            case "optrail":
+                return join(opTrail(Integer.parseInt(p[1])));
+            case "opinput":
+                return join(opInput(Integer.parseInt(p[1])));
             case "opnames":
                 return String.join("|", OPS);
             case "pair":

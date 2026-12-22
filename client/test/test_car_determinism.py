@@ -140,32 +140,67 @@ def test_the_cores_golden_scenarios_in_the_browser(page, jvm):
     assert not wrong, f"the physics core differs between this browser and the JVM: {wrong}"
 
 
+# What this compiler (TeaVM's wasm backend and class library) is known to do differently from the JVM. The core may not
+# use these forms (docs/CARS-PLAN.md § Determinism; a source scan in gradle forbids them); they stay in the probe so a
+# new difference, or one that silently went away with a compiler bump, both show up here.
+KNOWN_DIFFERENT = {
+    "negate": "-x is compiled as 0.0 - x: -(+0.0) is +0.0",
+    "round": "Math.round rounds halves away from zero (and 0.49999999999999994 up)",
+    "is infinite": "Double.isInfinite is true for NaN",
+    "less than": "a < b with a NaN can take the true branch",
+}
+KNOWN_SETUP_EQUAL = {"sin(-0.0) sign"}
+
+
+def first_differing_input(page, jvm, index):
+    """Which input an operation first differs on (the checker keeps the hash after each input)."""
+    there = jvm.ask(f"optrail {index}").split()
+    here = browser_ask(page, [f"optrail {index}"])[0]["answer"].split()
+    if len(here) != len(there):
+        return "this client build has no optrail request yet"
+    at = next((i for i, (x, y) in enumerate(zip(there, here)) if x != y), None)
+    if at is None:
+        return "no input differs"
+    return {"input": at, "a b c (raw bits)": jvm.ask(f"opinput {at}")}
+
+
 def test_every_operation_the_core_uses_gives_the_same_bits(page, jvm):
-    """Each arithmetic operation, rounding, conversion and comparison the step, the state bytes and the wire use, over
-    the awkward numbers (zeros of both signs, subnormals, halves, the int and long limits, infinities, NaN) against
-    each other and a few thousand others. One hash per operation, so a difference names the operation.
-    The "setup:" ones (sines and the like) are used on one side only, where a car is created or drawn: they are
-    reported, and may differ."""
+    """Each arithmetic operation, rounding, conversion and comparison, over the awkward numbers (zeros of both signs,
+    subnormals, halves, the int and long limits, infinities, NaN) against each other and a few thousand others. One
+    hash per operation, so a difference names the operation.
+    Two parts. The operations the core is allowed to use must be equal, all of them: this is the gate. The known
+    differences of this compiler must be exactly the list above. The "setup:" ones (sines and the like) are used on one
+    side only, where a car is created or drawn: they are reported."""
     names = jvm.ask("opnames").split("|")
     there = jvm.ask("ops").split()
     here = browser_ask(page, ["ops"])[0]
     got = here["answer"].split()
     assert len(names) == len(there) == len(got)
-    core = {n: {"jvm": t, "browser": g} for n, t, g in zip(names, there, got) if not n.startswith("setup:")}
-    setup = {n[6:]: ("equal" if t == g else "DIFFERENT (one side only computes it: by design)")
-             for n, t, g in zip(names, there, got) if n.startswith("setup:")}
-    REPORT["operations"] = {"the step, the state and the wire (must be equal)": {n: v["jvm"] == v["browser"] for n, v in core.items()},
-                            "setup only (told, not required)": setup, "browser ms": round(here["ms"])}
+    core = {n: t == g for n, t, g in zip(names, there, got) if not n.startswith("setup:")}
+    setup = {n[6:]: t == g for n, t, g in zip(names, there, got) if n.startswith("setup:")}
+    different = sorted(n for n, same in core.items() if not same)
+    REPORT["operations"] = {
+        "the core may use (must be equal)": {n: same for n, same in core.items() if n not in KNOWN_DIFFERENT},
+        "known differences of this compiler (the core may not use them)": {
+            n: {"why": KNOWN_DIFFERENT[n], "differs": not core[n],
+                "first differing input": first_differing_input(page, jvm, names.index(n)) if not core[n] else None}
+            for n in KNOWN_DIFFERENT},
+        "setup only (one side computes it)": {n: "equal" if same else "different" for n, same in setup.items()},
+        "browser ms": round(here["ms"])}
     # the cases where a sign of zero, a NaN or a limit could go another way, bit by bit
-    spelled_there = dict(kv.split("=") for kv in jvm.ask("bits").split())
-    spelled_here = dict(kv.split("=") for kv in browser_ask(page, ["bits"])[0]["answer"].split())
+    spelled_there = dict(kv.rsplit("=", 1) for kv in jvm.ask("bits").split())
+    spelled_here = dict(kv.rsplit("=", 1) for kv in browser_ask(page, ["bits"])[0]["answer"].split())
     assert spelled_there.keys() == spelled_here.keys()
     odd = {k: {"jvm": spelled_there[k], "browser": spelled_here[k]} for k in spelled_there if spelled_there[k] != spelled_here[k]}
     REPORT["operations"]["spelled out cases"] = len(spelled_there)
     REPORT["operations"]["spelled out cases that differ"] = odd
-    assert not [k for k in odd if not k.startswith("setup:")], f"these cases give other bits in this browser: {odd}"
-    different = [n for n, v in core.items() if v["jvm"] != v["browser"]]
-    assert not different, f"these operations give other bits in this browser than on the JVM: {different}"
+    new = [n for n in different if n not in KNOWN_DIFFERENT]
+    assert not new, f"these operations give other bits in this browser than on the JVM: {new}"
+    gone = [n for n in KNOWN_DIFFERENT if core[n]]
+    assert not gone, f"this compiler no longer differs here (take them off the list, tell the core's owners): {gone}"
+    assert {n for n, same in setup.items() if same} == KNOWN_SETUP_EQUAL, f"the setup operations changed: {setup}"
+    unexplained = [k for k in odd if not k.startswith(("setup:", "neg(", "round(", "isInfinite(", "lt(", "le(", "gt(", "ge("))]
+    assert not unexplained, f"these cases give other bits in this browser: { {k: odd[k] for k in unexplained} }"
 
 
 def test_specs_are_calibrated_to_the_same_bytes_in_the_browser(page, jvm):
