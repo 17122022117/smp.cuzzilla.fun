@@ -50,7 +50,7 @@ cmd_perms() {
 }
 
 # Pre-season test phase vs the real season. Rewrites the world/mode keys in .env and recreates the smp container.
-#   test:   flat creative world "testworld" (peaceful, no structures, no Nether, frozen day, no mobs, small border)
+#   test:   flat creative world "testworld" (hard like the season, no structures, no Nether, day+night, no mobs, small border)
 #   season: survival world "world" (hard difficulty). Generate it fresh: ./ops.sh wipe first if one exists.
 setenv() { KEY="$1" VAL="$2" python3 - <<'PY'
 import os, re, sys
@@ -133,7 +133,7 @@ cmd_phase() {
     test)
       setenv SMP_MUSEUM ""
       setenv SMP_LEVEL testworld; setenv SMP_LEVEL_TYPE minecraft:flat; setenv SMP_MODE creative
-      setenv SMP_FORCE_GAMEMODE true; setenv SMP_DIFFICULTY peaceful; setenv SMP_GENERATE_STRUCTURES false
+      setenv SMP_FORCE_GAMEMODE true; setenv SMP_DIFFICULTY hard; setenv SMP_GENERATE_STRUCTURES false
       setenv SMP_ALLOW_NETHER false
       # its own fixed, public seed: a test plot created later never shares the season's (the world map and waypoints
       # are kept per seed in the browser, so the two would merge)
@@ -154,16 +154,20 @@ cmd_phase() {
   echo "waiting for the smp to start..."
   for _ in $(seq 1 60); do logs_have smp 3m "Done (" && break; sleep 5; done
   if [[ "$phase" == test ]]; then
-    # the test plot: daytime, no weather/mobs/fire spread/TNT, 512x512 border (cheap for the CPU and the disk).
+    # the test plot: day and night (a thermal sight at night, sleeping, the light overlay's night marks; a bed skips it),
+    # no weather/mobs/fire spread, 512x512 border (cheap for the CPU and the disk). Hard like
+    # the season and TNT on (owner 12-22: everything testable there): /gamemode survival must feel like the season (frag
+    # damage, hunger), and a lucky block's trap mobs + TNT must work. Players still can't get TNT or mobs (TestGuard).
     # 26.x gamerule names (snake_case; the old camelCase ones are gone).
-    rcon "gamerule advance_time false" "time set noon" "gamerule advance_weather false" "weather clear" \
+    rcon "gamerule advance_time true" "time set noon" "gamerule advance_weather false" "weather clear" \
          "gamerule spawn_mobs false" "gamerule spawn_phantoms false" "gamerule spawn_patrols false" \
          "gamerule spawn_wandering_traders false" "gamerule mob_griefing false" \
-         "gamerule fire_spread_radius_around_player 0" "gamerule tnt_explodes false" \
+         "gamerule fire_spread_radius_around_player 0" "gamerule tnt_explodes true" \
          "worldborder center 0 0" "worldborder set 512"
   fi
-  # the season is hard (owner, 2026-12-05); difficulty also lives in the level data, so set it on an existing world too
-  [[ "$phase" == season ]] && rcon "difficulty hard"
+  # the season is hard (owner, 2026-12-05), the test plot too (12-22); difficulty also lives in the level data, so set
+  # it on an existing world too
+  [[ "$phase" == season || "$phase" == test ]] && rcon "difficulty hard"
   cmd_map_sync
   echo "phase: $phase"
 }

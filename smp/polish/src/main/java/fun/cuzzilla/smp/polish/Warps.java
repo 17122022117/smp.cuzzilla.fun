@@ -139,7 +139,7 @@ final class Warps implements Listener {
     }
 
     private int set(Player p, String rawLabel) {
-        if (!on() || !plugin.settings().qol(p.getWorld())) { say(p, "warp-off"); return 0; }
+        if (!on() || !plugin.settings().play(p.getWorld())) { say(p, "warp-off"); return 0; }
         List<Warp> mine = owned(p.getUniqueId());
         if (mine.size() >= max()) { say(p, "warp-full", v("max", max())); return 0; }
         Location l = p.getLocation();
@@ -179,7 +179,7 @@ final class Warps implements Listener {
     }
 
     private int go(Player p, String typed) {
-        if (!on() || !plugin.settings().qol(p.getWorld())) { say(p, "warp-off"); return 0; }
+        if (!on() || !plugin.settings().play(p.getWorld())) { say(p, "warp-off"); return 0; }
         long now = plugin.clock().millis();
         long blocked = throttle.blockedFor(p.getUniqueId(), now, maxWrong(), wrongWindowMs());
         if (blocked > 0) { say(p, "warp-too-many", v("time", GraveRules.mmss(blocked))); return 0; }
@@ -194,7 +194,7 @@ final class Warps implements Listener {
         if (left > 0) { say(p, "warp-cooldown", v("time", GraveRules.mmss(left))); return 0; }
         World world = Bukkit.getWorld(w.world());
         Location to = world == null ? null : new Location(world, w.x(), w.y(), w.z(), w.yaw(), w.pitch());
-        if (to == null || !plugin.settings().qol(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
+        if (to == null || !plugin.settings().play(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
         long tag = plugin.vault().tagLeft(p);
         if (tag > 0) { say(p, "warp-combat", v("time", GraveRules.mmss(tag))); return 0; }
         if (world.getEnvironment() == World.Environment.THE_END && !dragonDead(world)) { say(p, "warp-end-locked"); return 0; }
@@ -260,7 +260,7 @@ final class Warps implements Listener {
         if (left > 0) { say(p, "warp-cooldown", v("time", GraveRules.mmss(left))); return 0; }
         World world = Bukkit.getWorld(w.world());
         Location to = world == null ? null : new Location(world, w.x(), w.y(), w.z(), w.yaw(), w.pitch());
-        if (to == null || !plugin.settings().qol(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
+        if (to == null || !plugin.settings().play(world) || !safe(to)) { say(p, "warp-blocked"); return 0; }
         long tag = plugin.vault().tagLeft(p);
         if (tag > 0) { say(p, "warp-combat", v("time", GraveRules.mmss(tag))); return 0; }
         if (p.isInsideVehicle()) p.leaveVehicle();
@@ -302,7 +302,7 @@ final class Warps implements Listener {
     void onMove(PlayerMoveEvent e) {
         if (e.getFrom().getBlockX() == e.getTo().getBlockX() && e.getFrom().getBlockZ() == e.getTo().getBlockZ()) return;
         Player p = e.getPlayer();
-        if (!on() || !plugin.settings().qol(p.getWorld()) || plugin.hints().seen(p, "warps")) return;
+        if (!on() || !plugin.settings().play(p.getWorld()) || plugin.hints().seen(p, "warps")) return;
         Location spawn = p.getWorld().getSpawnLocation();
         double dx = e.getTo().getX() - spawn.getX(), dz = e.getTo().getZ() - spawn.getZ();
         int far = plugin.settings().merged().getInt("warps.hint-distance");

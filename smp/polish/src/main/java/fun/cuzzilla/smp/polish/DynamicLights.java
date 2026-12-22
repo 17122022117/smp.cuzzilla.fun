@@ -31,7 +31,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
  * water) block at the source gets a client-only {@code light} block, sent with sendBlockChange to the players within
  * {@code range} blocks; when the source moves on, those players get the real block back. The world never changes, so
  * nothing can break, be placed or be farmed with it. Updates only when the source moves to another block or changes
- * brightness (each change makes clients relight a few sections). Season worlds only.
+ * brightness (each change makes clients relight a few sections). Season worlds + the test plot (Settings.play).
  * <p>
  * Shader packs with handheld lighting (Complementary, Miniature: the heldBlockLightValue uniform) light the holder's
  * own torch themselves, only for the holder. The client says so (smp-guard /input "handlight", via the gateway), and
@@ -81,7 +81,7 @@ final class DynamicLights implements Listener {
         Map<UUID, Entity> sources = new HashMap<>();
         Map<UUID, Integer> levels = new HashMap<>();
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (!plugin.settings().qol(p.getWorld())) continue;
+            if (!plugin.settings().play(p.getWorld())) continue;
             if (p.getGameMode() != GameMode.SPECTATOR) {
                 int lvl = LightLevels.max(LightLevels.of(p.getInventory().getItemInMainHand().getType().getKey().getKey()),
                         LightLevels.of(p.getInventory().getItemInOffHand().getType().getKey().getKey()));

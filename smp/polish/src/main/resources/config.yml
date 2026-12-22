@@ -161,13 +161,14 @@ world-rules:
   locator-bar: false           # vanilla locator bar (other players as dots on the XP bar): off everywhere (owner, 2026-12-09)
 
 # ---------------------------------------------------------------- season QoL (docs/QOL-PLAN.md)
-# Worlds where the season QoL features act (the season world and its dimensions; never the test plot).
+# The season worlds (the season world and its dimensions). Player features also work on the test plot (test-guard.worlds,
+# owner 12-22: everything testable there); season-only systems (scheduled drops, finale, welcome, SeasonGuard) act here only.
 qol:
   worlds: [world, world_nether, world_the_end]
 
 # Right-click a fully grown crop → drops minus one seed, replanted at age 0 (sneak + right-click stays vanilla).
 # Farmland can't be trampled by players or mobs.
-# Mod-style pack (owner 2026-12-10, DECISIONS.md § Mod-style gameplay pack). Season worlds only, except the
+# Mod-style pack (owner 2026-12-10, DECISIONS.md § Mod-style gameplay pack). Season worlds + the test plot, except the
 # durability warning (a warning is never a gameplay change).
 mods:
   leaf-decay:            # FastLeafDecay: leaves of a felled tree fall apart within ~2 s (normal drops)
@@ -724,7 +725,7 @@ stats:
 # Proximity voice (VoicePositions.java): positions for the gateway's relay (SMP_VOICE_URL; no URL = off).
 # Hand radios (owner 2026-12-21, Radios): crafted walkie-talkies on open channels 1-99. Hold one + push-to-talk and
 # everyone carrying a radio on that channel hears you anywhere in the season worlds (radio sound, no distance falloff).
-# Season worlds only, so the arena, the deathmatch and Season 0 have none. Routing: the gateway's voice relay.
+# Season worlds + the test plot, so the arena, the deathmatch and Season 0 have none. Routing: the gateway's voice relay.
 radio:
   enabled: true
 
@@ -735,7 +736,7 @@ voice:
   server: smp            # prefix for world names + the stats page's server (Season 0 sends "museum", the arena "kitpvp")
 
 # Chunk loaders (owner, 2026-12-09): an expensive crafted lodestone (obsidian corners, eye of ender on top, 3 diamond
-# blocks + a netherite ingot) that keeps its own chunk loaded. Season worlds only; can't be blown up or pushed. Its look
+# blocks + a netherite ingot) that keeps its own chunk loaded. Season worlds + the test plot; can't be blown up or pushed. Its look
 # (glowing runes) is a model in the client's built-in pack, worn by an item display around the lodestone.
 chunk-loaders:
   enabled: true
@@ -745,7 +746,7 @@ chunk-loaders:
   dormant-days: 3        # a loader whose owner hasn't played this long loads nothing until they're back; 0 = never
 
 # Lucky block (owner 2026-12-21, docs/LUCKY-PLAN.md): a crafted block; a player breaking it by hand rolls the table.
-# Season worlds only (qol.worlds), so the museum, the arena and the deathmatch never register the recipe.
+# Season worlds + the test plot, so the museum, the arena and the deathmatch never register the recipe.
 lucky-blocks:
   enabled: true
   cooldown-seconds: 10   # per player, from one opening to the next: a row of them can't be chained into a mob farm
@@ -800,7 +801,7 @@ lucky-blocks:
 
 # Mailboxes (owner, 2026-12-21): a crafted mailbox (3 iron on top, iron + barrel + iron, a fence below) placed at your
 # base; others right-click it to leave items + a letter (dialog -> written book); the owner gets a ping and a login line,
-# and only they take mail out. One per player; the mail belongs to the player, not the block. Season worlds only.
+# and only they take mail out. One per player; the mail belongs to the player, not the block. Season worlds + the test plot.
 mailbox:
   enabled: true
   rows: 3                 # the owner's mail: 27 slots; a send that doesn't fit is refused whole
@@ -1127,6 +1128,8 @@ messages:
   hint-kitpvp-bounty: "<glow>▚</glow> <text>2 more kills and there's a bounty on you</text> <iron>· you'll glow</iron>"
   hint-image: "<glow>▚</glow> <text>/image link turns a picture into maps on a wall</text>"
   hint-schematics: "<glow>▚</glow> <text>building something big? upload a .litematic on the site (Server Links)</text> <iron>· Options › SMP Settings › Schematics shows it as a guide</iron>"
+  hint-test-plot: "<glow>▚</glow> <text>test plot: everything works here.</text> <iron>/gamemode survival for survival-only things, /gamemode creative to go back · /help testplot</iron>"
+  test-plot-gamemode-self: "<iron>▚ test plot: /gamemode only changes your own mode (/gamemode survival or /gamemode creative)</iron>"
   hint-gallery: "<glow>▚</glow> <text>press F2 for a screenshot</text> <iron>· you can post it to the gallery, everyone in the Discord sees it</iron>"
   hint-combat: "<glow>▚</glow> <text>old-school combat: no cooldown, click fast</text> <iron>· right-click a sword to block (empty off hand) · shields stop arrows</iron>"
   durability-low: "<ember>⚠</ember> <text><item></text> <iron>· <n> uses left · repair it (Mending, anvil)</iron>"

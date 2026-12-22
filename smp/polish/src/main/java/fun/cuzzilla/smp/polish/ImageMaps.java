@@ -347,7 +347,7 @@ final class ImageMaps implements Listener {
     }
 
     private int start(Player p, String args) {
-        if (!plugin.settings().on("image.enabled") || !plugin.settings().qol(p.getWorld())) {
+        if (!plugin.settings().on("image.enabled") || !plugin.settings().play(p.getWorld())) {
             say(p, "image-off");
             return 0;
         }
@@ -989,7 +989,7 @@ final class ImageMaps implements Listener {
 
     private void maybeHint(Player p, Material m) {
         if (m != Material.MAP && m != Material.ITEM_FRAME && m != Material.GLOW_ITEM_FRAME) return;
-        if (!plugin.settings().on("image.enabled") || !plugin.settings().qol(p.getWorld())) return;
+        if (!plugin.settings().on("image.enabled") || !plugin.settings().play(p.getWorld())) return;
         plugin.hints().offer(p, "image");
     }
 }

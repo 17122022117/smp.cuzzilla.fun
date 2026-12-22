@@ -52,7 +52,7 @@ import org.bukkit.persistence.PersistentDataType;
  * Elevators (owner 2026-12-10, mod-style pack): a crafted block (8 wool around an ender pearl → 2). Stand on one and
  * jump to go to the next elevator straight above (≤ 64 blocks), sneak to go to the next one below. A placed elevator is
  * a smooth stone block wearing the client pack's elevator model on an item display (the chunk loader trick), tracked in
- * elevators.yml; breaking it gives the elevator back; explosions, pistons and endermen can't take it. Season worlds only.
+ * elevators.yml; breaking it gives the elevator back; explosions, pistons and endermen can't take it. Season worlds + the test plot (Settings.play).
  */
 final class Elevators implements Listener {
     static final NamespacedKey MODEL = new NamespacedKey("smp", "elevator");
@@ -166,7 +166,7 @@ final class Elevators implements Listener {
     void onPlace(BlockPlaceEvent e) {
         if (!isElevatorItem(e.getItemInHand())) return;
         Block b = e.getBlockPlaced();
-        if (!on() || !plugin.settings().qol(b.getWorld())) {
+        if (!on() || !plugin.settings().play(b.getWorld())) {
             e.setCancelled(true);
             plugin.messenger().send(e.getPlayer(), "elevator-world", Messenger.Channel.ACTIONBAR);
             return;

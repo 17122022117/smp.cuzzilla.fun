@@ -97,7 +97,7 @@ import org.joml.Vector3f;
  *
  * A placed lucky block is yellow wool underneath, wearing the client pack's lucky block model on an item display (the
  * chunk loader trick), tracked in lucky.yml. Pistons, explosions, fire and endermen can't take it; only a player's break
- * opens it, and it never drops itself. Season worlds only.
+ * opens it, and it never drops itself. Season worlds + the test plot (Settings.play).
  */
 final class LuckyBlocks implements Listener {
     static final NamespacedKey MODEL = new NamespacedKey("smp", "lucky_block");
@@ -322,7 +322,7 @@ final class LuckyBlocks implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onOpenTable(org.bukkit.event.inventory.InventoryOpenEvent e) {
         if (on() && e.getInventory().getType() == org.bukkit.event.inventory.InventoryType.WORKBENCH
-                && e.getPlayer() instanceof Player p && plugin.settings().qol(p.getWorld())
+                && e.getPlayer() instanceof Player p && plugin.settings().play(p.getWorld())
                 && p.getInventory().contains(Material.GOLD_BLOCK))
             plugin.hints().offerChat(p, "lucky-recipe", "hint-lucky-recipe");   // too long for the action bar: chat wraps
     }
@@ -361,7 +361,7 @@ final class LuckyBlocks implements Listener {
     void onPlace(BlockPlaceEvent e) {
         if (!isLuckyItem(e.getItemInHand())) return;
         Block b = e.getBlockPlaced();
-        if (!on() || !plugin.settings().qol(b.getWorld())) {
+        if (!on() || !plugin.settings().play(b.getWorld())) {
             e.setCancelled(true);
             plugin.messenger().send(e.getPlayer(), "lucky-block-world", Messenger.Channel.ACTIONBAR);
             return;
@@ -629,7 +629,10 @@ final class LuckyBlocks implements Listener {
                 for (int i = 0; i < colours.length; i++) {
                     double a = 2 * Math.PI * i / colours.length;
                     DyeColor c = colours[i];
-                    w.spawn(standable(at.clone().add(Math.cos(a) * 2.5, -0.5, Math.sin(a) * 2.5), at.clone().add(0, -0.5, 0)), Sheep.class, s -> s.setColor(c));
+                    Location l = standable(at.clone().add(Math.cos(a) * 2.5, -0.5, Math.sin(a) * 2.5), at.clone().add(0, -0.5, 0));
+                    Sheep sh = TestGuard.trusted(Sheep.class, () -> w.spawn(l, Sheep.class, s -> s.setColor(c)));
+                    // the test plot has no mobs: there they are a visit (they leave like trap mobs); in the season they stay
+                    if (plugin.settings().testPlot(w)) visit(sh, p);
                 }
                 say(p, "lucky-sheep");
                 return colours.length + " sheep";
@@ -655,7 +658,7 @@ final class LuckyBlocks implements Listener {
                 for (int i = 0; i < 3; i++) {
                     double a = 2 * Math.PI * i / 3 + rnd.nextDouble();
                     Location l = standable(p.getLocation().add(Math.cos(a) * 2.5, 0, Math.sin(a) * 2.5), p.getLocation());
-                    hunt(l.getWorld().spawn(l, Zombie.class, this::dress), p);   // the opener's world: they may have left the block's
+                    hunt(TestGuard.trusted(Zombie.class, () -> l.getWorld().spawn(l, Zombie.class, this::dress)), p);   // the opener's world: they may have left the block's
                 }
                 say(p, "lucky-zombies", Placeholder.unparsed("s", Integer.toString(num("mob-seconds", 60))));
                 return "";
@@ -664,7 +667,7 @@ final class LuckyBlocks implements Listener {
                 Vector ahead = p.getLocation().getDirection().setY(0);
                 if (ahead.lengthSquared() < 1e-4) ahead = new Vector(0, 0, 1);
                 Location l = standable(p.getLocation().add(ahead.normalize().multiply(3)), p.getLocation());
-                hunt(l.getWorld().spawn(l, Creeper.class, cr -> cr.setPowered(true)), p);
+                hunt(TestGuard.trusted(Creeper.class, () -> l.getWorld().spawn(l, Creeper.class, cr -> cr.setPowered(true))), p);
                 say(p, "lucky-creeper");
                 return "";
             }
@@ -700,10 +703,10 @@ final class LuckyBlocks implements Listener {
                 return changed + " blocks";
             }
             case "tnt" -> {
-                p.getWorld().spawn(p.getLocation(), TNTPrimed.class, x -> {
+                TestGuard.trusted(TNTPrimed.class, () -> p.getWorld().spawn(p.getLocation(), TNTPrimed.class, x -> {
                     x.setFuseTicks(num("tnt-fuse-ticks", 50));
                     x.setSource(p);
-                });
+                }));
                 say(p, "lucky-tnt");
                 return "";
             }
@@ -828,12 +831,20 @@ final class LuckyBlocks implements Listener {
 
     /** A trap mob: tagged with its opener, after them, gone after mob-seconds. */
     private void hunt(Mob mob, Player p) {
+        if (!visit(mob, p)) return;
+        mob.setTarget(p);
+    }
+
+    /** Tagged with its opener (drops nothing, hurts nobody else), gone after mob-seconds. False when the spawn was
+     *  refused (nothing to tag). */
+    private boolean visit(Mob mob, Player p) {
+        if (mob == null || !mob.isValid()) return false;
         mob.getPersistentDataContainer().set(mobKey, PersistentDataType.STRING, p.getUniqueId().toString());
         mob.setPersistent(false);
-        mob.setTarget(p);
         mobs.put(mob.getUniqueId(), p.getUniqueId());
         UUID id = mob.getUniqueId();
         Bukkit.getScheduler().runTaskLater(plugin, () -> leave(id), num("mob-seconds", 60) * 20L);
+        return true;
     }
 
     private void leave(UUID id) {

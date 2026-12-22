@@ -46,7 +46,7 @@ import org.bukkit.persistence.PersistentDataType;
  * near (furnaces, hoppers, redstone, animals keep going). Recipe: obsidian corners, an eye of ender on top, three diamond
  * blocks and a netherite ingot in the middle. {@code per-player} each (owner = whoever placed it). A loader whose owner
  * hasn't played for {@code dormant-days} loads nothing until they're back (no server-wide cap: owner 2026-12-10).
- * Only the tagged item loads chunks: a plain lodestone stays vanilla. Season worlds only (qol.worlds), so the museum and
+ * Only the tagged item loads chunks: a plain lodestone stays vanilla. Season worlds + the test plot (Settings.play), so the museum and
  * the arena never register the recipe. A plugin chunk ticket per loader, saved in loaders.yml and restored on start.
  * The block can't be blown up, pushed or burned; breaking it gives the loader back.
  */
@@ -208,7 +208,7 @@ final class ChunkLoaders implements Listener {
         if (!isLoaderItem(e.getItemInHand())) return;
         Player p = e.getPlayer();
         Block b = e.getBlockPlaced();
-        if (!on() || !plugin.settings().qol(b.getWorld())) {
+        if (!on() || !plugin.settings().play(b.getWorld())) {
             e.setCancelled(true);
             plugin.messenger().send(p, "chunk-loader-world", Messenger.Channel.ACTIONBAR);
             return;

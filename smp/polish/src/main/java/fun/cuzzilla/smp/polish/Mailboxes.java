@@ -89,7 +89,7 @@ import org.bukkit.persistence.PersistentDataType;
  * same tick); items in an unsent parcel go back to the sender when the screen closes (also on quit and death); the
  * owner's view is take-only; one live view per owner (like /vault); the file is written right after every send and at
  * most every 2 s after takes, then the players' data is saved too, so a crash can't leave an item in both places.
- * Explosions, pistons, endermen and fire can't touch the block. Season worlds only (qol.worlds).
+ * Explosions, pistons, endermen and fire can't touch the block. Season worlds + the test plot (Settings.play).
  */
 final class Mailboxes implements Listener {
     static final NamespacedKey MODEL = new NamespacedKey("smp", "mailbox");
@@ -227,7 +227,7 @@ final class Mailboxes implements Listener {
         if (!on()) return;
         int after = plugin.settings().merged().getInt("mailbox.hint-after-minutes", 20);
         for (Player p : Bukkit.getOnlinePlayers()) {
-            if (!plugin.settings().qol(p.getWorld()) || boxOf(p.getUniqueId()) != null || plugin.hints().seen(p, "mailbox")) continue;
+            if (!plugin.settings().play(p.getWorld()) || boxOf(p.getUniqueId()) != null || plugin.hints().seen(p, "mailbox")) continue;
             if (p.getStatistic(Statistic.PLAY_ONE_MINUTE) / 1200 >= after) plugin.hints().offer(p, "mailbox");
         }
     }
@@ -251,7 +251,7 @@ final class Mailboxes implements Listener {
         if (!isMailboxItem(e.getItemInHand())) return;
         Player p = e.getPlayer();
         Block bl = e.getBlockPlaced();
-        if (!on() || broken || !plugin.settings().qol(bl.getWorld())) {
+        if (!on() || broken || !plugin.settings().play(bl.getWorld())) {
             e.setCancelled(true);
             plugin.messenger().send(p, "mailbox-world", Messenger.Channel.ACTIONBAR);
             plugin.testHooks().log("SMPMAIL", Map.of("event", "refused", "player", p.getName(), "why", "WORLD"));
@@ -413,7 +413,7 @@ final class Mailboxes implements Listener {
     // ------------------------------------------------------------------ the sender's side
     /** Step 1: the letter (optional), in a dialog. No items are held while it's open. */
     private void startLetter(Player p, Box b) {
-        if (!plugin.settings().qol(p.getWorld())) return;
+        if (!plugin.settings().play(p.getWorld())) return;
         writing.put(p.getUniqueId(), new Writing(b.owner(), b.key(), plugin.clock().millis()));
         p.playSound(p.getLocation(), Sound.ITEM_BOOK_PAGE_TURN, 0.7f, 1.0f);
         p.showDialog(letterDialog(p, b));

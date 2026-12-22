@@ -159,7 +159,7 @@ final class PolishCommands {
                 // Signal Drops: when is the next one / land one now / call it off
                 .then(Commands.literal("drop")
                         .then(Commands.literal("status").executes(c -> { say(c.getSource().getSender(), plugin.drops().status()); return SINGLE_SUCCESS; }))
-                        .then(Commands.literal("now").executes(c -> { say(c.getSource().getSender(), plugin.drops().now()); return SINGLE_SUCCESS; }))
+                        .then(Commands.literal("now").executes(c -> { say(c.getSource().getSender(), plugin.drops().now(c.getSource().getSender())); return SINGLE_SUCCESS; }))
                         .then(Commands.literal("cancel").executes(c -> { plugin.drops().cancel(); say(c.getSource().getSender(), "cancelled; a new slot is drawn."); return SINGLE_SUCCESS; })))
                 // chunk loaders: list them (owner, place) / take one away (its chunk stops loading; the block stays)
                 .then(Commands.literal("loaders").executes(c -> {
