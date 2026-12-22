@@ -42,7 +42,7 @@ final class CarBot {
         PhysCar sim;
         int input;
         String cheat = "";
-        int drives, corrections, releases, mods, statuses, owns;
+        int drives, corrections, releases, mods, statuses, owns, crashFx;
         final Map<Integer, Integer> statusFlags = new java.util.TreeMap<>();   // car → its last S_STATUS flags
         final Map<Integer, CarView> seen = new HashMap<>();                    // car → its last picture (ADD, SNAP)
         int tows, untows, joints;
@@ -150,6 +150,10 @@ final class CarBot {
                     }
                 }
                 case Net.S_TIME -> net.inject(p, CarCodec.time(Net.C_TIME, in.i32()));
+                case Net.S_FX -> {
+                    in.varint();
+                    if (in.u8() == Net.FX_CRASH) crashFx++;
+                }
                 case Net.S_STATUS -> {
                     CarCodec.Status st = new CarCodec.Status();
                     CarCodec.readStatus(in, st);
@@ -184,6 +188,7 @@ final class CarBot {
             m.put("releases", releases);
             m.put("mods", mods);
             m.put("statuses", statuses);
+            m.put("crashFx", crashFx);
             m.put("tows", tows);
             m.put("untows", untows);
             m.put("joints", joints);

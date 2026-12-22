@@ -34,4 +34,23 @@ public final class CarSeats {
         }
         return best;
     }
+
+    /** What a seat change asked from inside the car gets. */
+    public enum Change { MOVE, TAKEN, REFUSED }
+
+    /**
+     * A rider of this car asks for another seat (C_ENTER from inside, supervisor 2026-12-22): a free normal seat → they
+     * move (the driver's seat too: they take the wheel, also while it rolls); taken → refused with the line; the trunk
+     * place is never reached from a seat, nor a seat from the trunk place (you'd climb through the back).
+     *
+     * @param from  their place now
+     * @param to    the place asked for
+     * @param trunk the trunk place's index, -1 = none
+     */
+    public static Change change(int from, int to, int normal, int trunk, boolean[] taken) {
+        if (from == to || to < 0 || to >= taken.length || from == trunk || to == trunk || to >= normal) {
+            return Change.REFUSED;
+        }
+        return taken[to] ? Change.TAKEN : Change.MOVE;
+    }
 }

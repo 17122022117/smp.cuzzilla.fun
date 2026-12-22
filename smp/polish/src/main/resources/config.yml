@@ -1138,6 +1138,7 @@ messages:
   car-repairing: "<text>repairing</text> <glow><bar></glow>"
   car-repaired: "<glow>▚</glow> <text>repaired: <pct>%</text>"
   car-full: "<text>every seat is taken</text>"
+  car-seat-taken: "<text>someone sits there</text>"
   car-righted: "<text>back on its wheels</text>"
   car-right-occupied: "<text>someone is still in it</text> <iron>· it can't be set upright with people inside</iron>"
   car-right-moving: "<text>it's still moving</text> <iron>· wait until it lies still</iron>"

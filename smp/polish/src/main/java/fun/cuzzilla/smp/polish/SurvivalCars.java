@@ -1581,6 +1581,11 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     private final Set<UUID> toldMismatch = new HashSet<>();
 
     @Override
+    public void seatTaken(CarNet.Body b, Player who) {
+        plugin.messenger().send(who, "car-seat-taken", Messenger.Channel.ACTIONBAR);
+    }
+
+    @Override
     public void full(CarNet.Body b, Player who) {
         plugin.messenger().send(who, "car-full", Messenger.Channel.ACTIONBAR);
     }

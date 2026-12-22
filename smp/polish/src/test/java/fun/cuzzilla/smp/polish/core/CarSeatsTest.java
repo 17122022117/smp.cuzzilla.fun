@@ -65,4 +65,19 @@ class CarSeatsTest {
         assertEquals(0, CarSeats.choose(seats, 3, new boolean[3], null));
         assertEquals(1, CarSeats.choose(seats, 3, new boolean[] {true, false, false}, null));
     }
+
+    @Test
+    void aRiderMovesToAFreeSeatTheWheelTooButNeverThroughTheBack() {
+        int normal = 4, trunk = 4;
+        boolean[] taken = {false, true, false, true, false};        // the driver's seat free, the passenger in 1, someone in 3
+        assertEquals(CarSeats.Change.MOVE, CarSeats.change(1, 0, normal, trunk, taken), "a passenger takes the wheel");
+        assertEquals(CarSeats.Change.MOVE, CarSeats.change(1, 2, normal, trunk, taken));
+        assertEquals(CarSeats.Change.TAKEN, CarSeats.change(1, 3, normal, trunk, taken), "a taken seat: the line");
+        assertEquals(CarSeats.Change.REFUSED, CarSeats.change(1, 4, normal, trunk, taken), "seat → trunk: no");
+        taken[4] = true;
+        assertEquals(CarSeats.Change.REFUSED, CarSeats.change(4, 0, normal, trunk, taken), "trunk → seat: no");
+        assertEquals(CarSeats.Change.REFUSED, CarSeats.change(1, 1, normal, trunk, taken), "where they are");
+        assertEquals(CarSeats.Change.REFUSED, CarSeats.change(1, 7, normal, trunk, taken));
+        assertEquals(CarSeats.Change.MOVE, CarSeats.change(0, 2, 4, -1, new boolean[] {true, false, false, false}), "the driver moves over");
+    }
 }

@@ -228,10 +228,15 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     wx = int(c["x"]) + 14
     q.scene.fill(wx, GROUND, int(c["z"]) - 4, wx, GROUND + 3, int(c["z"]) + 4, "stone")
     h0 = c["health"]
+    bot(q, C, "on")                                          # a watcher: hears the wall crash too (FX_CRASH for block hits)
+    q.con.run(f"tp {C} {c['x']:.1f} {GROUND} {c['z'] + 8:.1f}")
+    time.sleep(1)
+    fx0 = bot(q, C)["crashFx"]
     mark = q.con.mark
     drive(q, A, cid, 1.0, 0, 4)
     hurt = events(q, mark, "hurt")
     assert hurt and car(q, cid)["health"] < h0, f"crash damage: {hurt}"
+    assert bot(q, C)["crashFx"] > fx0, "the watcher was told of the wall crash"
     bot(q, A, "out")
     wait(lambda: car(q, cid)["speed"] < 0.3, "it stopped rolling after the bounce", timeout=15)
 
@@ -367,6 +372,30 @@ def test_a_click_at_a_rear_door_takes_that_seat(cars):
     st = q.con.player(B)
     assert (st["z"] - c["z"]) * side > 0, f"on that seat's side of the car: z {st['z']} vs the car's {c['z']}"
     assert abs(st["x"] - sx) < 0.6, f"level with the seat it left: x {st['x']} vs {sx}"
+
+
+def test_a_passenger_moves_seats_and_takes_the_wheel_from_inside(cars):
+    """C_ENTER from a rider of that car (supervisor 2026-12-22): a free seat → they move, the driver's seat too (the
+    owner hears someone drives it, once); a taken seat → the line; the trunk place is never reached from a seat."""
+    q = cars
+    cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+    seat_in(q, B, cid, seat=1)
+    seat_in(q, C, cid, seat=2)
+    net = car(q, cid)["net"]
+    mark = q.con.mark
+    bot(q, B, "in", net, 2)                                    # taken by C
+    wait(lambda: msgs(q, mark, B, "car-seat-taken"), "B told the seat is taken")
+    assert car(q, cid)["riders"][1] == B
+    bot(q, B, "in", net, car(q, cid)["seats"])                 # the trunk place: not from a seat
+    time.sleep(1)
+    assert car(q, cid)["riders"][1] == B and car(q, cid)["riders"][car(q, cid)["seats"]] == ""
+    bot(q, B, "in", net, 0)                                    # the wheel, from inside
+    wait(lambda: car(q, cid)["riders"][0] == B, "B took the wheel from the passenger seat")
+    assert car(q, cid)["riders"][1] == ""
+    wait(lambda: bot(q, B)["driving"], "B has the wheel")
+    wait(lambda: msgs(q, mark, A, "car-stolen"), "A hears B drives it")
+    time.sleep(0.5)
+    assert len(msgs(q, mark, A, "car-stolen")) == 1, "once"
 
 
 def test_owner_markers_go_to_the_owner_and_nobody_else(cars):

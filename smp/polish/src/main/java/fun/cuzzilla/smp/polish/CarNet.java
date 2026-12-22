@@ -81,6 +81,7 @@ final class CarNet implements Listener, PluginMessageListener {
         final ItemDisplay root;
         final Entity[] seats;
         final double[][] seatAt;                        // per seat: left, up, forward from the model origin
+        final fun.cuzzilla.smp.polish.core.CarFx fx = new fun.cuzzilla.smp.polish.core.CarFx();   // (block-hit sounds for watchers)
         final Player[] riders;
         final Interaction[] boxes = new Interaction[3];
         final Set<Long> watchers = new HashSet<>();
@@ -167,6 +168,10 @@ final class CarNet implements Listener, PluginMessageListener {
 
         /** The driver sounds the horn (at most once a second). */
         default void horn(Body car) {
+        }
+
+        /** A rider asked for a seat someone sits in. */
+        default void seatTaken(Body car, Player who) {
         }
 
         /** Every seat is taken: say so (a click asked for one). */
@@ -854,6 +859,24 @@ final class CarNet implements Listener, PluginMessageListener {
 
     private final double[] n3 = new double[3];
 
+    /**
+     * A wall or block hit, for the watchers' crash sound (the driver's own client hears its own): car-to-car contacts
+     * get FX_CRASH from CarServer; this is the rest. At most one per CarFx.WINDOW_MS per car, the hardest of the
+     * window: a car grinding along a wall doesn't spam. Below CarFx.MIN nobody would hear it.
+     */
+    private void blockFx(Body b, double hit, long now) {
+        double send = fun.cuzzilla.smp.polish.core.CarFx.offer(b.fx, hit, now);
+        if (send > 0) {
+            byte[] fx = CarCodec.fx(b.id, Net.FX_CRASH, Math.min(120, send));
+            for (long w : b.watchers) {
+                Player to = players.get(w);
+                if (to != null && b.riders[0] != to) {
+                    send(to, fx);
+                }
+            }
+        }
+    }
+
     /** What happened to the car this tick, for the rules. */
     private void events(Body b, long now) {
         CarView v = b.at;
@@ -861,6 +884,7 @@ final class CarNet implements Listener, PluginMessageListener {
         if (hit > 0.5) {
             rules.impact(b, hit, new Vector(n3[0], n3[1], n3[2]));
         }
+        blockFx(b, hit, now);
         int wet = (v.flags & PhysCar.IN_LAVA) != 0 ? 2 : (v.flags & PhysCar.IN_FLUID) != 0 ? 1 : 0;
         if (wet != b.wet) {
             if (b.wet != 0) {
@@ -1194,8 +1218,25 @@ final class CarNet implements Listener, PluginMessageListener {
 
     void enter(Player p, Body b, int seat) {
         boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
-        if (change && b.trunk() >= 0 && b.riders[b.trunk()] == p) {
-            return;                                      // out of the trunk only by getting out (sneak)
+        if (change) {
+            int from = -1;
+            boolean[] taken = new boolean[b.riders.length];
+            for (int i = 0; i < taken.length; i++) {
+                taken[i] = b.riders[i] != null;
+                if (b.riders[i] == p) {
+                    from = i;
+                }
+            }
+            switch (fun.cuzzilla.smp.polish.core.CarSeats.change(from, seat, b.normal, b.trunk(), taken)) {
+                case TAKEN -> {
+                    rules.seatTaken(b, p);
+                    return;
+                }
+                case REFUSED -> {
+                    return;                              // (the trunk place: in or out only by getting out)
+                }
+                case MOVE -> { }
+            }
         }
         if (b == null || p.isInsideVehicle() && !change || p.getWorld() != b.world
                 || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6) {
