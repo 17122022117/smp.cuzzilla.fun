@@ -1247,7 +1247,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         boolean clear = true;
         if (l.b.riders[0] != null && Math.hypot(v.vx, v.vz) > 3)
             for (long c : CarRules.chunksAhead(v.px, v.pz, v.vx, v.vz))
-                if (!l.b.world.isChunkLoaded(CarRules.chunkX(c), CarRules.chunkZ(c))) {
+                if (!l.b.world.isChunkLoaded(CarRules.chunkX(c), CarRules.chunkZ(c)) || CarRules.chunkX(c) * 16 >= unmadeFromX) {
                     clear = false;
                     break;
                 }
@@ -1658,6 +1658,58 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
     }
 
+    /** Tests: {a written book of 100 random 1024-character pages, a shulker box of `books` copies of it}. */
+    private static ItemStack[] heavyBox(int books) {
+        ItemStack book = new ItemStack(Material.WRITTEN_BOOK);
+        book.editMeta(org.bukkit.inventory.meta.BookMeta.class, m -> {
+            m.setTitle("heavy");
+            m.setAuthor("test");
+            List<Component> pages = new ArrayList<>();
+            java.util.Random r = new java.util.Random(7);       // (random text: the item bytes are compressed, a repeated
+            for (int i = 0; i < 100; i++) {                     //  letter weighed 1.3 kB a book)
+                StringBuilder text = new StringBuilder();
+                for (int k = 0; k < 1024; k++) text.append((char) (0x4e00 + r.nextInt(0x5000)));
+                pages.add(Component.text(text.toString()));
+            }
+            m.pages(pages);
+        });
+        ItemStack box = new ItemStack(Material.SHULKER_BOX);   // (copies: a book is ~300 kB raw, past the compressor's 32 kB window)
+        box.editMeta(org.bukkit.inventory.meta.BlockStateMeta.class, m -> {
+            var sb = (org.bukkit.block.ShulkerBox) m.getBlockState();
+            for (int i = 0; i < books; i++) sb.getInventory().setItem(i, book.clone());
+            m.setBlockState(sb);
+        });
+        return new ItemStack[] {book, box};
+    }
+
+    /** Tests (`state garage-unmade`): chunks from this block x eastwards count as not made yet. */
+    private int unmadeFromX = Integer.MAX_VALUE;
+
+    /**
+     * Where cars are off (the side servers): a car item that got there anyway is refused with a line, at most once in
+     * 2 s (a held right-click repeats every 4 ticks), and stays in hand.
+     */
+    final class Off implements Listener {
+        private final Map<UUID, Long> told = new HashMap<>();
+
+        @EventHandler(priority = EventPriority.HIGH)
+        void onUse(PlayerInteractEvent e) {
+            if (e.getAction() != Action.RIGHT_CLICK_BLOCK && e.getAction() != Action.RIGHT_CLICK_AIR || parts.carOf(e.getItem()) == null) return;
+            e.setCancelled(true);
+            if (e.getHand() != EquipmentSlot.HAND) return;
+            long now = plugin.clock().millis();
+            Long last = told.get(e.getPlayer().getUniqueId());
+            if (last != null && now - last < 2000) return;
+            told.put(e.getPlayer().getUniqueId(), now);
+            say(e.getPlayer(), "car-not-here");
+        }
+
+        @EventHandler
+        void onQuit(org.bukkit.event.player.PlayerQuitEvent e) {
+            told.remove(e.getPlayer().getUniqueId());
+        }
+    }
+
     /** How long a passenger sits before the car-radio hint (5 s). */
     static final long RADIO_HINT_TICKS = 100;
 
@@ -1919,6 +1971,10 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("seatsAt", seatsAt);
             var box = net.exitBox(l.b);
             m.put("outline", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
+            List<List<Double>> clickBoxes = new ArrayList<>();      // the click boxes: x y z (bottom centre), width, height
+            for (var e : l.b.boxes) if (e instanceof org.bukkit.entity.Interaction i)
+                clickBoxes.add(List.of(i.getX(), i.getY(), i.getZ(), (double) i.getInteractionWidth(), (double) i.getInteractionHeight()));
+            m.put("clickBoxes", clickBoxes);
             m.put("overturned", l.state().overturned());
             m.put("offWheels", l.state().offItsWheels());
             m.put("exact", java.util.Base64.getEncoder().encodeToString(l.state().encode()));   // (every bit: repeatability checks)
@@ -2009,29 +2065,25 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             String[] hv = a.trim().split("\\s+");                 // (100 pages of 1024 random characters each; 27 of them made a
             Player p = Bukkit.getPlayerExact(hv[0]);               //  6 MB item: the player holding it was kicked, packet too large)
             if (p == null) return Map.of("error", "no");
-            ItemStack book = new ItemStack(Material.WRITTEN_BOOK);
-            book.editMeta(org.bukkit.inventory.meta.BookMeta.class, m -> {
-                m.setTitle("heavy");
-                m.setAuthor("test");
-                List<Component> pages = new ArrayList<>();
-                java.util.Random r = new java.util.Random(7);       // (random text: the item bytes are compressed, a repeated
-                for (int i = 0; i < 100; i++) {                     //  letter weighed 1.3 kB a book)
-                    StringBuilder text = new StringBuilder();
-                    for (int k = 0; k < 1024; k++) text.append((char) (0x4e00 + r.nextInt(0x5000)));
-                    pages.add(Component.text(text.toString()));
-                }
-                m.pages(pages);
-            });
-            ItemStack box = new ItemStack(Material.SHULKER_BOX);   // (copies: a book is ~300 kB raw, past the compressor's 32 kB window)
-            box.editMeta(org.bukkit.inventory.meta.BlockStateMeta.class, m -> {
-                var sb = (org.bukkit.block.ShulkerBox) m.getBlockState();
-                for (int i = 0; i < Integer.parseInt(hv[1]); i++) sb.getInventory().setItem(i, book.clone());
-                m.setBlockState(sb);
-            });
+            ItemStack[] bb = heavyBox(Integer.parseInt(hv[1]));
+            ItemStack book = bb[0], box = bb[1];
             p.getInventory().addItem(box);
             return Map.of("book", book.serializeAsBytes().length, "box", box.serializeAsBytes().length);
         });
+        t.state("garage-overfull", a -> {                          // `state garage-overfull <id> <books>`: a trunk over the cap, as
+            String[] v = a.trim().split("\\s+");                  // one filled before the cap was the rule
+            Live l = live.get(Integer.parseInt(v[0]));
+            if (l == null) return Map.of("error", "not standing");
+            menus.closeTrunk(l);
+            byte[] box = heavyBox(Integer.parseInt(v[1]))[1].serializeAsBytes();
+            l.e.trunk[0] = box;
+            return Map.of("box", box.length);
+        });
         t.state("garage-writes", a -> Map.of("writes", writes));
+        t.state("garage-unmade", a -> {                            // `state garage-unmade <x>|off`: land from block x on counts as
+            unmadeFromX = a.trim().equals("off") ? Integer.MAX_VALUE : Integer.parseInt(a.trim());   // not made yet (the governor)
+            return Map.of("unmadeFromX", unmadeFromX);
+        });
         t.state("garage-refuse", a -> {                            // `state garage-refuse on|off`: item displays may not spawn
             refuseDisplays = a.trim().equals("on");                // (as a per-chunk entity cap does)
             return Map.of("refusing", refuseDisplays);

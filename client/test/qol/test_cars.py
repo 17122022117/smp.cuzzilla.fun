@@ -426,8 +426,16 @@ def test_a_click_on_the_bonnet_drives_and_with_the_wheel_taken_rides(cars):
         p.grab()
         q.con.run(f"tp {who} {fx:.3f} {GROUND} {pz:.3f} {yaw:.3f} {pitch:.3f}")
         p.page.wait_for_timeout(500)
+        m3 = q.con.mark
         p.use()
-        wait(lambda: car(q, cid)["riders"][seat] == who, f"{who} in seat {seat}: {car(q, cid)['riders']}")
+        try:
+            wait(lambda: car(q, cid)["riders"][seat] == who, f"{who} in seat {seat}")
+        except AssertionError:
+            st = q.con.player(who)
+            raise AssertionError(f"{who} not in seat {seat}: riders {car(q, cid)['riders']}; stood at {st['x']:.2f} {st['y']:.2f} "
+                                 f"{st['z']:.2f}, looked {st.get('yaw')} {st.get('pitch')} (sent {yaw:.1f} {pitch:.1f}), aimed at "
+                                 f"{tx:.2f} {ty:.2f} {tz:.2f}; outline {c['outline']}; car at {c['x']:.2f} {c['y']:.2f} {c['z']:.2f}; "
+                                 f"clicks that reached the server {events(q, m3, 'entity-click')}; click boxes {car(q, cid).get('clickBoxes')}") from None
         assert car(q, cid)["riders"].count(who) == 1
 
 
@@ -752,12 +760,44 @@ def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
     p.open_screen(p.use)
     time.sleep(0.5)
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "shulker_box")
-    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
-    time.sleep(0.8)
+    assert slot == 0, f"the box is in the first hotbar slot (the number key below): {slot}"
+    box_xy, trunk0 = p.container_slot_xy(2, 18 + 27), p.container_slot_xy(2, 0)
+
+    def refused(how, n):
+        wait(lambda: len(msgs(q, mark, A, "car-trunk-heavy")) >= n, f"too much for the trunk ({how}): the line")
+        led.assert_conserved(before)
+        assert car(q, cid)["trunk"] == 0, f"{how}: nothing went in"
+        assert q.con.inv(A)["slots"].get("0", {}).get("type") == "shulker_box", f"{how}: the box is still A's, where it was"
+    p.click(box_xy, shift=True)                              # shift-click
+    refused("shift-click", 1)
+    p.page.mouse.move(*trunk0)                               # the number key over a trunk slot
+    p.key("1")
+    refused("number key", 2)
+    p.click(box_xy)                                          # picked up, put down on a trunk slot
+    p.click(trunk0)
+    wait(lambda: len(msgs(q, mark, A, "car-trunk-heavy")) >= 3, "too much for the trunk (a click): the line")
+    p.click(box_xy)                                          # (back where it was: the cursor kept it)
+    refused("click", 3)
     p.close_screen()
-    led.assert_conserved(before)
-    wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "too much for the trunk: the line")
-    assert car(q, cid)["trunk"] == 0
+    q.con.run(f"clear {A}")
+
+    # a trunk filled before the cap was the rule: it opens, it empties, and nothing more goes in while it is over
+    over = q.con.test("state", "garage-overfull", cid, 7)
+    assert over["box"] > 1 << 20, over
+    assert car(q, cid)["trunk"] == 1
+    q.con.run(f"give {A} dirt 1")
+    wait(lambda: any(it["type"] == "dirt" for it in q.con.inv(A)["slots"].values()), "A has a dirt block")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    dirt = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "dirt")
+    p.click(p.container_slot_xy(2, 18 + 27 + dirt if dirt < 9 else 18 + dirt - 9), shift=True)
+    wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "over the cap already: the dirt is refused")
+    p.click(p.container_slot_xy(2, 0), shift=True)           # the box out
+    wait(lambda: car(q, cid)["trunk"] == 0, "the over-full trunk emptied")
+    assert any(it["type"] == "shulker_box" for it in q.con.inv(A)["slots"].values()), "the box is A's now"
+    p.close_screen()
     q.con.run(f"clear {A}")
 
 

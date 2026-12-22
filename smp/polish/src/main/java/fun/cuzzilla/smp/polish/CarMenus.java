@@ -226,12 +226,13 @@ final class CarMenus implements Listener {
         if (!(e.getView().getTopInventory().getHolder(false) instanceof Trunk)) return;
         ItemStack moving = e.getClick().isShiftClick() ? e.getCurrentItem()
                 : e.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY ? e.getWhoClicked().getInventory().getItem(e.getHotbarButton())
+                : e.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND ? e.getWhoClicked().getInventory().getItemInOffHand()
                 : e.getCursor();
         boolean intoTrunk = e.getClick().isShiftClick() ? e.getClickedInventory() != e.getView().getTopInventory()
                 : e.getClickedInventory() == e.getView().getTopInventory();
         if (intoTrunk && moving != null && cars.parts().carOf(moving) != null) e.setCancelled(true);
         if (intoTrunk && moving != null && !moving.isEmpty() && !e.isCancelled() && e.getView().getTopInventory().getHolder(false) instanceof Trunk t
-                && trunkBytes(t.l) + moving.serializeAsBytes().length > TRUNK_BYTES) {
+                && trunkBytes(t.l) - leaving(e) + moving.serializeAsBytes().length > TRUNK_BYTES) {
             e.setCancelled(true);                       // (every trunk is in cars.yml, written whole: a shulker of full books
             if (e.getWhoClicked() instanceof Player p)  //  is megabytes, nine of them stalled every save)
                 plugin.messenger().send(p, "car-trunk-heavy", Messenger.Channel.ACTIONBAR);
@@ -248,6 +249,12 @@ final class CarMenus implements Listener {
             e.setCancelled(true);
             if (e.getWhoClicked() instanceof Player p) plugin.messenger().send(p, "car-trunk-heavy", Messenger.Channel.ACTIONBAR);
         }
+    }
+
+    /** What a click into a trunk slot takes out of it as it puts something in (a swap): an over-full trunk still empties. */
+    private static int leaving(InventoryClickEvent e) {
+        ItemStack out = e.getClick().isShiftClick() ? null : e.getCurrentItem();
+        return out == null || out.isEmpty() ? 0 : out.serializeAsBytes().length;
     }
 
     /** The most a trunk holds, serialized (cars.yml carries every trunk, whole, on every write). */

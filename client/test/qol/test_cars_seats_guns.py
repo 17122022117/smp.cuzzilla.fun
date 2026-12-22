@@ -403,6 +403,24 @@ def test_a_blast_that_breaks_no_blocks_hurts_the_car_too(range_):
         q.con.run("gamerule mob_griefing true")
 
 
+def test_tnt_next_to_the_car_hurts_it_once(range_):
+    """Primed TNT 5 blocks beside the car (vanilla power 4): one hurt event, an explosion's."""
+    q = range_
+    cid = spawn(q, model="hippo")
+    c = car(q, cid)
+    far(q, A, B, C)
+    try:
+        mark = q.con.mark
+        q.con.run(f"summon tnt {c['x']:.2f} {GROUND} {c['z'] + 5:.2f} {{fuse:10}}")
+        wait(lambda: [e for e in events(q, mark, "hurt") if e["car"] == cid], "the TNT hurts the car", timeout=10)
+        n = watch(q, 1.5, lambda: len([e for e in events(q, mark, "hurt") if e["car"] == cid]), "hurt events for one TNT", most=9)
+        hurt = [e for e in events(q, mark, "hurt") if e["car"] == cid]
+        print(f"TNT ON CAR: {[(e['how'], round(e['amount'], 2)) for e in hurt]}")
+        assert n == 1 and hurt[0]["how"] == "explosion", hurt
+    finally:
+        mend_ground(q, c)
+
+
 # ---------------------------------------------------------------------------------------------- side servers
 
 SIDE = {"kitpvp": ("/kitpvp/", KITPVP_PLAYERS[0]), "museum": ("/season0/", MUSEUM_PLAYER)}
@@ -581,8 +599,13 @@ def hints(q, mark, who, hint):
 
 
 def first(q, mark, who, hint, timeout=8):
+    """Once, with its own text. On whichever channel the Hints class picks (the action bar, or chat for a hint wider
+    than the action bar: the owner's decision, on `integrate`)."""
     got = wait(lambda: hints(q, mark, who, hint), f"hint-{hint} for {who}", timeout)
-    assert len(got) == 1 and got[0]["channel"] == "ACTIONBAR", got
+    assert len(got) == 1 and got[0]["channel"] in ("ACTIONBAR", "CHAT"), got
+    mm = re.sub(r"</?(?:glow|text|iron)>", "", CONFIG["messages"]["hint-" + hint])
+    if "<" not in mm:                                        # (a hint with a placeholder, <owner>: not compared)
+        assert got[0]["plain"].split() == mm.split(), (got[0]["plain"], mm)
     return got[0]
 
 
@@ -782,6 +805,24 @@ def test_hint_car_steep_on_stairs_too_steep_for_it_once(cars):
         bot(q, A, "drive", 0, 0, 1)
 
 
+def test_hint_car_steep_never_for_a_wall(cars):
+    """The slab-road hint is for a climb the car can't make; a wall it drives into is no climb (supervisor 2026-12-22)."""
+    q = cars
+    wx = X + 12
+    q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "stone")
+    cid = spawn(q)
+    seat_in(q, A, cid, 0)
+    fresh(q, A)
+    mark = q.con.mark
+    bot(q, A, "drive", 1.0, 0)
+    try:
+        wait(lambda: car(q, cid)["x"] > wx - 4 and car(q, cid)["speed"] < 1.0, "pressed against the wall", timeout=15)
+        watch(q, 5.0, lambda: len(hints(q, mark, A, "car-steep")), "car-steep against a wall", most=0)
+    finally:
+        bot(q, A, "drive", 0, 0, 1)
+        q.scene.fill(wx, GROUND, Z - 4, wx, GROUND + 4, Z + 4, "air")
+
+
 def test_hint_car_overturned_on_clicking_a_car_on_its_roof_once(cars):
     q = cars
     cid = spawn(q)
@@ -907,7 +948,8 @@ def test_hint_car_new_land_when_the_world_is_not_made_ahead_once(cars):
     seat_in(q, A, cid, 0)
     fresh(q, A)
     mark = q.con.mark
-    bot(q, A, "drive", 1.0, 0)                               # east, out of the prepared chunks, flat out
+    q.con.test("state", "garage-unmade", X + 40)            # land from 40 blocks east counts as not made yet (a test hook:
+    bot(q, A, "drive", 1.0, 0)                               # the flat world is made faster than any car drives) east, flat out
     try:
         deadline = time.time() + 12
         while time.time() < deadline and not hints(q, mark, A, "car-new-land"):
@@ -919,6 +961,7 @@ def test_hint_car_new_land_when_the_world_is_not_made_ahead_once(cars):
         first(q, mark, A, "car-new-land")
         never_again(q, mark, A, "car-new-land", seconds=5.0)
     finally:
+        q.con.test("state", "garage-unmade", "off")
         bot(q, A, "drive", 0, 0, 1)
         wait(lambda: car(q, cid)["speed"] < 0.3, "stopped", timeout=20)
         bot(q, A, "out")

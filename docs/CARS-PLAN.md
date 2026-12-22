@@ -2488,6 +2488,19 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
   quit, death) loops over all places, so it covers this one. Inside: no use, attack, drop, eat, place, break, bow,
   throw, guns or car menu; crashes, rams and blasts treat them as an occupant. The lid bit (`S_STATUS` flag 2) is set
   while anyone has the trunk menu open; the client hides the rider with the lid closed, the server sends them as usual.
+- **Who a car belongs to (supervisor 2026-12-22):** whoever parks it; until it is first parked, whoever built it. A car
+  item traded before it was ever parked goes back to its builder when it is returned (the void, walled in), not to
+  whoever held it; nobody tracks holders.
+- **Trunk size cap:** a trunk holds at most 1 MB serialized (`CarMenus.TRUNK_BYTES`; cars.yml carries every trunk whole,
+  and the open trunk is one packet: a shulker of 27 full random-text books is 6 MB and gets its holder kicked). Anything
+  more is refused with `car-trunk-heavy` and stays where it was (click, shift-click, number key, offhand swap, drag); an
+  older trunk already over it still opens and can be emptied.
+- **Riders and their own car:** its three click boxes are hidden from everyone sitting in it (`CarNet.boxes`, shown again
+  on every way out), so a rider's right-click is a right-click in the air: food and drink for all, guns and frags for
+  passengers; the driver's weapons are refused with `car-hands-full`, once per drive.
+- **Blasts:** a car is hurt once per explosion, at the explosive's `ExplosionPrimeEvent` (a blast that breaks no block,
+  mob_griefing off or TNT in water, sends no explode event); explosion damage to someone in a closed car is cancelled,
+  never passed on.
 - **Odometer:** `Entry.odometer` (blocks driven, from the server's own motion, saved with the car), sent in `S_ADD`
   (tenths of a block); the client counts on by itself (supervisor 2026-12-22).
 
