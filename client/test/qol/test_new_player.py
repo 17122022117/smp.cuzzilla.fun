@@ -387,3 +387,345 @@ def test_a_fletching_table_after_the_season_start_and_the_old_bench_closing(qol,
         p.page.wait_for_timeout(1500)
         walk.step("02-fletching-table-before-season")
     p.close_any_screen()
+
+
+# ------------------------------------------------------------------------------------------------ 4. hand radio
+def test_radio_from_the_book_and_what_it_says(qol, walk, corner):
+    p = corner
+    p.close_any_screen()
+    qol.scene.clear_inv(A)
+    book_search(qol, walk, "radio", "04-book-search-radio")
+    p.close_screen()
+    for item, n in (("lightning_rod", 1), ("iron_ingot", 4), ("redstone", 1), ("copper_ingot", 1)):
+        qol.scene.give(A, item, n)
+    walk.mark()
+    got = book_craft(qol, walk, "radio", "04-book-craft-radio")
+    assert "radio" in str(got).lower(), got
+    p.page.wait_for_timeout(2000)
+    rec = walk.step("04-radio-crafted")
+    note(walk, "04-radio-crafted", inventory=items(qol, A))
+    assert "hint-radio" in keys(rec), rec["msgs"]
+    p.key("1")
+    p.grab()
+    p.page.wait_for_timeout(1500)
+    note(walk, "04-radio-held", pill=p.g.js("() => (document.getElementById('smp-radio') || {}).textContent || ''"),
+         voice=json.loads(p.g.js("() => window.__smpVoice.debug()")))
+    p.page.screenshot(path=str(OUT / "04-radio-held.png"))
+    walk.mark()
+    p.open_screen(p.use)                                  # right-click: the dial
+    note(walk, "04-radio-dial", view=view(qol, A))
+    p.page.screenshot(path=str(OUT / "04-radio-dial.png"))
+    p.close_screen()
+    walk.step("04-radio-tuned")
+
+
+# ------------------------------------------------------------------------------------------------ 5. mailbox
+def test_mailbox_from_the_book_placing_and_what_everyone_sees(qol, walk, corner):
+    p = corner
+    b = qol.player(B)
+    b.close_any_screen()
+    qol.con.test("reset", "mailboxes")
+    qol.scene.clear_inv(A)
+    qol.scene.clear_inv(B)
+    qol.con.run(f"gamemode survival {B}")
+    for q in ("mail", "mailbox"):
+        book_search(qol, walk, q, f"05-book-search-{q}")
+        p.close_screen()
+    for item, n in (("iron_ingot", 5), ("barrel", 1), ("oak_fence", 1)):
+        qol.scene.give(A, item, n)
+    walk.mark()
+    got = book_craft(qol, walk, "mailbox", "05-book-craft-mailbox")
+    assert "mailbox" in str(got).lower(), got
+    p.page.wait_for_timeout(2000)
+    rec = walk.step("05-mailbox-crafted")
+    note(walk, "05-mailbox-crafted", inventory=items(qol, A))
+    bx, by, bz = X + 4, GROUND, Z + 4
+    p.key("1")
+    p.aim(bx - 2, by, bz, at=(bx, by - 1, bz), dy=0.9)
+    walk.mark()
+    p.use()
+    wait_for(lambda: qol.con.test("state", "mailboxes")["boxes"], "the mailbox placed")
+    p.page.wait_for_timeout(2500)
+    rec = walk.step("05-mailbox-placed")
+    p.aim(bx - 2, by, bz, at=(bx, by, bz), dy=0.5)
+    p.page.wait_for_timeout(900)
+    look = lookat(p)
+    note(walk, "05-mailbox-lookat-owner", lookat=look)
+    p.page.screenshot(path=str(OUT / "05-mailbox-lookat.png"))
+    assert not any("better tool" in l for l in look.get("lines", [])), f"the look-at panel says the owner can't break it: {look}"
+    # the owner right-clicks their own empty mailbox
+    walk.mark()
+    n = len(p.g.screens)
+    p.use()
+    p.page.wait_for_timeout(1500)
+    rec = walk.step("05-owner-opens-empty-mailbox")
+    note(walk, "05-owner-opens-empty-mailbox", open=qol.con.player(A)["open"], screens=p.g.screens[n:],
+         view=view(qol, A) if qol.con.player(A)["open"] != "CRAFTING" else None)
+    p.close_any_screen()
+    # a second mailbox
+    qol.con.test("state", "mail-item", A)
+    p.key("1")
+    p.aim(bx - 2, by, bz, at=(bx - 1, by - 1, bz + 2), dy=0.9)
+    walk.mark()
+    p.use()
+    p.page.wait_for_timeout(1200)
+    walk.step("05-second-mailbox")
+    qol.scene.clear_inv(A)
+    # the visitor: empty hands, then holding an item
+    wb = Walk(qol, b)
+    b.aim(bx + 2, by, bz, at=(bx, by, bz), dy=0.5)
+    b.page.wait_for_timeout(900)
+    note(wb, "05-mailbox-lookat-visitor", lookat=lookat(b))
+    wb.mark()
+    n = len(b.g.screens)
+    b.use()
+    b.page.wait_for_timeout(2500)
+    b.page.screenshot(path=str(OUT / "05-visitor-empty-hands.png"))
+    rec = wb.step("05-visitor-right-clicks-empty-handed", shot=False)
+    note(wb, "05-visitor-right-clicks-empty-handed", screens=b.g.screens[n:])
+    if b.g.screens and "Dialog" in b.g.screens[-1]:
+        b.close_screen()
+    b.close_any_screen()
+    qol.scene.give(B, "diamond", 3)
+    b.key("1")
+    wb.mark()
+    n = len(b.g.screens)
+    b.use()
+    b.page.wait_for_timeout(2500)
+    b.page.screenshot(path=str(OUT / "05-visitor-holding-item.png"))
+    wb.step("05-visitor-right-clicks-holding-an-item", shot=False)
+    note(wb, "05-visitor-right-clicks-holding-an-item", screens=b.g.screens[n:])
+    # the visitor tries to break it
+    if b.g.screens and "Dialog" in b.g.screens[-1]:
+        b.close_screen()
+    b.close_any_screen()
+    wb.mark()
+    b.attack_hold(1500)
+    wb.step("05-visitor-tries-to-break-it", shot=False)
+
+
+def test_mail_arrives_the_ping_online_and_at_next_login(qol, walk, corner):
+    """Sending is driven by the mailbox suite's own helpers (dialog → add items → Send); here: the words."""
+    from qol import test_mailbox as tm
+    p = corner
+    b = qol.player(B)
+    bx, by, bz = X + 4, GROUND, Z + 4
+    wb = Walk(qol, b)
+    qol.scene.clear_inv(B)
+    qol.scene.give(B, "diamond", 3)
+    walk.mark()
+    wb.mark()
+    tm.open_dialog(qol, b, at=(bx, by, bz))
+    b.page.screenshot(path=str(OUT / "05-letter-dialog.png"))
+    tm.write(b, "left you some diamonds")
+    n = len(b.g.screens)
+    b.click(tm.dialog_xy(b, 0, "items"))
+    tm.wait_screen(b, "ContainerScreen", n)
+    time.sleep(0.5)
+    note(wb, "05-parcel-screen", view=view(qol, B))
+    b.page.screenshot(path=str(OUT / "05-parcel-screen.png"))
+    tm.send_from_hotbar(qol, b)
+    b.page.wait_for_timeout(1500)
+    wb.step("05-visitor-sent", shot=False)
+    p.page.wait_for_timeout(1500)
+    rec = walk.step("05-owner-ping-online")
+    assert any("mail" in k for k in keys(rec)), rec["msgs"]
+    # the owner opens it
+    p.aim(bx - 2, by, bz, at=(bx, by, bz), dy=0.5)
+    p.open_screen(p.use)
+    note(walk, "05-owner-mail", view=view(qol, A))
+    p.page.screenshot(path=str(OUT / "05-owner-mail.png"))
+    p.close_screen()
+    walk.step("05-owner-closed-mail-without-taking")
+
+
+# ------------------------------------------------------------------------------------------------ 6. lucky block
+def test_lucky_block_from_the_book_to_the_reveal(qol, walk, corner):
+    p = corner
+    p.close_any_screen()
+    qol.scene.clear_inv(A)
+    for q in ("lucky",):
+        book_search(qol, walk, q, f"06-book-search-{q}")
+        p.close_screen()
+    walk.mark()
+    qol.scene.give(A, "gold_block", 4)
+    p.page.wait_for_timeout(2500)
+    walk.step("06-got-gold-blocks")                      # the recipe hint is tied to gold blocks
+    for item, n in (("diamond", 2), ("ender_pearl", 1), ("dropper", 1), ("amethyst_block", 1)):
+        qol.scene.give(A, item, n)
+    walk.mark()
+    got = book_craft(qol, walk, "lucky", "06-book-craft-lucky")
+    assert "lucky" in str(got).lower(), got
+    p.page.wait_for_timeout(2500)
+    rec = walk.step("06-lucky-crafted")
+    note(walk, "06-lucky-crafted", inventory=items(qol, A))
+    lx, ly, lz = X - 4, GROUND, Z + 4
+    p.key("1")
+    p.aim(lx + 2, ly, lz, at=(lx, ly - 1, lz), dy=0.9)
+    walk.mark()
+    p.use()
+    wait_for(lambda: qol.con.block(lx, ly, lz)["type"] != "air", "the lucky block placed")
+    p.aim(lx + 2, ly, lz, at=(lx, ly, lz), dy=0.5)
+    p.page.wait_for_timeout(2500)
+    rec = walk.step("06-lucky-placed")
+    note(walk, "06-lucky-placed", lookat=lookat(p))
+    walk.mark()
+    p.use()                                              # the wrong button first: right-click
+    p.page.wait_for_timeout(1500)
+    walk.step("06-lucky-right-clicked")
+    qol.con.test("state", "lucky-next", "tnt")           # a trap
+    walk.mark()
+    p.mine_until_gone((lx, ly, lz), timeout=15)
+    p.page.wait_for_timeout(9000)
+    walk.step("06-lucky-trap")
+    qol.con.run(f"kill @e[type=tnt]")
+    qol.con.food(A, 20)
+    qol.con.run(f"effect clear {A}")
+    qol.scene.clear_area(X, Z, r=8)
+    qol.scene.set(*TABLE, "crafting_table")
+    qol.con.run(f"tp {A} {X + 0.5} {GROUND} {Z + 0.5}")
+    p.page.wait_for_timeout(1500)
+    qol.con.clock(30)                                    # past the one-per-10-s wait
+    qol.con.test("state", "lucky-place", f"{lx} {ly} {lz}")
+    qol.con.test("state", "lucky-next", "netherite")     # a jackpot: what everyone reads
+    wb = Walk(qol, qol.player(B))
+    walk.mark()
+    wb.mark()
+    p.aim(lx + 2, ly, lz, at=(lx, ly, lz), dy=0.5)
+    p.mine_until_gone((lx, ly, lz), timeout=15)
+    p.page.wait_for_timeout(9000)
+    walk.step("06-lucky-jackpot")
+    wb.step("06-lucky-jackpot-seen-by-a-friend", shot=False)
+
+
+# ------------------------------------------------------------------------------------------------ window titles
+def test_vault_grave_and_trade_titles_can_be_read(qol, walk, corner):
+    p = corner
+    b = qol.player(B)
+    p.close_any_screen()
+    b.close_any_screen()
+    qol.con.run(f"effect clear {A}")
+    qol.con.food(A, 20)
+    p.open_screen(lambda: p.chat("/vault"))
+    v = view(qol, A)
+    p.page.screenshot(path=str(OUT / "title-vault.png"))
+    p.close_screen()
+    assert "#4f7a52" in v["titleMm"].lower() and "#e9ecef" not in v["titleMm"].lower(), v["titleMm"]
+    qol.con.run(f"tp {B} {X + 2.5} {GROUND} {Z + 2.5}")
+    p.chat(f"/trade {B}")
+    p.page.wait_for_timeout(800)
+    b.chat(f"/trade accept {A}")
+    wait_for(lambda: qol.con.player(A)["open"] == "CHEST", "the trade window")
+    p.page.wait_for_timeout(600)
+    v = view(qol, A)
+    p.page.screenshot(path=str(OUT / "title-trade.png"))
+    p.close_screen()
+    b.close_any_screen()
+    assert "#e9ecef" not in v["titleMm"].lower(), v["titleMm"]
+    # a grave: die with something, come back, open it
+    qol.scene.give(A, "cobblestone", 5)
+    qol.con.run(f"tp {A} {X + 5.5} {GROUND} {Z - 4.5}")
+    time.sleep(0.5)
+    walk.mark()
+    qol.con.run(f"kill {A}")
+    time.sleep(1.5)
+    qol.player(A)                                         # presses Respawn
+    p.page.wait_for_timeout(1500)
+    walk.step("grave-after-death")
+    p.aim(X + 3, GROUND, Z - 5, at=(X + 5, GROUND, Z - 5), dy=0.5)
+    p.page.wait_for_timeout(800)
+    note(walk, "grave-lookat", lookat=lookat(p))
+    p.open_screen(p.use)
+    v = view(qol, A)
+    p.page.screenshot(path=str(OUT / "title-grave.png"))
+    p.close_screen()
+    assert "#e9ecef" not in v["titleMm"].lower(), v["titleMm"]
+
+
+# ------------------------------------------------------------------------------------------------ 8. voice chat
+def test_a_blocked_microphone_is_said_in_words(qol, walk, corner):
+    """A friend holds V, the browser says no (they dismissed the prompt once, or the site is blocked): it used to be a
+    small struck-out mic in the corner and nothing else. Needs a site built with this branch's smp-voice.js."""
+    p = corner
+    p.close_any_screen()
+    dbg = lambda: json.loads(p.g.js("() => window.__smpVoice.debug()"))
+    if "notice" not in dbg():
+        pytest.skip("this site was built before the mic-blocked notice (smp-voice.js)")
+    p.g.js("""() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')); }""")
+    if dbg()["mic"] == "ok":
+        pytest.skip("the microphone was already granted to this page")
+    p.grab()
+    p.page.keyboard.down("v")
+    p.page.wait_for_timeout(1200)
+    p.page.keyboard.up("v")
+    d = dbg()
+    p.page.screenshot(path=str(OUT / "08-mic-blocked.png"))
+    note(walk, "08-mic-blocked", voice={k: d[k] for k in ("state", "mic", "notice")})
+    assert d["mic"] == "denied" and d["notice"] == "mic-blocked", d
+    p.page.keyboard.press("v")                           # again right away: not a second notice on top (once a minute)
+    p.page.wait_for_timeout(9000)
+    assert dbg()["notice"] == "", "the notice goes away by itself"
+    p.page.keyboard.press("v")
+    p.page.wait_for_timeout(600)
+    assert dbg()["notice"] == "", "pressing again within a minute doesn't repeat it"
+
+
+# ------------------------------------------------------------------------------------------------ 7. deathmatch
+def test_deathmatch_first_join_on_a_pc_and_on_a_phone(qol, walk):
+    from conftest import Game
+    from qol_fixtures import FPS_PLAYERS, Driver, cap_frames
+    fps = qol.stack.start_fps()
+    qol.park_all()
+    name = FPS_PLAYERS[0][1]
+    uid = FPS_PLAYERS[0][0]
+    ctx = cap_frames(qol.browser.new_context(viewport={"width": VIEW[0], "height": VIEW[1]}))
+    ctx.add_cookies([qol.stack.cookie(uid)])
+    g = Game(ctx.new_page(), qol.stack.base)
+    mark = fps.mark
+    g.open("/fps/")
+    g.wait_until(lambda: g.in_world, "in the deathmatch", 240000)
+    g.page.wait_for_timeout(3000)
+    d = Driver(g, name, fps)
+    g.page.screenshot(path=str(OUT / "07-fps-first-join.png"))
+    seen = lambda m: [f"{x['channel']} {x['key']}: {x.get('plain')}" for x in fps.logs("SMPMSG", m) if x.get("to") == name]
+    note(walk, "07-fps-first-join", msgs=seen(mark), chat=chat_lines(g), view=fps.test("view", name),
+         state=fps.test("state", "fps")["players"][name])
+    # do nothing: the timer runs out (60 s in the test stack, 10 s live)
+    mark = fps.mark
+    g.page.keyboard.press("Escape")                      # the friend closes the menu by reflex
+    g.page.wait_for_timeout(2500)
+    g.page.screenshot(path=str(OUT / "07-fps-menu-closed.png"))
+    note(walk, "07-fps-menu-closed", msgs=seen(mark), open=fps.player(name)["open"])
+    mark = fps.mark
+    fps.test("clock", 61)
+    g.page.wait_for_timeout(3000)
+    g.page.screenshot(path=str(OUT / "07-fps-deployed-by-timer.png"))
+    note(walk, "07-fps-deployed-by-timer", msgs=seen(mark), state=fps.test("state", "fps")["players"][name],
+         inventory={s: f"{v['type']} {v.get('components', '')[:160]}" for s, v in fps.inv(name)["slots"].items()})
+    mark = fps.mark
+    fps.run(f"kill {name}")
+    g.page.wait_for_timeout(4000)
+    g.page.screenshot(path=str(OUT / "07-fps-after-death.png"))
+    note(walk, "07-fps-after-death", msgs=seen(mark), chat=chat_lines(g)[-6:], open=fps.player(name)["open"],
+         view=fps.test("view", name))
+    # pause menu → Server Links: is there a way back to the smp?
+    g.page.keyboard.press("Escape")
+    g.page.wait_for_timeout(800)
+    g.page.keyboard.press("Escape")
+    g.page.wait_for_timeout(1200)
+    g.page.screenshot(path=str(OUT / "07-fps-pause-menu.png"))
+    ctx.close()
+    # a phone, first ever visit (no voice choice stored): the voice dialog and the loadout timer
+    name2, uid2 = FPS_PLAYERS[1][1], FPS_PLAYERS[1][0]
+    ctx = cap_frames(qol.browser.new_context(viewport={"width": 844, "height": 390}, is_mobile=True, has_touch=True,
+                                             device_scale_factor=2))
+    ctx.add_cookies([qol.stack.cookie(uid2)])
+    g = Game(ctx.new_page(), qol.stack.base)
+    g.open("/fps/")
+    g.wait_until(lambda: g.in_world, "the phone in the deathmatch", 240000)
+    g.page.wait_for_timeout(3000)
+    g.page.screenshot(path=str(OUT / "07-fps-phone-first-join.png"))
+    note(walk, "07-fps-phone-first-join",
+         voice_dialog=g.js("() => { const b = document.getElementById('smp-voice-choice'); return b ? b.innerText : null; }"),
+         open=fps.player(name2)["open"], state=fps.test("state", "fps")["players"][name2])
+    ctx.close()
