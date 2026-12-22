@@ -138,10 +138,12 @@ final class CarBot {
                     CarCodec.Joint j = new CarCodec.Joint();
                     CarCodec.readJoint(in, j);
                     if (pred != null && pred.car == j.car) {
-                        byte[] raw = specs.get(j.other);
-                        if (j.otherExact != null && pred.jointWants() == j.other && raw != null) {
-                            var ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(raw);
-                            pred.jointBody(body(ps, j.otherExact), PhysCar.netSpec(ps), seen.getOrDefault(j.other, new CarView()));
+                        for (int i = 0; i < j.others; i++) {        // (a group joint: every other car in it, protocol 4)
+                            byte[] raw = specs.get(j.other[i]);
+                            if (j.otherExact[i] != null && raw != null && pred.jointWants(j.other[i])) {
+                                var ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(raw);
+                                pred.jointBody(j.other[i], body(ps, j.otherExact[i]), PhysCar.netSpec(ps), seen.getOrDefault(j.other[i], new CarView()));
+                            }
                         }
                         pred.joint(j);
                         joints++;
