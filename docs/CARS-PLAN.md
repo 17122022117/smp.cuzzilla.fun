@@ -148,7 +148,7 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   locks once the speeds meet; a slipping clutch never spins a light wheel past the engine; no lock past the limiter).
   Upshifts under power hand the drive over (see "Upshifts keep their drive"); other shifts rev-match. Rev limiter,
   automatic gearbox from road speed with kick-down. Holding the brake at a standstill
-  engages reverse; the pedals swap in reverse. The three 4×4s have an 11:1 crawler first gear and `driveLock` 1; the
+  engages reverse; the pedals swap in reverse. Once driven, it creeps at walking pace with no pedal (see "Idle creep"). The three 4×4s have an 11:1 crawler first gear and `driveLock` 1; the
   truck's two rear axles are locked together.
 - **Edge grip** (tyre class, `edgeGrip`): where a tyre's ground is steeper than a slab road the patch sits on step
   noses; full grip up to a ground slope of 0.6 (1:2 slab roads are 0.5: every car drives them), then down linearly to
@@ -333,9 +333,10 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   (the flywheel never dumps into the tyres as a kick or a chirp). Lifts and downshifts still open the clutch and
   rev-match. Shift time by class: thunderclap and vandal 0.12 s, quad 0.15, the rest 0.20, truck 0.35. Kick-down now
   drops to the lowest gear whose revs stay under 85 % of the upshift point (it only went down below 45 % of it before,
-  so a car floored at 3000 rpm in third pulled from third). The generic tier sedans' torque was refitted to keep
-  their 0→top (tier 1 0.85 → 0.78, tier 2 1.7 → 1.45; now 5.4, 3.95, 3.3 s against 6.0, 4.5, 3.5); the pack cars
-  are recalibrated to their 0→top anyway. Lowest 50 ms acceleration across each upshift as a share of the mean of the
+  so a car floored at 3000 rpm in third pulled from third). The generic tier sedans keep their torque and their 0→top
+  targets follow them (supervisor's ruling: the netcode's bars hold for the tier-2 sedan as tuned, and fail with its
+  torque refitted to 1.65 or less): tier 1 6.0 → 4.9 s (measured 4.85), tier 2 4.5 → 3.6 s (3.55), tier 3 3.5 s
+  (3.3). The pack cars are recalibrated to their 0→top anyway. Lowest 50 ms acceleration across each upshift as a share of the mean of the
   gears either side, pack geometry, before → after:
   - cagouille 1-2 -4 % → 74 %, 2-3 -8 % → 89 %; diplomat -3 → 92 %, -6 → 89 %; thunderclap -2 → 93 %, -3 → 92 %;
   - quad -3 → 79 %, -6 → 76 %, -21 → 90 %; truck -3 → 75 %, -6 → 79 %, -10 → 78 %.
@@ -347,6 +348,23 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     the gears either side (measured 75-114 %), rpm under the redline, driven-tyre slip under max(1, 1.1 × the slip
     before the shift); kick-down from third pulls harder than the cruise within 0.5 s and drops a gear wherever one
     fits; braking to a stop from flat out downshifts under the redline. New goldens: all seven.
+- **Idle creep (2026-12-22)**: an automatic with nothing pressed used to coast to a stop within a block (the clutch
+  opened below 1800 rpm). Now it creeps like a converter: a pull of `creepGrade` 0.12 of the weight at the wheels from
+  the idling engine (its governor holds the revs), tapering to nothing at `creepSpeed` 1.3 b/s, so it settles at 1.26
+  b/s on a road, 1.20-1.22 on grass, the same backwards in reverse (cagouille, diplomat, thunderclap, quad, truck). At
+  walking pace a converter carries next to no engine braking, so the wheels' coupling fades in only above creepSpeed
+  (the start-grade first gears turn an idling engine at 0.4-1.4 b/s; coupled, they held the car there). It is armed
+  (`CarState.creep`, flag bit 64 of the exact state, still 307 bytes) by the drive pedal (W, or S in reverse) and
+  disarmed by the brake pedal, the handbrake, an empty seat or a dead engine: a stop with the brake stays a stop, so a
+  keyboard driver doesn't creep on into the wall they stopped short of, nor back once holding S has found reverse; a
+  car never driven, and an empty car (parked), never creep. Creeping, the hill hold is the pulling-away ratchet: up the
+  1:2 slab road it can't climb, it holds (rolled back at most 0.002). Pins (`DrivingTest`):
+  - `anAutomaticCreepsAtWalkingPaceOnceDrivenUntilTheBrake`: 1.0-1.3 b/s on road and grass and in reverse, stays
+    stopped after the brake, an empty car doesn't move (< 1 mm in 20 s), no roll-back on the slab road;
+  - `aKeyboardDriverEdgesUpToAWallAndStopsWithinAQuarterBlock`: tap W, creep 6 blocks to a wall, press S when the nose
+    is within 0.35 (a tick to react), let go once stopped: 0.15-0.22 short of the wall, 0.125-0.14 blocks from seeing
+    the gap to standing, no contact, and it stays there.
+  Spec fields `creepSpeed`, `creepGrade` (serialized). Goldens unchanged (their scripts never idle with a driver).
 - **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
   pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
   (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on

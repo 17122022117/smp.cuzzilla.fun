@@ -152,9 +152,14 @@ public final class Cars {
                 back + (front - back) * 0.62, 0, M.neg(comH), 0);
         // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
         s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
-        // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
+        // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace. Their
+        // small engines (calibrated to their 0→top: the quad's is 0.14 of the saloon curve) need all of it: fitted to
+        // a 45° start with every seat full the first gear comes out lower still (quad 14.8, crocodile 13.1; only the
+        // prospector's would be higher, 8.7), so 11 stays, and the box closes the gaps above it: eight speeds about
+        // 1.45 apart instead of jumps of 2.1 and 2.0 (11 → 5.2 → 2.6), which dropped a weak engine to 2800 rpm after
+        // each of its first two shifts
         if (drive == AWD) s.driveLock = 1;
-        if (drive == AWD) s.gears = new double[]{11.0, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82};
+        if (drive == AWD) s.gears = new double[]{11.0, 7.4, 5.0, 3.4, 2.3, 1.55, 1.1, 0.82};
         if (drive == AWD) s.edgeGrip = 0.95;                         // off-road tread bites stair noses
         s.finish();
         return s;
