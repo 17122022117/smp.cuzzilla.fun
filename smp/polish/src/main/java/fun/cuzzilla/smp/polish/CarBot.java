@@ -38,11 +38,11 @@ final class CarBot {
         final Player p;
         final Map<Integer, byte[]> specs = new HashMap<>();
         final Map<Integer, Integer> seats = new HashMap<>();
-        Predictor pred;
+        Predictor pred, refusedBy;
         PhysCar sim;
         int input;
         String cheat = "";
-        int drives, corrections, releases, mods, statuses, owns, crashFx;
+        int drives, corrections, releases, mods, statuses, owns, crashFx, refusedSeen;
         final Map<Integer, Integer> statusFlags = new java.util.TreeMap<>();   // car → its last S_STATUS flags
         final Map<Integer, CarView> seen = new HashMap<>();                    // car → its last picture (ADD, SNAP)
         int tows, untows, joints;
@@ -99,7 +99,15 @@ final class CarBot {
                 case Net.S_CORRECT -> {
                     CarCodec.Correct c = new CarCodec.Correct();
                     CarCodec.readCorrect(in, c);
-                    if (pred != null) pred.correct(c);
+                    if (pred != null) {
+                        pred.correct(c);
+                        if (pred.refused && refusedBy != pred) {   // (the client fails soft: it leaves the seat; the hex is for netcode)
+                            refusedBy = pred;
+                            refusedSeen++;
+                            plugin.testHooks().log("SMPCAR", Map.of("event", "bot-refused", "player", p.getName(), "why", String.valueOf(pred.refusedWhy),
+                                    "exact", pred.refusedExact == null ? "" : java.util.HexFormat.of().formatHex(pred.refusedExact)));
+                        }
+                    }
                     corrections++;
                 }
                 case Net.S_MODS -> {
@@ -189,6 +197,7 @@ final class CarBot {
             m.put("mods", mods);
             m.put("statuses", statuses);
             m.put("crashFx", crashFx);
+            m.put("refused", refusedSeen);
             m.put("tows", tows);
             m.put("untows", untows);
             m.put("joints", joints);

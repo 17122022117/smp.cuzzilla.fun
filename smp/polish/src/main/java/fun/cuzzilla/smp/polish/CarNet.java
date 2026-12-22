@@ -341,6 +341,10 @@ final class CarNet implements Listener, PluginMessageListener {
                     "net", Map.of("outdated", outdatedCount, "tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
                             "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers));
         });
+        plugin.testHooks().state("car-unsound", a -> Map.of(   // states handed to a driver that fail the server's own check
+                "unsound", server.unsound,
+                "why", server.lastUnsoundWhy == null ? "" : server.lastUnsoundWhy,
+                "exact", server.lastUnsound == null ? "" : java.util.HexFormat.of().formatHex(server.lastUnsound)));
     }
 
     /** Tests only (SMP_POLISH_TEST): the exact bytes written when a car was last shelved, and what it was when it came back. */

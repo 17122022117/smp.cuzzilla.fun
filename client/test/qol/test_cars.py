@@ -37,7 +37,10 @@ def cars(qol):
     # B too: a passenger who got out in the last test stands beside the car's door (since getting out puts you there),
     # which is where this test's car stands, between A and it: A's click on the car hit B (e2e 2026-12-22)
     qol.con.run(f"tp {B} {X - 30.5} {GROUND} {Z - 3.5}")
+    unsound0 = qol.con.test("state", "car-unsound")["unsound"]
     yield qol
+    u = qol.con.test("state", "car-unsound")                 # (netcode: a state the server handed a driver failed its own check)
+    assert u["unsound"] == unsound0, f"unsound state handed to a driver: {u['why']} {u['exact']}"
     qol.con.test("reset", "car-bot")
     for n in (A, B, C):
         qol.player(n).sneak(False)
