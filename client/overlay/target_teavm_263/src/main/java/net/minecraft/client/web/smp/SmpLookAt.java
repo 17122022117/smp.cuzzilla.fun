@@ -74,7 +74,7 @@ public final class SmpLookAt {
 			Entity e = eh.getEntity();
 			long h = e.getId() * 1_000_003L + (e.isInvisibleTo(mc.player) ? 1 : 0);
 			if (e instanceof net.minecraft.world.entity.Interaction) {    // a car's click box: named from outside only
-				h = h * 31 + SmpCarNet.myCar;
+				h = h * 31 + SmpCarNet.myCar + held * 7L;
 			}
 			if (e instanceof LivingEntity le) {
 				h = h * 31 + Float.floatToIntBits(le.getHealth()) + Float.floatToIntBits(le.getMaxHealth()) * 7L;
@@ -158,7 +158,15 @@ public final class SmpLookAt {
 				String car = SmpCarNet.myCar != 0 ? null : SmpCarNet.nameAt(eh.getLocation().x, eh.getLocation().y, eh.getLocation().z);
 				if (car != null) {
 					title = car;
-					add("right-click to get in", WHITE);
+					// (what the server does with that click: fuel in the hand goes into the tank, CarRules.fuelUnits)
+					ItemStack hand = mc.player.getMainHandItem();
+					boolean fuel = (hand.is(net.minecraft.world.item.Items.COAL) || hand.is(net.minecraft.world.item.Items.CHARCOAL)
+						|| hand.is(net.minecraft.world.item.Items.BLAZE_ROD) || hand.is(net.minecraft.world.item.Items.COAL_BLOCK))
+						&& !hand.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME);
+					add(fuel ? "right-click to refuel" : "right-click to get in", WHITE);
+					if (fuel) {
+						add("empty hand to get in", GREY);
+					}
 				}
 				return;
 			}

@@ -7,6 +7,7 @@ opens a browser window already logged in as the test player, puts three cars in 
 and the keys, and waits until the window is closed or Ctrl-C; then everything is taken down. Nothing leaves this
 machine. SMP_CAR_KEEP_MODELS="a,b,c" picks the cars; SMP_CAR_KEEP_SECONDS=n ends by itself (the check of this file).
 """
+import json
 import os
 import time
 from pathlib import Path
@@ -121,6 +122,8 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
             env.con.run(f"item replace entity {name} weapon.mainhand with coal 4")
             d.page.wait_for_timeout(500)
             to_door(env, d, first, 0)
+            panel = (json.loads(d.g.js("() => window.__smpHud || null")).get("lookat") or {}).get("lines", [])
+            assert any("refuel" in str(l) for l in panel), f"with coal in the hand the look-at panel does not say what the click does: {panel}"
             d.use()
             if os.environ.get("SMP_CAR_SHOTS"):
                 shot(d, Path(os.environ["SMP_CAR_SHOTS"]), "keep-coal-in-hand-click")
