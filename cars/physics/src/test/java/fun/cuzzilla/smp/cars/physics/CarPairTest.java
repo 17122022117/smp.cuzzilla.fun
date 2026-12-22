@@ -257,6 +257,53 @@ class CarPairTest {
     }
 
     @Test
+    void sweptCrashesNeverSinkInAtAnySpeed() {
+        // 5 cars x 4 angles x 2 offsets at 10-40 m/s closing (B parked, A coasting in): the overlap never stays above
+        // 0.1 block for more than 2 substeps, a solve never adds energy (beyond rounding) and never changes the
+        // pair's momentum (its impulses are equal and opposite)
+        String[] ids = {"vandal", "longhauler", "quad", "hippo", "crocodile"};
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        double worstDeep = 0;
+        int worstRun = 0, cases = 0;
+        long solves = 0, nanos = 0;
+        for (String x : ids) for (String y : ids) for (double closing : new double[]{10, 20, 30, 40})
+            for (double side : new double[]{0, 0.8}) for (double yaw : new double[]{0, 90, 180, 37}) {
+                CarSpec ca = Cars.spec(x), cb = Cars.spec(y);
+                Two w = new Two(ca, cb, new Vec3(side, 0, 14), yaw, FLAT);
+                w.a.vz = closing;
+                for (int i = 0; i < w.a.wheels; i++) w.a.spin[i] = closing / ca.wheels[i].radius;
+                w.a.running = false;
+                String what = x + " into " + y + " at " + closing + " side " + side + " yaw " + yaw;
+                int run = 0, longest = 0;
+                double deepest = 0;
+                for (int k = 0; k < 360; k++) {
+                    w.sa.substep(w.a, CarInput.NONE, FLAT);
+                    w.sb.substep(w.b, CarInput.NONE, FLAT);
+                    double before = w.energy();
+                    Vec3 p0 = w.a.velocity().scale(ca.mass).add(w.b.velocity().scale(cb.mass));
+                    long t0 = System.nanoTime();
+                    boolean hit = w.pair.solve(w.a, w.b);
+                    nanos += System.nanoTime() - t0;
+                    solves++;
+                    Vec3 dp = w.a.velocity().scale(ca.mass).add(w.b.velocity().scale(cb.mass)).sub(p0);
+                    if (hit && w.energy() > before * 1.0005 + 60) bad.add(what + ": energy " + before + " to " + w.energy());
+                    if (dp.length() > 1e-6 * (p0.length() + 1)) bad.add(what + ": momentum changed by " + dp.length());
+                    deepest = Math.max(deepest, w.pair.overlap);
+                    run = w.pair.overlap > 0.1 ? run + 1 : 0;
+                    longest = Math.max(longest, run);
+                }
+                if (longest > 2) bad.add(what + ": overlap above 0.1 for " + longest + " substeps (deepest " + deepest + ")");
+                if (!w.a.sane(ca) || !w.b.sane(cb)) bad.add(what + ": not sane");
+                worstDeep = Math.max(worstDeep, deepest);
+                worstRun = Math.max(worstRun, longest);
+                cases++;
+            }
+        System.out.printf("swept crashes: %d cases, deepest overlap %.3f, longest run above 0.1: %d substeps, %.1f µs per solve%n",
+                cases, worstDeep, worstRun, nanos / 1000.0 / solves);
+        assertTrue(bad.isEmpty(), bad.size() + " swept crash failures, first: " + (bad.isEmpty() ? "" : bad.get(0)));
+    }
+
+    @Test
     void crashesNeverGainEnergyOrTunnel() {
         String[] ids = {"vandal", "longhauler", "quad", "hippo", "crocodile"};
         for (String x : ids) for (String y : ids) for (double closing : new double[]{3, 12, 30})
@@ -279,10 +326,8 @@ class CarPairTest {
                     if (hit) assertTrue(w.energy() <= before * 1.0005 + 60, what + ": energy " + before + " to " + w.energy());
                 }
                 assertTrue(w.a.sane(ca) && w.b.sane(cb), what);
-                // at 30 m/s side-on (a 108 km/h T-bone) a body rides up over a low one or meets another's side for a few
-                // ticks (up to 1.32 deep: the pair resolves a fifth of the overlap per step; OPEN, see CARS-PLAN), then
-                // it's out again: never through
-                assertTrue(deepest < 1.5 && w.pair.overlap < 0.15, what + ": overlap " + deepest + ", at the end " + w.pair.overlap);
+                // swept contacts: never deeper than a hair at any closing speed (sweptCrashesNeverSinkInAtAnySpeed)
+                assertTrue(deepest < 0.15 && w.pair.overlap < 0.15, what + ": overlap " + deepest + ", at the end " + w.pair.overlap);
             }
     }
 

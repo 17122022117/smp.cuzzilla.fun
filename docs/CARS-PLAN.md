@@ -108,7 +108,7 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   at the middle of the overlap's height (not the deepest corner), and a wheel's spring only rises onto ground it moves
   toward (a car rolling back off a wall doesn't climb the block it left). Steps, slabs and stair flights the suspension
   rides never touch the tyre boxes.
-- **Pair push-out split by ground hold**: the pair's positional correction (positions only) is split by each car's
+- **Pair push-out split by ground hold**: the pair's positional correction (positions only, 40 % of the overlap per step) is split by each car's
   resistance along the normal: along the ground a parked, empty, still car (below 0.5 m/s, fading out by 1 m/s) counts
   10x its mass (its handbrake holds it to the ground); vertically, mass alone. The quad flat out against the parked
   truck now moves it 0.15 blocks in 10 s (tyre creep; was 1.47). A touching-start steady push (sedan-sedan,
@@ -161,6 +161,18 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   crocodile's engine drag set to 0 it mounts at 2.0 b/s like the diplomat. Driven at 5 b/s, every class 1+ car gets
   on top in 1.4-2.3 s, class 0 never; at a 1 b/s crawl only the three 4x4s climb (5.3-6.0 s), every road car and
   the truck needs about 2 b/s: the 4x4s do it most easily (pinned).
+- **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
+  substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
+  and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to
+  the other car's face: a point still apart may close by its gap within the step and no more, a touching one bounces
+  or stops as before. Tyres do the same with their cylinders. Stateless, CarSim untouched (no sub-stepping, DT fixed).
+  The leftover overlap is taken out 40 % per step (was 20 %), positions only. Pin, 5 cars × 5 targets × 4 angles × 2
+  offsets × 10/20/30/40 m/s closing (800 crashes, 3 s each): deepest overlap 0.091, never above 0.1, no solve adds
+  energy beyond rounding or changes the pair's momentum; 2.6 µs per solve (≈ 16 µs per tick per touching pair).
+  Found on the way: the depth of grown boxes minus twice the margin isn't the real depth (inflation grows up to √3 ×
+  along the edge axes, and the grown pair's shallowest axis need not separate the real pair): a tipping car's cabin
+  read 0.50 deep against a hull it didn't touch. The old crash grid's allowance (1.5 deep, side-on at 30 m/s was
+  1.32) is now 0.15.
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
