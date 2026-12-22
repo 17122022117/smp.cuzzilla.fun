@@ -861,3 +861,41 @@ def test_masks_change_no_pixel(cid):
             cr.draw(r, world[state], variant, masks=masks)
             pics.append(np.asarray(r.image(1)))
         assert np.array_equal(*pics), (state, view, variant)
+
+
+FLOORS = {"quad": 0.125, "prospector": -0.1094, "crocodile": -0.1875, "cagouille": -0.25, "diplomat": -0.1875,
+          "diplomat_estate": -0.1875, "hippo": -0.1562, "thunderclap": -0.1562, "vandal": -0.3125, "highwayman": -0.25,
+          "longhauler": -0.1867}
+
+
+def test_underside_map_and_floor_rule():
+    def quad(y, x0, x1, z0, z1, obj="body"):                         # a flat rectangle, two triangles
+        p = np.array([[[x0, y, z0], [x1, y, z0], [x1, y, z1]], [[x0, y, z0], [x1, y, z1], [x0, y, z1]]], float)
+        return {"src": "body", "obj": obj, "P": p}
+    pan = quad(-0.2, -1, 1, -2, 2)                                   # 16 block² of floor pan
+    flap = quad(-0.4, 0.9, 1.0, 0.0, 0.5)                            # 0.05 block² hanging lower
+    sump = quad(-0.4, -0.5, 0.5, 1.0, 2.0, obj="main")               # another object: not the body
+    wall = {"src": "body", "obj": "body", "P": np.array([[[0, -1, 0], [0, 0, 0], [0, 0, 1]]], float)}
+    world = [pan, flap, sump, wall]
+    drawn = [np.ones(len(b["P"]), bool) for b in world]
+    m = cars_pack.underside_map(world, drawn, lambda b: True)
+    assert min(m.values()) == pytest.approx(-0.4) and len(m) == 32 * 64
+    assert cars_pack.floor_of(world, drawn) == pytest.approx(-0.2)   # the flap is under 0.25 block²; the sump isn't body
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_floor(built, cid):
+    g = built[cid]["geometry"]
+    assert g["floor"] == FLOORS[cid]
+    assert g["floor"] >= g["bbox_body"]["min"][1]
+    assert g["floor"] < min(s["pos"][1] for s in g["seats"])
+    assert g["floor"] > g["bbox_wheels"]["min"][1]                   # above the tyres' bottoms
+
+
+def test_floor_table_in_the_docs():
+    doc = (ROOT / "docs" / "CARS-PLAN.md").read_text()
+    lines = [r.strip() for r in doc.splitlines()]
+    rows = {r.split("|")[1].strip(): r.split("|")[2].strip() for r in lines
+            if r.startswith("| ") and r.split("|")[1].strip() in FLOORS and len(r.split("|")) == 8}
+    assert {k: float(v) for k, v in rows.items()} == FLOORS

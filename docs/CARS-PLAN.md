@@ -1414,6 +1414,30 @@ The fields were agreed with worker A (physics, CarSpec). `{"format": 1, "cars": 
   the parts that only show on the police variants we leave out (light bars and their roof mounts, the siren button)
   and the snow chains, which stay transparent until a part changes their texture. Untextured windows count.
 - `bbox_body`, `bbox_wheels`: the same, split into everything but the road wheels, and the road wheels alone.
+- **`floor`**: the body's floor for the physics hull's bottom (y, blocks). Rule (`cars_pack.floor_of`): only the
+  model's object named `body` (no parts such as engines or seats, no axles or other objects, no wheels, no mud
+  overlays), its drawn triangles at rest projected on the ground into a height map of 1/16-block cells (y at each cell
+  centre, the lowest surface per cell; vertical faces cover no cell); `floor` is the height the lowest 0.25 block²
+  (64 cells) of that map reaches. So a sump, an exhaust or a mudflap below the floor pan doesn't lower the hull.
+  `bbox_body` still includes everything.
+
+  | car | floor | bbox_body floor | packs' lowest collision box | tyre bottom | lowest seat |
+  |---|---|---|---|---|---|
+  | quad | 0.125 | 0.0625 (axles) | 0.112 | -0.2266 | 0.65 |
+  | prospector | -0.1094 | -0.1875 (axles) | 0.100 | -0.4744 | 0.43 |
+  | crocodile | -0.1875 | -0.1875 | 0.062 | -0.4866 | 0.5625 |
+  | cagouille | -0.25 | -0.25 | -0.125 | -0.4688 | 0.1938 |
+  | diplomat | -0.1875 | -0.3691 (engine sump) | -0.188 | -0.4125 | 0.18 |
+  | diplomat_estate | -0.1875 | -0.3691 (engine sump) | -0.188 | -0.4125 | 0.18 |
+  | hippo | -0.1562 | -0.1562 | 0.000 | -0.4453 | 0.5625 |
+  | thunderclap | -0.1562 | -0.1562 | -0.062 | -0.3875 | 0.37 |
+  | vandal | -0.3125 | -0.3133 | -0.188 | -0.4359 | 0.0937 |
+  | highwayman | -0.25 | -0.2587 (engine) | -0.062 | -0.4547 | 0.1094 |
+  | longhauler | -0.1867 | -0.1875 (axles) | 0.040 | -0.4688 | 0.7 |
+
+  The quad's lowest body part is its axles (0.0625), 6 cm under the floor the rule gives (0.125, the body shell's
+  underside). They sit between the wheels and ride with them, so the shell is the right bottom for the hull. The
+  packs' collision boxes (all `interior` groups at floor level) mostly end higher than the drawn floor.
 - `centre_offset`: model origin → `bbox` centre
 - `wheels`: `[{slot, pos (hub centre), radius (= IV ground height × scale / 2), width, steers, steer_ratio (wheel angle
   per unit of rudder, from the slot's rudder op; −1 = rear steer the other way), side, axle, dual?}]`. A dual pair

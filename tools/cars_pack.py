@@ -746,6 +746,51 @@ def mask_bits(entry: dict, n: int):
     return np.unpackbits(np.frombuffer(base64.b64decode(entry["drawn"]), np.uint8), bitorder="little")[:n].astype(bool)
 
 
+FLOOR_CELL = 1 / 16          # blocks: the underside height map's cells
+FLOOR_AREA = 0.25            # blocks²: how much underside must reach a height for it to be the floor
+
+
+def underside_map(world: list[dict], drawn: list, keep) -> dict:
+    """{(cell x, cell z): lowest y} of the drawn triangles of the batches `keep` accepts, seen from below: each triangle
+    projected on the ground, y taken at the centre of every 1/16-block cell the projection covers. Vertical faces cover
+    no cell."""
+    np = _np()
+    out = {}
+    for b, d in zip(world, drawn):
+        if not keep(b) or not d.any():
+            continue
+        P = b["P"][d]
+        xz = P[..., [0, 2]] / FLOOR_CELL
+        lo, hi = np.floor(xz.min(1)).astype(int), np.ceil(xz.max(1)).astype(int)
+        for t in range(len(P)):
+            (a, c, e), y = xz[t], P[t, :, 1]
+            den = (c[1] - e[1]) * (a[0] - e[0]) + (e[0] - c[0]) * (a[1] - e[1])
+            if abs(den) < 1e-12:
+                continue
+            gx, gz = np.meshgrid(np.arange(lo[t, 0], hi[t, 0]) + 0.5, np.arange(lo[t, 1], hi[t, 1]) + 0.5)
+            l0 = ((c[1] - e[1]) * (gx - e[0]) + (e[0] - c[0]) * (gz - e[1])) / den
+            l1 = ((e[1] - a[1]) * (gx - e[0]) + (a[0] - e[0]) * (gz - e[1])) / den
+            l2 = 1 - l0 - l1
+            ins = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+            for x, z, h in zip(np.floor(gx[ins]).astype(int), np.floor(gz[ins]).astype(int),
+                               (l0 * y[0] + l1 * y[1] + l2 * y[2])[ins]):
+                if h < out.get((x, z), 1e9):
+                    out[(x, z)] = float(h)
+    return out
+
+
+def floor_of(world: list[dict], drawn: list) -> float | None:
+    """The body's floor for the physics hull (docs/CARS-PLAN.md § Pack, private geometry): the height the lowest
+    FLOOR_AREA of the underside of the model's object named `body` reaches. Parts (engines, seats), the axles and other
+    objects, the wheels and the mud overlays are not counted, so a sump or a mudflap hanging below the floor pan does
+    not raise the hull's bottom."""
+    ys = sorted(underside_map(world, drawn, lambda b: b["src"] == "body" and b["obj"] == "body").values())
+    if not ys:
+        return None
+    k = min(len(ys), max(1, round(FLOOR_AREA / FLOOR_CELL ** 2))) - 1
+    return round(ys[k], 4)
+
+
 def drawn_bbox(world: list[dict], drawn: list, keep=lambda b: True):
     """(min, max) of the drawn triangles of the batches `keep` accepts; None when there are none."""
     np = _np()
@@ -1732,7 +1777,7 @@ def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: lis
         "drive": ({"front": bool(ph.get("isFrontWheelDrive")), "rear": bool(ph.get("isRearWheelDrive"))}
                   if "isFrontWheelDrive" in ph or "isRearWheelDrive" in ph else None),   # None: the pack does not say
         "max_steering_angle": ph.get("maxSteeringAngle"),
-        "bbox": rnd((lo, hi)), **{k: rnd(v) for k, v in boxes.items()},
+        "bbox": rnd((lo, hi)), **{k: rnd(v) for k, v in boxes.items()}, "floor": floor_of(world, drawn),
         "centre_offset": [round(float(x), 4) for x in (lo + hi) / 2],
         "wheels": [{**{k: w[k] for k in ("slot", "pos", "radius", "width", "steers", "side", "axle", "dual") if k in w},
                     "steer_ratio": steer_ratio(j, w["slot"])} for w in j["wheels"]],
