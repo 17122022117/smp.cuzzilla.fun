@@ -501,7 +501,12 @@ class NetSimLeanTest {
         out("");
     }
 
-    /** See the creeping case below: the worst of 10 draws + 10 % (the sedan 0.55; real pack cars are measured per car). */
+    /**
+     * A PIN OF TODAY'S BEHAVIOUR, NOT AN ACCEPTED BAR: see the creeping case below. The sedan's worst of 10 draws is 0.55
+     * (+ 10 %); the quad measures 1.50 and the thunderclap 1.10, which is visible. To tighten to the equal-ping class
+     * (0.05) with the fix that is required before cars go live: the end of a joint names the others' states (protocol 5;
+     * the design is in docs/CARS-PLAN.md § Netcode, Open).
+     */
     static final double CREEP_END = RealPack.MODEL == null ? 0.61 : Double.parseDouble(System.getProperty("cars.creepEnd", "0.61"));
 
     @Test void endingsWithARiderAndAWall() {
