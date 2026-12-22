@@ -121,7 +121,9 @@ final class SmpCarLabHook {
 		}
 		if (drive != null) {
 			v.speed = v.velocity = vv(drive);
-			v.yawRate = drive.has("turn") ? drive.get("turn").getAsDouble() : 0;
+			// lateral_acceleration, turn_indicator and acceleration stay 0, as the driving client feeds them (supervisor
+			// ruling 2026-12-22): the body's roll and pitch come from the physics pose alone, never the pack's modifiers
+			v.yawRate = v.lateral = v.acceleration = 0;
 		}
 		if (!Double.isNaN(SmpCars.frozenAt) && !c.settled) {
 			// a still picture: run the car's own modifiers for three seconds first, as if it had stood there
@@ -271,7 +273,9 @@ final class SmpCarLabHook {
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, SmpCarRiders.EYES * d.seats[i].scale[1], 0));
 				b.append(i == 0 ? "" : ",").append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
 			}
-			b.append("],\"trunkEye\":");
+			b.append("],\"packRoll\":").append(c.vars() == null ? 0 : c.vars().own("body_roll"))
+				.append(",\"packPitch\":").append(c.vars() == null ? 0 : c.vars().own("body_pitch"));
+			b.append(",\"trunkEye\":");
 			if (d.trunk != null && c.seat(SmpCars.TRUNK, at, q)) {
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, c.eyes(SmpCars.TRUNK), 0));
 				b.append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');

@@ -1144,7 +1144,13 @@ The sources are silent here, so these are our own interpretation or design:
   twice) ends up inside the car's own bonnet. The car cameras must keep their distance from the car's geometry.
 - A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
-- The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
+- Settled (supervisor ruling 2026-12-22): body roll and pitch come from the physics pose alone. The packs'
+  `sideways_movement_math` adds `lateral_acceleration` and `turn_indicator` every tick with nothing taking it back
+  (accumulation is the true rule, the odometer has the same shape), and the sources we may use don't give those
+  variables' units: fed a steady turn it hit −770 in 10 s and held `body_roll` at its clamp (4–8° of lean) on the
+  straight afterwards. So the driving client and the lab feed `lateral_acceleration`, `turn_indicator` and
+  `acceleration` as 0; `body_roll`/`body_pitch` stay 0 (sheet check `test_body_follows_the_physics`). Side effect:
+  the thunderclap's swinging mirror ornament no longer swings from acceleration or cornering.
 - Shimmer on sub-pixel parts (hood ornament, grille and bumper edges, mirrors) when the eye moves a tenth of a pixel:
   geometry aliasing (no MSAA), not z-fighting. Ruling: split the flicker test into z-fighting (car-interior pixels, hard
   0) and thin-feature shimmer measured against a vanilla reference (armour stand, end rod, iron bars); not done yet.

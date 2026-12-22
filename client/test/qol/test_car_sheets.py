@@ -858,6 +858,30 @@ def _road(eye_h, size):
 
 
 @pytest.mark.parametrize("car", PICK)
+def test_body_follows_the_physics(lab, geometry, car):
+    """Body roll and pitch come from the physics pose alone (supervisor ruling 2026-12-22): the driving client feeds the
+    pack's lateral_acceleration, turn_indicator and acceleration as 0, so the pack's body_roll / body_pitch modifiers add
+    no rotation of their own. At rest, on a straight and in a turn, after the modifiers have run for a while: both 0."""
+    g = geometry[car]
+    on = {"running": True, "rpm": 2500, "gear": 3}
+    rows = []
+    try:
+        for name, drive in (("at rest", None), ("straight 20 blocks/s", {"speed": 20}),
+                            ("turning 20 blocks/s", {"speed": 20, "turn": 45})):
+            scene = stand(car, g, vars=on, **({"drive": drive} if drive else {}))
+            lab.show(scene, time=None)
+            lab.page.wait_for_timeout(3000)              # 60 ticks of the car's own modifiers
+            st = lab.state()["on"]["1"]
+            rows.append((name, st["packRoll"], st["packPitch"]))
+    finally:
+        lab.show(time=0)
+    text = "\n".join(f"{n:>22}: pack body_roll {r:+.4f}, body_pitch {p:+.4f}" for n, r, p in rows)
+    (OUT / f"{car}-body.txt").write_text(text + "\n")
+    print("\n" + text)
+    assert all(r == 0 and p == 0 for _, r, p in rows), f"{car}: the pack adds its own body rotation: {rows}"
+
+
+@pytest.mark.parametrize("car", PICK)
 def test_headlights_while_driving(lab, geometry, car):
     """At night, from the driver's eye, at 10/20/30 blocks/s on a straight and in a turn: the road 5-15 blocks ahead per
     frame (screen pixels and the client's block light there). Looks for pulsing and for the car outrunning its light."""
