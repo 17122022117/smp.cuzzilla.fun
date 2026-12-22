@@ -842,8 +842,8 @@ the first's engines, wheels and seats.
 | quad | Quad | ATV | 1 | 8 |
 | prospector | Prospector | off-road pickup | 2 | 17 |
 | crocodile | Crocodile | jeep | 2 | 12 |
-| cagouille | Cagouille | classic saloon | 4 | 18 |
-| diplomat | Diplomat | saloon | 4 | 15 |
+| cagouille | Cagouille | classic saloon | 4 + trunk | 18 |
+| diplomat | Diplomat | saloon | 4 + trunk | 15 |
 | diplomat_estate | Diplomat Estate | estate | 6 | 14 |
 | hippo | Hippo | van | 6 | 27 |
 | thunderclap | Thunderclap | muscle car | 2 | 12 |
@@ -978,7 +978,14 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
   The truck's 8 rear wheels are two dual pairs per axle.
 - `seats`: driver first. Only slots someone can ride in (`cars_pack.is_seat`): a seat slot with a part (a seat model,
   or IV's built-in invisible seat: the quad's only seat) that stands upright. The Cagouille's and the Diplomat's slot 10
-  is left out: a permanent built-in standing seat laid on its side in the trunk (a rider lying in the closed trunk).
+  is not in `seats`: it is the `trunk_seat` below.
+- **`trunk_seat`** (cagouille and diplomat only, else null): `{slot, pos, rot, part, lid, lid_var, scale?, after?}`.
+  The owner's joke seat (Later owner decisions, item 8). In the packs it is a permanent built-in standing seat
+  (`part`, IV's `mts:invisible_standing`) turned by `rot` (-90, 0, -90) so the rider lies in the trunk: `pos` and `rot`
+  are the lying pose's frame exactly as the pack gives the slot (slot order Y·X·Z, as for every slot). `lid` is the
+  object that opens it and `lid_var` the door variable that turns it (`door_trunk`, 0 closed, 1 open), so the client
+  can open the lid while the trunk menu is open. It is never counted as a seat (`cars_pack.is_trunk_seat`: a seat slot
+  with a part that isn't upright); the private geometry carries the same object.
 - `collisions`: `[{boxes, interior?, types?, after?, ops?}]`.
 - `instruments`, `instrument_defs`, `instruments_lit_by`: the dashboard, see "Instruments" below.
 - `sounds`: `[{owner, sounds, active, volume, pitch, looping, ...}]`.
@@ -1127,6 +1134,7 @@ The fields were agreed with worker A (physics, CarSpec). `{"format": 1, "cars": 
   per unit of rudder, from the slot's rudder op; −1 = rear steer the other way), side, axle, dual?}]`. A dual pair
   becomes one physics wheel with tyres = 2 (A).
 - `seats`: `[{slot, pos, driver, eye, dismountPos?, seat_part?}]`, driver first.
+- `trunk_seat`: car.json's `trunk_seat` unchanged (null on cars without one).
   - `eye` = pos + (0, 0.87, 0). Minecraft's player has eyes at 1.62 of 1.8 with 0.75-long legs, and IV seats the
     rider on the slot point. The wiki gives no number; the driver's-eye pictures check it.
 - `collisions`: `[{boxes: [{pos, width, height, min, max}], interior?, moves_with?, animated?}]`. A doesn't use
@@ -1215,10 +1223,10 @@ per seat, so bigger cars cost a little more leather and wool.
 | Car (id, `client/cars.json`) | Kind | Tier | Price vs tier | Seats | Road / grass top speed (b/s) | Climb | Health | Ram × | Character |
 |---|---|---|---|---|---|---|---|---|---|
 | `quad` | quad (ATV) | 1 | chassis + body at half price | 1 | 18 / 17 | best | 30 | 0.7 | cheapest first vehicle, nearly as fast off-road as on |
-| `cagouille` | classic sedan | 1 | t1 | 4 | 22 / 16 | normal | 40 | 1.0 | **the first car**: four ride, fine on roads |
+| `cagouille` | classic sedan | 1 | t1 | 4 + trunk | 22 / 16 | normal | 40 | 1.0 | **the first car**: four ride, fine on roads |
 | `crocodile` | jeep | 1 | t1 + 2 iron | 2 | 20 / 18 | best | 45 | 1.0 | the off-road starter |
 | `prospector` | off-road pickup | 2 | t2 | 2 | 25 / 22 | best | 65 | 1.2 | goes anywhere fast |
-| `diplomat` | sedan | 2 | t2 | 4 | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
+| `diplomat` | sedan | 2 | t2 | 4 + trunk | 27 / 19 | normal | 60 | 1.0 | quick road car for a group |
 | `diplomat_estate` | station wagon | 2 | t2 | 6 | 25 / 18 | normal | 60 | 1.0 | the most seats on a road car |
 | `hippo` | van | 2 | t2 | 6 | 23 / 18 | normal | 70 | 1.2 | the party bus |
 | `highwayman` | convertible | 2 | t2 | 2 | 27 / 18 | normal | 50 | 1.0 | open top: its occupants can be hit (and shot) |

@@ -637,6 +637,7 @@ def test_blinking_objects_follow_the_tick(built):
 
 SEATS = {"quad": 1, "prospector": 2, "crocodile": 2, "cagouille": 4, "diplomat": 4, "diplomat_estate": 6, "hippo": 6,
          "thunderclap": 2, "vandal": 4, "highwayman": 2, "longhauler": 2}
+TRUNK_SEAT = {"cagouille", "diplomat"}                  # the owner's joke seat: lying in the trunk
 
 
 def test_seat_rule():
@@ -658,7 +659,8 @@ def test_seat_counts_in_the_docs():
             col = next((k for k, c in enumerate(cells) if c.lower() == "seats"), -1)
         elif col >= 0 and cells[0] in SEATS:
             found.setdefault(cells[0], []).append(cells[col])
-    assert {cid: set(v) for cid, v in found.items()} == {cid: {str(n)} for cid, n in SEATS.items()}
+    want = {cid: {f"{n} + trunk" if cid in TRUNK_SEAT else str(n)} for cid, n in SEATS.items()}
+    assert {cid: set(v) for cid, v in found.items()} == want
 
 
 @needs_jars
@@ -682,3 +684,38 @@ def test_seats_are_real_and_inside_the_cabin(built, cid):
         assert (np.array(seat["pos"]) > lo).all() and (np.array(seat["pos"]) < hi).all(), seat
     geo = c["geometry"]["seats"]
     assert [s["slot"] for s in geo] == [s["slot"] for s in j["seats"]]
+
+
+def test_trunk_seat_rule():
+    lying = {"rot": [-90.0, 0.0, -90.0]}
+    assert cars_pack.is_trunk_seat("seat", lying, "mts:invisible_standing")
+    assert not cars_pack.is_trunk_seat("seat", {}, "some:carseat")                   # a normal seat
+    assert not cars_pack.is_trunk_seat("seat", lying, None)                           # empty
+    objs = [{"name": "trunk", "ops": [{"op": "rot", "var": "door_trunk", "axis": [60, 0, 0]}]},
+            {"name": "door_l", "ops": [{"op": "rot", "var": "door_l", "axis": [0, -60, 0]}]}]
+    t = cars_pack.trunk_seat_of([(10, "seat", {"pos": [1, 2, 3], **lying}, "mts:invisible_standing")], objs)
+    assert t == {"slot": 10, "pos": [1, 2, 3], "rot": [-90.0, 0.0, -90.0], "part": "mts:invisible_standing",
+                 "lid": "trunk", "lid_var": "door_trunk"}
+    assert cars_pack.trunk_seat_of([(6, "seat", {}, "some:carseat")], objs) is None
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_trunk_seat(built, cid):
+    c = built[cid]
+    j = c["json"]
+    t = j["trunk_seat"]
+    assert c["geometry"]["trunk_seat"] == t
+    if cid not in TRUNK_SEAT:
+        assert t is None
+        return
+    assert t["slot"] not in {s["slot"] for s in j["seats"]}
+    assert t["rot"] == [-90.0, 0.0, -90.0] and t["part"] == "mts:invisible_standing"
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    pts = np.concatenate([b["P"].reshape(-1, 3) for b in world if b["src"] == "body"])
+    pos = np.array(t["pos"])
+    assert (pos > pts.min(0)).all() and (pos < pts.max(0)).all()
+    assert pos[2] < min(s["pos"][2] for s in j["seats"]) - 0.5               # behind the rear seats
+    lid = next(o for o in j["objects"] if o["name"] == t["lid"])
+    assert any(o["op"] == "rot" and o["var"] == t["lid_var"] for o in lid["ops"])
+    assert t["lid_var"] == "door_trunk"

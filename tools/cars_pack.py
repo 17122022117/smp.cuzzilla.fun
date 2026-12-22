@@ -499,6 +499,32 @@ def is_seat(typ: str, slot: dict, part: str | None) -> bool:
     return typ.startswith("seat") and bool(part) and abs(rx) < 30 and abs(rz) < 30
 
 
+def is_trunk_seat(typ: str, slot: dict, part: str | None) -> bool:
+    """The saloons' joke place: a seat slot with a part that is laid on its side, so the rider lies down (in the trunk)."""
+    return typ.startswith("seat") and bool(part) and not is_seat(typ, slot, part)
+
+
+def trunk_seat_of(slots, objects: list[dict]) -> dict | None:
+    """car.json `trunk_seat` (docs/CARS-PLAN.md § Pack): the lying place, and the lid that opens onto it (the object
+    turned by a door variable with "trunk" in its name)."""
+    found = [(i, p, part) for i, typ, p, part in slots if is_trunk_seat(typ, p, part)]
+    if not found:
+        return None
+    if len(found) > 1:
+        sys.exit(f"cars_pack: more than one lying seat slot ({[i for i, _, _ in found]}); only one trunk seat is supported")
+    i, p, part = found[0]
+    lid = next(((o["name"], op["var"]) for o in objects for op in o.get("ops", [])
+                if op["op"] == "rot" and op.get("var", "").startswith("door") and "trunk" in op["var"]), None)
+    if not lid:
+        sys.exit(f"cars_pack: a lying seat (slot {i}) but no trunk lid opened by a door variable")
+    out = {"slot": i, "pos": p.get("pos", [0, 0, 0]), "rot": p.get("rot", [0, 0, 0]), "part": part,
+           "lid": lid[0], "lid_var": lid[1]}
+    for k, short in (("partScale", "scale"), ("applyAfter", "after")):
+        if k in p:
+            out[short] = p[k]
+    return out
+
+
 def sounds_of(rendering: dict, fold: Fold, engines: int, owner: str, files: dict, packs: Packs, missing: set) -> list[dict]:
     out = []
     for s in rendering.get("sounds", []):
@@ -883,6 +909,7 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         "parts": part_info, "collisions": collisions,
         "seats": [{"slot": s["slot"], "pos": s["pos"], **({"driver": True} if s.get("driver") else {})}
                   for s in sorted((s for s in slot_out if s["slot"] in rideable), key=lambda s: not s.get("driver"))],
+        "trunk_seat": trunk_seat_of(slots, objects),
         "wheels": wheels,
         "initial": initial,
         "modifiers": modifiers_of(d.get("variableModifiers"), fold, max(engines, 1)),
@@ -1570,6 +1597,7 @@ def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: lis
         "engine": next((dict(j["parts"][s["part"]]["engine"]) for s in j["slots"]
                         if s["type"].startswith("engine") and s.get("part") and j["parts"][s["part"]].get("engine")), None),
         "seats": seats,
+        "trunk_seat": j.get("trunk_seat"),
         "collisions": [{"boxes": [box(b) for b in c["boxes"]],
                         **({"interior": True} if c.get("interior") else {}),
                         **({"moves_with": c["after"]} if c.get("after") else {}),
