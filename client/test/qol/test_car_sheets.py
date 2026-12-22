@@ -156,32 +156,39 @@ def test_size_is_the_packs(lab, geometry, car):
         dr.rectangle([px[:, 0].min(), px[:, 1].min(), px[:, 0].max(), px[:, 1].max()], outline=(0, 255, 0))
         pic.save(OUT / f"{car}-size-{yaw}.png")
         if yaw == 90:
-            # the scale, unambiguously: the wheelbase in pixels (dark tyres low down) against the pack's wheel positions
-            lum = np.asarray(im, float).mean(axis=2)
-            band = np.zeros_like(m)
-            band[int(ys[-1] - (ys[-1] - ys[0]) * 0.3):ys[-1] + 1] = True
-            cols_dark = ((lum < 60) & m & band).sum(0) > 3
+            # the scale, unambiguously: the wheelbase in pixels against the pack's wheel positions. The car hangs in the
+            # air, so its lowest 3 pixel rows are the tyres' bottoms: two clusters, front and rear, under the axles.
+            low = m[max(ys[-1] - 2, 0):ys[-1] + 1].any(axis=0)
             runs, start = [], None
-            for xcol in range(len(cols_dark) + 1):
-                on = xcol < len(cols_dark) and cols_dark[xcol]
+            for xcol in range(len(low) + 1):
+                on = xcol < len(low) and low[xcol]
                 if on and start is None:
                     start = xcol
                 elif not on and start is not None:
-                    runs.append((xcol - start, (start + xcol - 1) / 2))
+                    runs.append([start, xcol - 1])
                     start = None
-            runs = sorted(sorted(runs)[-2:], key=lambda r: r[1])
+            merged = []
+            for r in runs:                                     # (a tread's gaps are no gap between wheels)
+                if merged and r[0] - merged[-1][1] <= 4:
+                    merged[-1][1] = r[1]
+                else:
+                    merged.append(r)
+            merged = sorted(sorted(merged, key=lambda r: r[1] - r[0])[-2:])
             zs = [w["pos"][2] for w in g["wheels"]]
             wp = project([(x0, y0 + g["wheels"][0]["pos"][1], z0 + z) for z in (min(zs), max(zs))], eye, at)
             want_base = abs(wp[1, 0] - wp[0, 0])
-            got_base = abs(runs[1][1] - runs[0][1]) if len(runs) == 2 else 0
-            dr.line([(runs[0][1], ys[-1]), (runs[-1][1], ys[-1])], fill=(255, 255, 0), width=3) if runs else None
-            dr.line([(wp[0, 0], ys[-1] + 4), (wp[1, 0], ys[-1] + 4)], fill=(0, 255, 255), width=3)
+            mids = [(r[0] + r[1]) / 2 for r in merged]
+            got_base = abs(mids[1] - mids[0]) if len(mids) == 2 else 0
+            if mids:
+                dr.line([(mids[0], ys[-1] + 2), (mids[-1], ys[-1] + 2)], fill=(255, 255, 0), width=2)
+            dr.line([(wp[0, 0], ys[-1] + 6), (wp[1, 0], ys[-1] + 6)], fill=(0, 255, 255), width=2)
             pic.save(OUT / f"{car}-size-{yaw}.png")
-            assert abs(got_base - want_base) <= 0.06 * want_base, \
+            assert abs(got_base - want_base) <= 0.04 * want_base, \
                 f"{car}: wheelbase {got_base:.0f} px, the pack's wheels are {want_base:.0f} px apart"
-        # the box's near corners are nearer than the car's own outline: the outline may be a little smaller, never bigger
-        assert 0.80 * w <= got_w <= w + 4 and 0.80 * h <= got_h <= h + 4, \
-            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
+        # The pack's box also holds parts not shown at rest (a police light bar, snow chains): the height isn't the
+        # body's, so only the length (side) and the width (front, doors and mirrors) are held against it.
+        # (the box's near corners are nearer than the car's own outline: the outline may be a little smaller, never bigger)
+        assert 0.85 * w <= got_w <= w + 4, f"{car} from {yaw}: {got_w} px across, the pack's box is {w:.0f}"
 
 
 @pytest.mark.parametrize("car", PICK)
@@ -659,7 +666,7 @@ def test_twenty_cars(lab, geometry):
         s = lab.state()
         rows.append({"cars": n, "lamps": lit, "driving": driving, "median ms": round(t[len(t) // 2], 2), "95 % ms": round(t[int(len(t) * .95)], 2),
                      "fps": round(1000 * len(t) / sum(t), 1), "ours ms": round(s["ms"], 2), "quads": s["quads"], "drawn": s["drawn"]})
-        assert s["drawn"] == n
+        assert s["drawn"] == n or driving and 0 < s["drawn"] <= n    # (driving circles take some out of view)
     lab.shot().save(OUT / "twenty.png")
     (OUT / f"twenty-{'gpu' if os.environ.get('SMP_GPU') == '1' else 'swiftshader'}.json").write_text(json.dumps(rows, indent=1))
     print("\n" + "\n".join(map(str, rows)))
@@ -722,9 +729,11 @@ def test_headlights_while_driving(lab, geometry, car):
                 p = np.array([pix[i] for i in keep]) if keep else np.zeros(1)
                 steps = np.abs(np.diff(p)) / max(p.mean(), 1) if len(p) > 1 else np.zeros(1)
                 lv = np.array([v for _, v in lit]) if lit else np.zeros(1)
+                lsteps = np.abs(np.diff(lv)) if len(lv) > 1 else np.zeros(1)
                 name = f"{speed} blocks/s, {'turning' if turn else 'straight'}"
                 rows.append((name, round(float(p.mean()), 1), round(float(p.std() / max(p.mean(), 1)), 3),
-                             round(float(np.percentile(steps, 95)), 3), round(float(lv.mean()), 2), round(float(lv.min()), 2), len(p)))
+                             round(float(np.percentile(steps, 95)), 3), round(float(lv.mean()), 2), round(float(lv.min()), 2), len(lv),
+                             round(float(np.percentile(lsteps, 95)), 2), round(float(lsteps.max()), 2), len(p)))
                 plots.append((name, [ts[i] for i in keep], list(p), lit))
                 if frames:
                     last = Image.open(io.BytesIO(base64.b64decode(frames[-1][1]))).convert("RGB")
@@ -737,11 +746,14 @@ def test_headlights_while_driving(lab, geometry, car):
         lab.show(time=0)
         lab.qol.con.run("time set 5000")
     _trace_picture(plots, OUT / f"{car}-drive-trace.png")
-    text = "\n".join(f"{r[0]:>26}: road {r[1]:6.1f}, spread {r[2]:.3f}, 95% frame step {r[3]:.3f}, block light mean {r[4]:5.2f} min {r[5]:5.2f}, {r[6]} frames" for r in rows)
+    text = "\n".join(f"{r[0]:>26}: block light ahead mean {r[4]:5.2f} min {r[5]:5.2f}, frame step 95% {r[7]:.2f} max {r[8]:.2f} "
+                     f"({r[6]} frames); screen road {r[1]:6.1f}, spread {r[2]:.3f}, step 95% {r[3]:.3f} ({r[9]} screencast frames)" for r in rows)
     (OUT / f"{car}-drive.txt").write_text(text + "\n")
     print("\n" + text)
+    # the client's own light on the road ahead, every frame (the screencast drops frames: its pixels are only a picture)
     assert all(r[6] > 60 for r in rows), f"{car}: too few frames to judge: {rows}"
-    assert all(r[5] > 3 for r in rows), f"{car}: the car outruns its own light (block light ahead fell to {min(r[5] for r in rows)})"
+    assert all(r[5] > 6 for r in rows), f"{car}: the car outruns its own light (block light ahead fell to {min(r[5] for r in rows)})"
+    assert all(r[7] < 1.0 for r in rows), f"{car}: the light on the road pulses (95 % of frame steps under {max(r[7] for r in rows)} levels)"
 
 
 def GROUND_EYE(st):

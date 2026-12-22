@@ -48,6 +48,8 @@ final class SmpCarLabHook {
 			fresh = true;
 			start = SmpCars.now();
 			trace.setLength(0);
+			// the sheets project with a fixed field of view: no widening while the (spectator) lab player flies
+			Minecraft.getInstance().options.fovEffectScale().set(0.0);
 			if (j.has("fov")) {
 				Minecraft.getInstance().options.fov().set(j.get("fov").getAsInt());
 			}

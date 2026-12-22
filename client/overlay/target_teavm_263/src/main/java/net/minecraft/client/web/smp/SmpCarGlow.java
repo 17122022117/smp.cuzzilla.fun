@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LightBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -29,7 +30,7 @@ import org.joml.Vector3f;
 final class SmpCarGlow {
 	private static final int SEGMENTS = 20;
 	private static final int LIT_CARS = 6;                // light blocks for the nearest ones only: moving light costs relighting
-	private static final double LIGHT_RANGE = 96, MOVE = 1.25, EVERY_MS = 100;
+	private static final double LIGHT_RANGE = 96, MOVE = 1.25, EVERY_MS = 40;
 
 	// ---------------------------------------------------------------------------------------------- flares and beams
 	private record Flare(float x, float y, float z, float w, float h, float dx, float dy, float dz, int color) {
@@ -166,6 +167,9 @@ final class SmpCarGlow {
 	}
 	private double last;
 	private boolean any;
+	// the car's own motion, measured frame to frame (smoothed): the light goes where the car will be
+	private double px = Double.NaN, pz, pyaw, pt, vx, vz, wy;
+	private double leadX, leadZ;
 	static int blocks;                                    // in the world now, for the lab
 
 	/** The nearest cars with their lamps on light the road. */
@@ -194,13 +198,31 @@ final class SmpCarGlow {
 			return;
 		}
 		double t = SmpCars.now();
+		Vector3f fwd = c.rot.transform(new Vector3f(0, 0, 1));
+		double yaw = Math.atan2(fwd.x, fwd.z);
+		if (!Double.isNaN(px) && t > pt) {
+			double dt = (t - pt) / 1000, k = Math.min(1, dt / 0.15);
+			vx += ((c.x - px) / dt - vx) * k;
+			vz += ((c.z - pz) / dt - vz) * k;
+			wy += (Mth.wrapDegrees(Math.toDegrees(yaw - pyaw)) / dt - wy) * k;
+		}
+		px = c.x;
+		pz = c.z;
+		pyaw = yaw;
+		pt = t;
+		// moved by distance, not by the clock: a spot moves once the car has gone MOVE blocks (put); at most every
+		// EVERY_MS, which bounds the relighting. Placed half a step ahead of the car, so the light is never behind it.
 		if (t - last < EVERY_MS) {
 			return;
 		}
 		last = t;
+		double speed = Math.hypot(vx, vz), lead = speed > 0.5 ? Math.min(0.25, MOVE / 2 / speed) : 0;
+		leadX = vx * lead;
+		leadZ = vz * lead;
+		org.joml.Quaternionf turn = new org.joml.Quaternionf().rotateY((float) Math.toRadians(wy * lead)).mul(c.rot);
 		float lamp = 0.5f;
-		Vector3f nose = c.rot.transform(new Vector3f(0, lamp, c.def.max[2] + 0.3f)), tail = c.rot.transform(new Vector3f(0, lamp, c.def.min[2] - 0.4f));
-		Vector3f ahead = c.rot.transform(new Vector3f(0, -0.03f, 1)).normalize(), behind = c.rot.transform(new Vector3f(0, -0.03f, -1)).normalize();
+		Vector3f nose = turn.transform(new Vector3f(0, lamp, c.def.max[2] + 0.3f)), tail = turn.transform(new Vector3f(0, lamp, c.def.min[2] - 0.4f));
+		Vector3f ahead = turn.transform(new Vector3f(0, -0.03f, 1)).normalize(), behind = turn.transform(new Vector3f(0, -0.03f, -1)).normalize();
 		double free = front == 0 ? 0 : reach(world, c, nose, ahead, 22);
 		put(world, 0, front > 0, c, nose, ahead, Math.min(3, free), Math.round(13 * front));
 		put(world, 1, free > 6, c, nose, ahead, Math.min(11, free), Math.round(15 * front));
@@ -222,8 +244,8 @@ final class SmpCarGlow {
 	}
 
 	/** How far the light gets before it hits something, a little short of it. */
-	private static double reach(final ClientLevel world, final SmpCars.Car c, final Vector3f from, final Vector3f dir, final double max) {
-		Vec3 a = new Vec3(c.x + from.x, c.y + from.y, c.z + from.z), b = a.add(dir.x * max, dir.y * max, dir.z * max);
+	private double reach(final ClientLevel world, final SmpCars.Car c, final Vector3f from, final Vector3f dir, final double max) {
+		Vec3 a = new Vec3(c.x + leadX + from.x, c.y + from.y, c.z + leadZ + from.z), b = a.add(dir.x * max, dir.y * max, dir.z * max);
 		HitResult hit = world.clip(new ClipContext(a, b, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, net.minecraft.world.phys.shapes.CollisionContext.empty()));
 		return hit.getType() == HitResult.Type.MISS ? max : Math.max(0, hit.getLocation().distanceTo(a) - 0.6);
 	}
@@ -233,7 +255,7 @@ final class SmpCarGlow {
 			drop(world, i);
 			return;
 		}
-		double x = c.x + from.x + dir.x * d, y = c.y + from.y + dir.y * d, z = c.z + from.z + dir.z * d;
+		double x = c.x + leadX + from.x + dir.x * d, y = c.y + from.y + dir.y * d, z = c.z + leadZ + from.z + dir.z * d;
 		Spot s = spots[i];
 		if (s != null && s.ours.getValue(LightBlock.LEVEL) == level && world.getBlockState(s.at) == s.ours
 			&& Math.abs(x - s.x) + Math.abs(y - s.y) + Math.abs(z - s.z) < MOVE) {
