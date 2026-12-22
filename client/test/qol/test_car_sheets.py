@@ -656,36 +656,96 @@ def test_armoured_riders(lab, geometry, car):
 
 @pytest.mark.parametrize("car", PICK)
 def test_nothing_flickers(lab, geometry, car):
-    """Decals over panels, lenses over lamps: the same view from places less than a pixel apart must look the same."""
+    """Decals over panels, lenses over lamps: the same view from places less than a pixel apart. Two measures (supervisor
+    ruling): z-fighting, a patch inside the car where most pixels jump, must be 0 at every distance and side; thin-feature
+    shimmer (a 1-2 px chrome post, a mirror stalk, an edge: geometry finer than a pixel, no MSAA) is counted per pixel of
+    edge and may be no worse than vanilla's own thin things (an armour stand, end rods, iron bars) seen the same way."""
     g = geometry[car]
     c = middle(g)
-    shots, worst = [], []
+    shots, worst, fights = [], [], []
+    car_thin = car_edges = 0
     lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
+
+    def views(dist, yaw, scene):
+        eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+        f = [b - a for a, b in zip(eye, c)]
+        y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+        lab.show(time=0)
+        lab.turn(eye, y0, p0)
+        empty = lab.shot()
+        scene()
+        seen = []
+        for k in range(5):
+            e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
+            lab.turn(e, y0, p0)
+            seen.append(lab.shot())
+        return seen, changed(seen[0], empty, 10)
+
     for dist in (5, 16, 40, 64):
         for yaw in (0, 35, 90, 180, 215):
-            eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
-            f = [b - a for a, b in zip(eye, c)]
-            y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
-            lab.show(time=0)
-            lab.turn(eye, y0, p0)
-            empty = lab.shot()
-            lab.show(stand(car, g), time=0)
-            seen = []
-            for k in range(5):
-                e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
-                lab.turn(e, y0, p0)
-                seen.append(lab.shot())
-            from PIL import ImageFilter
-            where = np.asarray(Image.fromarray((changed(seen[0], empty, 10) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
-            n, bad = flicker(seen, where)                   # the car's own pixels only
-            worst.append((n, dist, yaw))
-            if n > 25:
+            seen, mine = views(dist, yaw, lambda: lab.show(stand(car, g), time=0))
+            fight, thin, edges = _shimmer(seen, mine)
+            worst.append((thin, dist, yaw))
+            car_thin += thin
+            car_edges += edges
+            if fight:
+                fights.append((fight, dist, yaw))
+            if fight or thin > 25:
+                fw, tw = _shimmer(seen, mine, where=True)
                 a = np.asarray(seen[0]).copy()
-                a[bad] = (255, 0, 255)
-                shots.append((f"{car} {dist} blocks, {yaw}: {n} px", Image.fromarray(a).resize((SW * 2, SH * 2))))
+                a[tw] = (255, 200, 0)                       # thin shimmer: amber
+                a[fw] = (255, 0, 255)                       # z-fight: magenta
+                shots.append((f"{car} {dist} blocks, {yaw}: z-fight {fight} px, thin {thin} of {edges} edge px",
+                              Image.fromarray(a).resize((SW * 2, SH * 2))))
+    # vanilla's thin things at the car's place, seen the same way (the car gone)
+    lab.show(time=0)
+    put = [f"setblock {int(X) - 1} {GROUND} {int(Z)} minecraft:end_rod", f"setblock {int(X) + 1} {GROUND} {int(Z)} minecraft:iron_bars",
+           f"setblock {int(X) + 1} {GROUND + 1} {int(Z)} minecraft:iron_bars", f"setblock {int(X) - 1} {GROUND + 1} {int(Z)} minecraft:end_rod",
+           f"summon minecraft:armor_stand {X} {GROUND} {Z + 1} {{NoGravity:1b,ShowArms:1b,Tags:[\"carref\"]}}"]
+    for cmd in put:
+        lab.qol.con.run(cmd)
+    van_thin = van_edges = 0
+    try:
+        for dist in (5, 16, 40, 64):
+            for yaw in (0, 90):
+                seen, mine = views(dist, yaw, lambda: lab.page.wait_for_timeout(300))
+                _, thin, edges = _shimmer(seen, mine)
+                van_thin += thin
+                van_edges += edges
+    finally:
+        lab.qol.con.run("kill @e[tag=carref]")
+        lab.qol.con.run(f"fill {int(X) - 1} {GROUND} {int(Z)} {int(X) + 1} {GROUND + 1} {int(Z)} air")
+    car_rate, van_rate = car_thin / max(1, car_edges), van_thin / max(1, van_edges)
+    (OUT / f"{car}-flicker.txt").write_text(f"z-fight pixels: {sum(f[0] for f in fights)} {fights}\n"
+                                            f"thin shimmer: car {car_thin} of {car_edges} edge px ({car_rate:.4f}), "
+                                            f"vanilla {van_thin} of {van_edges} ({van_rate:.4f})\n")
     if shots:
         grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)
-    assert not shots, f"{car} flickers (pixels, blocks, yaw): {sorted(worst, reverse=True)[:6]}; see {OUT / f'{car}-flicker.png'}"
+    assert not fights, f"{car} z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}"
+    assert car_rate <= van_rate, (f"{car} shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} "
+                                  f"({car_rate / max(van_rate, 1e-9):.1f} x); worst {sorted(worst, reverse=True)[:4]}")
+
+
+def _shimmer(seen, mine, where=False):
+    """(z-fight pixels, thin-shimmer pixels, edge pixels) of the object's pixels `mine` (grown by 3) over pictures a
+    hair apart. A z-fight is a patch: a jumping pixel whose 5x5 window mostly jumps, inside the object (its 3x3 all the
+    object's). The rest of the jumping pixels are thin features and edges moving by a pixel."""
+    from PIL import ImageFilter
+    s = np.stack([np.asarray(i, np.int16) for i in seen])
+    jump = (s.max(axis=0) - s.min(axis=0)).max(axis=2) > 36
+    m8 = (mine * 255).astype(np.uint8)
+    grown = np.asarray(Image.fromarray(m8).filter(ImageFilter.MaxFilter(7))) > 0
+    inside = np.asarray(Image.fromarray(m8).filter(ImageFilter.MinFilter(3))) > 0
+    dense = np.asarray(Image.fromarray((jump * 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(2))) > 160
+    fight = jump & dense & inside
+    thin = jump & grown & ~fight
+    a = s[0]
+    edge = np.zeros(jump.shape, bool)
+    edge[:, 1:] = np.abs(np.diff(a, axis=1)).max(axis=2) > 24
+    edge[1:] |= np.abs(np.diff(a, axis=0)).max(axis=2) > 24
+    if where:
+        return fight, thin
+    return int(fight.sum()), int(thin.sum()), int((edge & grown).sum())
 
 
 # ---------------------------------------------------------------------------------------------------- shader packs, speed
@@ -970,8 +1030,21 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
     palette = {}                                       # per view: the colours of the car at 2 blocks (32-steps, grown by one)
     try:
         lab.qol.con.run("time set 6000")
+        # the side the masks matter most from: where masks off and on differ most at 16 blocks
+        score = []
+        for yaw in (0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330):
+            eye = orbit((X, y0 + hi[1], Z), 16 + size(g) / 2, yaw, 0)
+            lab.look(eye, (X, y0 + hi[1] - 0.3, Z))
+            lab.show(stand(car, g, noMasks=True), time=0)
+            lab.page.wait_for_timeout(300)
+            b0 = lab.shot()
+            lab.show(stand(car, g), time=0)
+            lab.page.wait_for_timeout(300)
+            score.append((int(changed(b0, lab.shot(), 6).sum()), yaw))
+        worst_yaw = max(score)[1]
+        rows.append(f"{car} masks off vs on at 16 blocks, by side: {sorted(score, reverse=True)}")
         for d in (2, 4, 8, 16, 32, 48, 64):
-            for yaw in (90, 30):
+            for yaw in sorted({worst_yaw, 30}):
                 # level with the roof: anything a mip level brings back on top of it stands out against the sky
                 eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 0)
                 at = (X, y0 + hi[1] - 0.3, Z)
