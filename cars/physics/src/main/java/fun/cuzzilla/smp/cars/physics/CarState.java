@@ -52,6 +52,8 @@ public final class CarState {
     public transient double impact, impactNx, impactNy, impactNz, impactPx, impactPy, impactPz;
     /** The car's velocity at the impact point at the moment of contact (for ramming). */
     public transient double impactVx, impactVy, impactVz;
+    /** The hardest jolt of the tick from mounting a step with the body (m/s lost to it): wear, not a crash. */
+    public transient double jolt;
     /** Per wheel: on the ground, sliding speed (m/s), surface id, tan of its steering angle, spin angle (rad, 0..2π). */
     public final transient boolean[] grounded;
     public final transient double[] slip, steerTan, spinAngle;
@@ -140,7 +142,7 @@ public final class CarState {
         decodeInto(b, this);
         impact = o.impact; impactNx = o.impactNx; impactNy = o.impactNy; impactNz = o.impactNz;
         impactPx = o.impactPx; impactPy = o.impactPy; impactPz = o.impactPz;
-        impactVx = o.impactVx; impactVy = o.impactVy; impactVz = o.impactVz;
+        impactVx = o.impactVx; impactVy = o.impactVy; impactVz = o.impactVz; jolt = o.jolt;
         System.arraycopy(o.grounded, 0, grounded, 0, wheels);
         System.arraycopy(o.slip, 0, slip, 0, wheels);
         System.arraycopy(o.steerTan, 0, steerTan, 0, wheels);
