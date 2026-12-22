@@ -191,7 +191,7 @@ class NetSimCarsTest {
     }
 
     @Test void pushingACarNobodyDrives() {
-        out("### Pushing a car nobody drives, 10 s (an empty, parked sedan; one simulation owns both, see \"Pushing\"). A parked car holds until the push beats its tyres: 60 % pedal from a standstill barely moves it, full pedal or a run-up does");
+        out("### Pushing a car nobody drives, 10 s (an empty, parked sedan; one simulation owns both, see \"Pushing\")");
         out("");
         out("| ping, loss | pedal, start | hand-overs (given / taken back) | corrections | pushed car moved (blocks) | deepest overlap on the server (blocks) | pusher's own car: frame Δv excess (m/s) | pusher sees the pushed car: worst frame Δv (m/s) | a watcher sees the pushed car: worst frame Δv | drawn inside the pusher, deepest (blocks) |");
         out("|---|---|---|---|---|---|---|---|---|---|");

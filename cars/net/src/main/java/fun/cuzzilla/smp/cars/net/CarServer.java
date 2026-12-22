@@ -936,7 +936,8 @@ public final class CarServer {
                 }
                 boolean near = within(a, b, reach);
                 for (int k = 0; k < a.pushing.size() && !near; k++) {
-                    near = within(a.pushing.get(k), b, margin(a.pushing.get(k)));
+                    Car p = a.pushing.get(k);                // (through a pushed car that is itself still with us)
+                    near = p.apartSinceMs < 0 && !p.untowing && within(p, b, margin(p));
                 }
                 if (near) {
                     attach(a, b, nowMs);
@@ -965,10 +966,10 @@ public final class CarServer {
             host.send(b.driver, CarCodec.pushed(b.id));
         } else if (b.mode == FREE) {
             simulate(b, nowMs);                          // up to this instant
-            b.simInput = CarInput.park(b.simInput);
-        } else {
+            b.simInput = CarInput.coast(b.simInput);     // (nothing pressed: the core parks an empty car itself, and
+        } else {                                         // lets it go when the push beats its tyres)
             b.resync = true;                             // its clock stood still while it slept
-            b.simInput = CarInput.park(b.simInput);
+            b.simInput = CarInput.coast(b.simInput);
         }
         for (int i = a.ghosts - 1; i >= 0; i--) {
             if (a.ghost[i] == b.id) {
@@ -1491,15 +1492,15 @@ public final class CarServer {
     }
 
     private void hit0(Car a, Car b, long nowMs) {
-        // a car that was given to a driver but reached before its client took it up (a stall on the line): it is ours
-        // again for this hit, and given anew, from what the hit made of it, at the next tick
         if (a.towedBy == b || b.towedBy == a) {
             return;                                      // being handed to the very driver who touches it: no hit to
         }                                                // judge, their contact is solved in that driver's steps
-        if (a.towedBy != null && !a.joined) {
+        // a pushed car that a third car hits is taken back at once (ours, or its own driver's, for this hit; its
+        // pusher's reports still naming it are taken like a touch) and given anew at a later tick
+        if (a.towedBy != null) {
             release(a, nowMs);
         }
-        if (b.towedBy != null && !b.joined) {
+        if (b.towedBy != null) {
             release(b, nowMs);
         }
         long key = (long) a.id << 32 | b.id & 0xffffffffL;
