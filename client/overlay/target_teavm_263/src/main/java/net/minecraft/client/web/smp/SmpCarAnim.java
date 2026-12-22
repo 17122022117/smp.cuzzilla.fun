@@ -256,7 +256,11 @@ final class SmpCarAnim {
 	// ------------------------------------------------------------------------------------------------------- ops
 	/** The value op {@code o} sees: the variable (or const), "!" and abs applied, then its clock if it is timed. */
 	static double value(final Op o, final Vals vals, final int slot) {
-		double v = o.var == null ? o.cnst : vals.get(o, slot);
+		return value(o, o.var == null ? o.cnst : vals.get(o, slot), vals, slot);
+	}
+
+	/** The op's value from its variable's reading {@code v}: inverted, absolute, through its clock as it asks. */
+	static double value(final Op o, double v, final Vals vals, final int slot) {
 		if (o.inv) {
 			v = v == 0 ? 1 : 0;
 		}
@@ -325,6 +329,7 @@ final class SmpCarAnim {
 		double set, add;           // set 0 = none
 		double min, max;           // of the result: a pair, both 0 = none
 		Op[] ops;
+		String[] delta;            // inputs its ops read as their change since the previous tick (§ Pack "delta"), or null
 	}
 
 	static Mod[] mods(final JsonElement e, final Ids ids) {
@@ -342,6 +347,13 @@ final class SmpCarAnim {
 			m.min = num(j, "min");
 			m.max = num(j, "max");
 			m.ops = ops(j.get("ops"), ids);
+			if (j.has("delta") && j.get("delta").isJsonArray() && j.getAsJsonArray("delta").size() > 0) {
+				JsonArray d = j.getAsJsonArray("delta");
+				m.delta = new String[d.size()];
+				for (int k = 0; k < m.delta.length; k++) {
+					m.delta[k] = d.get(k).getAsString();
+				}
+			}
 		}
 		return out;
 	}
@@ -353,13 +365,32 @@ final class SmpCarAnim {
 		void put(String var, double value);
 	}
 
-	/** One tick of a modifier list, in order (each sees the results before it). */
+	/** Where a `delta` input's value at the previous tick is kept in the store (as cars_pack.DELTA_PREV). */
+	static final String PREV = "~prev";
+
+	/**
+	 * One tick of a modifier list, in order (each sees the results before it). A modifier with {@code delta} reads
+	 * those inputs as their change since the previous tick (0 before the first: the previous value reads 0); every such
+	 * input's value is remembered after the whole list (cars_pack.eval_modifiers).
+	 */
 	static void tick(final Mod[] mods, final Vals vals, final int slot, final Store store) {
+		java.util.Map<String, Double> seen = null;
 		for (Mod m : mods) {
 			double c = m.set != 0 ? m.set : store.current(m.var) + m.add;
 			boolean gated = false, active = true;
 			for (Op o : m.ops) {
-				double v = value(o, vals, slot), x = o.ax, y = o.ay, z = o.az;
+				double v;
+				if (m.delta != null && o.var != null && java.util.Arrays.asList(m.delta).contains(o.var)) {
+					double raw = vals.get(o, slot);
+					if (seen == null) {
+						seen = new java.util.HashMap<>();
+					}
+					seen.put(o.var, raw);
+					v = value(o, raw - store.current(o.var + PREV), vals, slot);
+				} else {
+					v = value(o, vals, slot);
+				}
+				double x = o.ax, y = o.ay, z = o.az;
 				boolean inside = o.min <= v && v <= o.max;
 				if (o.type == STOP) {
 					gated |= inside;
@@ -390,6 +421,11 @@ final class SmpCarAnim {
 			}
 			if (active) {
 				store.put(m.var, m.min != 0 || m.max != 0 ? Math.min(Math.max(c, m.min), m.max) : c);
+			}
+		}
+		if (seen != null) {
+			for (java.util.Map.Entry<String, Double> e : seen.entrySet()) {
+				store.put(e.getKey() + PREV, e.getValue());
 			}
 		}
 	}

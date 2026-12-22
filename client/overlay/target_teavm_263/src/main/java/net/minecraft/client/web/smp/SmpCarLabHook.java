@@ -19,7 +19,7 @@ import org.teavm.jso.JSBody;
  *
  * {"time": ticks (stops the clock; null = running), "cars": [{"id", "car", "paint", "at": [x, y, z], "ypr": [yaw, pitch,
  * roll] (degrees; yaw as the player's), "health", "vars": {any SmpCarVars field}, "switches": {"door_l": 1},
- * "riders": {"0": "name"}, "trunk": {"rider": "name", "open": false}, "drive": {"speed": blocks/s, "turn": degrees/s (left), "follow": seat}}]}
+ * "riders": {"0": "name"}, "trunk": {"rider": "name", "open": false}, "drive": {"speed": blocks/s, "turn": degrees/s (right), "brake": blocks/s² (straight only), "follow": seat}}]}
  * A driven car leaves "at"/"ypr" at the scene's start and moves on along a line or a circle; with "follow" this client's
  * player rides along at that seat's eyes (spectator, so the server takes the moves). Each frame the lab notes the time
  * and the mean block light of the road 5-15 blocks ahead (window.__smpCars.trace).
@@ -85,8 +85,8 @@ final class SmpCarLabHook {
 			double a0 = Math.toRadians(yaw), a1 = Math.toRadians(yaw + w * t);
 			// heading yaw: forward = (-sin, cos) like the player's; turning left = yaw falling
 			if (Math.abs(w) < 1e-6) {
-				x -= Math.sin(a0) * sp * t;
-				z += Math.cos(a0) * sp * t;
+				x -= Math.sin(a0) * gone(drive, t);
+				z += Math.cos(a0) * gone(drive, t);
 			} else {
 				double rr = sp / Math.toRadians(w);          // signed radius
 				x += rr * (Math.cos(a1) - Math.cos(a0));
@@ -120,10 +120,15 @@ final class SmpCarLabHook {
 			}
 		}
 		if (drive != null) {
-			v.speed = v.velocity = vv(drive);
-			// lateral_acceleration, turn_indicator and acceleration stay 0, as the driving client feeds them (supervisor
-			// ruling 2026-12-22): the body's roll and pitch come from the physics pose alone, never the pack's modifiers
-			v.yawRate = v.lateral = v.acceleration = 0;
+			v.speed = v.velocity = vv(drive, (SmpCars.now() - start) / 1000);
+			// the packs' lean inputs, true values as the driving client feeds them (CARS-PLAN Later owner decisions, item
+			// 14): lateral in m/s² (a right turn, yaw rising, positive), acceleration = the change of forward speed per tick
+			// in blocks/tick (m/s² / 400), yawRate in degrees per tick. A pack modifier marked "delta" reads their change.
+			double w = drive.has("turn") ? drive.get("turn").getAsDouble() : 0;
+			double b = drive.has("brake") ? drive.get("brake").getAsDouble() : 0;
+			v.lateral = v.speed * Math.toRadians(w);
+			v.acceleration = b > 0 && v.speed > 0 ? -b / 400 : 0;
+			v.yawRate = w / 20;
 		}
 		if (!Double.isNaN(SmpCars.frozenAt) && !c.settled) {
 			// a still picture: run the car's own modifiers for three seconds first, as if it had stood there
@@ -168,8 +173,17 @@ final class SmpCarLabHook {
 		}
 	}
 
-	private static double vv(final JsonObject drive) {
-		return drive.get("speed").getAsDouble();
+	/** The driven car's speed at {@code t} seconds: "speed", less "brake" blocks/s² until it stands. */
+	private static double vv(final JsonObject drive, final double t) {
+		double sp = drive.get("speed").getAsDouble(), b = drive.has("brake") ? drive.get("brake").getAsDouble() : 0;
+		return Math.max(0, sp - b * t);
+	}
+
+	/** How far the driven car has gone at {@code t} seconds. */
+	private static double gone(final JsonObject drive, final double t) {
+		double sp = drive.get("speed").getAsDouble(), b = drive.has("brake") ? drive.get("brake").getAsDouble() : 0;
+		double tt = b > 0 ? Math.min(t, sp / b) : t;
+		return sp * tt - b * tt * tt / 2;
 	}
 
 	/** This client's player at a seat's eyes, looking ahead, and the road's light 5-15 blocks ahead noted. */
@@ -207,7 +221,7 @@ final class SmpCarLabHook {
 		switch (k) {
 			case "speed": v.speed = e.getAsDouble(); break;
 			case "velocity": v.velocity = e.getAsDouble(); break;
-			case "acceleration": v.acceleration = e.getAsDouble(); break;
+			case "acceleration": v.acceleration = e.getAsDouble(); break;   // the packs' lean inputs: true values (item 14)
 			case "lateral": v.lateral = e.getAsDouble(); break;
 			case "yawRate": v.yawRate = e.getAsDouble(); break;
 			case "slip": v.slip = e.getAsDouble(); break;

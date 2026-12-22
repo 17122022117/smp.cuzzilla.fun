@@ -21,6 +21,7 @@ final class SmpCarScene {
 		float alpha;                        // a blend object's opacity
 		float light;                        // a light's brightness, 0 = off or no light
 		final float[] rgb = {1, 1, 1};
+		float[][] ends;                     // a strut's mesh ends (lower, upper), found once
 
 		Item(final SmpCarDef.Obj obj, final SmpCarDef.Part part, final int slot) {
 			this.obj = obj;
@@ -180,6 +181,17 @@ final class SmpCarScene {
 		}
 		Item it = g.items[i];
 		boolean visible = true;
+		if (it.obj.strut != null && g.slot == null) {
+			SmpCarDef.Strut st = it.obj.strut;
+			if (st.body() >= 0) {
+				object(g, st.body(), vars, slot, depth + 1);
+			}
+			strut(it, st, g.pre, st.body() >= 0 ? g.items[st.body()].m : g.pre, vars);
+			it.alpha = 1;
+			g.done[i] = true;
+			g.seen[i] = true;
+			return true;
+		}
 		if (it.obj.after >= 0 && depth < 16) {
 			visible = object(g, it.obj.after, vars, slot, depth + 1);
 			it.m.set(g.items[it.obj.after].m);
@@ -191,6 +203,48 @@ final class SmpCarScene {
 		g.done[i] = true;
 		g.seen[i] = visible;
 		return visible;
+	}
+
+	private static final org.joml.Vector3f SB = new org.joml.Vector3f(), ST = new org.joml.Vector3f(), SB2 = new org.joml.Vector3f(),
+		ST2 = new org.joml.Vector3f(), SA = new org.joml.Vector3f(), SA2 = new org.joml.Vector3f();
+	private static final Matrix4f SR = new Matrix4f(), SS = new Matrix4f();
+	private static final org.joml.Quaternionf SQ = new org.joml.Quaternionf();
+
+	/**
+	 * A spring or shock between the body and a wheel (SmpCarDef.Strut): its lower end on the wheel's hub as the
+	 * suspension puts it, its upper end where the body object carries it, stretched along its own axis between them.
+	 */
+	private void strut(final Item it, final SmpCarDef.Strut st, final Matrix4f pre, final Matrix4f bodyM, final SmpCarVars vars) {
+		if (it.ends == null) {
+			it.ends = SmpCarDef.Strut.ends(it.obj.mesh);
+		}
+		SR.identity();
+		SmpCarAnim.apply(st.fixed(), vars, 0, SR, false, null);        // the pack's own tilt, at rest
+		SR.transformPosition(SB.set(it.ends[0][0], it.ends[0][1], it.ends[0][2]));
+		SR.transformPosition(ST.set(it.ends[1][0], it.ends[1][1], it.ends[1][2]));
+		SmpCarDef.Slot w = def.wheels[st.wheel()];
+		double up = vars.wheelTravel[st.wheel()];
+		if (vars.wheelFlat[st.wheel()] && w.part != null) {             // as slot(): the rim comes down on a flat tyre
+			up -= (w.part.height - w.part.flatHeight) * w.scaleY / 2;
+		}
+		pre.transformPosition(SB2.set(SB.x, (float) (SB.y + up), SB.z));
+		bodyM.transformPosition(ST2.set(ST));
+		SA.set(ST).sub(SB);
+		SA2.set(ST2).sub(SB2);
+		float rest = SA.length(), now = SA2.length();
+		if (rest < 1e-5f || now < 1e-5f) {
+			it.m.set(pre).mul(SR);
+			return;
+		}
+		SA.div(rest);
+		SA2.div(now);
+		float k = now / rest - 1;                                         // I + (k - 1) a a^T: a stretch along a
+		SS.set(1 + k * SA.x * SA.x, k * SA.x * SA.y, k * SA.x * SA.z, 0,
+			k * SA.y * SA.x, 1 + k * SA.y * SA.y, k * SA.y * SA.z, 0,
+			k * SA.z * SA.x, k * SA.z * SA.y, 1 + k * SA.z * SA.z, 0,
+			0, 0, 0, 1);
+		SQ.rotationTo(SA, SA2);
+		it.m.translation(SB2).rotate(SQ).mul(SS).translate(-SB.x, -SB.y, -SB.z).mul(SR);
 	}
 
 	/** What the driver holds: the steering wheel or handlebar. */
