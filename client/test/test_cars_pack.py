@@ -424,6 +424,58 @@ def test_road_wheels_face_out_and_roll_forward(built, cid):
         assert vals["part_ismirrored"] == float(right)
 
 
+@pytest.mark.parametrize("cycle, on", [
+    ([10, 10, 0], range(11, 20)), ([0, 10, 10], range(1, 10)), ([5, 5, 10], range(6, 10)),
+    ([0, 5, 15], range(1, 5)), ([10, 5, 5], range(11, 15)), ([5, 10, 40], range(6, 15))])
+def test_cycle_is_off_on_off(cycle, on):
+    """XXX_YYY_ZZZ_cycle = XXX ticks off, YYY on, ZZZ off, then again (wiki Animation-Variables: period X+Y+Z); on for
+    X < t < X+Y, as IV itself computes it."""
+    period, o = sum(cycle), {"var": "cycle", "cycle": cycle}
+    assert {t for t in range(period) if cars_pack.op_value(o, {}, t)} == set(on)
+    assert all(cars_pack.op_value(o, {}, t) == cars_pack.op_value(o, {}, t + period) for t in range(period))
+
+
+def test_clamps_and_scales_as_iv_computes_them():
+    """As in IV: each clamp on its own, 0 = no clamp; scaling: a factor of 0 counts as 1."""
+    amt = cars_pack.clamp_amount
+    assert amt({"min": -0.05, "max": 0.0, "offset": 0.021}, 0.0, -0.0035) == 0.021     # max 0 does not cap
+    assert amt({"min": -0.05, "max": 0.0, "offset": 0.021}, 40.0, -0.0035) == -0.05
+    assert amt({"min": 0.0, "max": 1.0}, -3.0, 1.0) == -3.0 and amt({"min": 0.0, "max": 1.0}, 3.0, 1.0) == 1.0
+    m, vis = cars_pack.ops_matrix([{"op": "scale", "var": "speed", "axis": [0, 2, 0]}], {"speed": 0})
+    assert vis and [m[i][i] for i in range(3)] == [1, 1, 1]
+    m, _ = cars_pack.ops_matrix([{"op": "scale", "var": "speed", "axis": [0, 2, 0]}], {"speed": 1.5})
+    assert [m[i][i] for i in range(3)] == [1, 3, 1]
+    out = cars_pack.eval_modifiers([{"var": "a", "min": 0, "max": 2, "ops": [{"op": "move", "const": 9, "axis": [0, 1, 0]}]},
+                                    {"var": "b", "set": 3, "ops": [{"op": "move", "const": 2, "axis": [1, 2, 0]}]}], {})
+    assert out["a"] == 2 and out["b"] == 12                                            # 3 * (1*2)^2
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_nothing_a_car_really_has_is_folded_to_a_constant(built, cid):
+    """A physical variable (speed, slip, temperature, time...) folded to 0 silently kills sounds and effects."""
+    real = re.compile(r"^(?:parent_)?(?:speed|slip|slip_degrees|velocity|time|pitch|roll|fuel|odometer|rudder|throttle|"
+                      r"brake|electric_power|rain_strength|temp_ambient|engine_.*|ground_(?!isflat).*)$")
+    j = built[cid]["json"]
+    folded = set(j["folded"]) | {k for p in j["parts"].values() for k in p.get("folded", {})}
+    assert not {k for k in folded if real.match(k)}
+
+
+@needs_jars
+def test_frost_needs_cold(built):
+    """A parked car frosts over below about 6 C and stays clean above it; a warm engine melts it."""
+    mods = built["diplomat"]["json"]["modifiers"]
+
+    def run(ticks, vals, frost=0.0):
+        for _ in range(ticks):
+            frost = cars_pack.eval_modifiers(mods, {**vals, "frostAcc": frost})["frostAcc"]
+        return frost
+    assert run(200, {}) == 0 and run(200, {"engine_temp_ambient": 10.0}) == 0
+    cold = run(200, {"engine_temp_ambient": -5.0})
+    assert cold > 5
+    assert run(200, {"engine_temp_ambient": -5.0, "engines_running": 1.0, "engine_temp": 80.0}, cold) == 0
+
+
 def test_light_brightness_rules():
     """wiki Pack-Making-JSON-Lights: visibility gates; no active translation = 100 %; y adds, x multiplies, z sets."""
     j = {"lights": [
@@ -444,6 +496,24 @@ def test_light_brightness_rules():
 
 @needs_jars
 @pytest.mark.parametrize("cid", IDS)
+def test_sequential_indicators_light_one_after_another(built, cid):
+    """Lamps of one side with different cycles never overlap (the thunderclap's sweep); plain blinkers all agree."""
+    sides = {}
+    for src, l in cars_pack._all_lights(built[cid]["json"]):
+        ops = l.get("brightness", [])
+        for side in ("left_turn_signal", "right_turn_signal"):
+            if any(o.get("var") == side for o in ops):
+                sides.setdefault(side, set()).update(tuple(o["cycle"]) for o in ops if o.get("var") == "cycle")
+    assert len(sides) == 2 and sides["left_turn_signal"] == sides["right_turn_signal"]
+    steps = [c for c in sides["left_turn_signal"] if c != (10, 10, 0)]
+    assert len(steps) == (3 if cid == "thunderclap" else 0)
+    for t in range(20):
+        lit = [c for c in steps if cars_pack.op_value({"var": "cycle", "cycle": c}, {}, t)]
+        assert len(lit) == (1 if steps and t < 15 and t % 5 else 0), (t, lit)
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
 def test_lights_come_on(built, cid):
     """Every car has headlights and indicators; whatever rear lights it has light up in the night presets, part lights
     (a pickup's bed) included."""
@@ -460,3 +530,228 @@ def test_lights_come_on(built, cid):
         if k in ("head", "tail", "tail+brake", "brake", "reverse", "indicator"):
             assert (src, l["object"]) in lit, (k, src, l["object"])
     assert names
+
+
+# ---- dashboard instruments
+GAUGE_VARS = {"speed", "fuel", "engine_rpm", "engine_rpm_safe", "engine_temp", "electric_power", "engine_gear", "time",
+              "odometer", "engine_hours"}
+
+
+def test_gauge_component_maths():
+    """As in IV: needles turn clockwise for a growing value, a plain translation moves the texture window."""
+    needle = {"center": [0, 2], "scale": 1.0, "tex": [917, 192, 4, 128],
+              "ops": [{"op": "rot", "var": "speed", "axis": [0, 0, 6.0], "offset": -120.0}]}
+
+    def tip(speed):
+        m, vis, _ = cars_pack.component_quad(needle, {"speed": speed})
+        assert vis
+        return (m @ [0, 64, 0, 1])[:2]
+    assert tip(20)[1] > 60 and abs(tip(20)[0]) < 1e-6                 # mid scale: straight up
+    assert tip(0)[0] < -50 and tip(40)[0] > 50                         # left of centre at 0, right at full scale
+    gear = {"center": [0, 0], "scale": 2.0, "tex": [524, 960, 40, 40],
+            "ops": [{"op": "move", "var": "engine_gear", "axis": [40, 0, 0], "min": -120.0, "max": 480.0}]}
+    for g, left in ((0, 504), (3, 624), (-1, 464), (99, 984)):
+        m, _, uv = cars_pack.component_quad(gear, {"engine_gear": g})
+        assert uv[0].tolist() == [left, 940] and m[0][3] == 0, g
+    fixed = {**gear, "move_component": True}
+    m, _, uv = cars_pack.component_quad(fixed, {"engine_gear": 1})
+    assert uv[0].tolist() == [504, 940] and m[0][3] == 40
+    wider = {**gear, "extend_window": True}
+    _, _, uv = cars_pack.component_quad(wider, {"engine_gear": 1})
+    assert uv[0].tolist() == [504, 940] and uv[2].tolist() == [584, 980]
+    text = {"text": {"var": "odometer", "factor": 1.0, "offset": 0.0, "format": "%06.1f"}}
+    assert cars_pack.instrument_text(text, {"odometer": 12.34}) == "0012.3"
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_dashboard_instruments(built, cid):
+    c = built[cid]
+    j = c["json"]
+    empty = [s["slot"] for s in j["instruments"] if not s["instrument"]]
+    assert len(j["instruments"]) >= 2 and empty == ([4, 5] if cid == "prospector" else [])   # empty in the pack too
+    assert {s["instrument"] for s in j["instruments"]} - {None} == set(j["instrument_defs"])
+    assert not [ref for ref, d in c["part_defs"].items() if d.get("instruments")], "a part's gauges would be dropped"
+    assert j["instruments_lit_by"] == "headlight"
+    own = {m["var"] for m in j["modifiers"]}
+    for key, d in j["instrument_defs"].items():
+        assert d["components"] and "folded" not in d, key
+        assert f"assets/{cars_pack.NS}/{d['texture']}" in c["files"], key
+        for comp in d["components"]:
+            assert comp["scale"] > 0 and ("tex" in comp) != ("text" in comp)
+            used = {o["var"] for o in comp.get("ops", [])} | ({comp["text"]["var"]} if "text" in comp else set())
+            assert used <= GAUGE_VARS and ("odometer" not in used or "odometer" in own), used
+            if "tex" in comp:
+                x, y, w, h = comp["tex"]
+                assert 0 <= x - w / 2 and x + w / 2 <= 1024 and 0 <= y - h / 2 and y + h / 2 <= 1024, comp
+    assert {"speed", "odometer"} <= {o["var"] for d in j["instrument_defs"].values() for k in d["components"]
+                                     for o in [*k.get("ops", []), *([k["text"]] if "text" in k else [])]}
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_gauges_sit_in_the_car_and_face_the_driver(built, cid):
+    c = built[cid]
+    j = c["json"]
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], cars_pack.dash_values(j, "idle"), instruments=True)
+    lo, hi = zip(*[(b["P"].min((0, 1)), b["P"].max((0, 1))) for b in world if b["src"] == "body"])
+    lo, hi = np.min(lo, 0), np.max(hi, 0)
+    dials = [b for b in world if b["src"] == "instrument" and b["obj"].endswith("/0")]
+    assert len(dials) == len([s for s in j["instruments"] if s["instrument"]])
+    for b in dials:
+        at, n = b["P"].mean((0, 1)), b["N"][0]
+        assert (at > lo).all() and (at < hi).all()
+        eye = np.array(j["seats"][0]["pos"]) + [0, cars_pack.EYE_ABOVE_SEAT, 0]
+        assert n @ (eye - at) > 0, "the driver would look at its back"
+        size = np.ptp(b["P"].reshape(-1, 3), 0).max()
+        assert 0.05 < size < 0.4
+
+
+@needs_jars
+def test_instrument_sheet_is_1024(built):
+    import io
+
+    from PIL import Image
+    packs = cars_pack.Packs(CFG, fetch=False)
+    seen = {}
+    for c in built.values():
+        for d in c["json"]["instrument_defs"].values():
+            seen[d["texture"]] = c["files"][f"assets/{cars_pack.NS}/{d['texture']}"]
+    assert len(seen) == 1                                             # one sheet, shared by every gauge
+    for src in seen.values():
+        assert Image.open(io.BytesIO(packs.read(*src))).size == (1024, 1024)
+
+
+@needs_jars
+def test_blinking_objects_follow_the_tick(built):
+    """The sequential indicators' own visibility blinks too, not only their brightness."""
+    c = built["thunderclap"]
+    values = {"electric_power": 12.0, "left_turn_signal": 1.0}
+    want = {0: set(), 2: {"&taillight_lll"}, 7: {"&taillight_ll"}, 12: {"&taillight_l"}, 17: set()}
+    for tick, names in want.items():
+        drawn = {b["obj"] for b in cars_pack.scene(c["json"], c["body"], c["part_meshes"], values, tick=tick)}
+        assert {n for n in drawn if n.startswith("&taillight_")} == names, tick
+        lit = {o for _, o in cars_pack.light_levels(c["json"], values, tick)}
+        assert {n for n in lit if n.startswith("&taillight_")} == names, tick
+
+
+SEATS = {"quad": 1, "prospector": 2, "crocodile": 2, "cagouille": 4, "diplomat": 4, "diplomat_estate": 6, "hippo": 6,
+         "thunderclap": 2, "vandal": 4, "highwayman": 2, "longhauler": 2}
+TRUNK_SEAT = {"cagouille", "diplomat"}                  # the owner's joke seat: lying in the trunk
+
+
+def test_seat_rule():
+    assert cars_pack.is_seat("seat", {}, "some:carseat")
+    assert cars_pack.is_seat("seat", {"rot": [0, 180, 0]}, "mts:invisible_seat")       # turned round is still upright
+    assert not cars_pack.is_seat("seat", {}, None)                                      # an empty slot
+    assert not cars_pack.is_seat("seat", {"rot": [-90.0, 0.0, -90.0]}, "mts:invisible_standing")   # laid in the trunk
+    assert not cars_pack.is_seat("ground_wheel", {}, "some:wheel")
+
+
+def test_seat_counts_in_the_docs():
+    """Every table in § Pack and the plan with a seats column states the counts the pack has."""
+    found, col = {}, None
+    for line in (ROOT / "docs" / "CARS-PLAN.md").read_text().splitlines():
+        cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")] if line.startswith("|") else None
+        if not cells:
+            col = None
+        elif col is None:
+            col = next((k for k, c in enumerate(cells) if c.lower() == "seats"), -1)
+        elif col >= 0 and cells[0] in SEATS:
+            found.setdefault(cells[0], []).append(cells[col])
+    want = {cid: {f"{n} + trunk" if cid in TRUNK_SEAT else str(n)} for cid, n in SEATS.items()}
+    assert {cid: set(v) for cid, v in found.items()} == want
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_seats_are_real_and_inside_the_cabin(built, cid):
+    c = built[cid]
+    j = c["json"]
+    assert len(j["seats"]) == SEATS[cid]
+    assert j["seats"][0].get("driver") and sum(1 for s in j["seats"] if s.get("driver")) == 1
+    slots = {s["slot"]: s for s in j["slots"]}
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    pts = np.concatenate([b["P"].reshape(-1, 3) for b in world if b["src"] == "body"])
+    lo, hi = pts.min(0), pts.max(0)
+    for seat in j["seats"]:
+        s = slots[seat["slot"]]
+        assert s["type"] == "seat"
+        part = j["parts"].get(s.get("part"))
+        assert part is None and cid == "quad" or part["type"].startswith("seat"), seat   # the quad: IV's invisible seat
+        rx, _, rz = (list(s.get("rot") or [0, 0, 0]) + [0, 0, 0])[:3]
+        assert abs(rx) < 30 and abs(rz) < 30, seat
+        assert (np.array(seat["pos"]) > lo).all() and (np.array(seat["pos"]) < hi).all(), seat
+    geo = c["geometry"]["seats"]
+    assert [s["slot"] for s in geo] == [s["slot"] for s in j["seats"]]
+
+
+def test_trunk_seat_rule():
+    lying = {"rot": [-90.0, 0.0, -90.0]}
+    assert cars_pack.is_trunk_seat("seat", lying, "mts:invisible_standing")
+    assert not cars_pack.is_trunk_seat("seat", {}, "some:carseat")                   # a normal seat
+    assert not cars_pack.is_trunk_seat("seat", lying, None)                           # empty
+    objs = [{"name": "trunk", "ops": [{"op": "rot", "var": "door_trunk", "axis": [60, 0, 0]}]},
+            {"name": "door_l", "ops": [{"op": "rot", "var": "door_l", "axis": [0, -60, 0]}]}]
+    t = cars_pack.trunk_seat_of([(10, "seat", {"pos": [1, 2, 3], **lying}, "mts:invisible_standing")], objs)
+    assert t == {"slot": 10, "pos": [1, 2, 3], "rot": [-90.0, 0.0, -90.0], "part": "mts:invisible_standing",
+                 "lid": "trunk", "lid_var": "door_trunk"}
+    assert cars_pack.trunk_seat_of([(6, "seat", {}, "some:carseat")], objs) is None
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_trunk_seat(built, cid):
+    c = built[cid]
+    j = c["json"]
+    t = j["trunk_seat"]
+    assert c["geometry"]["trunk_seat"] == t
+    if cid not in TRUNK_SEAT:
+        assert t is None
+        return
+    assert t["slot"] not in {s["slot"] for s in j["seats"]}
+    assert t["rot"] == [-90.0, 0.0, -90.0] and t["part"] == "mts:invisible_standing"
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    pts = np.concatenate([b["P"].reshape(-1, 3) for b in world if b["src"] == "body"])
+    pos = np.array(t["pos"])
+    assert (pos > pts.min(0)).all() and (pos < pts.max(0)).all()
+    assert pos[2] < min(s["pos"][2] for s in j["seats"]) - 0.5               # behind the rear seats
+    lid = next(o for o in j["objects"] if o["name"] == t["lid"])
+    assert any(o["op"] == "rot" and o["var"] == t["lid_var"] for o in lid["ops"])
+    assert t["lid_var"] == "door_trunk"
+
+
+BBOX_DROPS = {"quad": {"chains"}, "cagouille": {"&lightbar"}, "diplomat": {"&button_siren", "&lightbar_l", "&lightbar_r",
+              "chains"}, "thunderclap": {"&button_siren", "&lightbar", "clock_dial", "sphere", "chains"},
+              "vandal": {"switch_light"}, "longhauler": {"chains"}}
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_bbox_is_what_is_drawn_at_rest(built, cid):
+    c = built[cid]
+    j, g = c["json"], c["geometry"]
+    packs = cars_pack.Packs(CFG, fetch=False)
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    drawn = cars_pack.drawn_triangles(world, packs, c["files"], j)
+    pts = np.concatenate([b["P"][d].reshape(-1, 3) for b, d in zip(world, drawn)])
+    assert g["bbox"] == {"min": [round(float(x), 4) for x in pts.min(0)], "max": [round(float(x), 4) for x in pts.max(0)]}
+    lo, hi = np.array(g["bbox"]["min"]) - 1e-4, np.array(g["bbox"]["max"]) + 1e-4
+    for k in ("bbox_body", "bbox_wheels"):                              # both inside the whole, together the whole
+        assert (np.array(g[k]["min"]) >= lo).all() and (np.array(g[k]["max"]) <= hi).all(), k
+    both = np.minimum(g["bbox_body"]["min"], g["bbox_wheels"]["min"]), np.maximum(g["bbox_body"]["max"], g["bbox_wheels"]["max"])
+    assert np.allclose(both[0], g["bbox"]["min"]) and np.allclose(both[1], g["bbox"]["max"])
+    assert {b["obj"] for b, d in zip(world, drawn) if not d.any()} == BBOX_DROPS.get(cid, set())
+    hidden = cars_pack.object_matrices(j["objects"], cars_pack.eval_modifiers(j["modifiers"], {}))  # hidden at rest: out
+    assert not [b for b in world if b["src"] == "body" and not hidden.get(b["obj"], (0, True))[1]]
+    for w in g["wheels"]:                                               # the wheels' hubs and the seats lie inside
+        assert (np.array(w["pos"]) > lo).all() and (np.array(w["pos"]) < hi).all()
+    for s in g["seats"]:
+        assert (np.array(s["pos"]) > lo).all() and (np.array(s["pos"]) < hi).all()
+
+
+@needs_jars
+def test_police_light_bar_is_not_in_the_diplomats_hull(built):
+    g = built["diplomat"]["geometry"]
+    assert g["bbox"]["max"][1] == 1.4062 and g["bbox_body"]["max"][1] == 1.4062    # the roof, not the bar (1.625)
+    assert g["bbox"]["min"][1] == -0.4125                                           # the tyres, not the chains

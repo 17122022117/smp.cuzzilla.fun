@@ -151,6 +151,41 @@ class CarsTest {
         assertTrue(bad.isEmpty(), "a loaded car pulls away uphill from rest: " + bad);
     }
 
+    @Test
+    void aFullBlockWallStopsTheCar() {
+        // one full block across the road, nothing in front of it (no slab): a wall. Driven into at 5 / 15 / top and
+        // coasting from 4 blocks before it. Fast (15+), every car crashes (delta-v) and stays in front, upright. At a
+        // crawl (5) a car whose climb class lets it crawl up one block (1+: road cars, truck, 4×4s) may mount it, as
+        // a driven one does (TerrainTest.climbsAOneBlockStepAtAnyCrawlingSpeed); a class-0 sports car never does
+        List<String> bad = new ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = spec(id);
+            for (double v : new double[]{5, 15, spec.topSpeed}) {
+                GridWorld w = new GridWorld(R).fill(-30, 0, 80, 30, 0, 120, Shapes.FULL, R);
+                Rig r = at(spec, w);
+                r.s.occupied = true;
+                r.until(1500, t -> along(r, v, 0), st -> st.pz > 74);
+                double v0 = r.fwdSpeed(), maxPen = 0, top = 0;
+                r.s.running = false;
+                for (int t = 0; t < 200; t++) {
+                    r.run(1, CarInput.NONE);
+                    maxPen = Math.max(maxPen, r.penetration());
+                    top = Math.max(top, r.groundY());
+                }
+                boolean onTop = r.groundY() > 0.6 && r.s.pz > 80;
+                String what = String.format("%s at %.0f", id, v);
+                System.out.printf("  %-16s wall at %4.1f: crash %5.1f b/s, %s, peak %.2f, min up %.2f%n", id, v0, r.maxImpact,
+                        onTop ? "ON TOP" : "stopped in front", top, r.minUp);
+                if (r.minUp <= 0.6) bad.add(what + ": flipped");
+                if (maxPen >= 0.1) bad.add(what + String.format(": inside the wall %.2f", maxPen));
+                if (r.nan) bad.add(what + ": NaN");
+                if (onTop && (v >= 15 || Cars.climbClass(id) == 0)) bad.add(what + ": ended on top of the wall");
+                if (v >= 15 && r.maxImpact < 0.5 * v0) bad.add(what + String.format(": no crash (%.1f of %.1f)", r.maxImpact, v0));
+            }
+        }
+        assertTrue(bad.isEmpty(), "a one-block wall: " + bad);
+    }
+
     /** A 45° flight of 10 stairs (stair blocks on full blocks), a 20-block landing, 10 stairs down. */
     static GridWorld stairFlight() {
         GridWorld w = new GridWorld(R);

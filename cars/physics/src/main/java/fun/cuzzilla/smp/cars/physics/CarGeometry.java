@@ -148,11 +148,15 @@ public final class CarGeometry {
         s.axles = axles.toArray(new CarSpec.Axle[0]);
 
         // --- body: a hull from the real extent
-        Map<String, ?> bbox = map(car.get("bbox"));
+        // the body without its road wheels (bbox_body: only what is drawn at rest) gives the hull's extent, roof and
+        // floor, so the floor is the car's real ground clearance; older geometry files fall back to bbox + collisions
+        Map<String, ?> body = map(car.get("bbox_body"));
+        Map<String, ?> bbox = body != null ? body : map(car.get("bbox"));
         double[] lo = vec(bbox.get("min")), hi = vec(bbox.get("max"));
         double clear = baseClear;
         List<?> cols = list(car.get("collisions"));
-        if (cols != null) {
+        if (body != null) clear = Math.max(0.1, lo[1] - ground);
+        else if (cols != null) {
             int n = 0;
             double low = Double.POSITIVE_INFINITY;
             for (Object o : cols) {

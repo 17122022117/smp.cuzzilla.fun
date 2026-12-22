@@ -103,6 +103,9 @@ public final class Cars {
         CarSpec s = new CarSpec();
         s.id = id;
         s.seats = seats(id);
+        // climb class 0 (low sports cars): a full block is a wall at any speed, never a crawl ramp (their raised
+        // bumper would otherwise be lifted over it by the front wheels' smoothed profile before it reached the face)
+        if (climbClass(id) == 0) s.climbMax = 0.6;
         s.mass = mass;
         s.topSpeed = road;
         s.offRoadTopSpeed = grass;
