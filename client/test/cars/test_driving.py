@@ -368,9 +368,9 @@ def test_strip_night_drive(scene):
         a.key("k")                                                 # headlights
         wait(lambda: state(a)["input"]["lights"], why="the lights never came on")
         shot(a, SHOTS, "45-night-seat-lights-on")
+        wait(lambda: car_of(state(b), car)["lights"], why="the watcher never saw the lights come on")
+        shot(b, SHOTS, "45-night-watcher-lights-on")
         out = drive_strip(env, a, b, "45-night", [("w", 2500), ("d", 500), ("-d", 1500)], frames=10)
-        out["watcher sees the lights on"] = car_of(state(b), car)["lights"]
-        assert out["watcher sees the lights on"], "the watcher's picture of the car has its lights on"
         REPORT["45-night"] = out
         assert out["counters"]["client corrections"] == 0
         get_out(a)
