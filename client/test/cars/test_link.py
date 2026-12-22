@@ -75,7 +75,8 @@ def test_the_drive_on_this_link(scene, n, link):
         st = state(a)
         c, sv = car_of(st, car), server_car(env, car)
         log.append((round(time.time() - t0, 2), what, [round(c[k], 1) for k in ("x", "z", "speed")], st["input"],
-                    [round(sv[k], 1) for k in ("x", "z", "speed")], st["driving"]))
+                    [round(sv[k], 1) for k in ("x", "z", "speed")], st["driving"],
+                    {k: st[k] for k in ("releases", "corrections", "tows")}))
 
     def hold(ms, what):
         end = time.time() + ms / 1000

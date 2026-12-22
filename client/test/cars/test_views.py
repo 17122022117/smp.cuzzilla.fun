@@ -129,3 +129,47 @@ def test_a_second_player_clicks_the_door_beside_a_seated_driver_many_times(scene
     REPORT["door clicks beside a seated driver"] = {"seated": len(rows), "missed": missed, "rows": rows}
     get_out(a)
     assert not missed, f"{len(missed)} of 12 clicks seated nobody: {missed}"
+
+
+def test_riders_eat_in_their_seats_and_the_panel_names_nothing_of_their_own_car(scene):
+    """Seated, a right-click is the held item's: the driver and a passenger each eat (a golden apple: edible on a
+    full stomach), and neither gets out, changes seat or is told about the car they sit in by the look-at panel."""
+    env, a, b = scene
+    x, z = 14000.5 + 200 * next(SPOT), 3000.5
+    place(env, a, x, z, pitch=18)
+    place(env, b, x + 4, z + 2, yaw=60, pitch=10)
+    car = spawn(env, A, "diplomat", 4)["car"]
+    for d in (a, b):
+        wait(lambda: car_of(state(d), car) and car_of(state(d), car)["loaded"], 60, why="the car never arrived")
+    get_in(a, car, 0, env)
+    get_in(b, car, 1, env)
+    got = {}
+    for d, name in ((a, A), (b, B)):
+        env.con.run(f"effect clear {name}")
+        env.con.run(f"item replace entity {name} weapon.mainhand with golden_apple 2")
+        d.page.wait_for_timeout(600)
+        seat, panels = state(d)["seat"], []
+        for pitch in (0, 35, 70):                          # ahead, at the dashboard or the seat in front, at the floor
+            ask(d, f"pitch {pitch}")
+            d.page.wait_for_timeout(400)
+            hud = d.g.js("() => window.__smpHud || null")
+            panels.append((json.loads(hud).get("lookat") or {}).get("title", "") if hud else "")
+        ask(d, "pitch 10")
+        d.grab()
+        clicks(env)
+        d.page.mouse.down(button="right")
+        d.page.wait_for_timeout(2300)                      # (eating takes 1.6 s)
+        d.page.mouse.up(button="right")
+        d.page.wait_for_timeout(500)
+        left = env.con.run(f"data get entity {name} SelectedItem.count", expect=r"entity data: (\d+)|no elements")
+        left = left.group(1) or "0"
+        st = state(d)
+        got[name] = {"seat": st["seat"], "look-at panel at three pitches": panels, "apples left of 2": left,
+                     "clicks on the car the server saw": clicks(env)}
+        shot(d, SHOTS, f"views-eating-{'driver' if d is a else 'passenger'}")
+        assert st["car"] == car and st["seat"] == seat, f"{name} ate and is now {st['car']}/{st['seat']}"
+        assert left == "1", f"{name} held use for 2.3 s with a golden apple and has {left} of 2 left"
+        assert not any(panels), f"{name}, seated, is shown their own car by the look-at panel: {panels}"
+    REPORT["eating in a seat"] = got
+    get_out(b)
+    get_out(a)
