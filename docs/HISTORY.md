@@ -23,7 +23,12 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   took a browser tab (`journalctl -k`), the player silently left and four test_fps tests failed with "no such player";
   the harness now names a dead tab in every later failure (`conftest.CRASHES`). The two browser-settings-card tests
   need software rendering and failed under SMP_GPU=1: they bring their own SwiftShader browser. Gun error filter:
-  `qol_fixtures.gun_errors`.
+  `qol_fixtures.gun_errors`. Why the kernel killed tabs with gigabytes "available": the swap was full, held by test
+  stacks whose pytest had been killed 17 hours earlier; every server the harness starts now dies with its test run
+  (`stack.die_with_parent`). The splash test still assumed the gun pack arrives after boot (it cut the whole boot away).
+- **Phone memory, measured** (`qol/test_sound_cache.py`, `test_file_sizes.py`, `qol/test_zz_memory.py`): 260 of the
+  longest gun sounds decode to 171 MB while 48-49 MB stay alive, and a sound pushed out plays again; packs of exactly
+  one storage piece, one byte less and one more survive store → next visit → piecewise check.
 
 ## 2026-12-21: the first visit waits for the gun pack (owner decision)
 - `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen
