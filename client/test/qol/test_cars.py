@@ -860,7 +860,8 @@ def test_a_car_nose_down_in_a_ravine(cars):
     # the ravine: across the car's way (it faces +x), two blocks wide in x. One block wide was tried first: the car's
     # body (1.4 thick) can't go into it nose first, it tipped back out onto its wheels beside the slot
     rx = X + 10
-    refill = dig(q, rx, Z - 4, rx + 1, Z + 4, 4)              # (four deep: its tail stays within reach of the rim)
+    refill = dig(q, rx, Z - 4, rx + 1, Z + 4, 3)              # (three deep: its tail within reach of the rim; the layer
+                                                              #  below is the world's floor, the void under it)
     try:
         cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 4, GROUND, Z)["id"]
         for k, v in (("fuel", 9), ("health", 55), ("paint", 1), ("trunk", 5)):
@@ -912,7 +913,7 @@ def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
         cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
         q.con.test("state", "garage-set", cid, "health", 30)
         seat_in(q, B, cid, seat=1)                           # (a passenger: nobody drives it)
-        q.con.test("state", "garage-pose", cid, X + 10, GROUND + 1.5, Z, -90, 0, 180)
+        q.con.test("state", "garage-pose", cid, X + 10, GROUND - 1.0, Z, -90, 0, 180)   # (roof down, just above the gap's floor)
         c = settled(q, cid, "the car on its roof")
         assert c["overturned"] and c["upY"] < -0.5, f"on its roof: {c}"
         assert c["y"] < GROUND, f"down in the gap: {c}"

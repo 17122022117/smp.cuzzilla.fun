@@ -1015,6 +1015,27 @@ final class CarNet implements Listener, PluginMessageListener {
         exits.remove(e.getPlayer().getUniqueId());
     }
 
+    /** Tests only: every right-click on an entity that reaches the server, before anyone may cancel it (did a click arrive?). */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onAnyClick(PlayerInteractEntityEvent e) {
+        if (!plugin.testHooks().active()) {
+            return;
+        }
+        Body b = byEntity.get(e.getRightClicked().getEntityId());
+        plugin.testHooks().log("SMPCAR", Map.of("event", "entity-click", "player", e.getPlayer().getName(), "entity", e.getRightClicked().getType().name(),
+                "car", b == null ? -1 : b.id, "hand", String.valueOf(e.getHand()), "sneaking", e.getPlayer().isSneaking(), "at", e instanceof org.bukkit.event.player.PlayerInteractAtEntityEvent));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onClickCancelled(PlayerInteractEntityEvent e) {
+        if (plugin.testHooks().active() && e.isCancelled() && byEntity.containsKey(e.getRightClicked().getEntityId()) && !handled.remove(e.getPlayer().getUniqueId())) {
+            plugin.testHooks().log("SMPCAR", Map.of("event", "entity-click-cancelled-elsewhere", "player", e.getPlayer().getName()));
+        }
+    }
+
+    /** (tests: clicks CarNet itself took; the rest that end cancelled were cancelled by someone else) */
+    private final Set<UUID> handled = new HashSet<>();
+
     @EventHandler(ignoreCancelled = true)
     public void onClick(PlayerInteractEntityEvent e) {
         Body b = on ? byEntity.get(e.getRightClicked().getEntityId()) : null;
@@ -1023,6 +1044,9 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         e.setCancelled(true);
         Player p = e.getPlayer();
+        if (plugin.testHooks().active()) {
+            handled.add(p.getUniqueId());
+        }
         if (rules.click(b, p)) {
             return;
         }
