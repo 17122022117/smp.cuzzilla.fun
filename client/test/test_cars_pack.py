@@ -957,9 +957,50 @@ def test_lean_chains_stay_bounded(built, cid):
     assert d["roll_peak"] < d["roll_clamp"][1] - 1 and d["pitch_peak"] < d["pitch_clamp"][1] - 1
     assert d["roll_settle"] <= (1.6 if cid == "crocodile" else 1.0) and d["pitch_settle"] <= 1.0
     assert d["pitch_still_on_roll"] == 0 and d["roll_still_on_stop"] == 0
+    assert abs(d["turn_indicator_roll"]) < 0.05                                 # degrees per tick: a tiny term
+    if cid == "thunderclap":                                                    # the ornament gets the true values
+        pulls = {k.split("/")[1]: v for k, v in {**d["direct_corner"]}.items()}
+        assert pulls == {"springpullae": 0.0, "springpullae2": 0.24}
+        assert {k.split("/")[1]: v for k, v in d["direct_stop"].items()} == {"springpullae": -0.2, "springpullae2": 0.0}
+    else:
+        assert not d["direct_corner"]
     row = next(r.strip() for r in (ROOT / "docs" / "CARS-PLAN.md").read_text().splitlines()
                if r.strip().startswith(f"| {cid} | ") and r.count("|") == 7 and " s / " in r)
     cells = [x.strip() for x in row.split("|")[1:-1]]
     assert float(cells[1]) == d["roll"] and float(cells[3]) == d["pitch"]
     assert cells[5] == f"{d['roll_settle']} s / {d['pitch_settle']} s"
+
+
+def test_delta_rule_and_evaluator():
+    """`delta` (CARS-PLAN § Pack, `modifiers`): a modifier that would sum a lean input reads its change per tick, so
+    its sum follows the true value; the odometer, which sums speed, still accumulates."""
+    sm = {"var": "sm", "ops": [{"op": "move", "var": "lateral_acceleration", "axis": [0, -0.5, 0]},
+                                {"op": "move", "var": "turn_indicator", "axis": [0, 0.005, 0]}]}
+    odo = {"var": "odometer", "min": 0.0, "ops": [{"op": "move", "var": "speed", "axis": [0, 5e-05, 0]}]}
+    smoothed = {"var": "am", "ops": [{"op": "move", "var": "acceleration", "axis": [0, 0.75, 0]},
+                                     {"op": "move", "var": "am", "axis": [0, -0.75, 0]}]}
+    pull = {"var": "pull", "ops": [{"op": "move", "var": "acceleration", "axis": [0, 0, 10]}]}
+    assert cars_pack.delta_inputs(sm) == ["lateral_acceleration", "turn_indicator"]
+    assert cars_pack.delta_inputs(odo) == [] and cars_pack.delta_inputs(smoothed) == [] and cars_pack.delta_inputs(pull) == []
+    assert cars_pack.delta_inputs({**sm, "set": 1}) == []
+    mods = [{**sm, "delta": cars_pack.delta_inputs(sm)}, odo]
+    vals = {}
+    for k in range(40):                                  # 20 ticks of an 8 m/s² corner at 20 b/s, then 20 straight
+        vals.update(lateral_acceleration=8.0 if k < 20 else 0.0, turn_indicator=0.0, speed=20.0)
+        vals = cars_pack.eval_modifiers(mods, vals)
+        if k == 19:
+            assert vals["sm"] == pytest.approx(-4.0)     # follows −0.5 × the true value, not 20 × it
+    assert vals["sm"] == pytest.approx(0.0, abs=1e-12)   # and returns to 0 on the straight
+    assert vals["odometer"] == pytest.approx(40 * 20 * 5e-05)   # 0.04 km for 40 blocks: it accumulates
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_only_the_lean_sum_is_a_delta(built, cid):
+    j = built[cid]["json"]
+    flagged = {m["var"]: m["delta"] for m in j["modifiers"] if m.get("delta")}
+    flagged |= {f"{k}/{m['var']}": m["delta"] for k, p in j["parts"].items() for m in p.get("modifiers") or [] if m.get("delta")}
+    assert flagged == {"sideways_movement_math": ["lateral_acceleration", "turn_indicator"]}
+    odo = next(m for m in j["modifiers"] if m["var"] == "odometer")
+    assert "delta" not in odo
 

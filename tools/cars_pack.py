@@ -373,8 +373,26 @@ def modifiers_of(mods, fold: Fold, engines: int) -> list[dict]:
                 d[short] = m[k]
         if ops:
             d["ops"] = ops
+        delta = delta_inputs(d)
+        if delta:
+            d["delta"] = delta
         out.append(d)
     return out
+
+
+def delta_inputs(m: dict) -> list[str]:
+    """The lean inputs a modifier sums (docs/CARS-PLAN.md § Pack, `modifiers`, "delta"). The client feeds the true
+    values, and the direct readers (the mirror ornament's pull) want exactly those. A modifier that adds an input
+    every tick with no set value, no term of its own and no op that sets the result (`sideways_movement_math`) would sum
+    the true value without bound, so it reads the input's change since last tick and its sum follows the true value.
+    Not for other inputs: the odometer sums `speed` and must accumulate."""
+    ops = m.get("ops") or []
+    if m.get("set") or any(o.get("var") == m["var"] for o in ops):
+        return []
+    if any(o["op"] == "move" and not (o.get("axis") or [0])[0] and not (list(o.get("axis", [])) + [0, 0])[1]
+           and (list(o.get("axis", [])) + [0, 0, 0])[2] for o in ops):
+        return []                                       # a z-only move sets the result: nothing accumulates
+    return [v for v in LEAN_INPUTS if any(o.get("var") == v for o in ops)]
 
 
 def objects_of(mesh: dict, rendering: dict, fold: Fold, engines: int, stats: dict) -> list[dict]:
@@ -1267,6 +1285,7 @@ def clamp_amount(o: dict, v: float, k: float) -> float:
 
 
 LEAN_INPUTS = ("acceleration", "lateral_acceleration", "turn_indicator")   # fed from physics (CARS-PLAN § Pack, "modifiers")
+DELTA_PREV = "~prev"            # values key suffix: a `delta` input's value at the previous tick
 LEAN_ACCEL_PER = 400            # acceleration input = m/s² ÷ this per tick (blocks/tick; item 14 said blocks/s = 20)
 
 
@@ -1309,12 +1328,14 @@ def lean_uses(j: dict) -> dict:
     return {k: sorted(v) for k, v in sorted(out.items())}
 
 
-def lean_drive(j: dict, lat: float = 8.0, speed: float = 10.0, brake: float = 8.0, accel_per: float = LEAN_ACCEL_PER) -> dict:
-    """The car's own lean chains (its modifiers computed from LEAN_INPUTS) run with the inputs as the client feeds them
-    (CARS-PLAN "Later owner decisions" 14): a 5 s corner at `lat` m/s² and `speed` m/s, then straight; a 1 s stop at
-    `brake` m/s². lateral_acceleration = the per-tick change of the true lateral acceleration, turn_indicator = the
-    per-tick change of the yaw rate (°/s), acceleration = the per-tick change of forward speed in blocks/s (accel_per 20) or blocks/tick (400). Returns the
-    plateaus, the peaks, how long after each manoeuvre ends the value stays more than 0.05 from 0 (s), and the clamps."""
+def lean_drive(j: dict, lat: float = 8.0, speed: float = 10.0, brake: float = 8.0) -> dict:
+    """The car's own lean chains (its modifiers computed from LEAN_INPUTS, `delta` honoured) and its parts' modifiers
+    that read the inputs directly, run with the TRUE inputs the client feeds (CARS-PLAN "Later owner decisions" 14):
+    lateral_acceleration in m/s², acceleration = the change of forward speed per tick in blocks/tick (m/s² ÷
+    LEAN_ACCEL_PER), turn_indicator = the yaw rate in degrees per tick. Manoeuvres: a 5 s corner at `lat` m/s² and
+    `speed` m/s, then straight; a 1 s stop at `brake` m/s². Returns the plateaus, the peaks, how long after each
+    manoeuvre ends the value stays more than 0.05 from 0 (s), the clamps, the cross-talk, what turn_indicator adds to
+    the roll, and the parts' direct readers at the corner's and the stop's plateau."""
     vars_ = set(LEAN_INPUTS)
     grew = True
     while grew:
@@ -1323,43 +1344,56 @@ def lean_drive(j: dict, lat: float = 8.0, speed: float = 10.0, brake: float = 8.
             if m["var"] not in vars_ and any(o.get("var") in vars_ for o in m.get("ops", [])):
                 vars_.add(m["var"])
                 grew = True
-    chain = [m for m in j.get("modifiers") or [] if m["var"] in vars_ and m["var"] not in LEAN_INPUTS]
+    chain = [m for m in j.get("modifiers") or [] if m["var"] in vars_]
+    direct = {f"{key}/{m['var']}": (key, m) for key, part in j.get("parts", {}).items() for m in part.get("modifiers") or []
+              if any(o.get("var") in LEAN_INPUTS for o in m.get("ops", []))}
     clamp = {m["var"]: (m.get("min", 0), m.get("max", 0)) for m in chain}
-    yaw = math.degrees(lat / speed)
+    yaw = math.degrees(lat / speed) / 20
 
-    def run(true_lat, true_yaw, dv):
-        vals, prev, out = {}, (0.0, 0.0), []
+    def run(true_lat, true_yaw, dv, ti_off=False):
+        vals, out = {}, []
         for k in range(len(true_lat)):
-            vals.update(lateral_acceleration=true_lat[k] - prev[0], turn_indicator=true_yaw[k] - prev[1],
-                        acceleration=dv[k], engine_reversed=0.0)
-            prev = (true_lat[k], true_yaw[k])
+            vals.update(lateral_acceleration=true_lat[k], turn_indicator=0.0 if ti_off else true_yaw[k],
+                        acceleration=dv[k], engine_reversed=0.0, pitch=0.0, roll=0.0)
             vals = eval_modifiers(chain, vals)
-            out.append((vals.get("body_roll", 0.0), vals.get("body_pitch", 0.0)))
+            pulls = {name: eval_modifiers([m], vals)[m["var"]] for name, (key, m) in direct.items()}
+            out.append((vals.get("body_roll", 0.0), vals.get("body_pitch", 0.0), pulls))
         return out
 
     def settle(xs, end):
         late = [k for k in range(end, len(xs)) if abs(xs[k]) > 0.05]
         return round((max(late) + 1 - end) / 20, 2) if late else 0.0
-    turn = run([lat] * 100 + [0.0] * 100, [yaw] * 100 + [0.0] * 100, [0.0] * 200)
-    stop = run([0.0] * 100, [0.0] * 100, [-brake / accel_per] * 20 + [0.0] * 80)
-    roll, pitch = [r for r, _ in turn], [q for _, q in stop]
+    shape = ([lat] * 100 + [0.0] * 100, [yaw] * 100 + [0.0] * 100, [0.0] * 200)
+    turn, plain = run(*shape), run(*shape, ti_off=True)
+    stop = run([0.0] * 100, [0.0] * 100, [-brake / LEAN_ACCEL_PER] * 20 + [0.0] * 80)
+    roll, pitch = [r for r, _, _ in turn], [q for _, q, _ in stop]
     return {"roll": round(roll[99], 3), "pitch": round(pitch[19], 3),
             "roll_peak": round(max(map(abs, roll)), 3), "pitch_peak": round(max(map(abs, pitch)), 3),
             "roll_settle": settle(roll, 100), "pitch_settle": settle(pitch, 20),
             "roll_clamp": clamp.get("body_roll"), "pitch_clamp": clamp.get("body_pitch"),
-            "pitch_still_on_roll": round(max(abs(q) for _, q in turn), 6),
-            "roll_still_on_stop": round(max(abs(r) for r, _ in stop), 6)}
+            "pitch_still_on_roll": round(max(abs(q) for _, q, _ in turn), 6),
+            "roll_still_on_stop": round(max(abs(r) for r, _, _ in stop), 6),
+            "turn_indicator_roll": round(roll[99] - plain[99][0], 4),
+            "direct_corner": {k: round(v, 4) for k, v in turn[99][2].items()},
+            "direct_stop": {k: round(v, 4) for k, v in stop[19][2].items()}}
 
 
 def eval_modifiers(mods, values: dict, tick: int = 0) -> dict:
     """One tick of variable modifiers (modifiers_of) from the given values; returns the values with the results."""
     np = _np()
     vals = dict(values)
+    prev = {}
     for m in mods or []:
         c = float(m["set"]) if m.get("set") else float(vals.get(m["var"], 0.0)) + float(m.get("add", 0.0))
         gated, active = False, True
+        seen = vals
+        if m.get("delta"):                              # these inputs as their change since the previous tick
+            seen = dict(vals)
+            for k in m["delta"]:
+                prev[k] = float(vals.get(k, 0.0))
+                seen[k] = prev[k] - float(vals.get(k + DELTA_PREV, 0.0))
         for o in m.get("ops", []):
-            v = op_value(o, vals, tick)
+            v = op_value(o, seen, tick)
             lo, hi = o.get("min", 0.0), o.get("max", 0.0)
             inside = lo <= v <= hi
             if o["op"] == "stop":
@@ -1396,6 +1430,8 @@ def eval_modifiers(mods, values: dict, tick: int = 0) -> dict:
         if lo or hi:                                    # unlike an op's clamps, these two work as a pair
             c = min(max(c, lo), hi)
         vals[m["var"]] = c
+    for k, v in prev.items():                           # remembered for the next tick's change
+        vals[k + DELTA_PREV] = v
     return vals
 
 
