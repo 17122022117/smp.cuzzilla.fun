@@ -433,6 +433,14 @@ class NetSimMoreTest {
             double ownAt = own.get(own.size() - 1).z;
             cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, ownAt + 0.25);
         }
+        {   // the same over a minute: what the cheat is ahead by does not grow with time
+            Rig fairLong = oneCar(60, 0, new Bench.World(), 1), rig = oneCar(60, 0, new Bench.World(), 1);
+            rig.clients.get(1L).cheatPower = 2.5;
+            fairLong.net.run(61);
+            rig.net.run(61);
+            java.util.List<Rig.Frame> own = fairLong.clients.get(1L).body;
+            cheatRow(rig, "engine ×2.5, for 60 s (honest: " + f("%.0f", reach(fairLong)) + ")", fair, own.get(own.size() - 1).z + 0.25);
+        }
         {
             Rig rig = oneCar(60, 0, new Bench.World(), 1);
             rig.clients.get(1L).timeScale = 1.5;

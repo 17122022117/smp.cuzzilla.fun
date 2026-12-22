@@ -519,20 +519,21 @@ Cells that miss their threshold:
 |---|---|---|---|---|
 | engine ×2.5 | 170 | 171 | 26.7 | 82 |
 | engine ×2.5, ignores corrections | 170 | 25 | 9.3 | 1 |
+| engine ×2.5, for 60 s (honest: 1558) | 170 | 1558 | 26.7 | 845 |
 | car clock ×1.5 | 170 | 0 | 0.0 | 123 |
 | drives through a wall at z = 30 | 170 | 28 | 20.5 | 1 |
 | drives on with an empty tank (honest: rolls out at 108) | 170 | 122 | 21.9 | 1 |
 
 ### Flood
 
-100 000 reports in one instant: 34 ms on the server, 0 re-simulated steps (the rest dropped unread).
+100 000 reports in one instant: 25 ms on the server, 0 re-simulated steps (the rest dropped unread).
 
 ### Cost (one car driven for 20 s; the exact state of a four-wheel car is 307 bytes)
 
 - driver → server: 6592 bytes/s in 20.1 messages/s (payload; the exact state dominates)
 - server → each watcher: 1243 bytes/s
 - server → driver: 0 bytes/s (nothing while it is not corrected)
-- server time per report, re-simulation included: 81.5 µs (6 physics steps per report)
+- server time per report, re-simulation included: 54.7 µs (6 physics steps per report)
 
 ### Riders
 
@@ -763,14 +764,18 @@ the real transport agree with the simulator, the pings are the simulator's part.
   and is folded in at once: the pusher's car on an idle pushed driver's screen takes up to 0.7 / 1.7 / 2.1 m/s in a
   frame at ping 60 / 120 / 250, once, at the launch. The 3.3 m/s jolt of a crash at speed at ping 250 is gone (the
   pair is joined early enough now: 1.1 at most).
-- **Out of a T-bone the other car's picture twitches**: up to 1.8 m/s in a frame on the hit driver's screen when
-  the pusher drives on past at 25 m/s and its car goes back to the snapshot picture (ping 120 and up; under 1.0
-  nose to nose, and at ping 20 to 60). Cause not established; the hold-off that keeps a handed-back picture out of
-  one's own hull is the suspect.
+- **Out of a T-bone the other car's picture twitched** on the core before e447208: up to 1.8 m/s in a frame on the
+  hit driver's screen when the pusher drove on past at 25 m/s and its car went back to the snapshot picture (ping 120
+  and up; under 1.0 nose to nose). Cause not established (suspect: the hold-off that keeps a handed-back picture out
+  of one's own hull). **Not measured any more:** with the core's e447208 contact (tyres as cylinders, hull down to
+  the axles) the two T-bone rows stay pressed together for the whole run (a car at 100 % with a nose leaning on its
+  door creeps at 0.25 m/s, and a braked car is no longer shoved sideways), so no row parts out of a T-bone now.
+  Asked the physics worker whether a car held by a nose on its door is meant; a row that parts at speed has to come
+  back once that is settled. The bar for it stays 2.0.
 - **The same result at every ping, within a step.** With jitter the two clocks are now and then lined up a step
-  (8 ms) apart. Nose to nose that is 1.5 % of the distance. Where one frame decides (a car slipping off a nose in a
-  T-bone, a crash followed by shoving) one ping pair of five differs (32.7 against 48.0 blocks; 27.6 against 31.1).
-  A step is the resolution of the clocks.
+  (8 ms) apart. Nose to nose that is 1.5 % of the distance. Where one frame decides (a crash followed by shoving)
+  one ping pair of five differs (27.4 against 29.5 blocks; on the older core a car slipping off a nose: 32.7
+  against 48.0). A step is the resolution of the clocks; without jitter there is no difference at all.
 - **Three driven cars in one pile:** a joint simulation is a pair; a third driven car reaching it is judged the older
   way against each of the two. Measured (table "A third driven car rams a leaning pair", 21 m/s into a standoff):
   0 corrections, the pair stays one simulation, never deeper than 0.25 block. The two pair drivers' own cars take

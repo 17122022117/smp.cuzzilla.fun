@@ -224,7 +224,8 @@ class NetSimLeanTest {
                 bar(what + ": the other car on the first driver's screen", othA, othBar(ping));
                 bar(what + ": the other car on the second driver's screen", othB, othBar(ping));
                 // the other's picture going back to the snapshots when they part. Nose to nose: under 1. Out of a
-                // T-bone, with the pusher going past at 25 m/s: up to 1.8 at ping 120 and above (cause not established)
+                // T-bone, with the pusher going past at 25 m/s: up to 1.8 at ping 120 and above on the core before e447208
+                // (cause not established); with that core's contact the T-bone rows no longer part, so this is not exercised
                 bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), side ? Math.max(ping[0], ping[1]) <= 60 ? 1.0 : 2.0 : 1.0);
                 if (!side) {
                     assertTrue(leastGap(r) > (k == 4 ? -0.4 : -0.3), what + ": never into or through each other, in the joint simulation or out of it: " + leastGap(r));
