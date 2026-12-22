@@ -279,6 +279,8 @@ final class Deathmatch implements Listener {
     }
 
     /** Hidden, frozen at `cam`, nothing in hand but the loadout compass; `page` (the menu, or the page they died on) opens. */
+    private final java.util.Set<UUID> welcomed = new java.util.HashSet<>();   // got the welcome this tick: no deploy hint on top
+
     private void enterWaiting(Player p, Location cam, java.util.function.Consumer<Player> page) {
         UUID id = p.getUniqueId();
         waiting.put(id, plugin.clock().millis() + deploySeconds() * 1000L);
@@ -298,7 +300,10 @@ final class Deathmatch implements Listener {
         for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(p)) o.hidePlayer(plugin, p);
         sidebar(p);
         if (page != null) page.accept(p);
-        plugin.hints().offerChat(p, "fps-deploy", "hint-fps-deploy", Placeholder.unparsed("s", Long.toString(deploySeconds())));
+        // not on top of the welcome, which says the same thing two lines above it (walkthrough 2026-12-22: 8 chat lines
+        // at once on a first join): the hint is for the first time they wait without having just read the welcome
+        if (!welcomed.remove(p.getUniqueId()))
+            plugin.hints().offerChat(p, "fps-deploy", "hint-fps-deploy", Placeholder.unparsed("s", Long.toString(deploySeconds())));
         plugin.testHooks().log("SMPFPS", Map.of("event", "waiting", "player", p.getName()));
     }
 
@@ -795,6 +800,7 @@ final class Deathmatch implements Listener {
             for (Player o : Bukkit.getOnlinePlayers()) if (!o.equals(j) && isWaiting(o)) j.hidePlayer(plugin, o);
             plugin.messenger().send(j, "fps-welcome", Messenger.Channel.CHAT,
                     Placeholder.unparsed("s", Long.toString(deploySeconds())));
+            welcomed.add(j.getUniqueId());
             enterWaiting(j, fallbackCamera(), null);                 // the first spawn goes through the menu too ...
             waiting.put(j.getUniqueId(), Long.MAX_VALUE);            // ... and the clock starts once they can see it
             menuOnLoad.add(j.getUniqueId());
