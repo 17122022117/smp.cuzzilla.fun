@@ -509,7 +509,8 @@ def test_radio_on_a_phone_talk_button_survives_a_second_finger_and_never_sticks(
         phone.page.wait_for_timeout(300)
         assert abs(pos(qol)["yaw"] - yaw) > 3, "the second finger turned the view"
         assert v()["state"] == "talking", "a second finger cut the call"
-        f.end(2)
+        f.down.pop(2)                                         # lift only the camera finger (CDP: the points still down;
+        f._send("touchMove")                                  # Finger.end's extra touchEnd lifts every finger)
         phone.page.wait_for_timeout(300)
         assert v()["state"] == "talking", "lifting the second finger cut the call"
         f.move(1, x - 250, y + 220)                           # slides off the button, lifts over the world
