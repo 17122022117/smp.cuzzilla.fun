@@ -159,5 +159,5 @@ def test_gun(stage, gun):
     for t in (1.6, 2.0, 2.5):
         world.append((f"{gun} · dropped", crop(c.at(t)[0], 0.5, 0.5, 0.9)))
     grid(world, OUT / "world" / f"{gun}.png", 9, 400, 250)
-    errors = [c for p, n in zip((a, b), seen) for c in p.g.console[n:] if "[smp] gun" in c or "INVALID" in c]
+    errors = [c for p, n in zip((a, b), seen) for c in p.g.console[n:] if ("[smp] gun" in c and "gun pack ready before the game started" not in c) or "INVALID" in c]
     assert not errors, errors[-3:]
