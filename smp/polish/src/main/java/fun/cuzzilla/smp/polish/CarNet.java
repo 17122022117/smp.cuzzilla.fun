@@ -172,10 +172,6 @@ final class CarNet implements Listener, PluginMessageListener {
         default void full(Body car, Player who) {
         }
 
-        /** The client's car protocol is another version (C_HELLO refused): tell the player, once a session. */
-        default void mismatched(Player who, int theirVersion) {
-        }
-
         /** A slow car leans on a mob or an animal (below ram speed): each tick it does. */
         default void lean(Body car, LivingEntity on, Vector velocity) {
         }
