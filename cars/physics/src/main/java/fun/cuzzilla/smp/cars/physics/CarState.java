@@ -44,6 +44,8 @@ public final class CarState {
     // bookkeeping
     public boolean asleep;
     public double sleepTimer;
+    /** Seconds it has rested without a wheel carrying ground load on each side (on its side, roof, belly; any angle). */
+    public double offWheels;
     /**
      * Its parking brake is on: set when an empty car comes to rest, cleared only when someone drives it (it does not
      * let go at speed: a parked car shoved hard slides on its locked wheels and stops, it never starts rolling).
@@ -105,6 +107,14 @@ public final class CarState {
      * action looks for, together with the car being still.
      */
     public boolean overturned() { return rotation().rotate(Vec3.UP).y < 0.3; }
+
+    /**
+     * Not on its wheels and still: it has rested a second or more without a wheel carrying ground load on each side,
+     * at any angle (on its roof; on its side; jammed on its side in a gap at 70°, its lower wheels on the floor, where
+     * {@link #overturned} is false; high-centred on a block, its wheels in the air). Asleep it keeps the answer it fell
+     * asleep with. The righting rule: the server rights or recovers a car when this holds, whoever is in it.
+     */
+    public boolean offItsWheels() { return offWheels >= 1; }
 
     public double rpm() { return engineSpeed * 60 / 6.283185307179586; }
 
@@ -181,7 +191,7 @@ public final class CarState {
         for (int w = 0; w < wheels; w++) putD(b, at, compression[w]);
         for (int w = 0; w < wheels; w++) putD(b, at, wear[w]);
         double[] e = {steer, engineSpeed, shiftTimer, reverseTimer, fuel, crankTimer, powerScale, topSpeedScale,
-                sleepTimer, 0, 0};
+                sleepTimer, offWheels, 0};
         for (double v : e) putD(b, at, v);
         putInt(b, at, gear);
         putInt(b, at, flatMask);
@@ -218,7 +228,7 @@ public final class CarState {
         for (int w = 0; w < s.wheels; w++) s.wear[w] = getD(b, at);
         s.steer = getD(b, at); s.engineSpeed = getD(b, at); s.shiftTimer = getD(b, at); s.reverseTimer = getD(b, at);
         s.fuel = getD(b, at); s.crankTimer = getD(b, at); s.powerScale = getD(b, at); s.topSpeedScale = getD(b, at);
-        s.sleepTimer = getD(b, at); getD(b, at); getD(b, at);
+        s.sleepTimer = getD(b, at); s.offWheels = getD(b, at); getD(b, at);
         s.gear = getInt(b, at);
         s.flatMask = getInt(b, at);
         int flags = b[at[0]++] & 0xff;
@@ -242,7 +252,7 @@ public final class CarState {
     public boolean sane(CarSpec spec) {
         if (wheels != spec.wheelCount()) return false;
         double[] all = {px, py, pz, vx, vy, vz, qw, qx, qy, qz, wx, wy, wz, steer, engineSpeed, shiftTimer,
-                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer};
+                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer, offWheels};
         for (double d : all) if (!(d == d && d != Double.POSITIVE_INFINITY && d != Double.NEGATIVE_INFINITY)) return false;
         double qn = qw * qw + qx * qx + qy * qy + qz * qz;
         if (qn < 0.98 || qn > 1.02) return false;

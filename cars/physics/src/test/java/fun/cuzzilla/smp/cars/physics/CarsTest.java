@@ -31,13 +31,13 @@ class CarsTest {
     static final class Stuck {
         String what;
         double sleptAt = -1, deepest, restDepth, wakeSpeed, wakeRise, wakeGain, regain, regainAt, hitAt;
-        boolean jitter, overturned, sane = true;
+        boolean jitter, overturned, offWheels, sane = true;
 
         @Override
         public String toString() {
             return String.format("%-58s slept at %5.2f s  regained %.3f J/kg (hit %.2f s, at %.2f s)  deepest %.3f  at rest %.3f  jitter %-5s"
-                    + "  overturned %-5s  floored: top %.2f m/s, rise %.2f, energy +%.1f J/kg", what, sleptAt, regain, hitAt, regainAt,
-                    deepest, restDepth, jitter, overturned, wakeSpeed, wakeRise, wakeGain);
+                    + "  overturned %-5s  off its wheels %-5s  floored: top %.2f m/s, rise %.2f, energy +%.1f J/kg", what, sleptAt, regain, hitAt, regainAt,
+                    deepest, restDepth, jitter, overturned, offWheels, wakeSpeed, wakeRise, wakeGain);
         }
     }
 
@@ -85,6 +85,7 @@ class CarsTest {
         k.restDepth = r.penetration();
         k.deepest = Math.max(k.deepest, k.restDepth);
         k.overturned = r.s.overturned();
+        k.offWheels = r.s.offItsWheels();
         double y0 = r.s.py, g = r.spec.gravity, e0 = g * y0;
         r.s.occupied = true;
         r.s.running = true;
@@ -96,6 +97,46 @@ class CarsTest {
             if (!r.s.sane(r.spec)) k.sane = false;
         }
         return k;
+    }
+
+    @Test
+    void offItsWheelsIsTheRightingRule() {
+        // CarState.offItsWheels: still a second with no wheel carrying ground load, at any angle. The server rights a
+        // car when it holds. A parked car never; on its roof on the flat, yes; the truck jammed on its side in a gap
+        // two blocks wide (built-in geometry: it ends at 47°, overturned() false), yes; driving, never
+        for (String id : new String[]{"diplomat", "quad", "longhauler"}) {
+            CarSpec spec = spec(id);
+            Rig parked = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            parked.run(200, CarInput.NONE);
+            assertTrue(!parked.s.offItsWheels(), id + ": parked on its wheels, off for " + parked.s.offWheels + " s, asleep "
+                    + parked.s.asleep + ", compression " + java.util.Arrays.toString(parked.s.compression));
+            Rig roof = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            roof.s.setRotation(Quat.axisAngle(Vec3.FORWARD, Math.PI));
+            roof.s.setPosition(new Vec3(0.5, 3, 0.5));
+            roof.run(200, CarInput.NONE);
+            assertTrue(roof.s.offItsWheels(), id + ": on its roof");
+            Rig gap = new Rig(spec, trench(0, 1, -20, 20, 8), new Vec3(1.0, 0, 0.5), 0);
+            gap.s.setRotation(Quat.axisAngle(Vec3.FORWARD, Math.toRadians(90)));
+            gap.s.setPosition(new Vec3(1.0, 32, 0.5));
+            gap.run(240, CarInput.NONE);
+            double up = gap.s.rotation().rotate(Vec3.UP).y;
+            System.out.printf("  %s on its side in a 2-wide gap: up.y %.2f, overturned %s, off its wheels %s, asleep %s%n",
+                    id, up, gap.s.overturned(), gap.s.offItsWheels(), gap.s.asleep);
+            // (a narrow car may roll onto its wheels in the gap: then it's on them, rightly. A car off its wheels
+            // that is then driven may scrabble out onto them: the rule is for a car at rest)
+            if (up < 0.9) assertTrue(gap.s.offItsWheels(), id + ": jammed on its side, up.y " + up);
+            // a car that simply drives is never off its wheels
+            Rig drive = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            drive.s.occupied = true;
+            drive.s.running = true;
+            for (int t = 0; t < 200; t++) {
+                drive.run(1, CarInput.of(t < 100 ? 1 : 0, t < 100 ? 0 : 1, 0, false));
+                assertTrue(!drive.s.offItsWheels(), id + ": driving, tick " + t);
+            }
+        }
+        CarState s = CarState.spawn(spec("quad"), Vec3.ZERO, 0, 1);
+        s.offWheels = 2.5;
+        assertEquals(2.5, CarState.decode(s.encode()).offWheels, "it travels in the encoded state");
     }
 
     @Test
@@ -180,6 +221,9 @@ class CarsTest {
             if (k.restDepth > 0.01) bad.add(k.what + ": rests " + k.restDepth + " deep in a block");
             if (k.deepest > 0.05) bad.add(k.what + ": sat " + k.deepest + " deep in a block");
             if (k.what.contains("on its roof") && k.what.endsWith("NOT OVERTURNED")) bad.add(k.what);
+            // the righting rule holds for every car that came to rest off its wheels, whatever its angle
+            if ((k.what.contains("on its roof") || k.overturned) && !k.offWheels)
+                bad.add(k.what + ": rests overturned but not off its wheels");
             if (!k.sane) bad.add(k.what + ": not sane");
             // floored: a car that landed on its wheels drives (along the trench), so the bound is what driving can
             // give: no faster than its top speed, no higher than a block and a half of scrabbling, no energy beyond

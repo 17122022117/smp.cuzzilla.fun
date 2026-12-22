@@ -590,6 +590,16 @@ public final class CarSim {
         double turned = 2 * Math.sqrt(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z) / DT;
         boolean resting = s.speed() < spec.sleepSpeed && s.angularVelocity().length() < spec.sleepSpeed
                 || s.position().sub(pos0).length() / DT < spec.sleepSpeed && turned < spec.sleepSpeed;
+        // off its wheels: resting (driven or not: floored on its side it spins its wheels in the air) without a wheel
+        // carrying ground load on each side. On one side's wheels it leans on its body: on its side, or jammed on it
+        // at 70° against a wall, its lower wheels on the floor. Counted to a minute; asleep it keeps what it had
+        boolean left = false, right = false;
+        for (int i = 0; i < n; i++) {
+            if (load[i] <= 0) continue;
+            if (spec.wheels[i].x > 0) left = true;
+            else right = true;
+        }
+        s.offWheels = resting && !(left && right) ? Math.min(60, s.offWheels + DT) : 0;
         boolean still = !s.running && !s.occupied && in.idle() && pushX == 0 && pushY == 0 && pushZ == 0 && resting;
         // standing on anything (wheels, body, three wheels on uneven ground): a car in free fall gains speed far too
         // fast to stay under sleepSpeed for sleepTime, so no contact test is needed
@@ -632,6 +642,7 @@ public final class CarSim {
         s.steer = fin(s.steer, 0); s.engineSpeed = fin(s.engineSpeed, 0); s.shiftTimer = fin(s.shiftTimer, 0);
         s.reverseTimer = fin(s.reverseTimer, 0); s.fuel = fin(s.fuel, 0); s.crankTimer = fin(s.crankTimer, 0);
         s.powerScale = fin(s.powerScale, 1); s.topSpeedScale = fin(s.topSpeedScale, 1); s.sleepTimer = fin(s.sleepTimer, 0);
+        s.offWheels = fin(s.offWheels, 0);
     }
 
     private void bound(CarState s) {
@@ -664,6 +675,7 @@ public final class CarSim {
         s.gear = Math.max(-1, Math.min(spec.gears.length, s.gear));
         if (s.gear == 0) s.gear = 1;
         s.shiftTimer = clamp(s.shiftTimer, 0, spec.shiftTime);
+        s.offWheels = clamp(s.offWheels, 0, 60);
         s.powerScale = clamp(s.powerScale, 0, 4);
         s.topSpeedScale = clamp(s.topSpeedScale, 0, 4);
     }
