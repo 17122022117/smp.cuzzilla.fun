@@ -623,23 +623,90 @@ def set_layers(m: dict, tri_layers: dict):
         del m["L"]
 
 
+MIPS = 4                        # the client's mip levels below the full size, at most (SmpCarTexture.MIPS)
+_MIPS: dict = {}                # mip chains by texture source (jar entry or the bytes' sha1), for the whole run
+
+
+def mip_half(src):
+    """One coarser mip level, exactly as the client builds it (SmpCarTexture.half and .mean): each texel from the 2 x 2
+    below it (the last row/column repeated on an odd size). Drawn (alpha >= ALPHA_CUT) when at least two of the four
+    are drawn: the drawn ones' mean alpha and alpha-weighted colour. Otherwise the mean alpha of all four held under
+    the cut and their alpha-weighted colour (plain mean if all are clear). Integer rounding as in the client."""
+    np = _np()
+    h, w = src.shape[:2]
+    w2, h2 = max(1, w >> 1), max(1, h >> 1)
+    x0 = 2 * np.arange(w2)
+    y0 = 2 * np.arange(h2)
+    x1, y1 = np.minimum(w - 1, x0 + 1), np.minimum(h - 1, y0 + 1)
+    s = src.astype(np.int64)
+    four = np.stack([s[y0][:, x0], s[y0][:, x1], s[y1][:, x0], s[y1][:, x1]])          # 4 x h2 x w2 x 4
+    al = four[..., 3]
+    solid = (al >= ALPHA_CUT).sum(0)
+    drawn = solid >= 2
+    use = ~(drawn[None] & (al < ALPHA_CUT))
+    used = use.sum(0)
+    a = (al * use).sum(0)
+    c = (four[..., :3] * (al * use)[..., None]).sum(0)
+    plain = (four[..., :3] * use[..., None]).sum(0)
+    rgb = np.where((a > 0)[..., None], (c + (a // 2)[..., None]) // np.maximum(a, 1)[..., None],
+                   (plain + (used // 2)[..., None]) // used[..., None])
+    alpha = np.where(drawn, (a + used // 2) // used, np.minimum(ALPHA_CUT - 1, (al.sum(0) + 2) // 4))
+    return np.concatenate([rgb, alpha[..., None]], -1).astype(np.uint8)
+
+
+def mip_chain(rgba) -> list:
+    """The levels the client draws: the texture, then halves while both sides stay at least 1, MIPS at most."""
+    h, w = rgba.shape[:2]
+    out, levels = [rgba], 1
+    while levels <= MIPS and (w >> levels) > 0 and (h >> levels) > 0:
+        out.append(mip_half(out[-1]))
+        levels += 1
+    return out
+
+
 def texture_sampler(packs: Packs, files: dict, j: dict):
-    """sample(batch, uv) -> rgba from the batch's texture (the body: the first paint)."""
+    """sample(batch, uvs) -> rgba array (textures x levels x points x 4): every texture the batch's object can wear
+    (object_textures: the body and painted parts every texture of every paint, in one order shared by all of them),
+    at every mip level the client draws (padded to 1 + MIPS with the smallest level, which is what draws beyond)."""
     from PIL import Image
     np = _np()
-    cache = {}
-    paint = j["variants"][0]["textures"][0] if j["variants"] and j["variants"][0]["textures"] else None
+    cache, stacks = {}, {}
+    glass = np.array([150, 185, 210, 255], np.uint8).reshape(1, 1, 1, 4)
 
-    def sample(batch, uv):
-        path = paint if batch["src"] == "body" or batch["tex"] == "paint" else batch["tex"]
-        if batch["kind"] == "window" or not path:
-            return (150, 185, 210, 255)
+    def levels(path):
         if path not in cache:
             src = files[f"assets/{NS}/{path}"]
-            cache[path] = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))
-        tex = cache[path]
-        h, w = tex.shape[:2]
-        return tex[int(min(max((1 - uv[1] % 1.0) * h, 0), h - 1)), int(min(max((uv[0] % 1.0) * w, 0), w - 1))]
+            key = src if isinstance(src, tuple) else hashlib.sha1(src).digest()
+            if key not in _MIPS:
+                img = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))
+                chain = mip_chain(img)
+                _MIPS[key] = chain + [chain[-1]] * (1 + MIPS - len(chain))
+            cache[path] = _MIPS[key]
+        return cache[path]
+
+    def sample(batch, uvs):
+        uvs = np.asarray(uvs, float).reshape(-1, 2)
+        src = "body" if batch["src"] == "body" or batch["tex"] == "paint" else batch["src"]
+        paths = object_textures(j, src) if src == "body" or src in j["parts"] else ([batch["tex"]] if batch["tex"] else None)
+        if batch["kind"] == "window" or not paths:
+            return np.broadcast_to(glass, (1, 1, len(uvs), 4))
+        key = tuple(paths)
+        if key not in stacks:                           # per level: the textures stacked, when they share a size
+            per = [levels(path) for path in paths]
+            stacks[key] = [np.stack([lv[k] for lv in per]) if len({lv[k].shape for lv in per}) == 1 else None
+                           for k in range(1 + MIPS)]
+        out = np.empty((len(paths), 1 + MIPS, len(uvs), 4), np.uint8)
+        u, v = uvs[:, 0] % 1.0, 1 - uvs[:, 1] % 1.0
+        for k, st in enumerate(stacks[key]):
+            if st is not None:
+                h, w = st.shape[1:3]
+                out[:, k] = st[:, np.minimum((v * h).astype(int), h - 1), np.minimum((u * w).astype(int), w - 1)]
+                continue
+            for i, path in enumerate(paths):
+                tex = levels(path)[k]
+                h, w = tex.shape[:2]
+                out[i, k] = tex[np.minimum((v * h).astype(int), h - 1), np.minimum((u * w).astype(int), w - 1)]
+        return out
     return sample
 
 
@@ -1737,7 +1804,8 @@ def _clip(a, b):
 
 def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
     """Same-facing faces that overlap with a gap below gap_max (opposite-facing pairs never fight: IV culls back faces).
-    `sample(batch, uv) -> rgba` reads the texture; pairs that look the same where they overlap (the packs' boxy
+    `sample(batch, uvs) -> rgba (textures x levels x points x 4)` reads the textures; pairs that look the same where they
+    overlap in every texture and mip level (the packs' boxy
     tyres and frames: several boxes' sides in one plane) cannot show a fight. Returns (pairs, tops):
     pairs = one entry per object pair {a: top (src, obj), b: under, gap_min, area, tris, kind, at} with kind
     same_look | decal (different colours, gap < ZFIGHT_GAP: would fight) | near (gap >= ZFIGHT_GAP: holds at play range);
@@ -1808,17 +1876,16 @@ def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
                 continue
             look = "decal"
             if sample is not None:
+                # the same look at every point, in every texture both can wear and at every mip level the client
+                # draws: a pair that matches at full size can differ further off, where it would fight
                 cen = np.mean(poly, 0)
-                diff, seen = 0.0, False
-                for q in [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]:
-                    ua = sum(l * UV[i, k] for k, l in enumerate(bary(q, a2)))
-                    ub = sum(l * UV[j, k] for k, l in enumerate(bary(q, b2)))
-                    ca, cb = sample(wa, ua), sample(wb, ub)
-                    if ca[3] < 26 or cb[3] < 26:
-                        continue                    # one of them is cut out there: nothing to fight
-                    seen = True
-                    diff = max(diff, float(np.abs(np.asarray(ca[:3], float) - cb[:3]).sum()))
-                if not seen or diff < 30:
+                qs = [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]
+                ua = np.array([sum(l * UV[i, k] for k, l in enumerate(bary(q, a2))) for q in qs])
+                ub = np.array([sum(l * UV[j, k] for k, l in enumerate(bary(q, b2))) for q in qs])
+                ca, cb = sample(wa, ua).astype(np.int32), sample(wb, ub).astype(np.int32)
+                both = (ca[..., 3] >= ALPHA_CUT) & (cb[..., 3] >= ALPHA_CUT)        # cut out: nothing to fight
+                diff = np.abs(ca[..., :3] - cb[..., :3]).sum(-1)
+                if not both.any() or int(diff[both].max()) < 30:
                     look = "same_look"
             if look == "decal" and abs(gap) >= ZFIGHT_GAP:
                 look = "near"
@@ -1826,7 +1893,14 @@ def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
             if abs(gap) > 1e-6:
                 ti, ui = j, i
             else:
-                ti, ui = (i, j) if ar[i] < ar[j] or (ar[i] == ar[j] and i > j) else (j, i)
+                # equal areas (to rounding: the same mesh drawn at several places) go by the mesh's own order, so
+                # every instance of a part agrees and the layers per mesh triangle can hold for all of them
+                if abs(ar[i] - ar[j]) > 1e-6 * max(ar[i], ar[j]):
+                    ti, ui = (i, j) if ar[i] < ar[j] else (j, i)
+                else:
+                    ki = (world[owner[i]]["src"], world[owner[i]]["obj"], int(local[i]))
+                    kj = (world[owner[j]]["src"], world[owner[j]]["obj"], int(local[j]))
+                    ti, ui = (i, j) if ki > kj else (j, i)
             top, under = world[owner[ti]], world[owner[ui]]
             key = ((top["src"], top["obj"]), (under["src"], under["obj"]), look)
             f = found.setdefault(key, {"a": list(key[0]), "b": list(key[1]), "kind": look, "gap_min": abs(gap),
@@ -1850,27 +1924,29 @@ def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
     return sorted(out, key=lambda f: (f["kind"] != "decal", -f["area"], f["a"], f["b"])), tops
 
 
+DECAL_LAYERS_MAX = 7            # the client draws mesh layer k at depth offset k (+1 translucent or lit, +2 a lamp
+                                # behind glass), clamped at 9 (SmpRenderTypes.CAR_LAYERS = 10): 7 holds for every kind
+
+
 def decal_layers(world: list[dict], tops) -> dict:
     """(src, object) -> {triangle index: layer} for the triangles that sit on another face closer than ZFIGHT_GAP
-    with a different look (badges, stripes, grille bars, lamp lenses, the packs' layered boxes). Layer = 1 + the layer
-    of what it sits on (at most 3). The geometry is left exactly as the authors made it: the client draws layer k with
-    polygon offset (-k, -k)."""
-    layer = {}
-    for _ in range(3):
+    with a different look (badges, stripes, grille bars, lamp lenses, the packs' layered boxes). Layer = 1 + the
+    highest layer of what it sits on, repeated until nothing changes (stacks of any depth up to DECAL_LAYERS_MAX). The
+    geometry is left exactly as the authors made it: the client draws layer k with polygon offset (-k, -k)."""
+    layer = {}                                          # per mesh triangle: a part's instances share their layers
+    rel = {((world[tb]["src"], world[tb]["obj"]), tt, (world[ub]["src"], world[ub]["obj"]), ut) for tb, tt, ub, ut in tops}
+    for _ in range(DECAL_LAYERS_MAX + 1):
         changed = False
-        for tb, tt, ub, ut in tops:
-            kt, ku = (tb, tt), (ub, ut)
-            want = min(layer.get(ku, 0) + 1, 3)
-            if layer.get(kt, 0) < want:
-                layer[kt] = want
+        for ot, tt, ou, ut in sorted(rel):
+            want = min(layer.get((ou, ut), 0) + 1, DECAL_LAYERS_MAX)
+            if layer.get((ot, tt), 0) < want:
+                layer[ot, tt] = want
                 changed = True
         if not changed:
             break
     out = {}
-    for (b, t), v in layer.items():
-        key = (world[b]["src"], world[b]["obj"])
-        out.setdefault(key, {})
-        out[key][t] = max(out[key].get(t, 0), v)
+    for (key, t), v in layer.items():
+        out.setdefault(key, {})[t] = v
     return out
 
 

@@ -139,6 +139,70 @@ class CarsTest {
         assertEquals(2.5, CarState.decode(s.encode()).offWheels, "it travels in the encoded state");
     }
 
+    /**
+     * The most a car pulls sideways in a steady turn on a flat surface (m/s²): at 8, 11 … 23 b/s held (up to its top
+     * speed there), the wheel wound from straight to full lock over 8 s, the path's turn rate times speed over 0.5 s.
+     */
+    static boolean cappedAtBest;
+
+    static double maxLateral(CarSpec spec, int surface) {
+        cappedAtBest = false;
+        double best = 0, top = surface == Surfaces.ROAD ? spec.topSpeed : spec.offRoadTopSpeed;
+        for (double v : new double[]{8, 11, 14, 17, 20, 23}) {
+            if (v > top - 1) continue;
+            Rig q = new Rig(spec, new GridWorld(surface), new Vec3(0.5, 0, 0.5), 0);
+            q.s.occupied = true;
+            q.s.running = true;
+            q.until(800, t -> TerrainTest.hold(q, v), st -> st.speed() >= v - 0.2);
+            double[] last = new double[10];
+            boolean[] capped = new boolean[10];
+            double path = Math.atan2(q.s.vx, q.s.vz);
+            for (int t = 0; t < 200; t++) {
+                CarInput h = TerrainTest.hold(q, v);
+                q.run(1, CarInput.of(h.throttle01(), h.brake01(), Math.min(1, t / 160.0), false));
+                double p = Math.atan2(q.s.vx, q.s.vz), d = p - path;
+                d = d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                path = p;
+                last[t % 10] = q.s.speed() * Math.abs(d) * 20;
+                capped[t % 10] = q.s.rollCapped;
+                if (t >= 9 && q.s.speed() > v * 0.9) {
+                    double m = 0;
+                    for (double x : last) m += x / 10;
+                    if (m > best) {
+                        best = m;
+                        int c = 0;
+                        for (boolean x : capped) if (x) c++;
+                        cappedAtBest = c >= 5;          // the roll cap held the lock back there
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    @Test
+    void roadsCornerClearlyFasterThanGrass() {
+        // the owner: roads clearly faster than open ground, in a corner as well as flat out. Every car whose tyres
+        // limit its cornering on a road (it reaches 0.75 of its tyre μ there) pulls at most 0.85 of that on grass. A
+        // car held below its tyres by something else corners about the same on both, since grass still grips past
+        // that: the roll-stability cap (tall, narrow cars: the quad, whose tip-over limit sits below its grass grip, so its
+        // road and grass cornering stay about equal, as intended), or its steering lock. It may not corner harder on grass
+        List<String> bad = new ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = spec(id);
+            double road = maxLateral(spec, Surfaces.ROAD);
+            boolean capped = cappedAtBest;
+            double grass = maxLateral(spec, Surfaces.GRASS), g = spec.gravity;
+            double cap = new CarSim(spec, Surfaces.standard()).cornerLimit();
+            // (held back by the roll cap where it pulled most: assist-limited; it caps what the car pulls, 2026-12-22)
+            boolean tyres = road >= 0.75 * spec.mu * g && !capped;
+            System.out.printf("  most lateral %-16s road %5.2f m/s² (%.2f g)  grass %5.2f m/s² (%.2f g)  ratio %.2f  %s%n", id,
+                    road, road / g, grass, grass / g, grass / road, tyres ? "tyre-limited" : capped ? String.format("rollover assist %.2f g", cap / g) : "steering lock");
+            if (tyres ? grass > 0.85 * road : grass > road + 0.3) bad.add(id + String.format(": grass %.2f, road %.2f", grass, road));
+        }
+        assertTrue(bad.isEmpty(), bad.toString());
+    }
+
     @Test
     void theServersRavineDropRestsTheSameEveryTime() {
         // the server worker's e2e placement: a cagouille posed nose down (pitch 80, facing +x) over a ravine 2 wide,
@@ -510,8 +574,15 @@ class CarsTest {
         for (String id : OFF_ROADERS) {
             Rig r = new Rig(spec(id), stairFlight(), new Vec3(0.5, 10, 33), 0);
             r.run(40, CarInput.of(0, 0, 0, true));                       // settle on the landing
+            // a driver in it, coasting, from its front wheels over the edge (the flight's top step is at z 40): at
+            // 2 b/s in first gear, off the throttle on the flat, a car stops within a block. The quad used to roll on
+            // to the edge on its flywheel, a saloon's, twelve quads heavy through its raised first gear
+            r.s.occupied = true;
             r.reset();
-            r.until(400, k -> TerrainTest.drive(r, 2), s -> s.pz > 38);
+            double nose = -9;
+            for (CarSpec.Wheel w : r.spec.wheels) nose = Math.max(nose, w.z - r.spec.comZ);
+            double front = nose;
+            r.until(600, k -> TerrainTest.drive(r, 2), s -> s.pz + front > 40.3);
             double e0 = TerrainTest.energy(r), max = e0;
             for (int k = 0; k < 600 && r.s.pz < 56; k++) {
                 r.run(1, CarInput.of(0, r.fwdSpeed() > 4 ? 0.6 : 0, 0, false));

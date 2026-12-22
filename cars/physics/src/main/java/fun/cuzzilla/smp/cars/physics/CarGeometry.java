@@ -46,8 +46,7 @@ public final class CarGeometry {
         for (int b = 1; b < base.body.length; b += 6) baseClear = Math.min(baseClear, base.body[b] + baseComH);
         if (car.containsKey("mass")) s.mass = num(car.get("mass"));
         if (list(car.get("seats")) != null && !list(car.get("seats")).isEmpty()) s.seats = list(car.get("seats")).size();
-        if (car.containsKey("max_steering_angle") && car.get("max_steering_angle") instanceof Number)
-            s.maxSteerTan = StrictMath.tan(StrictMath.toRadians(num(car.get("max_steering_angle"))));
+        // (the steering lock is the physics' own, Cars.raw: the pack's max_steering_angle is its model's, not ours)
 
         // --- wheels
         List<?> raw = list(car.get("wheels"));

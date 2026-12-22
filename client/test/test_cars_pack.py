@@ -191,7 +191,9 @@ def _quad(z, u, name, src="body", normal=1.0):
 
 
 def test_the_coplanar_check_finds_decals_and_ignores_what_cannot_fight():
-    colour = lambda b, uv: (255, 0, 0, 255) if uv[0] > 0.4 else (0, 0, 255, 255)      # u 0.1 blue, 0.5 red
+    def colour(b, uvs):                                        # u 0.1 blue, 0.5 red; one texture, one level
+        uvs = np.asarray(uvs).reshape(-1, 2)
+        return np.where((uvs[:, :1] > 0.4), [255, 0, 0, 255], [0, 0, 255, 255]).reshape(1, 1, -1, 4)
     pairs, tops = cars_pack.coplanar_pairs([_quad(0, 0.1, "panel"), _quad(0.0005, 0.5, "badge")], colour)
     assert [(p["a"][1], p["b"][1], p["kind"]) for p in pairs] == [("badge", "panel", "decal")]
     assert abs(pairs[0]["gap_min"] - 0.0005) < 1e-9 and abs(pairs[0]["area"] - 1.0) < 1e-6
@@ -1005,4 +1007,54 @@ def test_only_the_lean_sum_is_a_delta(built, cid):
     assert flagged == {"sideways_movement_math": ["lateral_acceleration", "turn_indicator"]}
     odo = next(m for m in j["modifiers"] if m["var"] == "odometer")
     assert "delta" not in odo
+
+
+# ---- z-fighting at every mip level the client draws (SmpCarTexture)
+MIP_SAMPLE = [[[45, 42, 17, 90], [61, 248, 143, 20], [70, 204, 1, 26], [3, 144, 122, 26], [187, 190, 184, 20]],
+              [[23, 93, 159, 0], [203, 235, 104, 0], [195, 128, 48, 255], [66, 106, 92, 20], [238, 87, 147, 255]],
+              [[224, 60, 247, 90], [119, 159, 165, 20], [224, 153, 18, 90], [117, 2, 8, 90], [54, 244, 222, 20]],
+              [[185, 165, 88, 255], [100, 12, 119, 20], [223, 171, 191, 90], [29, 136, 103, 255], [146, 134, 100, 26]],
+              [[50, 136, 23, 90], [117, 3, 199, 0], [26, 92, 224, 20], [148, 222, 220, 26], [248, 226, 183, 0]],
+              [[117, 51, 63, 20], [22, 4, 5, 90], [230, 162, 123, 0], [156, 142, 244, 255], [172, 65, 92, 0]]]
+# what the client's own SmpCarTexture.half/mean give for MIP_SAMPLE (run once with javac on the renderer's code)
+MIP_LEVELS = [[[[48, 79, 40, 25], [168, 136, 50, 102]], [[195, 138, 129, 173], [111, 122, 87, 131]],
+               [[36, 70, 14, 90], [155, 149, 242, 141]]],
+              [[[161, 132, 96, 135]]]]
+
+
+def test_mip_levels_mirror_the_client():
+    chain = cars_pack.mip_chain(np.array(MIP_SAMPLE, np.uint8))
+    assert [lv.tolist() for lv in chain[1:]] == MIP_LEVELS
+    sizes = lambda h, w: [lv.shape[:2] for lv in cars_pack.mip_chain(np.zeros((h, w, 4), np.uint8))]
+    assert sizes(64, 64) == [(64, 64), (32, 32), (16, 16), (8, 8), (4, 4)]       # MIPS = 4 below the full size
+    assert sizes(5, 9) == [(5, 9), (2, 4), (1, 2)] and sizes(1, 9) == [(1, 9)]
+    half = cars_pack.mip_half(np.array([[[200, 0, 0, 255], [0, 0, 200, 25]], [[0, 200, 0, 25], [0, 0, 0, 0]]], np.uint8))
+    assert half.tolist() == [[[167, 16, 16, 25]]]        # one of four drawn: held under the cut, alpha-weighted colour
+
+
+def test_same_look_must_hold_at_every_mip_level():
+    def two_levels(b, uvs):                              # equal at full size, different one level down
+        k = len(np.asarray(uvs).reshape(-1, 2))
+        lv0 = np.tile([90, 90, 90, 255], (k, 1))
+        lv1 = np.tile([200, 0, 0, 255] if b["obj"] == "a" else [0, 0, 200, 255], (k, 1))
+        return np.stack([lv0, lv1])[None]
+    pairs, tops = cars_pack.coplanar_pairs([_quad(0, 0.1, "a"), _quad(0, 0.12, "b")], two_levels)
+    assert [p["kind"] for p in pairs] == ["decal"] and tops
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_every_overlap_that_differs_at_any_level_is_layered(built, cid):
+    """No same-facing coplanar overlapping pair that differs in any texture it can wear, at any mip level the client
+    draws, is left without a layer order: on the final meshes, every top triangle's layer is above its under's, the
+    same in every instance of a part, and within what the client's render types hold."""
+    c = built[cid]
+    j = c["json"]
+    packs = cars_pack.Packs(CFG, fetch=False)
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    _, tops = cars_pack.coplanar_pairs(world, cars_pack.texture_sampler(packs, c["files"], j))
+    wrong = [(world[tb]["obj"], world[ub]["obj"]) for tb, tt, ub, ut in tops
+             if world[tb]["layer"][tt] <= world[ub]["layer"][ut]]
+    assert not wrong, wrong[:5]
+    assert max(int(b["layer"].max()) for b in world if len(b["layer"])) <= cars_pack.DECAL_LAYERS_MAX
 

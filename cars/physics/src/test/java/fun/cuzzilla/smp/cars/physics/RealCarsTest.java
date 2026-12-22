@@ -80,4 +80,19 @@ class RealCarsTest extends CarsTest {
         for (String id : Cars.IDS) System.out.printf("%s: torque scale %.3f, %d wheels, mass %.0f%n", id,
                 spec(id).torqueScale, spec(id).wheelCount(), spec(id).mass);
     }
+
+    @Test
+    void theRollCapNeverRollsAPackCarOnFlatGroundAndNeverHunts() {
+        HandlingTest.rollPin(this::spec, "pack geometry");
+    }
+
+    @Test
+    void parkingAPackCarInReverseKeepsTheWholeLock() {
+        HandlingTest.reversePin(this::spec, "pack geometry");
+    }
+
+    @Test
+    void theRearHandbrakePackCarsTurnAndRecover() {
+        HandlingTest.handbrakePin(this::spec, "pack geometry");
+    }
 }

@@ -397,12 +397,16 @@ def test_pushing_on_a_real_server(env):
     time.sleep(1)
     # The pusher's next driver is a fresh process that is handed the S_ADDs of this session; a real client would know
     # where its own drive left both cars. Out of sight and back: the server tells it again, with where they stand now.
-    seen_before = sum(1 for p in pusher.payloads if p[1] == "smp:car" and p[2][:1] == b"\x03")
-    tp(s, pusher, a1["x"] + 300, FLOOR, a1["z"])
-    wait(lambda: sum(1 for p in pusher.payloads if p[1] == "smp:car" and p[2][:1] == b"\x04") >= 2, 15)
-    tp(s, pusher, a1["x"] - 3, FLOOR, a1["z"])
-    wait(lambda: sum(1 for p in pusher.payloads if p[1] == "smp:car" and p[2][:1] == b"\x03") >= seen_before + 2, 15)
-    time.sleep(1)
+    # SMP_CARNET_STALE=1 leaves this out: the pusher's picture of the other car is then 8 blocks stale, it "touches" it
+    # at once, and the server must correct that (until 2026-12-22 it was accepted: 16 m/s from rest, through the car).
+    STALE = os.environ.get("SMP_CARNET_STALE") == "1"
+    if not STALE:
+        seen_before = sum(1 for p in pusher.payloads if p[1] == "smp:car" and p[2][:1] == b"\x03")
+        tp(s, pusher, a1["x"] + 300, FLOOR, a1["z"])
+        wait(lambda: sum(1 for p in pusher.payloads if p[1] == "smp:car" and p[2][:1] == b"\x04") >= 2, 15)
+        tp(s, pusher, a1["x"] - 3, FLOOR, a1["z"])
+        wait(lambda: sum(1 for p in pusher.payloads if p[1] == "smp:car" and p[2][:1] == b"\x03") >= seen_before + 2, 15)
+        time.sleep(1)
     before = cars(s)
     sitter = Drive(other, gas=0, brake=13, car=b, idle=True)
     wait(lambda: car(b)["driver"] != 0, 10)
@@ -419,6 +423,12 @@ def test_pushing_on_a_real_server(env):
         "corrections": after["corrected"] - before["corrected"], "messages dropped": after["dropped"] - before["dropped"],
         "pusher's car: its client and the server apart at the end (blocks)": apart(res["cars as drawn"], a),
         "pushed car: its driver's client and the server apart at the end (blocks)": apart(sat["cars as drawn"], b)}
+    if STALE:
+        assert after["corrected"] > before["corrected"], "a touch with a car that is not there is corrected"
+        assert a2["z"] < b2["z"] - 3.5, f"and the server's car never went through the other: {a2['z']} / {b2['z']}"
+        pusher.close()
+        other.close()
+        return
     n0, n1 = before["net"], after["net"]
     assert n1["jointsBegun"] > n0["jointsBegun"] and n1["jointsEnded"] > n0["jointsEnded"], "the two cars were one simulation, and it ended"
     assert res["joints begun"] >= 1 and sat["joints begun"] >= 1 and res["joints ended"] >= 1 and sat["joints ended"] >= 1
