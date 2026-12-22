@@ -1439,3 +1439,23 @@ All seven questions were answered by the owner; these are decided, not proposals
 5. **Up to 3 placed cars per owner.**
 6. **Owner-only pickup**, and the owner gets a one-line note when someone else starts driving their car.
 7. **Car radio: listen only.** Talking needs a hand radio, as before.
+
+### Later owner decisions (2026-12-22)
+8. **The trunk seat stays, as a joke seat** ("trunk seat is funny keep it"). The two sedans `cagouille` and `diplomat`
+   have a hidden place in the original packs where a rider lies in the closed trunk. They are **4 seats + trunk**.
+   - The pack lists it apart from `seats` (`trunk_seat`), so seat counts, seat choice by click and "is the car full"
+     never include it.
+   - Getting in: a "Climb in" button in the trunk menu (the tenth slot), for anyone, when it is free. Getting out:
+     sneak, always, by oneself; the rider is put down behind the car (or the nearest free spot). Nobody is ever
+     trapped: pickup, a wreck, the void rule and a server stop all put the rider out like any passenger.
+   - Inside: the rider lies down, first person only, and sees the dark trunk. No items, no shooting. While anyone has
+     the trunk menu open the lid is open: light comes in, and everyone sees the rider. With the lid closed the rider
+     and their name tag are not drawn for others (a stowaway).
+   - The 9 storage slots and the rider coexist; the menu shows who is in there.
+   - One-time hint the first time someone climbs in.
+9. **A car's ground shadow is always drawn** ("car shadows are fine"), whatever the Entity Shadows option says (the
+   client's fast defaults turn that option off for everyone).
+10. **Real car names** (2026-12-21): players see the packs' real names in game only, from private (gitignored)
+    files; every tracked file uses the neutral ids and names. A test enforces it.
+11. **Reading the mod's source** (2026-12-21): the authors allowed our own reimplementation of a few exact animation
+    and gauge rules after reading their source (§ Pack). No further source reading without asking the owner first.
