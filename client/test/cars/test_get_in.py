@@ -12,7 +12,7 @@ import pytest
 from qol_fixtures import PLAYERS
 from stack import STACK
 
-from .carkit import car_of, clicks, get_in, get_out, place, spawn, state, wait
+from .carkit import car_of, clicks, get_in, get_out, place, seats_of, spawn, state, wait
 
 A = PLAYERS[0][1]
 REPORT: dict = {}
@@ -94,4 +94,26 @@ def test_one_click_from_every_side(scene, model, side):
     REPORT[f"{model}: from {side}"] = {"seat": state(a)["seat"], "seconds from the click to the seat": round(took, 2),
                                        "clicks the server saw": clicks(env)}
     assert box is not None
+    seat = state(a)["seat"]
+    if "side" in side:                                     # a door takes its seat: one on the side that was clicked
+        assert seats_of(model)[seat][0] * left > 0, f"clicked {side} and got seat {seat} on the other side"
+    else:                                                  # the nose, the tail, a corner: the wheel
+        assert seat == 0, f"clicked {side} of an empty car and got seat {seat}, not the wheel"
     get_out(a)
+
+
+@pytest.mark.parametrize("model", ["diplomat", "longhauler"])
+def test_a_click_on_a_passenger_door_of_an_empty_car_takes_that_seat(scene, model):
+    """Every passenger door in turn, the car empty each time: the seat behind that door, never the wheel."""
+    env, a = scene
+    x, z = fresh(env, a)
+    car = spawn(env, A, model, 30)["car"]
+    wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="the car never arrived")
+    got = {}
+    for seat in range(1, len(seats_of(model))):
+        took = get_in(a, car, seat, env)                   # (asserts that very seat)
+        got[seat] = round(took, 2)
+        assert state(a)["driving"] == 0, f"seat {seat} and the wheel: {state(a)['driving']}"
+        get_out(a)
+        a.page.wait_for_timeout(300)
+    REPORT[f"{model}: each passenger door"] = {"seconds from the click to the seat, by seat": got}
