@@ -171,4 +171,104 @@ class NetSimStallTest {
         out("");
     }
 
+
+    /**
+     * A driver's line is dead for seconds with the pedal held down (the browser itself runs on). The server stands in
+     * after 150 ms, takes the car after 2.5 s and parks it. When the line is back the car is where the server parked
+     * it and drives on from there. (Until 2026-12-22 the client replayed every step since the server's last word with
+     * the keys it held, up to 8.5 s of full throttle from the parked state, and the server took the result within its
+     * loose limits because a report of more than 3 s is not re-simulated: the car jumped as far as it would have
+     * driven, as if the handbrake had never been on.)
+     */
+    @Test void aDeadLineForSecondsLeavesTheCarWhereTheServerParkedIt() {
+        for (double len : new double[] {4, 7, 10, 12, 40}) {
+            Rig rig = new Rig(7, new Bench.World());
+            Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+            rig.car(1, 0, 0, 0);
+            d.start();
+            w.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.watch(2, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            d.deadFrom = 3;
+            d.deadUntil = 3 + len;
+            double[] parked = new double[2], back = new double[3];
+            rig.net.at(3 + len - 0.01, () -> {
+                parked[0] = rig.server.car(1).now.pz;
+                parked[1] = rig.server.car(1).now.speed();
+            });
+            rig.net.at(3 + len + 0.5, () -> {
+                CarView v = new CarView();
+                d.pred.bodyNow(v);
+                back[0] = v.pz;
+                back[1] = rig.server.car(1).now.pz;
+                back[2] = rig.server.car(1).mode;
+            });
+            rig.net.run(3 + len + 3);
+            String what = "a line dead for " + len + " s, pedal held";
+            // 4 s: the server took the car at 2.5 s and it still rolls (about 10 m/s) when the line is back; from 7 s
+            // on it stands. Half a second later the car is where it was then, plus that half second of driving
+            // (from rest at full throttle: under a block; rolling: its speed's worth and what the pedal adds).
+            double from = parked[0] + parked[1] * 0.5;
+            assertEquals(len >= 7, parked[1] < 0.01, what + ": parked by then, or still rolling: " + parked[1]);
+            assertTrue(back[0] - from > -0.5 && back[0] - from < 2, what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
+            assertTrue(back[1] - from > -1.5 && back[1] - from < 2, what + ": and so is the server's: " + (back[1] - from));
+            assertEquals(CarServer.DRIVEN, (int) back[2], what + ": the car is its driver's again");
+            assertEquals(1, rig.server.correctedWhy[Net.WHY_TAKEOVER], what + ": one takeover, nothing else: " + java.util.Arrays.toString(rig.server.correctedWhy));
+            assertEquals(1, rig.server.corrected, what);
+            if (len >= 7) {
+                assertTrue(d.pred.jumped >= 1, what + ": the takeover is taken at the client's present step, without a replay");
+                assertEquals(1, rig.server.clockJumps, what + ": and its next report is re-simulated over the steps it carries");
+                assertTrue(Math.abs(d.pred.state().seq - rig.server.car(1).now.seq) < 60 && rig.server.car(1).now.seq > (len + 5) * Net.STEP_HZ,
+                        what + ": the car's clock is the present on both sides: " + d.pred.state().seq + " / " + rig.server.car(1).now.seq);
+            }
+        }
+    }
+
+    /**
+     * Seconds of driving the server cannot re-simulate are not taken on the car's limits. A client goes quiet for 2.4 s
+     * (under the takeover) at about 16 m/s and then says its car stands 30 blocks further on, with inputs for the last
+     * 6 steps only. Until 2026-12-22 that passed: 30 blocks is inside what a car may do in 2.4 s. A wall in between
+     * would not have been looked at.
+     */
+    @Test void aQuietClientCannotClaimDrivingItDidNotReport() {
+        for (int steps : new int[] {6, 0}) {
+            Rig rig = new Rig(7, new Bench.World());
+            Rig.Client d = rig.client(1, 60, 0.3, 0);
+            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+            rig.car(1, 0, 0, 0);
+            d.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            d.muteAt = 3;
+            double[] z = new double[3];
+            rig.net.at(5.4, () -> {
+                z[0] = rig.server.car(1).now.pz;
+                PhysCar far = Bench.car(new Bench.World(), 0, z[0] + 30, 0);
+                CarCodec.StateMsg m = new CarCodec.StateMsg();
+                m.car = 1;
+                m.epoch = d.pred.epoch;
+                m.seq = d.pred.state().seq;
+                m.runs = steps == 0 ? 0 : 1 + (steps - 1) / 255;
+                for (int i = 0, left = steps; i < m.runs; i++, left -= 255) {
+                    m.runSteps[i] = Math.min(255, left);
+                    m.runInputs[i] = CarInput.pack(1, 0, 0, 0);
+                }
+                m.exact = far.save();
+                d.raw(CarCodec.state(m));
+            });
+            for (double t = 5.4; t < 6.4; t += 0.01) {
+                rig.net.at(t, () -> z[1] = Math.max(z[1], rig.server.car(1).now.pz));
+            }
+            rig.net.run(6.5);
+            String what = "quiet for 2.4 s, then 30 blocks on with inputs for " + steps + " steps";
+            assertTrue(z[1] - z[0] < 20, what + ": the server's car is not put there (it rolls on by itself): " + (z[1] - z[0]));
+            assertTrue(rig.server.corrected >= 1, what + ": the client is corrected");
+        }
+    }
 }

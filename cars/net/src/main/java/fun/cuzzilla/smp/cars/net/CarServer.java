@@ -309,6 +309,8 @@ public final class CarServer {
     public int jointsBegun, jointsEnded, inputsTaken, jointSteps, jointLateSteps;
     /** Cars that left a joint simulation; joint simulations that became one with another. */
     public int jointsLeft, jointsMerged;
+    /** Reports whose clock had jumped past ours (see report): re-simulated over the steps they carry. */
+    public int clockJumps;
     /** The most steps a car ran alone on its way into a joint simulation (see enter). */
     public int soloLongest;
     /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
@@ -989,6 +991,16 @@ public final class CarServer {
             named &= q.version != m.mods;
         }
         int n = Math.min(steps, tune.maxResimSteps), have = m.covered();
+        // The driver's clock is over a second past ours and it has inputs for the last steps only: its client took our
+        // state at its own present step (a takeover it heard of late: the car was parked while its line was dead).
+        // Those steps are re-simulated from our state and the time in between is nobody's driving.
+        // (With no inputs at all the claim has to be our state as it stands. A touch changes nothing here: over a
+        // second without inputs is not a touch being answered.)
+        boolean jump = !covered && have <= tune.maxResimSteps && steps - have > Net.STEP_HZ;
+        if (jump) {
+            n = have;
+            clockJumps++;
+        }
         group(c, g);
         push.clear();
         for (int k = n - 1; k >= 0; k--) {
@@ -1007,7 +1019,7 @@ public final class CarServer {
             Car b = gCars[k];
             int seq = b.base.seq;
             b.sim.view(b.now);
-            b.now.seq = seq + n;
+            b.now.seq = seq + (jump ? steps : n);
             b.now.input = b.simInput;
         }
 
@@ -1026,7 +1038,7 @@ public final class CarServer {
         boolean bad;
         if (!st.finite() || st.speed() > c.spec.maxSpeed * tune.speedFactor + 1 || M.len(st.wx, st.wy, st.wz) > c.spec.maxAngVel * 1.5) {
             bad = true;
-        } else if (tune.resim && covered && !touching) {
+        } else if (tune.resim && (covered && !touching || jump)) {
             double pos = M.len(st.px - re.px, st.py - re.py, st.pz - re.pz);
             double vel = M.len(st.vx - re.vx, st.vy - re.vy, st.vz - re.vz);
             double rot = M.angle(st.qx, st.qy, st.qz, st.qw, re.qx, re.qy, re.qz, re.qw);
@@ -1040,6 +1052,8 @@ public final class CarServer {
             if (!bad) {
                 st.set(re);                              // carry on from our own result (see Tuning.posTight)
             }
+        } else if (tune.resim && steps > tune.maxResimSteps) {
+            bad = true;                                  // (seconds of driving we cannot re-simulate are not taken on limits)
         } else {
             bad = !withinLimits(c, st, steps, touching, kick);
             if (!bad) {

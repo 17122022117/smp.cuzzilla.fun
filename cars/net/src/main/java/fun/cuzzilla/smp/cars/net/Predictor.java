@@ -92,6 +92,8 @@ public final class Predictor {
 
     /** Counters for the HUD's debug line and the tests. */
     public int corrections, replayedSteps;
+    /** Takeovers taken at our present step without a replay (the car was parked while our line was dead). */
+    public int jumped;
     /**
      * The server sent a state this car's simulation refuses ({@link PhysCar#load}): never thrown at the caller. The
      * predictor is over: it steps and reports nothing more, {@link #poll} gives one C_EXIT (out of the seat: the next
@@ -880,8 +882,20 @@ public final class Predictor {
             }
         }
         int target = cur.seq, from = m.seq;
-        if (from >= target || from < oldest) {
-            restart(from, cur.input, m.exact);               // the server is ahead of us (or far behind): start there
+        if (from >= target) {
+            restart(from, cur.input, m.exact);               // the server is ahead of us: start there
+        } else if (from < oldest || m.why == Net.WHY_TAKEOVER && target - from > Net.STEP_HZ || target - from >= HIST) {
+            // The server took the car while our line was dead, and this is where it parked it, over a second ago by
+            // our clock (while the car still moves a takeover is sent again every half second), or longer ago than
+            // our history reaches. The steps since were the server's, with the handbrake on: our keys of that time
+            // drove nothing. The car is there, now, and our clock goes on: the server re-simulates our next report
+            // over the steps it carries (CarServer.report, a clock jump).
+            // (Replayed, a pedal held through a 10 s dead line carried the car 76 blocks on from where it was parked;
+            // and a clock set back to the server's step ran seconds behind real time from then on.)
+            int keep = oldest;
+            restart(target, cur.input, m.exact);
+            oldest = Math.min(keep, target);                 // (our inputs since are still ours: a newer word of the
+            jumped++;                                        // server's in the same burst is replayed from, as ever)
         } else {
             CarView base = states[from & HIST - 1];
             sim.load(m.exact);

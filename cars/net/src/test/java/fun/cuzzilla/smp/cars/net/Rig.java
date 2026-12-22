@@ -67,8 +67,19 @@ final class Rig implements CarServer.Host {
             net.send(up, m, data -> serverRx(id, data));
         }
 
+        /** The line is dead from deadFrom to deadUntil, both ways (TCP: nothing is lost, all of it comes when it is back, in order). */
+        double deadFrom = Double.MAX_VALUE, deadUntil;
+
+        boolean dead() {
+            return net.now >= deadFrom && net.now < deadUntil;
+        }
+
         void send(byte[] m) {
             if (net.now >= muteAt) {
+                return;
+            }
+            if (dead()) {
+                net.at(deadUntil, () -> net.send(up, m, d -> serverRx(id, d)));
                 return;
             }
             if (burst > 0 && net.now >= burstFrom) {
@@ -429,7 +440,9 @@ final class Rig implements CarServer.Host {
     @Override
     public void send(long player, byte[] msg) {
         Client c = clients.get(player);
-        if (c != null) {
+        if (c != null && c.dead()) {
+            net.at(c.deadUntil, () -> net.send(c.down, msg, c::receive));
+        } else if (c != null) {
             net.send(c.down, msg, c::receive);
         }
         List<byte[]> tap = taps.get(player);
