@@ -131,6 +131,11 @@ final class SmpCarVars implements SmpCarAnim.Vals {
 		return store(0).current(var);
 	}
 
+	/** The same in a part slot's context (its own modifiers' results), as it stands now. */
+	double own(final String var, final int slot) {
+		return store(slot).current(var);
+	}
+
 	/** The server's stored figure, when the car comes into sight. */
 	void odometer(final double thousands) {
 		Var v = new Var();

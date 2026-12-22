@@ -36,7 +36,7 @@ final class SmpCarAnim {
 		String var;                // null = const
 		double cnst;
 		boolean inv, abs, inverted;
-		float cx, cy, cz, ax, ay, az, len;
+		double cx, cy, cz, ax, ay, az, len;   // double: modifiers match the pack tool to the last digit
 		double offset, min, max;
 		int[] cycle;               // [ticks off, ticks on, ticks off]
 		int[] piston;              // [sector X, of Y, offset degrees, 1 = cam]
@@ -94,15 +94,15 @@ final class SmpCarAnim {
 		o.inv = flag(j, "inv");
 		o.abs = flag(j, "abs");
 		o.inverted = flag(j, "inverted");
-		float[] c = vec(j, "center");
+		double[] c = vecD(j, "center");
 		o.cx = c[0];
 		o.cy = c[1];
 		o.cz = c[2];
-		float[] a = vec(j, "axis");
+		double[] a = vecD(j, "axis");
 		o.ax = a[0];
 		o.ay = a[1];
 		o.az = a[2];
-		o.len = (float) Math.sqrt(o.ax * o.ax + o.ay * o.ay + o.az * o.az);
+		o.len = Math.sqrt(o.ax * o.ax + o.ay * o.ay + o.az * o.az);
 		o.offset = num(j, "offset");
 		o.min = num(j, "min");
 		o.max = num(j, "max");
@@ -133,6 +133,17 @@ final class SmpCarAnim {
 
 	static double num(final JsonObject j, final String k) {
 		return j.has(k) && !j.get(k).isJsonNull() ? j.get(k).getAsDouble() : 0;
+	}
+
+	static double[] vecD(final JsonObject j, final String k) {
+		double[] v = new double[3];
+		if (j.has(k)) {
+			JsonArray a = j.getAsJsonArray(k);
+			for (int i = 0; i < 3 && i < a.size(); i++) {
+				v[i] = a.get(i).getAsDouble();
+			}
+		}
+		return v;
 	}
 
 	static float[] vec(final JsonObject j, final String k) {
@@ -304,15 +315,16 @@ final class SmpCarAnim {
 				double a = amount(o, v, o.len);
 				if (o.type == SCALE) {
 					float k = (float) (a / o.len);
-					m.translate(o.cx, o.cy, o.cz).scale(o.ax * k != 0 ? o.ax * k : 1, o.ay * k != 0 ? o.ay * k : 1, o.az * k != 0 ? o.az * k : 1)
-						.translate(-o.cx, -o.cy, -o.cz);
+					m.translate((float) o.cx, (float) o.cy, (float) o.cz)
+						.scale(o.ax * k != 0 ? (float) (o.ax * k) : 1, o.ay * k != 0 ? (float) (o.ay * k) : 1, o.az * k != 0 ? (float) (o.az * k) : 1)
+						.translate((float) -o.cx, (float) -o.cy, (float) -o.cz);
 				} else if (o.type == MOVE) {
 					float d = (float) (a / o.len);
-					m.translate(o.ax * d, o.ay * d, o.az * d);
+					m.translate((float) (o.ax * d), (float) (o.ay * d), (float) (o.az * d));
 				} else if (a != 0) {
-					m.translate(o.cx, o.cy, o.cz)
-						.rotate((float) Math.toRadians(a % 360), o.ax / o.len, o.ay / o.len, o.az / o.len)
-						.translate(-o.cx, -o.cy, -o.cz);
+					m.translate((float) o.cx, (float) o.cy, (float) o.cz)
+						.rotate((float) Math.toRadians(a % 360), (float) (o.ax / o.len), (float) (o.ay / o.len), (float) (o.az / o.len))
+						.translate((float) -o.cx, (float) -o.cy, (float) -o.cz);
 				}
 			}
 		}
@@ -587,12 +599,12 @@ final class SmpCarAnim {
 				if (d.rotateWindow) {
 					float c = (float) Math.cos(a), s = (float) Math.sin(a);
 					for (int i = 0; i < 8; i += 2) {
-						float x = uv[i] + o.cx, y = uv[i + 1] + o.cy;
-						uv[i] = x * c - y * s - o.cx;
-						uv[i + 1] = x * s + y * c - o.cy;
+						float x = uv[i] + (float) o.cx, y = uv[i + 1] + (float) o.cy;
+						uv[i] = x * c - y * s - (float) o.cx;
+						uv[i + 1] = x * s + y * c - (float) o.cy;
 					}
 				} else {
-					float px = d.cx + o.cx, py = -(d.cy + o.cy);
+					float px = (float) (d.cx + o.cx), py = (float) -(d.cy + o.cy);
 					m.translate(px, py, 0).rotateZ((float) a).translate(-px, -py, 0);
 				}
 			} else if (o.type == MOVE) {

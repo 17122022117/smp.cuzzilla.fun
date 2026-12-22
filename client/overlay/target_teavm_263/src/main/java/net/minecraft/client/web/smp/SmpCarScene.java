@@ -289,10 +289,11 @@ final class SmpCarScene {
 						float r = 0;                       // how far it reaches sideways from its axis
 						float[] q = it.obj.mesh.pos;
 						for (int i = 0; i < q.length; i += 3) {
-							float x = q[i] - o.cx, y = q[i + 1] - o.cy, z = q[i + 2] - o.cz, d = (x * o.ax + y * o.ay + z * o.az) / o.len;
-							x -= o.ax / o.len * d;
-							y -= o.ay / o.len * d;
-							z -= o.az / o.len * d;
+							float x = q[i] - (float) o.cx, y = q[i + 1] - (float) o.cy, z = q[i + 2] - (float) o.cz;
+							float d = (float) ((x * o.ax + y * o.ay + z * o.az) / o.len);
+							x -= (float) (o.ax / o.len * d);
+							y -= (float) (o.ay / o.len * d);
+							z -= (float) (o.az / o.len * d);
 							r = Math.max(r, (float) Math.sqrt(x * x + y * y + z * z));
 						}
 						if (r > wheelRadius && r < 0.8f) {
@@ -309,7 +310,8 @@ final class SmpCarScene {
 		}
 		SmpCarAnim.Op o = wheelOp;
 		double deg = SmpCarAnim.amount(o, SmpCarAnim.value(o, last, 0), o.len);
-		return new Wheel(wheelItem, new float[] {o.cx, o.cy, o.cz}, new float[] {o.ax / o.len, o.ay / o.len, o.az / o.len}, wheelRadius * 0.95f,
+		return new Wheel(wheelItem, new float[] {(float) o.cx, (float) o.cy, (float) o.cz},
+			new float[] {(float) (o.ax / o.len), (float) (o.ay / o.len), (float) (o.az / o.len)}, wheelRadius * 0.95f,
 			(float) deg);
 	}
 

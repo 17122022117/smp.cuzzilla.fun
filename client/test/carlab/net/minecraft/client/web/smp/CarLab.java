@@ -349,8 +349,47 @@ public final class CarLab {
 				if (ref != null) {
 					compare(id, d, ref.getAsJsonObject(id).getAsJsonArray("poses"));
 					states(id, d, ref.getAsJsonObject(id).getAsJsonArray("states"));
+					lean(id, d, ref.getAsJsonObject(id).getAsJsonObject("lean"));
 				}
 			}
+		}
+	}
+
+	/**
+	 * The packs' lean chains on cars_pack's synthetic drive (true inputs, the "delta" rule): every lean variable of the
+	 * car and of its part slots, tick by tick, equal to the tool's to the last digit (a relative 1e-12).
+	 */
+	static void lean(final String id, final SmpCarDef d, final JsonObject ref) {
+		for (String run : new String[] {"corner", "stop"}) {
+			SmpCarVars v = new SmpCarVars(d);
+			v.forced = new HashMap<>();
+			JsonArray rows = ref.getAsJsonArray(run);
+			int bad = 0;
+			for (int k = 0; k < rows.size() && bad < 5; k++) {
+				JsonObject r = rows.get(k).getAsJsonObject();
+				JsonArray in = r.getAsJsonArray("in");
+				v.forced.put("lateral_acceleration", in.get(0).getAsDouble());
+				v.forced.put("turn_indicator", in.get(1).getAsDouble());
+				v.forced.put("acceleration", in.get(2).getAsDouble());
+				v.forced.put("engine_reversed", 0.0);
+				v.forced.put("pitch", 0.0);
+				v.forced.put("roll", 0.0);
+				v.advance(k);
+				for (var e : r.entrySet()) {
+					if (e.getKey().equals("in")) {
+						continue;
+					}
+					int slot = e.getKey().equals("car") ? 0 : Integer.parseInt(e.getKey());
+					for (var x : e.getValue().getAsJsonObject().entrySet()) {
+						double want = x.getValue().getAsDouble(), got = slot == 0 ? v.own(x.getKey()) : v.own(x.getKey(), slot);
+						if (!(Math.abs(got - want) <= 1e-12 * Math.max(1, Math.abs(want)))) {
+							bad++;
+							near(id + " lean " + run + " tick " + k + " " + e.getKey() + " " + x.getKey(), got, want, 1e-12 * Math.max(1, Math.abs(want)));
+						}
+					}
+				}
+			}
+			is(id + " lean " + run + " matches the pack tool", bad == 0);
 		}
 	}
 
