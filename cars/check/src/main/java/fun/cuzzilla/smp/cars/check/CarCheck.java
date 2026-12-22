@@ -8,6 +8,7 @@ import fun.cuzzilla.smp.cars.physics.CarSpec;
 import fun.cuzzilla.smp.cars.physics.CarState;
 import fun.cuzzilla.smp.cars.physics.Cars;
 import fun.cuzzilla.smp.cars.physics.GridWorld;
+import fun.cuzzilla.smp.cars.physics.M;
 import fun.cuzzilla.smp.cars.physics.Quat;
 import fun.cuzzilla.smp.cars.physics.Shapes;
 import fun.cuzzilla.smp.cars.physics.Surfaces;
@@ -526,6 +527,8 @@ public final class CarCheck {
             "floor", "ceil", "signum", "round", "to int", "to long", "to float", "float to double", "int to double", "long to double",
             "less than", "equals", "compare", "is NaN", "is infinite", "float bits", "double bits", "long multiply", "long shift",
             "int divide", "long divide",
+            // the core's own rules for what the browser's compiler does differently (physics.M): these must be equal
+            "M.neg", "M.neg float", "M.neg int", "M.neg long", "M.round", "M.round float", "M.finite", "M.nan", "M.infinite",
             "setup:toRadians", "setup:StrictMath.sin", "setup:StrictMath.cos", "setup:StrictMath.tan", "setup:Math.sin", "setup:Math.cos",
             "setup:Math.exp", "setup:Math.acos", "setup:Math.atan", "setup:IEEEremainder", "setup:sin(-0.0) sign", "setup:spawn yaw 0"};
 
@@ -604,6 +607,15 @@ public final class CarCheck {
             h[k] = fold(h[k++], la >> (i & 63) ^ la >>> (i * 5 & 63) ^ la << (i * 3 & 63));
             h[k] = fold(h[k++], (long) ((int) lb == 0 ? 0 : (int) la / (int) lb + (int) la % (int) lb));
             h[k] = fold(h[k++], lb == 0 ? 0 : la / lb + la % lb);
+            h[k] = fold(h[k++], M.neg(a));
+            h[k] = fold(h[k++], (long) Float.floatToRawIntBits(M.neg((float) a)));
+            h[k] = fold(h[k++], (long) M.neg((int) la));
+            h[k] = fold(h[k++], M.neg(la));
+            h[k] = fold(h[k++], M.round(a));
+            h[k] = fold(h[k++], (long) M.round((float) a));
+            h[k] = fold(h[k++], M.finite(a) ? 1L : 0L);
+            h[k] = fold(h[k++], M.nan(a) ? 1L : 0L);
+            h[k] = fold(h[k++], M.infinite(a) ? 1L : 0L);
             boolean tame = !Double.isNaN(a) && Math.abs(a) < 1e6;             // the setup functions on ordinary angles
             double t = tame ? a : 0.25;
             h[k] = fold(h[k++], StrictMath.toRadians(t));
@@ -671,6 +683,22 @@ public final class CarCheck {
                 "round(-1.5)", (double) Math.round(AWKWARD[7]), "round(-0.49999999999999994)", (double) Math.round(AWKWARD[11]),
                 "round(0.5)", (double) Math.round(half), "round(1.5)", (double) Math.round(AWKWARD[6]),
                 "round(floor:-0.5)", Math.floor(-half + 0.5), "round(floor:-2.5)", Math.floor(AWKWARD[9] + 0.5),
+                "M.neg(+0)", M.neg(pz), "M.neg(-0)", M.neg(nz), "M.neg(1)", M.neg(one), "M.neg(nan)", M.neg(nan), "M.neg(inf)", M.neg(inf),
+                "M.neg(float:+0)", (double) M.neg((float) pz), "M.neg(float:-0)", (double) M.neg((float) nz),
+                "M.neg(long:min)", (double) M.neg(Long.MIN_VALUE + (long) pz), "M.neg(int:min)", (double) M.neg(Integer.MIN_VALUE + (int) pz),
+                "M.round(-0.5)", (double) M.round(-half), "M.round(0.5)", (double) M.round(half), "M.round(-1.5)", (double) M.round(AWKWARD[7]),
+                "M.round(1.5)", (double) M.round(AWKWARD[6]), "M.round(2.5)", (double) M.round(AWKWARD[8]), "M.round(-2.5)", (double) M.round(AWKWARD[9]),
+                "M.round(0.49999999999999994)", (double) M.round(AWKWARD[10]), "M.round(-0.49999999999999994)", (double) M.round(AWKWARD[11]),
+                "M.round(-0)", (double) M.round(nz), "M.round(nan)", (double) M.round(nan), "M.round(inf)", (double) M.round(inf),
+                "M.round(-inf)", (double) M.round(-inf), "M.round(1.8e19)", (double) M.round(AWKWARD[35]),
+                "M.round(float:-0.5)", (double) M.round((float) -half), "M.round(float:2.5)", (double) M.round((float) AWKWARD[8]),
+                "M.round(float:nan)", (double) M.round((float) nan), "M.round(float:inf)", (double) M.round((float) inf),
+                "M.round(float:-inf)", (double) M.round((float) -inf),
+                "M.finite(nan)", M.finite(nan) ? one : pz, "M.finite(inf)", M.finite(inf) ? one : pz, "M.finite(-inf)", M.finite(-inf) ? one : pz,
+                "M.finite(1)", M.finite(one) ? one : pz, "M.finite(-0)", M.finite(nz) ? one : pz,
+                "M.nan(nan)", M.nan(nan) ? one : pz, "M.nan(inf)", M.nan(inf) ? one : pz, "M.nan(1)", M.nan(one) ? one : pz,
+                "M.infinite(nan)", M.infinite(nan) ? one : pz, "M.infinite(inf)", M.infinite(inf) ? one : pz,
+                "M.infinite(-inf)", M.infinite(-inf) ? one : pz, "M.infinite(1)", M.infinite(one) ? one : pz,
                 "0.1*3+0.3", AWKWARD[36] * 3 + AWKWARD[38], "setup:sin(-0)", StrictMath.sin(nz), "setup:sin(+0)", StrictMath.sin(pz),
                 "setup:toRadians(-0)", StrictMath.toRadians(nz), "setup:cos(0)", StrictMath.cos(pz), "setup:Math.sin(-0)", Math.sin(nz)};
         for (int i = 0; i < rows.length; i += 2) {

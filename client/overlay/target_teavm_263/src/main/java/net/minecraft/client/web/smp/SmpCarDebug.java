@@ -106,6 +106,7 @@ final class SmpCarDebug {
 				// the physics body's lean (degrees from upright), and what the pack's own body animation adds on the model
 				.append(",\"tilt\":").append(num(Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (v.qx * v.qx + v.qz * v.qz)))))))
 				.append(",\"bodyRoll\":").append(num(packVar(s, "body_roll"))).append(",\"bodyPitch\":").append(num(packVar(s, "body_pitch")))
+				.append(",\"sideways\":").append(num(packVar(s, "sideways_movement_math"))).append(",\"accelMath\":").append(num(packVar(s, "acceleration_math")))
 				.append(",\"lateral\":").append(num(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().lateral : 0))
 				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
 				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())

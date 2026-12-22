@@ -51,7 +51,8 @@ def level(d, car: int) -> dict:
     own body animation (its roll and pitch of the body mesh) back at nothing, the chase camera square behind."""
     c, cam = car_of(state(d), car), state(d)["cam"]
     got = {"speed": c["speed"], "tilt of the physics body (degrees)": round(c["tilt"], 3), "pack body roll": round(c["bodyRoll"], 3),
-           "pack body pitch": round(c["bodyPitch"], 3), "lateral acceleration fed": round(c["lateral"], 4),
+           "pack body pitch": round(c["bodyPitch"], 3), "pack sideways_movement_math": round(c["sideways"], 3),
+           "pack acceleration_math": round(c["accelMath"], 3), "lateral acceleration fed": round(c["lateral"], 4),
            "camera from square behind (degrees)": round(cam["yawOff"], 2)}
     assert c["tilt"] < 0.5 and abs(c["bodyRoll"]) < 0.5 and abs(c["bodyPitch"]) < 0.5, f"the car at rest is not level: {got}"
     assert abs(cam["yawOff"]) < 1, f"the chase camera is not square behind the car at rest: {got}"
@@ -139,7 +140,7 @@ def test_get_in_drive_look_and_get_out(scene):
     a.page.wait_for_timeout(900)
     shot(a, SHOTS, "05-chase-camera-in-a-turn")
     turning = car_of(state(a), car)
-    REPORT["in the turn"] = {k: round(turning[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "lateral")}
+    REPORT["in the turn"] = {k: round(turning[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "lateral", "sideways")}
     kb.up("d")
     a.page.wait_for_timeout(600)
     kb.up("w")
