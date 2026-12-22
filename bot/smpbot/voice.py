@@ -106,7 +106,7 @@ def _flat(s: str) -> str:
     (RLO, zero-width) go, so a chat message can't draw a fake second line under someone else's name."""
     import unicodedata
     s = unicodedata.normalize("NFKC", s or "")
-    return "".join(" " if unicodedata.category(c) in ("Zl", "Zp", "Cc", "Cf") else c for c in s)
+    return "".join(" " if unicodedata.category(c) in ("Zl", "Zp", "Cc", "Cf", "Cs") else c for c in s)
 
 
 # input badges (smp-polish InputBadges): the game shows pixel icons from the client's own font; Discord gets emoji

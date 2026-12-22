@@ -95,6 +95,18 @@ def fill_cfg_defaults(text: str) -> str:
         return defaults[m.group(1)]
     return re.sub(r"\$\{(CFG_SEED_\w+)\}", sub, text)
 
+def die_with_parent():
+    """For Popen(preexec_fn=...): the kernel sends the child SIGTERM when the process that started it dies, however it
+    dies (kill -9, a timeout, the session ending). Without it a killed test run left its servers running for good; two
+    such stacks, 17 hours old, filled the swap on 12-22 and the kernel then killed browser tabs of other runs."""
+    import ctypes
+    import signal
+    try:
+        ctypes.CDLL("libc.so.6", use_errno=True).prctl(1, signal.SIGTERM)      # PR_SET_PDEATHSIG
+    except OSError:
+        pass                                                                    # not Linux: as before
+
+
 class Proc:
     """A child process whose output is kept (and teed to a log file) so tests can wait for lines."""
 
@@ -105,7 +117,7 @@ class Proc:
         env = dict(env or os.environ, PYTHONUNBUFFERED="1")
         self.p = subprocess.Popen(args, cwd=cwd, env=env, text=True, bufsize=1,
                                   stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self):
@@ -158,6 +170,7 @@ class Stack:
         self.members = STACK / "members.txt"
         self.bot_secret = secrets.token_urlsafe(32)
         self.bot_events: list[dict] = []  # what smp-polish posted to the (fake) Discord bot
+        self.side_events: list[dict] = []  # ... and what the side servers posted (QoL stack), each with "server"
 
     # ---------------------------------------------------------------- config files
     def write_configs(self):
@@ -271,11 +284,16 @@ class Stack:
         class H(BaseHTTPRequestHandler):
             def do_POST(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-                if self.path != "/event" or self.headers.get("X-SMP-Secret") != stack.bot_secret:
-                    self.send_response(403)
-                else:
+                given = self.headers.get("X-SMP-Secret") or ""
+                if self.path == "/event" and given == stack.bot_secret:
                     stack.bot_events.append(json.loads(body))
                     self.send_response(204)
+                elif self.path == "/event" and given.startswith(stack.bot_secret + "-"):
+                    # a side server (its own secret, like production): kept apart, bot_events stays the smp's
+                    stack.side_events.append(dict(json.loads(body), server=given[len(stack.bot_secret) + 1:]))
+                    self.send_response(204)
+                else:
+                    self.send_response(403)
                 self.end_headers()
 
             def log_message(self, *a):

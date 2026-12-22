@@ -47,6 +47,8 @@ import org.bukkit.persistence.PersistentDataType;
  */
 final class Radios implements Listener {
     static final NamespacedKey MODEL = new NamespacedKey("smp", "radio");
+    /** Within this many blocks a channel mate gets the real voice instead of the radio (gateway voice.py: 24 + 4). */
+    private static final double HEARS_VOICE = 28;
     private final SmpPolish plugin;
     private final NamespacedKey tag, recipeKey;
 
@@ -185,6 +187,9 @@ final class Radios implements Listener {
             for (int ch : listen(p)) {
                 Player who = talking.get(ch);
                 if (who == null || who == p || plugin.hints().seen(p, "radio-heard")) continue;
+                // close by they hear the talker's own voice, not the radio (the relay never sends both: gateway voice.py
+                // RADIO_NEAR + hysteresis = 28 blocks): the line waits for the first call that really is the radio
+                if (who.getWorld() == p.getWorld() && who.getLocation().distance(p.getLocation()) <= HEARS_VOICE) continue;
                 plugin.hints().offer(p, "radio-heard", Placeholder.unparsed("who", who.getName()), Placeholder.unparsed("ch", String.valueOf(ch)));
                 plugin.testHooks().log("SMPRADIO", Map.of("event", "heard-hint", "player", p.getName(), "from", who.getName(), "channel", ch));
             }

@@ -17,6 +17,45 @@ checklists. New entries go on top. docs/STATUS.md is the short current state.
   longer opens the trunk of the car it just parked nor re-parks the car it just picked up; e2e 18 of 19 green (the
   kill -9 test lost a player once under load: smp-return disconnects on Velocity's internal-error kick). Main-thread
   cost, 12 cars with 3 driven on the loaded dev box: CarNet ~1.0-1.4 ms/tick + survival rules ~0.03-0.06 ms/tick.
+## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
+- **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
+  makes up the kick reason itself ("An internal server connection error occurred.") and smp-return took it for a real
+  kick. A frozen smp (SIGSTOP, a long GC pause) disconnected everyone too: Velocity's 30 s read timeout fires no event a
+  plugin could catch. Now a vanished backend keeps the waiting-room redirect (`ReturnState.keepsLimboRedirect`), and
+  smp-return pings the smp while players are on it: three unanswered pings in a row (~10 s) move them to the waiting
+  room before the read timeout (`ReturnState.Outage`, `SmpReturn.rescue`). e2e: `test_server_flows.py` (crash, a 40 s
+  freeze, a kick still waits for Reconnect).
+- **First visit, broken downloads** (`test_first_visit_hard.py`, a slow local pack server): 404, corrupt, half a pack, a
+  request that never answers, a stall halfway, offline, a reload, two tabs, refused storage: the player always gets in
+  (at once, or after 15 s of silence). Fixed: the pack download had a fixed 2 min limit, so below ~2.4 Mbit/s the 35 MB
+  pack never arrived on any visit (now: 2 min for an answer, then 30 s without a byte); a failed or corrupt download is
+  tried again in the same session (twice, 20 s apart) instead of leaving the player without gun models until a reload;
+  a returning player whose pack changed reads "updating the guns… · one time", not "first visit only".
+- **Engine switch:** the built site shipped upstream's new `mc-classes.zip.gz` (13.6 MB of Minecraft's own classes for
+  the mod translator we delete); post_stage removes it and `test_lockdown` now fails on any top-level file it doesn't
+  know. `test_configs`: apply_smp patches each class family once.
+- **Tests:** the "order-dependent" failures of the 12-21 smoke run were neither order nor bugs: the kernel's OOM killer
+  took a browser tab (`journalctl -k`), the player silently left and four test_fps tests failed with "no such player";
+  the harness now names a dead tab in every later failure (`conftest.CRASHES`). The two browser-settings-card tests
+  need software rendering and failed under SMP_GPU=1: they bring their own SwiftShader browser. Gun error filter:
+  `qol_fixtures.gun_errors`. Why the kernel killed tabs with gigabytes "available": the swap was full, held by test
+  stacks whose pytest had been killed 17 hours earlier; every server the harness starts now dies with its test run
+  (`stack.die_with_parent`). The splash test still assumed the gun pack arrives after boot (it cut the whole boot away).
+- **Phone memory, measured** (`qol/test_sound_cache.py`, `test_file_sizes.py`, `qol/test_zz_memory.py`): 260 of the
+  longest gun sounds decode to 171 MB while 48-49 MB stay alive, and a sound pushed out plays again; packs of exactly
+  one storage piece, one byte less and one more survive store → next visit → piecewise check.
+## 2026-12-22: hard-test phase, what the server trusts a client for
+- Read every new feature (guns, bench, attachments, lucky block, mailbox, radio/voice relay, cross chat, commands,
+  gateway routes) for fields a modified client controls. Fixed, each with a test that fails on the old code:
+  `/trade` lost both offers on a server stop; a claimed eye past a one-block wall shot through it; two sniper shots in
+  one tick; a reload cut with an empty hand threw; `/plugins` and `/version` ran on the servers without a permission
+  plugin; a side server's chat event carried newlines / NUL / half emoji into the RCON command and into Discord; a
+  deeply nested voice control message ended the socket with a traceback (Python 3.12). Deathmatch: waiting from the
+  join itself (no repro possible).
+- New tests: `qol/test_guns_forged.py` (the plugin's own smp:gun handler fed raw bytes through a test hook),
+  `qol/test_hidden_commands.py`, `qol/test_bench_inputs.py` (phone + controller), `qol/test_trade_stop.py`,
+  `bot/tests/test_rcon_injection.py` (fuzz against Brigadier quoting + RCON framing), one in `qol/test_crosschat.py`.
+- What stays trusted and why: DECISIONS.md "What the server trusts a client for".
 
 ## 2026-12-21: the first visit waits for the gun pack (owner decision)
 - `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen

@@ -20,9 +20,11 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -1531,6 +1533,14 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     public void menu(CarNet.Body b, Player who) {
         Live l = byBody.get(b);
         if (l != null && !inTrunk(who)) menus.car(who, l);
+    }
+
+    private final Set<UUID> toldMismatch = new HashSet<>();
+
+    @Override
+    public void mismatched(Player who, int theirVersion) {
+        log("client-mismatch", "player", who.getName(), "version", theirVersion, "ours", Net.VERSION);
+        if (toldMismatch.add(who.getUniqueId())) say(who, "car-client-mismatch");
     }
 
     @Override

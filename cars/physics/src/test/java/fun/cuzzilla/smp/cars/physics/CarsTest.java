@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -85,6 +86,104 @@ class CarsTest {
         System.out.println("slab hill: nose/belly touches above 2 b/s: " + (catches.isEmpty() ? "none" : catches));
         // sane speeds don't catch: below 15 b/s nothing touches hard
         for (String c : catches) assertFalse(c.contains(" at 5.0") , c);
+    }
+
+    /** Every seat full: the passengers' mass added to the car (its gearing stays as tuned for that load). */
+    CarSpec loaded(String id) {
+        CarSpec s = spec(id);
+        return s.with(Map.of("mass", s.mass + s.seats * s.seatMass, "seats", 0));
+    }
+
+    /** Brings the car to a standstill where it is (the brake held below 0.3 m/s), then a second hands off: hill hold. */
+    static void stopHere(Rig r) {
+        // only while it still rolls forward: the brake held at a standstill engages reverse
+        for (int t = 0; t < 200 && r.fwdSpeed() > 0.3; t++) r.run(1, new CarInput(0, 255, 0, false));
+        r.run(120, CarInput.NONE);
+    }
+
+    /** Full throttle from rest: the furthest it rolls back and the seconds to climb `gain` blocks along z (NaN: never). */
+    static double[] pullAway(Rig r, double gain, int ticks) {
+        double z0 = r.s.pz, back = 0;
+        for (int t = 0; t < ticks; t++) {
+            r.run(1, CarInput.of(1, 0, 0, false));
+            back = Math.max(back, z0 - r.s.pz);
+            if (r.s.pz >= z0 + gain) return new double[]{back, (t + 1) / 20.0};
+        }
+        return new double[]{back, Double.NaN};
+    }
+
+    @Test
+    void everyCarPullsAwayUpASlabRoadAndAGrassHillFullyLoaded() {
+        List<String> bad = new ArrayList<>();
+        GridWorld grass = new GridWorld(Surfaces.GRASS);
+        for (int k = 0; k < 8; k++) grass.fill(-8, 0, 10 + 3 * k, 8, k, 60 - 3 * k, Shapes.FULL, Surfaces.GRASS);
+        for (String id : Cars.IDS) {
+            CarSpec spec = loaded(id);
+            // 1:2 slab road: stopped half way up (z 14, between steps), then flat out
+            Rig hill = at(spec, slabHill());
+            hill.s.occupied = true;
+            hill.until(400, t -> TerrainTest.drive(hill, 5), s -> s.pz > 14);
+            stopHere(hill);
+            double[] slab = pullAway(hill, 3, 400);
+            // a 1-block step every 3 on grass, for the cars that drive it (all the way up at a crawl, 1 b/s: each step
+            // from almost nothing; road cars make it only with run-up, if at all): stopped on the 4th step
+            Rig up = at(spec, grass);
+            up.s.occupied = true;
+            up.until(2400, t -> TerrainTest.hold(up, 1), s -> up.groundY() > 7.5);
+            boolean drives = up.groundY() > 7.5;
+            Rig g = at(spec, grass);
+            g.s.occupied = true;
+            g.until(800, t -> TerrainTest.hold(g, 3), s -> s.pz > 21.5);
+            drives &= g.s.pz > 21.5;
+            double[] hillStart = {0, Double.NaN};
+            if (drives) {
+                stopHere(g);
+                hillStart = pullAway(g, 3, 400);
+            }
+            System.out.printf("  %-16s %4.0f kg loaded: 1:2 slab road from rest +3 blocks in %4.1f s (back %.3f); grass hill %s%n",
+                    id, spec.mass, slab[1], slab[0],
+                    drives ? String.format("+3 in %4.1f s (back %.3f)", hillStart[1], hillStart[0]) : "doesn't crawl up it");
+            if (Double.isNaN(slab[1]) || slab[0] > 0.05) bad.add(id + String.format(" on the slab road: %.1f s, back %.3f", slab[1], slab[0]));
+            if (drives && (Double.isNaN(hillStart[1]) || hillStart[0] > 0.05))
+                bad.add(id + String.format(" on the grass hill: %.1f s, back %.3f", hillStart[1], hillStart[0]));
+            assertTrue(hill.minUp > 0.6 && g.minUp > 0.6, id + ": upright");
+        }
+        assertTrue(bad.isEmpty(), "a loaded car pulls away uphill from rest: " + bad);
+    }
+
+    @Test
+    void aFullBlockWallStopsTheCar() {
+        // one full block across the road, nothing in front of it (no slab): a wall. Driven into at 5 / 15 / top and
+        // coasting from 4 blocks before it. Fast (15+), every car crashes (delta-v) and stays in front, upright. At a
+        // crawl (5) a car whose climb class lets it crawl up one block (1+: road cars, truck, 4×4s) may mount it, as
+        // a driven one does (TerrainTest.climbsAOneBlockStepAtAnyCrawlingSpeed); a class-0 sports car never does
+        List<String> bad = new ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = spec(id);
+            for (double v : new double[]{5, 15, spec.topSpeed}) {
+                GridWorld w = new GridWorld(R).fill(-30, 0, 80, 30, 0, 120, Shapes.FULL, R);
+                Rig r = at(spec, w);
+                r.s.occupied = true;
+                r.until(1500, t -> along(r, v, 0), st -> st.pz > 74);
+                double v0 = r.fwdSpeed(), maxPen = 0, top = 0;
+                r.s.running = false;
+                for (int t = 0; t < 200; t++) {
+                    r.run(1, CarInput.NONE);
+                    maxPen = Math.max(maxPen, r.penetration());
+                    top = Math.max(top, r.groundY());
+                }
+                boolean onTop = r.groundY() > 0.6 && r.s.pz > 80;
+                String what = String.format("%s at %.0f", id, v);
+                System.out.printf("  %-16s wall at %4.1f: crash %5.1f b/s, %s, peak %.2f, min up %.2f%n", id, v0, r.maxImpact,
+                        onTop ? "ON TOP" : "stopped in front", top, r.minUp);
+                if (r.minUp <= 0.6) bad.add(what + ": flipped");
+                if (maxPen >= 0.1) bad.add(what + String.format(": inside the wall %.2f", maxPen));
+                if (r.nan) bad.add(what + ": NaN");
+                if (onTop && (v >= 15 || Cars.climbClass(id) == 0)) bad.add(what + ": ended on top of the wall");
+                if (v >= 15 && r.maxImpact < 0.5 * v0) bad.add(what + String.format(": no crash (%.1f of %.1f)", r.maxImpact, v0));
+            }
+        }
+        assertTrue(bad.isEmpty(), "a one-block wall: " + bad);
     }
 
     /** A 45° flight of 10 stairs (stair blocks on full blocks), a 20-block landing, 10 stairs down. */
@@ -260,17 +359,13 @@ class CarsTest {
     }
 
     @Test
-    @org.junit.jupiter.api.Disabled("OPEN (2026-12-22): since slabs are never walls, a road car at 15+ b/s rides the slab "
-            + "pitched up and its body meets the block just under the top edge: the least-depth contact axis is the top "
-            + "face, so the block lifts it (vaults 1.5-6 blocks, the real highwayman flips at 27). Needs a face-hit rule: "
-            + "above step height a moving car's block contact stays horizontal unless it rests on the block.")
-    void aSlabThenABlockRoadCarsMountTheSlabAndStopAtTheBlock() {
+    void aSlabThenABlockIsTheFootOfASlabRoad() {
         List<String> bad = new ArrayList<>();
         for (String id : Cars.IDS) {
             CarSpec spec = spec(id);
             for (double v : new double[]{5, 15, spec.topSpeed}) {
-                // one slab, then a full block (a 45° double step, steeper than any slab road; three slabs before a block
-                // would be a 1:3 slab road, which every car drives smoothly)
+                // one slab, then a full block: the first two steps of a 1:2 slab road (half a block per block), so every
+                // car mounts it; fast, it leaves the top like any slab-road crest
                 GridWorld w = new GridWorld(R).fill(-30, 0, 80, 30, 0, 80, Shapes.BOTTOM_SLAB, R)
                         .fill(-30, 0, 81, 30, 0, 200, Shapes.FULL, R);
                 Rig r = new Rig(spec, w, new Vec3(0.5, 0, 0.5), 0);
@@ -289,14 +384,12 @@ class CarsTest {
                 assertTrue(emax <= e0 * 1.01, what + ": energy x" + emax / e0);
                 assertTrue(r.penetration() < 0.1, what + ": inside " + r.penetration());
                 if (r.minUp <= 0.3) bad.add(String.format("%s flips (up %.2f)", what, r.minUp));
-                if (Cars.climbClass(id) < 2) {
-                    if (top >= 1.5) bad.add(String.format("%s vaults to %.2f", what, top));
-                    if (beforeBlock >= 3) bad.add(String.format("%s: the slab was a wall (%.1f b/s)", what, beforeBlock));
-                }
+                if (top >= 2.0) bad.add(String.format("%s flies %.2f above the plateau", what, top - 1));
+                if (beforeBlock >= 3) bad.add(String.format("%s: the slab was a wall (%.1f b/s)", what, beforeBlock));
+                if (v == spec.topSpeed) System.out.printf("  %-16s slab then block at %.0f: top %.2f above the plateau%n", id, v, top - 1);
             }
         }
-        System.out.println("slab then block: " + bad);
-        assertTrue(bad.isEmpty(), "road cars over a slab then a block: " + bad);
+        assertTrue(bad.isEmpty(), "a slab then a block: " + bad);
     }
 
     @Test
@@ -321,6 +414,7 @@ class CarsTest {
                 }
                 System.out.printf("  %-16s along a slab edge: leans %.0f°, tips at %.0f°: goes over at %.1f rad/s%n", id, lean, tip, rate);
                 assertTrue(rate < 4 && top < 1.2 && r.penetration() < 0.05, id + ": tips over gently, not thrown (" + rate + ", " + top + ")");
+                assertTrue(r.s.overturned() && r.s.speed() < 0.1, id + ": lies on its side, still, for the server to right it");
                 continue;
             }
             for (double v : new double[]{5, 15, spec.topSpeed}) {

@@ -128,10 +128,21 @@ public final class SmpGamepad {
 		if (pad == null || mc == null || mc.options == null) {
 			releaseWorld(mc);
 			endScreen();
+			if (talking) {                          // the pad went away with the stick held: the mic closes
+				talking = false;
+				ptt(false);
+			}
 			return;
 		}
 		for (int i = 0; i < BUTTONS; i++) {
 			now[i] = pad.get(4 + i) > 0.5f;
+		}
+		// push-to-talk (client/smp-voice.js): the right stick click, in the world AND with the inventory or any menu open
+		// (as the V key; the page ignores it while a chat field has the keys). Read before the "held through a closing
+		// screen" mask below: talking carries on across opening and closing a screen.
+		if (now[RS] != talking) {
+			talking = now[RS];
+			ptt(talking);
 		}
 		Screen before = mc.gui.screen();
 		if (before == null && lastScreen != null) {          // a screen just closed: what's held there doesn't act here
@@ -228,10 +239,6 @@ public final class SmpGamepad {
 			else SmpKeys.click(o.keyDrop);
 		}
 
-		if (now[RS] != talking) {                   // proximity voice push-to-talk (client/smp-voice.js)
-			talking = now[RS];
-			ptt(talking);
-		}
 		if (pressed(Y)) SmpKeys.click(o.keyInventory);
 		// Back: tap = chat, hold = the quick menu (hide HUD, coordinates, advancements, people nearby, mute, deafen)
 		if (pressed(BACK)) backAt = ms;
@@ -301,10 +308,6 @@ public final class SmpGamepad {
 		if (ctrlStage != 0) {
 			org.lwjgl.sdl.SDLBrowser.smpInput(0, 341, 0);
 			ctrlStage = 0;
-		}
-		if (talking) {
-			talking = false;
-			ptt(false);
 		}
 		for (KeyMapping m : ours) {
 			m.setDown(false);

@@ -91,6 +91,12 @@ final class Grenades implements Listener {
         return it;
     }
 
+    /** What a grenade is called (config `guns.grenades.<kind>.name`): the kill feed. */
+    String name(String kind) {
+        ConfigurationSection c = cfg(kind);
+        return c == null ? kind : c.getString("name", kind);
+    }
+
     String kindOf(ItemStack it) {
         if (it == null || it.getType() != Material.FIREWORK_STAR || !it.hasItemMeta()) return null;
         return it.getItemMeta().getPersistentDataContainer().get(kindKey, PersistentDataType.STRING);
@@ -206,6 +212,7 @@ final class Grenades implements Listener {
         for (Entity e : w.getNearbyEntities(at, r, r, r)) {
             if (!(e instanceof LivingEntity v) || v.isDead() || !sees(at, v)) continue;
             if (v instanceof Player vp && (vp.getGameMode() == GameMode.SPECTATOR || vp.getGameMode() == GameMode.CREATIVE)) continue;
+            if (v instanceof Player vp && plugin.guns().offMap.test(vp)) continue;   // the thrower too, once they died
             if (v instanceof Player vp && vp != thrower && !plugin.guns().mayHit.test(thrower, vp)) continue;
             if (v instanceof Player vp && plugin.cars() != null && plugin.cars().shielded(vp)) continue;   // the car takes it
             double dist = v.getLocation().add(0, v.getHeight() * 0.5, 0).distance(at);
@@ -233,6 +240,7 @@ final class Grenades implements Listener {
         int hit = 0;
         for (Player v : w.getPlayers()) {
             if (v.getGameMode() == GameMode.SPECTATOR || v.getLocation().distanceSquared(at) > r * r || !sees(at, v)) continue;
+            if (plugin.guns().offMap.test(v)) continue;          // picking a gun after dying: no white-out on the menu
             if (v != thrower && !plugin.guns().mayHit.test(thrower, v)) continue;
             Vector to = at.toVector().subtract(v.getEyeLocation().toVector());
             double dist = to.length();

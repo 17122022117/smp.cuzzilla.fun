@@ -493,7 +493,10 @@ final class Mailboxes implements Listener {
         ParcelHolder h = new ParcelHolder(s.getUniqueId(), b.owner(), b.key(), letter);
         Component title = plugin.messenger().render("mailbox-title-to", Messenger.Channel.ACTIONBAR, Placeholder.unparsed("owner", b.ownerName()));
         h.inv = Bukkit.createInventory(h, 18, title == null ? Component.text("mail for " + b.ownerName()) : title);
-        ItemStack pane = button(Material.GRAY_STAINED_GLASS_PANE, Component.text(" "), List.of());
+        // what to do, on every pane of the button row (the window title only has room for whose mail it is)
+        ItemStack pane = button(Material.GRAY_STAINED_GLASS_PANE,
+                Component.text("put items in the row above", Brand.TEXT).decoration(TextDecoration.ITALIC, false),
+                List.of(Component.text("then press the green Send", Brand.IRON).decoration(TextDecoration.ITALIC, false)));
         for (int i = PARCEL; i < 18; i++) h.inv.setItem(i, pane);
         List<Component> lore = new ArrayList<>();
         lore.add(Component.text("the items above" + (letter == null ? "" : " + your letter"), Brand.IRON).decoration(TextDecoration.ITALIC, false));
@@ -604,7 +607,7 @@ final class Mailboxes implements Listener {
             Player s = Bukkit.getPlayer(h.sender);
             if (s != null) s.closeInventory();
         }
-        writing.values().removeIf(w -> w.boxKey().equals(boxKey));
+        // a letter being written for it stays known: its answer finds no mailbox and says so (answer())
     }
 
     // ------------------------------------------------------------------ clicks
@@ -758,7 +761,10 @@ final class Mailboxes implements Listener {
         List<Delivery> u = unseen.get(b.owner());
         boolean flag = u != null && !u.isEmpty();
         ItemStack model = new ItemStack(BASE);
-        model.editMeta(m -> m.setItemModel(flag ? MODEL_FULL : MODEL));
+        model.editMeta(m -> {
+            m.setItemModel(flag ? MODEL_FULL : MODEL);
+            m.displayName(Component.text("Mailbox"));             // the client's look-at panel names the block by it
+        });
         org.bukkit.entity.ItemDisplay d = findLook(b);
         float yaw = b.facing() * 90f;
         if (d == null) {
@@ -968,9 +974,16 @@ final class Mailboxes implements Listener {
     }
 
     void shutdown() {
+        // a disabling plugin gets no events any more, so closing the screen alone would not hand the parcel back
+        // (the items sat in the parcel and were gone after a restart: skeptic round 2026-12-21). Give back first.
         for (ParcelHolder h : List.copyOf(parcels.values())) {
+            parcels.remove(h.sender);
             Player s = Bukkit.getPlayer(h.sender);
-            if (s != null) s.closeInventory();
+            if (s != null) {
+                giveBack(s, h);
+                s.closeInventory();
+                s.saveData();
+            }
         }
         save();
     }

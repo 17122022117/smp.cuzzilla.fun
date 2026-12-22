@@ -75,6 +75,17 @@ public final class Cars {
     }
 
     /** Climb classes (C0): 3 best (steps and 45° slopes), 2 good (1-block steps), 1 normal (slab roads, 30°), 0 poor. */
+    /** Seats per launch car (the pack's seat lists). */
+    public static int seats(String id) {
+        switch (id) {
+            case "quad": return 1;
+            case "vandal": return 4;
+            case "cagouille": case "diplomat": return 5;
+            case "diplomat_estate": case "hippo": return 6;
+            default: return 2;
+        }
+    }
+
     public static int climbClass(String id) {
         switch (id) {
             case "quad": case "prospector": return 3;
@@ -91,6 +102,10 @@ public final class Cars {
                        double frontShare) {
         CarSpec s = new CarSpec();
         s.id = id;
+        s.seats = seats(id);
+        // climb class 0 (low sports cars): a full block is a wall at any speed, never a crawl ramp (their raised
+        // bumper would otherwise be lifted over it by the front wheels' smoothed profile before it reached the face)
+        if (climbClass(id) == 0) s.climbMax = 0.6;
         s.mass = mass;
         s.topSpeed = road;
         s.offRoadTopSpeed = grass;
@@ -137,6 +152,7 @@ public final class Cars {
         // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
         if (drive == AWD) s.driveLock = 1;
         if (drive == AWD) s.gears = new double[]{11.0, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82};
+        if (drive == AWD) s.edgeGrip = 0.95;                         // off-road tread bites stair noses
         s.finish();
         return s;
     }

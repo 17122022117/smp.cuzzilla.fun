@@ -130,12 +130,27 @@ class EngineTest {
         assertTrue(without > 4, "no tcs, big power: wheelspin " + without);
     }
 
+    @Test
+    void everyCarWithTractionControlHoldsItsSlipOnAFullThrottleLaunchAndThroughItsShifts() {
+        StringBuilder out = new StringBuilder();
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = Cars.spec(id);
+            if (spec.tcsSlip <= 0) continue;
+            double slip = launchSlip(spec);
+            out.append(String.format("  %-16s tcs %.2f: launch slip %.2f m/s%n", id, spec.tcsSlip, slip));
+            if (slip >= 3) bad.add(id + String.format(" %.2f", slip));
+        }
+        System.out.print(out);
+        assertTrue(bad.isEmpty(), "traction control lets the wheels spin: " + bad);
+    }
+
     static double launchSlip(CarSpec spec) {
         Rig r = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
         double max = 0;
-        for (int t = 0; t < 60; t++) {
+        for (int t = 0; t < 120; t++) {                    // 6 s: the launch and the first shifts
             r.run(1, Rig.throttle(1));
-            max = Math.max(max, Math.max(r.s.slip[2], r.s.slip[3]));
+            for (int i = 0; i < r.s.wheels; i++) if (spec.wheels[i].drive > 0) max = Math.max(max, r.s.slip[i]);
         }
         return max;
     }

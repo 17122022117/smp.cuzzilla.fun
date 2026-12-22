@@ -587,4 +587,86 @@ class CarCodecTest {
         assertEquals(Net.S_OWN, in.u8());
         return CarCodec.readOwn(in);
     }
+
+    @Test void inputsAndJointStatesRoundTrip() {
+        Random r = new Random(11);
+        for (int i = 0; i < 500; i++) {
+            CarCodec.StateMsg m = new CarCodec.StateMsg(), b = new CarCodec.StateMsg();
+            m.car = 1 + r.nextInt(100000);
+            m.epoch = r.nextInt(256);
+            m.seq = r.nextInt();
+            m.runs = r.nextInt(CarCodec.MAX_RUNS + 1);
+            for (int k = 0; k < m.runs; k++) {
+                m.runSteps[k] = 1 + r.nextInt(255);
+                m.runInputs[k] = r.nextInt();
+            }
+            byte[] wire = CarCodec.input(m);
+            Wire.In in = new Wire.In(wire);
+            assertEquals(Net.C_INPUT, in.u8());
+            CarCodec.readInput(in, b);
+            assertEquals(m.car, b.car);
+            assertEquals(m.epoch, b.epoch);
+            assertEquals(m.seq, b.seq);
+            assertEquals(m.runs, b.runs);
+            for (int k = 0; k < m.runs; k++) {
+                assertEquals(m.runSteps[k], b.runSteps[k]);
+                assertEquals(m.runInputs[k], b.runInputs[k]);
+            }
+            assertArrayEquals(wire, CarCodec.input(b));
+            assertTrue(wire.length <= 11 + 5 * CarCodec.MAX_RUNS, "an INPUT is small: " + wire.length);
+
+            CarCodec.Joint j = new CarCodec.Joint(), k2 = new CarCodec.Joint();
+            j.car = 1 + r.nextInt(100000);
+            j.other = 1 + r.nextInt(100000);
+            j.epoch = r.nextInt(256);
+            j.flags = new int[] {0, Net.JOINT_START, Net.JOINT_END}[i % 3];
+            j.seq = r.nextInt();
+            j.exact = new byte[1 + r.nextInt(400)];
+            r.nextBytes(j.exact);
+            j.otherExact = new byte[1 + r.nextInt(400)];
+            r.nextBytes(j.otherExact);
+            j.otherSeq = r.nextInt();
+            j.otherInput = r.nextInt();
+            j.runs = r.nextInt(CarCodec.MAX_RUNS + 1);
+            for (int k = 0; k < j.runs; k++) {
+                j.runSteps[k] = 1 + r.nextInt(255);
+                j.runInputs[k] = r.nextInt();
+            }
+            wire = CarCodec.joint(j);
+            in = new Wire.In(wire);
+            assertEquals(Net.S_JOINT, in.u8());
+            CarCodec.readJoint(in, k2);
+            assertEquals(j.car, k2.car);
+            assertEquals(j.other, k2.other);
+            assertEquals(j.epoch, k2.epoch);
+            assertEquals(j.flags, k2.flags);
+            assertEquals(j.seq, k2.seq);
+            if (j.flags == Net.JOINT_START) {
+                assertEquals(null, k2.exact);            // a start says only "from your report seq on": no state
+            } else {
+                assertArrayEquals(j.exact, k2.exact);
+            }
+            if (j.flags == 0) {
+                assertArrayEquals(j.otherExact, k2.otherExact);
+                assertEquals(j.otherSeq, k2.otherSeq);
+                assertEquals(j.otherInput, k2.otherInput);
+                assertEquals(j.runs, k2.runs);
+            } else {
+                assertEquals(null, k2.otherExact);
+            }
+            assertArrayEquals(wire, CarCodec.joint(k2));
+            // cut short anywhere: Malformed, never anything else
+            byte[] cut = java.util.Arrays.copyOf(wire, r.nextInt(wire.length));
+            if (cut.length > 0) {
+                try {
+                    Wire.In c = new Wire.In(cut);
+                    c.u8();
+                    CarCodec.readJoint(c, k2);
+                    assertTrue(j.flags == Net.JOINT_START || cut.length == wire.length, "a cut message was read: " + cut.length + " of " + wire.length);
+                } catch (Wire.Malformed expected) {
+                    // good
+                }
+            }
+        }
+    }
 }

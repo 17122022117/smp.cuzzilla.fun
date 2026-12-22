@@ -306,6 +306,37 @@ def test_right_stick_click_is_push_to_talk(qol, pad):
     assert got[-2:] == [True, False] and (len(got) > n or len(got) == 8), got   # the log keeps the last 8
 
 
+def test_push_to_talk_keeps_working_with_the_inventory_open(qol, pad):
+    """Skeptic sr: the V key talks with the inventory open (owner), the stick click must too. It used to stop the
+    moment a screen opened and could not start in one, so a controller player sorting a chest went silent mid-call."""
+    g = pad.p.g
+    state = lambda: json.loads(g.js("() => window.__smpVoice.debug()"))["state"]
+    g.js("() => { window.__smpVoice.set('on', 'true'); window.__smpVoice.set('mode', 'ptt'); window.__smpVoice.askMic(); }")
+    g.wait_until(lambda: json.loads(g.js("() => window.__smpVoice.debug()"))["mic"] == "ok", "the microphone", 10000)
+    pad.button(RS, 1)
+    try:
+        g.wait_until(lambda: state() == "talking", "the stick click talks", 5000)
+        n = len(g.screens)
+        pad.tap(Y)
+        g.wait_until(lambda: "InventoryScreen" in g.screens[n:], "the inventory to open", 5000)
+        pad.p.page.wait_for_timeout(600)
+        assert state() == "talking", "opening the inventory cut the call"
+        pad.button(RS, 0)
+        g.wait_until(lambda: state() == "idle", "let go: off", 5000)
+        pad.button(RS, 1)
+        g.wait_until(lambda: state() == "talking", "the stick click talks with the inventory open", 5000)
+        pad.tap(B)                                         # close it: still talking, the stick never went up
+        g.wait_until(lambda: g.screens[-1] == "-", "the inventory to close", 5000)
+        pad.p.page.wait_for_timeout(600)
+        assert state() == "talking", "closing the inventory cut the call"
+        pad.connected(False)                               # the pad dies with the stick held: the mic must close
+        g.wait_until(lambda: state() == "idle", "pad gone: off", 5000)
+        pad.connected(True)
+    finally:
+        pad.button(RS, 0)
+    g.wait_until(lambda: state() == "idle", "off at the end", 5000)
+
+
 def test_a_pad_switched_off_and_on_still_works(qol, pad):
     """Owner's DualSense on Linux: after a power cycle the browser lists it twice; the stale first entry still says
     connected but never changes. The pad that sent input last must win."""

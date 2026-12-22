@@ -45,6 +45,7 @@ public final class CarGeometry {
         double baseClear = Double.POSITIVE_INFINITY;
         for (int b = 1; b < base.body.length; b += 6) baseClear = Math.min(baseClear, base.body[b] + baseComH);
         if (car.containsKey("mass")) s.mass = num(car.get("mass"));
+        if (list(car.get("seats")) != null && !list(car.get("seats")).isEmpty()) s.seats = list(car.get("seats")).size();
         if (car.containsKey("max_steering_angle") && car.get("max_steering_angle") instanceof Number)
             s.maxSteerTan = StrictMath.tan(StrictMath.toRadians(num(car.get("max_steering_angle"))));
 
@@ -147,11 +148,15 @@ public final class CarGeometry {
         s.axles = axles.toArray(new CarSpec.Axle[0]);
 
         // --- body: a hull from the real extent
-        Map<String, ?> bbox = map(car.get("bbox"));
+        // the body without its road wheels (bbox_body: only what is drawn at rest) gives the hull's extent, roof and
+        // floor, so the floor is the car's real ground clearance; older geometry files fall back to bbox + collisions
+        Map<String, ?> body = map(car.get("bbox_body"));
+        Map<String, ?> bbox = body != null ? body : map(car.get("bbox"));
         double[] lo = vec(bbox.get("min")), hi = vec(bbox.get("max"));
         double clear = baseClear;
         List<?> cols = list(car.get("collisions"));
-        if (cols != null) {
+        if (body != null) clear = Math.max(0.1, lo[1] - ground);
+        else if (cols != null) {
             int n = 0;
             double low = Double.POSITIVE_INFINITY;
             for (Object o : cols) {
@@ -194,6 +199,7 @@ public final class CarGeometry {
         for (int k = 0; k < scale.length; k++) {
             scale[k] = k == 0 ? 0.1 : scale[k - 1] * 1.23;
             spec.torqueScale = scale[k];
+            spec.fitStartGear();
             time[k] = zeroToTopSeconds(spec);
             best = Math.min(best, time[k]);
         }
@@ -205,9 +211,11 @@ public final class CarGeometry {
         for (int it = 0; it < 12; it++) {
             double mid = (lo + hi) / 2;
             spec.torqueScale = mid;
+            spec.fitStartGear();
             if (zeroToTopSeconds(spec) > goal) lo = mid; else hi = mid;
         }
         spec.torqueScale = hi;
+        spec.fitStartGear();
         return spec;
     }
 

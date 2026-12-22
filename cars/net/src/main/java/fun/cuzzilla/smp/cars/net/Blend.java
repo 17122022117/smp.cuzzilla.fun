@@ -90,8 +90,10 @@ public final class Blend {
         }
         from[0] = px; from[1] = py; from[2] = pz; from[3] = pvx; from[4] = pvy; from[5] = pvz;
         from[6] = rx; from[7] = ry; from[8] = rz; from[9] = rvx; from[10] = rvy; from[11] = rvz;
+        // (a little more on top of a long, gentle ease that is under way must not cut it short)
+        double left = at >= 0 ? span - at : 0;
         at = 0;
-        span = Math.min(longest, duration + perBlock * Math.max(0, M.len(px, py, pz) - 1));
+        span = Math.max(left, Math.min(longest, duration + perBlock * Math.max(0, M.len(px, py, pz) - 1)));
     }
 
     public void clear() {

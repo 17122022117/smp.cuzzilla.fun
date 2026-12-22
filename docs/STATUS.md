@@ -29,6 +29,7 @@ why things are the way they are: docs/DECISIONS.md._
   passed / 8 failed: 2 scope-glass WebGL errors on software rendering (fixed on the lens branch), 6 load-timing (recheck quietly).
 
 ## Owner to-do / to-try (tick when confirmed)
+- [ ] Bolt-action rifles (Kar98, M700): your own arm and hand come right up to the camera while working the bolt and reloading. Owner 12-22: "cool", kept as is; look at it in game and say what you think.
 - [ ] **12-21 after the next deploy** (scopes, actions, fixes): 1) a scoped gun at the hip: the spot under the crosshair is in
       the middle of the glass; 2) aim in/out, reload, run with a few scopes, red dots stay on the sight; 3) HAMR/Vudu: Z
       switches sights; 4) remove an attachment in survival: half the materials back; 5) shoot while running, reload while
