@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import org.teavm.jso.JSBody;
 import org.teavm.jso.JSFunctor;
@@ -83,7 +82,7 @@ final class SmpCarPack {
 
 	private static Identifier register(final String name, final NativeImage img) {
 		Identifier id = Identifier.fromNamespaceAndPath("smp", "cars/" + name);
-		Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "smp car " + name, img));
+		Minecraft.getInstance().getTextureManager().register(id, new SmpCarTexture("smp car " + name, img));
 		return id;
 	}
 
