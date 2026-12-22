@@ -73,7 +73,7 @@ final class SmpCarCam {
 		CarView view = seen != null && client != null ? client.view(seen.id) : null;
 		SmpCars.Car car = seen != null ? seen.drawn : null;
 		int seat = car != null && SmpCarNet.mySeat >= 0 ? SmpCarNet.seatOf(car, SmpCarNet.mySeat) : -2;
-		if (p == null || view == null || car == null || seat < SmpCars.TRUNK || mc.getCameraEntity() != p || !car.seat(seat, AT, TURN)) {
+		if (p == null || view == null || car == null || seat < SmpCars.TRUNK || mc.getCameraEntity() != p || !seatNow(seen, car, seat)) {
 			active = false;
 			mode = "";
 			return;
@@ -201,9 +201,34 @@ final class SmpCarCam {
 		}
 	}
 
+	private static final Quaternionf MOVE = new Quaternionf();
+
+	/**
+	 * AT and TURN = the seat's point and facing where the car stands in THIS frame. The renderer knows its seats as it
+	 * last drew them, one frame ago (this runs before the frame is drawn): the car's move since then is put on top, or
+	 * the eyes would trail the car by a frame's travel and the dashboard would shake with every change of speed.
+	 */
+	private static boolean seatNow(final SmpCarNet.Seen seen, final SmpCars.Car car, final int seat) {
+		if (!car.seat(seat, AT, TURN)) {
+			return false;
+		}
+		if (seen != null && seen.hasPrev) {
+			TMP.set((float) (AT[0] - seen.prevX), (float) (AT[1] - seen.prevY), (float) (AT[2] - seen.prevZ));
+			MOVE.set(seen.prevRot).conjugate();
+			MOVE.transform(TMP);                           // the seat in the car's own axes
+			car.rot.transform(TMP);
+			AT[0] = car.x + TMP.x;
+			AT[1] = car.y + TMP.y;
+			AT[2] = car.z + TMP.z;
+			MOVE.premul(car.rot);                          // the car's turn since then
+			TURN.premul(MOVE);
+		}
+		return true;
+	}
+
 	/** AT = the eyes of whoever sits in this seat (AT holds the seat's point, TURN its facing). */
 	private static void seatEye(final SmpCars.Car car, final int seat) {
-		car.seat(seat, AT, TURN);
+		seatNow(SmpCarNet.seen(car.id), car, seat);
 		TMP.set(0, car.eyes(seat), 0);
 		TURN.transform(TMP);
 		AT[0] += TMP.x;

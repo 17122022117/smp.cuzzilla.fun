@@ -56,6 +56,10 @@ public final class SmpCarNet {
 		CarCodec.Status status;
 		boolean ridersNew = true;                   // who sits where changed since the picture was told
 		double impactAt;                            // when this car's last crash was heard (one sound per crash)
+		/** Where the model stood before this frame's pose: what the renderer's last drawn scene (its seat points) is in. */
+		double prevX, prevY, prevZ;
+		final Quaternionf prevRot = new Quaternionf();
+		boolean hasPrev;
 
 		Seen(final int id) {
 			this.id = id;
@@ -315,6 +319,28 @@ public final class SmpCarNet {
 		return null;
 	}
 
+	private static final org.joml.Vector3f LOOK = new org.joml.Vector3f();
+	private static final Quaternionf BACK = new Quaternionf();
+
+	/** SmpLookAt: the name of the car whose body this point is at (its click boxes are what the crosshair hits), or null. */
+	static String nameAt(final double x, final double y, final double z) {
+		for (Seen s : SEEN.values()) {
+			SmpCars.Car car = s.drawn;
+			SmpCarDef def = car == null ? null : car.def();
+			if (def == null) {
+				continue;
+			}
+			LOOK.set((float) (x - car.x), (float) (y - car.y), (float) (z - car.z));
+			BACK.set(car.rot).conjugate().transform(LOOK);
+			float m = 0.75f;                               // (the click boxes are a little wider than the body)
+			if (LOOK.x >= def.min[0] - m && LOOK.x <= def.max[0] + m && LOOK.y >= def.min[1] - m && LOOK.y <= def.max[1] + m
+				&& LOOK.z >= def.min[2] - m && LOOK.z <= def.max[2] + m) {
+				return def.display;
+			}
+		}
+		return null;
+	}
+
 	/** The seat for the renderer and the camera: car.json's seat number, or SmpCars.TRUNK for the place after them. */
 	static int seatOf(final SmpCars.Car car, final int serverSeat) {
 		SmpCarDef def = car.def();
@@ -349,6 +375,13 @@ public final class SmpCarNet {
 			s.drawn = car;
 			s.wheelOf = null;
 			s.ridersNew = true;
+			s.hasPrev = false;
+		} else {
+			s.prevX = car.x;
+			s.prevY = car.y;
+			s.prevZ = car.z;
+			s.prevRot.set(car.rot);
+			s.hasPrev = true;
 		}
 		if (s.ridersNew && car.def() != null) {        // who sits where (the trunk place is the seat after the seats)
 			s.ridersNew = false;

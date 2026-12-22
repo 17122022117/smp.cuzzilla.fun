@@ -151,6 +151,14 @@ public final class SmpLookAt {
 		} else if (hit instanceof EntityHitResult eh && hit.getType() == HitResult.Type.ENTITY
 			&& !eh.getEntity().isInvisibleTo(mc.player)) {             // an invisible player or mob stays unnamed
 			Entity e = eh.getEntity();
+			if (e instanceof net.minecraft.world.entity.Interaction) {    // a car's click box: the car, not "Interaction"
+				String car = SmpCarNet.myCar != 0 ? null : SmpCarNet.nameAt(eh.getLocation().x, eh.getLocation().y, eh.getLocation().z);
+				if (car != null) {
+					title = car;
+					add("right-click to get in", WHITE);
+				}
+				return;
+			}
 			title = e.getDisplayName().getString();
 			if (e instanceof LivingEntity le && !(e instanceof Player)) {
 				add("❤ " + (int) Math.ceil(le.getHealth()) + "/" + (int) Math.ceil(le.getMaxHealth()), RED);

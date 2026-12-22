@@ -61,7 +61,23 @@ def test_get_in_drive_look_and_get_out(scene):
     # ---- get in: a right click on the car
     a.grab()
     a.use()
-    wait(lambda: state(a)["car"] == car and state(a)["seat"] == 0, why=lambda: f"never got the driver's seat: {state(a)}")
+
+    def why_not():
+        """What each side knows about the click that did not seat the player."""
+        boxes = []
+        for n in (1, 2, 3):
+            try:
+                m = env.con.run(f"execute at {A} run data get entity @e[type=minecraft:interaction,sort=nearest,limit={n}]", r"entity data: (.*)", 5)
+                boxes.append(m.group(1)[:400])
+            except Exception as e:  # noqa: BLE001
+                boxes.append(str(e)[:200])
+        hud = a.g.js("() => window.__smpHud || null")
+        shot(a, SHOTS, "02-not-seated")
+        return (f"never got the driver's seat.\n client: {state(a)}\n pointer lock: {a.locked()}, screens: {a.g.screens[-4:]},"
+                f" look-at: {json.loads(hud).get('lookat') if hud else None}\n the nearest click box as the server has it: {boxes[-1]}"
+                f"\n server: {server(env)}\n player: {env.con.player(A)}")
+
+    wait(lambda: state(a)["car"] == car and state(a)["seat"] == 0, why=why_not)
     wait(lambda: state(a)["driving"] == car, why=lambda: f"never got the wheel (S_DRIVE): {state(a)}")
     assert state(a)["cam"]["mode"] == "seat"
     a.page.wait_for_timeout(800)
@@ -75,9 +91,10 @@ def test_get_in_drive_look_and_get_out(scene):
     trace_start(b)
     kb = a.page.keyboard
     kb.down("w")
-    a.page.wait_for_timeout(2500)
+    a.page.wait_for_timeout(1300)
+    shot(b, SHOTS, "03-watcher-under-way")                # (the car passes the watcher about now)
+    a.page.wait_for_timeout(900)
     shot(a, SHOTS, "03-first-person-under-way")
-    shot(b, SHOTS, "03-watcher-under-way")
     kb.down("d")
     a.page.wait_for_timeout(500)
     kb.up("d")
