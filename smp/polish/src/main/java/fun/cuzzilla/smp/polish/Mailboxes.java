@@ -295,8 +295,11 @@ final class Mailboxes implements Listener {
         if (b == null) return;
         e.setDropItems(false);
         e.setExpToDrop(0);
+        // only the owner picks it up: the drop pops up to a block either way, so a friend standing next to them while they
+        // moved it took it (and with it their one mailbox; the e2e lost it to the player 2 blocks away, 2026-12-22)
+        UUID owner = e.getPlayer().getUniqueId();
         if (e.getPlayer().getGameMode() != GameMode.CREATIVE)
-            e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation().add(0.5, 0.5, 0.5), item());
+            e.getBlock().getWorld().dropItemNaturally(e.getBlock().getLocation().add(0.5, 0.5, 0.5), item(), it -> it.setOwner(owner));
         boxes.remove(b.key());
         removeLook(b);
         closeParcelsFor(b.key());

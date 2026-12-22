@@ -3,16 +3,18 @@ using only what the game shows. Each step records the exact words the player see
 bars / chat from the server's SMPMSG log, /help lines) and a screenshot, into `<stack>/shots/walk/` + `walk.jsonl`;
 the asserts are the discovery rules (owner: one-time hint + /help + recipe book, never in their face, never repeated).
 
-Run alone (it wants a FRESH stack: the first test is the first join):
+The first test is a first join: the fixture makes smptester new again (hints, player files), so it runs after anything:
     SMP_STACK=stack-sn .venv/bin/python -m pytest -q qol/test_new_player.py
 """
+import hashlib
 import json
 import time
+import uuid
 
 import pytest
 
 import stack as stack_mod
-from qol_fixtures import GROUND, VIEW, chat_lines
+from qol_fixtures import GROUND, VIEW, WORLD, chat_lines
 
 A, B = "smptester", "smpalt"
 OUT = stack_mod.STACK / "shots" / "walk"
@@ -49,10 +51,26 @@ class Walk:
 @pytest.fixture(scope="module")
 def walk(qol):
     # a first-timer whatever ran before this file: the welcome and every hint are once per player, so they are handed
-    # back and the player joins again (in a full run other files had used this name: no welcome, 2026-12-22)
+    # back and the player joins again (in a full run other files had used this name: no welcome, 2026-12-22). Their
+    # vanilla player files go too: two hints are about the player, not the hint list (warps: 256 blocks from spawn,
+    # where earlier files left them; mailbox: 20 minutes of play time, which a full run's files add up to), and a real
+    # first join is at spawn with no play time (both fired "on a fresh player" after earlier files, 2026-12-22)
     qol.player(A)
-    qol.con.test("hints", A)
     qol.forget(A)
+    deadline = time.time() + 20
+    while True:                                          # wait for the quit (and its save) before deleting the files
+        try:
+            qol.con.player(A)
+        except Exception:
+            break
+        assert time.time() < deadline, f"{A} never left"
+        time.sleep(0.5)
+    uid = str(uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{A}".encode()).digest(), version=3))
+    files = list((stack_mod.STACK / "paper" / WORLD / "players").glob(f"*/{uid}*"))
+    assert any(f.parent.name == "stats" for f in files), files   # the path is right (26.3: players/{data,stats,...})
+    for f in files:
+        f.unlink()
+    qol.con.test("hints", A)
     mark = qol.con.mark
     w = Walk(qol, qol.player(A))
     w.con_mark = mark

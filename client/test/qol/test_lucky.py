@@ -169,7 +169,12 @@ def test_each_hint_comes_once_at_its_moment(qol, opener):
     # 2. near someone's placed one: what it is (the bystander; within 6 blocks, in sight)
     mark = qol.con.mark
     qol.scene.tp(alt.name, bx - 4, y, bz, facing=(bx, y, bz))
-    time.sleep(5)
+    # up to 10 s: the two players 4 blocks apart also get the /trade hint (hints were reset), and a second action-bar
+    # hint waits its turn behind it (3 s); it landed 5.0 s after the tp and a flat 5 s wait missed it (2026-12-22)
+    deadline = time.time() + 10
+    while time.time() < deadline and not hints(qol, mark, "hint-lucky-seen", alt.name):
+        time.sleep(0.25)
+    time.sleep(1.5)                                       # and it doesn't come twice
     seen = hints(qol, mark, "hint-lucky-seen", alt.name)
     assert len(seen) == 1 and "/help lucky" in seen[0]["plain"], seen
     # 3. placing your own: how to open it; 4. after the first opening: where every outcome and the odds are

@@ -902,7 +902,8 @@ right-clicks it: a dialog takes a short letter (256 characters, 8 lines; it arri
 and then a 9-slot parcel screen with a Send button, or the letter goes on its own. The owner gets a ping when mail
 arrives and a "you've got mail" line on every login until they open it, and only they can take mail out.
 - **The mail belongs to the player, not the block.** One mailbox per player (it's where friends find you); breaking it
-  (only its owner can) gives the item back and the mail waits; placing it again moves the mailbox. So "breaking it while
+  (only its owner can) gives the item back (a drop only they can pick up: the friend standing beside them took it
+  about one break in three, 2026-12-22) and the mail waits; placing it again moves the mailbox. So "breaking it while
   full" can neither drop nor lose anything. 27 slots; a send that doesn't fit is refused whole (all or nothing).
 - **Underneath it is plain smooth stone**, not a container: hoppers, comparators, droppers and the Crafter see nothing.
   The look is the item-display route of the chunk loader (`smp:mailbox`, `smp:mailbox_full` with the flag up while

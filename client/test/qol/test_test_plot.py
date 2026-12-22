@@ -215,10 +215,12 @@ def test_sheep_stay_in_a_season_world(qol, opener):
     p = opener
     with qol.override({"lucky-blocks.mob-seconds": 3}):
         bx, y, bz = tl.site(qol, 30)
+        qol.con.run("kill @e[type=minecraft:sheep]")         # only this opening's sheep in the count below
         tl.open_it(qol, p, bx, y, bz, "sheep")
         time.sleep(6)
-        assert tl.around(qol, bx, y, bz, r=8)["entities"].get("sheep") == 16
-        qol.con.run(f"kill @e[type=minecraft:sheep,x={bx},y={y},z={bz},distance=..10]")
+        # 6 s of grazing: one had strolled past 8 blocks (15 within 8, 2026-12-22); none may be gone
+        assert tl.around(qol, bx, y, bz, r=16)["entities"].get("sheep") == 16
+        qol.con.run("kill @e[type=minecraft:sheep]")
 
 
 # ------------------------------------------------------------------ mailboxes
