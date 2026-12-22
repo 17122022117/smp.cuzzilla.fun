@@ -210,10 +210,10 @@ final class SmpCarCam {
 	static double seatOff, seatOffMax;
 
 	/**
-	 * AT and TURN = the seat's point and facing in THIS frame's picture. The renderer keeps each car's parts as it
-	 * last drew them, a frame ago (this runs before the frame is drawn), and the model's body moves on its car: it
-	 * leans back when pulling away, dips under braking. So the parts are worked out again from this frame's variables
-	 * first (the renderer does the same when it draws), or the eyes would sit a frame behind the dashboard.
+	 * AT and TURN = the seat's point and facing in THIS frame's picture. This runs before the frame is drawn, and the
+	 * model's body moves on its car (it leans back when pulling away, dips under braking): the renderer works this
+	 * frame's variables and parts out now (ready(): once per frame, the draw then uses the same), or the eyes would
+	 * sit a frame behind the dashboard.
 	 */
 	private static boolean seatNow(final SmpCarNet.Seen seen, final SmpCars.Car car, final int seat) {
 		if (car.posed && usedCar == car.id && usedSeat == seat && car.seat(seat, AT, TURN)) {     // what was drawn, against what we used
@@ -221,8 +221,7 @@ final class SmpCarCam {
 			seatOff = SEAT_DRAWN.distance(SEAT_USED);
 			seatOffMax = Math.max(seatOffMax, seatOff);
 		}
-		car.posed = false;
-		if (!car.seat(seat, AT, TURN)) {
+		if (!car.ready() || !car.seat(seat, AT, TURN)) {
 			usedSeat = -9;
 			return false;
 		}
