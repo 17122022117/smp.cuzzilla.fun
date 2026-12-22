@@ -1404,7 +1404,27 @@ The sources are silent here, so these are our own interpretation or design:
 - The ground shadow lies under the body's box as it is turned (a leaning car's stays under it), from its lowest corner,
   a hair above the ground (more further off) so it never fights the block's face.
 - **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
-  arms are aimed at it. The hands follow the rim up to about 70 degrees.
+  arms are aimed at it (`SmpCarScene.Wheel.hold`: quarter to three on a wheel, following the rim up to about 70 degrees;
+  the grips on handlebars). Third person, the arm is only turned. In first person (only the arms are drawn) the arm's
+  fixed length would leave the hands short of a lowered wheel's rim, so the shoulder slides along the line to the grip
+  until the hand is on it (`SmpCarRiders.HAND`): on the grip at any reach, steering lock and field of view. The riders
+  sheet checks every grip at fov 70/90/110 and three locks (a hand drawn where the grip projects).
+- **Springs and shocks follow the suspension** (`SmpCarDef.Strut`): a body object named `spring_*`/`shock_*` whose ops
+  read `body_pitch` (the quad's 6) is paired with the nearest wheel. Its lower end (the lower half of its vertices) sits
+  on the wheel's hub, moved by the wheel's travel; its upper end on the body object above, as posed; between them it is
+  turned and stretched along its own axis, its width kept. CarLab checks both ends and the width in every pose.
+- **The lean inputs are true values** (Later owner decisions, item 14): the driving side gives `lateral` (m/s², right
+  +), `acceleration` (blocks/tick per tick) and `yawRate` (°/tick); a modifier with `delta` reads those inputs' change
+  per tick (`SmpCarAnim.tick`, as `cars_pack.eval_modifiers`: remembered under `<input>~prev` after the list, 0 change
+  on the first tick). Ops keep their axes and centres in double, so the car's own values equal the pack tool's (CarLab:
+  the tool's synthetic corner and stop, every car and part slot, relative 1e-12). Sheets: `test_body_follows_the_physics`
+  (0 at rest, on a straight and back on a straight after a corner) and `test_lean` (the physics' lean from
+  `client/test/physprobe/LeanProbe` plus the pack's extra and every reader, the head at the largest seat lean).
+- **Reach, three numbers**: the client draws a car out to **192** blocks (`SmpCars.FAR`). The server sends one within
+  **128** (its root is an ItemDisplay: Spigot's `entity-tracking-range.display`, default, not set in our spigot.yml;
+  supervisor ruling 2026-12-22: stays at the default, the homelab's CPU is weak, 5 s of warning at top speed), capped by
+  the view distance, **160** (10 chunks). So cars appear at 128 blocks. The test stack runs view distance 4 (fog ends at
+  ~64), so the sheets' far rows stop at what that fog shows.
 - Smoke, the ground shadow in the car's shape, light blocks.
 - **Headlight glow on the road** (`SmpCarGlow.blocks`): client only. Each client puts invisible `light` blocks into its
   own copy of the world (`ClientLevel.setBlock`, never sent; the server's DynamicLights isn't involved and needs no
@@ -1432,7 +1452,13 @@ The sources are silent here, so these are our own interpretation or design:
   twice) ends up inside the car's own bonnet. The car cameras must keep their distance from the car's geometry.
 - A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
-- The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
+- Settled (supervisor ruling 2026-12-22): body roll and pitch come from the physics pose alone. The packs'
+  `sideways_movement_math` adds `lateral_acceleration` and `turn_indicator` every tick with nothing taking it back
+  (accumulation is the true rule, the odometer has the same shape), and the sources we may use don't give those
+  variables' units: fed a steady turn it hit −770 in 10 s and held `body_roll` at its clamp (4–8° of lean) on the
+  straight afterwards. So the driving client and the lab feed `lateral_acceleration`, `turn_indicator` and
+  `acceleration` as 0; `body_roll`/`body_pitch` stay 0 (sheet check `test_body_follows_the_physics`). Side effect:
+  the thunderclap's swinging mirror ornament no longer swings from acceleration or cornering.
 - Shimmer on sub-pixel parts (hood ornament, grille and bumper edges, mirrors) when the eye moves a tenth of a pixel:
   geometry aliasing (no MSAA), not z-fighting. Ruling: split the flicker test into z-fighting (car-interior pixels, hard
   0) and thin-feature shimmer measured against a vanilla reference (armour stand, end rod, iron bars); not done yet.

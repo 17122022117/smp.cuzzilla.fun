@@ -334,13 +334,62 @@ public final class CarLab {
 					d.slots.length, d.wheels.length, d.seats.length, d.lights, d.opCount, d.max[0] - d.min[0], d.max[1] - d.min[1], d.max[2] - d.min[2]);
 				quads(id, z, d);
 				masked(id, z, d);
+				StringBuilder struts = new StringBuilder();
+				for (SmpCarDef.Obj o : d.body) {
+					if (o.strut != null) {
+						struts.append(' ').append(o.name).append("->wheel ").append(o.strut.wheel());
+					}
+				}
+				if (struts.length() > 0) {
+					System.out.println("  struts:" + struts);
+				}
+				is(id + " the quad's six springs and shocks follow the suspension", !"quad".equals(id) || struts.toString().split("->").length - 1 == 6);
 				behaviour(id, d);
 				provided(id, d);
 				if (ref != null) {
 					compare(id, d, ref.getAsJsonObject(id).getAsJsonArray("poses"));
 					states(id, d, ref.getAsJsonObject(id).getAsJsonArray("states"));
+					lean(id, d, ref.getAsJsonObject(id).getAsJsonObject("lean"));
 				}
 			}
+		}
+	}
+
+	/**
+	 * The packs' lean chains on cars_pack's synthetic drive (true inputs, the "delta" rule): every lean variable of the
+	 * car and of its part slots, tick by tick, equal to the tool's to the last digit (a relative 1e-12).
+	 */
+	static void lean(final String id, final SmpCarDef d, final JsonObject ref) {
+		for (String run : new String[] {"corner", "stop"}) {
+			SmpCarVars v = new SmpCarVars(d);
+			v.forced = new HashMap<>();
+			JsonArray rows = ref.getAsJsonArray(run);
+			int bad = 0;
+			for (int k = 0; k < rows.size() && bad < 5; k++) {
+				JsonObject r = rows.get(k).getAsJsonObject();
+				JsonArray in = r.getAsJsonArray("in");
+				v.forced.put("lateral_acceleration", in.get(0).getAsDouble());
+				v.forced.put("turn_indicator", in.get(1).getAsDouble());
+				v.forced.put("acceleration", in.get(2).getAsDouble());
+				v.forced.put("engine_reversed", 0.0);
+				v.forced.put("pitch", 0.0);
+				v.forced.put("roll", 0.0);
+				v.advance(k);
+				for (var e : r.entrySet()) {
+					if (e.getKey().equals("in")) {
+						continue;
+					}
+					int slot = e.getKey().equals("car") ? 0 : Integer.parseInt(e.getKey());
+					for (var x : e.getValue().getAsJsonObject().entrySet()) {
+						double want = x.getValue().getAsDouble(), got = slot == 0 ? v.own(x.getKey()) : v.own(x.getKey(), slot);
+						if (!(Math.abs(got - want) <= 1e-12 * Math.max(1, Math.abs(want)))) {
+							bad++;
+							near(id + " lean " + run + " tick " + k + " " + e.getKey() + " " + x.getKey(), got, want, 1e-12 * Math.max(1, Math.abs(want)));
+						}
+					}
+				}
+			}
+			is(id + " lean " + run + " matches the pack tool", bad == 0);
 		}
 	}
 
@@ -463,6 +512,11 @@ public final class CarLab {
 			Vector3f t = wheel(s, d.wheels[i].slot).m.transformPosition(new Vector3f(top[i]));
 			is(id + " wheel " + i + " rolls forwards: its top moves to the front (" + (t.z - hub[i].z) + ")", t.z - hub[i].z > 0.05);
 			near(id + " wheel " + i + " travel", wheel(s, d.wheels[i].slot).m.transformPosition(new Vector3f()).y, hub[i].y + 0.1 * (i + 1));
+			for (SmpCarScene.Item it : s.items) {
+				if (it.part == null && it.obj.strut != null && it.obj.strut.wheel() == i) {
+					strut(id + " travel " + (0.1 * (i + 1)), s, d, v, it);
+				}
+			}
 			v.wheelSpin[i] = 0;
 			v.wheelTravel[i] = 0;
 		}
@@ -489,6 +543,44 @@ public final class CarLab {
 		s.seat(0, v, seat);
 		Vector3f at = seat.transformPosition(new Vector3f());
 		is(id + " driver inside", d.seats[0].driver && at.x >= -0.01 && at.x < d.max[0] && at.z > 0 && at.y < d.max[1]);
+	}
+
+	/**
+	 * A spring or shock (SmpCarDef.Strut): its lower end on its wheel's hub as the suspension moved it, its upper end
+	 * where the body object carries it, and every point between stretched along its axis only (its width kept).
+	 */
+	static void strut(final String what, final SmpCarScene s, final SmpCarDef d, final SmpCarVars v, final SmpCarScene.Item i) {
+		float[][] e = SmpCarDef.Strut.ends(i.obj.mesh);
+		Matrix4f tilt = new Matrix4f();
+		SmpCarAnim.apply(i.obj.strut.fixed(), v, 0, tilt, false, null);
+		Vector3f lo = tilt.transformPosition(new Vector3f(e[0][0], e[0][1], e[0][2]));
+		Vector3f hi = tilt.transformPosition(new Vector3f(e[1][0], e[1][1], e[1][2]));
+		int w = i.obj.strut.wheel();
+		double up = v.wheelTravel[w] - (v.wheelFlat[w] && d.wheels[w].part != null
+			? (d.wheels[w].part.height - d.wheels[w].part.flatHeight) * d.wheels[w].scaleY / 2 : 0);
+		Matrix4f bodyM = null;
+		for (SmpCarScene.Item b : s.items) {
+			if (b.part == null && "body".equals(b.obj.name)) {
+				bodyM = b.m;
+			}
+		}
+		Vector3f hiWant = bodyM == null ? new Vector3f(hi) : bodyM.transformPosition(new Vector3f(hi));
+		Vector3f loGot = i.m.transformPosition(new Vector3f(e[0][0], e[0][1], e[0][2]));
+		Vector3f hiGot = i.m.transformPosition(new Vector3f(e[1][0], e[1][1], e[1][2]));
+		near(what + " lower end x", loGot.x, lo.x);
+		near(what + " lower end y (on the hub)", loGot.y, lo.y + up);
+		near(what + " lower end z", loGot.z, lo.z);
+		near(what + " upper end x (on the body)", hiGot.x, hiWant.x);
+		near(what + " upper end y", hiGot.y, hiWant.y);
+		near(what + " upper end z", hiGot.z, hiWant.z);
+		// across the axis nothing stretches: a unit step across the rest axis stays a unit step
+		Vector3f a = new Vector3f(hi).sub(lo).normalize(), across = new Vector3f(a).cross(0, 0, 1);
+		if (across.lengthSquared() < 1e-6f) {
+			across.set(a).cross(1, 0, 0);
+		}
+		across.normalize();
+		Matrix4f noTilt = new Matrix4f(i.m).mul(new Matrix4f(tilt).invert());
+		near(what + " width kept", noTilt.transformDirection(new Vector3f(across)).length(), 1, 1e-4);
 	}
 
 	static SmpCarScene.Item wheel(final SmpCarScene s, final int slot) {
@@ -533,6 +625,10 @@ public final class CarLab {
 				String key = a.get(0).getAsInt() + " " + a.get(1).getAsString();
 				SmpCarScene.Item i = got.get(key);
 				is(at + key + " drawn", i != null);
+				if (i != null && i.obj.strut != null && i.part == null) {
+					strut(at + key, s, d, v, i);                  // ours follows the real suspension, not the pack's pitch
+					continue;
+				}
 				for (int n = 0; i != null && n < 12; n++) {
 					near(at + key + " m" + n, i.m.get(n % 4, n / 4), a.get(2 + n).getAsDouble(), 5e-4);
 				}

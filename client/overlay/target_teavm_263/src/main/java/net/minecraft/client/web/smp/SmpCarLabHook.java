@@ -19,7 +19,7 @@ import org.teavm.jso.JSBody;
  *
  * {"time": ticks (stops the clock; null = running), "cars": [{"id", "car", "paint", "at": [x, y, z], "ypr": [yaw, pitch,
  * roll] (degrees; yaw as the player's), "health", "vars": {any SmpCarVars field}, "switches": {"door_l": 1},
- * "riders": {"0": "name"}, "trunk": {"rider": "name", "open": false}, "drive": {"speed": blocks/s, "turn": degrees/s (left), "follow": seat}}]}
+ * "riders": {"0": "name"}, "trunk": {"rider": "name", "open": false}, "drive": {"speed": blocks/s, "turn": degrees/s (right), "turnFor": seconds (then straight), "brake": blocks/s² (straight only), "follow": seat}}]}
  * A driven car leaves "at"/"ypr" at the scene's start and moves on along a line or a circle; with "follow" this client's
  * player rides along at that seat's eyes (spectator, so the server takes the moves). Each frame the lab notes the time
  * and the mean block light of the road 5-15 blocks ahead (window.__smpCars.trace).
@@ -28,6 +28,7 @@ final class SmpCarLabHook {
 	private static final boolean HERE = local();
 	private static JsonArray cars;
 	private static boolean fresh;
+	private static final java.util.Map<Integer, JsonArray> WATCH = new java.util.HashMap<>();
 	private static int seq;
 	private static double start;                    // ms: when the scene began (driven cars start then)
 	private static final StringBuilder trace = new StringBuilder();
@@ -82,17 +83,18 @@ final class SmpCarLabHook {
 		if (drive != null) {
 			double t = (SmpCars.now() - start) / 1000;
 			double sp = drive.get("speed").getAsDouble(), w = drive.has("turn") ? drive.get("turn").getAsDouble() : 0;
-			double a0 = Math.toRadians(yaw), a1 = Math.toRadians(yaw + w * t);
-			// heading yaw: forward = (-sin, cos) like the player's; turning left = yaw falling
+			double arc = drive.has("turnFor") ? Math.min(t, drive.get("turnFor").getAsDouble()) : t;   // then straight on
+			double a0 = Math.toRadians(yaw), a1 = Math.toRadians(yaw + w * arc);
+			// heading yaw: forward = (-sin, cos) like the player's; turning right = yaw rising
 			if (Math.abs(w) < 1e-6) {
-				x -= Math.sin(a0) * sp * t;
-				z += Math.cos(a0) * sp * t;
+				x -= Math.sin(a0) * gone(drive, t);
+				z += Math.cos(a0) * gone(drive, t);
 			} else {
 				double rr = sp / Math.toRadians(w);          // signed radius
-				x += rr * (Math.cos(a1) - Math.cos(a0));
-				z += rr * (Math.sin(a1) - Math.sin(a0));
+				x += rr * (Math.cos(a1) - Math.cos(a0)) - Math.sin(a1) * sp * (t - arc);
+				z += rr * (Math.sin(a1) - Math.sin(a0)) + Math.cos(a1) * sp * (t - arc);
 			}
-			yaw += w * t;
+			yaw += w * arc;
 		}
 		Quaternionf q = new Quaternionf().rotateY((float) Math.toRadians(-yaw))
 			.rotateX((float) Math.toRadians(ypr.get(1).getAsDouble())).rotateZ((float) Math.toRadians(ypr.get(2).getAsDouble()));
@@ -109,6 +111,18 @@ final class SmpCarLabHook {
 		c.noWheel = j.has("noWheel") && j.get("noWheel").getAsBoolean();
 		c.noShadow = j.has("noShadow") && j.get("noShadow").getAsBoolean();
 		c.noMasks = j.has("noMasks") && j.get("noMasks").getAsBoolean();
+		c.hide = null;
+		if (j.has("hide")) {
+			c.hide = new java.util.HashSet<>();
+			for (JsonElement e : j.getAsJsonArray("hide")) {
+				c.hide.add(e.getAsString());
+			}
+		}
+		if (j.has("watch")) {                          // modifier results to report: "var" (the car's) or "slot:var"
+			WATCH.put(c.id, j.getAsJsonArray("watch"));
+		} else {
+			WATCH.remove(c.id);
+		}
 		if (j.has("switches")) {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("switches").entrySet()) {
 				v.switches.put(e.getKey(), e.getValue().getAsDouble());
@@ -120,8 +134,18 @@ final class SmpCarLabHook {
 			}
 		}
 		if (drive != null) {
-			v.speed = v.velocity = vv(drive);
-			v.yawRate = drive.has("turn") ? drive.get("turn").getAsDouble() : 0;
+			v.speed = v.velocity = vv(drive, (SmpCars.now() - start) / 1000);
+			// the packs' lean inputs, true values as the driving client feeds them (CARS-PLAN Later owner decisions, item
+			// 14): lateral in m/s² (a right turn, yaw rising, positive), acceleration = the change of forward speed per tick
+			// in blocks/tick (m/s² / 400), yawRate in degrees per tick. A pack modifier marked "delta" reads their change.
+			double w = drive.has("turn") ? drive.get("turn").getAsDouble() : 0;
+			if (drive.has("turnFor") && (SmpCars.now() - start) / 1000 >= drive.get("turnFor").getAsDouble()) {
+				w = 0;
+			}
+			double b = drive.has("brake") ? drive.get("brake").getAsDouble() : 0;
+			v.lateral = v.speed * Math.toRadians(w);
+			v.acceleration = b > 0 && v.speed > 0 ? -b / 400 : 0;
+			v.yawRate = w / 20;
 		}
 		if (!Double.isNaN(SmpCars.frozenAt) && !c.settled) {
 			// a still picture: run the car's own modifiers for three seconds first, as if it had stood there
@@ -166,8 +190,17 @@ final class SmpCarLabHook {
 		}
 	}
 
-	private static double vv(final JsonObject drive) {
-		return drive.get("speed").getAsDouble();
+	/** The driven car's speed at {@code t} seconds: "speed", less "brake" blocks/s² until it stands. */
+	private static double vv(final JsonObject drive, final double t) {
+		double sp = drive.get("speed").getAsDouble(), b = drive.has("brake") ? drive.get("brake").getAsDouble() : 0;
+		return Math.max(0, sp - b * t);
+	}
+
+	/** How far the driven car has gone at {@code t} seconds. */
+	private static double gone(final JsonObject drive, final double t) {
+		double sp = drive.get("speed").getAsDouble(), b = drive.has("brake") ? drive.get("brake").getAsDouble() : 0;
+		double tt = b > 0 ? Math.min(t, sp / b) : t;
+		return sp * tt - b * tt * tt / 2;
 	}
 
 	/** This client's player at a seat's eyes, looking ahead, and the road's light 5-15 blocks ahead noted. */
@@ -205,7 +238,7 @@ final class SmpCarLabHook {
 		switch (k) {
 			case "speed": v.speed = e.getAsDouble(); break;
 			case "velocity": v.velocity = e.getAsDouble(); break;
-			case "acceleration": v.acceleration = e.getAsDouble(); break;
+			case "acceleration": v.acceleration = e.getAsDouble(); break;   // the packs' lean inputs: true values (item 14)
 			case "lateral": v.lateral = e.getAsDouble(); break;
 			case "yawRate": v.yawRate = e.getAsDouble(); break;
 			case "slip": v.slip = e.getAsDouble(); break;
@@ -271,7 +304,35 @@ final class SmpCarLabHook {
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, SmpCarRiders.EYES * d.seats[i].scale[1], 0));
 				b.append(i == 0 ? "" : ",").append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
 			}
-			b.append("],\"trunkEye\":");
+			b.append("],\"grips\":");                       // where the driver's hands hold (world), or null
+			SmpCarScene.Wheel wh = c.posed ? c.scene.wheel() : null;
+			if (wh == null) {
+				b.append("null");
+			} else {
+				b.append('[');
+				for (int side = 0; side < 2; side++) {
+					org.joml.Vector3f gp = new org.joml.Vector3f();
+					wh.hold(side == 0, gp);
+					wh.item().m.transformPosition(gp);
+					c.rot.transform(gp);
+					b.append(side == 0 ? "" : ",").append('[').append(c.x + gp.x).append(',').append(c.y + gp.y).append(',').append(c.z + gp.z).append(']');
+				}
+				b.append(']');
+			}
+			b.append(",\"maskMs\":").append(d.ownMaskNanos / 1e6).append(",\"maskQuads\":").append(d.ownMaskQuads);
+			b.append(",\"handlebar\":").append(wh != null && Math.abs(wh.axis()[1]) > 0.6f);
+			b.append(",\"watch\":{");
+			JsonArray wa = WATCH.get(c.id);
+			for (int i = 0; wa != null && c.vars() != null && i < wa.size(); i++) {
+				String k = wa.get(i).getAsString();
+				int colon = k.indexOf(':');
+				double val = colon < 0 ? c.vars().own(k) : c.vars().own(k.substring(colon + 1), Integer.parseInt(k.substring(0, colon)));
+				b.append(i == 0 ? "" : ",").append('"').append(k).append("\":").append(val);
+			}
+			b.append('}');
+			b.append(",\"packRoll\":").append(c.vars() == null ? 0 : c.vars().own("body_roll"))
+				.append(",\"packPitch\":").append(c.vars() == null ? 0 : c.vars().own("body_pitch"));
+			b.append(",\"trunkEye\":");
 			if (d.trunk != null && c.seat(SmpCars.TRUNK, at, q)) {
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, c.eyes(SmpCars.TRUNK), 0));
 				b.append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');

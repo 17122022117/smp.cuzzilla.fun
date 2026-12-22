@@ -89,6 +89,46 @@ final class SmpCarDef {
 		boolean blend;
 		int after = -1;            // index of the parent object in the same list
 		Light light;
+		Strut strut;               // a spring or shock between the body and a wheel, or null
+	}
+
+	/**
+	 * A spring or shock absorber that the pack moves with its body_pitch illusion (the quad: front 1 - 0.15 x pitch,
+	 * rear 1 + 0.135 x pitch). Ours follows the real suspension instead (CARS-PLAN Later owner decisions, item 14): its
+	 * lower end rides on {@code wheel}'s hub, its upper end stays on the body object {@code body}, and it is stretched
+	 * along its own axis between the two, so a spring shortens exactly as far as its wheel rises. {@code fixed}: the
+	 * pack's constant ops (its tilt), kept; every op on a variable is replaced.
+	 */
+	record Strut(int wheel, int body, SmpCarAnim.Op[] fixed) {
+		/** The mesh's lower and upper end: the centres of its lower and upper half of vertices (by height). */
+		static float[][] ends(final Mesh m) {
+			int n = m.pos.length / 3;
+			float[] ys = new float[n];
+			for (int i = 0; i < n; i++) {
+				ys[i] = m.pos[i * 3 + 1];
+			}
+			float[] sorted = ys.clone();
+			java.util.Arrays.sort(sorted);
+			float mid = (sorted[(n - 1) / 2] + sorted[n / 2]) / 2;
+			float[] lo = new float[3], hi = new float[3];
+			int nl = 0, nh = 0;
+			for (int i = 0; i < n; i++) {
+				float[] to = ys[i] <= mid ? lo : hi;
+				for (int k = 0; k < 3; k++) {
+					to[k] += m.pos[i * 3 + k];
+				}
+				if (ys[i] <= mid) {
+					nl++;
+				} else {
+					nh++;
+				}
+			}
+			for (int k = 0; k < 3; k++) {
+				lo[k] /= Math.max(nl, 1);
+				hi[k] /= Math.max(nh, 1);
+			}
+			return new float[][] {lo, hi};
+		}
 	}
 
 	static final class Part {
@@ -225,6 +265,7 @@ final class SmpCarDef {
 			d.trunk = byNumber.get(t.get("slot").getAsInt());
 			d.trunkLid = t.has("lid_var") ? t.get("lid_var").getAsString() : null;
 		}
+		d.struts();
 		d.mods = SmpCarAnim.mods(c.get("modifiers"), ids);
 		JsonArray va = c.getAsJsonArray("variants");
 		d.paints = new String[va.size()][];
@@ -249,6 +290,43 @@ final class SmpCarDef {
 		d.gauges(c, ids);
 		d.opCount = ids.next;
 		return d;
+	}
+
+	/** Finds the body's springs and shocks (named spring_* / shock_*, moved by body_pitch) and the wheel each sits on. */
+	private void struts() {
+		int bodyObj = -1;
+		for (int i = 0; i < body.length; i++) {
+			if ("body".equals(body[i].name)) {
+				bodyObj = i;
+			}
+		}
+		for (Obj o : body) {
+			if (o.mesh == null || o.after >= 0 || wheels.length == 0 || !(o.name.startsWith("spring_") || o.name.startsWith("shock_"))) {
+				continue;
+			}
+			boolean pitched = false;
+			List<SmpCarAnim.Op> fixed = new ArrayList<>();
+			for (SmpCarAnim.Op op : o.ops) {
+				pitched |= "body_pitch".equals(op.var);
+				if (op.var == null && !op.timed) {
+					fixed.add(op);
+				}
+			}
+			if (!pitched) {
+				continue;
+			}
+			float[] low = Strut.ends(o.mesh)[0];
+			int best = -1;
+			double near = Double.MAX_VALUE;
+			for (int w = 0; w < wheels.length; w++) {
+				double dx = wheels[w].pos[0] - low[0], dz = wheels[w].pos[2] - low[2], d2 = dx * dx + dz * dz;
+				if (d2 < near) {
+					near = d2;
+					best = w;
+				}
+			}
+			o.strut = new Strut(best, o == (bodyObj >= 0 ? body[bodyObj] : null) ? -1 : bodyObj, fixed.toArray(new SmpCarAnim.Op[0]));
+		}
 	}
 
 	private void gauges(final JsonObject c, final SmpCarAnim.Ids ids) {
@@ -349,7 +427,10 @@ final class SmpCarDef {
 			x.mesh = h == null ? null : mesh(h, bin);
 		}
 		if (j.has("masks") && j.get("masks").isJsonObject()) {
+			long n0 = maskNanos, q0 = maskQuads;
 			masks(out, j.getAsJsonObject("masks"));
+			ownMaskNanos += maskNanos - n0;
+			ownMaskQuads += maskQuads - q0;
 		}
 		for (int i = 0; i < out.length; i++) {
 			JsonObject o = a.get(i).getAsJsonObject();
@@ -423,8 +504,9 @@ final class SmpCarDef {
 		maskNanos += System.nanoTime() - t0;
 	}
 
-	/** Load cost of the masked meshes, all cars so far (window.__smpCars, § Client). */
+	/** Load cost of the masked meshes, all cars so far (window.__smpCars, § Client); own*: this car's. */
 	static long maskNanos, maskQuads;
+	long ownMaskNanos, ownMaskQuads;
 
 	/** The mesh this object draws when it wears texture {@code path}. */
 	static Mesh mesh(final Obj o, final String path) {

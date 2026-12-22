@@ -232,26 +232,37 @@ public final class SmpCarRiders {
 		Matrix4f toSeat = seat.invert(new Matrix4f()).mul(w.item().m);
 		Vector3f point = new Vector3f();
 		for (int side = 0; side < 2; side++) {
-			// the hands hold a quarter to three and go with the rim, up to where arms would cross; on handlebars (an
-			// upright axis) the hands stay on the grips through the whole steering range
-			float turn = Math.abs(w.axis()[1]) > 0.6f ? (float) Math.toRadians(w.degrees())
-				: (float) Math.toRadians(70 * Math.tanh(w.degrees() / 70));
-			w.grip(side == 0, (float) (turn - Math.toRadians(w.degrees())), point);
+			w.hold(side == 0, point);
 			toSeat.transformPosition(point);
 			float[] k = r.car.def.seats[r.seat].scale;  // into the scaled rider's own measures
 			point.div(k[0], k[1], k[2]);
-			reach(side == 0 ? model.leftArm : model.rightArm, point);
+			reach(side == 0 ? model.leftArm : model.rightArm, point, arms);
 		}
 	}
 
+	/** Pixels from an arm's pivot (the shoulder) to where its hand closes round a grip or rim. */
+	private static final float HAND = 9;
+
 	/** Points an arm at a place given from the seat's point (+x left, +y up, +z forward, blocks). */
-	private static void reach(final ModelPart arm, final Vector3f p) {
+	private static void reach(final ModelPart arm, final Vector3f p, final boolean armsOnly) {
 		// player model space: pixels, y down, facing -z, scaled by 15/16, its feet 1.501 below the origin
 		float k = 16 / 0.9375f;
 		float x = p.x * k - arm.x, y = 1.501f * 16 - (p.y + HIPS) * k - arm.y, z = -p.z * k - arm.z;
 		float len = (float) Math.sqrt(x * x + y * y + z * z);
 		if (len < 1e-3f) {
 			return;
+		}
+		if (armsOnly) {
+			// in first person only the arms are drawn: the shoulder moves along the line to the grip until the hand is
+			// on it, so the hands hold the wheel or the handlebar's grips at any reach, steering angle and field of view
+			float move = (len - HAND) / len;
+			arm.x += x * move;
+			arm.y += y * move;
+			arm.z += z * move;
+			x -= x * move;
+			y -= y * move;
+			z -= z * move;
+			len = HAND;
 		}
 		arm.xRot = -(float) Math.acos(Mth.clamp(y / len, -1, 1));
 		arm.yRot = (float) Math.atan2(-x, -z);

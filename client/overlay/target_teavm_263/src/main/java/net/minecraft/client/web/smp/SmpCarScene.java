@@ -21,6 +21,7 @@ final class SmpCarScene {
 		float alpha;                        // a blend object's opacity
 		float light;                        // a light's brightness, 0 = off or no light
 		final float[] rgb = {1, 1, 1};
+		float[][] ends;                     // a strut's mesh ends (lower, upper), found once
 
 		Item(final SmpCarDef.Obj obj, final SmpCarDef.Part part, final int slot) {
 			this.obj = obj;
@@ -180,6 +181,17 @@ final class SmpCarScene {
 		}
 		Item it = g.items[i];
 		boolean visible = true;
+		if (it.obj.strut != null && g.slot == null) {
+			SmpCarDef.Strut st = it.obj.strut;
+			if (st.body() >= 0) {
+				object(g, st.body(), vars, slot, depth + 1);
+			}
+			strut(it, st, g.pre, st.body() >= 0 ? g.items[st.body()].m : g.pre, vars);
+			it.alpha = 1;
+			g.done[i] = true;
+			g.seen[i] = true;
+			return true;
+		}
 		if (it.obj.after >= 0 && depth < 16) {
 			visible = object(g, it.obj.after, vars, slot, depth + 1);
 			it.m.set(g.items[it.obj.after].m);
@@ -193,8 +205,60 @@ final class SmpCarScene {
 		return visible;
 	}
 
+	private static final org.joml.Vector3f SB = new org.joml.Vector3f(), ST = new org.joml.Vector3f(), SB2 = new org.joml.Vector3f(),
+		ST2 = new org.joml.Vector3f(), SA = new org.joml.Vector3f(), SA2 = new org.joml.Vector3f();
+	private static final Matrix4f SR = new Matrix4f(), SS = new Matrix4f();
+	private static final org.joml.Quaternionf SQ = new org.joml.Quaternionf();
+
+	/**
+	 * A spring or shock between the body and a wheel (SmpCarDef.Strut): its lower end on the wheel's hub as the
+	 * suspension puts it, its upper end where the body object carries it, stretched along its own axis between them.
+	 */
+	private void strut(final Item it, final SmpCarDef.Strut st, final Matrix4f pre, final Matrix4f bodyM, final SmpCarVars vars) {
+		if (it.ends == null) {
+			it.ends = SmpCarDef.Strut.ends(it.obj.mesh);
+		}
+		SR.identity();
+		SmpCarAnim.apply(st.fixed(), vars, 0, SR, false, null);        // the pack's own tilt, at rest
+		SR.transformPosition(SB.set(it.ends[0][0], it.ends[0][1], it.ends[0][2]));
+		SR.transformPosition(ST.set(it.ends[1][0], it.ends[1][1], it.ends[1][2]));
+		SmpCarDef.Slot w = def.wheels[st.wheel()];
+		double up = vars.wheelTravel[st.wheel()];
+		if (vars.wheelFlat[st.wheel()] && w.part != null) {             // as slot(): the rim comes down on a flat tyre
+			up -= (w.part.height - w.part.flatHeight) * w.scaleY / 2;
+		}
+		pre.transformPosition(SB2.set(SB.x, (float) (SB.y + up), SB.z));
+		bodyM.transformPosition(ST2.set(ST));
+		SA.set(ST).sub(SB);
+		SA2.set(ST2).sub(SB2);
+		float rest = SA.length(), now = SA2.length();
+		if (rest < 1e-5f || now < 1e-5f) {
+			it.m.set(pre).mul(SR);
+			return;
+		}
+		SA.div(rest);
+		SA2.div(now);
+		float k = now / rest - 1;                                         // I + (k - 1) a a^T: a stretch along a
+		SS.set(1 + k * SA.x * SA.x, k * SA.x * SA.y, k * SA.x * SA.z, 0,
+			k * SA.y * SA.x, 1 + k * SA.y * SA.y, k * SA.y * SA.z, 0,
+			k * SA.z * SA.x, k * SA.z * SA.y, 1 + k * SA.z * SA.z, 0,
+			0, 0, 0, 1);
+		SQ.rotationTo(SA, SA2);
+		it.m.translation(SB2).rotate(SQ).mul(SS).translate(-SB.x, -SB.y, -SB.z).mul(SR);
+	}
+
 	/** What the driver holds: the steering wheel or handlebar. */
 	record Wheel(Item item, float[] centre, float[] axis, float radius, float degrees) {
+		/**
+		 * Where a driver's hand holds, in the wheel item's frame: a quarter to three, going with the rim up to where the
+		 * arms would cross; on handlebars (an upright axis) on the grips through the whole steering range.
+		 */
+		void hold(final boolean left, final org.joml.Vector3f out) {
+			float turn = Math.abs(axis[1]) > 0.6f ? (float) Math.toRadians(degrees)
+				: (float) Math.toRadians(70 * Math.tanh(degrees / 70));
+			grip(left, (float) (turn - Math.toRadians(degrees)), out);
+		}
+
 		/** Where a hand is on the rim: at a quarter to (left) or a quarter past, turned on by {@code turn} radians. */
 		void grip(final boolean left, final float turn, final org.joml.Vector3f out) {
 			// the direction to the car's left that lies in the rim's plane
@@ -235,10 +299,11 @@ final class SmpCarScene {
 						float r = 0;                       // how far it reaches sideways from its axis
 						float[] q = it.obj.mesh.pos;
 						for (int i = 0; i < q.length; i += 3) {
-							float x = q[i] - o.cx, y = q[i + 1] - o.cy, z = q[i + 2] - o.cz, d = (x * o.ax + y * o.ay + z * o.az) / o.len;
-							x -= o.ax / o.len * d;
-							y -= o.ay / o.len * d;
-							z -= o.az / o.len * d;
+							float x = q[i] - (float) o.cx, y = q[i + 1] - (float) o.cy, z = q[i + 2] - (float) o.cz;
+							float d = (float) ((x * o.ax + y * o.ay + z * o.az) / o.len);
+							x -= (float) (o.ax / o.len * d);
+							y -= (float) (o.ay / o.len * d);
+							z -= (float) (o.az / o.len * d);
 							r = Math.max(r, (float) Math.sqrt(x * x + y * y + z * z));
 						}
 						if (r > wheelRadius && r < 0.8f) {
@@ -255,7 +320,8 @@ final class SmpCarScene {
 		}
 		SmpCarAnim.Op o = wheelOp;
 		double deg = SmpCarAnim.amount(o, SmpCarAnim.value(o, last, 0), o.len);
-		return new Wheel(wheelItem, new float[] {o.cx, o.cy, o.cz}, new float[] {o.ax / o.len, o.ay / o.len, o.az / o.len}, wheelRadius * 0.95f,
+		return new Wheel(wheelItem, new float[] {(float) o.cx, (float) o.cy, (float) o.cz},
+			new float[] {(float) (o.ax / o.len), (float) (o.ay / o.len), (float) (o.az / o.len)}, wheelRadius * 0.95f,
 			(float) deg);
 	}
 

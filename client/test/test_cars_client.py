@@ -6,6 +6,7 @@
 import gzip
 import importlib.util
 import json
+import math
 import subprocess
 import zipfile
 from pathlib import Path
@@ -203,8 +204,44 @@ def _reference_poses(path):
                             items.append([s["slot"] if s else 0, w["obj"], *[float(x) for x in w["M"][:3].ravel()]])
                 poses.append({"name": name, "doors": {d: open_ for d in doors}, "rudder": rudder, "lights": lit, "items": items})
             cp.eval_modifiers = modifiers
-            out[c["id"]] = {"poses": poses, "states": [_state(cp, j, body, meshes, on, k) for k in range(5)]}
+            out[c["id"]] = {"poses": poses, "states": [_state(cp, j, body, meshes, on, k) for k in range(5)],
+                            "lean": _lean_series(cp, j)}
     path.write_text(json.dumps(out))
+
+
+def _lean_series(cp, j):
+    """cars_pack.lean_drive's synthetic drive, tick by tick at full precision, for CarLab to match to the last digit:
+    the car's whole modifier list (the "delta" rule included) with the TRUE lean inputs (CARS-PLAN Later owner
+    decisions, item 14), a 5 s corner at 8 m/s² and 10 m/s then 5 s straight, and from fresh a 1 s stop at 8 m/s² then
+    4 s standing. Each tick: the inputs, then every lean variable of the car and of each part slot."""
+    lat, speed, brake = 8.0, 10.0, 8.0
+    yaw = math.degrees(lat / speed) / 20
+    lean = set(cp.LEAN_INPUTS)
+    grew = True
+    while grew:
+        grew = False
+        for m in j.get("modifiers") or []:
+            if m["var"] not in lean and any(o.get("var") in lean for o in m.get("ops", [])):
+                lean.add(m["var"])
+                grew = True
+    watch = sorted(lean - set(cp.LEAN_INPUTS))
+    slots = [(s["slot"], s["part"]) for s in j["slots"] if s.get("part") and any(
+        any(o.get("var") in cp.LEAN_INPUTS for o in m.get("ops", [])) for m in j["parts"][s["part"]].get("modifiers") or [])]
+
+    def run(inputs):
+        vals, parts, out = {"engine_reversed": 0.0, "pitch": 0.0, "roll": 0.0}, {s: {} for s, _ in slots}, []
+        for li, ti, ac in inputs:
+            vals.update(lateral_acceleration=li, turn_indicator=ti, acceleration=ac)
+            vals = cp.eval_modifiers(j.get("modifiers") or [], vals)
+            row = {"in": [li, ti, ac], "car": {v: vals.get(v, 0.0) for v in watch}}
+            for s, key in slots:
+                pv = cp.eval_modifiers(j["parts"][key]["modifiers"], {**vals, **parts[s]})
+                parts[s] = {m["var"]: pv[m["var"]] for m in j["parts"][key]["modifiers"]}
+                row[str(s)] = dict(parts[s])
+            out.append(row)
+        return out
+    return {"corner": run([(lat, yaw, 0.0)] * 100 + [(0.0, 0.0, 0.0)] * 100),
+            "stop": run([(0.0, 0.0, -brake / cp.LEAN_ACCEL_PER)] * 20 + [(0.0, 0.0, 0.0)] * 80)}
 
 
 @pytest.mark.skipif(not PACK.exists(), reason="no car pack here (tools/cars_pack.py, private)")
