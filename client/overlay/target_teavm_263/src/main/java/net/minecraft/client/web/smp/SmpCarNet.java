@@ -94,6 +94,7 @@ public final class SmpCarNet {
 			}
 		};
 		Camera.webCar = SmpCarNet::frame;
+		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0;
 	}
 
 	static CarClient client() {
@@ -488,5 +489,30 @@ public final class SmpCarNet {
 
 	static void exit() {
 		send(CarCodec.exit());
+	}
+
+	private static double menuAt;
+	static int menus;
+
+	/** Ask the server for the car menu (fuel, radio dial, seats, trunk). It answers at most every 250 ms. */
+	static void menu() {
+		double now = now();
+		if (myCar != 0 && now - menuAt >= 0.25) {
+			menuAt = now;
+			menus++;
+			send(CarCodec.menu());
+		}
+	}
+
+	/**
+	 * The reload key was pressed (R; SmpGuns): in a car it is the car menu's, unless a passenger holds a gun (then it
+	 * reloads; the driver's guns are off). True = it was ours.
+	 */
+	static boolean menuKey(final boolean gunInHand) {
+		if (myCar == 0 || gunInHand && !(client != null && client.driving() != 0)) {
+			return false;
+		}
+		menu();
+		return true;
 	}
 }

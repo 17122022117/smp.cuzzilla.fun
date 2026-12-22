@@ -655,9 +655,17 @@ PATCH_EDITS = [
          "            instantAttack |= this.startAttack();\n"
          "         }\n\n"
          "         while (this.options.keyAttack.consumeClick()) {\n         }\n"),
+        # Cars (docs/CARS-PLAN.md § Driving client): whoever has the wheel attacks and uses nothing (owner: passengers
+        # may shoot and use items, the driver may not); the clicks are swallowed before guns or vanilla see them.
         # Guns (docs/GUNS-PLAN.md): with a gun in hand, attack = fire and use = aim; vanilla never sees those clicks
         # (no swing, no block breaking, no item use). SmpGuns gets the click counts and reads isDown() for full auto.
         ("      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n",
+         "      if (webCarDriver != null && webCarDriver.getAsBoolean()) { // SmpCarNet: both hands on the wheel\n"
+         "         while (this.options.keyAttack.consumeClick()) {\n         }\n"
+         "         while (this.options.keyUse.consumeClick()) {\n         }\n"
+         "         while (this.options.keyPickItem.consumeClick()) {\n         }\n"
+         "         if (this.player.isUsingItem()) {\n            this.gameMode.releaseUsingItem(this.player);\n         }\n"
+         "         return;\n      }\n\n"
          "      if (webGunHeld != null && webGunHeld.getAsBoolean()) { // SmpGuns\n"
          "         int smpAttacks = 0;\n         int smpUses = 0;\n"
          "         while (this.options.keyAttack.consumeClick()) {\n            smpAttacks++;\n         }\n"
@@ -668,7 +676,8 @@ PATCH_EDITS = [
          "      if (this.player.isUsingItem()) {\n         if (!this.options.keyUse.isDown()) {\n"),
         ("   private void handleKeybinds() {\n",
          "   public static java.util.function.@Nullable BooleanSupplier webGunHeld; // SmpGuns: a gun owns attack/use\n"
-         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n\n"
+         "   public static java.util.function.@Nullable BiConsumer<Integer, Integer> webGunClicks; // SmpGuns\n"
+         "   public static java.util.function.@Nullable BooleanSupplier webCarDriver; // SmpCarNet: the driver uses nothing\n\n"
          "   private void handleKeybinds() {\n"),
     ]),
     ("net/minecraft/client/gui/Hud", [

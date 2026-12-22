@@ -164,7 +164,8 @@
 		brake: '<path d="M2.5 5h11a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 6.5v3h1v-3zm2.5 0v3h1v-3zm2.5 0v3h1v-3zm2.5 0v3h1v-3z"/>',
 		handbrake: '<circle cx="8" cy="8" r="6" fill="none" stroke="#e9ecef" stroke-width="1.4"/><path d="M6.2 4.5h2.4a2.2 2.2 0 0 1 0 4.4H7.6v2.6H6.2zM7.6 5.8v1.8h1a.9.9 0 0 0 0-1.8z"/>',
 		horn: '<path d="M2 6h3l5-3.5v11L5 10H2zM11.5 5.5a4 4 0 0 1 0 5l-.9-.8a2.8 2.8 0 0 0 0-3.4zM13.3 3.8a6.5 6.5 0 0 1 0 8.4l-.9-.8a5.3 5.3 0 0 0 0-6.8z"/>',
-		lights: '<path d="M9 3a5 5 0 0 1 0 10H7.5V3zM1.5 4.5h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5z"/>'
+		lights: '<path d="M9 3a5 5 0 0 1 0 10H7.5V3zM1.5 4.5h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5zm0 2.9h4.5v1.2H1.5z"/>',
+		carmenu: '<path d="M2 3.5h12v1.8H2zm0 3.6h12v1.8H2zm0 3.6h12v1.8H2z"/>'
 	};
 	function svg(name) { return '<svg viewBox="0 0 16 16" aria-hidden="true">' + ICON[name] + '</svg>'; }
 	function button(cls, label, icon, parent) {
@@ -607,6 +608,7 @@
 			holdable(button("st-drive " + d[0], d[1], d[2]), function (on) { st[d[3]] = on ? 1 : 0; });
 		});
 		tappable(button("st-drive st-lights", "Headlights", "lights"), function () { ev("carlights"); });
+		tappable(button("st-drive st-carmenu", "Car menu", "carmenu"), function () { ev("carmenu"); });
 
 		hotbar = el("div", "st-hotbar st-w", root);
 		hotbar.setAttribute("aria-label", "Hotbar");

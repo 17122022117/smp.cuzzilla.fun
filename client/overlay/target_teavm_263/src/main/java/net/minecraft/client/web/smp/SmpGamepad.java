@@ -205,7 +205,10 @@ public final class SmpGamepad {
 			now[RIGHT] = false;
 			now[LT] = false;
 			now[RT] = false;
-			now[X] = false;                              // (the car menu's; nothing to drop or reload at the wheel)
+			if (pressed(X)) {                            // the car menu (nothing to drop or reload at the wheel)
+				SmpCarNet.menu();
+			}
+			now[X] = false;
 		}
 		boolean fwd = !car && ly < -MOVE_THRESHOLD, back = !car && ly > MOVE_THRESHOLD;
 		boolean left = !car && lx < -MOVE_THRESHOLD, right = !car && lx > MOVE_THRESHOLD;

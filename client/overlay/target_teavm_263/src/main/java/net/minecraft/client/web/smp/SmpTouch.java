@@ -302,6 +302,7 @@ public final class SmpTouch {
 			case "offhand" -> SmpKeys.click(o.keySwapOffhand);
 			// the capture itself (owner 2026-12-14: a synthetic F2 press did nothing on iPhones, Safari and home-screen app)
 			case "shot" -> SmpGallery.request();
+			case "carmenu" -> { if (playing) SmpCarNet.menu(); }
 			case "carlights" -> { if (playing) SmpCarInput.toggleLights(); }
 			case "aim" -> { if (playing) SmpGuns.toggleAim(); }
 			case "reload" -> { if (playing) SmpGuns.reloadNow(); }
