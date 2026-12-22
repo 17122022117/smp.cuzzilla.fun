@@ -858,6 +858,9 @@ PATCH_EDITS = [
     ]),
     # cars: a driver in first person sees their own arms on the wheel, not vanilla's hand (SmpCarRiders)
     ("net/minecraft/client/renderer/extract/LevelExtractor", [
+        ("         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)) {\n",
+         "         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)\n"
+         "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n", TWIN),
         ("      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping();\n",
          "      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping()\n"
          "         || net.minecraft.client.web.smp.SmpCarRiders.drawSelf(cameraEntity); // SmpCarRiders: the driver's own arms\n", TWIN),

@@ -19,7 +19,7 @@ import org.teavm.jso.JSBody;
  *
  * {"time": ticks (stops the clock; null = running), "cars": [{"id", "car", "paint", "at": [x, y, z], "ypr": [yaw, pitch,
  * roll] (degrees; yaw as the player's), "health", "vars": {any SmpCarVars field}, "switches": {"door_l": 1},
- * "riders": {"0": "name"}, "drive": {"speed": blocks/s, "turn": degrees/s (left), "follow": seat}}]}
+ * "riders": {"0": "name"}, "trunk": {"rider": "name", "open": false}, "drive": {"speed": blocks/s, "turn": degrees/s (left), "follow": seat}}]}
  * A driven car leaves "at"/"ypr" at the scene's start and moves on along a line or a circle; with "follow" this client's
  * player rides along at that seat's eyes (spectator, so the server takes the moves). Each frame the lab notes the time
  * and the mean block light of the road 5-15 blocks ahead (window.__smpCars.trace).
@@ -131,6 +131,24 @@ final class SmpCarLabHook {
 		}
 		if (drive != null && drive.has("follow")) {
 			follow(c, drive.get("follow").getAsInt(), c.rot.getEulerAnglesYXZ(new org.joml.Vector3f()).y);
+		}
+		if (j.has("trunk") && c.def.trunk != null) {
+			JsonObject t = j.getAsJsonObject("trunk");
+			int who = 0;
+			if (t.has("rider")) {
+				for (Player p : Minecraft.getInstance().level.players()) {
+					if (p.getGameProfile().name().equals(t.get("rider").getAsString())) {
+						who = p.getId();
+					}
+				}
+			}
+			if (c.trunkRider != who) {
+				c.sitTrunk(who);
+			}
+			boolean open = t.has("open") && t.get("open").getAsBoolean();
+			if (c.trunkOpen != open) {
+				c.trunkOpen(open);
+			}
 		}
 		if (j.has("riders")) {
 			for (Map.Entry<String, JsonElement> e : j.getAsJsonObject("riders").entrySet()) {
@@ -252,7 +270,14 @@ final class SmpCarLabHook {
 				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, SmpCarRiders.EYES * d.seats[i].scale[1], 0));
 				b.append(i == 0 ? "" : ",").append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
 			}
-			b.append("],\"gauges\":[");                       // each: centre, then the way it faces
+			b.append("],\"trunkEye\":");
+			if (d.trunk != null && c.seat(SmpCars.TRUNK, at, q)) {
+				org.joml.Vector3f up = q.transform(new org.joml.Vector3f(0, c.eyes(SmpCars.TRUNK), 0));
+				b.append('[').append(at[0] + up.x).append(',').append(at[1] + up.y).append(',').append(at[2] + up.z).append(']');
+			} else {
+				b.append("null");
+			}
+			b.append(",\"gauges\":[");                       // each: centre, then the way it faces
 			for (int i = 0; i < d.gauges.length; i++) {
 				org.joml.Vector3f p = c.rot.transform(d.gauges[i].place.transformPosition(new org.joml.Vector3f()));
 				org.joml.Vector3f n = c.rot.transform(d.gauges[i].place.transformDirection(new org.joml.Vector3f(0, 0, 1)).normalize());

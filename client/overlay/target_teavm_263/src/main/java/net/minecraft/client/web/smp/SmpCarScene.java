@@ -154,7 +154,7 @@ final class SmpCarScene {
 
 	/** Where seat {@code i} (car.json's seats order) is in model space, as last posed: the point IV puts a rider on. */
 	void seat(final int i, final SmpCarVars vars, final Matrix4f out) {
-		slot(def.seats[i], vars, out, true);
+		slot(i == SmpCars.TRUNK ? def.trunk : def.seats[i], vars, out, true);
 	}
 
 	private void group(final Group g, final SmpCarVars vars) {

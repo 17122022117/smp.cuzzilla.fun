@@ -91,6 +91,8 @@ final class SmpCarDef {
 	Obj[] body;
 	Slot[] slots;
 	Slot[] wheels, seats;                             // in car.json's order (seats: the driver's first)
+	Slot trunk;                                       // the joke seat lying in the trunk (owner, item 8), or null
+	String trunkLid;                                  // the door variable that opens its lid
 	final Map<String, Part> parts = new HashMap<>();
 	SmpCarAnim.Mod[] mods;
 	String[][] paints;                                // paint k: [texture, burnt texture...]
@@ -176,6 +178,11 @@ final class SmpCarDef {
 		d.seats = pick(c.getAsJsonArray("seats"), byNumber);
 		for (int i = 0; i < d.seats.length; i++) {
 			d.seats[i].seatIndex = i;
+		}
+		if (c.has("trunk_seat") && c.get("trunk_seat").isJsonObject()) {
+			JsonObject t = c.getAsJsonObject("trunk_seat");
+			d.trunk = byNumber.get(t.get("slot").getAsInt());
+			d.trunkLid = t.has("lid_var") ? t.get("lid_var").getAsString() : null;
 		}
 		d.mods = SmpCarAnim.mods(c.get("modifiers"), ids);
 		JsonArray va = c.getAsJsonArray("variants");

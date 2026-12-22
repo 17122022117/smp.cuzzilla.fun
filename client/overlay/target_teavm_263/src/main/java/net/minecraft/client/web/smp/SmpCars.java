@@ -119,6 +119,9 @@ public final class SmpCars {
 	}
 
 	// ----------------------------------------------------------------------------------------------------------- a car
+	/** The seat number of the trunk (car.json's trunk_seat), apart from the seats. */
+	public static final int TRUNK = -1;
+
 	public static final class Car {
 		public final int id;
 		public final String carId;
@@ -130,6 +133,8 @@ public final class SmpCars {
 		SmpCarScene scene;
 		private SmpCarVars vars;
 		int[] riders;                                 // entity id per seat, 0 = nobody
+		int trunkRider;                               // who lies in the trunk, 0 = nobody
+		boolean trunkOpen;                            // the lid is open (someone has the trunk menu open)
 		final SmpCarGlow glow = new SmpCarGlow();
 		int variant;
 		boolean posed;                                // its scene is from this or an earlier frame, not empty
@@ -165,6 +170,9 @@ public final class SmpCars {
 				scene = new SmpCarScene(d);
 				riders = riders == null ? new int[d.seats.length] : Arrays.copyOf(riders, d.seats.length);
 				def = d;
+				if (trunkOpen && d.trunkLid != null) {
+					vars.switches.put(d.trunkLid, 1.0);
+				}
 				if (!Double.isNaN(odometerStart)) {
 					vars.odometer(odometerStart / 1000);
 				}
@@ -192,11 +200,16 @@ public final class SmpCars {
 			posed = false;
 			settled = false;
 			riders = null;
+			trunkRider = 0;
+			trunkOpen = false;
 			SmpCarRiders.leave(this);
 		}
 
 		/** A rider's eyes above the seat's point (the seat's scale is the rider's). */
 		public float eyes(final int seat) {
+			if (seat == TRUNK) {                      // lying: a standing player's eyes along the slot's up
+				return vars() == null || def.trunk == null ? SmpCarRiders.STANDING_EYES : SmpCarRiders.STANDING_EYES * def.trunk.scale[1];
+			}
 			return vars() == null ? SmpCarRiders.EYES : SmpCarRiders.EYES * def.seats[seat].scale[1];
 		}
 
@@ -207,6 +220,27 @@ public final class SmpCars {
 
 		public void health(final double share) {
 			health = share;
+		}
+
+		/**
+		 * Who lies in the trunk (an entity id, or -1), on the cars that have one (car.json's trunk_seat). With the lid
+		 * closed nobody else sees them, name tag and all.
+		 */
+		public void sitTrunk(final int entity) {
+			trunkRider = Math.max(0, entity);
+			SmpCarRiders.changed(this);
+		}
+
+		/** The trunk lid is open (the server's state bit): drawn open, and whoever lies inside is seen and lit. */
+		public void trunkOpen(final boolean open) {
+			trunkOpen = open;
+			if (vars != null && def.trunkLid != null) {
+				vars.switches.put(def.trunkLid, open ? 1.0 : 0.0);
+			}
+		}
+
+		public boolean hasTrunkSeat() {
+			return vars() != null && def.trunk != null;
 		}
 
 		/** Who sits in seat {@code seat} (car.json's order, the driver's first): an entity id, or -1. */
@@ -223,7 +257,7 @@ public final class SmpCars {
 		/** The seat's point in the world as last drawn, and in {@code turn} (if given) which way it faces. A rider's hips
 		 *  are there; their eyes {@link #eyes} above it. */
 		public boolean seat(final int seat, final double[] out, final Quaternionf turn) {
-			if (vars() == null || seat >= def.seats.length) {
+			if (vars() == null || seat >= def.seats.length || seat == TRUNK && def.trunk == null || seat < TRUNK) {
 				return false;
 			}
 			if (!posed) {

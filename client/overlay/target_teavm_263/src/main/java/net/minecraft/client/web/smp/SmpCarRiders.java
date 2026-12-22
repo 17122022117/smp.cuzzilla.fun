@@ -26,6 +26,8 @@ public final class SmpCarRiders {
 	static final float HIPS = 0.70f;
 	/** A sitting player's eyes above the seat's point (1.62 - 0.75), before the seat's scale. */
 	static final float EYES = 0.87f;
+	/** A standing player's eyes above the feet (the trunk's rider "stands" in a frame laid on its side). */
+	static final float STANDING_EYES = 1.62f;
 	private static final float FP_DROP = 5, FP_BACK = 2, FP_IN = 1;   // first person only (pixels of the model)
 
 	private record Ride(SmpCars.Car car, int seat) {
@@ -60,7 +62,48 @@ public final class SmpCarRiders {
 			return false;
 		}
 		Ride r = RIDES.get(mc.player.getId());
-		return r != null && r.car.def != null && r.car.def.seats[r.seat].driver;
+		return r != null && r.car.def != null && r.seat >= 0 && r.car.def.seats[r.seat].driver;
+	}
+
+	/** LevelExtractor: someone lying in a closed trunk isn't drawn for anyone else (a stowaway); name tag and all. */
+	public static boolean hidden(final net.minecraft.world.entity.Entity e) {
+		if (RIDES.isEmpty()) {
+			return false;
+		}
+		Ride r = RIDES.get(e.getId());
+		return r != null && r.seat == SmpCars.TRUNK && !r.car.trunkOpen && e != Minecraft.getInstance().player;
+	}
+
+	/** This client's player lies in a trunk: the car, or null. */
+	static SmpCars.Car inTrunk() {
+		Minecraft mc = Minecraft.getInstance();
+		Ride r = mc.player == null || RIDES.isEmpty() ? null : RIDES.get(mc.player.getId());
+		return r != null && r.seat == SmpCars.TRUNK ? r.car : null;
+	}
+
+	private static float dark = 0;
+	private static long darkAt;
+
+	/**
+	 * In a closed trunk it is dark: the body is drawn from outside only, so from inside the world would show through it.
+	 * A black cover over the view, with a little light at the lid's seams; the lid opening lets the light in (0.4 s).
+	 */
+	static boolean trunkDark(final net.minecraft.client.gui.GuiGraphicsExtractor g) {
+		SmpCars.Car c = inTrunk();
+		long now = System.currentTimeMillis();
+		float want = c == null || c.trunkOpen || !Minecraft.getInstance().options.getCameraType().isFirstPerson() ? 0 : 1;
+		float step = Math.min(1, (now - darkAt) / 400f);
+		darkAt = now;
+		dark = want > dark ? Math.min(want, dark + step) : Math.max(want, dark - step);
+		if (dark <= 0) {
+			return false;
+		}
+		int w = g.guiWidth(), h = g.guiHeight();
+		g.fill(0, 0, w, h, (int) (dark * 0.97f * 255) << 24);
+		// daylight at the seams of the lid: a faint line where it meets the body
+		int seam = (int) (dark * 0.10f * 255) << 24 | 0xC8C0B0;
+		g.fill(w / 6, h / 3, w * 5 / 6, h / 3 + 1, seam);
+		return dark != want;
 	}
 
 	/** LevelExtractor: draw the camera's own entity (the driver's arms). */
@@ -77,10 +120,13 @@ public final class SmpCarRiders {
 
 	static void changed(final SmpCars.Car c) {
 		leave(c);
-		for (int i = 0; i < c.riders.length; i++) {
+		for (int i = 0; c.riders != null && i < c.riders.length; i++) {
 			if (c.riders[i] > 0) {
 				RIDES.put(c.riders[i], new Ride(c, i));
 			}
+		}
+		if (c.trunkRider > 0) {
+			RIDES.put(c.trunkRider, new Ride(c, SmpCars.TRUNK));
 		}
 	}
 
@@ -95,7 +141,9 @@ public final class SmpCarRiders {
 			return;
 		}
 		Vector3f up = TURN.transform(new Vector3f(0, 1, 0)), ahead = TURN.transform(new Vector3f(0, 0, 1));
-		float k = HIPS * r.car.def.seats[r.seat].scale[1];
+		boolean trunk = r.seat == SmpCars.TRUNK;
+		// sitting: the hips on the seat's point; in the trunk the feet are there (a standing seat laid on its side)
+		float k = trunk ? 0 : HIPS * r.car.def.seats[r.seat].scale[1];
 		s.x = AT[0] - up.x * k;
 		s.y = AT[1] - up.y * k;
 		s.z = AT[2] - up.z * k;
@@ -103,7 +151,11 @@ public final class SmpCarRiders {
 		s.bodyRot = yaw;
 		// the head looks where the player looks, as far as a neck goes
 		s.yRot = Mth.clamp(Mth.wrapDegrees(Mth.rotLerp(partial, who.yHeadRotO, who.yHeadRot) - yaw), -85, 85);
-		s.isPassenger = true;
+		if (trunk) {                                     // lying flat: the head lies with the body
+			s.yRot = 0;
+			s.xRot = 0;
+		}
+		s.isPassenger = !trunk;
 		s.isCrouching = false;
 		s.isFallFlying = false;
 		s.isVisuallySwimming = false;
@@ -146,7 +198,7 @@ public final class SmpCarRiders {
 		}
 		s.shadowPieces.clear();                            // the car has one
 		ps.rotate(TURN);
-		float[] k = r.car.def.seats[r.seat].scale;      // the seat's scale is the rider's (wiki Part-Slots, playerScale)
+		float[] k = (r.seat == SmpCars.TRUNK ? r.car.def.trunk : r.car.def.seats[r.seat]).scale;   // the seat's scale is the rider's (wiki Part-Slots)
 		ps.scale(k[0], k[1], k[2]);
 		ps.rotateDegrees(Axis.YP, 180);
 		return true;
@@ -168,7 +220,7 @@ public final class SmpCarRiders {
 			model.rightArm.x += FP_IN;
 		}
 		Ride r = of(s);
-		if (r == null || r.car.def == null || !r.car.def.seats[r.seat].driver || !r.car.posed) {
+		if (r == null || r.car.def == null || r.seat < 0 || !r.car.def.seats[r.seat].driver || !r.car.posed) {
 			return;
 		}
 		SmpCarScene.Wheel w = r.car.scene.wheel();

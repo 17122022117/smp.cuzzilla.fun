@@ -777,3 +777,73 @@ def _trace_picture(plots, path):
             pts = [(40 + (t - 1) / 4 * (w - 60), y0 + h - 12 - v * 10 / 150 * (h - 30)) for t, v in lit]
             d.line(pts, fill=(255, 150, 40), width=1)
     im.save(path)
+
+
+def _has_trunk(car):
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        return bool(json.loads(z.read(f"assets/smpcars/cars/{car}/car.json")).get("trunk_seat"))
+
+
+@pytest.mark.parametrize("car", PICK)
+def test_trunk_seat(lab, geometry, car):
+    """The joke seat (owner, item 8): someone in full armour lying in the trunk. Lid closed: nothing of them is seen
+    from anywhere, name tag included, nothing pokes through the bodywork. Lid open: there they are. And their own view:
+    dark with the lid closed, light coming in when it opens."""
+    if not _has_trunk(car):
+        pytest.skip(f"{car} has no trunk seat")
+    b = lab.qol.player(PLAYERS[1][1])
+    b.close_any_screen()
+    lab.qol.con.run(f"gamemode creative {b.name}")
+    for slot, item in (("head", "netherite_helmet"), ("chest", "netherite_chestplate"), ("legs", "netherite_leggings"),
+                       ("feet", "netherite_boots")):
+        lab.qol.con.run(f"item replace entity {b.name} armor.{slot} with minecraft:{item}")
+    g = geometry[car]
+    c, d = middle(g), size(g) * 0.75 + 1.2
+    views = [("left", 90, 12), ("right", 270, 12), ("behind", 180, 20), ("above", 160, 70)]
+    shots, bad = [], []
+    try:
+        eye = lab.show(stand(car, g), time=0)["on"]["1"]["trunkEye"]
+        assert eye, f"{car}: no trunk eye"
+        for name, yaw, pitch in views:
+            lab.look(orbit(c, d, yaw, pitch), c)
+            lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+            lab.show(stand(car, g), time=0)
+            lab.page.wait_for_timeout(400)
+            empty = lab.shot()
+            for opened in (False, True):
+                lab.show(stand(car, g, trunk={"rider": b.name, "open": opened}), time=0)
+                lab.qol.con.run(f"tp {b.name} {eye[0]:.4f} {eye[1] - 1.62:.4f} {eye[2]:.4f}")    # where the server keeps them
+                lab.page.wait_for_timeout(1200 if opened else 600)                                # the lid swings
+                im = lab.shot()
+                n = int(changed(im, empty, 14).sum())
+                shots.append((f"{car} {name}, lid {'open' if opened else 'closed'}: {n} px changed", im.resize((SW, SH))))
+                if not opened and n > 30:
+                    bad.append(f"{name}: {n} px of the stowaway show with the lid closed")
+            lab.show(stand(car, g), time=0)
+        if not any("open" in t and int(t.split(": ")[1].split()[0]) > 300 for t, _ in shots):
+            bad.append("with the lid open the rider is nowhere to be seen")
+        # our own view from inside
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.qol.con.run(f"gamemode creative {lab.name}")
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")
+        light = {}
+        for opened in (False, True):
+            lab.show(stand(car, g, trunk={"rider": lab.name, "open": opened}), time=0)
+            lab.turn(eye, 180, -70)                         # lying on our back, looking up at the lid
+            lab.page.wait_for_timeout(1200)
+            im = lab.shot()
+            light[opened] = float(np.asarray(im, float).mean())
+            shots.append((f"{car} our own view, lid {'open' if opened else 'closed'}: mean {light[opened]:.0f}", im.resize((SW, SH))))
+        if not light[False] < 25:
+            bad.append(f"inside the closed trunk it isn't dark (mean {light[False]:.0f})")
+        if not light[True] > light[False] + 30:
+            bad.append(f"opening the lid lets no light in ({light[False]:.0f} -> {light[True]:.0f})")
+    finally:
+        lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base reset")
+        lab.qol.con.run(f"gamemode spectator {lab.name}")
+        lab.qol.con.run(f"clear {b.name}")
+        lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
+        lab.show(time=0)
+    grid(shots, OUT / f"{car}-trunk.png", 3, SW, SH)
+    assert not bad, f"{car}: {bad}"

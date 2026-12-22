@@ -834,6 +834,13 @@ The sources are silent here, so these are our own interpretation or design:
 - `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
 - `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **The trunk seat** (owner, item 8): `car.sitTrunk(entityId)` (-1 = empty) and `car.trunkOpen(bool)` (the server's
+  lid bit; it also turns the lid's door variable, `trunk_seat.lid_var`). `SmpCars.TRUNK` (-1) is its seat number for
+  `car.seat(...)` and `car.eyes(...)` (a standing player's eyes along the laid-down slot: the lying head). The rider is
+  drawn in the standing pose in that frame, scaled by the slot; with the lid closed nobody else draws them or their name
+  tag (`SmpCarRiders.hidden`, a LevelExtractor hook). Their own first-person view is covered black (97 %, a faint seam
+  of daylight) while the lid is closed, fading in 0.4 s (the body is drawn from outside only, so the world would show
+  through it otherwise). Seam for the driving side: the trunk rider's camera is first person only, at `car.eyes(TRUNK)`.
 - **First-person arms**: in first person the model's shoulders would sit right beside the eye and fill a third of the
   view, so for our own view only they are moved 5 px lower, 2 back and 1 in (`SmpCarRiders.FP_*`): we look over our
   arms and see forearms and hands low down. The player's own skin and sleeves; no armour or held item.
