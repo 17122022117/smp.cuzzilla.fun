@@ -85,6 +85,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final fun.cuzzilla.smp.polish.core.CarFx fx = new fun.cuzzilla.smp.polish.core.CarFx();   // (block-hit sounds for watchers)
         final Player[] riders;
         final Interaction[] boxes = new Interaction[3];
+        /** The click boxes' size as last sent (see place). */
+        double boxWide, boxTall;
         final Set<Long> watchers = new HashSet<>();
         final CarView at = new CarView();
         boolean moved = true;
@@ -591,12 +593,9 @@ final class CarNet implements Listener, PluginMessageListener {
             });
             byEntity.put(b.seats[i].getEntityId(), b);
         }
-        float wide = (float) Math.max(1.2, PhysCar.bodySpec(spec).hx * 2), tall = (float) (PhysCar.bodySpec(spec).hy * 2 + 0.3);
         for (int i = 0; i < 3; i++) {
             b.boxes[i] = root.getWorld().spawn(here, Interaction.class, e -> {
                 e.setPersistent(false);
-                e.setInteractionWidth(wide);
-                e.setInteractionHeight(tall);
                 e.setResponsive(true);
                 e.getPersistentDataContainer().set(keyPart, PersistentDataType.INTEGER, id);
             });
@@ -815,16 +814,29 @@ final class CarNet implements Listener, PluginMessageListener {
             b.seats[i].teleport(new Location(b.world, ox + t3[0], oy + t3[1], oz + t3[2], yaw, 0), TeleportFlag.EntityState.RETAIN_PASSENGERS);
         }
         // the click boxes along the car's body box (not the model origin: for a car whose origin isn't at the middle of
-        // its body, the boxes sat 1.35 blocks behind it and its bonnet couldn't be clicked; e2e 2026-12-22), the end
-        // ones flush with its front and back, their bottom at the body's bottom
+        // its body, the boxes sat 1.35 blocks behind it and its bonnet couldn't be clicked; e2e 2026-12-22), wrapped
+        // around the body however it lies (core/CarClickBoxes: on its roof they stood in the air above it)
         var n = PhysCar.bodySpec(b.spec);
-        double half = b.boxes[0] instanceof Interaction i0 ? i0.getInteractionWidth() / 2.0 : n.hx;
-        double reach = Math.max(0, n.hz - half);
+        fun.cuzzilla.smp.polish.core.CarClickBoxes.place(new double[] {v.qx, v.qy, v.qz, v.qw}, new double[] {v.px, v.py, v.pz},
+                new double[] {n.cx, n.cy, n.cz}, new double[] {n.hx, n.hy, n.hz}, boxesAt);
+        // (a new size is a metadata packet to everyone who sees the car: only when it really changed, not for every
+        // bump of a slope)
+        boolean resize = Math.abs(boxesAt.width - b.boxWide) > 0.05 || Math.abs(boxesAt.height - b.boxTall) > 0.05;
+        if (resize) {
+            b.boxWide = boxesAt.width;
+            b.boxTall = boxesAt.height;
+        }
         for (int i = 0; i < 3; i++) {
-            M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, n.cy - n.hy, n.cz + (i - 1) * reach, t3);
-            b.boxes[i].teleport(new Location(b.world, v.px + t3[0], v.py + t3[1], v.pz + t3[2]));
+            if (resize && b.boxes[i] instanceof Interaction e) {
+                e.setInteractionWidth((float) b.boxWide);
+                e.setInteractionHeight((float) b.boxTall);
+            }
+            double[] at = boxesAt.at[i];
+            b.boxes[i].teleport(new Location(b.world, at[0], at[1], at[2]));
         }
     }
+
+    private final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt = new fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed();
 
     /** A moving car's body on someone on foot: the server decides that it happened, the rules decide what it does. */
     private void ram(Body b, long now) {
