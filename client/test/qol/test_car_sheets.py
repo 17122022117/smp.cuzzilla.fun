@@ -558,7 +558,17 @@ def test_riders(lab, geometry, car):
         for fov in (70, 90, 110):                         # the game's default, wide, "Quake Pro"
             lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=fov)
             lab.page.wait_for_timeout(300)
-            shots.append((f"{car} {name}, first person, fov {fov}", lab.shot().resize((SW, SH))))
+            arms = lab.shot()
+            shots.append((f"{car} {name}, first person, fov {fov}", arms.resize((SW, SH))))
+        # the owner's switch: carArms off, no arms of our own (vanilla's hand, hidden like the HUD in these pictures)
+        lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
+        lab.page.wait_for_timeout(400)
+        bare = lab.shot()
+        lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
+        lab.page.wait_for_timeout(400)
+        shots.append((f"{car} {name}, first person, fov 110, carArms off", bare.resize((SW, SH))))
+        if name == "straight":
+            assert changed(arms, bare, 20).sum() > 500, f"{car}: carArms off changes nothing"
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
         lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
