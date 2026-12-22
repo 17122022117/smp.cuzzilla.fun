@@ -358,7 +358,8 @@ final class Rig implements CarServer.Host {
 
     /** Where a table goes: build/reports/name.md, or name-seedN.md for another seed. */
     static java.nio.file.Path report(String name) {
-        return java.nio.file.Path.of("build/reports/" + name + (SEED == 0 ? "" : "-seed" + SEED) + ".md");
+        // (a run with a real pack car writes its own files: the plan's tables are the tier-2 sedan's)
+        return java.nio.file.Path.of("build/reports/" + name + (RealPack.MODEL == null ? "" : "-" + RealPack.MODEL) + (SEED == 0 ? "" : "-seed" + SEED) + ".md");
     }
 
     Rig(long seed, Bench.World serverWorld) {
