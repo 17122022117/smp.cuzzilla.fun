@@ -62,6 +62,35 @@ class CarFitTest {
         }
     }
 
+    /**
+     * The quad on its real shape falls asleep within 10 s on flat ground and on a slab slope (supervisor 2026-12-21: keep
+     * this when the CarFit roll-inertia stopgap is replaced by a fix in the core).
+     */
+    @Test
+    void theQuadFallsAsleepOnFlatGroundAndOnASlabSlope() throws Exception {
+        GridWorld slope = new GridWorld(Surfaces.ROAD);
+        for (int k = 1; k <= 12; k++) {
+            if (k >= 2) slope.fill(-6, 0, k, 6, k / 2 - 1, k, Shapes.FULL, Surfaces.ROAD);
+            if (k % 2 == 1) slope.fill(-6, k / 2, k, 6, k / 2, k, Shapes.BOTTOM_SLAB, Surfaces.ROAD);
+        }
+        for (var cars : all()) {
+            CarFit.Fitted f = cars.get("quad");
+            for (Object[] c : new Object[][] {{new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5)}, {slope, new Vec3(0.5, 3.6, 6.5)}}) {
+                World w = (World) c[0];
+                Vec3 at = (Vec3) c[1];
+                CarSim sim = new CarSim(f.spec(), Surfaces.standard());
+                CarState s = at(f, at.x, at.y, at.z);
+                s.running = false;
+                int t = 0;
+                while (!s.asleep && t < 20 * 10) {
+                    sim.tick(s, CarInput.NONE, w);
+                    t++;
+                }
+                assertTrue(s.asleep, "quad at " + at + " asleep within 10 s; still " + s.speed() + " m/s, " + s.angularVelocity().length() + " rad/s");
+            }
+        }
+    }
+
     /** The survival table still holds on the real shape: top speeds and 0→top (15 %, as CarsTest). */
     @Test
     void everyCarKeepsItsTunedDriving() throws Exception {

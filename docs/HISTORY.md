@@ -2,6 +2,16 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: cars, the survival layer (worker C, not deployed)
+- smp-polish `SurvivalCars` on top of `CarNet`: the Car Workshop block (polished tuff + our own art, `client/icons/make_cars.py`),
+  its menu (parts, cars with what's missing, tyres, repair, paint), car items checked against a registry with generations
+  (`cars.yml`, the only save path; cars are never saved with their chunk), owner-only pickup, 3 out per owner, fuel,
+  tyre wear and roadside swaps, crash/ram/bullet/explosion damage, wrecks, repair kits, paint by dye, a shared 9-slot
+  trunk, the chunk-ahead governor, portals, the void (back to the owner by mail), owner notes + map markers (`S_OWN`),
+  hand pushing, the car radio (listen only), headlights through DynamicLights, `/help cars`, every § Discovery hint.
+- Tests: gradle Car* unit tests; real-server e2e `client/test/qol/test_cars.py` driving through `CarBot` (the net module's
+  driver side, test hooks only). Go-live checklist: docs/CARS-PLAN.md § Cars go-live checklist (`cars.enabled` stays false).
+
 ## 2026-12-21: the first visit waits for the gun pack (owner decision)
 - `SmpPacks.beforeBoot` (WebMain hook in apply_smp.py): on a first visit (or a new gun pack version) the boot screen
   stays up with "downloading the guns… 12 / 34 MB · first visit only" until the pack is stored, so the first resource

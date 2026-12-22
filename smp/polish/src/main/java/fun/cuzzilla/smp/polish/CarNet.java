@@ -640,7 +640,19 @@ final class CarNet implements Listener, PluginMessageListener {
         return System.nanoTime() / 1_000_000L;
     }
 
+    /** Main-thread time spent on cars (ticks + incoming reports, re-simulation included), for the measurements. */
+    long busyNanos;
+
     private void tick() {
+        long t0 = System.nanoTime();
+        try {
+            tickInner();
+        } finally {
+            busyNanos += System.nanoTime() - t0;
+        }
+    }
+
+    private void tickInner() {
         long now = now();
         server.tick(now);
         for (Body b : new ArrayList<>(cars.values())) {     // (a rule may take a car away)
@@ -784,6 +796,15 @@ final class CarNet implements Listener, PluginMessageListener {
         if (!on || !Net.CHANNEL.equals(channel)) {
             return;
         }
+        long t0 = System.nanoTime();
+        try {
+            received(p, data);
+        } finally {
+            busyNanos += System.nanoTime() - t0;
+        }
+    }
+
+    private void received(Player p, byte[] data) {
         long id = pid(p);
         players.put(id, p);
         boolean knew = server.saidHello(id);

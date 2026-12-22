@@ -484,3 +484,27 @@ def test_driving_hints_come_once(cars):
         wait(lambda: car(q, cid)["riders"][0] == "", "out")
     keys = msgs(q, mark, A, "hint-car-keys")
     assert len(keys) <= 1, "the keys hint at most once"
+
+
+# ---------------------------------------------------------------------------------------------- cost
+
+def test_main_thread_cost_of_twelve_cars_three_driven(cars):
+    """Item 1 of the brief: what cars cost the server per tick. Printed for the report; bounded loosely (a shared PC)."""
+    q = cars
+    ids = []
+    for i in range(12):
+        e = q.con.test("state", "garage-spawn", A, "cagouille" if i % 2 else "quad", X - 30 + 6 * (i % 6), GROUND, Z - 12 + 12 * (i // 6))
+        ids.append(e["id"])
+    time.sleep(2)
+    for who, cid in zip((A, B, C), ids[:3]):
+        seat_in(q, who, cid)
+        bot(q, who, "drive", 0.8, 0.3)
+    time.sleep(2)
+    q.con.test("state", "garage-cost", "reset")
+    time.sleep(10)
+    cost = q.con.test("state", "garage-cost")
+    print(f"CARS COST: {cost}")
+    for who in (A, B, C):
+        bot(q, who, "drive", 0, 0, 1)
+    assert cost["cars"] == 12 and cost["driven"] == 3
+    assert cost["netUsPerTick"] + cost["survivalUsPerTick"] < 10000, "under 10 ms a tick for 12 cars (a fifth of a tick)"

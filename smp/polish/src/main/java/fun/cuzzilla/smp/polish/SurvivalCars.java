@@ -955,7 +955,18 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     // ------------------------------------------------------------------ every tick
 
+    private long busyNanos, costFrom;
+
     private void tick() {
+        long t0 = System.nanoTime();
+        try {
+            tickInner();
+        } finally {
+            busyNanos += System.nanoTime() - t0;
+        }
+    }
+
+    private void tickInner() {
         tick++;
         if (tick % 10 == 0) standUp();
         for (Live l : new ArrayList<>(live.values())) {
@@ -1594,6 +1605,35 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             e.gen = gen;
             p.getInventory().addItem(it);
             return Map.of("given", true);
+        });
+        t.state("garage-spawn", a -> {                             // `state garage-spawn <owner> <model> <x> <y> <z>`: built and parked, no item
+            String[] v = a.trim().split("\\s+");
+            Player p = Bukkit.getPlayerExact(v[0]);
+            CarModels.Model m = models.all.get(v[1]);
+            if (!on || p == null || m == null) return Map.of("error", "no");
+            Entry e = reg.create(p.getUniqueId(), p.getName(), m.id(), m.spec().wheelCount(), CarMenus.TRUNK, m.health(), m.tank());
+            reg.place(e.id, e.gen, Integer.MAX_VALUE, w -> true);
+            World w = p.getWorld();
+            CarState st = CarState.spawn(m.spec(), new Vec3(Double.parseDouble(v[2]), Double.parseDouble(v[3]) - m.fit().ground() + 0.01, Double.parseDouble(v[4])), -90, m.tank());
+            e.world = w.getName();
+            e.x = st.px;
+            e.y = st.py;
+            e.z = st.pz;
+            e.exact = st.encode();
+            save();
+            return show(stand(e, m, w, stateOf(e, m)).e);
+        });
+        t.state("garage-cost", a -> {                              // `state garage-cost [reset]`: main-thread time on cars
+            if (a.trim().equals("reset")) {
+                net.busyNanos = 0;
+                busyNanos = 0;
+                costFrom = tick;
+            }
+            long ticks = Math.max(1, tick - costFrom);
+            int driven = 0;
+            for (Live l : live.values()) if (l.b.riders[0] != null) driven++;
+            return Map.of("ticks", ticks, "netUsPerTick", net.busyNanos / 1000.0 / ticks, "survivalUsPerTick", busyNanos / 1000.0 / ticks,
+                    "cars", live.size(), "driven", driven);
         });
         t.state("garage-restore", a -> Map.of("said", restore(Integer.parseInt(a.trim()))));
         t.reset("garage", () -> {
