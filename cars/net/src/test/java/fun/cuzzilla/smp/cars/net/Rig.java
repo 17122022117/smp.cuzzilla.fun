@@ -503,7 +503,8 @@ final class Rig implements CarServer.Host {
         double errNowMean, errNowMax; // blocks from where the car truly is at that instant (mostly speed × lag)
         double errMean, errP95, errMax;      // blocks from where the car truly was lagMs ago: the playback's own error
         double headP95, headMax;      // degrees, same comparison
-        double jerkRatio;             // RMS jerk of the drawn path ÷ RMS jerk of the true path at the same frames
+        double jerkDrawn, jerkTrue;   // RMS jerk (m/s³) of the drawn and the true path over the same frames, hits left out
+        double jerkRatio;             // RMS jerk of the drawn path ÷ RMS jerk of the true path at the same frames, hits left out
         double dvMax, dvTrueMax;      // worst frame-to-frame velocity change, drawn and true (m/s)
         double dvExcess;              // worst drawn frame-to-frame velocity change beyond the biggest true one within 0.12 s (m/s)
         double backtrack;             // furthest the drawn car moved backwards while the true one moved forwards (blocks)
@@ -538,6 +539,7 @@ final class Rig implements CarServer.Host {
         List<double[]> dvs = new ArrayList<>();          // {t, drawn Δv, true Δv}
         int ti = 0;
         double jd = 0, jt = 0;
+        List<double[]> jerks = new ArrayList<>();        // {t, drawn jerk², true jerk²}
         int jn = 0, guessed = 0;
         Frame p1 = null, p2 = null, p3 = null;
         double worstPath = -1;
@@ -599,9 +601,7 @@ final class Rig implements CarServer.Host {
                         double pax = (p1.x - p2.x) / dt1 - (p2.x - p3.x) / dt2, paz = (p1.z - p2.z) / dt1 - (p2.z - p3.z) / dt2;
                         double ptax = (tPrev[0] - tPrev2[0]) / dt1 - (tPrev2[0] - tPrev3[0]) / dt2, ptaz = (tPrev[1] - tPrev2[1]) / dt1 - (tPrev2[1] - tPrev3[1]) / dt2;
                         double j = Math.hypot(ax - pax, az - paz) / (dt * dt), tj = Math.hypot(tax - ptax, taz - ptaz) / (dt * dt);
-                        jd += j * j;
-                        jt += tj * tj;
-                        jn++;
+                        jerks.add(new double[] {f.t, j * j, tj * tj});
                     }
                 }
             }
@@ -611,6 +611,27 @@ final class Rig implements CarServer.Host {
         }
         if (r.frames == 0) {
             return r;
+        }
+        // Jerk is about how the driving looks. A hit is not driving: whether the true car's stop at a wall falls into
+        // one frame or two alone moves an RMS over the whole run by half (seen when the core's wheels became solid
+        // against walls: 1.34 → 1.69 in one cell, nothing else changed). Frames within 0.12 s of a true change no tyre
+        // can make are left out here; what a hit looks like is measured by the frame Δv excess below.
+        List<Double> hits = new ArrayList<>();
+        for (double[] d : dvs) {
+            if (d[2] > 60 * nominalDt) {
+                hits.add(d[0]);
+            }
+        }
+        for (double[] j : jerks) {
+            boolean hit = false;
+            for (double h : hits) {
+                hit |= Math.abs(h - j[0]) <= 0.12;
+            }
+            if (!hit) {
+                jd += j[1];
+                jt += j[2];
+                jn++;
+            }
         }
         // a sudden true change (a wall) is drawn over the few frames between two snapshots: compare each drawn change
         // with the biggest true one within 0.12 s of it
@@ -642,7 +663,9 @@ final class Rig implements CarServer.Host {
         r.errMax = errs.get(errs.size() - 1);
         r.headP95 = heads.get((int) (heads.size() * 0.95));
         r.headMax = heads.get(heads.size() - 1);
-        r.jerkRatio = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);
+        r.jerkRatio = jn == 0 || jt == 0 ? 1 : Math.sqrt(jd / jt);   // (hits left out, see above)
+        r.jerkDrawn = jn == 0 ? 0 : Math.sqrt(jd / jn);
+        r.jerkTrue = jn == 0 ? 0 : Math.sqrt(jt / jn);
         r.guessed = guessed / (double) r.frames;
         return r;
     }

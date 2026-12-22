@@ -490,14 +490,19 @@ public final class RemoteCar {
         double ka = la > 3 * chord ? 3 * chord / la : 1, kb = lb > 3 * chord ? 3 * chord / lb : 1;
         h10 *= ka;
         h11 *= kb;
-        out.px = h00 * a.px + h10 * a.vx + h01 * b.px + h11 * b.vx;
-        out.py = h00 * a.py + h10 * a.vy + h01 * b.py + h11 * b.vy;
-        out.pz = h00 * a.pz + h10 * a.vz + h01 * b.pz + h11 * b.vz;
+        // The core moves a car by the velocity it has after the step: a snapshot's velocity is the one half a step
+        // before its position. As tangents they need that half step added, or every join shows as a ripple in the
+        // drawn speed (0.07 m/s under full throttle: 1.7 mm that the curve had to make up every 50 ms).
+        double half = 0.5 * Net.STEP / span;
+        double hx = half * (b.vx - a.vx), hy = half * (b.vy - a.vy), hz = half * (b.vz - a.vz);
+        out.px = h00 * a.px + h10 * (a.vx + hx) + h01 * b.px + h11 * (b.vx + hx);
+        out.py = h00 * a.py + h10 * (a.vy + hy) + h01 * b.py + h11 * (b.vy + hy);
+        out.pz = h00 * a.pz + h10 * (a.vz + hz) + h01 * b.pz + h11 * (b.vz + hz);
         // the velocity the eye sees: the curve's own slope
         double d00 = (6 * s2 - 6 * s) / span, d10 = (3 * s2 - 4 * s + 1) * ka, d01 = -d00, d11 = (3 * s2 - 2 * s) * kb;
-        out.vx = d00 * a.px + d10 * a.vx + d01 * b.px + d11 * b.vx;
-        out.vy = d00 * a.py + d10 * a.vy + d01 * b.py + d11 * b.vy;
-        out.vz = d00 * a.pz + d10 * a.vz + d01 * b.pz + d11 * b.vz;
+        out.vx = d00 * a.px + d10 * (a.vx + hx) + d01 * b.px + d11 * (b.vx + hx);
+        out.vy = d00 * a.py + d10 * (a.vy + hy) + d01 * b.py + d11 * (b.vy + hy);
+        out.vz = d00 * a.pz + d10 * (a.vz + hz) + d01 * b.pz + d11 * (b.vz + hz);
         M.nlerp(a.qx, a.qy, a.qz, a.qw, b.qx, b.qy, b.qz, b.qw, s, q);
         out.qx = q[0];
         out.qy = q[1];
