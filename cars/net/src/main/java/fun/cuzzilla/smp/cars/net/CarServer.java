@@ -1462,6 +1462,11 @@ public final class CarServer {
         }
     }
 
+    /** Nobody controls this car (its driver is gone, or has said nothing for takeoverMs): we bring it to rest. */
+    private boolean stopping(Car c, long nowMs) {
+        return c.driver == 0 ? nowMs >= c.pushedMs : nowMs - c.lastReportMs > tune.takeoverMs;
+    }
+
     private void sendCorrection(Car c, int why, long nowMs, int snapFlags) {
         corrected++;
         correctedWhy[why & 7]++;
@@ -1547,7 +1552,7 @@ public final class CarServer {
         // brake down to walking pace, then the handbrake (CarInput.stop, chosen step by step from the car's own
         // motion). Until 2026-12-22 it was the handbrake alone: from 25 m/s that took 38 blocks, after the 2.5 s it
         // had already rolled.
-        boolean stopping = c.driver == 0 ? nowMs >= c.pushedMs : nowMs - c.lastReportMs > tune.takeoverMs;
+        boolean stopping = stopping(c, nowMs);
         int in = stopping ? CarInput.park(c.simInput) : c.driver == 0 || nowMs - c.lastReportMs > tune.holdInputMs ? CarInput.coast(c.simInput) : c.simInput;
         int seq = c.now.seq;
         int g = 0;
@@ -1661,9 +1666,12 @@ public final class CarServer {
                     boolean stopped = wasMoving && c.now.atRest(), settled = c.restSteps >= tune.restSteps;
                     if (c.pending != 0 && (stopped || settled || !c.now.atRest() && nowMs - c.renewedMs >= tune.renewMs)) {
                         // the correction the driver has not answered is out of date: replace it
+                        // ("takeover" only while we brake the car: the client replays a takeover's steps as braked
+                        // ones. A driver whose answer is merely late drove on with its own keys.)
+                        int why = stopping(c, nowMs) ? Net.WHY_TAKEOVER : Net.WHY_MOTION;
                         corrected--;
-                        correctedWhy[Net.WHY_TAKEOVER]--;
-                        sendCorrection(c, Net.WHY_TAKEOVER, nowMs, Net.SNAP_SERVER);
+                        correctedWhy[why]--;
+                        sendCorrection(c, why, nowMs, Net.SNAP_SERVER);
                         if (settled) {
                             c.restSteps = tune.restSteps;    // (it is: that was the last word about this stop)
                         }

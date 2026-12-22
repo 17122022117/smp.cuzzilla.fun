@@ -531,6 +531,23 @@ class NetSimMoreTest {
         out("");
     }
 
+    /**
+     * A correction the driver answers late (over the 500 ms after which the server sends it again) is not a takeover:
+     * the server has not braked the car, so the client must not replay the steps since as braked ones. The second
+     * sending used to say "takeover" whatever the reason, and since a takeover is replayed as the server ran it
+     * (CarInput.stop), a driver on a link half a second late lost 11 m/s at every correction: with an emptied tank the
+     * car came to rest 155 blocks short of an honest one's. A sending says "takeover" only while the server brakes.
+     */
+    @Test void aCorrectionAnsweredLateIsNotABrake() {
+        double honest = reach(lateLink(0, true));
+        for (double late : new double[] {0.25, 0.45, 0.6}) {
+            Rig rig = lateLink(late, true);
+            assertTrue(rig.server.corrected > 0, "link " + late + " s late: corrected");
+            assertEquals(0, rig.server.correctedWhy[Net.WHY_TAKEOVER], "link " + late + " s late: nothing was taken over");
+            assertTrue(reach(rig) > honest - 5, "link " + late + " s late: the car rolls out as an honest one's does (" + honest + "): " + reach(rig));
+        }
+    }
+
     private static void cheatRow(Rig rig, String name, double fair, double limit) {
         double fastest = 0;
         for (Rig.Frame x : rig.authority.get(1)) {
