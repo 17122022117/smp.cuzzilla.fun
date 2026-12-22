@@ -171,7 +171,7 @@ general-topics:
     fullText: |
       voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes)
       change it or switch it off: Options, SMP Settings
-      radio: craft one (recipe book: lightning rod, iron, redstone, copper)
+      radio (needs voice chat on): craft one, it's in the recipe book
       hold it + push-to-talk and everyone on its channel hears you anywhere; carried, you hear it
       right-click the radio to tune it (1-99, anyone can listen in)
   Servers:

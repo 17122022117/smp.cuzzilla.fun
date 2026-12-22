@@ -918,3 +918,13 @@ def test_the_lucky_help_page_shows_the_real_odds():
     shown = {t: int(p) for t, p in re.findall(r"\b(common|uncommon|rare|epic|jackpot|trap) (\d+)%", page)}
     assert shown == {t: sum(table[o] for o in ids) for t, ids in tiers.items()}, shown
     assert "/help lucky" in yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())["general-topics"]["Features"]["fullText"]
+
+
+def test_help_says_what_a_confused_player_asked_for():
+    """Walkthrough 2026-12-22 (skeptic sn): things a new player had no way to learn anywhere."""
+    d, _ = _help_parts()
+    page = lambda name: d["general-topics"][name]["fullText"]
+    assert "needs voice chat on" in page("Voice"), "a radio is silent with voice chat off and nothing says why"
+    assert "the grey tag before a name" in page("Servers"), "what [arena] / [deathmatch] / [season 0] in chat mean"
+    assert "Z scope zoom or sight" in page("Guns"), "Z also switches between the sights of a two-sight scope"
+    assert "TaCZ (Timeless and Classics Zero) by the TACZ Dev Team, CC BY-NC-ND 4.0" in page("Guns"), "the full credit line"
