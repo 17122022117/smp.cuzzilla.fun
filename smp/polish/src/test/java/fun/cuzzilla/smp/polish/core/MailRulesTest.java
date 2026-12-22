@@ -50,6 +50,16 @@ class MailRulesTest {
         assertEquals("a\u200Db", MailRules.letter("a\u200Db\u200E", 10, 8));        // keeps the joiner, drops LRM
     }
 
+    // a modified client can answer the dialog with any text: whatever arrives is cut and cleaned on the server
+    @Test void aForgedLetterIsCutAndCleaned() {
+        String huge = MailRules.letter("A".repeat(10_000), 256, 8);
+        assertEquals(256, huge.length());
+        assertTrue(MailRules.pages("From someone_16_chars\nDec 21, 12:00", huge).size() <= 3);
+        assertEquals(8, MailRules.letter("x\n".repeat(5_000), 256, 8).lines().count());       // no wall of blank lines
+        assertEquals("abc", MailRules.letter("a\u202Eb\u2066c\u0000\u001B", 256, 8));         // bidi overrides, NUL, ESC
+        assertEquals("<red>hi</red>", MailRules.letter("<red>hi</red>", 256, 8));             // tags stay text (never parsed)
+    }
+
     @Test void pagesNeverRunOverAndBreakAtSpaces() {
         assertEquals(List.of("From A\n\nshort"), MailRules.pages("From A", "short"));
         assertEquals(List.of("From A"), MailRules.pages("From A", null));

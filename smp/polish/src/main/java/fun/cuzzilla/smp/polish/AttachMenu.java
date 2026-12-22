@@ -246,7 +246,7 @@ final class AttachMenu implements Listener {
         e.setCancelled(true);
         if (!(e.getWhoClicked() instanceof Player p) || e.getClickedInventory() != e.getInventory()) return;
         String what = h.slots.get(e.getRawSlot());
-        if (what == null) return;
+        if (what == null || !GunsmithRules.makes(e.getClick().name())) return;   // a real click, not a key over a tile
         if (h.type == null) {                                        // overview: open a slot's list
             list(p, h, what);
             return;

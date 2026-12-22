@@ -223,4 +223,41 @@ class ConfigTest {
             if (!k.equals("hint-gun-bench-moved"))
                 assertFalse(c.getString("messages." + k, "").contains("fletching"), k);
     }
+
+    /** Vanilla's default font: pixels a character advances (most are 6). */
+    private static int px(String text) {
+        int w = 0;
+        for (int cp : text.codePoints().toArray()) {
+            if ("i!.,:;'|".indexOf(cp) >= 0) w += 2;
+            else if (cp == 'l' || cp == '`') w += 3;
+            else if (" tI[]".indexOf(cp) >= 0) w += 4;
+            else if ("fk<>()*{}\"".indexOf(cp) >= 0) w += 5;
+            else if (cp < 0x100) w += 6;
+            else w += 9;                                   // unifont symbols (the envelope) are wider
+        }
+        return w;
+    }
+
+    // skeptic round 2026-12-21: "mail for <owner> · put items in, then Send" ran out of the parcel window to the right
+    // (a chest window's title has 160 px), in near-white on the light grey panel: the one instruction was unreadable.
+    @Test void mailboxWindowTitlesFitAndCanBeRead() throws Exception {
+        var m = config().getConfigurationSection("messages");
+        for (String key : new String[] {"mailbox-title-own", "mailbox-title-to"}) {
+            Component c = MiniMessage.miniMessage().deserialize(m.getString(key),
+                    TagResolver.resolver(Messenger.BRAND, Placeholder.unparsed("owner", "WWWWWWWWWWWWWWWW"))).colorIfAbsent(Brand.TEXT);
+            String plain = PlainTextComponentSerializer.plainText().serialize(c);
+            assertTrue(px(plain) <= 160, key + " is " + px(plain) + " px wide with a 16-letter name: " + plain);
+            java.util.ArrayDeque<net.kyori.adventure.text.format.TextColor> colours = new java.util.ArrayDeque<>();
+            net.kyori.adventure.text.flattener.ComponentFlattener.basic().flatten(c, new net.kyori.adventure.text.flattener.FlattenerListener() {
+                @Override public void pushStyle(net.kyori.adventure.text.format.Style st) {
+                    colours.push(st.color() != null ? st.color() : colours.isEmpty() ? Brand.TEXT : colours.peek());
+                }
+                @Override public void popStyle(net.kyori.adventure.text.format.Style st) { colours.pop(); }
+                @Override public void component(String text) {
+                    if (!text.isBlank()) assertEquals(Brand.DOOM, colours.peek(),
+                            key + ": '" + text + "' is not in the dark brand colour (light text can't be read on a window)");
+                }
+            });
+        }
+    }
 }

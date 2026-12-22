@@ -13,7 +13,7 @@ import pytest
 
 from stack import STACK
 
-from qol_fixtures import GROUND, PLAYERS
+from qol_fixtures import GROUND, PLAYERS, gun_errors
 from gun_sheets import past_tutorial
 
 pytestmark = pytest.mark.skipif(not os.environ.get("SMP_LENS_BENCH"), reason="SMP_LENS_BENCH not set")
@@ -67,5 +67,5 @@ def test_lens_cost(qol):
                 page.wait_for_timeout(600)
         page.wait_for_timeout(800)
     print("\n" + "\n".join(rows))
-    errors = [c for c in a.g.console if "[smp] gun" in c or "INVALID" in c]
+    errors = gun_errors(a.g.console)
     assert not errors, errors[-3:]

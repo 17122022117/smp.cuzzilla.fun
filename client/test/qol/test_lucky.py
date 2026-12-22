@@ -387,20 +387,22 @@ def test_trap_mobs_hunt_only_the_opener_drop_nothing_and_leave(qol, opener):
     bx, y, bz = site(qol, 41)
     qol.scene.tp(alt.name, bx - 3, y, bz + 2)                         # right next to the opener
     qol.con.run(f"effect give {p.name} resistance 120 4 true")
-    open_it(qol, p, bx, y, bz, "zombies")
-    time.sleep(3)
-    mobs = lucky(qol)["mobs"]
-    assert len(mobs) == 3 and all(m["target"] == p.name for m in mobs), mobs
-    qol.con.run(f"kill @e[type=minecraft:zombie,limit=1,sort=nearest,x={bx},y={y},z={bz}]")
-    time.sleep(0.6)
-    items = around(qol, bx, y, bz, r=10)["items"]
-    assert not any(k.startswith("leather_") or k == "rotten_flesh" for k in items), items
-    assert qol.con.player(alt.name)["health"] == 20, "a trap mob hurt the bystander"
-    qol.con.run("tick sprint 1260")                                   # past mob-seconds (60 s of game ticks)
-    deadline = time.time() + 40
-    while lucky(qol)["mobs"] and time.time() < deadline:
-        time.sleep(0.5)
-    qol.con.run("tick sprint stop")
+    # mob-seconds shortened instead of `tick sprint`: sprinting the server while zombies knock the opener about got
+    # them kicked ("floating too long": the client can't keep up with a sprinting server), every run
+    with qol.override({"lucky-blocks.mob-seconds": 9}):
+        open_it(qol, p, bx, y, bz, "zombies")
+        time.sleep(3)
+        mobs = lucky(qol)["mobs"]
+        assert len(mobs) == 3 and all(m["target"] == p.name for m in mobs), mobs
+        qol.con.run(f"kill @e[type=minecraft:zombie,limit=1,sort=nearest,x={bx},y={y},z={bz}]")
+        time.sleep(0.6)
+        items = around(qol, bx, y, bz, r=10)["items"]
+        assert not any(k.startswith("leather_") or k == "rotten_flesh" for k in items), items
+        assert qol.con.player(alt.name)["health"] == 20, "a trap mob hurt the bystander"
+        assert lucky(qol)["mobs"], "they left before their time"
+        deadline = time.time() + 20                                    # past mob-seconds
+        while lucky(qol)["mobs"] and time.time() < deadline:
+            time.sleep(0.5)
     assert not lucky(qol)["mobs"]
     assert around(qol, bx, y, bz, r=16)["entities"].get("zombie", 0) == 0
 

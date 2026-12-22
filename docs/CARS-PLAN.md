@@ -1130,6 +1130,36 @@ pack.mcmeta, CREDITS.txt
 `rgb` = a representative colour per paint: the average of the paint area, which is the opaque texels that differ
 between the car's paints. The server maps a dye to the nearest paint without reading textures.
 
+### Drawn-triangle masks (`car.json` `masks`, `parts[key].masks`)
+The meshes are the packs' own geometry, every triangle kept. Many objects have triangles that a texture leaves fully
+see-through: light bars and their roof mounts that only the police paints (not shipped) show, snow chains that only the
+wheel's chained variant (not shipped) shows, slivers on blinkers, pedals, door handles, mud overlays over places no
+paint has mud. They draw nothing at full resolution, but with mipmaps they pick up the opaque texels around them and
+come back as a ghost. Some triangles are see-through in one paint and drawn in another. So the pack says, per object
+and per texture it can wear, which triangles are drawn; **the client draws only those, at every distance**, for the
+texture the car wears. The level-0 picture is unchanged by construction.
+- **Which textures an object can wear:** a body object, every texture of every paint we ship (each paint's `textures`;
+  `textureIndex` can swap among them). A part's object, the part's `texture`; a part painted with the car's paint
+  (`texture: "paint"`) wears the body's textures. Untextured windows have no mask.
+- **Rule (`cars_pack.tri_drawn`):** a triangle is drawn under a texture if any texel whose square overlaps the
+  triangle's UV triangle (texel x = u × width, row = (1 − v) × height, both wrapping) has alpha ≥ the cut. The cut is
+  26 (0.1, the cut-out) for every kind except `translucent` objects (mud, frost; blended), where it is 1. Any
+  level-0 sample inside the triangle lands in one of those texels, so a triangle marked not drawn shows nothing at
+  level 0 from any view.
+- **Encoding:** `drawn` is the base64 of a bit string, bit k = byte k / 8, bit k % 8 (least significant first) = 1 if
+  the object's triangle k is drawn, in the stored order (after the decal `layers` reordering). Padding bits are 0.
+- **Omitted:** a texture under which every triangle of the object is drawn; an object with no such texture. Textures
+  with the same mask share one entry (the usual case: the paints share their alpha). An object or texture missing
+  from `masks` = draw every triangle.
+- **Lights:** the masks are for the textured pass. A lit light's glow (IV draws its colour over the light's mesh) is
+  the renderer's choice; the preview draws the glow only on drawn texels.
+- **Size:** 159 objects carry masks over the 11 cars, 172 entries, 43 KB of JSON (5.3 KB deflated), against the
+  1.0 MB up front.
+- Tests (`test_cars_pack.py`): every mask equals `tri_drawn` recomputed on the shipped mesh for every car, paint
+  and part; no hidden triangle has an opaque texel at any of 256 random points inside it; the union over the paints'
+  main textures equals `drawn_triangles` (the bbox rule); the previews at rest and with doors, hood and trunk open,
+  first and last paint, are pixel-identical with and without the masks.
+
 ### Geometry (binary)
 `car.json` `mesh` = `{bin, objects: {name: {verts, tris, pos, uv, n, i, layers?}}}`, and each part's `mesh` has the
 same shape.
@@ -1224,7 +1254,8 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
 - `slots`: `{slot, type, pos, rot?, scale?, mirrored?, inverse_mirroring?, steers?, driver?, after?, spare?, min?, max?,
   part?, ops?}`.
 - `parts`: `{key: {ref, type, name, mesh, texture, objects, lights, movement?, ground?, engine?, seat?, sounds,
-  modifiers?, folded?}}`.
+  modifiers?, folded?, masks}}`. `masks`: the part's drawn-triangle masks, as `masks` below.
+- **`masks`**: `{object: [{textures: [pack path...], drawn: base64}]}`, the body's drawn-triangle masks (below).
 - `wheels`: `[{slot, pos, part, steers, side, mirrored, radius, width, axle (0 = front-most), dual?: inner|outer}]`.
   The truck's 8 rear wheels are two dual pairs per axle.
 - `seats`: driver first. Only slots someone can ride in (`cars_pack.is_seat`): a seat slot with a part (a seat model,
@@ -1381,11 +1412,36 @@ The fields were agreed with worker A (physics, CarSpec). `{"format": 1, "cars": 
 - `engine`: IV engine figures (maxRPM, gearRatios, isAutomatic, fuelConsumption...); tuning starting points only
 - `bbox {min, max}`: what is really drawn at rest, body plus every installed part (wheels included). Rest = every
   variable 0: doors, hood and trunk closed, nothing animated in. Counted triangle by triangle
-  (`cars_pack.drawn_triangles`): an object hidden by a visibility op at those values is left out, and so is every
-  triangle whose texture is transparent there (alpha < 26, the cut-out) in **all** the paints we ship. That removes
+  (`cars_pack.drawn_triangles`, the rule of "Drawn-triangle masks" for each paint's main texture): an object hidden
+  by a visibility op at those values is left out, and so is every triangle that is not drawn in **any** of the paints
+  we ship. That removes
   the parts that only show on the police variants we leave out (light bars and their roof mounts, the siren button)
   and the snow chains, which stay transparent until a part changes their texture. Untextured windows count.
 - `bbox_body`, `bbox_wheels`: the same, split into everything but the road wheels, and the road wheels alone.
+- **`floor`**: the body's floor for the physics hull's bottom (y, blocks). Rule (`cars_pack.floor_of`): only the
+  model's object named `body` (no parts such as engines or seats, no axles or other objects, no wheels, no mud
+  overlays), its drawn triangles at rest projected on the ground into a height map of 1/16-block cells (y at each cell
+  centre, the lowest surface per cell; vertical faces cover no cell); `floor` is the height the lowest 0.25 block²
+  (64 cells) of that map reaches. So a sump, an exhaust or a mudflap below the floor pan doesn't lower the hull.
+  `bbox_body` still includes everything.
+
+  | car | floor | bbox_body floor | packs' lowest collision box | tyre bottom | lowest seat |
+  |---|---|---|---|---|---|
+  | quad | 0.125 | 0.0625 (axles) | 0.112 | -0.2266 | 0.65 |
+  | prospector | -0.1094 | -0.1875 (axles) | 0.100 | -0.4744 | 0.43 |
+  | crocodile | -0.1875 | -0.1875 | 0.062 | -0.4866 | 0.5625 |
+  | cagouille | -0.25 | -0.25 | -0.125 | -0.4688 | 0.1938 |
+  | diplomat | -0.1875 | -0.3691 (engine sump) | -0.188 | -0.4125 | 0.18 |
+  | diplomat_estate | -0.1875 | -0.3691 (engine sump) | -0.188 | -0.4125 | 0.18 |
+  | hippo | -0.1562 | -0.1562 | 0.000 | -0.4453 | 0.5625 |
+  | thunderclap | -0.1562 | -0.1562 | -0.062 | -0.3875 | 0.37 |
+  | vandal | -0.3125 | -0.3133 | -0.188 | -0.4359 | 0.0937 |
+  | highwayman | -0.25 | -0.2587 (engine) | -0.062 | -0.4547 | 0.1094 |
+  | longhauler | -0.1867 | -0.1875 (axles) | 0.040 | -0.4688 | 0.7 |
+
+  The quad's lowest body part is its axles (0.0625), 6 cm under the floor the rule gives (0.125, the body shell's
+  underside). They sit between the wheels and ride with them, so the shell is the right bottom for the hull. The
+  packs' collision boxes (all `interior` groups at floor level) mostly end higher than the drawn floor.
 - `centre_offset`: model origin → `bbox` centre
 - `wheels`: `[{slot, pos (hub centre), radius (= IV ground height × scale / 2), width, steers, steer_ratio (wheel angle
   per unit of rudder, from the slot's rudder op; −1 = rear steer the other way), side, axle, dual?}]`. A dual pair

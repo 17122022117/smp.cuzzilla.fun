@@ -84,6 +84,34 @@ class ReturnStateTest {
         assertFalse(ReturnState.keepsLimboRedirect("griefing, bye"));
     }
 
+    /** kill -9 / OOM kill / power cut of the smp: the backend socket just closes, and Velocity itself makes up the
+     *  "kick reason" (ConnectionMessages.INTERNAL_SERVER_CONNECTION_ERROR). That is a crash, not a kick. */
+    @Test void aBackendThatVanishesIsACrashNotAKick() {
+        assertTrue(ReturnState.keepsLimboRedirect("velocity.error.internal-server-connection-error"));
+        assertTrue(ReturnState.keepsLimboRedirect("An internal server connection error occurred."));
+        assertTrue(ReturnState.keepsLimboRedirect("velocity.error.connected-server-error"));
+        assertFalse(ReturnState.keepsLimboRedirect("velocity.error.moved-to-new-server"), "only Velocity's own connection errors");
+        assertFalse(ReturnState.keepsLimboRedirect("multiplayer.disconnect.kicked"));
+    }
+
+    /** A frozen smp (long GC pause, disk stall, SIGSTOP): Velocity's read timeout would DISCONNECT everyone after 30 s
+     *  with no event a plugin can catch. Three unanswered pings in a row move the players to the waiting room first. */
+    @Test void threeUnansweredPingsInARowMeanTheSmpHangs() {
+        ReturnState.Outage o = new ReturnState.Outage(3);
+        assertFalse(o.ping(false));
+        assertFalse(o.ping(false));
+        assertFalse(o.ping(true), "one answer: it lives");
+        assertFalse(o.ping(false));
+        assertFalse(o.ping(false));
+        assertTrue(o.ping(false), "three in a row");
+        assertTrue(o.ping(false), "still down: anyone who joined meanwhile is moved too");
+        assertFalse(o.ping(true));
+        o.ping(false);
+        o.ping(false);
+        o.reset();
+        assertFalse(o.ping(false), "nobody was on the smp in between: a fresh count");
+    }
+
     @org.junit.jupiter.api.Test
     void aFreshSessionIsNotReplacedAndSideServersMapToTheirNames() {
         org.junit.jupiter.api.Assertions.assertTrue(ReturnState.tooSoon(1000L, 1000L + 9_999));

@@ -108,6 +108,8 @@ brand/               login + error pages (the gateway serves them)      .github/
 - The webcraft engine is ~250 MB raw (classes263.wasm 140 MB + server worker 109 MB); serve precompressed .gz/.br.
 - Limbo auto-return: our Velocity plugin `velocity-return/` (smp-return) pings the smp every 3 s while anyone is in the
   limbo; after 2 good pings it sends them back (staggered, 15 s retry). Titles "SIGNAL LOST" / "SIGNAL RESTORED".
+  A crash (kill -9: Velocity's own "internal server connection error") and a freeze (3 unanswered pings while players
+  are on the smp, ~10 s) also end in the limbo, never on a disconnect screen.
   Build: `./ops.sh build-return` (homelab) or `cd velocity-return && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test jar`.
   Velocity 4.3 API needs Java 25. No commands registered. Also does "newest tab wins" (PreLoginEvent kicks the old
   session with the same name): Velocity's kick-existing-players is online-mode only.
