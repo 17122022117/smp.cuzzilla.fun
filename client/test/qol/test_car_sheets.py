@@ -276,6 +276,32 @@ def _lamp(car, colour, front):
     return False
 
 
+def _lights(car):
+    import zipfile
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        return json.loads(z.read(f"assets/smpcars/cars/{car}/car.json")).get("lights") or []
+
+
+def _kind(light):
+    rgb = [int(light.get("color", "FFFFFF")[i:i + 2], 16) for i in (0, 2, 4)]
+    return "white" if min(rgb) > 150 else "amber" if rgb[0] > 200 and 80 < rgb[1] < 200 and rgb[2] < 80 else "red"
+
+
+def _signal(car, colour, front):
+    """Whether a turn signal lamp of this colour faces ahead (front) or behind, by the pack."""
+    for light in _lights(car):
+        vars_ = {op.get("var") for op in light.get("brightness") or []}
+        if _kind(light) == colour and vars_ & {"left_turn_signal", "right_turn_signal"} and \
+                any((c.get("axis") or [0, 0, 0])[2] * (1 if front else -1) > 0.5 for c in light.get("components") or []):
+            return True
+    return False
+
+
+def _amber_with_lights(car):
+    """Whether an amber lamp comes on with the headlights (marker lamps), by the pack."""
+    return any(_kind(l) == "amber" and "headlight" in {op.get("var") for op in l.get("brightness") or []} for l in _lights(car))
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_lamps_at_night(lab, geometry, car):
     """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
@@ -313,10 +339,14 @@ def test_lamps_at_night(lab, geometry, car):
         want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
         want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
         want(k["left signal", 30][2] > 15, "left signal: no amber")
-        want(k["both signals", 200][2] > 15, "both signals: no amber behind")
+        if _signal(car, "amber", front=False):         # (some cars signal behind in red: the tail lamps blink)
+            want(k["both signals", 200][2] > 15, "both signals: no amber behind")
+        else:
+            want(k["both signals", 200][1] > k["off", 200][1] + 40, "both signals: nothing blinks behind")
         # (no amber check ahead with the headlights on: their light blocks light the car's own amber lenses; which lamps
         # are lit is checked against the pack itself in CarLab states())
-        want(k["tail lights", 200][2] < 15, "amber behind without a signal")
+        if not _amber_with_lights(car):                 # (a truck's amber roof markers come on with the headlights)
+            want(k["tail lights", 200][2] < 15, "amber behind without a signal")
         want(k["tail lights", 200][1] > 40, "tail lights: no red")
         want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
         if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
