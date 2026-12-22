@@ -179,6 +179,16 @@ def test_the_driver_clicks_with_a_gun_and_is_told_once_the_passenger_shoots(scen
     car = new_car(env, a, b)
     get_in(a, car, 0, env)
     get_in(b, car, 1, env)
+    try:
+        _the_gun_clicks(env, a, b, car)
+    finally:                                               # (a gun left in a hand would be every later case's click)
+        for who in (A, B):
+            env.con.run(f"clear {who}")
+    for d in (b, a):
+        get_out(d)
+
+
+def _the_gun_clicks(env, a, b, car):
     for d, who in ((a, A), (b, B)):
         env.con.run(f"clear {who}")
         assert env.con.test("state", "gun-give", f"{who} glock_17")["given"]
@@ -186,7 +196,7 @@ def test_the_driver_clicks_with_a_gun_and_is_told_once_the_passenger_shoots(scen
     a.page.wait_for_timeout(800)
     mags = {A: _mag(env, A), B: _mag(env, B)}
     assert all(m > 0 for m in mags.values()), f"no loaded gun in the first slot: {mags}"
-    mark, sent = env.con.mark, state(a)["armedClicks"]
+    mark, sent = env.con.mark, state(a)["fx"]["armedClicks"]
     for _ in range(3):                                     # three clicks, more than a second apart
         a.grab()
         a.page.mouse.down(button="left")
@@ -195,10 +205,10 @@ def test_the_driver_clicks_with_a_gun_and_is_told_once_the_passenger_shoots(scen
         a.page.wait_for_timeout(1200)
     told = [m for m in env.con.logs("SMPMSG", mark) if m["key"] == "car-hands-full"]
     shots = [l for l in env.con.logs("SMPGUN", mark) if l.get("player") == A]
-    REPORT["a driver's click with a gun"] = {"notices sent": state(a)["armedClicks"] - sent, "lines from the server": [m["plain"] for m in told],
+    REPORT["a driver's click with a gun"] = {"notices sent": state(a)["fx"]["armedClicks"] - sent, "lines from the server": [m["plain"] for m in told],
                                              "gun events for the driver": shots, "rounds": [mags[A], _mag(env, A)]}
     shot(a, SHOTS, "32-driver-gun-click")
-    assert state(a)["armedClicks"] - sent >= 1, "the client told the server nothing"
+    assert state(a)["fx"]["armedClicks"] - sent >= 1, "the client told the server nothing"
     assert len(told) == 1 and told[0]["to"] == A, f"the driver was told {len(told)} times: {told}"
     assert not shots, f"the driver's click reached the guns: {shots}"
     assert _mag(env, A) == mags[A], "the driver's click cost a round"
@@ -208,9 +218,6 @@ def test_the_driver_clicks_with_a_gun_and_is_told_once_the_passenger_shoots(scen
     b.page.wait_for_timeout(120)
     b.page.mouse.up(button="left")
     wait(lambda: _mag(env, B) == mags[B] - 1, 5, why=lambda: f"the passenger's shot did not go off: {mags[B]} -> {_mag(env, B)}")
-    for d, who in ((b, B), (a, A)):
-        env.con.run(f"clear {who}")
-        get_out(d)
 
 
 def test_pushing_a_parked_car(scene):
