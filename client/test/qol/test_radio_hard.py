@@ -153,6 +153,7 @@ def test_the_hud_never_says_hold_a_key_when_the_radio_is_already_live(qol, trio)
     wait(lambda: radio(pa)["tx"] == 6 and radio(pb)["rx"] == [6], "A holds 6, B carries 6")
     wait(lambda: "hold V to talk" in radio(pa)["pill"], "push-to-talk: the pill names the key")
     setv(pa, "mode", "vad")
+    wait(lambda: "hold" not in radio(pa)["pill"], lambda: f"the pill follows the mode on its next frame: {radio(pa)}", timeout=3)
     seen = set()
     deadline = time.time() + 8                                   # Chromium's fake mic beeps: both idle and talking show up
     while time.time() < deadline:
