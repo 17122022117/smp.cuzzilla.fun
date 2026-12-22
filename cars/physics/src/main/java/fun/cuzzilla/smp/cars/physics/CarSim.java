@@ -826,9 +826,14 @@ public final class CarSim {
             if (shaft > spec.shiftUpRpm && rpm > spec.shiftUpRpm * 0.95 && s.gear < spec.forwardGears() && thr > 0.05) {
                 s.gear++;
                 s.shiftTimer = spec.shiftTime;
+                s.clutchLocked = false;          // a new ratio: its clutch takes up slipping (locked, the engine's revs
+                                                 // snapped to the new gear's in a step and fell below them, the drive lost)
             } else if (s.gear > 1 && roll * ratio(s.gear - 1) * RAD_TO_RPM < spec.shiftUpRpm * 0.85
-                    && (shaft < spec.shiftDownRpm || (thr > 0.9 && shaft < spec.shiftUpRpm * 0.45))) {
-                s.gear--;                                        // coasting down, or kick-down under full throttle
+                    && (shaft < spec.shiftDownRpm || thr > 0.9)) {
+                // coasting down, or kick-down under full throttle: down to the lowest gear whose revs stay under 85 %
+                // of the upshift point, one gear per shift (only below half that point before: flooring a car at
+                // 3000 rpm in third, second's 4500 rpm went unused and it pulled from third)
+                s.gear--;
                 s.shiftTimer = spec.shiftTime * 0.6;
             }
         } else {
@@ -849,8 +854,8 @@ public final class CarSim {
      * so a rolling car stays coupled): the engine and the wheels each get that torque. Locked, the engine is part of
      * the driven wheels (its inertia reflected through the gear onto them, its torque straight through), solved
      * implicitly with the tyres, and its speed follows the wheels. It unlocks when holding would need more than the
-     * capacity, and locks again when the slip speed crosses zero. During a shift the clutch is open and the engine
-     * matches the new gear's revs (a blip on downshifts). A rev limiter cuts fuel at the redline.
+     * capacity, and locks again when the slip speed crosses zero. An upshift under power hands the drive over (below);
+     * other shifts open the clutch and the engine matches the new gear's revs (a blip on downshifts). A rev limiter cuts fuel at the redline.
      */
     private void drivetrain(CarState s, double drive) {
         double total = ratio(s.gear);
@@ -858,8 +863,20 @@ public final class CarSim {
         double wg = drivenSpin(s) * total;                       // drivetrain side, at the crank
         double maxT = spec.torqueAt(rpm) * s.powerScale;
         double te = 0;
+        double friction = we <= 0 ? 0
+                  : engineBrake * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
+        // an upshift under power hands the torque over, as a dual-clutch or an automatic does: the next gear's clutch
+        // takes up while the last lets go, carrying what the engine makes (the wheels keep their drive), and the
+        // engine's own torque is cut back just enough that its revs fall to the new gear's by the end of the shift
+        // (the inertia phase: the flywheel's speed never dumps into the tyres as a kick or a chirp). An open clutch
+        // for the whole shift time left 0.2-0.25 s of no drive at every upshift (slightly negative: rolling and drag),
+        // a flat spot a keyboard driver felt as a bog. Downshifts and lifts still open the clutch and match the revs
+        boolean handover = s.shiftTimer > 0 && drive > 0.02 && (s.clutchLocked || we > wg);
+        double handoverT = handover ? maxT * drive : 0;
         if (s.running) {
-            if (s.shiftTimer > 0) {
+            if (handover && !s.clutchLocked) {
+                te = clamp(handoverT + friction - engineInertia * (we - wg) / Math.max(s.shiftTimer, DT * 3), M.neg(engineBrake), maxT);
+            } else if (s.shiftTimer > 0 && !handover) {
                 double target = Math.max(spec.idleRpm / RAD_TO_RPM, wg);
                 te = clamp(engineInertia * (target - we) / (DT * 3), M.neg(engineBrake), maxT);
             } else {
@@ -868,11 +885,9 @@ public final class CarSim {
             if (rpm < spec.idleRpm) te = Math.max(te, spec.torqueAt(spec.idleRpm) * clamp((spec.idleRpm - rpm) / 150, 0, 1));
             if (rpm >= spec.redlineRpm) te = Math.min(te, 0);       // rev limiter, also during a shift
         }
-        double friction = we <= 0 ? 0
-                  : engineBrake * (0.15 + 0.85 * clamp((rpm - spec.idleRpm) / (spec.redlineRpm - spec.idleRpm), 0, 1));
 
         double engage = 0;
-        if (s.shiftTimer <= 0) {
+        if (s.shiftTimer <= 0 || handover) {
             double idleW = spec.idleRpm / RAD_TO_RPM, fullW = spec.clutchEngageRpm / RAD_TO_RPM;
             double byEngine = drive > 0.02 ? clamp((we - idleW) / (fullW - idleW), 0, 1) : 0;
             double byWheels = clamp((wg - idleW) / (fullW - idleW), 0, 1);
@@ -880,7 +895,7 @@ public final class CarSim {
             engage = wg > 1.1 * spec.redlineRpm / RAD_TO_RPM ? 0 : Math.max(byEngine * byEngine, byWheels);
         }
         // an automated clutch is modulated to just above what the engine makes (no dump into wheelspin at a launch)
-        double cap = engage * Math.min(spec.clutchNm, 1.25 * spec.torqueAt(rpm) * s.powerScale + engineBrake);
+        double cap = engage * Math.min(spec.clutchNm, handover ? handoverT : 1.25 * spec.torqueAt(rpm) * s.powerScale + engineBrake);
         if (cap <= 0) s.clutchLocked = false;
         engineTe = te;
         engineFriction = friction;

@@ -241,7 +241,9 @@ public final class CarSpec {
     public static CarSpec tier(int tier) {
         CarSpec s = new CarSpec();
         s.id = "sedan-t" + tier;
-        if (tier == 1) { s.topSpeed = 22; s.torqueScale = 0.85; }
+        // (torque refitted when upshifts kept their drive: the same engines reached top 0.3-0.55 s sooner)
+        if (tier == 1) { s.topSpeed = 22; s.torqueScale = 0.78; }
+        else if (tier == 2) s.torqueScale = 1.45;
         else if (tier == 3) { s.topSpeed = 30; s.torqueScale = 2.5; s.mu = 1.2; }
         s.finish();
         return s;
