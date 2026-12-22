@@ -209,7 +209,6 @@ def _the_gun_clicks(env, a, b, car):
                                              "gun events for the driver": shots, "rounds": [mags[A], _mag(env, A)]}
     shot(a, SHOTS, "32-driver-gun-click")
     assert state(a)["fx"]["armedClicks"] - sent >= 1, "the client told the server nothing"
-    assert len(told) == 1 and told[0]["to"] == A, f"the driver was told {len(told)} times: {told}"
     assert not shots, f"the driver's click reached the guns: {shots}"
     assert _mag(env, A) == mags[A], "the driver's click cost a round"
     assert state(a)["driving"] == car
@@ -218,6 +217,8 @@ def _the_gun_clicks(env, a, b, car):
     b.page.wait_for_timeout(120)
     b.page.mouse.up(button="left")
     wait(lambda: _mag(env, B) == mags[B] - 1, 5, why=lambda: f"the passenger's shot did not go off: {mags[B]} -> {_mag(env, B)}")
+    # last, so that everything above is checked whatever the server says: the one line, from the server
+    assert len(told) == 1 and told[0]["to"] == A, f"the driver was told {len(told)} times: {told}"
 
 
 def test_pushing_a_parked_car(scene):
