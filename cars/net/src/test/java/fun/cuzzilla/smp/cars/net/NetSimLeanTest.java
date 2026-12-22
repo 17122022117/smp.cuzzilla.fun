@@ -502,9 +502,10 @@ class NetSimLeanTest {
             int kind = kindOf;
             for (double[] ping : PINGS) {
                 // 0: lean 100 % against 60 % from 2 s, at 5 s the first lifts and backs away (brake, then reverse) and the other lifts
-                // 1: the second car has a wall behind it, both press from 2 s to 8 s, then its driver gets out at 9 s
-                DoubleToIntFunction sa = kind == 0 ? t -> t < 2 ? 0 : t < 5 ? pedal(1) : t < 8 ? CarInput.pack(0, 1, 0, 0) : 0 : t -> t < 2 || t > 8 ? 0 : pedal(1);
-                DoubleToIntFunction sb = kind == 0 ? t -> t < 2 || t > 5 ? 0 : pedal(0.6) : t -> t < 2 || t > 8 ? 0 : pedal(0.6);
+                // 1: the second car has a wall behind it, both press from 2 s to 8 s and then brake to a stop (an automatic
+                //    creeps until it is braked: letting go is not stopping), then its driver gets out at 9 s
+                DoubleToIntFunction sa = kind == 0 ? t -> t < 2 ? 0 : t < 5 ? pedal(1) : t < 8 ? CarInput.pack(0, 1, 0, 0) : 0 : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(1);
+                DoubleToIntFunction sb = kind == 0 ? t -> t < 2 || t > 5 ? 0 : pedal(0.6) : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(0.6);
                 Bench.World world = new Bench.World();
                 double face = Math.ceil(z2 + Bench.NOSE + 0.3);
                 if (kind == 1) {
