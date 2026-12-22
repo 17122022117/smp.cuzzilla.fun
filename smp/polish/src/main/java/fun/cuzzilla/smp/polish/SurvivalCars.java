@@ -91,6 +91,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         boolean sentEngine = true;
         /** Who last drove it, and where the owner's marker was last told. */
         UUID driver;
+        /** Who just parked it, and when (ms): the rest of that held right-click must not open the trunk or get in. */
+        UUID placer;
+        long placedMs;
         int ownX, ownY, ownZ;
         CarMenus.Trunk trunk;
         Repair repair;
@@ -417,7 +420,19 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         place(p, e.getHand(), c, e.getClickedBlock(), e.getInteractionPoint());
     }
 
+    /**
+     * player → when they last picked a car up, or last right-clicked while that click was still held (ms): a held
+     * right-click repeats every 4 ticks, and the one that picked the car up must not park it again however long it is held.
+     */
+    private final Map<UUID, Long> pickedMs = new HashMap<>();
+
     private void place(Player p, EquipmentSlot hand, int[] c, Block on, Location point) {
+        Long picked = pickedMs.get(p.getUniqueId());
+        long now = plugin.clock().millis();
+        if (picked != null && now - picked < PLACE_GRACE_MS) {
+            pickedMs.put(p.getUniqueId(), now);                 // (still held: the repeat keeps it going)
+            return;
+        }
         Entry e = reg.get(c[0]);
         Verdict v = reg.check(c[0], c[1], State.ITEM);
         if (v != Verdict.OK) {                                  // a clone, a backup's copy: worth nothing, wherever the car is
@@ -491,6 +506,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         Live l = stand(e, m, w, stateOf(e, m));
         p.getInventory().setItem(hand, null);
         p.saveData();
+        l.placer = p.getUniqueId();
+        l.placedMs = plugin.clock().millis();
         w.playSound(at, Sound.BLOCK_ANVIL_LAND, SoundCategory.BLOCKS, 0.4f, 1.6f);
         log("placed", "car", e.id, "gen", e.gen, "player", p.getName(), "model", e.model);
         plugin.hints().offer(p, "car-enter");
@@ -554,6 +571,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         net.remove(l.b);
         hand(p, e, at);
         p.playSound(p.getLocation(), Sound.ITEM_ARMOR_EQUIP_IRON, 0.8f, 0.8f);
+        pickedMs.put(p.getUniqueId(), plugin.clock().millis());
         log("picked-up", "car", e.id, "gen", e.gen, "player", p.getName(), "y", was.py);
         tellOwner(p);
     }
@@ -728,10 +746,17 @@ final class SurvivalCars implements Listener, CarNet.Rules {
 
     // ------------------------------------------------------------------ a click on the car
 
+    /** A held right-click repeats every 200 ms: a gap longer than this means the button went up. */
+    static final long PLACE_GRACE_MS = 450;
+
     @Override
     public boolean click(CarNet.Body b, Player p) {
         Live l = byBody.get(b);
         if (l == null) return false;
+        if (p.getUniqueId().equals(l.placer) && plugin.clock().millis() - l.placedMs < PLACE_GRACE_MS) {
+            l.placedMs = plugin.clock().millis();   // (a held right-click repeats every 4 ticks: the one that parked it is
+            return true;                            //  not a click on it, however long it is held)
+        }
         ItemStack hand = p.getInventory().getItemInMainHand();
         boolean inside = net.ridden(p) == b;
         String part = parts.partOf(hand);
@@ -775,14 +800,14 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         return t < 0 ? null : new double[] {o[0] + r[0] * t, o[1] + r[1] * t, o[2] + r[2] * t};
     }
 
-    /** Standing behind the car and clicking its back: the trunk. */
+    /** Standing behind the car and clicking its back (the tail, or the lid on top of its rear quarter): the trunk. */
     private boolean atTheBack(Live l, Player p) {
         CarView v = l.b.at;
         var n = PhysCar.netSpec(l.b.spec);
         double[] o = new double[3];
         M.unrotate(v.qx, v.qy, v.qz, v.qw, p.getX() - v.px, p.getY() - v.py, p.getZ() - v.pz, o);
         double[] hit = looksAt(l, p);
-        return o[2] < n.cz - n.hz && Math.abs(o[0] - n.cx) < n.hx + 0.4 && (hit == null || hit[2] < n.cz - n.hz + 0.6);
+        return o[2] < n.cz - n.hz && Math.abs(o[0] - n.cx) < n.hx + 0.4 && (hit == null || hit[2] < n.cz - n.hz * 0.5);
     }
 
     // ------------------------------------------------------------------ fuel, tyres, repairs, paint

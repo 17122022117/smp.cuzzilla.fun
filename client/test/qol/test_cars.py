@@ -103,7 +103,9 @@ def park(qol, who=A, at=(X, Z), timeout=6):
     for _ in range(2):                    # a slow software frame can swallow a click: one retry, logged
         p.use()
         try:
-            return wait(lambda: events(qol, mark, "placed") or None, "placed", timeout)[0]
+            placed = wait(lambda: events(qol, mark, "placed") or None, "placed", timeout)[0]
+            time.sleep(0.6)               # (the held click that parked it: the placer's clicks on it count again after 0.45 s)
+            return placed
         except AssertionError:
             if events(qol, mark, "stale") or msgs(qol, mark, who):
                 raise
@@ -208,6 +210,7 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     hurt = events(q, mark, "hurt")
     assert hurt and car(q, cid)["health"] < h0, f"crash damage: {hurt}"
     bot(q, A, "out")
+    wait(lambda: car(q, cid)["speed"] < 0.3, "it stopped rolling after the bounce", timeout=15)
 
     # repair kit: 3 s, interruptible, used up only on completion
     q.con.run(f"item replace entity {A} weapon.mainhand with air")      # (before the kit: it may land in the hand)

@@ -1407,6 +1407,9 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
   60, extra blocks per governor ramp / with an emptied tank: 0 s −2.8/+10.2, 0.25 s −1.8/+10.7, 0.45 s −15.3/−13.9,
   1 s −57.2/−47.2, 2 s −103/−269 (delay costs more than it gains). Pinned: ≤ 1 block per ramp, ≤ 12 blocks per tank
   (`NetSimMoreTest.aFakedSlowLinkKeepsOldValuesOnlyBriefly`).
+- **A held right-click** repeats every 4 ticks: the click that parks a car does not also open its trunk or seat the
+  placer, and the click that picks one up does not park it again, for as long as it is held (no gap over 0.45 s; found
+  by the e2e).
 - **Trunk place** (later owner decision 8): the saloons' `trunk_seat` is one more rider place after the seats
   (`CarFit.Fitted.trunk`, CarNet `Body.normal` = the seat count, so its `S_SEAT` index is the seat count). Seat choice,
   C_SEAT by number and the car menu never reach it; only the trunk menu's tenth slot ("Climb in", or who is in there;
