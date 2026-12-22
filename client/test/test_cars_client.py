@@ -217,8 +217,7 @@ def test_carlab_every_car(carlab, tmp_path):
 
 
 def _mips(alpha):
-    """SmpCarTexture's levels of one texture's alpha: each coarser texel the mean of four (edges clamp), at most MIPS more
-    and while both sides can still halve."""
+    """SmpCarTexture's levels of one texture's alpha (edges clamp), at most MIPS more and while both sides can halve."""
     import numpy as np
     out = [alpha.astype(np.int64)]
     a = out[0]
@@ -228,7 +227,12 @@ def _mips(alpha):
         h2, w2 = max(1, h >> 1), max(1, w >> 1)
         ys, xs = np.arange(h2) * 2, np.arange(w2) * 2
         y1, x1 = np.minimum(h - 1, ys + 1), np.minimum(w - 1, xs + 1)
-        a = (a[np.ix_(ys, xs)] + a[np.ix_(ys, x1)] + a[np.ix_(y1, xs)] + a[np.ix_(y1, x1)]) // 4
+        q = [a[np.ix_(ys, xs)], a[np.ix_(ys, x1)], a[np.ix_(y1, xs)], a[np.ix_(y1, x1)]]
+        on = [k >= 26 for k in q]
+        solid = sum(o.astype(np.int64) for o in on)
+        drawn = sum(np.where(o, k, 0) for o, k in zip(on, q))
+        # SmpCarTexture.mean: drawn when two of four were (their mean alpha), else kept under the cut
+        a = np.where(solid >= 2, (drawn + solid // 2) // np.maximum(solid, 1), np.minimum(25, (sum(q) + 2) // 4))
         out.append(a)
     return out
 

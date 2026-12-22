@@ -902,6 +902,7 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
     mid = (lo[2] + hi[2]) / 2
     c = middle(g)
     shots, bad, rows = [], [], []
+    palette = {}                                       # per view: the colours of the car at 2 blocks (32-steps, grown by one)
     try:
         lab.qol.con.run("time set 6000")
         for d in (2, 4, 8, 16, 32, 48, 64):
@@ -929,8 +930,30 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
                 ghost_b = int((changed(before, empty, 6) & region).sum())
                 ghost_a = int((changed(after, empty, 6) & region).sum())
                 diff = int(changed(before, after, 6).sum())
+                # the shadow never lighter than the ground it lies on (fog must not tint it pale)
+                lab.show(stand(car, g, noShadow=True), time=0)
+                lab.page.wait_for_timeout(300)
+                bare = np.asarray(lab.shot(), float).mean(axis=2)
+                lighter = int(((np.asarray(after, float).mean(axis=2) - bare) > 8).sum())
+                if lighter:
+                    bad.append(f"{d} blocks yaw {yaw}: {lighter} px lighter with the shadow than without")
+                # no colour far outside what the car shows up close from the same side (a mip level bleeding a colour
+                # that is never drawn at full size)
+                car_px = changed(after, empty, 6)
+                q = (np.asarray(after, int) // 32)[car_px]
+                if d == 2:
+                    grown = set()
+                    for c3 in {tuple(v) for v in q}:
+                        for dr in (-1, 0, 1):
+                            for dg in (-1, 0, 1):
+                                for db in (-1, 0, 1):
+                                    grown.add((c3[0] + dr, c3[1] + dg, c3[2] + db))
+                    palette[yaw] = grown
+                odd = sum(1 for v in q if tuple(v) not in palette[yaw])
+                if odd > max(3, 0.01 * len(q)):
+                    bad.append(f"{d} blocks yaw {yaw}: {odd} of {len(q)} car pixels in colours the car never shows close up")
                 rows.append(f"{car} {d:>2} blocks yaw {yaw}: above the roof before {ghost_b} px, after {ghost_a} px; "
-                            f"before vs after {diff} px")
+                            f"before vs after {diff} px; shadow lighter {lighter} px; odd colours {odd} of {len(q)}")
                 if ghost_a:
                     bad.append(f"{d} blocks yaw {yaw}: {ghost_a} px above the roof with the masks")
                 k = max(1.0, 160 / max(1, x2 - x1))
