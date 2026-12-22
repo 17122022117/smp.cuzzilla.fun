@@ -68,7 +68,7 @@ class TerrainTest {
                 + 0.5 * (I.x * w.x * w.x + I.y * w.y * w.y + I.z * w.z * w.z);
         for (int i = 0; i < s.wheels; i++) e += 0.5 * r.spec.wheels[i].spring * s.compression[i] * s.compression[i]
                 + 0.5 * r.spec.wheels[i].inertia * s.spin[i] * s.spin[i];
-        return e + 0.5 * r.spec.engineInertia * s.engineSpeed * s.engineSpeed;
+        return e + 0.5 * r.sim.engineInertia() * s.engineSpeed * s.engineSpeed;
     }
 
     @Test

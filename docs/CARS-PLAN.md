@@ -27,6 +27,31 @@ driver's client (webcraft overlay)            server (smp-polish)               
 
 ## § Physics (worker A)
 
+**Units: g = 16 m/s² (`CarSpec.gravity`, Minecraft's fall feel), 1 block = 1 m.** Divide accelerations by 16, not
+9.8, for "g". Lean, lateral and braking inputs in m/s² reach about 14-20 (a road car's tyres hold 0.95-1.25 g).
+
+**Surface grip (`Surfaces.standard()`, × the car's tyre μ; owner: roads clearly faster, in a corner too; 2026-12-22)**:
+road 1.00, ground 0.95, stone and planks 0.90, dirt 0.76, grass 0.72, gravel 0.66, sand 0.58, mud 0.50, snow 0.45,
+ice 0.18. Grass, dirt, sand, gravel and mud were 0.85, 0.85, 0.65, 0.75 and 0.55. Grass at 0.65 was tried and dropped:
+grass launches got 0.4-0.6 s slower to 10 b/s and turn-in 18 % duller. At 0.75 the prospector still cornered at 0.85 of
+its road figure. Rolling resistance (road 0.012, grass/dirt 0.030, gravel 0.045, snow 0.050, sand 0.080, mud 0.090)
+only costs coasting and fuel: the off-road governor (`offRoadTopSpeed`, about 0.82 of the road top for every tier,
+sand/gravel/snow ×0.85) is what makes roads faster flat out. The block → surface map is `cars/net/CarBlocks`
+(grass_block, moss, podzol, mycelium, nylium → grass). The most lateral in a steady turn is measured by holding the
+speed and winding to full lock (`CarsTest`/`RealCarsTest.roadsCornerClearlyFasterThanGrass`). Every car whose tyres
+limit it on a road is pinned at grass ≤ 0.85 × road. Pack geometry: road 0.99-1.24 g, grass 0.61-0.89 g, ratio
+0.62-0.82. Four cars are held below their tyres by something else and corner about the same on both:
+- the pack's quad: 15° lock, 0.48 / 0.46 g;
+- the crocodile and the hippo: their lock, 0.84 / 0.80 g and 0.57 / 0.55 g;
+- the truck: rollover assist 0.84 g, 0.79 / 0.74 g.
+
+At full lock and full throttle every car still turns a clean circle on grass. It runs wider at the grip limit
+(understeer), and traction control stops a rear-drive saloon from powering round. The diplomat that pulled 0.90 g on
+live grass had grass's old 0.85 grip, so the lookup was right; it now holds 0.79 g at most. On grass, pack diplomat:
+- 10 b/s in 1.95 s (1.60 before, 1.30 on a road);
+- braking from 18.7 b/s in 12.9 m (11.2 before);
+- yaw rate in keyboard full-lock taps at 12 b/s 0.52 rad/s (0.58 before, 0.65 on a road).
+
 ### Determinism
 
 The client (TeaVM → WasmGC) and the server (HotSpot) must reach bit-identical states, so the step uses only
@@ -286,6 +311,19 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   - **Slab hill:** the truck's nose and belly touches come at 8.2 and 7.9 b/s (8.8 and 8.6).
   - **Slab road:** the hippo's slab-at-60° jolt is 0.0 (0.1), and the shoved truck on the slab road moves 8.42 (8.43).
   - **Unchanged:** car-vs-car (shove, head-on, nose on the door) and the kerb tables. New goldens: jump and truck.
+- **A small engine turns a small flywheel (2026-12-22)**: the server's bot reported a quad doing 4.3 m/s after 4 s of
+  full throttle. In the core the pack quad did 2.6 m/s at 1 s, 4.5 at 2 s, 7.2 at 3 s, 12.0 at 4 s. Its first gear
+  gave 2.1 m/s², less than its third. The cause: `fitStartGear` raises a weak engine's first gear for the start grade
+  (the pack quad: 11 × 6.27). Every car carried the saloon's 0.18 kg·m² flywheel, which through that ratio weighed 12
+  quads (crocodile 2.0×, prospector 1.6× its mass). The simulation now bounds the flywheel at 0.4 of the car's mass
+  reflected through first gear. It bounds engine braking at 0.3 g through first gear: through the quad's ratio the
+  saloon's 60 N·m held it on a 45° flight. Pack quad on grass now: 10 b/s in 2.25-2.5 s, 12 b/s at 2.75 s. The rest of
+  the bot's gap is outside the core: the core matches the bot's 4.3 m/s at 1.9 s. Diplomat, highwayman, thunderclap
+  and vandal are unchanged: under the bound. Goldens: stairs and truck. Tests changed:
+  - `withoutTractionControlTorqueBeyondTheTyresSpinsTheWheels`: the quad's wheels spin flat out on ice (4.25 m/s), and
+    its 1-2 shift no longer chirps on a road (0.13 m/s; the old 5.8 m/s chirp was the flywheel);
+  - the off-roaders' stair coast-down starts with a driver in and the front wheels over the edge (the quad used to
+    roll there on the flywheel).
 - **Head-on at full throttle is smooth in pedal timing**: tier-2 sedans 16 blocks apart, both flat out, the second
   pedal d substeps late: midpoint after 8 s −0.24, −0.20, −0.11, −0.06, 0.00, +0.06, +0.11, +0.20, +0.24 for d = −4..4
   (it jumped to 4-6.5 blocks at |d| = 2-3 through the two defects above). 100 % against 60 %: the 100 % car wins on
@@ -2154,12 +2192,23 @@ and compares the texture colours where the faces overlap. Opposite-facing pairs 
   range.
 
 **Classification:**
-- `same_look`: the same colour where they overlap. A fight can't show. No action.
+- `same_look`: the same colour where they overlap (within 30 summed RGB levels, at the overlap's centre and 0.7 of
+  the way to each corner) in every texture both can wear (the body and painted parts: every texture of every paint)
+  and at every mip level the client draws, or one of them cut out there. A fight can't show. No action. The mip levels
+  are the client's own (`cars_pack.mip_chain` mirrors SmpCarTexture: up to 4 below the full size, each from 2 × 2,
+  drawn when 2 of 4 are drawn, alpha-weighted colour; `test_mip_levels_mirror_the_client` pins it against the
+  client's code). Pairs that matched only at full size (seats, exhausts, door cards, a glovebox lid, the truck's
+  blinker) fought from 16 blocks on, where the client draws a smaller level.
 - `decal`: different look, gap < 0.002. Its top triangles get a layer.
 - `near`: gap ≥ 0.002. It holds.
 
 **On top:** the face further out along the normal. At gap 0 (equal planes), the smaller triangle (a detail on a
-panel). Layer = 1 + the layer of what it sits on (at most 3). Examples:
+panel). Equal areas (to 1e-6, so rounding in world space can't decide) go by the mesh's own order (source, object,
+triangle index), so every instance of a part agrees. Layers are per mesh triangle and shared by a part's instances:
+layer = 1 + the highest layer of what it sits on in any instance, repeated until nothing changes, at most
+`DECAL_LAYERS_MAX` = 7 (the client clamps at 9 and adds up to 2 for lamps behind glass). The deepest stack today is 6
+(the vandal's and the highwayman's sports rims); before, the cap of 3 and per-instance rounding left rim triangles
+on the layer of what they sit on, and the truck's rims level with its axles. Examples:
 - the sports wheel's rim: 148 triangles of rim spokes on the rim disc
 - the truck's rims over the axle ends (gap 0)
 - lamp lenses over the body (1/640)
