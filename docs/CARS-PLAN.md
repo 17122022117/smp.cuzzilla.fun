@@ -2138,12 +2138,23 @@ and compares the texture colours where the faces overlap. Opposite-facing pairs 
   range.
 
 **Classification:**
-- `same_look`: the same colour where they overlap. A fight can't show. No action.
+- `same_look`: the same colour where they overlap (within 30 summed RGB levels, at the overlap's centre and 0.7 of
+  the way to each corner) in every texture both can wear (the body and painted parts: every texture of every paint)
+  and at every mip level the client draws, or one of them cut out there. A fight can't show. No action. The mip levels
+  are the client's own (`cars_pack.mip_chain` mirrors SmpCarTexture: up to 4 below the full size, each from 2 × 2,
+  drawn when 2 of 4 are drawn, alpha-weighted colour; `test_mip_levels_mirror_the_client` pins it against the
+  client's code). Pairs that matched only at full size (seats, exhausts, door cards, a glovebox lid, the truck's
+  blinker) fought from 16 blocks on, where the client draws a smaller level.
 - `decal`: different look, gap < 0.002. Its top triangles get a layer.
 - `near`: gap ≥ 0.002. It holds.
 
 **On top:** the face further out along the normal. At gap 0 (equal planes), the smaller triangle (a detail on a
-panel). Layer = 1 + the layer of what it sits on (at most 3). Examples:
+panel). Equal areas (to 1e-6, so rounding in world space can't decide) go by the mesh's own order (source, object,
+triangle index), so every instance of a part agrees. Layers are per mesh triangle and shared by a part's instances:
+layer = 1 + the highest layer of what it sits on in any instance, repeated until nothing changes, at most
+`DECAL_LAYERS_MAX` = 7 (the client clamps at 9 and adds up to 2 for lamps behind glass). The deepest stack today is 6
+(the vandal's and the highwayman's sports rims); before, the cap of 3 and per-instance rounding left rim triangles
+on the layer of what they sit on, and the truck's rims level with its axles. Examples:
 - the sports wheel's rim: 148 triangles of rim spokes on the rim disc
 - the truck's rims over the axle ends (gap 0)
 - lamp lenses over the body (1/640)
