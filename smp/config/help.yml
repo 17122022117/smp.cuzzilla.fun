@@ -7,20 +7,22 @@ index-topics:
     permission: bukkit.command.help   # required: left out, Bukkit reads "" and no player can see the index
     # short, so the commands stay on page 1; the features have their own topic (owner rule: advertise every feature)
     preamble: "smp.cuzzilla.fun: vanilla survival plus a few extras (see Features). Commands you have:"
+    # 16 lines on screen, and closed chat shows the last 10: vanilla's commands first (they may scroll off), ours next,
+    # the pages last, Features at the very end (the line everybody reads). test_configs.py checks this.
     commands:
-      - Features
-      - Combat
-      - Guns
+      - /msg
+      - /me
+      - /teammsg
+      - /trigger
       - /flair
       - /stats
       - /warp
       - /vault
       - /trade
       - /image
-      - /msg
-      - /me
-      - /teammsg
-      - /trigger
+      - Combat
+      - Guns
+      - Features
 general-topics:
   Guns:
     shortText: guns (crafted, need ammo)
@@ -51,15 +53,17 @@ general-topics:
   Features:
     shortText: what works here beyond vanilla (tap a line)
     permission: bukkit.command.help
+    # every entry fits ONE chat line (320 px), so the whole page fits closed chat (10 lines): test_configs.py. A word
+    # that isn't listed here is still found: "/help schematics", "/help mailbox" answer with the lines about it.
     fullText: |
-      /help survival: graves, vein mining, crops, sorting, signal drops
-      /help lucky: lucky blocks (the recipe, how to open one, the real odds)
-      /help building: sitting, glider, elevators, lights, chunk loader, schematics
-      /help map: minimap, world map, waypoints, zoom, what you look at
-      /help social: warps, vault, mailbox, trades, pictures, screenshots, voice chat, radio
+      /help survival: graves, vein mining, crops, sorting, drops
+      /help lucky: lucky blocks (recipe, how to open, real odds)
+      /help building: sitting, glider, elevators, lights, chunk loader
+      /help map: minimap, world map, waypoints, zoom, look-at
+      /help social: warps, vault, mailbox, trades, voice chat, radio
       /help devices: controllers and phones
       /help combat: 1.8 combat (every server)
-      /help guns: guns, attachments, thermal sights (living things glow hot through them)
+      /help guns: the bench, ammo, attachments, thermal sights
   Survival:
     shortText: staying alive, farming, loot
     permission: bukkit.command.help
@@ -106,7 +110,7 @@ general-topics:
       screenshots: F2 (phones: the camera button); post it to the gallery (members only, the Discord sees it)
       voice chat: hold V to talk to players near you (phones: your choice, the mic button mutes); Options, SMP Settings
       radio: craft one (recipe book: lightning rod, iron, redstone, copper); hold it + push-to-talk and everyone on its channel hears you anywhere; carried, you hear it; right-click to tune (1-99, anyone can listen in)
-      map, stats, the gallery, season 0 (last year's world) + the kitpvp arena: pause menu, Server Links
+      map, stats, the gallery, season 0 (last year's world) + the kitpvp arena: pause menu, Server Links; chat reaches every server, the grey tag before a name ([arena], [deathmatch], [season 0]) is where they are
   Lucky:
     shortText: lucky blocks (a gamble)
     permission: bukkit.command.help

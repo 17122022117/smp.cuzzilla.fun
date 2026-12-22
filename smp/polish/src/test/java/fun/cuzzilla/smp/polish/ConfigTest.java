@@ -260,4 +260,29 @@ class ConfigTest {
             });
         }
     }
+
+    // skeptic round 2026-12-22: the same on the vault, a grave, a trade and the arena's kit menu: the name part of the
+    // title ("vault", the grave owner's name, the trade partner's name) was near-white (or light green) on the light
+    // grey window. Every window title is dark and fits now.
+    @Test void everyOtherWindowTitleFitsAndCanBeRead() throws Exception {
+        var m = config().getConfigurationSection("messages");
+        for (String key : new String[] {"vault-title", "grave-title", "trade-title", "kitpvp-menu-title"}) {
+            assertNotNull(m.getString(key), key);
+            Component c = MiniMessage.miniMessage().deserialize(m.getString(key), TagResolver.resolver(Messenger.BRAND,
+                    Placeholder.unparsed("owner", "WWWWWWWWWWWWWWWW"), Placeholder.unparsed("name", "WWWWWWWWWWWWWWWW"))).colorIfAbsent(Brand.TEXT);
+            String plain = PlainTextComponentSerializer.plainText().serialize(c);
+            assertTrue(px(plain) <= 160, key + " is " + px(plain) + " px wide with a 16-letter name: " + plain);
+            java.util.ArrayDeque<net.kyori.adventure.text.format.TextColor> colours = new java.util.ArrayDeque<>();
+            net.kyori.adventure.text.flattener.ComponentFlattener.basic().flatten(c, new net.kyori.adventure.text.flattener.FlattenerListener() {
+                @Override public void pushStyle(net.kyori.adventure.text.format.Style st) {
+                    colours.push(st.color() != null ? st.color() : colours.isEmpty() ? Brand.TEXT : colours.peek());
+                }
+                @Override public void popStyle(net.kyori.adventure.text.format.Style st) { colours.pop(); }
+                @Override public void component(String text) {
+                    if (!text.isBlank()) assertEquals(Brand.DOOM, colours.peek(),
+                            key + ": '" + text + "' is not in the dark brand colour (light text can't be read on a window)");
+                }
+            });
+        }
+    }
 }

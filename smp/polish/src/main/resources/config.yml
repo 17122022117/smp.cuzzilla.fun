@@ -213,6 +213,17 @@ help:
     /kit: "pick a kit"
     /spawn: "back to spawn (resets your kit)"
     /go: "jump to a place: /go [place]"
+  # /help <word> for words the pages don't contain (page names, near misses like "gun" and words from a page's text
+  # are found without this: core/HelpLookup)
+  aliases:
+    chat: Social
+    crosschat: Social
+    mic: Social
+    microphone: Social
+    pvp: Combat
+    fight: Combat
+    attachment: Guns
+    weapon: Guns
 
 crops:
   enabled: true
@@ -423,7 +434,7 @@ guns:
       mag2:     {mag: 1.5}
       mag3:     {mag: 2.0}
     ids: {}
-    # survival: fitting one at the Gunsmith's Bench (taking one off is free; the deathmatch is free)
+    # survival: fitting one at the Gunsmith's Bench costs this (taking one off gives part of it back: refund; the deathmatch is free)
     refund: 0.5               # taking one off (or swapping it) gives back this share of its cost, each material rounded down
     cost:
       scope:        {iron_ingot: 2, glass_pane: 2, redstone: 1}
@@ -1113,7 +1124,8 @@ messages:
   help-topic-header: "<glow>▚</glow> <text><topic></text> <iron>· <short></iron>"
   help-topic-line: "<iron>·</iron> <text><head></text><iron><rest></iron>"
   help-back: "<iron>‹ /help for the list</iron>"
-  help-unknown: "<iron>no help for that · /help for the list</iron>"
+  help-more: "<iron>‹ <cmd> for the whole page</iron>"
+  help-unknown: "<iron>no help page for that ·</iron> <glow>/help features</glow> <iron>lists everything</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.

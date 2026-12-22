@@ -6,6 +6,85 @@ import yaml
 SMP = Path(__file__).resolve().parents[2]
 
 
+# ---- what a /help page looks like in chat (skeptic 2026-12-22: "9 lines" in help.yml were 15-24 lines on screen)
+# Vanilla's default font: advance in GUI pixels per character (measured from 26.3's ascii.png; the rest is 6, the
+# symbols we use are listed). Chat is 320 px wide at the default width whatever the GUI scale, wraps at spaces, and
+# shows 10 lines while closed (20 open).
+_GLYPH = {2: "!',.:;i|·", 3: "`l", 4: ' "()*I[]t{}‹›', 5: "<>fk", 7: "@~", 8: "→✉▚"}
+_WIDTH = {ch: w for w, chars in _GLYPH.items() for ch in chars}
+CHAT_WIDTH, CLOSED_CHAT_LINES = 320, 10
+
+
+def chat_px(text: str) -> int:
+    return sum(_WIDTH.get(ch, 6) for ch in text)
+
+
+def chat_wrap(text: str) -> list[str]:
+    lines, cur = [], ""
+    for word in text.split(" "):
+        longer = word if not cur else cur + " " + word
+        if not cur or chat_px(longer) <= CHAT_WIDTH:
+            cur = longer
+        else:
+            lines.append(cur)
+            cur = word
+    return lines + [cur]
+
+
+def _help_parts():
+    d = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())
+    cfg = yaml.safe_load((SMP / "smp" / "polish" / "src" / "main" / "resources" / "config.yml").read_text())
+    return d, cfg
+
+
+def _plain(template: str, **values) -> str:
+    import re
+    out = template
+    for k, v in values.items():
+        out = out.replace(f"<{k}>", v)
+    return re.sub(r"</?[a-z]+>", "", out)
+
+
+def test_chat_wrap_matches_what_the_client_drew():
+    """Calibration against screenshots of the real client (the first-join walkthrough): these lines wrapped exactly so."""
+    assert chat_px("smptester joined the game") == 134
+    line = "· /help social: warps, vault, mailbox, trades, pictures, screenshots, voice chat, radio"
+    assert chat_wrap(line) == ["· /help social: warps, vault, mailbox, trades, pictures,", "screenshots, voice chat, radio"]
+    assert len(chat_wrap("· /help devices: controllers and phones")) == 1
+
+
+def test_the_features_page_fits_closed_chat():
+    """/help features is where the welcome line sends every new player. It was 16 lines on screen: closed chat shows 10,
+    so survival, lucky and building had scrolled away before anyone read them. Each entry is one chat line now."""
+    d, cfg = _help_parts()
+    m, page = cfg["messages"], d["general-topics"]["Features"]
+    rendered = chat_wrap(_plain(m["help-topic-header"], topic="features", short=page["shortText"]))
+    for line in page["fullText"].strip().splitlines():
+        one = chat_wrap(_plain(m["help-topic-line"], head=line.strip(), rest=""))
+        assert len(one) == 1, f"wraps in chat ({chat_px(one[0] + ' ' + one[1])} px of {CHAT_WIDTH}): {line}"
+        rendered += one
+    rendered += chat_wrap(_plain(m["help-back"]))
+    assert len(rendered) <= CLOSED_CHAT_LINES, rendered
+
+
+def test_the_help_index_ends_with_what_only_this_server_has():
+    """/help is 16 lines on screen and closed chat shows the last 10: the pages (features, guns, combat) and our own
+    commands must be in those, vanilla's /msg, /me, /teammsg can scroll off. (Features was the 3rd line: never seen.)"""
+    d, cfg = _help_parts()
+    m, idx = cfg["messages"], d["index-topics"]["Default"]
+    rendered = chat_wrap(_plain(m["help-header"])) + chat_wrap(_plain(m["help-preamble"], line=idx["preamble"]))
+    for e in idx["commands"]:
+        topic = d["general-topics"].get(e)
+        cmd, text = (f"/help {e.lower()}", topic["shortText"]) if topic else (e, cfg["help"]["descriptions"][e])
+        one = chat_wrap(_plain(m["help-line"], cmd=cmd, text=text))
+        assert len(one) == 1, f"an index line wraps: {one}"
+        rendered += one
+    seen = rendered[-CLOSED_CHAT_LINES:]
+    for must in ("/help features", "/help guns", "/help combat", "/flair", "/stats", "/warp", "/vault", "/trade", "/image"):
+        assert any(l.startswith(must + " ") for l in seen), f"{must} has scrolled out of closed chat: {seen}"
+    assert seen[-1].startswith("/help features "), "the last line (the one everybody reads) is the way to everything else"
+
+
 def test_help_yml_parses_and_advertises_every_feature():
     d = yaml.safe_load((SMP / "smp" / "config" / "help.yml").read_text())
     default = d["index-topics"]["Default"]
