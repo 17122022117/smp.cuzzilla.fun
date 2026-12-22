@@ -1644,7 +1644,29 @@ before that (links not timed yet, the other driver idle or late).
   inside a touch's bound) and is put back when the emptied car arrives as a pushed car. A rider sees its car move 5 cm
   forward and back within 0.35 s (0.35 to 0.55 m/s in a frame for the sedan, 1.5 for the quad; bar 0.61 for the sedan).
   At equal pings, or when the drivers brake to a stop, there is nothing to see. Remedy: the end of a joint names the
-  others' states (protocol 5) so the replay to the present keeps them. Not done.
+  others' states (protocol 5) so the replay to the present keeps them. **Required before cars go live (supervisor,
+  2026-12-22); not done.** The 0.61 bar pins today's behaviour and is to be tightened to the equal-ping class (0.05)
+  with the fix. The design:
+  - *Message.* `S_JOINT` with `JOINT_END` gets the same tail a joint state has: the count of other cars and, for each,
+    its id, the input it held at `seq` and its exact state at `seq` (`CarCodec.joint` / `readJoint`: today the END
+    form stops after our own exact state). `Net.VERSION` 5. An END is sent once per member, so the cost is one state
+    per other car (307 bytes), once.
+  - *Server* (`CarServer.leaveJoint` and where a whole joint ends, the `jmsg.flags = Net.JOINT_END` site): fill the
+    others from the joint's sims at the joint's last step, before the group is taken apart. A car that has just lost
+    its driver is listed with the park input.
+  - *Client* (`Predictor.joint0`, the END branch): do not drop the bodies first. Load our own exact and each listed
+    body's exact at `m.seq`, replay to `cur.seq` as one simulation (our own recorded inputs; each other car on the
+    input the message names, held), THEN drop the bodies (their pictures go back to the snapshots, `handedBack`, as
+    now) and report. A body that is not listed, or for which the caller has no simulation, is dropped before the
+    replay as today.
+  - *Server, on the next report:* nothing changes; the state now follows from the contact the server also has, so it
+    is accepted without needing the touch bound's slack.
+  - *The test that fails today:* `NetSimLeanTest.endingsWithARiderAndAWall`, the third ending ("its driver gets out of
+    a creeping car"), pings 20 / 250, with `CREEP_END` set to 0.1: the sedan measures up to 0.55 over 10 draws (0.35
+    on draw 0), the quad 1.50, the thunderclap 1.10. Also assert there that the first driver's reported state right
+    after the end is within 0.01 block of where the joint had its car (today 0.058: z 0.7038 → 0.7622 → 0.7075).
+  - *Tried and taken back:* sending the tow (`towing(nowMs)`) in the same instant as the driver's leaving: no change
+    (0.35 on draw 0 either way); it is the replay, not the 50 ms until the next tick.
 - **The cause of one refused state is not found.** On the server worker's Paper run a driven quad set on its roof by
   the pose hook was refused by its bot ("not a state this car can be in"). Not reproduced in `OverturnedTest` or in
   400 random drops; the client now leaves the seat instead of throwing and both sides keep the bytes
