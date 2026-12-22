@@ -148,7 +148,7 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   locks once the speeds meet; a slipping clutch never spins a light wheel past the engine; no lock past the limiter).
   Upshifts under power hand the drive over (see "Upshifts keep their drive"); other shifts rev-match. Rev limiter,
   automatic gearbox from road speed with kick-down. Holding the brake at a standstill
-  engages reverse; the pedals swap in reverse. Once driven, it creeps at walking pace with no pedal (see "Idle creep"). The three 4×4s have an 11:1 crawler first gear and `driveLock` 1; the
+  engages reverse; the pedals swap in reverse. Once driven, it creeps at walking pace with no pedal (see "Idle creep"). The three 4×4s have an 11:1 crawler first gear under an eight-speed box (see "The 4×4s' gearbox") and `driveLock` 1; the
   truck's two rear axles are locked together.
 - **Edge grip** (tyre class, `edgeGrip`): where a tyre's ground is steeper than a slab road the patch sits on step
   noses; full grip up to a ground slope of 0.6 (1:2 slab roads are 0.5: every car drives them), then down linearly to
@@ -348,6 +348,20 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     the gears either side (measured 75-114 %), rpm under the redline, driven-tyre slip under max(1, 1.1 × the slip
     before the shift); kick-down from third pulls harder than the cruise within 0.5 s and drops a gear wherever one
     fits; braking to a stop from flat out downshifts under the redline. New goldens: all seven.
+- **The 4×4s' gearbox (2026-12-22)**: the quad, crocodile and prospector had {11, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82}:
+  a crawler first gear topping out at 3.4-4.7 b/s, then jumps of 2.1 and 2.0 that dropped their small engines to
+  about 2800 rpm after each of the first two shifts. The start-grade lever doesn't help: fitted to a 45° start with
+  every seat full, the first gear comes out lower still (quad 14.8, crocodile 13.1; their calibrated engines are
+  small, the quad's 0.14 of the saloon curve), and the 45° flight stuck the quad there. So 11 stays and the box closes
+  the gaps: {11, 7.4, 5.0, 3.4, 2.3, 1.55, 1.1, 0.82}, steps about 1.45. Every upshift now lands at 4100-4200 rpm.
+  - 10 b/s road/grass, built-in → pack: quad 2.00/2.15 → 1.85/1.95 (pack 2.00/2.10 → 1.80/1.90), crocodile 1.80/1.90
+    → 1.65/1.75 (1.80/1.95 → 1.70/1.80), prospector 0.95/1.10 → 0.90/1.05 (same on the pack).
+  - Climbs unchanged in verdict (pack tables): 45° flight quad 9.6 → 9.7 s, crocodile same, prospector 8.8 → 8.9;
+    loaded 1:2 slab start +3 blocks quad 1.6 → 1.7 s, crocodile 1.4; class-3 step and 1 b/s crawl within 0.1 s; wall
+    crashes all stop in front. The slab hill's nose touches list gains the quad at 15 (6.1 b/s); the prospector's
+    comes at 7.4 b/s (8.0).
+  - Pin `EngineTest.theFourByFoursKeepTheirCrawlerGearAndPullThroughEveryShift`: first gear ≥ 11, no step over 1.5,
+    every full-throttle upshift lands ≥ 60 % of the upshift point, 10 b/s no later than with the old box. Golden: stairs.
 - **Idle creep (2026-12-22)**: an automatic with nothing pressed used to coast to a stop within a block (the clutch
   opened below 1800 rpm). Now it creeps like a converter: a pull of `creepGrade` 0.12 of the weight at the wheels from
   the idling engine (its governor holds the revs), tapering to nothing at `creepSpeed` 1.3 b/s, so it settles at 1.26

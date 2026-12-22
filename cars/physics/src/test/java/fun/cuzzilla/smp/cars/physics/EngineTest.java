@@ -217,6 +217,38 @@ class EngineTest {
     }
 
     @Test
+    void theFourByFoursKeepTheirCrawlerGearAndPullThroughEveryShift() {
+        // the 4×4s' small engines need their 11:1 first gear for a 45° flight; the box above it closes the gaps
+        // (eight speeds, no step over 1.5: it was 11 → 5.2 → 2.6, a weak engine dropped to 2800 rpm after each of the
+        // first two shifts): flat out on a road, every upshift lands at 60 % of the upshift point or more, and 10 b/s
+        // comes no later than with the old box (quad 2.00, crocodile 1.80, prospector 0.95 s; now 1.85, 1.65, 0.90)
+        double[] old = {1.80, 0.95, 2.00};
+        for (int c = 0; c < CarsTest.OFF_ROADERS.length; c++) {
+            String id = CarsTest.OFF_ROADERS[c];
+            CarSpec spec = Cars.spec(id);
+            assertTrue(spec.gears[0] >= 11, id + ": the crawler first gear stays (" + spec.gears[0] + ")");
+            for (int g = 1; g < spec.gears.length; g++)
+                assertTrue(spec.gears[g - 1] / spec.gears[g] <= 1.5, id + ": gear " + g + "-" + (g + 1) + " step " + spec.gears[g - 1] / spec.gears[g]);
+            Rig r = new Rig(spec, new GridWorld(Surfaces.ROAD), new Vec3(0.5, 0, 0.5), 0);
+            int gear = r.s.gear, t10 = -1;
+            double low = 1e9;
+            for (int t = 1; t <= 200; t++) {
+                r.run(1, Rig.throttle(1));
+                if (t10 < 0 && r.s.speed() >= 10) t10 = t;
+                if (r.s.gear > gear && gear >= 1) {
+                    r.run((int) Math.ceil(spec.shiftTime * 20), Rig.throttle(1));       // the handover's end
+                    t += (int) Math.ceil(spec.shiftTime * 20);
+                    low = Math.min(low, r.s.rpm());
+                }
+                gear = r.s.gear;
+            }
+            System.out.printf("  %-10s 10 b/s in %.2f s (old box %.2f), lowest rpm after an upshift %.0f%n", id, t10 / 20.0, old[c], low);
+            assertTrue(t10 > 0 && t10 / 20.0 <= old[c], id + ": 10 b/s in " + t10 / 20.0 + " s");
+            assertTrue(low >= 0.6 * spec.shiftUpRpm, id + ": " + low + " rpm after an upshift");
+        }
+    }
+
+    @Test
     void oneFuelUnitCruisesAbout600To720Blocks() {
         Rig r = Rig.flat(Surfaces.ROAD);
         r.s.fuel = 1;
