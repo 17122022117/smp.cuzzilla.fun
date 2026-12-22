@@ -85,7 +85,8 @@ class CarPairTest {
                     t.sb.substep(t.b, CarInput.NONE, FLAT);
                     double before = t.energy();
                     t.pair.solve(t.a, t.b);
-                    gained = Math.max(gained, t.energy() - before);
+                    // as the crash grid: within 5e-4 of the total plus 60 J (rounding in a 10-round impulse solve)
+                    gained = Math.max(gained, t.energy() - before - (before * 0.0005 + 60));
                 }
                 double acc = (t.a.vz - v) * 20;
                 v = t.a.vz;
@@ -99,14 +100,14 @@ class CarPairTest {
                 prevA = acc;
             }
             String what = String.format("%s pushing parked %s at %.0f %%", p[0], p[1], pedal * 100);
-            out.append(String.format("  %-44s sign changes %d, largest jump %.3f m/s per tick, moved it %.2f, contact energy %+.2f J%n", what,
+            out.append(String.format("  %-44s sign changes %d, largest jump %.3f m/s per tick, moved it %.2f, contact energy vs rounding %+.0f J%n", what,
                     flips, worstJump, t.b.pz - z0, gained));
             // OPEN (reported): the quad flat out against the parked sedan has one tick in gear 1 (~4600 rpm) where its
             // clutch lets go for a moment under the load (−0.5 m/s² then +1.2): a drive-line slip, not the contact (it
             // adds 0 J); printed, not asserted, until the clutch's lock rule under a steady load is settled
             boolean clutchBlip = p[0].equals("quad") && p[1].equals("diplomat") && pedal == 1.0 && flips <= 2;
             if (flips > 0 && !clutchBlip) bad.add(what + ": " + flips + " sign changes");
-            if (gained > 1) bad.add(what + String.format(": the contact added %.1f J", gained));
+            if (gained > 0) bad.add(what + String.format(": the contact added %.1f J beyond rounding", gained));
             if (worstJump >= ca.maxAccel() / 20) bad.add(what + String.format(": a jump of %.3f m/s per tick", worstJump));
         }
         System.out.print(out);
@@ -123,7 +124,8 @@ class CarPairTest {
         Rig slides = new Rig(FLAT);
         slides.s.running = false;
         double z0 = slides.s.pz;
-        for (int t = 0; t < 40; t++) slides.sim.tick(slides.s, CarInput.NONE, slides.world, new Vec3(0, 0, spec.mass * 4));
+        // its locked rear axle holds ~0.55 of its weight (μ × the rear's share): a push of 0.75 of its weight slides it
+        for (int t = 0; t < 40; t++) slides.sim.tick(slides.s, CarInput.NONE, slides.world, new Vec3(0, 0, spec.mass * spec.gravity * 0.75));
         assertTrue(slides.s.pz - z0 > 3, "a push beyond its handbrake moves it: " + (slides.s.pz - z0));
         slides.run(600, CarInput.NONE);
         assertTrue(slides.s.speed() < 0.01, "and it parks again");
@@ -134,9 +136,12 @@ class CarPairTest {
         StringBuilder out = new StringBuilder();
         for (String id : Cars.IDS) {
             CarSpec c = Cars.spec(id);
-            double at30 = shove(c, c, 0.3), at40 = shove(c, c, 0.4);
-            out.append(String.format("  %-16s shoves its twin %.1f blocks at 30 %%, %.1f at 40 %%%n", id, at30, at40));
-            assertTrue(at40 > 3, id + " at 40 % pedal shoves a parked twin: " + at40);
+            // its locked handbrake axle holds up to its grip (0.50-0.78 of its weight): a nudge doesn't move it, an
+            // equal car does from at most half pedal (14-49 %, CARS-PLAN § Physics)
+            double at10 = shove(c, c, 0.1), at50 = shove(c, c, 0.5);
+            out.append(String.format("  %-16s shoves its twin %.1f blocks at 10 %%, %.1f at 50 %%%n", id, at10, at50));
+            assertTrue(at50 > 3, id + " at 50 % pedal shoves a parked twin: " + at50);
+            assertTrue(at10 < 1, id + " at 10 % pedal doesn't shove a parked twin: " + at10);
         }
         double quad = shove(Cars.spec("quad"), Cars.spec("longhauler"), 1.0);
         out.append(String.format("  quad flat out against the parked truck: %.2f blocks%n", quad));

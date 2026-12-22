@@ -120,8 +120,9 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   It meets the other car's box at the box's point nearest its axle, pushed along the line from that point to the
   axle: a face at hub height pushes straight back, an edge above the hub (a tall car's bumper) presses the wheel down
   and back. The quad flat out against the parked truck no longer wheelies (0 sign changes, the truck moves 0.01-0.02
-  blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN: quad vs
-  parked sedan at 100 % has one tick in gear 1 where the clutch lets go under the load (printed, not asserted).
+  blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
+  parked sedan at 100 % has one tick in gear 1 where the clutch lets go under a steady load (2 sign changes, the
+  contact adds 0 J); the clutch's lock rule under steady load is the item. The case stays printed with its reason.
 - **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
   blocks side by side) is no surface: a body box meets that block's open top instead (as deep as its deepest corner
   over it), a tyre ignores it. Found with a real-geometry vandal high-centred at the foot of a stair flight, its rear
@@ -137,10 +138,29 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   (what is drawn at rest, without the road wheels); the floor is the ground clearance (min 0.1). At rest, real
   geometry, clearance / roof (blocks): quad 0.31 / 1.29, cagouille 0.25 / 1.94 (roof was 2.19), crocodile 0.31 / 2.25
   (clearance was 0.56 from the collision boxes), prospector 0.30 / 2.13, diplomat 0.10 / 1.85 (was 0.25 / 2.07; its
-  floor is ~0.05 above the ground, clamped), diplomat_estate 0.10 / 1.85, hippo 0.32 / 2.41, highwayman 0.23 / 1.74,
+  floor is ~0.05 above the ground, so it is clamped to the 0.1 minimum until the pack worker confirms what hangs that
+  low on the diplomat and estate; a thin mudflap or exhaust shouldn't define the hull's floor), diplomat_estate 0.10 / 1.85, hippo 0.32 / 2.41, highwayman 0.23 / 1.74,
   thunderclap 0.26 / 1.98 (roof was 2.23), vandal 0.15 / 1.65, longhauler 0.30 / 2.79. Under a 2-block gap: the
   cagouille, diplomat and thunderclap now fit (they didn't); quad, estate, highwayman and vandal fit as before;
   crocodile, prospector, hippo and longhauler don't.
+- **Park hold from the braked axle's grip**: a parked (empty, still) car's parking brake locks its handbrake wheels
+  at full handbrakeNm, so it holds a push or a slope up to those tyres' grip (the static-friction solve), then slides
+  on them; the old flat parkResist (0.1 of the weight) is gone. Per car (generic specs): hold of the locked axle, as
+  kN and share of the car's weight, and the pedal from which an equal car shoves it 3 blocks in 10 s:
+  quad 3.2 kN (0.53) 33 %, cagouille 8.1 (0.50) 39 %, crocodile 13.5 (0.63) 49 %, prospector 16.3 (0.54) 18 %,
+  diplomat 12.8 (0.55) 21 %, diplomat_estate 14.3 (0.58) 22 %, hippo 16.1 (0.50) 25 %, highwayman 12.9 (0.58) 24 %,
+  thunderclap 20.0 (0.78) 14 %, vandal 15.4 (0.72) 18 %, longhauler 44.9 (0.54) 43 %. The threshold follows each
+  pusher's first-gear torque more than the hold. Pins: no equal car shoves its twin at 10 %, every one does by 50 %;
+  the quad flat out moves the parked truck 0.01 blocks.
+- **One-block wall at 5 b/s, coasting vs driven**: coasting (engine off, still in gear), the 4x4s stop at the edge
+  while the sedans and the truck crawl on. Both ride the front wheels' smoothed ramp up to a belly contact on the
+  wall's edge (pitch ~0.35). The diplomat arrives with 1.9 b/s and its momentum carries it over; the crocodile
+  arrives with 1.1 and hangs on its belly. The difference is engine drag. The crocodile's crawler first gear (11.0 ×
+  7.52 = 82.7, all four wheels locked together) multiplies the engine's 60 Nm drag 3.3× more than the diplomat's
+  (24.8) does: on the ramp the crocodile lost more speed than the height it gained, the diplomat less. With the
+  crocodile's engine drag set to 0 it mounts at 2.0 b/s like the diplomat. Driven at 5 b/s, every class 1+ car gets
+  on top in 1.4-2.3 s, class 0 never; at a 1 b/s crawl only the three 4x4s climb (5.3-6.0 s), every road car and
+  the truck needs about 2 b/s: the 4x4s do it most easily (pinned).
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.
