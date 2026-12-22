@@ -1918,3 +1918,15 @@ All seven questions were answered by the owner; these are decided, not proposals
     files; every tracked file uses the neutral ids and names. A test enforces it.
 11. **Reading the mod's source** (2026-12-21): the authors allowed our own reimplementation of a few exact animation
     and gauge rules after reading their source (§ Pack). No further source reading without asking the owner first.
+12. **A car belongs to whoever parks it** (supervisor's default, 2026-12-22): the item carries no owner. Ownership
+    (pickup, map marker, the three-car limit, the "someone drove your car" note) starts when the item is placed and
+    ends at pickup, so a car that is given away or sold is fully the new holder's.
+13. **Browser arithmetic: fix our code, not the compiler** (coordinator, 2026-12-22). The browser proof found four
+    operations where TeaVM's output differs from Java's: unary minus on a floating value (compiled as `0.0 - x`, so
+    a negated `+0.0` stays `+0.0`), `Math.round` (halves away from zero), `Double.isInfinite` (true for NaN) and the
+    ordered comparisons with a NaN operand (the other branch is taken). The car core and the netcode avoid all four
+    (helpers in the core's `M` class, non-finite values refused before any comparison, a source-scan test in gradle;
+    § Physics "Determinism"), and a browser test holds both lists: the operations the core may use must be equal,
+    and the known differences must be exactly these. **Post-launch, possible:** patch TeaVM in `client/fix_teavm.py`
+    to Java's semantics for the whole client (a real negate, Java's round, exact isInfinite, NaN-correct branches).
+    Not done before launch: the whole client was tested on today's arithmetic and would need re-proving.
