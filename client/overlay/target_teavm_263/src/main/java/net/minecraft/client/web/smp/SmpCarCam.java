@@ -38,6 +38,17 @@ final class SmpCarCam {
 	private static boolean active;
 	private static float lastSetYaw, lastBaseYaw;
 	private static double chaseYaw, lift, lastAt, lastMouse, reversing, shownDist;
+	// The chase view follows where the car is GOING, on a spring: the car shows its side in a bend and its whole flank
+	// in a slide (docs/CARS-PLAN.md § Driving client, Cameras). tau = how far behind it runs (seconds of yaw rate).
+	static double tau = 0.22;
+	static boolean oldChase;                         // the rigid view with a lead into the turn, kept for comparing pictures
+	private static double chaseVel, slipLow, boost, lastOff = Double.NaN;
+	static double slip, fovAdd, yawStepMax;          // (yawStepMax: the largest frame-to-frame move of the view about the car)
+	private static java.util.function.DoubleUnaryOperator fovInner;
+	private static final java.util.function.DoubleUnaryOperator FOV = f -> {
+		double v = fovInner != null ? fovInner.applyAsDouble(f) : f;
+		return v + fovAdd * Minecraft.getInstance().options.fovEffectScale().get();
+	};
 	private static boolean enteredNow;
 	private static final double[] AT = new double[3];
 	private static final Quaternionf TURN = new Quaternionf();
@@ -76,9 +87,15 @@ final class SmpCarCam {
 		CarView view = seen != null && client != null ? client.view(seen.id) : null;
 		SmpCars.Car car = seen != null ? seen.drawn : null;
 		int seat = car != null && SmpCarNet.mySeat >= 0 ? SmpCarNet.seatOf(car, SmpCarNet.mySeat) : -2;
+		if (Camera.webFovModifier != FOV) {              // ours wraps whoever was there (the guns' zoom)
+			fovInner = Camera.webFovModifier;
+			Camera.webFovModifier = FOV;
+		}
 		if (p == null || view == null || car == null || seat < SmpCars.TRUNK || mc.getCameraEntity() != p || !seatNow(seen, car, seat)) {
 			active = false;
 			mode = "";
+			fovAdd = 0;
+			boost = 0;
 			return;
 		}
 		double now = SmpCarNet.now();
@@ -97,6 +114,10 @@ final class SmpCarCam {
 			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 8);      // (both outside views look down on the car: from behind 8 degrees, from the front 14)
 			lastSetYaw = p.getYRot();
 			chaseYaw = baseYaw;
+			chaseVel = 0;
+			slipLow = 0;
+			boost = 0;
+			lastOff = Double.NaN;
 			lift = 0;
 			shownDist = 0;
 			lastMouse = now - 10;
@@ -144,21 +165,63 @@ final class SmpCarCam {
 			z = AT[2];
 			Q.set(TURN).rotateYXZ((float) Math.PI - rel * Mth.DEG_TO_RAD, -pitch * Mth.DEG_TO_RAD, 0);
 			distance = 0;
+			fovAdd = 0;
+			boost = 0;
+			lastOff = Double.NaN;
 		} else {
 			mode = type.isMirrored() ? "front" : "chase";
 			// the car's own heading (not the seat's), with a spring
 			double carYaw = -Math.toDegrees(M.yaw(view.qx, view.qy, view.qz, view.qw));
 			M.unrotate(view.qx, view.qy, view.qz, view.qw, view.vx, view.vy, view.vz, AT);
-			double forward = AT[2];
+			double forward = AT[2], left = AT[0];
 			M.unrotate(view.qx, view.qy, view.qz, view.qw, view.wx, view.wy, view.wz, AT);
 			double yawRate = -Math.toDegrees(AT[1]);                       // degrees a second to the right
 			reversing = forward < -1.5 && view.gear < 0 ? Math.min(1, reversing + dt / 0.4) : Math.max(0, reversing - dt / 0.4);
-			double want = carYaw + (speed > 2 ? Math.max(-14, Math.min(14, yawRate * 0.18)) : 0) + (reversing >= 1 ? 180 : 0);
-			if (viewChanged) {
-				chaseYaw = want;                           // (it was last moved when this view was last on)
+			double head = carYaw + (reversing >= 1 ? 180 : 0);
+			if (oldChase) {
+				double want = head + (speed > 2 ? Math.max(-14, Math.min(14, yawRate * 0.18)) : 0);
+				if (viewChanged) {
+					chaseYaw = want;                       // (it was last moved when this view was last on)
+				}
+				chaseYaw += Mth.wrapDegrees(want - chaseYaw) * (1 - Math.exp(-dt * (reversing >= 1 || reversing <= 0 ? 5.0 : 2.0)));
+				slip = 0;
+			} else {
+				// the slide: the angle from the nose to the way the car travels (to the right positive), nothing below
+				// 3 blocks a second and all of it from 6 (no step), never from reversing, smoothed over an eighth of a second
+				double fade = Math.max(0, Math.min(1, (speed - 3) / 3));
+				fade = fade * fade * (3 - 2 * fade);
+				double raw = forward > 0.5 ? Math.max(-45, Math.min(45, Math.toDegrees(Math.atan2(-left, forward)))) * fade : 0;
+				slipLow += (raw - slipLow) * (1 - Math.exp(-dt / 0.12));
+				slip = slipLow;
+				double want = head + 0.6 * slipLow;
+				if (viewChanged) {
+					chaseYaw = want;
+					chaseVel = 0;
+				}
+				// a critically damped spring: in a steady bend it runs tau seconds of turning behind
+				double w = 2 / (reversing > 0 && reversing < 1 ? 0.5 : tau), e = Math.exp(-w * dt);
+				double off = Mth.wrapDegrees(chaseYaw - want), t = (chaseVel + w * off) * dt;
+				chaseVel = (chaseVel - w * t) * e;
+				chaseYaw = want + (off + t) * e;
+				if (reversing <= 0 || reversing >= 1) {            // never further round than 28 degrees
+					double lag = Mth.wrapDegrees(chaseYaw - head);
+					if (Math.abs(lag) > 28) {
+						chaseYaw = head + Math.copySign(28, lag);
+						chaseVel = yawRate;
+					}
+				}
 			}
-			chaseYaw += Mth.wrapDegrees(want - chaseYaw) * (1 - Math.exp(-dt * (reversing >= 1 || reversing <= 0 ? 5.0 : 2.0)));
 			chaseYaw = Mth.wrapDegrees(chaseYaw);
+			double offNow = Mth.wrapDegrees(chaseYaw - carYaw);
+			if (!Double.isNaN(lastOff)) {
+				yawStepMax = Math.max(yawStepMax, Math.abs(Mth.wrapDegrees(offNow - lastOff)));
+			}
+			lastOff = offNow;
+			// speed: a little further back and a little wider from 60 % of the car's top speed up (not in the old view)
+			double top = seen.spec != null && seen.spec.topSpeed > 0 ? seen.spec.topSpeed : 27;
+			double fast = oldChase ? 0 : Math.max(0, Math.min(1, (speed / top - 0.6) / 0.4));
+			boost += (fast - boost) * (1 - Math.exp(-dt / 0.5));
+			fovAdd = 5 * boost;
 			SmpCarDef def = car.def();
 			float[] lo = def.min, hi = def.max;
 			double length = hi[2] - lo[2], height = hi[1] - lo[1];
@@ -166,7 +229,7 @@ final class SmpCarCam {
 			TMP.set((lo[0] + hi[0]) / 2, lo[1] + (float) height * 0.85f, (lo[2] + hi[2]) / 2);
 			car.rot.transform(TMP);
 			double px = car.x + TMP.x, py = car.y + TMP.y, pz = car.z + TMP.z;
-			double want_d = 3.2 + length * 0.9;
+			double want_d = 3.2 + length * 0.9 + 0.7 * boost;
 			float camYaw = (float) (chaseYaw + rel + (type.isMirrored() ? 180 : 0));
 			yawOff = Mth.wrapDegrees(chaseYaw + rel - carYaw);
 			float camPitch = type.isMirrored() ? -pitch : pitch;

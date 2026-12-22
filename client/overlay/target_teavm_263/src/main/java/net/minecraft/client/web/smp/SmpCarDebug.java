@@ -35,6 +35,13 @@ final class SmpCarDebug {
 					case "exit" -> SmpCarNet.exit();
 					case "menu" -> SmpCarNet.menu();
 					case "pitch" -> Minecraft.getInstance().player.setXRot(Float.parseFloat(a[1]));   // the outside views' angle
+					case "cam" -> {                              // "cam old" | "cam <tau seconds>": which chase view (pictures)
+						SmpCarCam.oldChase = "old".equals(a[1]);
+						if (!SmpCarCam.oldChase) {
+							SmpCarCam.tau = Double.parseDouble(a[1]);
+						}
+						SmpCarCam.yawStepMax = 0;
+					}
 					default -> {
 					}
 				}
@@ -58,7 +65,9 @@ final class SmpCarDebug {
 			.append(",\"stepMs\":").append(SmpCarNet.stepMs).append(",\"maxStepMs\":").append(SmpCarNet.maxStepMs)
 			.append(",\"asked\":").append(SmpCarWorld.asked)
 			.append(",\"cam\":{\"mode\":\"").append(SmpCarCam.mode).append("\",\"distance\":").append(num(SmpCarCam.distance))
-			.append(",\"yawOff\":").append(num(SmpCarCam.yawOff)).append(",\"height\":").append(num(SmpCarCam.height))
+			.append(",\"yawOff\":").append(num(SmpCarCam.yawOff)).append(",\"slip\":").append(num(SmpCarCam.slip))
+			.append(",\"fovAdd\":").append(num(SmpCarCam.fovAdd)).append(",\"yawStepMax\":").append(num(SmpCarCam.yawStepMax))
+			.append(",\"tau\":").append(SmpCarCam.oldChase ? "\"old\"" : num(SmpCarCam.tau)).append(",\"height\":").append(num(SmpCarCam.height))
 			.append(",\"seatOff\":").append(num(SmpCarCam.seatOff)).append(",\"seatOffMax\":").append(num(SmpCarCam.seatOffMax))
 			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
 			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")

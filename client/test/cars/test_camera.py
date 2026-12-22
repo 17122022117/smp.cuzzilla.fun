@@ -1,0 +1,183 @@
+"""The chase view that follows where the car is going (docs/CARS-PLAN.md § Driving client, Cameras): numbers that it
+keeps still when the car is, and strips of pictures of the same six drives through the old rigid view and the new one
+at three spring times, for choosing by eye. One player; every drive at its own place on the flat test world.
+
+    SMP_STACK=stack-d2 SMP_GPU=1 SMP_SITE=... SMP_CAR_SHOTS=<private folder> .venv/bin/python -m pytest -q -s cars/test_camera.py
+"""
+import json
+import os
+
+import pytest
+
+from qol_fixtures import GROUND, PLAYERS
+from stack import STACK
+
+from .carkit import ask, car_of, fill, get_in, get_out, place, shot, spawn, state, stop, wait
+from .conftest import SHOTS
+
+A = PLAYERS[0][1]
+MODEL = os.environ.get("SMP_CAR_MODEL", "thunderclap")     # rear-drive: it shows a slide
+REPORT: dict = {}
+PLACE = iter(range(1, 200))
+CAMS = ["old", "0.15", "0.22", "0.30"]
+
+
+@pytest.fixture(scope="module")
+def scene(cars):
+    env = cars
+    a = env.player(A)
+    for cmd in ("gamerule spawn_mobs false", "time set 6000", "weather clear", f"gamemode survival {A}"):
+        env.con.run(cmd)
+    a.close_any_screen()
+    wait(lambda: state(a) and state(a)["hello"], why="the car channel never came up")
+    a.grab()
+    yield env, a
+    (STACK / "car-camera.json").write_text(json.dumps(REPORT, indent=1))
+    print("\nCAR CAMERA " + json.dumps(REPORT, indent=1))
+
+
+def seated(env, a, build=None):
+    """A fresh car at a fresh place, the player at its wheel in the chase view; `build(x, z)` lays what the drive needs."""
+    if state(a)["car"]:
+        get_out(a)
+    x, z = 16000.5 + 300 * next(PLACE), 3000.5
+    place(env, a, x, z, pitch=18)
+    if build:
+        build(int(x), int(z))
+    car = spawn(env, A, MODEL, 4)["car"]
+    wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="the car never arrived")
+    get_in(a, car, 0, env)
+    a.key("F5")
+    wait(lambda: state(a)["cam"]["mode"] == "chase", why="no chase view")
+    return car
+
+
+def drive(a, car, keys, name=None, frames=8):
+    """A script of (key | -key | None, ms); pictures at even times when named; what the view did all the way."""
+    kb, held, total = a.page.keyboard, set(), sum(ms for _, ms in keys)
+    every, taken, rows = total / frames, 0, []
+    done = 0
+    for key, ms in keys:
+        if key and key.startswith("-"):
+            kb.up(key[1:])
+            held.discard(key[1:])
+        elif key:
+            kb.down(key)
+            held.add(key)
+        left = ms
+        while left > 0:
+            if name and taken < frames and done >= taken * every:
+                shot(a, SHOTS, f"{name}-{taken:02d}")
+                taken += 1
+            cam = state(a)["cam"]
+            rows.append((cam["yawOff"], cam["slip"], cam["fovAdd"], cam["distance"], car_of(state(a), car)["speed"]))
+            step = min(left, 120)
+            a.page.wait_for_timeout(step)
+            left -= step
+            done += step
+    for k in list(held):
+        kb.up(k)
+    return {"largest angle from behind the car (degrees)": round(max(abs(r[0]) for r in rows), 1),
+            "largest slide followed (degrees)": round(max(abs(r[1]) for r in rows), 1),
+            "widest (degrees of FOV added)": round(max(r[2] for r in rows), 2),
+            "furthest back (blocks)": round(max(r[3] for r in rows), 2), "top speed": round(max(r[4] for r in rows), 1),
+            "largest move of the view about the car in one frame (degrees)": round(state(a)["cam"]["yawStepMax"], 3)}
+
+
+def test_the_view_is_still_when_the_car_is_and_on_a_straight(scene):
+    env, a = scene
+
+    def road(x, z):                                        # (on open ground a car is held short of its top speed)
+        env.con.run(f"forceload add {x - 8} {z - 8} {x + 8} {z + 260}")
+        for z0 in range(z - 4, z + 250, 60):
+            fill(env, x - 4, GROUND - 1, z0, x + 4, GROUND - 1, z0 + 59, "gray_concrete")
+        env.con.run(f"forceload remove {x - 8} {z - 8} {x + 8} {z + 260}")
+
+    car = seated(env, a, road)
+    ask(a, "cam 0.22")
+    a.page.wait_for_timeout(2500)                          # standing
+    rest = state(a)["cam"]
+    ask(a, "cam 0.22")                                     # (asking again starts the measure again)
+    a.page.wait_for_timeout(300)
+    out = drive(a, car, [("w", 8000)])
+    stop(a, car)
+    REPORT["standing 2.5 s"] = {"largest move in a frame": rest["yawStepMax"], "angle from behind": rest["yawOff"], "fov added": rest["fovAdd"]}
+    REPORT["a straight launch to top speed"] = out
+    assert rest["yawStepMax"] < 0.05 and abs(rest["yawOff"]) < 0.05 and rest["fovAdd"] == 0, f"the view moves with the car standing: {REPORT}"
+    assert out["largest move of the view about the car in one frame (degrees)"] < 0.05, f"the view moves on a straight: {out}"
+    assert out["largest angle from behind the car (degrees)"] < 0.5 and out["largest slide followed (degrees)"] < 0.5, f"{out}"
+    assert 4.0 < out["widest (degrees of FOV added)"] <= 5.0, f"at top speed on a road the view is 5 degrees wider: {out}"
+    get_out(a)
+
+
+def test_a_steady_bend_shows_the_cars_side_by_the_spring_time(scene):
+    """In a steady circle the view runs tau seconds of turning behind (plus six tenths of the slide)."""
+    env, a = scene
+    car = seated(env, a)
+    out = {}
+    kb = a.page.keyboard
+    kb.down("w")
+    a.page.wait_for_timeout(1500)
+    kb.down("d")
+    for tau in (0.15, 0.22, 0.30):
+        ask(a, f"cam {tau}")
+        a.page.wait_for_timeout(2500)
+        c0, t0 = car_of(state(a), car), a.g.js("() => performance.now()") / 1000
+        a.page.wait_for_timeout(600)
+        st = state(a)
+        c1, t1 = car_of(st, car), a.g.js("() => performance.now()") / 1000
+        rate = ((c1["yaw"] - c0["yaw"] + 180) % 360 - 180) / (t1 - t0)            # degrees a second, to the right
+        want = max(-28.0, min(28.0, 0.6 * st["cam"]["slip"] - rate * tau))
+        out[str(tau)] = {"turning (degrees a second)": round(rate, 1), "slide (degrees)": round(st["cam"]["slip"], 1),
+                         "the view from behind (degrees)": round(st["cam"]["yawOff"], 1), "expected": round(want, 1)}
+        assert abs(st["cam"]["yawOff"] - want) < 2.0, f"tau {tau}: {out}"
+    kb.up("d")
+    kb.up("w")
+    stop(a, car)
+    REPORT["steady bend"] = out
+    get_out(a)
+
+
+def ramp(env):
+    def build(x, z):                                       # up two blocks in eight, then nothing: a jump
+        for i in range(8):
+            h = (i + 1) / 4
+            whole = int(h)
+            if whole:
+                fill(env, x - 3, GROUND, z + 40 + i, x + 3, GROUND + whole - 1, z + 40 + i, "stone")
+            if h - whole >= 0.5:
+                fill(env, x - 3, GROUND + whole, z + 40 + i, x + 3, GROUND + whole, z + 40 + i, "smooth_stone_slab[type=bottom]")
+    return build
+
+
+def wall(env):
+    return lambda x, z: fill(env, x - 5, GROUND, z + 60, x + 5, GROUND + 3, z + 60, "stone")
+
+
+DRIVES = {
+    "slalom": (None, [("w", 3000), ("d", 600), ("-d", 0), ("a", 1200), ("-a", 0), ("d", 1200), ("-d", 0), ("a", 1200), ("-a", 0), ("d", 600), ("-d", 600)]),
+    "handbrake-turn": (None, [("w", 3500), ("-w", 0), ("d", 150), ("Space", 1400), ("-Space", 0), ("-d", 0), ("w", 1500)]),
+    "circle": (None, [("w", 1500), ("d", 4500)]),
+    "reversing": (None, [("s", 3500), ("-s", 300), ("w", 2500)]),
+    "jump": (ramp, [("w", 5500)]),
+    "wall": (wall, [("w", 5000)]),
+}
+
+
+@pytest.mark.parametrize("name", list(DRIVES))
+def test_pictures_of_this_drive_through_each_view(scene, name):
+    """Not a judgement: the same drive four times, for the eye. The numbers of each go into the report."""
+    env, a = scene
+    build, keys = DRIVES[name]
+    out = {}
+    for cam in CAMS:
+        car = seated(env, a, build(env) if build else None)
+        ask(a, f"cam {cam}")
+        a.page.wait_for_timeout(400)
+        out[cam] = drive(a, car, keys, name=f"60-cam-{name}-{cam}")
+        stop(a, car)
+        get_out(a)
+    ask(a, "cam 0.22")
+    REPORT[name] = out
+    for cam in CAMS[1:]:
+        assert out[cam]["largest angle from behind the car (degrees)"] <= 28.5 or name == "reversing", f"{name}: past the clamp: {out}"
