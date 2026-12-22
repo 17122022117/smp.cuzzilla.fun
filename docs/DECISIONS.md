@@ -819,7 +819,9 @@ open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 
 - **The server decides, never the client:** channels come from the items smp-polish sees; the client only renders.
   Season worlds only (off in kitpvp, fps, museum: empty qol worlds), not for spectators or the dead.
 - **Someone in earshot hears your real voice only, no radio copy on top** (no echo; it also keeps deafen/mute and the
-  per-player volume the single control).
+  per-player volume the single control). "In earshot" for this is 24 blocks (back to the voice at 24, to the radio past
+  28), not the 48-block voice range: the real voice fades to nothing at 48, so a channel mate 40-52 blocks away heard
+  neither (hard-test phase 2026-12-22). Past that line they get the radio instead of the voice, never both.
 - Volume is independent of distance (Options → SMP Settings → Voice → "Radio volume", × that player's own volume).
   Sound: 350 Hz-3.2 kHz band, presence bump, soft clipping, a faint hiss under a call, a squelch click as a call opens
   and a "kssh" as it closes; the talker hears their own click.

@@ -17,7 +17,8 @@ Wire format (binary frames; text frames are JSON control messages):
 Hand radios (owner 2026-12-21, smp-polish Radios): the positions post says per player which channel they talk on ("rtx",
 the radio in their hand) and which they hear ("rrx", radios they carry). A talking speaker with a channel reaches every
 listener on it on the same server, any world or distance, as a radio frame (the client plays it through a radio filter,
-no distance falloff). Someone near enough to hear the speaker's own voice gets only that (no echo of the same words).
+no distance falloff). Someone near enough to hear the speaker's own voice well (RADIO_NEAR) gets only that; nobody ever
+gets both (no echo of the same words).
 """
 from __future__ import annotations
 
@@ -40,6 +41,10 @@ STALE = 3.0             # seconds without a position update = not in the world (
 MAX_PAYLOAD = 1200      # bytes per audio frame (Opus 20 ms ~60-120 B; µ-law 20 ms at 16 kHz = 320 B)
 MAX_FRAMES_PER_SEC = 75  # 50 expected (20 ms frames) + slack
 MAX_LISTENERS = 12
+RADIO_NEAR = 24.0       # blocks: a listener on the speaker's channel this close hears the real voice (client gain
+#                         still 0.6 there), further away the radio INSTEAD: the voice fades to nothing at RANGE, so
+#                         "in earshot" by RANGE left a ring (about 40-52 blocks) where neither could be heard
+RADIO_NEAR_HYSTERESIS = 4.0   # ... and back to the voice only once inside RADIO_NEAR again (no chatter at the line)
 MAX_RADIO_LISTENERS = 40  # one channel's audience; the client caps what it carries (smp-polish RadioRules.MAX_LISTEN)
 RADIO_CHANNELS = range(1, 100)
 MAX_STATES_PER_SEC = 10  # talk-state changes a client may send (each one is relayed to everyone near)
@@ -86,6 +91,7 @@ class RangeIndex:
         self.rng, self.hyst, self.stale = rng, hysteresis, stale
         self.pos: dict[str, Pos] = {}
         self.near: set[frozenset] = set()
+        self.by_voice: set[frozenset] = set()    # radio pairs close enough that the real voice is the one they hear
 
     def update(self, players: list[dict], now: float) -> None:
         for p in players:
@@ -95,6 +101,11 @@ class RangeIndex:
                                      str(p.get("mode", "SURVIVAL")).upper(), now, *radio_of(p))
             except (KeyError, TypeError, ValueError):
                 continue
+
+    def forget(self, names) -> None:
+        """These players are in no world right now (their server left them out of its post)."""
+        for n in names:
+            self.pos.pop(n, None)
 
     def fresh(self, name: str, now: float) -> Pos | None:
         p = self.pos.get(name)
@@ -130,18 +141,36 @@ class RangeIndex:
         out.sort()
         return [c for _, c in out[:MAX_LISTENERS]]
 
+    def _voice_is_enough(self, a: str, b: str, pa: Pos, pb: Pos) -> bool:
+        """Both on one channel: does b hear a's real voice well enough to leave the radio out? Within RADIO_NEAR, and
+        then until RADIO_NEAR + RADIO_NEAR_HYSTERESIS."""
+        key = frozenset((a, b))
+        if pa.world != pb.world:
+            self.by_voice.discard(key)
+            return False
+        d = math.dist((pa.x, pa.y, pa.z), (pb.x, pb.y, pb.z))
+        if d <= RADIO_NEAR + (RADIO_NEAR_HYSTERESIS if key in self.by_voice else 0.0):
+            self.by_voice.add(key)
+            return True
+        self.by_voice.discard(key)
+        return False
+
     def radio_listeners(self, speaker: str, candidates, now: float, skip=()) -> tuple[int, list[str]]:
         """(channel, who hears the speaker's radio): everyone on the speaker's channel on the same server, any world or
-        distance, except the speaker and those in `skip` (they hear the real voice). Spectators never talk or listen."""
+        distance, except the speaker and those in `skip` (they get the real voice) who are close enough to hear it
+        well (RADIO_NEAR); the others in `skip` get the radio instead of a voice too faint to hear. Spectators never
+        talk or listen."""
         ps = self.fresh(speaker, now)
         if ps is None or not ps.tx or ps.mode == "SPECTATOR":
             return 0, []
         srv, out = server_of(ps.world), []
         for c in candidates:
-            if c == speaker or c in skip:
+            if c == speaker:
                 continue
             pc = self.fresh(c, now)
             if pc is None or ps.tx not in pc.rx or pc.mode == "SPECTATOR" or server_of(pc.world) != srv:
+                continue
+            if c in skip and self._voice_is_enough(speaker, c, ps, pc):
                 continue
             out.append(c)
             if len(out) >= MAX_RADIO_LISTENERS:
@@ -254,9 +283,10 @@ class Relay:
             return None
         peer.last_audio = now
         near = self.index.listeners(speaker, self.peers.keys(), now)
-        targets = [n for n in near if self.peers[n].state not in NO_LISTEN]
         name = speaker.encode("utf-8")[:255]
         ch, radio = self.index.radio_listeners(speaker, self.peers.keys(), now, skip=set(near))
+        on_radio = set(radio)                       # never both: whoever gets the radio gets no voice frame (no echo)
+        targets = [n for n in near if n not in on_radio and self.peers[n].state not in NO_LISTEN]
         radio = [n for n in radio if self.peers[n].state not in NO_LISTEN]
         rframe = b"\x02" + bytes([ch, len(name)]) + name + data[1:] if radio else b""
         return targets, b"\x01" + bytes([len(name)]) + name + data[1:], radio, rframe
@@ -476,6 +506,9 @@ async def handle_positions(request: web.Request) -> web.Response:
             mine.append({**p, "world": f"{source}:{p.get('world')}"})
     relay = request.app["voice"]
     relay.index.update(mine, relay.clock())
+    # this server speaks for `here`: someone it leaves out (dead, waiting to deploy, still joining after a hop) is off
+    # the air with this post, not when their last row turns STALE seconds later
+    relay.index.forget(here - {p.get("name") for p in mine})
     relay.radio_sync(here)
     if source == "smp":
         relay.smp_players(here)

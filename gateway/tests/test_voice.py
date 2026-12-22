@@ -452,3 +452,102 @@ def test_radio_state_reaches_the_client_only_when_it_changes(tmp_path):
         finally:
             await client.close()
     asyncio.run(go())
+
+
+def test_a_player_the_server_stops_listing_is_off_the_air_at_once(tmp_path):
+    """Skeptic sr: smp-polish leaves dead players (and deathmatch players waiting to deploy) out of its positions post.
+    Their last row used to stay good for STALE (3 s): someone who died kept hearing their radio channel and the people
+    around their corpse from the death screen, and a listener who hopped to another server kept the season's channel
+    until the row aged out. The server that owns a player's game connection speaks for them: not listed = not there."""
+    from smpgate.bridge import Conn
+    from smpgate.voice import Peer
+
+    async def go():
+        cfg = make_cfg(tmp_path, 1)
+        cfg.voice_secret, cfg.kitpvp_secret = VSECRET, "k" * 40
+        app = create_app(cfg, discord=FakeDiscord())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            alice_conn = Conn(FakeWS(), "alice", "smp")
+            app["conns"]["1"] = {alice_conn}
+            app["conns"]["2"] = {Conn(FakeWS(), "bob", "smp")}
+            app["conns"]["3"] = {Conn(FakeWS(), "carol", "smp")}
+            relay = app["voice"]
+            peers = {n: Peer(n, FakeWS()) for n in ("alice", "bob", "carol")}
+            for p in peers.values():
+                await relay.add(p)
+                await relay.set_state(p.name, "idle")
+            smp = lambda rows: client.post("/internal/voice/positions", json={"players": rows},
+                                           headers={"X-SMP-Secret": VSECRET})
+            bob = radio("bob", 5000, tx=9, rx=[9], world="world")
+            carol = pos("carol", 3)                                       # stands next to alice, no radio
+            await smp([radio("alice", 0, rx=[9], world="world"), bob, carol])
+            await relay.set_state("bob", "talking")
+            await relay.set_state("carol", "talking")
+            assert await relay.send_audio("bob", frame()) == 1, "alive: alice hears channel 9"
+            assert await relay.send_audio("carol", frame()) == 1, "alive: alice hears carol next to her"
+            # alice dies: the very next post has no row for her
+            await smp([bob, carol])
+            assert await relay.send_audio("bob", frame()) == 0, "a dead player still got the radio"
+            assert await relay.send_audio("carol", frame()) == 0, "a dead player still heard the people at their corpse"
+            await flush()
+            msgs = [json.loads(m) for m in peers["alice"].ws.text if '"radio"' in m]
+            assert msgs[-1] == {"t": "radio", "tx": 0, "rx": []}, msgs
+            # respawned, then hops to the arena mid-call: the arena speaks for her now and has no row yet
+            await smp([radio("alice", 0, rx=[9], world="world"), bob, carol])
+            assert await relay.send_audio("bob", frame()) == 1
+            alice_conn.server = "kitpvp"
+            await smp([radio("alice", 0, rx=[9], world="world"), bob, carol])   # the smp's last word about her: ignored
+            assert (await client.post("/internal/voice/positions", json={"players": []},
+                                      headers={"X-SMP-Secret": "k" * 40})).status == 200
+            assert await relay.send_audio("bob", frame()) == 0, "the season's radio followed a player into the arena"
+        finally:
+            await client.close()
+    asyncio.run(go())
+
+
+def test_no_silent_ring_between_earshot_and_radio():
+    """Skeptic sr: "in earshot = the real voice only" was decided by the relay's range (48 blocks, kept until 52), but
+    the client fades the real voice to nothing at 48 (linear from 8) and it is under a tenth at 44. So a friend on the
+    same channel 40-52 blocks away (the next room of a big base) got a voice frame they could not hear and no radio:
+    the one place the radio did nothing. Beyond RADIO_NEAR the listener gets the radio INSTEAD of the faint voice
+    (still never both: no echo), with hysteresis so the squelch doesn't chatter at the line."""
+    from smpgate.voice import RADIO_NEAR, RADIO_NEAR_HYSTERESIS, Peer
+    relay = Relay(clock=lambda: 0.0)
+
+    async def go():
+        names = ["a", "close", "mid", "edge", "walker", "plain"]
+        peers = {n: Peer(n, FakeWS()) for n in names}
+        for p in peers.values():
+            await relay.add(p)
+            await relay.set_state(p.name, "idle")
+        await relay.set_state("a", "talking")
+
+        async def say(rows):
+            relay.index.update([radio("a", 0, tx=12, rx=[12])] + rows, 0)
+            for p in peers.values():
+                p.ws.bytes.clear()
+            await relay.send_audio("a", frame())
+            await flush()
+            return {n: [f[0] for f in peers[n].ws.bytes] for n in names if n != "a"}
+
+        got = await say([radio("close", 10, rx=[12]), radio("mid", 35, rx=[12]), radio("edge", 46, rx=[12]),
+                         radio("walker", 47, rx=[12]), pos("plain", 40, world="smp:world")])
+        assert got["close"] == [1], "next to the speaker: the real voice, no radio copy"
+        assert got["mid"] == [2], f"35 blocks (voice at a third): the radio instead: {got}"
+        assert got["edge"] == [2] and got["walker"] == [2], f"the edge of earshot got no radio: {got}"
+        assert got["plain"] == [1], "no radio carried: the faint real voice as always"
+        # walking off past the range while 'near' is kept by hysteresis (48-52): never silence
+        got = await say([radio("walker", 51, rx=[12])])
+        assert got["walker"] == [2], got
+        # walking towards the speaker: radio until well inside, then the voice, and no chatter around the line
+        got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS - 1, rx=[12])])
+        assert got["walker"] == [2], "inside the hysteresis band: stays on the radio"
+        got = await say([radio("walker", RADIO_NEAR - 1, rx=[12])])
+        assert got["walker"] == [1], "close again: the real voice"
+        got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS - 1, rx=[12])])
+        assert got["walker"] == [1], "... and it stays the voice until past the band"
+        got = await say([radio("walker", RADIO_NEAR + RADIO_NEAR_HYSTERESIS + 1, rx=[12])])
+        assert got["walker"] == [2]
+    asyncio.run(go())
