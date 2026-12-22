@@ -49,7 +49,7 @@ public final class CarSim {
 
     // per-substep scratch, per wheel
     private final boolean[] contact;
-    private final double[] dist, load, wheelTorque, brakeTorque, wheelInertia;
+    private final double[] dist, load, upright, wheelTorque, brakeTorque, wheelInertia;
     private double idleHold;
     private double engineTe, engineFriction, clutchCap, clutchTorque, wgBefore, weBefore;
     private final Vec3[] normal, mountW;
@@ -65,6 +65,7 @@ public final class CarSim {
         contact = new boolean[n];
         dist = new double[n];
         load = new double[n];
+        upright = new double[n];
         wheelTorque = new double[n];
         brakeTorque = new double[n];
         wheelInertia = new double[n];
@@ -161,6 +162,8 @@ public final class CarSim {
         bound(s);
         Quat q = s.rotation();
         Vec3 pos = s.position(), vel = s.velocity(), ang = s.angularVelocity();
+        final Quat q0 = q;
+        final Vec3 pos0 = pos;
         Vec3 up = q.rotate(Vec3.UP), fwd = q.rotate(Vec3.FORWARD), down = up.scale(-1);
         double fwdSpeed = vel.dot(fwd), speed = vel.length();
         double m = spec.mass, g = spec.gravity;
@@ -257,6 +260,7 @@ public final class CarSim {
             CarSpec.Wheel w = spec.wheels[i];
             if (!contact[i]) {
                 load[i] = 0;
+                upright[i] = 0;
                 s.compression[i] = 0;
                 continue;
             }
@@ -285,14 +289,20 @@ public final class CarSim {
             }
             // the spring pushes along the axis, the ground along its normal: this is the normal load that does the
             // spring's work (so riding up a slope costs exactly the height gained)
-            load[i] = Math.max(0, fs) / Math.max(0.5, M.neg(down.dot(normal[i])));
+            // and the probes stop finding ground at an axis 78° off the ground's normal: its load fades out over the
+            // last 5° before that (far past any car's tip angle), not at once, or a car resting on its side or nose
+            // near that angle rocked for good, the contact coming and going
+            double axisOn = M.neg(down.dot(normal[i]));
+            upright[i] = clamp((axisOn - 0.2) / 0.1, 0, 1);
+            load[i] = Math.max(0, fs) / Math.max(0.5, axisOn) * upright[i];
             s.compression[i] = comp;
         }
         for (CarSpec.Axle a : spec.axles) {
             if (!contact[a.left] && !contact[a.right]) continue;
             double t = a.antiRoll * (s.compression[a.left] - s.compression[a.right]);
-            if (contact[a.left]) load[a.left] = Math.max(0, load[a.left] + t);
-            if (contact[a.right]) load[a.right] = Math.max(0, load[a.right] - t);
+            // (faded like the springs: the bar loaded a tipped car's wheels with compression they carry nothing for)
+            if (contact[a.left]) load[a.left] = Math.max(0, load[a.left] + t * upright[a.left]);
+            if (contact[a.right]) load[a.right] = Math.max(0, load[a.right] - t * upright[a.right]);
         }
 
         // --- governor
@@ -487,7 +497,7 @@ public final class CarSim {
         collide(s, prev);
         s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0
                 && (fwd.y > 0.25 || s.impact > 0 || touching);     // nose up, hit something or high-centred
-        sleepCheck(s, in);
+        sleepCheck(s, in, pos0, q0);
     }
 
     /** How much faster the driven wheels on the ground turn than the car moves (slip ratio, their drive-weighted mean). */
@@ -568,9 +578,16 @@ public final class CarSim {
         s.spinAngle[i] = a - TWO_PI * Math.floor(a / TWO_PI);
     }
 
-    private void sleepCheck(CarState s, CarInput in) {
-        boolean still = !s.running && !s.occupied && in.idle() && pushX == 0 && pushY == 0 && pushZ == 0
-                && s.speed() < spec.sleepSpeed && s.angularVelocity().length() < spec.sleepSpeed;
+    private void sleepCheck(CarState s, CarInput in, Vec3 pos0, Quat q0) {
+        // still: its velocity says so, or the step's actual motion does (under twice sleepSpeed: the motion has no
+        // solver noise in it). Resting on contacts the solver can leave a velocity the push-out undoes every step (a
+        // quad hanging its front wheels into a trench, its nose on the far edge: 0.17 m/s 'falling' for good while it
+        // never moved), and a truck hung on one axle over a trench bobbed 3.5 mm, its motion peaking at 0.06 m/s
+        Quat dq = q0.conj().mul(s.rotation());
+        double turned = 2 * Math.sqrt(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z) / DT;
+        boolean resting = s.speed() < spec.sleepSpeed && s.angularVelocity().length() < spec.sleepSpeed
+                || s.position().sub(pos0).length() / DT < 2 * spec.sleepSpeed && turned < 2 * spec.sleepSpeed;
+        boolean still = !s.running && !s.occupied && in.idle() && pushX == 0 && pushY == 0 && pushZ == 0 && resting;
         // standing on anything (wheels, body, three wheels on uneven ground): a car in free fall gains speed far too
         // fast to stay under sleepSpeed for sleepTime, so no contact test is needed
         if (!still) {
@@ -658,6 +675,10 @@ public final class CarSim {
         // where the wheel stands: the foot of the suspension axis at the last step's compression
         double foot = L - lastCompression[i];
         double cx = mount.x + down.x * foot, cz = mount.z + down.z * foot;
+        // the vertical ray starts at the mount's height over the foot: inside a block there (a car stood on its nose,
+        // its wheels against a wall) it found that block's own top, a ground under the wheel that isn't there, and the
+        // spring chattered against it for good (compression ramping up and dropping every few steps)
+        if (terrain.solidCell(cx, mount.y, cz)) return probeRay(mount, down, L, i);
         if (!terrain.raycast(cx, mount.y, cz, 0, -1, 0, L + spec.climbMax, hit) || hit.ny < 0.5)
             return probeRay(mount, down, L, i);
         double hl = Math.sqrt(fwd.x * fwd.x + fwd.z * fwd.z);
@@ -681,6 +702,10 @@ public final class CarSim {
     /** The plain ground under the axis (a car on its side, a wheel over nothing it can stand on). */
     private boolean probeRay(Vec3 mount, Vec3 down, double L, int i) {
         if (!terrain.raycast(mount.x, mount.y, mount.z, down.x, down.y, down.z, L, hit) || hit.ny < 0.5) return false;
+        // an axis that only grazes the ground (a car on its side: the axis level, a few degrees down) stands on nothing,
+        // as in probe(): the spring pushed sideways for a doubled load and rocked the car for good, the contact coming
+        // and going as it rocked
+        if (M.neg(down.x * hit.nx + down.y * hit.ny + down.z * hit.nz) < 0.2) return false;
         dist[i] = hit.distance;
         normal[i] = new Vec3(hit.nx, hit.ny, hit.nz);
         slope[i] = Math.sqrt(Math.max(0, 1 - hit.ny * hit.ny)) / Math.max(hit.ny, 0.5);
@@ -985,8 +1010,10 @@ public final class CarSim {
         int count = 0;
         double lifted = 0, sinking = Math.max(0, M.neg(s.velocity().y)) * DT;
         int nBody = boxCentre.length;
-        for (int iter = 0; iter < 3; iter++) {
+        boolean deep = true;
+        for (int iter = 0; iter < 6 && (iter < 3 || deep); iter++) {
             boolean any = false;
+            deep = false;                                // more rounds (up to 6) only while one still pushes deep
             // the tyres first: a wall the front wheels and the bumper reach together is met by the wheels
             for (int bb = 0; bb < n + nBody; bb++) {
                 boolean tyre = bb < n;
@@ -1012,9 +1039,18 @@ public final class CarSim {
                                 : (nrm.z > 0 ? terrain.boxes[p6 + 5] + 0.01 : terrain.boxes[p6 + 2] - 0.01);
                         double fy = clamp(contactOut.py, terrain.boxes[p6 + 1] + 0.01, top - 0.01);
                         if (terrain.solidAt(fx, fy, fz)) {
-                            if (tyre || terrain.solidAt(clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01),
-                                    top + 0.01, clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01)))
-                                continue;
+                            if (tyre) continue;
+                            if (terrain.solidAt(clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01),
+                                    top + 0.01, clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01))) {
+                                // the top is covered too: a block inside a wall. Out through the nearest of its faces
+                                // that opens onto air (by the body's extent along it), or not at all if none does: a
+                                // body pressed into a wall at the seam between two of its blocks used to be let in
+                                // (a car wedged nose down in a trench rested 0.1-0.3 deep in its wall)
+                                Vec3 way = openWay(k, c, h, u0, u1, u2, false);
+                                if (way == null) continue;
+                                nrm = way;
+                                contactOut.depth = openDepth;
+                            } else {
                             double deepest = 0, dx = 0, dz = 0;
                             for (int cc = 0; cc < 8; cc++) {
                                 Vec3 w = c.addScaled(u0, (cc & 1) == 0 ? M.neg(h.x) : h.x).addScaled(u1, (cc & 2) == 0 ? M.neg(h.y) : h.y)
@@ -1031,6 +1067,23 @@ public final class CarSim {
                             contactOut.px = dx;
                             contactOut.py = top;
                             contactOut.pz = dz;
+                            }
+                        }
+                    }
+                    if (nrm.y <= -0.7) {
+                        // pushed down (out through a block's bottom, or a diagonal edge axis mostly down): when the
+                        // cell under that face is solid this is a block inside a wall or the ground, no surface. A tyre
+                        // doesn't meet it; a body goes out through its nearest face that opens onto air. A truck
+                        // wedged nose down in a trench was pushed down into its floor by its tyre against the wall,
+                        // and rested 0.07 deep for good
+                        int p6 = k * 6;
+                        if (terrain.solidCell(clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01),
+                                terrain.boxes[p6 + 1] - 0.01, clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01))) {
+                            if (tyre) continue;
+                            Vec3 way = openWay(k, c, h, u0, u1, u2, true);
+                            if (way == null) continue;
+                            nrm = way;
+                            contactOut.depth = openDepth;
                         }
                     }
                     if (tyre && nrm.y > 0.7) continue;                       // a tyre only meets faces (it rolls on tops)
@@ -1054,7 +1107,29 @@ public final class CarSim {
                             double y0 = Math.max(c.y - ey, terrain.boxes[k * 6 + 1]), y1 = Math.min(c.y + ey, top);
                             if (y1 > y0) contactOut.py = (y0 + y1) / 2;
                         }
-                        s.setPosition(pos.addScaled(nrm, Math.max(0, contactOut.depth - 0.005)));
+                        double push = Math.max(0, contactOut.depth - 0.005);
+                        if (push > 0.003) deep = true;
+                        if (iter > 0 && push > 0.003) {
+                            // still this deep after a round of pushes: wedged between faces that push it back and forth
+                            // (a car nose down between a trench's walls, longer than the gap is wide). A push along
+                            // the normal alone can't satisfy both, so this one turns the car too: the correction an
+                            // impulse at the contact point would make (its share of moving and turning by the car's
+                            // mass and inertia), at most 3° a round. The truck rested 0.4 deep in a trench's wall
+                            Vec3 arm = new Vec3(contactOut.px, contactOut.py, contactOut.pz).sub(pos);
+                            double lam = push / effective(q, arm, nrm, arm);
+                            Vec3 turn = q.rotate(q.unrotate(arm.cross(nrm)).div(spec.inertia())).scale(lam);
+                            double ta = turn.length();
+                            if (ta > 0.05) turn = turn.scale(0.05 / ta);
+                            s.setPosition(pos.addScaled(nrm, lam / spec.mass));
+                            q = q.integrate(turn, 1);
+                            s.setRotation(q);
+                            u0 = q.rotate(Vec3.LEFT);
+                            u1 = q.rotate(Vec3.UP);
+                            u2 = q.rotate(Vec3.FORWARD);
+                            rel = q.rotate(tyre ? wheelCentre[b - nBody] : boxCentre[b]);
+                        } else {
+                            s.setPosition(pos.addScaled(nrm, push));
+                        }
                         pos = s.position();
                         c = pos.add(rel);
                     }
@@ -1125,6 +1200,41 @@ public final class CarSim {
         }
         s.setVelocity(vel);
         s.setAngularVelocity(ang);
+    }
+
+    private double openDepth;
+
+    /**
+     * The way out of gathered block k for an oriented box (centre c, half extents h, axes u) whose push by least
+     * depth goes into another block: the face of k that opens onto air with the least depth by the box's extent along
+     * it (its top too when top is true), its depth in {@link #openDepth}; null when every face is covered.
+     */
+    private Vec3 openWay(int k, Vec3 c, Vec3 h, Vec3 u0, Vec3 u1, Vec3 u2, boolean top) {
+        int p6 = k * 6;
+        double[] bx = terrain.boxes;
+        double ex = h.x * Math.abs(u0.x) + h.y * Math.abs(u1.x) + h.z * Math.abs(u2.x);
+        double ey = h.x * Math.abs(u0.y) + h.y * Math.abs(u1.y) + h.z * Math.abs(u2.y);
+        double ez = h.x * Math.abs(u0.z) + h.y * Math.abs(u1.z) + h.z * Math.abs(u2.z);
+        double px = clamp(contactOut.px, bx[p6] + 0.01, bx[p6 + 3] - 0.01);
+        double py = clamp(contactOut.py, bx[p6 + 1] + 0.01, bx[p6 + 4] - 0.01);
+        double pz = clamp(contactOut.pz, bx[p6 + 2] + 0.01, bx[p6 + 5] - 0.01);
+        double best = Double.POSITIVE_INFINITY;
+        Vec3 way = null;
+        for (int f = 0; f < (top ? 6 : 5); f++) {
+            double d, ox = px, oy = py, oz = pz;
+            Vec3 dir;
+            if (f == 0) { d = bx[p6 + 3] - (c.x - ex); ox = bx[p6 + 3] + 0.01; dir = Vec3.LEFT; }
+            else if (f == 1) { d = c.x + ex - bx[p6]; ox = bx[p6] - 0.01; dir = Vec3.RIGHT; }
+            else if (f == 2) { d = bx[p6 + 5] - (c.z - ez); oz = bx[p6 + 5] + 0.01; dir = Vec3.FORWARD; }
+            else if (f == 3) { d = c.z + ez - bx[p6 + 2]; oz = bx[p6 + 2] - 0.01; dir = Vec3.FORWARD.scale(-1); }
+            else if (f == 4) { d = c.y + ey - bx[p6 + 1]; oy = bx[p6 + 1] - 0.01; dir = Vec3.UP.scale(-1); }
+            else { d = bx[p6 + 4] - (c.y - ey); oy = bx[p6 + 4] + 0.01; dir = Vec3.UP; }
+            if (d <= 0 || d >= best || terrain.solidCell(ox, oy, oz)) continue;
+            best = d;
+            way = dir;
+        }
+        openDepth = best;
+        return way;
     }
 
     private boolean touches(Vec3 pos, Quat q, Vec3 u0, Vec3 u1, Vec3 u2, double ground) {

@@ -239,6 +239,25 @@ public final class Terrain {
      * oriented box's corners inside the block box, else of the block box's corners inside the oriented box, else
      * the middle of the overlap of their bounds (edge against edge).
      */
+    /**
+     * Is the point inside a block? Asks the world for the point's cell (and the one below, whose fences and walls
+     * reach up into it) without touching the gathered boxes, so the answer never depends on what was gathered before
+     * (a call like {@link CarSim#maxPenetration} in between) and a caller looping over the gathered boxes may ask.
+     */
+    public boolean solidCell(double x, double y, double z) {
+        int cx = (int) Math.floor(x), cy = (int) Math.floor(y), cz = (int) Math.floor(z);
+        for (int k = 0; k < 2; k++) {
+            int n = cellShape(cx, cy - k, cz);
+            for (int b = 0; b < n; b++) {
+                int o = b * 6;
+                if (k == 1 && cellBuf[o + 4] <= 1) continue;
+                if (x > cx + cellBuf[o] && x < cx + cellBuf[o + 3] && y > cy - k + cellBuf[o + 1] && y < cy - k + cellBuf[o + 4]
+                        && z > cz + cellBuf[o + 2] && z < cz + cellBuf[o + 5]) return true;
+            }
+        }
+        return false;
+    }
+
     /** Is the point inside one of the gathered boxes? (a face between two of them is no surface) */
     public boolean solidAt(double x, double y, double z) {
         for (int k = 0; k < boxCount; k++) {
