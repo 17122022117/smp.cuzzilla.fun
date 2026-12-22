@@ -448,3 +448,61 @@ def test_the_tv_plays_through_a_scope_sighted_in(qol):
         tv(a, False)
         qol.scene.clear_inv(A)
     assert not bad, f"the scope shows no TV picture where it looks at the screen: {bad}"
+
+
+@pytest.mark.skipif(WANT == "dpr", reason="only the dpr part asked for")
+def test_the_picture_stays_in_its_hole_while_the_view_shakes(qol):
+    """The world is drawn with the camera's projection times the view shake (hurt tilt, view bobbing, a gun's recoil
+    shake, the nausea warp: GameRenderer.renderLevel). The player element was placed with the bare projection, so the
+    picture slid out of its hole whenever the view shook: a strip of the page beside the screen, the picture cut on the
+    other side. Bare page (magenta here) = the hole is where the player isn't."""
+    a = qol.player(A)
+    a.close_any_screen()
+    build(qol)
+    page = a.g.page
+    if not page.evaluate("() => !!window.__ssNative"):
+        unblock(a)
+    use_shader(a)
+    magenta_page(page)
+    OUT.mkdir(parents=True, exist_ok=True)
+    worst = {}
+
+    def watch(name, n, gap=60):
+        for i in range(n):
+            im = shot(page)
+            m = count(im)["magenta"]
+            if m > worst.get(name, (-1, None))[0]:
+                worst[name] = (m, im)
+            page.wait_for_timeout(gap)
+
+    try:
+        qol.con.run(f"gamemode survival {A}")
+        qol.con.run(f"effect clear {A}")
+        a.aim(X, GROUND, Z, at=(X, GROUND + 1, Z + 6), stand_y=GROUND, dy=1.0)
+        tv(a)
+        page.wait_for_timeout(1000)
+        a.grab()
+        watch("still", 2)
+        assert worst["still"][0] == 0, "the bare page shows with the view still: the rest of this test means nothing"
+        for _ in range(3):                                     # hurt: the view tilts for half a second
+            qol.con.run(f"damage {A} 1")
+            watch("hurt", 3, 40)
+        qol.con.run(f"effect give {A} instant_health 1 3 true")
+        page.keyboard.down("a")                                # walking: view bobbing
+        page.wait_for_timeout(350)
+        watch("walking", 4, 40)
+        page.keyboard.up("a")
+        page.wait_for_timeout(500)
+        qol.con.run(f"effect give {A} nausea 30 0 true")        # the warp grows over a few seconds
+        page.wait_for_timeout(7000)
+        watch("nausea", 4, 300)
+    finally:
+        page.keyboard.up("a")
+        qol.con.run(f"effect clear {A}")
+        tv(a, False)
+        qol.con.run(f"gamemode creative {A}")
+    for name, (m, im) in worst.items():
+        im.save(OUT / f"shake-{name}.png")
+    print("bare page pixels, worst frame:", {k: v[0] for k, v in worst.items()})
+    bad = {k: v[0] for k, v in worst.items() if v[0] > 0}
+    assert not bad, f"the picture left its hole (bare page pixels in the worst frame): {bad}"

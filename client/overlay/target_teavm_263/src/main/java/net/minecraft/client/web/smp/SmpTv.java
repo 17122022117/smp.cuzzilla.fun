@@ -81,7 +81,10 @@ public final class SmpTv {
 		c[3] = bx + rx; c[4] = by + h; c[5] = bz + rz;
 		c[6] = bx + rx; c[7] = by; c[8] = bz + rz;
 		c[9] = bx; c[10] = by; c[11] = bz;
-		Matrix4f m = M.set(cam.projectionMatrix).mul(cam.viewRotationMatrix);
+		// the projection the world is drawn with this frame, not the camera's bare one: GameRenderer.renderLevel adds the
+		// view shake (hurt tilt, view bobbing, a gun's recoil) and the nausea warp, and the hole is drawn with those.
+		// Placed by the bare one, the picture slid out of its hole whenever the view shook
+		Matrix4f m = M.set(net.minecraft.client.renderer.GameRenderer.webLevelProjection).mul(cam.viewRotationMatrix);
 		int front = 0;
 		for (int i = 0; i < 4; i++) {
 			m.transform(V.set(c[i * 3], c[i * 3 + 1], c[i * 3 + 2], 1));
