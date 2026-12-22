@@ -138,9 +138,8 @@ final class CarParts {
         l.add(line((e.health <= 0 ? "wrecked" : "condition " + Math.max(1, (int) Math.round(100 * e.health / most)) + "%")
                 + " · fuel " + (int) Math.round(100 * e.fuel / tank) + "% · tyres " + (int) Math.round(100 * (1 - Math.min(1, worst))) + "%"));
         if (stored > 0) l.add(line("trunk: " + stored + (stored == 1 ? " stack" : " stacks")));
-        l.add(line("built by " + e.ownerName));
-        l.add(line("right-click the ground to park it"));
-        l.add(line("anyone can drive it · only you can pick it up"));
+        l.add(line("right-click the ground to park it: then it's yours"));
+        l.add(line("anyone can drive it · only who parked it picks it up"));
         it.editMeta(x -> {
             x.displayName(Component.text(m == null ? "Car" : m.name(), Brand.GLOW).decoration(TextDecoration.ITALIC, false));
             x.lore(l);

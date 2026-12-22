@@ -1606,7 +1606,8 @@ poor = slab roads only. Stair flights: only "best" (owner: keep it real). Grass/
 
 ### Anyone can drive (*owner*): what protects a parked car
 - No keys, no locks. Any player can drive any car away: theft is part of the fun.
-- **Only the owner (the builder) can pick the car up** (sneak + right-click with an empty hand, from outside), only
+- **Only the owner (whoever placed it; supervisor ruling 2026-12-22: the item is tradeable and carries no owner, so a
+  friend given or sold a car owns it once they park it) can pick the car up** (sneak + right-click with an empty hand, from outside), only
   from where it stands: no remote recall. A thief can drive it anywhere, but never pocket or hide it.
 - **The owner can always find it:** a marker on their minimap and world map, and a one-line chat note when someone
   else starts driving it ("⚠ <name> is driving your car") with where it was left once they get out. No Discord.

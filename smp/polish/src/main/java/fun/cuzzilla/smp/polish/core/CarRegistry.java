@@ -21,7 +21,12 @@ public final class CarRegistry {
     /** One car. Mutable; the registry's owner saves after every change. */
     public static final class Entry {
         public final int id;
-        public final UUID owner;
+        /**
+         * Whose car it is: whoever placed it last (owner 2026-12-22: a car item is tradeable, the item carries no owner).
+         * The builder until it is first placed; while it is an item again, the one who picked it up (owed items and
+         * mail go to them).
+         */
+        public UUID owner;
         public String ownerName, model;
         public State state = State.ITEM;
         public int gen = 1;
@@ -113,16 +118,27 @@ public final class CarRegistry {
         return e.gen == gen && e.state == as ? Verdict.OK : Verdict.STALE;
     }
 
-    /** An item is being put down: OK = the registry says placed, one generation on, and the item is worth nothing now. */
+    /** An item is being put down by its owner of record (tests, restores). */
     public Verdict place(int id, int gen, int limit, java.util.function.Predicate<String> world) {
+        Entry e = cars.get(id);
+        return place(id, gen, e == null ? null : e.owner, e == null ? null : e.ownerName, limit, world);
+    }
+
+    /**
+     * An item is being put down by {@code by}: OK = the registry says placed, one generation on, the car is theirs and
+     * counts against their limit, and the item is worth nothing now.
+     */
+    public Verdict place(int id, int gen, UUID by, String byName, int limit, java.util.function.Predicate<String> world) {
         Verdict v = check(id, gen, State.ITEM);
         if (v != Verdict.OK) {
             return v;
         }
         Entry e = cars.get(id);
-        if (placedBy(e.owner, world) >= limit) {
+        if (placedBy(by, world) >= limit) {
             return Verdict.LIMIT;
         }
+        e.owner = by;
+        e.ownerName = byName;
         e.state = State.PLACED;
         e.gen++;
         return Verdict.OK;

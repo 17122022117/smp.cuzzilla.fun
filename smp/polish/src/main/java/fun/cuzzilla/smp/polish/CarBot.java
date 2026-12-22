@@ -44,6 +44,8 @@ final class CarBot {
         String cheat = "";
         int drives, corrections, releases, mods, statuses, owns;
         final Map<Integer, Integer> statusFlags = new java.util.TreeMap<>();   // car → its last S_STATUS flags
+        final Map<Integer, CarView> seen = new HashMap<>();                    // car → its last picture (ADD, SNAP)
+        int tows, untows, joints;
         final List<CarCodec.Own> own = new ArrayList<>();
         final List<String> got = new ArrayList<>();
 
@@ -71,6 +73,7 @@ final class CarBot {
                     CarCodec.Add a = new CarCodec.Add();
                     CarCodec.readAdd(in, a);
                     specs.put(a.car, a.physSpec);
+                    seen.computeIfAbsent(a.car, k -> new CarView()).set(a.state);
                 }
                 case Net.S_DRIVE -> {
                     CarCodec.Drive d = new CarCodec.Drive();
@@ -110,6 +113,41 @@ final class CarBot {
                     sim = null;
                     releases++;
                 }
+                case Net.S_SNAP -> {
+                    CarCodec.Snap sn = new CarCodec.Snap();
+                    CarCodec.readSnap(in, sn);
+                    seen.computeIfAbsent(sn.car, k -> new CarView()).set(sn.state);
+                }
+                // pushing (§ Netcode "Pushing"), as the net module's own test client (Rig) answers them
+                case Net.S_TOW -> {
+                    CarCodec.Tow w = new CarCodec.Tow();
+                    CarCodec.readTow(in, w);
+                    byte[] raw = specs.get(w.car);
+                    if (pred != null && pred.car == w.by && raw != null) {
+                        var ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(raw);
+                        pred.tow(w.car, body(ps, w.exact), PhysCar.netSpec(ps), w.seq, w.input, w.exact, seen.getOrDefault(w.car, new CarView()));
+                        tows++;
+                    }
+                }
+                case Net.S_UNTOW -> {
+                    int car = in.varint();
+                    if (pred != null) pred.untow(car);
+                    untows++;
+                }
+                case Net.S_JOINT -> {
+                    CarCodec.Joint j = new CarCodec.Joint();
+                    CarCodec.readJoint(in, j);
+                    if (pred != null && pred.car == j.car) {
+                        byte[] raw = specs.get(j.other);
+                        if (j.otherExact != null && pred.jointWants() == j.other && raw != null) {
+                            var ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(raw);
+                            pred.jointBody(body(ps, j.otherExact), PhysCar.netSpec(ps), seen.getOrDefault(j.other, new CarView()));
+                        }
+                        pred.joint(j);
+                        joints++;
+                    }
+                }
+                case Net.S_TIME -> net.inject(p, CarCodec.time(Net.C_TIME, in.i32()));
                 case Net.S_STATUS -> {
                     CarCodec.Status st = new CarCodec.Status();
                     CarCodec.readStatus(in, st);
@@ -123,6 +161,10 @@ final class CarBot {
                 }
                 default -> { }
             }
+        }
+
+        private PhysCar body(fun.cuzzilla.smp.cars.physics.CarSpec ps, byte[] exact) {
+            return new PhysCar(new fun.cuzzilla.smp.cars.physics.CarSim(ps, Surfaces.standard()), net.physicsWorld(p.getWorld()), CarState.decode(exact));
         }
 
         void tick(double now) {
@@ -140,6 +182,9 @@ final class CarBot {
             m.put("releases", releases);
             m.put("mods", mods);
             m.put("statuses", statuses);
+            m.put("tows", tows);
+            m.put("untows", untows);
+            m.put("joints", joints);
             Map<String, Object> fl = new LinkedHashMap<>();
             statusFlags.forEach((k, f) -> fl.put(String.valueOf(k), f));
             m.put("flags", fl);

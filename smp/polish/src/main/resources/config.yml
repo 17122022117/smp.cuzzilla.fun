@@ -1116,7 +1116,6 @@ messages:
   car-not-here: "<text>cars only drive in the season world</text>"
   car-wreckage: "<text>that car is somewhere else: this copy turned to wreckage</text>"
   car-limit: "<text>you have <n> cars out</text> <iron>· pick one up first (sneak + right-click it with an empty hand)</iron>"
-  car-limit-other: "<text><owner> already has <n> cars out</text> <iron>· this one is theirs</iron>"
   car-spawn-protected: "<text>not inside spawn protection</text> <iron>· driving through it is fine</iron>"
   car-no-room: "<text>no room for the car here</text> <iron>· try flat open ground</iron>"
   car-save-failed: "<text>the car couldn't be saved: nothing changed</text> <iron>· tell an admin</iron>"

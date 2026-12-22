@@ -451,9 +451,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             say(p, "car-not-here");
             return;
         }
-        if (reg.placedBy(e.owner, this::worldThere) >= limit()) {
-            if (e.owner.equals(p.getUniqueId())) say(p, "car-limit", Placeholder.unparsed("n", String.valueOf(limit())));
-            else say(p, "car-limit-other", Placeholder.unparsed("n", String.valueOf(limit())), Placeholder.unparsed("owner", e.ownerName));
+        if (reg.placedBy(p.getUniqueId(), this::worldThere) >= limit()) {     // (placing makes it yours: your limit)
+            say(p, "car-limit", Placeholder.unparsed("n", String.valueOf(limit())));
             return;
         }
         World w = p.getWorld();
@@ -488,7 +487,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         // then the car stands, then the item goes, all in this tick
         int gen = e.gen;
         boolean owed = e.owed;
-        reg.place(e.id, e.gen, limit(), this::worldThere);
+        UUID wasOwner = e.owner;
+        String wasName = e.ownerName;
+        if (reg.place(e.id, e.gen, p.getUniqueId(), p.getName(), limit(), this::worldThere) != Verdict.OK) return;
         e.owed = false;
         e.world = w.getName();
         e.x = free.px;
@@ -500,6 +501,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             e.state = State.ITEM;
             e.gen = gen;
             e.owed = owed;
+            e.owner = wasOwner;
+            e.ownerName = wasName;
             e.exact = null;
             e.world = "";
             say(p, "car-save-failed");
@@ -1659,6 +1662,9 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             m.put("root", l.b.root.getEntityId());
             m.put("box", l.b.boxes[1].getEntityId());
             m.put("speed", l.speed());
+            m.put("lx", l.b.at.px);                                 // where it is now (x y z above: as last saved)
+            m.put("ly", l.b.at.py);
+            m.put("lz", l.b.at.pz);
             m.put("scale", l.sentScale);
             m.put("running", l.state().running);
             List<String> r = new ArrayList<>();

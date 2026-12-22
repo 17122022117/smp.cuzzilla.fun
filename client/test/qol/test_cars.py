@@ -5,6 +5,7 @@ browser build under test may not drive cars yet. The geometry is the invented te
 
 Every exchange that moves items checks the ledger (players, ground, trunks): nothing appears or vanishes.
 """
+import math
 import re
 import time
 
@@ -262,6 +263,57 @@ def test_only_the_owner_picks_up_and_hears_when_someone_else_drives(cars):
     assert len(msgs(q, mark, A, "car-stolen")) == 1
 
 
+def test_a_car_given_away_belongs_to_whoever_parks_it(cars):
+    """Supervisor ruling 2026-12-22: the item is tradeable and carries no owner; placing makes the car yours."""
+    q = cars
+    cid = build(q)                                           # A builds it...
+    src = next(iter(held_car(q, A)))
+    q.con.run(f"item replace entity {B} hotbar.0 from entity {A} container.{src}")   # ...and hands the item to B
+    q.con.run(f"item replace entity {A} container.{src} with air")
+    assert held_car(q, A) == {} and len(held_car(q, B)) == 1
+    bot(q, B, "on")
+    park(q, who=B)
+    c = car(q, cid)
+    assert c["owner"] == B, c
+    wait(lambda: any(o["id"] == cid for o in bot(q, B)["own"]), "B's map has the car")
+    bot(q, A, "on")
+    time.sleep(0.5)
+    assert all(o["id"] != cid for o in bot(q, A)["own"]), "A's map doesn't"
+    # A may drive it (anyone can), B hears of it; A can't pocket it
+    mark = q.con.mark
+    seat_in(q, A, cid)
+    wait(lambda: msgs(q, mark, B, "car-stolen"), "B told who drives it")
+    assert not msgs(q, mark, A, "car-stolen")
+    bot(q, A, "out")
+    wait(lambda: car(q, cid)["riders"][0] == "", "A out")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, side=1, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    time.sleep(1)
+    assert car(q, cid)["state"] == "PLACED", "A built it but can't pocket B's car"
+    assert msgs(q, mark, A, "hint-car-not-yours") or msgs(q, mark, A, "car-not-yours")
+    # it counts against B's three: with two more of B's own, B has 3 out
+    for _ in range(2):
+        q.con.test("state", "garage-build", B, "quad")
+    held = held_car(q, B)
+    assert len(held) == 2
+    park(q, who=B, at=(X - 10, Z + 10))
+    park(q, who=B, at=(X - 10, Z - 10))
+    assert sum(1 for c in garage(q)["cars"] if c["owner"] == B and c["state"] == "PLACED") == 3
+    q.con.test("state", "garage-build", B, "quad")
+    to_hand(q, B)
+    mark = q.con.mark
+    pb = q.player(B)
+    pb.aim(X - 14, GROUND, Z + 20, at=(X - 10, GROUND - 1, Z + 20), dy=1.0)
+    pb.use()
+    wait(lambda: msgs(q, mark, B, "car-limit"), "B's 4th refused")
+    q.con.test("state", "garage-build", A, "quad")
+    assert len(held_car(q, A)) == 1
+    park(q, who=A, at=(X + 12, Z + 12))                     # A's own count is untouched by the car A built for B
+
+
 def test_owner_markers_go_to_the_owner_and_nobody_else(cars):
     q = cars
     bot(q, A, "on")
@@ -484,6 +536,122 @@ def test_a_power_cut_mid_drive_leaves_one_car_and_the_trunk_once(cars):
     assert car(q, cid)["trunk"] == 1, "the trunk's stack is there once"
     emeralds = sum(it["amount"] for it in q.con.inv(A)["slots"].values() if it["type"] == "emerald")
     assert emeralds == 0, "and not also back in the player's inventory"
+
+
+def _forged_shot(qol, who, seq):
+    """A smp:gun shot as `who`'s client sends it (test_guns_forged.shoot), from where the server has their eye."""
+    import struct
+    st = qol.con.player(who)
+    gun = "glock_17".encode()
+    data = (b"\x01" + struct.pack(">i", seq) + struct.pack(">H", len(gun)) + gun        # (where they look: the aim check)
+            + struct.pack(">dddffbi", st["x"], st["y"] + 1.62, st["z"], st["yaw"], st["pitch"], 0, 0))
+    return qol.con.test("state", "gun-raw", f"{who} {data.hex()}")
+
+
+def _held_mag(qol, who):
+    held = qol.con.inv(who)["slots"].get("0")
+    m = re.search(r'gun-mag"?\s*:\s*(\d+)', str(held["components"])) if held else None
+    return int(m.group(1)) if m else -1
+
+
+def test_guns_and_grenades_in_a_car_passengers_only(cars):
+    """Owner: passengers may shoot, the driver never, the trunk rider never; grenades follow the same rule."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    for who in (A, B, C):
+        q.con.run(f"clear {who}")
+    seat_in(q, A, cid, 0)
+    seat_in(q, B, cid, 1)
+    p = look_at_car(q, C, cid, back=True)
+    p.open_screen(p.use)
+    p.click(p.container_slot_xy(2, 9))
+    wait(lambda: car(q, cid)["riders"][4] == C, "C lies in the trunk")
+    for who in (A, B, C):
+        q.con.run(f"item replace entity {who} hotbar.8 with stone")
+        assert q.con.test("state", "gun-give", f"{who} glock_17")["given"]
+        q.con.run(f"item replace entity {who} hotbar.1 with air")
+    time.sleep(0.5)
+    mags = {who: _held_mag(q, who) for who in (A, B, C)}
+    assert all(m > 0 for m in mags.values()), mags
+    mark = q.con.mark
+    for i, who in enumerate((A, B, C)):
+        _forged_shot(q, who, 1000 + i)
+    time.sleep(0.6)
+    refused = {l["player"]: l["why"] for l in q.con.logs("SMPGUN", mark) if l.get("event") == "refused"}
+    assert refused.get(A) == "not-allowed", refused
+    assert refused.get(C) == "not-allowed", refused
+    assert B not in refused, refused
+    assert _held_mag(q, B) == mags[B] - 1, "the passenger's shot went off"
+    assert _held_mag(q, A) == mags[A] and _held_mag(q, C) == mags[C]
+    # grenades: the same three, a real right-click each
+    for who in (A, B, C):
+        q.con.run(f"clear {who}")
+        q.con.test("state", "grenade-give", f"{who} frag 1")
+        q.con.run(f"rotate {who} 90 -35")                    # up and out over the side: not at the car itself
+    time.sleep(0.6)
+    mark = q.con.mark
+    for who in (A, B, C):
+        q.player(who).use()
+    time.sleep(1.5)
+    thrown = [l.get("player") for l in q.con.logs("SMPGRENADE", mark) if l.get("event") == "thrown"]
+    assert thrown == [B], thrown
+    q.con.run("kill @e[type=item]")
+
+
+def _push(q, pusher_cid, target_cid, seconds=6.0, throttle=0.6):
+    """A drives its car into the target from a standstill a block and a half behind it; returns the target before/after."""
+    before = car(q, target_cid)
+    mark = q.con.mark
+    bot(q, A, "drive", throttle, 0)
+    time.sleep(seconds)
+    bot(q, A, "drive", 0, 0, 0)                               # coast (a held brake at a standstill is reverse)
+    wait(lambda: car(q, target_cid)["speed"] < 0.3 and car(q, pusher_cid)["speed"] < 0.3, "both stopped", timeout=20)
+    return before, car(q, target_cid), mark
+
+
+@pytest.mark.parametrize("mode", ["empty", "joint"])
+def test_a_gentle_push_hurts_nothing_burns_nothing_and_counts_the_miles_once(cars, mode):
+    """§ Netcode "Pushing" against the survival rules: an empty car (or one whose driver has no pedal down) pushed in
+    the pusher's simulation takes no crash or ram damage at a walking pace, burns no fuel of its own (empty) and its
+    odometer counts the way it really went, once."""
+    q = cars
+    pusher = build(q)                                         # the quad
+    park(q, at=(X, Z))
+    target = build(q, model="cagouille")
+    park(q, at=(X + 6, Z))                                    # nose to tail, a block and a half apart
+    if mode == "joint":
+        seat_in(q, B, target)                                 # its driver sits there, no pedal
+        bot(q, B, "drive", 0, 0)
+    seat_in(q, A, pusher)
+    before, after, mark = _push(q, pusher, target)
+    moved = math.hypot(after["lx"] - before["lx"], after["lz"] - before["lz"])
+    assert moved > 2, f"it was pushed: {moved:.2f} blocks"
+    hurt = [e for e in events(q, mark, "hurt") if e["car"] in (pusher, target)]
+    assert hurt == [], f"a gentle push is no crash: {hurt}"
+    ran = [m for m in q.con.logs("SMPCAR", mark) if m.get("event") == "ram"]
+    assert ran == [], ran
+    od = after["odometer"] - before["odometer"]
+    assert 0.8 * moved <= od <= 1.25 * moved + 0.3, f"odometer {od:.2f} for {moved:.2f} blocks (counted once)"
+    if mode == "empty":
+        assert after["fuel"] == before["fuel"], "an empty car's engine is off: it burns nothing while pushed"
+        assert bot(q, A)["tows"] >= 1
+    else:
+        assert after["fuel"] <= before["fuel"]
+        st = bot(q, A)
+        print("PUSH JOINT:", {k: st[k] for k in ("tows", "joints")}, "pushed driver:", {k: bot(q, B)[k] for k in ("joints",)})
+        assert st["tows"] + st["joints"] >= 1
+
+
+@pytest.mark.parametrize("server", ["museum", "kitpvp"])
+def test_cars_are_off_on_the_side_servers(cars, server):
+    """Owner: survival only. The side servers run the same plugin (with the geometry file next to their private config
+    in this stack), so this is the plugin refusing on its own: no seasonal worlds there, no cars."""
+    con = getattr(cars.stack, server)
+    if con is None:
+        pytest.skip(f"no {server} server in this stack (its fixture is not here)")
+    g = con.test("state", "garage")
+    assert g["on"] is False and g["cars"] == [] and not g["recipes"], g
 
 
 # ---------------------------------------------------------------------------------------------- cheating clients

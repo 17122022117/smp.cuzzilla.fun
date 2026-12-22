@@ -50,6 +50,23 @@ class CarRegistryTest {
     }
 
     @Test
+    void whoeverPlacesTheItemOwnsTheCarAndItCountsForThem() {
+        var e = car(a);                                         // built by a, the item handed to b
+        for (int i = 0; i < 3; i++) reg.place(car(b).id, 1, 3, w -> true);
+        assertEquals(LIMIT, reg.place(e.id, 1, b, "bee", 3, w -> true), "b's limit, not a's");
+        assertEquals(a, e.owner, "refused: nothing changed");
+        assertEquals(1, e.gen);
+        var f = car(a);
+        assertEquals(OK, reg.place(f.id, 1, new UUID(0, 3), "cee", 3, w -> true));
+        assertEquals(new UUID(0, 3), f.owner);
+        assertEquals("cee", f.ownerName);
+        assertEquals(1, reg.placedBy(new UUID(0, 3), w -> true));
+        assertEquals(0, reg.placedBy(a, w -> true), "the builder's count is untouched");
+        reg.pickup(f.id, 2);
+        assertEquals(new UUID(0, 3), f.owner, "picked up: still theirs, as an item (owed items and mail go to them)");
+    }
+
+    @Test
     void restoreMakesEveryOtherCopyStale() {
         var e = car(a);
         reg.place(e.id, 1, 3, w -> true);
