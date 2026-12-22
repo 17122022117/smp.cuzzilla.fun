@@ -144,7 +144,10 @@ public final class SmpLookAt {
 					}
 				}
 			}
-			if (s.requiresCorrectToolForDrops()) {
+			// Our own blocks (mailbox, Gunsmith's Bench, ...) sit on a base block (smooth stone, polished deepslate) whose
+			// vanilla rule is "pickaxe or no drop", but the server hands their item back whatever broke them: "needs a
+			// better tool" was wrong there (a mailbox owner takes it down by hand). No tool line for them.
+			if (s.requiresCorrectToolForDrops() && look == null) {
 				boolean ok = mc.player.hasCorrectToolForDrops(s);
 				add(ok ? "✔ your tool gets the drop" : "✘ needs a better tool", ok ? GREEN : RED);
 			}

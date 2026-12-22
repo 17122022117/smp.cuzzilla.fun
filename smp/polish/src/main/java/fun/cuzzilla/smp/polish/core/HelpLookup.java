@@ -52,14 +52,19 @@ public final class HelpLookup {
         if (page != null) return new Hit(page, List.of());
         if (q.length() < 3) return null;
         Hit best = null;
-        for (String word : words(q)) {
-            for (Map.Entry<String, List<String>> e : pages.entrySet()) {
-                if (e.getKey().equalsIgnoreCase(index)) continue;
-                List<String> lines = new ArrayList<>();
-                for (String l : e.getValue()) if (l.toLowerCase(Locale.ROOT).contains(word)) lines.add(l);
-                if (!lines.isEmpty() && (best == null || lines.size() > best.lines().size())) best = new Hit(e.getKey(), lines);
+        // lines that explain first; a "/help x: ..." pointer line only when nothing explains the word
+        for (boolean pointers : new boolean[] {false, true}) {
+            for (String word : words(q)) {
+                for (Map.Entry<String, List<String>> e : pages.entrySet()) {
+                    if (e.getKey().equalsIgnoreCase(index)) continue;
+                    List<String> lines = new ArrayList<>();
+                    for (String l : e.getValue())
+                        if (l.startsWith("/help ") == pointers && l.toLowerCase(Locale.ROOT).contains(word)) lines.add(l);
+                    if (!lines.isEmpty() && (best == null || lines.size() > best.lines().size())) best = new Hit(e.getKey(), lines);
+                }
+                if (best != null) break;                                  // the whole phrase first, then its words
             }
-            if (best != null) break;                                      // the whole phrase first, then its words
+            if (best != null) break;
         }
         if (best == null) return null;
         return best.lines().size() > MAX_LINES ? new Hit(best.page(), List.of()) : best;

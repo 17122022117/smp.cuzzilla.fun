@@ -533,7 +533,8 @@ final class KitPvp implements Listener {
         }
         Menu m = new Menu();
         int size = Math.max(9, (kits.size() + 8) / 9 * 9);
-        m.inv = Bukkit.createInventory(m, size, Component.text("pick a kit", Brand.GLOW));
+        Component menuTitle = plugin.messenger().render("kitpvp-menu-title", Messenger.Channel.ACTIONBAR);
+        m.inv = Bukkit.createInventory(m, size, menuTitle == null ? Component.text("pick a kit") : menuTitle);
         for (Kit k : kits.values()) {
             ItemStack icon = new ItemStack(k.icon());
             ItemMeta meta = icon.getItemMeta();

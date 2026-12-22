@@ -69,6 +69,17 @@ class HelpLookupTest {
     }
 
     @Test
+    void aLineThatExplainsBeatsALineThatOnlyPointsSomewhere() {
+        Map<String, List<String>> p = new LinkedHashMap<>();
+        p.put("Guns", List.of("/help servers: try every gun first in the fps deathmatch"));
+        p.put("Servers", List.of("pause menu, Server Links: the fps deathmatch (pick guns, then click Deploy)"));
+        assertEquals("Servers", HelpLookup.find(p, Map.of(), "Features", "deathmatch").page());
+        p.remove("Servers");
+        assertEquals(new HelpLookup.Hit("Guns", List.of("/help servers: try every gun first in the fps deathmatch")),
+                HelpLookup.find(p, Map.of(), "Features", "deathmatch"), "a pointer is still better than nothing");
+    }
+
+    @Test
     void theIndexPageIsNeverTheAnswerToAWord() {
         // "warps" is only on the features index here: no page explains it, so nothing (the caller points to the index)
         assertNull(find("warps"));
