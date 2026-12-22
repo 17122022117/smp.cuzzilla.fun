@@ -81,7 +81,9 @@ def drive(a, car, keys, name=None, frames=8):
             done += step
     for k in list(held):
         kb.up(k)
-    return {"largest angle from behind the car (degrees)": round(max(abs(r[0]) for r in rows), 1),
+    ends = [abs(r[0]) > 90 for r in rows]
+    return {"times the view went round to the car's other end": sum(1 for i in range(1, len(ends)) if ends[i] != ends[i - 1]),
+            "largest angle from behind the car (degrees)": round(max(abs(r[0]) for r in rows), 1),
             "largest slide followed (degrees)": round(max(abs(r[1]) for r in rows), 1),
             "widest (degrees of FOV added)": round(max(r[2] for r in rows), 2),
             "furthest back (blocks)": round(max(r[3] for r in rows), 2), "top speed": round(max(r[4] for r in rows), 1),
@@ -163,6 +165,10 @@ DRIVES = {
     "handbrake-turn": (None, [("w", 3500), ("-w", 0), ("d", 150), ("Space", 1400), ("-Space", 0), ("-d", 0), ("w", 1500)]),
     "circle": (None, [("w", 1500), ("d", 4500)]),
     "reversing": (None, [("s", 3500), ("-s", 300), ("w", 2500)]),
+    # forward on full right lock, back on full left lock, forward again: the view goes round once and comes back once
+    "three-point": (None, [("w", 0), ("d", 1800), ("-w", 0), ("-d", 0), ("s", 0), ("a", 2600), ("-s", 0), ("-a", 0), ("w", 0), ("d", 2200)]),
+    # a nudge back of well under a block between two pulls forward: the view stays behind the tail
+    "shunt": (None, [("w", 1200), ("-w", 0), ("Space", 900), ("-Space", 0), ("s", 450), ("-s", 0), ("w", 1500)]),
     "jump": (ramp, [("w", 5500)]),
     "wall": (wall, [("w", 5000)]),
 }
@@ -184,7 +190,9 @@ def test_pictures_of_this_drive_through_each_view(scene, name):
     ask(a, "cam 0.22")
     REPORT[name] = out
     for cam in CAMS[1:]:
-        assert out[cam]["largest angle from behind the car (degrees)"] <= 28.5 or name == "reversing", f"{name}: past the clamp: {out}"
+        went = out[cam]["times the view went round to the car's other end"]
+        assert went == {"reversing": 2, "three-point": 2}.get(name, 0), f"{name}: the view went round {went} times: {out[cam]}"
+        assert out[cam]["largest angle from behind the car (degrees)"] <= 28.5 or went, f"{name}: past the clamp: {out}"
         # going round to the tail for reversing is a swing, never a jump (half a turn on a half-second spring peaks
         # near 265 degrees a second: 9 degrees a frame at 30 frames a second)
         assert out[cam]["largest move of the view about the car in one frame (degrees)"] < 20, f"{name}: the view jumped: {out[cam]}"

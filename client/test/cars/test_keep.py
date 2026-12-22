@@ -9,6 +9,7 @@ machine. SMP_CAR_KEEP_MODELS="a,b,c" picks the cars; SMP_CAR_KEEP_SECONDS=n ends
 """
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -16,16 +17,18 @@ from qol_fixtures import PLAYERS
 
 from qol_fixtures import Driver
 
-from .carkit import car_of, get_in, get_out, state, wait
+from .carkit import car_of, get_in, get_out, shot, state, wait
 
 KEEP = os.environ.get("SMP_CAR_KEEP", "") == "1"
 MODELS = [m for m in os.environ.get("SMP_CAR_KEEP_MODELS", "diplomat,quad,thunderclap").split(",") if m]
 SECONDS = float(os.environ.get("SMP_CAR_KEEP_SECONDS", "0"))
 KEYS = """
-  right-click a car      get in: the seat nearest to where you click (the driver's door = you drive)
+  right-click a car      get in, with an EMPTY hand: a door = that seat, the nose or the tail = the wheel
+                         (coal in the hand refuels instead; a repair kit or a tyre is used on the car)
   W / S                  throttle / brake, then reverse
   A / D                  steer            Space  handbrake
-  F5                     seat -> chase -> front view
+  F5                     seat -> chase -> front view   (new: the chase view follows a slide, and pulls
+                         back and widens a little near top speed)
   H horn   K lights      R car menu (nothing in hand)
   Left Shift             get out
   gamepad: RT/LT pedals, left stick steers, d-pad right = view, X = menu
@@ -76,6 +79,18 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
         g = Game(ctx.new_page(), env.stack.base)
         g.open()
         g.wait_until(lambda: g.in_world, f"{name} being in the world")
+        # a new browser profile is a first-time player: vanilla's "Look around" / "Move" toasts would sit over the
+        # first drive. Whoever drives here has played before, so this profile has too (its options say so), and the
+        # game is loaded again with them. Nothing in the client changes: a first-time player on the real site sees them.
+        done = g.page.evaluate("""() => { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i);
+            if (!k.startsWith('mc:') || !k.endsWith('options.txt')) continue;
+            const t = localStorage.getItem(k).split('\\n').filter(l => !l.startsWith('tutorialStep:'));
+            while (t.length && t[t.length - 1] === '') t.pop();
+            localStorage.setItem(k, t.join('\\n') + '\\ntutorialStep:none\\n'); n++; } return n; }""")
+        assert done == 1, f"the client's options were not found in this profile ({done})"
+        g.in_world = False
+        g.open()
+        g.wait_until(lambda: g.in_world, f"{name} being in the world again")
         for cmd in ("gamerule spawn_mobs false", "time set 6000", "weather clear", f"gamemode survival {name}"):
             env.con.run(cmd)
         x, z = 20000.5, 3000.5
@@ -95,6 +110,7 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
         assert all("car" in m for _, m in made), f"a car did not spawn: {made}"
         if headless:                                      # the check of this file: the cars are there and one click seats
             d = Driver(g, name, env.con)
+            shot(d, Path(os.environ["SMP_CAR_SHOTS"]), "keep-first-look") if os.environ.get("SMP_CAR_SHOTS") else None
             for model, m in made:
                 wait(lambda: car_of(state(d), m["car"]) and car_of(state(d), m["car"])["loaded"], 90, why=f"{model} never arrived")
             first = made[0][1]["car"]

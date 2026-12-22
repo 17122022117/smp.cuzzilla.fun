@@ -41,6 +41,8 @@ final class SmpCarCam {
 	// The chase view follows where the car is GOING, on a spring: the car shows its side in a bend and its whole flank
 	// in a slide (docs/CARS-PLAN.md § Driving client, Cameras). tau = how far behind it runs (seconds of yaw rate).
 	static double tau = 0.22;
+	private static boolean tailView;                 // the chase view looks back over the nose: the car is reversing
+	private static double wentBack, wentOn;          // blocks travelled backwards / forwards since the other way
 	private static boolean swinging;                 // the chase view is on its way round to the car's other end
 	static boolean oldChase;                         // the rigid view with a lead into the turn, kept for comparing pictures
 	private static double chaseVel, slipLow, boost, lastOff = Double.NaN;
@@ -178,7 +180,29 @@ final class SmpCarCam {
 			M.unrotate(view.qx, view.qy, view.qz, view.qw, view.wx, view.wy, view.wz, AT);
 			double yawRate = -Math.toDegrees(AT[1]);                       // degrees a second to the right
 			reversing = forward < -1.5 && view.gear < 0 ? Math.min(1, reversing + dt / 0.4) : Math.max(0, reversing - dt / 0.4);
-			double head = carYaw + (reversing >= 1 ? 180 : 0);
+			double head;
+			if (oldChase) {
+				head = carYaw + (reversing >= 1 ? 180 : 0);
+			} else {
+				// which end of the car the view is behind: it goes round once the car has travelled a block the other
+				// way (a three-point turn's short shunts and a roll back on a slope leave it where it is)
+				if (forward < -0.3 && view.gear < 0) {
+					wentBack += -forward * dt;
+					wentOn = 0;
+				} else if (forward > 0.3) {
+					wentOn += forward * dt;
+					wentBack = 0;
+				}
+				if (viewChanged) {
+					tailView = false;
+					wentBack = wentOn = 0;
+				} else if (!tailView && wentBack >= 1) {
+					tailView = true;
+				} else if (tailView && wentOn >= 1) {
+					tailView = false;
+				}
+				head = carYaw + (tailView ? 180 : 0);
+			}
 			if (oldChase) {
 				double want = head + (speed > 2 ? Math.max(-14, Math.min(14, yawRate * 0.18)) : 0);
 				if (viewChanged) {
