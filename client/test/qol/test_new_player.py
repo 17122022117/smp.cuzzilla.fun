@@ -108,6 +108,12 @@ def test_a_wrong_help_page_name_leads_somewhere(qol, walk, typed):
     assert rec["help"], f"/help {typed} printed nothing"
     if typed != "zzz":
         assert len(rec["help"]) > 1, f"/help {typed} is a dead end: {rec['help']}"
+    want = {"gun": "guns", "mail": "mailbox", "radio": "voice", "luck": "lucky", "deathmatch": "servers", "fps": "servers",
+            "chat": "social", "bench": "bench", "voice": "voice"}.get(typed)
+    if want:
+        assert rec["help"][0].startswith(f"▚ {want} "), f"/help {typed} went to: {rec['help'][0]}"
+    if typed == "help":
+        assert any("smp.cuzzilla.fun" in l for l in rec["help"][:1]), f"/help help should be the list: {rec['help'][:2]}"
 
 
 def test_help_tab_complete(qol, walk):
@@ -117,8 +123,12 @@ def test_help_tab_complete(qol, walk):
     p.page.keyboard.type("/help ")
     p.page.wait_for_timeout(1500)
     p.page.screenshot(path=str(OUT / "01-help-tab.png"))
-    p.page.keyboard.press("Escape")
-    p.page.wait_for_timeout(400)
+    for _ in range(3):                                   # the first Escape only closes the suggestions
+        if p.g.screens[-1] != "ChatScreen":
+            break
+        p.page.keyboard.press("Escape")
+        p.page.wait_for_timeout(600)
+    assert p.g.screens[-1] != "ChatScreen"
 
 
 # ------------------------------------------------------------------------------------------------ helpers for 2-6

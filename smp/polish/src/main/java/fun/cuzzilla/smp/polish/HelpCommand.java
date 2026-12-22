@@ -110,16 +110,21 @@ final class HelpCommand {
         // not a page name ("/help gun", "/help mailbox", "/help radio"): the nearest page, or the lines about that word
         Map<String, List<String>> pages = new java.util.LinkedHashMap<>();
         topics.forEach((k, v) -> pages.put(k, lines(v)));
+        // the public defaults first, then the private overrides: getKeys() of a merged section leaves the defaults out
         Map<String, String> aliases = new java.util.HashMap<>();
-        ConfigurationSection al = plugin.settings().merged().getConfigurationSection("help.aliases");
-        if (al != null) for (String k : al.getKeys(false)) aliases.put(k.toLowerCase(Locale.ROOT), String.valueOf(al.get(k)));
-        var hit = fun.cuzzilla.smp.polish.core.HelpLookup.find(pages, aliases, "Features", name);
-        if (hit != null) {
-            page(to, hit.page(), topics.get(hit.page()), hit.lines());
-            return;
+        var merged = plugin.settings().merged();
+        for (ConfigurationSection al : new ConfigurationSection[] {
+                merged.getDefaults() == null ? null : merged.getDefaults().getConfigurationSection("help.aliases"),
+                merged.getConfigurationSection("help.aliases")}) {
+            if (al != null) for (String k : al.getKeys(false)) aliases.put(k.toLowerCase(Locale.ROOT), String.valueOf(al.get(k)));
         }
         if (INDEX_WORDS.contains(name.trim().toLowerCase(Locale.ROOT))) {
             index(to);
+            return;
+        }
+        var hit = fun.cuzzilla.smp.polish.core.HelpLookup.find(pages, aliases, "Features", name);
+        if (hit != null) {
+            page(to, hit.page(), topics.get(hit.page()), hit.lines());
             return;
         }
         line(to, "help-unknown", "/help features");
