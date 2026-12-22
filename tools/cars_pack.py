@@ -1266,7 +1266,8 @@ def clamp_amount(o: dict, v: float, k: float) -> float:
     return hi if hi and a > hi else a
 
 
-LEAN_INPUTS = ("acceleration", "lateral_acceleration", "turn_indicator")   # fed as 0 (CARS-PLAN § Pack, "modifiers")
+LEAN_INPUTS = ("acceleration", "lateral_acceleration", "turn_indicator")   # fed from physics (CARS-PLAN § Pack, "modifiers")
+LEAN_ACCEL_PER = 400            # acceleration input = m/s² ÷ this per tick (blocks/tick; item 14 said blocks/s = 20)
 
 
 def lean_uses(j: dict) -> dict:
@@ -1306,6 +1307,48 @@ def lean_uses(j: dict) -> dict:
         elif k != "folded":
             walk(v, k)
     return {k: sorted(v) for k, v in sorted(out.items())}
+
+
+def lean_drive(j: dict, lat: float = 8.0, speed: float = 10.0, brake: float = 8.0, accel_per: float = LEAN_ACCEL_PER) -> dict:
+    """The car's own lean chains (its modifiers computed from LEAN_INPUTS) run with the inputs as the client feeds them
+    (CARS-PLAN "Later owner decisions" 14): a 5 s corner at `lat` m/s² and `speed` m/s, then straight; a 1 s stop at
+    `brake` m/s². lateral_acceleration = the per-tick change of the true lateral acceleration, turn_indicator = the
+    per-tick change of the yaw rate (°/s), acceleration = the per-tick change of forward speed in blocks/s (accel_per 20) or blocks/tick (400). Returns the
+    plateaus, the peaks, how long after each manoeuvre ends the value stays more than 0.05 from 0 (s), and the clamps."""
+    vars_ = set(LEAN_INPUTS)
+    grew = True
+    while grew:
+        grew = False
+        for m in j.get("modifiers") or []:
+            if m["var"] not in vars_ and any(o.get("var") in vars_ for o in m.get("ops", [])):
+                vars_.add(m["var"])
+                grew = True
+    chain = [m for m in j.get("modifiers") or [] if m["var"] in vars_ and m["var"] not in LEAN_INPUTS]
+    clamp = {m["var"]: (m.get("min", 0), m.get("max", 0)) for m in chain}
+    yaw = math.degrees(lat / speed)
+
+    def run(true_lat, true_yaw, dv):
+        vals, prev, out = {}, (0.0, 0.0), []
+        for k in range(len(true_lat)):
+            vals.update(lateral_acceleration=true_lat[k] - prev[0], turn_indicator=true_yaw[k] - prev[1],
+                        acceleration=dv[k], engine_reversed=0.0)
+            prev = (true_lat[k], true_yaw[k])
+            vals = eval_modifiers(chain, vals)
+            out.append((vals.get("body_roll", 0.0), vals.get("body_pitch", 0.0)))
+        return out
+
+    def settle(xs, end):
+        late = [k for k in range(end, len(xs)) if abs(xs[k]) > 0.05]
+        return round((max(late) + 1 - end) / 20, 2) if late else 0.0
+    turn = run([lat] * 100 + [0.0] * 100, [yaw] * 100 + [0.0] * 100, [0.0] * 200)
+    stop = run([0.0] * 100, [0.0] * 100, [-brake / accel_per] * 20 + [0.0] * 80)
+    roll, pitch = [r for r, _ in turn], [q for _, q in stop]
+    return {"roll": round(roll[99], 3), "pitch": round(pitch[19], 3),
+            "roll_peak": round(max(map(abs, roll)), 3), "pitch_peak": round(max(map(abs, pitch)), 3),
+            "roll_settle": settle(roll, 100), "pitch_settle": settle(pitch, 20),
+            "roll_clamp": clamp.get("body_roll"), "pitch_clamp": clamp.get("body_pitch"),
+            "pitch_still_on_roll": round(max(abs(q) for _, q in turn), 6),
+            "roll_still_on_stop": round(max(abs(r) for r, _ in stop), 6)}
 
 
 def eval_modifiers(mods, values: dict, tick: int = 0) -> dict:

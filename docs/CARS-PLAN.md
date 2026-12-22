@@ -1553,24 +1553,59 @@ the driver's seat and the steering wheel are at x > 0 on these left-hand-drive c
     plausible. The pitch chain is bounded for any bounded input (body_pitch settles at −8 × acceleration_modified;
     the crocodile's at −12 ×), but its size depends on the unit: 5 m/s² clamps it at 12°, while a change of 0.25
     blocks/s per tick gives 2°.
-  - **Ruling (supervisor, 2026-12-22): the client feeds `acceleration`, `lateral_acceleration` and `turn_indicator` as
-    0.** Then `sideways_movement_math`, `acceleration_modified`, `body_roll` and `body_pitch` stay 0, and the drawn body
-    follows the physics pose exactly. Why: the packs' lean chains fake body roll and pitch for a mod whose vehicles
-    have none, ours has a real suspension that rolls and pitches the body, and the units the chains expect can't be
-    established from the sources we may use. The wiki's meaning (quoted above) stays recorded here for a later
-    revisit. What the zero freezes besides the body (`cars_pack.lean_uses`; the test
+  - **Ruling ("Later owner decisions" 14): the client feeds the three inputs from our physics, defined so that the
+    packs' chains stay bounded.** The first drive fed them as 0 as a stopgap, but freezing the readers below (riders
+    swaying, aerials, mud flaps, the ornament, the quad's springs) is not acceptable as the final state. Definitions,
+    once per tick:
+    - `lateral_acceleration` = the per-tick change of the car's true lateral acceleration (m/s², sign so that the body
+      leans to the outside). The packs sum it, so `sideways_movement_math` follows −0.5 × the true value and returns
+      to 0 on a straight. At rest the client feeds whatever brings the sum back to exactly 0.
+    - `turn_indicator` = the per-tick change of the yaw rate, in °/s (+0.005 × the yaw rate in the sum: at 8 m/s² and
+      10 m/s it is 0.23 of the 4 units).
+    - `acceleration` = the per-tick change of forward speed **in blocks/tick (m/s² ÷ 400). This corrects item 14's
+      "blocks/s per tick" and needs a ruling.** That unit gives body_pitch 3.2 units under an 8 m/s² stop. The packs
+      turn the body 4 to 7° per unit, so the bodies would tip 13 to 31°, the crocodile's flaps 222°, the aerials 64°
+      and the prospector's seats 38°. In blocks/tick the same stop gives 0.16 units: bodies 0.6 to 1.6°, aerials 3°,
+      flaps 11°, seats up to 1.9°.
+
+    Check (`cars_pack.lean_drive`, test `test_lean_chains_stay_bounded`): each car's own chain runs through the
+    modifier evaluator over a 5 s corner at 8 m/s² and 10 m/s, then straight, and a 1 s stop at 8 m/s². Lean units
+    (× the body's degrees per unit):
+
+    | car | body_roll plateau | body °, roll | body_pitch at 1 s of braking | body °, pitch | back within 0.05 (roll / pitch) |
+    |---|---|---|---|---|---|
+    | quad | 3.771 | 1.9 | 0.159 | 0.72 | 0.75 s / 0.2 s |
+    | prospector | 3.771 | 1.9 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | crocodile | 3.771 | 1.3 | 0.223 | 1.56 | 1.6 s / 0.55 s |
+    | cagouille | 3.771 | 1.3 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | diplomat | 3.771 | 1.3 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | diplomat_estate | 3.771 | 1.3 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | hippo | 3.771 | 1.3 | 0.159 | 0.64 | 0.75 s / 0.2 s |
+    | thunderclap | 3.771 | 1.4 | 0.159 | 1.11 | 0.75 s / 0.2 s |
+    | vandal | 3.771 | 1.3 | 0.159 | 0.80 | 0.75 s / 0.2 s |
+    | highwayman | 3.771 | 1.3 | 0.159 | 0.80 | 0.75 s / 0.2 s |
+    | longhauler | 3.771 | 2.5 | 0.159 | 1.03 | 0.75 s / 0.2 s |
+    Neither value ever reaches its clamp (±12, crocodile roll ±14), and the corner leaves pitch at 0 and the stop
+    leaves roll at 0. The crocodile's chain smooths with 0.875 instead of 0.75, so its roll takes 1.6 s, not 1 s, to
+    get back within 0.05.
+
+    The wiki's meaning (quoted above) stays recorded for a later revisit. These are the readers that the stopgap's zero
+    froze, and that these inputs bring back (`cars_pack.lean_uses`; the test
     `test_nothing_new_reads_the_lean_inputs` fails when a pack revision adds a reader):
     - every seat and every gauge, in all 11 cars: they lean with the body. Most gauges use the body's exact rotation;
       the diplomats' gauges roll a bit more (0.5 against the body's 0.35). The seats roll about twice the body
       (0.6 to 1.1 per unit) and most don't pitch, so the riders sway in their seats;
     - quad: the front shocks and springs turn with the body, and all four springs scale with `body_pitch`
-      (front 1 − 0.15 × pitch, rear 1 + 0.135 × pitch: they compress and stretch);
+      (front 1 − 0.15 × pitch, rear 1 + 0.135 × pitch: they compress and stretch). Item 14 drives them from our real
+      suspension travel per wheel instead;
     - crocodile: the front and rear mud flaps swing against the pitch (−50 × `body_pitch`) so they keep hanging (they
       still swing back with `speed`);
     - cagouille, diplomat, diplomat_estate, hippo: the aerial whips around its base (1.5 × roll, 20 × pitch);
-    - thunderclap: the mirror ornament, a damped spring on two axes. Its pull reads `acceleration` (× 10) and
-      `lateral_acceleration` (× 0.03) directly, plus the real `pitch` and `roll`, so with the zero it still swings
-      when the car tilts.
+    - thunderclap: the mirror ornament, a damped spring on two axes. Its pull is set each tick (not summed) from
+      `acceleration` (× 10) and `lateral_acceleration` (× 0.03), plus the real `pitch` and `roll`. With these inputs it
+      leans steadily while braking (10 × 0.02 = 0.2 under an 8 m/s² stop). It only gets a one-tick kick when a corner
+      starts or ends (0.03 × 8 = 0.24), so it swings on corner entry and exit and doesn't hang sideways through a
+      steady corner.
 - `folded`: every variable fixed at build time, with its value.
 
 ### Animation ops (IV semantics, wiki Pack-Making-JSON-Animations)

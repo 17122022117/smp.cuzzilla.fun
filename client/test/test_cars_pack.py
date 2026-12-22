@@ -944,3 +944,22 @@ def test_nothing_new_reads_the_lean_inputs(built, cid):
         assert set(vs) <= {"body_roll", "body_pitch"}, (place, vs)
     assert "objects/body" in uses
 
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_lean_chains_stay_bounded(built, cid):
+    """Decision 14: the lean inputs come from our physics (CARS-PLAN § Pack, `modifiers`). Each car's own chain, over
+    a 5 s corner at 8 m/s² and a 1 s stop at 8 m/s², leans about 0.5 units per m/s², returns to 0 and never reaches a
+    clamp, and the docs table holds the values."""
+    d = cars_pack.lean_drive(built[cid]["json"])
+    assert 3.5 < d["roll"] < 4.2 and d["roll_peak"] == d["roll"]               # about 0.5 units per m/s², no overshoot
+    assert 0.1 < d["pitch"] < 0.3
+    assert d["roll_peak"] < d["roll_clamp"][1] - 1 and d["pitch_peak"] < d["pitch_clamp"][1] - 1
+    assert d["roll_settle"] <= (1.6 if cid == "crocodile" else 1.0) and d["pitch_settle"] <= 1.0
+    assert d["pitch_still_on_roll"] == 0 and d["roll_still_on_stop"] == 0
+    row = next(r.strip() for r in (ROOT / "docs" / "CARS-PLAN.md").read_text().splitlines()
+               if r.strip().startswith(f"| {cid} | ") and r.count("|") == 7 and " s / " in r)
+    cells = [x.strip() for x in row.split("|")[1:-1]]
+    assert float(cells[1]) == d["roll"] and float(cells[3]) == d["pitch"]
+    assert cells[5] == f"{d['roll_settle']} s / {d['pitch_settle']} s"
+
