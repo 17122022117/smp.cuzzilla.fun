@@ -474,6 +474,48 @@ class NetSimMoreTest {
         out("");
     }
 
+    /** Two governor ramps (down to 12, two seconds there, up again) at 6 and 14 s, or the tank emptied at 6 s. */
+    private static Rig lateLink(double fakeLate, boolean tank) {
+        Rig rig = oneCar(60, 0, new Bench.World(), 1);
+        rig.clients.get(1L).fakeLate = fakeLate;
+        if (tank) {
+            rig.net.at(6, () -> rig.server.setMods(1, Bench.emptyTank((PhysCar) rig.server.car(1).sim), rig.ms()));
+        } else {
+            for (double at : new double[] {6, 14}) {
+                for (int k = 1; k <= 20; k++) {
+                    double low = 12.0 / 27, f = k / 20.0;
+                    rig.net.at(at + k * 0.05, () -> scale(rig, 1 - (1 - low) * f));
+                    rig.net.at(at + 3 + k * 0.05, () -> scale(rig, low + (1 - low) * f));
+                }
+            }
+        }
+        rig.net.run(24);
+        return rig;
+    }
+
+    private static void scale(Rig rig, double topSpeed) {
+        fun.cuzzilla.smp.cars.physics.CarModifiers m = fun.cuzzilla.smp.cars.physics.CarModifiers.of(((PhysCar) rig.server.car(1).sim).state());
+        m.topSpeedScale = topSpeed;
+        rig.server.setMods(1, PhysCar.modsBlob(m, false, 0), rig.ms());
+    }
+
+    @Test void aFakedSlowLinkKeepsOldValuesOnlyBriefly() {
+        out("### A modified client that never takes the server's new values and holds its reports back after each (a faked slow link), ping 60");
+        out("");
+        out("| faked delay | further than an honest driver per governor ramp (blocks) | further with an emptied tank (blocks) | corrections: ramps / tank |");
+        out("|---|---|---|---|");
+        double ramp = reach(lateLink(0, false)), tank = reach(lateLink(0, true));
+        for (double late : new double[] {0.001, 0.25, 0.45, 1, 2}) {
+            Rig a = lateLink(late, false), b = lateLink(late, true);
+            double perRamp = (reach(a) - ramp) / 2, withTank = reach(b) - tank;
+            out(f("| %.2f s | %.1f | %.1f | %d / %d |", late, perRamp, withTank, a.server.corrected, b.server.corrected));
+            assertTrue(perRamp <= 1, "per ramp " + perRamp);
+            assertTrue(withTank <= 12, "emptied tank " + withTank);   // the grace (0.85 s) at cruising speed, and the roll-out
+            assertTrue(a.server.corrected > 0 && b.server.corrected > 0);
+        }
+        out("");
+    }
+
     private static void cheatRow(Rig rig, String name, double fair, double limit) {
         double fastest = 0;
         for (Rig.Frame x : rig.authority.get(1)) {
