@@ -3,6 +3,10 @@ _Short current state, overwritten each session (not appended). The dated history
 why things are the way they are: docs/DECISIONS.md._
 
 ## NEXT SESSION
+- **12-22 (integrate):** owner answers applied: hints in chat + radio at 24 blocks kept; lucky pit/lava delete blocks again;
+  deathmatch welcome once in full, one line after (+ fps /help); idle players are never auto-deployed (also fixes the
+  phone voice question over the loadout); Server Links back to the smp from every side server. Server-only (no client
+  rebuild); deploy needs the new smp-polish jar on smp, fps, kitpvp, museum and fps/config/help.yml.
 - **Branch `integrate` (2026-12-21, NOT on main, NOT deployed): the swarm's work merged so far.** Main's 12-20/21 work
   (scopes TaCZ-style + see-through glass, gun actions, fixes, armored elytra) plus: deathmatch pick-before-spawning
   (DEPLOY row, waiting players off voice + radio), phone memory fixes, flaky-test fixes, thermal sights (REAP-IR, XL50,
@@ -17,6 +21,8 @@ why things are the way they are: docs/DECISIONS.md._
 - **TV:** spike works without shader packs (docs/TV-PLAN.md § Steps); step 2a (shader packs, leaks, edge cases) in
   progress; the full build (plastic, screens, cable, YouTube/Twitch) only once 2a is clean.
 - **Cars (owner 12-21, later):** research done (docs/CARS-RESEARCH.md): no mod can be reused like TaCZ (all assets reserved), so our own engine with Ultimate Car Mod-style survival; owner chose the detailed Immersive Vehicles look (permission granted, private pack only), simple fuel, tyre wear + repairs, elytra-cruise top speed, faster on roads.
+- **Racing mode (owner 12-22, after the cars are finished):** a side server with tracks, a car selection menu, time trials,
+  sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
 - **Guns LIVE on the smp (2026-12-15 23:4x, deployed with nobody online, watchdog 37/37; `/gun dump` answers on smp +
   fps, unknown on museum + kitpvp).** Owner signed off the balance; "on from day 1". Same deploy: ammo-panel labels
   (mode under the digits, name under the picture), saturation outlines, crash-tip per-tab keys, scope glass. Survival
