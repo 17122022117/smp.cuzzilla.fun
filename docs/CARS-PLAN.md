@@ -1371,7 +1371,27 @@ The sources are silent here, so these are our own interpretation or design:
 - The ground shadow lies under the body's box as it is turned (a leaning car's stays under it), from its lowest corner,
   a hair above the ground (more further off) so it never fights the block's face.
 - **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
-  arms are aimed at it. The hands follow the rim up to about 70 degrees.
+  arms are aimed at it (`SmpCarScene.Wheel.hold`: quarter to three on a wheel, following the rim up to about 70 degrees;
+  the grips on handlebars). Third person, the arm is only turned. In first person (only the arms are drawn) the arm's
+  fixed length would leave the hands short of a lowered wheel's rim, so the shoulder slides along the line to the grip
+  until the hand is on it (`SmpCarRiders.HAND`): on the grip at any reach, steering lock and field of view. The riders
+  sheet checks every grip at fov 70/90/110 and three locks (a hand drawn where the grip projects).
+- **Springs and shocks follow the suspension** (`SmpCarDef.Strut`): a body object named `spring_*`/`shock_*` whose ops
+  read `body_pitch` (the quad's 6) is paired with the nearest wheel. Its lower end (the lower half of its vertices) sits
+  on the wheel's hub, moved by the wheel's travel; its upper end on the body object above, as posed; between them it is
+  turned and stretched along its own axis, its width kept. CarLab checks both ends and the width in every pose.
+- **The lean inputs are true values** (Later owner decisions, item 14): the driving side gives `lateral` (m/s², right
+  +), `acceleration` (blocks/tick per tick) and `yawRate` (°/tick); a modifier with `delta` reads those inputs' change
+  per tick (`SmpCarAnim.tick`, as `cars_pack.eval_modifiers`: remembered under `<input>~prev` after the list, 0 change
+  on the first tick). Ops keep their axes and centres in double, so the car's own values equal the pack tool's (CarLab:
+  the tool's synthetic corner and stop, every car and part slot, relative 1e-12). Sheets: `test_body_follows_the_physics`
+  (0 at rest, on a straight and back on a straight after a corner) and `test_lean` (the physics' lean from
+  `client/test/physprobe/LeanProbe` plus the pack's extra and every reader, the head at the largest seat lean).
+- **Reach, three numbers**: the client draws a car out to **192** blocks (`SmpCars.FAR`). The server sends one within
+  **128** (its root is an ItemDisplay: Spigot's `entity-tracking-range.display`, default, not set in our spigot.yml;
+  supervisor ruling 2026-12-22: stays at the default, the homelab's CPU is weak, 5 s of warning at top speed), capped by
+  the view distance, **160** (10 chunks). So cars appear at 128 blocks. The test stack runs view distance 4 (fog ends at
+  ~64), so the sheets' far rows stop at what that fog shows.
 - Smoke, the ground shadow in the car's shape, light blocks.
 - **Headlight glow on the road** (`SmpCarGlow.blocks`): client only. Each client puts invisible `light` blocks into its
   own copy of the world (`ClientLevel.setBlock`, never sent; the server's DynamicLights isn't involved and needs no
