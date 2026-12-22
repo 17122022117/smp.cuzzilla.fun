@@ -266,26 +266,48 @@ public final class CarCodec {
      * instant: car at seq / exact, other at otherSeq / otherExact holding otherInput, and the other's inputs for the
      * steps after that which the server already knows (runs, oldest first; after them it holds the last).
      */
+    /**
+     * S_JOINT, to one driver of a joint simulation. Start: the others that are in it. End: this car's exact state.
+     * Else a state: this car's and every other member's at one step, and what each other driver did after it.
+     */
     public static final class Joint {
-        public int car, epoch, flags, seq, other, otherSeq, otherInput;
-        public byte[] exact, otherExact;
-        public int runs;
-        public final int[] runSteps = new int[MAX_RUNS];
-        public final int[] runInputs = new int[MAX_RUNS];
+        public int car, epoch, flags, seq;
+        public byte[] exact;
+        /** How many other cars (1 to JOINT_MAX − 1; 0 at an end), then each of them. */
+        public int others;
+        public final int[] other = new int[Net.JOINT_MAX - 1], otherSeq = new int[Net.JOINT_MAX - 1], otherInput = new int[Net.JOINT_MAX - 1];
+        public final byte[][] otherExact = new byte[Net.JOINT_MAX - 1][];
+        public final int[] runs = new int[Net.JOINT_MAX - 1];
+        public final int[][] runSteps = new int[Net.JOINT_MAX - 1][MAX_RUNS], runInputs = new int[Net.JOINT_MAX - 1][MAX_RUNS];
+
+        public int find(int car) {
+            for (int i = 0; i < others; i++) {
+                if (other[i] == car) {
+                    return i;
+                }
+            }
+            return -1;
+        }
     }
 
     public static byte[] joint(Joint m) {
-        Wire.Out o = new Wire.Out().u8(Net.S_JOINT).varint(m.car).u8(m.epoch).u8(m.flags).i32(m.seq).varint(m.other);
+        Wire.Out o = new Wire.Out().u8(Net.S_JOINT).varint(m.car).u8(m.epoch).u8(m.flags).i32(m.seq);
+        if ((m.flags & Net.JOINT_END) != 0) {
+            return o.blob(m.exact).bytes();
+        }
+        o.u8(m.others);
         if ((m.flags & Net.JOINT_START) != 0) {
+            for (int k = 0; k < m.others; k++) {
+                o.varint(m.other[k]);
+            }
             return o.bytes();
         }
         o.blob(m.exact);
-        if ((m.flags & Net.JOINT_END) != 0) {
-            return o.bytes();
-        }
-        o.i32(m.otherSeq).i32(m.otherInput).blob(m.otherExact).u8(m.runs);
-        for (int i = 0; i < m.runs; i++) {
-            o.u8(m.runSteps[i]).i32(m.runInputs[i]);
+        for (int k = 0; k < m.others; k++) {
+            o.varint(m.other[k]).i32(m.otherSeq[k]).i32(m.otherInput[k]).blob(m.otherExact[k]).u8(m.runs[k]);
+            for (int i = 0; i < m.runs[k]; i++) {
+                o.u8(m.runSteps[k][i]).i32(m.runInputs[k][i]);
+            }
         }
         return o.bytes();
     }
@@ -295,27 +317,40 @@ public final class CarCodec {
         m.epoch = in.u8();
         m.flags = in.u8();
         m.seq = in.i32();
-        m.other = in.varint();
-        m.exact = m.otherExact = null;
-        m.runs = 0;
+        m.exact = null;
+        m.others = 0;
+        java.util.Arrays.fill(m.otherExact, null);
+        if ((m.flags & Net.JOINT_END) != 0) {
+            m.exact = in.blob(Net.MAX_EXACT);
+            return;
+        }
+        int n = in.u8();
+        if (n < 1 || n > Net.JOINT_MAX - 1) {
+            throw new Wire.Malformed("others");
+        }
         if ((m.flags & Net.JOINT_START) != 0) {
+            for (int k = 0; k < n; k++) {
+                m.other[k] = in.varint();
+            }
+            m.others = n;
             return;
         }
         m.exact = in.blob(Net.MAX_EXACT);
-        if ((m.flags & Net.JOINT_END) != 0) {
-            return;
+        for (int k = 0; k < n; k++) {
+            m.other[k] = in.varint();
+            m.otherSeq[k] = in.i32();
+            m.otherInput[k] = in.i32();
+            m.otherExact[k] = in.blob(Net.MAX_EXACT);
+            m.runs[k] = in.u8();
+            if (m.runs[k] > MAX_RUNS) {
+                throw new Wire.Malformed("runs");
+            }
+            for (int i = 0; i < m.runs[k]; i++) {
+                m.runSteps[k][i] = in.u8();
+                m.runInputs[k][i] = in.i32();
+            }
         }
-        m.otherSeq = in.i32();
-        m.otherInput = in.i32();
-        m.otherExact = in.blob(Net.MAX_EXACT);
-        m.runs = in.u8();
-        if (m.runs > MAX_RUNS) {
-            throw new Wire.Malformed("runs");
-        }
-        for (int i = 0; i < m.runs; i++) {
-            m.runSteps[i] = in.u8();
-            m.runInputs[i] = in.i32();
-        }
+        m.others = n;
     }
 
     /** The rider asks for the car's menu (fuel, radio, seats, trunk). No payload: the server knows where they sit. */
@@ -440,21 +475,6 @@ public final class CarCodec {
 
     public static byte[] untow(int car) {
         return new Wire.Out().u8(Net.S_UNTOW).varint(car).bytes();
-    }
-
-    /** To a driver with no pedal down whose car another driver starts to push: the car is simulated over there now. */
-    public static byte[] pushed(int car) {
-        return new Wire.Out().u8(Net.S_PUSHED).varint(car).bytes();
-    }
-
-    /** To the pushing driver: the pushed car's own driver steers (the car's input from the next report boundary on). */
-    public static byte[] towWheel(int car, int input) {
-        return new Wire.Out().u8(Net.S_WHEEL).varint(car).i32(input).bytes();
-    }
-
-    /** From a driver whose car is being pushed: its input now. */
-    public static byte[] wheel(int car, int input) {
-        return new Wire.Out().u8(Net.C_WHEEL).varint(car).i32(input).bytes();
     }
 
     public static final class Add {
