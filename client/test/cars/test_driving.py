@@ -293,7 +293,10 @@ def lean(env, a, b, car, model):
         a.page.wait_for_timeout(250)
     kb.up("d")
     a.page.wait_for_timeout(1200)
-    after = car_of(state(a), car)["bodyRoll"], car_of(state(b), car)["bodyRoll"]
+    ca, cb = car_of(state(a), car), car_of(state(b), car)
+    assert ca and cb, (f"a client lost the car after the corner: driver's {ca and [ca[k] for k in ('x', 'y', 'z', 'speed', 'tilt')]}, "
+                       f"watcher's {cb and [cb[k] for k in ('x', 'y', 'z', 'speed')]}; the circle: {[tuple(round(v, 1) for v in p[1:5]) for p in path]}")
+    after = ca["bodyRoll"], cb["bodyRoll"]
     kb.up("w")
     kb.down("s")
     dips = []
