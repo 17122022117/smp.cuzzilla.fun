@@ -35,6 +35,31 @@ IEEE-exact operations: `+ - * /`, `Math.sqrt`, `abs`, `min`, `max`, `floor`, `si
 Setup-only trigonometry (`Quat.fromYawDegrees`) uses `StrictMath` and runs on one side; the resulting state travels
 as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both sides hold identical numbers.
 
+Browser-equal rules (measured JVM against the built client, 31 operations; four differ in TeaVM, so the car code
+never uses them; `SourceRules` scans cars/physics main in `DeterminismRulesTest` and cars/net main in the netcode's
+tests, and fails on any of them):
+1. **No unary minus on a non-literal.** TeaVM emits `0.0 - x`, which is +0.0 for x = +0.0 where Java gives −0.0
+   (`Quat.fromYawDegrees(0)` differed in one zero). Write `M.neg(x)` (= `0.0 - x`, overloads for float/int/long) so
+   the JVM takes the browser's result. Number literals (`-1.5`) are constants and fine.
+2. **No `Math.round`.** TeaVM rounds halves away from zero (−2.5 → −3) and gets 0.49999999999999994 wrong. `M.round`
+   is Java's definition computed exactly (floor, then `x − floor(x) >= 0.5`, exact for every finite double; NaN → 0,
+   saturating), equal to `Math.round` on every awkward input and 400k random ones (`DeterminismRulesTest`).
+3. **No `Double.isInfinite` / `isNaN` / `isFinite`.** TeaVM's isInfinite is true for NaN. `M.finite`, `M.nan`,
+   `M.infinite` use only `==` and `!=`, which agree with NaN on both sides.
+4. **No NaN reaches a comparison.** javac compiles `a < b ? X : Y` as compare-then-branch and TeaVM folds it into one
+   wasm comparison, so with a NaN operand the browser can take the other branch (`<, <=, >, >=`, either direction;
+   `==` and `Double.compare` are equal). So non-finite values are refused at the door, with `==`/`!=` only, before
+   anything compares them: state (`CarSim.substep` → `finite()`: every NaN/±∞ field back to a safe value, then
+   `bound()` clamps finite numbers; `CarState.sane` for decoded states), input (`CarInput.of`: NaN/±∞ → 0, clamped to
+   −1..1 before rounding, so a huge value can't wrap), push vectors (ignored when not finite), specs
+   (`CarSpec.validate` visits every field). Test: every state field poisoned with NaN/±∞ in turn steps to a sane state,
+   identically twice.
+5. Trigonometry, exp, log, pow and degree conversions only in the named setup-only methods (`Quat.fromYawDegrees`,
+   `Quat.axisAngle`, `CarGeometry`), one side, by design.
+Equal and allowed: `+ − × ÷`, multiply-add (no fusing), sqrt, abs, min, max, floor, ceil, signum, casts, `==`,
+`Double.compare`, bit conversions, int/long arithmetic. The rewrite (82 unary minuses, 7 rounds) moved no golden: no
+golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, before and after: identical).
+
 ### Frames
 
 - World: Minecraft's (x east, y up, z south). Yaw 0 faces +z.
@@ -127,10 +152,14 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   to a 0.25 m/s creep. Pin (`aCarDrivesOutFromANoseLeaningOnItsDoor`, both on full throttle from standstill, nose 0.1
   off the door between the axles, square and 30° either way): diplomat/diplomat 2.3-3.35 s, quad on the truck's door
   2.4-3.45 s, truck on the sedan's door 1.8 s and 5.15 s, and at +30° the truck bulldozes the sedan sideways (55 blocks
-  in 8 s, its tyres saturated sideways: honest, not held). OPEN (wave 3): the quad's nose now fits under the parked
-  truck's floor between its rear wheels (the capsule ends used to meet the truck's tyres), so it pushes with its rack
-  high on the cargo box and wheelies against 10 t it can't move: stick-slip (81 sign changes at 100 %; jump and energy
-  bars hold; the truck moves 0.08 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
+  in 8 s, its tyres saturated sideways: honest, not held). FIXED (quad under the truck's tail): with true cylinders
+  the quad's nose fitted under the generic truck's cargo floor (its box body is all cabin, nothing at axle height
+  under it), pushed on the cargo box high up and wheelied against it, its hull nose then hitting the underside: two
+  contacts taking turns, 81 sign changes of stick-slip. The pair's hull now runs the body's whole length (a chassis
+  and rear underride bar; the real geometry's hull already did, from 0.31 up); no other car's hull changes. Pin
+  (`aQuadFlatOutIntoAParkedTruckComesToRestAgainstIt`): over the last 5 of 8 s flat out, pitch 0.130..0.131 (the
+  front squats up under the push), the push per tick constant (−582 N·s), the quad moves 0.013; the steady-push pin
+  asserts 0 sign changes for it again (the truck moves 0.04 blocks in 10 s). The push pin also asserts that the contact never adds energy (0 J in every case). OPEN (wave-3 tuning): quad vs
   parked sedan at 100 % has one tick in gear 1 where the clutch lets go under a steady load (2 sign changes, the
   contact adds 0 J); the clutch's lock rule under steady load is the item. The case stays printed with its reason.
 - **Ghost edges**: a block contact pushed out through a side face that another gathered block covers (two ground
@@ -144,8 +173,19 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   slip over 6 s at full throttle for every car with TCS: 0.26-1.55 m/s (the generic tier-3 upshift was 5.9).
 - **Climb class 0**: low sports cars get climbMax 0.6, so a full block is a wall at any speed (their raised bumper
   was lifted over a one-block wall at 5 b/s by the front wheels' smoothed profile before it reached the face).
-- **Real hull from bbox_body**: CarGeometry takes the hull's extent, roof and floor from the pack's `bbox_body`
-  (what is drawn at rest, without the road wheels); the floor is the ground clearance (min 0.1). At rest, real
+- **Hull floor from the body shell (`floor`)**: the pack's per-car `floor` (how low the lowest 0.25 block² of the body
+  object's underside reaches: no engine parts, axles or wheels) is the hull's floor; the 0.1 clamp is gone (nothing
+  needs it: the lowest is the vandal at 0.15). Clearance at rest above the tyre bottoms, real geometry: quad 0.375
+  (was 0.313), cagouille 0.250, crocodile 0.313, prospector 0.378 (0.300), diplomat and estate 0.253 (0.100: bbox_body's
+  min was the engine's sump drawn under the pan), hippo 0.319, highwayman 0.235 (0.226), thunderclap 0.261, vandal
+  0.152, longhauler 0.313. Slab road, kerb, slab-edge, wall and stairs tables for all 11: no car changes class (every
+  can/can't climb result holds); diplomat on the slab road 1.7 s (1.8), its slab-then-block clearance 0.23 (0.42),
+  highwayman into 45° stairs stops at y 0.3 (0.0). The quad into a one-block wall at 15 and 17 b/s now stands on
+  its nose (an endo, up 0.42 / 0.30 at the worst) and drops back onto its wheels: allowed for the quad at speed (short
+  and tall, real quads do), asserted to end upright; cars keep min up > 0.6. Goldens unchanged (the determinism
+  scenarios use the built-in specs).
+- **Real hull from bbox_body**: CarGeometry takes the hull's extent and roof from the pack's `bbox_body` (what is
+  drawn at rest, without the road wheels); before `floor`, its min was the floor (min 0.1). At rest, real
   geometry, clearance / roof (blocks): quad 0.31 / 1.29, cagouille 0.25 / 1.94 (roof was 2.19), crocodile 0.31 / 2.25
   (clearance was 0.56 from the collision boxes), prospector 0.30 / 2.13, diplomat 0.10 / 1.85 (was 0.25 / 2.07; its
   floor is ~0.05 above the ground, so it is clamped to the 0.1 minimum until the pack worker confirms what hangs that
@@ -179,7 +219,8 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   result more than 2 blocks off its neighbours' mean (tier-2 now 33.4 … 39.2, monotone within rounding). The quad has
   no traction control and is printed only: whichever quad's tyres break loose at the impact loses (sliding grip 72 %
   of peak) and, at full throttle, keeps spinning (A 23 blocks forward, or 5 back when B launched 3-7 substeps first):
-  real wheelspin, one rider has to lift. Goldens moved: launch, drift, jump, crash.
+  real wheelspin, one rider has to lift. This is physics, not a bug: don't "fix" it (a car without traction control that breaks its tyres
+  loose against an equal car loses the shove; the netcode's same-result-at-every-ping rows don't use the quad). Goldens moved: launch, drift, jump, crash.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth
   and normal); apart, boxes grown by that margin say whether they can meet, and every point carries its true gap to

@@ -21,7 +21,7 @@ public final class Quat {
      * car is created (one side), never inside the step.
      */
     public static Quat fromYawDegrees(double yaw) {
-        double half = StrictMath.toRadians(-yaw) * 0.5;      // MC yaw turns clockwise seen from above
+        double half = StrictMath.toRadians(M.neg(yaw)) * 0.5;      // MC yaw turns clockwise seen from above
         return new Quat(StrictMath.cos(half), 0, StrictMath.sin(half), 0);
     }
 
@@ -40,7 +40,7 @@ public final class Quat {
                 w * o.z + x * o.y - y * o.x + z * o.w);
     }
 
-    public Quat conj() { return new Quat(w, -x, -y, -z); }
+    public Quat conj() { return new Quat(w, M.neg(x), M.neg(y), M.neg(z)); }
 
     /** Rotates a car-local vector into the world: v + 2w(u×v) + 2u×(u×v). */
     public Vec3 rotate(Vec3 v) {

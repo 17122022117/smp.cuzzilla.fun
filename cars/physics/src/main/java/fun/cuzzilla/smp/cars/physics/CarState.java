@@ -273,9 +273,9 @@ public final class CarState {
         putInt(b, at, Float.floatToRawIntBits((float) vx));
         putInt(b, at, Float.floatToRawIntBits((float) vy));
         putInt(b, at, Float.floatToRawIntBits((float) vz));
-        for (int w = 0; w < wheels; w++) b[at[0]++] = (byte) Math.max(0, Math.min(255, Math.round(compression[w] / 0.6 * 255)));
-        putShort(b, at, (int) Math.max(-32767, Math.min(32767, Math.round(steer * 16384))));
-        putShort(b, at, (int) Math.max(0, Math.min(65535, Math.round(rpm()))));
+        for (int w = 0; w < wheels; w++) b[at[0]++] = (byte) Math.max(0, Math.min(255, M.round(compression[w] / 0.6 * 255)));
+        putShort(b, at, (int) Math.max(-32767, Math.min(32767, M.round(steer * 16384))));
+        putShort(b, at, (int) Math.max(0, Math.min(65535, M.round(rpm()))));
         b[at[0]++] = (byte) gear;
         b[at[0]] = (byte) ((running ? 1 : 0) | (shiftTimer > 0 ? 2 : 0));
         return b;
@@ -303,7 +303,7 @@ public final class CarState {
         return s;
     }
 
-    private static int q15(double v) { return (int) Math.max(-32767, Math.min(32767, Math.round(v * 32767))); }
+    private static int q15(double v) { return (int) Math.max(-32767, Math.min(32767, M.round(v * 32767))); }
 
     private static void putD(byte[] b, int[] at, double v) { putLong(b, at, Double.doubleToRawLongBits(v)); }
 
