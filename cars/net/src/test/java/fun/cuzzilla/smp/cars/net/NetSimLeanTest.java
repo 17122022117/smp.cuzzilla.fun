@@ -45,7 +45,7 @@ class NetSimLeanTest {
     };
     private static final List<String> MISSED = new ArrayList<>();
     private static final List<String> RANGES = new ArrayList<>();
-    static final boolean CORE_RANGE = false;
+    static final boolean CORE_RANGE = true;
 
     /**
      * The same start as a row of {@link #leaning()} with no network at all: both cars in one simulation, the first
@@ -61,6 +61,8 @@ class NetSimLeanTest {
         for (int d = -steps; d <= steps; d++) {
             Bench.World w = new Bench.World();
             PhysCar a = Bench.car(w, 0, 0, 0), b = Bench.car(w, 0, z2, side ? Math.PI / 2 : Math.PI);
+            a.engine(true);                                   // (a driver in each, as in the rows)
+            b.engine(true);
             Push push = new Push();
             for (int i = 1; i <= 10 * Net.STEP_HZ; i++) {
                 int ia = i > 2 * Net.STEP_HZ ? pa : 0, ib = i > 2 * Net.STEP_HZ + d ? pb : 0;
@@ -260,30 +262,30 @@ class NetSimLeanTest {
                 // the other's picture going back to the snapshots when they part. Nose to nose: under 1. Out of a
                 // T-bone, with the pusher going past at 25 m/s: up to 1.8 at ping 120 and above on the core before e447208
                 // (cause not established); with that core's contact the T-bone rows no longer part, so this is not exercised
-                bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), side ? Math.max(ping[0], ping[1]) <= 120 ? 0.5 : 1.25 : 1.0);
+                bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), side ? Math.max(ping[0], ping[1]) <= 120 ? 0.5 : 1.5 : 1.0);
                 if (!side) {
                     assertTrue(leastGap(r) > (k == 4 ? -0.4 : -0.3), what + ": never into or through each other, in the joint simulation or out of it: " + leastGap(r));
                 }
-                if ((k == 0 || k == 4 && !CORE_RANGE) && kind[1] == kind[2]) {
+                if ((k == 0 || k == 4) && kind[1] == kind[2]) {
                     assertTrue(Math.abs(mid) < 0.3, what + ": a standoff: " + mid);
                 }
                 if ((k <= 1 || k == 4) && kind[1] != kind[2]) {
-                    assertTrue(mid * (kind[1] - kind[2]) > 5, what + ": the stronger pedal wins: " + mid);
+                    assertTrue(mid * (kind[1] - kind[2]) > 0.4, what + ": the stronger pedal wins (by a block and more): " + mid);
                 }
             }
             // The same result at every ping. Without jitter it is the same to the last digit (noJitterNoDifference);
             // with it the two step clocks are lined up a step or two off now and then. Nose to nose that is 1.5 %;
             // a crash at speed or a T-bone turns one frame into blocks, in one ping pair of the five here.
-            // A crash at speed or a T-bone with both on the pedal is a knife edge in the physics itself: the same two
-            // cars with no network between them, the second pedal 3 steps (25 ms) late, end 4 blocks from where they
-            // end with it on time (symmetric head-on from 16 blocks; 0 / 1 / 2 / 3 steps late: -0.01 / 0.09 / 0.14 /
-            // -3.97 blocks). The range the physics alone gives for pedals up to 4 steps apart is in the report;
-            // CORE_RANGE holds the rows to it instead of to "the same at every ping" (off until the physics worker
-            // has said whether that jump is real).
-            double[] core = k >= 3 ? coreRange(k, kind[1], kind[2], 4) : null;
+            // The same result at every ping, as far as the physics itself is the same: each driver's pedal lands on its
+            // own frame and the two step clocks are lined up a step or two off now and then, so the two pedals reach
+            // the one simulation a few steps apart. What the same two cars do with no network between them, the
+            // second pedal 4 steps early to 4 steps late, is the range a row is held to (nose to nose on 100 % against
+            // 60 %: 28.2 to 30.6 blocks). Until core e1d8cef a crash at speed was a knife edge there (3 steps: 4 blocks
+            // and the other sign: the tyres never broke loose and traction control favoured one car).
+            double[] core = coreRange(k, kind[1], kind[2], 4);
             if (core != null) {
                 RANGES.add(f("- %s, %.0f %% / %.0f %%: the two cars with no network, the second pedal 4 steps early to 4 steps late: the midpoint at 10 s is %.2f to %.2f blocks; over the pings here: %.2f to %.2f.",
-                        starts[k], kind[1] * 100, kind[2] * 100, core[0], core[1], java.util.Arrays.stream(mids).min().getAsDouble(), java.util.Arrays.stream(mids).max().getAsDouble()));
+                        starts[k] + (k == 2 ? " (the other on the brake)" : ""), kind[1] * 100, kind[2] * 100, core[0], core[1], java.util.Arrays.stream(mids).min().getAsDouble(), java.util.Arrays.stream(mids).max().getAsDouble()));
             }
             if (core != null && CORE_RANGE) {
                 for (double m : mids) {

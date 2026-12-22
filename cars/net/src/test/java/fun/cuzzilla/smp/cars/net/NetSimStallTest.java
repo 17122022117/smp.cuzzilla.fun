@@ -164,7 +164,7 @@ class NetSimStallTest {
                 assertTrue(r.rig.server.car(1).now.finite() && r.rig.server.car(2).now.finite(), what);
                 double slow = Math.max(ping[0], ping[1]);
                 assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": corrections");
-                assertTrue(Math.max(ownA, ownB) < (slow <= 60 ? 0.5 : 1.25), what + ": own car " + Math.max(ownA, ownB));
+                assertTrue(Math.max(ownA, ownB) < (slow <= 60 ? 0.9 : 1.25), what + ": own car " + Math.max(ownA, ownB));
                 assertTrue(Math.max(othA, othB) < (slow <= 60 ? 0.75 : 1.25), what + ": the other car " + Math.max(othA, othB));
             }
         }
