@@ -724,7 +724,7 @@ suspension and spin, rpm, gear, flags).
 | 11 | `S_OWN` | server → the owner only | up to 32 of their placed cars: registry id, name (≤ 48 chars), world (the dimension key, e.g. `minecraft:overworld`, as `text`: u8 length + Latin-1 bytes), block x y z, flags (1 someone else drives it, 2 wrecked) | at join, when one is placed/picked up/wrecked, when someone takes or leaves its wheel, when one moved > 4 blocks (checked every 2 s); never sent to anyone else |
 | 12 | `S_TOW` | server → driver | car, the driver's car, the car's step, its held input, exact state | a driverless car is about to be touched: simulate it with yours |
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
-| 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours alone again | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
+| 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours again, then the number of cars (0 to 3) that stay with you as pushed cars from that step (a driver got out of a car the joint held against yours) and for each its id, step, held input and exact state: `S_TOW` in the same message, at the joint's last step | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
@@ -1741,36 +1741,34 @@ before that (links not timed yet, the other driver idle or late).
   that contact can give (see "A claimed touch"). Still the driver's word inside that bound: how the
   speed the contact can give is split between the two cars, and its direction. The 1.5 s in which a driver may go on naming a pushed car
   the server took back are held to the same bound, against that car.
-- **The end of a joint simulation replays the faster driver's car alone.** The joint runs behind the faster driver's
-  own clock by the slower one's lateness (26 steps at pings 20 / 250). `JOINT_END` carries that driver's own state only,
-  so its client replays those steps with nothing in front of its car; a car leaning on the other (two automatics
-  creeping nose to nose when the other driver gets out) springs 6 cm into the other's place, reports it (accepted:
-  inside a touch's bound) and is put back when the emptied car arrives as a pushed car. A rider sees its car move 5 cm
-  forward and back within 0.35 s (0.35 to 0.55 m/s in a frame for the sedan, 1.5 for the quad; bar 0.61 for the sedan).
-  At equal pings, or when the drivers brake to a stop, there is nothing to see. Remedy: the end of a joint names the
-  others' states (protocol 5) so the replay to the present keeps them. **Required before cars go live (supervisor,
-  2026-12-22); not done.** The 0.61 bar pins today's behaviour and is to be tightened to the equal-ping class (0.05)
-  with the fix. The design:
-  - *Message.* `S_JOINT` with `JOINT_END` gets the same tail a joint state has: the count of other cars and, for each,
-    its id, the input it held at `seq` and its exact state at `seq` (`CarCodec.joint` / `readJoint`: today the END
-    form stops after our own exact state). `Net.VERSION` 5. An END is sent once per member, so the cost is one state
-    per other car (307 bytes), once.
-  - *Server* (`CarServer.leaveJoint` and where a whole joint ends, the `jmsg.flags = Net.JOINT_END` site): fill the
-    others from the joint's sims at the joint's last step, before the group is taken apart. A car that has just lost
-    its driver is listed with the park input.
-  - *Client* (`Predictor.joint0`, the END branch): do not drop the bodies first. Load our own exact and each listed
-    body's exact at `m.seq`, replay to `cur.seq` as one simulation (our own recorded inputs; each other car on the
-    input the message names, held), THEN drop the bodies (their pictures go back to the snapshots, `handedBack`, as
-    now) and report. A body that is not listed, or for which the caller has no simulation, is dropped before the
-    replay as today.
-  - *Server, on the next report:* nothing changes; the state now follows from the contact the server also has, so it
-    is accepted without needing the touch bound's slack.
-  - *The test that fails today:* `NetSimLeanTest.endingsWithARiderAndAWall`, the third ending ("its driver gets out of
-    a creeping car"), pings 20 / 250, with `CREEP_END` set to 0.1: the sedan measures up to 0.55 over 10 draws (0.35
-    on draw 0), the quad 1.50, the thunderclap 1.10. Also assert there that the first driver's reported state right
-    after the end is within 0.01 block of where the joint had its car (today 0.058: z 0.7038 → 0.7622 → 0.7075).
-  - *Tried and taken back:* sending the tow (`towing(nowMs)`) in the same instant as the driver's leaving: no change
-    (0.35 on draw 0 either way); it is the replay, not the 50 ms until the next tick.
+- **The end of a joint simulation, when a driver gets out (protocol 5, done 2026-12-22).** The joint runs behind the
+  faster driver's own clock by the slower one's lateness (26 steps at pings 20 / 250). Until protocol 5 `JOINT_END`
+  carried that driver's own state only: its client replayed those steps with nothing in front of its car, a car leaning
+  on the other (two automatics creeping nose to nose when the other driver gets out) sprang 6 cm into the other's
+  place, reported it (accepted inside a touch's bound) and was put back when the emptied car arrived as a pushed car.
+  A rider saw 0.35 to 0.55 m/s in a frame with the sedan, 1.5 with the quad, 1.1 with the thunderclap.
+  - *What was built.* When `setDriver(car, 0)` finds the car in a joint pair, the server switches its engine off,
+    ends the joint, and makes the emptied car the remaining driver's **pushed car at the joint's last step**
+    (`CarServer.leaveJoint` / `left`, counted in `jointsHanded`): the `JOINT_END` to that driver names it (id, step,
+    the input it holds, exact state) and no `S_TOW` follows. The client (`Predictor.joint0`, the END branch) keeps
+    that body, loads both states at the message's step and replays to its present as a pushing group, and its next
+    report carries the car from its first step, so the server re-simulates the report with it, as any push.
+    Conditions as for a tow (the driver watches the car, has room for a pushed car); otherwise the END names nothing
+    and all is as before.
+  - *Tried first and taken back:* the plan's sketch (the END names every other car, the client replays with them and
+    then drops them). It made every ping worse (the rider's car 0.39 to 0.96 at equal pings): the server re-simulates
+    the first report after the end with the car alone and keeps its own result, so the spring moved from the client
+    to the server. The replay and the re-simulation have to hold the same cars, which is what a pushed car is.
+  - *Numbers* (`NetSimLeanTest.endingsWithARiderAndAWall`, the creeping ending, the rider's car, frame Δv excess,
+    worst of 10 draws, physics 1f7abcd for draw 0 and faf5070 for the other draws' pack cars): at pings 20 / 250 the
+    sedan 0.09 (was 0.55), quad 0.15 (was 1.50), thunderclap 0.12 (was 1.10), longhauler 0.09, cagouille 0.06,
+    diplomat 0.13. At equal pings the same row measures up to 0.13 (sedan), 0.22 (quad), 0.28 (thunderclap), 0.14
+    (longhauler), 0.06 (cagouille), 0.20 (diplomat) over the draws: draw 0's 0.05 was not the class's worst. The
+    first car on the server moves 0.007 block through the end (its creep; bar 0.01; the spring was 0.058).
+    `CREEP_END` is 0.15 for the sedan (from the 0.61 pin) and 0.3 for the pack cars. What is left is the car's line
+    changing hands on a watcher's screen (joint → the driver's reports), at every ping.
+  - *Not covered:* a group of three or four where one driver gets out: the others stay one simulation and the emptied
+    car is outside it (judged the older way) until the group ends. Not measured.
 - **The cause of one refused state is not found.** On the server worker's Paper run a driven quad set on its roof by
   the pose hook was refused by its bot ("not a state this car can be in"). Not reproduced in `OverturnedTest` or in
   400 random drops; the client now leaves the seat instead of throwing and both sides keep the bytes
@@ -1802,7 +1800,7 @@ before that (links not timed yet, the other driver idle or late).
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 4 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to faf5070 and the survival layer added the odometer to `S_ADD` before anything was deployed, still 4). **The version must match** (`C_HELLO`): a client with another one (a browser
+- Protocol version 5 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to faf5070 and the survival layer added the odometer to `S_ADD` before anything was deployed, still 4; 5: the end of a joint hands over the emptied car, and the core is 1f7abcd). **The version must match** (`C_HELLO`): a client with another one (a browser
   still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
   drive nothing, and it is told once per connection (`Host.outdated` → `CarNet.Rules.mismatched`, where the survival layer says its
   line `car-client-mismatch` and logs). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every
