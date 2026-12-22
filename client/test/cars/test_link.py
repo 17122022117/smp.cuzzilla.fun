@@ -53,7 +53,7 @@ def test_the_drive_on_this_link(scene, n, link):
         if state(d)["car"]:
             get_out(d)
     place(env, a, x, z)
-    place(env, b, x - 9, z + 30, yaw=-90, pitch=4)
+    place(env, b, x - 9, z + 55, yaw=-90, pitch=4)        # beside the middle of the drive: the car stays in the range the server shows it in (64 here)
     a.page.wait_for_timeout(1200)
     car = spawn(env, A, MODEL, 4)["car"]
     for d in (a, b):
@@ -67,7 +67,7 @@ def test_the_drive_on_this_link(scene, n, link):
     trace_start(b)
     kb = a.page.keyboard
     kb.down("w")
-    a.page.wait_for_timeout(3000)
+    a.page.wait_for_timeout(2000)
     for key, ms in (("d", 600), ("a", 1200), ("d", 1200), ("a", 600)):      # a slalom at speed
         kb.down(key)
         a.page.wait_for_timeout(ms)
@@ -82,6 +82,7 @@ def test_the_drive_on_this_link(scene, n, link):
     a.page.wait_for_timeout(1500)
     s1 = server(env)
     end, seen, sc = car_of(state(a), car), car_of(state(b), car), server_car(env, car)
+    assert seen, f"the watcher is no longer shown the car; it ended at {[round(end[k], 1) for k in 'xz']}, the watcher stands at {[x - 9, z + 55]}"
     apart = max(abs(sc[k] - end[k]) for k in "xyz")
     watcher_apart = max(abs(sc[k] - seen[k]) for k in "xyz")
     REPORT[link] = {"top speed": round(top, 2), "client corrections": state(a)["corrections"] - c0,

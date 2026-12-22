@@ -144,6 +144,9 @@ def get_in(d, car: int, seat: int | None = 0, env=None, within: float = 3.0):
 
     def why():
         seen = clicks(env) if env is not None else "(not asked)"
+        import os
+        if os.environ.get("SMP_CAR_SHOTS"):                    # what the player was looking at
+            shot(d, Path(os.environ["SMP_CAR_SHOTS"]), f"fail-get-in-{d.name}")
         return (f"{d.name} clicked the car and was not seated within {within} s.\n looking at: {looking}\n clicks the server saw: {seen}"
                 f"\n mouse still captured: {d.locked()}\n client: {state(d)}")
 
