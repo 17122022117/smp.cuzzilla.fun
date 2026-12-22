@@ -1093,6 +1093,7 @@ def physics_lean(tmp_path_factory):
     cars/physics library, with the pack's geometry): roll, pitch and each wheel's travel."""
     import subprocess
     out = tmp_path_factory.mktemp("physprobe")
+    (OUT / "lean-summary.txt").unlink(missing_ok=True)      # test_lean appends one line per car and scene
     root = STACK.parent.parent.parent
     src = [str(p) for p in (root / "cars/physics/src/main/java").rglob("*.java")]
     src += [str(root / "cars/physics/src/test/java/fun/cuzzilla/smp/cars/physics/Json.java"),
@@ -1197,6 +1198,15 @@ def test_lean(lab, geometry, physics_lean, car):
             for k2, v in wv.items():
                 if ":" in k2:
                     lines.append(f"    part slot {k2}: {v:+.4f}")
+            if name in ("corner", "hard stop"):
+                tot, alone = (phys_roll + extra_roll, phys_roll) if name == "corner" else (phys_pitch + extra_pitch, phys_pitch)
+                what = "roll" if name == "corner" else "pitch"
+                seen_line = (f"{car:16} {name:9}: a watcher sees {tot:+.2f}° of {what} (physics alone {alone:+.2f}°, "
+                             f"the pack adds {tot - alone:+.2f}°, x{tot / alone:.2f})" if abs(alone) > 1e-9 else
+                             f"{car:16} {name:9}: a watcher sees {tot:+.2f}° of {what} (physics alone 0)")
+                lines.append("    " + seen_line.split(": ", 1)[1])
+                with open(OUT / "lean-summary.txt", "a") as f:
+                    f.write(seen_line + "\n")
             if name == "corner" and abs(phys_roll) > 0.2 and extra_roll * phys_roll < 0:
                 bad.append(f"corner: the pack leans the body {extra_roll:+.2f}° against the physics' {phys_roll:+.2f}°")
             if name == "hard stop" and phys_pitch > 0.2 and extra_pitch < 0:
@@ -1395,7 +1405,7 @@ def test_trunk_seat(lab, geometry, car):
 @pytest.mark.parametrize("car", PICK)
 def test_no_ghost_at_a_distance(lab, geometry, car):
     """The drawn-triangle masks (§ Pack): triangles a texture leaves see-through (a light bar only police paints show,
-    slivers) must not come back as a mip ghost far away. From 2 to 64 blocks, slightly above, the same picture with the
+    slivers) must not come back as a mip ghost far away. From 2 to 48 blocks (the test stack's fog), slightly above, the same picture with the
     masks off ("before") and on: with them, nothing is drawn above the roof (the pack's box is what is drawn). The two
     pictures differ even up close: seen at a slant a surface takes a coarser mip level at any distance, and the light
     bar's mount ghosted flat on the roof. That the masks take away only what is see-through at full size is held
@@ -1423,7 +1433,10 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
             score.append((int(changed(b0, lab.shot(), 6).sum()), yaw))
         worst_yaw = max(score)[1]
         rows.append(f"{car} masks off vs on at 16 blocks, by side: {sorted(score, reverse=True)}")
-        for d in (2, 4, 8, 16, 32, 48, 64):
+        # (no 64-block row: the test stack's view distance is 4 chunks, so its fog starts near 58 blocks and a car at 64
+        # is lost in it; in game cars show from 128, the server's display tracking range)
+        rows.append("rows stop at 48 blocks: the test stack's view distance 4 fogs from ~58 (in game cars appear at 128)")
+        for d in (2, 4, 8, 16, 32, 48):
             for yaw in sorted({worst_yaw, 30}):
                 # level with the roof: anything a mip level brings back on top of it stands out against the sky
                 eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 0)
