@@ -426,7 +426,9 @@ def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
     p.open_screen(p.use)
     # shift-click the diamonds into the trunk (2 rows: 9 storage slots, then the trunk-place row; hotbar from 18 + 27)
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
-    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9))   # pick the stack up...
+    time.sleep(0.3)
+    p.click(p.container_slot_xy(2, 0))                       # ...and put it in the trunk's first slot
     time.sleep(0.6)
     p.close_screen()
     wait(lambda: car(q, cid)["trunk"] == 1, "the diamonds are in the trunk")
@@ -483,7 +485,9 @@ def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     wait(lambda: car(q, cid)["lid"], "lid open")
     wait(lambda: bot(q, C)["flags"].get(str(net), 0) & 2, "a watcher has the lid bit")
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
-    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9))   # pick the stack up...
+    time.sleep(0.3)
+    p.click(p.container_slot_xy(2, 0))                       # ...and put it in the trunk's first slot
     time.sleep(0.6)
     p.close_screen()
     wait(lambda: car(q, cid)["trunk"] == 1, "the diamonds are in the trunk, B too")
@@ -526,7 +530,9 @@ def test_a_power_cut_mid_drive_leaves_one_car_and_the_trunk_once(cars):
     p = look_at_car(q, A, cid, back=True)
     p.open_screen(p.use)
     slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "emerald")
-    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9))   # pick the stack up...
+    time.sleep(0.3)
+    p.click(p.container_slot_xy(2, 0))                       # ...and put it in the trunk's first slot
     time.sleep(0.6)
     p.close_screen()
     wait(lambda: car(q, cid)["trunk"] == 1, "in the trunk")
