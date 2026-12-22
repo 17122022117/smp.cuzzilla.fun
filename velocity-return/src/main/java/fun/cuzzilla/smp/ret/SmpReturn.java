@@ -168,11 +168,28 @@ public final class SmpReturn {
         Optional<Component> reason = e.getServerKickReason();
         String text = reason.map(c -> c instanceof TranslatableComponent t ? t.key()
                 : PlainTextComponentSerializer.plainText().serialize(c)).orElse(null);
-        if (ReturnState.keepsLimboRedirect(text)) return;
+        if (ReturnState.keepsLimboRedirect(text)) {
+            e.setResult(quietRedirect(e.getResult()));
+            return;
+        }
         lastFail.remove(e.getPlayer().getUniqueId());
         log.info("smp-return: {} was kicked from the smp ({}), disconnecting instead of the waiting room",
                 e.getPlayer().getUsername(), text);
         e.setResult(KickedFromServerEvent.DisconnectPlayer.create(reason.orElse(Component.text("kicked"))));
+    }
+
+    /**
+     * The move to the waiting room, without Velocity's chat line. By default a redirect prints a red "You were kicked
+     * from smp: Server closed" / "...: An internal server connection error occurred." into the chat; a friend reads
+     * that as "I got kicked". The waiting room already says what is going on (title, boss bar, its own chat line), so
+     * the redirect says nothing: Velocity skips the message only for exactly {@code Component.empty()} (4.3
+     * ConnectedPlayer.handleKickEvent compares by identity; a null message means "use the default line").
+     */
+    static KickedFromServerEvent.ServerKickResult quietRedirect(KickedFromServerEvent.ServerKickResult result) {
+        if (result instanceof KickedFromServerEvent.RedirectPlayer r) {
+            return KickedFromServerEvent.RedirectPlayer.create(r.getServer(), Component.empty());
+        }
+        return result;
     }
 
     @Subscribe
