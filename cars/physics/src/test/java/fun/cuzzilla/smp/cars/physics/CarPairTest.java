@@ -38,12 +38,20 @@ class CarPairTest {
         }
     }
 
-    /** Where b stands (spawn z) with its tail `gap` ahead of a's nose, both facing +z. */
+    /**
+     * Where b stands (spawn z) with its tail `gap` ahead of a's nose, both facing +z: found from the pair's own hull
+     * (bisection on its overlap test over freshly spawned cars), so gap 0 really touches.
+     */
     static double noseToTail(CarSpec a, CarSpec b, double gap) {
-        double front = Double.NEGATIVE_INFINITY, back = Double.POSITIVE_INFINITY;
-        for (int k = 0; k < a.body.length; k += 6) front = Math.max(front, a.body[k + 5]);
-        for (int k = 0; k < b.body.length; k += 6) back = Math.min(back, b.body[k + 2]);
-        return front - back + gap;
+        double lo = 0, hi = 40;                                  // lo overlaps, hi is apart
+        for (int it = 0; it < 40; it++) {
+            double mid = (lo + hi) / 2;
+            CarState ca = CarState.spawn(a, new Vec3(0, 0, 0), 0, 50), cb = CarState.spawn(b, new Vec3(0, 0, mid), 0, 50);
+            CarPair p = new CarPair(a, b);
+            p.solve(ca, cb);
+            if (p.overlap > 0) lo = mid; else hi = mid;
+        }
+        return hi + gap;
     }
 
     /** How far a (driver, pedal) shoves parked b in 10 s from a standstill a block behind it. */
