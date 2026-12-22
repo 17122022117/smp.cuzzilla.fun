@@ -48,7 +48,7 @@ final class SmpCarCam {
 	private static CameraType lastType;
 	static double relMoved, relMovedMax, distance;
 	/** For the tests: how far round the car the chase camera stands from straight behind it, degrees. */
-	static double yawOff;
+	static double yawOff, height;                    // (height: the camera above the car's origin, blocks)
 	static String mode = "";
 
 	private SmpCarCam() {
@@ -94,7 +94,7 @@ final class SmpCarCam {
 			enteredNow = false;
 			lastBaseYaw = baseYaw;
 			p.setYRot(baseYaw);
-			p.setXRot(type.isFirstPerson() ? 0 : 14);
+			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 14);     // (both outside views look down on the car)
 			lastSetYaw = p.getYRot();
 			chaseYaw = baseYaw;
 			lift = 0;
@@ -110,7 +110,7 @@ final class SmpCarCam {
 		lastType = type;
 		if (viewChanged) {
 			p.setYRot(baseYaw);
-			p.setXRot(type.isFirstPerson() ? 0 : 14);
+			p.setXRot(type.isFirstPerson() ? 0 : type.isMirrored() ? -14 : 14);     // (both outside views look down on the car)
 			lastSetYaw = p.getYRot();
 			lastBaseYaw = baseYaw;
 			lastMouse = now - 10;
@@ -209,6 +209,7 @@ final class SmpCarCam {
 				pitch = (float) pch;
 			}
 		}
+		height = y - car.y;
 		cam.webPlace(x, y, z, Q, yaw, pitch);
 		// the camera in the car's own axes: rigid in first person (the tests hold it to that)
 		double ox = REL[0], oy = REL[1], oz = REL[2];

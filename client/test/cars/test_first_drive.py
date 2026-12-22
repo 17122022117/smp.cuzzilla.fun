@@ -131,6 +131,7 @@ def test_get_in_drive_look_and_get_out(scene):
     wait(lambda: state(a)["cam"]["mode"] == "chase", why=lambda: f"no chase camera: {state(a)['cam']}")
     a.page.wait_for_timeout(700)
     assert state(a)["cam"]["distance"] > 3
+    assert state(a)["cam"]["height"] > 1, f"the chase view looks down on the car from above it: {state(a)['cam']}"
     shot(a, SHOTS, "04-chase-camera-at-rest")
     REPORT["at rest after the first drive"] = level(a, car)
     trace_start(a)
@@ -162,6 +163,7 @@ def test_get_in_drive_look_and_get_out(scene):
     a.page.wait_for_timeout(600)
     shot(a, SHOTS, "06-front-view")
     assert abs(state(a)["cam"]["yawOff"]) < 1, f"the front view starts square to the car: {state(a)['cam']}"
+    assert state(a)["cam"]["height"] > 1, f"the front view looks down on the car from above it: {state(a)['cam']}"
     a.key("F5")
     wait(lambda: state(a)["cam"]["mode"] == "seat", why="not back in the seat's view")
     assert state(a)["corrections"] == 0
