@@ -170,6 +170,9 @@
 - **Convention: every player-facing feature is advertised, lightly.** Players must learn that a feature exists without
   it being shoved in their face: a one-time contextual hint per player (action bar, brand voice, never repeated), a
   mention in the first-join welcome and in /help. Applies to all future features, not just this batch.
+  2026-12-22 (skeptic phase, **owner to confirm**): a hint too wide for the action bar (wider than 410 GUI px; it never
+  wraps, so both ends were cut off on a 16:9 screen) goes to chat instead, whole; 21 hints do. Two action-bar hints at
+  the same moment queue (3 s each) instead of the second overwriting the first. The other way would be shorter wording.
 - Sleep implementation: smp-polish sets `players_sleeping_percentage` per QoL world (once a second) so vanilla needs
   exactly ceil(30% of non-AFK players), min 1. `setSleepingIgnored` was rejected: AFK players would still raise the
   number of sleepers needed and show up as "sleeping" in the vanilla counter. AFK = no real input for 5 min; passive
