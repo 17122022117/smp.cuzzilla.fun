@@ -468,6 +468,11 @@ The sources are silent here, so these are our own interpretation or design:
 - `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
 - `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **First-person arms**: in first person the model's shoulders would sit right beside the eye and fill a third of the
+  view, so for our own view only they are moved 5 px lower, 2 back and 1 in (`SmpCarRiders.FP_*`): we look over our
+  arms and see forearms and hands low down. The player's own skin and sleeves; no armour or held item.
+- The ground shadow lies under the body's box as it is turned (a leaning car's stays under it), from its lowest corner,
+  a hair above the ground (more further off) so it never fights the block's face.
 - **The driver's hands on the wheel**: the wheel is the body object turned by `rudder`, its rim comes from the mesh, and the
   arms are aimed at it. The hands follow the rim up to about 70 degrees.
 - Smoke, the ground shadow in the car's shape, light blocks.
@@ -490,6 +495,8 @@ The sources are silent here, so these are our own interpretation or design:
   everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks.
 
 ### Open
+- **Seam for the driving side (cameras):** vanilla's third-person cameras only stop at blocks, so the front view (F5
+  twice) ends up inside the car's own bonnet. The car cameras must keep their distance from the car's geometry.
 - A gauge slot for a second engine is refused at load (no car of ours has one).
 - webcraft's shader pack runtime draws only terrain into the shadow map: cars cast no shadow under such packs.
 - The physics' own body roll and the packs' `body_roll`/`body_pitch` could add up; to judge when driving.
