@@ -907,7 +907,8 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
         lab.qol.con.run("time set 6000")
         for d in (2, 4, 8, 16, 32, 48, 64):
             for yaw in (90, 30):
-                eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 12)
+                # level with the roof: anything a mip level brings back on top of it stands out against the sky
+                eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 0)
                 at = (X, y0 + hi[1] - 0.3, Z)
                 lab.look(eye, at)
                 lab.show(time=0)
