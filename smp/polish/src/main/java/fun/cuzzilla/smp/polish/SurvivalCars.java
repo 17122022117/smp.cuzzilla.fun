@@ -530,7 +530,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
     // ------------------------------------------------------------------ picking up, giving back
 
     /**
-     * Anyone may set an overturned, still, empty car back on its wheels where it is (coordinator's default 2026-12-22,
+     * Anyone may set a car that is off its wheels (CarState.offItsWheels), still and empty, back on its wheels where it is (coordinator's default 2026-12-22,
      * the owner may still veto): same spot and heading, at rest and parked; damage and everything else as it was.
      */
     private void right(Player p, Live l) {
@@ -553,7 +553,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         net.right(l.b, upright);
         say(p, "car-righted");
         l.b.world.playSound(new Location(l.b.world, upright.px, upright.py, upright.pz), Sound.ENTITY_IRON_GOLEM_STEP, 1f, 0.6f);
-        log("right", "car", l.e.id, "by", p.getName(), "at", (int) Math.floor(upright.px), (int) Math.floor(upright.py), (int) Math.floor(upright.pz));
+        log("right", "car", l.e.id, "by", p.getName(), "at", (int) Math.floor(upright.px) + " " + (int) Math.floor(upright.py) + " " + (int) Math.floor(upright.pz));
     }
 
     /**
@@ -845,7 +845,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             if (!busy(p)) startRepair(p, l);
             return true;
         }
-        boolean over = l.state().overturned();
+        boolean over = l.state().offItsWheels();               // (any angle: on its roof, its side, jammed in a gap; still 1 s+)
         if (p.isSneaking()) log("sneak-click", "car", l.e.id, "by", p.getName(), "empty", hand.isEmpty(), "over", over, "inside", inside, "riders0", l.b.riders[0] == null ? "" : l.b.riders[0].getName());
         if (over && p.isSneaking() && !(hand.isEmpty() && l.e.owner.equals(p.getUniqueId()))) {
             if (!busy(p)) right(p, l);                          // (its owner with an empty hand picks it up instead)
@@ -1720,6 +1720,8 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             var box = net.exitBox(l.b);
             m.put("outline", List.of(box.cx(), box.cz(), box.yaw(), box.hx(), box.hz(), box.floor()));
             m.put("overturned", l.state().overturned());
+            m.put("offWheels", l.state().offItsWheels());
+            m.put("exact", java.util.Base64.getEncoder().encodeToString(l.state().encode()));   // (every bit: repeatability checks)
             m.put("upY", l.state().rotation().rotate(Vec3.UP).y);
             List<List<Double>> boxesAt = new ArrayList<>();                // the three click boxes (feet of each Interaction)
             for (var bx : l.b.boxes) boxesAt.add(List.of(bx.getLocation().getX(), bx.getLocation().getY(), bx.getLocation().getZ(), (double) bx.getInteractionHeight()));

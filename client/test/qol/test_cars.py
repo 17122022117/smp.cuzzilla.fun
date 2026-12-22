@@ -875,7 +875,7 @@ def test_a_car_nose_down_in_a_ravine(cars):
         c = settled(q, cid, "the car in the ravine")
         low = min(b[1] for b in c["boxesAt"])
         assert low < GROUND - 0.5 and c["upY"] < 0.5, f"wedged nose down in the ravine: {c}"
-        print(f"RAVINE REST: up {c['upY']:.3f}, overturned {c['overturned']}, centre {c['x']:.3f} {c['y']:.3f} {c['z']:.3f}")
+        print(f"RAVINE REST: up {c['upY']:.3f}, off its wheels {c['offWheels']}, centre {c['x']:.3f} {c['y']:.3f} {c['z']:.3f}")
         assert c["riders"][3] == B
 
         # the passenger gets out: not into the ravine, not on the car: up on the ground beside it
@@ -888,11 +888,11 @@ def test_a_car_nose_down_in_a_ravine(cars):
         # someone else's sneak-click never pockets it: overturned (up axis below 0.3), the righting is tried (no room
         # down there); leaning steeper than that, it's the pickup refusal (the same drop has rested both ways)
         top = max(car(q, cid)["boxesAt"], key=lambda b: b[1])
-        target = (top[0], top[1] + top[3] / 2, top[2])
+        target = (top[0], top[1] + top[3] - 0.1, top[2])    # (its highest point: lower, the look hits the rim first)
         mark = q.con.mark
         q.con.run(f"tp {B} {X - 20.5} {GROUND} {Z + 0.5}")    # (out of the way of the clicks)
-        sneak_click(q, C, (rx - 1.5, GROUND, top[2]), target)
-        if c["overturned"]:
+        sneak_click(q, C, (rx - 0.35, GROUND, top[2]), target)
+        if c["offWheels"]:
             wait(lambda: msgs(q, mark, C, "car-right-no-room"), "C told there's no room to set it upright")
         else:
             wait(lambda: msgs(q, mark, C, "car-not-yours") or msgs(q, mark, C, "hint-car-not-yours"), "C told it isn't theirs")
@@ -900,7 +900,7 @@ def test_a_car_nose_down_in_a_ravine(cars):
 
         # its owner, from the rim, empty-handed: picked up, everything as it was
         mark = q.con.mark
-        sneak_click(q, A, (rx - 1.5, GROUND, top[2]), target)
+        sneak_click(q, A, (rx - 0.35, GROUND, top[2]), target)
         wait(lambda: events(q, mark, "picked-up"), "A picks the car up from the ravine")
         after = car(q, cid)
         assert after["state"] == "ITEM" and cid in [i for i, _ in held_car(q, A).values()]
@@ -908,6 +908,65 @@ def test_a_car_nose_down_in_a_ravine(cars):
             assert after[k] == before[k], f"{k}: {before[k]} → {after[k]}"
     finally:
         refill()
+
+
+def test_the_same_drop_into_a_ravine_rests_the_same_way(cars):
+    """The core is deterministic, so the same car dropped the same way rests the same way, bit for bit (supervisor
+    2026-12-22, after the ravine car rested once at up 0.38 and once at 0.13). Five drops; the exact state when posed and
+    at rest (all but the step clock, the last 8 bytes) are compared."""
+    import base64
+    q = cars
+    rx = X + 10
+    refill = dig(q, rx, Z - 4, rx + 1, Z + 4, 3)
+    starts, rests = [], []
+    try:
+        for k in range(5):
+            cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 4, GROUND, Z)["id"]
+            settled(q, cid, f"drop {k}: the car where it was spawned")
+            posed = q.con.test("state", "garage-pose", cid, rx + 1.0, GROUND + 1.0, Z + 0.5, -90, 80, 0)
+            c = settled(q, cid, f"drop {k}: the car in the ravine")
+            starts.append(base64.b64decode(posed["exact"])[:-8])
+            rests.append(base64.b64decode(c["exact"])[:-8])
+            print(f"DROP {k}: start {hash(starts[-1]) & 0xffffffff:08x} rest {hash(rests[-1]) & 0xffffffff:08x} up {c['upY']:.4f} off {c['offWheels']}")
+            q.con.test("reset", "garage")
+        def diff(a, b):
+            return [i for i in range(len(a)) if a[i] != b[i]]
+        for k in range(1, 5):
+            assert starts[k] == starts[0], f"drop {k} starts differently: bytes {diff(starts[k], starts[0])}"
+        for k in range(1, 5):
+            assert rests[k] == rests[0], f"drop {k} rests differently from the same start: bytes {diff(rests[k], rests[0])}"
+    finally:
+        refill()
+
+
+def test_a_car_that_falls_out_of_the_world_comes_back_to_its_owner(cars):
+    """The void rule (docs/CARS-PLAN.md § The void): a car that falls below the world is taken out and returned to its
+    owner, wrecked, with its fuel and paint: mailbox if they have one, else their inventory. Its passenger is put out
+    like any rider and falls on (vanilla's void, not ours); taken back up here before the void hurts."""
+    q = cars
+    hx, hz = X + 10, Z
+    q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 1, hz + 3, "air")   # through the world's floor
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        for k, v in (("fuel", 7), ("paint", 1)):
+            q.con.test("state", "garage-set", cid, k, v)
+        seat_in(q, B, cid, seat=1)
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", cid, hx + 0.5, GROUND + 0.5, hz + 0.5, -90, 0, 0)
+        ev = wait(lambda: events(q, mark, "given-back"), "the car is given back", timeout=15)[0]
+        assert ev["why"] == "void" and ev["owner"] == A, ev
+        st = q.con.player(B)
+        q.con.run(f"tp {B} {X - 20.5} {GROUND} {Z + 0.5}")    # (out before the void hurts: that part is vanilla's)
+        assert st["vehicle"] is None and st["y"] < GROUND - 10, f"B was put out and fell on: {st}"
+        c = car(q, cid)
+        assert c["state"] == "ITEM" and not c["live"] and c["health"] == 0, c
+        assert c["fuel"] == 7 and c["paint"] == 1, c
+        wait(lambda: cid in [i for i, _ in held_car(q, A).values()], "A has it back in the inventory (no mailbox in the test world)")
+        assert not car(q, cid)["owed"]
+    finally:
+        q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 4, hz + 3, "bedrock")
+        q.scene.fill(hx - 2, GROUND - 3, hz - 3, hx + 3, GROUND - 2, hz + 3, "dirt")
+        q.scene.fill(hx - 2, GROUND - 1, hz - 3, hx + 3, GROUND - 1, hz + 3, "grass_block")
 
 
 def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
@@ -922,7 +981,7 @@ def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
         seat_in(q, B, cid, seat=1)                           # (a passenger: nobody drives it)
         q.con.test("state", "garage-pose", cid, X + 10, GROUND - 1.0, Z, -90, 0, 180)   # (roof down, just above the gap's floor)
         c = settled(q, cid, "the car on its roof")
-        assert c["overturned"] and c["upY"] < -0.5, f"on its roof: {c}"
+        assert c["offWheels"] and c["upY"] < -0.5, f"on its roof: {c}"
         assert c["y"] < GROUND, f"down in the gap: {c}"
         seat = c["riders"].index(B)
 
@@ -931,7 +990,7 @@ def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
         mark = q.con.mark
         sneak_click(q, C, (c["x"], GROUND, Z + 2.5), target)
         wait(lambda: msgs(q, mark, C, "car-right-occupied"), "C told someone is in it")
-        assert car(q, cid)["overturned"]
+        assert car(q, cid)["offWheels"]
 
         bot(q, B, "out")
         wait(lambda: car(q, cid)["riders"][seat] == "", "B is out")
@@ -945,7 +1004,7 @@ def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
         wait(lambda: msgs(q, mark, C, "car-righted"), "C set it upright")
         health = car(q, cid)["health"]                         # (the fall itself did some damage)
         r = settled(q, cid, "the righted car")
-        assert not r["overturned"] and r["upY"] > 0.9, r
+        assert not r["offWheels"] and r["upY"] > 0.9, r
         assert math.hypot(r["x"] - c["x"], r["z"] - c["z"]) < 0.6, f"where it lay: {c['x']:.2f} {c['z']:.2f} → {r['x']:.2f} {r['z']:.2f}"
         turn = (r["outline"][2] - -90 + 180) % 360 - 180
         assert abs(turn) < 5, f"facing the way it was dropped (yaw -90, its nose's direction): {r['outline'][2]}"

@@ -596,8 +596,29 @@ class Scene:
     def __init__(self, con: Console):
         self.con = con
 
+    FILL_MAX = 32768                       # vanilla /fill's limit per command
+
     def fill(self, x1, y1, z1, x2, y2, z2, block):
-        self.con.run(f"fill {x1} {y1} {z1} {x2} {y2} {z2} {block}")
+        """/fill, split into boxes under vanilla's 32768-block limit, each command's answer checked: a refused fill
+        raises (until 2026-12-22 a too-big clear_area was refused every time and nobody saw it)."""
+        x1, x2 = sorted((x1, x2))
+        y1, y2 = sorted((y1, y2))
+        z1, z2 = sorted((z1, z2))
+        layer = (x2 - x1 + 1) * (z2 - z1 + 1)
+        xs = [(x1, x2)]
+        if layer > self.FILL_MAX:                          # one layer is too big: strips along x
+            w = max(1, self.FILL_MAX // (z2 - z1 + 1))
+            xs = [(x, min(x2, x + w - 1)) for x in range(x1, x2 + 1, w)]
+        for xa, xb in xs:
+            per = (xb - xa + 1) * (z2 - z1 + 1)
+            h = max(1, self.FILL_MAX // per)
+            for ya in range(y1, y2 + 1, h):
+                yb = min(y2, ya + h - 1)
+                cmd = f"fill {xa} {ya} {z1} {xb} {yb} {z2} {block}"
+                m = self.con.run(cmd, expect=r"(Successfully filled|No blocks were filled|Too many blocks|not loaded|"
+                                             r"Unknown|Incorrect|Invalid|Expected|out of the world)")
+                if m.group(1) not in ("Successfully filled", "No blocks were filled"):
+                    raise HarnessError(f"{cmd!r} refused: {m.group(0)}")
 
     def set(self, x, y, z, block):
         self.con.run(f"setblock {x} {y} {z} {block}")
