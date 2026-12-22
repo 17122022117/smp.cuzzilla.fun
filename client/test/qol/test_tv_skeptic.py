@@ -467,10 +467,24 @@ def test_the_picture_stays_in_its_hole_while_the_view_shakes(qol):
     OUT.mkdir(parents=True, exist_ok=True)
     worst = {}
 
+    def off(im):
+        """Pixels that show the picture out of place: the bare page, and (a shader pack: the hole is cut again where the
+        player is, so no bare page) the dark screen block uncovered beside the picture, which sits in a light wall."""
+        px, (w, h) = im.load(), im.size
+        m = count(im)["magenta"]
+        gx = [(x, y) for y in range(0, h, 2) for x in range(0, w, 2)
+              if px[x, y][1] > 150 and px[x, y][0] < 60 and px[x, y][2] < 60]
+        if not gx:
+            return m
+        x0, x1 = min(p[0] for p in gx) - 14, max(p[0] for p in gx) + 14
+        y0, y1 = min(p[1] for p in gx) - 14, max(p[1] for p in gx) + 14
+        dark = sum(1 for y in range(max(0, y0), min(h, y1)) for x in range(max(0, x0), min(w, x1)) if max(px[x, y]) < 50)
+        return m + dark
+
     def watch(name, n, gap=60):
         for i in range(n):
             im = shot(page)
-            m = count(im)["magenta"]
+            m = off(im)
             if m > worst.get(name, (-1, None))[0]:
                 worst[name] = (m, im)
             page.wait_for_timeout(gap)
@@ -483,7 +497,7 @@ def test_the_picture_stays_in_its_hole_while_the_view_shakes(qol):
         page.wait_for_timeout(1000)
         a.grab()
         watch("still", 2)
-        assert worst["still"][0] == 0, "the bare page shows with the view still: the rest of this test means nothing"
+        assert worst["still"][0] == 0, f"out of place with the view still ({worst['still'][0]} px): the rest means nothing"
         for _ in range(3):                                     # hurt: the view tilts for half a second
             qol.con.run(f"damage {A} 1")
             watch("hurt", 3, 40)
@@ -503,6 +517,6 @@ def test_the_picture_stays_in_its_hole_while_the_view_shakes(qol):
         qol.con.run(f"gamemode creative {A}")
     for name, (m, im) in worst.items():
         im.save(OUT / f"shake-{name}.png")
-    print("bare page pixels, worst frame:", {k: v[0] for k, v in worst.items()})
+    print("out-of-place pixels, worst frame:", {k: v[0] for k, v in worst.items()})
     bad = {k: v[0] for k, v in worst.items() if v[0] > 0}
-    assert not bad, f"the picture left its hole (bare page pixels in the worst frame): {bad}"
+    assert not bad, f"the picture left its place (bare page or uncovered screen, pixels in the worst frame): {bad}"
