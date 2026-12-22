@@ -35,8 +35,7 @@ final class Rig implements CarServer.Host {
         int corrections, releases, tows;
         final Map<Integer, Double> shownAt = new HashMap<>();
         final Map<Integer, CarView> shown = new HashMap<>();       // each other car as we last drew it
-        Towed towed;                                               // our car is being pushed: we only hold the wheel
-        final List<Double> pushedAt = new ArrayList<>(), drivesAt = new ArrayList<>(), jointAt = new ArrayList<>(), jointEndAt = new ArrayList<>();
+        final List<Double> drivesAt = new ArrayList<>(), jointAt = new ArrayList<>(), jointEndAt = new ArrayList<>();
         double firstCorrectionAt = -1;
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
@@ -128,12 +127,6 @@ final class Rig implements CarServer.Host {
                 }
                 bodySeq = newest;
             }
-            if (towed != null) {
-                byte[] m = towed.poll(t, script.applyAsInt(t));
-                if (m != null) {
-                    send(m);
-                }
-            }
             for (int i = 0; pred != null && i < pred.pushed(); i++) {     // the cars we push: from our own simulation
                 pred.pushedView(i, tmp);
                 record(drawn.computeIfAbsent(pred.pushedCar(i), k -> new ArrayList<>()), t, tmp, 0, false);
@@ -224,7 +217,6 @@ final class Rig implements CarServer.Host {
                 case Net.S_DRIVE -> {
                     CarCodec.Drive d = new CarCodec.Drive();
                     CarCodec.readDrive(in, d);
-                    towed = null;
                     drivesAt.add(net.now);
                     fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(d.car));
                     if (cheatPower != 1) {               // a hacked client: its own idea of the engine
@@ -264,11 +256,13 @@ final class Rig implements CarServer.Host {
                     CarCodec.Joint j = new CarCodec.Joint();
                     CarCodec.readJoint(in, j);
                     if (pred != null && pred.car == j.car && !modified) {
-                        RemoteCar r = remotes.get(j.other);
-                        if (j.otherExact != null && pred.jointWants() == j.other && r != null) {
-                            fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(j.other));
-                            r.pose(tmp);
-                            pred.jointBody(Bench.client(world, ps, j.otherExact), r.spec, shown.getOrDefault(j.other, tmp));
+                        for (int i = 0; i < j.others; i++) {
+                            RemoteCar r = remotes.get(j.other[i]);
+                            if (j.otherExact[i] != null && r != null && pred.jointWants(j.other[i])) {
+                                fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(specs.get(j.other[i]));
+                                r.pose(tmp);
+                                pred.jointBody(j.other[i], Bench.client(world, ps, j.otherExact[i]), r.spec, shown.getOrDefault(j.other[i], tmp).copy());
+                            }
                         }
                         pred.joint(j);
                         if ((j.flags & Net.JOINT_START) != 0) {
@@ -280,25 +274,6 @@ final class Rig implements CarServer.Host {
                     }
                 }
                 case Net.S_TIME -> echo.add(CarCodec.time(Net.C_TIME, in.i32()));
-                case Net.S_WHEEL -> {
-                    int car = in.varint(), input = in.i32();
-                    if (pred != null) {
-                        pred.wheel(car, input);
-                    }
-                }
-                case Net.S_PUSHED -> {
-                    int car = in.varint();
-                    if (pred != null && pred.car == car) {
-                        RemoteCar r = remotes.get(car);
-                        if (r != null) {
-                            pred.view(tmp);
-                            r.handedOver(tmp, lastFrame);
-                        }
-                        pred = null;
-                        towed = new Towed(car);
-                        pushedAt.add(net.now);
-                    }
-                }
                 case Net.S_UNTOW -> {
                     int car = in.varint();
                     if (pred != null) {
@@ -314,7 +289,6 @@ final class Rig implements CarServer.Host {
                             r.handedOver(tmp, lastFrame);
                         }
                         pred = null;
-                        towed = null;
                         releases++;
                     }
                 }

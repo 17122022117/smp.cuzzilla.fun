@@ -13,8 +13,8 @@ public final class Push {
     /** Share of an overlap taken out per step, and the overlap that may stay. */
     private static final double OUT = 0.2, SLOP = 0.005;
 
-    private final CarView[] v = new CarView[1 + Net.MAX_PUSHED];
-    private final boolean[] dirty = new boolean[1 + Net.MAX_PUSHED];
+    private final CarView[] v = new CarView[1 + Net.MAX_BODIES];
+    private final boolean[] dirty = new boolean[1 + Net.MAX_BODIES];
     private final Collide.Contact c = new Collide.Contact();
     /** The hardest touch of the last {@link #step}: closing speed (m/s), its impulse (N·s) and the two bodies' indices. */
     public double closing, impulse;
@@ -101,12 +101,12 @@ public final class Push {
         }
     }
 
-    private final fun.cuzzilla.smp.cars.physics.CarPair[][] pairs = new fun.cuzzilla.smp.cars.physics.CarPair[1 + Net.MAX_PUSHED][1 + Net.MAX_PUSHED];
-    private final Object[][] pairOf = new Object[(1 + Net.MAX_PUSHED) * (1 + Net.MAX_PUSHED)][2];
+    private final fun.cuzzilla.smp.cars.physics.CarPair[][] pairs = new fun.cuzzilla.smp.cars.physics.CarPair[1 + Net.MAX_BODIES][1 + Net.MAX_BODIES];
+    private final Object[][] pairOf = new Object[(1 + Net.MAX_BODIES) * (1 + Net.MAX_BODIES)][2];
 
     /** The core's pair solver for these two cars' specs (kept while the same two specs stand at i and j). */
     private fun.cuzzilla.smp.cars.physics.CarPair pair(int i, int j, PhysCar a, PhysCar b) {
-        Object[] of = pairOf[i * (1 + Net.MAX_PUSHED) + j];
+        Object[] of = pairOf[i * (1 + Net.MAX_BODIES) + j];
         if (pairs[i][j] == null || of[0] != a.spec() || of[1] != b.spec()) {
             pairs[i][j] = new fun.cuzzilla.smp.cars.physics.CarPair(a.spec(), b.spec());
             of[0] = a.spec();

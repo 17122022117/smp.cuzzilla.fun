@@ -236,18 +236,6 @@ class CarCodecTest {
         assertEquals(CarInput.pack(0, 0, -0.5, 0), c.pushedInput[0]);
         assertArrayEquals(x, c.pushedExact[0]);
 
-        in = new Wire.In(CarCodec.wheel(300, CarInput.pack(0, 0, -1, 0)));
-        assertEquals(Net.C_WHEEL, in.u8());
-        assertEquals(300, in.varint());
-        assertEquals(CarInput.pack(0, 0, -1, 0), in.i32());
-        in = new Wire.In(CarCodec.towWheel(300, CarInput.pack(0, 0, 1, 0)));
-        assertEquals(Net.S_WHEEL, in.u8());
-        assertEquals(300, in.varint());
-        assertEquals(CarInput.pack(0, 0, 1, 0), in.i32());
-        in = new Wire.In(CarCodec.pushed(300));
-        assertEquals(Net.S_PUSHED, in.u8());
-        assertEquals(300, in.varint());
-
         CarCodec.Tow t = new CarCodec.Tow();
         in = new Wire.In(CarCodec.tow(300, 7, 99, CarInput.HANDBRAKE, x));
         assertEquals(Net.S_TOW, in.u8());
@@ -362,6 +350,10 @@ class CarCodecTest {
             }
             byte[] msg = b;
             assertDoesNotThrow(() -> server.receive(7, msg, 0));
+            if (!server.saidHello(7)) {                   // noise that read as a hello of another version cut it off:
+                server.receive(7, CarCodec.hello(), 0);   // from there nothing is read, so say a good one and go on
+                server.setDriver(1, 7, 0);
+            }
             now += r.nextInt(3);
             long t = now;
             if (i % 50 == 0) {
@@ -443,6 +435,10 @@ class CarCodecTest {
             heard.add("menu " + player);
         }
 
+        public void outdated(long player, int version) {
+            heard.add("outdated " + player + " v" + version);
+        }
+
         public void horn(int car) {
             heard.add("horn " + car);
         }
@@ -499,6 +495,50 @@ class CarCodecTest {
         assertEquals(1, CarCodec.Status.fuelLevel(0.001, 16), "a drop left is not an empty tank");
         assertEquals(0, CarCodec.Status.fuelLevel(0, 16));
         assertEquals(255, CarCodec.Status.fuelLevel(16, 16));
+    }
+
+    /** A browser with a cached older client after a deploy: it must fail cleanly, never half-work. */
+    @Test void aClientOfAnotherVersionGetsNoCarMessagesAndIsNamedOnce() {
+        Ears e = new Ears();
+        CarServer server = new CarServer(e);
+        server.add(1, new CarSpec(), new ToyCar(new ToyCar.World()), ToyCar.at(0, 0, 0), 0);
+        byte[] old = new Wire.Out().u8(Net.C_HELLO).i32(Net.VERSION - 1).bytes();
+        server.receive(9, old, 0);
+        server.receive(9, old, 50);                       // said again: named once
+        server.receive(9, new Wire.Out().u8(Net.C_HELLO).i32(Net.VERSION + 1).bytes(), 60);   // a newer one is as wrong
+        assertEquals(java.util.List.of("outdated 9 v" + (Net.VERSION - 1)), e.heard);
+        assertFalse(server.saidHello(9));
+        server.watch(9, 1);                               // the host shows it the car: nothing goes out
+        server.setDriver(1, 9, 100);
+        server.receive(9, CarCodec.menu(), 200);
+        server.receive(9, CarCodec.enter(1, 255), 200);
+        server.receive(9, new byte[] {Net.C_STATE, 1, 2, 3}, 200);   // not even parsed
+        for (long t = 0; t < 2000; t += 50) {
+            server.tick(t);
+        }
+        assertEquals(java.util.List.of("outdated 9 v" + (Net.VERSION - 1)), e.heard, "nothing it asks for is done");
+        assertEquals(0, e.sent.stream().filter(x -> x.startsWith("9:")).count(), "not one car message: " + e.sent);
+        assertEquals(0, server.malformed);
+
+        // it reloads the page: a new connection with the right version works, and a later stale tab is named again
+        server.quit(9, 2000);
+        server.receive(9, CarCodec.hello(), 2100);
+        assertTrue(server.saidHello(9));
+        assertEquals(1, e.count("9:" + Net.S_HELLO));
+        server.quit(9, 3000);
+        server.receive(9, old, 3100);
+        assertEquals(2, e.heard.size());
+
+        // a client that said a good hello and then a wrong one is cut off like one that left
+        server.receive(8, CarCodec.hello(), 4000);
+        server.watch(8, 1);
+        long before = e.sent.stream().filter(x -> x.startsWith("8:")).count();
+        server.receive(8, old, 4100);
+        for (long t = 4100; t < 6000; t += 50) {
+            server.tick(t);
+        }
+        assertFalse(server.saidHello(8));
+        assertEquals(before, e.sent.stream().filter(x -> x.startsWith("8:")).count());
     }
 
     @Test void theMenuIsRateLimitedAndRefusedWhenMalformed() {
@@ -617,42 +657,48 @@ class CarCodecTest {
 
             CarCodec.Joint j = new CarCodec.Joint(), k2 = new CarCodec.Joint();
             j.car = 1 + r.nextInt(100000);
-            j.other = 1 + r.nextInt(100000);
             j.epoch = r.nextInt(256);
             j.flags = new int[] {0, Net.JOINT_START, Net.JOINT_END}[i % 3];
             j.seq = r.nextInt();
             j.exact = new byte[1 + r.nextInt(400)];
             r.nextBytes(j.exact);
-            j.otherExact = new byte[1 + r.nextInt(400)];
-            r.nextBytes(j.otherExact);
-            j.otherSeq = r.nextInt();
-            j.otherInput = r.nextInt();
-            j.runs = r.nextInt(CarCodec.MAX_RUNS + 1);
-            for (int k = 0; k < j.runs; k++) {
-                j.runSteps[k] = 1 + r.nextInt(255);
-                j.runInputs[k] = r.nextInt();
+            j.others = j.flags == Net.JOINT_END ? 0 : 1 + r.nextInt(Net.JOINT_MAX - 1);
+            for (int o = 0; o < j.others; o++) {
+                j.other[o] = 1 + r.nextInt(100000);
+                j.otherExact[o] = new byte[1 + r.nextInt(400)];
+                r.nextBytes(j.otherExact[o]);
+                j.otherSeq[o] = r.nextInt();
+                j.otherInput[o] = r.nextInt();
+                j.runs[o] = r.nextInt(CarCodec.MAX_RUNS + 1);
+                for (int k = 0; k < j.runs[o]; k++) {
+                    j.runSteps[o][k] = 1 + r.nextInt(255);
+                    j.runInputs[o][k] = r.nextInt();
+                }
             }
             wire = CarCodec.joint(j);
             in = new Wire.In(wire);
             assertEquals(Net.S_JOINT, in.u8());
             CarCodec.readJoint(in, k2);
             assertEquals(j.car, k2.car);
-            assertEquals(j.other, k2.other);
             assertEquals(j.epoch, k2.epoch);
             assertEquals(j.flags, k2.flags);
             assertEquals(j.seq, k2.seq);
+            assertEquals(j.others, k2.others);
             if (j.flags == Net.JOINT_START) {
-                assertEquals(null, k2.exact);            // a start says only "from your report seq on": no state
+                assertEquals(null, k2.exact);            // a start says only "from your report seq on, with these": no state
             } else {
                 assertArrayEquals(j.exact, k2.exact);
             }
-            if (j.flags == 0) {
-                assertArrayEquals(j.otherExact, k2.otherExact);
-                assertEquals(j.otherSeq, k2.otherSeq);
-                assertEquals(j.otherInput, k2.otherInput);
-                assertEquals(j.runs, k2.runs);
-            } else {
-                assertEquals(null, k2.otherExact);
+            for (int o = 0; o < j.others; o++) {
+                assertEquals(j.other[o], k2.other[o]);
+                if (j.flags == 0) {
+                    assertArrayEquals(j.otherExact[o], k2.otherExact[o]);
+                    assertEquals(j.otherSeq[o], k2.otherSeq[o]);
+                    assertEquals(j.otherInput[o], k2.otherInput[o]);
+                    assertEquals(j.runs[o], k2.runs[o]);
+                } else {
+                    assertEquals(null, k2.otherExact[o]);
+                }
             }
             assertArrayEquals(wire, CarCodec.joint(k2));
             // cut short anywhere: Malformed, never anything else

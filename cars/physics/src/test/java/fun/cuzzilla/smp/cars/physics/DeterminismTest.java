@@ -63,12 +63,12 @@ class DeterminismTest {
     static final Map<String, Long> GOLDEN = new HashMap<>();
     static {
         // recorded 2026-12-22 on HotSpot (JDK 25); any change to the step's arithmetic changes them: re-record on purpose
-        GOLDEN.put("launch", 0x63c5f7d638d54207L);
+        GOLDEN.put("launch", 0x3ad682b4324448d7L);
         GOLDEN.put("slalom", 0x1f8689f4639b4005L);
-        GOLDEN.put("drift", 0x141f8348587dfce6L);
-        GOLDEN.put("jump", 0xc016db0154196adbL);
-        GOLDEN.put("crash", 0x2359541cd978bed5L);
-        GOLDEN.put("stairs", 0xe9922c9a79479155L);
+        GOLDEN.put("drift", 0x27c16950a58640cfL);
+        GOLDEN.put("jump", 0x5ce2b8f1632e9ee8L);
+        GOLDEN.put("crash", 0xd573cd34fa886191L);
+        GOLDEN.put("stairs", 0x1472d8d6b7f0801dL);
         GOLDEN.put("truck", 0xd94833cd7d821a80L);
     }
 
@@ -227,8 +227,8 @@ class DeterminismTest {
     @Test
     void specOverridesRejectTyposAndWrongTypes() {
         CarSpec sedan = CarSpec.sedan();
-        assertEquals(0.3, sedan.with(java.util.Map.of("parkResist", 0.3)).parkResist);
-        assertThrows(IllegalArgumentException.class, () -> sedan.with(java.util.Map.of("parkResit", 0.3)));
+        assertEquals(0.3, sedan.with(java.util.Map.of("edgeGrip", 0.3)).edgeGrip);
+        assertThrows(IllegalArgumentException.class, () -> sedan.with(java.util.Map.of("edgeGrp", 0.3)));
         assertThrows(IllegalArgumentException.class, () -> sedan.with(java.util.Map.of("mass", "heavy")));
         assertEquals(2000, sedan.with(java.util.Map.of("mass", 2000)).mass);
     }
