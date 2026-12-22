@@ -169,7 +169,7 @@ final class SmpCarLabHook {
 			}
 			b.append("{\"failed\":").append(c.failed).append(",\"min\":").append(java.util.Arrays.toString(d.min)).append(",\"max\":")
 				.append(java.util.Arrays.toString(d.max)).append(",\"paint\":").append(SmpCarPack.texture(d.paints[Math.max(0, java.util.Arrays.asList(d.paintNames).indexOf(c.paint))][0]) != null)
-				.append(",\"pieces\":").append(c.scene.pieces.size()).append(",\"lit\":").append(c.scene.pieces.stream().filter(p -> p.lit).count())
+				.append(",\"pieces\":").append(c.scene.pieces.size()).append(",\"lit\":").append(c.scene.pieces.stream().filter(p -> p.lit).count()).append(",\"spots\":").append(c.glow.spots())
 				.append(",\"eyes\":[");
 			double[] at = new double[3];
 			Quaternionf q = new Quaternionf();

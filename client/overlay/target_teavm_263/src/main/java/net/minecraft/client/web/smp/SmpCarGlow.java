@@ -152,6 +152,18 @@ final class SmpCarGlow {
 	}
 
 	private final Spot[] spots = new Spot[4];             // near, middle, far ahead; behind
+
+	/** The lab: where this car's light blocks are, "x y z level" each. */
+	String spots() {
+		StringBuilder b = new StringBuilder("[");
+		for (Spot p : spots) {
+			if (p != null && p.ours != null) {
+				b.append(b.length() > 1 ? "," : "").append('[').append(p.at.getX()).append(',').append(p.at.getY()).append(',')
+					.append(p.at.getZ()).append(',').append(p.ours.getValue(LightBlock.LEVEL)).append(']');
+			}
+		}
+		return b.append(']').toString();
+	}
 	private double last;
 	private boolean any;
 	static int blocks;                                    // in the world now, for the lab

@@ -277,6 +277,21 @@ def test_lamps_at_night(lab, geometry, car):
             ahead, behind = ground(nose - mz + 6), ground(tail - mz - 6)
             shots.append((f"{car} heading {heading} from above: ahead {ahead:.0f}, behind {behind:.0f}", im.resize((SW, SH))))
             want(ahead > behind * 1.3, f"heading {heading}: the road ahead ({ahead:.0f}) is no brighter than behind ({behind:.0f})")
+        # the glow on the road is block light: the same light blocks put there by the server, no car, look the same
+        spots = lab.show(stand(car, g, vars={**on, "headlight": True}), time=1000)["on"]["1"]["spots"]
+        lab.look((X + 0.01, GROUND + 26, Z + 0.01), (X, GROUND, Z))
+        lab.page.wait_for_timeout(900)
+        shots.append((f"{car} heading 0, its light blocks {[sp[3] for sp in spots]}", lab.shot().resize((SW, SH))))
+        lab.show(time=0)
+        try:
+            for x, y, z, level in spots:
+                lab.qol.con.run(f"setblock {x} {y} {z} minecraft:light[level={level}]")
+            lab.page.wait_for_timeout(1500)
+            shots.append(("the same light blocks set by the server, no car", lab.shot().resize((SW, SH))))
+        finally:
+            for x, y, z, level in spots:
+                lab.qol.con.run(f"setblock {x} {y} {z} minecraft:air")
+        lab.page.wait_for_timeout(1000)
         # from the driver's seat: the road ahead is lit
         s = lab.show(stand(car, g, vars={**on, "headlight": True}), time=1000)
         lab.turn(s["on"]["1"]["eyes"][0], 0, 6)
