@@ -66,10 +66,10 @@ class DeterminismTest {
         GOLDEN.put("launch", 0x5d224ed20f37fb93L);
         GOLDEN.put("slalom", 0x1773f95c7dd7cda3L);
         GOLDEN.put("drift", 0x0ca391d6c61adfdfL);
-        GOLDEN.put("jump", 0x7da18b1219306dfbL);
+        GOLDEN.put("jump", 0x0c775d0e12c99c49L);
         GOLDEN.put("crash", 0xfb1eeda6cd6a3609L);
-        GOLDEN.put("stairs", 0x2021d26b9ed7da65L);
-        GOLDEN.put("truck", 0xccc155f6f23217d9L);
+        GOLDEN.put("stairs", 0x93ef2e450c3d0ea6L);
+        GOLDEN.put("truck", 0x143f6770df824e2cL);
     }
 
     @Test
@@ -222,5 +222,14 @@ class DeterminismTest {
                     assertTrue(name.equals("Quat.java") || name.equals("CarGeometry.java"), name + ": StrictMath outside setup code");
             }
         }
+    }
+
+    @Test
+    void specOverridesRejectTyposAndWrongTypes() {
+        CarSpec sedan = CarSpec.sedan();
+        assertEquals(0.3, sedan.with(java.util.Map.of("parkResist", 0.3)).parkResist);
+        assertThrows(IllegalArgumentException.class, () -> sedan.with(java.util.Map.of("parkResit", 0.3)));
+        assertThrows(IllegalArgumentException.class, () -> sedan.with(java.util.Map.of("mass", "heavy")));
+        assertEquals(2000, sedan.with(java.util.Map.of("mass", 2000)).mass);
     }
 }

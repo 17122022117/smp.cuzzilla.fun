@@ -152,6 +152,8 @@ public final class CarSpec {
     public double handbrakeNm = 4000;
     /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
     public double coastBrake = 0.05;
+    /** A parked car resists a push of this many times its weight on the flat (plus what a slope pulls, ×1.1). */
+    public double parkResist = 0.1;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
@@ -201,9 +203,12 @@ public final class CarSpec {
      * The ground a wheel rides is the block tops along its path averaged over ±stepWindow blocks (docs/CARS-PLAN.md
      * § Steps, {@link Terrain#profile}): Minecraft terrain is made of steps a real car couldn't take, so a 1-block step
      * is a 2-block ramp, a slab road a smooth 1:2 slope and a stair flight a smooth 45° one. Steps taller than climbMax
-     * are walls (up) or edges (down).
+     * are walls (up) or edges (down). Above stepWindowSpeed (m/s) the window widens in proportion: a fast tyre bridges a
+     * small rise instead of kicking its corner up (a half-block kerb under one wheel at 30 b/s doesn't roll the car).
      */
-    public double stepWindow = 1.0, stepReach = 0.5, climbMax = 1.05;
+    public double stepWindow = 1.0, stepReach = 0.5, climbMax = 1.05, stepWindowSpeed = 8;
+    /** Against a step-high block the body collides only above this height over the wheels' ground (a skid). */
+    public double skidHeight = 0.3;
 
     // --- sleeping (driverless cars cost nothing when at rest)
     public double sleepSpeed = 0.05, sleepTime = 1.0;
@@ -347,7 +352,7 @@ public final class CarSpec {
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); parkResist = f.d("parkResist", parkResist); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
         offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
@@ -362,6 +367,7 @@ public final class CarSpec {
         restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
         floorFriction = f.d("floorFriction", floorFriction);
         stepWindow = f.d("stepWindow", stepWindow); stepReach = f.d("stepReach", stepReach); climbMax = f.d("climbMax", climbMax);
+        stepWindowSpeed = f.d("stepWindowSpeed", stepWindowSpeed); skidHeight = f.d("skidHeight", skidHeight);
         sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
     }
 
@@ -376,14 +382,18 @@ public final class CarSpec {
     }
 
     /**
-     * A new, validated copy with some fields replaced by plain data (the keys of {@link #load}): per-car config. New
-     * mass or body boxes derive the inertia again. For a launch car use {@link CarGeometry#forCar(String, Map, Map)}:
+     * A new, validated copy with some fields replaced by plain data (the keys of {@link #load}, top level: any scalar
+     * field by its Java name, plus wheels/axles/body/gears/torqueRpm/torqueNm as lists): per-car config. An unknown key or
+     * a value of the wrong type throws. New mass or body boxes derive the inertia again. For a launch car use {@link CarGeometry#forCar(String, Map, Map)}:
      * it applies the overrides before the power is calibrated.
      */
     public CarSpec with(Map<String, ?> data) {
         CarSpec s = decode(encode());
         if (data.containsKey("mass") || data.containsKey("body")) s.inertiaX = s.inertiaY = s.inertiaZ = 0;
-        s.fields(new MapReader(data));
+        MapReader r = new MapReader(data, true);
+        s.fields(r);
+        // a typo in a config override must not silently do nothing
+        for (String k : data.keySet()) if (!r.read.contains(k)) throw new IllegalArgumentException("unknown car setting: " + k);
         return s.finish();
     }
 
@@ -408,17 +418,32 @@ public final class CarSpec {
     private static final class MapReader implements Fields {
         private final java.util.ArrayList<Map<String, ?>> stack = new java.util.ArrayList<>();
 
-        MapReader(Map<String, ?> root) { stack.add(root); }
+        private final boolean strict;
+        final java.util.HashSet<String> read = new java.util.HashSet<>();
 
-        private Object get(String k) { return stack.get(stack.size() - 1).get(k); }
+        MapReader(Map<String, ?> root) { this(root, false); }
 
-        public double d(String k, double v) { Object o = get(k); return o instanceof Number ? ((Number) o).doubleValue() : v; }
+        /** strict: a value of the wrong type is an error (unknown keys: checked by the caller against {@link #read}). */
+        MapReader(Map<String, ?> root, boolean strict) { stack.add(root); this.strict = strict; }
 
-        public int i(String k, int v) { Object o = get(k); return o instanceof Number ? ((Number) o).intValue() : v; }
+        private Object get(String k) {
+            if (stack.size() == 1) read.add(k);
+            return stack.get(stack.size() - 1).get(k);
+        }
 
-        public boolean b(String k, boolean v) { Object o = get(k); return o instanceof Boolean ? (Boolean) o : v; }
+        private <T> T typed(String k, Object o, Class<T> type, T v) {
+            if (type.isInstance(o)) return type.cast(o);
+            if (o != null && strict) throw new IllegalArgumentException("car setting " + k + ": not a " + type.getSimpleName() + ": " + o);
+            return v;
+        }
 
-        public String s(String k, String v) { Object o = get(k); return o instanceof String ? (String) o : v; }
+        public double d(String k, double v) { return typed(k, get(k), Number.class, v).doubleValue(); }
+
+        public int i(String k, int v) { Number o = typed(k, get(k), Number.class, null); return o == null ? v : o.intValue(); }
+
+        public boolean b(String k, boolean v) { return typed(k, get(k), Boolean.class, v); }
+
+        public String s(String k, String v) { return typed(k, get(k), String.class, v); }
 
         public double[] da(String k, double[] v) {
             Object o = get(k);

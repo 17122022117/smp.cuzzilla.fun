@@ -38,20 +38,70 @@ class CarPairTest {
         }
     }
 
+    /** Where b stands (spawn z) with its tail `gap` ahead of a's nose, both facing +z. */
+    static double noseToTail(CarSpec a, CarSpec b, double gap) {
+        double front = Double.NEGATIVE_INFINITY, back = Double.POSITIVE_INFINITY;
+        for (int k = 0; k < a.body.length; k += 6) front = Math.max(front, a.body[k + 5]);
+        for (int k = 0; k < b.body.length; k += 6) back = Math.min(back, b.body[k + 2]);
+        return front - back + gap;
+    }
+
+    /** How far a (driver, pedal) shoves parked b in 10 s from a standstill a block behind it. */
+    static double shove(CarSpec ca, CarSpec cb, double pedal) {
+        Two t = new Two(ca, cb, new Vec3(0, 0, noseToTail(ca, cb, 1.0)), 0, FLAT);
+        for (int k = 0; k < 20; k++) t.tick(CarInput.NONE);                  // b settles and parks
+        double z0 = t.b.pz;
+        for (int k = 0; k < 200; k++) t.tick(CarInput.of(pedal, 0, 0, false));
+        return t.b.pz - z0;
+    }
+
     @Test
-    void anEmptyCarIsParkedUntilThePushBeatsItsTyres() {
+    void anEmptyCarIsParkedUntilThePushBeatsItsHandbrake() {
         CarSpec spec = CarSpec.sedan();
         Rig held = new Rig(FLAT);
         held.s.running = false;
-        for (int t = 0; t < 100; t++) held.sim.tick(held.s, CarInput.NONE, held.world, new Vec3(0, 0, spec.mass * 4));
-        assertTrue(held.s.pz < Rig.flat(Surfaces.ROAD).s.pz + 0.05, "a shove doesn't move a parked car: " + held.s.pz);
+        for (int t = 0; t < 100; t++) held.sim.tick(held.s, CarInput.NONE, held.world, new Vec3(0, 0, spec.mass * 1));
+        assertTrue(held.s.pz < Rig.flat(Surfaces.ROAD).s.pz + 0.05, "a nudge doesn't move a parked car: " + held.s.pz);
         Rig slides = new Rig(FLAT);
         slides.s.running = false;
         double z0 = slides.s.pz;
-        for (int t = 0; t < 40; t++) slides.sim.tick(slides.s, CarInput.NONE, slides.world, new Vec3(0, 0, spec.mass * 14));
-        assertTrue(slides.s.pz - z0 > 3, "a push beyond its grip slides it: " + (slides.s.pz - z0));
+        for (int t = 0; t < 40; t++) slides.sim.tick(slides.s, CarInput.NONE, slides.world, new Vec3(0, 0, spec.mass * 4));
+        assertTrue(slides.s.pz - z0 > 3, "a push beyond its handbrake moves it: " + (slides.s.pz - z0));
         slides.run(600, CarInput.NONE);
         assertTrue(slides.s.speed() < 0.01, "and it parks again");
+    }
+
+    @Test
+    void anEqualCarShovesAParkedOneFrom40PercentAQuadNeverShovesTheTruck() {
+        StringBuilder out = new StringBuilder();
+        for (String id : Cars.IDS) {
+            CarSpec c = Cars.spec(id);
+            double at30 = shove(c, c, 0.3), at40 = shove(c, c, 0.4);
+            out.append(String.format("  %-16s shoves its twin %.1f blocks at 30 %%, %.1f at 40 %%%n", id, at30, at40));
+            assertTrue(at40 > 3, id + " at 40 % pedal shoves a parked twin: " + at40);
+        }
+        double quad = shove(Cars.spec("quad"), Cars.spec("longhauler"), 1.0);
+        out.append(String.format("  quad flat out against the parked truck: %.2f blocks%n", quad));
+        assertTrue(quad < 0.3, "a quad can't push the parked truck: " + quad);
+        System.out.print("pushing parked cars (10 s from a standstill):\n" + out);
+    }
+
+    @Test
+    void aParkedCarOnASlabRoadNeverCreeps() {
+        for (String id : Cars.IDS) {
+            CarSpec spec = Cars.spec(id);
+            Rig hill = CarsTest.at(spec, CarsTest.slabHill());
+            hill.s.occupied = true;
+            hill.until(400, t -> TerrainTest.drive(hill, 5), s -> s.pz > 14);
+            assertTrue(hill.s.pz > 14 && hill.fwd().y > 0.3, id + " drove up the road");
+            hill.until(100, t -> new CarInput(0, 255, 0, false), s -> s.speed() < 0.3);   // (held at a standstill, the brake engages reverse)
+            hill.s.running = false;                                     // the driver gets out
+            hill.s.occupied = false;
+            hill.run(40, CarInput.NONE);
+            Vec3 at = hill.s.position();
+            hill.run(1200, CarInput.NONE);                              // a minute
+            assertTrue(hill.s.position().sub(at).length() < 0.02, id + " creeps on the 1:2 road: " + hill.s.position().sub(at));
+        }
     }
 
     @Test
@@ -68,12 +118,39 @@ class CarPairTest {
         Rig hill = CarsTest.at(spec, CarsTest.slabHill());
         hill.s.occupied = true;
         hill.until(400, t -> TerrainTest.drive(hill, 5), s -> s.pz > 14);
-        hill.until(100, t -> new CarInput(0, 255, 0, false), s -> s.speed() < 0.05);
+        hill.until(100, t -> new CarInput(0, 255, 0, false), s -> s.speed() < 0.3);   // (held at a standstill, the brake engages reverse)
         Vec3 at = hill.s.position();
         hill.run(200, CarInput.NONE);                            // hands off: hill hold
         assertTrue(hill.s.position().sub(at).length() < 0.15, "holds on a 1:2 road: " + hill.s.position().sub(at));
         for (int t = 0; t < 40; t++) hill.sim.tick(hill.s, CarInput.NONE, hill.world, new Vec3(0, 0, -spec.mass * 3));
         assertTrue(at.z - hill.s.pz > 0.5, "but a push still moves it: " + (at.z - hill.s.pz));
+    }
+
+    @Test
+    void hillHoldReleasesSmoothlyWithThrottle() {
+        for (String id : Cars.IDS) {
+            CarSpec spec = Cars.spec(id);
+            for (double pedal : new double[]{0.3, 1.0}) {
+                Rig hill = CarsTest.at(spec, CarsTest.slabHill());
+                hill.s.occupied = true;
+                hill.until(400, t -> TerrainTest.drive(hill, 5), s -> s.pz > 14);
+                hill.until(100, t -> new CarInput(0, 255, 0, false), s -> s.speed() < 0.3);   // (held at a standstill, the brake engages reverse)
+                hill.run(120, CarInput.NONE);                          // hands off on the 1:2 road: held
+                double z0 = hill.s.pz, back = 0, prevV = 0, jerk = 0;
+                for (int t = 0; t < 60; t++) {
+                    hill.run(1, CarInput.of(pedal, 0, 0, false));
+                    back = Math.max(back, z0 - hill.s.pz);
+                    double v = hill.fwdSpeed();
+                    if (t > 0) jerk = Math.max(jerk, Math.abs(v - prevV));
+                    prevV = v;
+                }
+                String what = id + " pulling away uphill at " + (int) (pedal * 100) + " % pedal";
+                assertTrue(back < 0.05, what + ": rolled back " + back);
+                assertTrue(jerk < 0.8, what + ": a lurch of " + jerk + " m/s in one tick");
+                // flat out it pulls away, or (a car whose tyres can't start it up a 50 % grade) stays held
+                if (pedal == 1.0 && hill.s.pz < z0 + 0.5) System.out.printf("  %s can't start up the 1:2 road from rest: held%n", id);
+            }
+        }
     }
 
     @Test

@@ -40,23 +40,29 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
 - World: Minecraft's (x east, y up, z south). Yaw 0 faces +z.
 - Car-local: z = forward, y = up, **x = left** (Minecraft's handedness: facing +z, +x is on your left). Origin = centre
   of mass. The car's right is -x (`Vec3.RIGHT`).
-- Pack model space (worker B's geometry file): same axes (+x left, +y up, +z forward), origin near the rear axle on the
-  ground. `CarSpec.comX/Y/Z` = model origin → centre of mass, so local = model − comOffset. `CarState.spawn` takes the
-  model origin's world position.
+- Pack model space (worker B's geometry file): same axes, origin = the rear axle's centre at **hub height** (the ground
+  is at y = −wheel radius). `CarSpec.comX/Y/Z` = model origin → centre of mass; `CarSpec.originHeight` = the model
+  origin's height above the ground at rest (0 for the generic specs, the wheel radius for pack specs).
+  `CarState.spawn(spec, groundPoint, yaw, fuel)` takes the **ground point** under the model origin.
 
 ### API (all in `cars/physics/src/main/java/fun/cuzzilla/smp/cars/physics/`)
 
 | Class | What |
 |---|---|
-| `CarSim(spec, surfaces)` | `substep(state, input, world[, push])` = one 1/120 s step (the primitive; each step may have its own input); `tick(...)` = 6 steps; `maxPenetration(state, world)`; `terrain(world)`. One instance per thread, any number of cars of one spec. |
-| `CarState` | Full state, sized for the spec's wheel count. `encode()/decode()` are exact and hold every field the next step reads (body, wheels, engine speed, clutch lock, gear, timers, fuel, wear, modifiers, sleep, `steps` clock). `snapshot()/fromSnapshot()` give the compact form for watchers. Outputs (not encoded): `impact` (closing speed m/s, plus normal, point and the car's velocity there), per wheel `grounded/slip/surface/steerTan/spinAngle`, `appliedThrottle/Brake`, `clutchSlip`, `shifting`, `airborne`, `fluidKind/fluidDepth/inLava`, `rpm()`. |
+| `CarSim(spec, surfaces)` | `substep(state, input, world[, push])` = one 1/120 s step (the primitive; each step may have its own input); `tick(...)` = 6 steps; `maxPenetration(state, world)`; `terrain(world)`. One instance per thread, any number of cars of one spec. Every step starts by bounding the state (no claim can make a step slow or blow up). |
+| `CarPair(specA, specB)` | Car against car. `solve(a, b)` after both cars stepped, or `tick(simA, a, inA, simB, b, inB, world)`; always the same order (lower car id first). More cars: per substep step all, then solve each pair in id order; `near(a, b)` is the broad phase. Outputs `closing`, `overlap`, `impulse*` (on A), `point*`; it writes both cars' impact fields and wakes a sleeper it pushes. Two cars that both have drivers meet as pictures in the net layer (each client owns its car), not here. |
+| `CarState` | Full state, sized for the spec's wheel count. `encode()` is exact and holds every field the next step reads (body, wheels, engine speed, clutch lock, gear, timers, fuel, wear, modifiers, `occupied`, sleep, the `steps` clock). **Decode claims with `decode(bytes, spec)`**, which throws unless `sane(spec)`; plain `decode(bytes)` only for bytes we wrote. `snapshot()/fromSnapshot()` give the compact form for watchers. Outputs (not encoded): `impact` (closing speed m/s, normal, point, the car's velocity there; a crash), `jolt` (m/s lost mounting a step with the body: wear, not a crash), per wheel `grounded/slip/surface/steerTan/spinAngle`, `appliedThrottle/Brake`, `clutchSlip`, `shifting`, `airborne`, `climbBlocked`, `fluidKind/fluidDepth/inLava`, `rpm()`. |
+| `CarState.occupied` | Server-owned: someone sits at the wheel. Empty = parked (see Model). Set it when the driver gets in or out; spawned cars are empty. |
 | `CarInput` | Quantised controls: throttle and brake 0-255, steer ±127, flags (bit 0 handbrake; bits 1-3 reserved for the net layer: horn, lights, doors). `pack()` gives 4 bytes. |
-| `CarSpec` | One car model: wheel list (mount, radius, inertia, steer ratio, drive share, brake, handbrake, suspension, tyres = 2 for duals), axles (anti-roll, LSD), body boxes, comOffset, engine and clutch, gearbox, brakes, ABS, traction control, speed, fuel, wear, fluids, collisions. `load(Map)` reads plain data (JSON/YAML) over the defaults; `encode()/decode()` are exact. `tier(1..3)` gives tuned sedans. Envelope getters: `maxSpeed()`, `maxAccel()`, `maxAngular()`. |
+| `CarSpec` | One car model: wheels, axles, `driveLock` (0 open centre diff .. 1 torque follows load), body boxes, comOffset, originHeight, engine, clutch, gearbox, brakes, ABS, TCS, speeds, fuel, wear, fluids, collisions, parking, ground rules. `load(Map)` reads plain data over the defaults; `encode()/decode()` are exact. |
+| `CarSpec.with(Map)` | **Per-car config overrides.** Keys = the spec's field names (every scalar, e.g. `mass`, `topSpeed`, `torqueScale`, `mu`, `parkResist`, `skidHeight`; and the lists `wheels`, `axles`, `body`, `gears`, `torqueRpm`, `torqueNm` replaced whole). An **unknown key or a value of the wrong type throws** (a typo never silently does nothing). A new `mass` or `body` derives the inertia again. Returns a validated copy. |
+| `Cars` | The 11 launch cars by `client/cars.json` id: `IDS`, `spec(id)` (generic dimensions, calibrated, a copy), `raw(id)`, `zeroToTop(id)`, `climbClass(id)`. The generic dimensions are placeholders for tests; players drive the pack geometry. |
+| `CarGeometry.forCar(id, pack, overrides)` | **The one way a playable spec is built (server):** `Cars.raw(id)` → the pack's geometry (`apply`: mass, wheels with duals merged and axles mirrored, hub-height origin, hull from the real extent, suspension from the real mass) → `with(overrides)` → `calibrate` (torque scale solved on the simulation for the 0→top target; skipped when the overrides set `torqueScale`). Clients get the finished spec's exact bytes. |
 | `CarModifiers` | Server-owned values (engine enabled, power and top-speed scale, flat flags, fuel, wear) with exact bytes; `applyTo(state)` from step N on. |
-| `CarValidator` | `check(authoritative, inputs[], claimed, world)` gives a `Verdict` (accepted, reason SPEED/TELEPORT/WALL/DIVERGED, the state to hold). |
+| `CarValidator` | `check(authoritative, inputs[], claimed, world)` gives a `Verdict` (accepted, reason INSANE/SPEED/TELEPORT/WALL/DIVERGED, the state to hold). Re-simulates once, compares position (tolerance shared out over short batches, so many small claims can't add up to free speed) and velocity; server-owned fields always come from the re-simulation. |
 | `World` | What the caller provides: `shape(x,y,z,out)` = the cell's real collision boxes (cell-local, up to 1.5 high), `surface`, `fluid`, `fluidHeight`. `UNKNOWN` = not loaded; the car treats it as a wall (never load a chunk for a car). |
-| `Terrain` | Geometry on a World: DDA raycast over real boxes, box gathering, oriented box vs block box SAT with a contact point, static `obbObb` (car vs car), fluid depth. |
-| `Surfaces` | Surface table (grip, rolling resistance, top-speed factor, tyre wear factor). The caller maps blocks to ids; roads have factor 1. |
+| `Terrain` | Geometry on a World: DDA raycast, box gathering (bounded), the wheel ground `profile`, oriented box vs block box SAT (world axes first, allocation-free), static `obbObb`, fluid depth. |
+| `Surfaces` | `new Surface(name, road, grip, rolling, topSpeedFactor, wear)`. `road` = the owner's road bonus (topSpeed instead of offRoadTopSpeed); the caller maps blocks to ids. |
 | `GridWorld`, `Shapes` | In-memory World and reference block shapes for tests and tools. |
 | `Trajectory` | CSV of a scripted run, for tuning (`./gradlew -p cars/physics trajectory --args="corner 400"`). |
 
@@ -64,46 +70,109 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
 
 - **Body**: a rigid body with quaternion orientation and diagonal inertia (derived from the body boxes unless given).
   Semi-implicit Euler at 120 Hz.
-- **Suspension**: one raycast spring-damper per wheel, with a bump stop, anti-roll bars per axle, and tyre forces
-  applied at the roll centre height.
-- **Steps (Minecraft terrain)**: each wheel also probes ahead and behind for step faces. It rides a straight ramp onto
-  a step that starts `climbReach·(h/climbMax)²` before the face: a 1-block step over about 2.2 blocks (the belly
-  clears the edge), a slab or stair over about 0.5 (stairs drive like their slope). Up to 3 faces in a row count. Two
-  blocks high is a wall.
+- **Ground (Minecraft terrain)**: a wheel rides the block tops along its path, each top widened by `stepReach` (0.5:
+  a tyre rolls onto an edge, not through it) and averaged over ±`stepWindow` (1 block) around its foot
+  (`Terrain.profile`, exact, so the level is continuous as the car moves). A slab road is a smooth 1:2 slope, a stair
+  flight a smooth 45° one, a lone block a 2-block ramp. Steps taller than `climbMax` (1.05) are walls (up) or edges
+  (down). The normal is the profile's real slope and the wheel load is the spring force over the axis·normal cosine,
+  so riding up costs exactly the height gained. A wheel's compression rises at most as fast as the car's approach plus
+  its forward speed × the ground's slope (+ a margin): a wheel sliding sideways past an edge rises gently instead of
+  loading its spring for nothing. **Fast tyres bridge small rises:** above `stepWindowSpeed` (8 m/s) the window widens
+  in proportion (×speed/8), only while the car is near level (|pitch| < 17°), and while widened a step taller than a
+  slab is a wall: a half-block kerb under one wheel at 30 b/s doesn't kick a corner up
+  and roll the car; a fast car never ramps up a full block.
+- **Half-block rule (supervisor):** a rise of up to a slab (0.52 above the wheels' ground line) is never a wall for
+  any car at any speed while it is pitched under 32° (slab roads are 26.6°). The wheels mount it; the body collides
+  with it only above `skidHeight` (0.3 over the wheels' ground: a low skid, so a low car straddling a slab edge
+  doesn't sit on it); a face it would hit lifts the body straight up instead and the lift is paid from the speed (the
+  height gained plus a jolt growing with speed and height, reported as `jolt`, not `impact`). Steeper than 32° (a 45°
+  stair flight) the body collides with everything: road cars ground out on stairs. A full block stays a wall.
+- **Suspension**: a spring-damper per wheel (damper rate capped to what the body's motion can make), an inelastic
+  bump stop, anti-roll bars per axle, tyre forces at the roll centre height.
 - **Tyres**: slip ratio and slip angle combined on a friction ellipse (peak at 1, falling to `slideRatio` by 3). Wheel
-  spin is implicit in the linear region and bounded when saturated. Clamps stop the force from overshooting zero slip
-  within a step, and a static hold works below `lowSpeed` (parked on slopes). Grip = mu × surface × wear.
-- **Engine**: its own inertia behind an automated clutch. The clutch slips at a launch, with its capacity modulated
-  just above the engine's torque, and locks once the speeds meet: then the engine inertia joins the driven wheels in
-  the implicit solve. It opens in shifts, which are rev-matched. There is a rev limiter. The automatic gearbox decides
-  from road speed (wheelspin can't make it flap); kick-down under full throttle. Holding the brake at a standstill
-  engages reverse, and the pedals swap in reverse.
-- **Brakes**: per wheel, ABS (holds peak slip), handbrake on the flagged wheels; a stopped car nobody drives parks.
-  Traction control (`tcsSlip`, per car; 0 = off) cuts drive above a driven-wheel slip ratio.
-- **Speed**: a governor near `topSpeed × the average surface factor under the wheels × topSpeedScale`; extra drag
-  above 108 % (downhills); aero drag; rolling resistance; a flat tyre caps the car at `flatTopSpeed`.
-- **Fluids**: buoyancy and drag by depth. The engine stalls when fluid at the wheel hub is deeper than `stallDepth`.
-  Out of it, cranking (holding a pedal for `restartTime`) restarts it. Lava sets `inLava` (the server applies damage).
-- **Collisions**: the body's oriented boxes against the blocks' real boxes (SAT, least-depth axis, a contact point).
-  A swept guard checks the move in 0.1-block steps, so nothing tunnels through a pane. Up to 3 resolution rounds
-  apply push-out and an impulse with restitution and friction. `impact` = the hardest closing speed of the tick.
-- **Sleep**: a car with its engine off, no input, no push and at rest for `sleepTime` sleeps (costs nothing). Input,
-  a push, `wake()` or `CarModifiers.applyTo` wake it. **The server switches a driverless car's engine off**
-  (`state.running = false` when the driver leaves); a running engine never sleeps.
+  spin is implicit in the linear region and bounded when saturated; sideways force clamped by the contact's true
+  effective mass. **Standing still** (below `lowSpeed`) static friction takes over: one joint solve over the standing
+  wheels on the integrated velocity, each contact with its true effective mass, at most its grip, along the car at most
+  what its brake holds (beyond that the wheel turns). It only takes speed out, so it can't shake a car of any inertia.
+- **Engine**: its own inertia behind an automated clutch (slips at a launch, capacity just above the engine's torque,
+  locks once the speeds meet; a slipping clutch never spins a light wheel past the engine; no lock past the limiter).
+  Rev-matched shifts, rev limiter, automatic gearbox from road speed with kick-down. Holding the brake at a standstill
+  engages reverse; the pedals swap in reverse. The three 4×4s have an 11:1 crawler first gear and `driveLock` 1; the
+  truck's two rear axles are locked together.
+- **Brakes and parking**: per wheel, ABS, handbrake on the flagged wheels, TCS per car (`tcsSlip`, 0 = off).
+  - Empty car (`occupied` false): parked. Its handbrake wheels hold what the slope pulls (×1.1) plus `parkResist`
+    (0.1) × its weight, never more than their grip or `handbrakeNm`, fading out between 0.5 and 1 m/s. So an equal car
+    shoves it from about 30-40 % pedal, a quad can't move the truck, and it never creeps on a 1:2 road. Rolling with
+    the engine off it coasts like a car in neutral with a gentle brake (`coastBrake`, stronger on slopes), then parks.
+  - Driver, no input: rolls freely when pushed (engine on or off); the brakes hold it only against the slope it stands
+    on (hill hold: someone who stops on a hill to type doesn't roll away; any push moves it).
+  - Driver pulling away nose-up on a slope (below 1 m/s, no brake pedal): a ratchet like a hill holder. The car can't
+    roll back (up to the slope's pull ×1.1) but nothing resists it going forward, so it pulls away the moment the drive
+    is strong enough, and a pedal too weak for the slope holds instead of rolling back. (A 2000 kg rear-drive van
+    can't restart up a 1:2 road: it stays held.)
+- **Speed**: a governor near `topSpeed` on road blocks and `offRoadTopSpeed × surface factor` elsewhere (averaged over
+  the wheels), × `wadingTopSpeed` wading, × `topSpeedScale`; extra drag above 108 % (downhills); aero drag; rolling
+  resistance; a flat tyre caps the car at `flatTopSpeed`. Steering lock shrinks with speed but returns in a slide; cars
+  that would roll before they slide (the quad) get a lock limit from their stability factor.
+- **Fluids**: buoyancy and drag by depth. The engine stalls when fluid at the hub is deeper than `stallDepth`; out of
+  it, cranking (holding a pedal for `restartTime`) restarts it. Lava sets `inLava` (the server applies damage).
+- **Collisions (blocks)**: the body's oriented boxes against the blocks' real boxes; a swept guard checks the move in
+  0.1-block steps (nothing tunnels through a pane). Push-out to a 5 mm overlap (a resting contact stays a contact),
+  then all contact points solved together (accumulated, clamped impulses, friction cone; `floorFriction` 0.1 for the
+  underbody). Slow contacts (under 1.5 m/s) don't bounce.
+- **Collisions (cars)**: `CarPair`. Each car is two boxes, its hull (reaching down to the axles: the wheels are solid,
+  nothing low slides under a truck) and its cabin. Every corner inside the other box is a contact point; joint
+  sequential impulses with friction; a fifth of the overlap removed per step (positions only).
+- **Outputs for hints**: `climbBlocked` = throttle held, forward gear, hardly moving, and nose up, against something or
+  high-centred: the caller debounces it into the one-time hint "build hill roads from slabs".
+- **Sleep**: a car with the engine off, nobody in it, no input or push, still for `sleepTime` sleeps (costs nothing),
+  whatever it stands on. Input, a push, a car contact, `wake()` or `CarModifiers.applyTo` wake it. **The server
+  switches a driverless car's engine off** (`running = false`) and clears `occupied` when the driver leaves.
+
+### Launch cars and results (pinned in `CarsTest`, and in `RealCarsTest` on the private pack geometry)
+
+- Top speeds road/grass and 0→top: see § Survival "Numbers the physics must hit"; every car hits them (calibrated).
+- Half-block rises (single slab up and down, at 30° and 60°, × 5 / 15 / top): never a wall. The real cars keep at least
+  92 % of their speed, rise at most 0.18 above the road, jolt at most 0.3 m/s, never crash. One side on a slab strip for
+  20 blocks: no snag, yaw < 8°, sideways < 1.5; the quad (track 0.76: a 41° lean past its 35° tip angle) goes over
+  gently (2.1 rad/s), as any quad would.
+- Slab roads (1:2), up and down at 5 / 15 / top: every car.
+- 45° stair flight (owner: keep it real): the three 4×4s climb 10 stairs in 9.0-9.9 s; road cars stall or ground out
+  (no flip, never inside the stairs), report `climbBlocked` and reverse off. OPEN: the real thunderclap climbs the
+  flight on its power and grip (its pin is red in `RealCarsTest`).
+- OPEN: a slab then a block at 15+ b/s vaults road cars onto the block (`CarsTest`, disabled, cause in the test).
+- Parking: an equal car shoves a parked twin 4.6-104 blocks in 10 s at 30 %, more at 40 %; a quad flat out moves the
+  parked truck 0.28; parked on a 1:2 road nothing moves in a minute. Hill hold never rolls back and releases with no
+  lurch (all 11 cars at 30 and 100 % pedal).
+- Validator: honest driving accepted bit for bit in batches of 1-10 ticks; speed, teleport, hover, NaN, through-wall
+  and inside-wall claims corrected to the exact re-simulation; many small claims don't add up.
+- Determinism: golden hashes for 7 scenarios (`DeterminismTest.GOLDEN`, re-record on purpose after any arithmetic
+  change); the client worker runs the same table in the browser.
+- Stability: 10 simulated minutes of wild driving per car on rough generated ground (no NaN, never inside a block,
+  speed ≤ cap × 1.25); random finite states step in bounded time and come out sane; every car × mass 0.4-3× × inertia
+  0.3-3× sleeps on the flat and on a 1:2 slope without shaking.
+- **Cost** (test JVM, warmed up, this shared machine): 10 driven cars wandering on rough generated ground take about
+  0.94-1.0 ms per server tick (16-17 µs per car-substep), on flat ground 0.39 ms; one car on rough ground 83 µs per
+  tick. What dominates: the wheel ground profiles (gathering the cells along each wheel's path: about 35 %), the body's
+  block contacts (about 40 %, mostly the gather and the SAT), and in the test world its HashMap lookups (about 10 %: the
+  server's chunk snapshot will be cheaper). The world-axes pre-test, bounding the gather to the body boxes and caching
+  the solve's effective masses took it from 3-4 ms to this, with the same bits.
+- Open: a holdable drift (handbrake turn then countersteer) on the rear-drive cars (`HandlingTest`, disabled).
 
 ### Tuning defaults (sedan, tier 2)
 
 | | |
 |---|---|
 | Mass, gravity | 1200 kg, 16 blocks/s² (Minecraft drops players at about 32; 9.81 looks floaty next to them) |
-| Top speed | tier 1 / 2 / 3: 22 / 27 / 30 blocks/s on roads, about 0.82× on grass and dirt (18 / 22 / 25). Tier 3 sits at rocket-boosted elytra cruise (about 30-34 blocks/s), so cars never outrun chunk generation more than elytras already do. |
-| 0 → top | about 6 / 4.5 / 4 s (torque scale 0.85 / 1.7 / 2.5) |
+| Top speed | per car (§ Survival); the generic tiers 22 / 27 / 30 blocks/s on roads. Tier 3 sits at rocket-boosted elytra cruise (about 30-34 blocks/s), so cars never outrun chunk generation more than elytras already do. |
+| 0 → top | per car, calibrated (6 s tier 1, 4.5 s tier 2, 3-3.5 s tier 3, 7 s truck) |
 | Braking from top | under 30 blocks, straight (ABS) |
-| Fuel | tank 8 units (1 unit = 1 coal ≈ 600-700 blocks of cruising); idle 1 unit per 5 min; full throttle +50 % per block |
+| Fuel | 1 unit = 1 coal ≈ 600-700 blocks of cruising; idle 1 unit per 5 min; full throttle +50 % per block |
 | Tyres | a set lasts about 25 km of normal driving; sliding wears 4×, gravel and sand 1.5×, roads 0.8×; grip is full to 60 % wear, then falls linearly to 60 % at 100 % (flat: extra drag, 8 blocks/s cap) |
-| Surfaces | `Surfaces.standard()`: road 1.0 grip / 1.0 speed, grass 0.85 / 0.82, sand 0.65 / 0.55, ice 0.18 / 0.85, … |
+| Ground | stepWindow 1.0, stepReach 0.5, climbMax 1.05, stepWindowSpeed 8 m/s, skidHeight 0.3; floorFriction 0.1, contactFriction 0.4, restitution 0.15 above 1.5 m/s |
+| Parking | handbrakeNm 4000 (cap), parkResist 0.1, coastBrake 0.05; sleep after 1 s still |
 
-All of these are spec or config values, never constants (they may move after C0's chunk-loading measurement).
+All of these are spec or config values (`with(Map)`), never constants.
 
 ### Client wiring (later worker D)
 

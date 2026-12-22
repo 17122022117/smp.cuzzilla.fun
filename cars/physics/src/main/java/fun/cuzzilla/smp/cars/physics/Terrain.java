@@ -22,7 +22,6 @@ public final class Terrain {
     private final double[] cellBuf = new double[World.MAX_BOXES * 6];
     /** Boxes gathered by {@link #gather}, world coordinates, 6 doubles each; surface per box. */
     public double[] boxes = new double[64 * 6];
-    public int[] boxSurface = new int[64];
     public int boxCount;
 
     private World world;
@@ -135,10 +134,14 @@ public final class Terrain {
      */
     public void profile(double cx, double ground, double cz, double dx, double dz, double half, double reach, double maxStep) {
         double ax = Math.abs(dx) * (half + reach), az = Math.abs(dz) * (half + reach);
-        gather(cx - ax - 1e-6, ground - 2 * maxStep - 1, cz - az - 1e-6, cx + ax + 1e-6, ground + 3 * maxStep + 1, cz + az + 1e-6);
-        // where the path enters and leaves each box
-        if (cut.length < 2 * boxCount) cut = new double[4 * boxCount];
-        for (int b = 0; b < boxCount; b++) {
+        double x0 = cx - ax - 1e-6, y0 = ground - 2 * maxStep - 1, z0 = cz - az - 1e-6;
+        double x1 = cx + ax + 1e-6, y1 = ground + 3 * maxStep + 1, z1 = cz + az + 1e-6;
+        int all = gather(x0, y0, z0, x1, y1, z1);
+        // the boxes on the path, with where the path enters and leaves each
+        if (cut.length < 2 * all) cut = new double[4 * all];
+        if (onPath.length < all) onPath = new int[2 * all];
+        int count = 0;
+        for (int b = 0; b < all; b++) {
             double in = -half - reach, out = half + reach;
             for (int a = 0; a < 3; a += 2) {
                 double o = a == 0 ? cx : cz, d = a == 0 ? dx : dz, lo = boxes[b * 6 + a] - o, hi = boxes[b * 6 + a + 3] - o;
@@ -151,8 +154,10 @@ public final class Terrain {
                 }
             }
             // a top carries the wheel from `reach` before its edge to `reach` past it (nothing where the path misses it)
-            cut[2 * b] = in < out ? in - reach : 1;
-            cut[2 * b + 1] = in < out ? out + reach : 0;
+            if (!(in < out)) continue;
+            cut[2 * count] = in - reach;
+            cut[2 * count + 1] = out + reach;
+            onPath[count++] = b;
         }
         double sum = 0, ahead = 0, behind = 0;
         for (int side = 1; side >= -1; side -= 2) {
@@ -160,9 +165,8 @@ public final class Terrain {
             for (int guard = 0; at < half && guard < 64; guard++) {
                 // the next edge outward, then the top in between
                 double next = half;
-                for (int b = 0; b < boxCount; b++) {
-                    if (cut[2 * b + 1] <= cut[2 * b]) continue;
-                    double e0 = side * cut[2 * b], e1 = side * cut[2 * b + 1];
+                for (int i = 0; i < count; i++) {
+                    double e0 = side * cut[2 * i], e1 = side * cut[2 * i + 1];
                     if (e0 > at + 1e-9 && e0 < next) next = e0;
                     if (e1 > at + 1e-9 && e1 < next) next = e1;
                 }
@@ -170,11 +174,12 @@ public final class Terrain {
                 boolean wall = false;
                 for (boolean more = true; more; ) {                 // stacked boxes: from the ground up
                     more = false;
-                    for (int b = 0; b < boxCount; b++) {
-                        if (mid <= cut[2 * b] || mid >= cut[2 * b + 1]) continue;
-                        double y0 = boxes[b * 6 + 1], y1 = boxes[b * 6 + 4];
-                        if (y1 <= top || y0 > Math.max(top, h) + 0.6) continue;   // lower, or overhead with room to pass
-                        top = y1;
+                    for (int i = 0; i < count; i++) {
+                        if (mid <= cut[2 * i] || mid >= cut[2 * i + 1]) continue;
+                        int b = onPath[i];
+                        double by0 = boxes[b * 6 + 1], by1 = boxes[b * 6 + 4];
+                        if (by1 <= top || by0 > Math.max(top, h) + 0.6) continue;   // lower, or overhead with room to pass
+                        top = by1;
                         more = true;
                     }
                 }
@@ -188,6 +193,8 @@ public final class Terrain {
         profileMean = sum / (2 * half);
         profileSlope = (ahead - behind) / (2 * half);
     }
+
+    private int[] onPath = new int[64];
 
     // ------------------------------------------------------------------------------------------------ boxes
     /** Collects every block box overlapping the world-axis region into {@link #boxes} (world coordinates). */
@@ -209,11 +216,11 @@ public final class Terrain {
                         double bx0 = x + cellBuf[o], by0 = y + cellBuf[o + 1], bz0 = z + cellBuf[o + 2];
                         double bx1 = x + cellBuf[o + 3], by1 = y + cellBuf[o + 4], bz1 = z + cellBuf[o + 5];
                         if (bx1 <= x0 || bx0 >= x1 || by1 <= y0 || by0 >= y1 || bz1 <= z0 || bz0 >= z1) continue;
-                        if (boxCount == boxSurface.length) grow();
+                        if (boxCount * 6 == boxes.length) grow();
                         int p = boxCount * 6;
                         boxes[p] = bx0; boxes[p + 1] = by0; boxes[p + 2] = bz0;
                         boxes[p + 3] = bx1; boxes[p + 4] = by1; boxes[p + 5] = bz1;
-                        boxSurface[boxCount++] = world.surface(x, y, z);
+                        boxCount++;
                     }
                 }
         return boxCount;
@@ -223,9 +230,6 @@ public final class Terrain {
         double[] nb = new double[boxes.length * 2];
         System.arraycopy(boxes, 0, nb, 0, boxes.length);
         boxes = nb;
-        int[] ns = new int[boxSurface.length * 2];
-        System.arraycopy(boxSurface, 0, ns, 0, boxSurface.length);
-        boxSurface = ns;
     }
 
     /**
@@ -239,6 +243,12 @@ public final class Terrain {
         int p = b * 6;
         double bx0 = boxes[p], by0 = boxes[p + 1], bz0 = boxes[p + 2], bx1 = boxes[p + 3], by1 = boxes[p + 4], bz1 = boxes[p + 5];
         double hx = (bx1 - bx0) / 2, hy = (by1 - by0) / 2, hz = (bz1 - bz0) / 2;
+        // the 3 world axes first, without allocating (the same arithmetic as the loop below, so the same answer):
+        // most gathered blocks are rejected here
+        if (hx + (e0 * Math.abs(u0.x) + e1 * Math.abs(u1.x) + e2 * Math.abs(u2.x)) - Math.abs(c.x - (bx0 + hx)) <= 0
+                || hy + (e0 * Math.abs(u0.y) + e1 * Math.abs(u1.y) + e2 * Math.abs(u2.y)) - Math.abs(c.y - (by0 + hy)) <= 0
+                || hz + (e0 * Math.abs(u0.z) + e1 * Math.abs(u1.z) + e2 * Math.abs(u2.z)) - Math.abs(c.z - (bz0 + hz)) <= 0)
+            return false;
         Vec3 bc = new Vec3(bx0 + hx, by0 + hy, bz0 + hz);
         Vec3 d = c.sub(bc);                                   // from the block box to the oriented box
         Vec3[] u = {u0, u1, u2};
