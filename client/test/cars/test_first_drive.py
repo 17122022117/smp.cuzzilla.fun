@@ -13,7 +13,7 @@ import pytest
 from qol_fixtures import GROUND, PLAYERS
 from stack import STACK
 
-from .carkit import car_of, get_in, place, server, shot, smoothness, spawn, state, strip, trace_start, trace_take, wait
+from .carkit import car_of, get_in, outside, place, server, shot, smoothness, spawn, state, strip, trace_start, trace_take, wait
 from .conftest import SHOTS
 
 A, B = PLAYERS[0][1], PLAYERS[1][1]
@@ -153,8 +153,11 @@ def test_get_in_drive_look_and_get_out(scene):
     wait(lambda: car_of(state(b), car)["riders"] == 0, why="the watcher still sees someone in the car")
     shot(a, SHOTS, "07-out-again")
     shot(b, SHOTS, "07-watcher-driver-out")
-    REPORT["got out"] = True
+    stands = outside(env, A, a, car)
+    REPORT["got out"] = stands
 
     # the eyes are put on the seat of the model as it is drawn: the seat the renderer then drew is the seat they were on
     # (against the physics body the model itself moves: it leans with the acceleration, by design)
     assert eyes["seatOffMax"] < 1e-6, f"in first person the eyes are rigid to the drawn car: {eyes}"
+    # out of the car means beside it, on the ground: not on its roof, not inside it
+    assert not stands["in the car's footprint"] and stands["above the car's origin"] < 0.6, f"where the driver stands after getting out: {stands}"

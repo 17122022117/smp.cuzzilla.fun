@@ -150,3 +150,16 @@ def fill(env, x1, y1, z1, x2, y2, z2, block: str):
 
 def server_car(env, car: int) -> dict:
     return next(c for c in server(env)["cars"] if c["car"] == car)
+
+
+def outside(env, name: str, d, car: int, body=(1.1, 2.6, -1.6)) -> dict:
+    """Where a player who just left this car stands, in the car's axes: beside or behind it, feet on the ground, never
+    on or in it. `body` = half width, nose and tail from the model's origin (generous: the saloon's)."""
+    me = env.con.player(name)
+    c = car_of(state(d), car)
+    yaw = math.radians(c["yaw"])
+    dx, dz = me["x"] - c["x"], me["z"] - c["z"]
+    # the car's forward is (-sin yaw, cos yaw) (Minecraft's yaw), its left (cos yaw, sin yaw)
+    fwd, left = -math.sin(yaw) * dx + math.cos(yaw) * dz, math.cos(yaw) * dx + math.sin(yaw) * dz
+    return {"left": round(left, 2), "forward": round(fwd, 2), "above the car's origin": round(me["y"] - c["y"], 2),
+            "in the car's footprint": abs(left) < body[0] and body[2] < fwd < body[1]}
