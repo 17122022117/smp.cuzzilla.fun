@@ -579,14 +579,13 @@ public final class CarSim {
     }
 
     private void sleepCheck(CarState s, CarInput in, Vec3 pos0, Quat q0) {
-        // still: its velocity says so, or the step's actual motion does (under twice sleepSpeed: the motion has no
-        // solver noise in it). Resting on contacts the solver can leave a velocity the push-out undoes every step (a
-        // quad hanging its front wheels into a trench, its nose on the far edge: 0.17 m/s 'falling' for good while it
-        // never moved), and a truck hung on one axle over a trench bobbed 3.5 mm, its motion peaking at 0.06 m/s
+        // still: its velocity says so, or the step's actual motion does. Resting on contacts the solver can leave a
+        // velocity the push-out undoes every step (a quad hanging its front wheels into a trench, its nose on the far
+        // edge: 0.17 m/s 'falling' for good while it never moved), and that car must sleep too
         Quat dq = q0.conj().mul(s.rotation());
         double turned = 2 * Math.sqrt(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z) / DT;
         boolean resting = s.speed() < spec.sleepSpeed && s.angularVelocity().length() < spec.sleepSpeed
-                || s.position().sub(pos0).length() / DT < 2 * spec.sleepSpeed && turned < 2 * spec.sleepSpeed;
+                || s.position().sub(pos0).length() / DT < spec.sleepSpeed && turned < spec.sleepSpeed;
         boolean still = !s.running && !s.occupied && in.idle() && pushX == 0 && pushY == 0 && pushZ == 0 && resting;
         // standing on anything (wheels, body, three wheels on uneven ground): a car in free fall gains speed far too
         // fast to stay under sleepSpeed for sleepTime, so no contact test is needed
@@ -1021,6 +1020,7 @@ public final class CarSim {
                 Vec3 h = tyre ? wheelHalf[b - nBody] : boxHalf[b], rel = q.rotate(tyre ? wheelCentre[b - nBody] : boxCentre[b]);
                 pos = s.position();
                 Vec3 c = pos.add(rel);
+                Vec3 first = null;                          // this box's first push this round
                 for (int k = 0; k < terrain.boxCount; k++) {
                     double top = terrain.boxes[k * 6 + 4];
                     if (tyre && top <= wheelFloor[b - nBody]) continue;      // the suspension rides this one
@@ -1070,6 +1070,33 @@ public final class CarSim {
                             }
                         }
                     }
+                    if (!tyre && nrm.y < 0.7 && nrm.y > -0.7) {
+                        // a body box out through a block's side when its top is open and nearly as shallow: up instead.
+                        // At a block's top corner the shallower way flips between up and sideways as the box sinks
+                        // and rises, and the two pushes took turns every step (a truck hung over a 1-wide trench, its
+                        // body on the rim, bobbed for good). A real wall or kerb is far deeper over its top
+                        int p6 = k * 6;
+                        if (!terrain.solidCell(clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01),
+                                top + 0.01, clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01))) {
+                            double deepest = 0, dx = 0, dz = 0;
+                            for (int cc = 0; cc < 8; cc++) {
+                                Vec3 w = c.addScaled(u0, (cc & 1) == 0 ? M.neg(h.x) : h.x).addScaled(u1, (cc & 2) == 0 ? M.neg(h.y) : h.y)
+                                        .addScaled(u2, (cc & 4) == 0 ? M.neg(h.z) : h.z);
+                                if (w.x < terrain.boxes[p6] || w.x > terrain.boxes[p6 + 3] || w.z < terrain.boxes[p6 + 2]
+                                        || w.z > terrain.boxes[p6 + 5] || top - w.y <= deepest) continue;
+                                deepest = top - w.y;
+                                dx = w.x;
+                                dz = w.z;
+                            }
+                            if (deepest > 0 && deepest < contactOut.depth + 0.1) {
+                                nrm = Vec3.UP;
+                                contactOut.depth = deepest;
+                                contactOut.px = dx;
+                                contactOut.py = top;
+                                contactOut.pz = dz;
+                            }
+                        }
+                    }
                     if (nrm.y <= -0.7) {
                         // pushed down (out through a block's bottom, or a diagonal edge axis mostly down): when the
                         // cell under that face is solid this is a block inside a wall or the ground, no surface. A tyre
@@ -1086,7 +1113,31 @@ public final class CarSim {
                             contactOut.depth = openDepth;
                         }
                     }
-                    if (tyre && nrm.y > 0.7) continue;                       // a tyre only meets faces (it rolls on tops)
+                    if (first != null && nrm.dot(first) < -0.5) {
+                        // pushed back the way the first face pushed it: squeezed between two faces, in a slot it
+                        // doesn't fit (a truck's tyre hanging in a 1-wide trench, the walls pushing it to and fro every
+                        // step for good). It rides out over the open top, as deep as it sits below it, or not at all
+                        int p6 = k * 6;
+                        if (terrain.solidCell(clamp(contactOut.px, terrain.boxes[p6] + 0.01, terrain.boxes[p6 + 3] - 0.01),
+                                top + 0.01, clamp(contactOut.pz, terrain.boxes[p6 + 2] + 0.01, terrain.boxes[p6 + 5] - 0.01))) continue;
+                        double deepest = 0, dx = 0, dz = 0;
+                        for (int cc = 0; cc < 8; cc++) {
+                            Vec3 w = c.addScaled(u0, (cc & 1) == 0 ? M.neg(h.x) : h.x).addScaled(u1, (cc & 2) == 0 ? M.neg(h.y) : h.y)
+                                    .addScaled(u2, (cc & 4) == 0 ? M.neg(h.z) : h.z);
+                            if (w.x < terrain.boxes[p6] || w.x > terrain.boxes[p6 + 3] || w.z < terrain.boxes[p6 + 2]
+                                    || w.z > terrain.boxes[p6 + 5] || top - w.y <= deepest) continue;
+                            deepest = top - w.y;
+                            dx = w.x;
+                            dz = w.z;
+                        }
+                        if (deepest <= 0) continue;
+                        nrm = Vec3.UP;
+                        contactOut.depth = deepest;
+                        contactOut.px = dx;
+                        contactOut.py = top;
+                        contactOut.pz = dz;
+                    } else if (tyre && nrm.y > 0.7) continue;                // a tyre only meets faces (it rolls on tops)
+                    if (first == null) first = nrm;
                     double over = new Vec3(contactOut.px, top, contactOut.pz).sub(pos).dot(u1);
                     if (!tyre && stepHigh(over, ground, u1)) {
                         boolean face = nrm.y < 0.7;                           // it would hit this, not slide on it
