@@ -480,6 +480,10 @@ The sources are silent here, so these are our own interpretation or design:
   Cost: each move relights the area round two blocks (about 15 blocks across), 4 blocks x 10 moves a second per car at
   most. The glow on the ground is vanilla block light: a Manhattan diamond round each block, so it also reaches the sides
   (the night sheet sets the same blocks from the server, no car, for comparison). The beam cone itself is drawn geometry.
+- **Mip levels** (`SmpCarTexture`): car textures (paints, decals, gauge faces) have 4 mip levels below the full size
+  (vanilla's terrain limit), sampled nearest like terrain: up close a car looks exactly as without them, far off its
+  windscreen and grille don't shimmer. Each level is an alpha-weighted average, so the clear gaps between the packs'
+  UV islands never darken an island's edge. Gauge digits use vanilla's font texture as is.
 - The ground shadow is drawn whatever vanilla's "Entity Shadows" option says (webcraft's fast defaults turn that off for
   everyone and a car without a shadow looks pasted on; supervisor ruling 2026-12-22), out to 48 blocks.
 
