@@ -391,9 +391,12 @@ public final class SmpCars {
 				if (mesh.layers[k] == 0) {
 					continue;
 				}
-				c.runs.add(new Run(SmpRenderTypes.car(over ? SmpRenderTypes.CAR_TRANSLUCENT : SmpRenderTypes.CAR_CUTOUT, k + (over ? 1 : 0), tex),
-					it, mesh, k, alpha << 24 | 0xFFFFFF, false));
 				SmpCarDef.Light l = it.obj.light;
+				// a lit lamp that isn't emissive shows its own texture at full brightness (§ Pack, as the preview draws it);
+				// an emissive one gets its colour laid over it below
+				boolean bright = l != null && !l.emissive && it.light > 0.01f;
+				c.runs.add(new Run(SmpRenderTypes.car(over ? SmpRenderTypes.CAR_TRANSLUCENT : SmpRenderTypes.CAR_CUTOUT, k + (over ? 1 : 0), tex),
+					it, mesh, k, alpha << 24 | 0xFFFFFF, bright));
 				if (l != null && l.emissive && it.light > 0.01f) {      // the lamp itself shines in its colour
 					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_LIT, k + 1, SmpCarPack.white()), it, mesh, k,
 						argb(Math.min(1, it.light), it.rgb), true));

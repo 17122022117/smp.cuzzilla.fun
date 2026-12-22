@@ -8,6 +8,7 @@ the pack's, nothing flickers when the camera moves by a hair. For eyes, so the s
 The pictures show the private pack: they stay in the stack folder (gitignored), never commit them.
 """
 import json
+import sys
 import io
 import math
 import os
@@ -124,7 +125,8 @@ def test_all_sides(lab, geometry, car):
 
 @pytest.mark.parametrize("car", PICK)
 def test_size_is_the_packs(lab, geometry, car):
-    """From the side and from the front the car's outline is as wide and high as the pack says (cars-geometry.json)."""
+    """From the side and from the front the car's outline is as wide and high as the pack says (cars-geometry.json): between
+    the box seen at its far face and the whole box (yellow and green on the picture; magenta is the car)."""
     g = geometry[car]
     c, lo, hi = middle(g), g["bbox"]["min"], g["bbox"]["max"]
     up = 8                                      # in the air, so its shadow isn't measured with it
@@ -188,12 +190,17 @@ def test_size_is_the_packs(lab, geometry, car):
             pic.save(OUT / f"{car}-size-{yaw}.png")
             assert abs(got_base - want_base) <= 0.04 * want_base, \
                 f"{car}: wheelbase {got_base:.0f} px, the pack's wheels are {want_base:.0f} px apart"
-        # (the pack's box is what is drawn at rest; its near corners are nearer than the car's own outline, so the outline
-        # may be a little smaller, never bigger)
-        # height from the side only: seen from ahead the roof stands back from the bumper, lower than the box's near top
-        low_h = 0.85 * h if yaw == 90 else 0
-        assert 0.85 * w <= got_w <= w + 4 and low_h <= got_h <= h + 4, \
-            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
+        # The pack's box is what is drawn at rest, so the outline lies between the box seen at its far face (the widest
+        # and highest parts are somewhere in the box, so no further off than that face: the outline is at least that big)
+        # and the box's whole outline (at most that big). Exact bounds, from the side and from ahead.
+        axis = 0 if yaw == 90 else 2                     # the eye looks along this axis (from its + side)
+        far = [p for p in corners if abs(p[axis] - (x0 + lo[0] if axis == 0 else z0 + lo[2])) < 1e-6]
+        fp = project(far, eye, at)
+        fw, fh = np.ptp(fp[:, 0]), np.ptp(fp[:, 1])
+        dr.rectangle([fp[:, 0].min(), fp[:, 1].min(), fp[:, 0].max(), fp[:, 1].max()], outline=(255, 255, 0))
+        pic.save(OUT / f"{car}-size-{yaw}.png")
+        assert fw - 2 <= got_w <= w + 4 and fh - 2 <= got_h <= h + 4, \
+            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box {fw:.0f}..{w:.0f} x {fh:.0f}..{h:.0f}"
 
 
 @pytest.mark.parametrize("car", PICK)
@@ -304,6 +311,45 @@ def _amber_with_lights(car):
     return any(_kind(l) == "amber" and "headlight" in {op.get("var") for op in l.get("brightness") or []} for l in _lights(car))
 
 
+def _lamp_px(car, g, names, eye, at):
+    """How many pixels the lens of the lamp objects `names` covers on screen from `eye` (its front-facing triangles, as
+    the car stands at rest at stand(); occlusion ignored, lenses sit on the surface): the bar a lit lamp is held to."""
+    import struct
+    import zipfile
+    sys.path.insert(0, str(STACK.parent.parent.parent / "tools"))
+    import cars_pack
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        j = json.loads(z.read(f"assets/smpcars/cars/{car}/car.json"))
+        heads = j["mesh"]["objects"]
+        keys = {o.get("mesh", o["name"]) for o in j["objects"] if o["name"] in names}
+        meshes = cars_pack.mesh_from_bin({k: heads[k] for k in keys if k in heads}, z.read(f"assets/smpcars/{j['mesh']['bin']}"))
+    o = stand(car, g)["at"]
+    area = 0.0
+    for m in meshes.values():
+        v = np.asarray(m["v"], float).reshape(-1, 3) + o
+        tri = np.asarray(m["i"], int).reshape(-1, 3)
+        p = project(v, eye, at)
+        a, b, c = p[tri[:, 0]], p[tri[:, 1]], p[tri[:, 2]]
+        cross = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        # facing the eye: the triangle's normal points at it (screen y runs down, so its winding reads the other way)
+        n = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
+        facing = (n * (np.asarray(eye, float) - v[tri[:, 0]])).sum(1) > 0
+        area += float(np.abs(cross[facing]).sum() / 2)
+    return area
+
+
+def _lamp_names(car, colour=None, var=None, front=None):
+    """The light objects of the pack with this colour, lit by this variable, facing ahead (front) or behind."""
+    out = []
+    for light in _lights(car):
+        vars_ = {op.get("var") for op in light.get("brightness") or []}
+        faces = [(c.get("axis") or [0, 0, 0])[2] for c in light.get("components") or []]
+        if (colour is None or _kind(light) == colour) and (var is None or var in vars_) and \
+                (front is None or any(f * (1 if front else -1) > 0.5 for f in faces)):
+            out.append(light.get("object") or light.get("name"))
+    return out
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_lamps_at_night(lab, geometry, car):
     """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
@@ -319,6 +365,12 @@ def test_lamps_at_night(lab, geometry, car):
                  ("headlights", 335, {**on, "headlight": True}), ("tail lights", 200, {**on, "headlight": True}),
                  ("braking", 200, {**on, "headlight": True, "brake": 1}), ("reversing", 200, {**on, "gear": -1}),
                  ("left signal", 30, {**on, "leftSignal": True}), ("both signals", 200, {**on, "leftSignal": True, "rightSignal": True})]
+        # the left signal from where its lens shows most (a lens on the far corner can't be judged from the near side)
+        left = _lamp_names(car, "amber", "left_turn_signal")
+        sig = max((0, 30, 60, 90, 120, 330), key=lambda y: _lamp_px(car, g, left, orbit(c, d, y, 14), c)) if left else 30
+        if sig != 30:
+            looks = [lk if lk[0] != "left signal" else ("left signal", sig, lk[2]) for lk in looks] + [("off", sig, {})]
+            looks.sort(key=lambda lk: lk[0] != "off")
         shots, seen = [], {}
         for name, yaw, v in looks:
             best = None
@@ -335,12 +387,16 @@ def test_lamps_at_night(lab, geometry, car):
             ref = seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), best)
             w, rd, am = _colours(best, ref)
             shots.append((f"{car} {name} (white {w}, red {rd}, amber {am})", best.resize((SW, SH))))
-        k = {key: _colours(im, seen["off", 30 if key[1] < 90 or key[1] > 270 else 200]) for key, im in seen.items()}
+        ref = lambda y: seen["off", y] if ("off", y) in seen else seen["off", 30 if y < 90 or y > 270 else 200]
+        k = {key: _colours(im, ref(key[1])) for key, im in seen.items()}
+        lens = lambda names, y: _lamp_px(car, g, names, orbit(c, d, y, 14), c)
         problems = []
         want = lambda ok, what: ok or problems.append(what)
         want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
-        want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
-        want(k["left signal", 30][2] > 15, "left signal: no amber")
+        want(k["left signal", sig][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
+        # a lit lens shows on at least 30 % of its projected size (grazing edges, the glare's white core)
+        want(k["left signal", sig][2] > max(15, 0.3 * lens(left, sig)), f"left signal from {sig}: no amber "
+             f"({k['left signal', sig][2]} px, lens {lens(left, sig):.0f})")
         if _signal(car, "amber", front=False):         # (some cars signal behind in red: the tail lamps blink)
             want(k["both signals", 200][2] > 15, "both signals: no amber behind")
         else:
@@ -350,9 +406,15 @@ def test_lamps_at_night(lab, geometry, car):
         if not _amber_with_lights(car):                 # (a truck's amber roof markers come on with the headlights)
             want(k["tail lights", 200][2] < 15, "amber behind without a signal")
         want(k["tail lights", 200][1] > 40, "tail lights: no red")
-        want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
+        # braking: the brake lamps' pixels change (a lamp of its own lighting up, or the tail lamp brightening), on at
+        # least 30 % of their projected lens
+        brake = _lamp_names(car, "red", "brake", front=False)
+        moved = int(changed(seen["tail lights", 200], seen["braking", 200], 14).sum())
+        want(moved > max(40, 0.3 * lens(brake, 200)), f"braking changes {moved} px, its lamps' lens is {lens(brake, 200):.0f} px")
         if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
-            want(k["reversing", 200][0] > 30, "reversing: no white behind")
+            back = _lamp_names(car, "white", "engine_reversed", front=False)
+            want(k["reversing", 200][0] > 0.3 * lens(back, 200), f"reversing: {k['reversing', 200][0]} px white, "
+                 f"its lens is {lens(back, 200):.0f} px")
         # the road ahead: from above, the lit ground in front of the nose against behind the tail
         nose, tail = g["bbox"]["max"][2], g["bbox"]["min"][2]
         for heading in (0, 90, 180, 270):
@@ -451,7 +513,10 @@ def test_dashboard(lab, geometry, car):
     finally:
         lab.qol.con.run("time set 5000")
     grid(shots, OUT / f"{car}-dash.png", 2, SW * 2, SH * 2)
-    assert changed(faces[0], faces[1], 30).mean() > 0.002, f"{car}: the gauges read the same at idle and at 30 blocks/s"
+    # a needle that moved: its old and new place both change (a thin red needle straight on is a few hundred pixels; a
+    # share of the whole screen missed the crocodile's, whose needles move a whole needle's area: 900 of 921600)
+    moved = int(changed(faces[0], faces[1], 30).sum())
+    assert moved > 200, f"{car}: the gauges read the same at idle and at 30 blocks/s ({moved} px changed)"
     assert not bad, f"{car}: gauges flicker (state, view, pixels): {bad}"
 
 
