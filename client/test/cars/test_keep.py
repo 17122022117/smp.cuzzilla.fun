@@ -50,12 +50,15 @@ def road(env, x: int, z: int):
 
 def kit(env, name: str):
     """What the survival side of a car takes: fuel, repairs, a workshop, paint, something for the trunk."""
-    for cmd in (f"give {name} coal 16", f"give {name} red_dye 4", f"give {name} blue_dye 4", f"give {name} white_dye 4",
-                f"give {name} black_dye 4", f"give {name} diamond 8", f"give {name} cooked_beef 8"):
-        env.con.run(cmd)
+    # the hand stays empty (slot 1): a right-click with fuel or a kit in the hand is that item's use, not getting in
+    env.con.run(f"item replace entity {name} hotbar.0 with stick")
     env.con.test("state", "garage-part", name, "repair_kit", "3")
     env.con.test("state", "garage-part", name, "tyre", "4")
     env.con.test("state", "car-workshop-item", name, "1")
+    for cmd in (f"give {name} coal 16", f"give {name} cooked_beef 8", f"give {name} diamond 8", f"give {name} red_dye 4",
+                f"give {name} blue_dye 4", f"give {name} white_dye 4", f"give {name} black_dye 4",
+                f"item replace entity {name} hotbar.0 with air"):
+        env.con.run(cmd)
 
 
 @pytest.mark.skipif(not KEEP, reason="SMP_CAR_KEEP=1 keeps the car stack up to drive by hand")
@@ -86,7 +89,7 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
         kit(env, name)
         print(f"\n\nCARS TO DRIVE BY HAND\n  address   {env.stack.base}/game/   (this window is logged in as {name}; another browser has no session)"
               f"\n  cars      {', '.join(m for m, _ in made)}, in front of you, yours; a road on your left (grey), grass everywhere else"
-              f"\n  in your inventory: coal (right-click a car from outside = fuel), repair kits and tyres (right-click a damaged car / a worn"
+              f"\n  your hand is empty (slot 1): keep it so to get in. In your inventory: coal (right-click a car from outside = fuel), repair kits and tyres (right-click a damaged car / a worn"
               f"\n  wheel), a workshop (place it, right-click), dyes (the workshop's paint tab), diamonds for a trunk (click a car's back){KEYS}"
               f"  close the window or press Ctrl-C here to end.\n", flush=True)
         assert all("car" in m for _, m in made), f"a car did not spawn: {made}"
