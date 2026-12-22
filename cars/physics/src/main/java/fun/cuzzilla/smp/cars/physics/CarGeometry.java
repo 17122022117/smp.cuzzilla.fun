@@ -79,7 +79,7 @@ public final class CarGeometry {
             double[] l = hubs.get(i), r = hubs.get(i + 1);
             if (l[5] != r[5]) continue;
             double x = (Math.abs(l[0]) + Math.abs(r[0])) / 2, y = (l[1] + r[1]) / 2, z = (l[2] + r[2]) / 2;
-            l[0] = x; r[0] = -x;
+            l[0] = x; r[0] = M.neg(x);
             l[1] = r[1] = y;
             l[2] = r[2] = z;
             i++;
@@ -90,7 +90,7 @@ public final class CarGeometry {
             front = Math.max(front, h[2]);
             rear = Math.min(rear, h[2]);
         }
-        s.originHeight = -ground;                            // the pack origin sits this high above the ground
+        s.originHeight = M.neg(ground);                            // the pack origin sits this high above the ground
         // the centre of mass: on the centre line, the tuned height above the ground, and the tuned share of the
         // wheelbase from the rear axle (the weight split is a tuning: engine position, the quad's rider leaning in)
         double baseFront = Double.NEGATIVE_INFINITY, baseRear = Double.POSITIVE_INFINITY;
@@ -98,7 +98,7 @@ public final class CarGeometry {
             baseFront = Math.max(baseFront, w.z);
             baseRear = Math.min(baseRear, w.z);
         }
-        double share = -baseRear / (baseFront - baseRear);
+        double share = M.neg(baseRear) / (baseFront - baseRear);
         s.comX = 0;
         s.comY = ground + baseComH;
         s.comZ = rear + share * (front - rear);
@@ -148,14 +148,18 @@ public final class CarGeometry {
         s.axles = axles.toArray(new CarSpec.Axle[0]);
 
         // --- body: a hull from the real extent
-        // the body without its road wheels (bbox_body: only what is drawn at rest) gives the hull's extent, roof and
-        // floor, so the floor is the car's real ground clearance; older geometry files fall back to bbox + collisions
+        // the body without its road wheels (bbox_body: only what is drawn at rest) gives the hull's extent and roof;
+        // the floor is the body shell's own underside (`floor`: how low its lowest 0.25 block² reaches, body object only:
+        // no sump, axles or wheels hanging below the pan), so the clearance is the car's real one. Older geometry files
+        // fall back to bbox_body's min, then to bbox + collisions
         Map<String, ?> body = map(car.get("bbox_body"));
         Map<String, ?> bbox = body != null ? body : map(car.get("bbox"));
         double[] lo = vec(bbox.get("min")), hi = vec(bbox.get("max"));
         double clear = baseClear;
         List<?> cols = list(car.get("collisions"));
-        if (body != null) clear = Math.max(0.1, lo[1] - ground);
+        Object floor = car.get("floor");
+        if (floor instanceof Number f) clear = f.doubleValue() - ground;
+        else if (body != null) clear = Math.max(0.1, lo[1] - ground);
         else if (cols != null) {
             int n = 0;
             double low = Double.POSITIVE_INFINITY;

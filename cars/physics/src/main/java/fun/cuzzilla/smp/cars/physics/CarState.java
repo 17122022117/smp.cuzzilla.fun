@@ -44,6 +44,11 @@ public final class CarState {
     // bookkeeping
     public boolean asleep;
     public double sleepTimer;
+    /**
+     * Its parking brake is on: set when an empty car comes to rest, cleared only when someone drives it (it does not
+     * let go at speed: a parked car shoved hard slides on its locked wheels and stops, it never starts rolling).
+     */
+    public boolean parked;
     /** Steps (1/120 s) simulated since spawn: the car's clock (the net layer's sequence numbers count these). */
     public long steps;
 
@@ -181,7 +186,7 @@ public final class CarState {
         putInt(b, at, gear);
         putInt(b, at, flatMask);
         b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
-                | (occupied ? 16 : 0));
+                | (occupied ? 16 : 0) | (parked ? 32 : 0));
         putLong(b, at, steps);
         return b;
     }
@@ -222,6 +227,7 @@ public final class CarState {
         s.asleep = (flags & 4) != 0;
         s.clutchLocked = (flags & 8) != 0;
         s.occupied = (flags & 16) != 0;
+        s.parked = (flags & 32) != 0;
         s.steps = getLong(b, at);
     }
 
@@ -273,9 +279,9 @@ public final class CarState {
         putInt(b, at, Float.floatToRawIntBits((float) vx));
         putInt(b, at, Float.floatToRawIntBits((float) vy));
         putInt(b, at, Float.floatToRawIntBits((float) vz));
-        for (int w = 0; w < wheels; w++) b[at[0]++] = (byte) Math.max(0, Math.min(255, Math.round(compression[w] / 0.6 * 255)));
-        putShort(b, at, (int) Math.max(-32767, Math.min(32767, Math.round(steer * 16384))));
-        putShort(b, at, (int) Math.max(0, Math.min(65535, Math.round(rpm()))));
+        for (int w = 0; w < wheels; w++) b[at[0]++] = (byte) Math.max(0, Math.min(255, M.round(compression[w] / 0.6 * 255)));
+        putShort(b, at, (int) Math.max(-32767, Math.min(32767, M.round(steer * 16384))));
+        putShort(b, at, (int) Math.max(0, Math.min(65535, M.round(rpm()))));
         b[at[0]++] = (byte) gear;
         b[at[0]] = (byte) ((running ? 1 : 0) | (shiftTimer > 0 ? 2 : 0));
         return b;
@@ -303,7 +309,7 @@ public final class CarState {
         return s;
     }
 
-    private static int q15(double v) { return (int) Math.max(-32767, Math.min(32767, Math.round(v * 32767))); }
+    private static int q15(double v) { return (int) Math.max(-32767, Math.min(32767, M.round(v * 32767))); }
 
     private static void putD(byte[] b, int[] at, double v) { putLong(b, at, Double.doubleToRawLongBits(v)); }
 

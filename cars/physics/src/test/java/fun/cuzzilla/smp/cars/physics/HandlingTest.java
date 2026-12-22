@@ -2,7 +2,6 @@ package fun.cuzzilla.smp.cars.physics;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 /** Cornering, rollover only from real causes, drifting, worn tyres, rest and crawl, the truck. */
@@ -90,9 +89,6 @@ class HandlingTest {
     }
 
     @Test
-    @Disabled("OPEN (worker A, 2026-12-21): with the scripted drivers tried, the slide either dies or spins out within "
-            + "0.3-0.4 s; holding 20-40° for 2 s needs tyre/drivetrain tuning (rear slide ratio, LSD, engine inertia "
-            + "in a slide) or a better scripted driver. Kept as the target.")
     void aHandbrakeTurnStartsADriftThatCountersteeringHolds() {
         // rear-drive sedan with traction control off (as the sports/muscle cars): handbrake entry, then a scripted
         // driver countersteers and modulates throttle to hold a slip angle of 20-40° for 3 s
@@ -107,8 +103,12 @@ class HandlingTest {
             // sign of the slide: the velocity's side relative to the nose
             Vec3 f = r.fwd(), v = r.s.velocity();
             double side = f.x * v.z - f.z * v.x;
-            double steer = Math.signum(side) * Math.max(0, Math.min(1, (a - 5) / 35));     // countersteer ∝ angle
-            double thr = Math.max(0.05, Math.min(1, 0.5 + (30 - a) / 15));       // below 30° more power, above lift
+            // countersteer ∝ angle past 10°; throttle on the angle, firmly (below 30° more power, above lift fully):
+            // the earlier driver (from 5°, half this throttle gain, never fully off) let the slide die or spin out
+            // within 0.4 s on either core; this one settles at 29° for the whole window (6 of 162 drivers tried hold
+            // over 2 s, CARS-PLAN § Physics "Drift")
+            double steer = Math.signum(side) * Math.max(0, Math.min(1, (a - 10) / 35));
+            double thr = Math.max(0, Math.min(1, 0.5 + (30 - a) / 8));
             r.run(1, CarInput.of(thr, 0, steer, false));
             if (a >= 20 && a <= 40) best = Math.max(best, ++held); else held = 0;
         }
