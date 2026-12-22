@@ -378,6 +378,46 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     quad 0.40, cagouille 0.33, crocodile 0.26, prospector 0.22, diplomat 0.29, estate 0.27, hippo 0.12 (flick at 14;
     0.13 before, 0.03 with the measured-lateral cap alone), highwayman 0.34, thunderclap 0.28, vandal 0.38, truck
     0.16; no lock reversal over 0.01 while the wheel is held. Kerbs, slabs and car hits may still roll a car.
+  - **Slopes, reversing, slides, the wheel loads (2026-12-22, the supervisor's condition for final physics)**: the pin
+    now runs on the built-in specs (`HandlingTest`) and on the pack's geometry (`RealCarsTest`, which skips without
+    the private file), with a bar of margin > 0.05. It also covers full-lock flicks while braking hard at 14 and top
+    speed (the car stops, then reverses at full lock), and, for the tall ones (hippo, truck, crocodile), a step to
+    full lock at 8 b/s on a 1-in-6 side slope, turning up it and down it. Four holes showed up, all fixed in the cap:
+    (a) a slope's lean: the limit is now a rigid car's tip-over on that slope, (ssf cos φ − sin φ) / (cos φ + ssf
+    sin φ) g × 0.85, with φ taken from the wheels' contact heights across the heading (block tops are flat, so the
+    normals never show a slope); (b) a soft car's lean and sway: (3) a third cap on this step's wheel loads, so
+    steering that would put the light side further inside eases back below 0.3 of its half, holds at 0.3 and is free
+    above 0.45 (the steering block now runs after pass 2: steer is read only from the drivetrain and the tyres on);
+    (c) reversing: the trailing steered wheels swing the car past the lock's lateral about 2× (a reverse flick at
+    7.5 b/s pulled 14 b/s² on a lock good for 8), so the limit falls to 0.4 between 5 and 7.5 b/s backing up, and
+    in reverse the understeer is learnt from a quarter of the limit, not half (parking keeps the whole lock: pin
+    `parkingInReverseKeepsTheWholeLock`, built-in and pack, ≥ 90 % of the lock at 3 and 4 b/s for the saloon,
+    quad and truck; at 6 b/s the pack quad holds 79 %, radius 4.3 blocks, 3.7 before); (d) the slide exemption
+    gives full lock only when countersteering going forward: into the turn the cap holds (a tall car sliding down a
+    slope steered itself over). Both apply only to the cars with a roll limit; the low cars are untouched. The cap
+    is off once the car is on its side. Goldens drift and truck moved.
+  - **Handbrake turns (2026-12-22, item 5)**: the handbrake's torque per wheel is the spec's or enough to lock the
+    wheel it carries at rest, whichever is more (1.3·µ·N·r, N from the two-axle lever); a fixed 4000 N·m couldn't
+    lock the pack's bigger, heavier cars (the thunderclap's rear tyres carry 6100 N·m: it turned 37° on a 0.6 s
+    pull at 14 b/s). The parking brake uses the same torque. Pin `theRearHandbrakeTurnsAndRecovers` (built-in and
+    pack): thunderclap, vandal, highwayman on road and grass, at 14 b/s: 0.8 s pull ≥ 90° in 2 s, 0.6 s tap ≥ 75°,
+    back within 2.5 s on a keyboard recovery (full opposite lock while the slip is over 10° and not falling fast);
+    pack 100-154° / 84-146°, back 0.45-1.45 s; built-in 127-160° / 119-163°. Full throttle in a straight line never
+    slides (0.0°). The built-in thunderclap's centre of mass is lowered (0.50 → 0.42) so that, like the pack's, it
+    has no roll limit. The rear-drive power slide on request is on hold (side branch, supervisor's call). Goldens
+    drift and stairs moved.
+  - Feel checks (supervisor): the handbrake turn and the power slide of the thunderclap, vandal and highwayman are
+    the same to the degree before and after (d) (none of them has a roll limit in the pack). Two gaps found that
+    were already there: no car power-slides (full throttle and full lock from 8 b/s reaches 4-6° of slip: the
+    drive governor that keeps cornering tyres from breaking loose stops it), and the pack thunderclap and vandal
+    turn only 38-43° in a 0.6 s handbrake pull at 14 b/s (the highwayman 111°).
+    - Margins, built-in: quad 0.40, cagouille 0.33, crocodile 0.23 (side slope), prospector 0.28, diplomat 0.29,
+      estate 0.27, hippo 0.10 (side slope; braking flick > 0.10), highwayman 0.34, thunderclap 0.30, vandal 0.38,
+      truck 0.23. Pack: quad 0.11 (handbrake at 14), cagouille 0.43, crocodile 0.30, prospector 0.29, diplomat
+      0.42, estate 0.41, hippo 0.25 (side slope), highwayman 0.47, thunderclap 0.47, vandal 0.50, truck 0.12 (side
+      slope). On the slope the margin is the lighter side's share over 0.15 s: the test plane is 1-block terraces
+      and each crossing knocks a wheel's load to 0 for an instant (an impact, not a roll; the instant minimum is
+      printed too).
   - `roadsCornerClearlyFasterThanGrass` now classifies a car as assist-limited when the cap held its lock back where
     it pulled most. Goldens: drift, truck.
 - **The 4×4s' gearbox (2026-12-22)**: the quad, crocodile and prospector had {11, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82}:
@@ -583,6 +623,42 @@ The overlay build adds `cars/physics/src/main/java` as an extra source directory
 `client/build.sh` / `apply_smp`, like the other overlay sources), so the browser runs the very same classes. Nothing is
 copied. The sources target Java 17 (`options.release = 17`) for TeaVM. smp-polish compiles them through a `sourceSets`
 srcDir (`smp/polish/build.gradle.kts`), and its `./gradlew test` runs these tests too.
+
+### Hand-over at the end of wave 3 (2026-12-22)
+
+Final physics head for wave 3: 1f7abcd. Steering sign: `CarState.steer` and `CarInput` steer are RIGHT positive.
+Any change to a golden or to the exact state goes to the netcode worker first; the driving client reads goldens
+from `DeterminismTest`.
+
+**Open feel item: the rear-drive power slide.** Not in this branch. Three tries are on the local side branch
+`cars-power-slide-wip` (0d9cb7b). What is there: a latched `CarState.slide` (flag bit 128), set by full throttle with
+|steer| >= 0.7 or rear slip tan >= 0.14, cleared by lift, brake, handbrake, speed outside 2-22 b/s, airborne, or rear
+slip tan < 0.09 with yaw rate < 0.3; traction control trimmed on the rear slip (engine free under tan 0.27, peak at
+0.40, zero at 0.62); a steering assist that eases the lock INTO the turn past rear slip tan 0.47 and holds it at 0.58,
+rate-limited. The latch and the assist work (no lock reversals, countersteer never drops the latch). The band does not:
+
+1. Trimming the drive to zero at 32° hands the rear its grip back, so the slide collapses (full lock and full
+   throttle held: the slip swings between 0° and the peak, held 0-0.9 s).
+2. On low grip (grass) the free engine torque below 15-22° overshoots to 60-75° before the trim bites: the band is in
+   slip, the overshoot is in rotation the trim cannot undo.
+
+Idea for a fourth design: hold the slip by trimming toward a target drive force instead of to zero: drive torque =
+r x (the rear's sliding-level force) x (1 + kp x (target - rear slip)), target about tan 0.38 (21°), clamped to
+0.6-1.3 of the sliding level, grip-dependent through tyre mu x surface grip, plus a yaw-rate term so grass does not
+overshoot. Keep the latch and the steering assist.
+
+Bars (supervisor): power slide >= 15° held 2 s with countersteer, never past 40°, yaw rate under 0.3 within 2 s of
+lifting; full lock and full throttle held 6 s stays in 15-35° without a spin; hands-off recovery <= 2.5 s; straight
+full throttle under 3°; the slalom, the golden scripts and the honest drives never latch. No extra key for it
+(Ctrl+W closes a browser tab; the request is implicit).
+
+Pins added in wave 3, green on 1f7abcd, built-in specs and pack geometry (`RealCarsTest`, skipped without the
+private geometry file): `HandlingTest.rollPin` (no car rolls, lighter side's load share > 0.05; lowest: built-in
+hippo 0.07, pack quad 0.11, pack truck 0.12), `reversePin` (>= 90 % of the lock at 3 and 4 b/s in reverse),
+`handbrakePin` (0.8 s pull >= 90° in 2 s, 0.6 s pull >= 75°, recovered within 2.5 s).
+
+How to run: `cd smp/polish && JAVA_HOME=/usr/lib/jvm/java-25-openjdk ./gradlew test --continue`, untimed, with
+`SMP_CARS_GEOMETRY` pointing at the private geometry file for the pack tests.
 
 ## § Netcode (the wire, prediction, what others see)
 
