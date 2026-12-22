@@ -430,6 +430,33 @@ class NetSimLeanTest {
         out("");
     }
 
+    /**
+     * A car comes into a joint simulation from its last report and runs alone up to the group's clock, through whatever
+     * stands in front of it. How far back that report lies is taken from the timing of the driver's reports of the last
+     * seconds, and a client whose car clock fell behind in that time (a browser that hung for a second; a clock that ran
+     * fast and was put back) made the estimate a second too old: the car drove alone for up to 120 steps. So the estimate
+     * is held to when the report came (CarServer.enter, baseRanMs).
+     */
+    @Test void aCarComesIntoAJointSimulationAloneOnlyForItsLinksLateness() {
+        double z2 = 2 * Bench.NOSE + 0.1;
+        // (1.4 s: the pair that stood joined at rest is taken apart during the hang, and comes together again at 2.55 s)
+        for (double hang : new double[] {1.4}) {
+            DoubleToIntFunction both = t -> t < 2 || t > 6 ? 0 : pedal(1);
+            Run r = run(60, 60, 0, z2, Math.PI, both, both, 8, new Bench.World(), false, x -> {
+                x.b.hitchAt = 1.95 - hang;                // (back just before the pedals go down)
+                x.b.hitchLen = hang;
+            });
+            String what = "its browser hung for " + hang + " s until just before both floor it nose to nose";
+            assertTrue(r.rig.server.jointsBegun >= 1, what + ": they are one simulation");
+            assertTrue(r.rig.server.soloLongest <= 30, what + ": the car runs alone for a link's lateness, no more (steps): " + r.rig.server.soloLongest);
+            double gap = leastGap(r, Double.MAX_VALUE);
+            // (pedals at 2 s, one simulation from 2.55 s: the half second between is the judged way, where two floored
+            // sedans stand 0.11 to 0.12 into each other on 10 draws; without the bound: 47 steps alone)
+            assertTrue(gap > -0.15, what + ": the two cars never go into or through each other: " + gap);
+            assertEquals(0, r.a.corrections, what + ": the other driver is not corrected");
+        }
+    }
+
     @Test void stalledAndModifiedClients() {
         out("### Stalled and modified clients in a lean (ping 60 both, both on 100 % from 2 s to 10 s nose to nose; the second driver's client misbehaves from 4 s)");
         out("");
@@ -486,6 +513,11 @@ class NetSimLeanTest {
             double gap = leastGap(r, k == 3 && !Double.isNaN(r.ended) ? r.ended : Double.MAX_VALUE);
             assertTrue(gap > -0.1, what + ": the two cars never go into or through each other: " + gap);
             assertTrue(at10 > -1.0, what + ": the misbehaving client gains no ground: " + at10);
+            // A car runs alone from its last report to the group's clock when it comes into a joint simulation, through
+            // whatever stands in front of it: only ever a link's lateness (here: half of ping 60, 150 ms of slack, a
+            // report's 50 ms). With the client's clock ×1.5 the estimate was a second in the past, and a quad crept
+            // alone through the car it was joining (9.4 blocks through it on 4 draws of 10).
+            assertTrue(r.rig.server.soloLongest <= 30, what + ": a car coming into a joint simulation runs alone for a link's lateness, no more (steps): " + r.rig.server.soloLongest);
             assertTrue(r.longestFreeze <= 1.3, what + ": the other driver's car is never frozen (while both stand pressed, news comes once a second): " + r.longestFreeze);
             // (k == 3, after the joint has ended: the two roll into each other again, and that touch is judged against
             // the second car's last report, up to 700 ms old; one correction to the honest driver since core 88838aa,

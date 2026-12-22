@@ -148,6 +148,8 @@ public final class CarServer {
         /** ... while another driven car is within timeRange blocks (3 s at 40 m/s closing). */
         public double timeRange = 128;
         public int shoveMs = 100, shoveWaitMs = 400, shoveApartMs = 1500, shoveQuietMs = 1000;
+        /** A car coming into a joint simulation: how much later than its quickest trip its last report may have arrived (see enter). */
+        public int soloSlackMs = 150;
         /** False: never (two drivers in contact stay the judged case). */
         public boolean shove = true;
         /** Reports may go on naming a pushed car we took back at once for this long (see Car.ghost). */
@@ -199,6 +201,8 @@ public final class CarServer {
         /** The quickest a report has come lately (server ms minus its clock), so a held-up one can be told; -1 = none yet. */
         double lateBase;
         long lateMs = -1;
+        /** The step our base is at was run by the driver's client no earlier than this (server ms): when the report with it came, less the quickest trip and soloSlackMs. */
+        double baseRanMs = Double.NEGATIVE_INFINITY;
         int lateN;
         /**
          * The driver's step clock against ours, for lining two drivers up (ranAt): the quickest of the last 64 reports
@@ -305,6 +309,8 @@ public final class CarServer {
     public int jointsBegun, jointsEnded, inputsTaken, jointSteps, jointLateSteps;
     /** Cars that left a joint simulation; joint simulations that became one with another. */
     public int jointsLeft, jointsMerged;
+    /** The most steps a car ran alone on its way into a joint simulation (see enter). */
+    public int soloLongest;
     /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
     public int jointsHanded;
 
@@ -572,6 +578,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
+        c.baseRanMs = nowMs - tune.soloSlackMs;
         c.clock = 0;
         c.clockSeq = c.now.seq;
         c.clockMs = nowMs;
@@ -856,6 +863,8 @@ public final class CarServer {
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
         if (behind < 0 - tune.clockLead) {
             takeOver(c, Net.WHY_RATE, nowMs);
+            c.lateMs = -1;                               // what its reports said about its clock counts for nothing:
+            c.lateN = 0;                                 // no joint simulation until shoveReports sound ones (canLean)
             return;
         }
         if (behind > tune.clockBehind) {
@@ -1291,6 +1300,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.now.set(st);
         c.lastReportMs = nowMs;
+        c.baseRanMs = nowMs - rtt(c.driver) / 2 - tune.soloSlackMs;
         if (m.contact == 0 && nowMs >= c.contactUntilMs) {
             c.pre.set(st);
         }
@@ -1844,9 +1854,14 @@ public final class CarServer {
      * members already in it are not touched: no new epoch, no restart; their next state names one car more.
      */
     private void enter(Joint g, Car c, long nowMs) {
-        double at = ranAt(c, c.base.seq);
+        // (When its client ran that step, by its reports' timing; but no earlier than that report can have been on its
+        // way: the quickest trip plus soloSlackMs of jitter, see baseRanMs. The steps from there to the group's clock it runs alone,
+        // through whatever stands in front of it, so they are only ever a link's lateness. A client whose clock ran
+        // fast had this estimate a second in the past: its car crept alone through the one it was joining.)
+        double at = Math.max(ranAt(c, c.base.seq), c.baseRanMs);
         int k0 = (int) Math.max(g.n, Math.ceil((at - g.tau) / STEP_MS - 1e-6));
         int solo = (int) Math.max(0, Math.min(Net.STEP_HZ, M.round((g.tau + k0 * STEP_MS - at) / STEP_MS)));
+        soloLongest = Math.max(soloLongest, solo);
         c.sim.load(c.baseExact);                         // its last accepted report, exactly
         takeMods(c);
         c.jFrom = k0;
@@ -2287,6 +2302,7 @@ public final class CarServer {
         c.baseExact = c.sim.save();
         c.pre.set(c.now);
         c.lastReportMs = nowMs;
+        c.baseRanMs = g.time() - tune.soloSlackMs;       // (the group's clock is when its client ran that step)
         c.idleSinceMs = -1;
         c.restSteps = 0;
         c.jApartMs = -1;
