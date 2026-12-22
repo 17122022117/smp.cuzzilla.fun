@@ -83,7 +83,8 @@ public final class CarState {
     public transient boolean shifting, airborne;
     /**
      * Full throttle in a forward gear, engine running, slower than 1 block/s (stalled or sliding back), and either pitched up more than 14° or pressed
-     * against something: "this slope or step is too much for this car". Instantaneous; the caller debounces it (e.g.
+     * against a step or high-centred on one: "this slope or step is too much for this car". Not against a wall: anything
+     * solid 1.5 blocks above the car's ground just ahead of its nose (a block and a slab, more than any car climbs). Instantaneous; the caller debounces it (e.g.
      * held 2 s) before showing the one-time hint "use a slab road, or an off-roader".
      */
     public transient boolean climbBlocked;

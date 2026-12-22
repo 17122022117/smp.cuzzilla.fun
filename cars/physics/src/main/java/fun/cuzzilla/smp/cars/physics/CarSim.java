@@ -41,6 +41,8 @@ public final class CarSim {
     /** Steady cornering acceleration the steering assist allows (m/s²): under the rollover limit, for cars that would
      * roll before their tyres slide (infinite for the others). */
     private final double cornerLimit;
+    /** The body's front (car frame, from the centre of mass), its half width, and the centre of mass's height at rest. */
+    private final double noseZ, halfWidth, comHeight;
 
     /** The steering assist's cornering limit (m/s², infinite for a car whose tyres slide before it rolls). */
     double cornerLimit() { return cornerLimit; }
@@ -117,6 +119,14 @@ public final class CarSim {
         for (CarSpec.Axle a : spec.axles) halfTrack = Math.min(halfTrack, Math.abs(spec.wheels[a.left].x - spec.wheels[a.right].x) / 2);
         for (CarSpec.Wheel w : spec.wheels) comH += (w.restLength - spec.mass * spec.gravity / n / w.spring + w.radius - w.y) / n;
         double ssf = halfTrack == Double.POSITIVE_INFINITY ? 2 : halfTrack / Math.max(0.2, comH);
+        comHeight = comH;
+        double nz = 0, hw = 0;
+        for (int b = 0; b + 5 < spec.body.length; b += 6) {
+            nz = Math.max(nz, spec.body[b + 5]);
+            hw = Math.max(hw, Math.max(Math.abs(spec.body[b]), Math.abs(spec.body[b + 3])));
+        }
+        noseZ = nz;
+        halfWidth = hw;
         cornerLimit = 0.85 * ssf < spec.mu * 1.1 ? 0.85 * ssf * spec.gravity : Double.POSITIVE_INFINITY;
         int nb = spec.body.length / 6;
         boxCentre = new Vec3[nb];
@@ -551,9 +561,24 @@ public final class CarSim {
 
         touching = false;
         collide(s, prev);
-        s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0
-                && (fwd.y > 0.25 || s.impact > 0 || touching);     // nose up, hit something or high-centred
+        // a climb it can't make (the "too steep for this car" hint): stalled flat out with the nose up on a grade, or
+        // against a step or high-centred on one; not against a wall: something solid 1.5 blocks above the ground the
+        // car stands on, just ahead of its nose (a block and a slab: no car climbs that), is a wall, not a climb
+        boolean stalled = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0;
+        s.climbBlocked = stalled && (fwd.y > 0.25 || (s.impact > 0 || touching) && !wallAhead(s));
         sleepCheck(s, in, pos0, q0);
+    }
+
+    /** Something solid 1.5 blocks above the car's ground, 0.3 ahead of its nose (middle or either side)? */
+    private boolean wallAhead(CarState s) {
+        Quat q = s.rotation();
+        Vec3 at = s.position().addScaled(q.rotate(Vec3.UP), 1.5 - comHeight).addScaled(q.rotate(Vec3.FORWARD), noseZ + 0.3);
+        Vec3 side = q.rotate(Vec3.LEFT).scale(0.6 * halfWidth);
+        for (int k = -1; k <= 1; k++) {
+            Vec3 p = at.addScaled(side, k);
+            if (terrain.solidCell(p.x, p.y, p.z)) return true;
+        }
+        return false;
     }
 
     /** How much faster the driven wheels on the ground turn than the car moves (slip ratio, their drive-weighted mean). */

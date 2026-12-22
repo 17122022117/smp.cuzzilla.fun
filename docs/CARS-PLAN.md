@@ -348,6 +348,12 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     the gears either side (measured 75-114 %), rpm under the redline, driven-tyre slip under max(1, 1.1 × the slip
     before the shift); kick-down from third pulls harder than the cruise within 0.5 s and drops a gear wherever one
     fits; braking to a stop from flat out downshifts under the redline. New goldens: all seven.
+- **`climbBlocked` means a climb the car can't make (2026-12-22)**: it was set flat out and stalled on any impact
+  or touch, so a plain wall raised the server's "too steep for this car" hint. Narrowed in place (no second flag):
+  stalled flat out with the nose up more than 14°, or pressed against a step or high-centred on one; not when
+  anything solid stands 1.5 blocks above the car's ground just ahead of its nose (a block and a slab: no car climbs
+  that). Pin `TerrainTest.climbBlockedMeansAClimbTheCarCantMakeNotAWall`: thunderclap at a 1-block step 40 of 40
+  ticks, at a 2- or 3-high wall 0; the quad at a 2- or 3-high wall 0. The stairs pin still sees it on a flight.
 - **Steering lock and the roll-stability cap (2026-12-22)**: the steering lock is the physics' own (`Cars`), not the
   pack's max_steering_angle (its model's); the client draws the front wheels at `CarState.steerTan[i]`, the physics'
   real angle per wheel. Quad, crocodile, hippo and truck: lock tan 0.70 (35°), `steerSpeedRef` 18 (truck and hippo
