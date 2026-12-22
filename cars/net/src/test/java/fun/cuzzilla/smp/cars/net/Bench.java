@@ -48,6 +48,8 @@ final class Bench {
     static final double TOP = sized().topSpeed;
     /** Centre of mass to the front bumper. */
     static final double NOSE = PhysCar.netSpec(sized()).hz + PhysCar.netSpec(sized()).cz;
+    /** Centre of mass to the rear bumper (a real car's centre of mass is not in the middle). */
+    static final double TAIL = PhysCar.netSpec(sized()).hz - PhysCar.netSpec(sized()).cz;
 
     static final class World implements fun.cuzzilla.smp.cars.physics.World {
         /** Walls three blocks high: {minX, minZ, maxX, maxZ} in whole blocks (max exclusive). */

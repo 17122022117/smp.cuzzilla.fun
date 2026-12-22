@@ -337,7 +337,11 @@ class NetSimLeanTest {
                 double mid = (Rig.at(r.a.body, 16)[1] + Rig.at(r.b.body, 16)[1]) / 2 - z2 / 2;
                 first = Double.isNaN(first) ? mid : first;
                 assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, names[k]);
-                assertEquals(first, mid, 1e-9, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                // A real pack car's idle hunts (the thunderclap's between 93.83 and 93.90 rad/s) and burns fuel, and each
+                // ping gives the engines a different number of idle steps before the pedal (891 to 903 here): the two
+                // cars are the same as each other to the last bit, the launch is not the same from ping to ping
+                // (0.0004 to 0.009 block of 56). The tier-2 sedan idles steadily: there the result is the same digit for digit.
+                assertEquals(first, mid, RealPack.MODEL == null ? 1e-9 : 0.001 * Math.abs(first) + 0.01, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
             }
         }
     }
@@ -358,6 +362,7 @@ class NetSimLeanTest {
         out("| ping: one / the other | corrections | joint states as predicted / replayed: one, other | own car on its driver's screen, frame Δv excess (m/s): one, other | the other car on that screen: one, other | the other's wheel at 8 s shows on its own screen after (ms) | ... on the first driver's screen after (ms) |");
         out("|---|---|---|---|---|---|---|");
         double z2 = 2 * Bench.NOSE + 0.1;
+        double ownFirst = Double.NaN;
         for (double[] ping : PINGS) {
             DoubleToIntFunction sa = t -> t < 2 || t > 10 ? 0 : pedal(1);
             DoubleToIntFunction sb = t -> t < 2 || t > 10 ? 0 : t < 5 ? pedal(0.6) : t < 6.5 ? 0 : CarInput.pack(1, 0, t < 8 ? 0 : 0.5, 0);
@@ -373,7 +378,11 @@ class NetSimLeanTest {
             bar(what + ": own car while the other changes, first driver", ownA, ownBar(ping[0]));
             bar(what + ": own car while the other changes, second driver", ownB, ownBar(ping[1]));
             bar(what + ": the other car", Math.max(othA, othB), othBar(ping));
-            assertTrue(own < 250, what + ": one's own wheel bites at once (the steering's own time): " + own);
+            // the steering's own time: 0.2 s for the sedan; a heavier, longer car pinned nose to nose turns later (the
+            // thunderclap 0.35 s). What must hold is that the network adds nothing: the same at every ping, a frame or two
+            ownFirst = Double.isNaN(ownFirst) ? own : ownFirst;
+            assertTrue(own < (RealPack.MODEL == null ? 250 : 500), what + ": one's own wheel bites at once (the steering's own time): " + own);
+            assertTrue(Math.abs(own - ownFirst) <= 35, what + ": and at the same moment at every ping: " + own + " against " + ownFirst);
         }
         out("");
     }
@@ -511,7 +520,7 @@ class NetSimLeanTest {
                 DoubleToIntFunction sb = kind == 0 ? t -> t < 2 || t > 5 ? 0 : pedal(0.6) : kind == 2 ? t -> t < 2 || t > 8 ? 0 : pedal(0.6)
                         : t -> t < 2 || t > 9.5 ? 0 : t > 8 ? CarInput.pack(0, 1, 0, 0) : pedal(0.6);
                 Bench.World world = new Bench.World();
-                double face = Math.ceil(z2 + Bench.NOSE + 0.3);
+                double face = Math.ceil(z2 + Bench.TAIL + 0.3);     // (the second car faces the first: its tail is at the wall)
                 if (kind >= 1) {
                     world.wall(-6, face, 6, face + 2);
                 }
@@ -535,7 +544,7 @@ class NetSimLeanTest {
                 double backA = excess(r.a.drawn.get(2), r.b.body, end, kind >= 1 ? 8.9 : 12.5), backB = kind >= 1 ? 0 : excess(r.b.drawn.get(1), r.a.body, end, 12.5);
                 double past = 0;
                 for (Rig.Frame fr : r.rig.authority.get(2)) {
-                    past = Math.max(past, fr.z + Bench.NOSE - face);
+                    past = Math.max(past, fr.z + Bench.TAIL - face);
                 }
                 out(f("| %s | %.0f / %.0f ms | %d / %d | %d | %d | %.2f | %.2f, %.2f | %.2f, %.2f | %.3f | %s |",
                         kind == 0 ? "lean, then the first car backs away at 5 s" : kind == 1 ? "the second car pinned against a wall, both brake at 8 s, its driver gets out at 9 s"
