@@ -883,6 +883,16 @@ one list of servers (`SmpBot.servers`: event label -> tag + RCON); smp-polish ac
 secret. Discord <-> every server is unchanged. Also fixed: the bot logged every relayed line as "refused" (RCON hands back
 the broadcast's console echo); only the plugin's "refused: ..." answer counts now.
 
+## Cars: the registry is the only save (2026-12-22, supervisor ruling)
+- A survival car's entities are not persistent: `cars.yml` (SafeYaml, atomic) is the only record, and a placed car is
+  stood up from it when its surroundings load. One save path means a backup, a crash or a cloned chunk can never bring
+  back a second car; the price is that the file must be written before anything is handed over (it is, in the same tick).
+- Items carry only id + generation; what the car is worth lives in the registry. A stale copy turns to "car wreckage".
+- Items owed (`owed`): set before an item is handed over, cleared once the player's data or the mail with it is on disk;
+  still set at the next login = they get it then, one generation on.
+- A car that comes back (void, walled in, an admin restore) goes into its owner's mailbox when they have one (with a
+  letter), else to their inventory now or at their next login.
+
 ## What the server trusts a client for (hard-test phase, 2026-12-22)
 A member can join with a modified client (CLIENT-1), so every new feature was read for what it believes. Changed:
 - **Fire rate: the slack is time, not shots.** The bucket banked whole shots, so a paused bolt-action held a second
@@ -901,6 +911,7 @@ force hip spread), draw time after a slot switch, an eye up to 1.5 blocks off in
 aim tolerance, a shot while a server screen is open, rewind by a ping the client inflated (capped at 200 ms).
 For the cars: a passenger's eye lags the server's by the ride's speed × (ping + interpolation), so `eye-tolerance` 1.5
 refuses honest passengers of anything fast; widen it for passengers there (the block check above still holds).
+  Done: riders get `SurvivalCars.eyeSlack` (1 + speed × (0.15 s + ping)) on top, the block check unchanged.
 - **Servers without a permission plugin** (arena, deathmatch, Season 0) only took Bukkit's and Paper's own commands out
   of the tree a player is sent: `/plugins` and `/version` were invisible but ran. smp-polish now denies each non-op the
   same nodes `./ops.sh perms` denies on the smp (one list, `test_configs` keeps them equal), so they answer like a

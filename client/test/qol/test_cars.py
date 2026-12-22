@@ -1,0 +1,1073 @@
+"""Cars in survival (docs/CARS-PLAN.md § Survival; smp-polish SurvivalCars, CarNet). Real server, real browser players
+for the clicks (park, get in, refuel, pickup, the workshop screen); the driving itself comes from CarBot, the net
+module's own driver side (Predictor + PhysCar) speaking the car protocol for a player through the test hooks, because the
+browser build under test may not drive cars yet. The geometry is the invented test file (tools/cars_test_geometry.py).
+
+Every exchange that moves items checks the ledger (players, ground, trunks): nothing appears or vanishes.
+"""
+import math
+import re
+import time
+
+import pytest
+
+from qol_fixtures import GROUND, Box
+
+X, Z = 1400, -900                    # its own chunks: nothing else in the suite is out here
+A, B, C = "smptester", "smpalt", "smpthird"        # A builds, B borrows/steals, C watches
+AREA = Box(X - 40, GROUND - 3, Z - 40, X + 40, GROUND + 12, Z + 40)
+
+
+@pytest.fixture
+def cars(qol):
+    for n in (A, B, C):
+        qol.player(n)
+    qol.con.test("reset", "car-bot")
+    qol.con.test("reset", "garage")
+    qol.scene.clear_area(X, Z, r=40, h=14)
+    for n in (A, B, C):
+        p = qol.player(n)
+        p.sneak(False)
+        p.close_any_screen()
+        qol.con.run(f"ride {n} dismount")
+        qol.scene.clear_inv(n)
+        qol.con.food(n, 20)
+        qol.con.run(f"gamemode survival {n}")
+    qol.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")
+    # B too: a passenger who got out in the last test stands beside the car's door (since getting out puts you there),
+    # which is where this test's car stands, between A and it: A's click on the car hit B (e2e 2026-12-22)
+    qol.con.run(f"tp {B} {X - 30.5} {GROUND} {Z - 3.5}")
+    unsound0 = qol.con.test("state", "car-unsound")["unsound"]
+    yield qol
+    u = qol.con.test("state", "car-unsound")                 # (netcode: a state the server handed a driver failed its own check)
+    assert u["unsound"] == unsound0, f"unsound state handed to a driver: {u['why']} {u['exact']}"
+    qol.con.test("reset", "car-bot")
+    for n in (A, B, C):
+        qol.player(n).sneak(False)
+        qol.con.run(f"ride {n} dismount")
+    qol.con.test("reset", "garage")
+
+
+# ---------------------------------------------------------------------------------------------- helpers
+
+def garage(qol):
+    return qol.con.test("state", "garage")
+
+
+def car(qol, cid):
+    """The registry's entry; x y z = where a standing car is now (the saved position stays in saved_x/y/z)."""
+    c = next(c for c in garage(qol)["cars"] if c["id"] == cid)
+    if "lx" in c:
+        c["saved_x"], c["saved_y"], c["saved_z"] = c["x"], c["y"], c["z"]
+        c["x"], c["y"], c["z"] = c["lx"], c["ly"], c["lz"]
+    return c
+
+
+def events(qol, mark, ev=None):
+    return [l for l in qol.con.logs("SMPCAR", mark) if ev is None or l.get("event") == ev]
+
+
+def msgs(qol, mark, to=None, key=None):
+    return [m for m in qol.con.logs("SMPMSG", mark) if (to is None or m["to"] == to) and (key is None or m["key"] == key)]
+
+
+def wait(cond, what, timeout=8.0, step=0.2):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        v = cond()
+        if v:
+            return v
+        time.sleep(step)
+    raise AssertionError(f"timed out: {what}")
+
+
+def build(qol, who=A, model="quad"):
+    e = qol.con.test("state", "garage-build", who, model)
+    assert e["state"] == "ITEM" and not e["owed"], e
+    return e["id"]
+
+
+def held_car(qol, who):
+    """{slot: (id, gen)} of the car items in a player's inventory."""
+    out = {}
+    for slot, it in qol.con.inv(who)["slots"].items():
+        i, g = re.search(r"car-id\W*(\d+)", it["components"]), re.search(r"car-gen\W*(\d+)", it["components"])
+        if it["type"] == "paper" and i and g:
+            out[int(slot)] = (int(i.group(1)), int(g.group(1)))
+    return out
+
+
+def to_hand(qol, who, pick=None):
+    """A car item (the first, or `pick`'s slot) into hotbar 0, the selected slot."""
+    held = held_car(qol, who)
+    src = pick if pick is not None else next(iter(held))
+    if src != 0:
+        qol.con.run(f"item replace entity {who} hotbar.0 from entity {who} container.{src}")
+        qol.con.run(f"item replace entity {who} container.{src} with air")
+
+
+def park(qol, who=A, at=(X, Z), timeout=6):
+    """The car item in hotbar 0, right-click the ground two blocks ahead. Returns the SMPCAR 'placed' line."""
+    p = qol.player(who)
+    to_hand(qol, who)
+    p.aim(at[0] - 4, GROUND, at[1], at=(at[0], GROUND - 1, at[1]), dy=1.0)
+    mark = qol.con.mark
+    for _ in range(2):                    # a slow software frame can swallow a click: one retry, logged
+        p.use()
+        try:
+            placed = wait(lambda: events(qol, mark, "placed") or None, "placed", timeout)[0]
+            time.sleep(0.6)               # (the held click that parked it: the placer's clicks on it count again after 0.45 s)
+            return placed
+        except AssertionError:
+            if events(qol, mark, "stale") or msgs(qol, mark, who):
+                raise
+            print(f"park: {who}'s click did nothing, once more")
+    raise AssertionError(f"not placed: {qol.con.logs('SMPMSG', mark)[-3:]}")
+
+
+def look_at_car(qol, who, cid, side=-1, back=False, sneaking=False):
+    """Stand next to the car (its left side, or behind it) and look at its middle."""
+    c = car(qol, cid)
+    x, y, z = c["x"], c["y"], c["z"]
+    if back:
+        sx, sz = x - 3.6, z                  # placed facing +x (yaw -90): its back is towards -x
+    else:
+        sx, sz = x, z + side * 2.4
+    p = qol.player(who)
+    p.aim(int(sx // 1), GROUND, int(sz // 1), at=(int(x // 1), GROUND, int(z // 1)), dy=0.6, sneaking=sneaking)
+    return p
+
+
+def assert_beside(qol, who, cid, what):
+    """Out of the car (supervisor ruling 2026-12-22): feet on the ground, outside the car's box seen from above, not on its roof."""
+    st = qol.con.player(who)
+    assert st["vehicle"] is None, f"{what}: {who} still rides"
+    cx, cz, yaw, hx, hz, floor = car(qol, cid)["outline"]
+    r = math.radians(yaw)
+    dx, dz = st["x"] - cx, st["z"] - cz
+    along, across = dx * -math.sin(r) + dz * math.cos(r), dx * math.cos(r) + dz * math.sin(r)
+    assert abs(along) >= hz + 0.3 or abs(across) >= hx + 0.3, f"{what}: {who} inside the car's box ({along:.2f}, {across:.2f})"
+    assert abs(st["y"] - floor) <= 1.01, f"{what}: {who}'s feet at {st['y']}, the car's floor at {floor}"
+    below = qol.con.block(math.floor(st["x"]), math.floor(st["y"] - 0.01), math.floor(st["z"]))["type"]
+    assert not below.endswith("air"), f"{what}: {who} stands on {below}"
+
+
+def bot(qol, who, *args):
+    return qol.con.test("state", "car-bot", who, *args)
+
+
+def drive(qol, who, cid, throttle, steer=0.0, seconds=3.0, brake=0.0):
+    bot(qol, who, "drive", throttle, steer, brake)
+    time.sleep(seconds)
+    bot(qol, who, "drive", 0, 0, 1)
+    time.sleep(1.0)
+    return car(qol, cid)
+
+
+def seat_in(qol, who, cid, seat=0):
+    c = car(qol, cid)
+    net = c["net"]
+    if c["riders"].count(who) == 0:                          # (a seat is only taken from within 6 blocks)
+        qol.con.run(f"tp {who} {c['x']:.2f} {GROUND} {c['z'] + 2.5:.2f}")
+        time.sleep(0.3)
+    bot(qol, who, "on")
+    bot(qol, who, "in", net, seat)
+    wait(lambda: car(qol, cid)["riders"][seat] == who, f"{who} in seat {seat}")
+    if seat == 0:
+        wait(lambda: bot(qol, who)["driving"], f"{who} has the wheel")
+
+
+# ---------------------------------------------------------------------------------------------- the loop
+
+def test_cars_are_on_with_every_launch_model_and_its_recipes(cars):
+    g = garage(cars)
+    assert g["on"], g["why"]
+    assert sorted(g["models"]) == sorted(["quad", "cagouille", "crocodile", "prospector", "diplomat", "diplomat_estate", "hippo",
+                                          "highwayman", "thunderclap", "vandal", "longhauler"])
+    assert g["recipes"], "tyre + repair kit recipes registered in the season world"
+    assert g["unknown"] == [], f"cost keys that are no item: {g['unknown']}"
+
+
+def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q)
+    before = led.totals()
+    placed = park(q)
+    assert placed["car"] == cid and placed["gen"] == 2
+    c = car(q, cid)
+    assert c["state"] == "PLACED" and c["live"] and held_car(q, A) == {}
+    led.assert_conserved(before, {"paper": -1})              # the item became the car
+
+    seat_in(q, A, cid)
+    fuel0, x0 = car(q, cid)["fuel"], car(q, cid)["x"]
+    c = drive(q, A, cid, 1.0, 0, 4)
+    assert abs(c["x"] - x0) > 15, f"it drove: {x0} → {c['x']}"
+    assert c["fuel"] < fuel0, "driving burns fuel"
+    assert max(c["wear"]) > 0, "driving wears tyres"
+    assert bot(q, A)["corrections"] <= 2, "an honest driver is (almost) never corrected"
+
+    # empty tank: the engine won't pull
+    q.con.test("state", "garage-set", cid, "fuel", 0)
+    time.sleep(1)
+    x1 = car(q, cid)["x"]
+    c = drive(q, A, cid, 1.0, 0, 3)
+    assert abs(c["x"] - x1) < 2.5, f"no fuel, no driving ({x1} → {c['x']})"
+
+    # refuel from outside with coal: whole stack as fits
+    bot(q, A, "out")
+    wait(lambda: car(q, cid)["riders"][0] == "", "A out")
+    q.scene.give(A, "coal", 5)
+    q.con.run(f"item replace entity {A} weapon.mainhand with coal 5")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid)
+    p.use()
+    ev = wait(lambda: events(q, mark, "refuelled"), "refuelled")[0]
+    assert ev["items"] >= 1 and car(q, cid)["fuel"] > 0
+
+    # a crash into a wall hurts the car
+    seat_in(q, A, cid)
+    c = car(q, cid)
+    wx = int(c["x"]) + 14
+    q.scene.fill(wx, GROUND, int(c["z"]) - 4, wx, GROUND + 3, int(c["z"]) + 4, "stone")
+    h0 = c["health"]
+    bot(q, C, "on")                                          # a watcher: hears the wall crash too (FX_CRASH for block hits)
+    q.con.run(f"tp {C} {c['x']:.1f} {GROUND} {c['z'] + 8:.1f}")
+    time.sleep(1)
+    fx0 = bot(q, C)["crashFx"]
+    mark = q.con.mark
+    bot(q, A, "drive", 1.0, 0, 0)                            # full throttle until it meets the wall 14 m ahead
+    hurt = wait(lambda: events(q, mark, "hurt"), "the wall crash hurts the car", timeout=10)   # (4 s of throttle only just got there)
+    bot(q, A, "drive", 0, 0, 1)
+    time.sleep(1.0)
+    assert hurt and car(q, cid)["health"] < h0, f"crash damage: {hurt}"
+    assert bot(q, C)["crashFx"] > fx0, "the watcher was told of the wall crash"
+    bot(q, A, "out")
+    wait(lambda: car(q, cid)["speed"] < 0.3, "it stopped rolling after the bounce", timeout=15)
+
+    # repair kit: 3 s, interruptible, used up only on completion
+    q.con.run(f"item replace entity {A} weapon.mainhand with air")      # (before the kit: it may land in the hand)
+    q.con.run(f"clear {A} coal")
+    q.con.test("state", "garage-part", A, "repair_kit", 1)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "iron_nugget")
+    q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{slot}")
+    q.con.run(f"item replace entity {A} container.{slot} with air") if slot != 0 else None
+    q.scene.fill(wx, GROUND, int(c["z"]) - 4, wx, GROUND + 3, int(c["z"]) + 4, "air")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid)
+    p.use()
+    wait(lambda: events(q, mark, "repaired"), "repaired", timeout=8)
+    assert car(q, cid)["health"] > h0 - 0.01 or car(q, cid)["health"] >= h0
+    assert not any(it["type"] == "iron_nugget" for it in q.con.inv(A)["slots"].values()), "the kit is used up"
+
+    # pickup: sneak + empty hand, owner only
+    q.con.run(f"item replace entity {A} hotbar.0 with air")
+    before = led.totals()
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    wait(lambda: events(q, mark, "picked-up"), "picked up")
+    c = car(q, cid)
+    assert c["state"] == "ITEM" and not c["owed"] and list(held_car(q, A).values()) == [(cid, c["gen"])]
+    led.assert_conserved(before, {"paper": 1})
+
+
+def test_only_the_owner_picks_up_and_hears_when_someone_else_drives(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    mark = q.con.mark
+    p = look_at_car(q, B, cid, side=1, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    time.sleep(1)
+    assert car(q, cid)["state"] == "PLACED", "B can't pocket A's car"
+    assert msgs(q, mark, B, "hint-car-not-yours") or msgs(q, mark, B, "car-not-yours")
+    mark = q.con.mark
+    seat_in(q, B, cid)                                       # but B can drive it away
+    wait(lambda: msgs(q, mark, A, "car-stolen"), "A told who drives it")
+    drive(q, B, cid, 1.0, 0, 2)
+    bot(q, B, "out")
+    wait(lambda: msgs(q, mark, A, "car-left"), "A told where it was left")
+    assert len(msgs(q, mark, A, "car-stolen")) == 1
+
+
+def test_a_car_given_away_belongs_to_whoever_parks_it(cars):
+    """Supervisor ruling 2026-12-22: the item is tradeable and carries no owner; placing makes the car yours."""
+    q = cars
+    cid = build(q)                                           # A builds it...
+    src = next(iter(held_car(q, A)))
+    q.con.run(f"item replace entity {B} hotbar.0 from entity {A} container.{src}")   # ...and hands the item to B
+    q.con.run(f"item replace entity {A} container.{src} with air")
+    assert held_car(q, A) == {} and len(held_car(q, B)) == 1
+    bot(q, B, "on")
+    park(q, who=B)
+    c = car(q, cid)
+    assert c["owner"] == B, c
+    wait(lambda: any(o["id"] == cid for o in bot(q, B)["own"]), "B's map has the car")
+    bot(q, A, "on")
+    time.sleep(0.5)
+    assert all(o["id"] != cid for o in bot(q, A)["own"]), "A's map doesn't"
+    # A may drive it (anyone can), B hears of it; A can't pocket it
+    mark = q.con.mark
+    seat_in(q, A, cid)
+    wait(lambda: msgs(q, mark, B, "car-stolen"), "B told who drives it")
+    assert not msgs(q, mark, A, "car-stolen")
+    bot(q, A, "out")
+    wait(lambda: car(q, cid)["riders"][0] == "", "A out")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, side=1, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    time.sleep(1)
+    assert car(q, cid)["state"] == "PLACED", "A built it but can't pocket B's car"
+    assert msgs(q, mark, A, "hint-car-not-yours") or msgs(q, mark, A, "car-not-yours")
+    # it counts against B's three: with two more of B's own, B has 3 out
+    for _ in range(2):
+        q.con.test("state", "garage-build", B, "quad")
+    held = held_car(q, B)
+    assert len(held) == 2
+    park(q, who=B, at=(X - 10, Z + 10))
+    park(q, who=B, at=(X - 10, Z - 10))
+    assert sum(1 for c in garage(q)["cars"] if c["owner"] == B and c["state"] == "PLACED") == 3
+    q.con.test("state", "garage-build", B, "quad")
+    to_hand(q, B)
+    mark = q.con.mark
+    pb = q.player(B)
+    pb.aim(X - 14, GROUND, Z + 20, at=(X - 10, GROUND - 1, Z + 20), dy=1.0)
+    pb.use()
+    wait(lambda: msgs(q, mark, B, "car-limit"), "B's 4th refused")
+    q.con.test("state", "garage-build", A, "quad")
+    assert len(held_car(q, A)) == 1
+    park(q, who=A, at=(X + 12, Z + 12))                     # A's own count is untouched by the car A built for B
+
+
+def test_a_click_at_a_rear_door_takes_that_seat(cars):
+    """Supervisor ruling: the seat is the free one nearest to where the car was clicked (here a four-seater's rear door
+    on the far side from the driver), never the first free seat by number."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    c = car(q, cid)
+    seat = 3                                                 # the rear seat on the passenger side
+    sx, sy, sz = c["seatsAt"][seat]
+    side = 1 if sz > c["z"] else -1                          # placed facing +x: the doors face ±z
+    fx, fy, fz = sx, GROUND, sz + side * 2.4                 # straight out from that seat (exact, not block centres:
+    eye = fy + 1.62                                          # front and rear seats are less than a block apart)
+    dx, dy, dz = sx - fx, sy + 0.4 - eye, sz - fz
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    p = q.player(B)
+    p.grab()
+    q.con.run(f"tp {B} {fx:.3f} {fy} {fz:.3f} {yaw:.3f} {pitch:.3f}")
+    p.page.wait_for_timeout(500)
+    p.use()
+    wait(lambda: car(q, cid)["riders"][seat] == B, f"B sits in seat {seat}: {car(q, cid)['riders']}")
+    assert car(q, cid)["riders"][0] == "", "not the driver's seat, though it was free"
+    # sneak out: beside that door (not on the roof, as vanilla would), on the ground
+    p.sneak(True)
+    wait(lambda: car(q, cid)["riders"][seat] == "", "B is out")
+    p.sneak(False)
+    time.sleep(0.4)
+    assert_beside(q, B, cid, "out of a rear seat")
+    st = q.con.player(B)
+    assert (st["z"] - c["z"]) * side > 0, f"on that seat's side of the car: z {st['z']} vs the car's {c['z']}"
+    assert abs(st["x"] - sx) < 0.6, f"level with the seat it left: x {st['x']} vs {sx}"
+
+
+def test_a_passenger_moves_seats_and_takes_the_wheel_from_inside(cars):
+    """C_ENTER from a rider of that car (supervisor 2026-12-22): a free seat → they move, the driver's seat too (the
+    owner hears someone drives it, once); a taken seat → the line; the trunk place is never reached from a seat."""
+    q = cars
+    cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+    seat_in(q, B, cid, seat=1)
+    seat_in(q, C, cid, seat=2)
+    net = car(q, cid)["net"]
+    mark = q.con.mark
+    bot(q, B, "in", net, 2)                                    # taken by C
+    wait(lambda: msgs(q, mark, B, "car-seat-taken"), "B told the seat is taken")
+    assert car(q, cid)["riders"][1] == B
+    bot(q, B, "in", net, car(q, cid)["seats"])                 # the trunk place: not from a seat
+    time.sleep(1)
+    assert car(q, cid)["riders"][1] == B and car(q, cid)["riders"][car(q, cid)["seats"]] == ""
+    bot(q, B, "in", net, 0)                                    # the wheel, from inside
+    wait(lambda: car(q, cid)["riders"][0] == B, "B took the wheel from the passenger seat")
+    assert car(q, cid)["riders"][1] == ""
+    wait(lambda: bot(q, B)["driving"], "B has the wheel")
+    wait(lambda: msgs(q, mark, A, "car-stolen"), "A hears B drives it")
+    time.sleep(0.5)
+    assert len(msgs(q, mark, A, "car-stolen")) == 1, "once"
+
+
+def test_owner_markers_go_to_the_owner_and_nobody_else(cars):
+    q = cars
+    bot(q, A, "on")
+    bot(q, B, "on")
+    cid = build(q)
+    park(q)
+    wait(lambda: any(o["id"] == cid for o in bot(q, A)["own"]), "A's map has the car")
+    mine = next(o for o in bot(q, A)["own"] if o["id"] == cid)
+    assert mine["world"] == "minecraft:overworld", f"the dimension key, not the world's folder name: {mine['world']}"
+    seat_in(q, B, cid)
+    wait(lambda: any(o["id"] == cid and o["flags"] & 1 for o in bot(q, A)["own"]), "A sees someone else drives it")
+    assert bot(q, B)["owns"] == 0 or all(o["id"] != cid for o in bot(q, B)["own"]), "B never gets A's S_OWN"
+    bot(q, C, "on")                                          # (a hello is answered with your own list: empty for C)
+    time.sleep(0.5)
+    assert bot(q, C)["own"] == [], "C never gets A's S_OWN"
+
+
+def test_three_cars_out_at_most(cars):
+    q = cars
+    ids = [build(q) for _ in range(4)]
+    for i, cid in enumerate(ids[:3]):
+        park(q, at=(X + 8 * i, Z))
+    to_hand(q, A)
+    mark = q.con.mark
+    p = q.player(A)
+    p.aim(X - 14, GROUND, Z + 10, at=(X - 10, GROUND - 1, Z + 10), dy=1.0)
+    p.use()
+    wait(lambda: msgs(q, mark, A, "car-limit"), "4th refused")
+    assert car(q, ids[3])["state"] == "ITEM" and len(held_car(q, A)) == 1
+
+
+def test_two_players_fight_for_the_wheel(cars):
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    net = car(q, cid)["net"]
+    bot(q, A, "on")
+    bot(q, B, "on")
+    bot(q, A, "in", net, 0)
+    bot(q, B, "in", net, 0)
+    time.sleep(1.5)
+    r = car(q, cid)["riders"]
+    assert r.count(A) + r.count(B) >= 1 and r[0] in (A, B)
+    driving = [n for n in (A, B) if bot(q, n)["driving"]]
+    assert len(driving) == 1, f"exactly one has the wheel: {driving}, riders {r}"
+
+
+# ---------------------------------------------------------------------------------------------- dupes
+
+def test_a_stale_copy_turns_to_wreckage(cars):
+    q = cars
+    cid = build(q)
+    gen = car(q, cid)["gen"]
+    q.con.test("state", "garage-copy", A, cid, gen)          # a clone of the real item (same id + gen)
+    assert len(held_car(q, A)) == 2
+    park(q)
+    mark = q.con.mark
+    park_again = q.player(A)
+    src = next(iter(held_car(q, A)))
+    q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{src}")
+    if src != 0:
+        q.con.run(f"item replace entity {A} container.{src} with air")
+    park_again.aim(X - 14, GROUND, Z + 10, at=(X - 10, GROUND - 1, Z + 10), dy=1.0)
+    park_again.use()
+    wait(lambda: events(q, mark, "stale"), "the clone is refused")
+    assert held_car(q, A) == {}, "the clone became wreckage"
+    assert sum(1 for c in garage(q)["cars"] if c["state"] == "PLACED") == 1
+
+
+def test_an_old_generation_item_is_worthless(cars):
+    q = cars
+    cid = build(q)
+    q.con.test("state", "garage-copy", A, cid, 0)            # a forged/old generation
+    slots = held_car(q, A)
+    old = next(s for s, (i, g) in slots.items() if g == 0)
+    q.con.run(f"item replace entity {A} hotbar.0 from entity {A} container.{old}")
+    if old != 0:
+        q.con.run(f"item replace entity {A} container.{old} with air")
+    mark = q.con.mark
+    p = q.player(A)
+    p.aim(X - 4, GROUND, Z, at=(X, GROUND - 1, Z), dy=1.0)
+    p.use()
+    wait(lambda: events(q, mark, "stale"), "old gen refused")
+    assert car(q, cid)["state"] == "ITEM"
+
+
+def test_restore_gives_one_item_and_makes_the_parked_car_vanish(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    said = q.con.test("state", "garage-restore", cid)["said"]
+    assert "goes back" in said
+    wait(lambda: held_car(q, A), "the item back")
+    c = car(q, cid)
+    assert c["state"] == "ITEM" and not c["live"]
+    assert list(held_car(q, A).values()) == [(cid, c["gen"])]
+
+
+def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    q.scene.give(A, "diamond", 7)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    # shift-click the diamonds into the trunk (2 rows: 9 storage slots, then the trunk-place row; hotbar from 18 + 27)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9))   # pick the stack up...
+    time.sleep(0.3)
+    p.click(p.container_slot_xy(2, 0))                       # ...and put it in the trunk's first slot
+    time.sleep(0.6)
+    p.close_screen()
+    wait(lambda: car(q, cid)["trunk"] == 1, "the diamonds are in the trunk")
+    led.assert_conserved(before)
+    # pickup and park again: the diamonds come along, once
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    wait(lambda: events(q, mark, "picked-up"), "picked up")
+    led.assert_conserved(before, {"paper": 1})               # the car is an item again; the diamonds are in it
+    park(q)
+    assert car(q, cid)["trunk"] == 1
+    led.assert_conserved(before)
+
+
+def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
+    """The joke seat (owner 2026-12-22): never by seat choice, in through the trunk menu's tenth slot, no items in
+    there, the lid bit while the trunk is open, the storage still works with someone inside, sneak out behind the car,
+    a pickup puts the rider out and nothing doubles."""
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    c = car(q, cid)
+    net = c["net"]
+    assert c["seats"] == 4 and len(c["riders"]) == 5
+    # seat choice never reaches it, even asked for by number
+    q.con.run(f"tp {C} {c['x']:.2f} {GROUND} {c['z'] + 2.5:.2f}")
+    bot(q, C, "on")
+    bot(q, C, "in", net, 4)
+    time.sleep(1.0)
+    assert car(q, cid)["riders"][4] == "" and C not in car(q, cid)["riders"]
+    # B climbs in from the trunk menu
+    mark = q.con.mark
+    p = look_at_car(q, B, cid, back=True)
+    p.open_screen(p.use)
+    p.click(p.container_slot_xy(2, 9))
+    wait(lambda: car(q, cid)["riders"][4] == B, "B lies in the trunk")
+    assert car(q, cid)["inTrunk"]
+    wait(lambda: msgs(q, mark, B, "hint-car-trunk-seat"), "the trunk-place hint")
+    # no items in there: a snowball stays in the hand
+    q.scene.give(B, "snowball", 4)
+    bp = q.player(B)
+    bp.use()
+    time.sleep(0.8)
+    assert sum(it["amount"] for it in q.con.inv(B)["slots"].values() if it["type"] == "snowball") == 4
+    # A opens the trunk: the lid is open for everyone who sees the car (C's client), and storage works with B inside
+    q.scene.give(A, "diamond", 7)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    wait(lambda: car(q, cid)["lid"], "lid open")
+    wait(lambda: bot(q, C)["flags"].get(str(net), 0) & 2, "a watcher has the lid bit")
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9))   # pick the stack up...
+    time.sleep(0.3)
+    p.click(p.container_slot_xy(2, 0))                       # ...and put it in the trunk's first slot
+    time.sleep(0.6)
+    p.close_screen()
+    wait(lambda: car(q, cid)["trunk"] == 1, "the diamonds are in the trunk, B too")
+    wait(lambda: not car(q, cid)["lid"], "lid closed")
+    wait(lambda: not bot(q, C)["flags"].get(str(net), 0) & 2, "the watcher has it closed")
+    led.assert_conserved(before)
+    assert car(q, cid)["riders"][4] == B
+    # sneak out: behind the car, on the ground
+    bp.sneak(True)
+    wait(lambda: car(q, cid)["riders"][4] == "", "B is out")
+    bp.sneak(False)
+    time.sleep(0.4)
+    st = q.con.player(B)
+    assert st["vehicle"] is None
+    assert st["x"] < c["x"] - 1.5, f"put down behind the car (it faces +x): {st['x']} vs {c['x']}"
+    assert_beside(q, B, cid, "out of the trunk")
+    # in again, then A picks the car up: B is put out, one car item, the diamonds once
+    p = look_at_car(q, B, cid, back=True)
+    p.open_screen(p.use)
+    p.click(p.container_slot_xy(2, 9))
+    wait(lambda: car(q, cid)["riders"][4] == B, "B is back in")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    wait(lambda: events(q, mark, "picked-up"), "picked up with B inside")
+    wait(lambda: q.con.player(B)["vehicle"] is None, "B is out")
+    time.sleep(0.4)
+    st = q.con.player(B)
+    assert abs(st["y"] - GROUND) <= 1.01 and not q.con.block(math.floor(st["x"]), math.floor(st["y"] - 0.01), math.floor(st["z"]))["type"].endswith("air"), \
+        f"the car was picked up with B inside: B on the ground, not in the air ({st})"
+    assert len(held_car(q, A)) == 1
+    led.assert_conserved(before, {"paper": 1})
+    park(q)
+    assert car(q, cid)["trunk"] == 1
+    led.assert_conserved(before)
+
+
+def test_a_power_cut_mid_drive_leaves_one_car_and_the_trunk_once(cars):
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    q.scene.give(A, "emerald", 5)
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "emerald")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9))   # pick the stack up...
+    time.sleep(0.3)
+    p.click(p.container_slot_xy(2, 0))                       # ...and put it in the trunk's first slot
+    time.sleep(0.6)
+    p.close_screen()
+    wait(lambda: car(q, cid)["trunk"] == 1, "in the trunk")
+    seat_in(q, B, cid)
+    bot(q, B, "drive", 1.0, 0)
+    time.sleep(2)
+    q.restart_server(hard=True)                              # kill -9 while it drives
+    q.con.run(f"forceload add {X - 60} {Z - 60} {X + 60} {Z + 60}", expect=r"(?i)chunk|force")
+    wait(lambda: car(q, cid)["live"], "stood up again from cars.yml", timeout=20)
+    g = garage(q)
+    assert len([c for c in g["cars"] if c["id"] == cid]) == 1
+    assert car(q, cid)["trunk"] == 1, "the trunk's stack is there once"
+    emeralds = sum(it["amount"] for it in q.con.inv(A)["slots"].values() if it["type"] == "emerald")
+    assert emeralds == 0, "and not also back in the player's inventory"
+
+
+def _forged_shot(qol, who, seq):
+    """A smp:gun shot as `who`'s client sends it (test_guns_forged.shoot), from where the server has their eye."""
+    import struct
+    st = qol.con.player(who)
+    gun = "glock_17".encode()
+    data = (b"\x01" + struct.pack(">i", seq) + struct.pack(">H", len(gun)) + gun        # (where they look: the aim check)
+            + struct.pack(">dddffbi", st["x"], st["y"] + 1.62, st["z"], st["yaw"], st["pitch"], 0, 0))
+    return qol.con.test("state", "gun-raw", f"{who} {data.hex()}")
+
+
+def _held_mag(qol, who):
+    held = qol.con.inv(who)["slots"].get("0")
+    m = re.search(r'gun-mag"?\s*:\s*(\d+)', str(held["components"])) if held else None
+    return int(m.group(1)) if m else -1
+
+
+def test_guns_in_a_car_passengers_only(cars):
+    """Owner: passengers may shoot, the driver never, the trunk rider never (Guns.mayShoot; Grenades ask the same
+    predicate, but a real grenade right-click from a seat did not reach the server in this harness: not covered here)."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    for who in (A, B, C):
+        q.con.run(f"clear {who}")
+    seat_in(q, A, cid, 0)
+    seat_in(q, B, cid, 1)
+    p = look_at_car(q, C, cid, back=True)
+    p.open_screen(p.use)
+    p.click(p.container_slot_xy(2, 9))
+    wait(lambda: car(q, cid)["riders"][4] == C, "C lies in the trunk")
+    for who in (A, B, C):
+        q.con.run(f"item replace entity {who} hotbar.8 with stone")
+        assert q.con.test("state", "gun-give", f"{who} glock_17")["given"]
+        q.con.run(f"item replace entity {who} hotbar.1 with air")
+    time.sleep(0.5)
+    mags = {who: _held_mag(q, who) for who in (A, B, C)}
+    assert all(m > 0 for m in mags.values()), mags
+    mark = q.con.mark
+    for i, who in enumerate((A, B, C)):
+        _forged_shot(q, who, 1000 + i)
+    time.sleep(0.6)
+    refused = {l["player"]: l["why"] for l in q.con.logs("SMPGUN", mark) if l.get("event") == "refused"}
+    assert refused.get(A) == "not-allowed", refused
+    assert refused.get(C) == "not-allowed", refused
+    assert B not in refused, refused
+    assert _held_mag(q, B) == mags[B] - 1, "the passenger's shot went off"
+    assert _held_mag(q, A) == mags[A] and _held_mag(q, C) == mags[C]
+
+
+def _push(q, pusher_cid, target_cid, seconds=6.0, throttle=0.6):
+    """A drives its car into the target from a standstill a block and a half behind it; returns the target before/after."""
+    before = car(q, target_cid)
+    mark = q.con.mark
+    bot(q, A, "drive", throttle, 0)
+    time.sleep(seconds)
+    bot(q, A, "drive", 0, 0, 0)                               # coast (a held brake at a standstill is reverse)
+    wait(lambda: car(q, target_cid)["speed"] < 0.3 and car(q, pusher_cid)["speed"] < 0.3, "both stopped", timeout=20)
+    return before, car(q, target_cid), mark
+
+
+@pytest.mark.parametrize("mode", ["empty", "joint"])
+def test_a_gentle_push_hurts_nothing_burns_nothing_and_counts_the_miles_once(cars, mode):
+    """§ Netcode "Pushing" against the survival rules: an empty car (or one whose driver has no pedal down) pushed in
+    the pusher's simulation takes no crash or ram damage at a walking pace, burns no fuel of its own (empty) and its
+    odometer counts the way it really went, once."""
+    q = cars
+    pusher = build(q)                                         # the quad
+    park(q, at=(X, Z))
+    target = build(q, model="cagouille")
+    park(q, at=(X + 6, Z))                                    # nose to tail, a block and a half apart
+    if mode == "joint":
+        seat_in(q, B, target)                                 # its driver sits there, no pedal
+        bot(q, B, "drive", 0, 0)
+    seat_in(q, A, pusher)
+    before, after, mark = _push(q, pusher, target)
+    moved = math.hypot(after["lx"] - before["lx"], after["lz"] - before["lz"])
+    assert moved > 2, f"it was pushed: {moved:.2f} blocks"
+    hurt = [e for e in events(q, mark, "hurt") if e["car"] in (pusher, target)]
+    assert hurt == [], f"a gentle push is no crash: {hurt}"
+    ran = [m for m in q.con.logs("SMPCAR", mark) if m.get("event") == "ram"]
+    assert ran == [], ran
+    od = after["odometer"] - before["odometer"]
+    assert 0.8 * moved <= od <= 1.25 * moved + 0.3, f"odometer {od:.2f} for {moved:.2f} blocks (counted once)"
+    if mode == "empty":
+        assert after["fuel"] == before["fuel"], "an empty car's engine is off: it burns nothing while pushed"
+        assert bot(q, A)["tows"] >= 1
+    else:
+        assert after["fuel"] <= before["fuel"]
+        st = bot(q, A)
+        print("PUSH JOINT:", {k: st[k] for k in ("tows", "joints")}, "pushed driver:", {k: bot(q, B)[k] for k in ("joints",)})
+        assert st["tows"] + st["joints"] >= 1
+
+
+@pytest.mark.parametrize("server", ["museum", "kitpvp"])
+def test_cars_are_off_on_the_side_servers(cars, server):
+    """Owner: survival only. The side servers run the same plugin (with the geometry file next to their private config
+    in this stack), so this is the plugin refusing on its own: no seasonal worlds there, no cars."""
+    con = getattr(cars.stack, server)
+    if con is None:
+        pytest.skip(f"no {server} server in this stack (its fixture is not here)")
+    g = con.test("state", "garage")
+    assert g["on"] is False and g["cars"] == [] and not g["recipes"], g
+
+
+# ---------------------------------------------------------------------------------------------- cheating clients
+
+def test_a_speed_cheat_is_corrected(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    bot(q, A, "on")
+    bot(q, A, "cheat", "speed")
+    seat_in(q, A, cid)
+    x0 = car(q, cid)["x"]
+    c = drive(q, A, cid, 1.0, 0, 4)
+    honest_most = 4 * 22 + 6
+    assert bot(q, A)["corrections"] >= 1, "the server noticed"
+    assert abs(c["x"] - x0) <= honest_most, f"no further than an honest quad could ({abs(c['x'] - x0):.1f})"
+
+
+def test_driving_through_a_wall_is_corrected(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    c = car(q, cid)
+    wx = int(c["x"]) + 8
+    q.scene.fill(wx, GROUND, int(c["z"]) - 4, wx + 1, GROUND + 4, int(c["z"]) + 4, "stone")
+    bot(q, A, "on")
+    bot(q, A, "cheat", "ghost")
+    seat_in(q, A, cid)
+    c = drive(q, A, cid, 1.0, 0, 4)
+    assert c["x"] < wx, f"still on this side of the wall ({c['x']:.1f} vs {wx})"
+
+
+def test_ignoring_an_empty_tank_gets_nowhere(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    q.con.test("state", "garage-set", cid, "fuel", 0)
+    bot(q, A, "on")
+    bot(q, A, "cheat", "nomods")
+    seat_in(q, A, cid)
+    x0 = car(q, cid)["x"]
+    c = drive(q, A, cid, 1.0, 0, 3)
+    assert abs(c["x"] - x0) < 3, f"no fuel on the server's side: {abs(c['x'] - x0):.1f} blocks"
+
+
+def test_floods_and_malformed_messages_change_nothing(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    bot(q, B, "on")
+    net = car(q, cid)["net"]
+    bot(q, B, "raw", "ff")                                   # unknown type
+    bot(q, B, "raw", "01")                                   # a report cut short
+    bot(q, B, "raw", "02" + "ff" * 8)                         # enter with a garbage varint
+    bot(q, B, "flood", 500, "04")                            # C_MENU spam on foot
+    bot(q, B, "flood", 200, "02%02x00" % net)                # enter spam
+    time.sleep(1)
+    assert q.con.player(B)                                   # still online
+    r = car(q, cid)["riders"]
+    assert r.count(B) <= 1, "at most one seat however often you ask"
+    assert car(q, cid)["state"] == "PLACED"
+
+
+def test_someone_elses_parked_car_cant_be_moved_by_a_report(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    x0 = car(q, cid)["x"]
+    bot(q, B, "on")
+    # a hand-made C_STATE for a car B doesn't drive (type 1, car id, epoch 0 ...): refused
+    bot(q, B, "raw", "01%02x" % car(q, cid)["net"] + "00" * 24)
+    time.sleep(1)
+    assert abs(car(q, cid)["x"] - x0) < 0.01
+
+
+# ---------------------------------------------------------------------------------------------- hints
+
+def test_driving_hints_come_once(cars):
+    q = cars
+    cid = build(q)
+    park(q)
+    mark = q.con.mark
+    for _ in range(2):
+        seat_in(q, A, cid)
+        bot(q, A, "out")
+        wait(lambda: car(q, cid)["riders"][0] == "", "out")
+    keys = msgs(q, mark, A, "hint-car-keys")
+    assert len(keys) <= 1, "the keys hint at most once"
+
+
+# ---------------------------------------------------------------------------------------------- stuck cars
+
+def aim_exact(qol, who, feet, target, sneaking=False):
+    """Stand exactly at `feet` (x, y, z) and look exactly at `target` (no block centres: car parts are small)."""
+    p = qol.player(who)
+    p.grab()
+    eye = feet[1] + (1.27 if sneaking else 1.62)
+    dx, dy, dz = target[0] - feet[0], target[1] - eye, target[2] - feet[2]
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    qol.con.run(f"tp {who} {feet[0]:.3f} {feet[1]:.3f} {feet[2]:.3f} {yaw:.3f} {pitch:.3f}")
+    p.page.wait_for_timeout(500)
+    return p
+
+
+def sneak_click(qol, who, feet, target):
+    p = aim_exact(qol, who, feet, target, sneaking=True)
+    p.sneak(True)
+    p.use()
+    p.sneak(False)
+    return p
+
+
+def settled(qol, cid, what, timeout=30.0):
+    """Wait until the car lies still (2 s below 0.05 m/s); prints how long it took (the stuck-car pins compare)."""
+    t0, deadline, still = time.time(), time.time() + timeout, None
+    while time.time() < deadline:
+        if car(qol, cid)["speed"] < 0.05:
+            still = still or time.time()
+            if time.time() - still > 2:
+                print(f"SETTLED {what}: {still - t0:.1f} s")
+                return car(qol, cid)
+        else:
+            still = None
+        time.sleep(0.2)
+    raise AssertionError(f"timed out: {what} never comes to rest in {timeout:.0f} s ({car(qol, cid)})")
+
+
+def on_top_ground(qol, who, what):
+    st = qol.con.player(who)
+    assert st["vehicle"] is None, f"{what}: {who} still rides"
+    assert abs(st["y"] - GROUND) < 0.01, f"{what}: {who} up on the ground, not down in the hole ({st})"
+    below = qol.con.block(math.floor(st["x"]), GROUND - 1, math.floor(st["z"]))["type"]
+    assert not below.endswith("air"), f"{what}: {who} stands on {below}"
+    return st
+
+
+def dig(qol, x1, z1, x2, z2, depth):
+    """A hole from the ground down; returns how to fill it back (later tests expect the ground whole)."""
+    under = qol.con.block(x1, GROUND - 2, z1)["type"].split(":")[-1]
+    qol.scene.fill(x1, GROUND - depth, z1, x2, GROUND - 1, z2, "air")
+    return lambda: (qol.scene.fill(x1, GROUND - depth, z1, x2, GROUND - 2, z2, under),
+                    qol.scene.fill(x1, GROUND - 1, z1, x2, GROUND - 1, z2, "grass_block"))
+
+
+def test_a_car_nose_down_in_a_ravine(cars):
+    """The owner's question "what if someone drives their car into a ravine" (coordinator 2026-12-22): a car wedged nose
+    down in a ravine. Its passenger gets out up on the ground (beside is blocked: the next free spot). The same drop has
+    rested at up 0.38 (not overturned in the core's terms, below 0.3) and at 0.13 (overturned): someone else's sneak-click
+    never pockets it (overturned: the righting is tried and there's no room; else the pickup refusal); its owner picks it
+    up from the rim with everything it had."""
+    q = cars
+    # the ravine: across the car's way (it faces +x), two blocks wide in x. One block wide was tried first: the car's
+    # body (1.4 thick) can't go into it nose first, it tipped back out onto its wheels beside the slot
+    rx = X + 10
+    refill = dig(q, rx, Z - 4, rx + 1, Z + 4, 3)              # (three deep: its tail within reach of the rim; the layer
+                                                              #  below is the world's floor, the void under it)
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 4, GROUND, Z)["id"]
+        for k, v in (("fuel", 9), ("health", 55), ("paint", 1), ("trunk", 5)):
+            q.con.test("state", "garage-set", cid, k, v)
+        before = car(q, cid)
+        seat_in(q, B, cid, seat=3)
+        q.con.test("state", "garage-pose", cid, rx + 1.0, GROUND + 1.0, Z + 0.5, -90, 80, 0)
+        c = settled(q, cid, "the car in the ravine")
+        low = min(b[1] for b in c["boxesAt"])
+        assert low < GROUND - 0.5 and c["upY"] < 0.5, f"wedged nose down in the ravine: {c}"
+        print(f"RAVINE REST: up {c['upY']:.3f}, off its wheels {c['offWheels']}, centre {c['x']:.3f} {c['y']:.3f} {c['z']:.3f}")
+        assert c["riders"][3] == B
+
+        # the passenger gets out: not into the ravine, not on the car: up on the ground beside it
+        bot(q, B, "out")
+        wait(lambda: car(q, cid)["riders"][3] == "", "B is out")
+        time.sleep(0.4)
+        st = on_top_ground(q, B, "out of the car in the ravine")
+        assert st["x"] < rx - 0.3 or st["x"] > rx + 2.3, f"beside the ravine, not over it: {st}"
+
+        # someone else's sneak-click never pockets it: overturned (up axis below 0.3), the righting is tried (no room
+        # down there); leaning steeper than that, it's the pickup refusal (the same drop has rested both ways)
+        top = max(car(q, cid)["boxesAt"], key=lambda b: b[1])
+        target = (top[0], top[1] + top[3] - 0.1, top[2])    # (its highest point: lower, the look hits the rim first)
+        mark = q.con.mark
+        q.con.run(f"tp {B} {X - 20.5} {GROUND} {Z + 0.5}")    # (out of the way of the clicks)
+        sneak_click(q, C, (rx - 0.35, GROUND, top[2]), target)
+        if c["offWheels"]:
+            wait(lambda: msgs(q, mark, C, "car-right-no-room"), "C told there's no room to set it upright")
+        else:
+            wait(lambda: msgs(q, mark, C, "car-not-yours") or msgs(q, mark, C, "hint-car-not-yours"), "C told it isn't theirs")
+        assert car(q, cid)["state"] == "PLACED" and not held_car(q, C)
+        q.con.run(f"tp {C} {X - 30.5} {GROUND} {Z + 0.5}")    # (A clicks from the same spot next)
+
+        # its owner, from the rim, empty-handed: picked up, everything as it was
+        mark = q.con.mark
+        sneak_click(q, A, (rx - 0.35, GROUND, top[2]), target)
+        wait(lambda: events(q, mark, "picked-up"), "A picks the car up from the ravine")
+        after = car(q, cid)
+        assert after["state"] == "ITEM" and cid in [i for i, _ in held_car(q, A).values()]
+        for k in ("fuel", "health", "paint", "trunk"):
+            assert after[k] == before[k], f"{k}: {before[k]} → {after[k]}"
+    finally:
+        refill()
+
+
+def test_the_same_drop_into_a_ravine_rests_the_same_way(cars):
+    """The core is deterministic, so the same car dropped the same way rests the same way, bit for bit (supervisor
+    2026-12-22, after the ravine car rested once at up 0.38 and once at 0.13). Five drops; the exact state when posed and
+    at rest (all but the step clock, the last 8 bytes) are compared."""
+    import base64
+    q = cars
+    rx = X + 10
+    refill = dig(q, rx, Z - 4, rx + 1, Z + 4, 3)
+    starts, rests = [], []
+    try:
+        for k in range(5):
+            cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 4, GROUND, Z)["id"]
+            settled(q, cid, f"drop {k}: the car where it was spawned")
+            posed = q.con.test("state", "garage-pose", cid, rx + 1.0, GROUND + 1.0, Z + 0.5, -90, 80, 0)
+            c = settled(q, cid, f"drop {k}: the car in the ravine")
+            starts.append(base64.b64decode(posed["exact"])[:-8])
+            rests.append(base64.b64decode(c["exact"])[:-8])
+            print(f"DROP {k}: start {hash(starts[-1]) & 0xffffffff:08x} rest {hash(rests[-1]) & 0xffffffff:08x} up {c['upY']:.4f} off {c['offWheels']}")
+            q.con.test("reset", "garage")
+        def diff(a, b):
+            return [i for i in range(len(a)) if a[i] != b[i]]
+        for k in range(1, 5):
+            assert starts[k] == starts[0], f"drop {k} starts differently: bytes {diff(starts[k], starts[0])}"
+        for k in range(1, 5):
+            assert rests[k] == rests[0], f"drop {k} rests differently from the same start: bytes {diff(rests[k], rests[0])}"
+    finally:
+        refill()
+
+
+def test_a_car_that_falls_out_of_the_world_comes_back_to_its_owner(cars):
+    """The void rule (docs/CARS-PLAN.md § The void): a car that falls below the world is taken out and returned to its
+    owner, wrecked, with its fuel and paint: mailbox if they have one, else their inventory. Its passenger is put out
+    like any rider and falls on (vanilla's void, not ours); taken back up here before the void hurts."""
+    q = cars
+    hx, hz = X + 10, Z
+    q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 1, hz + 3, "air")   # through the world's floor
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        for k, v in (("fuel", 7), ("paint", 1)):
+            q.con.test("state", "garage-set", cid, k, v)
+        seat_in(q, B, cid, seat=1)
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", cid, hx + 0.5, GROUND + 0.5, hz + 0.5, -90, 0, 0)
+        ev = wait(lambda: events(q, mark, "given-back"), "the car is given back", timeout=15)[0]
+        assert ev["why"] == "void" and ev["owner"] == A, ev
+        st = q.con.player(B)
+        q.con.run(f"tp {B} {X - 20.5} {GROUND} {Z + 0.5}")    # (out before the void hurts: that part is vanilla's)
+        assert st["vehicle"] is None and st["y"] < GROUND - 10, f"B was put out and fell on: {st}"
+        c = car(q, cid)
+        assert c["state"] == "ITEM" and not c["live"] and c["health"] == 0, c
+        assert c["fuel"] == 7 and c["paint"] == 1, c
+        wait(lambda: cid in [i for i, _ in held_car(q, A).values()], "A has it back in the inventory (no mailbox in the test world)")
+        assert not car(q, cid)["owed"]
+    finally:
+        q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 4, hz + 3, "bedrock")
+        q.scene.fill(hx - 2, GROUND - 3, hz - 3, hx + 3, GROUND - 2, hz + 3, "dirt")
+        q.scene.fill(hx - 2, GROUND - 1, hz - 3, hx + 3, GROUND - 1, hz + 3, "grass_block")
+
+
+def test_a_car_on_its_roof_in_a_gap_is_set_upright_by_anyone(cars):
+    """A car on its roof down a two-block gap: anyone may set an overturned, still, empty car back on its wheels with a
+    sneak-click (coordinator's default 2026-12-22): same spot and heading, at rest and parked, damage kept. Refused while
+    someone is in it; the passenger who climbs out stands up on the ground."""
+    q = cars
+    refill = dig(q, X + 6, Z - 1, X + 14, Z, 2)                 # two wide (z), along the car (x), two deep
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        q.con.test("state", "garage-set", cid, "health", 30)
+        seat_in(q, B, cid, seat=1)                           # (a passenger: nobody drives it)
+        q.con.test("state", "garage-pose", cid, X + 10, GROUND - 1.0, Z, -90, 0, 180)   # (roof down, just above the gap's floor)
+        c = settled(q, cid, "the car on its roof")
+        assert c["offWheels"] and c["upY"] < -0.5, f"on its roof: {c}"
+        assert c["y"] < GROUND, f"down in the gap: {c}"
+        seat = c["riders"].index(B)
+
+        # refused while someone is in it
+        target = (c["x"], c["y"], c["z"])
+        mark = q.con.mark
+        sneak_click(q, C, (c["x"], GROUND, Z + 2.5), target)
+        wait(lambda: msgs(q, mark, C, "car-right-occupied"), "C told someone is in it")
+        assert car(q, cid)["offWheels"]
+
+        bot(q, B, "out")
+        wait(lambda: car(q, cid)["riders"][seat] == "", "B is out")
+        time.sleep(0.4)
+        on_top_ground(q, B, "out of the car on its roof")
+        q.con.run(f"tp {B} {X - 20.5} {GROUND} {Z + 0.5}")    # (out of C's line: B got out on that side, and a click hits B first)
+
+        # now anyone (C, not the owner) sets it back on its wheels, where it was, facing the same way
+        mark = q.con.mark
+        sneak_click(q, C, (c["x"], GROUND, Z + 2.5), target)
+        wait(lambda: msgs(q, mark, C, "car-righted"), "C set it upright")
+        health = car(q, cid)["health"]                         # (the fall itself did some damage)
+        r = settled(q, cid, "the righted car")
+        assert not r["offWheels"] and r["upY"] > 0.9, r
+        assert math.hypot(r["x"] - c["x"], r["z"] - c["z"]) < 0.6, f"where it lay: {c['x']:.2f} {c['z']:.2f} → {r['x']:.2f} {r['z']:.2f}"
+        turn = (r["outline"][2] - -90 + 180) % 360 - 180
+        assert abs(turn) < 5, f"facing the way it was dropped (yaw -90, its nose's direction): {r['outline'][2]}"
+        assert r["health"] == health and r["parked"] and r["state"] == "PLACED", r
+        assert not held_car(q, C)
+    finally:
+        refill()
+
+
+# ---------------------------------------------------------------------------------------------- cost
+
+def test_main_thread_cost_of_twelve_cars_three_driven(cars):
+    """Item 1 of the brief: what cars cost the server per tick. Printed for the report; bounded loosely (a shared PC)."""
+    q = cars
+    ids = []
+    for i in range(12):
+        e = q.con.test("state", "garage-spawn", A, "cagouille" if i % 2 else "quad", X - 30 + 6 * (i % 6), GROUND, Z - 12 + 12 * (i // 6))
+        ids.append(e["id"])
+    time.sleep(2)
+    for who, cid in zip((A, B, C), ids[:3]):
+        seat_in(q, who, cid)
+        bot(q, who, "drive", 0.8, 0.3)
+    time.sleep(2)
+    q.con.test("state", "garage-cost", "reset")
+    time.sleep(10)
+    cost = q.con.test("state", "garage-cost")
+    print(f"CARS COST: {cost}")
+    for who in (A, B, C):
+        bot(q, who, "drive", 0, 0, 1)
+    assert cost["cars"] == 12 and cost["driven"] == 3
+    assert cost["netUsPerTick"] + cost["survivalUsPerTick"] < 10000, "under 10 ms a tick for 12 cars (a fifth of a tick)"

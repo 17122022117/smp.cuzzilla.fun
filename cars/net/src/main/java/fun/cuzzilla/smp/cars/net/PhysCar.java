@@ -87,13 +87,20 @@ public final class PhysCar implements CarSim {
             lastPacked = sim4;
             last = fun.cuzzilla.smp.cars.physics.CarInput.unpack(sim4);
         }
-        sim.substep(s, last, world);
+        sim.substep(s, last, world, push);
         if (s.impact > hit) {
             hit = s.impact;
             hitNx = s.impactNx;
             hitNy = s.impactNy;
             hitNz = s.impactNz;
         }
+    }
+
+    private fun.cuzzilla.smp.cars.physics.Vec3 push = fun.cuzzilla.smp.cars.physics.Vec3.ZERO;
+
+    /** A force on the car (N, world axes) in every step from now on; zero = none. Server only, on a car nobody drives. */
+    public void push(double x, double y, double z) {
+        push = x == 0 && y == 0 && z == 0 ? fun.cuzzilla.smp.cars.physics.Vec3.ZERO : new fun.cuzzilla.smp.cars.physics.Vec3(x, y, z);
     }
 
     private double hit, hitNx, hitNy, hitNz;
@@ -162,7 +169,7 @@ public final class PhysCar implements CarSim {
         for (int i = 0; i < d.wheels; i++) {
             sum += d.spin[i] + d.compression[i] + d.wear[i];
         }
-        if (Double.isNaN(sum) || Double.isInfinite(sum)) {
+        if (!M.finite(sum)) {
             throw new IllegalArgumentException("not a number");
         }
         double q = d.qw * d.qw + d.qx * d.qx + d.qy * d.qy + d.qz * d.qz;
@@ -186,7 +193,7 @@ public final class PhysCar implements CarSim {
     }
 
     private static boolean in(double v, double most) {
-        return v >= -most && v <= most;
+        return v >= M.neg(most) && v <= most;
     }
 
     @Override
@@ -273,7 +280,7 @@ public final class PhysCar implements CarSim {
         for (double w : m.wear) {
             sum += w;
         }
-        if (Double.isNaN(sum) || Double.isInfinite(sum)) {
+        if (!M.finite(sum)) {
             throw new IllegalArgumentException("not a number");
         }
         if ((blob[0] & 1) == 0) {

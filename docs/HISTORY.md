@@ -2,6 +2,25 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-22: cars, the survival layer (worker C, not deployed)
+- smp-polish `SurvivalCars` on top of `CarNet`: the Car Workshop block (polished tuff + our own art, `client/icons/make_cars.py`),
+  its menu (parts, cars with what's missing, tyres, repair, paint), car items checked against a registry with generations
+  (`cars.yml`, the only save path; cars are never saved with their chunk), owner-only pickup, 3 out per owner, fuel,
+  tyre wear and roadside swaps, crash/ram/bullet/explosion damage, wrecks, repair kits, paint by dye, a shared 9-slot
+  trunk, the chunk-ahead governor, portals, the void (back to the owner by mail), owner notes + map markers (`S_OWN`),
+  hand pushing, the car radio (listen only), headlights through DynamicLights, `/help cars`, every § Discovery hint.
+- Tests: gradle Car* unit tests; real-server e2e `client/test/qol/test_cars.py` driving through `CarBot` (the net module's
+  driver side, test hooks only). Go-live checklist: docs/CARS-PLAN.md § Cars go-live checklist (`cars.enabled` stays false).
+- Later the same day: merged the netcode branch and `cars` (A's core 8a32789, pushing, protocol 2); specs now come only
+  from `CarGeometry.forCar` (CarFit keeps seats/paints/ground; the quad roll-inertia stopgap is gone, its sleep test
+  stays); odometer in `S_ADD`; the saloons' trunk place (owner decision 8, `S_STATUS` lid bit); a held right-click no
+  longer opens the trunk of the car it just parked nor re-parks the car it just picked up; e2e 18 of 19 green (the
+  kill -9 test lost a player once under load: smp-return disconnects on Velocity's internal-error kick). Main-thread
+  cost, 12 cars with 3 driven on the loaded dev box: CarNet ~1.0-1.4 ms/tick + survival rules ~0.03-0.06 ms/tick.
+- Then: merged `cars` cc2fd43; a car belongs to whoever places it (tradeable items); `car-client-mismatch` for the
+  C_HELLO version refusal; e2e for guns in a car (passengers only), a gentle push in both modes (no damage, no fuel
+  burnt, odometer once), a given-away car, side-server refusal (skips without those servers). e2e 23 passed, 2 skipped;
+  the kill -9 test passed 3 of 3 with the fixed smp-return; gradle check 425 tests, 0 failed.
 ## 2026-12-22: hard-test pass "sh" (harness, first visit, phone memory, engine switch, crash → waiting room)
 - **Crash → waiting room (smp-return).** `kill -9` of the smp (a crash, the OOM killer) disconnected everyone: Velocity
   makes up the kick reason itself ("An internal server connection error occurred.") and smp-return took it for a real

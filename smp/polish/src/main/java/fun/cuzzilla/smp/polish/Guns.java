@@ -715,8 +715,8 @@ final class Guns implements Listener, PluginMessageListener {
 
     // ------------------------------------------------------------------ shooting
 
-    private boolean eyeNear(Location eye, double ex, double ey, double ez) {
-        return GunMath.eyeNear(ex, ey, ez, eye.getX(), eye.getY(), eye.getZ(), eyeTol);
+    private boolean eyeNear(Location eye, double ex, double ey, double ez, double slack) {
+        return GunMath.eyeNear(ex, ey, ez, eye.getX(), eye.getY(), eye.getZ(), eyeTol + slack);
     }
 
     /**
@@ -755,7 +755,7 @@ final class Guns implements Listener, PluginMessageListener {
         else if (worn(it)) refused = "worn";
         else if (!mayShoot.test(p)) refused = "not-allowed";
         else if (!GunMath.aimPlausible(yaw, pitch, p.getYaw(), p.getPitch(), aimTol)) refused = "aim";
-        else if (!eyeNear(p.getEyeLocation(), ex, ey, ez)) refused = "eye";
+        else if (!eyeNear(p.getEyeLocation(), ex, ey, ez, carSlack(p))) refused = "eye";   // (a passenger's eye lags by the ride)
         if (refused == null) {
             Bucket b = buckets.getOrDefault(p.getUniqueId(), Bucket.fresh(now - s.intervalMs())).shoot(s, now, burst, burstMs);
             buckets.put(p.getUniqueId(), b);
@@ -786,6 +786,14 @@ final class Guns implements Listener, PluginMessageListener {
             if (tracerEnd == null) {
                 double d0 = h != null ? h.dist : blockDist(eye, dir, s.range());
                 tracerEnd = eye.toVector().add(dir.clone().multiply(d0));
+            }
+            if (h == null && carHit != null) {                    // the hull of a car (docs/CARS-PLAN.md § Damage and repair)
+                double dmg = GunMath.damage(s, armour, new Target(0, 0, 0, 0, false), (double) carHit[1], false, bossMult);
+                plugin.cars().hurt((SurvivalCars.Live) carHit[0], dmg, "bullet", p);
+                impact(eye, dir, (double) carHit[1] + 0.3);
+                if (best == 0) best = 1;
+                log(p, Map.of("event", "hit-car", "seq", seq, "gun", gun, "damage", dmg));
+                continue;
             }
             if (h == null) {
                 impact(eye, dir, s.range());
@@ -889,11 +897,21 @@ final class Guns implements Listener, PluginMessageListener {
 
     private record Hit(LivingEntity victim, double dist, boolean head) {}
 
+    /** The car the last trace met before anyone (null = none): {SurvivalCars.Live, distance}. */
+    private Object[] carHit;
+
+    /** A rider's eye moves with the car while the shot is on its way. */
+    private double carSlack(Player p) {
+        return plugin.cars() == null ? 0 : plugin.cars().eyeSlack(p);
+    }
+
     /** Blocks first (they cap the ray), then the nearest living thing along it (players rewound). */
     private Hit trace(Player shooter, Location eye, Vector dir, double range, int rewind) {
         World w = eye.getWorld();
         RayTraceResult block = w.rayTraceBlocks(eye, dir, range, FluidCollisionMode.NEVER, true);
         double max = block == null ? range : block.getHitPosition().distance(eye.toVector());
+        carHit = plugin.cars() == null ? null : plugin.cars().bullet(shooter, eye, dir, max);
+        if (carHit != null) max = (double) carHit[1];
         Vector end = eye.toVector().add(dir.clone().multiply(max));
         BoundingBox sweep = BoundingBox.of(eye.toVector(), end).expand(2.5);
         Hit best = null;
@@ -902,6 +920,7 @@ final class Guns implements Listener, PluginMessageListener {
             if (v == null || v.equals(shooter) || v.isDead() || v instanceof org.bukkit.entity.ArmorStand) continue;
             if (v instanceof Player vp && (vp.getGameMode() == GameMode.SPECTATOR || vp.getGameMode() == GameMode.CREATIVE)) continue;
             if (!mayHit.test(shooter, v)) continue;
+            if (v instanceof Player vp && plugin.cars() != null && plugin.cars().shielded(vp)) continue;   // the car takes it
             BoundingBox box = e instanceof EnderDragonPart ? e.getBoundingBox() : rewound(v, rewind);
             box.expand(0.05);
             double t = GunMath.rayBox(eye.getX(), eye.getY(), eye.getZ(), dir.getX(), dir.getY(), dir.getZ(),
@@ -911,6 +930,7 @@ final class Guns implements Listener, PluginMessageListener {
             boolean head = GunMath.head(hitY, box.getMinY(), box.getMaxY(), v instanceof Player ? headPlayer : headMob);
             best = new Hit(v, t, head);
         }
+        if (best != null) carHit = null;
         return best;
     }
 

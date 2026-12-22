@@ -209,6 +209,9 @@ final class Rig implements CarServer.Host {
                     if (pred != null && !modified) {
                         pred.correct(c);
                         corrections++;
+                        if (pred.refused) {
+                            throw new AssertionError("the driver's simulation refused the server's state: " + pred.refusedWhy + " at " + net.now);
+                        }
                         if (firstCorrectionAt < 0) {
                             firstCorrectionAt = net.now;
                         }
@@ -295,7 +298,18 @@ final class Rig implements CarServer.Host {
                 case Net.S_MODS -> {
                     CarCodec.Mods m = new CarCodec.Mods();
                     CarCodec.readMods(in, m);
-                    if (pred != null && pred.car == m.car && !modified) {
+                    if (fakeLate > 0) {                  // keeps the old values as long as it can, and claims the link is slow
+                        if (honestUp < 0) {
+                            honestUp = up.oneWay;
+                        }
+                        up.oneWay = honestUp + fakeLate;
+                        double until = lateUntil = net.now + 2;
+                        net.at(until, () -> {
+                            if (lateUntil == until) {
+                                up.oneWay = honestUp;
+                            }
+                        });
+                    } else if (pred != null && pred.car == m.car && !modified) {
                         pred.mods(m.version, m.blob);
                     }
                 }
@@ -305,6 +319,9 @@ final class Rig implements CarServer.Host {
         }
 
         double cheatPower = 1;
+        /** A cheat: never switches to the server's new values by itself, and holds its reports back this long after each. */
+        double fakeLate;
+        private double honestUp = -1, lateUntil;
         /** A cheat: the client's car clock runs this much faster than real time. */
         double timeScale = 1;
     }
@@ -316,6 +333,8 @@ final class Rig implements CarServer.Host {
     final Bench.World serverWorld;
     final Map<Integer, PhysCar> sims = new HashMap<>();
     final Map<Long, Client> clients = new HashMap<>();
+    /** Players without a simulated client: every message the server sends them, as sent. */
+    final Map<Long, List<byte[]>> taps = new HashMap<>();
     /** The server's main thread hangs for stallLen from stallAt (a GC pause, a slow tick): nothing is processed. */
     double stallAt = -1, stallLen;
     /** Process messages only on the 20 Hz tick (the worst case; Paper normally handles them between ticks). */
@@ -326,8 +345,19 @@ final class Rig implements CarServer.Host {
     long serverNanos;
     int serverCalls;
 
+    /**
+     * -Dcars.seed=N: every simulated network of the suite draws its jitter and loss from another sequence (0, the
+     * default, is the one the tables in docs/CARS-PLAN.md are from). A row must hold on every one of them.
+     */
+    static final long SEED = Long.getLong("cars.seed", 0);
+
+    /** Where a table goes: build/reports/name.md, or name-seedN.md for another seed. */
+    static java.nio.file.Path report(String name) {
+        return java.nio.file.Path.of("build/reports/" + name + (SEED == 0 ? "" : "-seed" + SEED) + ".md");
+    }
+
     Rig(long seed, Bench.World serverWorld) {
-        net = new NetSim(seed);
+        net = new NetSim(seed + 1000003L * SEED);
         this.serverWorld = serverWorld;
         net.at(0, this::tick);
     }
@@ -384,6 +414,9 @@ final class Rig implements CarServer.Host {
         long t0 = System.nanoTime();
         server.tick(ms());
         serverNanos += System.nanoTime() - t0;
+        if (server.unsound != 0) {
+            throw new AssertionError("the server handed out a state its own simulation refuses: " + server.lastUnsoundWhy + " at " + net.now);
+        }
         net.at(Math.floor(net.now / 0.05 + 1 + 1e-9) * 0.05, this::tick);
     }
 
@@ -392,6 +425,10 @@ final class Rig implements CarServer.Host {
         Client c = clients.get(player);
         if (c != null) {
             net.send(c.down, msg, c::receive);
+        }
+        List<byte[]> tap = taps.get(player);
+        if (tap != null) {
+            tap.add(msg);
         }
     }
 
@@ -568,7 +605,11 @@ final class Rig implements CarServer.Host {
                     double dv = Math.hypot(ax, az), tdv = Math.hypot(tax, taz);
                     r.dvMax = Math.max(r.dvMax, dv);
                     r.dvTrueMax = Math.max(r.dvTrueMax, tdv);
-                    dvs.add(new double[] {f.t, dv, tdv});
+                    // (the same true change at the frame's own instant: a car simulated here, in the present, is not
+                    // behind by the lag that fits the run as a whole best)
+                    double[] nPrev = at(truth, p1.t), nPrev2 = at(truth, p2.t);
+                    double ndv = Math.hypot((now[0] - nPrev[0]) / dt - (nPrev[0] - nPrev2[0]) / dt1, (now[1] - nPrev[1]) / dt - (nPrev[1] - nPrev2[1]) / dt1);
+                    dvs.add(new double[] {f.t, dv, tdv, ndv});
                     if (p3 != null && p2.t - p3.t < nominalDt * 1.8) {
                         double dt2 = p2.t - p3.t;
                         double[] tPrev3 = at(truth, p3.t - lag);
@@ -616,10 +657,13 @@ final class Rig implements CarServer.Host {
             }
             // (a hit, which the true car takes over two or three frames, counts as a whole: frames in a row whose
             // true change is more than any tyre can make, about 0.02 m/s per millisecond)
-            double most = 0, run = 0;
+            // (the true change is looked for where the best-fitting lag puts it and at the frame's own instant: a
+            // run in which the car only moves while its picture eases into the present fits a lag the hit does not have)
+            double most = 0, run = 0, runNow = 0;
             for (int k = lo; k < dvs.size() && dvs.get(k)[0] <= d[0] + 0.12; k++) {
                 run = dvs.get(k)[2] > 60 * nominalDt ? run + dvs.get(k)[2] : 0;
-                most = Math.max(most, Math.max(run, dvs.get(k)[2]));
+                runNow = dvs.get(k)[3] > 60 * nominalDt ? runNow + dvs.get(k)[3] : 0;
+                most = Math.max(most, Math.max(Math.max(run, dvs.get(k)[2]), Math.max(runNow, dvs.get(k)[3])));
             }
             if (d[1] - most > r.dvExcess) {
                 r.dvExcess = d[1] - most;

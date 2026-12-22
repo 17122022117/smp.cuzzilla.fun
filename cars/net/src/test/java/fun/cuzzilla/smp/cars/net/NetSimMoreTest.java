@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static fun.cuzzilla.smp.cars.net.Check.*;
 
 /** The special cases on the simulated network: latency, corrections, crashes, handovers, cheats, cost. */
 class NetSimMoreTest {
@@ -28,7 +28,7 @@ class NetSimMoreTest {
     }
 
     @AfterAll static void write() throws IOException {
-        Path p = Path.of("build/reports/cars-netsim-more.md");
+        Path p = Rig.report("cars-netsim-more");
         Files.createDirectories(p.getParent());
         Files.write(p, OUT);
     }
@@ -197,13 +197,18 @@ class NetSimMoreTest {
                     v[1] = Math.min(v[1], s);
                 });
             }
-            rig.net.run(24);
             Rig.Client d = rig.clients.get(1L);
+            double[] at22 = {0};
+            rig.net.at(22, () -> at22[0] = d.sim.state().fuel);
+            rig.net.run(24);
             out(f("| %.0f ms, %.0f %% | %d | %d | %.1f / %.1f | %d |", c[0], c[1] * 100, d.corrections, sent[0], v[0], v[1], rig.server.modsWaiting(1)));
             assertTrue(sent[0] > 100, "a ramp: " + sent[0]);
             assertEquals(0, d.corrections, "ping " + c[0] + " loss " + c[1]);
             double tank = ((PhysCar) rig.server.car(1).sim).state().fuel;
-            assertEquals(d.sim.state().fuel, tank, 0.01, "the same fuel on both sides, burnt during the ramps too");
+            // (the server's car is at the driver's last report: on a link that just lost a packet that is up to a
+            // second behind the driver's own, and the tank is compared less what the engine burns in that time)
+            double behind = Math.max(0, d.pred.state().seq - rig.server.car(1).now.seq) * Net.STEP, burn = (at22[0] - d.sim.state().fuel) / 2;
+            assertEquals(d.sim.state().fuel, tank, 0.01 + 1.5 * behind * burn, "the same fuel on both sides, burnt during the ramps too");
             assertEquals(0, rig.server.modsWaiting(1), "every version was taken");
             assertTrue(v[1] < v[0] - 2, "it did hold the car back: " + v[0] + " / " + v[1]);
         }
@@ -465,6 +470,48 @@ class NetSimMoreTest {
             assertEquals(0, coast.server.corrected, "running dry is not a correction for an honest client");
             rig.net.run(9);
             cheatRow(rig, "drives on with an empty tank (honest: rolls out at " + f("%.0f", reach(coast)) + ")", fair, reach(coast) + 18);   // at most modsGraceMs (0.85 s) of driving more, at ~20 m/s
+        }
+        out("");
+    }
+
+    /** Two governor ramps (down to 12, two seconds there, up again) at 6 and 14 s, or the tank emptied at 6 s. */
+    private static Rig lateLink(double fakeLate, boolean tank) {
+        Rig rig = oneCar(60, 0, new Bench.World(), 1);
+        rig.clients.get(1L).fakeLate = fakeLate;
+        if (tank) {
+            rig.net.at(6, () -> rig.server.setMods(1, Bench.emptyTank((PhysCar) rig.server.car(1).sim), rig.ms()));
+        } else {
+            for (double at : new double[] {6, 14}) {
+                for (int k = 1; k <= 20; k++) {
+                    double low = 12.0 / 27, f = k / 20.0;
+                    rig.net.at(at + k * 0.05, () -> scale(rig, 1 - (1 - low) * f));
+                    rig.net.at(at + 3 + k * 0.05, () -> scale(rig, low + (1 - low) * f));
+                }
+            }
+        }
+        rig.net.run(24);
+        return rig;
+    }
+
+    private static void scale(Rig rig, double topSpeed) {
+        fun.cuzzilla.smp.cars.physics.CarModifiers m = fun.cuzzilla.smp.cars.physics.CarModifiers.of(((PhysCar) rig.server.car(1).sim).state());
+        m.topSpeedScale = topSpeed;
+        rig.server.setMods(1, PhysCar.modsBlob(m, false, 0), rig.ms());
+    }
+
+    @Test void aFakedSlowLinkKeepsOldValuesOnlyBriefly() {
+        out("### A modified client that never takes the server's new values and holds its reports back after each (a faked slow link), ping 60");
+        out("");
+        out("| faked delay | further than an honest driver per governor ramp (blocks) | further with an emptied tank (blocks) | corrections: ramps / tank |");
+        out("|---|---|---|---|");
+        double ramp = reach(lateLink(0, false)), tank = reach(lateLink(0, true));
+        for (double late : new double[] {0.001, 0.25, 0.45, 1, 2}) {
+            Rig a = lateLink(late, false), b = lateLink(late, true);
+            double perRamp = (reach(a) - ramp) / 2, withTank = reach(b) - tank;
+            out(f("| %.2f s | %.1f | %.1f | %d / %d |", late, perRamp, withTank, a.server.corrected, b.server.corrected));
+            assertTrue(perRamp <= 1, "per ramp " + perRamp);
+            assertTrue(withTank <= 12, "emptied tank " + withTank);   // the grace (0.85 s) at cruising speed, and the roll-out
+            assertTrue(a.server.corrected > 0 && b.server.corrected > 0);
         }
         out("");
     }

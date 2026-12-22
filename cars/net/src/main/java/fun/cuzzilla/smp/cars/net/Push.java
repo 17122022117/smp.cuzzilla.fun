@@ -88,8 +88,8 @@ public final class Push {
                 }
                 double d = Math.max(0, c.depth - SLOP) * OUT;
                 double mi = specs[i].mass, mj = specs[j].mass;
-                double si = Double.isInfinite(mi) ? 0 : Double.isInfinite(mj) ? 1 : mj / (mi + mj);
-                move(v[i], -d * si);
+                double si = M.infinite(mi) ? 0 : M.infinite(mj) ? 1 : mj / (mi + mj);
+                move(v[i], M.neg(d) * si);
                 move(v[j], d * (1 - si));
                 dirty[i] = dirty[j] = true;
             }

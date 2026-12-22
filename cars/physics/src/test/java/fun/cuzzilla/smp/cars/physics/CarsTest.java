@@ -140,6 +140,39 @@ class CarsTest {
     }
 
     @Test
+    void theServersRavineDropRestsTheSameEveryTime() {
+        // the server worker's e2e placement: a cagouille posed nose down (pitch 80, facing +x) over a ravine 2 wide,
+        // 9 long, 3 deep in a flat world whose ground top is y -60, at rest. It settled differently between runs on
+        // the server (up 0.38 once, 0.13 once). In the core: five drops, with and without the validator's query
+        // between ticks, all come to the same exact rest, and it sleeps
+        CarSpec spec = spec("cagouille");
+        byte[] first = null;
+        for (int run = 0; run < 6; run++) {
+            GridWorld w = new GridWorld(R);
+            w.floorY = -60;
+            for (int x = 1410; x <= 1411; x++) for (int z = -904; z <= -896; z++) for (int y = -63; y <= -61; y++) w.air(x, y, z);
+            Rig r = new Rig(spec, w, new Vec3(1411.0, -60, -899.5), -90);
+            r.s.setRotation(Quat.fromYawDegrees(-90).mul(Quat.axisAngle(Vec3.LEFT, Math.toRadians(80))));
+            r.s.setPosition(new Vec3(1411.0, -59.0, -899.5));
+            r.s.occupied = false;
+            r.s.running = false;
+            for (int t = 0; t < 240 && !r.s.asleep; t++) {
+                r.run(1, CarInput.NONE);
+                if (run % 2 == 1) r.penetration();
+            }
+            r.run(20, CarInput.NONE);
+            byte[] end = r.s.encode();
+            end = java.util.Arrays.copyOf(end, end.length - 8);          // (the substep counter runs on asleep)
+            System.out.printf("  ravine drop %d%s: asleep %s, up.y %.3f, at %s, off its wheels %s%n", run,
+                    run % 2 == 1 ? " (queried)" : "", r.s.asleep, r.up(), r.s.position(), r.s.offItsWheels());
+            assertTrue(r.s.asleep, "drop " + run + " sleeps");
+            assertTrue(r.s.offItsWheels(), "drop " + run + ": nose down in the ravine, off its wheels (up " + r.up() + ")");
+            if (first == null) first = end;
+            else assertArrayEquals(first, end, "drop " + run + " rests exactly as the first");
+        }
+    }
+
+    @Test
     void theValidatorsQueryNeverChangesTheSimulation() {
         // the server asks its own simulation how deep a claimed state sits in a wall (CarValidator): that query must
         // leave the simulation exactly as it was. A guard read the boxes the last gather left behind, so a car
