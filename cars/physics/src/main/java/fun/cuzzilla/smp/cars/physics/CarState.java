@@ -95,6 +95,12 @@ public final class CarState {
     public double speed() { return Math.sqrt(vx * vx + vy * vy + vz * vz); }
 
     /** Engine speed in rpm (sound, gauges). */
+    /**
+     * On its side or roof (its up axis within about 17° of the ground or below it): what the server's "right the car"
+     * action looks for, together with the car being still.
+     */
+    public boolean overturned() { return rotation().rotate(Vec3.UP).y < 0.3; }
+
     public double rpm() { return engineSpeed * 60 / 6.283185307179586; }
 
     /** The car's velocity at a world point (ramming, push-back). */

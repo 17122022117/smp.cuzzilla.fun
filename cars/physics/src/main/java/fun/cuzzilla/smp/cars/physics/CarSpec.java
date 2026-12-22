@@ -209,6 +209,25 @@ public final class CarSpec {
     public double stepWindow = 1.0, stepReach = 0.5, climbMax = 1.05, stepWindowSpeed = 8;
     /** Against a step-high block the body collides only above this height over the wheels' ground (a skid). */
     public double skidHeight = 0.3;
+    /**
+     * The tyre class (supervisor 2026-12-22): how much of its grip a tyre keeps on stepped ground steeper than a slab
+     * road, where its patch sits on step noses. Full grip up to the slope of a 1:2 slab road (0.5, every car drives
+     * them); from 0.6 it falls linearly to this fraction at 0.9 and steeper (a 45° stair flight is 1.0). Road tread
+     * skates on noses: 0.3. Off-road tread bites edges: 0.9.
+     */
+    public double edgeGrip = 0.3;
+    /** Seats (the pack's seat list) and the mass each carries when full: the design load for {@link #startGrade}. */
+    public int seats = 2;
+    public double seatMass = 80;
+    /**
+     * The steepest grade (rise over run) the car pulls away on from a standstill with every seat full: a 1:2 slab road
+     * is 0.5. {@link #finish} lowers the first gear (raises its ratio) until the drive at the clutch's take-up speed
+     * (70 % of the torque there: the automated clutch's balance with the engine) lifts the laden car up it, plus 3 %
+     * rolling drag. 0: the gears as given.
+     */
+    public double startGrade = 0.5;
+    /** The first gear as designed, before {@link #fitStartGear} (0: not fitted yet; set from gears[0] then). */
+    public double designFirst = 0;
 
     // --- sleeping (driverless cars cost nothing when at rest)
     public double sleepSpeed = 0.05, sleepTime = 1.0;
@@ -244,8 +263,23 @@ public final class CarSpec {
             inertiaY = k * (w * w + l * l);
             inertiaZ = k * (w * w + h * h);
         }
+        fitStartGear();
         validate();
         return this;
+    }
+
+    /** Raises the first gear's ratio to what {@link #startGrade} needs (never lowers it). */
+    public void fitStartGear() {
+        if (gears.length == 0) return;
+        if (startGrade <= 0) { if (designFirst > 0) gears[0] = designFirst; return; }
+        double r = 0;
+        for (Wheel w : wheels) if (w.drive > 0) r = Math.max(r, w.radius);
+        double crank = 0.7 * torqueAt(clutchEngageRpm);
+        if (r <= 0 || !(crank > 0) || !(finalDrive > 0)) return;
+        double sin = startGrade / Math.sqrt(1 + startGrade * startGrade);
+        double need = (mass + seats * seatMass) * gravity * (sin + 0.03) * r / (finalDrive * efficiency * crank);
+        if (designFirst <= 0) designFirst = gears[0];
+        gears[0] = Math.max(designFirst, need);
     }
 
     // --- limits for the server's cheap envelope check (the validator's re-simulation is the real check)
@@ -367,7 +401,8 @@ public final class CarSpec {
         restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
         floorFriction = f.d("floorFriction", floorFriction);
         stepWindow = f.d("stepWindow", stepWindow); stepReach = f.d("stepReach", stepReach); climbMax = f.d("climbMax", climbMax);
-        stepWindowSpeed = f.d("stepWindowSpeed", stepWindowSpeed); skidHeight = f.d("skidHeight", skidHeight);
+        stepWindowSpeed = f.d("stepWindowSpeed", stepWindowSpeed); skidHeight = f.d("skidHeight", skidHeight); edgeGrip = f.d("edgeGrip", edgeGrip);
+        seats = f.i("seats", seats); seatMass = f.d("seatMass", seatMass); startGrade = f.d("startGrade", startGrade); designFirst = f.d("designFirst", designFirst);
         sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
     }
 
@@ -390,6 +425,7 @@ public final class CarSpec {
     public CarSpec with(Map<String, ?> data) {
         CarSpec s = decode(encode());
         if (data.containsKey("mass") || data.containsKey("body")) s.inertiaX = s.inertiaY = s.inertiaZ = 0;
+        if (data.containsKey("gears")) s.designFirst = 0;           // the override's first gear is the new design
         MapReader r = new MapReader(data, true);
         s.fields(r);
         // a typo in a config override must not silently do nothing
