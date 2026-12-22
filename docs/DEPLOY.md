@@ -81,6 +81,9 @@ Check: `curl -sI -b '__Host-smp_session=…' https://play.smp.cuzzilla.fun:8443/
   who's online, asks, stops `backup` + `smp`, moves `$SMP_DATA_DIR/smp` aside to `smp.before-restore-<stamp>`, unpacks,
   copies the server/plugin jars back from the old dir (backups leave out `*.jar`), starts both. Pick from
   `$SMP_BACKUP_DIR` or the weekly copies in `$SMP_BACKUP_DIR-weekly`.
+- Cars: the registry `plugins/SmpPolish/cars-<level>.yml` (one per world set: `cars-world.yml` in the season) and the
+  players' `world/playerdata` hold the car items between them: restore them together, from the same archive (a whole
+  `./ops.sh restore` does). One without the other can show a car twice, or lose one.
 - The web map's tiles are not in the backups (regenerable): run `./ops.sh map-render` after a world restore.
 - Real restore of the name bindings: `./ops.sh restore-gateway <gateway-*.db>` (integrity check, asks, stops the
   gateway, keeps the old DB in the volume's `before-restore-<stamp>/`, drops `-wal`/`-shm`, copies the skins mirror

@@ -115,6 +115,9 @@ final class CarMenus implements Listener {
     // ------------------------------------------------------------------ the trunk
 
     void trunk(Player p, Live l) {
+        if (l.trunk != null && p.getOpenInventory().getTopInventory() == l.trunk.inv) {
+            return;                                      // (a second click with it open: reopening closed it under them)
+        }
         if (l.trunk == null) {
             Trunk t = new Trunk(l);
             t.inv = Bukkit.createInventory(t, TRUNK * 2, Component.text("Trunk"));
@@ -190,8 +193,7 @@ final class CarMenus implements Listener {
 
     private void written(Live l, HumanEntity who) {
         sync(l);
-        cars.save();
-        if (who instanceof Player p) p.saveData();
+        cars.saveWith(who);                              // (next tick, once however many clicks this tick)
     }
 
     /** Everyone out of it, contents written into the entry (the caller saves). */
@@ -224,18 +226,52 @@ final class CarMenus implements Listener {
         if (!(e.getView().getTopInventory().getHolder(false) instanceof Trunk)) return;
         ItemStack moving = e.getClick().isShiftClick() ? e.getCurrentItem()
                 : e.getClick() == org.bukkit.event.inventory.ClickType.NUMBER_KEY ? e.getWhoClicked().getInventory().getItem(e.getHotbarButton())
+                : e.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND ? e.getWhoClicked().getInventory().getItemInOffHand()
                 : e.getCursor();
         boolean intoTrunk = e.getClick().isShiftClick() ? e.getClickedInventory() != e.getView().getTopInventory()
                 : e.getClickedInventory() == e.getView().getTopInventory();
         if (intoTrunk && moving != null && cars.parts().carOf(moving) != null) e.setCancelled(true);
+        if (intoTrunk && moving != null && !moving.isEmpty() && !e.isCancelled() && e.getView().getTopInventory().getHolder(false) instanceof Trunk t
+                && trunkBytes(t.l) - leaving(e) + moving.serializeAsBytes().length > TRUNK_BYTES) {
+            e.setCancelled(true);                       // (every trunk is in cars.yml, written whole: a shulker of full books
+            if (e.getWhoClicked() instanceof Player p)  //  is megabytes, nine of them stalled every save)
+                plugin.messenger().send(p, "car-trunk-heavy", Messenger.Channel.ACTIONBAR);
+        }
         if (e.getClick() == org.bukkit.event.inventory.ClickType.SWAP_OFFHAND && e.getClickedInventory() == e.getView().getTopInventory()
                 && cars.parts().carOf(e.getWhoClicked().getInventory().getItemInOffHand()) != null) e.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGH)
     void onTrunkDragIn(InventoryDragEvent e) {
-        if (e.getView().getTopInventory().getHolder(false) instanceof Trunk && cars.parts().carOf(e.getOldCursor()) != null
-                && e.getRawSlots().stream().anyMatch(s -> s < TRUNK)) e.setCancelled(true);
+        if (!(e.getView().getTopInventory().getHolder(false) instanceof Trunk t) || e.getRawSlots().stream().noneMatch(s -> s < TRUNK)) return;
+        if (cars.parts().carOf(e.getOldCursor()) != null) e.setCancelled(true);
+        else if (trunkBytes(t.l) + e.getOldCursor().serializeAsBytes().length > TRUNK_BYTES) {
+            e.setCancelled(true);
+            if (e.getWhoClicked() instanceof Player p) plugin.messenger().send(p, "car-trunk-heavy", Messenger.Channel.ACTIONBAR);
+        }
+    }
+
+    /** What a click into a trunk slot takes out of it as it puts something in (a swap): an over-full trunk still empties. */
+    private static int leaving(InventoryClickEvent e) {
+        ItemStack out = e.getClick().isShiftClick() ? null : e.getCurrentItem();
+        return out == null || out.isEmpty() ? 0 : out.serializeAsBytes().length;
+    }
+
+    /** The most a trunk holds, serialized (cars.yml carries every trunk, whole, on every write). */
+    static final int TRUNK_BYTES = 1 << 20;
+
+    /** What the trunk holds now, serialized (the open inventory, which may be ahead of the entry). */
+    static int trunkBytes(Live l) {
+        int n = 0;
+        if (l.trunk != null) {
+            for (int i = 0; i < TRUNK; i++) {
+                ItemStack it = l.trunk.inv.getItem(i);
+                if (it != null && !it.isEmpty()) n += it.serializeAsBytes().length;
+            }
+        } else {
+            for (byte[] b : l.e.trunk) if (b != null) n += b.length;
+        }
+        return n;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -243,7 +279,8 @@ final class CarMenus implements Listener {
         if (e.getInventory().getHolder(false) instanceof Trunk t && t.l.trunk == t) {
             written(t.l, e.getPlayer());
             e.getPlayer().getWorld().playSound(e.getPlayer().getLocation(), Sound.BLOCK_IRON_TRAPDOOR_CLOSE, SoundCategory.BLOCKS, 0.8f, 0.9f);
-            if (t.inv.getViewers().size() <= 1) t.l.trunk = null;
+            // the Trunk stays as long as the car (closeTrunk lets go of it): letting go here when the last viewer closed
+            // made a reopen on top of an open view an orphan screen (audit 2026-12-22: taken = still in the trunk)
             Bukkit.getScheduler().runTask(plugin, () -> cars.lid(t.l));
         }
     }

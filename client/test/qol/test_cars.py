@@ -175,6 +175,9 @@ def seat_in(qol, who, cid, seat=0):
     wait(lambda: car(qol, cid)["riders"][seat] == who, f"{who} in seat {seat}")
     if seat == 0:
         wait(lambda: bot(qol, who)["driving"], f"{who} has the wheel")
+        bot(qol, who, "drive", 0, 0, 0)                      # hands off: drive() leaves the brake held, and a held
+        #                                                      brake at a standstill is reverse (the wall test reversed
+        #                                                      at 7 m/s for its first second: e2e 2026-12-22)
 
 
 # ---------------------------------------------------------------------------------------------- the loop
@@ -201,7 +204,17 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
 
     seat_in(q, A, cid)
     fuel0, x0 = car(q, cid)["fuel"], car(q, cid)["x"]
-    c = drive(q, A, cid, 1.0, 0, 4)
+    lx0 = car(q, cid)["lx"]
+    bot(q, A, "drive", 1.0, 0, 0)                            # the first launch after getting in, traced (feel: W must pull at once)
+    t0, trace = time.time(), []
+    while time.time() - t0 < 4:
+        cc = car(q, cid)
+        trace.append(f"{time.time() - t0:.2f}s thr {cc['throttle']:.2f} run {cc['running']} parked {cc['parked']} step {cc['steps']} {cc['speed']:.2f}m/s {cc['lx'] - lx0:.2f}m")
+        time.sleep(0.1)
+    print("FIRST LAUNCH", " | ".join(trace))
+    bot(q, A, "drive", 0, 0, 1)
+    time.sleep(1.0)
+    c = car(q, cid)
     assert abs(c["x"] - x0) > 15, f"it drove: {x0} → {c['x']}"
     assert c["fuel"] < fuel0, "driving burns fuel"
     assert max(c["wear"]) > 0, "driving wears tyres"
@@ -233,11 +246,22 @@ def test_build_park_drive_burn_fuel_wear_tyres_crash_repair_pickup(cars):
     h0 = c["health"]
     bot(q, C, "on")                                          # a watcher: hears the wall crash too (FX_CRASH for block hits)
     q.con.run(f"tp {C} {c['x']:.1f} {GROUND} {c['z'] + 8:.1f}")
-    time.sleep(1)
+    t0, trace = time.time(), []
+    while time.time() - t0 < 1:                              # (before the throttle: the launch trace starts here)
+        cc = car(q, cid)
+        trace.append(f"{time.time() - t0 - 1:.2f}s thr {cc['throttle']:.2f} step {cc['steps']} {cc['speed']:.2f}m/s {cc['lx'] - c['lx']:.2f}m")
+        time.sleep(0.2)
     fx0 = bot(q, C)["crashFx"]
     mark = q.con.mark
     bot(q, A, "drive", 1.0, 0, 0)                            # full throttle until it meets the wall 14 m ahead
-    hurt = wait(lambda: events(q, mark, "hurt"), "the wall crash hurts the car", timeout=10)   # (4 s of throttle only just got there)
+    t0, hurt = time.time(), []                               # (4 s of throttle only just got there: the launch, printed)
+    while not hurt and time.time() - t0 < 10:
+        cc = car(q, cid)
+        trace.append(f"{time.time() - t0:.2f}s thr {cc['throttle']:.2f} step {cc['steps']} {cc['speed']:.2f}m/s {cc['lx'] - c['lx']:.2f}m")
+        hurt = events(q, mark, "hurt")
+        time.sleep(0.2)
+    print("LAUNCH", " | ".join(trace))
+    assert hurt, "the wall crash hurts the car"
     bot(q, A, "drive", 0, 0, 1)
     time.sleep(1.0)
     assert hurt and car(q, cid)["health"] < h0, f"crash damage: {hurt}"
@@ -377,6 +401,40 @@ def test_a_click_at_a_rear_door_takes_that_seat(cars):
     st = q.con.player(B)
     assert (st["z"] - c["z"]) * side > 0, f"on that seat's side of the car: z {st['z']} vs the car's {c['z']}"
     assert abs(st["x"] - sx) < 0.6, f"level with the seat it left: x {st['x']} vs {sx}"
+
+
+def test_a_click_on_the_bonnet_drives_and_with_the_wheel_taken_rides(cars):
+    """Supervisor ruling 2026-12-22 (core/CarSeats): only a door picks a seat; a click on the front (or the back, the
+    roof, the bonnet) takes the wheel if it is free, else the nearest free seat. Here the bonnet, from in front, on the
+    passenger's side: B drives; then C, the same click, gets the front passenger seat (nearest to that spot)."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    c = car(q, cid)
+    ox, oy, oz, yaw0, hx, hz = c["outline"][0], c["outline"][5], c["outline"][1], c["outline"][2], c["outline"][3], c["outline"][4]
+    px, py, pz = c["seatsAt"][1]                             # the front passenger seat: aim at the bonnet ahead of it
+    fx = ox + (hz + 2.2)                                      # placed facing +x: the front is +x
+    tx, ty, tz = ox + hz - 0.3, oy + 0.9, pz
+    for who, seat in ((B, 0), (C, 1)):
+        eye = GROUND + 1.62
+        dx, dy, dz = tx - fx, ty - eye, tz - pz
+        yaw = -math.degrees(math.atan2(dx, dz))
+        pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+        p = q.player(who)
+        p.grab()
+        q.con.run(f"tp {who} {fx:.3f} {GROUND} {pz:.3f} {yaw:.3f} {pitch:.3f}")
+        p.page.wait_for_timeout(500)
+        m3 = q.con.mark
+        p.use()
+        try:
+            wait(lambda: car(q, cid)["riders"][seat] == who, f"{who} in seat {seat}")
+        except AssertionError:
+            st = q.con.player(who)
+            raise AssertionError(f"{who} not in seat {seat}: riders {car(q, cid)['riders']}; stood at {st['x']:.2f} {st['y']:.2f} "
+                                 f"{st['z']:.2f}, looked {st.get('yaw')} {st.get('pitch')} (sent {yaw:.1f} {pitch:.1f}), aimed at "
+                                 f"{tx:.2f} {ty:.2f} {tz:.2f}; outline {c['outline']}; car at {c['x']:.2f} {c['y']:.2f} {c['z']:.2f}; "
+                                 f"clicks that reached the server {events(q, m3, 'entity-click')}; click boxes {car(q, cid).get('clickBoxes')}") from None
+        assert car(q, cid)["riders"].count(who) == 1
 
 
 def test_a_passenger_moves_seats_and_takes_the_wheel_from_inside(cars):
@@ -532,6 +590,241 @@ def test_trunk_travels_with_the_car_and_nothing_doubles(cars):
     led.assert_conserved(before)
 
 
+def test_a_second_click_on_an_open_trunk_neither_doubles_nor_loses(cars):
+    """Audit hole 1 (2026-12-22): a second entity click on the car's back while the trunk screen is open (a modified
+    client at will, a held right-click on a slow link) reopened the trunk on top of itself; the close of the first view
+    let go of the trunk, and the screen left open was an orphan: what was taken from it stayed in the trunk (a dupe),
+    what was put in was lost. Take the diamonds out after the second click: they leave the trunk; put one back in: it is
+    there."""
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    q.con.test("state", "garage-set", cid, "trunk", 5)       # 5 diamonds in the trunk's first slot
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)                                          # (past the 250 ms click guard)
+    q.con.test("state", "garage-click", A, cid)              # the second click, the screen still open
+    time.sleep(0.5)
+    p.click(p.container_slot_xy(2, 0), shift=True)          # the diamonds into A's inventory
+    time.sleep(0.6)
+    p.close_screen()
+    time.sleep(0.5)
+    led.assert_conserved(before)
+    assert car(q, cid)["trunk"] == 0, "taken out: no longer in the trunk"
+    # put one back: it is there
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    q.con.test("state", "garage-click", A, cid)
+    time.sleep(0.5)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "diamond")
+    p.click(p.container_slot_xy(2, 18 + 27 + slot if slot < 9 else 18 + slot - 9), shift=True)
+    time.sleep(0.6)
+    p.close_screen()
+    wait(lambda: car(q, cid)["trunk"] == 1, "put back: in the trunk")
+    led.assert_conserved(before)
+
+
+def test_a_killed_car_entity_takes_its_open_trunk_screen_with_it(cars):
+    """Audit hole 2 (2026-12-22): an op's /kill of the car's root entity: the car stands up again from the registry, and
+    the trunk screen someone had open closes with it (it was left open on the old car: a second inventory on the same
+    trunk, so what was taken from it stayed in the new one)."""
+    q = cars
+    led = q.ledger(AREA)
+    cid = build(q, model="cagouille")
+    park(q)
+    q.con.test("state", "garage-set", cid, "trunk", 5)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    mark = q.con.mark
+    q.con.run(f"kill {q.con.test('state', 'garage-root', cid)['uuid']}")
+    wait(lambda: events(q, mark, "entity-gone"), "the car's entity is gone")
+    wait(lambda: car(q, cid)["live"], "it stands again", timeout=10)
+    c = car(q, cid)
+    q.con.run(f"tp {A} {c['x'] - 3.6:.2f} {GROUND} {c['z'] + 1.5:.2f}")   # (aside: B opens the car that stood up)
+    pb = look_at_car(q, B, cid, back=True)
+    pb.open_screen(pb.use)
+    time.sleep(0.5)
+    p.click(p.container_slot_xy(2, 0), shift=True)          # A takes from the old screen, if it is still open,
+    time.sleep(0.6)
+    pb.click(pb.container_slot_xy(2, 0), shift=True)        # B from the new one
+    time.sleep(0.6)
+    p.close_any_screen()
+    pb.close_any_screen()
+    time.sleep(0.5)
+    led.assert_conserved(before)                             # (two screens on one trunk: the diamonds twice)
+
+
+def test_a_car_given_back_while_its_owner_is_dead_arrives_at_respawn(cars):
+    """Audit hole 3 (2026-12-22): a car that fell out of the world while its owner (no mailbox) was on the death screen
+    stayed owed, with no word, until their next login. Now it arrives when they respawn, with its line."""
+    q = cars
+    hx, hz = X + 10, Z
+    q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 1, hz + 3, "air")   # through the world's floor
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        q.con.run(f"kill {A}")
+        wait(lambda: q.con.player(A).get("dead"), "A is on the death screen")
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", cid, hx + 0.5, GROUND + 0.5, hz + 0.5, -90, 0, 0)
+        wait(lambda: events(q, mark, "given-back"), "the car is given back", timeout=15)
+        assert car(q, cid)["owed"], "owed while its owner is dead"
+        q.con.test("state", "garage-respawn", A)
+        wait(lambda: cid in [i for i, _ in held_car(q, A).values()], "A has it after respawning", timeout=10)
+        assert msgs(q, mark, A, "car-returned"), "with its line"
+        assert not car(q, cid)["owed"]
+    finally:
+        q.scene.fill(hx - 2, GROUND - 4, hz - 3, hx + 3, GROUND - 4, hz + 3, "bedrock")
+        q.scene.fill(hx - 2, GROUND - 3, hz - 3, hx + 3, GROUND - 2, hz + 3, "dirt")
+        q.scene.fill(hx - 2, GROUND - 1, hz - 3, hx + 3, GROUND - 1, hz + 3, "grass_block")
+        q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
+
+
+def test_an_owed_car_a_hopper_collects_is_no_longer_owed_and_no_mob_takes_one(cars):
+    """Audit hole 4 (2026-12-22): a car handed back to a full inventory lies on the ground, owed until someone takes it.
+    A hopper that collected it left it owed: the owner's next login gave it again and the hopper's copy turned to
+    wreckage. A hopper taking it settles it like a player does; a mob (here an allay, which takes paper) never takes
+    a car item, or the car would leave with the mob."""
+    q = cars
+    hx, hz = X + 10, Z
+    q.con.run(f"setblock {hx} {GROUND} {hz} hopper")
+    q.scene.fill(hx - 2, GROUND - 4, hz + 3, hx + 3, GROUND - 1, hz + 8, "air")   # a hole for the car to fall out of
+    try:
+        cid = q.con.test("state", "garage-spawn", A, "cagouille", X + 2, GROUND, Z)["id"]
+        q.con.run(f"tp {A} {hx + 0.5} {GROUND + 1} {hz + 0.5}")                    # on the hopper,
+        q.con.run(f"give {A} dirt {36 * 64}")                                     # a full inventory
+        time.sleep(0.5)
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", cid, hx + 0.5, GROUND + 0.5, hz + 5.5, -90, 0, 0)
+        wait(lambda: events(q, mark, "given-back"), "the car is given back", timeout=15)
+        hopper = lambda: [it for it in q.con.container(hx, GROUND, hz)["slots"].values() if it["type"] == "paper"]
+        wait(hopper, "the hopper took the car item", timeout=10)
+        gen = car(q, cid)["gen"]
+        wait(lambda: not car(q, cid)["owed"], "no longer owed once the hopper has it", timeout=5)
+        q.con.run(f"kill {A}")                                # a respawn (and a login) asks what is still owed
+        wait(lambda: q.con.player(A).get("dead"), "A is dead")
+        q.con.test("state", "garage-respawn", A)
+        time.sleep(1.5)
+        assert car(q, cid)["gen"] == gen, "the hopper's copy is still the car"
+        # a mob: an allay holding paper flies to paper on the ground; never to a car item
+        q.con.run(f"setblock {hx} {GROUND} {hz} grass_block")
+        q.con.run(f"clear {A}")
+        c2 = q.con.test("state", "garage-spawn", A, "quad", X + 2, GROUND, Z + 6)["id"]
+        q.con.run(f"give {A} dirt {36 * 64}")
+        q.con.run(f"tp {A} {hx + 0.5} {GROUND} {hz + 0.5}")
+        time.sleep(0.5)
+        q.con.run(f"summon allay {hx + 0.5} {GROUND + 1} {hz + 2.5} {{equipment:{{mainhand:{{id:\"minecraft:paper\",count:1}}}}}}")
+        mark = q.con.mark
+        q.con.test("state", "garage-pose", c2, hx + 0.5, GROUND + 0.5, hz + 5.5, -90, 0, 0)
+        wait(lambda: events(q, mark, "given-back"), "the quad is given back", timeout=15)
+        time.sleep(4)
+        assert car(q, c2)["owed"], "still owed: on the ground, not taken by the allay"
+    finally:
+        q.con.run("kill @e[type=allay]")
+        q.con.run(f"setblock {hx} {GROUND} {hz} grass_block")
+        q.scene.fill(hx - 2, GROUND - 4, hz + 3, hx + 3, GROUND - 4, hz + 8, "bedrock")
+        q.scene.fill(hx - 2, GROUND - 3, hz + 3, hx + 3, GROUND - 2, hz + 8, "dirt")
+        q.scene.fill(hx - 2, GROUND - 1, hz + 3, hx + 3, GROUND - 1, hz + 8, "grass_block")
+        q.con.run(f"clear {A}")
+        q.con.run(f"tp {A} {X - 30.5} {GROUND} {Z + 0.5}")
+
+
+def test_saves_are_one_a_tick_and_a_trunk_takes_a_megabyte_at_most(cars):
+    """Audit hole 5 (2026-12-22): every trunk click and every hit wrote the whole cars.yml (a click: synchronously, with
+    an fsync, on the main thread). Changes now mark, and the next tick writes once: 40 hits in one tick are one write.
+    And every trunk rides in cars.yml whole (and in one packet when opened): a shulker of full written books is megabytes
+    (27 such books: 6 MB, which no client can even hold), so a trunk holds 1 MB at most; the rest is refused with a line."""
+    q = cars
+    cid = build(q, model="cagouille")
+    park(q)
+    w0 = q.con.test("state", "garage-writes")["writes"]
+    r = q.con.test("state", "garage-hurt", cid, 40, 0.1)
+    assert r["writesNow"] == 0, "nothing written in the tick of the hits"
+    time.sleep(0.5)
+    assert q.con.test("state", "garage-writes")["writes"] - w0 == 1, "one write for 40 hits"
+    # the heavy shulker
+    q.con.run(f"clear {A}")
+    sizes = q.con.test("state", "garage-heavy", A, 7)        # (27 such books: 6 MB, and the player was kicked: packet too large)
+    print("HEAVY", sizes)
+    assert sizes["box"] > 1 << 20, f"the test shulker is over the trunk's megabyte: {sizes}"
+    led = q.ledger(AREA)
+    before = led.totals()
+    p = look_at_car(q, A, cid, back=True)
+    mark = q.con.mark
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    slot = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "shulker_box")
+    assert slot == 0, f"the box is in the first hotbar slot (the number key below): {slot}"
+    box_xy, trunk0 = p.container_slot_xy(2, 18 + 27), p.container_slot_xy(2, 0)
+
+    def refused(how, n):
+        wait(lambda: len(msgs(q, mark, A, "car-trunk-heavy")) >= n, f"too much for the trunk ({how}): the line")
+        led.assert_conserved(before)
+        assert car(q, cid)["trunk"] == 0, f"{how}: nothing went in"
+        assert q.con.inv(A)["slots"].get("0", {}).get("type") == "shulker_box", f"{how}: the box is still A's, where it was"
+    p.click(box_xy, shift=True)                              # shift-click
+    refused("shift-click", 1)
+    p.page.mouse.move(*trunk0)                               # the number key over a trunk slot
+    p.key("1")
+    refused("number key", 2)
+    p.click(box_xy)                                          # picked up, put down on a trunk slot
+    p.click(trunk0)
+    wait(lambda: len(msgs(q, mark, A, "car-trunk-heavy")) >= 3, "too much for the trunk (a click): the line")
+    p.click(box_xy)                                          # (back where it was: the cursor kept it)
+    refused("click", 3)
+    p.close_screen()
+    q.con.run(f"clear {A}")
+
+    # a trunk filled before the cap was the rule: it opens, it empties, and nothing more goes in while it is over
+    over = q.con.test("state", "garage-overfull", cid, 7)
+    assert over["box"] > 1 << 20, over
+    assert car(q, cid)["trunk"] == 1
+    q.con.run(f"give {A} dirt 1")
+    wait(lambda: any(it["type"] == "dirt" for it in q.con.inv(A)["slots"].values()), "A has a dirt block")
+    mark = q.con.mark
+    p = look_at_car(q, A, cid, back=True)
+    p.open_screen(p.use)
+    time.sleep(0.5)
+    dirt = next(int(s) for s, it in q.con.inv(A)["slots"].items() if it["type"] == "dirt")
+    p.click(p.container_slot_xy(2, 18 + 27 + dirt if dirt < 9 else 18 + dirt - 9), shift=True)
+    wait(lambda: msgs(q, mark, A, "car-trunk-heavy"), "over the cap already: the dirt is refused")
+    p.click(p.container_slot_xy(2, 0), shift=True)           # the box out
+    wait(lambda: car(q, cid)["trunk"] == 0, "the over-full trunk emptied")
+    assert any(it["type"] == "shulker_box" for it in q.con.inv(A)["slots"].values()), "the box is A's now"
+    p.close_screen()
+    q.con.run(f"clear {A}")
+
+
+def test_a_car_the_chunk_wont_take_stays_an_item(cars):
+    """Audit nit (2026-12-22): a car is 6 to 9 display entities; where the world refuses them (the test plot's per-chunk
+    cap) half a car stood up and vanished every 10 ticks. Now nothing stands: the item stays in the hand, with a line,
+    and nothing is left in the world."""
+    q = cars
+    cid = build(q, model="cagouille")
+    q.con.test("state", "garage-refuse", "on")
+    try:
+        p = q.player(A)
+        to_hand(q, A)
+        p.aim(X - 4, GROUND, Z, at=(X, GROUND - 1, Z), dy=1.0)
+        mark = q.con.mark
+        p.use()
+        wait(lambda: msgs(q, mark, A, "car-no-room-entities"), "the line: it can't stand here")
+        assert events(q, mark, "entities-refused")
+        c = car(q, cid)
+        assert c["state"] == "ITEM" and not c["live"], c
+        assert cid in [i for i, _ in held_car(q, A).values()], "still in A's inventory"
+        time.sleep(1.0)
+        assert not events(q, mark, "stands"), "nothing stood up"
+    finally:
+        q.con.test("state", "garage-refuse", "off")
+    park(q)                                                  # and where it can stand, it parks as ever
+    assert car(q, cid)["live"]
+
+
 def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     """The joke seat (owner 2026-12-22): never by seat choice, in through the trunk menu's tenth slot, no items in
     there, the lid bit while the trunk is open, the storage still works with someone inside, sneak out behind the car,
@@ -591,6 +884,7 @@ def test_the_saloons_trunk_place_climb_in_store_sneak_out_pickup(cars):
     assert st["x"] < c["x"] - 1.5, f"put down behind the car (it faces +x): {st['x']} vs {c['x']}"
     assert_beside(q, B, cid, "out of the trunk")
     # in again, then A picks the car up: B is put out, one car item, the diamonds once
+    q.con.run(f"tp {A} {c['x']:.2f} {GROUND} {c['z'] - 4:.2f}")   # (A stood where B clicks from: B's click met A, not the car)
     p = look_at_car(q, B, cid, back=True)
     p.open_screen(p.use)
     p.click(p.container_slot_xy(2, 9))
@@ -945,6 +1239,26 @@ def test_a_car_nose_down_in_a_ravine(cars):
         refill()
 
 
+def car_fields(b):
+    """CarState.encode() decoded by name (big-endian; FORMAT 2), for messages that say which field differs."""
+    import struct
+    w = b[1]
+    names = ["px", "py", "pz", "qw", "qx", "qy", "qz", "vx", "vy", "vz", "wx", "wy", "wz"]
+    names += [f"spin{i}" for i in range(w)] + [f"compression{i}" for i in range(w)] + [f"wear{i}" for i in range(w)]
+    names += ["steer", "engineSpeed", "shiftTimer", "reverseTimer", "fuel", "crankTimer", "powerScale", "topSpeedScale",
+              "sleepTimer", "offWheels", "spare"]
+    at, out = 2, {}
+    for n in names:
+        out[n] = struct.unpack(">d", b[at:at + 8])[0]
+        at += 8
+    out["gear"], out["flatMask"] = struct.unpack(">ii", b[at:at + 8])
+    fl = b[at + 8]
+    out.update(running=bool(fl & 1), engineEnabled=bool(fl & 2), asleep=bool(fl & 4), clutchLocked=bool(fl & 8),
+               occupied=bool(fl & 16), parked=bool(fl & 32))
+    out["steps"] = struct.unpack(">q", b[at + 9:at + 17])[0]
+    return out
+
+
 def test_the_same_drop_into_a_ravine_rests_the_same_way(cars):
     """The core is deterministic, so the same car dropped the same way rests the same way, bit for bit (supervisor
     2026-12-22, after the ravine car rested once at up 0.38 and once at 0.13). Five drops; the exact state when posed and
@@ -962,13 +1276,18 @@ def test_the_same_drop_into_a_ravine_rests_the_same_way(cars):
             c = settled(q, cid, f"drop {k}: the car in the ravine")
             starts.append(base64.b64decode(posed["exact"])[:-8])
             rests.append(base64.b64decode(c["exact"])[:-8])
-            print(f"DROP {k}: start {hash(starts[-1]) & 0xffffffff:08x} rest {hash(rests[-1]) & 0xffffffff:08x} up {c['upY']:.4f} off {c['offWheels']}")
+            st = car_fields(base64.b64decode(c["exact"]))
+            print(f"DROP {k}: start {hash(starts[-1]) & 0xffffffff:08x} rest {hash(rests[-1]) & 0xffffffff:08x} up {c['upY']:.4f} off {c['offWheels']}"
+                  f" steps {st['steps']} asleep {st['asleep']} sleepTimer {st['sleepTimer']!r} offWheels {st['offWheels']!r}")
             q.con.test("reset", "garage")
         def diff(a, b):
             return [i for i in range(len(a)) if a[i] != b[i]]
         for k in range(1, 5):
             assert starts[k] == starts[0], f"drop {k} starts differently: bytes {diff(starts[k], starts[0])}"
         for k in range(1, 5):
+            if rests[k] != rests[0]:
+                fa, fb = car_fields(rests[k] + bytes(8)), car_fields(rests[0] + bytes(8))
+                print(f"DROP {k} vs 0, fields that differ:", {n: (fa[n], fb[n]) for n in fa if fa[n] != fb[n]})
             assert rests[k] == rests[0], f"drop {k} rests differently from the same start: bytes {diff(rests[k], rests[0])}"
     finally:
         refill()

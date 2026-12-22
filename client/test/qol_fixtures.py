@@ -122,7 +122,8 @@ class QolStack(stack_mod.Stack):
             shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
         # cars: the invented test geometry (tools/cars_test_geometry.py) beside the private config, never the real one
         shutil.copy(SMP / "smp" / "polish" / "src" / "test" / "resources" / "cars-geometry-test.json", self.private.parent / "cars-geometry.json")
-        (paper / "plugins" / "SmpPolish" / "cars.yml").unlink(missing_ok=True)
+        for f in (paper / "plugins" / "SmpPolish").glob("cars*.yml"):   # (one registry per level: cars-<level>.yml)
+            f.unlink()
         # merged as YAML (appending a second top-level key would silently replace the first one)
         cfg = yaml.safe_load(self.private.read_text()) or {}
         cfg.update(yaml.safe_load(QOL_PRIVATE_EXTRA.format(world=WORLD)))
