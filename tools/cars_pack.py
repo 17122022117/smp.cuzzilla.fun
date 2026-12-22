@@ -626,29 +626,80 @@ def texture_sampler(packs: Packs, files: dict, j: dict):
 
 
 ALPHA_CUT = 26                  # texels below this alpha are discarded (cut-out at 0.1, as the preview draws them)
-_BARY = None
+
+
+def alpha_cut(kind: str) -> int:
+    """The alpha a texel needs to be drawn: cut-out objects discard below 26 (0.1); blended translucent overlays (mud,
+    frost) draw any texel with alpha at all."""
+    return 1 if kind == "translucent" else ALPHA_CUT
+
+
+def tri_drawn(uv, mask):
+    """Per UV triangle (T x 3 x 2), whether it covers a texel that `mask` (h x w bools) marks drawn: every texel whose
+    square overlaps the triangle counts (separating axes: the square's two axes, the triangle's three edge normals),
+    with wrap-around, texel rows counted from the top as the sampler reads them. Any level-0 sample inside a triangle
+    falls in one of those texels, so a triangle marked not drawn shows nothing at level 0, from any view."""
+    np = _np()
+    uv = np.asarray(uv, float)
+    if not len(uv):
+        return np.zeros(0, bool)
+    h, w = mask.shape
+    t = np.stack([uv[..., 0] * w, (1 - uv[..., 1]) * h], -1)            # T x 3 x 2, texel units
+    x0, y0 = np.floor(t.min(1)).astype(int).T
+    x1, y1 = np.floor(t.max(1)).astype(int).T
+    bw, bh = x1 - x0 + 1, y1 - y0 + 1
+    out = np.zeros(len(t), bool)
+    for chunk in np.array_split(np.arange(len(t)), max(1, int((bw * bh).sum() // 2_000_000) + 1)):
+        cnt = bw[chunk] * bh[chunk]
+        tri = np.repeat(chunk, cnt)
+        k = np.arange(len(tri)) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        px, py = x0[tri] + k % bw[tri], y0[tri] + k // bw[tri]
+        hit = mask[py % h, px % w]
+        tri, px, py = tri[hit], px[hit], py[hit]
+        ok = np.ones(len(tri), bool)
+        corners = np.stack([np.stack([px + dx, py + dy], -1) for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1))], 1)
+        for e in range(3):
+            a, b = t[tri, e], t[tri, (e + 1) % 3]
+            n = np.stack([a[:, 1] - b[:, 1], b[:, 0] - a[:, 0]], -1)
+            pt = np.einsum("tvd,td->tv", t[tri], n)
+            pc = np.einsum("tcd,td->tc", corners, n)
+            ok &= ~((pc.max(1) < pt.min(1) - 1e-9) | (pc.min(1) > pt.max(1) + 1e-9))
+        out[np.unique(tri[ok])] = True
+    return out
+
+
+def texture_alpha(packs: Packs, files: dict):
+    """alpha(path, cut) -> h x w bools, cached."""
+    from PIL import Image
+    np = _np()
+    raw, cache = {}, {}
+
+    def alpha(path, cut):
+        if (path, cut) not in cache:
+            if path not in raw:
+                src = files[f"assets/{NS}/{path}"]
+                raw[path] = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))[..., 3]
+            cache[path, cut] = raw[path] >= cut
+        return cache[path, cut]
+    return alpha
+
+
+def object_textures(j: dict, src: str) -> list[str] | None:
+    """Every texture an object of `src` ("body" or a part key) can wear: the body (and parts painted with the car's
+    paint) every texture of every paint we ship, textureIndex swaps included; a part its own texture. None: untextured."""
+    if src == "body" or j["parts"].get(src, {}).get("texture") == "paint":
+        return sorted({t for v in j["variants"] for t in v["textures"]})
+    tex = j["parts"].get(src, {}).get("texture")
+    return [tex] if tex else None
 
 
 def drawn_triangles(world: list[dict], packs: Packs, files: dict, j: dict) -> list:
-    """Per batch, which triangles are really drawn: an untextured window always; otherwise a triangle shows if a sample
-    inside it (a 45-point barycentric grid, corners pulled in by 1 %) is opaque in its texture, for the body in at least
-    one paint we ship. Objects the packs keep fully transparent outside the variants we leave out (the police light
-    bar) or until a part changes texture (snow chains) are not drawn at all."""
-    from PIL import Image
+    """Per batch, which triangles are drawn at rest in at least one paint we ship (its main texture, textureIndex 0):
+    tri_drawn against the texture's texels at alpha_cut. Untextured windows always. Objects the packs keep fully
+    transparent outside the variants we leave out (the police light bar) or until a part changes texture (snow chains)
+    are not drawn at all."""
     np = _np()
-    global _BARY
-    if _BARY is None:
-        n = 8
-        pts = [(a / n, b / n) for a in range(n + 1) for b in range(n + 1 - a)]
-        _BARY = 0.005 + 0.99 * np.array([(a, b, 1 - a - b) for a, b in pts])
-    cache = {}
-
-    def tex(path):
-        if path not in cache:
-            src = files[f"assets/{NS}/{path}"]
-            img = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))
-            cache[path] = img[..., 3] >= ALPHA_CUT
-        return cache[path]
+    alpha = texture_alpha(packs, files)
     paints = [v["textures"][0] for v in j["variants"] if v["textures"]]
     out = []
     for b in world:
@@ -656,19 +707,43 @@ def drawn_triangles(world: list[dict], packs: Packs, files: dict, j: dict) -> li
             out.append(np.ones(len(b["P"]), bool))
             continue
         paths = paints if b["src"] == "body" or b["tex"] == "paint" else [b["tex"]] if b["tex"] else []
-        if not paths:
-            out.append(np.ones(len(b["P"]), bool))
-            continue
-        uv = np.einsum("kc,tcd->tkd", _BARY, b["UV"]) % 1.0           # triangles x samples x (u, v)
-        seen = np.zeros(len(b["P"]), bool)
+        seen = np.zeros(len(b["P"]), bool) if paths else np.ones(len(b["P"]), bool)
         for path in paths:
-            m = tex(path)
-            h, w = m.shape
-            y = np.clip(((1 - uv[..., 1]) * h).astype(int), 0, h - 1)
-            x = np.clip((uv[..., 0] * w).astype(int), 0, w - 1)
-            seen |= m[y, x].any(1)
+            seen |= tri_drawn(b["UV"], alpha(path, alpha_cut(b["kind"])))
         out.append(seen)
     return out
+
+
+def mesh_masks(j: dict, src: str, mesh: dict, objects: list[dict], alpha) -> dict:
+    """{object: [{textures, drawn}]} for one mesh (docs/CARS-PLAN.md § Pack, "Drawn-triangle masks"): for each texture
+    the object can wear, which of its triangles (in the stored order) are drawn; textures under which every triangle is
+    drawn are left out, textures with the same mask share one entry, objects with no entry are left out."""
+    import base64
+    np = _np()
+    texs = object_textures(j, src)
+    out = {}
+    if not texs:
+        return out
+    for o in objects:
+        m = mesh.get(o.get("mesh", o["name"]))
+        if not m or not m["i"] or o["kind"] == "window" or o["name"] in out:
+            continue
+        uv = np.asarray(m["uv"], float).reshape(-1, 2)[np.asarray(m["i"], int).reshape(-1, 3)]
+        groups = {}
+        for path in texs:
+            d = tri_drawn(uv, alpha(path, alpha_cut(o["kind"])))
+            if not d.all():
+                groups.setdefault(np.packbits(d, bitorder="little").tobytes(), []).append(path)
+        if groups:
+            out[o["name"]] = [{"textures": paths, "drawn": base64.b64encode(bits).decode()} for bits, paths in groups.items()]
+    return out
+
+
+def mask_bits(entry: dict, n: int):
+    """A mask entry -> n bools (triangle k drawn)."""
+    import base64
+    np = _np()
+    return np.unpackbits(np.frombuffer(base64.b64decode(entry["drawn"]), np.uint8), bitorder="little")[:n].astype(bool)
 
 
 def drawn_bbox(world: list[dict], drawn: list, keep=lambda b: True):
@@ -981,6 +1056,10 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         mesh = body if src == "body" else next(v["mesh"] for v in part_models.values() if v["key"] == src)
         set_layers(mesh[obj], tri_layers)
     stats["coplanar"] = pairs
+    alpha = texture_alpha(packs, files)
+    car_json["masks"] = mesh_masks(car_json, "body", body, car_json["objects"], alpha)
+    for v in part_models.values():
+        part_info[v["key"]]["masks"] = mesh_masks(car_json, v["key"], v["mesh"], part_info[v["key"]]["objects"], alpha)
     for v in part_models.values():                  # part meshes are written after their layers are known
         head, blob = mesh_bin(v["mesh"])
         part_info[v["key"]]["mesh"]["objects"] = head
@@ -2084,13 +2163,22 @@ class CarRender:
         pts = np.concatenate([w["P"].reshape(-1, 3) for w in world])
         return pts.min(0), pts.max(0)
 
-    def draw(self, r: Raster, world, variant=0, lights=None, offset=True, highlight=None, overlays=True):
+    def draw(self, r: Raster, world, variant=0, lights=None, offset=True, highlight=None, overlays=True, masks=True):
+        """masks: draw only the triangles the drawn-triangle masks keep for the texture worn, as the client does."""
         paint = self.j["variants"][variant]["textures"][0] if self.j["variants"] else None
         blend = []
         for b in world:
             if not overlays and b["kind"] == "translucent":
                 continue
             path = paint if b["src"] == "body" or b["tex"] == "paint" else b["tex"]
+            if masks and "image" not in b and b["src"] != "instrument":
+                own = self.j["masks"] if b["src"] == "body" else self.j["parts"].get(b["src"], {}).get("masks", {})
+                entry = next((e for e in own.get(b["obj"], []) if path in e["textures"]), None)
+                if entry:
+                    keep = mask_bits(entry, len(b["P"]))
+                    if not keep.any():
+                        continue
+                    b = {**b, **{k: b[k][keep] for k in ("P", "UV", "N", "layer")}}
             tex = b["image"] if "image" in b else self.texture(path) if path else None
             if b["kind"] == "window":
                 blend.append((b, None))
