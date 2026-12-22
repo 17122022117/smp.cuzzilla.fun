@@ -139,6 +139,57 @@ class CarsTest {
         assertEquals(2.5, CarState.decode(s.encode()).offWheels, "it travels in the encoded state");
     }
 
+    /**
+     * The most a car pulls sideways in a steady turn on a flat surface (m/s²): at 8, 11 … 23 b/s held (up to its top
+     * speed there), the wheel wound from straight to full lock over 8 s, the path's turn rate times speed over 0.5 s.
+     */
+    static double maxLateral(CarSpec spec, int surface) {
+        double best = 0, top = surface == Surfaces.ROAD ? spec.topSpeed : spec.offRoadTopSpeed;
+        for (double v : new double[]{8, 11, 14, 17, 20, 23}) {
+            if (v > top - 1) continue;
+            Rig q = new Rig(spec, new GridWorld(surface), new Vec3(0.5, 0, 0.5), 0);
+            q.s.occupied = true;
+            q.s.running = true;
+            q.until(800, t -> TerrainTest.hold(q, v), st -> st.speed() >= v - 0.2);
+            double[] last = new double[10];
+            double path = Math.atan2(q.s.vx, q.s.vz);
+            for (int t = 0; t < 200; t++) {
+                CarInput h = TerrainTest.hold(q, v);
+                q.run(1, CarInput.of(h.throttle01(), h.brake01(), Math.min(1, t / 160.0), false));
+                double p = Math.atan2(q.s.vx, q.s.vz), d = p - path;
+                d = d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d;
+                path = p;
+                last[t % 10] = q.s.speed() * Math.abs(d) * 20;
+                if (t >= 9 && q.s.speed() > v * 0.9) {
+                    double m = 0;
+                    for (double x : last) m += x / 10;
+                    best = Math.max(best, m);
+                }
+            }
+        }
+        return best;
+    }
+
+    @Test
+    void roadsCornerClearlyFasterThanGrass() {
+        // the owner: roads clearly faster than open ground, in a corner as well as flat out. Every car whose tyres
+        // limit its cornering on a road (it reaches 0.75 of its tyre μ there) pulls at most 0.85 of that on grass. A
+        // car held below its tyres by something else corners about the same on both, since grass still grips past
+        // that: the steering assist's rollover limit (tall cars), or a small steering lock (the pack's quad: 15°, so
+        // r ≥ 8 blocks at 8 b/s). It may not corner harder on grass
+        List<String> bad = new ArrayList<>();
+        for (String id : Cars.IDS) {
+            CarSpec spec = spec(id);
+            double road = maxLateral(spec, Surfaces.ROAD), grass = maxLateral(spec, Surfaces.GRASS), g = spec.gravity;
+            double cap = new CarSim(spec, Surfaces.standard()).cornerLimit();
+            boolean tyres = road >= 0.75 * spec.mu * g;
+            System.out.printf("  most lateral %-16s road %5.2f m/s² (%.2f g)  grass %5.2f m/s² (%.2f g)  ratio %.2f  %s%n", id,
+                    road, road / g, grass, grass / g, grass / road, tyres ? "tyre-limited" : road > 0.9 * cap ? String.format("rollover assist %.2f g", cap / g) : "steering lock");
+            if (tyres ? grass > 0.85 * road : grass > road + 0.3) bad.add(id + String.format(": grass %.2f, road %.2f", grass, road));
+        }
+        assertTrue(bad.isEmpty(), bad.toString());
+    }
+
     @Test
     void theServersRavineDropRestsTheSameEveryTime() {
         // the server worker's e2e placement: a cagouille posed nose down (pitch 80, facing +x) over a ravine 2 wide,
