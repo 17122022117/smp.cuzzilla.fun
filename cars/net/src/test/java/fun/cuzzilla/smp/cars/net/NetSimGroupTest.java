@@ -71,13 +71,14 @@ class NetSimGroupTest {
 
     static final String OTHER = "another driver's pedal is known here a ping after it moved (car 3 braking from full throttle at 9 s, car 4's pedal at 6.5 s), and a car that comes in is eased "
             + "from its late picture to the present over 0.5 to 0.75 s: the car is drawn through both without a jump, but faster or slower than it truly went for those frames.";
+    static final String GROUP_EXIT = "the emptied car leaves the joint simulation and is met again as a parked car a few steps on; with two cars the end of the joint hands it over (protocol 5), a group of three or four does not yet.";
     static final String OWN = "pushed by a car whose driver's pedal is known here a ping (of the slower of the two links) late: one replay when it is.";
 
     static final double Z2 = 2 * Bench.NOSE + 0.1, BACK = 8 + 2 * Bench.NOSE, FAR = 30 + 2 * Bench.NOSE;
 
     /** n cars and their drivers; everyone watches every car. */
     static final class Scene {
-        final Rig rig = new Rig(41, new Bench.World());
+        final Rig rig;
         final Rig.Client[] c;
         final int n;
         /** Per car: the size of its joint simulation and its epoch on the server, every 10 ms from 1 s. */
@@ -85,6 +86,11 @@ class NetSimGroupTest {
         double deepest;
 
         Scene(double[] ping, double[][] place, DoubleToIntFunction[] script) {
+            this(ping, place, script, new Bench.World());
+        }
+
+        Scene(double[] ping, double[][] place, DoubleToIntFunction[] script, Bench.World world) {
+            rig = new Rig(41, world);
             n = ping.length;
             c = new Rig.Client[n];
             for (int i = 0; i < n; i++) {
@@ -247,6 +253,90 @@ class NetSimGroupTest {
                     bar(what + ": cars 1 and 2 when car 4 comes in", j4, in4 - 0.5 < learnt ? 1.0 : 0.25);
                 }
                 bar(what + ": cars 1 and 2 when car 3 goes", l3, 0.25);
+            }
+        }
+        out("");
+    }
+
+/**
+     * One driver gets out of a group of three or four that creep into each other (protocol 5 hands the emptied car
+     * over only when two are left: here the joint simulation goes on with the others, and the emptied car is a
+     * parked car they lean on). Car 2 faces car 1 with a wall behind it, cars 3 (and 4) stand behind car 1, nose to
+     * tail. Everyone presses from 2 s to 8 s and lets go (an automatic creeps on); at 9 s one driver gets out.
+     */
+    @Test void oneDriverGetsOutOfAGroupThatCreeps() {
+        out("### One driver gets out of a group that creeps into each other (car 2 faces car 1, a wall behind it; cars 3 and 4 behind car 1; pedals 2 s to 8 s, then nothing; out at 9 s; a rider at ping 60 in a car that stays)");
+        out("");
+        out("| cars | ping | who gets out | joints begun / ended / handed over | corrections | rider sees its car: frame Δv excess (m/s) | own car on the screens of those who stay (worst) | the cars that stay, on the server from 8.95 s to 9.4 s: moved on (blocks, worst) | there and back (blocks, worst) | there and back in the half second before (blocks, worst) | the emptied car is |");
+        out("|---|---|---|---|---|---|---|---|---|---|---|");
+        double len = Bench.NOSE + Bench.TAIL + 0.1;
+        String[] modes = {"driven", "silent", "taken", "free", "asleep", "towed", "joint"};
+        for (int n = 3; n <= 4; n++) {
+            for (double[] ping : new double[][] {{60, 60, 60, 60}, {20, 250, 20, 250}, {250, 20, 250, 20}}) {
+                for (int who = 1; who <= 3; who++) {
+                    Bench.World world = new Bench.World();
+                    double face = Math.ceil(Z2 + Bench.TAIL + 0.3);
+                    world.wall(-6, face, 6, face + 2);
+                    double[][] place = {{0, 0, 0}, {0, Z2, Math.PI}, {0, -len, 0}, {0, -2 * len, 0}};
+                    DoubleToIntFunction press = t -> t < 2 || t > 8 ? 0 : pedal(1);
+                    DoubleToIntFunction[] s4 = {press, press, press, press};
+                    Scene sc = new Scene(java.util.Arrays.copyOf(ping, n), java.util.Arrays.copyOf(place, n), java.util.Arrays.copyOf(s4, n), world);
+                    int ride = who == 1 ? 3 : 1, out = who, cars = n;
+                    Rig.Client rider = sc.rig.client(9, 60, 0.3, 0);
+                    rider.start();
+                    sc.rig.net.at(0.3, () -> {
+                        for (int car = 1; car <= cars; car++) {
+                            sc.rig.server.watch(9, car);
+                        }
+                    });
+                    double[][] span = new double[n][], calm = new double[n][];
+                    for (double t = 8.45; t < 8.9; t += 0.005) {     // (the same half second before anyone gets out)
+                        sc.rig.net.at(t, () -> {
+                            for (int i = 0; i < cars; i++) {
+                                double z = sc.rig.server.car(i + 1).now.pz;
+                                calm[i] = calm[i] == null ? new double[] {z, z, 0} : new double[] {calm[i][0], z, calm[i][2] + Math.abs(z - calm[i][1])};
+                            }
+                        });
+                    }
+                    sc.rig.net.at(9, () -> sc.rig.server.setDriver(out, 0, sc.rig.ms()));
+                    for (double t = 8.95; t < 9.4; t += 0.005) {
+                        sc.rig.net.at(t, () -> {
+                            for (int i = 0; i < cars; i++) {
+                                double z = sc.rig.server.car(i + 1).now.pz;
+                                // {first, last, path}
+                                span[i] = span[i] == null ? new double[] {z, z, 0} : new double[] {span[i][0], z, span[i][2] + Math.abs(z - span[i][1])};
+                            }
+                        });
+                    }
+                    int[] mode = new int[1];
+                    sc.rig.net.at(9.3, () -> mode[0] = sc.rig.server.car(out).mode);
+                    sc.run(12);
+                    double riderSees = NetSimLeanTest.excess(rider.drawn.get(ride), sc.c[ride - 1].body, 8.5, 11.5), own = 0, moved = 0, back = 0, before = 0;
+                    for (int i = 1; i <= n; i++) {
+                        if (i != who) {
+                            own = Math.max(own, sc.own(i, 8.5, 11.5));
+                            moved = Math.max(moved, Math.abs(span[i - 1][1] - span[i - 1][0]));
+                            back = Math.max(back, (span[i - 1][2] - Math.abs(span[i - 1][1] - span[i - 1][0])) / 2);
+                            before = Math.max(before, (calm[i - 1][2] - Math.abs(calm[i - 1][1] - calm[i - 1][0])) / 2);
+                        }
+                    }
+                    String pingS = f("%.0f/%.0f/%.0f", ping[0], ping[1], ping[2]) + (n == 4 ? f("/%.0f", ping[3]) : "");
+                    String what = n + " cars, ping " + pingS + ", the driver of car " + who + " gets out";
+                    out(f("| %d | %s | car %d | %d / %d / %d | %d | %.2f | %.2f | %.3f | %.4f | %.4f | %s |", n, pingS, who, sc.rig.server.jointsBegun, sc.rig.server.jointsEnded, sc.rig.server.jointsHanded,
+                            sc.corrections(), riderSees, own, moved, back, before, modes[mode[0]]));
+                    assertEquals(0, sc.corrections(), what + ": nobody is corrected");
+                    assertTrue(sc.deepest < 0.5, what + ": deepest overlap " + sc.deepest);
+                    // the same bar as two cars at equal pings (NetSimLeanTest.CREEP_END's rule: no spring when a driver gets out)
+                    bar(what + ": the rider's car through it", riderSees, 0.5);
+                    bar(what + ": own car on the screens of those who stay", own, 0.5);
+                    // They move on: two or three creeping cars push the parked one along, 0.02 to 0.18 block in the
+                    // 0.45 s. And there and back, 0.03 to 0.06 block where there was none in the half second before:
+                    // NOT FIXED. The emptied car leaves the joint simulation (protocol 5 hands it over only when two
+                    // are left) and the cars that lean on it meet it again as a parked car a few steps on. Nobody is
+                    // corrected and the rider sees 0.30 m/s in a frame at most (10 draws), under the 0.5 of a spring;
+                    // but it is the server's own cars that go there and back.
+                    bar(what + ": the cars that stay go there and back on the server through the exit (blocks)", back, 0.01, 0.07, GROUP_EXIT);
+                }
             }
         }
         out("");

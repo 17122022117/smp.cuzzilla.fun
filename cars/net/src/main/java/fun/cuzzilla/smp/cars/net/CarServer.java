@@ -671,8 +671,8 @@ public final class CarServer {
         } else {
             c.base.set(c.now);
             c.baseExact = c.sim.save();
-            c.mode = FREE;                               // (stepped until it rests where it was put: it may be in
-            c.lastStepMs = nowMs;                        // the air, or in a pose the core has yet to judge)
+            c.mode = c.now.atRest() && !c.sim.settling() ? ASLEEP : FREE;
+            c.lastStepMs = nowMs;
             c.restSteps = 0;
             relay(c, Net.SNAP_SERVER | Net.SNAP_JUMP, 0);
             host.moved(c.id, c.now);

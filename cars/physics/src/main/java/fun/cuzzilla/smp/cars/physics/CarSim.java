@@ -1108,7 +1108,13 @@ public final class CarSim {
         }
         for (CarSpec.Axle a : spec.axles) {
             if (a.lsd <= 0) continue;
-            double t = a.lsd * (s.spin[a.left] - s.spin[a.right]);
+            double diff = s.spin[a.left] - s.spin[a.right];
+            // never more in a step than what brings the two wheels to one speed: as a plain torque, a coupling
+            // stiffer than the wheels are heavy (lsd × DT / inertia over 1; a pack car's lsd grows with its mass, its
+            // wheels' inertia with their radius) turned the difference round and made it larger every step, a
+            // wheel at −2245 rad/s two steps after −203 (the test geometry's quad, 2026-12-22)
+            double most = Math.abs(diff) / (DT * (1 / wheelInertia[a.left] + 1 / wheelInertia[a.right]));
+            double t = clamp(a.lsd * diff, M.neg(most), most);
             wheelTorque[a.left] -= t;
             wheelTorque[a.right] += t;
         }
