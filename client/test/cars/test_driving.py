@@ -305,7 +305,7 @@ def lean(env, a, b, car, model):
             watched = [v for v in cb["wheelSteer"] if v is not None]
             steer_report = {"fed to the model (degrees right, per steered wheel)": [round(f, 2) for f, _ in steered],
                             "the physics' wheels": [round(p, 2) for _, p in steered], "on the watcher's client": [round(v, 2) for v in watched]}
-            assert steered and max(abs(p) for _, p in steered) > 3, f"no steered wheel at lock: {steer_report}"
+            assert steered and max(f for f, _ in steered) > 3, f"D held: no wheel drawn turned to the right: {steer_report}"
             assert all(abs(f - p) < 0.5 for f, p in steered), f"drawn wheels off the physics' angle: {steer_report}"
             assert len(watched) == len(steered) and all(abs(v - f) < 1.5 for v, (f, _) in zip(watched, steered)), f"the watcher's wheels: {steer_report}"
         if i in (2, 7):
