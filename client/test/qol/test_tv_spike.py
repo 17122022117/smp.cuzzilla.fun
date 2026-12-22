@@ -345,7 +345,7 @@ def test_a_refused_player_frame_does_not_stop_the_game(qol):
         page.wait_for_timeout(2500)
         st = page.evaluate("() => ({shown: window.__smpTv.shown, blocked: window.__smpTv.blocked || null})")
         failed = [c for c in a.g.console[mark:] if "frame attempt" in c and "failed" in c]
-        said = [c for c in a.g.console[mark:] if "[smp] tv: no player frame" in c]
+        said = [c for c in a.g.console if "[smp] tv: no player frame" in c]   # once per page, whoever asked first
     finally:
         page.evaluate("() => { window.__smpTvSpike = null; }")
         page.wait_for_timeout(500)
