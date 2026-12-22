@@ -808,12 +808,15 @@ public final class CarSim {
         double sideAtCrank = side / (total * total * spec.efficiency);
         double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
         double slipCap = cap;
-        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02 && we > wg && engage >= 1
+        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02 && we > 1.05 * wg && engage >= 1
                 && driveSlip(s, s.velocity().dot(s.rotation().rotate(Vec3.FORWARD))) < spec.tcsSlip) {
             // with traction control the take-up after an upshift (clutch fully engaged and slipping while the driven
             // wheels still grip) is held to what the driven tyres carry at their peak (its grip estimate): a flaring
             // engine doesn't break them loose. Once they slip, the slip-based cut (traction) decides: an estimate
             // alone would starve a car high-centred on light wheels of the revs its clutch engages at
+            // Only while the engine runs more than 5 % ahead of the drive line (a flare): trimmed closer in, engine and
+            // wheels could accelerate together a few % apart for good, the clutch never closing (a second regime a
+            // one-step change of pedal timing picked: a nose-to-nose shove went 29.5 or 36.9 blocks in 10 s)
             double grip = 0;
             for (int i = 0; i < n; i++) {
                 CarSpec.Wheel w = spec.wheels[i];
