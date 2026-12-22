@@ -76,6 +76,8 @@ qol:
 guns:
   enabled: true
   infinite-reserve: false
+cars:
+  enabled: true
 """
 
 
@@ -118,6 +120,9 @@ class QolStack(stack_mod.Stack):
             cfg.write_text(text)
         for jar in QOL_JARS:
             shutil.copy(stack_mod.STACK / "jars" / jar, plugins / jar)
+        # cars: the invented test geometry (tools/cars_test_geometry.py) beside the private config, never the real one
+        shutil.copy(SMP / "smp" / "polish" / "src" / "test" / "resources" / "cars-geometry-test.json", self.private.parent / "cars-geometry.json")
+        (paper / "plugins" / "SmpPolish" / "cars.yml").unlink(missing_ok=True)
         # merged as YAML (appending a second top-level key would silently replace the first one)
         cfg = yaml.safe_load(self.private.read_text()) or {}
         cfg.update(yaml.safe_load(QOL_PRIVATE_EXTRA.format(world=WORLD)))
@@ -591,8 +596,29 @@ class Scene:
     def __init__(self, con: Console):
         self.con = con
 
+    FILL_MAX = 32768                       # vanilla /fill's limit per command
+
     def fill(self, x1, y1, z1, x2, y2, z2, block):
-        self.con.run(f"fill {x1} {y1} {z1} {x2} {y2} {z2} {block}")
+        """/fill, split into boxes under vanilla's 32768-block limit, each command's answer checked: a refused fill
+        raises (until 2026-12-22 a too-big clear_area was refused every time and nobody saw it)."""
+        x1, x2 = sorted((x1, x2))
+        y1, y2 = sorted((y1, y2))
+        z1, z2 = sorted((z1, z2))
+        layer = (x2 - x1 + 1) * (z2 - z1 + 1)
+        xs = [(x1, x2)]
+        if layer > self.FILL_MAX:                          # one layer is too big: strips along x
+            w = max(1, self.FILL_MAX // (z2 - z1 + 1))
+            xs = [(x, min(x2, x + w - 1)) for x in range(x1, x2 + 1, w)]
+        for xa, xb in xs:
+            per = (xb - xa + 1) * (z2 - z1 + 1)
+            h = max(1, self.FILL_MAX // per)
+            for ya in range(y1, y2 + 1, h):
+                yb = min(y2, ya + h - 1)
+                cmd = f"fill {xa} {ya} {z1} {xb} {yb} {z2} {block}"
+                m = self.con.run(cmd, expect=r"(Successfully filled|No blocks were filled|Too many blocks|not loaded|"
+                                             r"Unknown|Incorrect|Invalid|Expected|out of the world)")
+                if m.group(1) not in ("Successfully filled", "No blocks were filled"):
+                    raise HarnessError(f"{cmd!r} refused: {m.group(0)}")
 
     def set(self, x, y, z, block):
         self.con.run(f"setblock {x} {y} {z} {block}")
@@ -972,10 +998,15 @@ class QolEnv:
         except Exception:
             pass
 
-    def restart_server(self, timeout=180):
+    def restart_server(self, timeout=180, hard=False):
         """Stop and start Paper with the same world (persistence tests). Browser players fall back to the limbo and
-        smp-return brings them back, like in production. Waits until every booted player is back."""
-        self.stack.procs["paper"].stop("stop", timeout=90)
+        smp-return brings them back, like in production. Waits until every booted player is back.
+        hard=True: kill -9 instead of /stop (a power cut: no save on the way down)."""
+        if hard:
+            self.stack.procs["paper"].p.kill()
+            self.stack.procs["paper"].p.wait(30)
+        else:
+            self.stack.procs["paper"].stop("stop", timeout=90)
         self.stack.start_paper()
         self.con = Console(self.stack.procs["paper"])
         self.stack.console = self.con

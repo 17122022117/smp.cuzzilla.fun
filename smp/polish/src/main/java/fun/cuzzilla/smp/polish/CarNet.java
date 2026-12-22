@@ -8,6 +8,8 @@ import fun.cuzzilla.smp.cars.net.M;
 import fun.cuzzilla.smp.cars.net.Net;
 import fun.cuzzilla.smp.cars.net.PhysCar;
 import fun.cuzzilla.smp.cars.net.Seat;
+import fun.cuzzilla.smp.polish.core.CarExit;
+import fun.cuzzilla.smp.polish.core.CarFx;
 import fun.cuzzilla.smp.cars.physics.CarSim;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
 import fun.cuzzilla.smp.cars.physics.CarState;
@@ -55,6 +57,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Cars, the server's side of the wire (docs/CARS-PLAN.md § Netcode): the plugin channel, the vanilla entities that
@@ -79,6 +82,7 @@ final class CarNet implements Listener, PluginMessageListener {
         final ItemDisplay root;
         final Entity[] seats;
         final double[][] seatAt;                        // per seat: left, up, forward from the model origin
+        final fun.cuzzilla.smp.polish.core.CarFx fx = new fun.cuzzilla.smp.polish.core.CarFx();   // (block-hit sounds for watchers)
         final Player[] riders;
         final Interaction[] boxes = new Interaction[3];
         final Set<Long> watchers = new HashSet<>();
@@ -87,6 +91,8 @@ final class CarNet implements Listener, PluginMessageListener {
         int wet;                                        // 0 dry, 1 water, 2 lava
         long stuckSince = -1;
         long savedMs = Long.MIN_VALUE / 2;              // when the exact state last went onto the root entity
+        /** The seats players choose from: places from here on (the trunk place) are taken only through {@link #enterTrunk}. */
+        int normal;
         boolean savedAsleep;
 
         Body(int id, World world, CarSpec spec, PhysCar sim, ItemDisplay root, double[][] seatAt) {
@@ -98,6 +104,12 @@ final class CarNet implements Listener, PluginMessageListener {
             this.seatAt = seatAt;
             this.seats = new Entity[seatAt.length];
             this.riders = new Player[seatAt.length];
+            this.normal = seatAt.length;
+        }
+
+        /** The trunk place's index, or -1. */
+        int trunk() {
+            return normal < riders.length ? normal : -1;
         }
     }
 
@@ -145,6 +157,39 @@ final class CarNet implements Listener, PluginMessageListener {
         /** The car's middle is inside a portal block (each tick while it is). */
         default void portal(Body car, Material portal) {
         }
+
+        /** A right-click on the car, from outside or by someone in it. True = that was all it did (nobody gets in). */
+        default boolean click(Body car, Player who) {
+            return false;
+        }
+
+        /** The menu key, from someone seated in the car. */
+        default void menu(Body car, Player who) {
+        }
+
+        /** The driver sounds the horn (at most once a second). */
+        default void horn(Body car) {
+        }
+
+        /** A rider asked for a seat someone sits in. */
+        default void seatTaken(Body car, Player who) {
+        }
+
+        /** Every seat is taken: say so (a click asked for one). */
+        default void full(Body car, Player who) {
+        }
+
+        /** A slow car leans on a mob or an animal (below ram speed): each tick it does. */
+        default void lean(Body car, LivingEntity on, Vector velocity) {
+        }
+
+        /** The car leaves the session but not the world (its chunk unloads, the plugin stops): keep what it is now. */
+        default void shelved(Body car) {
+        }
+
+        /** The player's client speaks our protocol from now on. */
+        default void hello(Player who) {
+        }
     }
 
     /** Until the survival layer sets its own: players on foot take damage by speed, nothing else happens. */
@@ -188,7 +233,7 @@ final class CarNet implements Listener, PluginMessageListener {
     CarNet(SmpPolish plugin) {
         this.plugin = plugin;
         org.bukkit.configuration.Configuration cfg = plugin.settings().merged();   // public defaults + the private file
-        this.on = plugin.settings().on("cars.enabled");
+        this.on = plugin.settings().on("cars.enabled") && !plugin.settings().qolWorlds().isEmpty();   // season worlds only
         this.ramMin = cfg.getDouble("cars.ram.min-speed");
         this.ramPerSpeed = cfg.getDouble("cars.ram.damage-per-speed");
         this.ramMost = cfg.getDouble("cars.ram.max-damage");
@@ -202,7 +247,7 @@ final class CarNet implements Listener, PluginMessageListener {
             public void send(long player, byte[] msg) {
                 Player p = players.get(player);
                 if (p != null && p.isOnline()) {
-                    p.sendPluginMessage(plugin, Net.CHANNEL, msg);
+                    CarNet.this.send(p, msg);
                 }
             }
 
@@ -218,8 +263,28 @@ final class CarNet implements Listener, PluginMessageListener {
             @Override
             public void crash(int a, int b, double impulse, double closing) {
                 Body x = cars.get(a), y = cars.get(b);
+                long now = now();
+                if (x != null) CarFx.carHit(x.fx, now);         // (its watchers heard it from the server: not again as a block hit)
+                if (y != null) CarFx.carHit(y.fx, now);
                 if (x != null && y != null) {
                     rules.crash(x, y, impulse, closing);    // (the sound and the picture went out as S_FX)
+                }
+            }
+
+            @Override
+            public void menu(long player) {
+                Player p = players.get(player);
+                Body b = p == null ? null : ridden(p);       // only from a seat of that car, whatever the client says
+                if (b != null) {
+                    rules.menu(b, p);
+                }
+            }
+
+            @Override
+            public void horn(int car) {
+                Body b = cars.get(car);
+                if (b != null) {
+                    rules.horn(b);
                 }
             }
 
@@ -280,6 +345,10 @@ final class CarNet implements Listener, PluginMessageListener {
                     "net", Map.of("outdated", outdatedCount, "tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
                             "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers));
         });
+        plugin.testHooks().state("car-unsound", a -> Map.of(   // states handed to a driver that fail the server's own check
+                "unsound", server.unsound,
+                "why", server.lastUnsoundWhy == null ? "" : server.lastUnsoundWhy,
+                "exact", server.lastUnsound == null ? "" : java.util.HexFormat.of().formatHex(server.lastUnsound)));
     }
 
     /** Tests only (SMP_POLISH_TEST): the exact bytes written when a car was last shelved, and what it was when it came back. */
@@ -373,17 +442,113 @@ final class CarNet implements Listener, PluginMessageListener {
         CarState s = CarState.spawn(spec, new Vec3(at.getX(), at.getY(), at.getZ()), yaw, spec.fuelCapacity);
         s.running = false;
         ItemDisplay root = at.getWorld().spawn(at, ItemDisplay.class, d -> {
+            dress(d);
             d.setPersistent(true);
-            d.setViewRange(4f);                                     // 4 × 64 × the client's entity distance scale
-            d.setTeleportDuration(2);
-            d.setItemStack(new ItemStack(Material.MINECART));       // what a client without our overlay sees
-            d.setTransformation(new Transformation(new Vector3f(0, 0.6f, 0), new Quaternionf(), new Vector3f(2.4f, 2.4f, 2.4f), new Quaternionf()));
             PersistentDataContainer pdc = d.getPersistentDataContainer();
             pdc.set(keyModel, PersistentDataType.STRING, model);
             pdc.set(keySpec, PersistentDataType.BYTE_ARRAY, spec.encode());
             pdc.set(keySeats, PersistentDataType.STRING, seatsText(seats));
         });
-        return adopt(root, spec, model, seats, s);
+        return adopt(root, spec, model, 0, seats, s);
+    }
+
+    /**
+     * A car of the survival layer: in exactly this state, its root not saved with the chunk (the car registry is the one
+     * place that remembers it, so no copy of a car can ever come out of a region file; it is stood up again from there).
+     */
+    /** As below, with the odometer its S_ADD carries from the first watcher on (tenths of a block). */
+    Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats, long odometer) {
+        return spawn(w, s, spec, model, paint, seats, null, odometer);
+    }
+
+    /** As below, plus the trunk place (null: none) after the seats, and the odometer its S_ADD carries (tenths of a block). */
+    Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats, double[] trunk, long odometer) {
+        nextOdometer = odometer;
+        nextSeats = seats.length;
+        if (trunk != null) {
+            seats = java.util.Arrays.copyOf(seats, seats.length + 1);
+            seats[seats.length - 1] = trunk;
+        }
+        try {
+            return spawn(w, s, spec, model, paint, seats);
+        } finally {
+            nextOdometer = 0;
+            nextSeats = -1;
+        }
+    }
+
+    private long nextOdometer;
+    private int nextSeats = -1;
+
+    Body spawn(World w, CarState s, CarSpec spec, String model, int paint, double[][] seats) {
+        ItemDisplay root = w.spawn(new Location(w, s.px, s.py, s.pz), ItemDisplay.class, d -> {
+            dress(d);
+            d.setPersistent(false);
+        });
+        return adopt(root, spec, model, paint, seats, s);
+    }
+
+    /** What a client without our overlay sees. */
+    private static void dress(ItemDisplay d) {
+        d.setViewRange(4f);                                         // 4 × 64 × the client's entity distance scale
+        d.setTeleportDuration(2);
+        d.setItemStack(new ItemStack(Material.MINECART));
+        d.setTransformation(new Transformation(new Vector3f(0, 0.6f, 0), new Quaternionf(), new Vector3f(2.4f, 2.4f, 2.4f), new Quaternionf()));
+    }
+
+    /** How deep a car in this state would sit in blocks (loaded ones; the rest counts as solid). */
+    double inBlocks(World w, CarSpec spec, CarState s) {
+        return new CarSim(spec, surfaces).maxPenetration(s, world(w));
+    }
+
+    Collection<Body> bodies() {
+        return cars.values();
+    }
+
+    /** The car someone sits in, or null. */
+    Body ridden(Player p) {
+        return p.getVehicle() == null ? null : byEntity.get(p.getVehicle().getEntityId());
+    }
+
+    /** The car this entity is a part of, or null. */
+    Body of(Entity e) {
+        return e == null ? null : byEntity.get(e.getEntityId());
+    }
+
+    boolean speaks(Player p) {
+        return on && server.saidHello(pid(p));
+    }
+
+    void tell(Player p, byte[] msg) {
+        send(p, msg);
+    }
+
+    /** The odometer the next S_ADD carries (tenths of a block). */
+    void odometer(Body b, long tenths) {
+        CarServer.Car c = server.car(b.id);
+        if (c != null) c.odometer = tenths;
+    }
+
+    void status(Body b, CarCodec.Status s) {
+        server.setStatus(b.id, s);
+    }
+
+    /** Versions of the server-owned values the driver has yet to take (0: the simulation has them all). */
+    int modsWaiting(Body b) {
+        return server.modsWaiting(b.id);
+    }
+
+    /** Moves the car softly to a state of ours (the driver's picture blends over). */
+    void nudge(Body b, CarView to) {
+        server.nudge(b.id, to, now());
+    }
+
+    /** People push a car nobody drives: the force (N, world axes) for the coming tick; zero ends it. */
+    void push(Body b, double x, double z) {
+        b.sim.push(x, 0, z);
+        if (x != 0 || z != 0) {
+            server.pushed(b.id, now());
+        }
     }
 
     private static String seatsText(double[][] seats) {
@@ -410,10 +575,13 @@ final class CarNet implements Listener, PluginMessageListener {
         return worlds.computeIfAbsent(w, PaperWorld::new);
     }
 
-    private Body adopt(ItemDisplay root, CarSpec spec, String model, double[][] seats, CarState state) {
+    private Body adopt(ItemDisplay root, CarSpec spec, String model, int paint, double[][] seats, CarState state) {
         int id = nextId++;
         PhysCar sim = new PhysCar(new CarSim(spec, surfaces), world(root.getWorld()), state);
         Body b = new Body(id, root.getWorld(), spec, sim, root, seats);
+        if (nextSeats >= 0) {
+            b.normal = nextSeats;
+        }
         sim.view(b.at);
         Location here = root.getLocation();
         for (int i = 0; i < seats.length; i++) {
@@ -439,7 +607,9 @@ final class CarNet implements Listener, PluginMessageListener {
         CarServer.Car c = server.add(id, PhysCar.netSpec(spec), sim, b.at, now());
         c.entity = root.getEntityId();
         c.model = model;
+        c.paint = paint;
         c.physSpec = spec.encode();
+        c.odometer = nextOdometer;
         place(b);
         seen(b);
         Bukkit.getScheduler().runTaskLater(plugin, () -> seen(b), 2);
@@ -448,6 +618,9 @@ final class CarNet implements Listener, PluginMessageListener {
 
     /** Takes a car out of the session (its chunk unloads, the plugin stops): the root keeps the exact state. */
     private void shelve(Body b, boolean removeRoot) {
+        if (!removeRoot) {
+            rules.shelved(b);                            // (with its riders still in it, moving or not)
+        }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] != null) {
                 b.riders[i].leaveVehicle();
@@ -470,7 +643,7 @@ final class CarNet implements Listener, PluginMessageListener {
             byEntity.remove(e.getEntityId());
             e.remove();
         }
-        if (removeRoot) {
+        if (removeRoot || !b.root.isPersistent()) {
             b.root.remove();
         }
     }
@@ -482,6 +655,9 @@ final class CarNet implements Listener, PluginMessageListener {
      * asleep; a sleeping car is saved exactly, a moving one is at most a second old.
      */
     private void persist(Body b) {
+        if (!b.root.isPersistent()) {
+            return;                                      // a survival car: the registry (SurvivalCars) is its only save
+        }
         byte[] exact = b.sim.save();
         b.root.getPersistentDataContainer().set(keyState, PersistentDataType.BYTE_ARRAY, exact);
         b.savedMs = now();
@@ -495,7 +671,7 @@ final class CarNet implements Listener, PluginMessageListener {
         shelve(b, true);
     }
 
-    /** Server-owned values changed (fuel, wear, flats, engine allowed): CarModifiers.encode(). */
+    /** Server-owned values changed (fuel, wear, flats, engine allowed): PhysCar.modsBlob(). */
     void mods(Body b, byte[] blob) {
         server.setMods(b.id, blob, now());
     }
@@ -525,7 +701,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 CarSpec cs = CarSpec.decode(spec);
                 CarState s = state != null ? CarState.decode(state) : CarState.spawn(cs, new Vec3(d.getX(), d.getY(), d.getZ()), d.getYaw(), cs.fuelCapacity);
                 s.running = false;
-                Body b = adopt(d, cs, model, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
+                Body b = adopt(d, cs, model, 0, seatsOf(pdc.getOrDefault(keySeats, PersistentDataType.STRING, "")), s);
                 if (plugin.testHooks().active()) {       // what the car is right after it came back, before any step
                     restoredHex.put(d.getUniqueId().toString(), java.util.HexFormat.of().formatHex(b.sim.save()));
                 }
@@ -550,11 +726,46 @@ final class CarNet implements Listener, PluginMessageListener {
 
     // ------------------------------------------------------------------ every tick
 
+    /** Test hooks only: a scripted client (CarBot) hears what this player is sent. */
+    private final Map<UUID, java.util.function.Consumer<byte[]>> taps = new HashMap<>();
+
+    private void send(Player p, byte[] msg) {
+        java.util.function.Consumer<byte[]> tap = taps.get(p.getUniqueId());
+        if (tap != null) tap.accept(msg);
+        else p.sendPluginMessage(plugin, Net.CHANNEL, msg);
+    }
+
+    void tap(Player p, java.util.function.Consumer<byte[]> to) {
+        if (to == null) taps.remove(p.getUniqueId());
+        else taps.put(p.getUniqueId(), to);
+    }
+
+    /** As if the player's client had sent it (CarBot). */
+    void inject(Player p, byte[] msg) {
+        onPluginMessageReceived(Net.CHANNEL, p, msg);
+    }
+
+    fun.cuzzilla.smp.cars.physics.World physicsWorld(World w) {
+        return world(w);
+    }
+
     private static long now() {
         return System.nanoTime() / 1_000_000L;
     }
 
+    /** Main-thread time spent on cars (ticks + incoming reports, re-simulation included), for the measurements. */
+    long busyNanos;
+
     private void tick() {
+        long t0 = System.nanoTime();
+        try {
+            tickInner();
+        } finally {
+            busyNanos += System.nanoTime() - t0;
+        }
+    }
+
+    private void tickInner() {
         long now = now();
         server.tick(now);
         for (Body b : new ArrayList<>(cars.values())) {     // (a rule may take a car away)
@@ -605,9 +816,10 @@ final class CarNet implements Listener, PluginMessageListener {
     /** A moving car's body on someone on foot: the server decides that it happened, the rules decide what it does. */
     private void ram(Body b, long now) {
         CarView v = b.at;
-        if (v.speed() < ramMin) {
+        if (v.speed() < 0.5) {
             return;
         }
+        boolean slow = v.speed() < ramMin;
         fun.cuzzilla.smp.cars.net.CarSpec hull = PhysCar.netSpec(b.spec);
         double reach = Math.max(hull.hx, hull.hz) + 1.5;
         Player driver = b.riders.length > 0 ? b.riders[0] : null;
@@ -624,6 +836,12 @@ final class CarNet implements Listener, PluginMessageListener {
             }
             // the car's velocity at the victim: v + ω × r
             Vector at = new Vector(v.vx + v.wy * rz - v.wz * ry, v.vy + v.wz * rx - v.wx * rz, v.vz + v.wx * ry - v.wy * rx);
+            if (slow) {
+                if (!(e instanceof Player) && at.getX() * rx + at.getZ() * rz > 0) {
+                    rules.lean(b, e, at);
+                }
+                continue;
+            }
             if (at.length() < ramMin || at.getX() * rx + at.getZ() * rz < 0) {
                 continue;                                // that part of the car is slow, or moving away from them
             }
@@ -638,7 +856,7 @@ final class CarNet implements Listener, PluginMessageListener {
             for (long w : b.watchers) {
                 Player to = players.get(w);
                 if (to != null) {
-                    to.sendPluginMessage(plugin, Net.CHANNEL, fx);
+                    send(to, fx);
                 }
             }
         }
@@ -649,6 +867,24 @@ final class CarNet implements Listener, PluginMessageListener {
 
     private final double[] n3 = new double[3];
 
+    /**
+     * A wall or block hit, for the watchers' crash sound (the driver's own client hears its own): car-to-car contacts
+     * get FX_CRASH from CarServer; this is the rest. At most one per CarFx.WINDOW_MS per car, the hardest of the
+     * window: a car grinding along a wall doesn't spam. Below CarFx.MIN nobody would hear it.
+     */
+    private void blockFx(Body b, double hit, long now) {
+        double send = fun.cuzzilla.smp.polish.core.CarFx.offer(b.fx, hit, now);
+        if (send > 0) {
+            byte[] fx = CarCodec.fx(b.id, Net.FX_CRASH, Math.min(120, send));
+            for (long w : b.watchers) {
+                Player to = players.get(w);
+                if (to != null && b.riders[0] != to) {
+                    send(to, fx);
+                }
+            }
+        }
+    }
+
     /** What happened to the car this tick, for the rules. */
     private void events(Body b, long now) {
         CarView v = b.at;
@@ -656,6 +892,7 @@ final class CarNet implements Listener, PluginMessageListener {
         if (hit > 0.5) {
             rules.impact(b, hit, new Vector(n3[0], n3[1], n3[2]));
         }
+        blockFx(b, hit, now);                            // (hit: the core's CarState.impact, the closing speed in m/s)
         int wet = (v.flags & PhysCar.IN_LAVA) != 0 ? 2 : (v.flags & PhysCar.IN_FLUID) != 0 ? 1 : 0;
         if (wet != b.wet) {
             if (b.wet != 0) {
@@ -699,6 +936,15 @@ final class CarNet implements Listener, PluginMessageListener {
         if (!on || !Net.CHANNEL.equals(channel)) {
             return;
         }
+        long t0 = System.nanoTime();
+        try {
+            received(p, data);
+        } finally {
+            busyNanos += System.nanoTime() - t0;
+        }
+    }
+
+    private void received(Player p, byte[] data) {
         long id = pid(p);
         players.put(id, p);
         boolean knew = server.saidHello(id);
@@ -706,6 +952,21 @@ final class CarNet implements Listener, PluginMessageListener {
         if (!knew && server.saidHello(id)) {             // a fresh client: tell it every car it already sees
             for (int car : tracked.getOrDefault(id, Set.of())) {
                 watch(id, cars.get(car));
+            }
+            rules.hello(p);
+        }
+    }
+
+    /** Test hooks: every car this player's client holds is sent to it again (REMOVE, then ADD and its seats). */
+    void rewatch(Player p) {
+        long id = pid(p);
+        for (int car : List.copyOf(tracked.getOrDefault(id, Set.of()))) {
+            Body b = cars.get(car);
+            if (b != null && b.watchers.remove(id)) {
+                server.unwatch(id, b.id);
+            }
+            if (b != null && server.saidHello(id)) {
+                watch(id, b);
             }
         }
     }
@@ -718,7 +979,7 @@ final class CarNet implements Listener, PluginMessageListener {
         Player p = players.get(player);
         for (int i = 0; p != null && i < b.riders.length; i++) {
             if (b.riders[i] != null) {
-                p.sendPluginMessage(plugin, Net.CHANNEL, CarCodec.seat(b.id, i, b.riders[i].getEntityId()));
+                send(p, CarCodec.seat(b.id, i, b.riders[i].getEntityId()));
             }
         }
     }
@@ -783,7 +1044,29 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         tracked.remove(id);
         players.remove(id);
+        exits.remove(e.getPlayer().getUniqueId());
     }
+
+    /** Tests only: every right-click on an entity that reaches the server, before anyone may cancel it (did a click arrive?). */
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onAnyClick(PlayerInteractEntityEvent e) {
+        if (!plugin.testHooks().active()) {
+            return;
+        }
+        Body b = byEntity.get(e.getRightClicked().getEntityId());
+        plugin.testHooks().log("SMPCAR", Map.of("event", "entity-click", "player", e.getPlayer().getName(), "entity", e.getRightClicked().getType().name(),
+                "car", b == null ? -1 : b.id, "hand", String.valueOf(e.getHand()), "sneaking", e.getPlayer().isSneaking(), "at", e instanceof org.bukkit.event.player.PlayerInteractAtEntityEvent));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onClickCancelled(PlayerInteractEntityEvent e) {
+        if (plugin.testHooks().active() && e.isCancelled() && byEntity.containsKey(e.getRightClicked().getEntityId()) && !handled.remove(e.getPlayer().getUniqueId())) {
+            plugin.testHooks().log("SMPCAR", Map.of("event", "entity-click-cancelled-elsewhere", "player", e.getPlayer().getName()));
+        }
+    }
+
+    /** (tests: clicks CarNet itself took; the rest that end cancelled were cancelled by someone else) */
+    private final Set<UUID> handled = new HashSet<>();
 
     @EventHandler(ignoreCancelled = true)
     public void onClick(PlayerInteractEntityEvent e) {
@@ -792,23 +1075,205 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         e.setCancelled(true);
-        enter(e.getPlayer(), b, 255);
+        Player p = e.getPlayer();
+        if (plugin.testHooks().active()) {
+            handled.add(p.getUniqueId());
+        }
+        if (rules.click(b, p)) {
+            return;
+        }
+        if (ridden(p) != null) {
+            return;                                      // (seat changes: the car menu, C_ENTER)
+        }
+        // the seat by where the car was clicked: the nearest free normal seat to that point, in the car's frame
+        // the server's own ray from the player's eye, in this click's tick, against the car's box: the click-position
+        // event (PlayerInteractAtEntityEvent) was used first, and in the e2e run of 2026-12-22 the server had no
+        // position for a click on these Interaction boxes (B got the first free seat instead of the rear door's). Why
+        // it didn't arrive wasn't pinned down; the ray needs nothing from the client and it hits the car, not a box
+        double[] point = clicked(b, p);
+        boolean[] taken = new boolean[b.riders.length];
+        for (int i = 0; i < taken.length; i++) {
+            taken[i] = b.riders[i] != null;
+        }
+        int seat = fun.cuzzilla.smp.polish.core.CarSeats.choose(b.seatAt, b.normal, taken, point);
+        if (seat < 0) {
+            rules.full(b, p);
+            return;
+        }
+        enter(p, b, seat);
     }
 
     /** Anyone may take any free seat; the driver's first. */
-    private void enter(Player p, Body b, int seat) {
-        if (b == null || p.isInsideVehicle() || p.getWorld() != b.world
+    /**
+     * Where the player's look meets the car's box, in the model's frame (left, up, forward from its origin, as
+     * seatAt); null = the look misses it (a click from an odd angle: then the first free seat).
+     */
+    double[] clicked(Body b, Player p) {
+        CarView v = b.at;
+        var n = PhysCar.netSpec(b.spec);
+        Location eye = p.getEyeLocation();
+        org.bukkit.util.Vector d = eye.getDirection();
+        double[] o = new double[3], r = new double[3];
+        M.unrotate(v.qx, v.qy, v.qz, v.qw, eye.getX() - v.px, eye.getY() - v.py, eye.getZ() - v.pz, o);
+        M.unrotate(v.qx, v.qy, v.qz, v.qw, d.getX(), d.getY(), d.getZ(), r);
+        double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2],
+                n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz, n.cx + n.hx, n.cy + n.hy, n.cz + n.hz);
+        if (t < 0) {
+            return null;
+        }
+        return new double[] {o[0] + r[0] * t + b.spec.comX, o[1] + r[1] * t + b.spec.comY, o[2] + r[2] * t + b.spec.comZ};
+    }
+
+    /** Vanilla puts someone who gets out on top of the car: put them beside the door instead (see exitSpot). */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onDismountTo(org.bukkit.event.player.PlayerTeleportEvent e) {
+        if (e.getCause() != org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.DISMOUNT) {
+            return;
+        }
+        Location to = exits.remove(e.getPlayer().getUniqueId());
+        if (to != null) {
+            e.setTo(to);
+        }
+    }
+
+    /**
+     * Where someone leaving place {@code seat} of the car stands (supervisor ruling 2026-12-22, core/CarExit): beside
+     * that seat's door, then the other side, behind, in front, the nearest free spot; null = vanilla's spot. The trunk
+     * place gets out behind the car first.
+     */
+    Location exitSpot(Body b, int seat, Player p) {
+        CarView v = b.at;
+        double[] s = new double[3];
+        double[] sa = b.seatAt[seat];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, sa[0] - b.spec.comX, sa[1] - b.spec.comY, sa[2] - b.spec.comZ, s);
+        boolean trunk = seat == b.trunk();
+        int side = trunk ? 0 : sa[0] >= 0 ? 1 : -1;                                  // (+x: the car's left, the driver's side)
+        CarExit.Car car = exitBox(b);
+        float yaw = (float) car.yaw();
+        double[] at = CarExit.place(new BlocksAround(b.world), car, v.px + s[0], v.pz + s[2], side);
+        return at == null ? null : new Location(b.world, at[0], at[1], at[2], yaw, p.getLocation().getPitch());
+    }
+
+    /**
+     * Set the car back on its wheels where it is (the "right the car" action): {@code upright} gives the pose (a
+     * spawned state: on its springs, at rest); everything else of the car's state (fuel, wear, flats, scales) stays.
+     * Parked at once. Everyone sees it jump upright.
+     */
+    void right(Body b, fun.cuzzilla.smp.cars.physics.CarState upright) {
+        var s = b.sim.state();
+        System.arraycopy(upright.compression, 0, s.compression, 0, Math.min(s.compression.length, upright.compression.length));
+        java.util.Arrays.fill(s.spin, 0);
+        s.running = false;
+        s.occupied = false;
+        s.parked = true;
+        s.offWheels = 0;                                 // (on its wheels now: asleep it would keep the old answer)
+        CarView v = new CarView();
+        v.px = upright.px;
+        v.py = upright.py;
+        v.pz = upright.pz;
+        v.qx = upright.qx;
+        v.qy = upright.qy;
+        v.qz = upright.qz;
+        v.qw = upright.qw;
+        server.teleport(b.id, v, now());                 // (zero motion: at rest, it sleeps)
+    }
+
+    /** The car's box seen from above and its floor height, as CarExit takes it. */
+    CarExit.Car exitBox(Body b) {
+        CarView v = b.at;
+        var n = PhysCar.netSpec(b.spec);
+        double[] c = new double[3], g = new double[3];
+        M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, 0, n.cz, c);                        // the box's centre, from the centre of mass
+        M.rotate(v.qx, v.qy, v.qz, v.qw, b.spec.comX, b.spec.comY + b.spec.originHeight, b.spec.comZ, g);   // centre of mass above the ground
+        return new CarExit.Car(v.px + c[0], v.pz + c[2], Seat.yawDegrees(v), n.hx, n.hz, v.py - g[1]);
+    }
+
+    /** The blocks around a car, for CarExit: chunks that aren't loaded count as walls. */
+    private record BlocksAround(World w) implements CarExit.Terrain {
+        private static final java.util.Set<Material> HARM_IN = java.util.EnumSet.of(Material.FIRE, Material.SOUL_FIRE, Material.COBWEB,
+                Material.SWEET_BERRY_BUSH, Material.WITHER_ROSE, Material.POWDER_SNOW, Material.END_PORTAL, Material.NETHER_PORTAL);
+        private static final java.util.Set<Material> HARM_ON = java.util.EnumSet.of(Material.MAGMA_BLOCK, Material.CAMPFIRE,
+                Material.SOUL_CAMPFIRE, Material.CACTUS, Material.POINTED_DRIPSTONE);
+
+        private org.bukkit.block.Block at(int x, int y, int z) {
+            return y < w.getMinHeight() || y >= w.getMaxHeight() || !w.isChunkLoaded(x >> 4, z >> 4) ? null : w.getBlockAt(x, y, z);
+        }
+
+        @Override
+        public double top(int x, int y, int z) {
+            var b = at(x, y, z);
+            if (b == null) {
+                return Double.NaN;
+            }
+            double top = Double.NaN;
+            for (var box : b.getCollisionShape().getBoundingBoxes()) {
+                top = Double.isNaN(top) ? box.getMaxY() : Math.max(top, box.getMaxY());
+            }
+            return top;
+        }
+
+        @Override
+        public boolean free(int x, int y, int z) {
+            var b = at(x, y, z);
+            return b != null && b.getCollisionShape().getBoundingBoxes().isEmpty() && !b.isLiquid() && !HARM_IN.contains(b.getType());
+        }
+
+        @Override
+        public boolean harmful(int x, int y, int z) {
+            var b = at(x, y, z);
+            return b == null || HARM_ON.contains(b.getType());
+        }
+    }
+
+    void enter(Player p, Body b, int seat) {
+        boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
+        if (change) {
+            int from = -1;
+            boolean[] taken = new boolean[b.riders.length];
+            for (int i = 0; i < taken.length; i++) {
+                taken[i] = b.riders[i] != null;
+                if (b.riders[i] == p) {
+                    from = i;
+                }
+            }
+            switch (fun.cuzzilla.smp.polish.core.CarSeats.change(from, seat, b.normal, b.trunk(), taken)) {
+                case TAKEN -> {
+                    rules.seatTaken(b, p);
+                    return;
+                }
+                case REFUSED -> {
+                    return;                              // (the trunk place: in or out only by getting out)
+                }
+                case MOVE -> { }
+            }
+        }
+        if (b == null || p.isInsideVehicle() && !change || p.getWorld() != b.world
                 || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6) {
             return;
         }
         int take = -1;
-        for (int i = 0; i < b.riders.length; i++) {
+        for (int i = 0; i < b.normal; i++) {               // (never the trunk place: see enterTrunk)
             if (b.riders[i] == null && (seat == 255 || seat == i)) {
                 take = i;
                 break;
             }
         }
-        if (take < 0 || !b.seats[take].addPassenger(p)) {
+        if (take < 0) {
+            return;
+        }
+        if (change) {
+            changingSeat.add(p.getUniqueId());
+            boolean out;
+            try {
+                out = p.leaveVehicle();
+            } finally {
+                changingSeat.remove(p.getUniqueId());
+            }
+            if (!out) {
+                return;
+            }
+        }
+        if (!cars.containsKey(b.id) || !b.seats[take].addPassenger(p)) {
             return;
         }
         long id = pid(p);
@@ -823,15 +1288,37 @@ final class CarNet implements Listener, PluginMessageListener {
         }
     }
 
+    /** The trunk place (the saloons' joke seat): only from the trunk menu, for anyone, when it is free. */
+    boolean enterTrunk(Player p, Body b) {
+        int t = b == null ? -1 : b.trunk();
+        if (t < 0 || b.riders[t] != null || p.isInsideVehicle() || p.getWorld() != b.world
+                || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6
+                || !cars.containsKey(b.id) || !b.seats[t].addPassenger(p)) {
+            return false;
+        }
+        long id = pid(p);
+        players.put(id, p);
+        b.riders[t] = p;
+        seatChanged(b, t, p.getEntityId());
+        rules.seat(b, t, p, true);
+        server.wake(b.id, now());
+        return true;
+    }
+
     private void seatChanged(Body b, int seat, int playerEntity) {
         byte[] m = CarCodec.seat(b.id, seat, playerEntity);
         for (long w : b.watchers) {
             Player to = players.get(w);
             if (to != null) {
-                to.sendPluginMessage(plugin, Net.CHANNEL, m);
+                send(to, m);
             }
         }
     }
+
+    /** Players getting out right now → where they stand (vanilla's dismount teleport is pointed there, see onDismountTo). */
+    private final Map<UUID, Location> exits = new HashMap<>();
+    /** Players moving from one seat of a car to another: their dismount places nobody. */
+    private final Set<UUID> changingSeat = new HashSet<>();
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDismount(EntityDismountEvent e) {
@@ -841,6 +1328,20 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] == p) {
+                if (!changingSeat.contains(p.getUniqueId())) {
+                    Location to = exitSpot(b, i, p);
+                    if (to != null) {
+                        exits.put(p.getUniqueId(), to);
+                        UUID id = p.getUniqueId();
+                        if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> {   // (stopping: the teleport only)    // (a way out that doesn't teleport: next tick)
+                            Location left = exits.remove(id);
+                            Player q = Bukkit.getPlayer(id);
+                            if (left != null && q != null && !q.isDead() && !q.isInsideVehicle()) {
+                                q.teleport(left);
+                            }
+                        });
+                    }
+                }
                 b.riders[i] = null;
                 seatChanged(b, i, 0);
                 rules.seat(b, i, p, false);

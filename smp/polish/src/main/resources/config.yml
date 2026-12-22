@@ -520,6 +520,50 @@ cars:
     min-speed: 6            # blocks/s; slower than this only pushes
     damage-per-speed: 0.7   # half-hearts per block/s above min-speed (plus 1)
     max-damage: 16
+  limit: 3                  # placed cars per owner (owner 2026-12-21)
+  new-car-fuel: 2           # fuel units in a newly built car (enough to drive it home)
+  # The cars (docs/CARS-PLAN.md § The launch cars). Ids are client/cars.json's; the shape comes from the private
+  # cars-geometry.json, the in-game name from it too (or `name:` in the private config). cost: extra parts or
+  # materials on top of the tier's chassis + engine + body (0 = without that part); a wheel per wheel and a seat per seat
+  # are added. physics: overrides of the tuned spec (cars/physics CarSpec field names).
+  models:
+    quad:            {kind: quad, tier: 1, health: 30, ram: 0.7, cost: {chassis_t1: 0, body_t1: 0, chassis_light: 1, body_light: 1}}
+    cagouille:       {kind: classic sedan, tier: 1, health: 40, ram: 1.0}
+    crocodile:       {kind: jeep, tier: 1, health: 45, ram: 1.0, cost: {iron_ingot: 2}}
+    prospector:      {kind: off-road pickup, tier: 2, health: 65, ram: 1.2}
+    diplomat:        {kind: sedan, tier: 2, health: 60, ram: 1.0}
+    diplomat_estate: {kind: station wagon, tier: 2, health: 60, ram: 1.0}
+    hippo:           {kind: van, tier: 2, health: 70, ram: 1.2}
+    highwayman:      {kind: convertible, tier: 2, health: 50, ram: 1.0, open: true}
+    thunderclap:     {kind: muscle car, tier: 3, health: 80, ram: 1.1}
+    vandal:          {kind: sports car, tier: 3, health: 75, ram: 0.9}
+    longhauler:      {kind: heavy truck, tier: 3, health: 120, ram: 1.5, cost: {iron_block: 1}}
+  workshop:
+    parts:                  # made in the workshop's Parts tab (the tyre and the repair kit also at a crafting table)
+      chassis_t1:    {name: "Chassis (tier 1)", model: "smp:car_chassis", cost: {iron_ingot: 8, iron_block: 1}}
+      chassis_t2:    {name: "Chassis (tier 2)", model: "smp:car_chassis", cost: {iron_ingot: 8, iron_block: 1, gold_ingot: 4}}
+      chassis_t3:    {name: "Chassis (tier 3)", model: "smp:car_chassis", cost: {iron_ingot: 8, iron_block: 1, diamond: 2}}
+      chassis_light: {name: "Light chassis", model: "smp:car_chassis", cost: {iron_ingot: 4, iron_nugget: 9}}
+      engine_t1:     {name: "Engine (tier 1)", model: "smp:car_engine", cost: {blast_furnace: 1, piston: 1, iron_ingot: 4, redstone: 4}}
+      engine_t2:     {name: "Engine (tier 2)", model: "smp:car_engine", cost: {blast_furnace: 1, piston: 1, iron_ingot: 4, redstone: 4, blaze_rod: 2, quartz: 4}}
+      engine_t3:     {name: "Engine (tier 3)", model: "smp:car_engine", cost: {blast_furnace: 1, piston: 1, iron_ingot: 4, redstone: 4, blaze_rod: 2, quartz: 4, netherite_ingot: 1}}
+      body_t1:       {name: "Body (tier 1)", model: "smp:car_body", cost: {iron_ingot: 6, glass_pane: 4}}
+      body_t2:       {name: "Body (tier 2)", model: "smp:car_body", cost: {iron_ingot: 6, glass_pane: 4, gold_ingot: 2}}
+      body_t3:       {name: "Body (tier 3)", model: "smp:car_body", cost: {iron_ingot: 6, glass_pane: 4, diamond: 1}}
+      body_light:    {name: "Light body", model: "smp:car_body", cost: {iron_ingot: 3, glass_pane: 2}}
+      wheel:         {name: "Wheel", model: "smp:car_wheel", cost: {iron_ingot: 2, tyre: 1}}
+      seat:          {name: "Car seat", model: "smp:car_seat", cost: {leather: 1, "#minecraft:wool": 1}}
+      tyre:          {name: "Tyre", model: "smp:car_tyre", lore: "a new tyre: right-click a worn wheel with it", cost: {dried_kelp_block: 4, leather: 1}}
+      repair_kit:    {name: "Car repair kit", model: "smp:car_repair_kit", lore: "right-click a damaged car: +50 % in 3 s", cost: {iron_ingot: 3, redstone: 1}}
+    tiers:
+      t1: {chassis_t1: 1, engine_t1: 1, body_t1: 1}
+      t2: {chassis_t2: 1, engine_t2: 1, body_t2: 1}
+      t3: {chassis_t3: 1, engine_t3: 1, body_t3: 1}
+    repair:                 # the workshop's full repair, by the car's tier
+      t1: {iron_ingot: 4}
+      t2: {iron_ingot: 4, quartz: 2}
+      t3: {iron_ingot: 4, diamond: 1}
+    reach: 6                # how near a car must stand for the workshop's tyres, repair and paint
 
 # FPS deathmatch (docs/GUNS-PLAN.md § Deathmatch server): only with fps.server: true (fps/polish.yml).
 fps:
@@ -1069,6 +1113,65 @@ messages:
   hint-gunsmith: "<glow>▚</glow> <text>guns are made at a Gunsmith's Bench</text> <iron>· craft one: it's in your recipe book · /help guns</iron>"
   hint-gun-bench: "<glow>▚</glow> <text>place your Gunsmith's Bench and right-click it</text> <iron>· gun parts, guns, repairs, attachments</iron>"
   hint-gun-bench-moved: "<glow>▚</glow> <text>the Gunsmith's Bench is its own block now</text> <iron>· craft one (recipe book) · fletching tables go back to normal when the season starts</iron>"
+  car-not-here: "<text>cars only drive in the season world</text>"
+  car-wreckage: "<text>that car is somewhere else: this copy turned to wreckage</text>"
+  car-limit: "<text>you have <n> cars out</text> <iron>· pick one up first (sneak + right-click it with an empty hand)</iron>"
+  car-spawn-protected: "<text>not inside spawn protection</text> <iron>· driving through it is fine</iron>"
+  car-no-room: "<text>no room for the car here</text> <iron>· try flat open ground</iron>"
+  car-save-failed: "<text>the car couldn't be saved: nothing changed</text> <iron>· tell an admin</iron>"
+  car-in-use: "<text>someone is driving it</text>"
+  car-rolling: "<text>wait until it stands still</text>"
+  car-not-yours: "<text>only <owner> can pick this car up</text>"
+  car-returned: "<glow>▚</glow> <text>your <car> is back in your inventory</text>"
+  car-letter-void: "Your <car> fell out of the world. Here it is, wrecked but whole: a repair kit gets it going."
+  car-letter-buried: "Your <car> was walled in where you left it, so here it is."
+  car-letter-restored: "An admin brought your <car> back. Here it is."
+  car-tank-full: "<text>the tank is full</text>"
+  car-tank-empty: "<text>the tank is empty</text> <iron>· right-click the car with coal or charcoal</iron>"
+  car-refuelled: "<glow>▚</glow> <text>fuel <pct>%</text>"
+  car-which-wheel: "<text>right-click the wheel you want to change</text>"
+  car-tyre-good: "<text>that tyre is still like new</text>"
+  car-tyre-new: "<glow>▚</glow> <text>new tyre on</text>"
+  car-repair-busy: "<text>someone is already repairing it</text>"
+  car-repair-none: "<text>it isn't damaged</text>"
+  car-repair-stopped: "<text>repair stopped</text> <iron>· hold still with the kit in hand for 3 s</iron>"
+  car-repairing: "<text>repairing</text> <glow><bar></glow>"
+  car-repaired: "<glow>▚</glow> <text>repaired: <pct>%</text>"
+  car-full: "<text>every seat is taken</text>"
+  car-seat-taken: "<text>someone sits there</text>"
+  car-righted: "<text>back on its wheels</text>"
+  car-right-occupied: "<text>someone is still in it</text> <iron>· it can't be set upright with people inside</iron>"
+  car-right-moving: "<text>it's still moving</text> <iron>· wait until it lies still</iron>"
+  car-right-no-room: "<text>no room to set it upright here</text>"
+  car-client-mismatch: "<text>this page is older than the server's cars</text> <iron>· reload the page to drive</iron>"
+  car-hands-full: "<text>both hands on the wheel</text> <iron>· passengers can shoot</iron>"
+  car-portal: "<text>cars can't go through portals</text> <iron>· pick it up and carry it</iron>"
+  car-stolen: "<ember>⚠</ember> <text><who> is driving your car</text>"
+  car-left: "<iron><who> left your car at <x> <y> <z></iron>"
+  car-built: "<glow>▚</glow> <text>built: <car></text>"
+  car-painted: "<glow>▚</glow> <text>painted <paint></text>"
+  car-paint-same: "<text>it already has that colour</text>"
+  car-paint-none: "<text>this model doesn't come in that colour</text>"
+  car-paint-dye: "<text>hold a dye to paint</text>"
+  car-none-near: "<text>bring the car within <n> blocks of the workshop</text>"
+  car-tyres-none: "<text>its tyres are all fine</text>"
+  car-tyres-new: "<glow>▚</glow> <text>new tyres on: <n></text>"
+  car-radio: "<glow>▚</glow> <text>car radio: <ch></text>"
+  car-radio-off: "<text>car radio off</text>"
+  hint-cars: "<glow>▚</glow> <text>cars are built at a Car Workshop</text> <iron>· it's in your recipe book · /help cars</iron>"
+  hint-car-workshop: "<glow>▚</glow> <text>place your Car Workshop and right-click it</text> <iron>· car parts, cars, tyres, repairs, paint</iron>"
+  hint-car-built: "<glow>▚</glow> <text>right-click the ground to park your car</text> <iron>· anyone can drive it · only you can pick it up</iron>"
+  hint-car-enter: "<glow>▚</glow> <text>right-click a car to get in</text>"
+  hint-car-drive: "<glow>▚</glow> <text>right-click a free seat to ride along</text> <iron>· Shift gets out</iron>"
+  hint-car-keys: "<glow>▚</glow> <text>W/S drive · A/D steer · Space handbrake</text> <iron>· H horn · K lights · R car menu · Shift gets out</iron>"
+  hint-car-fuel: "<glow>▚</glow> <text>fuel is low</text> <iron>· right-click the car with coal or charcoal</iron>"
+  hint-car-tyres: "<glow>▚</glow> <text>a tyre is wearing out</text> <iron>· swap it at the workshop or right-click the wheel with a tyre</iron>"
+  hint-car-wrecked: "<glow>▚</glow> <text>the car is wrecked</text> <iron>· a repair kit from the workshop gets it going</iron>"
+  hint-car-not-yours: "<glow>▚</glow> <text>only <owner> can pick this car up</text> <iron>· you can drive it</iron>"
+  hint-car-steep: "<glow>▚</glow> <text>too steep for this car</text> <iron>· build hill roads from slabs</iron>"
+  hint-car-overturned: "<glow>▚</glow> <text>on its roof?</text> <iron>· sneak + right-click puts it back on its wheels · anyone can</iron>"
+  hint-car-trunk-seat: "<glow>▚</glow> <text>cosy in here</text> <iron>· they only see you with the lid open · sneak to get out</iron>"
+  hint-car-new-land: "<glow>▚</glow> <text>new land ahead: the world is still being made</text> <iron>· cars slow down here</iron>"
   hint-gun: "<glow>▚</glow> <text>right-click aims, R reloads</text> <iron>· ammo is crafted from gunpowder · /help guns</iron>"
   fps-kill: "<glow>you killed <victim></glow> <iron>· streak <n></iron>"
   fps-streak: "<glow><player></glow> <text>is on a <n> kill streak</text>"

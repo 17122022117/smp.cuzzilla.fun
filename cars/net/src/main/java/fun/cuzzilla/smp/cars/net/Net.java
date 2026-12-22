@@ -63,6 +63,8 @@ public final class Net {
 
     /** STATUS flags. */
     public static final int STATUS_WRECKED = 1;
+    /** The trunk lid is open (someone has the trunk menu open): a rider in the trunk place is drawn for others only then. */
+    public static final int STATUS_LID = 2;
 
     /** OWN flags. */
     public static final int OWN_DRIVEN = 1, OWN_WRECKED = 2;

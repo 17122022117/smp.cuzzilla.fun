@@ -214,6 +214,7 @@ final class Grenades implements Listener {
             if (v instanceof Player vp && (vp.getGameMode() == GameMode.SPECTATOR || vp.getGameMode() == GameMode.CREATIVE)) continue;
             if (v instanceof Player vp && plugin.guns().offMap.test(vp)) continue;   // the thrower too, once they died
             if (v instanceof Player vp && vp != thrower && !plugin.guns().mayHit.test(thrower, vp)) continue;
+            if (v instanceof Player vp && plugin.cars() != null && plugin.cars().shielded(vp)) continue;   // the car takes it
             double dist = v.getLocation().add(0, v.getHeight() * 0.5, 0).distance(at);
             double dmg = GrenadeMath.frag(max, dist, r, full);
             if (dmg <= 0) continue;
@@ -225,6 +226,7 @@ final class Grenades implements Listener {
             if (push.lengthSquared() > 1e-4) v.setVelocity(v.getVelocity().add(push.normalize().multiply(0.5 * dmg / max)));
             hit++;
         }
+        if (plugin.cars() != null) plugin.cars().blast(at, r, thrower, (dist, radius) -> GrenadeMath.frag(max, dist, radius, full));
         return hit;
     }
 

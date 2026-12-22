@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "top": "smp:block/car_workshop_top",
+    "bottom": "smp:block/car_workshop_bottom",
+    "side": "smp:block/car_workshop_side"
+  }
+}
