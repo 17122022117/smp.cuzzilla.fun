@@ -486,4 +486,81 @@ class NetSimLeanTest {
         }
         out("");
     }
+
+    /** A joint simulation is a pair. What a third driven car reaching it gets is the older, judged way: measured here. */
+    @Test void aThirdCarRamsALeaningPair() {
+        out("### A third driven car rams a leaning pair from behind (cars 1 and 2 nose to nose, both on 100 % from 2 s: a standoff; car 3 starts 30 blocks behind car 1 at 3 s on 100 % and either lifts when it has hit or keeps pushing; all three at the same ping)");
+        out("");
+        out("| ping | car 3 | car 3 meets car 1 at (s), closing (m/s) | hits the server judged | corrections: 1 / 2 / 3 | the pair stayed one simulation | own car, frame Δv excess from the hit on (m/s): 1 / 2 / 3 | frames with a jolt over 1 m/s on its own screen in the 4 s from the hit: 1 / 3 | car 3's nose past car 1's tail on the server, deepest (blocks) |");
+        out("|---|---|---|---|---|---|---|---|---|");
+        for (int variant = 0; variant < 6; variant++) {
+            double rtt = new double[] {20, 60, 120}[variant % 3];
+            boolean holds = variant >= 3;
+            Rig rig = new Rig(41, new Bench.World());
+            double z2 = 2 * Bench.NOSE + 0.1;
+            Rig.Client[] c = new Rig.Client[3];
+            for (int i = 0; i < 3; i++) {
+                c[i] = rig.client(i + 1, rtt, 0.3, 0);
+            }
+            c[0].script = t -> t < 2 || t > 10 ? 0 : pedal(1);
+            c[1].script = t -> t < 2 || t > 10 ? 0 : pedal(1);
+            double[] hitAt = {Double.NaN, 0};
+            c[2].script = t -> t < 3 || t > (holds ? 10 : hitAt[0] + 0.3) ? 0 : pedal(1);
+            rig.car(1, 0, 0, 0);
+            rig.car(2, 0, z2, Math.PI);
+            rig.car(3, 0, -30 - 2 * Bench.NOSE, 0);
+            for (Rig.Client x : c) {
+                x.start();
+            }
+            rig.net.at(0.3, () -> {
+                for (int car = 1; car <= 3; car++) {
+                    for (long p = 1; p <= 3; p++) {
+                        rig.server.watch(p, car);
+                    }
+                    rig.server.setDriver(car, car, rig.ms());
+                }
+            });
+            double[] deepest = {0}, met = {Double.NaN, 0};
+            int[] ended = {0};
+            for (double t = 3; t < 11; t += 0.01) {
+                double at = t;
+                rig.net.at(t, () -> {
+                    CarView a = rig.server.car(1).now, x = rig.server.car(3).now;
+                    double gap = a.pz - x.pz - 2 * Bench.NOSE;
+                    if (Double.isNaN(met[0])) {
+                        for (double[] cr : rig.crashes) {
+                            if (cr[1] == 3 || cr[2] == 3) {
+                                met[0] = hitAt[0] = cr[0];
+                                met[1] = cr[4];
+                                ended[0] = rig.server.jointsEnded;
+                            }
+                        }
+                    }
+                    deepest[0] = Math.max(deepest[0], -gap);
+                });
+            }
+            rig.net.run(11);
+            double from = Double.isNaN(met[0]) ? 5 : met[0] - 0.2;
+            double[] own = new double[3];
+            int[] jolts = new int[3];
+            for (int i = 0; i < 3; i++) {
+                own[i] = excess(c[i].drawn.get(i + 1), c[i].body, from, 10);
+                java.util.List<Rig.Frame> d = c[i].drawn.get(i + 1);
+                for (int k = 2; k < d.size(); k++) {
+                    Rig.Frame f = d.get(k), p = d.get(k - 1), q = d.get(k - 2);
+                    if (f.t > from && f.t < from + 4) {
+                        double dvz = (f.z - p.z) / (f.t - p.t) - (p.z - q.z) / (p.t - q.t);
+                        jolts[i] += Math.abs(dvz) > 1 ? 1 : 0;
+                    }
+                }
+            }
+            out(f("| %.0f ms | %s | %.2f, %.1f | %d | %d / %d / %d | %s | %.2f / %.2f / %.2f | %d / %d | %.2f |", rtt, holds ? "keeps pushing" : "lifts", met[0], met[1], rig.crashes.size(), c[0].corrections, c[1].corrections,
+                    c[2].corrections, rig.server.jointsEnded == ended[0] && rig.server.car(1).mode == CarServer.JOINT ? "yes" : "no (ended " + rig.server.jointsEnded + " times)", own[0], own[1], own[2],
+                    jolts[0], jolts[2], deepest[0]));
+            assertTrue(rig.server.car(1).now.finite() && rig.server.car(3).now.finite(), "ping " + rtt);
+            assertTrue(!Double.isNaN(met[0]), "ping " + rtt + ": the third car reaches the pair");
+            assertTrue(deepest[0] < 2 * Bench.NOSE, "ping " + rtt + ": the third car does not pass through the first: " + deepest[0]);
+        }
+        out("");
+    }
 }

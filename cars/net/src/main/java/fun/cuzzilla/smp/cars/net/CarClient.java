@@ -28,6 +28,11 @@ public final class CarClient {
         /** Where it was last drawn; its velocity is the one the eye saw (frame to frame). */
         final CarView shown = new CarView();
         double shownAt = Double.NaN;
+        /**
+         * Each wheel's rolling angle in radians (wrapped to ±π), turned on every frame by the drawn spin: the same for
+         * the car you drive, a car you push and a car you only watch, with no jump when it changes between them.
+         */
+        public final double[] wheelAngle = new double[Net.MAX_WHEELS];
 
         Known(CarCodec.Add a, double now) {
             id = a.car;
@@ -78,6 +83,17 @@ public final class CarClient {
     public Predictor predictor() {
         return pred;
     }
+
+    /**
+     * The physics core's full state of the car you drive, for the dashboard and the sounds (per wheel slip and surface,
+     * fuel, wear, the last impact); null when you drive nothing. Read only, and only between frames: it is the newest
+     * simulated step, up to a step ahead of the picture.
+     */
+    public CarState ownState() {
+        return own != null && pred != null ? own.state() : null;
+    }
+
+    private PhysCar own;
 
     private PhysCar sim(int car, byte[] exact) {
         fun.cuzzilla.smp.cars.physics.CarSpec ps = fun.cuzzilla.smp.cars.physics.CarSpec.decode(cars.get(car).physSpec);
@@ -130,7 +146,8 @@ public final class CarClient {
                     return;
                 }
                 towed = null;
-                pred = new Predictor(d.car, d.epoch, sim(d.car, d.exact), k.remote.spec, d.seq, d.input, d.exact);
+                own = sim(d.car, d.exact);
+                pred = new Predictor(d.car, d.epoch, own, k.remote.spec, d.seq, d.input, d.exact);
                 k.remote.pose(tmp);
                 pred.startFrom(tmp, lastFrame);
                 pred.handoff = (car, drawn) -> {
@@ -274,6 +291,11 @@ public final class CarClient {
                     k.shown.vx = (k.shown.px - px) / (now - at);
                     k.shown.vy = (k.shown.py - py) / (now - at);
                     k.shown.vz = (k.shown.pz - pz) / (now - at);
+                }
+            }
+            if (!Double.isNaN(at) && now > at && now - at < 0.25) {
+                for (int i = 0; i < k.shown.wheels; i++) {
+                    k.wheelAngle[i] = Math.IEEEremainder(k.wheelAngle[i] + k.shown.spin[i] * (now - at), 2 * Math.PI);
                 }
             }
             k.shownAt = now;
