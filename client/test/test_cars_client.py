@@ -251,6 +251,8 @@ def test_carlab_every_car(carlab, tmp_path):
     _reference_poses(tmp_path / "poses.json")
     rc, out = _run(carlab, "pack", PACK, tmp_path / "poses.json")
     assert rc == 0 and out.strip().endswith("OK"), out[-4000:]
+    # what each driver holds (CarLab.bars): the quad's handlebars, ten steering wheels
+    assert out.count("steering: handlebars") == 1 and out.count("steering: wheel") == 10, out[-4000:]
 
 
 def _mips(alpha):

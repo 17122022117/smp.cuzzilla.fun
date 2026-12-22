@@ -346,6 +346,7 @@ public final class CarLab {
 				is(id + " the quad's six springs and shocks follow the suspension", !"quad".equals(id) || struts.toString().split("->").length - 1 == 6);
 				behaviour(id, d);
 				provided(id, d);
+				bars(id, d);
 				if (ref != null) {
 					compare(id, d, ref.getAsJsonObject(id).getAsJsonArray("poses"));
 					states(id, d, ref.getAsJsonObject(id).getAsJsonArray("states"));
@@ -475,6 +476,24 @@ public final class CarLab {
 		/** A triangle's corners from its smallest on: the same winding always reads the same. */
 	static String turn(final int a, final int b, final int c) {
 		return a <= b && a <= c ? a + "," + b + "," + c : b <= c && b <= a ? b + "," + c + "," + a : c + "," + a + "," + b;
+	}
+
+	/**
+	 * What each car's driver holds, pinned: the quad has handlebars (on the grips through the whole steering range), every
+	 * other launch car a steering wheel (hands go with the rim up to about 70 degrees). SmpCarScene.BARS tells them by the
+	 * steering ratio; a new car or a pack change that flips one fails here, not silently in the riders sheet.
+	 */
+	static void bars(final String id, final SmpCarDef d) {
+		SmpCarVars v = new SmpCarVars(d);
+		SmpCarScene s = new SmpCarScene(d);
+		v.advance(0);
+		s.pose(v);
+		SmpCarScene.Wheel w = s.wheel();
+		is(id + " has something to steer with", w != null);
+		if (w != null) {
+			System.out.println("  steering: " + (w.bars() ? "handlebars" : "wheel"));
+			is(id + (w.bars() ? " has handlebars" : " has a steering wheel") + ", as pinned", w.bars() == "quad".equals(id));
+		}
 	}
 
 	/** Every variable a car's animations read has a provider (doors are switches). */

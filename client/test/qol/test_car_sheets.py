@@ -934,9 +934,16 @@ def test_nothing_flickers(lab, geometry, car):
         pair = [wseen[0].crop(box).resize((480, 300), Image.NEAREST), wseen[-1].crop(box).resize((480, 300), Image.NEAREST)]
         grid([(f"{car} {wd} blocks, yaw {wy}: picture 1 of 5", pair[0]), (f"picture 5 of 5 ({thin_px} shimmer px in the view)", pair[1])],
              OUT / f"{car}-shimmer-worst.png", 2, 480, 300)
-    assert not fights, f"{car} z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}"
-    assert car_rate <= van_rate, (f"{car} shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} "
-                                  f"({car_rate / max(van_rate, 1e-9):.1f} x); worst {sorted(worst, reverse=True)[:4]}")
+    # both bars reported together: a z-fight failure must not hide the shimmer number
+    bad = []
+    if fights:
+        bad.append(f"z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}")
+    # 1.15 x vanilla (supervisor ruling 2026-12-22): 1-px trim aliases a little more than blocks do with no multisampling
+    # in the pipeline, a true limit of it; more than that is a place to explain (CARS-PLAN § Client)
+    if car_rate > 1.15 * van_rate:
+        bad.append(f"shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} ({car_rate / max(van_rate, 1e-9):.2f} x, "
+                   f"bar 1.15 x); worst {sorted(worst, reverse=True)[:4]}")
+    assert not bad, f"{car}: {bad}"
 
 
 def _objects_at(car, g, eye, at, px, size_):
@@ -1197,7 +1204,7 @@ def test_lean(lab, geometry, physics_lean, car):
     on = {"running": True, "rpm": 2500, "gear": 3, "ignition": True}
     c = middle(g)
     d = size(g) * 0.9 + 1.5
-    shots, lines, bad = [], [], []
+    shots, lines, bad, big_shots = [], [], [], []
     cor, stop = ph["corner"], ph["stop"]
     right = 1 if cor["yawRight"] else -1
     scenes = [("corner", [0, cor["pitch"], cor["roll"]], _wheel_travel(j, cor["travel"]),
@@ -1261,7 +1268,10 @@ def test_lean(lab, geometry, physics_lean, car):
                     bad.append(f"largest seat lean: the head pokes {side:.2f} out of the side")
             for k2, (yaw, pit) in (("from behind", (180, 12)), ("from the side", (90, 8))):
                 lab.look(orbit(c, d, yaw, pit), c)
-                shots.append((f"{car} {name}, {k2}", lab.shot().resize((SW, SH))))
+                full = lab.shot()
+                shots.append((f"{car} {name}, {k2}", full.resize((SW, SH))))
+                if name == "hard stop" and k2 == "from the side":
+                    big_shots.append((f"{car} hard stop from the side", full))
             if name == "largest seat lean":
                 lab.look((eye[0], eye[1] + 0.15, eye[2] + 1.4), eye)
                 shots.append((f"{car} {name}, the driver from ahead", lab.shot().resize((SW, SH))))
@@ -1269,6 +1279,9 @@ def test_lean(lab, geometry, physics_lean, car):
         lab.qol.con.run(f"tp {b.name} {X + 200} {GROUND} {Z + 200}")
         lab.show(time=0)
     grid(shots, OUT / f"{car}-lean.png", 2, SW, SH)
+    big = big_shots[0][1] if big_shots else None
+    if big is not None:
+        big.save(OUT / f"{car}-lean-stop.png")              # the hard stop from the side at full size, to judge the dive
     (OUT / f"{car}-lean.txt").write_text("\n".join(lines) + "\n")
     print("\n" + "\n".join(lines))
     assert not bad, f"{car}: {bad}"

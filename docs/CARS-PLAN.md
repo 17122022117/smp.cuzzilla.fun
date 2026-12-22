@@ -1766,6 +1766,12 @@ The sources are silent here, so these are our own interpretation or design:
   the tool's synthetic corner and stop, every car and part slot, relative 1e-12). Sheets: `test_body_follows_the_physics`
   (0 at rest, on a straight and back on a straight after a corner) and `test_lean` (the physics' lean from
   `client/test/physprobe/LeanProbe` plus the pack's extra and every reader, the head at the largest seat lean).
+- **Flicker bars** (`test_nothing_flickers`): z-fight patches 0. Thin shimmer (pixels jumping between pictures a hair
+  apart, per edge pixel of the car) at most **1.15 x vanilla's** over the same views (5 yaws x 4 distances, the vanilla
+  blocks placed after each view's empty picture; a view with no reference edges is a test error). Supervisor ruling
+  2026-12-22: 1-px trim (lamp frames, chrome lines) aliases a little more than blocks do without multisampling, a true
+  limit of the pipeline (the thunderclap's worst place, its tail lamps at 5 blocks, shows edges moving by a pixel and
+  nothing a player would call flicker); above the bar a car's places are explained one by one.
 - **Reach, three numbers**: the client draws a car out to **192** blocks (`SmpCars.FAR`). The server sends one within
   **128** (its root is an ItemDisplay: Spigot's `entity-tracking-range.display`, default, not set in our spigot.yml;
   supervisor ruling 2026-12-22: stays at the default, the homelab's CPU is weak, 5 s of warning at top speed), capped by
