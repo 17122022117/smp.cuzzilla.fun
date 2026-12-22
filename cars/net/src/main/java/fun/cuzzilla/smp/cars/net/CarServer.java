@@ -945,7 +945,10 @@ public final class CarServer {
         boolean claimed = m.contact != 0 && inContact(c, st, m.contact, nowMs);
         boolean touching = claimed || nowMs < c.contactUntilMs || ghostly;
         Car with = claimed ? cars.get(m.contact) : nowMs < c.contactUntilMs ? cars.get(c.contactCar) : null;
-        double kick = ghostly ? c.spec.maxSpeed : kick(c, with, nowMs);
+        double kick = kick(c, with, nowMs);
+        for (int i = 0; i < c.ghosts; i++) {                 // (a car we took back that it still pushes: the same bound)
+            kick = Math.max(kick, kick(c, cars.get(c.ghost[i]), nowMs));
+        }
         if (m.contact != 0 && !claimed) {
             touchesRefused++;
         }
