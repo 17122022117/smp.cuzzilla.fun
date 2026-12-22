@@ -353,7 +353,7 @@ class NetSimGroupTest {
             int braking = who;
             double[][] place = {{0, 0, 0}, {0, 2 * Bench.NOSE + 1.5, 0}};
             DoubleToIntFunction hand = t -> CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
-            DoubleToIntFunction[] s = {t -> t > 2 && t < 8 ? pedal(0.6) : t > 30 && braking == 1 ? hand.applyAsInt(t) : 0, t -> t > 30 && braking == 2 ? hand.applyAsInt(t) : 0};
+            DoubleToIntFunction[] s = {t -> t > 2 && t < 4 ? pedal(0.3) : t > 30 && braking == 1 ? hand.applyAsInt(t) : 0, t -> t > 30 && braking == 2 ? hand.applyAsInt(t) : 0};
             Scene sc = new Scene(new double[] {60, 60}, place, s);
             double[] v = new double[6];
             sc.rig.net.at(20, () -> { v[0] = sc.rig.server.car(1).now.speed(); v[1] = sc.rig.server.car(2).now.speed(); v[4] = sc.rig.server.car(2).now.pz; });
@@ -362,7 +362,8 @@ class NetSimGroupTest {
             sc.rig.net.at(35.9, () -> { end[0] = sc.rig.server.car(1).now.speed(); end[1] = sc.rig.server.car(2).now.speed(); });
             sc.run(36);
             String what = who == 0 ? "nobody brakes" : who == 1 ? "the pusher brakes at 30 s" : "the pushed driver brakes at 30 s";
-            assertTrue(v[0] > 0.5 && v[1] > 0.5 && v[2] > 0.5 && v[3] > 0.5, what + ": 12 s and 22 s after the pedal was let go both still go at walking pace: " + java.util.Arrays.toString(v));
+            assertTrue(v[0] > 0.5 && v[1] > 0.5 && v[2] > 0.5 && v[3] > 0.5, what + ": 16 s and 26 s after the pedal was let go both still go at walking pace: " + java.util.Arrays.toString(v));
+            assertTrue(v[0] < 2 && v[2] < 2, what + ": at walking pace, not coasting from the push: " + java.util.Arrays.toString(v));
             assertTrue(v[5] - v[4] > 5, what + ": the pushed car went on " + (v[5] - v[4]) + " blocks in those 10 s");
             if (who == 0) {
                 assertTrue(end[0] > 0.5 && end[1] > 0.5, what + ": and on: " + end[0] + ", " + end[1]);
