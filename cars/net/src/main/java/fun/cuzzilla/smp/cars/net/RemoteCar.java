@@ -184,7 +184,9 @@ public final class RemoteCar {
             sample(play, raw);                           // the guess (or the superseded line) against the news
             blend.moved(before, raw);
             if (landing) {
-                blend.stretch(M.clamp(3 * blend.size() / Math.max(1, before.speed()), 0.5, 3));
+                // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
+                // at least) the slip is about 0.3 m/s a frame at 25 m/s whatever the ping (over three it was up to 1.7)
+                blend.stretch(M.clamp(5 * blend.size() / Math.max(1, before.speed()), 1.0, 3));
             }
         }
     }

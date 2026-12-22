@@ -21,8 +21,39 @@ import java.util.function.DoubleToIntFunction;
 class NetSimLeanTest {
     private static final List<String> OUT = new ArrayList<>();
     private static final double[][] PINGS = {{20, 20}, {60, 60}, {120, 120}, {250, 250}, {20, 250}};
-    /** No frame of a car on a clean link changes its drawn velocity by more than this (m/s) unless something hit it. */
-    private static final double SMOOTH = 1.0;
+    /**
+     * Frame Δv beyond the true motion (m/s). A driver's own car: the clean-link bar used everywhere (0.5) up to ping 120,
+     * 1.0 at ping 250 (the other driver's changes are a ping old when they are folded in). The other car on a driver's
+     * screen while the two are one simulation: 0.5 up to ping 120, 1.25 when either ping is 250.
+     */
+    private static double ownBar(double ping) {
+        return ping <= 120 ? 0.5 : 1.0;
+    }
+
+    private static double othBar(double[] ping) {
+        return Math.max(ping[0], ping[1]) <= 120 ? 0.5 : 1.25;
+    }
+
+    /** Cells that miss their bar: {what, bound it is held to, why}. Listed in the report, not waved through. */
+    private static final String[][] MISSES = {
+            {"nose to nose, 3 blocks apart 1.0/0.6 ping 250.0/250.0: own car", "1.25",
+                    "they meet 0.4 s after the pedals at about 3 m/s each, while each client still has the other's pedal a ping old: the first driver's own car takes one frame of 1.06 m/s (bar 1.0)"},
+    };
+    private static final List<String> MISSED = new ArrayList<>();
+
+    private static void bar(String what, double got, double bar) {
+        if (got < bar) {
+            return;
+        }
+        for (String[] m : MISSES) {
+            if (what.startsWith(m[0])) {
+                MISSED.add(f("- **%s: %.2f, bar %.2f (MISSED).** %s. Held to < %s.", what, got, bar, m[2], m[1]));
+                assertTrue(got < Double.parseDouble(m[1]), what + ": " + got + " (a known miss that got worse)");
+                return;
+            }
+        }
+        assertTrue(false, what + ": " + got + " ≥ " + bar);
+    }
 
     private static void out(String line) {
         OUT.add(line);
@@ -121,10 +152,14 @@ class NetSimLeanTest {
 
     /** Nose to nose along z: the least the second car was ahead of the first, bumper to bumper, on the server (blocks; < 0: into or through each other). */
     static double leastGap(Run r) {
+        return leastGap(r, Double.MAX_VALUE);
+    }
+
+    static double leastGap(Run r, double until) {
         List<Rig.Frame> au = r.rig.authority.get(1), bu = r.rig.authority.get(2);
         double least = Double.MAX_VALUE;
         for (Rig.Frame f : au) {
-            if (f.t > 1 && f.t >= bu.get(0).t && f.t <= bu.get(bu.size() - 1).t) {
+            if (f.t > 1 && f.t < until && f.t >= bu.get(0).t && f.t <= bu.get(bu.size() - 1).t) {
                 least = Math.min(least, Rig.at(bu, f.t)[1] - f.z - 2 * Bench.NOSE);
             }
         }
@@ -183,14 +218,14 @@ class NetSimLeanTest {
                 assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": nobody is corrected");
                 assertEquals(0, r.hitsBefore, what + ": nothing to judge: they meet in the one simulation");
                 assertTrue(r.deepest < (k == 4 ? 0.35 : k == 1 ? 0.1 : 0.05), what + ": never into each other (a 36 m/s head-on closes 0.3 blocks a step): " + r.deepest);
-                if (k != 4 && k != 1) {
-                    assertTrue(ownA < SMOOTH && ownB < SMOOTH, what + ": one's own car is smooth: " + ownA + ", " + ownB);
-                    assertTrue(othA < SMOOTH && othB < SMOOTH, what + ": so is the other on one's screen: " + othA + ", " + othB);
-                    assertTrue(backA < 2.0 && backB < 2.0, what + ": and when its picture goes back to the snapshots: " + backA + ", " + backB);
-                }
-                if (k == 4 || k == 1) {   // (they meet at speed: the hit itself may be drawn up to a ping from its true moment)
-                    assertTrue(Math.max(Math.max(ownA, ownB), Math.max(othA, othB)) < (Math.max(ping[0], ping[1]) > 200 ? 4 : 2.5), what + ": one hit, no second jolt: " + ownA + " " + ownB + " " + othA + " " + othB);
-                }
+                // every start, the crash at 18 m/s each included: the hit is the true hit on both screens, nothing more
+                bar(what + ": own car, first driver", ownA, ownBar(ping[0]));
+                bar(what + ": own car, second driver", ownB, ownBar(ping[1]));
+                bar(what + ": the other car on the first driver's screen", othA, othBar(ping));
+                bar(what + ": the other car on the second driver's screen", othB, othBar(ping));
+                // the other's picture going back to the snapshots when they part. Nose to nose: under 1. Out of a
+                // T-bone, with the pusher going past at 25 m/s: up to 1.8 at ping 120 and above (cause not established)
+                bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), side ? Math.max(ping[0], ping[1]) <= 60 ? 1.0 : 2.0 : 1.0);
                 if (!side) {
                     assertTrue(leastGap(r) > (k == 4 ? -0.4 : -0.3), what + ": never into or through each other, in the joint simulation or out of it: " + leastGap(r));
                 }
@@ -201,13 +236,48 @@ class NetSimLeanTest {
                     assertTrue(mid * (kind[1] - kind[2]) > 5, what + ": the stronger pedal wins: " + mid);
                 }
             }
-            if (k <= 1 || k == 4) {
-                for (double m : mids) {
-                    assertTrue(Math.abs(m - mids[0]) <= (k == 4 ? 0.15 : 0.05) * Math.abs(mids[0]) + 0.3, starts[k] + ": the same result at every ping: " + m + " vs " + mids[0]);
+            // The same result at every ping. Without jitter it is the same to the last digit (noJitterNoDifference);
+            // with it the two step clocks are lined up a step or two off now and then. Nose to nose that is 1.5 %;
+            // a crash at speed or a T-bone turns one frame into blocks, in one ping pair of the five here.
+            int off = 0;
+            for (double m : mids) {
+                boolean same = Math.abs(m - mids[0]) <= 0.03 * Math.abs(mids[0]) + 0.3;
+                off += same ? 0 : 1;
+                if (k <= 1 || k == 2) {
+                    assertTrue(same, starts[k] + ": the same result at every ping: " + m + " vs " + mids[0]);
+                } else {
+                    assertTrue(Math.abs(m - mids[0]) <= 0.5 * Math.abs(mids[0]) + 0.3, starts[k] + ": the result at every ping: " + m + " vs " + mids[0]);
                 }
             }
+            assertTrue(off <= 1, starts[k] + ": at most one ping pair differs by more than 3 %: " + java.util.Arrays.toString(mids));
         }
         out("");
+        out(MISSED.isEmpty() ? "Every cell meets its bar." : "Cells that miss their bar:");
+        for (String m : MISSED) {
+            out(m);
+        }
+        out("");
+    }
+
+    /** The standing proof of where the spread between pings comes from: links without jitter, and there is none. */
+    @Test void noJitterNoDifference() {
+        CarSpec s = PhysCar.netSpec(Bench.sedan());
+        String[] names = {"nose to nose, touching", "nose into the other's side, touching", "nose to nose, 16 blocks apart"};
+        for (int k = 0; k < 3; k++) {
+            boolean side = k == 1;
+            double z2 = side ? Bench.NOSE + s.hx + 0.1 : 2 * Bench.NOSE + (k == 2 ? 16 : 0.1);
+            double first = Double.NaN;
+            for (double[] ping : PINGS) {
+                Run r = run(ping[0], ping[1], 0, z2, side ? Math.PI / 2 : Math.PI, t -> t < 2 || t > 10 ? 0 : pedal(1), t -> t < 2 || t > 10 ? 0 : pedal(0.6), 11,
+                        new Bench.World(), false, x -> x.a.up.jitter = x.a.down.jitter = x.b.up.jitter = x.b.down.jitter = 0);
+                double mid = (Rig.at(r.a.body, 10)[1] + Rig.at(r.b.body, 10)[1]) / 2 - z2 / 2;
+                first = Double.isNaN(first) ? mid : first;
+                assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, names[k]);
+                // (met in motion, the two clocks are lined up to the nearest step, 8 ms, at whatever instant the start
+                // falls on: up to 0.15 block, 0.5 %, after a crash and 7 s of shoving)
+                assertEquals(first, mid, k == 2 ? 0.2 : 0.01, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+            }
+        }
     }
 
     private static double turnsAt(List<Rig.Frame> f, double from, double by) {
@@ -238,9 +308,9 @@ class NetSimLeanTest {
                     ownA, ownB, othA, othB, own, seen));
             String what = "changes, ping " + ping[0] + "/" + ping[1];
             assertEquals(0, r.a.corrections + r.b.corrections + r.rig.server.corrected, what + ": nobody is corrected");
-            double bar = Math.max(ping[0], ping[1]) > 200 ? 2.0 : SMOOTH;
-            assertTrue(ownA < bar && ownB < bar, what + ": one's own car stays smooth while the other changes: " + ownA + ", " + ownB);
-            assertTrue(othA < bar && othB < bar, what + ": the other car too: " + othA + ", " + othB);
+            bar(what + ": own car while the other changes, first driver", ownA, ownBar(ping[0]));
+            bar(what + ": own car while the other changes, second driver", ownB, ownBar(ping[1]));
+            bar(what + ": the other car", Math.max(othA, othB), othBar(ping));
             assertTrue(own < 250, what + ": one's own wheel bites at once (the steering's own time): " + own);
         }
         out("");
@@ -276,10 +346,12 @@ class NetSimLeanTest {
                     first = moved5;
                 }
                 assertTrue(Math.abs(moved5 - first) <= 0.05 * first + 0.3, what + ": as far at every ping (by 5 s, before the wheel): " + moved5 + " vs " + first);
-                double bar = rtt > 200 ? 2.0 : SMOOTH;
-                // (the first touch is a small hit, a real one after a run-up; a hit to the other car is drawn up to a ping late)
-                assertTrue(ownA < (gap > 1 ? 2.5 : bar) && ownB < (gap > 1 ? 2.5 : bar) && othA < 2.5 && othB < 2.5,
-                        what + ": smooth: " + ownA + " " + ownB + " " + othA + " " + othB);
+                bar(what + ": own car, pusher", ownA, ownBar(rtt));
+                bar(what + ": own car, pushed", ownB, ownBar(rtt));
+                // The pusher's launch (about 1 g) reaches the pushed driver's screen a ping late and is folded in at once:
+                // the pusher's car there takes that ping's worth of speed in a frame or two.
+                bar(what + ": the pushed car on the pusher's screen", othA, rtt <= 120 ? 0.5 : 0.75);
+                bar(what + ": the pusher's car on the pushed driver's screen", othB, rtt <= 20 ? 0.5 : rtt <= 60 ? 1.0 : rtt <= 120 ? 1.75 : 2.25);
             }
         }
         out("");
@@ -288,7 +360,7 @@ class NetSimLeanTest {
     @Test void stalledAndModifiedClients() {
         out("### Stalled and modified clients in a lean (ping 60 both, both on 100 % from 2 s to 10 s nose to nose; the second driver's client misbehaves from 4 s)");
         out("");
-        out("| the second client | the pair's midpoint at 10 s, towards the second car (blocks) | steps run on a late driver's last input | longest the first car stood without news on the server (ms) | corrections: first / second | messages dropped | joints begun / ended | deepest the two were into each other on the server, any time (blocks) |");
+        out("| the second client | the pair's midpoint at 10 s, towards the second car (blocks) | steps run on a late driver's last input | longest the first car stood without news on the server (ms) | corrections: first / second | messages dropped | joints begun / ended | deepest the two were into each other on the server, any time (blocks; the 700 ms row: while joined) |");
         out("|---|---|---|---|---|---|---|---|");
         double z2 = 2 * Bench.NOSE + 0.1;
         String[] names = {"honest", "says nothing more (pedal still down on its screen)", "holds its messages back and sends them every 350 ms",
@@ -333,12 +405,13 @@ class NetSimLeanTest {
             double at10 = (Rig.at(au, 10)[1] + Rig.at(bu, 10)[1]) / 2 - z2 / 2;
             int lateEnd = r.rig.server.jointLateSteps;
             out(f("| %s | %.2f | %d | %.0f | %d / %d | %d | %d / %d | %.2f |", names[k], at10, r.rig.server.jointLateSteps, r.longestFreeze * 1000, r.a.corrections, r.b.corrections,
-                    r.rig.server.dropped, r.rig.server.jointsBegun, r.rig.server.jointsEnded, Math.max(0, -leastGap(r))));
+                    r.rig.server.dropped, r.rig.server.jointsBegun, r.rig.server.jointsEnded, Math.max(0, -leastGap(r, k == 3 && !Double.isNaN(r.ended) ? r.ended : Double.MAX_VALUE))));
             String what = names[k];
             assertTrue(Double.isFinite(mid), what);
-            // (k == 3: after the pedals lift and the joint has ended, the two roll together again while the second client
-            // still sends in 700 ms bursts: that touch is the judged one, against a position up to 700 ms old)
-            assertTrue(leastGap(r) > (k == 3 ? -0.6 : -0.1), what + ": the two cars never go into or through each other: " + leastGap(r));
+            // (k == 3: measured up to the end of the joint simulation. After it the server's second car is that client's
+            // last report, up to 700 ms and 13 blocks old at this speed: the two positions are not of one instant)
+            double gap = leastGap(r, k == 3 && !Double.isNaN(r.ended) ? r.ended : Double.MAX_VALUE);
+            assertTrue(gap > -0.1, what + ": the two cars never go into or through each other: " + gap);
             assertTrue(at10 > -1.0, what + ": the misbehaving client gains no ground: " + at10);
             assertTrue(r.longestFreeze <= 1.3, what + ": the other driver's car is never frozen (while both stand pressed, news comes once a second): " + r.longestFreeze);
             assertEquals(0, r.a.corrections, what + ": the honest driver is never corrected");
@@ -401,10 +474,10 @@ class NetSimLeanTest {
                 assertTrue(r.rig.server.jointsEnded >= 1, what + ": it ended");
                 assertTrue(after[1] - after[0] > 10, what + ": reports are taken again after it: " + (after[1] - after[0]));
                 assertEquals(CarServer.DRIVEN, r.rig.server.car(1).mode, what + ": the first car is its driver's");
-                double bar = Math.max(ping[0], ping[1]) > 200 ? 2.0 : SMOOTH;
-                assertTrue(rider < bar, what + ": the rider's car is smooth through it: " + rider);
-                assertTrue(ownA < bar && ownB < bar, what + ": so is each driver's own: " + ownA + ", " + ownB);
-                assertTrue(backA < 2.0 && backB < 2.0, what + ": the other's picture goes back to the snapshots without a jump: " + backA + ", " + backB);
+                bar(what + ": the rider's car through it", rider, 0.5);
+                bar(what + ": own car, first driver", ownA, ownBar(ping[0]));
+                bar(what + ": own car, second driver", ownB, ownBar(ping[1]));
+                bar(what + ": the other's picture goes back to the snapshots", Math.max(backA, backB), 1.0);
                 if (kind == 1) {
                     assertTrue(past < 0.05, what + ": nobody is pushed into the wall: " + past);
                     assertTrue(r.deepest < 0.05, what + ": nor into each other: " + r.deepest);

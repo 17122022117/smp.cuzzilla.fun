@@ -426,7 +426,12 @@ class NetSimMoreTest {
             rig.clients.get(1L).cheatPower = 2.5;
             rig.clients.get(1L).modified = !obeys;
             rig.net.run(9);
-            cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, fair + 1.5);
+            // The server's car is driven by the reported pedals, like the honest one. While a correction is open the
+            // server steps it up to now instead of up to the last report, so at a given moment it stands up to a
+            // report's age further on: never ahead of where the honest driver's own screen has the honest car.
+            java.util.List<Rig.Frame> own = honest.clients.get(1L).body;
+            double ownAt = own.get(own.size() - 1).z;
+            cheatRow(rig, "engine ×2.5" + (obeys ? "" : ", ignores corrections"), fair, ownAt + 0.25);
         }
         {
             Rig rig = oneCar(60, 0, new Bench.World(), 1);

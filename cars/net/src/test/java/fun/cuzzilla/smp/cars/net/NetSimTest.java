@@ -245,6 +245,8 @@ class NetSimTest {
                     "a lost packet stalls the stream for longer than the 250 ms the picture may run behind, so 17 % of the frames are guesses, and a guess holds the turn rate while the slalom changes it"},
             {"ping 250 ms, loss 5 %", "frame Δv excess", "9.0",
                     "a stall of over 0.45 s at top speed leaves the picture more than 12 blocks behind: past what a blend slides, so part of it is a jump"},
+            {"ping 60, watcher at 144 fps", "jerk ratio", "2.0",
+                    "20 snapshots a second drawn 144 times a second: the joins between the curves show as jerk the true car does not have. Hidden until 2026-12-22 by the test itself, which stamped the true car's steps with the frame that ran them (up to 8 ms off), noise that made the truth look rougher than it is"},
     };
     private static final List<String> MISSED = new ArrayList<>();
 

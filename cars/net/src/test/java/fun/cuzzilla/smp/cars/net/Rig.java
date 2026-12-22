@@ -121,7 +121,8 @@ final class Rig implements CarServer.Host {
                 }
                 for (int q = bodySeq + 1; q <= newest; q++) {
                     if (pred.stateAt(q, tmp)) {
-                        record(body, t - (newest - q) * Net.STEP, tmp, 0, false);
+                        // (at the instant the step stands for, not at the frame that ran it: up to a step earlier)
+                        record(body, pred.stepTime() / timeScale - (newest - q) * Net.STEP, tmp, 0, false);
                         bodySeqs.add(q);
                     }
                 }

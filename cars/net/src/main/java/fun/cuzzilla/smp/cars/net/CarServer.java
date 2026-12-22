@@ -1585,6 +1585,11 @@ public final class CarServer {
 
     /** Which pairs of driven cars lean on each other: those become one simulation. Once a tick. */
     private void lean(long nowMs) {
+        // (a pair waiting to be joined is not judged meanwhile: only as long as both can still be joined)
+        leaning.keySet().removeIf(k -> {
+            Car x = cars.get((int) (k >> 32)), y = cars.get((int) (long) k);
+            return x == null || y == null || !canLean(x) || !canLean(y);
+        });
         for (int i = 0; i < order.size(); i++) {
             Car a = order.get(i);
             if (!canLean(a)) {
@@ -1883,8 +1888,8 @@ public final class CarServer {
                         }
                         byte[] m = CarCodec.snap(c.id, c.track, flags, c.now);
                         for (long w : c.watchers) {
-                            if (w != c.driver && (w != o.driver || j.n == 0)) {   // (the other driver has it in S_JOINT)
-                                host.send(w, m);
+                            if (w != c.driver) {             // (the other driver too: its picture of this car is
+                                host.send(w, m);             // not drawn meanwhile, but must be there, warm, at the end)
                             }
                         }
                     }
