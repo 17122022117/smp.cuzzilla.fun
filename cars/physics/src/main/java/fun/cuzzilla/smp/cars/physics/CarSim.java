@@ -207,13 +207,16 @@ public final class CarSim {
         // pedal pushed a parked car 108 blocks from one start and not at all from another)
         if (s.occupied || !idle) s.parked = false;
         else if (still >= 1) s.parked = true;
-        double park = s.occupied ? 0 : s.parked ? 1 : still;
+        // a hand push (a player leaning on it: the push vector, server side) releases it while it lasts, as if the
+        // pusher let the brake off: the car rolls at walking pace and, let go, is held again at once (the latch stays)
+        boolean byHand = pushX != 0 || pushY != 0 || pushZ != 0;
+        double park = s.occupied || byHand ? 0 : s.parked ? 1 : still;
         // hill hold (a driver aboard, below 1 m/s, no brake pedal, a forward gear): what the slope pulls, ×1.1.
         // Idle, the brakes hold it. With the throttle (nose up) it is a ratchet, like a hill holder: the car can't roll
         // back but nothing resists it going forward, so it pulls away as soon as the drive is strong enough and a
         // pedal too weak for the slope holds instead of rolling back
         boolean hand = in.handbrake || park > 0;
-        if (idle && !s.running && !s.occupied && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
+        if (idle && !s.running && !s.occupied && !byHand && speed >= 0.5) brake = Math.max(brake, Math.min(1, spec.coastBrake + Math.abs(fwd.y)));   // stops on slopes too
         if (!s.running) drive = 0;
 
         // --- steering: the lock shrinks with speed (a keyboard assist), but a sliding car gets its full lock back
