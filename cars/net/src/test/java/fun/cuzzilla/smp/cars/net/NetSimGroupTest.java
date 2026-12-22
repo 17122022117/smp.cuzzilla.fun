@@ -342,6 +342,37 @@ class NetSimGroupTest {
         out("");
     }
 
+/**
+     * On purpose (supervisor's ruling, 2026-12-22): an automatic in gear creeps until its driver brakes, and a creeping
+     * car pushes an unbraked car along. A driver with no pedal down only holds the car against a slope, so the two go
+     * on at walking pace for as long as nobody brakes; either driver's brake stops both. (The real-server test of a
+     * gentle push waited for both to stop after the pusher let go: they never do.)
+     */
+    @Test void aCreepingCarPushesAnUnbrakedCarAlongAndEitherDriversBrakeStopsBoth() {
+        for (int who = 0; who < 3; who++) {                  // nobody brakes, the pusher, the pushed
+            int braking = who;
+            double[][] place = {{0, 0, 0}, {0, 2 * Bench.NOSE + 1.5, 0}};
+            DoubleToIntFunction hand = t -> CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
+            DoubleToIntFunction[] s = {t -> t > 2 && t < 8 ? pedal(0.6) : t > 30 && braking == 1 ? hand.applyAsInt(t) : 0, t -> t > 30 && braking == 2 ? hand.applyAsInt(t) : 0};
+            Scene sc = new Scene(new double[] {60, 60}, place, s);
+            double[] v = new double[6];
+            sc.rig.net.at(20, () -> { v[0] = sc.rig.server.car(1).now.speed(); v[1] = sc.rig.server.car(2).now.speed(); v[4] = sc.rig.server.car(2).now.pz; });
+            sc.rig.net.at(30, () -> { v[2] = sc.rig.server.car(1).now.speed(); v[3] = sc.rig.server.car(2).now.speed(); v[5] = sc.rig.server.car(2).now.pz; });
+            double[] end = new double[2];
+            sc.rig.net.at(35.9, () -> { end[0] = sc.rig.server.car(1).now.speed(); end[1] = sc.rig.server.car(2).now.speed(); });
+            sc.run(36);
+            String what = who == 0 ? "nobody brakes" : who == 1 ? "the pusher brakes at 30 s" : "the pushed driver brakes at 30 s";
+            assertTrue(v[0] > 0.5 && v[1] > 0.5 && v[2] > 0.5 && v[3] > 0.5, what + ": 12 s and 22 s after the pedal was let go both still go at walking pace: " + java.util.Arrays.toString(v));
+            assertTrue(v[5] - v[4] > 5, what + ": the pushed car went on " + (v[5] - v[4]) + " blocks in those 10 s");
+            if (who == 0) {
+                assertTrue(end[0] > 0.5 && end[1] > 0.5, what + ": and on: " + end[0] + ", " + end[1]);
+            } else {
+                assertTrue(end[0] < 0.3 && end[1] < 0.3, what + ": both stand within 6 s: " + end[0] + ", " + end[1]);
+            }
+            assertEquals(0, sc.corrections(), what + ": corrections");
+        }
+    }
+
     @Test void twoPairsMeet() {
         out("### Two pairs meet (car 1 pushes car 2 along +z: 100 % behind 30 %; cars 3 and 4 the same towards them from 50 blocks; pedals from 2 s to 9 s)");
         out("");

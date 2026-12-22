@@ -534,13 +534,25 @@ class NetSimLeanTest {
     }
 
     /**
-     * The creeping ending at unequal pings (see the case below). Until protocol 5 this was a pin of a defect (0.61: the
-     * sedan measured up to 0.55 over 10 draws, the quad 1.50, the thunderclap 1.10). With the emptied car handed over
-     * in the message that ends the joint the row is in the equal-ping class: over 10 draws the sedan measures at most
-     * 0.09 here and 0.13 at equal pings; the pack cars at most 0.15 here (the quad) and 0.28 at equal pings (the
-     * thunderclap). What is left is the car's timeline changing hands on the rider's screen, at every ping.
+     * The creeping ending at unequal pings (see the case below). The rule (supervisor, 2026-12-22): unequal pings are
+     * no worse than equal pings, so each car's bar is its own worst at equal pings over 10 draws × 1.1, and its row at
+     * 20 / 250 has to be under it. Sedan 0.13 → 0.15, quad 0.22 → 0.25, thunderclap 0.28 → 0.31, diplomat 0.20 → 0.22,
+     * longhauler 0.14 → 0.16, cagouille 0.06 → 0.07; any other car is held to the sedan's. (Until protocol 5 this was a
+     * pin of a defect, 0.61: the sedan measured up to 0.55 over 10 draws, the quad 1.50, the thunderclap 1.10. With
+     * the emptied car handed over in the message that ends the joint the 20 / 250 rows measure 0.09, 0.15 and 0.12.)
      */
-    static final double CREEP_END = RealPack.MODEL == null ? 0.15 : Double.parseDouble(System.getProperty("cars.creepEnd", "0.3"));
+    static final double CREEP_END = creepEnd(RealPack.MODEL);
+
+    static double creepEnd(String model) {
+        return switch (model == null ? "" : model) {
+            case "quad" -> 0.25;
+            case "thunderclap" -> 0.31;
+            case "diplomat" -> 0.22;
+            case "longhauler" -> 0.16;
+            case "cagouille" -> 0.07;
+            default -> 0.15;
+        };
+    }
 
     @Test void endingsWithARiderAndAWall() {
         out("### Getting into it and out of it, with a rider in the first car (the rider is a watcher at ping 60; the two drivers' pings as given)");

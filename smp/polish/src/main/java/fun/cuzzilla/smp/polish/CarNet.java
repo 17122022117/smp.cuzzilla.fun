@@ -591,7 +591,7 @@ final class CarNet implements Listener, PluginMessageListener {
             });
             byEntity.put(b.seats[i].getEntityId(), b);
         }
-        float wide = (float) Math.max(1.2, PhysCar.netSpec(spec).hx * 2), tall = (float) (PhysCar.netSpec(spec).hy * 2 + 0.3);
+        float wide = (float) Math.max(1.2, PhysCar.bodySpec(spec).hx * 2), tall = (float) (PhysCar.bodySpec(spec).hy * 2 + 0.3);
         for (int i = 0; i < 3; i++) {
             b.boxes[i] = root.getWorld().spawn(here, Interaction.class, e -> {
                 e.setPersistent(false);
@@ -817,7 +817,7 @@ final class CarNet implements Listener, PluginMessageListener {
         // the click boxes along the car's body box (not the model origin: for a car whose origin isn't at the middle of
         // its body, the boxes sat 1.35 blocks behind it and its bonnet couldn't be clicked; e2e 2026-12-22), the end
         // ones flush with its front and back, their bottom at the body's bottom
-        var n = PhysCar.netSpec(b.spec);
+        var n = PhysCar.bodySpec(b.spec);
         double half = b.boxes[0] instanceof Interaction i0 ? i0.getInteractionWidth() / 2.0 : n.hx;
         double reach = Math.max(0, n.hz - half);
         for (int i = 0; i < 3; i++) {
@@ -833,7 +833,7 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         boolean slow = v.speed() < ramMin;
-        fun.cuzzilla.smp.cars.net.CarSpec hull = PhysCar.netSpec(b.spec);
+        fun.cuzzilla.smp.cars.net.CarSpec hull = PhysCar.bodySpec(b.spec);
         double reach = Math.max(hull.hx, hull.hz) + 1.5;
         Player driver = b.riders.length > 0 ? b.riders[0] : null;
         for (LivingEntity e : b.world.getNearbyLivingEntities(new Location(b.world, v.px, v.py, v.pz), reach)) {
@@ -1130,7 +1130,7 @@ final class CarNet implements Listener, PluginMessageListener {
 
     Click clicked(Body b, Player p) {
         CarView v = b.at;
-        var n = PhysCar.netSpec(b.spec);
+        var n = PhysCar.bodySpec(b.spec);
         Location eye = p.getEyeLocation();
         org.bukkit.util.Vector d = eye.getDirection();
         double[] o = new double[3], r = new double[3];
@@ -1203,7 +1203,7 @@ final class CarNet implements Listener, PluginMessageListener {
     /** The car's box seen from above and its floor height, as CarExit takes it. */
     CarExit.Car exitBox(Body b) {
         CarView v = b.at;
-        var n = PhysCar.netSpec(b.spec);
+        var n = PhysCar.bodySpec(b.spec);
         double[] c = new double[3], g = new double[3];
         M.rotate(v.qx, v.qy, v.qz, v.qw, n.cx, 0, n.cz, c);                        // the box's centre, from the centre of mass
         M.rotate(v.qx, v.qy, v.qz, v.qw, b.spec.comX, b.spec.comY + b.spec.originHeight, b.spec.comZ, g);   // centre of mass above the ground

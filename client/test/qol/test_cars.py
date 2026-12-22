@@ -983,13 +983,20 @@ def test_guns_in_a_car_passengers_only(cars):
     assert _held_mag(q, A) == mags[A] and _held_mag(q, C) == mags[C]
 
 
-def _push(q, pusher_cid, target_cid, seconds=6.0, throttle=0.6):
+def _push(q, pusher_cid, target_cid, seconds=6.0, throttle=0.6, brake=False):
     """A drives its car into the target from a standstill a block and a half behind it; returns the target before/after."""
     before = car(q, target_cid)
     mark = q.con.mark
     bot(q, A, "drive", throttle, 0)
     time.sleep(seconds)
     bot(q, A, "drive", 0, 0, 0)                               # coast (a held brake at a standstill is reverse)
+    if brake:
+        # An automatic in gear creeps until its driver brakes, and a creeping car pushes an unbraked car along (a driver
+        # with no pedal down only holds against a slope): letting go is not stopping. The pusher brakes, then holds
+        # the car on the handbrake (a brake pedal held at a standstill is reverse).
+        bot(q, A, "drive", 0, 0, 1)
+        wait(lambda: car(q, pusher_cid)["speed"] < 0.5, "the pusher braked", timeout=10)
+        bot(q, A, "drive", 0, 0, 0, 1)
     wait(lambda: car(q, target_cid)["speed"] < 0.3 and car(q, pusher_cid)["speed"] < 0.3, "both stopped", timeout=20)
     return before, car(q, target_cid), mark
 
@@ -1008,7 +1015,7 @@ def test_a_gentle_push_hurts_nothing_burns_nothing_and_counts_the_miles_once(car
         seat_in(q, B, target)                                 # its driver sits there, no pedal
         bot(q, B, "drive", 0, 0)
     seat_in(q, A, pusher)
-    before, after, mark = _push(q, pusher, target)
+    before, after, mark = _push(q, pusher, target, brake=mode == "joint")
     moved = math.hypot(after["lx"] - before["lx"], after["lz"] - before["lz"])
     assert moved > 2, f"it was pushed: {moved:.2f} blocks"
     hurt = [e for e in events(q, mark, "hurt") if e["car"] in (pusher, target)]

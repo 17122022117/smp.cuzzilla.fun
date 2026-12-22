@@ -68,6 +68,33 @@ public final class PhysCar implements CarSim {
     }
 
     /**
+     * The car's body as it is modelled: {@link #netSpec} with the box around every body box (hx, hy, hz about cx, cy,
+     * cz) and the body boxes themselves, instead of the contact shapes. For a host's own geometry: where a player
+     * clicks, where one gets out, how much room a car needs. (netSpec's bounds are around the contact shapes, whose
+     * hull reaches down to the hubs: lower and taller than the body.)
+     */
+    public static CarSpec bodySpec(fun.cuzzilla.smp.cars.physics.CarSpec p) {
+        CarSpec c = netSpec(p);
+        double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
+        for (int b = 0; b + 5 < p.body.length; b += 6) {
+            x0 = Math.min(x0, p.body[b]);
+            y0 = Math.min(y0, p.body[b + 1]);
+            z0 = Math.min(z0, p.body[b + 2]);
+            x1 = Math.max(x1, p.body[b + 3]);
+            y1 = Math.max(y1, p.body[b + 4]);
+            z1 = Math.max(z1, p.body[b + 5]);
+        }
+        c.hx = (x1 - x0) / 2;
+        c.hy = (y1 - y0) / 2;
+        c.hz = (z1 - z0) / 2;
+        c.cx = (x1 + x0) / 2;
+        c.cy = (y1 + y0) / 2;
+        c.cz = (z1 + z0) / 2;
+        c.boxes = p.body.clone();
+        return c;
+    }
+
+    /**
      * What one car meets another with, as boxes about the centre of mass (min xyz, max xyz each): the shapes the core's
      * car-against-car contact is made of (physics {@code CarPair}, written again here because that one is private to
      * the core): the hull (every body box below the roof, as one box, the body's whole length and down to the hubs at

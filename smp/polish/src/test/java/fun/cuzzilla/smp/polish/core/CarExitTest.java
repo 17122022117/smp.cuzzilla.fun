@@ -67,7 +67,7 @@ class CarExitTest {
         Map<String, TestCar> out = new TreeMap<>();
         for (var e : fitted.entrySet()) {
             var spec = e.getValue().spec();
-            var n = PhysCar.netSpec(spec);
+            var n = PhysCar.bodySpec(spec);
             double comX = 0.5 - n.cx, comZ = 0.5 - n.cz;    // yaw 0: the car's left is +x, forward +z
             double[][] places = e.getValue().places(), seats = new double[e.getValue().seats().length][];
             for (int i = 0; i < seats.length; i++) {

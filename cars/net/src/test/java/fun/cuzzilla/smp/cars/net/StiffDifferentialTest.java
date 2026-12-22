@@ -55,4 +55,78 @@ class StiffDifferentialTest {
             assertTrue(worst < 300, "lsd × step / wheel inertia = " + times + ": no wheel beyond what it was set to: " + worst);
         }
     }
+
+    /** The tracked test geometry (smp/polish/src/test/resources), found upwards from the working directory or cars.root. */
+    private static java.nio.file.Path testGeometry() {
+        String root = System.getProperty("cars.root");
+        for (java.nio.file.Path d = (root != null ? java.nio.file.Path.of(root) : java.nio.file.Path.of("")).toAbsolutePath(); d != null; d = d.getParent()) {
+            java.nio.file.Path p = d.resolve("smp/polish/src/test/resources/cars-geometry-test.json");
+            if (java.nio.file.Files.isRegularFile(p)) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** Road and ice in a checkerboard of 4 blocks: the wheels of one axle, and of one side, keep finding different grip. */
+    private static fun.cuzzilla.smp.cars.physics.World patchy(Bench.World flat) {
+        return new fun.cuzzilla.smp.cars.physics.World() {
+            @Override public int shape(int x, int y, int z, double[] out) {
+                return flat.shape(x, y, z, out);
+            }
+
+            @Override public int surface(int x, int y, int z) {
+                return (Math.floorDiv(x, 4) + Math.floorDiv(z, 4) & 1) == 0 ? fun.cuzzilla.smp.cars.physics.Surfaces.ICE : fun.cuzzilla.smp.cars.physics.Surfaces.ROAD;
+            }
+
+            @Override public int fluid(int x, int y, int z) {
+                return flat.fluid(x, y, z);
+            }
+
+            @Override public double fluidHeight(int x, int y, int z) {
+                return flat.fluidHeight(x, y, z);
+            }
+        };
+    }
+
+    /**
+     * Every car of the tracked test geometry and (where it is here) of the real one, abused for a minute on road and
+     * ice: floored with the wheel turned, the handbrake pulled with the pedal down, the brake held into reverse. After
+     * every step the state is one the simulation accepts.
+     */
+    @Test void everyCarsStateStaysOneTheSimulationAcceptsThroughAMinuteOfAbuse() {
+        java.util.Map<String, java.util.Map<String, CarSpec>> files = new java.util.LinkedHashMap<>();
+        java.nio.file.Path test = testGeometry(), real = RealPack.file();
+        assertTrue(test != null, "the tracked test geometry is found");
+        files.put("test geometry", RealPack.all(test));
+        if (real != null) {
+            files.put("real geometry", RealPack.all(real));
+        }
+        int cars = 0;
+        for (java.util.Map.Entry<String, java.util.Map<String, CarSpec>> f : files.entrySet()) {
+            for (java.util.Map.Entry<String, CarSpec> e : f.getValue().entrySet()) {
+                CarSpec sp = e.getValue();
+                Bench.World flat = new Bench.World();
+                PhysCar car = Bench.car(flat, sp, 0, 0, 0);
+                car.world(patchy(flat));
+                car.engine(true);
+                double worst = 0;
+                for (int step = 0; step < 60 * Net.STEP_HZ; step++) {
+                    double t = step / (double) Net.STEP_HZ, in6 = t % 6;
+                    double steer = (int) (t / 6) % 2 == 0 ? 0.5 : -0.5;
+                    int in = t >= 42 && t < 48 ? CarInput.pack(0, 1, steer, 0)                 // braked to a stop, then reverse
+                            : in6 < 4 ? CarInput.pack(1, 0, steer, 0)
+                            : in6 < 5 ? CarInput.pack(1, 0, steer, CarInput.HANDBRAKE) : CarInput.pack(0, 0, 0, CarInput.HANDBRAKE);
+                    car.step(in);
+                    CarState s = CarState.decode(car.save());
+                    for (int i = 0; i < s.wheels; i++) {
+                        worst = Math.max(worst, Math.abs(s.spin[i]));
+                    }
+                    assertTrue(s.sane(sp), f.getKey() + ", " + e.getKey() + ": the state after step " + step + " (" + t + " s) is one the simulation accepts; worst wheel " + worst + " rad/s");
+                }
+                cars++;
+            }
+        }
+        assertTrue(cars >= 5, "cars abused: " + cars);
+    }
 }
