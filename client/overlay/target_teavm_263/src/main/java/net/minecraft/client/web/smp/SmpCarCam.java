@@ -1,0 +1,270 @@
+// SMP cars (docs/CARS-PLAN.md § Driving client). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import fun.cuzzilla.smp.cars.net.CarClient;
+import fun.cuzzilla.smp.cars.net.CarView;
+import fun.cuzzilla.smp.cars.net.M;
+import net.minecraft.client.Camera;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * The camera of someone in a car. Vanilla's camera sits on the player entity, which rides the server's seat entity:
+ * twenty positions a second, a tick behind. Ours is placed from the car as it is DRAWN this frame (the same pose the
+ * model gets), so the view is rigid to the car: nothing shakes between the seat and the dashboard.
+ *
+ * <ul>
+ * <li>First person: the eyes of the seat (the renderer's seat point and height), turned with the seat in every axis; the
+ * mouse looks around freely from there.</li>
+ * <li>Third person (F5): a chase camera behind the car. It follows the heading on a spring, looks a little into a turn,
+ * swings behind the tail when reversing, and the mouse orbits it (it comes back by itself after a moment's driving).
+ * A block in the way pulls it in; it never comes closer than the car's own body (it rises over the roof instead, and
+ * if there is no room at all the view is the seat's).</li>
+ * <li>Third person, front (F5 again): the same from the nose, looking back at the car.</li>
+ * </ul>
+ *
+ * The player's own yaw is turned with the car, so "where I look" stays the same against the windscreen while the car
+ * turns under it.
+ */
+final class SmpCarCam {
+	private static boolean active;
+	private static float lastSetYaw, lastBaseYaw;
+	private static double chaseYaw, lift, lastAt, lastMouse, reversing, shownDist;
+	private static boolean enteredNow;
+	private static final double[] AT = new double[3];
+	private static final Quaternionf TURN = new Quaternionf();
+	private static final Quaternionf Q = new Quaternionf();
+	private static final Vector3f TMP = new Vector3f();
+	/** For the tests: the camera in the car's own axes this frame, and how far that moved since the last frame. */
+	static final double[] REL = new double[3];
+	static double relMoved, relMovedMax, distance;
+	static String mode = "";
+
+	private SmpCarCam() {
+	}
+
+	static void reset() {
+		active = false;
+		mode = "";
+	}
+
+	/** This client's player just took a seat: look ahead. */
+	static void entered() {
+		enteredNow = true;
+	}
+
+	static boolean active() {
+		return active;
+	}
+
+	static void place(final Camera cam, final float partial) {
+		Minecraft mc = Minecraft.getInstance();
+		LocalPlayer p = mc.player;
+		CarClient client = SmpCarNet.client();
+		SmpCarNet.Seen seen = SmpCarNet.myCar != 0 ? SmpCarNet.seen(SmpCarNet.myCar) : null;
+		CarView view = seen != null && client != null ? client.view(seen.id) : null;
+		SmpCars.Car car = seen != null ? seen.drawn : null;
+		int seat = SmpCarNet.mySeat;
+		if (p == null || view == null || car == null || seat < 0 || mc.getCameraEntity() != p || !car.seat(seat, AT, TURN)) {
+			active = false;
+			mode = "";
+			return;
+		}
+		double now = SmpCarNet.now();
+		double dt = active ? Math.max(0, Math.min(0.1, now - lastAt)) : 0;
+		lastAt = now;
+		// which way the seat faces, as a Minecraft yaw (0 = +z, 90 = -x)
+		TMP.set(0, 0, 1);
+		TURN.transform(TMP);
+		float baseYaw = (float) Math.toDegrees(Math.atan2(-TMP.x, TMP.z));
+		CameraType type = mc.options.getCameraType();
+		if (!active || enteredNow) {
+			active = true;
+			enteredNow = false;
+			lastBaseYaw = baseYaw;
+			p.setYRot(baseYaw);
+			p.setXRot(type.isFirstPerson() ? 0 : 14);
+			lastSetYaw = p.getYRot();
+			chaseYaw = baseYaw;
+			lift = 0;
+			shownDist = 0;
+			lastMouse = now - 10;
+			reversing = 0;
+			relMovedMax = 0;
+			REL[0] = Double.NaN;
+		}
+		// the mouse turned the player since we last set the yaw; the car turned the seat
+		float turned = p.getYRot() - lastSetYaw;
+		if (Math.abs(turned) > 0.01f) {
+			lastMouse = now;
+		}
+		float yaw = p.getYRot() + Mth.wrapDegrees(baseYaw - lastBaseYaw);
+		lastBaseYaw = baseYaw;
+		float rel = Mth.wrapDegrees(yaw - baseYaw);
+		double speed = view.speed();
+		if (!type.isFirstPerson() && now - lastMouse > 1.5 && speed > 1.5) {     // the chase view comes back behind the car
+			rel *= (float) Math.exp(-dt * 2.5);
+			yaw = baseYaw + rel;
+		}
+		p.setYRot(yaw);
+		p.yRotO = yaw;
+		p.yHeadRot = yaw;
+		p.yHeadRotO = yaw;
+		lastSetYaw = p.getYRot();
+		float pitch = p.getXRot();
+		p.xRotO = pitch;
+		double x, y, z;
+		if (type.isFirstPerson()) {
+			mode = "seat";
+			seatEye(car, seat);
+			x = AT[0];
+			y = AT[1];
+			z = AT[2];
+			Q.set(TURN).rotateYXZ((float) Math.PI - rel * Mth.DEG_TO_RAD, -pitch * Mth.DEG_TO_RAD, 0);
+			distance = 0;
+		} else {
+			mode = type.isMirrored() ? "front" : "chase";
+			// the car's own heading (not the seat's), with a spring
+			double carYaw = -Math.toDegrees(M.yaw(view.qx, view.qy, view.qz, view.qw));
+			M.unrotate(view.qx, view.qy, view.qz, view.qw, view.vx, view.vy, view.vz, AT);
+			double forward = AT[2];
+			M.unrotate(view.qx, view.qy, view.qz, view.qw, view.wx, view.wy, view.wz, AT);
+			double yawRate = -Math.toDegrees(AT[1]);                       // degrees a second to the right
+			reversing = forward < -1.5 && view.gear < 0 ? Math.min(1, reversing + dt / 0.4) : Math.max(0, reversing - dt / 0.4);
+			double want = carYaw + (speed > 2 ? Math.max(-14, Math.min(14, yawRate * 0.18)) : 0) + (reversing >= 1 ? 180 : 0);
+			chaseYaw += Mth.wrapDegrees(want - chaseYaw) * (1 - Math.exp(-dt * (reversing >= 1 || reversing <= 0 ? 5.0 : 2.0)));
+			chaseYaw = Mth.wrapDegrees(chaseYaw);
+			SmpCarDef def = car.def();
+			float[] lo = def.min, hi = def.max;
+			double length = hi[2] - lo[2], height = hi[1] - lo[1];
+			// the point the camera circles: the middle of the body, near the roof
+			TMP.set((lo[0] + hi[0]) / 2, lo[1] + (float) height * 0.85f, (lo[2] + hi[2]) / 2);
+			car.rot.transform(TMP);
+			double px = car.x + TMP.x, py = car.y + TMP.y, pz = car.z + TMP.z;
+			double want_d = 3.2 + length * 0.9;
+			float camYaw = (float) (chaseYaw + rel + (type.isMirrored() ? 180 : 0));
+			float camPitch = type.isMirrored() ? -pitch : pitch;
+			// a block behind us pulls the camera in; the car's own body keeps it out: then it rises over the roof
+			// (at once: the wall is there at once), and comes down again as room returns
+			double chosen = -1, reachD = 0;
+			for (int k = -1; k < 9 && chosen < 0; k++) {
+				double tryLift = k < 0 ? Math.max(0, lift - dt * 40) : k == 0 ? lift : k * 10;
+				if (k > 0 && tryLift <= lift) {
+					continue;
+				}
+				double pch = Math.min(88, camPitch + tryLift);
+				double d = reach(mc, p, px, py, pz, camYaw, pch, want_d);
+				if (d >= Math.min(want_d, bodyExit(car, px, py, pz, camYaw, pch, lo, hi) + 0.7)) {
+					chosen = tryLift;
+					reachD = d;
+				}
+			}
+			if (chosen < 0) {                                                 // boxed in: the seat's own eyes
+				mode = "seat (no room)";
+				seatEye(car, seat);
+				x = AT[0];
+				y = AT[1];
+				z = AT[2];
+				Q.set(TURN).rotateYXZ((float) Math.PI - rel * Mth.DEG_TO_RAD, -pitch * Mth.DEG_TO_RAD, 0);
+				distance = 0;
+				shownDist = 0;
+			} else {
+				lift = chosen;
+				double pch = Math.min(88, camPitch + lift);
+				// pulled in at once, let out again smoothly
+				shownDist = reachD < shownDist || shownDist <= 0 ? reachD : Math.min(reachD, shownDist + dt * 12);
+				direction(camYaw, pch, AT);
+				x = px - AT[0] * shownDist;
+				y = py - AT[1] * shownDist;
+				z = pz - AT[2] * shownDist;
+				Q.rotationYXZ((float) Math.PI - camYaw * Mth.DEG_TO_RAD, (float) (-pch * Mth.DEG_TO_RAD), 0);
+				distance = shownDist;
+				yaw = camYaw;
+				pitch = (float) pch;
+			}
+		}
+		cam.webPlace(x, y, z, Q, yaw, pitch);
+		// the camera in the car's own axes: rigid in first person (the tests hold it to that)
+		double ox = REL[0], oy = REL[1], oz = REL[2];
+		M.unrotate(view.qx, view.qy, view.qz, view.qw, x - view.px, y - view.py, z - view.pz, REL);
+		relMoved = Double.isNaN(ox) ? 0 : Math.sqrt((REL[0] - ox) * (REL[0] - ox) + (REL[1] - oy) * (REL[1] - oy) + (REL[2] - oz) * (REL[2] - oz));
+		if (mode.equals("seat")) {
+			relMovedMax = Math.max(relMovedMax, relMoved);
+		}
+	}
+
+	/** AT = the eyes of whoever sits in this seat (AT holds the seat's point, TURN its facing). */
+	private static void seatEye(final SmpCars.Car car, final int seat) {
+		car.seat(seat, AT, TURN);
+		TMP.set(0, car.eyes(seat), 0);
+		TURN.transform(TMP);
+		AT[0] += TMP.x;
+		AT[1] += TMP.y;
+		AT[2] += TMP.z;
+	}
+
+	/** The way a camera with this yaw and pitch looks (Minecraft's angles). */
+	private static void direction(final double yaw, final double pitch, final double[] out) {
+		double y = Math.toRadians(yaw), p = Math.toRadians(pitch);
+		out[0] = -Math.sin(y) * Math.cos(p);
+		out[1] = -Math.sin(p);
+		out[2] = Math.cos(y) * Math.cos(p);
+	}
+
+	private static final double[] DIR = new double[3];
+
+	/** How far back from the pivot a camera can sit before a block is in the way (vanilla's own test: 8 rays). */
+	private static double reach(final Minecraft mc, final LocalPlayer p, final double px, final double py, final double pz, final double yaw,
+		final double pitch, final double want) {
+		direction(yaw, pitch, DIR);
+		double d = want;
+		for (int i = 0; i < 8; i++) {
+			double ox = ((i & 1) * 2 - 1) * 0.1, oy = ((i >> 1 & 1) * 2 - 1) * 0.1, oz = ((i >> 2 & 1) * 2 - 1) * 0.1;
+			Vec3 from = new Vec3(px + ox, py + oy, pz + oz);
+			Vec3 to = new Vec3(from.x - DIR[0] * want, from.y - DIR[1] * want, from.z - DIR[2] * want);
+			HitResult hit = mc.level.clip(new ClipContext(from, to, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, p));
+			if (hit.getType() != HitResult.Type.MISS) {
+				double hd = Math.sqrt(hit.getLocation().distanceToSqr(px, py, pz));
+				if (hd < d) {
+					d = hd;
+				}
+			}
+		}
+		return d;
+	}
+
+	private static final Vector3f LOCAL = new Vector3f();
+	private static final Quaternionf INV = new Quaternionf();
+
+	/** How far from the pivot, going backwards along the view, the car's own body ends (its box as the model stands). */
+	private static double bodyExit(final SmpCars.Car car, final double px, final double py, final double pz, final double yaw, final double pitch,
+		final float[] lo, final float[] hi) {
+		direction(yaw, pitch, DIR);
+		INV.set(car.rot).conjugate();
+		LOCAL.set((float) -DIR[0], (float) -DIR[1], (float) -DIR[2]);
+		INV.transform(LOCAL);
+		float dx = LOCAL.x, dy = LOCAL.y, dz = LOCAL.z;
+		LOCAL.set((float) (px - car.x), (float) (py - car.y), (float) (pz - car.z));
+		INV.transform(LOCAL);
+		double exit = Double.MAX_VALUE;
+		float[] o = {LOCAL.x, LOCAL.y, LOCAL.z}, d = {dx, dy, dz};
+		for (int a = 0; a < 3; a++) {
+			if (Math.abs(d[a]) < 1e-6f) {
+				continue;
+			}
+			double t = ((d[a] > 0 ? hi[a] : lo[a]) - o[a]) / d[a];
+			if (t < exit) {
+				exit = t;
+			}
+		}
+		return exit == Double.MAX_VALUE ? 0 : Math.max(0, exit);
+	}
+}

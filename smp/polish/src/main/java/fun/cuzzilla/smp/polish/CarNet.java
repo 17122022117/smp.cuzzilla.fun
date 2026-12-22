@@ -244,14 +244,48 @@ final class CarNet implements Listener, PluginMessageListener {
         Bukkit.getMessenger().registerIncomingPluginChannel(plugin, Net.CHANNEL, this);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, Net.CHANNEL);
         Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1, 1);
+        // "car-spawn <player>": the generic sedan 4 blocks in front of the player. "car-spawn <player> <model> [ahead]":
+        // a launch car on its real pack geometry (SMP_CARS_GEOMETRY = the private cars-geometry.json), its seats the
+        // pack's, [ahead] blocks in front (default 6); the driving client's tests drive these.
         plugin.testHooks().state("car-spawn", a -> {
-            Player p = Bukkit.getPlayerExact(a.trim());
+            String[] arg = a.trim().split(" +");
+            Player p = Bukkit.getPlayerExact(arg[0]);
             if (p == null) {
                 return Map.of("error", "no such player");
             }
-            Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(4));
-            Body b = spawn(at, p.getLocation().getYaw(), CarSpec.tier(2), "sedan", new double[][] {{0.45, 0.55, 0.1}, {-0.45, 0.55, 0.1}});
-            return Map.of("car", b.id, "entity", b.root.getEntityId());
+            if (arg.length == 1) {
+                Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(4));
+                Body b = spawn(at, p.getLocation().getYaw(), CarSpec.tier(2), "sedan", new double[][] {{0.45, 0.55, 0.1}, {-0.45, 0.55, 0.1}});
+                return Map.of("car", b.id, "entity", b.root.getEntityId());
+            }
+            String file = System.getenv("SMP_CARS_GEOMETRY");
+            if (file == null || !new java.io.File(file).isFile()) {
+                return Map.of("error", "no SMP_CARS_GEOMETRY file");
+            }
+            try (java.io.Reader r = java.nio.file.Files.newBufferedReader(java.nio.file.Path.of(file))) {
+                Map<?, ?> all = (Map<?, ?>) new com.google.gson.Gson().fromJson(r, Map.class).get("cars");
+                @SuppressWarnings("unchecked") Map<String, ?> g = (Map<String, ?>) all.get(arg[1]);
+                if (g == null) {
+                    return Map.of("error", "no such car");
+                }
+                CarSpec spec = fun.cuzzilla.smp.cars.physics.CarGeometry.forCar(arg[1], g);
+                List<double[]> seats = new ArrayList<>();
+                for (Object o : (List<?>) g.get("seats")) {
+                    List<?> at = (List<?>) ((Map<?, ?>) o).get("pos");
+                    double[] v = {((Number) at.get(0)).doubleValue(), ((Number) at.get(1)).doubleValue(), ((Number) at.get(2)).doubleValue()};
+                    if (Boolean.TRUE.equals(((Map<?, ?>) o).get("driver"))) {
+                        seats.add(0, v);
+                    } else {
+                        seats.add(v);
+                    }
+                }
+                double ahead = arg.length > 2 ? Double.parseDouble(arg[2]) : 6;
+                Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(ahead));
+                Body b = spawn(at, p.getLocation().getYaw(), spec, arg[1], seats.toArray(new double[0][]));
+                return Map.of("car", b.id, "entity", b.root.getEntityId(), "seats", seats.size());
+            } catch (java.io.IOException | RuntimeException e) {
+                return Map.of("error", String.valueOf(e));
+            }
         });
         plugin.testHooks().state("cars", a -> {
             List<Map<String, Object>> out = new ArrayList<>();

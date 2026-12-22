@@ -1,0 +1,85 @@
+"""What the driving tests share: the client's own car state (SmpCarDebug: window.__smpCar, window.__smpCarTrace), the
+server's (the netcode's test hook), keys, pictures."""
+from __future__ import annotations
+
+import json
+import math
+import time
+from pathlib import Path
+
+from qol_fixtures import GROUND
+
+
+def state(d) -> dict | None:
+    """The page's car state this frame (None before the channel is up)."""
+    s = d.g.js("() => window.__smpCar || null")
+    return json.loads(s) if s else None
+
+
+def wait(what, timeout=20.0, every=0.1, why="timed out"):
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        last = what()
+        if last:
+            return last
+        time.sleep(every)
+    raise AssertionError(why() if callable(why) else why)
+
+
+def server(env) -> dict:
+    return env.con.test("state", "cars")
+
+
+def spawn(env, player: str, model: str, ahead: float = 6) -> dict:
+    return env.con.test("state", "car-spawn", player, model, ahead, timeout=60)
+
+
+def place(env, d, x, z, yaw=0.0, pitch=0.0):
+    """A player standing at x, z on the flat world's ground, looking along yaw."""
+    env.con.run(f"tp {d.name} {x} {GROUND} {z} {yaw} {pitch}")
+    d.page.wait_for_timeout(600)
+
+
+def car_of(st: dict, car: int) -> dict | None:
+    return next((c for c in st["cars"] if c["id"] == car), None) if st else None
+
+
+def trace_start(d):
+    d.g.js("() => { window.__smpCarTrace = []; }")
+
+
+def trace_take(d, car: int) -> list[list[float]]:
+    rows = d.g.js("() => { const t = window.__smpCarTrace || []; window.__smpCarTrace = null; return t; }")
+    return [r for r in rows if r[1] == car]
+
+
+def smoothness(rows: list[list[float]]) -> dict:
+    """How the drawn car moved from frame to frame: the largest change of its on-screen velocity between two frames
+    (m/s; the simulator's "jerk" measure), the frame times, the distance."""
+    v, dts, jumps = [], [], []
+    for a, b in zip(rows, rows[1:]):
+        dt = (b[0] - a[0]) / 1000
+        if dt <= 0:
+            continue
+        dts.append(dt)
+        v.append([(b[i] - a[i]) / dt for i in (2, 3, 4)])
+    for a, b in zip(v, v[1:]):
+        jumps.append(math.dist(a, b))
+    dist = sum(math.dist(a[2:5], b[2:5]) for a, b in zip(rows, rows[1:]))
+    dts_sorted = sorted(dts)
+    return {"frames": len(rows), "distance": round(dist, 2),
+            "frame ms median": round(dts_sorted[len(dts) // 2] * 1000, 1) if dts else None,
+            "frame ms worst": round(dts_sorted[-1] * 1000, 1) if dts else None,
+            "largest velocity change in a frame (m/s)": round(max(jumps), 3) if jumps else None,
+            "p99 velocity change (m/s)": round(sorted(jumps)[int(len(jumps) * 0.99)], 3) if jumps else None}
+
+
+def shot(d, folder: Path, name: str):
+    """A (private) picture of what this player sees; nothing when no folder was asked for."""
+    if not str(folder) or str(folder) == ".":
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    p = folder / f"{name}.jpg"
+    d.page.screenshot(path=str(p), type="jpeg", quality=80, timeout=120000)
+    return p

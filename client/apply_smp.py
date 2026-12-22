@@ -599,6 +599,18 @@ PATCH_EDITS = [
         ("      return this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n",
          "      float hudFov = this.modifyFovBasedOnDeathOrFluid(partialTicks, 70.0F);\n"
          "      return webHudFov == null ? hudFov : (float)webHudFov.applyAsDouble(hudFov);\n"),
+        # cars (SmpCarNet, SmpCarCam): once a frame, after vanilla placed the camera and before the world is drawn, the
+        # driving client steps its car and puts the camera on the seat or behind the car (any rotation: a car leans)
+        ("   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n",
+         "   public static @Nullable DoubleUnaryOperator webHudFov; // SmpGuns: the gun model's own FOV\n"
+         "   public static java.util.function.@Nullable BiConsumer<Camera, Float> webCar; // SmpCarNet\n\n"
+         "   public void webPlace(final double x, final double y, final double z, final Quaternionf turn, final float yRot, final float xRot) { // SmpCarCam\n"
+         "      this.xRot = xRot;\n      this.yRot = yRot;\n      this.rotation.set(turn);\n"
+         "      FORWARDS.rotate(this.rotation, this.forwards);\n      UP.rotate(this.rotation, this.up);\n      LEFT.rotate(this.rotation, this.left);\n"
+         "      this.matrixPropertiesDirty |= 3;\n      this.setPosition(x, y, z);\n   }\n"),
+        ("         this.alignWithEntity(partialTicks);\n",
+         "         this.alignWithEntity(partialTicks);\n"
+         "         if (webCar != null) { // SmpCarNet\n            webCar.accept(this, partialTicks);\n         }\n"),
     ]),
     ("com/mojang/renderpearl/backend/opengl/GlCommandEncoder", [
         ("                  GlApi.glTexBuffer(35882, GlConst.toGlInternalId(utb.format()), ((GlBuffer)slice.buffer()).handle());\n",
@@ -861,6 +873,10 @@ PATCH_EDITS = [
         ("         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)) {\n",
          "         if ((entity == cameraEntity && !cameraEntityVisible) || (entity instanceof LocalPlayer && cameraEntity != entity)\n"
          "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n", TWIN),
+        # cars: the item display that stands in for a car on clients without our overlay isn't drawn here (SmpCarNet)
+        ("            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity)) { // SmpCarRiders: a stowaway in a closed trunk\n",
+         "            || net.minecraft.client.web.smp.SmpCarRiders.hidden(entity) // SmpCarRiders: a stowaway in a closed trunk\n"
+         "            || net.minecraft.client.web.smp.SmpCarNet.hidden(entity)) { // SmpCarNet: the car's vanilla stand-in\n", TWIN),
         ("      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping();\n",
          "      boolean cameraEntityVisible = camera.isDetached() || cameraEntity instanceof LivingEntity living && living.isSleeping()\n"
          "         || net.minecraft.client.web.smp.SmpCarRiders.drawSelf(cameraEntity); // SmpCarRiders: the driver's own arms\n", TWIN),

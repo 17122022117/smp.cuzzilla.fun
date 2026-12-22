@@ -1,0 +1,100 @@
+// SMP cars (docs/CARS-PLAN.md § Driving client). Part of the smp overlay, not upstream.
+
+package net.minecraft.client.web.smp;
+
+import fun.cuzzilla.smp.cars.net.CarClient;
+import fun.cuzzilla.smp.cars.net.CarView;
+import fun.cuzzilla.smp.cars.net.M;
+import fun.cuzzilla.smp.cars.physics.CarState;
+import net.minecraft.client.Minecraft;
+import org.teavm.jso.JSBody;
+
+/**
+ * What the car tests read (client/test/cars): window.__smpCar, a JSON text rewritten every frame, and, while
+ * window.__smpCarTrace is an array, one row per frame and car pushed onto it ([ms, car, x, y, z, yaw, speed, camera
+ * rel x, y, z]). Only on a page served from this machine, like the car lab.
+ */
+final class SmpCarDebug {
+	private static final boolean HERE = local();
+
+	private SmpCarDebug() {
+	}
+
+	static void frame(final double now) {
+		if (!HERE) {
+			return;
+		}
+		CarClient c = SmpCarNet.client();
+		if (c == null) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		StringBuilder sb = new StringBuilder(512);
+		sb.append("{\"hello\":").append(SmpCarNet.serverSpeaks).append(",\"me\":").append(mc.player == null ? 0 : mc.player.getId())
+			.append(",\"car\":").append(SmpCarNet.myCar).append(",\"seat\":").append(SmpCarNet.mySeat)
+			.append(",\"driving\":").append(c.driving()).append(",\"corrections\":").append(c.corrections)
+			.append(",\"tows\":").append(c.tows).append(",\"joints\":").append(c.joints).append(",\"releases\":").append(c.releases)
+			.append(",\"sent\":").append(SmpCarNet.sent).append(",\"received\":").append(SmpCarNet.received)
+			.append(",\"malformed\":").append(SmpCarNet.malformed).append(",\"frames\":").append(SmpCarNet.frames)
+			.append(",\"stepMs\":").append(SmpCarNet.stepMs).append(",\"maxStepMs\":").append(SmpCarNet.maxStepMs)
+			.append(",\"asked\":").append(SmpCarWorld.asked)
+			.append(",\"cam\":{\"mode\":\"").append(SmpCarCam.mode).append("\",\"distance\":").append(num(SmpCarCam.distance))
+			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
+			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")
+			.append(",\"input\":{\"throttle\":").append(SmpCarInput.throttle).append(",\"brake\":").append(SmpCarInput.brake)
+			.append(",\"steer\":").append(SmpCarInput.steer).append(",\"handbrake\":").append(SmpCarInput.handbrake)
+			.append(",\"lights\":").append(SmpCarInput.lights()).append("}");
+		CarState own = c.ownState();
+		if (own != null) {
+			sb.append(",\"own\":{\"fuel\":").append(num(own.fuel)).append(",\"gear\":").append(own.gear).append(",\"rpm\":").append(num(own.rpm()))
+				.append(",\"steps\":").append(own.steps).append(",\"running\":").append(own.running).append("}");
+		}
+		if (c.predictor() != null) {
+			sb.append(",\"blend\":").append(num(c.predictor().blend.size()));
+		}
+		sb.append(",\"cars\":[");
+		boolean first = true;
+		boolean trace = tracing();
+		for (CarClient.Known k : c.cars()) {
+			CarView v = c.view(k.id);
+			if (v == null) {
+				continue;
+			}
+			if (!first) {
+				sb.append(',');
+			}
+			first = false;
+			double yaw = -Math.toDegrees(M.yaw(v.qx, v.qy, v.qz, v.qw));
+			SmpCarNet.Seen s = SmpCarNet.seen(k.id);
+			sb.append("{\"id\":").append(k.id).append(",\"entity\":").append(k.entity).append(",\"model\":\"").append(k.model)
+				.append("\",\"x\":").append(num(v.px)).append(",\"y\":").append(num(v.py)).append(",\"z\":").append(num(v.pz))
+				.append(",\"yaw\":").append(num(yaw)).append(",\"speed\":").append(num(v.speed())).append(",\"rpm\":").append(num(v.rpm))
+				.append(",\"gear\":").append(v.gear).append(",\"flags\":").append(v.flags).append(",\"input\":").append(v.input)
+				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
+				.append(",\"riders\":").append(s == null ? 0 : s.riders.size()).append("}");
+			if (trace) {
+				row(now * 1000, k.id, v.px, v.py, v.pz, yaw, v.speed(), k.id == SmpCarNet.myCar ? SmpCarCam.REL[0] : 0,
+					k.id == SmpCarNet.myCar ? SmpCarCam.REL[1] : 0, k.id == SmpCarNet.myCar ? SmpCarCam.REL[2] : 0);
+			}
+		}
+		sb.append("]}");
+		show(sb.toString());
+	}
+
+	private static String num(final double v) {
+		return Double.isNaN(v) || Double.isInfinite(v) ? "null" : Double.toString(v);
+	}
+
+	@JSBody(script = "return /^(localhost|127\\.0\\.0\\.1)$/.test(location.hostname);")
+	private static native boolean local();
+
+	@JSBody(params = "s", script = "window.__smpCar = s;")
+	private static native void show(String s);
+
+	@JSBody(script = "return Array.isArray(window.__smpCarTrace);")
+	private static native boolean tracing();
+
+	@JSBody(params = {"t", "id", "x", "y", "z", "yaw", "speed", "rx", "ry", "rz"},
+		script = "if (window.__smpCarTrace.length < 200000) { window.__smpCarTrace.push([t, id, x, y, z, yaw, speed, rx, ry, rz]); }")
+	private static native void row(double t, int id, double x, double y, double z, double yaw, double speed, double rx, double ry, double rz);
+}

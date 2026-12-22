@@ -339,6 +339,17 @@ public final class CarCheck {
      * server-owned scales are changed on the way, as the server does.
      */
     public static long[] drive(byte[] specBytes, long seed, int steps, int every) {
+        return drive(specBytes, seed, steps, every, null);
+    }
+
+    /** The exact state bytes at the end of the same drive (to see which number differs first, when one does). */
+    public static byte[] driveState(byte[] specBytes, long seed, int steps) {
+        byte[][] end = new byte[1][];
+        drive(specBytes, seed, steps, Math.max(1, steps), end);
+        return end[0];
+    }
+
+    private static long[] drive(byte[] specBytes, long seed, int steps, int every, byte[][] end) {
         CarSpec spec = CarSpec.decode(specBytes);
         GridWorld world = course();
         CarSim sim = new CarSim(spec, Surfaces.standard());
@@ -368,6 +379,9 @@ public final class CarCheck {
             if (t % every == 0) {
                 out[t / every] = h;
             }
+        }
+        if (end != null) {
+            end[0] = s.encode();
         }
         return out;
     }
@@ -458,8 +472,8 @@ public final class CarCheck {
         return sb.toString();
     }
 
-    /** One request line → its answer: "golden i every", "spec id", "drive spechex seed steps every", "pair spechexA
-     * spechexB seed steps every" (the browser hook and the JVM runner both call this). */
+    /** One request line → its answer: "golden i every", "spec id", "drive spechex seed steps every", "drivestate spechex
+     * seed steps", "pair spechexA spechexB seed steps every" (the browser hook and the JVM runner both call this). */
     public static String answer(String line) {
         String[] p = line.split(" ");
         switch (p[0]) {
@@ -469,6 +483,8 @@ public final class CarCheck {
                 return hex(spec(p[1]));
             case "drive":
                 return join(drive(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3]), Integer.parseInt(p[4])));
+            case "drivestate":
+                return hex(driveState(unhex(p[1]), Long.parseLong(p[2]), Integer.parseInt(p[3])));
             case "pair":
                 return join(pair(unhex(p[1]), unhex(p[2]), Long.parseLong(p[3]), Integer.parseInt(p[4]), Integer.parseInt(p[5])));
             default:

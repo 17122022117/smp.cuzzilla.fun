@@ -1,0 +1,149 @@
+"""The first playable (docs/CARS-PLAN.md § Driving client): a player gets into a real car in the browser, drives it
+with the keyboard through the real netcode (prediction: no corrections on a clean link), looks from the seat and from
+behind, gets out; a second browser watches the car move smoothly with the driver in it.
+
+    SMP_STACK=stack-d2 SMP_GPU=1 SMP_SITE=... SMP_CAR_SHOTS=<private folder> .venv/bin/python -m pytest -q -s cars/test_first_drive.py
+"""
+import json
+import math
+import os
+
+import pytest
+
+from qol_fixtures import GROUND, PLAYERS
+from stack import STACK
+
+from .carkit import car_of, place, server, shot, smoothness, spawn, state, trace_start, trace_take, wait
+from .conftest import SHOTS
+
+A, B = PLAYERS[0][1], PLAYERS[1][1]
+X, Z = 3000.5, 3000.5
+MODEL = os.environ.get("SMP_CAR_MODEL", "diplomat")
+REPORT: dict = {}
+
+
+@pytest.fixture(scope="module")
+def scene(cars):
+    env = cars
+    a, b = env.player(A), env.player(B)
+    for cmd in ("gamerule spawn_mobs false", "time set 6000", "weather clear", f"gamemode survival {A}", f"gamemode survival {B}"):
+        env.con.run(cmd)
+    for d in (a, b):
+        d.close_any_screen()
+    place(env, a, X, Z)
+    place(env, b, X - 7, Z + 14, yaw=-110, pitch=5)
+    a.page.wait_for_timeout(1500)
+    yield env, a, b
+    (STACK / "car-first-drive.json").write_text(json.dumps(REPORT, indent=1))
+    print("\nCAR FIRST DRIVE " + json.dumps(REPORT, indent=1))
+
+
+def test_both_clients_speak_the_car_channel(scene):
+    env, a, b = scene
+    for d in (a, b):
+        st = wait(lambda: state(d), why="the client never showed its car state (window.__smpCar)")
+        wait(lambda: state(d)["hello"], why=f"{d.name}: the server never answered the car hello")
+        assert state(d)["malformed"] == 0
+
+
+def test_get_in_drive_look_and_get_out(scene):
+    env, a, b = scene
+    made = spawn(env, A, MODEL, 4)
+    car = made["car"]
+    for d in (a, b):
+        wait(lambda: car_of(state(d), car), why=lambda: f"{d.name} was never told about the car: {state(d)}")
+        wait(lambda: car_of(state(d), car)["loaded"], 60, why=f"{d.name}: the car's files never arrived")
+    start = car_of(state(a), car)
+    assert start["model"] == MODEL and start["speed"] < 0.05
+    shot(a, SHOTS, "01-on-foot-behind-the-car")
+    shot(b, SHOTS, "01-watcher-parked")
+
+    # ---- get in: a right click on the car
+    a.grab()
+    a.use()
+    wait(lambda: state(a)["car"] == car and state(a)["seat"] == 0, why=lambda: f"never got the driver's seat: {state(a)}")
+    wait(lambda: state(a)["driving"] == car, why=lambda: f"never got the wheel (S_DRIVE): {state(a)}")
+    assert state(a)["cam"]["mode"] == "seat"
+    a.page.wait_for_timeout(800)
+    shot(a, SHOTS, "02-first-person-in-the-seat")
+    wait(lambda: car_of(state(b), car)["riders"] == 1, why="the watcher never saw the driver sit down")
+    shot(b, SHOTS, "02-watcher-driver-in")
+
+    # ---- drive: full throttle 6 s (a little steering in the middle), lift, brake to a stop
+    before = server(env)
+    trace_start(a)
+    trace_start(b)
+    kb = a.page.keyboard
+    kb.down("w")
+    a.page.wait_for_timeout(2500)
+    shot(a, SHOTS, "03-first-person-under-way")
+    shot(b, SHOTS, "03-watcher-under-way")
+    kb.down("d")
+    a.page.wait_for_timeout(500)
+    kb.up("d")
+    a.page.wait_for_timeout(700)
+    kb.down("a")
+    a.page.wait_for_timeout(500)
+    kb.up("a")
+    a.page.wait_for_timeout(1800)
+    fast = car_of(state(a), car)
+    kb.up("w")
+    kb.down("Space")
+    wait(lambda: car_of(state(a), car)["speed"] < 0.05, 30, why=lambda: f"the car never stopped: {car_of(state(a), car)}")
+    kb.up("Space")
+    a.page.wait_for_timeout(1500)
+    rows_a, rows_b = trace_take(a, car), trace_take(b, car)
+    end, st = car_of(state(a), car), state(a)
+    srv = server(env)
+    scar = next(c for c in srv["cars"] if c["car"] == car)
+    dist = math.hypot(end["x"] - start["x"], end["z"] - start["z"])
+    apart = max(abs(scar["x"] - end["x"]), abs(scar["y"] - end["y"]), abs(scar["z"] - end["z"]))
+    REPORT["drive"] = {"car": MODEL, "distance": round(dist, 2), "top speed seen": round(fast["speed"], 2),
+                       "client corrections": st["corrections"], "server corrected": srv["corrected"] - before["corrected"],
+                       "server accepted": srv["accepted"] - before["accepted"], "server dropped": srv["dropped"] - before["dropped"],
+                       "malformed": srv["malformed"], "client and server apart at rest (blocks)": apart,
+                       "driver's own car on screen": smoothness(rows_a), "the car on the watcher's screen": smoothness(rows_b),
+                       "camera to car, largest move in a frame (blocks, first person)": st["cam"]["relMovedMax"],
+                       "driver's physics step, worst frame (ms)": st["maxStepMs"]}
+    assert fast["speed"] > 8, f"the car got up to speed: {fast}"
+    assert dist > 40, f"the car drove: {dist}"
+    assert st["corrections"] == 0 and srv["corrected"] == before["corrected"], "an honest drive on a clean link is never corrected"
+    assert srv["accepted"] - before["accepted"] > 50 and srv["dropped"] == before["dropped"] and srv["malformed"] == 0
+    assert apart < 1e-3, f"the driver's car and the server's ended {apart} apart"
+    assert st["cam"]["relMovedMax"] < 1e-6, "in first person the eyes are rigid to the car"
+
+    # ---- the chase camera (F5), then the front view, then back to the seat
+    a.key("F5")
+    wait(lambda: state(a)["cam"]["mode"] == "chase", why=lambda: f"no chase camera: {state(a)['cam']}")
+    a.page.wait_for_timeout(700)
+    assert state(a)["cam"]["distance"] > 3
+    shot(a, SHOTS, "04-chase-camera-at-rest")
+    trace_start(a)
+    kb.down("w")
+    a.page.wait_for_timeout(1800)
+    kb.down("d")
+    a.page.wait_for_timeout(900)
+    shot(a, SHOTS, "05-chase-camera-in-a-turn")
+    kb.up("d")
+    a.page.wait_for_timeout(600)
+    kb.up("w")
+    kb.down("Space")
+    wait(lambda: car_of(state(a), car)["speed"] < 0.05, 30, why="the car never stopped (chase)")
+    kb.up("Space")
+    REPORT["chase drive"] = {"driver's own car on screen": smoothness(trace_take(a, car)), "corrections": state(a)["corrections"]}
+    a.key("F5")
+    wait(lambda: state(a)["cam"]["mode"] == "front", why="no front view")
+    a.page.wait_for_timeout(600)
+    shot(a, SHOTS, "06-front-view")
+    a.key("F5")
+    wait(lambda: state(a)["cam"]["mode"] == "seat", why="not back in the seat's view")
+    assert state(a)["corrections"] == 0
+
+    # ---- get out: sneak
+    a.sneak(True)
+    wait(lambda: state(a)["car"] == 0 and state(a)["driving"] == 0, why=lambda: f"still in the car: {state(a)}")
+    a.sneak(False)
+    a.page.wait_for_timeout(600)
+    wait(lambda: car_of(state(b), car)["riders"] == 0, why="the watcher still sees someone in the car")
+    shot(a, SHOTS, "07-out-again")
+    REPORT["got out"] = True
