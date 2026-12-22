@@ -5,8 +5,39 @@ public final class M {
     private M() {
     }
 
+    /*
+     * The forms a browser build computes differently are never written here (CARS-PLAN § Physics "Determinism";
+     * NetRulesTest scans these sources): unary minus, Math.round, Double.isInfinite / isNaN. These are the physics
+     * core's helpers under this class's name.
+     */
+
+    /** −x as the browser computes it: 0.0 − x. */
+    public static double neg(double x) {
+        return fun.cuzzilla.smp.cars.physics.M.neg(x);
+    }
+
+    /** Java's Math.round, bit for bit on both sides (halves up, NaN → 0, saturating). */
+    public static long round(double x) {
+        return fun.cuzzilla.smp.cars.physics.M.round(x);
+    }
+
+    public static boolean nan(double x) {
+        return x != x;
+    }
+
+    /** Neither NaN nor ±infinity. */
+    public static boolean finite(double x) {
+        return fun.cuzzilla.smp.cars.physics.M.finite(x);
+    }
+
+    /** ±infinity; false for NaN. */
+    public static boolean infinite(double x) {
+        return fun.cuzzilla.smp.cars.physics.M.infinite(x);
+    }
+
+    /** v within lo..hi; NaN stays NaN (said first: a comparison with a NaN is not the same on both sides). */
     public static double clamp(double v, double lo, double hi) {
-        return v < lo ? lo : v > hi ? hi : v;
+        return v != v ? v : v < lo ? lo : v > hi ? hi : v;
     }
 
     public static double len(double x, double y, double z) {
@@ -24,7 +55,7 @@ public final class M {
 
     /** The inverse rotation (world → body). */
     public static void unrotate(double qx, double qy, double qz, double qw, double vx, double vy, double vz, double[] out) {
-        rotate(-qx, -qy, -qz, qw, vx, vy, vz, out);
+        rotate(neg(qx), neg(qy), neg(qz), qw, vx, vy, vz, out);
     }
 
     /** out = a ⊗ b (apply b first, then a), as {x,y,z,w}. out may alias neither input array. */
@@ -69,10 +100,10 @@ public final class M {
     /** Unit quaternion → rotation vector (the short way round), as {x,y,z}. */
     public static void toRotVec(double qx, double qy, double qz, double qw, double[] out) {
         if (qw < 0) {
-            qx = -qx;
-            qy = -qy;
-            qz = -qz;
-            qw = -qw;
+            qx = neg(qx);
+            qy = neg(qy);
+            qz = neg(qz);
+            qw = neg(qw);
         }
         double s = len(qx, qy, qz);
         if (s < 1e-9) {
@@ -96,10 +127,10 @@ public final class M {
     /** Normalised lerp along the short arc; fine for the small steps between two snapshots. out = {x,y,z,w}. */
     public static void nlerp(double ax, double ay, double az, double aw, double bx, double by, double bz, double bw, double t, double[] out) {
         if (ax * bx + ay * by + az * bz + aw * bw < 0) {
-            bx = -bx;
-            by = -by;
-            bz = -bz;
-            bw = -bw;
+            bx = neg(bx);
+            by = neg(by);
+            bz = neg(bz);
+            bw = neg(bw);
         }
         out[0] = ax + (bx - ax) * t;
         out[1] = ay + (by - ay) * t;

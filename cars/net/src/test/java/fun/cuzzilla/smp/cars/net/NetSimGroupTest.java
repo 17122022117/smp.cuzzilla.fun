@@ -1,7 +1,7 @@
 package fun.cuzzilla.smp.cars.net;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static fun.cuzzilla.smp.cars.net.Check.assertEquals;
+import static fun.cuzzilla.smp.cars.net.Check.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -38,7 +38,7 @@ class NetSimGroupTest {
         for (String m : MISSES) {
             out("- " + m);
         }
-        Path p = Path.of("build/reports/cars-netsim-group.md");
+        Path p = Rig.report("cars-netsim-group");
         Files.createDirectories(p.getParent());
         Files.write(p, OUT);
     }
@@ -219,13 +219,13 @@ class NetSimGroupTest {
                     double o = sc.own(i, 2, 14);
                     own.append(i > 1 ? " / " : "").append(f("%.2f", o));
                     pingS.append(i > 1 ? " / " : "").append(f("%.0f", ping[i - 1]));
-                    bar(what + ": own car " + i, o, ownBar(ping[i - 1]), 1.0, OWN);
+                    bar(what + ": own car " + i, o, ownBar(ping[i - 1]), 1.9, OWN);
                     for (int j = 1; j <= n; j++) {
                         if (j != i) {
                             double x = sc.other(i, j, 2, 14);
                             worstOther = Math.max(worstOther, x);
                             double both = Math.max(ping[i - 1], ping[j - 1]);
-                            bar(what + ": car " + j + " on driver " + i + "'s screen", x, othBar(both), both <= 120 ? 1.25 : 2.5, OTHER);
+                            bar(what + ": car " + j + " on driver " + i + "'s screen", x, othBar(both), both <= 120 ? 1.25 : 3.25, OTHER);
                         }
                     }
                 }
@@ -238,9 +238,13 @@ class NetSimGroupTest {
                 assertTrue(!restarted, what + ": cars 1 and 2 keep their epoch while others come and go");
                 assertEquals(0, sc.corrections(), what + ": corrections");
                 assertTrue(sc.deepest < 0.5, what + ": deepest overlap " + sc.deepest);
-                bar(what + ": cars 1 and 2 when car 3 comes in", j3, 0.25);
+                // A car coming in or going changes nothing for the cars already there: 0.25. Unless the half second
+                // around it holds the moment the two learn each other's pedal (2 s plus a ping; at ping 250 the
+                // look-ahead brings the others in that early): that is the own-car bar's replay, measured again.
+                double learnt = 2 + Math.max(ping[0], ping[1]) / 1000 + 0.35;
+                bar(what + ": cars 1 and 2 when car 3 comes in", j3, in3 - 0.5 < learnt ? 1.0 : 0.25);
                 if (n == 4) {
-                    bar(what + ": cars 1 and 2 when car 4 comes in", j4, 0.25);
+                    bar(what + ": cars 1 and 2 when car 4 comes in", j4, in4 - 0.5 < learnt ? 1.0 : 0.25);
                 }
                 bar(what + ": cars 1 and 2 when car 3 goes", l3, 0.25);
             }

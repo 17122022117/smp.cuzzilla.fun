@@ -42,7 +42,7 @@ public final class Blend {
         // rotation: drawn = offset ⊗ body, so the new offset is (old offset ⊗ before) ⊗ after⁻¹
         M.fromRotVec(rx, ry, rz, t);
         M.mul(t[0], t[1], t[2], t[3], before.qx, before.qy, before.qz, before.qw, u);
-        M.mul(u[0], u[1], u[2], u[3], -after.qx, -after.qy, -after.qz, after.qw, t);
+        M.mul(u[0], u[1], u[2], u[3], M.neg(after.qx), M.neg(after.qy), M.neg(after.qz), after.qw, t);
         M.normalize(t);
         M.toRotVec(t[0], t[1], t[2], t[3], u);
         rx = u[0];
