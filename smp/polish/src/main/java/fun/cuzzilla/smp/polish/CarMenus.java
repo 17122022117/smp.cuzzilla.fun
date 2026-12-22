@@ -296,7 +296,8 @@ final class CarMenus implements Listener {
         for (int i = 0; i < l.b.normal && i < 9; i++) {        // (not the trunk place: that is the trunk menu's)
             Player r = l.b.riders[i];
             String name = i == 0 ? "Driver's seat" : "Seat " + (i + 1);
-            if (r == null) put(h, 18 + i, button(Material.OAK_STAIRS, name, "free: click to move here"), "seat:" + i);
+            if (r == null) put(h, 18 + i, i == 0 ? button(Material.LEVER, "Take the wheel", "the driver's seat is free: click to drive")
+                    : button(Material.OAK_STAIRS, name, "free: click to move here"), "seat:" + i);
             else put(h, 18 + i, button(r == p ? Material.LIME_DYE : Material.PLAYER_HEAD, name, r == p ? "you" : r.getName()), "");
         }
     }

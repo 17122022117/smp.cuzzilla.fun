@@ -8,7 +8,7 @@ class CarFxTest {
     @Test
     void aHitIsHeardAtOnceThenAtMostOnceAWindowTheHardest() {
         CarFx f = new CarFx();
-        assertEquals(0, CarFx.offer(f, 1.0, 0), "too soft to hear");
+        assertEquals(0, CarFx.offer(f, 1.4, 0), "too soft to hear");
         assertEquals(6.0, CarFx.offer(f, 6.0, 50), "the first hit: at once");
         assertEquals(0, CarFx.offer(f, 4.0, 100), "grinding on: held");
         assertEquals(0, CarFx.offer(f, 9.0, 150));

@@ -884,7 +884,7 @@ final class CarNet implements Listener, PluginMessageListener {
         if (hit > 0.5) {
             rules.impact(b, hit, new Vector(n3[0], n3[1], n3[2]));
         }
-        blockFx(b, hit, now);
+        blockFx(b, hit, now);                            // (hit: the core's CarState.impact, the closing speed in m/s)
         int wet = (v.flags & PhysCar.IN_LAVA) != 0 ? 2 : (v.flags & PhysCar.IN_FLUID) != 0 ? 1 : 0;
         if (wet != b.wet) {
             if (b.wet != 0) {

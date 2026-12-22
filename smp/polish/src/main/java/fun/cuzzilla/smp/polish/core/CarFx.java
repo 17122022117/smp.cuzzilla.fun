@@ -5,8 +5,8 @@ package fun.cuzzilla.smp.polish.core;
  * per car, the hardest hit of the window; nothing below {@link #MIN} (m/s closing speed).
  */
 public final class CarFx {
-    /** The lowest hit a watcher hears. Provisional: to match the driving client's lowest crash-sound tier. */
-    public static final double MIN = 3.0;
+    /** The lowest hit a watcher hears: the core's impact threshold (the client's tiers: under 4 low, 8 medium, 13 hard). */
+    public static final double MIN = 1.5;
     public static final long WINDOW_MS = 250;
 
     private long sentMs = Long.MIN_VALUE / 2;
