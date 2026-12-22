@@ -56,6 +56,7 @@ final class SmpCarDebug {
 			.append(",\"stepMs\":").append(SmpCarNet.stepMs).append(",\"maxStepMs\":").append(SmpCarNet.maxStepMs)
 			.append(",\"asked\":").append(SmpCarWorld.asked)
 			.append(",\"cam\":{\"mode\":\"").append(SmpCarCam.mode).append("\",\"distance\":").append(num(SmpCarCam.distance))
+			.append(",\"yawOff\":").append(num(SmpCarCam.yawOff))
 			.append(",\"seatOff\":").append(num(SmpCarCam.seatOff)).append(",\"seatOffMax\":").append(num(SmpCarCam.seatOffMax))
 			.append(",\"relMoved\":").append(num(SmpCarCam.relMoved)).append(",\"relMovedMax\":").append(num(SmpCarCam.relMovedMax))
 			.append(",\"rel\":[").append(num(SmpCarCam.REL[0])).append(',').append(num(SmpCarCam.REL[1])).append(',').append(num(SmpCarCam.REL[2])).append("]}")
@@ -102,6 +103,10 @@ final class SmpCarDebug {
 				.append(",\"gear\":").append(v.gear).append(",\"flags\":").append(v.flags).append(",\"input\":").append(v.input)
 				.append(",\"lights\":").append(fun.cuzzilla.smp.cars.net.CarInput.has(v.input, fun.cuzzilla.smp.cars.net.CarInput.LIGHTS))
 				.append(",\"horn\":").append(fun.cuzzilla.smp.cars.net.CarInput.has(v.input, fun.cuzzilla.smp.cars.net.CarInput.HORN))
+				// the physics body's lean (degrees from upright), and what the pack's own body animation adds on the model
+				.append(",\"tilt\":").append(num(Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, 1 - 2 * (v.qx * v.qx + v.qz * v.qz)))))))
+				.append(",\"bodyRoll\":").append(num(packVar(s, "body_roll"))).append(",\"bodyPitch\":").append(num(packVar(s, "body_pitch")))
+				.append(",\"lateral\":").append(num(s != null && s.drawn != null && s.drawn.vars() != null ? s.drawn.vars().lateral : 0))
 				.append(",\"loaded\":").append(s != null && s.drawn != null && s.drawn.def() != null)
 				.append(",\"riders\":").append(s == null ? 0 : s.riders.size())
 				.append(",\"seats\":\"").append(s == null ? "" : s.riders.toString().replace("\"", ""))
@@ -138,6 +143,11 @@ final class SmpCarDebug {
 
 	@JSBody(script = "return Array.isArray(window.__smpCarTrace);")
 	private static native boolean tracing();
+
+	private static double packVar(final SmpCarNet.Seen s, final String name) {
+		SmpCarVars v = s == null || s.drawn == null ? null : s.drawn.vars();
+		return v == null ? 0 : v.get(name, 0);
+	}
 
 	@JSBody(params = {"t", "id", "x", "y", "z", "yaw", "speed", "rx", "ry", "rz", "keys", "input"},
 		script = "if (window.__smpCarTrace.length < 200000) { window.__smpCarTrace.push([t, id, x, y, z, yaw, speed, rx, ry, rz, keys, input]); }")

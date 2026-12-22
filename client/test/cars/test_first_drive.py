@@ -46,6 +46,18 @@ def test_both_clients_speak_the_car_channel(scene):
         assert state(d)["malformed"] == 0
 
 
+def level(d, car: int) -> dict:
+    """At rest on flat ground the car as drawn is level: the physics body within half a degree of upright, the pack's
+    own body animation (its roll and pitch of the body mesh) back at nothing, the chase camera square behind."""
+    c, cam = car_of(state(d), car), state(d)["cam"]
+    got = {"speed": c["speed"], "tilt of the physics body (degrees)": round(c["tilt"], 3), "pack body roll": round(c["bodyRoll"], 3),
+           "pack body pitch": round(c["bodyPitch"], 3), "lateral acceleration fed": round(c["lateral"], 4),
+           "camera from square behind (degrees)": round(cam["yawOff"], 2)}
+    assert c["tilt"] < 0.5 and abs(c["bodyRoll"]) < 0.5 and abs(c["bodyPitch"]) < 0.5, f"the car at rest is not level: {got}"
+    assert abs(cam["yawOff"]) < 1, f"the chase camera is not square behind the car at rest: {got}"
+    return got
+
+
 def test_get_in_drive_look_and_get_out(scene):
     env, a, b = scene
     made = spawn(env, A, MODEL, 4)
@@ -119,23 +131,30 @@ def test_get_in_drive_look_and_get_out(scene):
     a.page.wait_for_timeout(700)
     assert state(a)["cam"]["distance"] > 3
     shot(a, SHOTS, "04-chase-camera-at-rest")
+    REPORT["at rest after the first drive"] = level(a, car)
     trace_start(a)
     kb.down("w")
     a.page.wait_for_timeout(1800)
     kb.down("d")
     a.page.wait_for_timeout(900)
     shot(a, SHOTS, "05-chase-camera-in-a-turn")
+    turning = car_of(state(a), car)
+    REPORT["in the turn"] = {k: round(turning[k], 3) for k in ("speed", "tilt", "bodyRoll", "bodyPitch", "lateral")}
     kb.up("d")
     a.page.wait_for_timeout(600)
     kb.up("w")
     kb.down("Space")
     wait(lambda: car_of(state(a), car)["speed"] < 0.05, 30, why="the car never stopped (chase)")
     kb.up("Space")
+    a.page.wait_for_timeout(1000)                         # a second after the stop the car sits still and level
+    REPORT["at rest after the turn"] = level(a, car)
+    shot(a, SHOTS, "05-chase-camera-at-rest-after-the-turn")
     REPORT["chase drive"] = {"driver's own car on screen": smoothness(trace_take(a, car)), "corrections": state(a)["corrections"]}
     a.key("F5")
     wait(lambda: state(a)["cam"]["mode"] == "front", why="no front view")
     a.page.wait_for_timeout(600)
     shot(a, SHOTS, "06-front-view")
+    assert abs(state(a)["cam"]["yawOff"]) < 1, f"the front view starts square to the car: {state(a)['cam']}"
     a.key("F5")
     wait(lambda: state(a)["cam"]["mode"] == "seat", why="not back in the seat's view")
     assert state(a)["corrections"] == 0

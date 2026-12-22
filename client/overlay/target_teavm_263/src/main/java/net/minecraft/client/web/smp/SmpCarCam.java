@@ -45,7 +45,10 @@ final class SmpCarCam {
 	private static final Vector3f TMP = new Vector3f();
 	/** For the tests: the camera in the car's own axes this frame, and how far that moved since the last frame. */
 	static final double[] REL = new double[3];
+	private static CameraType lastType;
 	static double relMoved, relMovedMax, distance;
+	/** For the tests: how far round the car the chase camera stands from straight behind it, degrees. */
+	static double yawOff;
 	static String mode = "";
 
 	private SmpCarCam() {
@@ -103,6 +106,15 @@ final class SmpCarCam {
 			seatOffMax = 0;
 			usedSeat = -9;
 		}
+		boolean viewChanged = type != lastType;        // F5: every view starts square to the car, whatever the head did before
+		lastType = type;
+		if (viewChanged) {
+			p.setYRot(baseYaw);
+			p.setXRot(type.isFirstPerson() ? 0 : 14);
+			lastSetYaw = p.getYRot();
+			lastBaseYaw = baseYaw;
+			lastMouse = now - 10;
+		}
 		// the mouse turned the player since we last set the yaw; the car turned the seat
 		float turned = p.getYRot() - lastSetYaw;
 		if (Math.abs(turned) > 0.01f) {
@@ -142,6 +154,9 @@ final class SmpCarCam {
 			double yawRate = -Math.toDegrees(AT[1]);                       // degrees a second to the right
 			reversing = forward < -1.5 && view.gear < 0 ? Math.min(1, reversing + dt / 0.4) : Math.max(0, reversing - dt / 0.4);
 			double want = carYaw + (speed > 2 ? Math.max(-14, Math.min(14, yawRate * 0.18)) : 0) + (reversing >= 1 ? 180 : 0);
+			if (viewChanged) {
+				chaseYaw = want;                           // (it was last moved when this view was last on)
+			}
 			chaseYaw += Mth.wrapDegrees(want - chaseYaw) * (1 - Math.exp(-dt * (reversing >= 1 || reversing <= 0 ? 5.0 : 2.0)));
 			chaseYaw = Mth.wrapDegrees(chaseYaw);
 			SmpCarDef def = car.def();
@@ -153,6 +168,7 @@ final class SmpCarCam {
 			double px = car.x + TMP.x, py = car.y + TMP.y, pz = car.z + TMP.z;
 			double want_d = 3.2 + length * 0.9;
 			float camYaw = (float) (chaseYaw + rel + (type.isMirrored() ? 180 : 0));
+			yawOff = Mth.wrapDegrees(chaseYaw + rel - carYaw);
 			float camPitch = type.isMirrored() ? -pitch : pitch;
 			// a block behind us pulls the camera in; the car's own body keeps it out: then it rises over the roof
 			// (at once: the wall is there at once), and comes down again as room returns
