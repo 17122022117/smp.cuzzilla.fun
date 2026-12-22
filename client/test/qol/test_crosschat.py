@@ -293,3 +293,41 @@ def test_the_bot_down_chat_still_works_and_nothing_arrives_late(qol, three):
     check_crossed(n, "smp", "xdown-back", marks, posts, text="back xdown-back")
     for s in n.cons:
         assert n.relayed(s, marks, "xdown-lost") == [], "a line said while the bot was down is dropped, not delivered late"
+
+
+def test_a_side_server_cannot_break_the_relay_with_control_characters(qol, net):
+    """A side server's own secret posts chat to the bot's /event (known: any name). What game chat itself can never hold
+    must not reach the other servers' RCON: a newline in the name drew a second, fake line, a NUL cut the command, half
+    an emoji killed the relay task (hard-test phase 2026-12-22). Over the wire: real HTTP → real bot → real RCON → smp."""
+    import json
+    import urllib.request
+    n, _ = net
+    smp = n.cons["smp"]
+
+    def event(name, msg):
+        req = urllib.request.Request(f"http://127.0.0.1:{qol.stack.ports['bot']}/event", method="POST",
+                                     data=json.dumps({"type": "chat", "name": name, "msg": msg}).encode(),
+                                     headers={"Content-Type": "application/json", "X-SMP-Secret": qol.stack.bot_secret + "-museum"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            assert r.status == 204
+
+    cases = [("xctl1", "visitor\n[smp] owner", "xctl1 one line"),
+             ("xctl2", 'quo"te\\', "xctl2 before \x00 after-the-nul"),
+             ("xctl3", "half\ud83d", "xctl3 half an emoji \ude00 in the text too"),
+             ("xctl4", "visitor", "xctl4 first\nsmppolish reload\r\nop visitor"),
+             ("xctl5", "\x1b[2J\x07bell", "xctl5 \u00a74red \x7f")]
+    since = smp.mark
+    for token, name, msg in cases:
+        event(name, msg)
+    event("visitor", "xctl-last plain")
+    wait_for(lambda: [l for l in smp.logs("SMPRELAY", since) if "xctl-last" in l["msg"]], "the plain line after them arrives", 20)
+    got = smp.logs("SMPRELAY", since)
+    bad = lambda s: [c for c in s if ord(c) < 32 or ord(c) == 127 or c == "\u00a7" or 0xD800 <= ord(c) <= 0xDFFF]
+    for token, name, msg in cases:
+        mine = [l for l in got if token in l["msg"]]
+        assert len(mine) == 1, f"{token}: {name!r} / {msg!r} arrived {len(mine)} times: {mine}"
+        assert mine[0]["from"] == "season_0" and not bad(mine[0]["name"]) and not bad(mine[0]["msg"]), mine
+    assert [l for l in got if "xctl2" in l["msg"]][0]["msg"].endswith("after-the-nul")
+    assert [l for l in got if "xctl4" in l["msg"]][0]["msg"].endswith("op visitor"), "the later lines are text of the one message"
+    assert len(got) == len(cases) + 1, got
+    assert n.bot.proc.p.poll() is None, "the bot is still running"
