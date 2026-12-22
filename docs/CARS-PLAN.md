@@ -1085,6 +1085,10 @@ The sources are silent here, so these are our own interpretation or design:
 - `electric_power`: 14 V running, 12 V off, never flat. `engine_hours`: real hours running.
 - `pitch` is positive nose down (the packs' swinging mirror ornament only hangs right that way).
 - A flat tyre lowers its rim by half the difference of the wheel's two heights.
+- **First-person arms switch**: `carArms` in this browser's HUD settings (`smp.hud` in localStorage, the HUD command
+  `carArms off|on`): off, a driver in first person sees vanilla's hand as on foot, not their own arms on the wheel. On by
+  default until the owner has judged them in game. Handlebars (a rudder axis within ~37° of upright: the quad) keep the
+  hands on the grips through the whole steering range; wheels let the hands go with the rim up to 70°.
 - **Drawn-triangle masks** (§ Pack): at load, each object with `masks` gets one masked copy of its mesh per mask entry
   (shared by the entry's textures; vertices shared, only the quad list is new), and each frame the object draws the
   copy for the texture it wears now (the paint, the wrecked paint, or its part's texture); no entry = every triangle.
