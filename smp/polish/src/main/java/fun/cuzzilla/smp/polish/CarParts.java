@@ -161,6 +161,8 @@ final class CarParts {
 
     ItemStack wreckage() {
         ItemStack it = new ItemStack(Material.PAPER);
+        it.setData(DataComponentTypes.MAX_STACK_SIZE, 1);        // (as the car item: no 24 in a slot for a librarian's or a
+        //                                                         cartographer's paper trade, audit 2026-12-22)
         it.editMeta(m -> {
             m.itemName(Component.text("Car wreckage"));
             m.lore(List.of(line("a copy of a car that is somewhere else"), line("worth nothing")));
