@@ -16,7 +16,8 @@ radios, graves, vein mining, crops, sit, elevators, chunk loaders and the rest s
   for thermal sights/sleep). An op's `/smppolish drop now` on the plot lands a test pod near them, never on Discord.
 - Launch wipe already covered mailboxes/vaults/warps/lucky... (TEST_DATA); explicit test added.
 - Tests: qol/test_test_plot.py (new), test_configs (phase test hard/TNT/nights), test_launch (wipe list).
-  See STATUS for the run numbers and the deploy steps.
+- Live test plot without re-running the phase: `SMP_DIFFICULTY=hard` in .env (or `./ops.sh phase test`, which recreates
+  the smp) and the rcon lines `difficulty hard`, `gamerule tnt_explodes true`, `gamerule advance_time true`.
 
 ## 2026-12-22: the integrate branch is LIVE
 Owner said yes to the README pictures and to merge + deploy. main fast-forwarded to integrate (708bc43), README numbers
