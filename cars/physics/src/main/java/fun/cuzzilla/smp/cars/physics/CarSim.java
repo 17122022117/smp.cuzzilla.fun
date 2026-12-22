@@ -149,6 +149,7 @@ public final class CarSim {
         pushZ = pushOk ? push.z : 0;
         finite(s);
         if (s.atTick()) s.impact = s.jolt = 0;
+        if (s.occupied) s.parked = false;                        // a driver takes the seat: the parking brake is off
         boolean pushed = pushX != 0 || pushY != 0 || pushZ != 0;
         if (s.asleep && (pushed || !in.idle())) s.wake();
         if (!s.asleep) step(s, in);
@@ -195,13 +196,18 @@ public final class CarSim {
         double drive = s.gear < 0 ? brk : thr, brake = s.gear < 0 ? thr : brk;
         // an empty car that has stopped is parked: its parking brake locks the handbrake wheels (handbrakeNm each), so
         // it holds a push or a slope up to those tyres' grip (μN, the static-friction solve), and a stronger push slides
-        // it on them; fading out between 0.5 and 1 m/s, so it then rolls, with no jump in between. A rolling empty car
+        // it on them (fading in below 1 m/s as an empty car rolls to a stop, no jump; latched once at rest). A rolling empty car
         // (engine off: the caller switches it off when the driver leaves) coasts like one in neutral with a gentle
         // brake. With a driver who touches nothing the brakes only hold the car against the slope it stands on (hill
         // hold: a driver reading the chat doesn't roll away), so any push moves it.
         boolean idle = in.idle();
         double still = idle ? clamp(2 - 2 * speed, 0, 1) : 0;
-        double park = s.occupied ? 0 : still;
+        // the parking brake latches once an empty car is at rest (where the fade above is full: no jump) and holds
+        // until someone drives it: speed never releases it (it did, a shove past 1 m/s freed the car to roll on: one
+        // pedal pushed a parked car 108 blocks from one start and not at all from another)
+        if (s.occupied || !idle) s.parked = false;
+        else if (still >= 1) s.parked = true;
+        double park = s.occupied ? 0 : s.parked ? 1 : still;
         // hill hold (a driver aboard, below 1 m/s, no brake pedal, a forward gear): what the slope pulls, ×1.1.
         // Idle, the brakes hold it. With the throttle (nose up) it is a ratchet, like a hill holder: the car can't roll
         // back but nothing resists it going forward, so it pulls away as soon as the drive is strong enough and a
@@ -291,7 +297,6 @@ public final class CarSim {
         if (anyFlat) vcap = Math.min(vcap, spec.flatTopSpeed);
         double over = Math.abs(fwdSpeed) - (vcap - spec.governorBand);
         if (over > 0) drive *= Math.max(0, 1 - over / spec.governorBand);
-        drive *= traction(s, fwdSpeed);
         s.appliedThrottle = drive;
         s.appliedBrake = brake;
 
@@ -359,12 +364,13 @@ public final class CarSim {
             // the linear solve balances the torque against 2·ρ (the curve's slope at zero) but the tyre gives ρ(2 − ρ):
             // re-solve with the curve's secant stiffness, (2 − ρ)/2, so the wheel spins up until the real force balances
             // the torque (otherwise a fifth of the drive vanishes at ρ 0.4: a loaded car stalls on a grade it can climb)
+            boolean past = false;                      // the torque beats the curve's peak: the wheel breaks loose
             for (int it = 0; it < 3 && rho > 1e-9 && rho < 1; it++) {
                 double ks = kx * (2 - rho) / 2;
                 double wS = brakeSpin((Iw * w0 / DT + Td + ks * R * vlong) / (Iw / DT + ks * R * R), brakeTorque[i], vlong,
                         spec.abs && !locked, Iw, w);
                 double sxS = (wS * R - vlong) / D / spec.kappaPeak * stiff, rhoS = Math.sqrt(sxS * sxS + sy * sy);
-                if (rhoS >= 1) break;                  // past the peak: the saturated branch below takes it from here
+                if (rhoS >= 1) { past = true; break; } // past the peak: the saturated branch below takes it from here
                 wB = wS;
                 sx = sxS;
                 rho = rhoS;
@@ -378,6 +384,11 @@ public final class CarSim {
                 double wExp = brakeSpin(w0 + (Td - fx * R) * DT / Iw, brakeTorque[i], vlong, spec.abs && !locked, Iw, w);
                 double sxNew = (wExp * R - vlong) / D / spec.kappaPeak * stiff;
                 if (sxNew * sx > 0 && Math.abs(sxNew) >= 1) wNew = wExp;
+            } else if (past) {
+                // more torque than the tyre carries at its peak: the wheel spins up by the excess (the sub-peak
+                // solution would hold it below the peak and swallow the rest of the torque)
+                double wExp = brakeSpin(w0 + (Td - fx * R) * DT / Iw, brakeTorque[i], vlong, spec.abs && !locked, Iw, w);
+                if ((wExp - wB) * sx > 0) wNew = wExp;
             }
 
             // never push the contact past zero slip within one substep (no jitter at low speed)
@@ -474,15 +485,6 @@ public final class CarSim {
         s.climbBlocked = s.running && s.gear > 0 && in.throttle01() >= 0.8 && Math.abs(fwdSpeed) < 1.0
                 && (fwd.y > 0.25 || s.impact > 0 || touching);     // nose up, hit something or high-centred
         sleepCheck(s, in);
-    }
-
-    /**
-     * Traction control: cuts drive while the driven wheels spin faster than the car by more than tcsSlip (slip ratio),
-     * from the encoded state only (wheel spin, car speed), so a corrected client computes the same.
-     */
-    private double traction(CarState s, double fwdSpeed) {
-        if (spec.tcsSlip <= 0) return 1;
-        return clamp(1 - (driveSlip(s, fwdSpeed) - spec.tcsSlip) / spec.tcsSlip, 0, 1);
     }
 
     /** How much faster the driven wheels on the ground turn than the car moves (slip ratio, their drive-weighted mean). */
@@ -828,30 +830,36 @@ public final class CarSim {
             side += spec.wheels[i].inertia;
             onGround |= contact[i];
         }
-        if (onGround) side += spec.mass * driveRadius * driveRadius;
+        // the car's mass is behind the driven wheels only while their tyres grip: past the peak slip they turn free
+        // (faded out between one and two peak slips, no threshold), so the take-up torque never flings a sliding
+        // wheel past the engine's own speed
+        double fwd = s.velocity().dot(s.rotation().rotate(Vec3.FORWARD));
+        double gripping = clamp(2 - driveSlip(s, fwd) / spec.kappaPeak, 0, 1);
+        if (onGround) side += spec.mass * driveRadius * driveRadius * gripping;
         double sideAtCrank = side / (total * total * spec.efficiency);
         double ieq = spec.engineInertia * sideAtCrank / (spec.engineInertia + sideAtCrank);
         double slipCap = cap;
-        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02 && we > 1.05 * wg && engage >= 1
-                && driveSlip(s, s.velocity().dot(s.rotation().rotate(Vec3.FORWARD))) < spec.tcsSlip) {
-            // with traction control the take-up after an upshift (clutch fully engaged and slipping while the driven
-            // wheels still grip) is held to what the driven tyres carry at their peak (its grip estimate): a flaring
-            // engine doesn't break them loose. Once they slip, the slip-based cut (traction) decides: an estimate
-            // alone would starve a car high-centred on light wheels of the revs its clutch engages at
-            // Only while the engine runs more than 5 % ahead of the drive line (a flare): trimmed closer in, engine and
-            // wheels could accelerate together a few % apart for good, the clutch never closing (a second regime a
-            // one-step change of pedal timing picked: a nose-to-nose shove went 29.5 or 36.9 blocks in 10 s)
+        if (spec.tcsSlip > 0 && onGround && total != 0 && drive > 0.02) {
+            // traction control holds the drive to what the driven tyres carry at their peak (its grip estimate, from the
+            // encoded state only, so a corrected client computes the same), so a wheel doesn't break loose under it
             double grip = 0;
             for (int i = 0; i < n; i++) {
                 CarSpec.Wheel w = spec.wheels[i];
                 if (w.drive > 0 && contact[i]) grip += spec.mu * surfaces.get(surf[i]).grip * wearGrip(s, i) * load[i] * w.radius;
             }
-            slipCap = Math.min(cap, grip / Math.abs(total * spec.efficiency));
-            // and the engine is trimmed to it while the clutch slips ahead of the wheels: launch revs hold, an upshift's
-            // flare falls away through the engine's own friction
-            if (!s.clutchLocked && slipCap < cap && te > slipCap) {
-                te = slipCap;
-                engineTe = te;
+            // ... and once they slip past tcsSlip, down toward what a sliding tyre carries (at 2 × tcsSlip): the wheel
+            // keeps turning at a torque it can hold instead of the drive being cut to nothing and the wheel snapping loose
+            // again within a step (a car shoved sideways into its door stood still for seconds, the cut chattering)
+            double over = clamp((driveSlip(s, fwd) - spec.tcsSlip) / spec.tcsSlip, 0, 1);
+            double gripT = grip * (1 - over * (1 - spec.slideRatio)) / Math.abs(total * spec.efficiency);
+            slipCap = Math.min(cap, gripT);
+            if (s.clutchLocked || engage >= 1) {
+                // engaged: it cuts the engine's torque (the clutch still closes on time; capping the clutch instead
+                // held engine and wheels a few % apart for good, a second regime one step of pedal timing picked)
+                if (te - friction > gripT) {
+                    te = gripT + friction;
+                    engineTe = te;
+                }
             }
         }
         clutchTorque = clamp((te - friction) * sideAtCrank / (spec.engineInertia + sideAtCrank) + ieq * (we - wg) / DT, M.neg(slipCap), slipCap);
