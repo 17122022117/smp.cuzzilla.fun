@@ -158,11 +158,23 @@ public final class CarPair {
             record(b, out.scale(-1), p, hitVb);
         }
         if (depth > SLOP) {
-            double fix = 0.2 * (depth - SLOP), total = 1 / sa.mass + 1 / sb.mass;
-            a.setPosition(pa.addScaled(out, fix / sa.mass / total));
-            b.setPosition(pb.addScaled(out, -fix / sb.mass / total));
+            // positions only (no speed added), split by each car's resistance along the normal: a parked car standing
+            // on its handbrake is held to the ground, so along the ground it counts 10× its mass (a steady push it
+            // holds doesn't walk it along); straight up or down, mass alone
+            double flat = out.x * out.x + out.z * out.z;
+            double ia = (1 / sa.mass) * (1 - flat * held(a)), ib = (1 / sb.mass) * (1 - flat * held(b)), total = ia + ib;
+            double fix = 0.2 * (depth - SLOP);
+            a.setPosition(pa.addScaled(out, fix * ia / total));
+            b.setPosition(pb.addScaled(out, -fix * ib / total));
         }
         return pushed;
+    }
+
+    /** 0.9 for a parked car standing still (empty, below 0.5 m/s, on the ground), fading out to 0 at 1 m/s; else 0. */
+    private static double held(CarState s) {
+        if (s.occupied || s.airborne) return 0;
+        double v = s.speed();
+        return 0.9 * Math.max(0, Math.min(1, 2 - 2 * v));
     }
 
     /** The hardest contact of the tick, as for a wall: damage and sounds read it from the state. */

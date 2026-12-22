@@ -108,6 +108,14 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   at the middle of the overlap's height (not the deepest corner), and a wheel's spring only rises onto ground it moves
   toward (a car rolling back off a wall doesn't climb the block it left). Steps, slabs and stair flights the suspension
   rides never touch the tyre boxes.
+- **Pair push-out split by ground hold**: the pair's positional correction (positions only) is split by each car's
+  resistance along the normal: along the ground a parked, empty, still car (below 0.5 m/s, fading out by 1 m/s) counts
+  10x its mass (its handbrake holds it to the ground); vertically, mass alone. The quad flat out against the parked
+  truck now moves it 0.15 blocks in 10 s (tyre creep; was 1.47). A touching-start steady push (sedan-sedan,
+  quad-sedan at 50 %, truck-quad, both pedals) has no sign change in the pusher's acceleration after 0.5 s outside a
+  gear change and no jump above maxAccel per tick. OPEN: the quad flat out against a tail above its centre of mass
+  rocks in a wheelie (the push ~0.66 up takes ~3.9 kN off a ~1.5 kN front axle): real load transfer, printed by the
+  pin, not asserted, until the pair has a tyre-on-face contact.
 - **Overturned**: `CarState.overturned()` = up axis within ~17° of the ground or below (on its side or roof), for the
   server's "right the car" action (with the car still). A quad straddling a slab strip along its edge leans past its
   tip angle and goes over gently (2.1 rad/s, supervisor: accepted as real): it ends `overturned()` and still.

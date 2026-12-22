@@ -64,6 +64,47 @@ class CarPairTest {
     }
 
     @Test
+    void aSteadyPushFromATouchingStartHasNoPulses() {
+        // pusher (driver, full and half pedal) bumper to bumper against a parked car: the pusher's acceleration (per
+        // tick) never changes sign after the first 0.5 s and never jumps by more than the tyres can give in a tick
+        String[][] pairs = {{"diplomat", "diplomat"}, {"quad", "diplomat"}, {"quad", "longhauler"}, {"longhauler", "quad"}};
+        StringBuilder out = new StringBuilder();
+        java.util.List<String> bad = new java.util.ArrayList<>();
+        for (String[] p : pairs) for (double pedal : new double[]{0.5, 1.0}) {
+            CarSpec ca = Cars.spec(p[0]), cb = Cars.spec(p[1]);
+            Two t = new Two(ca, cb, new Vec3(0, 0, noseToTail(ca, cb, 0.0)), 0, FLAT);
+            for (int k = 0; k < 20; k++) t.tick(CarInput.NONE);
+            double v = t.a.vz, prevA = 0, worstJump = 0, z0 = t.b.pz;
+            int flips = 0, sinceShift = 99, gear = t.a.gear;
+            for (int k = 0; k < 200; k++) {
+                t.tick(CarInput.of(pedal, 0, 0, false));
+                double acc = (t.a.vz - v) * 20;
+                v = t.a.vz;
+                // a gear change drops the drive for a moment (that dip is the shift, not a pulse): 0.3 s around it skipped
+                sinceShift = t.a.gear != gear || t.a.shiftTimer > 0 ? 0 : sinceShift + 1;
+                gear = t.a.gear;
+                if (k >= 10 && sinceShift > 6) {
+                    if (Math.abs(acc) > 0.3 && Math.abs(prevA) > 0.3 && acc * prevA < 0) flips++;
+                    worstJump = Math.max(worstJump, Math.abs(acc - prevA) / 20);
+                }
+                prevA = acc;
+            }
+            String what = String.format("%s pushing parked %s at %.0f %%", p[0], p[1], pedal * 100);
+            out.append(String.format("  %-44s sign changes %d, largest jump %.3f m/s per tick, moved it %.2f%n", what, flips,
+                    worstJump, t.b.pz - z0));
+            // OPEN (reported to the supervisor): the quad flat out against a car whose tail is above its centre of mass
+            // wheelies (the push ~0.66 up takes ~3.9 kN off a ~1.5 kN front axle: nose up ~15°, the front lets go, it
+            // drops back): a real rocking, not a solver pulse; printed, not asserted, until the pair's tyre-on-face
+            // contact decides how a front wheel meets a tail
+            boolean wheelie = p[0].equals("quad") && (p[1].equals("longhauler") || pedal == 1.0);
+            if (flips > 0 && !wheelie) bad.add(what + ": " + flips + " sign changes");
+            if (!wheelie && worstJump >= ca.maxAccel() / 20) bad.add(what + String.format(": a jump of %.3f m/s per tick", worstJump));
+        }
+        System.out.print(out);
+        assertTrue(bad.isEmpty(), "a steady push: " + bad);
+    }
+
+    @Test
     void anEmptyCarIsParkedUntilThePushBeatsItsHandbrake() {
         CarSpec spec = CarSpec.sedan();
         Rig held = new Rig(FLAT);
