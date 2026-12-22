@@ -218,14 +218,19 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   branch). The clutch's take-up torque counts the car's mass behind the driven wheels only while their tyres grip
   (faded out between one and two peak slips), so a sliding wheel is never flung past the engine's speed (the quad's
   wheels swung 0.5 ↔ 44 rad/s tick to tick against a parked car). What a player feels: a car without traction
-  control (the quad) now spins its wheels on a full-throttle launch (peak slip 5.8 m/s, was 0.66) and is livelier;
-  cars with traction control launch as before (slip 0.3-1.7 m/s). 0→top times, top speeds (±0.05), grass/sand and
+  control (the quad), flat out, chirps its tyres for ~0.1 s as the clutch takes up after the 1-2 shift (peak slip
+  5.8 m/s, was 0.4; the pull-away itself barely slips and its speed trace is unchanged); cars with traction control
+  launch as before (slip 0.3-1.7 m/s). 0→top times, top speeds (±0.05), grass/sand and
   braking distances are unchanged for all 11 (table below), as are the wall, stairs and slab tables; HandlingTest's
   handbrake-turn and slalom pins hold. Pin: `EngineTest.withoutTractionControlAFullThrottleLaunchSpinsTheWheels`.
 - **Traction control caps torque, never cuts to nothing (one rule for every car)**: from the encoded state only, the
   grip estimate (Σ µ·surface·wear·load·R of the driven wheels on the ground) caps the clutch's torque, and once the
   clutch is engaged or locked the engine's torque too (the clutch still closes on time). It goes from the tyres' peak
-  at tcsSlip down to what a sliding tyre carries (slideRatio) at 2 × tcsSlip. Before: (1) the cap applied only above
+  at tcsSlip down to half of it at 2 × tcsSlip: below a sliding tyre's force (slideRatio 0.72), so a spinning wheel
+  always comes back into grip. (Fading only to the sliding level held a spinning wheel spinning for good: two sedans
+  crashing nose to nose from 3 blocks, 100 % against 60 %, stood off on spinning wheels, 1.3-2.3 blocks in 8 s; now
+  the stronger car wins 29.4 / 27.8 / 26.9 blocks from touching / 3 / 16 blocks apart,
+  `theStrongerPedalWinsANoseToNoseShoveFromAnyStartingGap`. Goldens moved: slalom, drift, jump, crash.) Before: (1) the cap applied only above
   the clutch's full-engage revs, so in a stall shove the car at its stall revs (~1650) passed 403 N·m, above its grip,
   while the other was held at 305: the shove went to whichever car sat below 1800 rpm; (2) the slip cut took the drive
   to zero, the wheel snapped loose again within a substep, and a car shoved sideways into its door stood for seconds,
@@ -260,16 +265,23 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   | truck → truck | touching | 0.1 | 0.1 | 0.2 | 41.4 (4.8 m/s) |
   | truck → truck | 1 block | 0.4 | 3.0 | 37.9 | 43.2 |
 
-  The parked car's locked handbrake axle holds with the same grip the pusher's driven axle has, so it gives way at a
+  The jump in a row (sedan → sedan from rest: nothing at 60 %, 57 blocks at 80 %) is the breakaway of static against
+  sliding friction (the locked axle holds at µN, slides at 0.72 µN), not a latch: below it nothing moves, above it the
+  sliding car keeps going. The parked car's locked handbrake axle holds with the same grip the pusher's driven axle has, so it gives way at a
   breakaway pedal: leaning from rest from 35-85 % (twins), with a block's run-up from 25-65 % (a moving start breaks it
   loose and sliding grip is 72 % of static). That is static against sliding friction, not a second regime; flat out,
   every car shoves its parked twin at a useful pace (18-123 blocks in 10 s). On release the parked car slides to a stop
   on its locked wheels (from 11 m/s about 16 blocks, the coasting pusher behind it included) and stays. Pins:
   `CarPairTest.theParkingBrakeHoldsUntilSomeoneDrivesTheCar`, `anEqualCarShovesAParkedOneFrom40PercentAQuadNeverShovesTheTruck` (now:
   flat out > 10 blocks, 10 % < 1), `aParkedCarOnASlabRoadNeverCreeps`.
+- **Drift**: a handbrake entry at 16 m/s and a scripted driver hold the rear-drive sedan (traction control off) at
+  29° for the whole 6.7 s window (`HandlingTest.aHandbrakeTurnStartsADriftThatCountersteeringHolds`, enabled again).
+  The tyres could always do it: 14 of 162 scripted drivers held over 2 s on the old core, 6 of 162 now; the pinned
+  driver failed (countersteer from 5°, half the throttle gain, never fully off the throttle). The pinned one:
+  countersteer ∝ (angle − 10°)/35, throttle 0.5 + (30° − angle)/8, 0-1. A player has to work for it, as in a real car.
 - **Escaping a nose on the door**: idle nose (leaning, not pushing), every pair and angle: B starts its engine (~1.6 s)
   and is clear within a second (`aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor`). Both on full throttle (the nose
-  ploughing into the door the whole time): diplomat on diplomat out in 4.1 s (0°), 3.15 s (+30°), carried off at −30°;
+  ploughing into the door the whole time): diplomat on diplomat out in 5.35 s (0°), 3.35 s (+30°), carried off at −30°;
   B moves the whole time after its engine starts.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth

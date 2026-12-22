@@ -850,11 +850,13 @@ public final class CarSim {
                 CarSpec.Wheel w = spec.wheels[i];
                 if (w.drive > 0 && contact[i]) grip += spec.mu * surfaces.get(surf[i]).grip * wearGrip(s, i) * load[i] * w.radius;
             }
-            // ... and once they slip past tcsSlip, down toward what a sliding tyre carries (at 2 × tcsSlip): the wheel
-            // keeps turning at a torque it can hold instead of the drive being cut to nothing and the wheel snapping loose
-            // again within a step (a car shoved sideways into its door stood still for seconds, the cut chattering)
+            // ... and once they slip past tcsSlip, down to half the peak at 2 × tcsSlip: a continuous cap, not a cut to
+            // nothing (that snapped the wheel loose again within a step: a car shoved sideways into its door stood still
+            // for seconds, the cut chattering), and below what a sliding tyre carries (slideRatio), so a spinning wheel
+            // always comes back into grip (capped at the sliding level it spun on for good: two cars crashing nose to
+            // nose from 3 blocks stood off, both spinning, 1.3-2.3 blocks in 8 s instead of the stronger one winning)
             double over = clamp((driveSlip(s, fwd) - spec.tcsSlip) / spec.tcsSlip, 0, 1);
-            double gripT = grip * (1 - over * (1 - spec.slideRatio)) / Math.abs(total * spec.efficiency);
+            double gripT = grip * (1 - over * 0.5) / Math.abs(total * spec.efficiency);
             slipCap = Math.min(cap, gripT);
             if (s.clutchLocked || engage >= 1) {
                 // engaged: it cuts the engine's torque (the clutch still closes on time; capping the clutch instead

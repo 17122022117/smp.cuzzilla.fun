@@ -17,9 +17,10 @@ class EngineTest {
     }
 
     @Test
-    void withoutTractionControlAFullThrottleLaunchSpinsTheWheels() {
+    void withoutTractionControlTheFirstUpshiftChirpsTheWheels() {
         // drive torque beyond the tyres' peak spins the wheel up by the excess (it used to be swallowed by the sub-peak
-        // solve between one and two times the grip, so the quad launched at 0.66 m/s slip: now ~5.8)
+        // solve between one and two times the grip): the quad, flat out, chirps its tyres for ~0.1 s as the clutch takes
+        // up after the 1-2 shift (peak slip ~5.8 m/s, was 0.4; the pull-away itself barely slips, speed unchanged)
         CarSpec q = Cars.spec("quad");
         Rig r = CarsTest.at(q, new GridWorld(Surfaces.ROAD));
         double peak = 0;
@@ -27,7 +28,7 @@ class EngineTest {
             r.run(1, Rig.throttle(1));
             for (int i = 0; i < q.wheels.length; i++) if (q.wheels[i].drive > 0) peak = Math.max(peak, r.s.slip[i]);
         }
-        assertTrue(q.tcsSlip <= 0 && peak > 2, "quad launch slip " + peak + " m/s");
+        assertTrue(q.tcsSlip <= 0 && peak > 2, "quad slip in the first 4 s " + peak + " m/s");
     }
 
     @Test
