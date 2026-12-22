@@ -226,7 +226,11 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
 - **Traction control caps torque, never cuts to nothing (one rule for every car)**: from the encoded state only, the
   grip estimate (Σ µ·surface·wear·load·R of the driven wheels on the ground) caps the clutch's torque, and once the
   clutch is engaged or locked the engine's torque too (the clutch still closes on time). It goes from the tyres' peak
-  at tcsSlip down to what a sliding tyre carries (slideRatio) at 2 × tcsSlip. Before: (1) the cap applied only above
+  at tcsSlip down to half of it at 2 × tcsSlip: below a sliding tyre's force (slideRatio 0.72), so a spinning wheel
+  always comes back into grip. (Fading only to the sliding level held a spinning wheel spinning for good: two sedans
+  crashing nose to nose from 3 blocks, 100 % against 60 %, stood off on spinning wheels, 1.3-2.3 blocks in 8 s; now
+  the stronger car wins 29.4 / 27.8 / 26.9 blocks from touching / 3 / 16 blocks apart,
+  `theStrongerPedalWinsANoseToNoseShoveFromAnyStartingGap`. Goldens moved: slalom, drift, jump, crash.) Before: (1) the cap applied only above
   the clutch's full-engage revs, so in a stall shove the car at its stall revs (~1650) passed 403 N·m, above its grip,
   while the other was held at 305: the shove went to whichever car sat below 1800 rpm; (2) the slip cut took the drive
   to zero, the wheel snapped loose again within a substep, and a car shoved sideways into its door stood for seconds,
@@ -277,7 +281,7 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
   countersteer ∝ (angle − 10°)/35, throttle 0.5 + (30° − angle)/8, 0-1. A player has to work for it, as in a real car.
 - **Escaping a nose on the door**: idle nose (leaning, not pushing), every pair and angle: B starts its engine (~1.6 s)
   and is clear within a second (`aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor`). Both on full throttle (the nose
-  ploughing into the door the whole time): diplomat on diplomat out in 4.1 s (0°), 3.15 s (+30°), carried off at −30°;
+  ploughing into the door the whole time): diplomat on diplomat out in 5.35 s (0°), 3.35 s (+30°), carried off at −30°;
   B moves the whole time after its engine starts.
 - **Swept car-vs-car (speculative contacts)**: each solve looks as far ahead as the pair can close in the next
   substep (relative speed of the centres + spin × reach, × DT, + 0.01). The real boxes are tested first (their depth

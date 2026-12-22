@@ -239,6 +239,37 @@ class CarPairTest {
     }
 
     @Test
+    void theStrongerPedalWinsANoseToNoseShoveFromAnyStartingGap() {
+        // tier-2 sedans nose to nose, 100 % against 60 % from 4 s: the stronger car wins about the same from touching,
+        // 3 blocks or 16 blocks apart. From 3 blocks it stood off (1.3-2.3 blocks in 8 s): after the crash both spun their
+        // wheels on locked clutches, traction control holding them at exactly the sliding tyre's force
+        CarSpec c = CarSpec.tier(2);
+        double lo = 0, hi = 40;
+        for (int it = 0; it < 40; it++) {
+            double mid = (lo + hi) / 2;
+            CarPair p = new CarPair(c, c);
+            p.solve(CarState.spawn(c, Vec3.ZERO, 0, 50), CarState.spawn(c, new Vec3(0, 0, mid), 180, 50));
+            if (p.overlap > 0) lo = mid; else hi = mid;
+        }
+        StringBuilder out = new StringBuilder();
+        for (double gap : new double[]{0.1, 3, 16}) {
+            Two t = new Two(c, c, new Vec3(0, 0, hi + gap), 180, FLAT);
+            t.b.occupied = true;
+            t.a.running = true;
+            t.b.running = true;
+            double a0 = t.a.pz;
+            for (int k = 0; k < 1200; k++) {
+                t.sa.substep(t.a, k >= 240 ? CarInput.of(1, 0, 0, false) : CarInput.NONE, FLAT);
+                t.sb.substep(t.b, k >= 240 ? CarInput.of(0.6, 0, 0, false) : CarInput.NONE, FLAT);
+                t.pair.solve(t.a, t.b);
+            }
+            out.append(String.format(" %.1f apart: %.1f", gap, t.a.pz - a0));
+            assertTrue(t.a.pz - a0 > 20, gap + " blocks apart: the stronger car moved " + (t.a.pz - a0));
+        }
+        System.out.println("100 % against 60 %, the stronger car's distance in 8 s:" + out);
+    }
+
+    @Test
     void aCarGetsOutQuicklyFromANoseLeaningIdleOnItsDoor() {
         // the ordinary case beside the full-throttle pin: the nose car idle (leaning, not pushing). B starts its engine
         // (~1.6 s), then is clear within a second, every pair and angle

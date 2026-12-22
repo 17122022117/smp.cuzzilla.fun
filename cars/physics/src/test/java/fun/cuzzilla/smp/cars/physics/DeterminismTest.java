@@ -64,10 +64,10 @@ class DeterminismTest {
     static {
         // recorded 2026-12-22 on HotSpot (JDK 25); any change to the step's arithmetic changes them: re-record on purpose
         GOLDEN.put("launch", 0x167fe088f739b125L);
-        GOLDEN.put("slalom", 0xd02e931319e2a904L);
-        GOLDEN.put("drift", 0x4d7a504c711b66b3L);
-        GOLDEN.put("jump", 0xf4b4657c74bc28c5L);
-        GOLDEN.put("crash", 0x8ad92ac0482efb83L);
+        GOLDEN.put("slalom", 0xe400677368578e55L);
+        GOLDEN.put("drift", 0xe04ff84a3b5127fdL);
+        GOLDEN.put("jump", 0x70ce20f9845b4bbbL);
+        GOLDEN.put("crash", 0x5bb2ff3e26d344b9L);
         GOLDEN.put("stairs", 0x1be60164527d2319L);
         GOLDEN.put("truck", 0x35aa5d2c4b77c0f4L);
     }
