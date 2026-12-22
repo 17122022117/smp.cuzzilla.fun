@@ -1866,7 +1866,12 @@ open (chat, a menu) releases everything; the lights stay as they are. Gamepad: t
 left stick steers (curve 1.6), A handbrake, L3 horn, d-pad up lights, X car menu, d-pad right the view; it shakes on a
 crash where the browser can. Touch: the movement stick steers (curve 1.5), pedals under the right thumb, handbrake,
 horn, lights and car menu above them; sneak gets out. Whoever has the wheel attacks and uses nothing (the clicks are
-swallowed before guns or vanilla see them); passengers keep both.
+swallowed before guns or vanilla see them), except with food or a drink in a hand: those clicks are vanilla's, a
+driver may eat; passengers keep everything (the server hides a car's click boxes from its own riders, so their
+right-click is a use of the held item). The front wheels are drawn at the physics' own angle, wheel by wheel (the
+inner one turns more; `SmpCarVars.wheelSteer`, from the snapshot's steer and the wheelbase as the core takes it), the
+steering wheel and handlebars from the rudder (±45 = full lock); the lean test holds the drawn angles to
+`CarState.steerTan` within half a degree at full lock, sign included, on the driver's and a watcher's screen.
 
 ### Cameras
 Placed from the car as drawn this frame, never from the player entity (20 positions a second, a tick late). First
@@ -1928,7 +1933,14 @@ Getting in is vanilla's right-click on the car (the server picks the seat neares
 drive, views, get out; 0 corrections), `cars/test_driving.py` (input latency, passenger and the wheel changing hands
 while rolling, pushing a parked car, crashes into a wall and a parked car, the feel strips: launch, slalom, handbrake
 turn, slab road, kerb, night), `cars/test_link.py` (`SMP_CAR_LAG=1`: the same drive on three links through
-`cars/lagproxy.py`). They need the private pack and geometry and skip without them. Pictures go to `SMP_CAR_SHOTS`
+`cars/lagproxy.py`; a drive past 150 blocks fails with a quarter-second log of pedals, wheel and both sides'
+positions), `cars/test_get_in.py` (one click seats, from every side, the moment a car appears, low and tall cars),
+`cars/test_views.py` (one's own body in the outside views, the chase angle pictures, twelve door clicks beside a seated
+driver), `cars/test_camera.py` (the chase view still at rest and on a straight, its lag in a steady bend, strips of
+six drives through each view), `cars/test_keep.py` (`SMP_CAR_KEEP=1`: not a test, the stack kept up with a window to
+drive by hand; with `SMP_CAR_KEEP_SECONDS` its own headless check). The harness gives the game the mouse BEFORE it
+aims a player (a first capture after aiming sometimes turned the view to the sky and the click met nothing: every
+"click that never reached the server" on record). They need the private pack and geometry and skip without them. Pictures go to `SMP_CAR_SHOTS`
 (private, never committed).
 
 ### Open

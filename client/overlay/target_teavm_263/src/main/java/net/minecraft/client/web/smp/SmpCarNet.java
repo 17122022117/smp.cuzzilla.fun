@@ -95,7 +95,7 @@ public final class SmpCarNet {
 			}
 		};
 		Camera.webCar = SmpCarNet::frame;
-		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0;
+		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0 && !eatsOrDrinks();
 	}
 
 	static CarClient client() {
@@ -503,6 +503,13 @@ public final class SmpCarNet {
 		} catch (Throwable t) {
 			complain("sound", t);
 		}
+	}
+
+	/** Food or a drink in either hand: the one thing a driver's hands leave the wheel for (the clicks go to vanilla). */
+	private static boolean eatsOrDrinks() {
+		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
+		return p != null && (p.getMainHandItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE)
+			|| p.getOffhandItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE));
 	}
 
 	/** Which physics wheel each wheel of the model is: the nearest one (the model's dual tyres share one). */
