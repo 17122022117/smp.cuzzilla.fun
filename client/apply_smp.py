@@ -998,6 +998,9 @@ def replace_once(text: str, anchor: str, new: str, where: str) -> str:
     return text.replace(anchor, new)
 
 
+CAR_SOURCES = ("physics", "net", "check")
+
+
 def copy_overlay(root: Path) -> None:
     src = HERE / "overlay"
     count = 0
@@ -1008,6 +1011,19 @@ def copy_overlay(root: Path) -> None:
             shutil.copyfile(f, dest)
             count += 1
     print(f"apply_smp: overlay copied ({count} files)")
+    # cars (docs/CARS-PLAN.md): the physics core, the netcode and the determinism checker are the very sources
+    # smp-polish compiles; nothing is copied into the repo twice
+    count = 0
+    for part in CAR_SOURCES:
+        src = HERE.parent / "cars" / part / "src" / "main" / "java"
+        if not src.is_dir():
+            fail(f"cars sources missing: {src}")
+        for f in src.rglob("*.java"):
+            dest = root / "target_teavm_263" / "src" / "main" / "java" / f.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, dest)
+            count += 1
+    print(f"apply_smp: cars sources copied ({count} files)")
 
 
 def apply_text_edits(root: Path) -> None:

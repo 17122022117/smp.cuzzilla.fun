@@ -142,6 +142,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] cars: " + t);
 		}
+		try {
+			SmpCarCheck.frame();   // tests: the physics core's determinism in this browser (local pages only)
+		} catch (Throwable t) {
+			System.out.println("[smp] car check: " + t);
+		}
 	}
 
 	public static void install() {
