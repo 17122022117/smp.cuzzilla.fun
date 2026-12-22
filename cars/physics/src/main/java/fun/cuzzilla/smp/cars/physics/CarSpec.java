@@ -5,9 +5,10 @@ import java.util.Map;
 /**
  * Everything that makes one car model drive the way it does. Units: blocks = metres, kg, seconds, N, N·m, rad.
  *
- * <p>Car-local frame (Minecraft's handedness): z = forward, y = up, x = LEFT; origin = centre of mass. The pack's
- * model space (+z forward, +y up, +x left; origin near the rear axle on the ground) maps to it by
- * subtracting {@link #comOffset}: local = model - comOffset (docs/CARS-PLAN.md § Frames).
+ * <p>Car-local frame (Minecraft's handedness): z = forward, y = up, x = LEFT; origin = centre of mass. The model space
+ * (+z forward, +y up, +x left; for the pack: origin at the rear axle's centre at hub height, {@link #originHeight}
+ * above the ground; for the generic {@link Cars} specs: on the ground) maps to it by subtracting {@link #comOffset}:
+ * local = model - comOffset (docs/CARS-PLAN.md § Frames).
  *
  * <p>One spec per car model: geometry (wheels, body boxes, mass) generated from the pack, tuning (engine, grip, tier)
  * from the car config ({@link #load}). The server sends the final spec to clients as exact bits ({@link #encode}), so
@@ -71,6 +72,12 @@ public final class CarSpec {
 
     public String id = "sedan";
 
+    /**
+     * How far the drive torque follows the wheels' loads, 0..1: 0 = open centre differential (fixed shares, a road
+     * car), 1 = locked like a 4×4's low range (an axle that goes light on a steep slope hands its torque to the other).
+     */
+    public double driveLock = 0;
+
     // --- body
     public double mass = 1200;
     /**
@@ -87,8 +94,13 @@ public final class CarSpec {
             -0.9, -0.15, -1.45, 0.9, 0.85, 1.45,
             -0.9, 0.12, 1.45, 0.9, 0.55, 2.1,
             -0.9, 0.12, -2.1, 0.9, 0.65, -1.45};
-    /** Model origin (centre on the ground) to the centre of mass, in model space. */
+    /** Model origin to the centre of mass, in model space. */
     public double comX, comY = 0.52, comZ;
+    /**
+     * How high the model origin sits above the ground with the car at rest: 0 for an origin on the ground (the generic
+     * specs), the wheel radius for the pack's origin at hub height. {@link CarState#spawn} takes the ground point.
+     */
+    public double originHeight;
     /** Principal moments of inertia about the car's x (pitch), y (yaw), z (roll) axes; 0 = from the body boxes. */
     public double inertiaX, inertiaY, inertiaZ;
     /** Angular velocity safety bound (rad/s) and a small angular damping (N·m per rad/s). */
@@ -131,24 +143,32 @@ public final class CarSpec {
     public double engineInertia = 0.18;
     /** Automatic clutch: torque it can pass when fully engaged, and the rpm where it's fully engaged (slips below). */
     public double clutchNm = 3000, clutchEngageRpm = 1800;
-    /** Six speeds with a short first gear: Minecraft hills are 1-block steps every few blocks (see climbReach). */
+    /** Six speeds with a short first gear: Minecraft hills are 1-block steps every few blocks (see stepWindow). */
     public double[] gears = {4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
     public double reverseRatio = 3.2, finalDrive = 3.9, efficiency = 0.85;
     public double shiftUpRpm = 6000, shiftDownRpm = 2400, shiftTime = 0.25;
 
     // --- brakes
     public double handbrakeNm = 4000;
+    /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
+    public double coastBrake = 0.05;
+    /** A parked car resists a push of this many times its weight on the flat (plus what a slope pulls, ×1.1). */
+    public double parkResist = 0.1;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
 
     // --- speed (owner 2026-12-21: top speed near elytra cruise; roads make cars faster)
     /**
-     * Governor speed on a road (blocks/s); off-road surfaces allow a fraction ({@link Surfaces.Surface#topSpeedFactor}).
+     * Governor speed on a road (blocks/s); off the road the car's own {@link #offRoadTopSpeed} (× the surface's factor).
      * Tiers 22 / 27 / 30: the fastest stays at rocket-boosted elytra cruise (~30-34 blocks/s), so a car never
      * outruns chunk generation faster than an elytra already does.
      */
     public double topSpeed = 27, reverseTopSpeed = 8, governorBand = 2;
+    /** Governor speed on grass/dirt (blocks/s; 0 = 82 % of {@link #topSpeed}); off-roaders lose little off the road. */
+    public double offRoadTopSpeed;
+    /** Top speed factor with the wheels in shallow water (C0: ×0.5). */
+    public double wadingTopSpeed = 0.5;
     /** Aerodynamic drag (N per (m/s)²) and the extra drag beyond 108 % of the allowed speed (N per m/s), for downhills. */
     public double drag = 0.42, overspeedDrag = 600;
 
@@ -177,15 +197,18 @@ public final class CarSpec {
 
     // --- collisions
     public double restitution = 0.15, contactFriction = 0.4;
+    /** The underbody's friction: it slides over a crest's slab corners (the wheels ride the smoothed road below them). */
+    public double floorFriction = 0.1;
     /**
-     * A wheel looks this far ahead/behind for a step to climb, up to climbMax high (1 block), and ramps onto it
-     * (docs/CARS-PLAN.md § Steps): Minecraft terrain is made of 1-block steps a real car couldn't take, so every car
-     * can, smoothly, before its bumper reaches the step. Smaller steps (slabs, stairs) ramp over a shorter distance,
-     * reach × (h / climbMax)², so stairs drive like their slope.
+     * The ground a wheel rides is the block tops along its path averaged over ±stepWindow blocks (docs/CARS-PLAN.md
+     * § Steps, {@link Terrain#profile}): Minecraft terrain is made of steps a real car couldn't take, so a 1-block step
+     * is a 2-block ramp, a slab road a smooth 1:2 slope and a stair flight a smooth 45° one. Steps taller than climbMax
+     * are walls (up) or edges (down). Above stepWindowSpeed (m/s) the window widens in proportion: a fast tyre bridges a
+     * small rise instead of kicking its corner up (a half-block kerb under one wheel at 30 b/s doesn't roll the car).
      */
-    public double climbReach = 2.4, climbMax = 1.05;
-    /** Steepest step ramp (rise per run, 0.45 ≈ 24°): stairs and slabs drive as a ramp no steeper than this. */
-    public double maxRampSlope = 0.45;
+    public double stepWindow = 1.0, stepReach = 0.5, climbMax = 1.05, stepWindowSpeed = 8;
+    /** Against a step-high block the body collides only above this height over the wheels' ground (a skid). */
+    public double skidHeight = 0.3;
 
     // --- sleeping (driverless cars cost nothing when at rest)
     public double sleepSpeed = 0.05, sleepTime = 1.0;
@@ -209,6 +232,7 @@ public final class CarSpec {
 
     /** Fills derived values (inertia from the body boxes) and validates. */
     public CarSpec finish() {
+        if (offRoadTopSpeed <= 0) offRoadTopSpeed = topSpeed * 0.82;
         if (inertiaX <= 0 || inertiaY <= 0 || inertiaZ <= 0) {
             double x0 = Double.POSITIVE_INFINITY, y0 = x0, z0 = x0, x1 = Double.NEGATIVE_INFINITY, y1 = x1, z1 = x1;
             for (int b = 0; b < body.length; b += 6) {
@@ -296,6 +320,7 @@ public final class CarSpec {
         id = f.s("id", id);
         mass = f.d("mass", mass); gravity = f.d("gravity", gravity); body = f.da("body", body);
         comX = f.d("comX", comX); comY = f.d("comY", comY); comZ = f.d("comZ", comZ);
+        originHeight = f.d("originHeight", originHeight);
         inertiaX = f.d("inertiaX", inertiaX); inertiaY = f.d("inertiaY", inertiaY); inertiaZ = f.d("inertiaZ", inertiaZ);
         maxAngularSpeed = f.d("maxAngularSpeed", maxAngularSpeed); angularDamping = f.d("angularDamping", angularDamping);
         int n = f.list("wheels", wheels.length);
@@ -321,13 +346,15 @@ public final class CarSpec {
         torqueScale = f.d("torqueScale", torqueScale);
         idleRpm = f.d("idleRpm", idleRpm); redlineRpm = f.d("redlineRpm", redlineRpm);
         engineBrakeNm = f.d("engineBrakeNm", engineBrakeNm); engineInertia = f.d("engineInertia", engineInertia);
+        driveLock = f.d("driveLock", driveLock);
         clutchNm = f.d("clutchNm", clutchNm); clutchEngageRpm = f.d("clutchEngageRpm", clutchEngageRpm);
         gears = f.da("gears", gears); reverseRatio = f.d("reverseRatio", reverseRatio);
         finalDrive = f.d("finalDrive", finalDrive); efficiency = f.d("efficiency", efficiency);
         shiftUpRpm = f.d("shiftUpRpm", shiftUpRpm); shiftDownRpm = f.d("shiftDownRpm", shiftDownRpm);
         shiftTime = f.d("shiftTime", shiftTime);
-        handbrakeNm = f.d("handbrakeNm", handbrakeNm); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
+        handbrakeNm = f.d("handbrakeNm", handbrakeNm); coastBrake = f.d("coastBrake", coastBrake); parkResist = f.d("parkResist", parkResist); abs = f.b("abs", abs); tcsSlip = f.d("tcsSlip", tcsSlip);
         topSpeed = f.d("topSpeed", topSpeed); reverseTopSpeed = f.d("reverseTopSpeed", reverseTopSpeed);
+        offRoadTopSpeed = f.d("offRoadTopSpeed", offRoadTopSpeed); wadingTopSpeed = f.d("wadingTopSpeed", wadingTopSpeed);
         governorBand = f.d("governorBand", governorBand); drag = f.d("drag", drag);
         overspeedDrag = f.d("overspeedDrag", overspeedDrag);
         fuelCapacity = f.d("fuelCapacity", fuelCapacity); fuelIdle = f.d("fuelIdle", fuelIdle);
@@ -338,8 +365,9 @@ public final class CarSpec {
         fluidDrag = f.d("fluidDrag", fluidDrag); buoyancy = f.d("buoyancy", buoyancy);
         stallDepth = f.d("stallDepth", stallDepth); restartTime = f.d("restartTime", restartTime);
         restitution = f.d("restitution", restitution); contactFriction = f.d("contactFriction", contactFriction);
-        climbReach = f.d("climbReach", climbReach); climbMax = f.d("climbMax", climbMax);
-        maxRampSlope = f.d("maxRampSlope", maxRampSlope);
+        floorFriction = f.d("floorFriction", floorFriction);
+        stepWindow = f.d("stepWindow", stepWindow); stepReach = f.d("stepReach", stepReach); climbMax = f.d("climbMax", climbMax);
+        stepWindowSpeed = f.d("stepWindowSpeed", stepWindowSpeed); skidHeight = f.d("skidHeight", skidHeight);
         sleepSpeed = f.d("sleepSpeed", sleepSpeed); sleepTime = f.d("sleepTime", sleepTime);
     }
 
@@ -350,6 +378,22 @@ public final class CarSpec {
     public static CarSpec load(Map<String, ?> data) {
         CarSpec s = new CarSpec();
         s.fields(new MapReader(data));
+        return s.finish();
+    }
+
+    /**
+     * A new, validated copy with some fields replaced by plain data (the keys of {@link #load}, top level: any scalar
+     * field by its Java name, plus wheels/axles/body/gears/torqueRpm/torqueNm as lists): per-car config. An unknown key or
+     * a value of the wrong type throws. New mass or body boxes derive the inertia again. For a launch car use {@link CarGeometry#forCar(String, Map, Map)}:
+     * it applies the overrides before the power is calibrated.
+     */
+    public CarSpec with(Map<String, ?> data) {
+        CarSpec s = decode(encode());
+        if (data.containsKey("mass") || data.containsKey("body")) s.inertiaX = s.inertiaY = s.inertiaZ = 0;
+        MapReader r = new MapReader(data, true);
+        s.fields(r);
+        // a typo in a config override must not silently do nothing
+        for (String k : data.keySet()) if (!r.read.contains(k)) throw new IllegalArgumentException("unknown car setting: " + k);
         return s.finish();
     }
 
@@ -374,17 +418,32 @@ public final class CarSpec {
     private static final class MapReader implements Fields {
         private final java.util.ArrayList<Map<String, ?>> stack = new java.util.ArrayList<>();
 
-        MapReader(Map<String, ?> root) { stack.add(root); }
+        private final boolean strict;
+        final java.util.HashSet<String> read = new java.util.HashSet<>();
 
-        private Object get(String k) { return stack.get(stack.size() - 1).get(k); }
+        MapReader(Map<String, ?> root) { this(root, false); }
 
-        public double d(String k, double v) { Object o = get(k); return o instanceof Number ? ((Number) o).doubleValue() : v; }
+        /** strict: a value of the wrong type is an error (unknown keys: checked by the caller against {@link #read}). */
+        MapReader(Map<String, ?> root, boolean strict) { stack.add(root); this.strict = strict; }
 
-        public int i(String k, int v) { Object o = get(k); return o instanceof Number ? ((Number) o).intValue() : v; }
+        private Object get(String k) {
+            if (stack.size() == 1) read.add(k);
+            return stack.get(stack.size() - 1).get(k);
+        }
 
-        public boolean b(String k, boolean v) { Object o = get(k); return o instanceof Boolean ? (Boolean) o : v; }
+        private <T> T typed(String k, Object o, Class<T> type, T v) {
+            if (type.isInstance(o)) return type.cast(o);
+            if (o != null && strict) throw new IllegalArgumentException("car setting " + k + ": not a " + type.getSimpleName() + ": " + o);
+            return v;
+        }
 
-        public String s(String k, String v) { Object o = get(k); return o instanceof String ? (String) o : v; }
+        public double d(String k, double v) { return typed(k, get(k), Number.class, v).doubleValue(); }
+
+        public int i(String k, int v) { Number o = typed(k, get(k), Number.class, null); return o == null ? v : o.intValue(); }
+
+        public boolean b(String k, boolean v) { return typed(k, get(k), Boolean.class, v); }
+
+        public String s(String k, String v) { return typed(k, get(k), String.class, v); }
 
         public double[] da(String k, double[] v) {
             Object o = get(k);

@@ -13,7 +13,7 @@ import fun.cuzzilla.smp.cars.physics.World;
  */
 public final class PhysCar implements CarSim {
     /** {@link CarView#flags} bits. */
-    public static final int AIRBORNE = 1, SHIFTING = 2, RUNNING = 4, SKID_FRONT = 8, SKID_REAR = 16, IN_FLUID = 32, IN_LAVA = 64;
+    public static final int AIRBORNE = 1, SHIFTING = 2, RUNNING = 4, SKID_FRONT = 8, SKID_REAR = 16, IN_FLUID = 32, IN_LAVA = 64, CLIMB_BLOCKED = 128;
     /** A wheel sliding faster than this (m/s) skids (sound, marks, smoke). */
     public static final double SKID = 2.5;
 
@@ -58,6 +58,7 @@ public final class PhysCar implements CarSim {
         c.cx = (x1 + x0) / 2;
         c.cy = (y1 + y0) / 2;
         c.cz = (z1 + z0) / 2;
+        c.boxes = p.body.clone();
         c.maxSpeed = p.maxSpeed();
         c.maxAccel = p.maxAccel();
         c.maxAngVel = p.maxAngular();
@@ -87,6 +88,27 @@ public final class PhysCar implements CarSim {
             last = fun.cuzzilla.smp.cars.physics.CarInput.unpack(sim4);
         }
         sim.substep(s, last, world);
+        if (s.impact > hit) {
+            hit = s.impact;
+            hitNx = s.impactNx;
+            hitNy = s.impactNy;
+            hitNz = s.impactNz;
+        }
+    }
+
+    private double hit, hitNx, hitNy, hitNz;
+
+    /**
+     * The hardest hit against blocks since the last call: closing speed in m/s (0 = none) and, in {@code normal}, the
+     * direction the blocks pushed back. For the server's damage rules and the client's crash sound.
+     */
+    public double takeImpact(double[] normal) {
+        double h = hit;
+        normal[0] = hitNx;
+        normal[1] = hitNy;
+        normal[2] = hitNz;
+        hit = 0;
+        return h;
     }
 
     @Override
@@ -121,7 +143,7 @@ public final class PhysCar implements CarSim {
         o.rpm = s.running ? s.rpm() : 0;
         o.gear = s.gear;
         o.flags = (s.airborne ? AIRBORNE : 0) | (s.shifting ? SHIFTING : 0) | (s.running ? RUNNING : 0) | (front ? SKID_FRONT : 0)
-                | (rear ? SKID_REAR : 0) | (s.fluidDepth > 0 ? IN_FLUID : 0) | (s.inLava ? IN_LAVA : 0);
+                | (rear ? SKID_REAR : 0) | (s.fluidDepth > 0 ? IN_FLUID : 0) | (s.inLava ? IN_LAVA : 0) | (s.climbBlocked ? CLIMB_BLOCKED : 0);
     }
 
     @Override
@@ -130,7 +152,8 @@ public final class PhysCar implements CarSim {
     }
 
     private CarState decode(byte[] exact) {
-        CarState d = CarState.decode(exact);                 // throws IllegalArgumentException on anything else
+        CarState d = CarState.decode(exact, spec);           // throws IllegalArgumentException on anything a car of this
+                                                             // spec cannot be (the core's own sane()); our checks follow
         if (d.wheels != s.wheels) {
             throw new IllegalArgumentException("wheel count");
         }
@@ -176,11 +199,13 @@ public final class PhysCar implements CarSim {
         CarState d = decode(claimed);
         CarModifiers mine = CarModifiers.of(s);
         long steps = s.steps;
+        boolean occupied = s.occupied;
         boolean asleep = s.asleep;
         double sleepTimer = s.sleepTimer;
         s.copyFrom(d);
         mine.applyTo(s);                                     // fuel, wear, flats, scales, engine enabled: the server's
         s.steps = steps;                                     // the clock is the server's too
+        s.occupied = occupied;                               // ... and whether someone sits at the wheel
         s.asleep = asleep;
         s.sleepTimer = sleepTimer;
         if (s.running && (!s.engineEnabled || s.fuel <= 0)) {
@@ -208,6 +233,7 @@ public final class PhysCar implements CarSim {
 
     @Override
     public void engine(boolean on) {
+        s.occupied = on;                                     // (a driver at the wheel: it rolls when pushed; empty: parked)
         s.running = on && s.engineEnabled && s.fuel > 0;
         if (on) {
             s.wake();
@@ -216,10 +242,48 @@ public final class PhysCar implements CarSim {
 
     @Override
     public void mods(byte[] blob) {
-        CarModifiers m = CarModifiers.decode(blob);
-        if (m.wear.length != s.wheels) {
+        readMods(blob, s).applyTo(s);
+    }
+
+    /**
+     * An S_MODS blob: a field mask (u8: 1 = sets the fuel; u16: bit i = sets wheel i's wear), then the core's record.
+     * What the mask leaves out stays as the car has it: a driver burns fuel and rubber while a change of something else
+     * (the governor, damage) is on its way, and that must not be handed back. Every number is real either way.
+     */
+    public static byte[] modsBlob(CarModifiers m, boolean fuel, int wearMask) {
+        byte[] core = m.encode(), b = new byte[3 + core.length];
+        b[0] = (byte) (fuel ? 1 : 0);
+        b[1] = (byte) (wearMask >>> 8);
+        b[2] = (byte) wearMask;
+        System.arraycopy(core, 0, b, 3, core.length);
+        return b;
+    }
+
+    /** The record to apply to {@code now}: throws IllegalArgumentException on anything malformed or not finite. */
+    static CarModifiers readMods(byte[] blob, CarState now) {
+        if (blob.length < 3 || (blob[0] & ~1) != 0) {
+            throw new IllegalArgumentException("not car modifiers");
+        }
+        int wearMask = (blob[1] & 0xff) << 8 | blob[2] & 0xff;
+        CarModifiers m = CarModifiers.decode(java.util.Arrays.copyOfRange(blob, 3, blob.length));
+        if (m.wear.length != now.wheels || wearMask >>> now.wheels != 0) {
             throw new IllegalArgumentException("wheel count");
         }
-        m.applyTo(s);
+        double sum = m.powerScale + m.topSpeedScale + m.fuel;
+        for (double w : m.wear) {
+            sum += w;
+        }
+        if (Double.isNaN(sum) || Double.isInfinite(sum)) {
+            throw new IllegalArgumentException("not a number");
+        }
+        if ((blob[0] & 1) == 0) {
+            m.fuel = now.fuel;
+        }
+        for (int i = 0; i < now.wheels; i++) {
+            if ((wearMask >>> i & 1) == 0) {
+                m.wear[i] = now.wear[i];
+            }
+        }
+        return m;
     }
 }

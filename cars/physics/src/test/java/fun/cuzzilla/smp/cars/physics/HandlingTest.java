@@ -189,7 +189,9 @@ class HandlingTest {
         CarSpec t = Rig.truck();
         Rig r = new Rig(t, new GridWorld(Surfaces.ROAD).fill(-8, 0, 40, 8, 0, 600, Shapes.FULL, Surfaces.ROAD),
                 new Vec3(0.5, 0, 0.5), 0);
-        r.run(600, Rig.throttle(1));
+        // up to the block step at a crawl (at speed a whole block is a wall: a crash), then flat out along the platform
+        r.until(600, k -> TerrainTest.drive(r, 6), st -> st.pz > 50);
+        r.run(300, k -> { CarInput d = TerrainTest.drive(r, 100); return d; });
         assertTrue(r.groundY() > 0.9 && r.s.pz > 50, "climbed the step: z " + r.s.pz);
         assertTrue(r.s.speed() > 14 && r.maxSpeed <= t.topSpeed * 1.08, "speed " + r.s.speed());
         int stop = r.until(400, k -> Rig.brake(1), s -> s.speed() < 0.3);

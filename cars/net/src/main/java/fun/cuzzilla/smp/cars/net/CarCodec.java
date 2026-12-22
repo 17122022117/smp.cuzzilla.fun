@@ -20,7 +20,7 @@ package fun.cuzzilla.smp.cars.net;
  *   ENTER   u8 2, varint car, u8 seat (255 = any)        EXIT  u8 3
  * server → client
  *   HELLO   u8 0, i32 version
- *   SNAP    u8 1, varint car, u8 track, u8 flags, i32 seq, i32 input, view body
+ *   SNAP    u8 1, varint car, u8 track, u8 flags, i32 seq, i32 input, view body [, varint by, i32 its seq: flag PUSHED]
  *   CORRECT u8 2, varint car, u8 epoch, u8 id, u8 why, i32 seq, blob exact
  *   ADD     u8 3, varint car, i32 entity, text model, i32 paint, CarSpec (9 × f32), u8 track, i32 seq, i32 input, view body
  *   REMOVE  u8 4, varint car
@@ -29,6 +29,12 @@ package fun.cuzzilla.smp.cars.net;
  *   RELEASE u8 7, varint car
  *   FX      u8 8, varint car, u8 kind, i16 strength 1/256
  *   MODS    u8 9, varint car, u8 version, blob   server-owned values the sim needs (fuel left, wear, wrecked)
+ *   TOW     u8 12, varint car, varint by (your car), i32 seq, i32 input, blob exact    you push this car now: simulate it with yours
+ *   UNTOW   u8 13, varint car                                                 ... not any more (from your next report on)
+ *   PUSHED  u8 14, varint car                                                your car is being pushed (you had no pedal down): watch it, send WHEEL
+ *   WHEEL   u8 15, varint car, i32 input                                     the pushed car's own driver steers: its input from your next report on
+ * client → server: WHEEL u8 5, varint car, i32 input      my input while my car is being pushed (a pedal, brake or handbrake takes it back)
+ * STATE and CORRECT end with the pushed cars: u8 count, then varint car + i32 input + blob exact each (CORRECT: + i32 seq).
  * (blob = varint length + bytes)
  * </pre>
  */
@@ -151,6 +157,11 @@ public final class CarCodec {
         public final int[] runInputs = new int[MAX_RUNS];
         public int seq;
         public byte[] exact = new byte[0];
+        /** The cars this driver pushed over the whole span of this report, in the order they were attached. */
+        public int pushed;
+        public final int[] pushedCar = new int[Net.MAX_PUSHED];
+        public final byte[][] pushedExact = new byte[Net.MAX_PUSHED][];
+        public final int[] pushedInput = new int[Net.MAX_PUSHED];
 
         /** How many steps the runs cover. */
         public int covered() {
@@ -187,6 +198,10 @@ public final class CarCodec {
             o.u8(m.runSteps[i]).i32(m.runInputs[i]);
         }
         o.blob(m.exact);
+        o.u8(m.pushed);
+        for (int i = 0; i < m.pushed; i++) {
+            o.varint(m.pushedCar[i]).i32(m.pushedInput[i]).blob(m.pushedExact[i]);
+        }
         return o.bytes();
     }
 
@@ -207,6 +222,20 @@ public final class CarCodec {
             m.runInputs[i] = in.i32();
         }
         m.exact = in.blob(Net.MAX_EXACT);
+        m.pushed = in.u8();
+        if (m.pushed > Net.MAX_PUSHED) {
+            throw new Wire.Malformed("pushed");
+        }
+        for (int i = 0; i < m.pushed; i++) {
+            m.pushedCar[i] = in.varint();
+            m.pushedInput[i] = in.i32();
+            m.pushedExact[i] = in.blob(Net.MAX_EXACT);
+        }
+    }
+
+    /** The rider asks for the car's menu (fuel, radio, seats, trunk). No payload: the server knows where they sit. */
+    public static byte[] menu() {
+        return new Wire.Out().u8(Net.C_MENU).bytes();
     }
 
     public static byte[] enter(int car, int seat) {
@@ -229,9 +258,18 @@ public final class CarCodec {
         return o.bytes();
     }
 
+    /** A snapshot of a car that {@code by} pushes; {@code bySeq} is that car's step at this same instant. */
+    public static byte[] snap(int car, int track, int flags, CarView s, int by, int bySeq) {
+        Wire.Out o = new Wire.Out().u8(Net.S_SNAP).varint(car).u8(track).u8(flags | Net.SNAP_PUSHED).i32(s.seq).i32(s.input);
+        writeView(o, s);
+        return o.varint(by).i32(bySeq).bytes();
+    }
+
     public static final class Snap {
         public int car, track, flags;
         public final CarView state = new CarView();
+        /** With SNAP_PUSHED: the car that pushes this one, and its step at this instant. */
+        public int by, bySeq;
     }
 
     public static void readSnap(Wire.In in, Snap m) {
@@ -242,15 +280,33 @@ public final class CarCodec {
         readView(in, m.state);
         m.state.seq = seq;
         m.state.input = input;
+        m.by = 0;
+        if ((m.flags & Net.SNAP_PUSHED) != 0) {
+            m.by = in.varint();
+            m.bySeq = in.i32();
+        }
     }
 
     public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact) {
-        return new Wire.Out().u8(Net.S_CORRECT).varint(car).u8(epoch).u8(id).u8(why).i32(seq).blob(exact).bytes();
+        return correct(car, epoch, id, why, seq, exact, 0, null, null, null, null);
+    }
+
+    /** A correction with the cars the driver pushes from this step on (exactly these, at these states). */
+    public static byte[] correct(int car, int epoch, int id, int why, int seq, byte[] exact, int pushed, int[] pushedCar, int[] pushedSeq,
+            int[] pushedInput, byte[][] pushedExact) {
+        Wire.Out o = new Wire.Out().u8(Net.S_CORRECT).varint(car).u8(epoch).u8(id).u8(why).i32(seq).blob(exact).u8(pushed);
+        for (int i = 0; i < pushed; i++) {
+            o.varint(pushedCar[i]).i32(pushedSeq[i]).i32(pushedInput[i]).blob(pushedExact[i]);
+        }
+        return o.bytes();
     }
 
     public static final class Correct {
         public int car, epoch, id, why, seq;
         public byte[] exact;
+        public int pushed;
+        public final int[] pushedCar = new int[Net.MAX_PUSHED], pushedSeq = new int[Net.MAX_PUSHED], pushedInput = new int[Net.MAX_PUSHED];
+        public final byte[][] pushedExact = new byte[Net.MAX_PUSHED][];
     }
 
     public static void readCorrect(Wire.In in, Correct m) {
@@ -260,6 +316,52 @@ public final class CarCodec {
         m.why = in.u8();
         m.seq = in.i32();
         m.exact = in.blob(Net.MAX_EXACT);
+        m.pushed = in.u8();
+        if (m.pushed > Net.MAX_PUSHED) {
+            throw new Wire.Malformed("pushed");
+        }
+        for (int i = 0; i < m.pushed; i++) {
+            m.pushedCar[i] = in.varint();
+            m.pushedSeq[i] = in.i32();
+            m.pushedInput[i] = in.i32();
+            m.pushedExact[i] = in.blob(Net.MAX_EXACT);
+        }
+    }
+
+    public static byte[] tow(int car, int by, int seq, int input, byte[] exact) {
+        return new Wire.Out().u8(Net.S_TOW).varint(car).varint(by).i32(seq).i32(input).blob(exact).bytes();
+    }
+
+    public static final class Tow {
+        public int car, by, seq, input;
+        public byte[] exact;
+    }
+
+    public static void readTow(Wire.In in, Tow m) {
+        m.car = in.varint();
+        m.by = in.varint();
+        m.seq = in.i32();
+        m.input = in.i32();
+        m.exact = in.blob(Net.MAX_EXACT);
+    }
+
+    public static byte[] untow(int car) {
+        return new Wire.Out().u8(Net.S_UNTOW).varint(car).bytes();
+    }
+
+    /** To a driver with no pedal down whose car another driver starts to push: the car is simulated over there now. */
+    public static byte[] pushed(int car) {
+        return new Wire.Out().u8(Net.S_PUSHED).varint(car).bytes();
+    }
+
+    /** To the pushing driver: the pushed car's own driver steers (the car's input from the next report boundary on). */
+    public static byte[] towWheel(int car, int input) {
+        return new Wire.Out().u8(Net.S_WHEEL).varint(car).i32(input).bytes();
+    }
+
+    /** From a driver whose car is being pushed: its input now. */
+    public static byte[] wheel(int car, int input) {
+        return new Wire.Out().u8(Net.C_WHEEL).varint(car).i32(input).bytes();
     }
 
     public static final class Add {
@@ -282,6 +384,11 @@ public final class CarCodec {
         o.u8(m.track).i32(m.state.seq).i32(m.state.input);
         writeView(o, m.state);
         o.blob(m.physSpec);
+        int boxes = Math.min(Net.MAX_BOXES, c.boxes.length / 6);
+        o.u8(boxes);
+        for (int i = 0; i < boxes * 6; i++) {
+            o.i32(Float.floatToIntBits((float) c.boxes[i]));
+        }
         return o.bytes();
     }
 
@@ -309,6 +416,14 @@ public final class CarCodec {
         m.state.seq = seq;
         m.state.input = input;
         m.physSpec = in.blob(Net.MAX_SPEC);
+        int boxes = in.u8();
+        if (boxes > Net.MAX_BOXES) {
+            throw new Wire.Malformed("boxes");
+        }
+        c.boxes = new double[boxes * 6];
+        for (int i = 0; i < boxes * 6; i++) {
+            c.boxes[i] = Float.intBitsToFloat(in.i32());
+        }
     }
 
     public static byte[] remove(int car) {
@@ -357,5 +472,106 @@ public final class CarCodec {
 
     public static byte[] fx(int car, int kind, double strength) {
         return new Wire.Out().u8(Net.S_FX).varint(car).u8(kind).i16(q16(strength * 256)).bytes();
+    }
+
+    /** What a watcher's picture needs beyond the motion: health, a wreck, flat tyres, the paint, the radio, the fuel. */
+    public static final class Status {
+        public int car;
+        public float health = 1, maxHealth = 1;
+        /** Net.STATUS_*. */
+        public int flags;
+        /** The car radio's channel, 0 = off. */
+        public int radio;
+        /** Bit i = wheel i is flat (as CarModifiers.flatMask). */
+        public int flatMask;
+        public int paint;
+        /** 0..255 of the tank (0 only when it is really empty). */
+        public int fuel;
+
+        public static int fuelLevel(double fuel, double capacity) {
+            if (!(fuel > 0) || !(capacity > 0)) {
+                return 0;
+            }
+            return Math.max(1, Math.min(255, (int) Math.round(fuel / capacity * 255)));
+        }
+
+        /** Would a watcher notice the difference? Health counts in steps of 1 % of the full health (and its ends). */
+        public boolean differs(Status o) {
+            boolean ends = health != o.health && (health <= 0 || o.health <= 0 || health >= maxHealth);
+            return ends || Math.abs(health - o.health) >= maxHealth * 0.01f || maxHealth != o.maxHealth || flags != o.flags || radio != o.radio
+                    || flatMask != o.flatMask || paint != o.paint || fuel != o.fuel;
+        }
+    }
+
+    public static byte[] status(Status m) {
+        return new Wire.Out().u8(Net.S_STATUS).varint(m.car).i32(Float.floatToIntBits(m.health)).i32(Float.floatToIntBits(m.maxHealth))
+                .u8(m.flags).u8(m.radio).u8(m.flatMask).i32(m.paint).u8(m.fuel).bytes();
+    }
+
+    public static void readStatus(Wire.In in, Status m) {
+        int car = in.varint();
+        float health = Float.intBitsToFloat(in.i32()), max = Float.intBitsToFloat(in.i32());
+        if (!(max > 0) || max > 1e6f || !(health >= 0) || health > max) {
+            throw new Wire.Malformed("health");
+        }
+        int flags = in.u8(), radio = in.u8(), flat = in.u8(), paint = in.i32(), fuel = in.u8();
+        if (in.left() != 0) {
+            throw new Wire.Malformed("long");
+        }
+        m.car = car;
+        m.health = health;
+        m.maxHealth = max;
+        m.flags = flags;
+        m.radio = radio;
+        m.flatMask = flat;
+        m.paint = paint;
+        m.fuel = fuel;
+    }
+
+    /** One of the player's own placed cars, for their map: only its owner is ever sent this. */
+    public static final class Own {
+        /** The registry's id: the same after a restart (not the id the other messages use). */
+        public int id;
+        public String name = "", world = "";
+        public int x, y, z;
+        /** Net.OWN_*. */
+        public int flags;
+    }
+
+    public static byte[] own(java.util.List<Own> cars) {
+        int n = Math.min(Net.MAX_OWN, cars.size());
+        Wire.Out o = new Wire.Out().u8(Net.S_OWN).u8(n);
+        for (int i = 0; i < n; i++) {
+            Own c = cars.get(i);
+            String name = c.name.length() > Net.MAX_NAME ? c.name.substring(0, Net.MAX_NAME) : c.name;
+            o.varint(c.id).text(name).text(c.world).i32(c.x).i32(c.y).i32(c.z).u8(c.flags);
+        }
+        return o.bytes();
+    }
+
+    public static java.util.List<Own> readOwn(Wire.In in) {
+        int n = in.u8();
+        if (n > Net.MAX_OWN) {
+            throw new Wire.Malformed("cars");
+        }
+        java.util.List<Own> out = new java.util.ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            Own c = new Own();
+            c.id = in.varint();
+            c.name = in.text();
+            if (c.name.length() > Net.MAX_NAME) {
+                throw new Wire.Malformed("name");
+            }
+            c.world = in.text();
+            c.x = in.i32();
+            c.y = in.i32();
+            c.z = in.i32();
+            c.flags = in.u8();
+            out.add(c);
+        }
+        if (in.left() != 0) {
+            throw new Wire.Malformed("long");
+        }
+        return out;
     }
 }

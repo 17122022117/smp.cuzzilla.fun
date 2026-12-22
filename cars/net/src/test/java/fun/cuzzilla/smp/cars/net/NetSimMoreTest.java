@@ -166,6 +166,77 @@ class NetSimMoreTest {
         out("");
     }
 
+    // ------------------------------------------------------------------ server-owned values that change every tick
+
+    /** The chunk-ahead governor: the top speed eases down and up again, a new S_MODS every tick, on bad links too. */
+    @Test void aRampOfTheTopSpeedNeverCorrectsAnHonestDriver() {
+        out("### The chunk-ahead governor ramps the top speed (a new S_MODS every tick for a second, down and up, four times)");
+        out("");
+        out("| ping, loss | corrections | mods sent | fastest / slowest while held (m/s) | versions still waiting at the end |");
+        out("|---|---|---|---|---|");
+        for (double[] c : new double[][] {{60, 0}, {250, 0}, {120, 0.05}, {250, 0.05}}) {
+            Rig rig = oneCar(c[0], c[1], new Bench.World(), 21);
+            rig.clients.get(1L).script = t -> CarInput.pack(1, 0, 0, 0);
+            double[] scale = {1};
+            int[] sent = {0};
+            double[] v = {0, 99};
+            for (int k = 0; k < 20 * 16; k++) {
+                double t = 6 + k * 0.05;
+                boolean down = (int) (k / 40) % 2 == 0;
+                rig.net.at(t, () -> {
+                    double low = 12.0 / 27, was = scale[0];
+                    scale[0] = down ? Math.max(low, was - (1 - low) * 0.05) : Math.min(1, was + (1 - low) * 0.05);
+                    if (scale[0] != was) {
+                        fun.cuzzilla.smp.cars.physics.CarModifiers m = fun.cuzzilla.smp.cars.physics.CarModifiers.of(((PhysCar) rig.server.car(1).sim).state());
+                        m.topSpeedScale = scale[0];
+                        rig.server.setMods(1, PhysCar.modsBlob(m, false, 0), rig.ms());
+                        sent[0]++;
+                    }
+                    double s = rig.server.car(1).now.speed();
+                    v[0] = Math.max(v[0], s);
+                    v[1] = Math.min(v[1], s);
+                });
+            }
+            rig.net.run(24);
+            Rig.Client d = rig.clients.get(1L);
+            out(f("| %.0f ms, %.0f %% | %d | %d | %.1f / %.1f | %d |", c[0], c[1] * 100, d.corrections, sent[0], v[0], v[1], rig.server.modsWaiting(1)));
+            assertTrue(sent[0] > 100, "a ramp: " + sent[0]);
+            assertEquals(0, d.corrections, "ping " + c[0] + " loss " + c[1]);
+            double tank = ((PhysCar) rig.server.car(1).sim).state().fuel;
+            assertEquals(d.sim.state().fuel, tank, 0.01, "the same fuel on both sides, burnt during the ramps too");
+            assertEquals(0, rig.server.modsWaiting(1), "every version was taken");
+            assertTrue(v[1] < v[0] - 2, "it did hold the car back: " + v[0] + " / " + v[1]);
+        }
+        out("");
+    }
+
+    /** Values written while the server waits for the driver to take a correction must reach both sides all the same. */
+    @Test void aValueWrittenDuringACorrectionIsNotLost() {
+        for (double rtt : new double[] {60, 250}) {
+            Rig rig = oneCar(rtt, 0, new Bench.World(), 9);
+            rig.net.at(5, () -> {
+                CarView to = rig.server.car(1).now.copy();
+                to.px += 0.5;
+                rig.server.nudge(1, to, rig.ms());
+            });
+            rig.net.at(5.02, () -> {
+                assertTrue(rig.server.car(1).awaitingAck());
+                fun.cuzzilla.smp.cars.physics.CarModifiers m = fun.cuzzilla.smp.cars.physics.CarModifiers.of(((PhysCar) rig.server.car(1).sim).state());
+                m.topSpeedScale = 0.5;
+                m.fuel = 3;
+                rig.server.setMods(1, PhysCar.modsBlob(m, true, 0), rig.ms());
+            });
+            rig.net.run(12);
+            fun.cuzzilla.smp.cars.physics.CarState server = ((PhysCar) rig.server.car(1).sim).state(), client = rig.clients.get(1L).sim.state();
+            assertEquals(0.5, server.topSpeedScale, 0, "ping " + rtt);
+            assertEquals(0.5, client.topSpeedScale, 0, "ping " + rtt);
+            assertTrue(server.fuel < 3 && server.fuel > 2.5, "refuelled once: " + server.fuel);
+            assertEquals(client.fuel, server.fuel, 0.01);
+            assertEquals(1, rig.clients.get(1L).corrections, "only the nudge, ping " + rtt);
+            assertEquals(0, rig.server.modsWaiting(1));
+        }
+    }
+
     // ------------------------------------------------------------------ the world changes under the car
 
     @Test void aBlockPlacedInFrontOfAMovingCar() {
@@ -232,13 +303,14 @@ class NetSimMoreTest {
     }
 
     @Test void ramACarSomeoneElseDrives() {
-        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s (both clients predict, the server judges)");
+        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (both clients predict, the server judges; with no pedal down it would be pushed in the hitter's simulation, see \"Pushing a car whose driver has no pedal down\")");
         out("");
         out("| ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | other car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |");
         out("|---|---|---|---|---|---|---|");
         for (double rtt : new double[] {20, 60, 120, 250}) {
             Rig rig = oneCar(rtt, 0, new Bench.World(), 3);
             rig.clients.get(1L).script = NetSimMoreTest::runUp;
+            rig.clients.get(2L).script = t -> CarInput.pack(0, 0.05, 0, 0);   // (not idle: this is the judged case)
             rig.car(2, 0, 45, 0);
             rig.net.at(0.6, () -> {
                 rig.server.watch(1, 2);

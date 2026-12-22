@@ -89,10 +89,13 @@ public final class RemoteCar {
         boolean guessed = false;
         if (hadPose) {
             sample(play, before);
-            guessed = ranOn;
+            // (a car standing still past its newest snapshot is a guess too: the news may be that it was hit meanwhile)
+            guessed = ranOn || n > 0 && play >= buf[n - 1].seq * Net.STEP;
         }
-        boolean rewrites = false, isCut = false;
+        boolean rewrites = false, isCut = false, landing = false;
         if (seeded) {
+            landing = land;
+            land = false;
             // the server's line for the car we just left: it starts a little before our own last step, so take it as
             // it comes and run on from it to where we are (the blend covers the small difference)
             seeded = false;
@@ -132,7 +135,8 @@ public final class RemoteCar {
         standIn[n] = (m.flags & Net.SNAP_GUESS) != 0;
         cut[n] = isCut;
         buf[n++].set(s);
-        if ((m.flags & Net.SNAP_RESYNC) != 0) {
+        boolean resync = (m.flags & Net.SNAP_RESYNC) != 0;
+        if (resync) {
             base = Double.NaN;
         }
         // the playback clock: follow the fastest path (the minimum), leak upwards slowly so a route change is noticed
@@ -159,6 +163,19 @@ public final class RemoteCar {
             late = Math.max(late, Math.min(d - base, 0.190));
         }
         lastArrival = now;
+        if (resync && (m.flags & Net.SNAP_JUMP) == 0) {
+            // the car's clock stood still while it slept and ours ran on: set ours by this snapshot now, while the car
+            // still stands where it slept (later the picture would run ahead of everything known and jump)
+            play = now - base - delay();
+            rate = 1;
+            rewrites = true;
+        }
+        if (landing && (m.flags & Net.SNAP_JUMP) == 0) {
+            play = now - base - delay();
+            rate = 1;
+            falling = false;
+            rewrites = true;
+        }
         if ((m.flags & Net.SNAP_JUMP) != 0) {
             play = s.seq * Net.STEP;
             blend.clear();
@@ -166,7 +183,27 @@ public final class RemoteCar {
         } else if (hadPose && (guessed || rewrites)) {
             sample(play, raw);                           // the guess (or the superseded line) against the news
             blend.moved(before, raw);
+            if (landing) {
+                blend.stretch(M.clamp(3 * blend.size() / Math.max(1, before.speed()), 0.5, 3));
+            }
         }
+    }
+
+    private RemoteCar leader;
+    private int leadOff;
+
+    /**
+     * This car is pushed by {@code by} (null = by nobody): it is shown at the same instant of that car's clock,
+     * {@code seqOff} = this car's step − that car's step, so the two are drawn as they were together and cannot overlap.
+     */
+    public void follow(RemoteCar by, int seqOff) {
+        leader = by == this ? null : by;
+        leadOff = seqOff;
+    }
+
+    /** The car-clock time this car shows at {@code now} (whether or not its {@link #view} ran for this frame yet). */
+    private double clock(double now) {
+        return Double.isNaN(lastView) || Double.isNaN(play) ? Double.NaN : play + Math.max(0, now - lastView) * rate;
     }
 
     /** How far behind the newest snapshot we aim to play, seconds. */
@@ -189,7 +226,18 @@ public final class RemoteCar {
         double dt = Double.isNaN(lastView) ? 0 : Math.max(0, now - lastView);
         lastView = now;
         double target = now - base - delay();
-        if (Double.isNaN(play) || Math.abs(target - play) > 0.5) {
+        double lead = leader == null ? Double.NaN : leader.clock(now) + leadOff * Net.STEP;
+        if (!Double.isNaN(lead) && !Double.isNaN(play)) {
+            // pushed: on the pushing car's clock. Coming onto it (or it re-timing itself) is blended, never a jump
+            if (Math.abs(lead - (play + dt)) > 0.02) {
+                sample(play + dt, before);
+                sample(lead, raw);
+                blend.moved(before, raw);
+            }
+            double was = play;
+            play = lead;
+            crossCuts(was);
+        } else if (Double.isNaN(play) || Math.abs(target - play) > 0.5) {
             sample(play, before);
             play = target;
             sample(play, raw);
@@ -207,14 +255,7 @@ public final class RemoteCar {
             rate += (want - rate) * (1 - Math.exp(-dt / 0.25));
             double was = play;
             play += dt * rate;
-            for (int i = 1; i < n; i++) {                // crossing a cut: from the old line onto the new one
-                double tc = buf[i].seq * Net.STEP;
-                if (cut[i] && tc > was && tc <= play) {
-                    guess(buf[i - 1], play - buf[i - 1].seq * Net.STEP, before);
-                    sample(play, raw);
-                    blend.moved(before, raw);
-                }
-            }
+            crossCuts(was);
         }
         sample(play, raw);
         if (ranOn) {
@@ -244,6 +285,18 @@ public final class RemoteCar {
         shown.set(out);
     }
 
+    /** Crossing a cut between {@code was} and play: from the old line onto the new one. */
+    private void crossCuts(double was) {
+        for (int i = 1; i < n; i++) {
+            double tc = buf[i].seq * Net.STEP;
+            if (cut[i] && tc > was && tc <= play) {
+                guess(buf[i - 1], play - buf[i - 1].seq * Net.STEP, before);
+                sample(play, raw);
+                blend.moved(before, raw);
+            }
+        }
+    }
+
     /** The pose of the last {@link #view} (what the driver's own car bumps into, where riders sit). */
     public void pose(CarView out) {
         out.set(shown);
@@ -255,6 +308,7 @@ public final class RemoteCar {
      * instead of jumping back by the playback delay.
      */
     public void handedOver(CarView drawn, double now) {
+        land = false;
         n = 0;
         standIn[0] = false;
         cut[0] = false;
@@ -269,6 +323,113 @@ public final class RemoteCar {
         shown.set(drawn);
         blend.clear();
         fSteer = Double.NaN;
+    }
+
+    /**
+     * We simulated this car while we pushed it and someone else has it from here (its own driver put a pedal down, or
+     * we left it behind): like {@link #handedOver}, but its new line may start well behind ours and it may be
+     * accelerating, so a long run of guesses would be wrong. With the first snapshot the playback goes onto the real
+     * line at once and the whole difference becomes one long, gentle blend (the picture never slows by more than half).
+     */
+    public void handedBack(CarView drawn, double now) {
+        handedOver(drawn, now);
+        land = true;
+        clearing = true;
+        sided = false;
+    }
+
+    private boolean land, clearing, sided;
+    private double heldAt = Double.NaN, lastHeldView = Double.NaN, thisHeldView = Double.NaN, heldX, heldZ, heldVx = Double.NaN, heldVz;
+    private final double[] side = new double[3];
+
+    /**
+     * After {@link #handedBack}: we stood bumper to bumper with this car in the present, and its picture now falls
+     * back into the past, which is inside our own car. Until the picture itself has come clear of us, our car does not
+     * collide with it (the car is not there: it is ahead of its picture; a real hit is the server's to judge, from the
+     * two cars' true states) and it is drawn no deeper than touching us ({@link #keepOff}).
+     */
+    public boolean clearing() {
+        return clearing;
+    }
+
+    /**
+     * While {@link #clearing}: {@code out} (this car as {@link #view} just gave it) is moved out of {@code our} car,
+     * the one this client drives, as it is drawn: out on the side it was on when it was handed back, as far as it
+     * takes. Returns true if it had to be.
+     */
+    public boolean keepOff(CarView our, CarSpec ourSpec, CarView out, Collide.Contact c) {
+        if (!clearing) {
+            return false;
+        }
+        double prevView = thisHeldView;
+        thisHeldView = lastView;
+        lastHeldView = prevView;                         // (the frame before this one)
+        if (!sided) {                                    // which side of us it is on, in our car's own frame
+            M.unrotate(our.qx, our.qy, our.qz, our.qw, out.px - our.px, 0, out.pz - our.pz, side);
+            double l = Math.sqrt(side[0] * side[0] + side[2] * side[2]);
+            if (l < 1e-6) {
+                clearing = false;
+                return false;
+            }
+            side[0] /= l;
+            side[1] = 0;
+            side[2] /= l;
+            sided = true;
+        }
+        if (!Collide.overlap(our, ourSpec, out, spec, c)) {
+            if (heldAt == lastHeldView && !Double.isNaN(heldVx)) {
+                // it was held on our bumper until the last frame, at our speed; from here it has its own: ease over
+                before.set(out);
+                before.px = heldX + heldVx * (lastView - heldAt);
+                before.pz = heldZ + heldVz * (lastView - heldAt);
+                before.vx = heldVx;
+                before.vz = heldVz;
+                blend.moved(before, out);
+                out.set(before);
+                shown.set(out);
+            } else if (!seeded && !blend.active()) {
+                clearing = false;                        // its real line is clear of us: an ordinary picture again
+            }
+            heldAt = Double.NaN;
+            return false;
+        }
+        M.rotate(our.qx, our.qy, our.qz, our.qw, side[0], 0, side[2], t3);
+        double ux = t3[0], uz = t3[2], ul = Math.sqrt(ux * ux + uz * uz);
+        ux /= ul;
+        uz /= ul;
+        double lo = 0, hi = 0.25, x = out.px, z = out.pz;
+        for (int i = 0; i < 6; i++) {                    // (up to 16 blocks: more than any car is long)
+            out.px = x + ux * hi;
+            out.pz = z + uz * hi;
+            if (!Collide.overlap(our, ourSpec, out, spec, c)) {
+                break;
+            }
+            lo = hi;
+            hi *= 2;
+        }
+        for (int i = 0; i < 10; i++) {
+            double mid = (lo + hi) / 2;
+            out.px = x + ux * mid;
+            out.pz = z + uz * mid;
+            if (Collide.overlap(our, ourSpec, out, spec, c)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        out.px = x + ux * hi;
+        out.pz = z + uz * hi;
+        if (heldAt == lastHeldView && lastView > heldAt) {
+            heldVx = (out.px - heldX) / (lastView - heldAt);
+            heldVz = (out.pz - heldZ) / (lastView - heldAt);
+        } else {
+            heldVx = Double.NaN;
+        }
+        heldX = out.px;
+        heldZ = out.pz;
+        heldAt = lastView;
+        shown.set(out);
+        return true;
     }
 
     /** A predicted shove: our car just hit this one; show it yielding before its simulator says so. */
@@ -300,7 +461,11 @@ public final class RemoteCar {
             i--;
         }
         if (i < 0 || buf[i].seq * Net.STEP > t) {
-            out.set(buf[0]);                             // before everything we hold
+            out.set(buf[0]);                             // before everything we hold: where it came from at this speed
+            double back = Math.min(0.5, buf[0].seq * Net.STEP - t);
+            out.px -= out.vx * back;
+            out.py -= out.vy * back;
+            out.pz -= out.vz * back;
             return;
         }
         CarView a = buf[i], b = buf[i + 1];

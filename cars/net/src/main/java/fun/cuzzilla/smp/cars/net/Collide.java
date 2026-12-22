@@ -1,5 +1,8 @@
 package fun.cuzzilla.smp.cars.net;
 
+import fun.cuzzilla.smp.cars.physics.Terrain;
+import fun.cuzzilla.smp.cars.physics.Vec3;
+
 /**
  * Car against car: oriented boxes (separating axes) and the two-body impulse. The driver's client uses it to answer a
  * hit at once (its own car only), the server uses it to decide what the hit really did (both cars).
@@ -25,12 +28,15 @@ public final class Collide {
         a[6] = t[0]; a[7] = t[1]; a[8] = t[2];
     }
 
-    /** Do the two cars' boxes overlap? If so fills c (normal A → B, depth, contact point). */
+    /**
+     * Do the two cars' bodies overlap? If so fills c (normal A → B, depth, contact point) with the deepest contact
+     * among their body boxes. The box test itself is the physics core's ({@code Terrain.obbObb}): one routine for car
+     * against car on every side. The hull spheres are only the early way out.
+     */
     public static boolean overlap(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c) {
         double[] A = new double[9], B = new double[9];
         axes(a, A);
         axes(b, B);
-        double[] ha = {sa.hx, sa.hy, sa.hz}, hb = {sb.hx, sb.hy, sb.hz};
         double cax = a.px + A[0] * sa.cx + A[3] * sa.cy + A[6] * sa.cz, cay = a.py + A[1] * sa.cx + A[4] * sa.cy + A[7] * sa.cz,
                 caz = a.pz + A[2] * sa.cx + A[5] * sa.cy + A[8] * sa.cz;
         double cbx = b.px + B[0] * sb.cx + B[3] * sb.cy + B[6] * sb.cz, cby = b.py + B[1] * sb.cx + B[4] * sb.cy + B[7] * sb.cz,
@@ -40,78 +46,31 @@ public final class Collide {
         if (dx * dx + dy * dy + dz * dz > r * r) {
             return false;
         }
-        double best = Double.MAX_VALUE, bx = 0, by = 0, bz = 0;
-        for (int i = 0; i < 15; i++) {
-            double lx, ly, lz;
-            double bias = 1;
-            if (i < 3) {
-                lx = A[i * 3]; ly = A[i * 3 + 1]; lz = A[i * 3 + 2];
-            } else if (i < 6) {
-                lx = B[i * 3 - 9]; ly = B[i * 3 - 8]; lz = B[i * 3 - 7];
-            } else {
-                int ia = (i - 6) / 3, ib = (i - 6) % 3;
-                double ux = A[ia * 3], uy = A[ia * 3 + 1], uz = A[ia * 3 + 2];
-                double wx = B[ib * 3], wy = B[ib * 3 + 1], wz = B[ib * 3 + 2];
-                lx = uy * wz - uz * wy; ly = uz * wx - ux * wz; lz = ux * wy - uy * wx;
-                double l = M.len(lx, ly, lz);
-                if (l < 1e-6) {
-                    continue;                      // parallel edges: the face axes already cover it
-                }
-                lx /= l; ly /= l; lz /= l;
-                bias = 1.05;                       // prefer a face normal when it is about as good as an edge pair
-            }
-            double ra = 0, rb = 0;
-            for (int k = 0; k < 3; k++) {
-                ra += ha[k] * Math.abs(A[k * 3] * lx + A[k * 3 + 1] * ly + A[k * 3 + 2] * lz);
-                rb += hb[k] * Math.abs(B[k * 3] * lx + B[k * 3 + 1] * ly + B[k * 3 + 2] * lz);
-            }
-            double dist = dx * lx + dy * ly + dz * lz;
-            double pen = ra + rb - Math.abs(dist);
-            if (pen <= 0) {
-                return false;
-            }
-            if (pen * bias < best) {
-                best = pen * bias;
-                double sgn = dist < 0 ? -1 : 1;
-                bx = lx * sgn; by = ly * sgn; bz = lz * sgn;
-                c.depth = pen;
-            }
-        }
-        c.nx = bx; c.ny = by; c.nz = bz;
-        // contact point: the corners of each box that are inside the other one, averaged
-        double sx = 0, sy = 0, sz = 0;
-        int n = 0;
-        double[] loc = new double[3];
-        for (int pass = 0; pass < 2; pass++) {
-            double[] P = pass == 0 ? A : B, O = pass == 0 ? B : A;
-            double[] hp = pass == 0 ? ha : hb, ho = pass == 0 ? hb : ha;
-            double pcx = pass == 0 ? cax : cbx, pcy = pass == 0 ? cay : cby, pcz = pass == 0 ? caz : cbz;
-            double ocx = pass == 0 ? cbx : cax, ocy = pass == 0 ? cby : cay, ocz = pass == 0 ? cbz : caz;
-            for (int v = 0; v < 8; v++) {
-                double ex = (v & 1) == 0 ? -hp[0] : hp[0], ey = (v & 2) == 0 ? -hp[1] : hp[1], ez = (v & 4) == 0 ? -hp[2] : hp[2];
-                double wx = pcx + P[0] * ex + P[3] * ey + P[6] * ez;
-                double wy = pcy + P[1] * ex + P[4] * ey + P[7] * ez;
-                double wz = pcz + P[2] * ex + P[5] * ey + P[8] * ez;
-                double rx = wx - ocx, ry = wy - ocy, rz = wz - ocz;
-                loc[0] = rx * O[0] + ry * O[1] + rz * O[2];
-                loc[1] = rx * O[3] + ry * O[4] + rz * O[5];
-                loc[2] = rx * O[6] + ry * O[7] + rz * O[8];
-                if (Math.abs(loc[0]) <= ho[0] + 1e-6 && Math.abs(loc[1]) <= ho[1] + 1e-6 && Math.abs(loc[2]) <= ho[2] + 1e-6) {
-                    sx += wx; sy += wy; sz += wz;
-                    n++;
+        Vec3[] ua = {new Vec3(A[0], A[1], A[2]), new Vec3(A[3], A[4], A[5]), new Vec3(A[6], A[7], A[8])};
+        Vec3[] ub = {new Vec3(B[0], B[1], B[2]), new Vec3(B[3], B[4], B[5]), new Vec3(B[6], B[7], B[8])};
+        double[] ea = new double[3], eb = new double[3];
+        Terrain.Contact t = new Terrain.Contact();
+        boolean any = false;
+        double deepest = 0;
+        int na = sa.boxCount(), nb = sb.boxCount();
+        for (int i = 0; i < na; i++) {
+            Vec3 ca = sa.box(i, a.px, a.py, a.pz, ua, ea);
+            for (int k = 0; k < nb; k++) {
+                Vec3 cb = sb.box(k, b.px, b.py, b.pz, ub, eb);
+                if (Terrain.obbObb(ca, ua, ea, cb, ub, eb, t) && t.depth > deepest) {
+                    any = true;
+                    deepest = t.depth;
+                    c.nx = -t.nx;                  // the core's normal pushes A out of B; ours points from A to B
+                    c.ny = -t.ny;
+                    c.nz = -t.nz;
+                    c.depth = t.depth;
+                    c.px = t.px;
+                    c.py = t.py;
+                    c.pz = t.pz;
                 }
             }
         }
-        if (n > 0) {
-            c.px = sx / n; c.py = sy / n; c.pz = sz / n;
-        } else {                                   // edge against edge: halfway into the overlap along the normal
-            double ra = 0;
-            for (int k = 0; k < 3; k++) {
-                ra += ha[k] * Math.abs(A[k * 3] * bx + A[k * 3 + 1] * by + A[k * 3 + 2] * bz);
-            }
-            c.px = cax + bx * (ra - c.depth / 2); c.py = cay + by * (ra - c.depth / 2); c.pz = caz + bz * (ra - c.depth / 2);
-        }
-        return true;
+        return any;
     }
 
     /** I⁻¹·v for a solid box of the spec's size and mass, in world space. */
@@ -130,10 +89,18 @@ public final class Collide {
 
     /**
      * The collision impulse at c for the two bodies (restitution = the smaller of the two, friction = the mean),
-     * applied to A and/or B as asked. Returns the normal impulse in N·s (0 when they are already moving apart).
+     * applied to A and/or B as asked. A touch slower than REST is a resting one: the closing speed is taken out, no bounce. Returns the normal impulse in N·s (0 when they are already moving apart).
      * {@code scale} applies only that share of it (the server's "what this driver still owes").
      */
     public static double resolve(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c, boolean applyA, boolean applyB, double scale) {
+        return resolve(a, sa, b, sb, c, applyA, applyB, scale, -1);
+    }
+
+    /** Below this closing speed two cars that touch stay together (no bounce): leaning, pushing. */
+    public static final double REST = 1.0;
+
+    /** {@link #resolve} with the bounce given (0 = they stay together; negative = the cars' own above REST, none below). */
+    public static double resolve(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c, boolean applyA, boolean applyB, double scale, double e) {
         // lever arms from the centres of mass (a view's position is the centre of mass)
         double rax = c.px - a.px, ray = c.py - a.py, raz = c.pz - a.pz;
         double rbx = c.px - b.px, rby = c.py - b.py, rbz = c.pz - b.pz;
@@ -147,8 +114,11 @@ public final class Collide {
         if (vn >= 0) {
             return 0;
         }
+        if (e < 0) {
+            e = -vn > REST ? Math.min(sa.restitution, sb.restitution) : 0;
+        }
         double ima = Double.isInfinite(sa.mass) ? 0 : 1 / sa.mass, imb = Double.isInfinite(sb.mass) ? 0 : 1 / sb.mass;
-        double e = Math.min(sa.restitution, sb.restitution), mu = (sa.friction + sb.friction) / 2;
+        double mu = (sa.friction + sb.friction) / 2;
         double jn = -(1 + e) * vn / (ima + imb + angular(a, sa, rax, ray, raz, c.nx, c.ny, c.nz) + angular(b, sb, rbx, rby, rbz, c.nx, c.ny, c.nz));
         // friction along the sliding direction, at most mu × the normal impulse
         double tx = rvx - vn * c.nx, ty = rvy - vn * c.ny, tz = rvz - vn * c.nz;
