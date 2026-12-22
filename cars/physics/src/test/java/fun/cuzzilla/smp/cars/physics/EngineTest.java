@@ -79,18 +79,25 @@ class EngineTest {
     }
 
     @Test
-    void withoutTractionControlTheFirstUpshiftChirpsTheWheels() {
+    void withoutTractionControlTorqueBeyondTheTyresSpinsTheWheels() {
         // drive torque beyond the tyres' peak spins the wheel up by the excess (it used to be swallowed by the sub-peak
-        // solve between one and two times the grip): the quad, flat out, chirps its tyres for ~0.1 s as the clutch takes
-        // up after the 1-2 shift (peak slip ~5.8 m/s, was 0.4; the pull-away itself barely slips, speed unchanged)
+        // solve between one and two times the grip): the quad, flat out on ice, spins its wheels. On a road its 1-2
+        // shift takes up without a chirp: the big chirp there (5.8 m/s of slip) was a saloon's flywheel, twelve quads
+        // heavy through its raised first gear, dumping into the tyres; its own small engine's barely slips
         CarSpec q = Cars.spec("quad");
-        Rig r = CarsTest.at(q, new GridWorld(Surfaces.ROAD));
-        double peak = 0;
-        for (int t = 0; t < 80; t++) {
-            r.run(1, Rig.throttle(1));
-            for (int i = 0; i < q.wheels.length; i++) if (q.wheels[i].drive > 0) peak = Math.max(peak, r.s.slip[i]);
+        double[] peak = new double[2];
+        int k = 0;
+        for (int surface : new int[]{Surfaces.ICE, Surfaces.ROAD}) {
+            Rig r = CarsTest.at(q, new GridWorld(surface));
+            for (int t = 0; t < 80; t++) {
+                r.run(1, Rig.throttle(1));
+                for (int i = 0; i < q.wheels.length; i++) if (q.wheels[i].drive > 0) peak[k] = Math.max(peak[k], r.s.slip[i]);
+            }
+            k++;
         }
-        assertTrue(q.tcsSlip <= 0 && peak > 2, "quad slip in the first 4 s " + peak + " m/s");
+        System.out.printf("quad flat out, peak drive slip in 4 s: ice %.2f m/s, road %.2f m/s%n", peak[0], peak[1]);
+        assertTrue(q.tcsSlip <= 0 && peak[0] > 2, "quad on ice: its wheels spin, slip " + peak[0] + " m/s");
+        assertTrue(peak[1] < 1, "quad on a road: no chirp at the shifts, slip " + peak[1] + " m/s");
     }
 
     @Test

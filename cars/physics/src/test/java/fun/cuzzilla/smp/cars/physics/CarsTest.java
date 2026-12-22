@@ -561,8 +561,15 @@ class CarsTest {
         for (String id : OFF_ROADERS) {
             Rig r = new Rig(spec(id), stairFlight(), new Vec3(0.5, 10, 33), 0);
             r.run(40, CarInput.of(0, 0, 0, true));                       // settle on the landing
+            // a driver in it, coasting, from its front wheels over the edge (the flight's top step is at z 40): at
+            // 2 b/s in first gear, off the throttle on the flat, a car stops within a block. The quad used to roll on
+            // to the edge on its flywheel, a saloon's, twelve quads heavy through its raised first gear
+            r.s.occupied = true;
             r.reset();
-            r.until(400, k -> TerrainTest.drive(r, 2), s -> s.pz > 38);
+            double nose = -9;
+            for (CarSpec.Wheel w : r.spec.wheels) nose = Math.max(nose, w.z - r.spec.comZ);
+            double front = nose;
+            r.until(600, k -> TerrainTest.drive(r, 2), s -> s.pz + front > 40.3);
             double e0 = TerrainTest.energy(r), max = e0;
             for (int k = 0; k < 600 && r.s.pz < 56; k++) {
                 r.run(1, CarInput.of(0, r.fwdSpeed() > 4 ? 0.6 : 0, 0, false));
