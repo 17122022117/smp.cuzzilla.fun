@@ -66,6 +66,15 @@ final class SmpCarShadow {
 			skipped++;
 			return;
 		}
+		// fog would tint the dark quad towards the (pale) fog colour: fade it out before the terrain fog starts, so a
+		// shadow is never lighter than the ground (vanilla's terrain fog starts at the view distance less a tenth, 4..64)
+		double view = Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0;
+		double fogStart = view - Math.max(4, Math.min(64, view / 10));
+		float fogFade = (float) Math.max(0, Math.min(1, (fogStart - 8 - dist) / 12));
+		if (fogFade <= 0) {
+			skipped++;
+			return;
+		}
 		SmpCarDef d = c.def;
 		// the car's footprint: forward and left on the ground
 		Vector3f f = c.rot.transform(new Vector3f(0, 0, 1)), l = c.rot.transform(new Vector3f(1, 0, 0));
@@ -95,7 +104,7 @@ final class SmpCarShadow {
 			bx = Math.max(bx, corner[i][0]);
 			bz = Math.max(bz, corner[i][1]);
 		}
-		float fade = (float) Math.min(1, (48 - dist) / 16);
+		float fade = Math.min(fogFade, (float) Math.min(1, (48 - dist) / 16));
 		List<Piece> pieces = new ArrayList<>();
 		BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
 		for (int bX = (int) Math.floor(ax); bX <= bx; bX++) {

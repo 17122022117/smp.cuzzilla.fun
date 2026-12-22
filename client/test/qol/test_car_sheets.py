@@ -8,6 +8,7 @@ the pack's, nothing flickers when the camera moves by a hair. For eyes, so the s
 The pictures show the private pack: they stay in the stack folder (gitignored), never commit them.
 """
 import json
+import sys
 import io
 import math
 import os
@@ -124,7 +125,8 @@ def test_all_sides(lab, geometry, car):
 
 @pytest.mark.parametrize("car", PICK)
 def test_size_is_the_packs(lab, geometry, car):
-    """From the side and from the front the car's outline is as wide and high as the pack says (cars-geometry.json)."""
+    """From the side and from the front the car's outline is as wide and high as the pack says (cars-geometry.json): between
+    the box seen at its far face and the whole box (yellow and green on the picture; magenta is the car)."""
     g = geometry[car]
     c, lo, hi = middle(g), g["bbox"]["min"], g["bbox"]["max"]
     up = 8                                      # in the air, so its shadow isn't measured with it
@@ -188,10 +190,17 @@ def test_size_is_the_packs(lab, geometry, car):
             pic.save(OUT / f"{car}-size-{yaw}.png")
             assert abs(got_base - want_base) <= 0.04 * want_base, \
                 f"{car}: wheelbase {got_base:.0f} px, the pack's wheels are {want_base:.0f} px apart"
-        # (the pack's box is what is drawn at rest; its near corners are nearer than the car's own outline, so the outline
-        # may be a little smaller, never bigger)
-        assert 0.85 * w <= got_w <= w + 4 and 0.85 * h <= got_h <= h + 4, \
-            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box is {w:.0f} x {h:.0f}"
+        # The pack's box is what is drawn at rest, so the outline lies between the box seen at its far face (the widest
+        # and highest parts are somewhere in the box, so no further off than that face: the outline is at least that big)
+        # and the box's whole outline (at most that big). Exact bounds, from the side and from ahead.
+        axis = 0 if yaw == 90 else 2                     # the eye looks along this axis (from its + side)
+        far = [p for p in corners if abs(p[axis] - (x0 + lo[0] if axis == 0 else z0 + lo[2])) < 1e-6]
+        fp = project(far, eye, at)
+        fw, fh = np.ptp(fp[:, 0]), np.ptp(fp[:, 1])
+        dr.rectangle([fp[:, 0].min(), fp[:, 1].min(), fp[:, 0].max(), fp[:, 1].max()], outline=(255, 255, 0))
+        pic.save(OUT / f"{car}-size-{yaw}.png")
+        assert fw - 2 <= got_w <= w + 4 and fh - 2 <= got_h <= h + 4, \
+            f"{car} from {yaw}: {got_w} x {got_h} px, the pack's box {fw:.0f}..{w:.0f} x {fh:.0f}..{h:.0f}"
 
 
 @pytest.mark.parametrize("car", PICK)
@@ -302,6 +311,45 @@ def _amber_with_lights(car):
     return any(_kind(l) == "amber" and "headlight" in {op.get("var") for op in l.get("brightness") or []} for l in _lights(car))
 
 
+def _lamp_px(car, g, names, eye, at):
+    """How many pixels the lens of the lamp objects `names` covers on screen from `eye` (its front-facing triangles, as
+    the car stands at rest at stand(); occlusion ignored, lenses sit on the surface): the bar a lit lamp is held to."""
+    import struct
+    import zipfile
+    sys.path.insert(0, str(STACK.parent.parent.parent / "tools"))
+    import cars_pack
+    with zipfile.ZipFile(STACK.parent.parent / "cars" / "smp-cars.zip") as z:
+        j = json.loads(z.read(f"assets/smpcars/cars/{car}/car.json"))
+        heads = j["mesh"]["objects"]
+        keys = {o.get("mesh", o["name"]) for o in j["objects"] if o["name"] in names}
+        meshes = cars_pack.mesh_from_bin({k: heads[k] for k in keys if k in heads}, z.read(f"assets/smpcars/{j['mesh']['bin']}"))
+    o = stand(car, g)["at"]
+    area = 0.0
+    for m in meshes.values():
+        v = np.asarray(m["v"], float).reshape(-1, 3) + o
+        tri = np.asarray(m["i"], int).reshape(-1, 3)
+        p = project(v, eye, at)
+        a, b, c = p[tri[:, 0]], p[tri[:, 1]], p[tri[:, 2]]
+        cross = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        # facing the eye: the triangle's normal points at it (screen y runs down, so its winding reads the other way)
+        n = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
+        facing = (n * (np.asarray(eye, float) - v[tri[:, 0]])).sum(1) > 0
+        area += float(np.abs(cross[facing]).sum() / 2)
+    return area
+
+
+def _lamp_names(car, colour=None, var=None, front=None):
+    """The light objects of the pack with this colour, lit by this variable, facing ahead (front) or behind."""
+    out = []
+    for light in _lights(car):
+        vars_ = {op.get("var") for op in light.get("brightness") or []}
+        faces = [(c.get("axis") or [0, 0, 0])[2] for c in light.get("components") or []]
+        if (colour is None or _kind(light) == colour) and (var is None or var in vars_) and \
+                (front is None or any(f * (1 if front else -1) > 0.5 for f in faces)):
+            out.append(light.get("object") or light.get("name"))
+    return out
+
+
 @pytest.mark.parametrize("car", PICK)
 def test_lamps_at_night(lab, geometry, car):
     """Every lamp state at night, each picture checked for the lamps it names (white ahead only with the headlights,
@@ -317,6 +365,12 @@ def test_lamps_at_night(lab, geometry, car):
                  ("headlights", 335, {**on, "headlight": True}), ("tail lights", 200, {**on, "headlight": True}),
                  ("braking", 200, {**on, "headlight": True, "brake": 1}), ("reversing", 200, {**on, "gear": -1}),
                  ("left signal", 30, {**on, "leftSignal": True}), ("both signals", 200, {**on, "leftSignal": True, "rightSignal": True})]
+        # the left signal from where its lens shows most (a lens on the far corner can't be judged from the near side)
+        left = _lamp_names(car, "amber", "left_turn_signal")
+        sig = max((0, 30, 60, 90, 120, 330), key=lambda y: _lamp_px(car, g, left, orbit(c, d, y, 14), c)) if left else 30
+        if sig != 30:
+            looks = [lk if lk[0] != "left signal" else ("left signal", sig, lk[2]) for lk in looks] + [("off", sig, {})]
+            looks.sort(key=lambda lk: lk[0] != "off")
         shots, seen = [], {}
         for name, yaw, v in looks:
             best = None
@@ -333,12 +387,16 @@ def test_lamps_at_night(lab, geometry, car):
             ref = seen.get(("off", 30 if yaw < 90 or yaw > 270 else 200), best)
             w, rd, am = _colours(best, ref)
             shots.append((f"{car} {name} (white {w}, red {rd}, amber {am})", best.resize((SW, SH))))
-        k = {key: _colours(im, seen["off", 30 if key[1] < 90 or key[1] > 270 else 200]) for key, im in seen.items()}
+        ref = lambda y: seen["off", y] if ("off", y) in seen else seen["off", 30 if y < 90 or y > 270 else 200]
+        k = {key: _colours(im, ref(key[1])) for key, im in seen.items()}
+        lens = lambda names, y: _lamp_px(car, g, names, orbit(c, d, y, 14), c)
         problems = []
         want = lambda ok, what: ok or problems.append(what)
         want(k["headlights", 30][0] > 150 and k["headlights", 335][0] > 150, "headlights: no white lamps ahead")
-        want(k["left signal", 30][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
-        want(k["left signal", 30][2] > 15, "left signal: no amber")
+        want(k["left signal", sig][0] < k["headlights", 30][0] * 0.3, "a signal alone shows headlights")
+        # a lit lens shows on at least 30 % of its projected size (grazing edges, the glare's white core)
+        want(k["left signal", sig][2] > max(15, 0.3 * lens(left, sig)), f"left signal from {sig}: no amber "
+             f"({k['left signal', sig][2]} px, lens {lens(left, sig):.0f})")
         if _signal(car, "amber", front=False):         # (some cars signal behind in red: the tail lamps blink)
             want(k["both signals", 200][2] > 15, "both signals: no amber behind")
         else:
@@ -348,9 +406,15 @@ def test_lamps_at_night(lab, geometry, car):
         if not _amber_with_lights(car):                 # (a truck's amber roof markers come on with the headlights)
             want(k["tail lights", 200][2] < 15, "amber behind without a signal")
         want(k["tail lights", 200][1] > 40, "tail lights: no red")
-        want(k["braking", 200][1] > k["tail lights", 200][1] * 1.15, "braking is no redder than tail lights")
+        # braking: the brake lamps' pixels change (a lamp of its own lighting up, or the tail lamp brightening), on at
+        # least 30 % of their projected lens
+        brake = _lamp_names(car, "red", "brake", front=False)
+        moved = int(changed(seen["tail lights", 200], seen["braking", 200], 14).sum())
+        want(moved > max(40, 0.3 * lens(brake, 200)), f"braking changes {moved} px, its lamps' lens is {lens(brake, 200):.0f} px")
         if _lamp(car, "white", front=False):            # (the quad has no reversing lamp)
-            want(k["reversing", 200][0] > 30, "reversing: no white behind")
+            back = _lamp_names(car, "white", "engine_reversed", front=False)
+            want(k["reversing", 200][0] > 0.3 * lens(back, 200), f"reversing: {k['reversing', 200][0]} px white, "
+                 f"its lens is {lens(back, 200):.0f} px")
         # the road ahead: from above, the lit ground in front of the nose against behind the tail
         nose, tail = g["bbox"]["max"][2], g["bbox"]["min"][2]
         for heading in (0, 90, 180, 270):
@@ -449,7 +513,10 @@ def test_dashboard(lab, geometry, car):
     finally:
         lab.qol.con.run("time set 5000")
     grid(shots, OUT / f"{car}-dash.png", 2, SW * 2, SH * 2)
-    assert changed(faces[0], faces[1], 30).mean() > 0.002, f"{car}: the gauges read the same at idle and at 30 blocks/s"
+    # a needle that moved: its old and new place both change (a thin red needle straight on is a few hundred pixels; a
+    # share of the whole screen missed the crocodile's, whose needles move a whole needle's area: 900 of 921600)
+    moved = int(changed(faces[0], faces[1], 30).sum())
+    assert moved > 200, f"{car}: the gauges read the same at idle and at 30 blocks/s ({moved} px changed)"
     assert not bad, f"{car}: gauges flicker (state, view, pixels): {bad}"
 
 
@@ -491,7 +558,17 @@ def test_riders(lab, geometry, car):
         for fov in (70, 90, 110):                         # the game's default, wide, "Quake Pro"
             lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=fov)
             lab.page.wait_for_timeout(300)
-            shots.append((f"{car} {name}, first person, fov {fov}", lab.shot().resize((SW, SH))))
+            arms = lab.shot()
+            shots.append((f"{car} {name}, first person, fov {fov}", arms.resize((SW, SH))))
+        # the owner's switch: carArms off, no arms of our own (vanilla's hand, hidden like the HUD in these pictures)
+        lab.page.evaluate("window.__smpHudCmd = 'carArms off'")
+        lab.page.wait_for_timeout(400)
+        bare = lab.shot()
+        lab.page.evaluate("window.__smpHudCmd = 'carArms on'")
+        lab.page.wait_for_timeout(400)
+        shots.append((f"{car} {name}, first person, fov 110, carArms off", bare.resize((SW, SH))))
+        if name == "straight":
+            assert changed(arms, bare, 20).sum() > 500, f"{car}: carArms off changes nothing"
         lab.show(stand(car, g, riders={"0": lab.name}, vars={"rudder": rudder}), time=0, fov=70)
         lab.page.keyboard.press("F5")                     # (the camera in front of the face is the driving side's)
         lab.page.wait_for_timeout(500)
@@ -589,36 +666,96 @@ def test_armoured_riders(lab, geometry, car):
 
 @pytest.mark.parametrize("car", PICK)
 def test_nothing_flickers(lab, geometry, car):
-    """Decals over panels, lenses over lamps: the same view from places less than a pixel apart must look the same."""
+    """Decals over panels, lenses over lamps: the same view from places less than a pixel apart. Two measures (supervisor
+    ruling): z-fighting, a patch inside the car where most pixels jump, must be 0 at every distance and side; thin-feature
+    shimmer (a 1-2 px chrome post, a mirror stalk, an edge: geometry finer than a pixel, no MSAA) is counted per pixel of
+    edge and may be no worse than vanilla's own thin things (an armour stand, end rods, iron bars) seen the same way."""
     g = geometry[car]
     c = middle(g)
-    shots, worst = [], []
+    shots, worst, fights = [], [], []
+    car_thin = car_edges = 0
     lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
+
+    def views(dist, yaw, scene):
+        eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
+        f = [b - a for a, b in zip(eye, c)]
+        y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
+        lab.show(time=0)
+        lab.turn(eye, y0, p0)
+        empty = lab.shot()
+        scene()
+        seen = []
+        for k in range(5):
+            e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
+            lab.turn(e, y0, p0)
+            seen.append(lab.shot())
+        return seen, changed(seen[0], empty, 10)
+
     for dist in (5, 16, 40, 64):
         for yaw in (0, 35, 90, 180, 215):
-            eye = orbit(c, dist + (0 if dist > 5 else size(g) * 0.4), yaw, 14)
-            f = [b - a for a, b in zip(eye, c)]
-            y0, p0 = -math.degrees(math.atan2(f[0], f[2])), -math.degrees(math.atan2(f[1], math.hypot(f[0], f[2])))
-            lab.show(time=0)
-            lab.turn(eye, y0, p0)
-            empty = lab.shot()
-            lab.show(stand(car, g), time=0)
-            seen = []
-            for k in range(5):
-                e = (eye[0] + 0.0007 * k * dist / 5, eye[1] + 0.0004 * k * dist / 5, eye[2] - 0.0005 * k * dist / 5)
-                lab.turn(e, y0, p0)
-                seen.append(lab.shot())
-            from PIL import ImageFilter
-            where = np.asarray(Image.fromarray((changed(seen[0], empty, 10) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(7))) > 0
-            n, bad = flicker(seen, where)                   # the car's own pixels only
-            worst.append((n, dist, yaw))
-            if n > 25:
+            seen, mine = views(dist, yaw, lambda: lab.show(stand(car, g), time=0))
+            fight, thin, edges = _shimmer(seen, mine)
+            worst.append((thin, dist, yaw))
+            car_thin += thin
+            car_edges += edges
+            if fight:
+                fights.append((fight, dist, yaw))
+            if fight or thin > 25:
+                fw, tw = _shimmer(seen, mine, where=True)
                 a = np.asarray(seen[0]).copy()
-                a[bad] = (255, 0, 255)
-                shots.append((f"{car} {dist} blocks, {yaw}: {n} px", Image.fromarray(a).resize((SW * 2, SH * 2))))
+                a[tw] = (255, 200, 0)                       # thin shimmer: amber
+                a[fw] = (255, 0, 255)                       # z-fight: magenta
+                shots.append((f"{car} {dist} blocks, {yaw}: z-fight {fight} px, thin {thin} of {edges} edge px",
+                              Image.fromarray(a).resize((SW * 2, SH * 2))))
+    # vanilla's thin things at the car's place, seen the same way (the car gone)
+    lab.show(time=0)
+    put = [f"setblock {int(X) - 1} {GROUND} {int(Z)} minecraft:end_rod", f"setblock {int(X) + 1} {GROUND} {int(Z)} minecraft:iron_bars",
+           f"setblock {int(X) + 1} {GROUND + 1} {int(Z)} minecraft:iron_bars", f"setblock {int(X) - 1} {GROUND + 1} {int(Z)} minecraft:end_rod",
+           f"summon minecraft:armor_stand {X} {GROUND} {Z + 1} {{NoGravity:1b,ShowArms:1b,Tags:[\"carref\"]}}"]
+    for cmd in put:
+        lab.qol.con.run(cmd)
+    van_thin = van_edges = 0
+    try:
+        for dist in (5, 16, 40, 64):
+            for yaw in (0, 90):
+                seen, mine = views(dist, yaw, lambda: lab.page.wait_for_timeout(300))
+                _, thin, edges = _shimmer(seen, mine)
+                van_thin += thin
+                van_edges += edges
+    finally:
+        lab.qol.con.run("kill @e[tag=carref]")
+        lab.qol.con.run(f"fill {int(X) - 1} {GROUND} {int(Z)} {int(X) + 1} {GROUND + 1} {int(Z)} air")
+    car_rate, van_rate = car_thin / max(1, car_edges), van_thin / max(1, van_edges)
+    (OUT / f"{car}-flicker.txt").write_text(f"z-fight pixels: {sum(f[0] for f in fights)} {fights}\n"
+                                            f"thin shimmer: car {car_thin} of {car_edges} edge px ({car_rate:.4f}), "
+                                            f"vanilla {van_thin} of {van_edges} ({van_rate:.4f})\n")
     if shots:
         grid(shots, OUT / f"{car}-flicker.png", 2, SW * 2, SH * 2)
-    assert not shots, f"{car} flickers (pixels, blocks, yaw): {sorted(worst, reverse=True)[:6]}; see {OUT / f'{car}-flicker.png'}"
+    assert not fights, f"{car} z-fights (pixels, blocks, yaw): {fights}; see {OUT / f'{car}-flicker.png'}"
+    assert car_rate <= van_rate, (f"{car} shimmers {car_rate:.4f} per edge pixel, vanilla {van_rate:.4f} "
+                                  f"({car_rate / max(van_rate, 1e-9):.1f} x); worst {sorted(worst, reverse=True)[:4]}")
+
+
+def _shimmer(seen, mine, where=False):
+    """(z-fight pixels, thin-shimmer pixels, edge pixels) of the object's pixels `mine` (grown by 3) over pictures a
+    hair apart. A z-fight is a patch: a jumping pixel whose 5x5 window mostly jumps, inside the object (its 3x3 all the
+    object's). The rest of the jumping pixels are thin features and edges moving by a pixel."""
+    from PIL import ImageFilter
+    s = np.stack([np.asarray(i, np.int16) for i in seen])
+    jump = (s.max(axis=0) - s.min(axis=0)).max(axis=2) > 36
+    m8 = (mine * 255).astype(np.uint8)
+    grown = np.asarray(Image.fromarray(m8).filter(ImageFilter.MaxFilter(7))) > 0
+    inside = np.asarray(Image.fromarray(m8).filter(ImageFilter.MinFilter(3))) > 0
+    dense = np.asarray(Image.fromarray((jump * 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(2))) > 160
+    fight = jump & dense & inside
+    thin = jump & grown & ~fight
+    a = s[0]
+    edge = np.zeros(jump.shape, bool)
+    edge[:, 1:] = np.abs(np.diff(a, axis=1)).max(axis=2) > 24
+    edge[1:] |= np.abs(np.diff(a, axis=0)).max(axis=2) > 24
+    if where:
+        return fight, thin
+    return int(fight.sum()), int(thin.sum()), int((edge & grown).sum())
 
 
 # ---------------------------------------------------------------------------------------------------- shader packs, speed
@@ -862,6 +999,7 @@ def test_trunk_seat(lab, geometry, car):
         lab.qol.con.run(f"gamemode creative {lab.name}")
         lab.qol.con.run(f"attribute {lab.name} minecraft:gravity base set 0")
         light = {}
+        lab.page.keyboard.press("F1")                       # the HUD back: the dark is drawn there (like a pumpkin's)
         for opened in (False, True):
             lab.show(stand(car, g, trunk={"rider": lab.name, "open": opened}), time=0)
             lab.turn(eye, 180, -70)                         # lying on our back, looking up at the lid
@@ -869,6 +1007,7 @@ def test_trunk_seat(lab, geometry, car):
             im = lab.shot()
             light[opened] = float(np.asarray(im, float).mean())
             shots.append((f"{car} our own view, lid {'open' if opened else 'closed'}: mean {light[opened]:.0f}", im.resize((SW, SH))))
+        lab.page.keyboard.press("F1")
         if not light[False] < 25:
             bad.append(f"inside the closed trunk it isn't dark (mean {light[False]:.0f})")
         if not light[True] > light[False] + 30:
@@ -887,8 +1026,10 @@ def test_trunk_seat(lab, geometry, car):
 def test_no_ghost_at_a_distance(lab, geometry, car):
     """The drawn-triangle masks (§ Pack): triangles a texture leaves see-through (a light bar only police paints show,
     slivers) must not come back as a mip ghost far away. From 2 to 64 blocks, slightly above, the same picture with the
-    masks off ("before") and on: with them, nothing is drawn above the roof (the pack's box is what is drawn) and up
-    close the two pictures are the same (the masks only take away what was never visible)."""
+    masks off ("before") and on: with them, nothing is drawn above the roof (the pack's box is what is drawn). The two
+    pictures differ even up close: seen at a slant a surface takes a coarser mip level at any distance, and the light
+    bar's mount ghosted flat on the roof. That the masks take away only what is see-through at full size is held
+    exactly elsewhere (tools/cars_pack.py tri_drawn, test_no_invisible_triangle_shows_at_a_distance, CarLab masked)."""
     lab.qol.con.run(f"tp {PLAYERS[1][1]} {X + 200} {GROUND} {Z + 200}")
     g = geometry[car]
     lo, hi = g["bbox"]["min"], g["bbox"]["max"]
@@ -896,11 +1037,26 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
     mid = (lo[2] + hi[2]) / 2
     c = middle(g)
     shots, bad, rows = [], [], []
+    palette = {}                                       # per view: the colours of the car at 2 blocks (32-steps, grown by one)
     try:
         lab.qol.con.run("time set 6000")
+        # the side the masks matter most from: where masks off and on differ most at 16 blocks
+        score = []
+        for yaw in (0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330):
+            eye = orbit((X, y0 + hi[1], Z), 16 + size(g) / 2, yaw, 0)
+            lab.look(eye, (X, y0 + hi[1] - 0.3, Z))
+            lab.show(stand(car, g, noMasks=True), time=0)
+            lab.page.wait_for_timeout(300)
+            b0 = lab.shot()
+            lab.show(stand(car, g), time=0)
+            lab.page.wait_for_timeout(300)
+            score.append((int(changed(b0, lab.shot(), 6).sum()), yaw))
+        worst_yaw = max(score)[1]
+        rows.append(f"{car} masks off vs on at 16 blocks, by side: {sorted(score, reverse=True)}")
         for d in (2, 4, 8, 16, 32, 48, 64):
-            for yaw in (90, 30):
-                eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 12)
+            for yaw in sorted({worst_yaw, 30}):
+                # level with the roof: anything a mip level brings back on top of it stands out against the sky
+                eye = orbit((X, y0 + hi[1], Z), d + size(g) / 2, yaw, 0)
                 at = (X, y0 + hi[1] - 0.3, Z)
                 lab.look(eye, at)
                 lab.show(time=0)
@@ -923,12 +1079,32 @@ def test_no_ghost_at_a_distance(lab, geometry, car):
                 ghost_b = int((changed(before, empty, 6) & region).sum())
                 ghost_a = int((changed(after, empty, 6) & region).sum())
                 diff = int(changed(before, after, 6).sum())
+                # the shadow never lighter than the ground it lies on (fog must not tint it pale)
+                lab.show(stand(car, g, noShadow=True), time=0)
+                lab.page.wait_for_timeout(300)
+                bare = np.asarray(lab.shot(), float).mean(axis=2)
+                lighter = int(((np.asarray(after, float).mean(axis=2) - bare) > 8).sum())
+                if lighter:
+                    bad.append(f"{d} blocks yaw {yaw}: {lighter} px lighter with the shadow than without")
+                # no colour far outside what the car shows up close from the same side (a mip level bleeding a colour
+                # that is never drawn at full size)
+                car_px = changed(after, empty, 6)
+                q = (np.asarray(after, int) // 32)[car_px]
+                if d == 2:
+                    grown = set()
+                    for c3 in {tuple(v) for v in q}:
+                        for dr in (-1, 0, 1):
+                            for dg in (-1, 0, 1):
+                                for db in (-1, 0, 1):
+                                    grown.add((c3[0] + dr, c3[1] + dg, c3[2] + db))
+                    palette[yaw] = grown
+                odd = sum(1 for v in q if tuple(v) not in palette[yaw])
+                if odd > max(3, 0.01 * len(q)):
+                    bad.append(f"{d} blocks yaw {yaw}: {odd} of {len(q)} car pixels in colours the car never shows close up")
                 rows.append(f"{car} {d:>2} blocks yaw {yaw}: above the roof before {ghost_b} px, after {ghost_a} px; "
-                            f"before vs after {diff} px")
+                            f"before vs after {diff} px; shadow lighter {lighter} px; odd colours {odd} of {len(q)}")
                 if ghost_a:
                     bad.append(f"{d} blocks yaw {yaw}: {ghost_a} px above the roof with the masks")
-                if d <= 4 and diff > 40:
-                    bad.append(f"{d} blocks yaw {yaw}: masks change {diff} px up close")
                 k = max(1.0, 160 / max(1, x2 - x1))
                 box = (max(0, x1 - 20), max(0, ymin - 40), min(VIEW[0], x2 + 20), min(VIEW[1], ymin + 120))
                 for name, im in (("before", before), ("after", after)):
