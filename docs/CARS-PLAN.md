@@ -348,6 +348,32 @@ golden state ever held a −0.0 (checked with a hash that folds ±0.0 together, 
     the gears either side (measured 75-114 %), rpm under the redline, driven-tyre slip under max(1, 1.1 × the slip
     before the shift); kick-down from third pulls harder than the cruise within 0.5 s and drops a gear wherever one
     fits; braking to a stop from flat out downshifts under the redline. New goldens: all seven.
+- **Steering lock and the roll-stability cap (2026-12-22)**: the steering lock is the physics' own (`Cars`), not the
+  pack's max_steering_angle (its model's); the client draws the front wheels at `CarState.steerTan[i]`, the physics'
+  real angle per wheel. Quad, crocodile, hippo and truck: lock tan 0.70 (35°), `steerSpeedRef` 18 (truck and hippo
+  too). The rollover assist (for a car whose static tip-over limit, half-track over CoM height, sits below its tyres:
+  limit 0.85 of it) capped the lock's kinematic lateral (v² tan / L); the tyres' understeer made that 40 %
+  conservative (the pack quad pulled 0.48 g at a 0.81 g cap: an 8.4-block circle at 8 b/s). It now works like a real
+  roll-stability control: (1) the kinematic cap divided by the understeer the car has shown in the turn it is making
+  (speed × yaw rate over the kinematic lateral, learnt over ~1.5 s once the turn pulls half the limit, forgotten
+  when the wheel turns the other way: `CarState.rollLearn`, encoded in the spare slot, still 307 bytes); (2) on what
+  it pulls: steering further into the turn slows near the limit, holds at it, eases back above it (a proportional cap
+  on the steering rate). `CarState.rollCapped` (output) says it held the lock back.
+  - Pack circles at full lock (radius blocks, road / grass): quad 3 b/s 3.9 → 3.3, 8 b/s 8.4 / 8.7 → 4.9 / 4.9
+    (0.82 / 0.79 g); crocodile 3 b/s 7.9 → 6.7, 8 b/s 10.2 → 7.9; hippo 9.5 → 8.1, 12.3 → 9.6; truck 8.3 → 7.2,
+    10.3 → 8.0.
+  - Most lateral, pack road / grass: crocodile 1.21 / 0.87 g (0.72), hippo 1.00 / 0.72 (0.72; was 0.57 / 0.55),
+    prospector 1.17 / 0.88 (0.76), truck 0.85 / 0.78 (0.92, at its cap), quad 0.83 / 0.83 (0.99).
+  - **The quad corners about the same on road and grass, as intended**: its tip-over cap (0.81 g) sits below its
+    grass grip (0.72 × 1.25 = 0.90 g); making road better would mean cornering closer to tipping.
+  - Pin `HandlingTest.theRollCapNeverRollsACarOnFlatGroundAndNeverHunts`, every car on road and grass: a step to full
+    lock at top speed, full-lock flicks (0.5 s each side) at 8, 14 and top speed, lift-off mid-corner at 14 and top,
+    the handbrake mid-corner: never rolls; smallest wheel-load margin (the lighter side's share of half the weight):
+    quad 0.40, cagouille 0.33, crocodile 0.26, prospector 0.22, diplomat 0.29, estate 0.27, hippo 0.12 (flick at 14;
+    0.13 before, 0.03 with the measured-lateral cap alone), highwayman 0.34, thunderclap 0.28, vandal 0.38, truck
+    0.16; no lock reversal over 0.01 while the wheel is held. Kerbs, slabs and car hits may still roll a car.
+  - `roadsCornerClearlyFasterThanGrass` now classifies a car as assist-limited when the cap held its lock back where
+    it pulled most. Goldens: drift, truck.
 - **The 4×4s' gearbox (2026-12-22)**: the quad, crocodile and prospector had {11, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82}:
   a crawler first gear topping out at 3.4-4.7 b/s, then jumps of 2.1 and 2.0 that dropped their small engines to
   about 2800 rpm after each of the first two shifts. The start-grade lever doesn't help: fitted to a 45° start with

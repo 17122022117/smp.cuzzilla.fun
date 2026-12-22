@@ -161,6 +161,9 @@ public final class Cars {
         if (drive == AWD) s.driveLock = 1;
         if (drive == AWD) s.gears = new double[]{11.0, 7.4, 5.0, 3.4, 2.3, 1.55, 1.1, 0.82};
         if (drive == AWD) s.edgeGrip = 0.95;                         // off-road tread bites stair noses
+        // the off-roaders and the van turn tightly at walking pace (35°, a real ATV's or SUV's lock), and keep more of
+        // it as they speed up (their circles at 3 b/s were 8-10 blocks: the lock had shrunk to 80 % by then)
+        if (id.equals("quad") || id.equals("crocodile") || id.equals("hippo")) { s.maxSteerTan = 0.70; s.steerSpeedRef = 18; }
         s.finish();
         return s;
     }
@@ -219,6 +222,8 @@ public final class Cars {
         t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
         t.engineInertia = 0.8;
         t.shiftTime = 0.35;                             // a truck's box: slower shifts
+        t.maxSteerTan = 0.70;                           // a truck's lock (its long wheelbase still needs room)
+        t.steerSpeedRef = 18;
         t.clutchNm = 2600;
         t.finalDrive = 4.6;
         t.redlineRpm = 4200;

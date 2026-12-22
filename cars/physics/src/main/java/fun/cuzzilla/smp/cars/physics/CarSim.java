@@ -44,6 +44,8 @@ public final class CarSim {
 
     /** The steering assist's cornering limit (m/s², infinite for a car whose tyres slide before it rolls). */
     double cornerLimit() { return cornerLimit; }
+    /** The ground load (N) on wheel i in the last step (tests). */
+    double load(int i) { return load[i]; }
     /** Per standing wheel: how much static friction it uses (0 = rolling), its grip, its brake's hold, its axes and arm. */
     private final double[] standing, grip, heldBy, sumF, sumS, invF, invS;
     private final Vec3[] forwardW, sideW, armW;
@@ -253,11 +255,34 @@ public final class CarSim {
         double vLat = Math.abs(vel.dot(q.rotate(Vec3.LEFT)));
         double slide = clamp(3 * vLat / Math.max(speed, 1), 0, 1);
         double tmax = spec.maxSteerTan * spec.steerSpeedRef / (spec.steerSpeedRef + Math.abs(fwdSpeed) * (1 - slide));
-        // and never more lock than a steady turn at this speed can take without rolling (v² tan / L ≤ limit)
-        double vv = fwdSpeed * fwdSpeed;
-        if (vv > 1) tmax = Math.min(tmax, Math.max(tmax * slide, cornerLimit * wheelbase / vv));
-        double ds = spec.steerRate * DT;
-        s.steer += clamp(in.steer11() * tmax - s.steer, M.neg(ds), ds);
+        // and, for a car that would roll before its tyres slide, a roll-stability cap, as a real one works: (1) on the
+        // lock's kinematic lateral (v² tan / L ≤ limit), divided by the understeer it has learnt in the turn it is making
+        // (what it pulls, speed × yaw rate, over that kinematic lateral, learnt over about 1.5 s once the turn pulls
+        // half the limit, forgotten when the wheel turns the other way: rollLearn, encoded); (2) on what it pulls: steering further into the turn slows as that
+        // nears the limit, holds at it and eases back above it (a proportional cap on the steering rate, so it never
+        // hunts). The kinematic cap alone was 40 % conservative (the quad pulled 0.48 g at a 0.81 g cap and needed an
+        // 8-block circle at 8 b/s); what it pulls alone lags a quick flick (the tall van kept 0.03 of its lighter
+        // side's load in a full-lock flick at 14 b/s, 0.12 now; 0.13 on the kinematic cap): learnt slowly and forgotten on
+        // a reversal, a flick is still capped on the kinematic estimate
+        double vv = fwdSpeed * fwdSpeed, ds = spec.steerRate * DT;
+        double yawUp = ang.dot(up), aLat = Math.abs(fwdSpeed * yawUp);
+        double target = in.steer11() * tmax;
+        s.rollCapped = false;
+        if (cornerLimit != Double.POSITIVE_INFINITY && vv > 1) {
+            boolean into = target * yawUp * fwdSpeed < 0;
+            double aKin = vv * Math.abs(s.steer) / wheelbase;
+            double seen = into && aLat > 0.5 * cornerLimit && aKin > 0 ? 1 - clamp(aLat / aKin, 0.4, 1) : 0;
+            s.rollLearn = into ? s.rollLearn + (seen - s.rollLearn) * DT / 1.5 : 0;   // forgotten on a reversal
+            double cap = cornerLimit * wheelbase / (vv * (1 - s.rollLearn));
+            if (into) {
+                double k = clamp((cornerLimit - aLat) / (0.1 * cornerLimit), -1, 1);
+                cap = Math.min(cap, Math.max(0, Math.abs(s.steer) + ds * k));
+            }
+            cap = Math.max(tmax * slide, cap);
+            s.rollCapped = cap < Math.abs(target);
+            target = target > 0 ? Math.min(target, cap) : Math.max(target, M.neg(cap));
+        } else s.rollLearn = 0;
+        s.steer += clamp(target - s.steer, M.neg(ds), ds);
 
         // --- pass 1: suspension rays (the ground profile; a fast tyre bridges a small rise: the window widens)
         // (only near level: on a stair flight the steps must stay steps; and only slab-high steps are bridged: while the
@@ -672,6 +697,7 @@ public final class CarSim {
         s.reverseTimer = fin(s.reverseTimer, 0); s.fuel = fin(s.fuel, 0); s.crankTimer = fin(s.crankTimer, 0);
         s.powerScale = fin(s.powerScale, 1); s.topSpeedScale = fin(s.topSpeedScale, 1); s.sleepTimer = fin(s.sleepTimer, 0);
         s.offWheels = fin(s.offWheels, 0);
+        s.rollLearn = fin(s.rollLearn, 0);
     }
 
     private void bound(CarState s) {
@@ -705,6 +731,7 @@ public final class CarSim {
         if (s.gear == 0) s.gear = 1;
         s.shiftTimer = clamp(s.shiftTimer, 0, spec.shiftTime);
         s.offWheels = clamp(s.offWheels, 0, 60);
+        s.rollLearn = clamp(s.rollLearn, 0, 0.6);
         s.powerScale = clamp(s.powerScale, 0, 4);
         s.topSpeedScale = clamp(s.topSpeedScale, 0, 4);
     }
