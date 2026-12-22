@@ -74,7 +74,8 @@ final class Rig {
     double penetration() { return sim.maxPenetration(s, world); }
 
     /** The car's origin on the ground (model space origin) height. */
-    double groundY() { return s.py - s.rotation().rotate(spec.comOffset()).y; }
+    /** The height of the ground point under the model origin (what spawn took), from the body pose. */
+    double groundY() { return s.py - s.rotation().rotate(spec.comOffset().add(new Vec3(0, spec.originHeight, 0))).y; }
 
     static CarInput throttle(double t) { return CarInput.of(t, 0, 0, false); }
 

@@ -303,13 +303,14 @@ class NetSimMoreTest {
     }
 
     @Test void ramACarSomeoneElseDrives() {
-        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s (both clients predict, the server judges)");
+        out("### Crash: a driven car rear-ends another driver's standing car at ~19 m/s, its driver on the brake (both clients predict, the server judges; with no pedal down it would be pushed in the hitter's simulation, see \"Pushing a car whose driver has no pedal down\")");
         out("");
         out("| ping | hits the server saw | crash corrections | hitter 0.25 s after / before (m/s) | other car, fastest after (m/s) | settled ms after the last hit | overlap left (blocks) |");
         out("|---|---|---|---|---|---|---|");
         for (double rtt : new double[] {20, 60, 120, 250}) {
             Rig rig = oneCar(rtt, 0, new Bench.World(), 3);
             rig.clients.get(1L).script = NetSimMoreTest::runUp;
+            rig.clients.get(2L).script = t -> CarInput.pack(0, 0.05, 0, 0);   // (not idle: this is the judged case)
             rig.car(2, 0, 45, 0);
             rig.net.at(0.6, () -> {
                 rig.server.watch(1, 2);

@@ -32,6 +32,11 @@ public final class CarState {
     public double crankTimer;
     /** The automatic clutch is locked (engine and driven wheels turn together) rather than slipping. */
     public boolean clutchLocked;
+    /**
+     * Someone sits at the wheel (server-owned: set it when they get in or out). An empty car is parked: brake on, it
+     * takes a push up to its tyres' grip. With a driver who touches nothing it rolls freely when pushed.
+     */
+    public boolean occupied;
     // server-owned modifiers
     public boolean engineEnabled = true;
     public double powerScale = 1, topSpeedScale = 1;
@@ -47,6 +52,8 @@ public final class CarState {
     public transient double impact, impactNx, impactNy, impactNz, impactPx, impactPy, impactPz;
     /** The car's velocity at the impact point at the moment of contact (for ramming). */
     public transient double impactVx, impactVy, impactVz;
+    /** The hardest jolt of the tick from mounting a step with the body (m/s lost to it): wear, not a crash. */
+    public transient double jolt;
     /** Per wheel: on the ground, sliding speed (m/s), surface id, tan of its steering angle, spin angle (rad, 0..2π). */
     public final transient boolean[] grounded;
     public final transient double[] slip, steerTan, spinAngle;
@@ -55,7 +62,7 @@ public final class CarState {
     public transient double appliedThrottle, appliedBrake, clutchSlip;
     public transient boolean shifting, airborne;
     /**
-     * Full throttle in a forward gear, engine running, not moving, and either pitched up more than 14° or pressed
+     * Full throttle in a forward gear, engine running, slower than 1 block/s (stalled or sliding back), and either pitched up more than 14° or pressed
      * against something: "this slope or step is too much for this car". Instantaneous; the caller debounces it (e.g.
      * held 2 s) before showing the one-time hint "use a slab road, or an off-roader".
      */
@@ -108,13 +115,13 @@ public final class CarState {
     public void wake() { asleep = false; sleepTimer = 0; }
 
     /**
-     * A parked car whose model origin (centre on the ground) is at a world point, facing a yaw (Minecraft degrees),
-     * with fuel. The centre of mass lands at origin + comOffset rotated.
+     * A parked car standing on a world point (the ground right below its model origin), facing a yaw (Minecraft
+     * degrees), with fuel. The centre of mass lands at origin + (comOffset + originHeight up) rotated.
      */
     public static CarState spawn(CarSpec spec, Vec3 origin, double yawDegrees, double fuel) {
         CarState s = new CarState(spec.wheelCount());
         Quat q = Quat.fromYawDegrees(yawDegrees);
-        s.setPosition(origin.add(q.rotate(spec.comOffset())));
+        s.setPosition(origin.add(q.rotate(spec.comOffset().add(new Vec3(0, spec.originHeight, 0)))));
         s.setRotation(q);
         s.fuel = fuel;
         s.engineSpeed = spec.idleRpm * 6.283185307179586 / 60;
@@ -135,14 +142,14 @@ public final class CarState {
         decodeInto(b, this);
         impact = o.impact; impactNx = o.impactNx; impactNy = o.impactNy; impactNz = o.impactNz;
         impactPx = o.impactPx; impactPy = o.impactPy; impactPz = o.impactPz;
-        impactVx = o.impactVx; impactVy = o.impactVy; impactVz = o.impactVz;
+        impactVx = o.impactVx; impactVy = o.impactVy; impactVz = o.impactVz; jolt = o.jolt;
         System.arraycopy(o.grounded, 0, grounded, 0, wheels);
         System.arraycopy(o.slip, 0, slip, 0, wheels);
         System.arraycopy(o.steerTan, 0, steerTan, 0, wheels);
         System.arraycopy(o.spinAngle, 0, spinAngle, 0, wheels);
         System.arraycopy(o.surface, 0, surface, 0, wheels);
         appliedThrottle = o.appliedThrottle; appliedBrake = o.appliedBrake; clutchSlip = o.clutchSlip;
-        shifting = o.shifting; airborne = o.airborne;
+        shifting = o.shifting; airborne = o.airborne; climbBlocked = o.climbBlocked;
         fluidKind = o.fluidKind; fluidDepth = o.fluidDepth; inLava = o.inLava;
     }
 
@@ -167,11 +174,19 @@ public final class CarState {
         for (double v : e) putD(b, at, v);
         putInt(b, at, gear);
         putInt(b, at, flatMask);
-        b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0));
+        b[at[0]++] = (byte) ((running ? 1 : 0) | (engineEnabled ? 2 : 0) | (asleep ? 4 : 0) | (clutchLocked ? 8 : 0)
+                | (occupied ? 16 : 0));
         putLong(b, at, steps);
         return b;
     }
 
+    public static CarState decode(byte[] b, CarSpec spec) {
+        CarState s = decode(b);
+        if (!s.sane(spec)) throw new IllegalArgumentException("not a state this car can be in");
+        return s;
+    }
+
+    /** The exact record without the {@link #sane} check: only for bytes we wrote ourselves. */
     public static CarState decode(byte[] b) {
         if (b.length < 2 || b[0] != FORMAT) throw new IllegalArgumentException("not a car state");
         int wheels = b[1] & 0xff;
@@ -200,11 +215,40 @@ public final class CarState {
         s.engineEnabled = (flags & 2) != 0;
         s.asleep = (flags & 4) != 0;
         s.clutchLocked = (flags & 8) != 0;
+        s.occupied = (flags & 16) != 0;
         s.steps = getLong(b, at);
     }
 
     /** True when every encoded field is bit-identical (the determinism check). */
     public boolean sameBits(CarState o) { return java.util.Arrays.equals(encode(), o.encode()); }
+
+    /**
+     * Every field finite and inside what this car can physically reach (speeds, spins, revs, suspension, fuel, wear,
+     * gear, a unit quaternion, the world border). Check a decoded state from the network with this before using it;
+     * the step itself also bounds any state it is given, so even an unchecked one costs a fixed time.
+     */
+    public boolean sane(CarSpec spec) {
+        if (wheels != spec.wheelCount()) return false;
+        double[] all = {px, py, pz, vx, vy, vz, qw, qx, qy, qz, wx, wy, wz, steer, engineSpeed, shiftTimer,
+                reverseTimer, fuel, crankTimer, powerScale, topSpeedScale, sleepTimer};
+        for (double d : all) if (!(d == d && d != Double.POSITIVE_INFINITY && d != Double.NEGATIVE_INFINITY)) return false;
+        double qn = qw * qw + qx * qx + qy * qy + qz * qz;
+        if (qn < 0.98 || qn > 1.02) return false;
+        if (Math.abs(px) > 3.0001e7 || Math.abs(pz) > 3.0001e7 || Math.abs(py) > 1.01e4) return false;
+        if (vx * vx + vy * vy + vz * vz > 160 * 160) return false;      // the step clamps to 150, then adds its own push
+        if (wx * wx + wy * wy + wz * wz > 64 * spec.maxAngularSpeed * spec.maxAngularSpeed) return false;   // the step clamps to 4×, contacts add some
+        if (engineSpeed < 0 || engineSpeed > 2 * spec.redlineRpm * 6.283185307179586 / 60) return false;
+        if (gear < -1 || gear == 0 || gear > spec.forwardGears()) return false;
+        if (fuel < 0 || fuel > Math.max(spec.fuelCapacity * 4, 1000)) return false;
+        if (Math.abs(steer) > spec.maxSteerTan + 1e-9 || powerScale < 0 || powerScale > 4 || topSpeedScale < 0 || topSpeedScale > 4)
+            return false;
+        for (int i = 0; i < wheels; i++) {
+            CarSpec.Wheel w = spec.wheels[i];
+            if (!(Math.abs(spin[i]) <= 600) || !(compression[i] >= 0 && compression[i] <= w.restLength + w.radius)
+                    || !(wear[i] >= 0 && wear[i] <= 1)) return false;
+        }
+        return steps >= 0;
+    }
 
     // ------------------------------------------------------------------ compact snapshot (other players)
     public static int snapshotBytes(int wheels) { return 1 + 24 + 8 + 12 + wheels + 2 + 2 + 1 + 1; }

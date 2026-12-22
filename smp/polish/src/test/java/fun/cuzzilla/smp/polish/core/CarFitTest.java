@@ -17,7 +17,7 @@ class CarFitTest {
     @SuppressWarnings("unchecked")
     static Map<String, CarFit.Fitted> load(Reader r) {
         Map<String, String> errors = new TreeMap<>();
-        Map<String, CarFit.Fitted> m = CarFit.all(new Gson().fromJson(r, Map.class), Cars::spec, errors);
+        Map<String, CarFit.Fitted> m = CarFit.all(new Gson().fromJson(r, Map.class), (id, g) -> CarGeometry.forCar(id, g), errors);
         assertEquals(Map.of(), errors);
         return m;
     }
@@ -34,7 +34,7 @@ class CarFitTest {
     }
 
     private static CarState at(CarFit.Fitted f, double x, double y, double z) {
-        return CarState.spawn(f.spec(), new Vec3(x, y - f.ground(), z), 0, f.spec().fuelCapacity);
+        return CarState.spawn(f.spec(), new Vec3(x, y, z), 0, f.spec().fuelCapacity);   // (spawn takes the ground under it)
     }
 
     @Test
@@ -64,7 +64,7 @@ class CarFitTest {
 
     /**
      * The quad on its real shape falls asleep within 10 s on flat ground and on a slab slope (supervisor 2026-12-21: keep
-     * this when the CarFit roll-inertia stopgap is replaced by a fix in the core).
+     * this now that the core holds the quad still by itself: the CarFit roll-inertia stopgap is gone).
      */
     @Test
     void theQuadFallsAsleepOnFlatGroundAndOnASlabSlope() throws Exception {
@@ -124,15 +124,13 @@ class CarFitTest {
         CarFit.Fitted f = cars.get("cagouille");
         CarSpec s = f.spec();
         assertEquals(-0.45, f.ground(), 1e-9);
-        assertEquals(16, s.body.length / 6 * 4, "hull, nose, tail, cabin");
-        double x = 0, lo = 9, hi = -9;
+        assertEquals(0.45, s.originHeight, 1e-9, "the pack origin over the ground");
+        double x = 0, hi = -9;
         for (int b = 0; b < s.body.length; b += 6) {
-            x = Math.max(x, s.body[b + 3]);
-            lo = Math.min(lo, s.body[b + 1] + s.comY - f.ground());
+            x = Math.max(x, s.body[b + 3] + s.comX);
             hi = Math.max(hi, s.body[b + 4] + s.comY - f.ground());
         }
-        assertEquals(1.0, x, 1e-9);
-        assertEquals(0.3, lo, 1e-9, "the model's floor over the ground");
+        assertEquals(0.95, x, 1e-9, "the model's half width (CarGeometry keeps 95 % of it)");
         assertEquals(1.8, hi, 1e-9, "the model's roof");
         assertEquals(3.0, s.wheels[0].z - s.wheels[2].z, 1e-9, "wheelbase");
         assertTrue(s.wheels[0].x > 0 && s.wheels[1].x < 0 && s.wheels[0].steer == 1 && s.wheels[2].steer == 0);
@@ -141,7 +139,7 @@ class CarFitTest {
         assertEquals(6, t.wheels.length);
         assertEquals(1, t.wheels[0].tyres);
         assertEquals(2, t.wheels[5].tyres);
-        assertEquals(0.95 + 0.2, t.wheels[2].x, 1e-9, "a dual pair sits between its tyres");
+        assertEquals(1.15, Math.abs(t.wheels[2].x + t.comX), 1e-9, "a dual pair sits between its tyres");
     }
 
     @Test
@@ -153,14 +151,16 @@ class CarFitTest {
         cars.put("cagouille", good.get("cagouille"));
         cars.put("quad", Map.of("wheels", List.of()));
         cars.put("nonsense", good.get("quad"));
-        cars.put("vandal", good.get("longhauler"));
+        @SuppressWarnings("unchecked") Map<String, Object> noBox = new HashMap<>((Map<String, Object>) good.get("longhauler"));
+        noBox.remove("bbox");
+        cars.put("vandal", noBox);
         file.put("format", 1.0);
         file.put("cars", cars);
         Map<String, String> errors = new TreeMap<>();
-        assertEquals(Set.of("cagouille"), CarFit.all(file, Cars::spec, errors).keySet());
+        assertEquals(Set.of("cagouille"), CarFit.all(file, (id, g) -> CarGeometry.forCar(id, g), errors).keySet());
         assertEquals(Set.of("quad", "nonsense", "vandal"), errors.keySet());
         errors.clear();
-        assertTrue(CarFit.all(Map.of("format", 2), Cars::spec, errors).isEmpty());
+        assertTrue(CarFit.all(Map.of("format", 2), (id, g) -> CarGeometry.forCar(id, g), errors).isEmpty());
         assertEquals(Set.of("file"), errors.keySet());
     }
 

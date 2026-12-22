@@ -89,10 +89,18 @@ public final class Collide {
 
     /**
      * The collision impulse at c for the two bodies (restitution = the smaller of the two, friction = the mean),
-     * applied to A and/or B as asked. Returns the normal impulse in N·s (0 when they are already moving apart).
+     * applied to A and/or B as asked. A touch slower than REST is a resting one: the closing speed is taken out, no bounce. Returns the normal impulse in N·s (0 when they are already moving apart).
      * {@code scale} applies only that share of it (the server's "what this driver still owes").
      */
     public static double resolve(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c, boolean applyA, boolean applyB, double scale) {
+        return resolve(a, sa, b, sb, c, applyA, applyB, scale, -1);
+    }
+
+    /** Below this closing speed two cars that touch stay together (no bounce): leaning, pushing. */
+    public static final double REST = 1.0;
+
+    /** {@link #resolve} with the bounce given (0 = they stay together; negative = the cars' own above REST, none below). */
+    public static double resolve(CarView a, CarSpec sa, CarView b, CarSpec sb, Contact c, boolean applyA, boolean applyB, double scale, double e) {
         // lever arms from the centres of mass (a view's position is the centre of mass)
         double rax = c.px - a.px, ray = c.py - a.py, raz = c.pz - a.pz;
         double rbx = c.px - b.px, rby = c.py - b.py, rbz = c.pz - b.pz;
@@ -106,8 +114,11 @@ public final class Collide {
         if (vn >= 0) {
             return 0;
         }
+        if (e < 0) {
+            e = -vn > REST ? Math.min(sa.restitution, sb.restitution) : 0;
+        }
         double ima = Double.isInfinite(sa.mass) ? 0 : 1 / sa.mass, imb = Double.isInfinite(sb.mass) ? 0 : 1 / sb.mass;
-        double e = Math.min(sa.restitution, sb.restitution), mu = (sa.friction + sb.friction) / 2;
+        double mu = (sa.friction + sb.friction) / 2;
         double jn = -(1 + e) * vn / (ima + imb + angular(a, sa, rax, ray, raz, c.nx, c.ny, c.nz) + angular(b, sb, rbx, rby, rbz, c.nx, c.ny, c.nz));
         // friction along the sliding direction, at most mu × the normal impulse
         double tx = rvx - vn * c.nx, ty = rvy - vn * c.ny, tz = rvz - vn * c.nz;

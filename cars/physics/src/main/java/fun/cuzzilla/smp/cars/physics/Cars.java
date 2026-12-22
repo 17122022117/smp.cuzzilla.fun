@@ -1,7 +1,9 @@
 package fun.cuzzilla.smp.cars.physics;
 
 /**
- * The launch cars' default specs, by the ids of {@code client/cars.json}. The numbers are the survival table of
+ * The launch cars' default specs, by the ids of {@code client/cars.json}. The body dimensions here are PLACEHOLDERS
+ * (the off-roaders' near the pack's): players drive {@link CarGeometry#forCar}, the pack's real geometry over these
+ * tunings, calibrated on the final body. The numbers are the survival table of
  * docs/CARS-PLAN.md § The launch cars (top speeds, 0→top, tanks, drive layout, climb class), on a generic body
  * built from a few dimensions. At runtime the server overlays each car's real geometry from the private pack
  * (wheel positions, radii, body boxes: {@link CarSpec#load}) and sends the final spec to the clients as exact bits.
@@ -16,18 +18,33 @@ public final class Cars {
     /** Drive layouts. */
     static final int FWD = 0, RWD = 1, AWD = 2;
 
-    /** The default spec for a launch car id. */
+    private static final java.util.Map<String, byte[]> CALIBRATED = new java.util.HashMap<>();
+
+    /**
+     * The default spec for a launch car id, its torque scale solved for its 0→top target on this body
+     * ({@link CarGeometry#calibrate}; computed once, then copied: callers may modify their copy).
+     */
     public static CarSpec spec(String id) {
+        byte[] b = CALIBRATED.get(id);
+        if (b == null) {
+            b = CarGeometry.calibrate(raw(id), zeroToTop(id)).encode();
+            CALIBRATED.put(id, b);
+        }
+        return CarSpec.decode(b);
+    }
+
+    /** The spec for an id as tabled, before calibration (its torque scale is only a starting point). */
+    public static CarSpec raw(String id) {
         switch (id) {
             //            id, tier, road, grass, 0→top s, tank, kg, wheelbase, track, wheel r, CoM h, clearance, front/rear
             //            overhang, width, roof, drive, tcs, mu, torque scale (calibrated to 0→top), front weight share
-            case "quad": return car(id, 1, 18, 17, 6.0, 16, 380, 1.45, 1.15, 0.33, 0.45, 0.30, 0.30, 0.30, 1.15, 1.20,
-                    AWD, 0, 1.25, 0.39, 0.45);
+            case "quad": return car(id, 1, 18, 17, 6.0, 16, 380, 1.45, 1.15, 0.33, 0.38, 0.30, 0.30, 0.30, 1.15, 1.20,
+                    AWD, 0, 1.25, 0.39, 0.58);   // the rider leans in: weight forward
             case "cagouille": return car(id, 1, 22, 16, 6.0, 16, 1000, 2.45, 1.40, 0.32, 0.52, 0.18, 0.80, 0.80, 1.70,
                     1.45, RWD, 0.25, 1.05, 0.76, 0.52);
-            case "crocodile": return car(id, 1, 20, 18, 6.0, 16, 1350, 2.30, 1.55, 0.40, 0.60, 0.34, 0.45, 0.55, 1.75,
+            case "crocodile": return car(id, 1, 20, 18, 6.0, 16, 1350, 3.00, 1.90, 0.50, 0.65, 0.56, 0.45, 0.55, 1.75,
                     1.85, AWD, 0.25, 1.25, 0.76, 0.50);
-            case "prospector": return car(id, 2, 25, 22, 4.5, 24, 1900, 3.20, 1.70, 0.42, 0.65, 0.35, 0.65, 0.95, 1.95,
+            case "prospector": return car(id, 2, 25, 22, 4.5, 24, 1900, 2.80, 1.90, 0.49, 0.70, 0.50, 0.65, 0.95, 1.95,
                     1.90, AWD, 0.25, 1.25, 1.89, 0.52);
             case "diplomat": return car(id, 2, 27, 19, 4.5, 24, 1450, 2.80, 1.55, 0.33, 0.50, 0.16, 0.90, 1.00, 1.85,
                     1.45, RWD, 0.25, 1.15, 1.99, 0.52);
@@ -38,7 +55,7 @@ public final class Cars {
             case "highwayman": return car(id, 2, 27, 18, 4.5, 24, 1400, 2.70, 1.50, 0.33, 0.46, 0.15, 0.90, 0.90, 1.80,
                     1.30, RWD, 0.40, 1.15, 1.91, 0.50);
             case "thunderclap": return car(id, 3, 30, 17, 3.0, 32, 1600, 2.80, 1.55, 0.35, 0.50, 0.15, 1.00, 1.05, 1.90,
-                    1.35, RWD, 0.40, 1.25, 6.76, 0.42);
+                    1.35, RWD, 0.40, 1.35, 6.76, 0.42);
             case "vandal": return car(id, 3, 30, 16, 3.5, 32, 1350, 2.50, 1.60, 0.33, 0.42, 0.11, 0.95, 0.85, 1.95,
                     1.20, RWD, 0.50, 1.30, 3.10, 0.45);
             case "longhauler": return longhauler();
@@ -61,7 +78,8 @@ public final class Cars {
     public static int climbClass(String id) {
         switch (id) {
             case "quad": case "prospector": return 3;
-            case "crocodile": case "longhauler": return 2;
+            case "crocodile": return 3;              // owner 2026-12-21: the three 4×4s climb stair flights
+            case "longhauler": return 2;
             case "thunderclap": case "vandal": return 0;
             default: return 1;
         }
@@ -110,20 +128,42 @@ public final class Cars {
                 new CarSpec.Axle(2, 3, ar * 0.67, drive == RWD || drive == AWD ? 40 : 0)};
         // body, in the car frame: the hull between the axles at the ground clearance, the overhangs (bumpers) higher
         // (a car's approach and departure angles: a half-slab step passes under them), a cabin over the middle
-        double belly = clearance - comH, front = fz + frontOh, back = rz - rearOh, hw = width / 2;
-        double bumper = Math.max(clearance + 0.25, 0.55) - comH, waist = belly + (roof - clearance) * 0.5;
-        double cabBack = back + (front - back) * 0.12, cabFront = back + (front - back) * 0.62;
-        s.body = new double[]{
-                -hw, belly, rz, hw, waist, fz,                              // between the axles
-                -hw, bumper, fz, hw, waist, front,                          // nose
-                -hw, bumper, back, hw, waist, rz,                           // tail
-                -hw * 0.95, waist, cabBack, hw * 0.95, roof - comH, cabFront};
+        double front = fz + frontOh, back = rz - rearOh, hw = width / 2;
+        double bumper = Math.max(clearance + 0.25, 0.55), waist = clearance + (roof - clearance) * 0.5;
+        s.body = hull(hw, clearance, bumper, waist, roof, rz, fz, back, front, back + (front - back) * 0.12,
+                back + (front - back) * 0.62, 0, -comH, 0);
         // gearing: the same spread for every car, the final drive scaled so top speed falls in the upper gears
         s.finalDrive = 3.9 * 27 / road * (radius / 0.35);
         // the 4×4s have a crawler first gear (a low range): enough torque to pull up a 45° slope at walking pace
-        if (drive == AWD) s.gears = new double[]{8.0, 4.4, 2.6, 1.75, 1.3, 1.0, 0.82};
+        if (drive == AWD) s.driveLock = 1;
+        if (drive == AWD) s.gears = new double[]{11.0, 5.2, 2.6, 1.75, 1.3, 1.0, 0.82};
         s.finish();
         return s;
+    }
+
+    /**
+     * A body of boxes from a car's dimensions (heights above the ground, lengths along the model z): the floor between
+     * the axles at the clearance; each overhang in two halves, the inner at bumper height and the outer higher (a
+     * car's nose and tail rise toward the tip: its approach and departure angles); a cabin over the middle. Returned in
+     * the car frame: x − cx, height + gy (the ground's y in the car frame), z − cz.
+     */
+    static double[] hull(double hw, double clear, double bumper, double waist, double roof, double rearAxle,
+                         double frontAxle, double back, double front, double cabBack, double cabFront,
+                         double cx, double gy, double cz) {
+        double fMid = (frontAxle + front) / 2, bMid = (rearAxle + back) / 2;
+        double tipF = Math.min(waist - 0.05, bumper + 0.3 * (front - frontAxle));
+        double tipB = Math.min(waist - 0.05, bumper + 0.3 * (rearAxle - back));
+        double[][] b = {
+                {-hw, clear, rearAxle, hw, waist, frontAxle},
+                {-hw, bumper, frontAxle, hw, waist, fMid}, {-hw, tipF, fMid, hw, waist, front},
+                {-hw, bumper, bMid, hw, waist, rearAxle}, {-hw, tipB, back, hw, waist, bMid},
+                {-hw * 0.95, waist, cabBack, hw * 0.95, roof, cabFront}};
+        double[] out = new double[b.length * 6];
+        for (int i = 0; i < b.length; i++) {
+            out[i * 6] = b[i][0] - cx; out[i * 6 + 1] = b[i][1] + gy; out[i * 6 + 2] = b[i][2] - cz;
+            out[i * 6 + 3] = b[i][3] - cx; out[i * 6 + 4] = b[i][4] + gy; out[i * 6 + 5] = b[i][5] - cz;
+        }
+        return out;
     }
 
     /** The heavy truck: 3 axles, dual rear tyres, 6×4. */
@@ -151,6 +191,7 @@ public final class Cars {
         t.axles = new CarSpec.Axle[]{new CarSpec.Axle(0, 1, 40000, 0), new CarSpec.Axle(2, 3, 30000, 150),
                 new CarSpec.Axle(4, 5, 30000, 150)};
         t.torqueScale = 3.80;
+        t.driveLock = 1;                                // its two rear axles are locked together: one lifts over a crest
         t.gears = new double[]{7.0, 4.2, 2.7, 1.8, 1.3, 1.0, 0.8};      // a truck's low first gear: climbs a block step
         t.engineInertia = 0.8;
         t.clutchNm = 2600;

@@ -333,7 +333,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         if (s == null) {
             s = CarState.spawn(spec, new Vec3(e.x, e.y, e.z), e.yaw, spec.fuelCapacity);
-            if (e.exact != null) s.setPosition(new Vec3(e.x, e.y, e.z));   // (captured x y z is the centre of mass)
+            s.setPosition(new Vec3(e.x, e.y, e.z));              // (the saved x y z is the centre of mass)
         }
         s.setVelocity(Vec3.ZERO);
         s.setAngularVelocity(Vec3.ZERO);
@@ -451,7 +451,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         }
         // the clicked point is the middle of the car; the model's origin is over the rear axle
         double back = PhysCar.netSpec(m.spec()).cz + m.spec().comZ;
-        CarState s = CarState.spawn(m.spec(), new Vec3(x - look.getX() * back, y - m.fit().ground(), z - look.getZ() * back), p.getYaw(), m.tank());
+        CarState s = CarState.spawn(m.spec(), new Vec3(x - look.getX() * back, y, z - look.getZ() * back), p.getYaw(), m.tank());
         Location at = new Location(w, s.px, s.py, s.pz);
         if (spawnProtected(at)) {
             say(p, "car-spawn-protected");
@@ -1615,7 +1615,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
             Entry e = reg.create(p.getUniqueId(), p.getName(), m.id(), m.spec().wheelCount(), CarMenus.TRUNK, m.health(), m.tank());
             reg.place(e.id, e.gen, Integer.MAX_VALUE, w -> true);
             World w = p.getWorld();
-            CarState st = CarState.spawn(m.spec(), new Vec3(Double.parseDouble(v[2]), Double.parseDouble(v[3]) - m.fit().ground() + 0.01, Double.parseDouble(v[4])), -90, m.tank());
+            CarState st = CarState.spawn(m.spec(), new Vec3(Double.parseDouble(v[2]), Double.parseDouble(v[3]) + 0.01, Double.parseDouble(v[4])), -90, m.tank());
             e.world = w.getName();
             e.x = st.px;
             e.y = st.py;

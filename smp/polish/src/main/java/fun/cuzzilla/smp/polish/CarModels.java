@@ -2,7 +2,7 @@ package fun.cuzzilla.smp.polish;
 
 import com.google.gson.Gson;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
-import fun.cuzzilla.smp.cars.physics.Cars;
+import fun.cuzzilla.smp.cars.physics.CarGeometry;
 import fun.cuzzilla.smp.polish.core.CarFit;
 import java.io.File;
 import java.io.IOException;
@@ -16,7 +16,7 @@ import org.bukkit.configuration.ConfigurationSection;
 
 /**
  * The cars that can be built: gameplay numbers per id from config {@code cars.models} (tracked, neutral ids), the tuned
- * driving specs of the physics core with that car's {@code physics:} overrides, on the shape from the private geometry
+ * driving specs built by the physics core (CarGeometry.forCar) with that car's {@code physics:} overrides, from the private geometry
  * file ({@code cars-geometry.json} beside the private config; tools/cars_pack.py makes it). No file, no cars.
  */
 final class CarModels {
@@ -58,10 +58,9 @@ final class CarModels {
             return out;
         }
         Map<String, String> errors = new TreeMap<>();
-        Map<String, CarFit.Fitted> fits = CarFit.all(json, id -> {
-            CarSpec s = Cars.spec(id);
+        Map<String, CarFit.Fitted> fits = CarFit.all(json, (id, pack) -> {
             ConfigurationSection over = models.getConfigurationSection(id + ".physics");
-            return over == null || over.getKeys(false).isEmpty() ? s : s.with(over.getValues(false));
+            return CarGeometry.forCar(id, pack, over == null ? Map.of() : over.getValues(false));
         }, errors);
         for (String id : models.getKeys(false)) {
             ConfigurationSection c = models.getConfigurationSection(id);

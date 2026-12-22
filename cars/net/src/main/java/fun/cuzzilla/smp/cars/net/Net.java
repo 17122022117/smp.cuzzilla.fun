@@ -28,15 +28,19 @@ public final class Net {
     public static final int MAX_EXACT = 1024, MAX_SPEC = 8192, MAX_BOXES = 16;
 
     // client → server
-    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4;
+    public static final int C_HELLO = 0, C_STATE = 1, C_ENTER = 2, C_EXIT = 3, C_MENU = 4, C_WHEEL = 5;
     // server → client
     public static final int S_HELLO = 0, S_SNAP = 1, S_CORRECT = 2, S_ADD = 3, S_REMOVE = 4, S_SEAT = 5, S_DRIVE = 6,
-            S_RELEASE = 7, S_FX = 8, S_MODS = 9, S_STATUS = 10, S_OWN = 11;
+            S_RELEASE = 7, S_FX = 8, S_MODS = 9, S_STATUS = 10, S_OWN = 11, S_TOW = 12, S_UNTOW = 13, S_PUSHED = 14, S_WHEEL = 15;
+    /** Most cars one driver can be pushing at once (docs/CARS-PLAN.md § Netcode, "Pushing"). */
+    public static final int MAX_PUSHED = 2;
 
     /** SNAP flags. */
     public static final int SNAP_SERVER = 1;   // the server simulated this one (nobody drives, or the driver is silent)
     public static final int SNAP_JUMP = 2;     // a real discontinuity (teleport): show it at once, don't blend
     public static final int SNAP_GUESS = 8;    // the server's stand-in while the driver is silent: void once the driver reports
+    /** A driver's car pushes this one: the message also names that car and its step at this same instant. */
+    public static final int SNAP_PUSHED = 16;
     public static final int SNAP_RESYNC = 4;   // the car's clock stood still before this one (it was asleep)
 
     /** CORRECT reasons. */

@@ -159,7 +159,8 @@ public final class PhysCar implements CarSim {
     }
 
     private CarState decode(byte[] exact) {
-        CarState d = CarState.decode(exact);                 // throws IllegalArgumentException on anything else
+        CarState d = CarState.decode(exact, spec);           // throws IllegalArgumentException on anything a car of this
+                                                             // spec cannot be (the core's own sane()); our checks follow
         if (d.wheels != s.wheels) {
             throw new IllegalArgumentException("wheel count");
         }
@@ -205,11 +206,13 @@ public final class PhysCar implements CarSim {
         CarState d = decode(claimed);
         CarModifiers mine = CarModifiers.of(s);
         long steps = s.steps;
+        boolean occupied = s.occupied;
         boolean asleep = s.asleep;
         double sleepTimer = s.sleepTimer;
         s.copyFrom(d);
         mine.applyTo(s);                                     // fuel, wear, flats, scales, engine enabled: the server's
         s.steps = steps;                                     // the clock is the server's too
+        s.occupied = occupied;                               // ... and whether someone sits at the wheel
         s.asleep = asleep;
         s.sleepTimer = sleepTimer;
         if (s.running && (!s.engineEnabled || s.fuel <= 0)) {
@@ -237,6 +240,7 @@ public final class PhysCar implements CarSim {
 
     @Override
     public void engine(boolean on) {
+        s.occupied = on;                                     // (a driver at the wheel: it rolls when pushed; empty: parked)
         s.running = on && s.engineEnabled && s.fuel > 0;
         if (on) {
             s.wake();
