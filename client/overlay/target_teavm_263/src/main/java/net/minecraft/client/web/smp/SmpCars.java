@@ -307,7 +307,7 @@ public final class SmpCars {
 
 	// -------------------------------------------------------------------------------------------------------- drawing
 	/** One piece of a car for one render type. */
-	private record Run(RenderType type, SmpCarScene.Item item, int layer, int color, boolean lit) {
+	private record Run(RenderType type, SmpCarScene.Item item, SmpCarDef.Mesh mesh, int layer, int color, boolean lit) {
 	}
 
 	static int drawn, quadsDrawn;                      // last frame, for the lab
@@ -367,35 +367,38 @@ public final class SmpCars {
 		c.variant = Math.max(0, Arrays.asList(d.paintNames).indexOf(c.paint));
 		String[] paint = d.paints[c.variant];
 		boolean burnt = v.wrecked && paint.length > 1;
-		Identifier skin = SmpCarPack.texture(paint[burnt ? 1 : 0]);
+		String skinPath = paint[burnt ? 1 : 0];
+		Identifier skin = SmpCarPack.texture(skinPath);
 		if (skin == null && burnt) {
-			skin = SmpCarPack.texture(paint[0]);
+			skin = SmpCarPack.texture(skinPath = paint[0]);
 		}
 		if (skin == null) {
-			skin = SmpCarPack.texture(d.paints[0][0]);     // its paint is on its way: the car's first one
+			skin = SmpCarPack.texture(skinPath = d.paints[0][0]);     // its paint is on its way: the car's first one
 		}
 		c.runs.clear();
 		for (SmpCarScene.Item it : c.scene.items) {
-			Identifier tex = it.part == null || it.part.texture.equals("paint") ? skin : SmpCarPack.texture(it.part.texture);
+			boolean painted = it.part == null || it.part.texture.equals("paint");
+			Identifier tex = painted ? skin : SmpCarPack.texture(it.part.texture);
 			if (tex == null || it.obj.blend && it.alpha < 0.01f || c.noWheel && it == c.scene.wheelItem()) {
 				continue;
 			}
 			boolean over = it.obj.kind != SmpCarDef.SOLID;
 			int alpha = it.obj.blend ? (int) (it.alpha * 255) : 255;
-			int layers = it.obj.mesh.layers.length;
+			SmpCarDef.Mesh mesh = SmpCarDef.mesh(it.obj, painted ? skinPath : it.part.texture);   // what this texture shows
+			int layers = mesh.layers.length;
 			for (int k = 0; k < layers; k++) {
-				if (it.obj.mesh.layers[k] == 0) {
+				if (mesh.layers[k] == 0) {
 					continue;
 				}
 				c.runs.add(new Run(SmpRenderTypes.car(over ? SmpRenderTypes.CAR_TRANSLUCENT : SmpRenderTypes.CAR_CUTOUT, k + (over ? 1 : 0), tex),
-					it, k, alpha << 24 | 0xFFFFFF, false));
+					it, mesh, k, alpha << 24 | 0xFFFFFF, false));
 				SmpCarDef.Light l = it.obj.light;
 				if (l != null && l.emissive && it.light > 0.01f) {      // the lamp itself shines in its colour
-					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_LIT, k + 1, SmpCarPack.white()), it, k,
+					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_LIT, k + 1, SmpCarPack.white()), it, mesh, k,
 						argb(Math.min(1, it.light), it.rgb), true));
 				}
 				if (l != null && l.covered) {                           // ... behind a pane
-					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_TRANSLUCENT, k + 2, SmpCarPack.white()), it, k, 0x30E6F0F5, false));
+					c.runs.add(new Run(SmpRenderTypes.car(SmpRenderTypes.CAR_TRANSLUCENT, k + 2, SmpCarPack.white()), it, mesh, k, 0x30E6F0F5, false));
 				}
 			}
 		}
@@ -539,7 +542,7 @@ public final class SmpCars {
 
 	/** One object's layer: its corners moved once, then every quad that faces the eye. */
 	private static void emit(final Car c, final Run r, final VertexConsumer vc) {
-		SmpCarDef.Mesh mesh = r.item.obj.mesh;
+		SmpCarDef.Mesh mesh = r.mesh;
 		int from = 0;
 		for (int k = 0; k < r.layer; k++) {
 			from += mesh.layers[k];

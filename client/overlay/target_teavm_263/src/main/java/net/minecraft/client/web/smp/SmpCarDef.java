@@ -22,6 +22,45 @@ final class SmpCarDef {
 		float[] pos, uv, n;        // per vertex; uv already top-down (v = 1 - OBJ v)
 		char[] quad;               // 4 vertex indices per quad; a lone triangle repeats its last corner
 		int[] layers;              // quads per layer
+		char[] tri;                // the triangles as stored (3 vertex indices each), for the masked copies
+		int[] triLayers;           // triangles per layer
+
+		/**
+		 * The same mesh drawing only the triangles whose bit is set (§ Pack "Drawn-triangle masks": bit k = triangle k,
+		 * least significant first): what the texture shows at full size, so no mip level can bring the rest back.
+		 */
+		Mesh only(final byte[] drawn) {
+			Mesh m = new Mesh();
+			m.pos = pos;
+			m.uv = uv;
+			m.n = n;
+			int tris = tri.length / 3;
+			char[] keep = new char[tri.length];
+			int[] lay = new int[triLayers.length];
+			int k = 0, t = 0;
+			for (int l = 0; l < triLayers.length; l++) {
+				for (int e = t + triLayers[l]; t < e; t++) {
+					if (t < tris && (drawn[t >> 3] >> (t & 7) & 1) != 0) {
+						System.arraycopy(tri, t * 3, keep, k * 3, 3);
+						k++;
+						lay[l]++;
+					}
+				}
+			}
+			m.tri = java.util.Arrays.copyOf(keep, k * 3);
+			m.triLayers = lay;
+			m.layers = new int[lay.length];
+			char[] quad = new char[k * 4];
+			int q = 0, from = 0;
+			for (int l = 0; l < lay.length; l++) {
+				int before = q;
+				q = quads(m.tri, from, from + lay[l], quad, q);
+				m.layers[l] = q - before;
+				from += lay[l];
+			}
+			m.quad = java.util.Arrays.copyOf(quad, q * 4);
+			return m;
+		}
 	}
 
 	static final class Light {
@@ -45,6 +84,7 @@ final class SmpCarDef {
 		int kind;                  // SOLID (also glass and lights: alpha cut-out), TRANSLUCENT, WINDOW
 		boolean glass;             // the packs' own glass
 		Mesh mesh;
+		Map<String, Mesh> masked;  // texture pack path -> the mesh as drawn in it (no entry: every triangle)
 		SmpCarAnim.Op[] ops;
 		boolean blend;
 		int after = -1;            // index of the parent object in the same list
@@ -307,6 +347,9 @@ final class SmpCarDef {
 			JsonObject h = heads.getAsJsonObject(o.get("mesh").getAsString());
 			x.mesh = h == null ? null : mesh(h, bin);
 		}
+		if (j.has("masks") && j.get("masks").isJsonObject()) {
+			masks(out, j.getAsJsonObject("masks"));
+		}
 		for (int i = 0; i < out.length; i++) {
 			JsonObject o = a.get(i).getAsJsonObject();
 			String after = o.has("after") ? o.get("after").getAsString() : null;
@@ -359,6 +402,35 @@ final class SmpCarDef {
 		return new float[] {(v >> 16 & 255) / 255f, (v >> 8 & 255) / 255f, (v & 255) / 255f};
 	}
 
+	/** Shared masks (identical ones listed once) are decoded once and give one shared mesh per object. */
+	private static void masks(final Obj[] objs, final JsonObject masks) {
+		long t0 = System.nanoTime();
+		for (Obj o : objs) {
+			if (o.mesh == null || !masks.has(o.name)) {
+				continue;
+			}
+			o.masked = new HashMap<>();
+			for (JsonElement e : masks.getAsJsonArray(o.name)) {
+				JsonObject m = e.getAsJsonObject();
+				Mesh only = o.mesh.only(java.util.Base64.getDecoder().decode(m.get("drawn").getAsString()));
+				maskQuads += only.quad.length / 4;
+				for (JsonElement t : m.getAsJsonArray("textures")) {
+					o.masked.put(t.getAsString(), only);
+				}
+			}
+		}
+		maskNanos += System.nanoTime() - t0;
+	}
+
+	/** Load cost of the masked meshes, all cars so far (window.__smpCars, § Client). */
+	static long maskNanos, maskQuads;
+
+	/** The mesh this object draws when it wears texture {@code path}. */
+	static Mesh mesh(final Obj o, final String path) {
+		Mesh m = o.masked == null || path == null ? null : o.masked.get(path);
+		return m == null ? o.mesh : m;
+	}
+
 	private static Mesh mesh(final JsonObject h, final byte[] b) {
 		int verts = h.get("verts").getAsInt(), tris = h.get("tris").getAsInt();
 		Mesh m = new Mesh();
@@ -391,6 +463,8 @@ final class SmpCarDef {
 			from += layers[k];
 		}
 		m.quad = java.util.Arrays.copyOf(quad, n * 4);
+		m.tri = tri;
+		m.triLayers = layers;
 		return m;
 	}
 

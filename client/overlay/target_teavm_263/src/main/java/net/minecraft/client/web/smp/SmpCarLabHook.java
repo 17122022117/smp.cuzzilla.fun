@@ -249,7 +249,7 @@ final class SmpCarLabHook {
 		StringBuilder b = new StringBuilder("{\"seq\":").append(seq).append(",\"trace\":[").append(trace).append("],").append(SmpCarPack.state()).append(",\"drawn\":").append(SmpCars.drawn)
 			.append(",\"quads\":").append(SmpCars.lastQuads).append(",\"ms\":").append(SmpCars.drawMs)
 			.append(",\"lights\":").append(SmpCarGlow.blocks)
-			.append(",\"shadows\":").append(SmpCars.shadows).append(",\"shadowsSkipped\":").append(SmpCars.shadowsSkipped).append(",\"on\":{");
+			.append(",\"shadows\":").append(SmpCars.shadows).append(",\"shadowsSkipped\":").append(SmpCars.shadowsSkipped).append(",\"maskMs\":").append(SmpCarDef.maskNanos / 1e6).append(",\"maskQuads\":").append(SmpCarDef.maskQuads).append(",\"on\":{");
 		boolean first = true;
 		for (SmpCars.Car c : SmpCars.all()) {
 			SmpCarDef d = c.def;
