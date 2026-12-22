@@ -60,7 +60,7 @@ SIDES = {
     "the rear": (0.0, -2.4, 0),
     "the left side": (2.3, 1.4, 90),
     "the right side": (-2.3, 1.4, -90),
-    "the front": (0.0, 5.6, 180),
+    "the front": (0.0, 5.6, 180),                         # (both noses end 4.0 to 4.7 ahead of the model's origin)
     "the rear corner, at arm's length": (1.2, -3.0, 20),
 }
 
@@ -74,8 +74,6 @@ def test_one_click_from_every_side(scene, model, side):
     wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="the car never arrived")
     box = env.con.test("state", "cars")
     left, fwd, yaw = SIDES[side]
-    if model == "longhauler" and side == "the front":
-        fwd += 3.5                                         # a longer nose
     place(env, a, x + left, z + 30 + fwd, yaw=yaw, pitch=12)
     a.page.wait_for_timeout(700)
     took = get_in(a, car, None, env)
