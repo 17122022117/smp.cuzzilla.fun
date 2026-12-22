@@ -77,3 +77,24 @@ def test_the_driver_sees_themself_in_the_outside_views(scene, model):
     # in first person the driver has their arms alone (on the wheel), the passenger nothing of themself
     assert got["seat"]["armsOnly"], f"first person shows more than the arms: {got['seat']}"
     get_out(a)
+
+
+@pytest.mark.parametrize("model", ["diplomat", "thunderclap"])
+def test_pictures_of_the_chase_view_at_three_angles(scene, model):
+    """For choosing the chase camera's angle: 8, 10 and 14 degrees down, a closed car's driver through the rear window."""
+    env, a, b = scene
+    x, z = 14000.5 + 200 * next(SPOT), 3000.5
+    place(env, a, x, z, pitch=18)
+    car = spawn(env, A, model, 4)["car"]
+    wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 60, why="the car never arrived")
+    get_in(a, car, 0, env)
+    a.key("F5")
+    wait(lambda: state(a)["cam"]["mode"] == "chase", why="no chase view")
+    for pitch in (8, 10, 14):
+        ask(a, f"pitch {pitch}")
+        a.page.wait_for_timeout(700)
+        shot(a, SHOTS, f"views-{model}-chase-pitch-{pitch}")
+        REPORT[f"{model}: chase at {pitch}"] = {k: round(state(a)["cam"][k], 2) for k in ("distance", "height")}
+    a.key("F5")
+    a.key("F5")
+    get_out(a)

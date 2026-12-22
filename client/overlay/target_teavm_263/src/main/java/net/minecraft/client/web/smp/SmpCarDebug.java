@@ -26,7 +26,7 @@ final class SmpCarDebug {
 		if (!HERE) {
 			return;
 		}
-		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu"
+		String ask = asked();                          // a test's request: "enter <car> <seat>", "exit", "menu", "pitch <degrees>"
 		if (ask != null) {
 			String[] a = ask.trim().split(" ");
 			try {
@@ -34,6 +34,7 @@ final class SmpCarDebug {
 					case "enter" -> SmpCarNet.enter(Integer.parseInt(a[1]), Integer.parseInt(a[2]));
 					case "exit" -> SmpCarNet.exit();
 					case "menu" -> SmpCarNet.menu();
+					case "pitch" -> Minecraft.getInstance().player.setXRot(Float.parseFloat(a[1]));   // the outside views' angle
 					default -> {
 					}
 				}

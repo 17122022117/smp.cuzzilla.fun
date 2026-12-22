@@ -252,6 +252,67 @@ def test_a_crash_into_a_wall_and_into_a_parked_car(scene):
 
 # ------------------------------------------------------------------------------------------------ the strips
 
+@pytest.mark.parametrize("model", ["diplomat", "quad", "thunderclap"])
+def test_the_lean_in_a_corner_and_a_stop_on_both_screens(scene, model):
+    """The packs' own small motions (the body on its springs, riders, aerials, an ornament) run on the car's true
+    accelerations on every screen: in a steady circle the driver's client and a watcher's get the same body roll
+    (the watcher's from the car's interpolated motion), short of the clamp; a hard stop dips the nose; at rest nothing."""
+    env, a, b = scene
+    x, z = site(env, a, b, watcher=(-14, 12, -90, 6))
+    car = new_car(env, a, b, model=model)
+    get_in(a, car)
+    a.key("F5")
+    wait(lambda: state(a)["cam"]["mode"] == "chase", why="no chase view")
+    kb = a.page.keyboard
+    kb.down("w")
+    a.page.wait_for_timeout(1500)
+    kb.down("d")
+    a.page.wait_for_timeout(3000)                              # round and round, steady by now
+    pairs = []
+    for i in range(12):
+        ca, cb = car_of(state(a), car), car_of(state(b), car)
+        pairs.append((ca["bodyRoll"], cb["bodyRoll"], ca["lateral"], cb["lateral"], ca["speed"]))
+        if i in (2, 7):
+            shot(a, SHOTS, f"50-lean-{model}-corner-chase-{i}")
+            shot(b, SHOTS, f"50-lean-{model}-corner-watcher-{i}")
+        a.page.wait_for_timeout(250)
+    kb.up("d")
+    a.page.wait_for_timeout(1200)
+    after = car_of(state(a), car)["bodyRoll"], car_of(state(b), car)["bodyRoll"]
+    kb.up("w")
+    kb.down("s")
+    dips = []
+    wait(lambda: dips.append((car_of(state(a), car)["bodyPitch"], car_of(state(b), car)["bodyPitch"])) or car_of(state(a), car)["speed"] < 2,
+         30, 0.03, why="the car never slowed")
+    shot(a, SHOTS, f"50-lean-{model}-stop-chase")
+    shot(b, SHOTS, f"50-lean-{model}-stop-watcher")
+    kb.up("s")
+    stop(a, car)
+    a.page.wait_for_timeout(1200)
+    rest = [(car_of(state(d), car)["bodyRoll"], car_of(state(d), car)["bodyPitch"]) for d in (a, b)]
+    roll_a, roll_b = sum(p[0] for p in pairs) / len(pairs), sum(p[1] for p in pairs) / len(pairs)
+    lat_a, lat_b = sum(p[2] for p in pairs) / len(pairs), sum(p[3] for p in pairs) / len(pairs)
+    REPORT[f"lean: {model}"] = out = {
+        "steady circle": {"speed": round(pairs[-1][4], 2), "lateral acceleration (m/s², driver, watcher)": [round(lat_a, 2), round(lat_b, 2)],
+                          "pack body roll (driver, watcher)": [round(roll_a, 3), round(roll_b, 3)],
+                          "largest gap between the two at one moment": round(max(abs(p[0] - p[1]) for p in pairs), 3)},
+        "1.2 s after straightening (driver, watcher)": [round(v, 3) for v in after],
+        "hard stop, largest body pitch (driver, watcher)": [round(max(d[0] for d in dips), 3), round(max(d[1] for d in dips), 3)],
+        "hard stop, smallest body pitch (driver, watcher)": [round(min(d[0] for d in dips), 3), round(min(d[1] for d in dips), 3)],
+        "at rest: roll, pitch (driver, watcher)": [[round(v, 4) for v in r] for r in rest]}
+    assert abs(lat_a) > 2, f"not much of a corner: {out}"
+    for roll, lat in ((roll_a, lat_a), (roll_b, lat_b)):
+        assert 0.3 < roll / lat < 0.7 and abs(roll) < 11, f"body roll is half a unit per m/s², short of the clamp: {out}"
+    # the watcher draws the car a little in the past and between snapshots; in a steady circle both see one and the same
+    # acceleration, so their rolls agree to a tenth of the roll itself (+ 0.1 for the 250 ms the two readings are apart)
+    assert abs(roll_a - roll_b) < 0.1 * abs(roll_a) + 0.1, f"driver and watcher see another lean: {out}"
+    assert all(abs(v) < 0.3 for v in after), f"still leaning after the corner: {out}"
+    for k in (0, 1):
+        assert 0.03 < max(d[k] for d in dips) < 1.5 and min(d[k] for d in dips) > -0.05, f"the nose dips under braking, a little: {out}"
+    assert all(abs(v) < 0.05 for r in rest for v in r), f"at rest the body is level: {out}"
+    get_out(a)
+
+
 def slab_road(env, x, z0, rise=4, top=8):
     """A 1:2 slab road up `rise` blocks along +z from z0, a flat top, and the same down again. Returns where it ends."""
     def column(z, half_steps):                     # the road's height here, in half blocks above the ground
