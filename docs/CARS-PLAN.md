@@ -144,8 +144,19 @@ as exact bits. Specs travel as exact bits too (`CarSpec.encode()`), so both side
   slip over 6 s at full throttle for every car with TCS: 0.26-1.55 m/s (the generic tier-3 upshift was 5.9).
 - **Climb class 0**: low sports cars get climbMax 0.6, so a full block is a wall at any speed (their raised bumper
   was lifted over a one-block wall at 5 b/s by the front wheels' smoothed profile before it reached the face).
-- **Real hull from bbox_body**: CarGeometry takes the hull's extent, roof and floor from the pack's `bbox_body`
-  (what is drawn at rest, without the road wheels); the floor is the ground clearance (min 0.1). At rest, real
+- **Hull floor from the body shell (`floor`)**: the pack's per-car `floor` (how low the lowest 0.25 block² of the body
+  object's underside reaches: no engine parts, axles or wheels) is the hull's floor; the 0.1 clamp is gone (nothing
+  needs it: the lowest is the vandal at 0.15). Clearance at rest above the tyre bottoms, real geometry: quad 0.375
+  (was 0.313), cagouille 0.250, crocodile 0.313, prospector 0.378 (0.300), diplomat and estate 0.253 (0.100: bbox_body's
+  min was the engine's sump drawn under the pan), hippo 0.319, highwayman 0.235 (0.226), thunderclap 0.261, vandal
+  0.152, longhauler 0.313. Slab road, kerb, slab-edge, wall and stairs tables for all 11: no car changes class (every
+  can/can't climb result holds); diplomat on the slab road 1.7 s (1.8), its slab-then-block clearance 0.23 (0.42),
+  highwayman into 45° stairs stops at y 0.3 (0.0). The quad into a one-block wall at 15 and 17 b/s now stands on
+  its nose (an endo, up 0.42 / 0.30 at the worst) and drops back onto its wheels: allowed for the quad at speed (short
+  and tall, real quads do), asserted to end upright; cars keep min up > 0.6. Goldens unchanged (the determinism
+  scenarios use the built-in specs).
+- **Real hull from bbox_body**: CarGeometry takes the hull's extent and roof from the pack's `bbox_body` (what is
+  drawn at rest, without the road wheels); before `floor`, its min was the floor (min 0.1). At rest, real
   geometry, clearance / roof (blocks): quad 0.31 / 1.29, cagouille 0.25 / 1.94 (roof was 2.19), crocodile 0.31 / 2.25
   (clearance was 0.56 from the collision boxes), prospector 0.30 / 2.13, diplomat 0.10 / 1.85 (was 0.25 / 2.07; its
   floor is ~0.05 above the ground, so it is clamped to the 0.1 minimum until the pack worker confirms what hangs that
