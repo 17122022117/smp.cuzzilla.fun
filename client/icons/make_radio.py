@@ -88,9 +88,13 @@ def models():
             "ground": {"translation": [0, 2, 0], "scale": [0.5, 0.5, 0.5]},
             "fixed": {"rotation": [0, 0, 0], "scale": [0.9, 0.9, 0.9]},
             "head": {"translation": [0, 13, 7], "scale": [1, 1, 1]},
-            # third person: stood up in the fist like a held block (vanilla blocks tilt 75° on x), not lying along the arm
-            "thirdperson_righthand": {"rotation": [75, 180, 0], "translation": [0, 2.5, 0], "scale": [0.45, 0.45, 0.45]},
-            "thirdperson_lefthand": {"rotation": [75, 180, 0], "translation": [0, 2.5, 0], "scale": [0.45, 0.45, 0.45]},
+            # third person: stood up in the fist like a held block (vanilla blocks tilt 75° on x), not lying along the arm.
+            # The hand's origin is the bottom front edge of the arm; y = forward, z = up the arm. A block's [0, 2.5, 0]
+            # left this slim body 1.5 px in front of the hand and mostly below it (it floated, seen from the side:
+            # hard-test phase 2026-12-22). Here the body's back sits just inside the front of the fist, the fist round
+            # its lower half (body centre = translation + rotated (0, -3, 0) * 0.45 = 0.5 forward, 1.5 up).
+            "thirdperson_righthand": {"rotation": [75, 180, 0], "translation": [0, 0.85, 2.8], "scale": [0.45, 0.45, 0.45]},
+            "thirdperson_lefthand": {"rotation": [75, 180, 0], "translation": [0, 0.85, 2.8], "scale": [0.45, 0.45, 0.45]},
             # first person: held low and a little turned, display towards you, about the size of a held block
             "firstperson_righthand": {"rotation": [-8, 165, 6], "translation": [-0.5, 4.75, 0.5], "scale": [0.42, 0.42, 0.42]},
             "firstperson_lefthand": {"rotation": [-8, 165, -6], "translation": [-0.5, 4.75, 0.5], "scale": [0.42, 0.42, 0.42]},

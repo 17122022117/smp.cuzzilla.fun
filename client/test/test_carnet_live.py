@@ -121,16 +121,20 @@ def per_second(c, t0, t1, ids) -> dict:
 class Drive:
     """The real client netcode (LiveDriver, its own JVM) wired to a protocol client's smp:car channel."""
 
-    def __init__(self, c: McClient, gas: float, brake: float):
+    def __init__(self, c: McClient, gas: float, brake: float, car: int = 0, idle: bool = False):
         self.c, self.info, self.done, self.sent, self.got, self.state = c, [], None, 0, 0, None
         cp = f"{CLASSES / 'main'}:{CLASSES / 'test'}"
-        self.p = subprocess.Popen([stack_mod.JAVA, "-cp", cp, "fun.cuzzilla.smp.cars.net.LiveDriver", str(FLOOR), str(gas), str(brake)],
+        self.p = subprocess.Popen([stack_mod.JAVA, "-cp", cp, "fun.cuzzilla.smp.cars.net.LiveDriver", str(FLOOR), str(gas), str(brake),
+                                   str(car), "idle" if idle else "drive"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         c.on_payload = self.to_driver
-        # the client already said hello in this session (and so already got the car's S_ADD): hand the driver that one
-        adds = [p[2] for p in c.payloads if p[1] == "smp:car" and p[2][:1] == b"\x03"]
-        if adds:
-            self.to_driver("smp:car", adds[-1])
+        # the client already said hello in this session (and so was already told which cars it sees): hand the driver
+        # those S_ADD / S_REMOVE in order (only the last S_ADD when it wants "the first car")
+        seen = [p[2] for p in c.payloads if p[1] == "smp:car" and p[2][:1] in (b"\x03", b"\x04")]
+        if not car:
+            seen = [m for m in seen if m[:1] == b"\x03"][-1:]
+        for m in seen:
+            self.to_driver("smp:car", m)
         threading.Thread(target=self.pump, daemon=True).start()
 
     def to_driver(self, channel, data):
@@ -163,9 +167,12 @@ class Drive:
         self.p.wait(10)
         self.c.on_payload = None
         assert self.done, f"the driver never finished: {self.info}"
-        m = re.search(r"adds (\d+) snaps (\d+) seats (\d+) reports (\d+) corrections (\d+) at (\S+) (\S+) (\S+)", self.done)
+        m = re.search(r"adds (\d+) snaps (\d+) seats (\d+) reports (\d+) corrections (\d+) at (\S+) (\S+) (\S+)"
+                      r" tows (\d+) joints (\d+) ends (\d+) agreed (\d+) replays (\d+) cars (\S*)", self.done)
+        seen = {int(c.split(":")[0]): [float(x) for x in c.split(":")[1:]] for c in m[14].split(",") if c}
         return {"adds": int(m[1]), "snaps": int(m[2]), "reports": int(m[4]), "corrections": int(m[5]),
-                "at": [float(m[6]), float(m[7]), float(m[8])]}
+                "at": [float(m[6]), float(m[7]), float(m[8])], "tows": int(m[9]), "joints begun": int(m[10]), "joints ended": int(m[11]),
+                "joint states as predicted": int(m[12]), "replayed": int(m[13]), "cars as drawn": seen}
 
 
 def test_a_car_on_a_real_server(env):
@@ -214,8 +221,19 @@ def test_a_car_on_a_real_server(env):
     # ---- the same for a client that speaks smp:car: REMOVE when the car leaves its view, ADD when it is back
     def car_msgs(since):
         return [p[2][0] for p in driver.payloads if p[1] == "smp:car" and p[0] >= since]
+    # first as a browser with an older cached client: the survival layer is told once (Rules.mismatched, counted by
+    # the test hook) and gets not one car message, whatever it sends
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 1]))                 # C_HELLO, version 1
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))                 # C_HELLO, version 2: not the server's
+    wait(lambda: cars(s)["net"]["outdated"] == 1)
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))
+    driver.plugin("smp:car", bytes([2, 1, 255]))                      # C_ENTER car 1, any seat: not read
+    time.sleep(1.5)
+    assert car_msgs(t2) == [], f"an outdated client got car messages: {car_msgs(t2)}"
+    assert cars(s)["net"]["outdated"] == 1, "told once"
+    REPORT["outdated client"] = {"car messages": 0, "told": 1}
+    t2 = time.time()
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, version 3 (Net.VERSION)
     wait(lambda: 3 in car_msgs(t2))                                   # S_HELLO (0), then S_ADD (3) for the car it sees
     assert car_msgs(t2)[0] == 0
     t2 = time.time()
@@ -243,7 +261,8 @@ def test_a_car_on_a_real_server(env):
                        "smp:car messages to the vanilla client": sum(1 for p in watcher.payloads if p[1] == "smp:car")}
     assert res["adds"] == 1 and res["reports"] > 50
     assert after["corrected"] == 0 and res["corrections"] == 0, "an honest drive is never corrected, live too"
-    assert after["accepted"] >= res["reports"] - 2 and after["dropped"] == 0 and after["malformed"] == 0
+    # (dropped 1: the C_ENTER it sent while it was an outdated client, above)
+    assert after["accepted"] >= res["reports"] - 2 and after["dropped"] == 1 and after["malformed"] == 0
     dist = ((car["x"] - before["cars"][0]["x"]) ** 2 + (car["z"] - before["cars"][0]["z"]) ** 2) ** 0.5
     assert dist > 15, f"the car drove: {dist}"
     off = max(abs(car["x"] - res["at"][0]), abs(car["y"] - res["at"][1]), abs(car["z"] - res["at"][2]))
@@ -313,3 +332,95 @@ def test_a_car_on_a_real_server(env):
     assert len(watcher.since(t6 - 30, "add")) >= 6
     driver.close()
     watcher.close()
+
+
+def test_pushing_on_a_real_server(env):
+    """Two clients that speak smp:car, two cars nose to tail: a driver pushes an empty car, then a car whose driver sits
+    in it and touches nothing (the two cars are then one simulation on the server and both clients predict it)."""
+    s = env
+    con = s.console
+    con.test("echo")
+    pusher = join(s, DRIVER, ("smp:car",))
+    time.sleep(4.5)
+    other = join(s, WATCHER, ("smp:car",))
+    for c in (pusher, other):
+        con.run(f"gamemode creative {c.name}")
+    x, z = SPOT[0], SPOT[2] + 200                    # fresh ground, away from the first test's car
+    tp(s, pusher, x, FLOOR, z)                       # yaw 0: looking along +z
+    tp(s, other, x + 4, FLOOR, z + 6)
+    time.sleep(2)
+    a = con.test("state", "car-spawn", DRIVER)["car"]              # 4 blocks ahead of the pusher
+    tp(s, pusher, x, FLOOR, z + 8)
+    time.sleep(0.5)
+    b = con.test("state", "car-spawn", DRIVER)["car"]              # 8 blocks further on, the same way round
+    tp(s, pusher, x - 3, FLOOR, z + 2)
+    time.sleep(2)
+
+    def car(i):
+        return [c for c in cars(s)["cars"] if c["car"] == i][0]
+
+    def apart(drawn, i):
+        c = car(i)
+        return max(abs(c["x"] - drawn[i][0]), abs(c["y"] - drawn[i][1]), abs(c["z"] - drawn[i][2]))
+    a0, b0 = car(a), car(b)
+    gap = b0["z"] - a0["z"]
+    assert abs(b0["x"] - a0["x"]) < 0.01 and 7.9 < gap < 8.1, (a0, b0)
+    net0 = cars(s)["net"]
+    before = cars(s)
+
+    # ---- an empty car
+    d = Drive(pusher, gas=3, brake=3, car=a)
+    d.state = lambda: cars(s)
+    res = d.finish()
+    time.sleep(1)
+    after = cars(s)
+    a1, b1 = car(a), car(b)
+    REPORT["push an empty car"] = {
+        "pusher's client": res, "server": after["net"], "driver info": d.info[:8],
+        "pusher moved (blocks)": round(a1["z"] - a0["z"], 2), "pushed car moved (blocks)": round(b1["z"] - b0["z"], 2),
+        "corrections": after["corrected"] - before["corrected"],
+        "pusher's car: client and server apart at the end (blocks)": apart(res["cars as drawn"], a),
+        "pushed car: as the pusher drew it and the server's, apart at the end (blocks)": apart(res["cars as drawn"], b)}
+    assert after["net"]["tows"] > net0["tows"] and res["tows"] >= 1, "the server handed the empty car to the pusher"
+    assert after["corrected"] == before["corrected"] and res["corrections"] == 0, "pushing an empty car is never corrected, live too"
+    assert after["dropped"] == before["dropped"] and after["malformed"] == 0
+    assert b1["z"] - b0["z"] > 3, f"the empty car was pushed along: {b1['z'] - b0['z']}"
+    assert b1["z"] - a1["z"] > 3.5, "and never through"
+    assert apart(res["cars as drawn"], a) < 1e-3
+    assert apart(res["cars as drawn"], b) < 0.05, "the pushed car stands where the pusher's screen has it"
+
+    # ---- a car with a driver in it who touches nothing
+    car(b)
+    wait(lambda: car(a)["mode"] == 4 and car(b)["mode"] == 4, 30, 0.5)       # both asleep
+    a1, b1 = car(a), car(b)
+    tp(s, other, b1["x"] + 3, FLOOR, b1["z"])         # (getting in needs to be within 6 blocks)
+    time.sleep(1)
+    before = cars(s)
+    sitter = Drive(other, gas=0, brake=13, car=b, idle=True)
+    wait(lambda: car(b)["driver"] != 0, 10)
+    time.sleep(1.5)
+    d = Drive(pusher, gas=3.5, brake=3, car=a)
+    res = d.finish()
+    sat = sitter.finish()
+    time.sleep(1)
+    after = cars(s)
+    a2, b2 = car(a), car(b)
+    REPORT["push a car whose driver touches nothing"] = {
+        "pusher's client": res, "pushed driver's client": sat, "server": after["net"], "pusher info": d.info[:8], "pushed driver info": sitter.info[:8],
+        "pusher moved (blocks)": round(a2["z"] - a1["z"], 2), "pushed car moved (blocks)": round(b2["z"] - b1["z"], 2),
+        "corrections": after["corrected"] - before["corrected"], "messages dropped": after["dropped"] - before["dropped"],
+        "pusher's car: its client and the server apart at the end (blocks)": apart(res["cars as drawn"], a),
+        "pushed car: its driver's client and the server apart at the end (blocks)": apart(sat["cars as drawn"], b)}
+    n0, n1 = before["net"], after["net"]
+    assert n1["jointsBegun"] > n0["jointsBegun"] and n1["jointsEnded"] > n0["jointsEnded"], "the two cars were one simulation, and it ended"
+    assert res["joints begun"] >= 1 and sat["joints begun"] >= 1 and res["joints ended"] >= 1 and sat["joints ended"] >= 1
+    assert n1["tows"] == n0["tows"], "a car with a driver is not handed to the pusher"
+    assert n1["takeovers"] == n0["takeovers"]
+    assert after["corrected"] == before["corrected"] and res["corrections"] == 0 and sat["corrections"] == 0, "nobody is corrected"
+    assert after["malformed"] == 0
+    assert b2["z"] - b1["z"] > 3, f"the car was pushed along with its driver in it: {b2['z'] - b1['z']}"
+    assert b2["z"] - a2["z"] > 3.5, "and never through"
+    assert apart(res["cars as drawn"], a) < 1e-3 and apart(sat["cars as drawn"], b) < 1e-3
+    assert n1["jointLateSteps"] - n0["jointLateSteps"] <= 60, "both drivers' inputs were there for (nearly) every step"
+    pusher.close()
+    other.close()

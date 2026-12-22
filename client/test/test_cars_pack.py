@@ -723,7 +723,7 @@ def test_trunk_seat(built, cid):
 
 BBOX_DROPS = {"quad": {"chains"}, "cagouille": {"&lightbar"}, "diplomat": {"&button_siren", "&lightbar_l", "&lightbar_r",
               "chains"}, "thunderclap": {"&button_siren", "&lightbar", "clock_dial", "sphere", "chains"},
-              "vandal": {"switch_light"}, "longhauler": {"chains"}}
+              "longhauler": {"chains"}}      # the vandal's switch_light shows a few texels (exact texel rule)
 
 
 @needs_jars
@@ -755,3 +755,147 @@ def test_police_light_bar_is_not_in_the_diplomats_hull(built):
     g = built["diplomat"]["geometry"]
     assert g["bbox"]["max"][1] == 1.4062 and g["bbox_body"]["max"][1] == 1.4062    # the roof, not the bar (1.625)
     assert g["bbox"]["min"][1] == -0.4125                                           # the tyres, not the chains
+
+
+# ---- drawn-triangle masks
+def test_tri_drawn_rule():
+    mask = np.zeros((16, 16), bool)
+    mask[2, 13] = True                                         # one opaque texel: column 13, row 2 from the top
+    def uv(*pts):                                              # texel coordinates (x, row) -> OBJ uv
+        return np.array([[[x / 16, 1 - y / 16] for x, y in pts]])
+    assert cars_pack.tri_drawn(uv((13.9, 2.1), (14.5, 2.1), (14.5, 2.9)), mask)[0]      # a sliver touching it
+    assert not cars_pack.tri_drawn(uv((14.1, 2.1), (15.5, 2.1), (15.5, 2.9)), mask)[0]  # beside it
+    assert not cars_pack.tri_drawn(uv((1, 1), (10, 1), (1, 10)), mask)[0]               # a big transparent patch
+    assert cars_pack.tri_drawn(uv((29.2, 2.2), (29.8, 2.2), (29.8, 2.8)), mask)[0]      # wraps around
+    big = uv((0, 0), (40, 0), (0, 40))                                                  # covers it in its corner
+    assert cars_pack.tri_drawn(big, mask)[0]
+    edge = uv((10, 0), (16, 6), (10, 6))                       # the diagonal passes (13, 2)-(14, 3)'s corner: touches
+    assert cars_pack.tri_drawn(edge, mask)[0]
+    far = uv((10, 6), (16, 6), (16, 12))                       # below the texel's row
+    assert not cars_pack.tri_drawn(far, mask)[0]
+
+
+def _meshes(c):
+    j = c["json"]
+    yield "body", c["body"], j["objects"], j["masks"]
+    for key, info in j["parts"].items():
+        if key in c["part_meshes"]:
+            yield key, c["part_meshes"][key], info["objects"], info.get("masks", {})
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_masks_match_the_rule_and_hide_nothing_drawn(built, cid):
+    c = built[cid]
+    j = c["json"]
+    packs = cars_pack.Packs(CFG, fetch=False)
+    alpha = cars_pack.texture_alpha(packs, c["files"])
+    rng = np.random.default_rng(1)
+    bary = rng.dirichlet([1, 1, 1], 256)
+    for src, mesh, objects, masks in _meshes(c):
+        texs = cars_pack.object_textures(j, src)
+        assert set(masks) <= {o["name"] for o in objects}
+        for o in objects:
+            m = mesh.get(o.get("mesh", o["name"]))
+            if not m or not m["i"]:
+                continue
+            uv = np.asarray(m["uv"], float).reshape(-1, 2)[np.asarray(m["i"], int).reshape(-1, 3)]
+            entries = masks.get(o["name"], [])
+            covered = [t for e in entries for t in e["textures"]]
+            assert len(covered) == len(set(covered)) and set(covered) <= set(texs or []), (src, o["name"])
+            for tex in texs or []:
+                if o["kind"] == "window":
+                    assert not entries
+                    continue
+                cut = cars_pack.alpha_cut(o["kind"])
+                want = cars_pack.tri_drawn(uv, alpha(tex, cut))
+                e = next((e for e in entries if tex in e["textures"]), None)
+                got = cars_pack.mask_bits(e, len(uv)) if e else np.ones(len(uv), bool)
+                assert (got == want).all(), (src, o["name"], tex)
+                hidden = uv[~got]
+                if len(hidden):                                # no opaque texel at 256 random points or the corners
+                    a = alpha(tex, cut)
+                    h, w = a.shape
+                    pts = np.concatenate([np.einsum("kc,tcd->tkd", bary, hidden), hidden], 1) % 1.0
+                    y = np.clip(((1 - pts[..., 1]) * h).astype(int), 0, h - 1)
+                    x = np.clip((pts[..., 0] * w).astype(int), 0, w - 1)
+                    assert not a[y, x].any(), (src, o["name"], tex)
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_masks_agree_with_the_bbox_rule(built, cid):
+    c = built[cid]
+    j = c["json"]
+    packs = cars_pack.Packs(CFG, fetch=False)
+    world = cars_pack.scene(j, c["body"], c["part_meshes"], {})
+    drawn = cars_pack.drawn_triangles(world, packs, c["files"], j)
+    mains = [v["textures"][0] for v in j["variants"]]
+    for b, d in zip(world, drawn):
+        if b["src"] == "instrument" or b["kind"] == "window":
+            continue
+        own = j["masks"] if b["src"] == "body" else j["parts"][b["src"]].get("masks", {})
+        tex = mains if b["src"] == "body" or b["tex"] == "paint" else [b["tex"]]
+        union = np.zeros(len(b["P"]), bool)
+        for t in tex:
+            e = next((e for e in own.get(b["obj"], []) if t in e["textures"]), None)
+            union |= cars_pack.mask_bits(e, len(b["P"])) if e else True
+        assert (union == d).all(), (b["src"], b["obj"])
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_masks_change_no_pixel(cid):
+    packs = cars_pack.Packs(CFG, fetch=False)
+    cr = cars_pack.CarRender(packs, CFG, next(e for e in CFG["launch"] if e["id"] == cid))
+    j = cr.j
+    opened = {**{k: 1.0 for k in j["initial"]}, "door_trunk": 1.0}
+    world = {"rest": cr.world({}), "open": cr.world(opened)}
+    lo, hi = cr.bounds(world["rest"])
+    for state, view, variant in [(s, v, k) for s in world for v in ((35, 22), (215, 22), (0, 90))
+                                 for k in (0, len(j["variants"]) - 1)]:
+        pics = []
+        for masks in (False, True):
+            r = cars_pack.Raster(240, 180)
+            cars_pack._view(r, lo, hi, *view)
+            cr.draw(r, world[state], variant, masks=masks)
+            pics.append(np.asarray(r.image(1)))
+        assert np.array_equal(*pics), (state, view, variant)
+
+
+FLOORS = {"quad": 0.125, "prospector": -0.1094, "crocodile": -0.1875, "cagouille": -0.25, "diplomat": -0.1875,
+          "diplomat_estate": -0.1875, "hippo": -0.1562, "thunderclap": -0.1562, "vandal": -0.3125, "highwayman": -0.25,
+          "longhauler": -0.1867}
+
+
+def test_underside_map_and_floor_rule():
+    def quad(y, x0, x1, z0, z1, obj="body"):                         # a flat rectangle, two triangles
+        p = np.array([[[x0, y, z0], [x1, y, z0], [x1, y, z1]], [[x0, y, z0], [x1, y, z1], [x0, y, z1]]], float)
+        return {"src": "body", "obj": obj, "P": p}
+    pan = quad(-0.2, -1, 1, -2, 2)                                   # 16 block² of floor pan
+    flap = quad(-0.4, 0.9, 1.0, 0.0, 0.5)                            # 0.05 block² hanging lower
+    sump = quad(-0.4, -0.5, 0.5, 1.0, 2.0, obj="main")               # another object: not the body
+    wall = {"src": "body", "obj": "body", "P": np.array([[[0, -1, 0], [0, 0, 0], [0, 0, 1]]], float)}
+    world = [pan, flap, sump, wall]
+    drawn = [np.ones(len(b["P"]), bool) for b in world]
+    m = cars_pack.underside_map(world, drawn, lambda b: True)
+    assert min(m.values()) == pytest.approx(-0.4) and len(m) == 32 * 64
+    assert cars_pack.floor_of(world, drawn) == pytest.approx(-0.2)   # the flap is under 0.25 block²; the sump isn't body
+
+
+@needs_jars
+@pytest.mark.parametrize("cid", IDS)
+def test_floor(built, cid):
+    g = built[cid]["geometry"]
+    assert g["floor"] == FLOORS[cid]
+    assert g["floor"] >= g["bbox_body"]["min"][1]
+    assert g["floor"] < min(s["pos"][1] for s in g["seats"])
+    assert g["floor"] > g["bbox_wheels"]["min"][1]                   # above the tyres' bottoms
+
+
+def test_floor_table_in_the_docs():
+    doc = (ROOT / "docs" / "CARS-PLAN.md").read_text()
+    lines = [r.strip() for r in doc.splitlines()]
+    rows = {r.split("|")[1].strip(): r.split("|")[2].strip() for r in lines
+            if r.startswith("| ") and r.split("|")[1].strip() in FLOORS and len(r.split("|")) == 8}
+    assert {k: float(v) for k, v in rows.items()} == FLOORS

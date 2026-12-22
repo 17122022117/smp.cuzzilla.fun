@@ -819,7 +819,9 @@ open channel 1-99. Built on proximity voice: smp-polish adds `rtx`/`rrx` to its 
 - **The server decides, never the client:** channels come from the items smp-polish sees; the client only renders.
   Season worlds only (off in kitpvp, fps, museum: empty qol worlds), not for spectators or the dead.
 - **Someone in earshot hears your real voice only, no radio copy on top** (no echo; it also keeps deafen/mute and the
-  per-player volume the single control).
+  per-player volume the single control). "In earshot" for this is 24 blocks (back to the voice at 24, to the radio past
+  28), not the 48-block voice range: the real voice fades to nothing at 48, so a channel mate 40-52 blocks away heard
+  neither (hard-test phase 2026-12-22). Past that line they get the radio instead of the voice, never both.
 - Volume is independent of distance (Options → SMP Settings → Voice → "Radio volume", × that player's own volume).
   Sound: 350 Hz-3.2 kHz band, presence bump, soft clipping, a faint hiss under a call, a squelch click as a call opens
   and a "kssh" as it closes; the talker hears their own click.
@@ -865,6 +867,11 @@ the guns and there is no second one.
 - Never a trap: a failed download starts the game at once, a slow one after 60 s (the boot screen's own give-up is
   90 s) or 15 s with no bytes; then the pack keeps downloading and loads in the world, as before. Later visits (pack
   stored) and new pack versions go through the same path: no wait when stored, one load when not.
+- Hard-test pass 12-22: the download is given up after 2 min without an answer or 30 s without a byte (not 2 min for
+  the whole file: slow lines never finished it); a failed or corrupt download is tried again in the same session
+  (twice, 20 s apart; the pack then loads in the world); an update of a stored pack says "updating the guns… · one
+  time". A crash or freeze of the smp ends in the waiting room, never on a disconnect screen (smp-return: Velocity's own
+  "internal server connection error" is a crash, three unanswered pings in a row are a freeze).
 
 
 ## Cross chat everywhere (owner, 2026-12-21)
@@ -875,3 +882,26 @@ one list of servers (`SmpBot.servers`: event label -> tag + RCON); smp-polish ac
 (`DiscordRelay.SERVER_TAG`, `_` shows as a space), so a new side server is one line in the bot plus its RCON + event
 secret. Discord <-> every server is unchanged. Also fixed: the bot logged every relayed line as "refused" (RCON hands back
 the broadcast's console echo); only the plugin's "refused: ..." answer counts now.
+
+## What the server trusts a client for (hard-test phase, 2026-12-22)
+A member can join with a modified client (CLIENT-1), so every new feature was read for what it believes. Changed:
+- **Fire rate: the slack is time, not shots.** The bucket banked whole shots, so a paused bolt-action held a second
+  round and two sniper shots could land in one millisecond (from one rifle or two). Now: at most one shot plus
+  `guns.burst-ms` (300) of the gun's own rate. Guns at 200 rpm and up are judged exactly as before; an honest shot may
+  still arrive 300 ms early on any gun (GunMathTest proves both).
+- **Where a bullet starts.** The client's eye is used when it is within `guns.eye-tolerance` AND no block stands
+  between the server's eye and it; else the server's eye. Not refused: a shot that was honest after all still fires.
+  An honest client's eye is where the server has it (same packet stream, in order), or a pose change / a ride away.
+- **Deathmatch: waiting from the join itself**, not a tick later (they rejoin holding the guns they left with).
+- **/trade and a server stop:** both offers go back in `onDisable` (they sat in the screens and were lost).
+- **Cross chat:** names and messages from a side server lose control characters before they become an RCON command.
+Left as they are, on purpose (cheats that need a modified client and that a tighter server check would not stop, or
+that would cost honest players): the "aiming" flag of a shot (the server has no ADS state; sprinting and jumping still
+force hip spread), draw time after a slot switch, an eye up to 1.5 blocks off in open air (over cover), the 25°
+aim tolerance, a shot while a server screen is open, rewind by a ping the client inflated (capped at 200 ms).
+For the cars: a passenger's eye lags the server's by the ride's speed × (ping + interpolation), so `eye-tolerance` 1.5
+refuses honest passengers of anything fast; widen it for passengers there (the block check above still holds).
+- **Servers without a permission plugin** (arena, deathmatch, Season 0) only took Bukkit's and Paper's own commands out
+  of the tree a player is sent: `/plugins` and `/version` were invisible but ran. smp-polish now denies each non-op the
+  same nodes `./ops.sh perms` denies on the smp (one list, `test_configs` keeps them equal), so they answer like a
+  command that doesn't exist.

@@ -388,6 +388,7 @@ guns:
   aim-tolerance-deg: 25     # the client's aim vs the server's last rotation (shots outside are refused)
   eye-tolerance: 1.5        # blocks between the client's and the server's eye position
   burst: 2.0                # fire-rate slack (shots a laggy client may bank)
+  burst-ms: 300             # ... and never more than one shot + this much of the gun's own rate (a bolt-action banks no second round)
   knockback: 0.15           # of a melee hit's knockback, per bullet
   hear-range: 96            # others hear a shot this far (blocks)
   recoil-scale: 1.3         # × every gun's recoil-v / recoil-h below (owner 2026-12-15: all guns +30 %; /gun set is pre-scale)
@@ -928,8 +929,8 @@ messages:
   mailbox-placed: "<glow>✉</glow> <text>your mailbox is up</text> <iron>· only you can open it or take it down · break it to move it, your mail comes along</iron>"
   mailbox-placed-waiting: "<glow>✉</glow> <text>your mailbox is up, and your mail is in it</text> <iron>· right-click it</iron>"
   mailbox-label: "<glow>✉</glow> <text><owner>'s mailbox</text>"
-  mailbox-title-own: "your mailbox · take what's yours"
-  mailbox-title-to: "mail for <owner> · put items in, then Send"
+  mailbox-title-own: "<doom>✉ your mailbox</doom>"                # window titles: dark (readable on the panel) and at most 160 px
+  mailbox-title-to: "<doom>✉ mail for <owner></doom>"
   mailbox-world: "<iron>✉ mailboxes only work in the season worlds</iron>"
   mailbox-own-limit: "<iron>✉ you already have a mailbox at</iron> <ember><x> <y> <z></ember> <iron>· break it to move it</iron>"
   mailbox-not-yours: "<iron>✉ this is <owner>'s mailbox · only they can take it down</iron>"
@@ -1061,6 +1062,7 @@ messages:
   fps-loadout-now: "<glow><gun></glow> <iron>· <slot> · equipped</iron>"
   gunsmith-made: "<glow>▚</glow> <text>made: <item></text>"
   gunsmith-repaired: "<glow>▚</glow> <text>repaired: <item></text>"
+  gunsmith-like-new: "<text><item> is like new</text> <iron>· nothing to repair</iron>"
   gun-worn: "<text>this gun is worn out</text> <iron>· repair it at a Gunsmith's Bench</iron>"
   gunsmith-missing: "<text>missing</text> <iron><list></iron>"
   hint-thermal: "<glow>▚</glow> <text>thermal sight: living things glow hot through it, day or night</text> <iron>· walls still hide them · Z zooms · /help guns</iron>"

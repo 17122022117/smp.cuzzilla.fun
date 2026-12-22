@@ -626,29 +626,107 @@ def texture_sampler(packs: Packs, files: dict, j: dict):
 
 
 ALPHA_CUT = 26                  # texels below this alpha are discarded (cut-out at 0.1, as the preview draws them)
-_BARY = None
+
+
+def alpha_cut(kind: str) -> int:
+    """The alpha a texel needs to be drawn: cut-out objects discard below 26 (0.1); blended translucent overlays (mud,
+    frost) draw any texel with alpha at all."""
+    return 1 if kind == "translucent" else ALPHA_CUT
+
+
+_COVER: dict = {}               # tri_cover results, most recent last (the same UVs are tested against many textures)
+
+
+def tri_cover(uv, h: int, w: int):
+    """(triangle, texel) pairs for UV triangles (T x 3 x 2) on an h x w texture: every texel whose square overlaps the
+    triangle (separating axes: the square's two axes, the triangle's three edge normals), with wrap-around, texel rows
+    counted from the top as the sampler reads them. Returns (triangle index, flat texel index row * w + column), both
+    int arrays. Independent of the texels' values, so cached for the last few UV sets."""
+    import hashlib
+    np = _np()
+    uv = np.ascontiguousarray(uv, float)
+    key = (hashlib.blake2b(uv.tobytes(), digest_size=16).digest(), uv.shape, h, w)
+    if key in _COVER:
+        _COVER[key] = _COVER.pop(key)
+        return _COVER[key]
+    t = np.stack([uv[..., 0] * w, (1 - uv[..., 1]) * h], -1)            # T x 3 x 2, texel units
+    x0, y0 = np.floor(t.min(1)).astype(int).T
+    x1, y1 = np.floor(t.max(1)).astype(int).T
+    bw, bh = x1 - x0 + 1, y1 - y0 + 1
+    # the triangle's edge normals and its extent along each, once per triangle
+    n = np.stack([t[:, :, 1] - np.roll(t, -1, 1)[:, :, 1], np.roll(t, -1, 1)[:, :, 0] - t[:, :, 0]], -1)   # T x 3e x 2
+    pt = np.einsum("tvd,ted->tev", t, n)
+    tmin, tmax = pt.min(2) - 1e-9, pt.max(2) + 1e-9                     # T x 3e
+    nx, ny = n[..., 0], n[..., 1]
+    span = np.abs(nx) + np.abs(ny)                                      # a unit square's extent along each normal ...
+    off = np.minimum(nx, 0) + np.minimum(ny, 0)                         # ... starts this far from its corner's
+    tris, texels = [], []
+    for chunk in np.array_split(np.arange(len(t)), max(1, int((bw * bh).sum() // 2_000_000) + 1)):
+        cnt = bw[chunk] * bh[chunk]
+        tri = np.repeat(chunk, cnt)
+        k = np.arange(len(tri)) - np.repeat(np.cumsum(cnt) - cnt, cnt)
+        px, py = x0[tri] + k % bw[tri], y0[tri] + k // bw[tri]
+        lo = px[:, None] * nx[tri] + py[:, None] * ny[tri] + off[tri]   # the square's interval on each normal
+        ok = ~((lo + span[tri] < tmin[tri]) | (lo > tmax[tri])).any(1)
+        tris.append(tri[ok])
+        texels.append((py[ok] % h) * w + px[ok] % w)
+    out = (np.concatenate(tris) if tris else np.zeros(0, int), np.concatenate(texels) if texels else np.zeros(0, int))
+    _COVER[key] = out
+    while len(_COVER) > 48:
+        _COVER.pop(next(iter(_COVER)))
+    return out
+
+
+def tri_drawn(uv, mask):
+    """Per UV triangle (T x 3 x 2), whether it covers a texel that `mask` (h x w bools) marks drawn (the texels
+    tri_cover gives). Any level-0 sample inside a triangle falls in one of those texels, so a triangle marked not drawn
+    shows nothing at level 0, from any view."""
+    np = _np()
+    uv = np.asarray(uv, float)
+    out = np.zeros(len(uv), bool)
+    if not len(uv):
+        return out
+    tri, texel = tri_cover(uv, *mask.shape)
+    out[tri[mask.ravel()[texel]]] = True
+    return out
+
+
+_ALPHA: dict = {}               # decoded alpha channels by source (jar entry or the bytes' sha1), for the whole run
+
+
+def texture_alpha(packs: Packs, files: dict):
+    """alpha(path, cut) -> h x w bools, cached."""
+    from PIL import Image
+    np = _np()
+    cache = {}
+
+    def alpha(path, cut):
+        if (path, cut) not in cache:
+            src = files[f"assets/{NS}/{path}"]
+            key = src if isinstance(src, tuple) else hashlib.sha1(src).digest()
+            if key not in _ALPHA:
+                _ALPHA[key] = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))[..., 3]
+            cache[path, cut] = _ALPHA[key] >= cut
+        return cache[path, cut]
+    return alpha
+
+
+def object_textures(j: dict, src: str) -> list[str] | None:
+    """Every texture an object of `src` ("body" or a part key) can wear: the body (and parts painted with the car's
+    paint) every texture of every paint we ship, textureIndex swaps included; a part its own texture. None: untextured."""
+    if src == "body" or j["parts"].get(src, {}).get("texture") == "paint":
+        return sorted({t for v in j["variants"] for t in v["textures"]})
+    tex = j["parts"].get(src, {}).get("texture")
+    return [tex] if tex else None
 
 
 def drawn_triangles(world: list[dict], packs: Packs, files: dict, j: dict) -> list:
-    """Per batch, which triangles are really drawn: an untextured window always; otherwise a triangle shows if a sample
-    inside it (a 45-point barycentric grid, corners pulled in by 1 %) is opaque in its texture, for the body in at least
-    one paint we ship. Objects the packs keep fully transparent outside the variants we leave out (the police light
-    bar) or until a part changes texture (snow chains) are not drawn at all."""
-    from PIL import Image
+    """Per batch, which triangles are drawn at rest in at least one paint we ship (its main texture, textureIndex 0):
+    tri_drawn against the texture's texels at alpha_cut. Untextured windows always. Objects the packs keep fully
+    transparent outside the variants we leave out (the police light bar) or until a part changes texture (snow chains)
+    are not drawn at all."""
     np = _np()
-    global _BARY
-    if _BARY is None:
-        n = 8
-        pts = [(a / n, b / n) for a in range(n + 1) for b in range(n + 1 - a)]
-        _BARY = 0.005 + 0.99 * np.array([(a, b, 1 - a - b) for a, b in pts])
-    cache = {}
-
-    def tex(path):
-        if path not in cache:
-            src = files[f"assets/{NS}/{path}"]
-            img = np.asarray(Image.open(io.BytesIO(packs.read(*src) if isinstance(src, tuple) else src)).convert("RGBA"))
-            cache[path] = img[..., 3] >= ALPHA_CUT
-        return cache[path]
+    alpha = texture_alpha(packs, files)
     paints = [v["textures"][0] for v in j["variants"] if v["textures"]]
     out = []
     for b in world:
@@ -656,19 +734,88 @@ def drawn_triangles(world: list[dict], packs: Packs, files: dict, j: dict) -> li
             out.append(np.ones(len(b["P"]), bool))
             continue
         paths = paints if b["src"] == "body" or b["tex"] == "paint" else [b["tex"]] if b["tex"] else []
-        if not paths:
-            out.append(np.ones(len(b["P"]), bool))
-            continue
-        uv = np.einsum("kc,tcd->tkd", _BARY, b["UV"]) % 1.0           # triangles x samples x (u, v)
-        seen = np.zeros(len(b["P"]), bool)
+        seen = np.zeros(len(b["P"]), bool) if paths else np.ones(len(b["P"]), bool)
         for path in paths:
-            m = tex(path)
-            h, w = m.shape
-            y = np.clip(((1 - uv[..., 1]) * h).astype(int), 0, h - 1)
-            x = np.clip((uv[..., 0] * w).astype(int), 0, w - 1)
-            seen |= m[y, x].any(1)
+            seen |= tri_drawn(b["UV"], alpha(path, alpha_cut(b["kind"])))
         out.append(seen)
     return out
+
+
+def mesh_masks(j: dict, src: str, mesh: dict, objects: list[dict], alpha) -> dict:
+    """{object: [{textures, drawn}]} for one mesh (docs/CARS-PLAN.md § Pack, "Drawn-triangle masks"): for each texture
+    the object can wear, which of its triangles (in the stored order) are drawn; textures under which every triangle is
+    drawn are left out, textures with the same mask share one entry, objects with no entry are left out."""
+    import base64
+    np = _np()
+    texs = object_textures(j, src)
+    out = {}
+    if not texs:
+        return out
+    for o in objects:
+        m = mesh.get(o.get("mesh", o["name"]))
+        if not m or not m["i"] or o["kind"] == "window" or o["name"] in out:
+            continue
+        uv = np.asarray(m["uv"], float).reshape(-1, 2)[np.asarray(m["i"], int).reshape(-1, 3)]
+        groups = {}
+        for path in texs:
+            d = tri_drawn(uv, alpha(path, alpha_cut(o["kind"])))
+            if not d.all():
+                groups.setdefault(np.packbits(d, bitorder="little").tobytes(), []).append(path)
+        if groups:
+            out[o["name"]] = [{"textures": paths, "drawn": base64.b64encode(bits).decode()} for bits, paths in groups.items()]
+    return out
+
+
+def mask_bits(entry: dict, n: int):
+    """A mask entry -> n bools (triangle k drawn)."""
+    import base64
+    np = _np()
+    return np.unpackbits(np.frombuffer(base64.b64decode(entry["drawn"]), np.uint8), bitorder="little")[:n].astype(bool)
+
+
+FLOOR_CELL = 1 / 16          # blocks: the underside height map's cells
+FLOOR_AREA = 0.25            # blocks²: how much underside must reach a height for it to be the floor
+
+
+def underside_map(world: list[dict], drawn: list, keep) -> dict:
+    """{(cell x, cell z): lowest y} of the drawn triangles of the batches `keep` accepts, seen from below: each triangle
+    projected on the ground, y taken at the centre of every 1/16-block cell the projection covers. Vertical faces cover
+    no cell."""
+    np = _np()
+    out = {}
+    for b, d in zip(world, drawn):
+        if not keep(b) or not d.any():
+            continue
+        P = b["P"][d]
+        xz = P[..., [0, 2]] / FLOOR_CELL
+        lo, hi = np.floor(xz.min(1)).astype(int), np.ceil(xz.max(1)).astype(int)
+        for t in range(len(P)):
+            (a, c, e), y = xz[t], P[t, :, 1]
+            den = (c[1] - e[1]) * (a[0] - e[0]) + (e[0] - c[0]) * (a[1] - e[1])
+            if abs(den) < 1e-12:
+                continue
+            gx, gz = np.meshgrid(np.arange(lo[t, 0], hi[t, 0]) + 0.5, np.arange(lo[t, 1], hi[t, 1]) + 0.5)
+            l0 = ((c[1] - e[1]) * (gx - e[0]) + (e[0] - c[0]) * (gz - e[1])) / den
+            l1 = ((e[1] - a[1]) * (gx - e[0]) + (a[0] - e[0]) * (gz - e[1])) / den
+            l2 = 1 - l0 - l1
+            ins = (l0 >= -1e-9) & (l1 >= -1e-9) & (l2 >= -1e-9)
+            for x, z, h in zip(np.floor(gx[ins]).astype(int), np.floor(gz[ins]).astype(int),
+                               (l0 * y[0] + l1 * y[1] + l2 * y[2])[ins]):
+                if h < out.get((x, z), 1e9):
+                    out[(x, z)] = float(h)
+    return out
+
+
+def floor_of(world: list[dict], drawn: list) -> float | None:
+    """The body's floor for the physics hull (docs/CARS-PLAN.md § Pack, private geometry): the height the lowest
+    FLOOR_AREA of the underside of the model's object named `body` reaches. Parts (engines, seats), the axles and other
+    objects, the wheels and the mud overlays are not counted, so a sump or a mudflap hanging below the floor pan does
+    not raise the hull's bottom."""
+    ys = sorted(underside_map(world, drawn, lambda b: b["src"] == "body" and b["obj"] == "body").values())
+    if not ys:
+        return None
+    k = min(len(ys), max(1, round(FLOOR_AREA / FLOOR_CELL ** 2))) - 1
+    return round(ys[k], 4)
 
 
 def drawn_bbox(world: list[dict], drawn: list, keep=lambda b: True):
@@ -981,6 +1128,10 @@ def car(packs: Packs, cfg: dict, ref, variants: int | None = None) -> dict:
         mesh = body if src == "body" else next(v["mesh"] for v in part_models.values() if v["key"] == src)
         set_layers(mesh[obj], tri_layers)
     stats["coplanar"] = pairs
+    alpha = texture_alpha(packs, files)
+    car_json["masks"] = mesh_masks(car_json, "body", body, car_json["objects"], alpha)
+    for v in part_models.values():
+        part_info[v["key"]]["masks"] = mesh_masks(car_json, v["key"], v["mesh"], part_info[v["key"]]["objects"], alpha)
     for v in part_models.values():                  # part meshes are written after their layers are known
         head, blob = mesh_bin(v["mesh"])
         part_info[v["key"]]["mesh"]["objects"] = head
@@ -1510,58 +1661,63 @@ def coplanar_pairs(world: list[dict], sample=None, gap_max: float = NEAR_GAP):
             continue
         idx = np.asarray(idx)
         idx = idx[np.argsort(d[idx])]
-        for x in range(len(idx)):
-            i = idx[x]
-            for y in range(x + 1, len(idx)):
-                j = idx[y]
-                gap = d[j] - d[i]
-                if gap > gap_max:
-                    break
-                if np.dot(n[i], n[j]) < 0.999 or (lo[i] > hi[j] + gap_max).any() or (lo[j] > hi[i] + gap_max).any():
-                    continue
-                wa, wb = world[owner[i]], world[owner[j]]
-                if owner[i] == owner[j] and np.allclose(np.sort(UV[i], 0), np.sort(UV[j], 0), atol=1e-5):
-                    continue
-                e1 = P[i, 1] - P[i, 0]
-                e1 /= np.linalg.norm(e1)
-                e2 = np.cross(n[i], e1)
-                a2 = [((p - P[i, 0]) @ e1, (p - P[i, 0]) @ e2) for p in P[i]]
-                b2 = [((p - P[i, 0]) @ e1, (p - P[i, 0]) @ e2) for p in P[j]]
-                ov, poly = _clip(a2, b2)
-                if ov < 1e-6 or ov < 0.02 * min(ar[i], ar[j]) / 2:
-                    continue
-                look = "decal"
-                if sample is not None:
-                    cen = np.mean(poly, 0)
-                    diff, seen = 0.0, False
-                    for q in [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]:
-                        ua = sum(l * UV[i, k] for k, l in enumerate(bary(q, a2)))
-                        ub = sum(l * UV[j, k] for k, l in enumerate(bary(q, b2)))
-                        ca, cb = sample(wa, ua), sample(wb, ub)
-                        if ca[3] < 26 or cb[3] < 26:
-                            continue                    # one of them is cut out there: nothing to fight
-                        seen = True
-                        diff = max(diff, float(np.abs(np.asarray(ca[:3], float) - cb[:3]).sum()))
-                    if not seen or diff < 30:
-                        look = "same_look"
-                if look == "decal" and abs(gap) >= ZFIGHT_GAP:
-                    look = "near"
-                # on top: the face further out along the normal; at gap 0 the smaller one (a detail on a panel)
-                if abs(gap) > 1e-6:
-                    ti, ui = j, i
-                else:
-                    ti, ui = (i, j) if ar[i] < ar[j] or (ar[i] == ar[j] and i > j) else (j, i)
-                top, under = world[owner[ti]], world[owner[ui]]
-                key = ((top["src"], top["obj"]), (under["src"], under["obj"]), look)
-                f = found.setdefault(key, {"a": list(key[0]), "b": list(key[1]), "kind": look, "gap_min": abs(gap),
-                                           "area": 0.0, "tris": 0, "at": None, "n": None, "best": 0.0})
-                f["gap_min"] = min(f["gap_min"], abs(gap))
-                f["area"] += ov
-                f["tris"] += 1
-                if ov > f["best"]:                      # where to look: the largest single overlap
-                    f["best"], f["at"], f["n"] = ov, cen_world(P[ti], P[ui]), n[ti]
-                if look == "decal":
-                    tops.append((int(owner[ti]), int(local[ti]), int(owner[ui]), int(local[ui])))
+        # candidate pairs (x < y, in that order): the next faces up to gap_max further out (d sorted, so a run), facing
+        # the same way, boxes within gap_max of each other
+        end = np.searchsorted(d[idx], d[idx] + gap_max + 1e-9, "right")
+        cnt = end - np.arange(len(idx)) - 1
+        xs = np.repeat(np.arange(len(idx)), cnt)
+        ys = np.arange(len(xs)) - np.repeat(np.cumsum(cnt) - cnt, cnt) + xs + 1
+        I, J = idx[xs], idx[ys]
+        keep = ((d[J] - d[I]) <= gap_max) & ((n[I] * n[J]).sum(1) >= 0.999) \
+            & ~(lo[I] > hi[J] + gap_max).any(1) & ~(lo[J] > hi[I] + gap_max).any(1)
+        I, J = I[keep], J[keep]
+        same = owner[I] == owner[J]                     # one batch's duplicate faces (same UVs) are one face
+        same[same] = np.isclose(np.sort(UV[I[same]], 1), np.sort(UV[J[same]], 1), rtol=1e-5, atol=1e-5).all((1, 2))
+        I, J = I[~same], J[~same]
+        E1 = P[I, 1] - P[I, 0]                          # both triangles in the plane of the first: its edge, its normal
+        E1 /= np.sqrt((E1 * E1).sum(1))[:, None]
+        E2 = np.cross(n[I], E1)
+        A2 = np.stack([np.einsum("tvd,td->tv", P[I] - P[I, :1], E1), np.einsum("tvd,td->tv", P[I] - P[I, :1], E2)], -1)
+        B2 = np.stack([np.einsum("tvd,td->tv", P[J] - P[I, :1], E1), np.einsum("tvd,td->tv", P[J] - P[I, :1], E2)], -1)
+        for i, j, a2, b2 in zip(I, J, A2.tolist(), B2.tolist()):
+            gap = d[j] - d[i]
+            wa, wb = world[owner[i]], world[owner[j]]
+            ov, poly = _clip(a2, b2)
+            if ov < 1e-6 or ov < 0.02 * min(ar[i], ar[j]) / 2:
+                continue
+            look = "decal"
+            if sample is not None:
+                cen = np.mean(poly, 0)
+                diff, seen = 0.0, False
+                for q in [cen] + [cen + (np.asarray(v) - cen) * 0.7 for v in poly]:
+                    ua = sum(l * UV[i, k] for k, l in enumerate(bary(q, a2)))
+                    ub = sum(l * UV[j, k] for k, l in enumerate(bary(q, b2)))
+                    ca, cb = sample(wa, ua), sample(wb, ub)
+                    if ca[3] < 26 or cb[3] < 26:
+                        continue                    # one of them is cut out there: nothing to fight
+                    seen = True
+                    diff = max(diff, float(np.abs(np.asarray(ca[:3], float) - cb[:3]).sum()))
+                if not seen or diff < 30:
+                    look = "same_look"
+            if look == "decal" and abs(gap) >= ZFIGHT_GAP:
+                look = "near"
+            # on top: the face further out along the normal; at gap 0 the smaller one (a detail on a panel)
+            if abs(gap) > 1e-6:
+                ti, ui = j, i
+            else:
+                ti, ui = (i, j) if ar[i] < ar[j] or (ar[i] == ar[j] and i > j) else (j, i)
+            top, under = world[owner[ti]], world[owner[ui]]
+            key = ((top["src"], top["obj"]), (under["src"], under["obj"]), look)
+            f = found.setdefault(key, {"a": list(key[0]), "b": list(key[1]), "kind": look, "gap_min": abs(gap),
+                                       "area": 0.0, "tris": 0, "at": None, "n": None, "best": 0.0})
+            f["gap_min"] = min(f["gap_min"], abs(gap))
+            f["area"] += ov
+            f["tris"] += 1
+            if ov > f["best"] + 1e-9:               # where to look: the largest single overlap (the first of equal ones,
+                                                    # mirrored left/right pairs differ only by rounding)
+                f["best"], f["at"], f["n"] = ov, cen_world(P[ti], P[ui]), n[ti]
+            if look == "decal":
+                tops.append((int(owner[ti]), int(local[ti]), int(owner[ui]), int(local[ui])))
     out = []
     for f in found.values():
         f["at"] = [round(float(x), 4) for x in f["at"]]
@@ -1653,7 +1809,7 @@ def geometry(j: dict, body: dict, part_models: dict, part_defs: dict, world: lis
         "drive": ({"front": bool(ph.get("isFrontWheelDrive")), "rear": bool(ph.get("isRearWheelDrive"))}
                   if "isFrontWheelDrive" in ph or "isRearWheelDrive" in ph else None),   # None: the pack does not say
         "max_steering_angle": ph.get("maxSteeringAngle"),
-        "bbox": rnd((lo, hi)), **{k: rnd(v) for k, v in boxes.items()},
+        "bbox": rnd((lo, hi)), **{k: rnd(v) for k, v in boxes.items()}, "floor": floor_of(world, drawn),
         "centre_offset": [round(float(x), 4) for x in (lo + hi) / 2],
         "wheels": [{**{k: w[k] for k in ("slot", "pos", "radius", "width", "steers", "side", "axle", "dual") if k in w},
                     "steer_ratio": steer_ratio(j, w["slot"])} for w in j["wheels"]],
@@ -2084,13 +2240,22 @@ class CarRender:
         pts = np.concatenate([w["P"].reshape(-1, 3) for w in world])
         return pts.min(0), pts.max(0)
 
-    def draw(self, r: Raster, world, variant=0, lights=None, offset=True, highlight=None, overlays=True):
+    def draw(self, r: Raster, world, variant=0, lights=None, offset=True, highlight=None, overlays=True, masks=True):
+        """masks: draw only the triangles the drawn-triangle masks keep for the texture worn, as the client does."""
         paint = self.j["variants"][variant]["textures"][0] if self.j["variants"] else None
         blend = []
         for b in world:
             if not overlays and b["kind"] == "translucent":
                 continue
             path = paint if b["src"] == "body" or b["tex"] == "paint" else b["tex"]
+            if masks and "image" not in b and b["src"] != "instrument":
+                own = self.j["masks"] if b["src"] == "body" else self.j["parts"].get(b["src"], {}).get("masks", {})
+                entry = next((e for e in own.get(b["obj"], []) if path in e["textures"]), None)
+                if entry:
+                    keep = mask_bits(entry, len(b["P"]))
+                    if not keep.any():
+                        continue
+                    b = {**b, **{k: b[k][keep] for k in ("P", "UV", "N", "layer")}}
             tex = b["image"] if "image" in b else self.texture(path) if path else None
             if b["kind"] == "window":
                 blend.append((b, None))

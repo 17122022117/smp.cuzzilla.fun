@@ -26,7 +26,9 @@ def free_port() -> int:
 @pytest.fixture(scope="session")
 def server():
     port = free_port()
-    proc = subprocess.Popen([sys.executable, str(HERE / "devserver.py"), str(SITE), str(port)])
+    import stack                         # (its servers die with this process: stack.die_with_parent)
+    proc = subprocess.Popen([sys.executable, str(HERE / "devserver.py"), str(SITE), str(port)],
+                            preexec_fn=stack.die_with_parent)
     for _ in range(100):
         try:
             socket.create_connection(("127.0.0.1", port), 0.2).close()
@@ -37,11 +39,14 @@ def server():
     proc.terminate()
 
 
+SOFTWARE_GL = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+
+
 @pytest.fixture(scope="session")
 def browser():
     with sync_playwright() as p:
         gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"] \
-            if os.environ.get("SMP_GPU") == "1" else ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
+            if os.environ.get("SMP_GPU") == "1" else list(SOFTWARE_GL)
         if os.environ.get("SMP_UNCAP") in ("1", "2"):   # frame-time measurements (TV spike): no vsync (1: no frame cap either)
             gpu += ["--disable-gpu-vsync"] + (["--disable-frame-rate-limit"] if os.environ["SMP_UNCAP"] == "1" else [])
         b = p.chromium.launch(args=gpu + [
@@ -49,6 +54,44 @@ def browser():
                                     "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         yield b
         b.close()
+
+
+@pytest.fixture
+def software_browser(browser):
+    """A browser that draws WebGL on the CPU (SwiftShader) whatever SMP_GPU says: what a player with hardware
+    acceleration off has. For the tests about exactly that (the browser settings card); with SMP_GPU=1 the shared
+    browser has a real GPU and those tests failed (the "order-dependent" failures of the 12-21 smoke run)."""
+    if os.environ.get("SMP_GPU") != "1":
+        yield browser
+        return
+    b = browser.browser_type.launch(args=list(SOFTWARE_GL))
+    try:
+        yield b
+    finally:
+        b.close()
+
+
+# Browser tabs that died during this session: (when, what the tab was, memory left on the machine). A dead tab is a
+# player who silently left the server, so the tests after it fail with things like "no such player" / KeyError: the
+# 12-21 smoke run's four test_fps failures were the kernel's OOM killer taking a renderer (journalctl -k), not a bug.
+CRASHES: list[tuple[float, str, str]] = []
+
+
+def _mem_available() -> str:
+    try:
+        kb = next(int(l.split()[1]) for l in open("/proc/meminfo") if l.startswith("MemAvailable:"))
+        return f"{kb / 1048576:.1f} GB available"
+    except Exception:  # noqa: BLE001 - not Linux
+        return "memory unknown"
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A failure after a tab died says so: the run doesn't count (rerun with room; `journalctl -k | grep -i oom`)."""
+    rep = (yield).get_result()
+    if rep.failed and CRASHES:
+        lines = [f"{time.strftime('%H:%M:%S', time.localtime(t))}  {what}  ({mem} when it died)" for t, what, mem in CRASHES]
+        rep.sections.append(("BROWSER TAB CRASHED in this run (out of memory? this result doesn't count)", "\n".join(lines)))
 
 
 class Game:
@@ -70,9 +113,15 @@ class Game:
         self.guns_state = ""                       # "" | "fetching" | "installed" | "reloading" | "done"
         self._last_frame = ""
         self.overlay = False                       # a loading overlay (resource reload) is up
+        self.crashed = False
         page.on("console", self._on_console)
         page.on("dialog", self._on_dialog)
         page.on("request", self._on_request)
+        page.on("crash", self._on_crash)
+
+    def _on_crash(self, page):
+        self.crashed = True
+        CRASHES.append((time.time(), page.url, _mem_available()))
 
     def _on_request(self, r):
         self.requests.append(r.url)

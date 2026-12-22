@@ -165,4 +165,13 @@ class GunsmithRulesTest {
         assertEquals(1, CFG.getInt("guns.gunsmith.repair.t3.diamond"));
         assertEquals(800, CFG.getInt("guns.durability.t1"));           // durability unchanged
     }
+
+    /** Skeptic sb: only a left/right click (with or without Shift) makes something; a double-click's extra "collect"
+     *  click and keys over an entry (drop, hotbar numbers, the off-hand key, creative middle click) never do. */
+    @Test
+    void onlyRealClicksMake() {
+        for (String c : new String[] {"LEFT", "RIGHT", "SHIFT_LEFT", "SHIFT_RIGHT"}) assertTrue(GunsmithRules.makes(c), c);
+        for (String c : new String[] {"DOUBLE_CLICK", "DROP", "CONTROL_DROP", "NUMBER_KEY", "SWAP_OFFHAND", "MIDDLE", "CREATIVE",
+                "WINDOW_BORDER_LEFT", "WINDOW_BORDER_RIGHT", "UNKNOWN"}) assertFalse(GunsmithRules.makes(c), c);
+    }
 }

@@ -143,7 +143,10 @@
 	});
 	// back to this tab: audio wakes, and voice comes back if another tab had taken it (close 4000) or it dropped
 	function back() { wake(); if (wantSocket() && !ws) { connect(); } }
-	try { document.addEventListener("visibilitychange", function () { if (!document.hidden) { back(); } }); } catch (e) {}
+	// hidden (a phone going to the home screen, another tab): let go of push-to-talk. The key-up / finger-up may never
+	// arrive and not every browser sends a blur, so a held talk key would come back as an open mic.
+	try { document.addEventListener("visibilitychange", function () { if (document.hidden) { pttDown = false; } else { back(); } }); } catch (e) {}
+	try { window.addEventListener("pagehide", function () { pttDown = false; }); } catch (e) {}
 	try { window.addEventListener("focus", back); } catch (e) {}
 
 	function askMic() {
@@ -481,13 +484,22 @@
 	// goes out, and who is talking on it. Desktop: bottom left beside your voice badge; phones: top middle (the thumbs
 	// and the touch buttons own the bottom and the top corners).
 	var pill = null, pillText = "";
+	/** What a radio in the hand needs from you right now. Never "hold a key" when the mic is voice-activated or always
+	 *  on: with those, every sound you make already goes out on the channel. */
+	function howToTalk() {
+		if (muted || deafened) { return "muted"; }
+		if (micState === "denied") { return "no microphone"; }
+		if (S.mode !== "ptt") { return "on air when you speak"; }
+		return touchOnly() ? "hold talk" : "hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk";
+	}
 	function radioHud() {
 		var now = performance.now(), want = "", cls = "";
 		if (pose && !pose.hidden && !pose.dead && S.on && (radio.tx || radio.rx.length)) {
 			var heard = lastCall && now - lastCall.at < 1500 ? lastCall : null;
-			if (heard) { want = "CH " + heard.ch + " | " + heard.who; cls = "rx"; }
-			else if (radio.tx && transmitting) { want = "TX | CH " + radio.tx; cls = "tx"; }
-			else if (radio.tx) { want = "radio CH " + radio.tx + (touchOnly() ? " | hold talk" : " | hold " + (S.pttKey || "KeyV").replace(/^Key/, "") + " to talk"); cls = "held"; }
+			// your own voice going out comes first, always: someone else calling must never hide that you are on the air
+			if (radio.tx && transmitting) { want = "TX | CH " + radio.tx + (heard ? " | " + heard.who + (heard.ch !== radio.tx ? " on " + heard.ch : "") : ""); cls = "tx"; }
+			else if (heard) { want = "CH " + heard.ch + " | " + heard.who; cls = "rx"; }
+			else if (radio.tx) { want = "radio CH " + radio.tx + " | " + howToTalk(); cls = "held"; }
 			else { want = "radio CH " + radio.rx.join(", "); cls = "carried"; }
 		}
 		var key = want + "|" + cls;
@@ -713,7 +725,8 @@
 		deafened: function () { return deafened; },
 		ptt: function (down) {                                         // a held talk button (controller, touch)
 			pttLog.push(!!down); if (pttLog.length > 8) { pttLog.shift(); }   // e2e: debug().ptt (the bridge is frozen)
-			if (down && S.on && S.mode === "ptt" && inGame()) { if (!pttDown) { pttDown = true; askMic(); } }
+			// with an inventory or menu open too (as the key), just not while the keys are text
+			if (down && S.on && S.mode === "ptt" && pose !== null && !pose.typing) { if (!pttDown) { pttDown = true; askMic(); } }
 			else if (!down) { pttDown = false; }
 		},
 		set: function (k, v) {
