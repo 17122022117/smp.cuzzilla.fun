@@ -1,9 +1,11 @@
-"""Wind charges under 1.8 combat (owner 2026-12-22: "wind charges barely push players, why"; docs/COMBAT-PLAN.md).
+"""Wind charges under 1.8 combat (owner 2026-12-22: "wind charges barely push players, why"; docs/COMBAT-PLAN.md) and
+harder on other players (owner 2026-12-23: `wind-charge.push-others`, as hard as a self-launch).
 
-Real throws from real browser players in the flat QoL world, measured with legacy-combat on and off (off = vanilla
-26.3 + the rest of smp-polish): the thrower's own launch (straight down at their feet), a direct hit on another player,
-and a charge landing at another player's feet. The victim's path comes from the position their client reports, sampled
-every tick; the server's knockback events (SMPCOMBAT "push", logged at MONITOR = what really went out) say why.
+Real throws from real browser players in the flat QoL world, measured as vanilla (legacy-combat off, push-others 1 =
+vanilla 26.3 + the rest of smp-polish) and with our defaults: the thrower's own launch (straight down at their feet), a
+direct hit on another player, and a charge landing at another player's feet; and a TNT blast, which stays vanilla. The
+victim's path comes from the position their client reports, sampled every tick; the server's knockback events (SMPCOMBAT
+"push", logged at MONITOR = what really went out) say why.
 """
 import threading
 import time
@@ -113,33 +115,89 @@ def strength(p):
     return sum(c * c for c in p["push"]) ** 0.5
 
 
+VANILLA = {"legacy-combat.enabled": False, "wind-charge.push-others": 1}
+PUSH_OTHERS = 1.6        # smp/polish config.yml wind-charge.push-others
+
+
 @pytest.mark.parametrize("case", ["self", "direct", "feet"])
-def test_wind_charges_push_like_vanilla(duo, case):
-    """Measured 2026-12-22 (before the fix, 4 throws each): self 6.1 blocks up in vanilla, 0 under 1.8 (the burst's
-    push was cancelled); direct hit 2.6-4.5 back / 3.5-4.4 up both ways, at the feet ~2.3 back / ~1.6 up both ways
-    (same server vectors: hurt push 0.40 back + 0.44 up, burst ~0.36 back + ~0.50 up at the chest, ~0.41 + ~0.57 at
-    the feet). The spread is the throw's own inaccuracy, so the other-player cases compare the pushes, not the paths."""
+def test_wind_charges_push_others_as_hard_as_a_self_launch(duo, case):
+    """Vanilla 26.3, measured 2026-12-22 (4 throws each): self 6.1 blocks up (burst push 1.09 straight up); direct hit
+    2.6-4.5 back / 3.5-4.4 up (hit push 0.40 back + 0.44 up, burst ~0.36 back + ~0.50 up = 0.62), at the feet ~2.3
+    back / ~1.6 up (burst ~0.41 + ~0.57 = 0.70). Owner 12-23: someone else's burst throws you about as hard as your own
+    launch: x1.6 (~1.0-1.1 at close range), same direction, same fall-off; the thrower's own launch stays vanilla. The
+    spread is the throw's own inaccuracy, so the other-player cases compare the pushes, the paths only loosely."""
     qol, a, b = duo
-    with qol.override({"legacy-combat.enabled": False}):
+    with qol.override(VANILLA):
         time.sleep(1)
         van = measure(qol, a, b, case)
     time.sleep(1)
     old = measure(qol, a, b, case)
-    short = {k: (v["rise"], v["moved"], [(p["cause"], [round(c, 3) for c in p["push"]], p["cancelled"]) for p in v["pushes"]])
-             for k, v in (("vanilla", van), ("1.8", old))}
+    short = {k: (v["rise"], v["moved"], [(p["cause"], p["by"], [round(c, 3) for c in p["push"]], p["cancelled"]) for p in v["pushes"]])
+             for k, v in (("vanilla", van), ("ours", old))}
     print(f"\nWIND {case}: {short}")
     vb = [p for p in van["pushes"] if p["cause"] == "EXPLOSION"]
     ob = [p for p in old["pushes"] if p["cause"] == "EXPLOSION"]
     assert vb and not any(p["cancelled"] for p in vb), f"vanilla baseline: {short}"
     assert ob and not any(p["cancelled"] for p in ob), f"the burst's push went out under 1.8: {short}"
-    assert strength(ob[0]) == pytest.approx(strength(vb[0]), rel=0.15), f"burst as strong as vanilla: {short}"
     if case == "self":
+        assert strength(ob[0]) == pytest.approx(strength(vb[0]), rel=0.15), f"own launch as strong as vanilla: {short}"
         assert van["rise"] > 4, f"vanilla launch: {short}"
         assert old["rise"] == pytest.approx(van["rise"], rel=0.15), f"as high as vanilla: {short}"
         return
+    v, o = vb[0]["push"], ob[0]["push"]
+    assert strength(ob[0]) == pytest.approx(PUSH_OTHERS * strength(vb[0]), rel=0.2), f"x{PUSH_OTHERS} vanilla's burst: {short}"
+    assert 0.9 < strength(ob[0]) < 1.3, f"about a self-launch's 1.09: {short}"
+    cos = sum(x * y for x, y in zip(v, o)) / (strength(vb[0]) * strength(ob[0]))
+    assert o[0] > 0.15 and o[1] > 0.3 and cos > 0.95, f"away from the burst (+x) and up, like vanilla's: {short}"
     if case == "direct":
         hurt = [p for p in old["pushes"] if p["cause"] == "ENTITY_ATTACK"]
         assert hurt and hurt[0]["push"][0] == pytest.approx(0.4, abs=0.03) and hurt[0]["push"][1] == pytest.approx(0.44, abs=0.03), \
             f"the hit's own push: 1.8 = vanilla here (0.4 away, 0.4 up from standing): {short}"
-    floor = {"direct": (2.0, 2.0), "feet": (1.0, 1.5)}[case]
-    assert old["rise"] > floor[0] and old["moved"] > floor[1], f"pushed (vanilla this run: {van['rise']} up, {van['moved']} back): {short}"
+    floor = {"direct": (4.5, 3.0), "feet": (3.0, 2.5)}[case]
+    assert old["rise"] > floor[0] and old["moved"] > floor[1], f"thrown (vanilla this run: {van['rise']} up, {van['moved']} back): {short}"
+    assert old["rise"] > van["rise"], f"higher than vanilla: {short}"
+
+
+def test_a_harder_throw_still_takes_vanilla_fall_damage(duo):
+    """Vanilla only counts the fall below where a wind charge's burst hit you (ServerPlayer.onExplosionHit: impulse from
+    a WIND_CHARGE): thrown x1.6 higher on flat ground, B still lands without a scratch. No resistance this time."""
+    qol, a, b = duo
+    qol.con.run(f"effect clear {B}")
+    qol.con.run(f"effect give {B} instant_health 1 4 true")
+    time.sleep(0.5)
+    try:
+        assert qol.con.player(B)["health"] == 20
+        got = measure(qol, a, b, "feet")
+        time.sleep(2)
+        hp = qol.con.player(B)["health"]
+        print(f"\nWIND fall: {got['rise']} up, {got['moved']} back, health {hp}")
+        assert got["pushes"] and got["rise"] > 2.5, f"thrown well above vanilla's ~1.6: {got}"
+        assert hp == 20, f"no fall damage landing back on the ground it was hit on (vanilla's rule): {hp} {got}"
+    finally:
+        qol.con.run(f"effect give {B} resistance 600 4 true")
+
+
+def tnt_push(qol, b, x, z):
+    """A TNT going off 1.5 blocks in front of B (fresh ground each time: the crater would change the next one)."""
+    qol.scene.clear_area(x, z, r=5, h=10)
+    settle(qol, B, x, z)
+    qol.con.run(f"tp {B} {x + 0.5} {GROUND} {z + 0.5} 90 0")
+    time.sleep(0.5)
+    since = qol.con.mark
+    qol.con.run(f"summon tnt {x - 1} {GROUND} {z + 0.5} {{fuse:0}}")
+    time.sleep(1.5)
+    return [p for p in qol.con.logs("SMPCOMBAT", since) if p["event"] == "push" and p["victim"] == B and p["cause"] == "EXPLOSION"]
+
+
+def test_tnt_pushes_like_vanilla(duo):
+    """Only wind charges got stronger: a TNT blast pushes exactly as hard with push-others 1.6 as with 1."""
+    qol, a, b = duo
+    with qol.override({"wind-charge.push-others": 1}):
+        time.sleep(1)
+        van = tnt_push(qol, b, X + 4, Z + 30)
+    ours = tnt_push(qol, b, X + 4, Z + 50)
+    print(f"\nTNT: vanilla {van}, ours {ours}")
+    assert van and ours and van[0]["by"] == ours[0]["by"] == "tnt", (van, ours)
+    assert strength(van[0]) > 0.3, f"a real blast push: {van}"
+    for vv, oo in zip(van[0]["push"], ours[0]["push"]):
+        assert oo == pytest.approx(vv, abs=0.02), (van, ours)

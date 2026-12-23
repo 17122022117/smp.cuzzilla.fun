@@ -1,7 +1,7 @@
 """KitPvP mace kit (owner 2026-12-22): the mace has Wind Burst I + Density III, and under 1.8 combat the wind charges
 and Wind Burst still launch like vanilla (docs/KITPVP-PLAN.md, docs/COMBAT-PLAN.md). Two real browser fighters on
-/kitpvp/: the menu, the kit's items, a wind charge launch, a wind charge hit on the rival, and a real falling mace smash
-that bounces the smasher back up.
+/kitpvp/: the menu, the kit's items, a wind charge launch, a wind charge hit on the rival (thrown x1.6 harder,
+owner 12-23), and a real falling mace smash that bounces the smasher back up.
 """
 import math
 import re
@@ -100,8 +100,12 @@ def test_a_wind_charge_hit_pushes_the_rival(arena, fighters):
     got = summary(t.path())
     ps = pushes(arena, since, RIVAL)
     print(f"\nKITPVP direct hit: {got} {ps}")
-    assert any(p["cause"] == "EXPLOSION" and not p["cancelled"] for p in ps), ps
-    assert got["rise"] > 2 and got["moved"] > 2, f"pushed like vanilla (flat QoL world: ~4 up, ~4 back): {got}"
+    blast = [p for p in ps if p["cause"] == "EXPLOSION" and not p["cancelled"]]
+    assert blast, ps
+    # owner 12-23 (wind-charge.push-others 1.6): someone else's burst throws as hard as a self-launch (~1.09);
+    # vanilla's burst on a direct hit is ~0.62 (qol/test_wind_charge.py)
+    assert 0.9 < sum(c * c for c in blast[0]["push"]) ** 0.5 < 1.3, f"x1.6 vanilla's burst: {ps}"
+    assert got["rise"] > 4 and got["moved"] > 3, f"thrown harder than vanilla (flat QoL world: ~4 up, ~4 back): {got}"
 
 
 def test_a_falling_mace_smash_bounces_back_up_with_wind_burst(arena, fighters):

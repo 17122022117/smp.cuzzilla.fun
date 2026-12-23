@@ -2,6 +2,20 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-23: wind charges throw other players harder (branch wind-push, not deployed)
+Owner: a player hit by someone else's wind charge should fly about as hard as a self-launch.
+- smp-polish `Combat`: a player's wind charge bursting near ANOTHER player multiplies the burst's push by
+  `wind-charge.push-others` (config.yml, 1.6; its own section, not legacy-combat, so it holds with 1.8 off and on every
+  server running smp-polish). Same direction and fall-off with distance (the vanilla vector, scaled). Paper names the
+  thrower as the knockback's source (the burst's damage source), not the charge, so the burst is recognised by the
+  charge's own ExplosionPrimeEvent just before it (same tick, same thrower, victim within reach). The thrower's own
+  launch, Wind Burst (no by-entity knockback), breezes, dispensers, TNT/creepers and frags stay vanilla. Fall damage is
+  vanilla's rule untouched (ServerPlayer.onExplosionHit: after a WIND_CHARGE impulse only the fall below the hit counts).
+- Measured (qol/test_wind_charge.py, real throws): direct hit burst 0.64 → 0.99 (hit push 0.40 + 0.44 unchanged),
+  3.95 → 7.4 up, 2.6 → 6.1 back; at the feet 0.67 → 1.11, 1.4 → 4.1 up, 2.2 → 4.2 back; self-launch 1.09 / 6.07 up
+  both ways; TNT push identical (0.472, 0.736). The test fails on main (0.61 vs 0.97 wanted, 0.67 vs 1.08).
+  New: TNT unchanged, no fall damage landing after a harder throw (no resistance). KitPvP mace test: the rival's burst
+  must be 0.9-1.3.
 ## 2026-12-22: Server Links back to the smp, Windows key in fullscreen, sprint on Ctrl (branch fix-server-links)
 - **Server Links (owner, live test):** "back to the smp" from the deathmatch opened a NEW tab every click (which then
   kicked the old one) and a PC got the phone's "open" button too. Cause, smp-guard.js `__smpOpen`: only touch screens

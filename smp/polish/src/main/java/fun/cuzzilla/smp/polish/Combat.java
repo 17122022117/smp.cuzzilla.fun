@@ -18,6 +18,7 @@ import io.papermc.paper.registry.set.RegistrySet;
 import net.kyori.adventure.key.Key;
 import org.bukkit.Bukkit;
 import org.bukkit.GameRules;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
@@ -36,6 +37,7 @@ import org.bukkit.entity.FishHook;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.WindCharge;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -45,6 +47,7 @@ import org.bukkit.event.entity.EntityDamageEvent.DamageModifier;
 import com.destroystokyo.paper.event.entity.EntityKnockbackByEntityEvent;
 import io.papermc.paper.event.entity.EntityKnockbackEvent.Cause;
 import org.bukkit.event.entity.EntityShootBowEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerFishEvent;
@@ -548,11 +551,14 @@ final class Combat implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     void onKnockback(EntityKnockbackByEntityEvent e) {
         if (Guns.inShot()) return; // bullets: Guns owns their damage and knockback (docs/GUNS-PLAN.md)
+        // blasts push the vanilla way, the thrower's own launch too (the self-hit rule below used to cancel it, owner
+        // 12-22), except a player's wind charge bursting near another player: that one throws them harder (owner 12-23)
+        if (e.getCause() == Cause.EXPLOSION) {
+            windChargePush(e);
+            return;
+        }
         Spec s = spec();
         if (!s.enabled()) return;
-        // blasts push the vanilla way, the thrower's own too: Paper names the thrower as the source of a wind charge's
-        // burst (and the smasher of Wind Burst's), so the self-hit rule below cancelled every wind charge launch (owner 12-22)
-        if (e.getCause() == Cause.EXPLOSION) return;
         LivingEntity v = e.getEntity();
         Entity src = e.getHitBy();
         if (e.getCause() == Cause.SWEEP_ATTACK) {
@@ -616,6 +622,50 @@ final class Combat implements Listener {
             l.put("after", List.of(out.x(), out.y(), out.z()));
             plugin.testHooks().log("SMPCOMBAT", l);
         }
+    }
+
+    /**
+     * {@code wind-charge.push-others}: a player's wind charge bursting near another player pushes them that many times
+     * vanilla's push (same direction, same fall-off with distance), so a hit throws them about as hard as a self-launch.
+     * Paper names the thrower (the burst's damage source), not the charge, as the knockback's source, so the burst is
+     * told apart by the charge's own ExplosionPrimeEvent right before it (same tick, same thrower, victim within
+     * BURST_REACH of the charge). Wind Burst raises no by-entity knockback; TNT/creepers have no wind charge burst; frags
+     * aren't explosions; a breeze's charge isn't a WindCharge; a dispenser's has no player shooter: all stay vanilla.
+     * Fall damage stays vanilla's: the game itself only counts the fall below where the burst hit them.
+     */
+    private void windChargePush(EntityKnockbackByEntityEvent e) {
+        if (!(e.getEntity() instanceof Player victim) || !(e.getHitBy() instanceof Player thrower) || thrower.equals(victim)
+                || burstTick != Bukkit.getCurrentTick()) return;
+        double f = plugin.settings().merged().getDouble("wind-charge.push-others");
+        if (!(f > 0) || f == 1) return;
+        Location at = victim.getLocation();
+        for (Burst b : bursts) {
+            if (b.thrower().equals(thrower.getUniqueId()) && b.at().getWorld() == at.getWorld()
+                    && b.at().distanceSquared(at) <= BURST_REACH * BURST_REACH) {
+                e.setKnockback(e.getKnockback().multiply(f));
+                return;
+            }
+        }
+    }
+
+    /** A wind charge's blast reaches feet within 2 × its 1.2 radius of the centre; the charge itself can still be up to
+     *  one tick of flight (~1.5 blocks) short of that centre when it primes. */
+    private static final double BURST_REACH = 4.0;
+
+    private record Burst(UUID thrower, Location at) {}
+
+    private final List<Burst> bursts = new ArrayList<>();
+    private int burstTick = -1;
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onWindChargeBurst(ExplosionPrimeEvent e) {
+        if (!(e.getEntity() instanceof WindCharge charge) || !(charge.getShooter() instanceof Player thrower)) return;
+        int now = Bukkit.getCurrentTick();
+        if (burstTick != now) {
+            bursts.clear();
+            burstTick = now;
+        }
+        bursts.add(new Burst(thrower.getUniqueId(), charge.getLocation()));
     }
 
     /** Tests: every knockback a player gets, as it finally goes out (blasts, wind charges and Wind Burst included). */

@@ -400,6 +400,13 @@ legacy-combat:
     offset-side: 0.16
     thrown: [ender_pearl, snowball, egg]
 
+# A player's wind charge bursting near ANOTHER player (direct hit or close by) pushes them this many times vanilla's
+# push: same direction, same fall-off with distance (owner 2026-12-23: as hard as a self-launch; vanilla's burst on others
+# is ~0.6-0.7, a self-launch ~1.09). The thrower's own launch, Wind Burst (mace), breezes, TNT and creepers stay vanilla.
+# Not part of legacy-combat: it holds with 1.8 combat off too. 1 = vanilla. Every server running smp-polish.
+wind-charge:
+  push-others: 1.6
+
 # /trade <player>: request (clickable accept/deny), shared screen, both ready → countdown → swap.
 # Guns (owner 2026-12-14, docs/GUNS-PLAN.md). Models/animations/sounds: TaCZ default pack (CC BY-NC-ND 4.0) in the
 # client's gun pack. Every number here is live-tunable on the fps server (/gun set, /gun reload) and is sent to the
