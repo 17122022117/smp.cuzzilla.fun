@@ -280,6 +280,19 @@ veinminer:
 sorting:
   enabled: true
 
+# --- QoL batch 4 (worker B): buttons the client draws on inventory screens; the server moves the items (smp:qol,
+# docs/QOL4-PLAN.md). Each on in the play worlds (season + test plot) only.
+qol4-client:
+  sort-button:              # 6: a sort button on chests, barrels, shulker boxes and your inventory (creative too)
+    enabled: true
+  quick-stack:              # 7: inventory items into nearby chests that already hold them
+    enabled: true
+    radius: 6               # blocks, eye to the container's centre
+  craft-buttons:            # 3: rotate / spread / clear beside the crafting grid
+    enabled: true
+  trash:                    # 4: a trash slot beside the survival inventory, with undo for the last deletion
+    enabled: true
+
 # Graves: on death, the drops + the XP vanilla would drop go into a grave (a player head) at the death spot.
 # 0..owner-only-minutes only the owner can open it, then anyone, and at lifetime-minutes it breaks open and the items
 # drop. keep_inventory on = no graves.
@@ -1181,6 +1194,11 @@ messages:
   help-more: "<iron>‹ <cmd> for the whole page</iron>"
   help-unknown: "<iron>no help page for that ·</iron> <glow>/help features</glow> <iron>lists everything</iron>"
   hint-crops: "<glow>▚</glow> <text>right-click a grown crop to harvest and replant it</text> <iron>· farmland here can't be trampled</iron>"
+  # --- QoL batch 4 (worker B): inventory buttons
+  hint-inv-buttons: "<glow>▚</glow> <text>the small buttons by your inventory sort, stack and tidy</text> <iron>· hover one · /help inventory</iron>"
+  hint-trash: "<glow>▚</glow> <text>trashed · click the empty trash slot to get it back</text> <iron>· gone for good if you log off or die</iron>"
+  qol-quick-stack: "<glow>▚</glow> <text><stacks> stack<s> into <chests> chest<cs></text>"
+  qol-quick-stack-none: "<iron>▚ no chest nearby already holds those items</iron>"
 
 # Screenshot gallery (client F2 + gateway /gallery): only its one-time hint lives here.
 gallery:

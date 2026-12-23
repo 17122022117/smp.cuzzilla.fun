@@ -82,21 +82,30 @@ final class Sorting implements Listener {
             return;
         }
         e.setCancelled(true);
+        sortNow(p, clicked, area, what, "click");
+    }
+
+    /**
+     * Sorts the area now, with the same gap for the right-click and the sort button (QoL batch 4, smp:qol): spamming
+     * either one sorts at most every {@link #MIN_GAP_MS}. True when it sorted.
+     */
+    boolean sortNow(Player p, Inventory inv, List<Integer> area, String what, String via) {
         long now = plugin.clock().millis();
         Long prev = last.get(p.getUniqueId());
-        if (prev != null && now - prev < MIN_GAP_MS) return;
+        if (prev != null && now - prev < MIN_GAP_MS) return false;
         last.put(p.getUniqueId(), now);
         long t0 = System.nanoTime();
-        if (sort(clicked, area)) {
-            p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 1.6f);
-            Map<String, Object> l = new LinkedHashMap<>();
-            l.put("player", p.getName());
-            l.put("inventory", what);
-            l.put("slots", area.size());
-            l.put("ms", (System.nanoTime() - t0) / 1e6);
-            lastSort = l;
-            plugin.testHooks().log("SMPSORT", l);
-        }
+        if (!sort(inv, area)) return false;
+        p.playSound(p.getLocation(), Sound.UI_BUTTON_CLICK, 0.35f, 1.6f);
+        Map<String, Object> l = new LinkedHashMap<>();
+        l.put("player", p.getName());
+        l.put("inventory", what);
+        l.put("slots", area.size());
+        l.put("via", via);
+        l.put("ms", (System.nanoTime() - t0) / 1e6);
+        lastSort = l;
+        plugin.testHooks().log("SMPSORT", l);
+        return true;
     }
 
     /** Sorts the given slots of an inventory in place. False when nothing could be done safely. */
