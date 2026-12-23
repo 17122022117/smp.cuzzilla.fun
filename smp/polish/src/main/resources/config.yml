@@ -634,6 +634,9 @@ race:
     road: [diplomat, diplomat_estate, highwayman, cagouille]
     off-road: [quad, crocodile, prospector]
     heavy: [hippo, longhauler]
+  races:
+    grid: reverse             # reverse (of best time-trial lap) | random | qualifying: owner question, reverse until answered
+  medals: true                # bronze/silver/gold per track × car from the reference lap (owner question, on until answered)
   time: 6000
 
 trade:
@@ -1176,6 +1179,8 @@ messages:
   hint-gun-bench: "<glow>▚</glow> <text>place your Gunsmith's Bench and right-click it</text> <iron>· gun parts, guns, repairs, attachments</iron>"
   hint-gun-bench-moved: "<glow>▚</glow> <text>the Gunsmith's Bench is its own block now</text> <iron>· craft one (recipe book) · fletching tables go back to normal when the season starts</iron>"
   car-not-here: "<text>cars only drive in the season world</text>"
+  race-car-item: "<text>your own cars stay on the smp</text> <iron>· race cars come from the race menu</iron>"
+  race-car-not-yours: "<iron>that's someone else's race car</iron>"
   car-wreckage: "<text>that car is somewhere else: this copy turned to wreckage</text>"
   car-limit: "<text>you have <n> cars out</text> <iron>· pick one up first (sneak + right-click it with an empty hand)</iron>"
   car-spawn-protected: "<text>not inside spawn protection</text> <iron>· driving through it is fine</iron>"
@@ -1257,8 +1262,8 @@ messages:
   race-menu-no-tracks: "<iron>no tracks yet · they're being built</iron>"
   race-fell: "<iron>back to the lobby</iron>"
   hint-race-menu: "<glow>▚</glow> <text>a track, then a mode, then a car</text> <iron>· your best times show on each</iron>"
-  race-jump-start: "<blood>jump start +3 s</blood>"     # action bar at lights out (core.race.RaceSession JUMP_START)
-  hint-race-lights: "<glow>▚</glow> <text>wait for the lights to go out</text> <iron>· pressing W while they're on: +3 s</iron>"
+  race-get-ready: "<text>get ready</text>"             # title subtitle under 3, 2, 1 before the first light (fade 0)
+  hint-race-grid: "<glow>▚</glow> <text>your car is held on the grid</text> <iron>· rev all you like, it lets go when the lights go out</iron>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
   kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"

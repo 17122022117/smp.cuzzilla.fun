@@ -1,0 +1,202 @@
+package fun.cuzzilla.smp.polish;
+
+import fun.cuzzilla.smp.polish.core.race.RaceCarPolicy;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.BiConsumer;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.util.Vector;
+
+/**
+ * The racing server's car rules (docs/RACING-PLAN.md § Needs 2, § Race cars). Set on CarNet in the plugin's onEnable,
+ * before any car can exist, so CarNet's placeholder rules (which hurt players on foot by speed) never govern a car
+ * here. Race cars belong to the plugin: one driver each (the player it was spawned for), no passengers, nobody else's
+ * car, no damage to anyone; a stuck or fallen car asks for a reset, the R menu opens the race car menu, a car that
+ * leaves the session is forgotten. What a reset or the menu does is the race's business (Racing sets the handlers);
+ * this class keeps the cars and answers CarNet, and every answer is safe for a car that isn't a race car (none should
+ * exist: an op's test car, a car with no session) and for a player with no session.
+ */
+final class RaceCars implements CarNet.Rules {
+    /** Why a car asks to be put back on the track. */
+    enum Reset { STUCK, VOID }
+
+    private final SmpPolish plugin;
+    private final CarNet net;
+    private final Map<CarNet.Body, UUID> driverOf = new HashMap<>();
+    /** Handlers (Racing): a car wants a reset; its driver opened the menu; its driver got out. */
+    BiConsumer<CarNet.Body, Reset> onReset = (b, r) -> { };
+    BiConsumer<CarNet.Body, Player> onMenu = (b, p) -> { };
+    BiConsumer<CarNet.Body, Player> onLeft = (b, p) -> { };
+    private final List<String> log = new ArrayList<>();          // tests: what the rules heard
+
+    RaceCars(SmpPolish plugin, CarNet net) {
+        this.plugin = plugin;
+        this.net = net;
+        net.rules(this);
+        plugin.testHooks().state("race-cars", a -> {
+            String[] v = a.trim().split("\\s+");
+            if (v.length == 3 && v[0].equals("probe")) return probe(v[1], Integer.parseInt(v[2]));
+            Map<String, Object> cars = new LinkedHashMap<>();
+            for (var e : driverOf.entrySet()) {
+                Player d = plugin.getServer().getPlayer(e.getValue());
+                cars.put(Integer.toString(e.getKey().id), d == null ? e.getValue().toString() : d.getName());
+            }
+            return Map.of("rules", net.rules() == this ? "race" : net.rules().getClass().getSimpleName(),
+                    "cars", cars, "log", List.copyOf(log));
+        });
+        // "race-spawn <player> <model>": a race car 6 blocks in front of them, them in it (the menus come in G4)
+        plugin.testHooks().state("race-spawn", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player p = v.length == 2 ? plugin.getServer().getPlayerExact(v[0]) : null;
+            if (p == null) return Map.of("error", "race-spawn <player> <model>");
+            var at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(6));
+            CarNet.Body b = spawn(p, v[1], p.getWorld(), at.getX(), at.getY(), at.getZ(), p.getLocation().getYaw());
+            if (b == null) return Map.of("error", "no such model here: " + v[1]);
+            var st = b.sim.state();
+            return Map.of("car", b.id, "running", st.running, "fuel", st.fuel, "seated", p.isInsideVehicle());
+        });
+    }
+
+    /**
+     * Tests: every rule CarNet can call, on a car that is not a race car (car-spawn's) and a player with no session:
+     * nothing may throw, nobody may be seated, nobody hurt.
+     */
+    private Map<String, Object> probe(String name, int carId) {
+        Player p = plugin.getServer().getPlayerExact(name);
+        CarNet.Body b = null;
+        for (CarNet.Body x : net.bodies()) if (x.id == carId) b = x;
+        if (p == null || b == null) return Map.of("error", "no such player or car");
+        double health = p.getHealth();
+        boolean clickAll = click(b, p);
+        seat(b, 1, p, true);
+        seat(b, 0, p, true);
+        seat(b, 0, p, false);
+        crash(b, b, 5, 5);
+        ram(b, p, null, new Vector(20, 0, 0));
+        ram(b, p, p, new Vector(20, 0, 0));
+        stuck(b, 45);
+        voided(b);
+        menu(b, p);
+        impact(b, 10, new Vector(0, 1, 0));
+        horn(b);
+        return Map.of("clickWasAll", clickAll, "seated", p.isInsideVehicle(), "hurt", p.getHealth() < health,
+                "raceCar", isRaceCar(b));
+    }
+
+    /**
+     * A race car for this driver at a pose (the grid slot, the time trial's start, a reset after it was removed): the
+     * model's geometry and seats with the race spec (no fuel use, no tyre wear: core.race.RaceSpec), not saved with
+     * the world, the engine already running (no cranking at GO), the driver put in the driver's seat. Null when the
+     * model is unknown here.
+     */
+    CarNet.Body spawn(Player driver, String model, org.bukkit.World w, double x, double y, double z, float yaw) {
+        if (models == null) models = CarModels.load(CarModels.file(), new CarParts(plugin).section("cars.models"), plugin.getLogger());
+        CarModels.Model m = models.all.get(model);
+        if (m == null) return null;
+        var spec = fun.cuzzilla.smp.polish.core.race.RaceSpec.of(m.spec());
+        var s = fun.cuzzilla.smp.cars.physics.CarState.spawn(spec, new fun.cuzzilla.smp.cars.physics.Vec3(x, y, z), yaw, spec.fuelCapacity);
+        s.running = true;
+        CarNet.Body b = net.spawn(w, s, spec, m.id(), 0, m.fit().seats());
+        claim(b, driver);
+        net.enter(driver, b, 0);
+        note("spawn " + b.id + " " + model + " " + driver.getName());
+        return b;
+    }
+
+    /** The car models (the geometry file), loaded on the first race car. */
+    private CarModels models;
+
+    /** A race car the plugin spawned for this driver. */
+    void claim(CarNet.Body car, Player driver) {
+        driverOf.put(car, driver.getUniqueId());
+    }
+
+    boolean isRaceCar(CarNet.Body car) {
+        return car != null && driverOf.containsKey(car);
+    }
+
+    /** Whether this player is the one the car was spawned for (false for anything else, nulls included). */
+    private boolean yours(CarNet.Body car, Player who) {
+        return car != null && who != null && who.getUniqueId().equals(driverOf.get(car));
+    }
+
+    /** The race car spawned for this player, or null. */
+    CarNet.Body carOf(Player p) {
+        for (var e : driverOf.entrySet()) if (e.getValue().equals(p.getUniqueId())) return e.getKey();
+        return null;
+    }
+
+    /** Takes the car out of the world for good (session over, the driver left). */
+    void remove(CarNet.Body car) {
+        if (car != null && driverOf.remove(car) != null) net.remove(car);
+    }
+
+    private void note(String what) {
+        if (plugin.testHooks().active()) log.add(what);
+    }
+
+    // ------------------------------------------------------------------ CarNet.Rules
+
+    @Override
+    public boolean click(CarNet.Body car, Player who) {
+        if (car == null || who == null) return true;
+        boolean seated = false;
+        for (Player r : car.riders) if (r == who) seated = true;
+        switch (RaceCarPolicy.click(isRaceCar(car), yours(car, who), seated)) {
+            case ENTER_DRIVER -> net.enter(who, car, 0);
+            case NOT_YOURS -> plugin.messenger().send(who, "race-car-not-yours", Messenger.Channel.ACTIONBAR);
+            case NOTHING -> note("click refused " + who.getName());
+        }
+        return true;                                    // CarNet never seats anyone on its own here
+    }
+
+    @Override
+    public void seat(CarNet.Body car, int seat, Player who, boolean in) {
+        if (car == null || who == null) return;
+        note((in ? "in " : "out ") + who.getName() + " " + seat);
+        if (in && !RaceCarPolicy.allowedSeat(yours(car, who), seat)) {
+            who.leaveVehicle();                         // (only through click: this is the backstop)
+            return;
+        }
+        if (!in && seat == 0 && isRaceCar(car)) onLeft.accept(car, who);
+    }
+
+    @Override
+    public void crash(CarNet.Body a, CarNet.Body b, double impulse, double closing) {
+        // contact is on (owner 12-23): the physics did it all; nothing breaks, nobody is hurt
+    }
+
+    @Override
+    public void ram(CarNet.Body car, LivingEntity victim, Player driver, Vector velocity) {
+        // race cars hurt nobody: never CarNet's placeholder damage
+    }
+
+    @Override
+    public void stuck(CarNet.Body car, double pitchDegrees) {
+        if (!isRaceCar(car)) return;
+        note("stuck " + car.id);
+        onReset.accept(car, Reset.STUCK);
+    }
+
+    @Override
+    public void voided(CarNet.Body car) {
+        if (!isRaceCar(car)) return;
+        note("void " + car.id);
+        onReset.accept(car, Reset.VOID);
+    }
+
+    @Override
+    public void menu(CarNet.Body car, Player who) {
+        if (yours(car, who)) onMenu.accept(car, who);
+    }
+
+    @Override
+    public void shelved(CarNet.Body car) {
+        if (car != null) driverOf.remove(car);          // its chunk went: a race car is never kept
+    }
+}

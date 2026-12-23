@@ -10,10 +10,10 @@ import java.util.function.DoubleSupplier;
 /**
  * A circuit race or a sprint (docs/RACING-PLAN.md § Modes 2 and 3), as a pure state machine the plugin drives with the
  * server's clock (seconds) and the cars' timing. Players never type: they join through the menu while it forms, ready up
- * (or the forming time runs out), go to the grid, watch five red lights come on one a second, then a random hold, then
- * all out (the hold is server-side random, so lights out can't be timed). A throttle press that starts between the
- * first light and lights out is a jump start (the server's own received inputs, never a client's word): +{@code
- * jumpPenalty} s; holding the throttle from before the lights is fine (the engine is held, it gains nothing). Laps come from each car's {@link Timing}; the first to finish them wins, everyone else
+ * (or the forming time runs out), go to the grid, get a 3-2-1 "get ready", watch five red lights come on one a second,
+ * then a random hold, then all out (server-side random, so lights out can't be timed). There is no jump start (car-game
+ * review): the cars are held on the grid with the engine running and the brakes on (RaceMods) and all released at GO,
+ * so revving during the lights gains nothing. Laps come from each car's {@link Timing}; the first to finish them wins, everyone else
  * finishes when they next cross the line (or is unclassified after {@code finishTimeout}); leaving = DNF. Track
  * limits in a race: {@code warnings} free warnings, then each further cut costs {@code cutPenalty} s.
  *
@@ -26,15 +26,21 @@ public final class RaceSession {
 
     /** The numbers of a race (config {@code race.races}). */
     public record Rules(int laps, int minPlayers, int maxPlayers, double forming, double gridSeconds, double lightInterval,
-                        double holdMin, double holdMax, double jumpPenalty, int warnings, double cutPenalty,
+                        double holdMin, double holdMax, int warnings, double cutPenalty,
                         double finishTimeout, double resultsSeconds, Grid grid) {
+        /** {@code gridSeconds}: on the grid before the "3" of the 3-2-1 (which takes 3 s more before light 1). */
         public static Rules defaults(int laps) {
-            return new Rules(laps, 2, 8, 60, 3, 1, 0.2, 2.5, 3, 3, 5, 60, 15, Grid.QUALIFYING);
+            return new Rules(laps, 2, 8, 30, 2, 1, 0.2, 2.5, 3, 5, 60, 15, Grid.REVERSE);
+        }
+
+        public Rules withGrid(Grid g) {
+            return new Rules(laps, minPlayers, maxPlayers, forming, gridSeconds, lightInterval, holdMin, holdMax, warnings,
+                    cutPenalty, finishTimeout, resultsSeconds, g);
         }
     }
 
     public enum Kind {
-        JOINED, LEFT, READY, FORMING_LEFT, CANCELLED, GRID, LIGHT, GO, JUMP_START, WARNING, PENALTY, LAP, POSITIONS,
+        JOINED, LEFT, READY, FORMING_LEFT, CANCELLED, GRID, GET_READY, LIGHT, GO, WARNING, PENALTY, LAP, POSITIONS,
         FINISHED, DNF, RESULTS, CLOSED
     }
 
@@ -50,7 +56,7 @@ public final class RaceSession {
         public final String id;
         public final String name;
         public final int joined;
-        public boolean ready, jumped, finished, dnf, throttle;
+        public boolean ready, finished, dnf;
         public int laps, passed, warnings, slot = -1;
         public double progressAt, dist, penalty, finishTime = Double.NaN, best = Double.NaN;
         public double qualifying = Double.NaN;
@@ -73,7 +79,7 @@ public final class RaceSession {
     private Phase phase = Phase.FORMING;
     private final double opened;
     private double phaseAt, start = Double.NaN, hold, winnerAt = Double.NaN;
-    private int lights, joins;
+    private int lights, joins, countdown;
     private List<String> lastPositions = List.of();
 
     public RaceSession(Rules rules, double now, DoubleSupplier random) {
@@ -166,6 +172,7 @@ public final class RaceSession {
     private void toGrid(double now, List<Out> out) {
         phase = Phase.GRID;
         phaseAt = now;
+        countdown = 0;
         List<Driver> order = new ArrayList<>(drivers.values());
         switch (rules.grid()) {
             case QUALIFYING -> order.sort(Comparator.comparingDouble((Driver d) -> Double.isNaN(d.qualifying) ? Double.MAX_VALUE : d.qualifying)
@@ -201,7 +208,11 @@ public final class RaceSession {
                 }
             }
             case GRID -> {
-                if (now >= phaseAt + rules.gridSeconds()) {
+                while (countdown < 3 && now >= phaseAt + rules.gridSeconds() + countdown) {
+                    countdown++;
+                    out.add(Out.all(Kind.GET_READY, 4 - countdown));          // 3, 2, 1
+                }
+                if (now >= phaseAt + rules.gridSeconds() + 3) {
                     phase = Phase.LIGHTS;
                     phaseAt = now;
                     lights = 1;
@@ -219,12 +230,7 @@ public final class RaceSession {
                     phase = Phase.RACING;
                     start = outAt;
                     phaseAt = outAt;
-                    out.add(Out.all(Kind.GO, outAt));
-                    for (Driver d : drivers.values())
-                        if (d.jumped && !d.dnf) {
-                            d.penalty += rules.jumpPenalty();
-                            out.add(new Out(Kind.PENALTY, d.id, rules.jumpPenalty(), List.of("jump start")));
-                        }
+                    out.add(Out.all(Kind.GO, outAt));         // RaceMods releases every held car on this step
                 }
             }
             case RACING -> {
@@ -249,20 +255,9 @@ public final class RaceSession {
         return phase == Phase.LIGHTS ? lights : 0;
     }
 
-    /**
-     * The server received this driver's input: throttle down or not. A press (up → down) from the first light to lights
-     * out is a jump start; held since before the lights isn't.
-     */
-    public List<Out> throttle(String id, boolean down, double now) {
-        List<Out> out = new ArrayList<>();
-        Driver d = drivers.get(id);
-        if (d == null) return out;
-        boolean pressed = down && !d.throttle;
-        d.throttle = down;
-        if (!pressed || phase != Phase.LIGHTS || d.jumped || d.dnf) return out;
-        d.jumped = true;
-        out.add(new Out(Kind.JUMP_START, id, rules.jumpPenalty(), List.of()));
-        return out;
+    /** Cars are held on the grid (engine running, brakes on) from the grid until GO: RaceMods asks this. */
+    public boolean held() {
+        return phase == Phase.GRID || phase == Phase.LIGHTS;
     }
 
     // ------------------------------------------------------------------ the race

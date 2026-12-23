@@ -205,6 +205,22 @@ final class CarNet implements Listener, PluginMessageListener {
         /** The player's client speaks our protocol from now on. */
         default void hello(Player who) {
         }
+
+        /**
+         * Read-only pose feed (the racing server's timing, docs/RACING-PLAN.md § Needs 6): the server's state of the car
+         * changed (a driver's report taken, its own step of a car nobody drives). {@code at} is the car's pose as the
+         * server holds it, with {@code at.seq} its step: never write to it, never keep it (it is reused).
+         */
+        default void moved(Body car, CarView at) {
+        }
+
+        /**
+         * Someone seated wants out (sneak, a dismount that can be refused): false keeps them in (the racing server asks
+         * first, docs/RACING-PLAN.md § Needs 7). Not asked for the dead, a seat change or a player leaving the server.
+         */
+        default boolean mayLeave(Body car, int seat, Player who) {
+            return true;
+        }
     }
 
     /** Until the survival layer sets its own: players on foot take damage by speed, nothing else happens. */
@@ -230,6 +246,11 @@ final class CarNet implements Listener, PluginMessageListener {
         rules = r;
     }
 
+    /** Who decides now (the racing server's tests check it is the race's from the start). */
+    Rules rules() {
+        return rules;
+    }
+
     private final SmpPolish plugin;
     private final boolean on;
     private final NamespacedKey keyModel, keyState, keySpec, keySeats, keyPart;
@@ -248,7 +269,9 @@ final class CarNet implements Listener, PluginMessageListener {
     CarNet(SmpPolish plugin) {
         this.plugin = plugin;
         org.bukkit.configuration.Configuration cfg = plugin.settings().merged();   // public defaults + the private file
-        this.on = plugin.settings().on("cars.enabled") && !plugin.settings().qolWorlds().isEmpty();   // season worlds only
+        // season worlds, or the racing server (its race cars: docs/RACING-PLAN.md § Needs 1)
+        this.on = fun.cuzzilla.smp.polish.core.race.CarsOnRace.net(plugin.settings().on("cars.enabled"),
+                !plugin.settings().qolWorlds().isEmpty(), plugin.settings().on("race.server"));
         this.ramMin = cfg.getDouble("cars.ram.min-speed");
         this.ramPerSpeed = cfg.getDouble("cars.ram.damage-per-speed");
         this.ramMost = cfg.getDouble("cars.ram.max-damage");
@@ -272,6 +295,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 if (b != null) {
                     b.at.set(s);
                     b.moved = true;
+                    rules.moved(b, b.at);
                 }
             }
 
@@ -334,7 +358,7 @@ final class CarNet implements Listener, PluginMessageListener {
                     return;
                 }
                 if (car == 0) {
-                    p.leaveVehicle();
+                    eject(p);
                 } else {
                     enter(p, cars.get(car), seat);
                 }
@@ -732,7 +756,7 @@ final class CarNet implements Listener, PluginMessageListener {
         }
         for (int i = 0; i < b.riders.length; i++) {
             if (b.riders[i] != null) {
-                b.riders[i].leaveVehicle();
+                eject(b.riders[i]);
             }
         }
         if (!removeRoot) {
@@ -1199,7 +1223,7 @@ final class CarNet implements Listener, PluginMessageListener {
             return;
         }
         long id = pid(e.getPlayer());
-        e.getPlayer().leaveVehicle();                    // (the dismount handler frees the seat and the wheel)
+        eject(e.getPlayer());                            // (the dismount handler frees the seat and the wheel)
         server.quit(id, now());
         for (Body b : cars.values()) {
             b.watchers.remove(id);
@@ -1372,6 +1396,29 @@ final class CarNet implements Listener, PluginMessageListener {
         server.teleport(b.id, v, now());                 // (zero motion: at rest, it sleeps)
     }
 
+    /**
+     * Put a car on a pose the server chose (the racing server's "reset to track", docs/RACING-PLAN.md § Needs 3):
+     * {@code pose} gives where (a spawned state: on its springs, at rest); the car stops dead there, the wheels stop
+     * turning, and everything else stays (its driver, the engine running, its modifiers). Only the existing correction
+     * path: CarServer.teleport (a correction to the driver, a jump for everyone else; NetSimPlaceTest: one correction on
+     * the driver's screen, no rate hold, the watchers see one jump).
+     */
+    void place(Body b, fun.cuzzilla.smp.cars.physics.CarState pose) {
+        var s = b.sim.state();
+        System.arraycopy(pose.compression, 0, s.compression, 0, Math.min(s.compression.length, pose.compression.length));
+        java.util.Arrays.fill(s.spin, 0);
+        s.offWheels = 0;
+        CarView v = new CarView();
+        v.px = pose.px;
+        v.py = pose.py;
+        v.pz = pose.pz;
+        v.qx = pose.qx;
+        v.qy = pose.qy;
+        v.qz = pose.qz;
+        v.qw = pose.qw;
+        server.teleport(b.id, v, now());                 // (zero motion: stopped dead where it is put)
+    }
+
     /** The car's box seen from above and its floor height, as CarExit takes it. */
     CarExit.Car exitBox(Body b) {
         CarView v = b.at;
@@ -1538,7 +1585,36 @@ final class CarNet implements Listener, PluginMessageListener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) {
         if (on && ridden(e.getPlayer()) != null) {
-            e.getPlayer().leaveVehicle();                // (the dismount handler frees the seat and the wheel)
+            eject(e.getPlayer());                        // (the dismount handler frees the seat and the wheel)
+        }
+    }
+
+    /** Players the plugin itself is taking out of a seat (the car goes, they quit or died): never asked mayLeave. */
+    private final java.util.Set<UUID> ejecting = new java.util.HashSet<>();
+
+    /** Out of the car, whatever Rules.mayLeave would say (the plugin's own reasons). */
+    void eject(Player p) {
+        ejecting.add(p.getUniqueId());
+        try {
+            p.leaveVehicle();
+        } finally {
+            ejecting.remove(p.getUniqueId());
+        }
+    }
+
+    /** Rules.mayLeave: a rider who may not get out yet stays in (asked before anything else sees the dismount). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDismountAsk(EntityDismountEvent e) {
+        Body b = on ? byEntity.get(e.getDismounted().getEntityId()) : null;
+        if (b == null || !(e.getEntity() instanceof Player p) || p.isDead() || !p.isOnline() || !plugin.isEnabled()
+                || changingSeat.contains(p.getUniqueId()) || ejecting.contains(p.getUniqueId())) {
+            return;
+        }
+        for (int i = 0; i < b.riders.length; i++) {
+            if (b.riders[i] == p && !rules.mayLeave(b, i, p)) {
+                e.setCancelled(true);
+                return;
+            }
         }
     }
 

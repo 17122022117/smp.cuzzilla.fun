@@ -37,6 +37,7 @@ final class Rig implements CarServer.Host {
         final Map<Integer, CarView> shown = new HashMap<>();       // each other car as we last drew it
         final List<Double> drivesAt = new ArrayList<>(), jointAt = new ArrayList<>(), jointEndAt = new ArrayList<>();
         double firstCorrectionAt = -1;
+        byte[] lastCorrectExact;                                   // the exact state the last correction carried
         boolean modified;                                          // a hacked client: ignores corrections and mods
         private final CarView tmp = new CarView();
         private boolean hitched;
@@ -233,6 +234,7 @@ final class Rig implements CarServer.Host {
                     if (pred != null && !modified) {
                         pred.correct(c);
                         corrections++;
+                        lastCorrectExact = c.exact;
                         if (pred.refused) {
                             throw new AssertionError("the driver's simulation refused the server's state: " + pred.refusedWhy + " at " + net.now);
                         }

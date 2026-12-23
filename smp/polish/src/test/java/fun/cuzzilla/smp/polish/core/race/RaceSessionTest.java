@@ -34,9 +34,9 @@ class RaceSessionTest {
     }
 
     @Test void everyoneReadyGoesToTheGridEarlyInQualifyingOrder() {
-        RaceSession s = formed(Rules.defaults(3), 0.5);
+        RaceSession s = formed(Rules.defaults(3).withGrid(RaceSession.Grid.QUALIFYING), 0.5);
         assertEquals(Phase.FORMING, s.phase());
-        assertEquals(60, s.formingLeft(0));
+        assertEquals(30, s.formingLeft(0), "forming: 30 s (car-game review)");
         assertTrue(s.ready("a", true, 5).stream().noneMatch(o -> o.kind() == Kind.GRID));
         s.ready("b", true, 5);
         List<Out> out = s.ready("c", true, 6);
@@ -67,51 +67,47 @@ class RaceSessionTest {
         assertEquals(List.of("a", "b"), of(out, Kind.GRID).get(0).order(), "no times: the order they joined");
     }
 
-    @Test void fiveLightsOneASecondThenARandomHoldThenGo() {
+    @Test void getReadyThenFiveLightsOneASecondThenARandomHoldThenGo() {
         RaceSession s = formed(Rules.defaults(3), 0.5);               // hold = 0.2 + 0.5 × 2.3 = 1.35 s
         s.ready("a", true, 0);
         s.ready("b", true, 0);
         s.ready("c", true, 0);
         List<Out> out = new ArrayList<>();
-        run(s, 0, 2.9, out);
-        assertTrue(of(out, Kind.LIGHT).isEmpty(), "3 s on the grid first");
+        run(s, 0, 1.9, out);
+        assertTrue(of(out, Kind.GET_READY).isEmpty() && of(out, Kind.LIGHT).isEmpty(), "2 s on the grid first");
+        run(s, 2.0, 4.9, out);
+        assertEquals(List.of(3.0, 2.0, 1.0), of(out, Kind.GET_READY).stream().map(Out::value).toList(), "get ready: 3-2-1");
+        assertTrue(of(out, Kind.LIGHT).isEmpty());
         assertEquals(0, s.lights());
-        run(s, 3.0, 7.2, out);
+        run(s, 5.0, 9.2, out);
         List<Out> lights = of(out, Kind.LIGHT);
         assertEquals(5, lights.size());
         assertEquals(List.of(1.0, 2.0, 3.0, 4.0, 5.0), lights.stream().map(Out::value).toList());
         assertEquals(5, s.lights());
         assertTrue(of(out, Kind.GO).isEmpty());
-        run(s, 7.25, 9, out);
+        run(s, 9.25, 11, out);
         Out go = of(out, Kind.GO).get(0);
-        assertEquals(3.0 + 4 + 1.35, go.value(), 1e-9, "lights out exactly after the hold");
+        assertEquals(5.0 + 4 + 1.35, go.value(), 1e-9, "lights out exactly after the hold");
         assertEquals(go.value(), s.start(), 1e-9);
         assertEquals(Phase.RACING, s.phase());
     }
 
-    @Test void aThrottlePressFromTheFirstLightIsAJumpStart() {
+    /** Car-game review: no jump start at all. The cars are held (engine running, brakes on) from the grid to GO. */
+    @Test void carsAreHeldFromTheGridUntilGoAndNobodyIsPenalised() {
         RaceSession s = formed(Rules.defaults(3), 0);
+        assertFalse(s.held(), "forming: free in the lobby");
         s.ready("a", true, 0);
         s.ready("b", true, 0);
         s.ready("c", true, 0);
-        assertTrue(s.throttle("a", true, 1).isEmpty(), "revving on the grid before the lights is fine");
-        assertTrue(s.throttle("c", true, 1).isEmpty());
+        assertTrue(s.held(), "on the grid: held");
         List<Out> out = new ArrayList<>();
-        run(s, 0, 3.5, out);
-        assertEquals(1, s.lights());
-        assertTrue(s.throttle("c", true, 3.6).isEmpty(), "held from before the lights: no jump");
-        assertTrue(s.throttle("a", false, 3.55).isEmpty(), "letting go is no jump");
-        List<Out> j = s.throttle("a", true, 3.6);
-        assertEquals(Kind.JUMP_START, j.get(0).kind());
-        s.throttle("a", false, 3.65);
-        assertTrue(s.throttle("a", true, 3.7).isEmpty(), "once");
-        assertTrue(s.throttle("nobody", true, 3.7).isEmpty());
-        run(s, 3.55, 8, out);
-        List<Out> pen = of(out, Kind.PENALTY);
-        assertEquals(1, pen.size());
-        assertEquals("a", pen.get(0).who());
-        assertEquals(3.0, s.driver("a").penalty);
-        assertTrue(s.throttle("b", true, 9).isEmpty(), "after lights out: just driving");
+        run(s, 0, 6, out);
+        assertTrue(s.held(), "during the lights: held");
+        run(s, 6.05, 10, out);
+        assertEquals(Phase.RACING, s.phase());
+        assertFalse(s.held(), "released at GO");
+        assertTrue(of(out, Kind.PENALTY).isEmpty());
+        for (String d : List.of("a", "b", "c")) assertEquals(0.0, s.driver(d).penalty);
     }
 
     /** Drives a whole 3-lap race: a, then c 1 s behind but with a 5 s penalty, b lapped; results and places. */
@@ -121,7 +117,7 @@ class RaceSessionTest {
         s.ready("b", true, 0);
         s.ready("c", true, 0);
         List<Out> out = new ArrayList<>();
-        double t = run(s, 0, 8, out);
+        double t = run(s, 0, 10, out);
         double go = s.start();
         for (int w = 0; w < 3; w++) s.cut("c");                       // three warnings ...
         assertEquals(3, s.driver("c").warnings);
@@ -161,9 +157,8 @@ class RaceSessionTest {
         s.ready("a", true, 0);
         s.ready("b", true, 0);
         s.ready("c", true, 0);
-        double t = run(s, 0, 8, new ArrayList<>());
+        double t = run(s, 0, 10, new ArrayList<>());
         double go = s.start();
-        s.throttle("a", true, 0);                                     // too late to jump: it's racing
         for (int w = 0; w < 4; w++) s.cut("a");                       // +5 s for a
         s.lap("a", 1, 40, true, go + 40, t);
         s.lap("b", 1, 42, true, go + 42, t);
@@ -196,7 +191,7 @@ class RaceSessionTest {
         s.ready("a", true, 0);
         s.ready("b", true, 0);
         s.ready("c", true, 0);
-        double t = run(s, 0, 8, new ArrayList<>());
+        double t = run(s, 0, 10, new ArrayList<>());
         double go = s.start();
         s.progress("b", 0, 1, go + 5, 50);
         s.progress("c", 0, 3, go + 30, 300);
@@ -221,20 +216,20 @@ class RaceSessionTest {
     }
 
     @Test void gridOrders() {
-        Rules rev = new Rules(1, 2, 8, 60, 3, 1, 0.2, 3, 3, 3, 5, 60, 15, RaceSession.Grid.REVERSE);
+        Rules rev = new Rules(1, 2, 8, 60, 3, 1, 0.2, 3, 3, 5, 60, 15, RaceSession.Grid.REVERSE);
         RaceSession s = formed(rev, 0);
         s.ready("a", true, 0);
         s.ready("b", true, 0);
         assertEquals(List.of("c", "a", "b"), of(s.ready("c", true, 0), Kind.GRID).get(0).order(), "slowest first, no time at the very front");
-        Rules rnd = new Rules(1, 2, 8, 60, 3, 1, 0.2, 3, 3, 3, 5, 60, 15, RaceSession.Grid.RANDOM);
+        Rules rnd = new Rules(1, 2, 8, 60, 3, 1, 0.2, 3, 3, 5, 60, 15, RaceSession.Grid.RANDOM);
         RaceSession r = formed(rnd, 0.0);                             // the source always says 0: a fixed shuffle
         r.ready("a", true, 0);
         r.ready("b", true, 0);
         assertEquals(List.of("b", "c", "a"), of(r.ready("c", true, 0), Kind.GRID).get(0).order());
-        Rules two = new Rules(1, 2, 2, 60, 3, 1, 0.2, 3, 3, 3, 5, 60, 15, RaceSession.Grid.QUALIFYING);
+        Rules two = new Rules(1, 2, 2, 60, 3, 1, 0.2, 3, 3, 5, 60, 15, RaceSession.Grid.QUALIFYING);
         RaceSession full = formed(two, 0);
         assertEquals(2, full.drivers().size(), "the grid is full at its slots");
-        assertThrows(IllegalArgumentException.class, () -> new RaceSession(new Rules(0, 2, 8, 60, 3, 1, 0.2, 3, 3, 3, 5, 60, 15,
+        assertThrows(IllegalArgumentException.class, () -> new RaceSession(new Rules(0, 2, 8, 60, 3, 1, 0.2, 3, 3, 5, 60, 15,
                 RaceSession.Grid.QUALIFYING), 0, () -> 0));
         assertEquals(1, s.rules().laps());
     }

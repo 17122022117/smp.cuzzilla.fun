@@ -80,11 +80,24 @@ final class Racing implements Listener {
     private final Map<String, String> trackNames = new LinkedHashMap<>();
 
     static final String RECORDS_FILE = "race-records.json";
+    /** The race cars (null when the cars are off here: cars.enabled false). */
+    private RaceCars cars;
+    /** The one place race cars' server-owned values change (the grid hold; null with the cars off). */
+    private RaceMods mods;
+
+    RaceCars cars() {
+        return cars;
+    }
 
     Racing(SmpPolish plugin) {
         this.plugin = plugin;
         this.menuKey = new NamespacedKey(plugin, "race-menu");
         if (!active()) return;
+        // the race cars' rules, now (onEnable): before any car can exist, so CarNet's placeholder never governs one here
+        if (plugin.carNet().on()) {
+            cars = new RaceCars(plugin, plugin.carNet());
+            mods = new RaceMods(plugin.carNet());
+        }
         records = Records.load(new File(plugin.getDataFolder(), RECORDS_FILE).toPath(), plugin.clock().millis());
         if (records.broken() != null)
             plugin.getLogger().warning("race: the records file was unreadable, set aside as " + records.broken() + "; starting empty");
