@@ -455,7 +455,7 @@ final class CarNet implements Listener, PluginMessageListener {
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
                     "malformed", server.malformed, "saved", new HashMap<>(savedHex), "restored", new HashMap<>(restoredHex), "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count(),
                     "net", Map.of("outdated", outdatedCount, "tows", server.tows, "jointsBegun", server.jointsBegun, "jointsEnded", server.jointsEnded, "inputsTaken", server.inputsTaken,
-                            "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers));
+                            "jointSteps", server.jointSteps, "jointLateSteps", server.jointLateSteps, "takeovers", server.takeovers, "jointsStayed", server.jointsStayed));
         });
         plugin.testHooks().state("car-unsound", a -> Map.of(   // states handed to a driver that fail the server's own check
                 "unsound", server.unsound,

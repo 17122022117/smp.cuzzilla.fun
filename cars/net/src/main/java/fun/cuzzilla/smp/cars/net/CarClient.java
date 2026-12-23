@@ -115,6 +115,9 @@ public final class CarClient {
 
     /** One smp:car payload from the server. Malformed input throws (the caller drops the payload). */
     public void receive(byte[] data, double now) {
+        if (pred != null) {
+            pred.heard(now);
+        }
         Wire.In in = new Wire.In(data);
         switch (in.u8()) {
             case Net.S_ADD -> {
@@ -161,6 +164,7 @@ public final class CarClient {
                 try {
                     own = sim(d.car, d.exact);
                     pred = new Predictor(d.car, d.epoch, own, k.remote.spec, d.seq, d.input, d.exact);
+                    pred.heard(now);
                 } catch (IllegalArgumentException e) {       // a state the simulation refuses: out of the seat, never a throw
                     pred = null;
                     refused(String.valueOf(e.getMessage()), d.exact);
@@ -240,6 +244,12 @@ public final class CarClient {
                 if (pred != null && pred.car == car) {
                     handOver(car);
                     releases++;
+                }
+            }
+            case Net.S_BEAT -> {
+                if (pred != null) {
+                    pred.beat(in.u8());
+                    pred.link(in.u8() * 0.004);
                 }
             }
             default -> {

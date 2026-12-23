@@ -380,6 +380,19 @@ public final class CarCodec {
         return new Wire.Out().u8(Net.C_MENU).bytes();
     }
 
+    /**
+     * C_PICK: the client's own pick against the car as it draws it. u8 9, varint car, u8 button ({@link Net#PICK_USE},
+     * {@link Net#PICK_OFF_HAND}), the point 3 × i24 in the car's own coordinates (1/4096 block, ±2048). The server's
+     * netcode only passes it on ({@link CarServer.Host#pick}): what a click does is the host's matter.
+     */
+    public static byte[] pick(int car, int button, double x, double y, double z) {
+        return new Wire.Out().u8(Net.C_PICK).varint(car).u8(button).i24(pick24(x)).i24(pick24(y)).i24(pick24(z)).bytes();
+    }
+
+    private static int pick24(double v) {
+        return (int) M.clamp(M.round(v * POS), -0x800000, 0x7fffff);
+    }
+
     /** C_NOTE: the client swallowed something the server should answer in words ({@link Net#NOTE_ARMED_CLICK}). One byte. */
     public static byte[] note(int reason) {
         return new Wire.Out().u8(Net.C_NOTE).u8(reason).bytes();

@@ -60,6 +60,8 @@ public final class RemoteCar {
     private boolean ranOn;                               // the last frame was a guess past the newest snapshot
     private double over;                                 // ... by this long
     private final CarView raw = new CarView(), before = new CarView(), shown = new CarView();
+    /** A driver's snapshot older than the picture by more than this, while the server's stand-in line still has snapshots to draw, is passed over (see snap). */
+    private static final double HOLD_BACK = 0.25;
     private final double[] q = new double[4], t3 = new double[3];
     private double fSteer = Double.NaN, fRpm;
     private final double[] fComp = new double[Net.MAX_WHEELS];
@@ -109,11 +111,29 @@ public final class RemoteCar {
             track = m.track;
             base = Double.NaN;
             rewrites = true;
+        } else if (m.track != track && hadPose && n > 0 && standIn[n - 1] && (m.flags & (Net.SNAP_SERVER | Net.SNAP_GUESS)) == 0
+                && s.seq * Net.STEP < play - HOLD_BACK && play <= buf[n - 1].seq * Net.STEP) {
+            // The driver speaks again after the server stood in for it, and begins with what its line held back: the
+            // reports of the whole silence, oldest first, over a frame or two. They are of a past the picture went
+            // through on the server's stand-in line; the picture stays on that line until the driver's own reaches
+            // it. (Taken as they came, the first of them left the car where the silence began until the rest were
+            // in: after a stall of 1.6 s at speed the car was drawn 40 blocks back for one frame.)
+            // Only while that line still has something to draw: the picture runs `delay()` behind the newest
+            // snapshot, so for that long passing costs nothing. A driver's line that has not come up by then never
+            // will, because its clock is behind the stand-in's for good: a new driver's (it starts a round trip
+            // after the step it was handed), or a browser that froze for longer than a second (the client makes up
+            // one second at most). Waited for, the car stood still on a watcher's screen for as long as the
+            // playback's clock took to slew over to it: 0.4 s at a handover at ping 250 (1.97 to 2.63 m/s in a
+            // frame on 3 draws of 10), and from 0.6 s after a 2 s freeze for good, while the car drove on.
+            return;
         } else if (m.track != track) {
             // the car's timeline changed hands (driver ↔ server): what we hold from this step on is superseded
             track = m.track;
-            while (n > 1 && standIn[n - 1]) {
-                n--;                                     // the driver spoke: the server's stand-in line never happened
+            // the driver spoke: the server's stand-in line never happened. (The server's own word, a takeover or a
+            // correction, goes on from its stand-in line: dropped then, the picture fell back on the last the driver
+            // had said, 2.5 s ago, until the playback reached the new state: 52 blocks back for a frame.)
+            while (n > 1 && standIn[n - 1] && (m.flags & Net.SNAP_SERVER) == 0) {
+                n--;
             }
             while (n > 0 && buf[n - 1].seq >= s.seq) {
                 n--;
@@ -182,20 +202,49 @@ public final class RemoteCar {
         if ((m.flags & Net.SNAP_JUMP) != 0) {
             play = s.seq * Net.STEP;
             blend.clear();
+            owed = false;
             jumps++;
         } else if (hadPose && (guessed || rewrites)) {
-            sample(play, raw);                           // the guess (or the superseded line) against the news
-            if (landing) {
-                blend.expect(before.speed() + 2);            // (its speed × up to a second of lag: a landing, not a teleport)
+            // the guess (or the superseded line) against the news: blended at the next frame, see settle
+            if (!owed) {
+                owed = true;
+                owedLanding = false;
+                owedFrom.set(before);
             }
-            blend.moved(before, raw);
             if (landing) {
-                // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
-                // at least) the slip is about 0.3 m/s a frame at 25 m/s whatever the ping (over three it was up to 1.7)
-                blend.stretch(M.clamp(5 * blend.size() / Math.max(1, before.speed()), 1.0, 3));
+                owedLanding = true;
             }
         }
     }
+
+    /**
+     * The picture moved under the news since the last frame: the drawn car stays where it was and eases over. Once
+     * per frame, from the pose that was drawn to the pose the news leaves, however many snapshots came in between: a
+     * line that was silent gives back all it held at one instant, and each of those snapshots in turn made a guess of
+     * its own far past itself (half a second, the turn rate held: a car spinning off a wall, guessed a third of a turn
+     * round). Blended one by one, such a pose nobody ever saw was taken for a teleport (over 1.6 rad: Blend.maxRot),
+     * which drops the offset: the car jumped by what the blend had held, 1.7 to 1.9 blocks in a frame (frame Δv
+     * excess 97 to 113 m/s at ping 250 with 5 % loss on 3 draws of 10).
+     */
+    private void settle() {
+        if (!owed) {
+            return;
+        }
+        owed = false;
+        sample(play, raw);
+        if (owedLanding) {
+            blend.expect(owedFrom.speed() + 2);          // (its speed × up to a second of lag: a landing, not a teleport)
+        }
+        blend.moved(owedFrom, raw);
+        if (owedLanding) {
+            // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
+            // at least) the slip is about 0.3 m/s a frame at 25 m/s whatever the ping (over three it was up to 1.7)
+            blend.stretch(M.clamp(5 * blend.size() / Math.max(1, owedFrom.speed()), 1.0, 3));
+        }
+    }
+
+    private boolean owed, owedLanding;
+    private final CarView owedFrom = new CarView();
 
     private RemoteCar leader;
     private int leadOff;
@@ -231,6 +280,7 @@ public final class RemoteCar {
 
     /** The car as it should be drawn at {@code now}. */
     public void view(double now, CarView out) {
+        settle();
         double dt = M.nan(lastView) ? 0 : Math.max(0, now - lastView);
         lastView = now;
         // The clock's zero and the delay move in steps (a snapshot later than any before raises the delay by its
@@ -341,6 +391,7 @@ public final class RemoteCar {
         lastView = now;
         shown.set(drawn);
         blend.clear();
+        owed = false;
         fSteer = Double.NaN;
     }
 
@@ -620,9 +671,15 @@ public final class RemoteCar {
                             vz = 0;
                             break;
                         }
+                        // The blocked axis ends where the nose meets the wall, in this arc, and not where the arc
+                        // happened to begin: the arcs' length changes from frame to frame (see GuessTest), and the
+                        // car was drawn up to an arc's way (0.28 block at 17 m/s) nearer or further for a frame.
+                        double k = M.clamp((free - nose) / d, 0, 1);
                         if (xFree) {
+                            out.pz += vz * h * k;
                             vz = 0;
                         } else {
+                            out.px += vx * h * k;
                             vx = 0;
                         }
                     }

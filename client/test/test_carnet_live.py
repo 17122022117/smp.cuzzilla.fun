@@ -233,7 +233,7 @@ def test_a_car_on_a_real_server(env):
     assert cars(s)["net"]["outdated"] == 1, "told once"
     REPORT["outdated client"] = {"car messages": 0, "told": 1}
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 5]))                 # C_HELLO, version 5 (Net.VERSION)
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 6]))                 # C_HELLO, version 6 (Net.VERSION)
     wait(lambda: 3 in car_msgs(t2))                                   # S_HELLO (0), then S_ADD (3) for the car it sees
     assert car_msgs(t2)[0] == 0
     t2 = time.time()

@@ -216,8 +216,11 @@ class NetSimStallTest {
             assertTrue(len < 7 || parked[1] < 0.01, what + ": parked by then (3.2 s: a sedan is in the middle of its braking): " + parked[1]);
             // (3.2 s: the takeover is 0.7 s old when the line is back, the car in the middle of its braking. Under a
             // second old it is replayed like any correction: the pedal held since counts, 3.4 blocks' worth.)
-            assertTrue(back[0] - from > -0.5 && back[0] - from < (len < 4 ? 4 : 2), what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
-            assertTrue(back[1] - from > -1.5 && back[1] - from < (len < 4 ? 4 : 2), what + ": and so is the server's: " + (back[1] - from));
+            // (Since protocol 6 the car is braked on, on both sides, until the server has the driver's answer: a car
+            // still moving when the line is back comes less far than its speed then times half a second. Never
+            // behind where the server had it.)
+            assertTrue(back[0] - parked[0] > -0.01 && back[0] - from < (len < 4 ? 4 : 2), what + ": the driver's car is where the server had it, and drives on from there: " + (back[0] - from));
+            assertTrue(back[1] - parked[0] > -0.01 && back[1] - from < (len < 4 ? 4 : 2), what + ": and so is the server's: " + (back[1] - from));
             assertEquals(CarServer.DRIVEN, (int) back[2], what + ": the car is its driver's again");
             assertEquals(1, rig.server.correctedWhy[Net.WHY_TAKEOVER], what + ": one takeover, nothing else: " + java.util.Arrays.toString(rig.server.correctedWhy));
             assertEquals(1, rig.server.corrected, what + ": " + java.util.Arrays.toString(rig.server.correctedWhy) + " jumps " + rig.server.clockJumps + " client jumped " + d.pred.jumped + " corrections " + d.corrections);
@@ -281,6 +284,360 @@ class NetSimStallTest {
             // (ahead: the pedal is down again from the first frame the line is back)
             assertTrue(worst[1] < (len < 4 ? 6 : 4), what + ": nor further ahead than the pedal since takes it: " + worst[1]);
         }
+    }
+
+    /**
+     * While its line is silent the driver's client shows what the server's own car does (supervisor's ruling,
+     * 2026-12-23): the last controls for half a second, then nothing pressed, and from 2.5 s the brake
+     * (Predictor.advance, by the silence since the server's last word, which comes every 250 ms: S_BEAT). Until then
+     * the client drove on with the held pedal: 23 / 70 / 204 blocks ahead of the server's car after 3.2 / 5 / 10 s.
+     * The bars (supervisor, restated 2026-12-23): during the stall the picture is within 5 blocks of the server's car
+     * after the first second; from the moment the line is back it is never further from it than it was just before,
+     * or 2.5 blocks; within a second of the last held message being answered it is under half a block; exactly one
+     * correction moves the picture. A line silent for up to 300 ms changes nothing a driver can see.
+     * "The picture" is the drawn car (Predictor.view, the blend included). "From the server's car": the drawn car's
+     * offset from the client's own simulated car, plus how far that simulated car was from the server's at the
+     * server's step. (Position against position at one instant would count the trip a driver's own car is always
+     * ahead by: 1 block at 10 m/s on this link, stall or no stall. The raw number is printed beside it.)
+     */
+    @Test void aSilentLineShowsTheDriverWhatTheServersCarDoes() {
+        out("### A driver's line silent for seconds, both ways (ping 60; what the line held comes back in order, 40 ms apart)");
+        out("");
+        out("| silent from (s), at (m/s) | for (s) | pedal | picture from the server's car during it, after the first second (blocks) | just before the line is back | from then on, worst: at the server's step (position against position) | a second after the last held message is answered | corrections that move the picture (the biggest, blocks) | sendings that change nothing | steps run as the server runs them |");
+        out("|---|---|---|---|---|---|---|---|---|---|");
+        for (int k = 0; k < 18; k++) {
+            double len = new double[] {0.3, 1, 2, 3.2, 5, 10}[k % 6], dead = k < 12 ? 3 : 9;
+            {
+                boolean lift = k >= 6 && k < 12;             // the pedal held through it; and lifted in the middle of it
+                if (lift && len < 2) {
+                    continue;
+                }
+                Rig rig = new Rig(7, new Bench.World());
+                Rig.Client d = rig.client(1, 60, 0.3, 0);
+                d.script = t -> t < 1 || lift && t > dead + len / 2 ? 0 : CarInput.pack(1, 0, 0, 0);
+                rig.car(1, 0, 0, 0);
+                d.start();
+                rig.net.at(0.6, () -> {
+                    rig.server.watch(1, 1);
+                    rig.server.setDriver(1, 1, rig.ms());
+                });
+                d.deadFrom = dead;
+                double[] speed = new double[1];
+                rig.net.at(dead, () -> speed[0] = d.pred.state().speed());
+                d.deadUntil = dead + len;
+                d.deadSpread = 0.04;
+                double[] worst = new double[6];
+                int[] before = new int[2];
+                CarView v = new CarView(), body = new CarView(), at = new CarView();
+                for (double t = dead; t < dead + len + 4; t += 1 / 60.0) {
+                    double now = t;
+                    rig.net.at(t, () -> {
+                        d.pred.view(v);
+                        d.pred.bodyNow(body);
+                        CarView srv = rig.server.car(1).now;
+                        double raw = M.len(srv.px - v.px, srv.py - v.py, srv.pz - v.pz);
+                        // Once the client is corrected while the server still runs the car itself, the car is at
+                        // no step of the driver's: the client's record of the step the server last took from it is
+                        // from before the correction, and adding that to the blend counts the one correction twice
+                        // (2.74 blocks as 5.47, pack sports car). Then: the picture against the server's car.
+                        double off = rig.server.car(1).mode != CarServer.DRIVEN && d.pred.corrections > before[0] ? raw
+                                : M.len(body.px - v.px, body.py - v.py, body.pz - v.pz)
+                                + (d.pred.stateAt(srv.seq, at) ? M.len(srv.px - at.px, srv.py - at.py, srv.pz - at.pz) : raw);
+                        double answered = d.deadUntil + d.deadSpread * Math.max(0, d.deadHeld - 1);
+                        if (now < dead + len) {
+                            worst[0] = now > dead + 1 ? Math.max(worst[0], raw) : worst[0];     // during, after the first second
+                            worst[1] = raw;                                              // just before it is back
+                            before[0] = d.pred.corrections;
+                            before[1] = d.pred.confirmed;
+                        } else {
+                            worst[2] = Math.max(worst[2], off);                          // from the moment it is back
+                            worst[4] = Math.max(worst[4], raw);
+                            if (now > answered + 1) {
+                                worst[3] = Math.max(worst[3], off);                      // a second after the last answer
+                                worst[5] = Math.max(worst[5], raw);
+                            }
+                        }
+                    });
+                }
+                rig.net.run(dead + len + 4.5);
+                String what = "a line silent for " + len + " s from " + dead + " s, pedal " + (lift ? "lifted in the middle" : "held");
+                int seen = d.pred.corrections - before[0];
+                out(f("| %.0f, %.1f | %.1f | %s | %.2f | %.2f | %.2f (%.2f) | %.3f (%.2f) | %d (%.3f block) | %d | %d |", dead, speed[0], len, lift ? "lifted" : "held", worst[0], worst[1], worst[2], worst[4], worst[3], worst[5], seen,
+                        d.pred.biggestCorrection, d.pred.confirmed - before[1], d.pred.mirrored));
+                if (len <= 0.3) {
+                    assertEquals(0, d.pred.mirrored, what + ": the driver's own controls drive every step");
+                    assertEquals(0, d.pred.corrections + rig.server.corrected, what + ": nobody is corrected");
+                    continue;
+                }
+                assertTrue(d.pred.mirrored > 0, what + ": the client ran the server's ladder");
+                assertTrue(worst[0] < 5, what + ": the picture stays within 5 blocks of the server's car after the first second: " + worst[0]);
+                assertTrue(seen <= 1, what + ": one correction moves the picture when it is back: " + seen);
+                // (a millimetre for two readings of a standing car: 2.7442836 before, 2.7442894 after, pack sports car)
+                assertTrue(worst[2] <= Math.max(worst[1] + 1e-3, 2.5), what + ": from the moment it is back the picture is never further from the server's car than just before (" + worst[1] + ") or 2.5 blocks: " + worst[2]);
+                assertTrue(worst[3] < 0.5, what + ": under half a block a second after the last held message is answered: " + worst[3]);
+                assertEquals(0, rig.server.rateHolds, what + ": an honest driver's car is never held for its clock");
+            }
+        }
+        out("");
+    }
+
+    /**
+     * One stall costs at most one correction (supervisor, 2026-12-23). A line dead for 1.6 to 2.6 s, under the
+     * takeover, used to put an honest driver into a loop of "rate" corrections: the stall's reports come at once, the
+     * clock rule credits 1.5 s of them, and the client stayed that much ahead of what the server allowed for as long
+     * as the 2 % a second took to make it up (55 to 60 corrections in the 4 s after a 2 s stall). Now: a rate
+     * correction puts the client's clock on the server's step (Predictor.corrected), so the debt is settled by the one
+     * correction; and time beyond the 1.5 s is credited for steps with nothing pressed, which is what a client sends
+     * that mirrors the server's ladder through a silence (CarServer.report, ladderCredit). So: silent both ways under
+     * the takeover, no correction at all; only the client's sendings held (it hears the server, so it keeps the
+     * pedal: the mirror does not cover that) for over 1.5 s, one. Withheld driving is capped at 1.5 s as before.
+     * The watcher's column: the furthest the car moves on another screen in one frame beyond what its speed moves it
+     * (the reports of the stall arrive at once and replace the line the server stood in with).
+     */
+    @Test void aStallUnderTheTakeoverCostsAtMostOneCorrection() {
+        out("### A stall under the takeover, pedal held (ping 60 driver and watcher)");
+        out("");
+        out("| held | for (s) | corrections: driver / server (rate) | the biggest (blocks) | the server's car when the reports arrive: moved by (blocks) | on a watcher's screen: furthest in one frame beyond the frame before (blocks), over the second after | a second later: picture from the server's car at its step |");
+        out("|---|---|---|---|---|---|---|");
+        for (int k = 0; k < 8; k++) {
+            double len = new double[] {1.0, 1.6, 2.0, 2.4}[k % 4] + (k >= 4 && k % 4 == 3 ? 0.2 : 0), dead = 6;
+            boolean upOnly = k >= 4;
+            Rig rig = new Rig(7, new Bench.World());
+            Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+            d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+            rig.car(1, 0, 0, 0);
+            d.start();
+            w.start();
+            rig.net.at(0.6, () -> {
+                rig.server.watch(1, 1);
+                rig.server.watch(2, 1);
+                rig.server.setDriver(1, 1, rig.ms());
+            });
+            d.deadFrom = dead;
+            d.deadUntil = dead + len;
+            d.deadSpread = 0.04;
+            d.deadUpOnly = upOnly;
+            double[] srv = new double[4], worst = new double[2];
+            rig.net.at(dead + len - 0.001, () -> {
+                srv[0] = rig.server.car(1).now.pz;
+                srv[1] = rig.server.car(1).now.vz;
+            });
+            rig.net.at(dead + len + 0.101, () -> srv[2] = rig.server.car(1).now.pz - srv[0] - srv[1] * 0.102);
+            CarView v = new CarView(), body = new CarView(), at = new CarView();
+            int[] late = new int[1];
+            for (double t = dead + len + 1; t < dead + len + 3; t += 1 / 60.0) {
+                rig.net.at(t, () -> {
+                    d.pred.view(v);
+                    d.pred.bodyNow(body);
+                    CarView s = rig.server.car(1).now;
+                    worst[0] = Math.max(worst[0], M.len(body.px - v.px, body.py - v.py, body.pz - v.pz)
+                            + (d.pred.stateAt(s.seq, at) ? M.len(s.px - at.px, s.py - at.py, s.pz - at.pz) : M.len(s.px - v.px, s.py - v.py, s.pz - v.pz)));
+                });
+            }
+            rig.net.at(dead + len + 1, () -> late[0] = d.pred.corrections + rig.server.corrected);
+            rig.net.run(dead + len + 3.2);
+            List<Rig.Frame> seen = w.drawn.get(1);
+            for (int i = 2; i < seen.size(); i++) {
+                Rig.Frame o = seen.get(i - 2), p = seen.get(i - 1), f = seen.get(i);
+                if (f.t > dead + len && f.t < dead + len + 1) {
+                    worst[1] = Math.max(worst[1], Math.abs(M.len(f.x - p.x, f.y - p.y, f.z - p.z) - M.len(p.x - o.x, p.y - o.y, p.z - o.z)));
+                }
+            }
+            String what = (upOnly ? "the driver's sendings held for " : "a line silent both ways for ") + len + " s, pedal held";
+            out(f("| %s | %.1f | %d / %d (%d) | %.2f | %.2f | %.2f | %.3f |", upOnly ? "the driver's sendings only" : "both ways", len, d.pred.corrections, rig.server.corrected, rig.server.correctedWhy[Net.WHY_RATE],
+                    d.pred.biggestCorrection, srv[2], worst[1], worst[0]));
+            boolean free = !upOnly && len < 2.5 || len <= 1.5;
+            assertTrue(d.pred.corrections <= (free ? 0 : 1) && rig.server.corrected <= (free ? 0 : 1), what + ": corrections " + d.pred.corrections + " / " + rig.server.corrected
+                    + " " + java.util.Arrays.toString(rig.server.correctedWhy));
+            assertEquals(late[0], d.pred.corrections + rig.server.corrected, what + ": none later than a second after it");
+            assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, what + ": the car is its driver's");
+            assertTrue(worst[0] < 0.5, what + ": driving normally within a second: " + worst[0]);
+            // (40.5 blocks after 1.6 s both ways and 52.6 at the takeover before RemoteCar.snap passed over a stall's
+            // old snapshots and kept the stand-in line under the server's word; 1.0 is the eased rate correction)
+            assertTrue(worst[1] < 1.5, what + ": a watcher never sees the car jump: " + worst[1]);
+            assertEquals(0, rig.server.rateHolds, what + ": an honest driver's car is never held for its clock");
+        }
+        out("");
+    }
+
+    /**
+     * The rate hold (CarServer.Tuning.rateHoldMs), as the driver sees it. The one honest way into it: the driver's
+     * sendings alone are held for over 1.5 s twice within 5 s (the server's word still arrives, so the client keeps
+     * the pedal and the mirror does not cover it). Each such stall is one rate correction; the second within 5 s
+     * holds the car on the server for 5 s. Measured here, not asserted to be good: the corrections the driver's
+     * client takes during the hold (count, the biggest and the sum of the drawn shifts), and how the hold ends.
+     */
+    @Test void whatADriverSeesWhileTheServerHoldsTheCarForItsClock() {
+        Rig rig = new Rig(7, new Bench.World());
+        Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+        d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+        rig.car(1, 0, 0, 0);
+        d.start();
+        w.start();
+        rig.net.at(0.6, () -> {
+            rig.server.watch(1, 1);
+            rig.server.watch(2, 1);
+            rig.server.setDriver(1, 1, rig.ms());
+        });
+        rig.holdExpected = true;
+        d.deadUpOnly = true;
+        d.deadFrom = 6;
+        d.deadUntil = 8;
+        rig.net.at(8.5, () -> {
+            d.deadFrom = 9.5;
+            d.deadUntil = 11.5;
+        });
+        // every frame: a correction taken since the last one, the shift it left on the screen, the speed drawn
+        List<double[]> taken = new ArrayList<>();
+        int[] seen = new int[1];
+        double[] holdAt = {Double.NaN}, slowest = {Double.MAX_VALUE}, backAt = {Double.NaN};
+        CarView v = new CarView();
+        for (double t = 5; t < 24; t += 1 / 60.0) {
+            double tt = t;
+            rig.net.at(t, () -> {
+                if (rig.server.rateHolds > 0 && Double.isNaN(holdAt[0])) {
+                    holdAt[0] = tt;
+                }
+                d.pred.view(v);
+                if (d.pred.corrections != seen[0]) {
+                    taken.add(new double[] {tt, d.pred.lastCorrection, d.pred.corrections - seen[0]});
+                    seen[0] = d.pred.corrections;
+                }
+                if (!Double.isNaN(holdAt[0])) {
+                    slowest[0] = Math.min(slowest[0], v.vz);
+                    if (Double.isNaN(backAt[0]) && tt > holdAt[0] + 5 && v.vz > 0.9 * Bench.TOP) {
+                        backAt[0] = tt;
+                    }
+                }
+            });
+        }
+        rig.net.run(24.1);
+        assertEquals(1, rig.server.rateHolds, "two stalls of the sendings within 5 s: one hold");
+        int during = 0, after = 0, before = 0;
+        double biggest = 0, sum = 0, lastAt = 0;
+        StringBuilder list = new StringBuilder();
+        for (double[] c : taken) {
+            if (c[0] < holdAt[0] - 0.1) {
+                before += (int) c[2];
+            } else if (c[0] <= holdAt[0] + 5.1) {
+                during += (int) c[2];
+                biggest = Math.max(biggest, c[1]);
+                sum += c[1];
+                list.append(f(" %.2f s: %.2f", c[0] - holdAt[0], c[1]));
+            } else {
+                after += (int) c[2];
+                list.append(f(" [after] %.2f s: %.2f", c[0] - holdAt[0], c[1]));
+            }
+            lastAt = c[0];
+        }
+        out("### The rate hold on the driver's screen (ping 60, flat out; the driver's sendings held 6 to 8 s and 9.5 to 11.5 s, the server's word arrives)");
+        out("");
+        out("| the hold begins (s) | corrections before it (the first stall) | during its 5 s | the biggest shift on the screen (blocks) | the shifts together | after it | the last correction, after the hold began (s) | slowest drawn speed from the hold on (m/s) | at at 0.9 of its top speed again, after the hold began (s) |");
+        out("|---|---|---|---|---|---|---|---|---|");
+        out(f("| %.2f | %d | %d | %.2f | %.2f | %d | %.2f | %.2f | %.2f |", holdAt[0], before, during, biggest, sum, after, lastAt - holdAt[0], slowest[0], backAt[0] - holdAt[0]));
+        out("");
+        out("Each correction, seconds after the hold began and the shift it left:" + list);
+        out("");
+        System.out.println("RATEHOLD begins " + holdAt[0] + ", before " + before + ", during " + during + " biggest " + biggest + " sum " + sum + ", after " + after + ", last " + (lastAt - holdAt[0])
+                + ", slowest " + slowest[0] + ", back at 0.9 of its top speed " + (backAt[0] - holdAt[0]) + ";" + list);
+        assertEquals(1, before, "the first stall: one correction");
+        assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, "the car is its driver's again");
+        assertTrue(!Double.isNaN(backAt[0]), "and drives at speed again");
+        // The sequence as measured, pinned (10 draws: 5 or 6 corrections, the biggest 11.1 to 12.0 blocks, the rest
+        // together under 1.5, the last 2.53 to 2.55 s in, at speed again 8.2 to 8.4 s in): a hold that costs its driver
+        // more than this, or goes on correcting after its 5 s, is a change to look at.
+        assertEquals(0, after, "nothing is corrected once the hold is over");
+        assertTrue(during >= 5 && during <= 6, "corrections during the hold: " + during);
+        assertTrue(lastAt - holdAt[0] < 2.75, "the last of them: " + (lastAt - holdAt[0]) + " s in");
+        if (RealPack.MODEL == null) {
+            assertTrue(biggest < 13, "the jump as the hold begins: " + biggest);
+            assertTrue(sum - biggest < 2, "the corrections after it, together: " + (sum - biggest));
+            assertTrue(backAt[0] - holdAt[0] < 9, "at speed again: " + (backAt[0] - holdAt[0]) + " s in");
+        }
+    }
+
+    /**
+     * One lost packet is not a dead line. The server's word comes every 250 ms; a packet lost on the way to the
+     * driver comes again max(200 ms, 1.5 round trips) later and holds everything behind it: at ping 250 a silence of
+     * up to 0.25 + 0.375 s and the jitter, 0.70 s. The client took a silence of over 0.6 s for a dead line and did
+     * what the server does with a silent driver's car: nothing pressed. An honest driver on a quarter-second ping
+     * had the pedal lifted by their own client for up to 0.1 s at every lost packet (8 to 34 steps in the 25 s drive
+     * of the grid at 2 and 5 % loss), for nothing: the server had heard every report. The beat now carries the round
+     * trip the server measured, and the client waits for what one lost packet explains at it (Predictor.link).
+     * Here: the driver's downlink holds everything for one retransmission, begun at 26 instants across a beat.
+     */
+    @Test void oneLostPacketNeverLiftsAnHonestDriversPedal() {
+        for (double ping : new double[] {20, 60, 120, 180, 250}) {
+            for (int k = 0; k < 26; k++) {
+                Rig rig = new Rig(7, new Bench.World());
+                Rig.Client d = rig.client(1, ping, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+                d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+                rig.car(1, 0, 0, 0);
+                d.start();
+                w.start();
+                rig.net.at(0.6, () -> {
+                    rig.server.watch(1, 1);
+                    rig.server.watch(2, 1);
+                    rig.server.setDriver(1, 1, rig.ms());
+                });
+                d.down.outageAt = 6 + k * 0.01;
+                d.down.outageLen = Math.max(0.2, 3 * ping / 2000);
+                d.down.outageEvery = 1e9;
+                rig.net.run(9);
+                String what = "ping " + ping + ", the server's word held for " + d.down.outageLen + " s from " + d.down.outageAt;
+                assertEquals(0, d.pred.mirrored, what + ": steps the client ran with the pedal lifted");
+                assertEquals(0, d.pred.corrections + rig.server.corrected, what + ": corrections");
+            }
+        }
+    }
+
+    /**
+     * A driver's browser freezes for 2 s (under the takeover) at 26 m/s. Back, the client makes up one second
+     * (Predictor.MAX_STEPS_PER_FRAME), so its car's clock is a second behind the line the server stood in with, for
+     * good, and the car is 21 blocks behind where the server had carried it: an honest report, taken. A watcher's
+     * picture must go back to the driver's line. With the rule for a stall's burst as first built (the driver's old
+     * snapshots are passed over until its line comes up to the picture) it never did: the picture ran out of the
+     * stand-in line, eased to a stop 0.6 s after the freeze and stood there while the car drove on (54 blocks behind
+     * 3.5 s later, and further every second). Judged from 2 s after the freeze: the second before that is the picture
+     * going back 21 to 25 blocks (a slide of up to 12 blocks, or a jump where it is more: Blend.maxPos), and its clock
+     * finding the car's new zero (20 snapshots that are all late, RemoteCar.snap), as before the rule.
+     */
+    @Test void aWatcherFindsACarAgainWhoseDriversBrowserFroze() {
+        double at = 6, len = 2.0;
+        Rig rig = new Rig(7, new Bench.World());
+        Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+        d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+        rig.car(1, 0, 0, 0);
+        d.start();
+        w.start();
+        rig.net.at(0.6, () -> {
+            rig.server.watch(1, 1);
+            rig.server.watch(2, 1);
+            rig.server.setDriver(1, 1, rig.ms());
+        });
+        d.hitchAt = at;
+        d.hitchLen = len;
+        double[] speed = new double[1];
+        rig.net.at(at, () -> speed[0] = rig.server.car(1).now.vz);
+        double[] worst = new double[2];
+        worst[1] = Double.MAX_VALUE;
+        CarView o = new CarView();
+        for (double t = at + len + 2; t < at + len + 4; t += 1 / 60.0) {
+            rig.net.at(t, () -> {
+                w.remotes.get(1).view(rig.net.now, o);
+                worst[0] = Math.max(worst[0], Math.abs(o.pz - rig.server.car(1).now.pz));
+                worst[1] = Math.min(worst[1], o.vz);
+            });
+        }
+        rig.net.run(at + len + 4.1);
+        System.out.println(f("FROZEN BROWSER from 2 s after it: the watcher's picture at most %.2f blocks from the server's car, slowest %.2f m/s; corrections %d", worst[0], worst[1], rig.server.corrected));
+        assertEquals(0, rig.server.corrected, "an honest report: the car is where its driver's client has it");
+        assertEquals(0, rig.server.rateHolds);
+        // by the car's own speed at the freeze (the sedan's 26.7 m/s: 20 m/s and 9 blocks; a quad tops out at 17)
+        assertTrue(worst[1] > 0.75 * speed[0], "the picture drives on with the car: slowest " + worst[1] + " m/s of " + speed[0]);
+        // (a picture may run ping + 250 ms behind, and does after a clock that went back; the server's car is a report
+        // old: 0.03 + 0.25 + 0.05 s at 26.7 m/s are 8.8 blocks. Measured 7.38)
+        assertTrue(worst[0] < 0.33 * speed[0] + 0.2, "and is on the car: " + worst[0] + " blocks from the server's");
     }
 
     /**

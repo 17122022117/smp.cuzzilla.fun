@@ -439,6 +439,10 @@ class CarCodecTest {
             heard.add("note " + player + " " + reason);
         }
 
+        public void pick(long player, int car, int button, double x, double y, double z) {
+            heard.add("pick " + player + " " + car + " " + button + " " + x + " " + y + " " + z);
+        }
+
         public void outdated(long player, int version) {
             heard.add("outdated " + player + " v" + version);
         }
@@ -567,6 +571,30 @@ class CarCodecTest {
         assertEquals(3, e.heard.size());
         server.receive(99, CarCodec.note(Net.NOTE_ARMED_CLICK), 6000);   // no hello: not read
         assertEquals(3, e.heard.size());
+    }
+
+    @Test void aPickIsPassedToTheHostForACarThePlayerWatches() {
+        Ears e = new Ears();
+        CarServer server = server(e);
+        server.watch(7, 1);
+        byte[] pick = CarCodec.pick(1, Net.PICK_USE, 0.5, 1.25, -2);
+        assertEquals(12, pick.length);
+        int bad = server.malformed;
+        server.receive(7, pick, 1000);
+        server.receive(7, pick, 1020);                                   // within pickMs: gone
+        server.receive(7, CarCodec.pick(1, Net.PICK_USE | Net.PICK_OFF_HAND, 0, 0, 0), 1060);
+        server.receive(8, pick, 1060);                                   // does not watch the car
+        server.receive(7, CarCodec.pick(5, 0, 0, 0, 0), 1200);           // no such car
+        server.receive(7, CarCodec.pick(1, 4, 0, 0, 0), 1200);           // a button we do not know
+        assertEquals(java.util.List.of("pick 7 1 1 0.5 1.25 -2.0", "pick 7 1 3 0.0 0.0 0.0"), e.heard);
+        assertEquals(2, server.picks);
+        assertEquals(4, server.picksDropped);
+        assertEquals(bad, server.malformed, "none of that is an error");
+        server.receive(7, java.util.Arrays.copyOf(pick, 11), 2000);      // cut short, or with a byte too many
+        server.receive(7, java.util.Arrays.copyOf(pick, 13), 2000);
+        assertEquals(bad + 2, server.malformed);
+        server.receive(99, pick, 3000);                                  // no hello: not read
+        assertEquals(2, e.heard.size());
     }
 
     @Test void theMenuIsRateLimitedAndRefusedWhenMalformed() {

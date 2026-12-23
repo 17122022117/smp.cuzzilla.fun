@@ -59,6 +59,15 @@ public final class CarServer {
         default void note(long player, int reason) {
         }
 
+        /**
+         * A player's client picked a car it draws (C_PICK): the button ({@link Net#PICK_USE}, {@link Net#PICK_OFF_HAND})
+         * and the point in the car's own coordinates, blocks. Only for a car that exists and this player watches, at
+         * most one per pickMs per player. The netcode checks nothing else and changes nothing: reach, line of sight,
+         * the hand and what the click does are the host's to check.
+         */
+        default void pick(long player, int car, int button, double x, double y, double z) {
+        }
+
         /** The driver pressed the horn (at most once per hornMs; the watchers' S_FX went out). */
         default void horn(int car) {
         }
@@ -83,6 +92,21 @@ public final class CarServer {
          * nobody can save up time by standing still and spend it driving fast.
          */
         public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 1.5;
+        /**
+         * Time beyond clockBehind is not lost for steps with nothing pressed: up to this much of it (the takeover's
+         * 2.5 s and a beat, less clockBehind), for ladderMs after the report that was that far behind. A client whose
+         * line was silent sends what the server's own stand-in ran (Predictor.advance: the controls held for half a
+         * second, then nothing pressed), and those steps are no driving saved up. Withheld driving stays capped at
+         * clockBehind. Without this a silence of 1.6 to 2.5 s cost an honest driver a "rate" correction.
+         */
+        public double clockLadder = 1.25;
+        public int ladderMs = 1500;
+        /**
+         * A second "rate" correction within rateAgainMs of the last: the car stays ours for rateHoldMs whatever the
+         * client answers. One stall is one correction and the driver's clock is on ours after it; a clock that runs
+         * fast is back over the allowance a quarter of a second later, and would drive in between.
+         */
+        public int rateAgainMs = 5000, rateHoldMs = 5000;
         /** Reports per second and how many may arrive at once. */
         public double reportsPerSec = 45, reportBank = 150;
         /** Most steps one report may cover with inputs before the server stops re-simulating it. */
@@ -127,6 +151,8 @@ public final class CarServer {
 /** A car nobody controls is stopped with the foot brake first (false: the handbrake alone, as until 2026-12-22; for measuring). */
         public boolean stopBrake = true;
                 public int noteMs = 1000;
+        /** A client's pick (C_PICK) reaches the host at most this often per player (a held click repeats every 4 ticks). */
+        public int pickMs = 50;
         /**
          * Pushing: a driverless car is given to a driver whose car comes within towMargin blocks plus towLook seconds
          * of its speed, and the driver's round trip of it on top (so the hand-over is there before the bumpers are), and taken back when it
@@ -147,6 +173,8 @@ public final class CarServer {
         public double shoveAccel = 12;
         /** A driver is sent the time every tick for its first 32 answers, then every timeMs; its link counts as timed from shoveEchoes answers on. */
         public int timeMs = 1000, shoveEchoes = 16;
+        /** Every driver hears from us at least this often (S_BEAT): its client takes a longer silence for a dead line (Predictor.heard). */
+        public int beatMs = 250;
         /** ... while another driven car is within timeRange blocks (3 s at 40 m/s closing). */
         public double timeRange = 128;
         public int shoveMs = 100, shoveWaitMs = 400, shoveApartMs = 1500, shoveQuietMs = 1000;
@@ -188,10 +216,15 @@ public final class CarServer {
         /** The last accepted state that was not touching another car. */
         final CarView pre = new CarView();
         int epoch, track, pending, nextCorr;
-        long lastReportMs, renewedMs, lastStepMs;
+        long lastReportMs, renewedMs, lastStepMs, beatMs;
+        /** What the last S_BEAT said (−1: none yet), and why the correction that is pending was sent. */
+        int beatSaid = -1, pendingWhy;
         /** Steps in a row that ended at rest (counted step by step while the server simulates it). */
         int restSteps;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
+        /** Seconds of the clock that only steps with nothing pressed may still use (Tuning.clockLadder), and since when. */
+        double ladderCredit;
+        long ladderAtMs, lastRateMs = Long.MIN_VALUE / 2, rateHoldUntilMs = Long.MIN_VALUE;
         int simInput, clockSeq;
         final Set<Long> watchers = new HashSet<>();
         final CarView[] hist = new CarView[HIST];
@@ -314,6 +347,10 @@ public final class CarServer {
     public int jointsLeft, jointsMerged;
     /** Reports whose clock had jumped past ours (see report): re-simulated over the steps they carry. */
     public int clockJumps;
+    /** Cars held after a second rate correction within Tuning.rateAgainMs (an honest driver never meets it). */
+    public int rateHolds;
+    /** S_BEAT messages sent. */
+    public int beats;
     /** The most steps a car ran alone on its way into a joint simulation (see enter). */
     public int soloLongest;
     /** Joint simulations that ended with the emptied car handed to the driver that was left, as a pushed car. */
@@ -383,10 +420,18 @@ public final class CarServer {
     private final CarView[] gClaim = {new CarView(), new CarView()};
     public int tows, untows;
 
+    private boolean watches(long player, int car) {
+        Car c = cars.get(car);
+        return c != null && c.watchers.contains(player);
+    }
+
     /** Counters (the /cars debug line, the tests). */
     private final Map<Long, Long> menuAt = new HashMap<>(), noteAt = new HashMap<>();
     /** C_NOTE messages passed to the host, and those over the limit or with a reason we do not know (dropped, no error). */
     public int notes, notesDropped;
+    /** C_PICK messages passed to the host, and those dropped (too many, a car the player does not watch, a button we do not know). */
+    public int picks, picksDropped;
+    private final Map<Long, Long> pickAt = new HashMap<>();
     public int accepted, corrected, dropped, ignoredStale, malformed, resimSteps, takeovers, crashes, crashCorrections;
     public final int[] correctedWhy = new int[8];
 
@@ -512,6 +557,7 @@ public final class CarServer {
         clocks.remove(player);
         menuAt.remove(player);
         noteAt.remove(player);
+        pickAt.remove(player);
         for (Car c : order) {
             c.watchers.remove(player);
             if (c.driver == player) {
@@ -847,6 +893,21 @@ public final class CarServer {
                         host.note(player, reason);
                     }
                 }
+                case Net.C_PICK -> {
+                    int id = in.varint(), button = in.u8();
+                    double x = in.i24() / 4096.0, y = in.i24() / 4096.0, z = in.i24() / 4096.0;
+                    if (in.left() != 0) {
+                        throw new Wire.Malformed("long");
+                    }
+                    Long last = pickAt.get(player);
+                    if (button > Net.PICK_MAX || !watches(player, id) || last != null && nowMs - last < tune.pickMs) {
+                        picksDropped++;                  // (silently: the car may have gone a moment ago)
+                    } else {
+                        pickAt.put(player, nowMs);
+                        picks++;
+                        host.pick(player, id, button, x, y, z);
+                    }
+                }
                 default -> malformed++;
             }
         } catch (Wire.Malformed | IllegalArgumentException e) {
@@ -863,7 +924,7 @@ public final class CarServer {
         // Sent before our correction arrived: nothing is done with it, so it is not counted against the driver's
         // reports either. (A line dead for 12 s delivers 240 of them at once when it is back; counted, they emptied
         // the bank and the first reports after the correction were dropped: the car was corrected a second time.)
-        if (c.pending != 0 && m.ack != c.pending) {
+        if (c.pending != 0 && m.ack != c.pending || nowMs < c.rateHoldUntilMs) {
             ignoredStale++;
             return;
         }
@@ -879,6 +940,9 @@ public final class CarServer {
             return;
         }
         c.reports -= 1;
+        // (the answer to a takeover: the steps between our state and the first one it has inputs for were ours,
+        // stopping the car, and are run so below)
+        boolean wasStopping = c.pending != 0 && c.pendingWhy == Net.WHY_TAKEOVER;
         if (c.pending != 0) {
             c.pending = 0;
         }
@@ -891,14 +955,36 @@ public final class CarServer {
         c.clock += (nowMs - c.clockMs) / 1000.0 * tune.clockSlack;
         c.clockMs = nowMs;
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
+        if (c.ladderCredit > 0 && nowMs - c.ladderAtMs > tune.ladderMs) {
+            c.ladderCredit = 0;
+        }
+        if (behind < 0 && c.ladderCredit > 0) {          // ahead of the clock: steps with nothing pressed may use the
+            int have = Math.min(m.covered(), steps), idle = steps - have;    // time that was cut off (Tuning.clockLadder)
+            for (int k = 0; k < have; k++) {
+                int in = m.inputAt(k);
+                idle += in == CarInput.coast(in) ? 1 : 0;
+            }
+            double pay = Math.min(Math.min(idle * Net.STEP, c.ladderCredit), 0 - behind);
+            c.clock += pay;
+            c.ladderCredit -= pay;
+            behind += pay;
+        }
         if (behind < 0 - tune.clockLead) {
             takeOver(c, Net.WHY_RATE, nowMs);
             c.lateMs = -1;                               // what its reports said about its clock counts for nothing:
             c.lateN = 0;                                 // no joint simulation until shoveReports sound ones (canLean)
+            c.ladderCredit = 0;
+            if (nowMs - c.lastRateMs < tune.rateAgainMs) {
+                c.rateHoldUntilMs = nowMs + tune.rateHoldMs;
+                rateHolds++;
+            }
+            c.lastRateMs = nowMs;
             return;
         }
         if (behind > tune.clockBehind) {
             c.clock -= behind - tune.clockBehind;
+            c.ladderCredit = Math.min(tune.clockLadder, c.ladderCredit + behind - tune.clockBehind);
+            c.ladderAtMs = nowMs;
         }
         // the cars it pushed over this report: exactly the ones we gave it (a car we are taking back may be missing; one
         // we took back at once may still be there)
@@ -1033,6 +1119,11 @@ public final class CarServer {
         push.clear();
         for (int k = n - 1; k >= 0; k--) {
             int in = k < have ? m.inputAt(k) : CarInput.coast(c.base.input);
+            if (k >= have && wasStopping && tune.stopBrake) {
+                c.sim.view(restView);
+                M.unrotate(restView.qx, restView.qy, restView.qz, restView.qw, restView.vx, restView.vy, restView.vz, stopV);
+                in = CarInput.stop(c.base.input, stopV[2], restView.gear);
+            }
             if (g == 0) {
                 c.sim.step(in);
             } else {
@@ -1494,6 +1585,7 @@ public final class CarServer {
         correctedWhy[why & 7]++;
         c.nextCorr = c.nextCorr % 255 + 1;
         c.pending = c.nextCorr;
+        c.pendingWhy = why;
         takeMods(c);                                     // so the state we send holds everything sent before it
         c.base.set(c.now);
         c.baseExact = c.sim.save();
@@ -1706,6 +1798,23 @@ public final class CarServer {
                     }
                 }
                 default -> {
+                }
+            }
+            // and never silent: three bytes that ask for no answer (S_BEAT), so a driver's client can tell a dead line
+            // from a quiet road (Predictor.heard), and knows whose the car is: 0 the driver's (we take its reports),
+            // 1 we stand in for a silent driver or wait for the answer to a correction, 2 we are stopping the car
+            // (a takeover, until it is answered). Every beatMs, and at once when what it says changes: the client
+            // drives nothing after a takeover until a beat says 0 (Predictor.beat).
+            if (c.driver != 0 && hello.contains(c.driver)) {
+                int says = c.joint != null || c.mode == DRIVEN ? Net.BEAT_YOURS
+                        : c.mode == TAKEN && c.pending != 0 && c.pendingWhy == Net.WHY_TAKEOVER || stopping(c, nowMs) ? Net.BEAT_STOPPING : Net.BEAT_STANDIN;
+                if (says != c.beatSaid || nowMs - c.beatMs >= tune.beatMs) {
+                    c.beatMs = nowMs;
+                    c.beatSaid = says;
+                    // (and the round trip we measured for this driver, in steps of 4 ms: what a silence on that
+                    // line has to exceed before its client takes it for a dead one, see Predictor.link)
+                    host.send(c.driver, new byte[] {(byte) Net.S_BEAT, (byte) says, (byte) Math.min(255, M.round(rtt(c.driver) / 4))});
+                    beats++;
                 }
             }
         }

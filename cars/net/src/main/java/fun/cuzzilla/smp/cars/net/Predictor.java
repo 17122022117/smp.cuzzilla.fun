@@ -95,6 +95,60 @@ public final class Predictor {
     /** Corrections that changed nothing a driver can see (the same state we already had: a takeover sent again). */
     public int confirmed;
     private int tookAt = Integer.MIN_VALUE;
+    /**
+     * The server's word to a driver comes at least every BEAT (CarServer.Tuning.beatMs). No word for SILENT (a beat,
+     * 300 ms that a line may hiccup without the driver seeing anything, and a margin): the line is dead. TAKEN_AFTER:
+     * the server's Tuning.takeoverMs.
+     */
+    static final double BEAT = 0.25, SILENT = BEAT + 0.3 + 0.05, TAKEN_AFTER = 2.5;
+    /** The silence after which the line counts as dead: SILENT, or more on a slow line (see link). */
+    private double silent = SILENT;
+    private double heardAt = Double.NaN;
+    private int silentHeld;
+    /**
+     * The car is the server's, which is stopping it: we run its steps as the server does (CarInput.stop) and our keys
+     * drive nothing. {@code told}: a takeover said so (else we only reckon it, from the length of the silence).
+     */
+    private boolean serverHas, told;
+    private int yours;
+    /** Steps run as the server runs a silent driver's car (see advance). */
+    public int mirrored;
+
+    /** Any message of the server's has come, at this instant on the clock of {@link #advance}. Never called: no mirror. */
+    public void heard(double now) {
+        heardAt = now;
+    }
+
+    /**
+     * The round trip the server measured for our line (seconds; S_BEAT carries it: the fastest of its samples). One
+     * lost packet is not a dead line: it comes again after max(200 ms, about 1.5 round trips) (TCP's retransmission
+     * timer) and holds what is behind it, so the server's word can be a beat, that long and the line's jitter apart
+     * without anything being wrong; the server has heard every report meanwhile. A beat, 2.5 of the fastest round
+     * trip and a tenth of a second: 0.6 s up to a ping of about 140 ms, 0.8 at 250, never more than 1.2 (well inside
+     * the 1.5 s the server's clock rule takes a pedal for, so the steps beyond those are still run with nothing
+     * pressed, and a stall costs what it did). At 0.6 s for every line, an honest driver at ping 250 had the pedal
+     * lifted for up to 0.1 s by every lost packet.
+     */
+    public void link(double rtt) {
+        silent = M.clamp(BEAT + 2.5 * rtt + 0.1, SILENT, 1.2);
+    }
+
+    /**
+     * An S_BEAT: whose the car is, as the server has it (Net.BEAT_*). After a takeover the car is ours again when the
+     * server says so, which it does once it has our answer: until then it brakes the car on, and so do we, so every
+     * later sending of the takeover finds us where it is, and the keys bite from one step on both sides. (Driving on
+     * from the first sending, the keys ran up to 0.3 s ahead of a server that was still braking: a second correction
+     * of half a block.) A takeover we only reckoned: the line gives back at most one beat from before it died that
+     * says "yours" (the server stands in after 150 ms, a beat comes every 250), so the second in a row counts.
+     */
+    public void beat(int says) {
+        if (says != Net.BEAT_YOURS) {
+            yours = 0;
+        } else if (told || ++yours >= 2) {
+            serverHas = false;
+            told = false;
+        }
+    }
     /** The server's Tuning.restSteps: a car it stops is stepped until it has been at rest this long. */
     static final int REST_STEPS = 120;
     /** Takeovers taken at our present step without a replay (the car was parked while our line was dead). */
@@ -734,9 +788,35 @@ public final class Predictor {
         // anyone when the reports resume; the new controls bite from this frame's last two steps.
         int held = cur.input, n = 0;
         boolean hitch = owed > HITCH;
+        // The line is silent (see heard): the car does what the server's own car does meanwhile. The server holds the
+        // last controls it heard for half a second, then nothing pressed, and after 2.5 s it brakes the car to a
+        // stop; so do we, by our own measure of the silence, and report the steps as run. When the line is back the
+        // picture is near the truth. It cannot be exact: we know when we last heard the server, not when it last
+        // heard us (its word comes every 250 ms, so the line died up to that long after; taken as the middle).
+        double silence = M.nan(heardAt) || joint ? 0 : now - heardAt;
+        // (Silent for longer than the server waits: it has taken the car, and its word of that is on its way behind
+        // whatever else the line held. The car stays the server's until a beat says otherwise, see beat.)
+        if (silence > TAKEN_AFTER + BEAT / 2 && !serverHas) {
+            serverHas = true;
+            yours = 0;
+        }
+        boolean taken = serverHas && !joint && !M.nan(heardAt);
+        if (silence <= silent && !taken) {
+            silentHeld = input;
+        }
         while (acc >= Net.STEP) {
             acc -= Net.STEP;
-            step(hitch && n < owed - 2 ? n < HOLD ? held : CarInput.coast(held) : input);
+            int in = hitch && n < owed - 2 ? n < HOLD ? held : CarInput.coast(held) : input;
+            if (silence > silent || taken) {
+                mirrored++;
+                if (taken) {
+                    M.unrotate(cur.qx, cur.qy, cur.qz, cur.qw, cur.vx, cur.vy, cur.vz, q);
+                    in = CarInput.stop(silentHeld, q[2], cur.gear);
+                } else {
+                    in = CarInput.coast(silentHeld);
+                }
+            }
+            step(in);
             n++;
         }
         return n;
@@ -885,6 +965,10 @@ public final class Predictor {
 
     private void corrected(CarCodec.Correct m) {
         body(a);
+        // (the server's word of the car: a takeover, and it is the server's until a beat says it has our answer;
+        // anything else, and it is ours from that state on)
+        serverHas = told = m.why == Net.WHY_TAKEOVER;
+        yours = 0;
         ack = m.id;
         forceSend = true;
         if (!modsNext.isEmpty()) {                           // the server put these into the state it just sent
@@ -899,17 +983,17 @@ public final class Predictor {
         // It too is the state we have for that step.)
         boolean same = false;
         if (m.why == Net.WHY_TAKEOVER && m.pushed == 0 && nBodies == 0 && tookAt != Integer.MIN_VALUE && m.seq >= tookAt && m.seq <= cur.seq
-                && m.seq <= tookAt + Net.STEP_HZ) {
+                && m.seq > oldest) {
             byte[] ours = sim.save();
             sim.load(m.exact);
             sim.view(b);
             sim.load(ours);
             CarView had = states[m.seq & HIST - 1];
-            same = M.len(had.px - b.px, had.py - b.py, had.pz - b.pz) < 0.01 && M.len(had.vx - b.vx, had.vy - b.vy, had.vz - b.vz) < 0.05 && had.atRest();
+            same = M.len(had.px - b.px, had.py - b.py, had.pz - b.pz) < 0.01 && M.len(had.vx - b.vx, had.vy - b.vy, had.vz - b.vz) < 0.05;
         }
         if (same || m.why == Net.WHY_TAKEOVER && m.pushed == 0 && nBodies == 0 && tookAt != Integer.MIN_VALUE && m.seq < tookAt && cur.seq >= tookAt) {
             confirmed++;
-            sentSeq = Math.min(sentSeq, tookAt);             // (what we reported since went unread: it answered an older sending)
+            sentSeq = Math.min(sentSeq, same ? m.seq : tookAt);   // (what we reported since went unread: it answered an older sending)
             return;
         }
         // the cars we push are, from this step on, exactly the ones the correction names, at its states
@@ -955,8 +1039,12 @@ public final class Predictor {
             }
         }
         int target = cur.seq, from = m.seq, inputNow = cur.input;
-        if (from >= target) {
-            restart(from, cur.input, m.exact);               // the server is ahead of us: start there
+        if (from >= target || m.why == Net.WHY_RATE) {
+            // the server is ahead of us: start there. Or we were ahead of what its clock allows (the reports of a
+            // stall came at once and it credits 1.5 s of them): our clock is its step from here, and the time we
+            // were ahead by is gone. (Replayed to our own step we stayed ahead, and were corrected again for every
+            // report until the 2 % a second had made it up: 55 corrections after a 2 s stall.)
+            restart(from, cur.input, m.exact);
         } else if (from < oldest || m.why == Net.WHY_TAKEOVER && target - from > Net.STEP_HZ || target - from >= HIST) {
             // The server took the car while our line was dead, and this is where it parked it, over a second ago by
             // our clock (while the car still moves a takeover is sent again every half second), or longer ago than

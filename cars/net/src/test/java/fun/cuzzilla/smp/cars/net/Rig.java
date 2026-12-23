@@ -72,6 +72,8 @@ final class Rig implements CarServer.Host {
         /** What the dead line held for us comes this far apart when it is back (0: all at one instant), in order. */
         double deadSpread;
         int deadHeld;
+        /** Only what we send is held (the server's word still reaches us). */
+        boolean deadUpOnly;
 
         boolean dead() {
             return net.now >= deadFrom && net.now < deadUntil;
@@ -110,7 +112,7 @@ final class Rig implements CarServer.Host {
             echo.clear();
             if (pred != null) {
                 pred.others(others);
-                pred.advance(t * timeScale, script.applyAsInt(t));
+                pred.advance(clockAt(t), script.applyAsInt(t));
                 lastStepAt = t;
                 byte[] m;
                 while ((m = pred.poll()) != null) {
@@ -195,6 +197,9 @@ final class Rig implements CarServer.Host {
         }
 
         void receive(byte[] data) {
+            if (pred != null && !modified) {
+                pred.heard(clockAt(net.now));
+            }
             Wire.In in = new Wire.In(data);
             switch (in.u8()) {
                 case Net.S_ADD -> {
@@ -328,8 +333,17 @@ final class Rig implements CarServer.Host {
                                 up.oneWay = honestUp;
                             }
                         });
+                    } else if (holdNews != null && holdNews.applyAsDouble(net.now) > 0 && pred != null && pred.car == m.car) {
+                        Predictor to = pred;
+                        net.at(net.now + holdNews.applyAsDouble(net.now), () -> to.mods(m.version, m.blob));
                     } else if (pred != null && pred.car == m.car && !modified) {
                         pred.mods(m.version, m.blob);
+                    }
+                }
+                case Net.S_BEAT -> {
+                    if (pred != null && !modified) {
+                        pred.beat(in.u8());
+                        pred.link(in.u8() * 0.004);
                     }
                 }
                 default -> {
@@ -340,6 +354,14 @@ final class Rig implements CarServer.Host {
         double cheatPower = 1;
         /** A cheat: never switches to the server's new values by itself, and holds its reports back this long after each. */
         double fakeLate;
+        /** A cheat that takes news this many seconds late when it is told at that instant (0: at once), in order. */
+        java.util.function.DoubleUnaryOperator holdNews;
+        /** A cheat's car clock against real time, seconds (ahead positive). */
+        java.util.function.DoubleUnaryOperator clockShift;
+
+        double clockAt(double t) {
+            return t * timeScale + (clockShift == null ? 0 : clockShift.applyAsDouble(t));
+        }
         private double honestUp = -1, lateUntil;
         /** A cheat: the client's car clock runs this much faster than real time. */
         double timeScale = 1;
@@ -356,6 +378,21 @@ final class Rig implements CarServer.Host {
     final Map<Long, List<byte[]>> taps = new HashMap<>();
     /** The server's main thread hangs for stallLen from stallAt (a GC pause, a slow tick): nothing is processed. */
     double stallAt = -1, stallLen;
+    /** The one honest way into a hold is this run's subject (its sendings held for over 1.5 s twice within 5 s). */
+    boolean holdExpected;
+
+    /** A client of this run runs its car's clock at another rate or shifts it: the only runs in which the server may hold a car for its clock. */
+    private boolean clockCheat() {
+        if (holdExpected) {
+            return true;
+        }
+        for (Client c : clients.values()) {
+            if (c.timeScale != 1 || c.clockShift != null) {
+                return true;
+            }
+        }
+        return false;
+    }
     /** Process messages only on the 20 Hz tick (the worst case; Paper normally handles them between ticks). */
     boolean onTicksOnly;
     final List<double[]> crashes = new ArrayList<>();           // {time, a, b, impulse, closing}
@@ -447,13 +484,17 @@ final class Rig implements CarServer.Host {
         if (server.unsound != 0) {
             throw new AssertionError("the server handed out a state its own simulation refuses: " + server.lastUnsoundWhy + " at " + net.now);
         }
+        if (server.rateHolds != 0 && !clockCheat()) {
+            // (every run of the suite: the honest grid, every sweep row, every stall, hang and burst)
+            throw new AssertionError("the server held a car for 5 s for its clock (CarServer.rateHolds) in a run without a clock cheat, at " + net.now);
+        }
         net.at(Math.floor(net.now / 0.05 + 1 + 1e-9) * 0.05, this::tick);
     }
 
     @Override
     public void send(long player, byte[] msg) {
         Client c = clients.get(player);
-        if (c != null && (c.dead() || net.now >= c.deadFrom && net.now < c.deadUntil + c.deadSpread * c.deadHeld)) {
+        if (c != null && !c.deadUpOnly && (c.dead() || net.now >= c.deadFrom && net.now < c.deadUntil + c.deadSpread * c.deadHeld)) {
             // (also behind what is still on its way out of the held line: a stream keeps its order)
             net.at(c.deadUntil + c.deadSpread * c.deadHeld++, () -> net.send(c.down, msg, c::receive));
         } else if (c != null) {
