@@ -2268,6 +2268,26 @@ The sources are silent here, so these are our own interpretation or design:
   2026-12-22: 1-px trim (lamp frames, chrome lines) aliases a little more than blocks do without multisampling, a true
   limit of the pipeline (the thunderclap's worst place, its tail lamps at 5 blocks, shows edges moving by a pixel and
   nothing a player would call flicker); above the bar a car's places are explained one by one.
+  The vanilla baseline (2026-12-23): within one run it is exact (three passes over the 20 views gave the same pixels),
+  but between runs its edge count moved (the longhauler's 15088 against 17287 edge pixels, the jumping pixels the
+  same), because the reference's pixels were "whatever changed when the blocks went in", and the end rods' light on the
+  ground was settled or not when the picture was taken. The reference is now measured inside the blocks' and the
+  stand's own box on screen (`_box_mask`); the bar is unchanged.
+- **Lattices** (`test_lattices_against_vanilla`): measured against iron bars in front of a black concrete wall (ruling
+  2026-12-23: the grille is a light mesh over a dark fan, so the reference has the same light-on-dark contrast in the
+  same light; bare iron bars and oak leaves are printed beside it). The longhauler's grille is 1.32 x that reference
+  (1.96 x bare iron bars, 1.61 x leaves), over the 1.15 bar: listed for the owner as "the truck's grille shimmers more
+  than vanilla lattices at 5-16 blocks", to look at in game; no pack or texture change.
+- **Why an exact depth tie barely flickers here** (and how the control copes): the client draws on WebGPU with a
+  depth32float buffer, reversed Z and the depth test GREATER_EQUAL. Two coplanar faces with the same corners give the
+  same depth at almost every pixel, and on a tie the later draw wins, so the later face shows steadily; only pixels where
+  the two triangulations round differently can swap, and reversed-Z float keeps those few. The planted fight
+  (`test_a_planted_fight_is_caught`: the left door drawn again over itself, split along the other diagonal) changed
+  61 px at 5 blocks, 1 at 16 and none at 40. Ruling (b) 2026-12-23: the detector must flag and name the tie wherever it
+  changes any pixel across the five pictures (the jumping pixels with the tied copy and not with the layered one), the
+  tie must change some pixels at 5 and 16 blocks (or the control has gone blind), where it changes none 0 may be flagged;
+  the copy one decal layer up is the negative control and is never flagged. Real fights would come from coplanar faces
+  with different corners (depths from different vertices), which the geometry gate (`_true_fights`) also catches.
 - **Reach, three numbers**: the client draws a car out to **192** blocks (`SmpCars.FAR`). The server sends one within
   **128** (its root is an ItemDisplay: Spigot's `entity-tracking-range.display`, default, not set in our spigot.yml;
   supervisor ruling 2026-12-22: stays at the default, the homelab's CPU is weak, 5 s of warning at top speed), capped by
