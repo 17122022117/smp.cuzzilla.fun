@@ -1029,7 +1029,8 @@ Chat + the F3+X key every frame). The owner ticked them from an audit:
 - Owner: the popular voice mod draws the mic *beside* the name above the head, natively, and it follows perfectly; ours
   was a glyph in the name (TAB tagsuffix `%smppolish_voice%`), so it also showed in chat. Now each client draws it:
   overlay `SmpVoiceTags`, hooked into the game's own name-tag pass (PATCH_EDITS: `EntityRenderer.webNameMark`,
-  `SubmitNodeCollection.webSubmitNameMark`): a second text one box right of the tag, same plane, scale, light and
+  `SubmitNodeCollection.webSubmitNameMark`; one owner, overlay `SmpNameMarks`, joins marks from several providers, voice
+  first, then qol4's activity icons): a second text one box right of the tag, same plane, scale, light and
   see-through rules. It is asked only when vanilla shows the tag, so sneaking (dimmed, hidden behind walls), invisibility,
   team tag visibility, F1, spectators, the 64-block distance and "never your own" all hold by construction.
 - Icons: bitmap font `smp:voice` (client/icons/make_voice_tags.py) generated from the HUD badge's grids (talking with the

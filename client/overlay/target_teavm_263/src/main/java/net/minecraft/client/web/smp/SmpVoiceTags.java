@@ -5,14 +5,10 @@ package net.minecraft.client.web.smp;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.entity.EntityRenderer;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FontDescription;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import org.teavm.jso.JSBody;
 
@@ -21,8 +17,8 @@ import org.teavm.jso.JSBody;
  * draw it (owner: "beside it above their head, not as an overlay ... and follows around flawlessly"). It used to be a
  * glyph inside the name (smp-polish VoiceTags via TAB), which also showed in chat; nothing of it is in the name now.
  * <p>
- * How: EntityRenderer submits the name tag, then asks {@link EntityRenderer#webNameMark} for this entity's mark and
- * SubmitNodeCollection.webSubmitNameMark draws it as text in the same plane, scale, light and see-through rules, one
+ * How: a provider of SmpNameMarks (the shared hook: EntityRenderer submits the name tag, then asks for marks and
+ * SubmitNodeCollection.webSubmitNameMark draws them) as text in the same plane, scale, light and see-through rules, one
  * box to the right. Because it is asked only when vanilla shows the tag (state.nameTag != null), every vanilla rule
  * holds by construction: sneaking dims it and hides it behind walls, invisibility, team name-tag visibility, F1,
  * spectators, the 64-block tag distance, and never your own (your badge is the HUD one, SmpVoiceHud).
@@ -49,7 +45,7 @@ public final class SmpVoiceTags {
 	}
 
 	static void install() {
-		EntityRenderer.webNameMark = SmpVoiceTags::mark;
+		SmpNameMarks.register(SmpVoiceTags::mark);   // first: the mic sits right next to the name
 	}
 
 	/** Every frame (SmpVoice.frame): "name:t3,name:m,name:d" from smp-voice.js. */
@@ -93,17 +89,9 @@ public final class SmpVoiceTags {
 		return i < s.length() && Character.isDigit(s.charAt(i)) ? s.charAt(i) - '0' : 1;
 	}
 
-	/** EntityRenderer.webNameMark: called only while vanilla draws this entity's name tag. */
-	static Component mark(final EntityRenderState state) {
-		if (byName.isEmpty() || !(state instanceof AvatarRenderState a)) {
-			return null;
-		}
-		Minecraft mc = Minecraft.getInstance();
-		if (mc.level == null) {
-			return null;
-		}
-		Entity e = mc.level.getEntity(a.id);
-		if (!(e instanceof Player p) || p == mc.player) {
+	/** SmpNameMarks provider: asked only while vanilla draws this player's name tag (never your own). */
+	static Component mark(final Player p, final EntityRenderState state) {
+		if (byName.isEmpty()) {
 			return null;
 		}
 		String name = p.getGameProfile().name();
