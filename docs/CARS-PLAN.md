@@ -2046,13 +2046,26 @@ before that (links not timed yet, the other driver idle or late).
     starts are the same to 0.01):* **mostly the physics.** No network, the parked quad settling for 0 to 60 steps,
     the pedal 3 steps either way: 10.74 to 12.20 blocks. 60 % is at the edge of what moves a quad from leaning; the
     rig's draw-0 spread (1.44) is the physics' (1.46). The 14.1 of draws 4 and 8 is outside the probed range and
-    NOT explained yet. Re-derivation as for the T-bone: **asked**.
+    NOT explained yet. Re-derivation as for the T-bone: **asked**; ruled: no bound moves until it is explained.
+    Looked at (2026-12-23, two tries, then written down): the 14.1 row is ping 250 with 2 % loss only (draw 4; the
+    0-loss rows at 250 read 12.18). On the server the two runs have the same pedal (60 %) from the same step, the
+    pushed quad at the same height (0.367) and the same gap (2.289) all the way, yet the lossy run settles at 1.75 m/s
+    (rpm 3264) and the lossless one at 1.51 (rpm 2742), both in first, for 7 s; the lossy one dipped to 0.58 m/s at
+    2.5 s (an input run lost, then caught up: the car is late, mode 1, at 3.0 s and 9.5 to 10 s). So the speed it
+    holds depends on its history, not on its pedal: two steady speeds for one pedal, the engine's or the contact's.
+    Try 2, no network, a pushed quad and a pedal let go or floored for 6 to 60 steps at 2.3 s: one speed (3.10 to
+    3.11) every time, but that bench scene is not the rig's (it settles at twice the speed), so it neither confirms
+    nor clears it. Open: the same with the rig's scene exactly (the pushed car parked as `NetSimCarsTest.push` has
+    it), then a physics item if it reproduces. Bar stays.
   - *The quad's group of four, "the cars that stay go there and back through the exit" 0.011 to 0.029 against 0.01
     (rows 20/250/20/250 and 250/20/250/20):* **a physics scene, not the exit.** Frame by frame (draw 3, car 1 gets
     out): from 5.5 s on, three quads on full throttle drive car 1 under car 2 against the wall; car 2's centre is
     lifted from 0.375 to 1.34 blocks and car 1 pressed down to 0.19 by 9 s. Through the exit the wedge settles by a
     few centimetres each way. A sedan has no nose lip and stays at 0.0023. Whether quads should wedge under each other
-    at all is a physics question (the lip, `PhysCar.contactBoxes`): **asked**.
+    at all is a physics question (the lip, `PhysCar.contactBoxes`): **asked**. Ruled: check the physics alone first.
+    **Done (2026-12-23): the physics alone lifts it.** Four quads in one simulation, no network, the same scene (wall,
+    car 2 facing the three, full throttle 2 s to 8 s): car 2 lifted to 1.20 blocks by 8.5 s (rig 1.34), car 1 pressed
+    to 0.20. A physics/contact item for the physics side; goldens untouched, the bar stays.
   - *The thunderclap floored the moment the cars are placed, 16 blocks apart, ping 250/250: own car 2.1 to 4.0
     against 1.25 (draws 0, 4, 6, 9; 20/250 on draws 3 and 6, 2.1 / 2.6):* **a real defect, cause found, NOT fixed
     (two tries).** Frame by frame (draw 9, driver 1's own car): the drawn car runs on at 12 m/s 2.2 blocks past where
