@@ -1177,6 +1177,7 @@ messages:
   hint-gun-bench-moved: "<glow>▚</glow> <text>the Gunsmith's Bench is its own block now</text> <iron>· craft one (recipe book) · fletching tables go back to normal when the season starts</iron>"
   car-not-here: "<text>cars only drive in the season world</text>"
   race-car-item: "<text>your own cars stay on the smp</text> <iron>· race cars come from the race menu</iron>"
+  race-car-not-yours: "<iron>that's someone else's race car</iron>"
   car-wreckage: "<text>that car is somewhere else: this copy turned to wreckage</text>"
   car-limit: "<text>you have <n> cars out</text> <iron>· pick one up first (sneak + right-click it with an empty hand)</iron>"
   car-spawn-protected: "<text>not inside spawn protection</text> <iron>· driving through it is fine</iron>"

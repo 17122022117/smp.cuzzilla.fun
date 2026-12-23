@@ -230,6 +230,11 @@ final class CarNet implements Listener, PluginMessageListener {
         rules = r;
     }
 
+    /** Who decides now (the racing server's tests check it is the race's from the start). */
+    Rules rules() {
+        return rules;
+    }
+
     private final SmpPolish plugin;
     private final boolean on;
     private final NamespacedKey keyModel, keyState, keySpec, keySeats, keyPart;
