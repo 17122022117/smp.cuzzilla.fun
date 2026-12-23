@@ -177,3 +177,34 @@ def test_riders_eat_in_their_seats_and_the_panel_names_nothing_of_their_own_car(
     REPORT["eating in a seat"] = got
     get_out(b)
     get_out(a)
+
+
+LAUNCH = [c["id"] for c in json.loads((Path(__file__).resolve().parents[2] / "cars.json").read_text())["launch"]]
+
+
+@pytest.mark.parametrize("model", LAUNCH)
+def test_pictures_of_what_the_driver_sees_at_rest_and_on_full_lock(scene, model):
+    """The seat's view as a player has it (the game's own FOV, 70; looking where the car points), every launch car:
+    standing, and with the wheel held hard right. For eyes: how much of the picture the arms, the wheel and the
+    pillars take."""
+    env, a, b = scene
+    x, z = 14000.5 + 200 * next(SPOT), 3000.5
+    place(env, a, x, z, pitch=18)
+    car = spawn(env, A, model, 6)["car"]
+    wait(lambda: car_of(state(a), car) and car_of(state(a), car)["loaded"], 90, why="the car never arrived")
+    get_in(a, car, 0, env)
+    wait(lambda: state(a)["cam"]["mode"] == "seat", 3, why=lambda: f"not the seat's view: {state(a)['cam']}")
+    ask(a, "pitch 0")
+    a.page.wait_for_timeout(900)
+    shot(a, SHOTS, f"80-driver-view-{model}-rest")
+    fov = a.g.js("() => (window.__smpHud ? JSON.parse(window.__smpHud).fov : null)")
+    a.page.keyboard.down("d")
+    try:
+        a.page.wait_for_timeout(1600)
+        lock = car_of(state(a), car)["wheelSteer"]
+        shot(a, SHOTS, f"80-driver-view-{model}-lock")
+    finally:
+        a.page.keyboard.up("d")
+    REPORT[f"{model}: the driver's view"] = {"fov": fov, "front wheels drawn at (degrees) on full lock": [w for w in lock if w is not None],
+                                           "own body": state(a).get("self")}
+    get_out(a)
