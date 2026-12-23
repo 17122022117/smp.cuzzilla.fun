@@ -31,7 +31,7 @@ class TrackLapTest {
     static final Path DIR = Path.of("../../race/tracks");
     static final Path DUMP = Path.of("build/race");
     /** Safety margins on the measured grip tried for the reference lap (the fastest clean one counts). */
-    static final double[] SAFETY = {1.0, 1.15, 1.3, 1.45, 1.6};
+    static final double[] SAFETY = {1.0, 1.15, 1.3, 1.45, 1.6, 1.8, 2.0};
     static final double LATE = 12;
     /** Whole-block steps (off-road tracks): the speeds tried for taking a step up (b/s). */
     static final double[] STEP_UP = {3.5, 5, 6.5, 8};
@@ -186,6 +186,8 @@ class TrackLapTest {
             sb.append("    \"").append(e.getKey()).append("\": {\"lap\": ").append(f2(l.lap())).append(", \"sectors\": [");
             for (int k = 0; k < l.sectors().length; k++) sb.append(k > 0 ? ", " : "").append(f2(l.sectors()[k]));
             sb.append("], \"top\": ").append(f2(l.top())).append(", \"min\": ").append(f2(l.min()))
+                    .append(", \"avgOfTop\": ").append(f2(t.length / l.lap() / RaceRig.spec(e.getKey()).topSpeed))
+                    .append(", \"maxRoll\": ").append(f2(l.maxRoll())).append(", \"maxPitch\": ").append(f2(l.maxPitch()))
                     .append(", \"margin\": ").append(f2(safety.get(e.getKey()))).append('}').append(++i < best.size() ? ",\n" : "\n");
         }
         sb.append("  }\n}\n");

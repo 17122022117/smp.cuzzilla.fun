@@ -1,12 +1,12 @@
 {
   "id": "foundry",
-  "hash": "833ffb4898e749369656de49aaa351653ee134bc3410b269f356a12c1a02ab62",
-  "length": 1119.83,
+  "hash": "51540e014cb5fa99e604bb21afbe4008dd16babb1a5f1f828fcd84db35548b7b",
+  "length": 721.60,
   "note": "bot reference: racing line, pure pursuit, the fastest clean lap over grip margins (flying lap); written by TrackLapTest on the pack geometry",
   "cars": {
-    "cagouille": {"lap": 56.98, "sectors": [19.91, 20.27, 16.81], "top": 22.07, "min": 8.80, "margin": 1.15},
-    "diplomat": {"lap": 46.84, "sectors": [16.38, 16.19, 14.26], "top": 26.93, "min": 11.42, "margin": 1.45},
-    "diplomat_estate": {"lap": 47.99, "sectors": [16.91, 16.44, 14.64], "top": 25.11, "min": 11.02, "margin": 1.60},
-    "highwayman": {"lap": 46.72, "sectors": [16.19, 16.38, 14.16], "top": 26.67, "min": 11.81, "margin": 1.60}
+    "cagouille": {"lap": 52.73, "sectors": [19.03, 16.20, 17.50], "top": 21.49, "min": 3.83, "avgOfTop": 0.62, "maxRoll": 2.62, "maxPitch": 8.19, "margin": 2.00},
+    "diplomat": {"lap": 37.30, "sectors": [12.58, 11.55, 13.16], "top": 26.66, "min": 10.02, "avgOfTop": 0.72, "maxRoll": 2.96, "maxPitch": 6.80, "margin": 1.30},
+    "diplomat_estate": {"lap": 37.71, "sectors": [12.53, 11.71, 13.47], "top": 24.69, "min": 10.46, "avgOfTop": 0.77, "maxRoll": 3.09, "maxPitch": 7.16, "margin": 1.45},
+    "highwayman": {"lap": 38.61, "sectors": [13.35, 11.83, 13.43], "top": 26.65, "min": 7.83, "avgOfTop": 0.69, "maxRoll": 2.94, "maxPitch": 6.88, "margin": 1.60}
   }
 }

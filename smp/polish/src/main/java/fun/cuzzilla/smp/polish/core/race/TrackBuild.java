@@ -40,6 +40,12 @@ public final class TrackBuild {
     public static final double RESET_AFTER = 3;
     /** Pit lane: the entry and exit tapers are at most this long. */
     public static final double PIT_TAPER = 20;
+    /** Level road needed around a reset pose or a grid slot, blocks (racing supervisor, 12-23). */
+    public static final double LEVEL_AROUND = 3;
+    /** How far past {@code RESET_AFTER} a reset pose may slide to find level road, blocks. */
+    public static final double RESET_SLIDE = 60;
+    /** The longest car's nose ahead of its model origin and the widest car's half width (pack geometry, 12-23). */
+    static final double CAR_FRONT = 5, CAR_HALF_WIDTH = 1.45;
 
     static IllegalArgumentException bad(TrackSpec spec, String why) {
         return new IllegalArgumentException(spec.file + ": " + why);
@@ -222,7 +228,10 @@ public final class TrackBuild {
             double span = (closed ? 2 * kk : b - a) * step;
             kap[i] = span > 0 ? -cross / span : 0;           // left turns positive (+x is left of +z)
         }
-        double maxGrade = spec.elevation == TrackSpec.Elevation.SLABS ? 0.5 : 0.25;
+        // blocks: a flight of whole-block steps one every 3 blocks at most. Measured on the off-road cars (12-23):
+        // one every 2 is the steepest they all climb and descend (up and down at 3-8 b/s, nobody flips); one every
+        // block (45°) stops every car going up and flips them coming down at 5 b/s and more. 1:3 keeps a margin.
+        double maxGrade = spec.elevation == TrackSpec.Elevation.SLABS ? 0.5 : 1.0 / 3;
         for (int i = 1; i < count; i++) {
             double g = Math.abs(sy[i] - sy[i - 1]) / step;
             if (g > maxGrade + 1e-9) {
@@ -620,7 +629,19 @@ public final class TrackBuild {
         List<Pose> resets = new ArrayList<>();
         for (Gate g : gates) {
             if (g.order() < 0 || g.kind() == GateKind.FINISH || g.order() % spec.resetEach != 0) continue;
-            resets.add(pose(g.s() + RESET_AFTER, 0, ss, sx, sz, hx, hz, closed, length, step, count, hgt, minX, minZ, sizeX, spec, "reset after gate " + g.order()));
+            // on level ground: a car dropped on a step or a slab slope rocks, slides or is climb-blocked as it's let go;
+            // slide forward along the track (up to RESET_SLIDE) to the first level spot
+            Pose r = null;
+            for (double ahead = RESET_AFTER; ahead <= RESET_AFTER + RESET_SLIDE && r == null; ahead += 1) {
+                Pose p = pose(g.s() + ahead, 0, ss, sx, sz, hx, hz, closed, length, step, count, hgt, minX, minZ, sizeX, spec, "reset after gate " + g.order());
+                if (level(p, kinds, hgt, minX, minZ, sizeX, sizeZ)) r = p;
+            }
+            if (r == null) {
+                throw bad(spec, String.format(java.util.Locale.ROOT, "no level spot for the reset after gate %d (s=%.0f..%.0f): "
+                        + "a reset needs %d blocks of level road around the car; move the slope or the step", g.order(),
+                        g.s() + RESET_AFTER, g.s() + RESET_AFTER + RESET_SLIDE, (int) LEVEL_AROUND));
+            }
+            resets.add(r);
         }
 
         // --- grid: two columns behind the start line, the pole on the chosen side
@@ -633,6 +654,10 @@ public final class TrackBuild {
             Pose p = pose(-back, side * sw[i] / 4, ss, sx, sz, hx, hz, closed, length, step, count, hgt, minX, minZ, sizeX, spec, "grid slot " + (slot + 1));
             int c = ((int) Math.floor(p.z()) - minZ) * sizeX + ((int) Math.floor(p.x()) - minX);
             if (kinds[c] != Kind.ROAD.ordinal()) throw bad(spec, "grid slot " + (slot + 1) + " is not on the road");
+            if (!level(p, kinds, hgt, minX, minZ, sizeX, sizeZ)) {
+                throw bad(spec, "grid slot " + (slot + 1) + " is on or within " + (int) LEVEL_AROUND
+                        + " blocks of a step or a slab slope: keep the grid on level road");
+            }
             grid.add(p);
         }
 
@@ -740,6 +765,24 @@ public final class TrackBuild {
         double y = sy[i];
         return new Gate(kind, index, order, name, closed ? ((s % length) + length) % length : s,
                 sx[i] - hz[i] * r, sz[i] + hx[i] * r, sx[i] + hz[i] * l, sz[i] - hx[i] * l, y - 3, y + 8, hx[i], hz[i]);
+    }
+
+    /**
+     * True when every allowed cell around a car at this pose (from {@code LEVEL_AROUND} behind the model origin to
+     * the longest car's nose plus {@code LEVEL_AROUND}, and as far to each side) is at the pose's height.
+     */
+    static boolean level(Pose p, byte[] kinds, float[] hgt, int minX, int minZ, int sizeX, int sizeZ) {
+        double yaw = Math.toRadians(p.yaw()), fx = -Math.sin(yaw), fz = Math.cos(yaw);
+        double side = CAR_HALF_WIDTH + LEVEL_AROUND;
+        for (double f = -LEVEL_AROUND; f <= CAR_FRONT + LEVEL_AROUND + 1e-9; f += 0.5) {
+            for (double l = -side; l <= side + 1e-9; l += 0.5) {
+                int cx = (int) Math.floor(p.x() + fx * f + fz * l) - minX, cz = (int) Math.floor(p.z() + fz * f - fx * l) - minZ;
+                if (cx < 0 || cz < 0 || cx >= sizeX || cz >= sizeZ) continue;
+                int c = cz * sizeX + cx;
+                if (KINDS[kinds[c]].allowed() && Math.abs(hgt[c] - p.y()) > 1e-6) return false;
+            }
+        }
+        return true;
     }
 
     private static Pose pose(double s, double lateral, double[] ss, double[] sx, double[] sz, double[] hx, double[] hz, boolean closed,

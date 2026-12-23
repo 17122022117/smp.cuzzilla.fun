@@ -122,7 +122,9 @@ def render(d, out, px=None):
             dr.line([P(*line[i]), P(*line[min(i + 2, len(line) - 1)])], fill=(150, 190, 255), width=max(1, px // 2))
     # gates
     sector_no = 0
-    for g in d["gates"]:
+    # checkpoints first, then the lines that matter on top (a sector line often shares its spot with a checkpoint)
+    order = {"checkpoint": 0, "line": 1, "sector": 2, "start": 3, "finish": 3}
+    for g in sorted(d["gates"], key=lambda g: order.get(g["kind"], 0)):
         a, b = P(g["x0"], g["z0"]), P(g["x1"], g["z1"])
         k = g["kind"]
         if k in ("start", "finish"):
@@ -135,7 +137,10 @@ def render(d, out, px=None):
         elif k == "sector":
             sector_no += 1
             dr.line([a, b], fill=SECTOR[(sector_no - 1) % len(SECTOR)], width=max(3, px * 2))
-            dr.text((b[0] + 4, b[1] - 8), "S%d" % (g["index"] + 1), font=f_mid, fill=SECTOR[(sector_no - 1) % len(SECTOR)])
+            label = "S%d | S%d" % (g["index"], g["index"] + 1)          # the line ends sector index, starts index + 1
+            tw = dr.textlength(label, font=f_mid)
+            dr.rectangle([b[0] + 2, b[1] - 10, b[0] + 8 + tw, b[1] + 8], fill=(20, 20, 24))
+            dr.text((b[0] + 5, b[1] - 8), label, font=f_mid, fill=SECTOR[(sector_no - 1) % len(SECTOR)])
         elif k == "checkpoint":
             dr.line([a, b], fill=(255, 255, 255), width=1)
             dr.text((b[0] + 2, b[1] - 6), str(g["index"]), font=f_small, fill=(255, 255, 255))

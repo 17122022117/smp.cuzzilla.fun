@@ -2,6 +2,7 @@ package fun.cuzzilla.smp.polish.core.race;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import fun.cuzzilla.smp.cars.physics.GridWorld;
 import fun.cuzzilla.smp.cars.physics.CarInput;
 import fun.cuzzilla.smp.cars.physics.CarSim;
 import fun.cuzzilla.smp.cars.physics.CarSpec;
@@ -109,7 +110,8 @@ final class ProvingChecks {
             }
         }
         // --- skidpad: the most it holds on the radius-25 circle (the flat-road measurement on this circle's radius)
-        double lateral = RaceRig.grip(car).lateral();
+        double v25 = RaceRig.circleSpeed(spec, new GridWorld(Surfaces.ROAD), 25);
+        double lateral = v25 * v25 / 25;
         double vCircle = Math.sqrt(lateral * 25);
         double circle = 2 * Math.PI * 25 / vCircle;
         // --- slab climb: along z = 75 from x = 440 over the climb at 8 b/s
