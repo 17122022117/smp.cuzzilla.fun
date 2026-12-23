@@ -56,7 +56,9 @@ import java.util.logging.Logger;
  * Pre-season creative test plot lockdown. Active ONLY in the worlds listed under {@code test-guard.worlds}
  * (default: testworld), so the season world is never touched. Four parts (owner decision 2026-12-04):
  * <ol>
- *   <li>no mobs at all (spawn eggs, spawners, golems/withers, breeding, buckets of fish, thrown eggs...)</li>
+ *   <li>no mobs (spawn eggs, spawners, golems/withers...); since 12-23 (owner) animals are let in when
+ *       {@code test-guard.animals} is on: passive and tameable mobs from their spawn eggs, breeding, thrown eggs, buckets
+ *       and natural spawning, under the per-chunk "animal" cap. Monsters never.</li>
  *   <li>banned items: explosives, end crystals, respawn anchors, command/structure blocks, xp bottles...</li>
  *   <li>per-chunk caps on armor stands, minecarts, boats, frames, paintings, falling blocks, dropped items, projectiles</li>
  *   <li>items taken from the creative menu are rebuilt from a clean copy with only vanilla cosmetic data
@@ -131,7 +133,30 @@ final class TestGuard implements Listener {
     /** The test plot (Settings.testPlot: config test-guard.worlds, re-read on reload) or a test hook's world. */
     boolean guarded(World w) { return w != null && (plugin.settings().testPlot(w) || testWorlds.contains(w.getName())); }
 
-    private boolean banned(ItemStack i) { return i != null && !i.getType().isAir() && banned.banned(i.getType().getKey().getKey()); }
+    private boolean banned(ItemStack i) { return i != null && !i.getType().isAir() && banned(i.getType()); }
+
+    /** Banned on the plot; with animals on, the items that only make animals (a cow egg, a fish bucket) are fine. */
+    private boolean banned(Material m) {
+        String key = m.getKey().getKey();
+        if (!banned.banned(key)) return false;
+        return !(animals() && animalItem(key));
+    }
+
+    private boolean animals() { return plugin.settings().on("test-guard.animals"); }
+
+    /** An item that only makes an animal: a spawn egg of a passive mob, an egg, a fish/axolotl/tadpole bucket... */
+    static boolean animalItem(String key) {
+        if (fun.cuzzilla.smp.polish.core.TestPlotRules.ANIMAL_ITEMS.contains(key)) return true;
+        if (!key.endsWith("_spawn_egg")) return false;
+        org.bukkit.entity.EntityType t = org.bukkit.Registry.ENTITY_TYPE.get(org.bukkit.NamespacedKey.minecraft(key.substring(0, key.length() - "_spawn_egg".length())));
+        return t != null && passive(t.getEntityClass());
+    }
+
+    /** Passive and tameable mobs: animals, fish/squid/dolphins, bats. Never a monster (a hoglin is an animal AND an enemy). */
+    static boolean passive(Class<? extends Entity> c) {
+        return c != null && (org.bukkit.entity.Animals.class.isAssignableFrom(c) || org.bukkit.entity.WaterMob.class.isAssignableFrom(c)
+                || org.bukkit.entity.Ambient.class.isAssignableFrom(c)) && !org.bukkit.entity.Enemy.class.isAssignableFrom(c);
+    }
 
     private void notice(Player p, String msg) {
         long now = System.currentTimeMillis();
@@ -274,7 +299,7 @@ final class TestGuard implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onPlace(BlockPlaceEvent e) {
         if (!guarded(e.getBlock().getWorld())) return;
-        if (banned.banned(e.getBlockPlaced().getType().getKey().getKey())) {
+        if (banned(e.getBlockPlaced().getType())) {
             e.setCancelled(true);
             notice(e.getPlayer(), pretty(e.getBlockPlaced().getType()) + " is turned off here");
         }
@@ -294,6 +319,7 @@ final class TestGuard implements Listener {
         if (t.equals("falling_block")) return "falling_block";
         if (t.equals("item")) return "item";
         if (t.equals("experience_orb")) return "experience_orb";
+        if (e instanceof LivingEntity && passive(e.getClass())) return "animal";
         if (t.equals("tnt")) return "tnt";
         if (t.equals("end_crystal")) return "end_crystal";
         if (t.endsWith("_display") || t.equals("interaction")) return "display";
@@ -317,6 +343,11 @@ final class TestGuard implements Listener {
         return e instanceof LivingEntity && !(e instanceof Player) && !(e instanceof ArmorStand);
     }
 
+    /** A mob the plot keeps out: every mob, except passive ones while animals are on. */
+    private boolean blockedMob(Entity e) {
+        return isMob(e) && !(animals() && passive(e.getClass()));
+    }
+
     /** The one kind of entity our own code is spawning right now (null: none). Main thread only. */
     private static Class<? extends Entity> trustedType;
 
@@ -337,9 +368,12 @@ final class TestGuard implements Listener {
         Entity ent = e.getEntity();
         if (!guarded(ent.getWorld())) return;
         if (trustedType != null && trustedType.isInstance(ent) && Bukkit.isPrimaryThread()) return;
-        if (isMob(ent)) { e.setCancelled(true); return; }
+        if (blockedMob(ent)) { e.setCancelled(true); return; }
         if (overCap(ent, e.getLocation())) {
             e.setCancelled(true);
+            // natural spawning hitting the cap is no news; a player's egg / breeding / bucket is
+            if (e instanceof org.bukkit.event.entity.CreatureSpawnEvent cs && (cs.getSpawnReason() == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
+                    || cs.getSpawnReason() == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CHUNK_GEN)) return;
             Player near = nearest(e.getLocation(), 16);
             if (near != null) notice(near, "this chunk is full of " + group(ent).replace('_', ' ') + "s");
         }
@@ -350,7 +384,7 @@ final class TestGuard implements Listener {
     void onVehicle(VehicleCreateEvent e) {
         Entity v = e.getVehicle();
         if (!guarded(v.getWorld())) return;
-        if (isMob(v) || overCap(v, v.getLocation())) {
+        if (blockedMob(v) || overCap(v, v.getLocation())) {
             e.setCancelled(true);
             Player near = nearest(v.getLocation(), 16);
             String g = group(v);
@@ -361,7 +395,7 @@ final class TestGuard implements Listener {
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     void onEntityPlace(EntityPlaceEvent e) {
         if (!guarded(e.getEntity().getWorld())) return;
-        if (isMob(e.getEntity()) || overCap(e.getEntity(), e.getEntity().getLocation())) {
+        if (blockedMob(e.getEntity()) || overCap(e.getEntity(), e.getEntity().getLocation())) {
             e.setCancelled(true);
             String g = group(e.getEntity());
             if (e.getPlayer() != null) notice(e.getPlayer(), g == null ? "that is turned off here" : "this chunk is full of " + g.replace('_', ' ') + "s");

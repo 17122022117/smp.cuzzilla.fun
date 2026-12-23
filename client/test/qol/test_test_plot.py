@@ -6,7 +6,7 @@ because it is a season world) and becomes `test-guard.worlds`, so TestGuard watc
 there run for real in the browser client: /gamemode for everyone (own mode only, only on the plot), lucky blocks with
 every outcome (the traps' own zombies, creeper, TNT and sheep let through, and gone again), mailboxes (post, ping, ping
 on login, owner-only), a test signal pod for an op, and a round of the other features that used to say "only in the
-season worlds". Through all of it the guard still stops everyone else's mobs.
+season worlds". Through all of it the guard still stops everyone else's monsters (animals: test_test_plot_world.py).
 """
 import contextlib
 import time
@@ -150,7 +150,7 @@ def opener(qol):
 def test_lucky_blocks_place_open_and_every_outcome_happens_on_the_test_plot(qol, opener):
     """Placed by hand in creative (the plot's mode), opened by hand, then every outcome once. The traps' own zombies,
     creeper, TNT and sheep come through the no-mobs rule and leave again after mob-seconds; the console's zombie
-    (anyone's spawn but the lucky block's) is still stopped."""
+    (anyone's spawn but the lucky block's) is still stopped; a console sheep is let in (plot animals, owner 12-23)."""
     p = opener
     with plot(qol, {"lucky-blocks.mob-seconds": 6}):
         qol.con.run(f"gamemode creative {p.name}")
@@ -202,12 +202,14 @@ def test_lucky_blocks_place_open_and_every_outcome_happens_on_the_test_plot(qol,
         for k in ("zombie", "creeper", "sheep"):
             assert qol.con.test("count", WORLD, tl.X - 16, GROUND - 20, tl.Z - 16, tl.X + 32 * len(tl.FORCED), GROUND + 30,
                                 tl.Z + 16, k)["total"] == 0, k
-        # the guard is still there for everyone else
+        # the guard is still there for everyone else's monsters (animals are welcome on the plot since 12-23:
+        # test-guard.animals, qol/test_test_plot_world.py)
         qol.con.run(f"summon minecraft:zombie {X} {GROUND} {Z + 40}")
         qol.con.run(f"summon minecraft:sheep {X} {GROUND} {Z + 41}")
         time.sleep(0.5)
         ents = tl.around(qol, X, GROUND, Z + 40, r=6)["entities"]
-        assert not ents.get("zombie") and not ents.get("sheep"), ents
+        assert not ents.get("zombie") and ents.get("sheep") == 1, ents
+        qol.con.run(f"kill @e[type=minecraft:sheep,x={X - 6},y={GROUND - 2},z={Z + 34},dx=12,dy=8,dz=12]")
 
 
 def test_sheep_stay_in_a_season_world(qol, opener):
