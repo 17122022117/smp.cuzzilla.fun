@@ -82,7 +82,22 @@ public final class CarServer {
          * (browser clocks drift); a client more than clockBehind seconds behind is counted as that far behind, so
          * nobody can save up time by standing still and spend it driving fast.
          */
-        public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 2.75;
+        public double clockSlack = 1.02, clockLead = 0.1, clockBehind = 1.5;
+        /**
+         * Time beyond clockBehind is not lost for steps with nothing pressed: up to this much of it (the takeover's
+         * 2.5 s and a beat, less clockBehind), for ladderMs after the report that was that far behind. A client whose
+         * line was silent sends what the server's own stand-in ran (Predictor.advance: the controls held for half a
+         * second, then nothing pressed), and those steps are no driving saved up. Withheld driving stays capped at
+         * clockBehind. Without this a silence of 1.6 to 2.5 s cost an honest driver a "rate" correction.
+         */
+        public double clockLadder = 1.25;
+        public int ladderMs = 1500;
+        /**
+         * A second "rate" correction within rateAgainMs of the last: the car stays ours for rateHoldMs whatever the
+         * client answers. One stall is one correction and the driver's clock is on ours after it; a clock that runs
+         * fast is back over the allowance a quarter of a second later, and would drive in between.
+         */
+        public int rateAgainMs = 5000, rateHoldMs = 5000;
         /** Reports per second and how many may arrive at once. */
         public double reportsPerSec = 45, reportBank = 150;
         /** Most steps one report may cover with inputs before the server stops re-simulating it. */
@@ -196,6 +211,9 @@ public final class CarServer {
         /** Steps in a row that ended at rest (counted step by step while the server simulates it). */
         int restSteps;
         double clock, clockMs = -1, reports, reportsMs = -1, stepOwed;
+        /** Seconds of the clock that only steps with nothing pressed may still use (Tuning.clockLadder), and since when. */
+        double ladderCredit;
+        long ladderAtMs, lastRateMs = Long.MIN_VALUE / 2, rateHoldUntilMs = Long.MIN_VALUE;
         int simInput, clockSeq;
         final Set<Long> watchers = new HashSet<>();
         final CarView[] hist = new CarView[HIST];
@@ -869,7 +887,7 @@ public final class CarServer {
         // Sent before our correction arrived: nothing is done with it, so it is not counted against the driver's
         // reports either. (A line dead for 12 s delivers 240 of them at once when it is back; counted, they emptied
         // the bank and the first reports after the correction were dropped: the car was corrected a second time.)
-        if (c.pending != 0 && m.ack != c.pending) {
+        if (c.pending != 0 && m.ack != c.pending || nowMs < c.rateHoldUntilMs) {
             ignoredStale++;
             return;
         }
@@ -900,14 +918,35 @@ public final class CarServer {
         c.clock += (nowMs - c.clockMs) / 1000.0 * tune.clockSlack;
         c.clockMs = nowMs;
         double behind = c.clock - (m.seq - c.clockSeq) * Net.STEP;
+        if (c.ladderCredit > 0 && nowMs - c.ladderAtMs > tune.ladderMs) {
+            c.ladderCredit = 0;
+        }
+        if (behind < 0 && c.ladderCredit > 0) {          // ahead of the clock: steps with nothing pressed may use the
+            int have = Math.min(m.covered(), steps), idle = steps - have;    // time that was cut off (Tuning.clockLadder)
+            for (int k = 0; k < have; k++) {
+                int in = m.inputAt(k);
+                idle += in == CarInput.coast(in) ? 1 : 0;
+            }
+            double pay = Math.min(Math.min(idle * Net.STEP, c.ladderCredit), 0 - behind);
+            c.clock += pay;
+            c.ladderCredit -= pay;
+            behind += pay;
+        }
         if (behind < 0 - tune.clockLead) {
             takeOver(c, Net.WHY_RATE, nowMs);
             c.lateMs = -1;                               // what its reports said about its clock counts for nothing:
             c.lateN = 0;                                 // no joint simulation until shoveReports sound ones (canLean)
+            c.ladderCredit = 0;
+            if (nowMs - c.lastRateMs < tune.rateAgainMs) {
+                c.rateHoldUntilMs = nowMs + tune.rateHoldMs;
+            }
+            c.lastRateMs = nowMs;
             return;
         }
         if (behind > tune.clockBehind) {
             c.clock -= behind - tune.clockBehind;
+            c.ladderCredit = Math.min(tune.clockLadder, c.ladderCredit + behind - tune.clockBehind);
+            c.ladderAtMs = nowMs;
         }
         // the cars it pushed over this report: exactly the ones we gave it (a car we are taking back may be missing; one
         // we took back at once may still be there)

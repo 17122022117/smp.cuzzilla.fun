@@ -60,6 +60,8 @@ public final class RemoteCar {
     private boolean ranOn;                               // the last frame was a guess past the newest snapshot
     private double over;                                 // ... by this long
     private final CarView raw = new CarView(), before = new CarView(), shown = new CarView();
+    /** A driver's snapshot older than the picture by more than this, while the server's stand-in line is drawn, is passed over (see snap). */
+    private static final double HOLD_BACK = 0.25;
     private final double[] q = new double[4], t3 = new double[3];
     private double fSteer = Double.NaN, fRpm;
     private final double[] fComp = new double[Net.MAX_WHEELS];
@@ -109,11 +111,22 @@ public final class RemoteCar {
             track = m.track;
             base = Double.NaN;
             rewrites = true;
+        } else if (m.track != track && hadPose && n > 0 && standIn[n - 1] && (m.flags & (Net.SNAP_SERVER | Net.SNAP_GUESS)) == 0
+                && s.seq * Net.STEP < play - HOLD_BACK) {
+            // The driver speaks again after the server stood in for it, and begins with what its line held back: the
+            // reports of the whole silence, oldest first, over a frame or two. They are of a past the picture went
+            // through on the server's stand-in line; the picture stays on that line until the driver's own reaches
+            // it. (Taken as they came, the first of them left the car where the silence began until the rest were
+            // in: after a stall of 1.6 s at speed the car was drawn 40 blocks back for one frame.)
+            return;
         } else if (m.track != track) {
             // the car's timeline changed hands (driver ↔ server): what we hold from this step on is superseded
             track = m.track;
-            while (n > 1 && standIn[n - 1]) {
-                n--;                                     // the driver spoke: the server's stand-in line never happened
+            // the driver spoke: the server's stand-in line never happened. (The server's own word, a takeover or a
+            // correction, goes on from its stand-in line: dropped then, the picture fell back on the last the driver
+            // had said, 2.5 s ago, until the playback reached the new state: 52 blocks back for a frame.)
+            while (n > 1 && standIn[n - 1] && (m.flags & Net.SNAP_SERVER) == 0) {
+                n--;
             }
             while (n > 0 && buf[n - 1].seq >= s.seq) {
                 n--;

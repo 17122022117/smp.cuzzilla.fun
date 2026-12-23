@@ -743,6 +743,7 @@ suspension and spin, rpm, gear, flags).
 | 13 | `S_UNTOW` | server → driver | car | the pushed car is left behind, or its own driver took it back |
 | 16 | `S_JOINT` | server → each driver in it | car, epoch, flags, seq; start: the other cars' ids (from your report `seq` on you are in a joint simulation with these); state: your car's exact state at `seq`, the number of other cars (1 to 3) and for each its id, step, input and exact state at the same instant and its driver's inputs known beyond it; end: your car's exact state, it is yours again, then the number of cars (0 to 3) that stay with you as pushed cars from that step (a driver got out of a car the joint held against yours) and for each its id, step, held input and exact state: `S_TOW` in the same message, at the joint's last step | driven cars meet (see "Two driven cars meeting", up to `JOINT_MAX` 4 in one): start once per car, then every tick while they move, end once per car. A state that names one car more or fewer than the last is how the others learn that a car came in or left |
 | 17 | `S_TIME` | server → driver | the server's clock (ms, 32 bits) | while another driven car is within 128 blocks: every tick until 32 answers, then once a second |
+| 18 | `S_BEAT` | server → driver | whose the car is (u8): 0 the driver's (its reports decide), 1 the server stands in for a silent driver or waits for the answer to a correction, 2 the server is stopping the car (a takeover, until it is answered) | every 250 ms, and at once (the same tick) when what it says changes. It asks for no answer. A lone driver hears nothing else from the server, so without it silence means nothing (see "A driver's line silent for seconds") |
 
 The horn: the server sends `S_FX` horn on the rising edge of the driver's horn bit in accepted input, at most once a
 second, to everyone but the driver, whose client plays its own at the key press and keeps the same second.
@@ -758,9 +759,10 @@ teleport.
 |---|---|---|
 | Re-simulate every report | on (`cars.net.resim`) | the real check; 104 µs per report with the real core |
 | Agreement | 0.05 block, 0.3 m/s, 0.03 rad | only decides when a drifted client is put back; the server keeps its own state either way |
-| Clock | a report may be 0.1 s ahead of real time, the allowance grows 2 %/s; time not used is lost after 1.5 s | a client cannot run its car faster than time, nor save time up |
+| Clock | a report may be 0.1 s ahead of real time, the allowance grows 2 %/s; time not used is lost after 1.5 s, except for steps with nothing pressed, which may use up to 1.25 s more of it within 1.5 s (`clockLadder`, `ladderMs`) | a client cannot run its car faster than time, nor save driving up; a client whose line was silent sends what the server's own stand-in ran, and that is no driving saved up |
+| One stall, one correction | a `rate` correction puts the client's clock on the server's step: the time it was ahead by is gone with that one correction | replayed to its own step the client stayed ahead and was corrected for every report (55 to 60 times in the 4 s after a 2 s stall, until the 2 % a second had made it up) |
 | Reports | 45 a second, bank of 150 | a flood is dropped unread |
-| Silent driver | after 150 ms while moving the server stands in (held controls 500 ms, then coasting); after 2.5 s it takes the car and stops it | watchers never see a car freeze in mid-air |
+| Silent driver | after 150 ms while moving the server stands in (held controls 500 ms, then coasting); after 2.5 s it takes the car and stops it. The driver's client does the same by its own measure of the silence (`S_BEAT`, `Predictor.heard`), and after a takeover drives nothing until a beat says the car is its own again | watchers never see a car freeze in mid-air; the driver's picture stays with the server's car through a dead line |
 | A car nobody controls | `CarInput.stop`: the foot brake, full, above 1 m/s along its gear, then the handbrake (a taken car; a moving car whose driver is gone) | it stops as a careful driver would: sedan from 25 m/s in 17 blocks (53 on the handbrake alone), and straight (the handbrake alone spun every car in a bend, 74° to 199°) |
 | A takeover heard late | a takeover over a second old by the client's clock is taken at the client's present step, no replay; the server re-simulates that report over the steps it carries (`clockJumps`) | a pedal held through a dead line drove nothing: replayed, it carried the car 76 blocks on from where the server had parked it |
 | Driving nobody reported | a report more than 3 s past the last one, without inputs for it, is refused | the car's limits allow 144 blocks in 3 s; a wall in between would not have been looked at |
@@ -1794,20 +1796,11 @@ before that (links not timed yet, the other driver idle or late).
   are reported once the last sending is answered: one correction at 3.2 / 5 / 10 s on 10 draws, except draw 3 at 5 s
   (the car settles as the line comes back: a second correction of 0.146 block, held to 0.2).
   `NetSimStallTest.aLineThatGivesBackWhatItHeldOverSeveralFramesIsOneCorrection`.
-- **NOT DONE: the driver's picture during the stall.** The client still drives on with the held pedal while its line
-  is silent (23 / 70 / 204 blocks ahead of the server's car after 3.2 / 5 / 10 s; the one correction is that big).
-  Ruled (supervisor, 2026-12-23): the client mirrors the server's ladder by its own measure of the silence. Tried, not
-  merged (kept as the local branch `cars-stall-mirror-wip`, c5bc331, on e510560): a one-byte `S_BEAT` to every driver every 250 ms (a lone driver hears
-  nothing from the server otherwise, so silence means nothing without it) and `Predictor.heard`: after 0.6 s of
-  silence nothing pressed, from 2.5 s (+ half a beat) `CarInput.stop`, the car kept the server's until the takeover's
-  word arrives. Measured: the picture stays within 2.6 to 3.5 blocks of the server's car after the first second and
-  ends 0.05 to 3 blocks from it; one correction; 300 ms of silence changes nothing. What is open: (1) after the line
-  is back the driver's own new driving runs ahead of the server's car until the last sending is answered (2.1 blocks
-  with 25 held messages 40 ms apart), which the bar "no sample further from the truth than just before" forbids as
-  written; (2) the mirror cannot be exact: the client knows when it last heard the server, not when the server last
-  heard it (± half a beat and a trip); (3) the extra messages shift every jitter and loss draw of the simulator, and
-  cells that sit at their bounds flip (draw 0: "3 blocks apart, ping 250 / 250, own car" 2.264 against its held
-  2.25), so every sweep has to be run again with it.
+- **The driver's picture during a stall: done 2026-12-23 (protocol 6), see "A driver's line silent for seconds".**
+  What is left of it: the mirror is not exact (the client knows when it last heard the server, not when the server
+  last heard it: half a beat, a trip and a tick, about 0.2 s at ping 60), and a stall of the driver's sendings alone
+  is not mirrored (the client hears the server and keeps the pedal): over 1.5 s of it costs one `rate` correction of
+  the driving the clock does not credit (11 blocks at 25 m/s after 2 s).
 - **A faked slow link, measured against an honest link that late (2026-12-23).** Not a usable reference: an honest
   client whose reports really are 0.45 s late ends 5 to 7 blocks behind per governor ramp, 1 s late 140 behind, while
   the fake at 0.45 s reads -39.5 / +6.97 / +1.79 on draws 0 / 3 / 7. The sedan's own "at most 1 block" still misses
@@ -1908,7 +1901,7 @@ before that (links not timed yet, the other driver idle or late).
 - Not run in a browser yet: the determinism of the core in TeaVM/WasmGC is A's wave-2 check; everything here rests on it.
 - Outcomes on stairs are sensitive to timing (the same script reaches different heights on different links, every one
   of them with 0 corrections): the physics is chaotic there, not the netcode.
-- Protocol version 5 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to faf5070 and the survival layer added the odometer to `S_ADD` before anything was deployed, still 4; 5: the end of a joint hands over the emptied car, and the core is 1f7abcd). **The version must match** (`C_HELLO`): a client with another one (a browser
+- Protocol version 6 (2: the survival layer's messages; 3: `C_INPUT`, `S_JOINT`, `C_TIME`, `S_TIME`; 4: `S_JOINT` names up to three other cars, the pushed-driver messages 5, 14, 15 are gone, core 21b11df; the core moved on to faf5070 and the survival layer added the odometer to `S_ADD` before anything was deployed, still 4; 5: the end of a joint hands over the emptied car, and the core is 1f7abcd; 6: `S_BEAT`, and the uncovered steps of a report that answers a takeover are run as the server's braking. An older client ignores a message it does not know, but 6 is not optional: a client that counts on the beat would take a quiet road under an older server for a dead line and brake, a client without it never has its car back after a takeover, and what a report computes has changed). **The version must match** (`C_HELLO`): a client with another one (a browser
   still running the cached client from before a deploy) gets no car message at all, nothing it sends is read, it can
   drive nothing, and it is told once per connection (`Host.outdated` → `CarNet.Rules.mismatched`, where the survival layer says its
   line `car-client-mismatch` and logs). Cars are plain entities for it until it reloads. Bump `Net.VERSION` with every

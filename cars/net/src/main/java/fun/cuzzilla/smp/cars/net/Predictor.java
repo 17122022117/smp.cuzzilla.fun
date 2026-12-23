@@ -1023,8 +1023,12 @@ public final class Predictor {
             }
         }
         int target = cur.seq, from = m.seq, inputNow = cur.input;
-        if (from >= target) {
-            restart(from, cur.input, m.exact);               // the server is ahead of us: start there
+        if (from >= target || m.why == Net.WHY_RATE) {
+            // the server is ahead of us: start there. Or we were ahead of what its clock allows (the reports of a
+            // stall came at once and it credits 1.5 s of them): our clock is its step from here, and the time we
+            // were ahead by is gone. (Replayed to our own step we stayed ahead, and were corrected again for every
+            // report until the 2 % a second had made it up: 55 corrections after a 2 s stall.)
+            restart(from, cur.input, m.exact);
         } else if (from < oldest || m.why == Net.WHY_TAKEOVER && target - from > Net.STEP_HZ || target - from >= HIST) {
             // The server took the car while our line was dead, and this is where it parked it, over a second ago by
             // our clock (while the car still moves a takeover is sent again every half second), or longer ago than
