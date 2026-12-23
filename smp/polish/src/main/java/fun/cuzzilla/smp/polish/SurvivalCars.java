@@ -164,9 +164,10 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         this.parts = new CarParts(plugin);
         this.menus = new CarMenus(plugin, this);
         this.store = new CarStore(new File(plugin.getDataFolder(), storeName(Bukkit.getWorlds().get(0).getName())), plugin.getLogger());
-        if (!net.on()) {
+        boolean race = plugin.settings().on("race.server");
+        if (!fun.cuzzilla.smp.polish.core.race.CarsOnRace.survival(net.on(), race)) {
             this.models = new CarModels();
-            models.why = "cars.enabled is false, or no season world here";
+            models.why = race ? "the racing server: race cars only (Racing)" : "cars.enabled is false, or no season world here";
             this.on = false;
             hooks();
             return;
@@ -486,7 +487,7 @@ final class SurvivalCars implements Listener, CarNet.Rules {
         e.setCancelled(true);
         if (e.getAction() != Action.RIGHT_CLICK_BLOCK || e.useInteractedBlock() == Event.Result.DENY && p.isInsideVehicle()) return;
         if (!on || !plugin.settings().qol(p.getWorld())) {
-            say(p, "car-not-here");
+            say(p, plugin.settings().on("race.server") ? "race-car-item" : "car-not-here");   // racing: race cars only
             return;
         }
         if (p.isInsideVehicle() || busy(p)) return;

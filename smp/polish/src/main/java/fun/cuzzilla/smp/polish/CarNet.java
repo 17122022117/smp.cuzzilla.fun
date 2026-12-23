@@ -248,7 +248,9 @@ final class CarNet implements Listener, PluginMessageListener {
     CarNet(SmpPolish plugin) {
         this.plugin = plugin;
         org.bukkit.configuration.Configuration cfg = plugin.settings().merged();   // public defaults + the private file
-        this.on = plugin.settings().on("cars.enabled") && !plugin.settings().qolWorlds().isEmpty();   // season worlds only
+        // season worlds, or the racing server (its race cars: docs/RACING-PLAN.md § Needs 1)
+        this.on = fun.cuzzilla.smp.polish.core.race.CarsOnRace.net(plugin.settings().on("cars.enabled"),
+                !plugin.settings().qolWorlds().isEmpty(), plugin.settings().on("race.server"));
         this.ramMin = cfg.getDouble("cars.ram.min-speed");
         this.ramPerSpeed = cfg.getDouble("cars.ram.damage-per-speed");
         this.ramMost = cfg.getDouble("cars.ram.max-damage");
