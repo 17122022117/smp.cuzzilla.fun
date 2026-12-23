@@ -65,6 +65,16 @@ FAULT_AT_BOOT = """(() => { const t = setInterval(() => { const st = self[Symbol
   if (st && st.pack > 0) { clearInterval(t); setTimeout(() => { self[Symbol.for('smp.fault')] = true; }, 3000); } }, 200); })();"""
 
 
+def pack_guard_only(p, since) -> bool:
+    """The fault was caught by the shader pack's own render guard (webcraft: "[shaderpack] render failed, turning the pack
+    off for this session"), which happens when the pack only has composite passes (SMP-Test-Shader): no frame failed, so
+    SmpRecover has nothing to do. A pack with world programs (the curated ones) makes frames fail instead."""
+    p.page.wait_for_timeout(2000)
+    log = p.g.console[since:]
+    return (any("[shaderpack] render failed" in c for c in log)
+            and not any(FAIL in c or "[smp] frame failed" in c for c in log))
+
+
 def options_text(d: dict) -> str:
     return "version:5023\n" + "".join(f"{k}:{v}\n" for k, v in d.items())
 
@@ -313,6 +323,11 @@ def test_frames_that_keep_failing_under_a_shader_pack_turn_it_off(qol):
         if not p.page.evaluate("() => self[Symbol.for('smp.faultStats')].thrown"):
             p.page.evaluate(FAULT_OFF)
             pytest.skip("the curated pack never draws with programs of its own (a test-packs build): nothing to fault")
+        if pack_guard_only(p, n):
+            p.page.evaluate(FAULT_OFF)
+            p.assert_drawing("pack's own guard turned it off", len(p.g.console))
+            pytest.skip("the pack's own render guard caught the fault (composite passes only, a test-packs build): "
+                        "no frame failed, nothing for the safety net to do")
         p.g.wait_until(lambda: any("[smp] recover step" in c for c in p.g.console[n:]), "the safety net acting", 180000)
         p.page.wait_for_timeout(2000)
         acted = [c for c in p.g.console[n:] if "[smp] recover" in c or "[smp] frame failed" in c]
@@ -356,6 +371,11 @@ def test_a_shader_pack_that_fails_at_boot_is_turned_off(qol):
         p.page.wait_for_timeout(15000)                   # the pack's programs exist, armed 3 s later
         if not p.page.evaluate("() => self[Symbol.for('smp.faultStats')].thrown"):
             pytest.skip("the curated pack never draws with programs of its own (a test-packs build): nothing to fault")
+        if pack_guard_only(p, n):
+            p.page.evaluate(FAULT_OFF)
+            p.assert_drawing("pack's own guard turned it off at boot", len(p.g.console))
+            pytest.skip("the pack's own render guard caught the fault (composite passes only, a test-packs build): "
+                        "no frame failed, nothing for the safety net to do")
         p.g.wait_until(lambda: any("[smp] recover step" in c for c in p.g.console[n:]), "the safety net acting at boot", 120000)
         p.page.wait_for_timeout(2000)
         assert p.page.evaluate("() => self[Symbol.for('smp.faultStats')].thrown") > 0, "the fault never fired"
