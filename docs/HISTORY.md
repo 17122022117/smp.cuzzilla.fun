@@ -2,6 +2,14 @@
 Moved out of docs/STATUS.md on 2026-12-13 (review DOC-14), verbatim: the dated session paragraphs and the Phase 0-8
 checklists. New entries go on top. docs/STATUS.md is the short current state.
 
+## 2026-12-23: deployed main e124130 (owner yes, nobody online)
+- Backup world-20261223-014623 first; client pushed (production build of `next`); smp-polish rebuilt; `./ops.sh phase test`
+  (test plot: hard, TNT on, day and night); smp, kitpvp, fps, museum restarted; watchdog 37 ok / 0 not ok.
+- Live with it: Server Links same tab + Windows key + Ctrl sprint, test plot = everything testable (+ /gamemode self),
+  armored elytra creative fix + how-to hint, display cap 64, /help devices fullscreen tip, wind charge self-launch,
+  KitPvP mace Wind Burst I + Density III, owner-only mailbox drop, menu reopen e2e.
+- Next: wind charges push other players harder (owner 12-23, branch wind-push), then its own restart.
+
 ## 2026-12-22: Server Links back to the smp, Windows key in fullscreen, sprint on Ctrl (branch fix-server-links)
 - **Server Links (owner, live test):** "back to the smp" from the deathmatch opened a NEW tab every click (which then
   kicked the old one) and a PC got the phone's "open" button too. Cause, smp-guard.js `__smpOpen`: only touch screens
