@@ -80,8 +80,10 @@ class CarConfigTest {
         assertTrue(page.contains("/help driving") && page.contains("/help upkeep"));
         assertNotNull(help.getString("general-topics.Driving.fullText"));
         assertNotNull(help.getString("general-topics.Upkeep.fullText"));
-        // features is full (10 lines): cars are found under "getting around" (/help flying)
-        assertTrue(help.getString("general-topics.Features.fullText").contains("/help flying: getting around"));
+        // features is full (10 lines): features names cars on its building line, building ("getting around and
+        // building") names them on its flying line, and flying links /help cars
+        assertTrue(help.getString("general-topics.Features.fullText").matches("(?s).*/help building:[^\n]*cars.*"));
+        assertTrue(help.getString("general-topics.Building.fullText").matches("(?s).*/help flying:[^\n]*cars.*"));
         assertTrue(help.getString("general-topics.Flying.fullText").contains("/help cars"));
     }
 }
