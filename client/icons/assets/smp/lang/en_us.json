@@ -4,6 +4,7 @@
  "key.smp.waypoints": "Map, waypoints & HUD",
  "key.smp.minimap": "Minimap on/off",
  "key.smp.worldmap": "World map (fullscreen)",
+ "key.smp.ping": "Ping a spot for friends",
  "key.smp.reload": "Reload (gun)",
  "key.smp.inspect": "Inspect (gun)",
  "key.smp.firemode": "Fire mode (gun): auto / single",
