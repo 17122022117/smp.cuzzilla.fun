@@ -100,6 +100,10 @@ public final class BuiltTrack {
     public record Board(int number, double s, double corner, int[][] cells) {
     }
 
+    /** A lettered board beside a named line ({@code text}, '|' between lines) at distance {@code s}; its cells (x, z). */
+    public record Label(String text, double s, int[][] cells) {
+    }
+
     private static final Kind[] KINDS = Kind.values();
 
     public final TrackSpec spec;
@@ -116,6 +120,8 @@ public final class BuiltTrack {
     /** The corners in lap order, the braking boards, the chevron wall cells (x, z, 1 = red at the bottom). */
     public final List<Corner> corners;
     public final List<Board> boards;
+    /** The lettered boards beside the named lines. */
+    public final List<Label> labels;
     public final List<int[]> chevrons;
     /** Per sample: 1 = a kerb on the left, 2 = on the right (a white edge line elsewhere). */
     final int[] kerbs;
@@ -136,7 +142,7 @@ public final class BuiltTrack {
 
     BuiltTrack(TrackSpec spec, double length, double startS, double finishS, List<Sample> samples, List<Gate> gates,
                List<Pose> resets, List<Pose> grid, PitLane pit, List<Marker> markers, List<int[]> startLights,
-               List<double[]>[] edges, List<Corner> corners, List<Board> boards, List<int[]> chevrons, int[] kerbs, int minX, int minZ, int sizeX, int sizeZ, byte[] kinds, float[] surfaceY,
+               List<double[]>[] edges, List<Corner> corners, List<Board> boards, List<Label> labels, List<int[]> chevrons, int[] kerbs, int minX, int minZ, int sizeX, int sizeZ, byte[] kinds, float[] surfaceY,
                int[] nearest, List<String> palette, int[] bx, int[] by, int[] bz, int[] bid) {
         this.spec = spec;
         this.length = length;
@@ -155,6 +161,7 @@ public final class BuiltTrack {
         this.allowedLeft = List.copyOf(edges[3]);
         this.corners = List.copyOf(corners);
         this.boards = List.copyOf(boards);
+        this.labels = List.copyOf(labels);
         this.chevrons = List.copyOf(chevrons);
         this.kerbs = kerbs;
         this.minX = minX;
@@ -393,6 +400,13 @@ public final class BuiltTrack {
         for (int i = 0; i < boards.size(); i++) {
             Board b = boards.get(i);
             sb.append(i > 0 ? "," : "").append("{\"n\":").append(b.number).append(",\"s\":").append(f(b.s)).append(",\"cells\":[");
+            for (int j = 0; j < b.cells.length; j++) sb.append(j > 0 ? "," : "").append('[').append(b.cells[j][0]).append(',').append(b.cells[j][1]).append(']');
+            sb.append("]}");
+        }
+        sb.append("],\"labels\":[");
+        for (int i = 0; i < labels.size(); i++) {
+            Label b = labels.get(i);
+            sb.append(i > 0 ? "," : "").append("{\"text\":\"").append(b.text).append("\",\"s\":").append(f(b.s)).append(",\"cells\":[");
             for (int j = 0; j < b.cells.length; j++) sb.append(j > 0 ? "," : "").append('[').append(b.cells[j][0]).append(',').append(b.cells[j][1]).append(']');
             sb.append("]}");
         }

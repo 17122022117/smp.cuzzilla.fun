@@ -2,7 +2,8 @@
 # North: the drag strip (standing start at the line, timing lines at 100 and 201 blocks, the quarter mile = the
 # finish, a speed trap over its last 20 blocks), a shutdown area, then a slalom. South: one big paved apron with a
 # skidpad circle (radius 25), a braking box (braking line + a mark every 5 blocks), and a slab climb (1:2 up to
-# 4 blocks, a plateau, 1:2 down) walled on both sides.
+# 4 blocks, a plateau, 1:2 down) walled on both sides. Lettered boards outside the north barrier mark the drag lines
+# ("0-100", "0-201", "SPEED TRAP").
 id: proving
 name: "Proving Ground"
 kind: proving
@@ -18,9 +19,9 @@ finish: {at: 432}
 grid: {slots: 2, spacing: 10, stagger: 0, pole: left}
 checkpoints: 0
 lines:
-  - {name: "100", at: 130}
-  - {name: "201", at: 231}
-  - {name: trap, at: 412}
+  - {name: "100", at: 130, label: "0-100"}
+  - {name: "201", at: 231, label: "0-201"}
+  - {name: trap, at: 412, label: "SPEED|TRAP"}
 markers:
   - {name: slalom, from: 520, to: 616, every: 16, offset: 3, block: orange_carpet}
 centerline:
