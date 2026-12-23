@@ -124,19 +124,28 @@ def wait_world(qol, name, world, timeout=40):
 
 def test_a_plot_portal_goes_to_the_test_nether_and_back_to_the_same_portal(qol, plot_portal):
     with plot(qol):
+        # the plot is active now: the test nether is made ahead of time (never inside a portal tick), within seconds
+        deadline = time.time() + 40
+        while time.time() < deadline and not qol.con.test("state", "test-nether")["loaded"]:
+            time.sleep(1)
+        assert qol.con.test("state", "test-nether")["loaded"], "the test nether never came"
         mark = qol.con.mark
         qol.con.run(f"tp {ME} {PX + 1} {GROUND} {PZ + 0.5}")
-        st = wait_world(qol, ME, NETHER)
+        try:
+            st = wait_world(qol, ME, NETHER)
+        except AssertionError as e:
+            raise AssertionError(f"{e}; routing: {qol.con.logs('SMPTESTNETHER', mark)}; "
+                                 f"{qol.con.test('state', 'test-nether')}") from None
         nst = qol.con.test("state", "test-nether")
         assert nst["loaded"] and nst["environment"] == "NETHER" and nst["border"] == 256.0 and nst["plot"], nst
         assert nst["spawn_monsters"] is False, nst
         assert abs(st["x"] - PX / 8) < 20 and abs(st["z"] - PZ / 8) < 20, f"nether scale: {st}"
         plot_portal.screenshot("qol4-test-nether")
         # step off the exit portal vanilla built/found, then walk back in
-        qol.con.run(f"execute in smp:{NETHER} run tp {ME} {st['x']} {st['y']} {st['z'] + 3}")
+        qol.con.run(f"execute in minecraft:{NETHER} run tp {ME} {st['x']} {st['y']} {st['z'] + 3}")
         time.sleep(1.0)
         exit_portal = st
-        qol.con.run(f"execute in smp:{NETHER} run tp {ME} {exit_portal['x']} {exit_portal['y']} {exit_portal['z']}")
+        qol.con.run(f"execute in minecraft:{NETHER} run tp {ME} {exit_portal['x']} {exit_portal['y']} {exit_portal['z']}")
         back = wait_world(qol, ME, WORLD)
         assert abs(back["x"] - (PX + 1)) < 3 and abs(back["z"] - (PZ + 0.5)) < 3, f"not back at the plot portal: {back}"
         ev = [e["event"] for e in qol.con.logs("SMPPORTAL", mark)]

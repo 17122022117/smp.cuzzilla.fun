@@ -1036,9 +1036,11 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
     The eggs/buckets that only make animals leave the banned list while it's on. Natural spawning: smp-polish sets the
     plot's gamerules at startup (`spawn_mobs` = the switch, `spawn_monsters` false); ops.sh no longer turns all mobs off.
   - `test-guard.test-nether`: the real Nether stays off in the test phase; smp-polish creates its own NETHER world
-    `testnether` (key smp:testnether, 256 border, no structures, no mob griefing/fire spread, the plot's difficulty)
+    `testnether` (key minecraft:testnether, 256 border, no structures, no mob griefing/fire spread, the plot's difficulty)
     and routes plot portals there and back with Paper's EntityPortalReadyEvent (vanilla still finds/builds the exit
-    portal, Portals' link-back works on top). It's a test plot world (Settings adds it), so TestGuard covers it.
+    portal, Portals' link-back works on top); with a real Nether loaded (the e2e) the PlayerPortalEvent/EntityPortalEvent
+    reroute does the same. The world is made ahead of time (startup, then a 5 s check), never inside a portal: Paper
+    refuses to create a world while worlds tick. It's a test plot world (Settings adds it), so TestGuard covers it.
   - Never in the season: the world is created/loaded only while a test-guard world is loaded on this server (season
     loads `world`), never on a side server or in the museum (core/TestPlotRules, unit + config + e2e tested). Its data
     stays in the plot's level folder; portal-links.yml joins TEST_DATA/WORLD_FILES (wiped at launch / set aside on wipe).
