@@ -22,6 +22,8 @@ import org.teavm.jso.JSBody;
 public final class SmpHud {
 	static KeyMapping keyWaypoint, keyScreen, keyMinimap, keyWorldMap;
 	static boolean minimap = true, waypoints = true, lookAt = true, food = true;
+	/** Cars: the driver sees their own arms on the wheel in first person (off: vanilla's hand, as on foot). */
+	static boolean carArms = true;
 	static int size = 64;
 	private static int frames, probe;
 
@@ -77,6 +79,7 @@ public final class SmpHud {
 			moving |= SmpGunFx.hud(g);              // guns: hitmarker + ammo
 			moving |= SmpGunFx.hurtArc(g);          // guns: where that shot came from
 			moving |= SmpGunFx.flashOverlay(g);     // a flashbang's white-out
+			moving |= SmpCarRiders.trunkDark(g);    // cars: lying in a closed trunk
 			moving |= SmpSchematics.drawArrow(g);   // the way to the next missing block of a placed schematic (COVL-15)
 			if (lookAt) {
 				SmpLookAt.draw(g);                // its content is in the fingerprint (webHudFingerprintExtra): no per-tick rebuild
@@ -162,6 +165,7 @@ public final class SmpHud {
 			case "waypoints" -> waypoints = a.length < 2 || !a[1].equals("off");
 			case "lookat" -> lookAt = a.length < 2 || !a[1].equals("off");
 			case "food" -> food = a.length < 2 || !a[1].equals("off");
+			case "carArms" -> carArms = a.length < 2 || !a[1].equals("off");
 			case "screen" -> Minecraft.getInstance().gui.setScreen(new SmpHudScreen(null));
 			case "worldmap" -> Minecraft.getInstance().gui.setScreen(a.length > 1 && a[1].equals("off") ? null : new SmpMapScreen(null));
 			case "probe" -> {                                            // tests: "probe x z" = the map's pixel for that column
@@ -199,6 +203,7 @@ public final class SmpHud {
 			waypoints = !o.has("waypoints") || o.get("waypoints").getAsBoolean();
 			lookAt = !o.has("lookat") || o.get("lookat").getAsBoolean();
 			food = !o.has("food") || o.get("food").getAsBoolean();
+			carArms = !o.has("carArms") || o.get("carArms").getAsBoolean();
 			size = o.has("size") ? Math.max(48, Math.min(128, o.get("size").getAsInt())) : 64;
 		} catch (Throwable ignored) {
 		}
@@ -206,7 +211,7 @@ public final class SmpHud {
 
 	static void save() {
 		lsSet("smp.hud", "{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints + ",\"lookat\":" + lookAt + ",\"food\":" + food
-			+ ",\"size\":" + size + "}");
+			+ ",\"carArms\":" + carArms + ",\"size\":" + size + "}");
 	}
 
 	/** Tests: how far the open screen's list is scrolled (-1 = no list). */
@@ -237,7 +242,7 @@ public final class SmpHud {
 		publishState("{\"minimap\":" + SmpMinimap.state() + ",\"worldmap\":" + SmpWorldMap.state() + ",\"mapscreen\":" + map
 			+ ",\"waypoints\":" + SmpWaypoints.state() + ",\"shared\":" + SmpWaypoints.sharedState() + ",\"lookat\":" + SmpLookAt.state()
 			+ ",\"food\":" + SmpFood.state() + ",\"probe\":" + probe + ",\"zoomKey\":\"" + zoom + "\",\"settings\":{\"minimap\":" + minimap + ",\"waypoints\":" + waypoints
-			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + "}");
+			+ ",\"lookat\":" + lookAt + ",\"food\":" + food + ",\"carArms\":" + carArms + "},\"debug\":" + debugShown(mc) + ",\"scroll\":" + listScroll(mc) + "}");
 	}
 
 	static String json(final String s) {

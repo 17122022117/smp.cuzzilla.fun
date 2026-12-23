@@ -64,6 +64,11 @@ public final class SmpVoiceScreen extends Screen {
 		public void extractRenderState(final GuiGraphicsExtractor graphics, final int mouseX, final int mouseY, final float a) {
 			super.extractRenderState(graphics, mouseX, mouseY, a);
 			graphics.centeredText(this.font, this.title, this.width / 2, 15, -1);
+			if (SmpCarPack.present()) {                          // a condition of the authors' permission: always credited
+				int y = this.height - 21;
+				graphics.centeredText(this.font, "Cars: Immersive Vehicles by DonBruce64, Mr_Mulle and the", this.width / 2, y, GREY);
+				graphics.centeredText(this.font, "Immersive Vehicles team, used with their permission", this.width / 2, y + 10, GREY);
+			}
 		}
 	}
 

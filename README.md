@@ -98,6 +98,9 @@ heartbeat/ outside uptime probe (Cloudflare Worker)         docs/   plan, decisi
   [Default Dark Mode](https://modrinth.com/resourcepack/default-dark-mode),
   [Faithful 32x](https://modrinth.com/resourcepack/faithful-32x). All credit to their authors.
 - KitPvP map: "Simple KitPvP" by iHasTechno (map files not in this repo).
+- Cars: Immersive Vehicles Official Content Pack by DonBruce64 and the Immersive Vehicles team, and Official Automobile
+  Pack by Mr_Mulle and the Immersive Vehicles team. Used with the authors' permission on this private server only
+  (none of their files are in this repo).
 - Gateway + bot: [aiohttp](https://github.com/aio-libs/aiohttp) (Apache-2.0), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU), [discord.py](https://github.com/Rapptz/discord.py) (MIT).
 - Fonts: [Anton](https://github.com/googlefonts/AntonFont) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License 1.1 (licences in `brand/fonts/`).
 - The game client is only served behind a Discord login, to people who own Minecraft: Java Edition. This repo ships no game files: the client is built locally from your own copy of the game.
