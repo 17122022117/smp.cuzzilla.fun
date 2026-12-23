@@ -1899,18 +1899,19 @@ before that (links not timed yet, the other driver idle or late).
   sedan's 10 draws have no new miss in them. **Left, older than all of this, not fixed:** after a freeze of over a second the second
   that follows is rough on a watcher's screen (the picture goes back 21 to 25 blocks: a slide if under 12, else a
   jump; its clock needs 20 late snapshots to find the car's new zero and guesses meanwhile).
-- **Hand-over of netcode worker 3 (2026-12-23, protocol 6; the tables below "Honest drive" are NOT regenerated: they
-  are from before the beat, which moved every draw).** Sedan, 10 draws on e123b83, the six simulator classes: no
-  hard failure; soft misses per draw 1 0 1 1 1 2 3 2 0 0 (3 cells in 10 draws before the beat). None examined:
-  "3 blocks apart, ping 250 / 250, own car, second driver" 2.264 on draws 0 and 7 (a listed miss, re-derived by its
-  rule: held 2.25 → 2.75); "no visible kink" 1.97 / 2.63 / 2.55 against 1.5 on draws 2, 3, 5 (not a worst-of-10
-  bound: not moved; draw 2 is one `./gradlew check` runs, so `check` is red on it until it is looked at); ping 250
-  with 2 % loss, jerk ratio 42.2 and frame Δv excess 21.6 on draw 4 and 18.5 on draw 7 against the listed 10.5 and
-  6 (not moved; suspected and not verified: at ping 250 a lost message holds the line 375 ms, which with the beat's
-  250 ms is over the 0.6 s after which the client's mirror lets the pedal go, so the driver's own car hiccups);
-  "3 blocks apart, ping 120 / 120, the other car on the second driver's screen" 0.504 and 0.527 against 0.5 on
-  draws 5 and 7; the ping-250 stall rows "own car" 1.065 against 1.0 on draw 6. The pack cars' sweeps and the
-  real-server runs were still going at the hand-over.
+- **Hand-over of netcode worker 4 (2026-12-23; the tables below "Honest drive" are NOT regenerated: they are from
+  before the beat).** Done and tested: the watcher's passing-over bounded, the guess against a wall, one blend per
+  frame, the round trip in the beat, the rate hold measured and pinned, the beat on its own random stream (the
+  bound 2.25 back), `C_PICK` reserved, the plugin's test bot wired to the beat. Sedan, 10 draws, the six simulator
+  classes with the beat on its own stream: no hard failure, soft misses per draw 0 0 0 1 1 0 0 1 0 0 (the faked slow
+  link on draws 3 and 7, three cars at ping 120 on draw 4: "What the beat did to the draws"). The 16 netcode test
+  classes on draws 0, 1, 2: 99 passed each. **The server-time bar** (`bandwidthAndServerTime`): a report may cost at
+  most 10 physics steps (measured 5.5 to 6.7), timed against a physics-step yardstick beside every pass, because
+  `check`'s coverage agent and shared cores slow all of the code (150 to 215 µs read there, 54 in a plain JVM).
+  **Open:** `gradle check` on the merged head; the final sweeps of the six cars and the tables; the two cells above
+  frame by frame; the pack cars' cells below; the real-server tests on a site with a protocol-6 client (none
+  exists yet); the real-server group-of-three test passes alone and failed once in its set-up when run after the
+  gentle-push tests (a container screen open at the third park: not found why).
 - **What the beat did to the draws, looked at frame by frame (netcode worker 4, 2026-12-23).** Every simulated
   network of a run draws from one random sequence, so four more messages a second to each driver moved every draw
   of every table: the 10 draws after protocol 6 are 10 other networks. Checked by sending the beat outside the drawn
