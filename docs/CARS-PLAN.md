@@ -2381,8 +2381,9 @@ horn, lights and car menu above them; sneak gets out. Measured on a phone-sized 
 and sneak 46×46; the stick gives 0.30 a little off centre and 1.0 at its edge; throttle and handbrake hold together
 (two fingers); "More → Camera view" goes seat, chase, front; walking controls come back on getting out, 0
 corrections; a drag on the free screen looks around from the seat (120 px turned the head 38°). Not there on touch:
-Use, attack and jump are hidden at the wheel, so a touch driver cannot eat (a keyboard driver can). A finding,
-nothing was built for it. Whoever has the wheel attacks and uses nothing (the clicks are
+attack and jump are hidden at the wheel (both hands on it); Use comes back only while food or a drink is in a hand,
+left of the brake with the brake between it and the throttle thumb, and means what a keyboard driver's right-click
+means there: eat or drink, nothing else (fuel goes in from outside). Whoever has the wheel attacks and uses nothing (the clicks are
 swallowed before guns or vanilla see them), except with food or a drink in a hand: those clicks are vanilla's, a
 driver may eat; passengers keep everything (the server hides a car's click boxes from its own riders, so their
 right-click is a use of the held item). The front wheels are drawn at the physics' own angle, wheel by wheel (the
@@ -2475,6 +2476,34 @@ nothing about the car one sits in. A driver's attack or use click with a gun in 
 (no shot, no local effects) and told to the server with `C_NOTE(NOTE_ARMED_CLICK)`, at most one a second; the words
 are the server's (`car-hands-full`, once per drive), and the server refuses a driver's shot whatever the client does.
 
+### Clicking a car that drives past (measured 2026-12-23, protocol 5; the fix is ruled, not built)
+A watcher's picture of a car is its playback, a little in the past; its click boxes are vanilla Interaction entities.
+The client moves those only 6.4 to 6.7 times a second (every third tick) and snaps them, no interpolation: against the
+smoothly drawn car they jump ahead and stand still while the picture passes them. Lead of the boxes over the drawn car
+(blocks, median and range; one acceleration run per link, about 30 frames a second; `cars/test_click_moving.py`):
+
+| link | 5 m/s | 10 m/s | 15 m/s |
+|---|---|---|---|
+| no added delay | -0.14 (-0.60 to +0.24) | -0.25 (-0.90 to +0.75) | -0.36 (-1.43 to +0.63) |
+| ping 60 ms | -0.10 (-0.45 to +0.44) | -0.23 (-0.95 to +0.87) | -0.35 (-1.29 to +1.13) |
+| ping 250 ms | -0.08 (-0.55 to +0.53) | +1.27 (+0.34 to +2.45) | +2.89 (+0.98 to +3.97) |
+
+One use click on the frame the drawn car's spot is on the crosshair, car at 9 to 10 m/s, four goes each (seated / 4):
+
+| link | visible rear door | visible tail | air 0.75 ahead of the nose |
+|---|---|---|---|
+| no added delay | 4 | 0 | 2 (wrong) |
+| ping 60 ms | 4 (once the front seat) | 1 | 0 |
+| ping 250 ms | 0 (the server got 3 clicks; its ray missed the car where it is by then) | 0 | 1 (wrong) |
+
+Two errors add up: the client only sends a click when the crosshair is on a snapped box, and the server judges the
+look against its pose now (about 1.1 blocks ahead of the picture at 10 m/s on a good link). Ruled fix: the client
+picks against the drawn car itself (the server's click boxes in car coordinates) and sends which car and where on it
+(`C_PICK`, with protocol 6); the server checks the point lies in the boxes, a reach bound of vanilla's entity reach
+plus speed × min(measured delay, 0.5 s), and everything it checks today, and seats by the claimed point. The
+Interaction boxes stay for standing cars and other clients. The bars: door, front door, tail 4 of 4 in the right
+seat and the air ahead 0 of 4, at 10 and 15 m/s on all three links.
+
 ### Tests (client/test)
 `test_car_determinism.py` (the gate), `cars/test_world_parity.py`, `cars/test_first_drive.py` (two browsers: get in,
 drive, views, get out; 0 corrections), `cars/test_driving.py` (input latency, passenger and the wheel changing hands
@@ -2502,13 +2531,10 @@ aims a player (a first capture after aiming sometimes turned the view to the sky
 (private, never committed).
 
 ### Open
-- Firefox (Playwright's Firefox 159 on Linux, WebGL2; `SMP_BROWSER=firefox`; not a real user's Firefox): the
-  determinism gate's hashes are the JVM's (goldens, the long drive, pairs: 4 of 5 cases pass); the fifth case pins
-  which setup-only operations agree with the JVM in Chromium, and in Firefox three more agree (`StrictMath.tan`,
-  `Math.acos`, `Math.atan`), so its list is per browser, not a difference in the core. The first drive cannot run:
-  from the first frame in the world every other frame fails with "Close the existing render pass before performing
-  additional commands" and the client leaves the server 2 to 3 s after joining (twice of two). Not looked into
-  further (whether it is the cars or the client as a whole in that Firefox is not known).
+- Firefox is used for the car arithmetic only (`SMP_BROWSER=firefox test_car_determinism.py`: a second engine's maths
+  library against the JVM's bits; the setup-only list is per engine, every core operation must be equal in each). No
+  game test runs there: the project supports Chromium and Safari only (docs/DECISIONS.md), and the game does not stay
+  up in Playwright's Firefox (frames fail from the first one in the world, the client leaves within 3 s).
 - Safari: Linux WebKit (not iOS Safari either) does not start here: the host lacks libicu74, libharfbuzz-icu0,
   libmanette-0.2-0, libenchant-2-2 and libhyphen0, and no system package was installed. iOS itself: not run; the
   determinism test and the first drive must be run on a real iPhone before go-live.
