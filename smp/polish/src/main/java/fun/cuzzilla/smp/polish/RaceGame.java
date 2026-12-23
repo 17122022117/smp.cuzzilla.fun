@@ -13,7 +13,9 @@ import fun.cuzzilla.smp.polish.core.race.LapTime;
 import fun.cuzzilla.smp.polish.core.race.Limits;
 import fun.cuzzilla.smp.polish.core.race.Medals;
 import fun.cuzzilla.smp.polish.core.race.Proving;
+import fun.cuzzilla.smp.polish.core.race.RaceClock;
 import fun.cuzzilla.smp.polish.core.race.RaceSession;
+import fun.cuzzilla.smp.polish.core.race.RaceStart;
 import fun.cuzzilla.smp.polish.core.race.RaceText;
 import fun.cuzzilla.smp.polish.core.race.RaceVote;
 import fun.cuzzilla.smp.polish.core.race.Records;
@@ -74,6 +76,8 @@ final class RaceGame {
         String fastestId;
         double fastest = Double.NaN;
         final List<String> group = new ArrayList<>();
+        /** The grid's release has been announced, stamped on lights out (RaceMods.releaseAt). */
+        boolean announced;
 
         Race(RaceWorld.Track track, String car, String cls, RaceSession s) {
             this.track = track;
@@ -425,6 +429,7 @@ final class RaceGame {
             return;
         }
         r.body = b;
+        r.clock = clockOf(b);
         byCar.put(b, r);
         log("arrived", p, Map.of("ticks", ticks));
         if (net.ridden(p) != b) seatLater(r, loc, 1);
@@ -500,11 +505,10 @@ final class RaceGame {
     private void moved(CarNet.Body body, CarView at) {
         RaceRun r = byCar.get(body);
         if (r == null || r.ending) return;
-        double now = now();
-        if (!r.clock.anchored()) r.clock.anchor(at.seq, now);
         if (at.seq <= r.lastSeq) return;
-        r.lastSeq = at.seq;
         double t = r.time(at.seq);
+        if (Double.isNaN(t)) return;                   // the car's race clock isn't known yet (no report from its driver)
+        r.lastSeq = at.seq;
         TrackCourse course = r.track.courses.get(r.copy);
         double along = course.distanceAlong(at.px, at.pz);
         if (r.havePose && t > r.t) {
@@ -863,11 +867,48 @@ final class RaceGame {
             watch(r, now);
         }
         for (Race race : List.copyOf(races)) {
+            announce(race, now);
             handle(race, race.s.tick(now));
             if (race.vote != null && race.vote.closed(now) && race.s.phase() == RaceSession.Phase.RESULTS) again(race);
         }
         races.removeIf(x -> x.s.phase() == RaceSession.Phase.CLOSED && x.runs.isEmpty());
         if (ticks % 2 == 0) for (RaceRun r : List.copyOf(runs.values())) if (!r.ending) hud(r, now);
+    }
+
+    /**
+     * The grid's release, a lead before lights out (core.race.RaceStart, RACING-PLAN § The start): stamped on every
+     * held car's race clock at the session's lights-out instant, so every car lets go on the same server instant, on
+     * its driver's screen and in server view, whatever its ping. The lead is the slowest link's (the game's ping: it
+     * only moves the announcement, never anyone's release).
+     */
+    private void announce(Race race, double now) {
+        if (race.announced) return;
+        double goAt = race.s.goAt();
+        if (Double.isNaN(goAt)) return;
+        List<CarNet.Body> grid = cars(race);
+        double[] rtts = new double[race.runs.size()];
+        int i = 0;
+        for (RaceRun r : race.runs.values()) rtts[i++] = r.player != null && r.player.isOnline() ? r.player.getPing() : 0;
+        double lead = RaceStart.lead(rtts);
+        if (!RaceStart.announce(now, goAt, lead)) return;
+        race.announced = true;
+        double serverMs = CarNet.clock() + (goAt - now()) * 1000.0;
+        double least = mods.releaseAt(grid, serverMs);
+        log("release-at", null, Map.of("lead_ms", Math.round(lead), "least_ms", Double.isInfinite(least) ? -1 : Math.round(least),
+                "go_in_ms", Math.round((goAt - now()) * 1000.0)));
+        if (least < 0) plugin.getLogger().warning("race: the grid's release reached a driver " + Math.round(-least) + " ms late (announced " + Math.round(lead) + " ms ahead)");
+    }
+
+    /** The race's cars (each run's body, where there is one). */
+    private static List<CarNet.Body> cars(Race race) {
+        List<CarNet.Body> out = new ArrayList<>();
+        for (RaceRun r : race.runs.values()) if (r.body != null) out.add(r.body);
+        return out;
+    }
+
+    /** The race clock of a car: CarNet.serverMs, read in this game's seconds (core.race.RaceClock). */
+    private RaceClock clockOf(CarNet.Body b) {
+        return RaceClock.served(seq -> net.serverMs(b, seq), () -> plugin.clock().millis() - CarNet.clock());
     }
 
     /** Stuck (trying to move, < 1 b/s for 3 s, no contact for 1 s) and, in a race, wrong way for 3 s: a reset. */
@@ -1224,11 +1265,12 @@ final class RaceGame {
                     log("light", null, Map.of("on", on));
                 }
                 case GO -> {
-                    mods.releaseAll();
+                    if (!race.announced) plugin.getLogger().warning("race: lights out before the grid's release was announced (lights too short for the lead?)");
+                    race.announced = true;
+                    mods.releaseNow(cars(race));                  // only a car placed after the announcement is still held
                     world.lights(race.track, 0);
                     double go = o.value();
                     all(race, r -> {
-                        if (r.lastSeq >= 0) r.clock.anchor(r.lastSeq, now);  // the server's current step of the car, at GO
                         r.timing.startClock(go);
                         r.trace.start(go);
                         r.dirtyLap = true;                         // lap 1 is a standing start: never a record

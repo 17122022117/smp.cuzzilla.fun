@@ -26,8 +26,8 @@ final class RaceRun {
     Player player;
     CarNet.Body body;
 
-    /** The car's steps in server time (core.race.RaceClock: the single seam for CarNet.serverMs when N6 lands). */
-    final fun.cuzzilla.smp.polish.core.race.RaceClock.Anchored clock = new fun.cuzzilla.smp.polish.core.race.RaceClock.Anchored();
+    /** The car's steps in server time (core.race.RaceClock over CarNet.serverMs); set with the car. */
+    fun.cuzzilla.smp.polish.core.race.RaceClock clock = seq -> Double.NaN;
     int lastSeq = -1;
 
     TimeTrial trial;                  // TRIAL
@@ -81,7 +81,7 @@ final class RaceRun {
         return trial != null ? trial.limits() : limits;
     }
 
-    /** The car's step as server seconds (NaN before the clock is set). */
+    /** The car's step as server seconds (NaN while the car's race clock is unknown: no driver, no report yet). */
     double time(int seq) {
         return clock.seconds(seq);
     }
