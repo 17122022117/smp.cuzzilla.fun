@@ -477,6 +477,7 @@ final class RaceGame {
         if (p != null) {
             RaceHud.hideBar(r);
             RaceHud.clearSidebar(p);
+            p.sendActionBar(Component.empty());                 // the client keeps the last lap clock up ~3 s otherwise
             if (p.isOnline() && p.isInsideVehicle()) net.eject(p);
         }
         if (r.body != null) {
