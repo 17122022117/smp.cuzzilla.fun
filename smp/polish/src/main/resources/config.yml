@@ -1347,7 +1347,7 @@ messages:
   race-ready: "<iron><who> is ready</iron>"
   race-full: "<iron>that race is full or already started</iron>"
   race-cancelled: "<iron>not enough drivers · the race is off</iron>"
-  race-grid-slot: "<text>you start <place></text> <iron>· held until the lights go out</iron>"
+  race-grid-slot: "<text>you start <place></text> <iron>· held until lights out</iron>"   # action bar, GRID
   race-finished-title: "<glow><place></glow>"
   race-finished-sub: "<text><t></text>"
   race-dnf: "<iron><who> is out</iron>"
@@ -1433,9 +1433,8 @@ messages:
   hint-race-proving: "<glow>▚</glow> <text>proving ground</text> <iron>· R for the drag strip or the braking box · results in chat</iron>"
   hint-race-step-up: "<glow>▚</glow> <text>Steps ahead: ease off and crawl up them.</text> <iron>Hit a block at speed and it's a wall.</iron>"
   hint-race-step-down: "<glow>▚</glow> <text>Going down: easy on the gas,</text> <iron>let it roll.</iron>"
-  hint-race-menu: "<glow>▚</glow> <text>a track, then a mode, then a car</text> <iron>· your best times show on each</iron>"
+  hint-race-menu: "<glow>▚</glow> <text>hover an icon to see what it is</text> <iron>· phone: tap and hold</iron>"
   race-get-ready: "<text>get ready</text>"             # title subtitle under 3, 2, 1 before the first light (fade 0)
-  hint-race-grid: "<glow>▚</glow> <text>your car is held on the grid</text> <iron>· rev all you like, it lets go when the lights go out</iron>"
   kitpvp-welcome: "<glow>▚</glow> <text>kitpvp arena.</text> <iron>1.8 combat: click fast, right-click a sword to block, shields stop arrows · right-click the compass (or /kit) for a kit · walk out of spawn to fight · kill streaks earn golden apples + effects, 5 in a row puts a bounty on you · /spawn resets your kit · your numbers are on the stats page · <credit></iron>"
   kitpvp-need-kit: "<ember>pick a kit first</ember> <iron>· right-click the compass</iron>"
   kitpvp-no-hiding: "<ember>no hiding in spawn</ember> <iron>· /spawn takes you back (and resets your kit)</iron>"

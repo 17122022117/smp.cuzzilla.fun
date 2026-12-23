@@ -18,6 +18,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       the race menu in your hotbar: quick race or time trial on top, one click
+      what an icon is: hover it (phone: tap and hold), click or tap to pick it
       the server times every lap: pass every checkpoint in order
       all four wheels off and time gained: time trial, the lap doesn't count; race, 3 warnings then +5 s
       in the car, R (or the car button): restart lap, reset to checkpoint, ready, retire

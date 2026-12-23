@@ -442,6 +442,9 @@ final class Racing implements Listener {
         }
         if (e.getInventory().getHolder() instanceof RaceMenus.Screen s) {
             e.setCancelled(true);
+            // a right click only points (phones: a long-press is a right click and leaves the pointer on the slot, so
+            // its name shows the way hovering shows it on a computer); a left click / tap acts
+            if (e.getClick().isRightClick()) return;
             if (e.getWhoClicked() instanceof Player p && e.getClickedInventory() == e.getInventory() && menus != null) {
                 int slot = e.getSlot();
                 Bukkit.getScheduler().runTask(plugin, () -> menus.click(p, s, slot));

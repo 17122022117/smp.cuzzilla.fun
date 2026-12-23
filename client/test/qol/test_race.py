@@ -11,7 +11,7 @@ import time
 import pytest
 
 from conftest import Game
-from qol_fixtures import RACE_PLAYERS, VIEW, cap_frames
+from qol_fixtures import RACE_PLAYERS, VIEW, Driver, cap_frames
 
 D = RACE_PLAYERS[0][1]
 
@@ -39,6 +39,21 @@ def test_the_race_rules_govern_cars_from_the_start(race):
     assert race.test("state", "garage")["on"] is False, "no survival cars on the racing server"
 
 
+def played_before(g, who):
+    """A new browser profile is a first-time player: vanilla's "Move with WASD" toast would sit on the boss bar in every
+    picture. Like cars/test_views.py: this profile's options say it played before, and the game loads again with them.
+    Nothing in the client changes: a first-time player still gets the toasts."""
+    done = g.page.evaluate("""() => { let n = 0; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i);
+        if (!k.startsWith('mc:') || !k.endsWith('options.txt')) continue;
+        const t = localStorage.getItem(k).split('\\n').filter(l => !l.startsWith('tutorialStep:'));
+        while (t.length && t[t.length - 1] === '') t.pop();
+        localStorage.setItem(k, t.join('\\n') + '\\ntutorialStep:none\\n'); n++; } return n; }""")
+    assert done == 1, f"{who}: the client's options were not found in this profile ({done})"
+    g.in_world = False
+    g.open()
+    g.wait_until(lambda: g.in_world, f"{who} being in the world again", 240000)
+
+
 @pytest.fixture(scope="module")
 def driver(qol, race):
     qol.park_all()
@@ -48,10 +63,11 @@ def driver(qol, race):
     g = Game(ctx.new_page(), qol.stack.base)
     g.open()
     g.wait_until(lambda: g.in_world, f"{D} on the smp", 240000)
+    played_before(g, D)
     qol.stack.procs["velocity"].send(f"send {D} race")
     wait_for(lambda: D in race.test("state", "race")["players"], f"{D} on the racing server", 60)
     g.page.wait_for_timeout(2500)
-    yield g
+    yield Driver(g, D, race)
     ctx.close()
 
 
@@ -138,8 +154,11 @@ class Pursuit:
         steer = max(-1.0, min(1.0, -ang * 2.2))                 # the car's steer: right +
         throttle = 0.8 if v < self.v - 0.5 else (0.3 if v < self.v + 0.5 else 0.0)
         brake = 0.6 if v > self.v + 2 else 0.0
-        bot(self.race, self.who, "drive", throttle, steer, brake)
+        self.out(throttle, steer, brake)
         return r
+
+    def out(self, throttle, steer, brake):
+        bot(self.race, self.who, "drive", throttle, steer, brake)
 
     def until(self, cond, what, timeout):
         deadline = time.time() + timeout
@@ -153,6 +172,43 @@ class Pursuit:
 
     def stop(self):
         bot(self.race, self.who, "drive", 0, 0, 1)
+
+
+class KeyPursuit(Pursuit):
+    """The same line, driven by OUR client with the keys a player presses (W/S, A/D held or let go): the car protocol,
+    the client's prediction and the camera are the real thing, so the pictures show the car and the driver's view."""
+
+    def __init__(self, race, who, page, pts, **kw):
+        super().__init__(race, who, pts, **kw)
+        self.page, self.held = page, set()
+
+    def key(self, k, down):
+        if down and k not in self.held:
+            self.page.keyboard.down(k)
+            self.held.add(k)
+        elif not down and k in self.held:
+            self.page.keyboard.up(k)
+            self.held.discard(k)
+
+    def out(self, throttle, steer, brake):
+        self.key("w", throttle > 0.25)
+        self.key("s", brake > 0.2)
+        self.key("d", steer > 0.15)
+        self.key("a", steer < -0.15)
+
+    def stop(self):
+        for k in list(self.held):
+            self.key(k, False)
+        self.key("s", True)
+        self.page.wait_for_timeout(1500)
+        self.key("s", False)
+
+
+def driving_real(race, who):
+    """Our client drives its race car: the server knows the car and the player is its driver (no CarBot)."""
+    cid = wait_for(lambda: (run_of(race, who) or {}).get("carId", -1) >= 0 and run_of(race, who)["carId"], f"{who}'s race car", 30)
+    wait_for(lambda: any(c["car"] == cid and c["driver"] != 0 for c in race.test("state", "cars")["cars"]),
+             f"{who}'s client has the wheel of car {cid}", 30)
 
 
 def path(race, copy=0, every=2.0):
@@ -275,10 +331,11 @@ def rival(qol, race):
     g = Game(ctx.new_page(), qol.stack.base)
     g.open()
     g.wait_until(lambda: g.in_world, f"{R} on the smp", 240000)
+    played_before(g, R)
     qol.stack.procs["velocity"].send(f"send {R} race")
     wait_for(lambda: R in race.test("state", "race")["players"], f"{R} on the racing server", 60)
     g.page.wait_for_timeout(2500)
-    yield g
+    yield Driver(g, R, race)
     ctx.close()
 
 
@@ -289,24 +346,29 @@ def shot(g, name):
 
 def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, built):
     since = mark(race)
-    for who in (D, R):
-        bot(race, who, "on")
+    bot(race, D, "off")                                           # D: our real client drives (keys); R: CarBot
+    bot(race, R, "on")
     act(race, D, "open", TRACK, built["tracks"][TRACK]["oneMake"], 1)
     act(race, R, "open", TRACK)
-    for who in (D, R):
-        seated(race, who)
+    driving_real(race, D)
+    seated(race, R)
+    driver.grab()
+    driver.page.wait_for_timeout(1500)
     shot(driver, "race-forming")
     for who in (D, R):
         act(race, who, "ready")
     wait_for(lambda: events(race, since, "grid"), "the grid", 40)
+    at_grid = mark(race)
     lights = wait_for(lambda: events(race, since, "light"), "the start lights", 30)
     shot(driver, "race-lights")
     assert all(run_of(race, w)["held"] for w in (D, R)), "held on the grid"
     wait_for(lambda: events(race, since, "go"), "lights out", 30)
+    loud = [m for m in race.logs("SMPMSG", at_grid) if m["channel"] == "CHAT" and m["key"].startswith("race-")]
+    assert not loud, f"chat from racing between the grid and GO (the screen stays clean): {loud}"
     lit = [e for e in events(race, since, "light") if e["on"] > 0]
     assert [e["on"] for e in lit][:5] == [1, 2, 3, 4, 5], lit
     pts = path(race, 0)["points"]
-    drivers = [Pursuit(race, D, pts, v=12.0), Pursuit(race, R, pts, v=11.0)]
+    drivers = [KeyPursuit(race, D, driver.page, pts, v=12.0), Pursuit(race, R, pts, v=11.0)]
     deadline, shotted = time.time() + 300, False
     while not events(race, since, "results"):
         assert time.time() < deadline, game(race)["races"]
@@ -343,6 +405,7 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
     act(race, R, "open", TRACK)
     for who in (D, R):
         seated(race, who)
+    driver.grab()
     shot(driver, "shift-before")
     driver.page.keyboard.down("Shift")
     seen = []

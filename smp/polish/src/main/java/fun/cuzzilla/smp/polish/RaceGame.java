@@ -1177,8 +1177,9 @@ final class RaceGame {
                         place(r, pose, false);
                         if (r.body != null) mods.hold(r.body);
                         r.holdUntil = Double.NaN;
-                        plugin.messenger().send(r.player, "race-grid-slot", Messenger.Channel.CHAT, ph("place", RaceText.place(i + 1)));
-                        plugin.hints().offer(r.player, "race-grid");
+                        // the grid and the lights keep the screen clean (supervisor 12-23): no chat from racing from here
+                        // to GO; the slot (and that the car is held) on the action bar, nothing else
+                        plugin.messenger().send(r.player, "race-grid-slot", Messenger.Channel.ACTIONBAR, ph("place", RaceText.place(i + 1)));
                     }
                     log("grid", null, Map.of("order", o.order()));
                 }
