@@ -33,6 +33,10 @@ why things are the way they are: docs/DECISIONS.md._
   sprints and circuits. Also a proving ground for tuning the cars. Not started; idea only.
 - **Engagement features (owner 12-22, after launch):** 15 picked from a research list (advancements, records, weekly paper,
   gun kill counters, trophies + shiny mobs, Field Log, Saturday event night, radio hunts, ...): docs/ENGAGEMENT-PLAN.md.
+- **KitPvP bug (owner 12-23, to fix):** a player standing on the very edge of the spawn can get stuck between spawn
+  and arena: the arena counts them as entered (so the spawn's movement rules no longer apply the way they should), but
+  they are still on the spawn, and they can't move. Reproduce at the spawn edge; the entered-arena check and the spawn
+  boundary must agree (one shared line, no gap/overlap).
 - **Deathmatch killcam (owner 12-23, to do; judged doable without jank):** after a death, ~4 s replay from the killer's
   eyes before the loadout menu opens (any key skips; the deploy clock starts after it). Smooth only if the SERVER sends
   the track: it keeps the last ~6 s of every player's exact look (floats from their movement packets, not the 1.4 deg
