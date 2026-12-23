@@ -309,7 +309,8 @@ def test_only_the_owner_picks_up_and_hears_when_someone_else_drives(cars):
     p.sneak(False)
     time.sleep(1)
     assert car(q, cid)["state"] == "PLACED", "B can't pocket A's car"
-    assert msgs(q, mark, B, "hint-car-not-yours") or msgs(q, mark, B, "car-not-yours")
+    # (main's Hints take turns, 2140c36: when B's car-enter hint has just shown, this one follows it about 3 s later)
+    wait(lambda: msgs(q, mark, B, "hint-car-not-yours") or msgs(q, mark, B, "car-not-yours"), "B told whose car it is")
     mark = q.con.mark
     seat_in(q, B, cid)                                       # but B can drive it away
     wait(lambda: msgs(q, mark, A, "car-stolen"), "A told who drives it")
