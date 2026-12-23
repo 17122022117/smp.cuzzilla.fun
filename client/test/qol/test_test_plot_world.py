@@ -25,6 +25,16 @@ def count(qol, selector):
 
 
 @pytest.fixture
+def me(qol):
+    p = qol.player(ME)
+    p.close_any_screen()
+    p.sneak(False)
+    yield p
+    p.sneak(False)
+    p.close_any_screen()
+
+
+@pytest.fixture
 def spot(qol, me):
     me.close_any_screen()
     qol.scene.clear_inv(ME)

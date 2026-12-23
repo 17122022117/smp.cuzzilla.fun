@@ -172,7 +172,7 @@ general-topics:
     permission: bukkit.command.help
     fullText: |
       zoom: hold C (scroll while zooming)
-      the panel at the top left tells you what you're looking at (animals: breeding, growing up, owner)
+      top-left panel: what you look at (animals: breeding, owner)
       the food bar shows your saturation (gold frames) and what the food in your hand would restore
       look at a horse, donkey or llama to see its speed, jump and health; hover a shulker box to see what's inside
       more map + HUD settings: Options, SMP Settings, Map

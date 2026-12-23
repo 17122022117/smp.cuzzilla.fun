@@ -438,8 +438,18 @@ def test_animated_pictures_are_capped_in_size_and_speed(qol, me, site):
 # the maps keep their renderers and animation pushes; a tile that loses its map shows its frame again; breaking a
 # tile is vanilla; shearing again shows them all.
 def shear_tile(qol, p, x, y, stand_x=X, stand_z=Z):
+    """Sneak + right-click the frame on tile (x, y) with the shears: aimed at the middle of the frame's face (just in
+    front of the wall), not the wall block's centre, which from below lands under a top tile."""
+    import math
     p.sneak(True)
-    p.aim(stand_x, GROUND, stand_z, at=(x, y, WALL_Z), sneaking=True)
+    p.grab()
+    fx, fy, fz = stand_x + 0.5, GROUND, stand_z + 0.5
+    eye = fy + 1.27
+    dx, dy, dz = x + 0.5 - fx, y + 0.5 - eye, WALL_Z - 0.04 - fz
+    yaw = -math.degrees(math.atan2(dx, dz))
+    pitch = -math.degrees(math.atan2(dy, math.hypot(dx, dz)))
+    p.con.run(f"tp {p.name} {fx} {fy} {fz} {yaw:.3f} {pitch:.3f}")
+    p.page.wait_for_timeout(500)
     p.use()
     p.sneak(False)
 
@@ -472,9 +482,7 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     # the moving picture, hidden, still gets its frame changes pushed
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     mark = qol.con.mark
-    # straight in front of where /image really put it, a step closer: a top tile from back there is past the
-    # 3-block reach of a survival player's hand
-    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"], stand_z=Z + 1)
+    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"])  # straight in front of where /image really put it
     time.sleep(0.3)
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
