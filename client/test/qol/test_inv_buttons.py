@@ -97,14 +97,43 @@ def inv_slots(qol, who) -> dict:
     return qol.con.inv(who)["slots"]
 
 
+def back_to_world(p):
+    """Close whatever the client shows (close_any_screen leaves the own inventory open: the server can't see it)."""
+    for _ in range(5):
+        if not p.g.screens or p.g.screens[-1] == "-":
+            break
+        p.close_screen()
+
+
 def open_inventory(p):
-    p.close_any_screen()
+    back_to_world(p)
     p.grab()
     p.open_screen(lambda: p.key("e"), name="InventoryScreen")
 
 
 def menu_ids(qol, who) -> dict:
     return qol.con.test("state", "menu-ids", who)
+
+
+def quiet_toasts(qol, page, name):
+    """No toasts over the buttons in the pictures: every recipe known (no "new recipe"), the tutorial walked past
+    (move, look, jump) and time for the join toasts to go."""
+    qol.con.run(f"recipe give {name} *")
+    page.mouse.click(VIEW[0] / 2, VIEW[1] / 2)
+    page.keyboard.down("w")
+    for i in range(6):
+        page.keyboard.press("Space")
+        page.mouse.move(300 + 80 * (i % 2), 250 + 30 * (i % 2))
+        page.wait_for_timeout(500)
+    page.keyboard.up("w")
+    page.wait_for_timeout(9000)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def quiet(qol):
+    p = qol.player(ME)
+    quiet_toasts(qol, p.page, ME)
+    p.page.keyboard.press("Escape") if p.g.screens and p.g.screens[-1] != "-" else None
 
 
 @pytest.fixture
@@ -115,11 +144,12 @@ def me(qol):
     s.clear_inv(ME)
     qol.con.run(f"gamemode survival {ME}")
     qol.con.test("state", "qol-reset", "x")
+    back_to_world(p)
     p.sneak(False)
     qol.con.run(f"tp {ME} {X + 0.5} {GROUND} {Z + 0.5} 0 0")
     p.page.wait_for_timeout(300)
     yield p
-    p.close_any_screen()
+    back_to_world(qol.player(ME))                            # a test may have reconnected (a new page)
     qol.con.run(f"gamemode survival {ME}")
 
 
@@ -529,11 +559,13 @@ def test_trash_refuses_stale_screens_creative_and_forgets_on_death_and_disconnec
     open_inventory(me)
     me.click(me.player_inv_slot_xy(9))
     ids = menu_ids(qol, ME)
+    kept = trash_state(qol)                                  # maybe the last test's deletion: still the undo item
     mark = qol.con.mark
     raw(qol, ME, ("B", 4), ("i", 0), ("i", ids["state"] + 3), ("i", 77))
     assert ops_since(qol, mark)[-1]["refused"] == "state"
-    assert qol.con.inv(ME)["cursor"]["amount"] == 5 and not trash_state(qol)["kept"]
-    # spam: a burst of deletions deletes one cursor, never more than there was
+    assert qol.con.inv(ME)["cursor"]["amount"] == 5 and trash_state(qol) == kept
+    # spam: a burst of deletions deletes one cursor, never more than there was (the refusal resynced: a new state id)
+    ids = menu_ids(qol, ME)
     raw_many(qol, ME, 30, ("B", 4), ("i", 0), ("i", ids["state"]), ("i", 78))
     led.assert_conserved(t0, allowed={"gold_ingot": -5})
     me.close_screen()
@@ -565,7 +597,7 @@ def test_trash_refuses_stale_screens_creative_and_forgets_on_death_and_disconnec
 def test_a_phone_taps_the_sort_button(qol):
     """Touch sends real mouse events: a tap on the bar sorts. Screenshot of the bar on a phone."""
     from conftest import Game
-    from test_touch_controls import Finger
+    from qol.test_touch_controls import Finger
     name = "smpthird"
     uid = next(u for u, n in PLAYERS if n == name)
     qol.forget(name)
@@ -581,8 +613,10 @@ def test_a_phone_taps_the_sort_button(qol):
                 return [b.left + b.width / 2, b.top + b.height / 2]; }""")
             g.page.touchscreen.tap(r[0], r[1])
             g.page.wait_for_timeout(500)
-        qol.scene.clear_inv(name)
         qol.con.run(f"gamemode survival {name}")
+        qol.con.run(f"tp {name} {X + 3.5} {GROUND} {Z + 3.5}")
+        quiet_toasts(qol, g.page, name)
+        qol.scene.clear_inv(name)
         for slot, item, n in [(3, "stone", 10), (12, "dirt", 7), (20, "stone", 60)]:
             qol.con.run(f"item replace entity {name} inventory.{slot} with minecraft:{item} {n}")
         n0 = len(g.screens)
@@ -614,7 +648,7 @@ def test_a_phone_taps_the_sort_button(qol):
 
 
 def test_the_controller_cursor_presses_a_button(qol, me):
-    from test_gamepad import A as PAD_A, B as PAD_B, STUB, Pad
+    from qol.test_gamepad import A as PAD_A, B as PAD_B, STUB, Pad
     for slot, item, n in [(3, "stone", 10), (12, "dirt", 7), (20, "stone", 60)]:
         qol.con.run(f"item replace entity {ME} inventory.{slot} with minecraft:{item} {n}")
     me.g.js(STUB)
