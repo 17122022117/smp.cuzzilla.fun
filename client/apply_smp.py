@@ -409,6 +409,11 @@ EDITS += [
      "\t@Override\n\tpublic void addSmall(java.util.List<AbstractWidget> widgets) { // SmpOptions: Skin Customization (Cape)\n"
      "\t\tList<AbstractWidget> kept = new ArrayList<>(widgets.size());\n"
      "\t\tfor (AbstractWidget w : widgets) {\n\t\t\tif (!net.minecraft.client.web.smp.SmpOptions.hiddenWidget(w)) {\n\t\t\t\tkept.add(w);\n\t\t\t}\n\t\t}\n"
+     "\t\tif (kept.size() % 2 == 1 && this.smpPendingOption != null) { // an odd row takes the waiting option (Controls: Controller...)\n"
+     "\t\t\tOptionInstance<?> o = this.smpPendingOption;\n\t\t\tthis.smpPendingOption = null;\n"
+     "\t\t\tkept.add(0, o.createButton(Minecraft.getInstance().options));\n"
+     "\t\t} else if (kept.size() % 2 == 1 && this.smpPendingWidget != null) {\n"
+     "\t\t\tkept.add(0, this.smpPendingWidget);\n\t\t\tthis.smpPendingWidget = null;\n\t\t}\n"
      "\t\tif (!kept.isEmpty()) {\n\t\t\tsmpFlush();\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept);\n\t\t}\n\t}\n"),
     # a group of options: the odd one left from the last group joins it first; this group's odd one waits for the next
     (WEB_OPTIONS, "\t\tif (!kept.isEmpty()) {\n\t\t\tflushHeader();\n\t\t\tsuper.addSmall(kept.toArray(new OptionInstance<?>[0]));\n\t\t}\n",
