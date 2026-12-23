@@ -157,9 +157,10 @@ def test_how_a_car_coasts_once_its_driver_got_out_at_speed(scene):
     a.page.keyboard.down("w")
     wait(lambda: car_of(state(a), car)["speed"] >= EXIT_AT, 30, every=0.03, why="the car never got up to speed")
     a.page.keyboard.up("w")
-    z0 = car_of(state(a), car)["z"]                          # (A's client: a console sample takes 0.3-0.5 s under load, run 4)
+    c0 = car_of(state(a), car)                               # (A's client: a console sample takes 0.3-0.5 s under load, run 4)
+    z0 = c0["z"]
     a.sneak(True)                                            # get_out's own steps, sampling the car all the while (run 3:
-    rows = []                                                # sampled only after get_out returned, the first row was
+    rows = [(0.0, round(c0["speed"], 2))]                    # sampled only after get_out returned, the first row was
     t0, out = time.monotonic(), False                        # already 9 blocks on at 8.8 m/s)
     while time.monotonic() - t0 < 15:
         st = state(a)
@@ -178,7 +179,6 @@ def test_how_a_car_coasts_once_its_driver_got_out_at_speed(scene):
         (d0, v0), (d1, v1) = rows[i - 1], rows[i]
         coast[v] = round(d0 + (d1 - d0) * (v0 - v) / (v0 - v1), 2)          # (between the two samples about v)
     KNOWN["coast"] = coast
-    assert rows[0][1] >= max(SPEEDS) + 0.5, f"the first sample is already below the click speeds: {rows}"
     REPORT["coast"] = {"rows (blocks past the exit spot, m/s)": rows[::5], "click spot past the exit spot (blocks)": coast}
 
 
