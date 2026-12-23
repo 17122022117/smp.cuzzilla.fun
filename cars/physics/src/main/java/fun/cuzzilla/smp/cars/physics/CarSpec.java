@@ -156,8 +156,8 @@ public final class CarSpec {
 
     // --- brakes
     public double handbrakeNm = 4000;
-    /** The gentle brake (pedal 0..1) on a driverless car with its engine off: it coasts to a stop, then parks. */
-    public double coastBrake = 0.05;
+    /** The gentle brake on a driverless car with its engine off, as a share of its weight (0.175: with rolling and air about 3.1 m/s² in all): it coasts to a stop, then parks. */
+    public double coastBrake = 0.175;
     public boolean abs = true;
     /** Traction control: drive is cut above this driven-wheel slip ratio (0 = off). Off-road and drifts still slide. */
     public double tcsSlip = 0.25;
