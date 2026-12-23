@@ -78,6 +78,14 @@ def scene(cars):
     REPORT["frame rate"] = {"frames": len(fr), "median fps": round(1000 / statistics.median(gaps), 1) if gaps else None,
                             "share of frames over 50 ms": round(sum(g > 50 for g in gaps) / len(gaps), 3) if gaps else None}
     env.lag.set(0, 0, 0, 0)
+    counted = {}
+    for t, links in REPORT.get("clicks", {}).items():
+        for l, sp in links.items():
+            for v, rows in sp.items():
+                miss = len([m for m in REPORT.get("set-up misses", []) + REPORT.get("invalid frame", [])
+                            if m["target"] == t and m["link"] == l and str(m["speed"]) == v])
+                counted[f"{t} | {l} | {v}"] = len(rows) - miss
+    REPORT["counted goes per cell (at least 2)"] = counted
     (STACK / "car-click-moving.json").write_text(json.dumps(REPORT, indent=1))
     print("\nCAR CLICK MOVING " + json.dumps(REPORT, indent=1))
 
@@ -356,6 +364,11 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
     if around is None or around > 50:
         REPORT.setdefault("invalid frame", []).append({"target": target, "link": link, "speed": speed, **row})
         pytest.skip(f"INVALID FRAME: {target}, {link}, {speed} m/s, go {go}: frames around the press {around} ms apart: {row}")
+    if abs(used["speed"] - speed) > 1.5:
+        # supervisor ruling 2026-12-23: the speed is the case's premise; off it, the go is a set-up miss, listed with its
+        # speed and seat (not counted; every cell still needs 2 counted goes)
+        REPORT.setdefault("set-up misses", []).append({"target": target, "link": link, "speed": speed, "why": "speed", **row})
+        pytest.skip(f"SET-UP MISS (speed): {target}, {link}, {speed} m/s, go {go}: passed at {used['speed']:.1f} m/s, seat {seat}: {row}")
     want = expected(target)
     if air and row["notes taken (with a car under the crosshair)"][1] > 0:
         # the premise does not hold: at the press the drawn car WAS under the crosshair; a set-up miss, not counted
@@ -366,4 +379,3 @@ def test_one_click_on_the_car_as_it_is_drawn_passing(scene, target, link, speed,
             f"{target}, {link}, {speed} m/s, go {go}: the click did something: {row}"
     else:
         assert seat == want, f"{target}, {link}, {speed} m/s, go {go}: wanted seat {want}, got {seat}: {row}"
-        assert abs(used["speed"] - speed) <= 1.5, f"the car passed at {used['speed']:.1f} m/s, not about {speed}: {row}"
