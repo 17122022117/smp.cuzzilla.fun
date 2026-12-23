@@ -132,6 +132,11 @@ public final class SmpLock {
 		} catch (Throwable t) {
 			System.out.println("[smp] guns: " + t);
 		}
+		try {
+			SmpQolNet.drain();
+		} catch (Throwable t) {
+			System.out.println("[smp] qol: " + t);
+		}
 	}
 
 	public static void install() {
@@ -148,6 +153,8 @@ public final class SmpLock {
 		SmpHud.install();   // minimap, waypoints, look-at panel, food bar (client mods round)
 		SmpTv.install();     // TV spike (docs/TV-PLAN.md step 1)
 		SmpGuns.install();   // guns: TaCZ models + animations, fire/aim input, smp:gun channel (docs/GUNS-PLAN.md)
+		SmpQolNet.install();   // smp:qol (QoL batch 4): after the guns, it passes smp:gun payloads on
+		net.minecraft.client.gui.screens.inventory.SmpInvBar.install();   // inventory buttons (sort, stack, grid, trash)
 		net.minecraft.client.multiplayer.ClientPacketListener.webEffectFilter =   // 1.8 combat: no modern swing sounds
 				a -> SmpCombat.drop((String) a[0], (Double) a[1], (Double) a[2], (Double) a[3]);
 		net.minecraft.client.Minecraft.webBlockHit = SmpCombat::blockHit;   // 1.8 block-hit (COMBAT-11)

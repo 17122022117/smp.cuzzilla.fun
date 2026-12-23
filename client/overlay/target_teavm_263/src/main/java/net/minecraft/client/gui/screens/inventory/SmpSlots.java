@@ -21,7 +21,8 @@ public final class SmpSlots {
 				n++;
 			}
 		}
-		int[] out = new int[n * 2];
+		int[] bar = SmpInvBar.centers(c);   // the inventory buttons (QoL batch 4): the cursor settles on them like on a slot
+		int[] out = new int[n * 2 + bar.length];
 		int i = 0;
 		for (Slot s : c.menu.slots) {
 			if (s.isActive()) {
@@ -29,6 +30,7 @@ public final class SmpSlots {
 				out[i++] = c.topPos + s.y + 8;
 			}
 		}
+		System.arraycopy(bar, 0, out, i, bar.length);
 		return out;
 	}
 

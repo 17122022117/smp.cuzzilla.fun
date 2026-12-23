@@ -913,6 +913,34 @@ PATCH_EDITS = [
     # no old key and was dropped, so items showed raw keys (e.g. coast_armor_trim_smithing_template in creative search,
     # owner screenshot 2026-12-14). Only rename when the old key exists. Drop when the pin moves past adac51e.
     # (ClientLanguage: our adac51e backport is upstream now, 7852f0e includes it)
+    # QoL batch 4 (docs/QOL4-PLAN.md): the inventory button bar (SmpInvBar: sort, quick-stack, crafting grid, trash) is
+    # drawn on every container screen and takes its clicks before the slots do. A click on it never reaches the slot
+    # logic, and neither does its release (a release outside the panel with an item on the cursor would throw it).
+    ("net/minecraft/client/gui/screens/inventory/AbstractContainerScreen", [
+        ("public abstract class AbstractContainerScreen<T extends AbstractContainerMenu> extends Screen implements MenuAccess<T> {\n",
+         "public abstract class AbstractContainerScreen<T extends AbstractContainerMenu> extends Screen implements MenuAccess<T> {\n"
+         "   /** SmpInvBar: buttons on container screens (smp overlay). */\n"
+         "   public interface WebBar {\n"
+         "      void render(AbstractContainerScreen<?> screen, GuiGraphicsExtractor graphics, int mouseX, int mouseY);\n\n"
+         "      boolean click(AbstractContainerScreen<?> screen, MouseButtonEvent event);\n\n"
+         "      boolean over(AbstractContainerScreen<?> screen, double x, double y);\n"
+         "   }\n\n"
+         "   public static WebBar webBar;\n"),
+        ("      graphics.pose().popMatrix();\n   }\n\n   public void extractCarriedItem(",
+         "      graphics.pose().popMatrix();\n"
+         "      if (webBar != null) { // SmpInvBar\n         webBar.render(this, graphics, mouseX, mouseY);\n      }\n"
+         "   }\n\n   public void extractCarriedItem("),
+        ("   public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {\n      if (super.mouseClicked(event, doubleClick)) {\n",
+         "   public boolean mouseClicked(final MouseButtonEvent event, final boolean doubleClick) {\n"
+         "      if (webBar != null && webBar.click(this, event)) { // SmpInvBar\n"
+         "         this.skipNextRelease = true;\n         return true;\n      }\n\n"
+         "      if (super.mouseClicked(event, doubleClick)) {\n"),
+        ("   public boolean mouseReleased(final MouseButtonEvent event) {\n",
+         "   public boolean mouseReleased(final MouseButtonEvent event) {\n"
+         "      if (webBar != null && webBar.over(this, event.x(), event.y())) { // SmpInvBar\n"
+         "         this.isQuickCrafting = false;\n         this.quickCraftSlots.clear();\n         this.skipNextRelease = false;\n"
+         "         this.doubleclick = false;\n         return super.mouseReleased(event);\n      }\n\n"),
+    ]),
 ]
 
 # Mojang classes webcraft doesn't patch itself (so they're not in its manifest yet): added as "isolated" families, the
@@ -931,6 +959,7 @@ NEW_FAMILIES = [
     "net/minecraft/client/player/LocalPlayer",                         # firing / reloading holds a sprint off
     "net/minecraft/client/renderer/entity/EntityRenderer",             # thermal sights: heat sources marked ...
     "net/minecraft/client/renderer/SubmitNodeCollection",              # ... and drawn into their own phase
+    "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",  # QoL batch 4: the inventory button bar
 ]
 
 

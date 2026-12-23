@@ -6,7 +6,16 @@
       "ascent": 7,
       "height": 8,
       "chars": [
-        ""
+        "\ue100\ue101\ue102\ue103\ue104"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "minecraft:font/smp_qol.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\ue110\ue111\ue112\ue113\ue114\ue115"
       ]
     }
   ]
