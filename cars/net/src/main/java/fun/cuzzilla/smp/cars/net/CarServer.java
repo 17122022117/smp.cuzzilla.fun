@@ -1765,7 +1765,7 @@ public final class CarServer {
                 default -> {
                 }
             }
-            // and never silent: two bytes that ask for no answer (S_BEAT), so a driver's client can tell a dead line
+            // and never silent: three bytes that ask for no answer (S_BEAT), so a driver's client can tell a dead line
             // from a quiet road (Predictor.heard), and knows whose the car is: 0 the driver's (we take its reports),
             // 1 we stand in for a silent driver or wait for the answer to a correction, 2 we are stopping the car
             // (a takeover, until it is answered). Every beatMs, and at once when what it says changes: the client
@@ -1776,7 +1776,9 @@ public final class CarServer {
                 if (says != c.beatSaid || nowMs - c.beatMs >= tune.beatMs) {
                     c.beatMs = nowMs;
                     c.beatSaid = says;
-                    host.send(c.driver, new byte[] {(byte) Net.S_BEAT, (byte) says});
+                    // (and the round trip we measured for this driver, in steps of 4 ms: what a silence on that
+                    // line has to exceed before its client takes it for a dead one, see Predictor.link)
+                    host.send(c.driver, new byte[] {(byte) Net.S_BEAT, (byte) says, (byte) Math.min(255, M.round(rtt(c.driver) / 4))});
                     beats++;
                 }
             }

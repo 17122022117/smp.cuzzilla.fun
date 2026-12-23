@@ -343,6 +343,7 @@ final class Rig implements CarServer.Host {
                 case Net.S_BEAT -> {
                     if (pred != null && !modified) {
                         pred.beat(in.u8());
+                        pred.link(in.u8() * 0.004);
                     }
                 }
                 default -> {

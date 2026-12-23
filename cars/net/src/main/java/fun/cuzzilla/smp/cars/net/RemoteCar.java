@@ -202,20 +202,49 @@ public final class RemoteCar {
         if ((m.flags & Net.SNAP_JUMP) != 0) {
             play = s.seq * Net.STEP;
             blend.clear();
+            owed = false;
             jumps++;
         } else if (hadPose && (guessed || rewrites)) {
-            sample(play, raw);                           // the guess (or the superseded line) against the news
-            if (landing) {
-                blend.expect(before.speed() + 2);            // (its speed × up to a second of lag: a landing, not a teleport)
+            // the guess (or the superseded line) against the news: blended at the next frame, see settle
+            if (!owed) {
+                owed = true;
+                owedLanding = false;
+                owedFrom.set(before);
             }
-            blend.moved(before, raw);
             if (landing) {
-                // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
-                // at least) the slip is about 0.3 m/s a frame at 25 m/s whatever the ping (over three it was up to 1.7)
-                blend.stretch(M.clamp(5 * blend.size() / Math.max(1, before.speed()), 1.0, 3));
+                owedLanding = true;
             }
         }
     }
+
+    /**
+     * The picture moved under the news since the last frame: the drawn car stays where it was and eases over. Once
+     * per frame, from the pose that was drawn to the pose the news leaves, however many snapshots came in between: a
+     * line that was silent gives back all it held at one instant, and each of those snapshots in turn made a guess of
+     * its own far past itself (half a second, the turn rate held: a car spinning off a wall, guessed a third of a turn
+     * round). Blended one by one, such a pose nobody ever saw was taken for a teleport (over 1.6 rad: Blend.maxRot),
+     * which drops the offset: the car jumped by what the blend had held, 1.7 to 1.9 blocks in a frame (frame Δv
+     * excess 97 to 113 m/s at ping 250 with 5 % loss on 3 draws of 10).
+     */
+    private void settle() {
+        if (!owed) {
+            return;
+        }
+        owed = false;
+        sample(play, raw);
+        if (owedLanding) {
+            blend.expect(owedFrom.speed() + 2);          // (its speed × up to a second of lag: a landing, not a teleport)
+        }
+        blend.moved(owedFrom, raw);
+        if (owedLanding) {
+            // from the present back onto the playback's past: the gap is speed × delay; over five delays (a second
+            // at least) the slip is about 0.3 m/s a frame at 25 m/s whatever the ping (over three it was up to 1.7)
+            blend.stretch(M.clamp(5 * blend.size() / Math.max(1, owedFrom.speed()), 1.0, 3));
+        }
+    }
+
+    private boolean owed, owedLanding;
+    private final CarView owedFrom = new CarView();
 
     private RemoteCar leader;
     private int leadOff;
@@ -251,6 +280,7 @@ public final class RemoteCar {
 
     /** The car as it should be drawn at {@code now}. */
     public void view(double now, CarView out) {
+        settle();
         double dt = M.nan(lastView) ? 0 : Math.max(0, now - lastView);
         lastView = now;
         // The clock's zero and the delay move in steps (a snapshot later than any before raises the delay by its
@@ -361,6 +391,7 @@ public final class RemoteCar {
         lastView = now;
         shown.set(drawn);
         blend.clear();
+        owed = false;
         fSteer = Double.NaN;
     }
 
@@ -640,9 +671,15 @@ public final class RemoteCar {
                             vz = 0;
                             break;
                         }
+                        // The blocked axis ends where the nose meets the wall, in this arc, and not where the arc
+                        // happened to begin: the arcs' length changes from frame to frame (see GuessTest), and the
+                        // car was drawn up to an arc's way (0.28 block at 17 m/s) nearer or further for a frame.
+                        double k = M.clamp((free - nose) / d, 0, 1);
                         if (xFree) {
+                            out.pz += vz * h * k;
                             vz = 0;
                         } else {
+                            out.px += vx * h * k;
                             vx = 0;
                         }
                     }

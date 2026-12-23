@@ -249,6 +249,7 @@ public final class CarClient {
             case Net.S_BEAT -> {
                 if (pred != null) {
                     pred.beat(in.u8());
+                    pred.link(in.u8() * 0.004);
                 }
             }
             default -> {

@@ -455,6 +455,41 @@ class NetSimStallTest {
     }
 
     /**
+     * One lost packet is not a dead line. The server's word comes every 250 ms; a packet lost on the way to the
+     * driver comes again max(200 ms, 1.5 round trips) later and holds everything behind it: at ping 250 a silence of
+     * up to 0.25 + 0.375 s and the jitter, 0.70 s. The client took a silence of over 0.6 s for a dead line and did
+     * what the server does with a silent driver's car: nothing pressed. An honest driver on a quarter-second ping
+     * had the pedal lifted by their own client for up to 0.1 s at every lost packet (8 to 34 steps in the 25 s drive
+     * of the grid at 2 and 5 % loss), for nothing: the server had heard every report. The beat now carries the round
+     * trip the server measured, and the client waits for what one lost packet explains at it (Predictor.link).
+     * Here: the driver's downlink holds everything for one retransmission, begun at 26 instants across a beat.
+     */
+    @Test void oneLostPacketNeverLiftsAnHonestDriversPedal() {
+        for (double ping : new double[] {20, 60, 120, 180, 250}) {
+            for (int k = 0; k < 26; k++) {
+                Rig rig = new Rig(7, new Bench.World());
+                Rig.Client d = rig.client(1, ping, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+                d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+                rig.car(1, 0, 0, 0);
+                d.start();
+                w.start();
+                rig.net.at(0.6, () -> {
+                    rig.server.watch(1, 1);
+                    rig.server.watch(2, 1);
+                    rig.server.setDriver(1, 1, rig.ms());
+                });
+                d.down.outageAt = 6 + k * 0.01;
+                d.down.outageLen = Math.max(0.2, 3 * ping / 2000);
+                d.down.outageEvery = 1e9;
+                rig.net.run(9);
+                String what = "ping " + ping + ", the server's word held for " + d.down.outageLen + " s from " + d.down.outageAt;
+                assertEquals(0, d.pred.mirrored, what + ": steps the client ran with the pedal lifted");
+                assertEquals(0, d.pred.corrections + rig.server.corrected, what + ": corrections");
+            }
+        }
+    }
+
+    /**
      * A driver's browser freezes for 2 s (under the takeover) at 26 m/s. Back, the client makes up one second
      * (Predictor.MAX_STEPS_PER_FRAME), so its car's clock is a second behind the line the server stood in with, for
      * good, and the car is 21 blocks behind where the server had carried it: an honest report, taken. A watcher's

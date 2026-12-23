@@ -45,7 +45,7 @@ final class CarBot {
         int drives, corrections, releases, mods, statuses, owns, crashFx, refusedSeen;
         final Map<Integer, Integer> statusFlags = new java.util.TreeMap<>();   // car → its last S_STATUS flags
         final Map<Integer, CarView> seen = new HashMap<>();                    // car → its last picture (ADD, SNAP)
-        int tows, untows, joints;
+        int tows, untows, joints, beats;
         final List<CarCodec.Own> own = new ArrayList<>();
         final List<String> got = new ArrayList<>();
 
@@ -63,7 +63,13 @@ final class CarBot {
             inbox.add(msg);
         }
 
+        /** The clock of {@link #tick}, for what is handled in it. */
+        private double clock;
+
         private void handle(byte[] msg) {
+            // (as the real client, CarClient.receive: every word of the server's is a sign of life, and S_BEAT says
+            // whose the car is. Protocol 6: without these the bot would drive on through a takeover)
+            if (pred != null) pred.heard(clock);
             Wire.In in = new Wire.In(msg);
             int type = in.u8();
             got.add(String.valueOf(type));
@@ -94,6 +100,7 @@ final class CarBot {
                     };
                     sim = new PhysCar(new fun.cuzzilla.smp.cars.physics.CarSim(spec, Surfaces.standard()), w, CarState.decode(d.exact));
                     pred = new Predictor(d.car, d.epoch, sim, PhysCar.netSpec(spec), d.seq, d.input, d.exact);
+                    pred.heard(clock);
                     drives++;
                 }
                 case Net.S_CORRECT -> {
@@ -158,6 +165,13 @@ final class CarBot {
                     }
                 }
                 case Net.S_TIME -> net.inject(p, CarCodec.time(Net.C_TIME, in.i32()));
+                case Net.S_BEAT -> {
+                    if (pred != null) {
+                        pred.beat(in.u8());
+                        pred.link(in.u8() * 0.004);
+                    }
+                    beats++;
+                }
                 case Net.S_FX -> {
                     in.varint();
                     if (in.u8() == Net.FX_CRASH) crashFx++;
@@ -182,6 +196,7 @@ final class CarBot {
         }
 
         void tick(double now) {
+            clock = now;
             for (byte[] m; (m = inbox.poll()) != null; ) handle(m);
             if (pred == null) return;
             pred.advance(now, input);
@@ -201,6 +216,8 @@ final class CarBot {
             m.put("tows", tows);
             m.put("untows", untows);
             m.put("joints", joints);
+            m.put("beats", beats);
+            m.put("mirrored", pred == null ? 0 : pred.mirrored);
             Map<String, Object> fl = new LinkedHashMap<>();
             statusFlags.forEach((k, f) -> fl.put(String.valueOf(k), f));
             m.put("flags", fl);

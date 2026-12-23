@@ -101,6 +101,8 @@ public final class Predictor {
      * the server's Tuning.takeoverMs.
      */
     static final double BEAT = 0.25, SILENT = BEAT + 0.3 + 0.05, TAKEN_AFTER = 2.5;
+    /** The silence after which the line counts as dead: SILENT, or more on a slow line (see link). */
+    private double silent = SILENT;
     private double heardAt = Double.NaN;
     private int silentHeld;
     /**
@@ -115,6 +117,20 @@ public final class Predictor {
     /** Any message of the server's has come, at this instant on the clock of {@link #advance}. Never called: no mirror. */
     public void heard(double now) {
         heardAt = now;
+    }
+
+    /**
+     * The round trip the server measured for our line (seconds; S_BEAT carries it: the fastest of its samples). One
+     * lost packet is not a dead line: it comes again after max(200 ms, about 1.5 round trips) (TCP's retransmission
+     * timer) and holds what is behind it, so the server's word can be a beat, that long and the line's jitter apart
+     * without anything being wrong; the server has heard every report meanwhile. A beat, 2.5 of the fastest round
+     * trip and a tenth of a second: 0.6 s up to a ping of about 140 ms, 0.8 at 250, never more than 1.2 (well inside
+     * the 1.5 s the server's clock rule takes a pedal for, so the steps beyond those are still run with nothing
+     * pressed, and a stall costs what it did). At 0.6 s for every line, an honest driver at ping 250 had the pedal
+     * lifted for up to 0.1 s by every lost packet.
+     */
+    public void link(double rtt) {
+        silent = M.clamp(BEAT + 2.5 * rtt + 0.1, SILENT, 1.2);
     }
 
     /**
@@ -785,13 +801,13 @@ public final class Predictor {
             yours = 0;
         }
         boolean taken = serverHas && !joint && !M.nan(heardAt);
-        if (silence <= SILENT && !taken) {
+        if (silence <= silent && !taken) {
             silentHeld = input;
         }
         while (acc >= Net.STEP) {
             acc -= Net.STEP;
             int in = hitch && n < owed - 2 ? n < HOLD ? held : CarInput.coast(held) : input;
-            if (silence > SILENT || taken) {
+            if (silence > silent || taken) {
                 mirrored++;
                 if (taken) {
                     M.unrotate(cur.qx, cur.qy, cur.qz, cur.qw, cur.vx, cur.vy, cur.vz, q);
