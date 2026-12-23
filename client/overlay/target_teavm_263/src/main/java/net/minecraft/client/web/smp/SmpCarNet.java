@@ -524,7 +524,7 @@ public final class SmpCarNet {
 	}
 
 	/** Food or a drink in either hand: the one thing a driver's hands leave the wheel for (the clicks go to vanilla). */
-	private static boolean eatsOrDrinks() {
+	static boolean eatsOrDrinks() {
 		net.minecraft.client.player.LocalPlayer p = Minecraft.getInstance().player;
 		return p != null && (p.getMainHandItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE)
 			|| p.getOffhandItem().has(net.minecraft.core.component.DataComponents.CONSUMABLE));

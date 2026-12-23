@@ -149,7 +149,13 @@ KNOWN_DIFFERENT = {
     "is infinite": "Double.isInfinite is true for NaN",
     "less than": "a < b with a NaN can take the true branch",
 }
-KNOWN_SETUP_EQUAL = {"sin(-0.0) sign", "spawn yaw 0"}       # (a car spawned at yaw 0: equal since the core's own negation)
+# Setup-only operations (one side computes them, the core never does at run time) that happen to equal the JVM's
+# bits. They come from the browser's own maths library, so the list is per engine; every operation the CORE may use
+# must be equal in every engine, that rule has no list. (A car spawned at yaw 0: equal since the core's own negation.)
+KNOWN_SETUP_EQUAL = {
+    "chromium": {"sin(-0.0) sign", "spawn yaw 0"},
+    "firefox": {"sin(-0.0) sign", "spawn yaw 0", "StrictMath.tan", "Math.acos", "Math.atan"},
+}
 
 
 def first_differing_input(page, jvm, index):
@@ -203,7 +209,10 @@ def test_every_operation_the_core_uses_gives_the_same_bits(page, jvm):
     assert not new, f"these operations give other bits in this browser than on the JVM: {new}"
     gone = [n for n in KNOWN_DIFFERENT if core[n]]
     assert not gone, f"this compiler no longer differs here (take them off the list, tell the core's owners): {gone}"
-    assert {n for n, same in setup.items() if same} == KNOWN_SETUP_EQUAL, f"the setup operations changed: {setup}"
+    engine = os.environ.get("SMP_BROWSER", "chromium")
+    REPORT["operations"]["engine"] = engine
+    assert engine in KNOWN_SETUP_EQUAL, f"no setup-only list for {engine} yet: {setup}"
+    assert {n for n, same in setup.items() if same} == KNOWN_SETUP_EQUAL[engine], f"the setup operations changed in {engine}: {setup}"
     unexplained = [k for k in odd if not k.startswith(("setup:", "neg(", "round(", "isInfinite(", "lt(", "le(", "gt(", "ge("))]
     assert not unexplained, f"these cases give other bits in this browser: { {k: odd[k] for k in unexplained} }"
 
