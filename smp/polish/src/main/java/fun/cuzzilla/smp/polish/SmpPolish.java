@@ -148,6 +148,7 @@ public final class SmpPolish extends JavaPlugin implements Listener {
         addServerLinks();
         TestGuard.start(this);
         getServer().getPluginManager().registerEvents(new TestPlotModes(this), this);   // /gamemode on the test plot
+        getServer().getPluginManager().registerEvents(new TestPlotWorlds(this), this);  // plot animals + test nether
         seasonGuard = new SeasonGuard(this);
         getServer().getPluginManager().registerEvents(seasonGuard, this);
         lagWatch = new LagWatch(this, seasonGuard);

@@ -79,9 +79,10 @@ general-topics:
     permission: bukkit.command.help
     only: test-plot
     fullText: |
-      /gamemode survival: for what only survival shows (a gun wearing out + its repair, attachments back, frag damage)
-      /gamemode creative: back to creative. Only your own mode, only on the test plot
+      /gamemode survival: gun wear + repair, frag damage
+      /gamemode creative: back. Only your own mode, only here
       everything else works here too: lucky blocks, mailboxes, radios, vault, trades, warps, graves
+      animals (eggs, breeding, taming; no monsters), and a portal leads to a small test nether
       nothing carries over: the season starts in a new world, and test mail, vaults and warps are wiped
   Features:
     shortText: what works here beyond vanilla (tap a line)

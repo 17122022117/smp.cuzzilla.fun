@@ -47,8 +47,15 @@ discord:
 test-guard:
   enabled: true
   worlds: [testworld]
-  # Mobs are blocked outright (every living entity except players and armor stands), so spawn eggs etc. are listed
-  # here only so they vanish from the creative menu instead of failing silently. "*" = wildcard on one side.
+  # Owner 12-23: passive and tameable mobs on the plot (spawn eggs, breeding, eggs, buckets, natural spawning under the
+  # "animal" cap below); monsters never. Also sets the plot's gamerules at startup: spawn_mobs = this, spawn_monsters off.
+  animals: true
+  # A small test nether ("testnether", 256 border) for the plot's portals; the real Nether stays off in the test
+  # phase. Created/loaded only while a test plot world is loaded (never in the season). smp-polish TestPlotWorlds.
+  test-nether: true
+  # Mobs are blocked (every living entity except players and armor stands; with animals on, passive mobs are let in), so
+  # spawn eggs etc. are listed here so they vanish from the creative menu instead of failing silently (with animals on,
+  # the ones that only make animals stay: TestGuard.animalItem). "*" = wildcard on one side.
   banned-items:
     - "*_spawn_egg"
     - spawner
@@ -82,6 +89,7 @@ test-guard:
     - test_instance_block
   # Max entities of each group per chunk (0 = none at all). Groups: TestGuard.group().
   entity-caps:
+    animal: 16
     armor_stand: 8
     minecart: 8
     boat: 8

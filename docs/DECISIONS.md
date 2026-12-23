@@ -1029,5 +1029,16 @@ time). Button menus cancel every click and hold no items. e2e: `test_menu_reopen
   length, the receiving plugin decodes and re-sanitises (`smppolish fromserveritem`). Discord gets "[Name]" as text.
 - Poser: one dialog with presets, toggles and a button per part; each part opens its own 3-slider dialog (6 × 3
   sliders in one dialog would be a wall on a phone). Refused on markers, invulnerable stands and stands with plugin data.
-- The test plot has no Nether (`ops.sh phase test`: SMP_ALLOW_NETHER false) and no mobs (TestGuard), so portals, pets
-  and breeding lines can't be tried there; changing that is the owner's call (left as is).
+- Test plot animals + test nether (owner 12-23, after the server group showed portals, pets and breeding lines couldn't
+  be tried on the plot):
+  - `test-guard.animals`: passive and tameable mobs (animals, fish/squid/dolphins, bats; never an `Enemy`, so no
+    hoglins) from spawn eggs, breeding, thrown eggs, buckets and natural spawning, under a per-chunk `animal` cap (16).
+    The eggs/buckets that only make animals leave the banned list while it's on. Natural spawning: smp-polish sets the
+    plot's gamerules at startup (`spawn_mobs` = the switch, `spawn_monsters` false); ops.sh no longer turns all mobs off.
+  - `test-guard.test-nether`: the real Nether stays off in the test phase; smp-polish creates its own NETHER world
+    `testnether` (key smp:testnether, 256 border, no structures, no mob griefing/fire spread, the plot's difficulty)
+    and routes plot portals there and back with Paper's EntityPortalReadyEvent (vanilla still finds/builds the exit
+    portal, Portals' link-back works on top). It's a test plot world (Settings adds it), so TestGuard covers it.
+  - Never in the season: the world is created/loaded only while a test-guard world is loaded on this server (season
+    loads `world`), never on a side server or in the museum (core/TestPlotRules, unit + config + e2e tested). Its data
+    stays in the plot's level folder; portal-links.yml joins TEST_DATA/WORLD_FILES (wiped at launch / set aside on wipe).

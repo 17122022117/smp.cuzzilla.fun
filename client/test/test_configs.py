@@ -982,3 +982,25 @@ def test_the_deathmatch_has_the_help_page_its_welcome_points_to():
     for page in pages:
         assert page.capitalize() in t["general-topics"], f"/help {page} doesn't exist on the fps server"
     assert t["index-topics"]["Default"]["commands"], "the fps /help index lists its pages"
+
+
+# --- QoL batch 4 (worker A): the test plot's animals + test nether never reach the season (owner 12-23)
+def test_the_test_nether_and_plot_animals_stay_out_of_the_season():
+    import re
+    cfg = yaml.safe_load((SMP / "smp/polish/src/main/resources/config.yml").read_text())
+    guard, season = cfg["test-guard"], set(cfg["qol"]["worlds"])
+    assert guard["animals"] is True and guard["test-nether"] is True
+    # the guard (and with it the animals and the test nether) only ever covers the plot, never a season world
+    assert not set(guard["worlds"]) & season, guard["worlds"]
+    assert "testnether" not in season and all(w.startswith("test") for w in guard["worlds"])
+    ops = (SMP / "ops.sh").read_text()
+    test_phase = ops[ops.index("    test)"):ops.index("    season)")]
+    season_phase = ops[ops.index("    season)"):ops.index("    museum)")]
+    assert "SMP_ALLOW_NETHER false" in test_phase and "SMP_LEVEL testworld" in test_phase
+    assert "SMP_ALLOW_NETHER true" in season_phase and "SMP_LEVEL world;" in season_phase, "the season keeps the real Nether"
+    # the season loads "world": the plugin creates the test nether only while a test-guard world is loaded
+    # (core/TestPlotRules.netherActive, unit-tested), so "world" must never be a test-guard world
+    assert "world" not in guard["worlds"]
+    # monsters stay off on the plot: ops.sh no longer turns all mobs off (smp-polish owns spawn_mobs), monsters it does
+    rules = re.findall(r'"gamerule (spawn_\w+) (\w+)"', ops)
+    assert ("spawn_monsters", "false") in rules and not any(r == "spawn_mobs" for r, _ in rules), rules

@@ -437,9 +437,9 @@ def test_animated_pictures_are_capped_in_size_and_speed(qol, me, site):
 # Owner 12-23: "make sure invisible item frames and image maps don't clash". Shearing one tile hides the whole picture;
 # the maps keep their renderers and animation pushes; a tile that loses its map shows its frame again; breaking a
 # tile is vanilla; shearing again shows them all.
-def shear_tile(qol, p, x, y, stand_x=X):
+def shear_tile(qol, p, x, y, stand_x=X, stand_z=Z):
     p.sneak(True)
-    p.aim(stand_x, GROUND, Z, at=(x, y, WALL_Z), sneaking=True)
+    p.aim(stand_x, GROUND, stand_z, at=(x, y, WALL_Z), sneaking=True)
     p.use()
     p.sneak(False)
 
@@ -472,7 +472,9 @@ def test_shears_hide_a_whole_picture_and_it_keeps_rendering_and_animating(qol, m
     # the moving picture, hidden, still gets its frame changes pushed
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     mark = qol.con.mark
-    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"])  # straight in front of where /image really put it
+    # straight in front of where /image really put it, a step closer: a top tile from back there is past the
+    # 3-block reach of a survival player's hand
+    shear_tile(qol, me, af["x"], af["y"], stand_x=af["x"], stand_z=Z + 1)
     time.sleep(0.3)
     af = {f["map"]: f for f in frames(qol)}[anim["maps"][0]]
     assert af["visible"] is False, (af, qol.con.logs("SMPFRAME", mark))
