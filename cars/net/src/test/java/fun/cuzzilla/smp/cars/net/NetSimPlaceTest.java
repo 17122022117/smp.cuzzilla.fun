@@ -80,6 +80,31 @@ class NetSimPlaceTest {
         return b.toString();
     }
 
+    private static List<Rig.Frame> path(double... z) {
+        List<Rig.Frame> l = new ArrayList<>();
+        for (int i = 0; i < z.length; i++) {
+            Rig.Frame f = new Rig.Frame();
+            f.t = 7 + i / 60.0;
+            f.z = z[i];
+            l.add(f);
+        }
+        return l;
+    }
+
+    /** The gap count itself: a watcher's normal delay is not a blend; any frame drawn between the old line and the pose is. */
+    @Test void theGapCountCatchesABlendButNotTheDisplayDelay() {
+        // drawn behind the server (its delay: 111 while the server was at 114.5), then straight onto the pose
+        assertEquals(0, inGap(path(111.1, 111.6, 112.0, 112.4, 0, 0, 0), 7, 8, 0, 114.5, 3));
+        // a blend through the scenery: from 112.4 back to the pose over a few frames
+        assertEquals(3, inGap(path(111.1, 112.0, 112.4, 84, 56, 28, 0, 0), 7, 8, 0, 114.5, 3));
+        // one frame that lands short of the pose and then crawls on to it
+        assertEquals(1, inGap(path(112.0, 112.4, 40, 0), 7, 8, 0, 114.5, 3));
+        // drawn back on the old line after the jump (a stale snapshot)
+        assertEquals(1, inGap(path(112.0, 112.4, 0, 113, 0), 7, 8, 0, 114.5, 3));
+        // never jumped at all: -1, which the main test's assertEquals(0, ...) fails
+        assertEquals(-1, inGap(path(111, 112, 113, 114), 7, 8, 0, 114.5, 3));
+    }
+
     @Test void aPlacedCarCostsOneCorrectionNoRateHoldAndWatchersSeeOneJump() {
         out("### Reset to track (a driven car at speed put back on its start pose through teleport: CarNet.place)");
         out("");
