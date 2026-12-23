@@ -455,6 +455,91 @@ class NetSimStallTest {
     }
 
     /**
+     * The rate hold (CarServer.Tuning.rateHoldMs), as the driver sees it. The one honest way into it: the driver's
+     * sendings alone are held for over 1.5 s twice within 5 s (the server's word still arrives, so the client keeps
+     * the pedal and the mirror does not cover it). Each such stall is one rate correction; the second within 5 s
+     * holds the car on the server for 5 s. Measured here, not asserted to be good: the corrections the driver's
+     * client takes during the hold (count, the biggest and the sum of the drawn shifts), and how the hold ends.
+     */
+    @Test void whatADriverSeesWhileTheServerHoldsTheCarForItsClock() {
+        Rig rig = new Rig(7, new Bench.World());
+        Rig.Client d = rig.client(1, 60, 0.3, 0), w = rig.client(2, 60, 0.3, 0);
+        d.script = t -> t < 1 ? 0 : CarInput.pack(1, 0, 0, 0);
+        rig.car(1, 0, 0, 0);
+        d.start();
+        w.start();
+        rig.net.at(0.6, () -> {
+            rig.server.watch(1, 1);
+            rig.server.watch(2, 1);
+            rig.server.setDriver(1, 1, rig.ms());
+        });
+        rig.holdExpected = true;
+        d.deadUpOnly = true;
+        d.deadFrom = 6;
+        d.deadUntil = 8;
+        rig.net.at(8.5, () -> {
+            d.deadFrom = 9.5;
+            d.deadUntil = 11.5;
+        });
+        // every frame: a correction taken since the last one, the shift it left on the screen, the speed drawn
+        List<double[]> taken = new ArrayList<>();
+        int[] seen = new int[1];
+        double[] holdAt = {Double.NaN}, slowest = {Double.MAX_VALUE}, backAt = {Double.NaN};
+        CarView v = new CarView();
+        for (double t = 5; t < 24; t += 1 / 60.0) {
+            double tt = t;
+            rig.net.at(t, () -> {
+                if (rig.server.rateHolds > 0 && Double.isNaN(holdAt[0])) {
+                    holdAt[0] = tt;
+                }
+                d.pred.view(v);
+                if (d.pred.corrections != seen[0]) {
+                    taken.add(new double[] {tt, d.pred.lastCorrection, d.pred.corrections - seen[0]});
+                    seen[0] = d.pred.corrections;
+                }
+                if (!Double.isNaN(holdAt[0])) {
+                    slowest[0] = Math.min(slowest[0], v.vz);
+                    if (Double.isNaN(backAt[0]) && tt > holdAt[0] + 5 && v.vz > 25) {
+                        backAt[0] = tt;
+                    }
+                }
+            });
+        }
+        rig.net.run(24.1);
+        assertEquals(1, rig.server.rateHolds, "two stalls of the sendings within 5 s: one hold");
+        int during = 0, after = 0, before = 0;
+        double biggest = 0, sum = 0, lastAt = 0;
+        StringBuilder list = new StringBuilder();
+        for (double[] c : taken) {
+            if (c[0] < holdAt[0] - 0.1) {
+                before += (int) c[2];
+            } else if (c[0] <= holdAt[0] + 5.1) {
+                during += (int) c[2];
+                biggest = Math.max(biggest, c[1]);
+                sum += c[1];
+                list.append(f(" %.2f s: %.2f", c[0] - holdAt[0], c[1]));
+            } else {
+                after += (int) c[2];
+                list.append(f(" [after] %.2f s: %.2f", c[0] - holdAt[0], c[1]));
+            }
+            lastAt = c[0];
+        }
+        out("### The rate hold on the driver's screen (ping 60, flat out; the driver's sendings held 6 to 8 s and 9.5 to 11.5 s, the server's word arrives)");
+        out("");
+        out("| the hold begins (s) | corrections before it (the first stall) | during its 5 s | the biggest shift on the screen (blocks) | the shifts together | after it | the last correction, after the hold began (s) | slowest drawn speed from the hold on (m/s) | at 25 m/s again, after the hold began (s) |");
+        out("|---|---|---|---|---|---|---|---|---|");
+        out(f("| %.2f | %d | %d | %.2f | %.2f | %d | %.2f | %.2f | %.2f |", holdAt[0], before, during, biggest, sum, after, lastAt - holdAt[0], slowest[0], backAt[0] - holdAt[0]));
+        out("");
+        out("Each correction, seconds after the hold began and the shift it left:" + list);
+        out("");
+        System.out.println("RATEHOLD begins " + holdAt[0] + ", before " + before + ", during " + during + " biggest " + biggest + " sum " + sum + ", after " + after + ", last " + (lastAt - holdAt[0])
+                + ", slowest " + slowest[0] + ", back at 25 m/s " + (backAt[0] - holdAt[0]) + ";" + list);
+        assertEquals(1, before, "the first stall: one correction");
+        assertEquals(CarServer.DRIVEN, rig.server.car(1).mode, "the car is its driver's again");
+        assertTrue(!Double.isNaN(backAt[0]), "and drives at speed again");
+    }
+
+    /**
      * One lost packet is not a dead line. The server's word comes every 250 ms; a packet lost on the way to the
      * driver comes again max(200 ms, 1.5 round trips) later and holds everything behind it: at ping 250 a silence of
      * up to 0.25 + 0.375 s and the jitter, 0.70 s. The client took a silence of over 0.6 s for a dead line and did

@@ -378,6 +378,21 @@ final class Rig implements CarServer.Host {
     final Map<Long, List<byte[]>> taps = new HashMap<>();
     /** The server's main thread hangs for stallLen from stallAt (a GC pause, a slow tick): nothing is processed. */
     double stallAt = -1, stallLen;
+    /** The one honest way into a hold is this run's subject (its sendings held for over 1.5 s twice within 5 s). */
+    boolean holdExpected;
+
+    /** A client of this run runs its car's clock at another rate or shifts it: the only runs in which the server may hold a car for its clock. */
+    private boolean clockCheat() {
+        if (holdExpected) {
+            return true;
+        }
+        for (Client c : clients.values()) {
+            if (c.timeScale != 1 || c.clockShift != null) {
+                return true;
+            }
+        }
+        return false;
+    }
     /** Process messages only on the 20 Hz tick (the worst case; Paper normally handles them between ticks). */
     boolean onTicksOnly;
     final List<double[]> crashes = new ArrayList<>();           // {time, a, b, impulse, closing}
@@ -468,6 +483,10 @@ final class Rig implements CarServer.Host {
         serverNanos += cpuNanos() - t0;
         if (server.unsound != 0) {
             throw new AssertionError("the server handed out a state its own simulation refuses: " + server.lastUnsoundWhy + " at " + net.now);
+        }
+        if (server.rateHolds != 0 && !clockCheat()) {
+            // (every run of the suite: the honest grid, every sweep row, every stall, hang and burst)
+            throw new AssertionError("the server held a car for 5 s for its clock (CarServer.rateHolds) in a run without a clock cheat, at " + net.now);
         }
         net.at(Math.floor(net.now / 0.05 + 1 + 1e-9) * 0.05, this::tick);
     }
