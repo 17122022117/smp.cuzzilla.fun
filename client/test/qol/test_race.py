@@ -292,8 +292,9 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
     cut = [p for p in pts if p[6] > 0 and abs(p[4]) > 0.02]
     assert cut, "a corner with run-off on its inside"
     apex = max(cut, key=lambda p: abs(p[4]))
-    s0, s1 = apex[3] - 35, apex[3] + 35      # an unmistakable cut: deep in the run-off, the whole corner (run 6: a
-    #                                          mid-run-off line saved ~0.4 s and sometimes kept a wheel on the kerb)
+    s0, s1 = apex[3] - 35, apex[3] + 35      # the whole corner over the run-off (run 6: 50 % deep, ±25 blocks, saved
+    #                                          ~0.4 s and sometimes kept a wheel on the kerb; run 7: 75 % deep drove into
+    #                                          the run-off's outer edge, stuck again after every reset)
 
     def aim(p):                                                   # through the run-off, mid-way, near the apex
         if not (s0 <= p[3] <= s1) or p[6] <= 0:
@@ -303,16 +304,28 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
         hx, hz = b[0] - a[0], b[2] - a[2]
         h = math.hypot(hx, hz)
         nx, nz = (hz / h, -hx / h) if p[4] >= 0 else (-hz / h, hx / h)
-        d = p[5] + 0.75 * (p[6] - p[5])
+        d = p[5] + 0.6 * (p[6] - p[5])
         return p[0] + nx * d, p[2] + nz * d
 
     since = mark(race)
     drv = Pursuit(race, D, pts, v=12.0, lateral=aim)
-    drv.until(lambda r: events(race, since, "lap", D) and len(events(race, since, "lap", D)) >= 2, "two laps", 420)
-    drv.stop()
-    laps = events(race, since, "lap", D)
-    assert events(race, since, "cut", D), "the cut was seen"
-    assert any(not l["valid"] for l in laps), laps
+
+    def lap_after_cut():                                          # the lap that had the cut in it, once it ended
+        mine = events(race, since, who=D)
+        first = next((i for i, e in enumerate(mine) if e["event"] == "cut"), None)
+        return None if first is None else next((e for e in mine[first:] if e["event"] == "lap"), None)
+
+    def judged(r):
+        stuck = [e for e in events(race, since, "reset", D) if e.get("why") == "stuck"]
+        assert len(stuck) <= 4, f"the bot keeps getting stuck on its cut line: {len(stuck)} stuck resets"
+        return lap_after_cut()
+
+    try:
+        drv.until(judged, "the lap with the cut judged", 300)
+    finally:
+        drv.stop()
+    lap = lap_after_cut()
+    assert not lap["valid"] and lap.get("why") == "track limits", f"the lap with the cut: {lap}"
 
 
 def test_reset_from_the_car_menu_puts_the_car_back_and_holds_it(race, trialist):
@@ -435,8 +448,11 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
         r = run_of(race, D)
         seen.append((None if r is None else r["carId"], wheel()))
         time.sleep(0.1)
+    shot(driver, "shift-held")                                   # the eye while Shift is still down (refused)
     driver.page.keyboard.up("Shift")
     shot(driver, "shift-after")
+    driver.page.wait_for_timeout(500)
+    shot(driver, "shift-released")                               # 0.5 s after letting go: the eye back up?
     assert all(c == cid and w for c, w in seen), f"one Shift in a running race: {seen}"
     driver.page.wait_for_timeout(600)
     for _ in range(2):
@@ -445,6 +461,15 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
         driver.page.keyboard.up("Shift")
         driver.page.wait_for_timeout(150)
     wait_for(lambda: run_of(race, D) is None or run_of(race, D)["carId"] < 0, "retired by Shift twice", 10)
+    # retiring clears the race at once (supervisor 12-23): the race's car gone, out of the seat, no race boss bar or
+    # standings on the server's side ("shift-after" above is the refused FIRST press: the race HUD is meant to be up)
+    time.sleep(0.5)
+    st = race.test("state", "race-game")
+    me = st["players"][D]
+    assert not me["seated"] and me["bossbars"] == 0 and me["sidebar"] == 0, f"after retiring: {me}"
+    assert not any(c["car"] == cid for c in race.test("state", "cars")["cars"]), "the retired car is gone"
+    driver.page.wait_for_timeout(700)
+    shot(driver, "shift-retired")
     for who in (D, R):
         if run_of(race, who):
             act(race, who, "lobby")
