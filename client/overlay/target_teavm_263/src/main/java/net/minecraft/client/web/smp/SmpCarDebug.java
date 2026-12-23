@@ -13,7 +13,7 @@ import org.teavm.jso.JSBody;
  * What the car tests read (client/test/cars): window.__smpCar, a JSON text rewritten every frame, and, while
  * window.__smpCarTrace is an array, one row per frame and car pushed onto it ([ms, car, x, y, z, yaw, speed, camera
  * rel x, y, z, the controls as sampled this frame (throttle + 2 brake + 4 |steer| + 8 handbrake), the packed input of
- * the car as drawn]). window.__smpCarAsk = "enter <car> <seat>" | "exit" | "menu" sends that request once (the tests' way
+ * the car as drawn]). window.__smpCarAsk = "enter <car> <seat>" | "exit" | "menu" | "useat <car> <z>" sends that request once (the tests' way
  * to change seats without the server's menu). Only on a page served from this machine, like the car lab.
  */
 final class SmpCarDebug {
@@ -41,6 +41,10 @@ final class SmpCarDebug {
 							SmpCarCam.tau = Double.parseDouble(a[1]);
 						}
 						SmpCarCam.yawStepMax = 0;
+					}
+					case "useat" -> {                            // "useat <car> <z>": one use click on the frame that car is drawn past z
+						useCar = Integer.parseInt(a[1]);
+						useZ = Double.parseDouble(a[2]);
 					}
 					default -> {
 					}
@@ -143,6 +147,22 @@ final class SmpCarDebug {
 					k.id == SmpCarNet.myCar ? SmpCarCam.REL[1] : 0, k.id == SmpCarNet.myCar ? SmpCarCam.REL[2] : 0,
 					SmpCarInput.throttle + 2 * SmpCarInput.brake + 4 * Math.abs(SmpCarInput.steer) + (SmpCarInput.handbrake ? 8 : 0), v.input);
 			}
+			if (trace || k.id == useCar) {
+				boxes(mc, v.px, v.pz);
+				if (trace) {
+					boxRow(now * 1000, k.id, (int) BOX[0], BOX[1], BOX[2], BOX[3], BOX[4]);
+				}
+				if (k.id == useCar && v.pz >= useZ) {
+					useCar = 0;
+					net.minecraft.world.phys.HitResult hit = mc.hitResult;
+					net.minecraft.world.entity.Entity on = hit instanceof net.minecraft.world.phys.EntityHitResult eh ? eh.getEntity() : null;
+					used("{\"t\":" + num(now * 1000) + ",\"car\":" + k.id + ",\"x\":" + num(v.px) + ",\"z\":" + num(v.pz) + ",\"speed\":" + num(v.speed())
+						+ ",\"hit\":\"" + (hit == null ? "none" : hit.getType().name()) + "\",\"entity\":\"" + (on == null ? "" : on.getType().toShortString())
+						+ "\",\"at\":" + (hit == null ? "null" : "[" + num(hit.getLocation().x) + "," + num(hit.getLocation().y) + "," + num(hit.getLocation().z) + "]")
+						+ ",\"boxes\":" + (int) BOX[0] + ",\"boxX\":" + num(BOX[1]) + ",\"boxZ\":" + num(BOX[2]) + "}");
+					net.minecraft.client.SmpKeys.click(mc.options.keyUse);
+				}
+			}
 		}
 		sb.append("]}");
 		show(sb.toString());
@@ -236,6 +256,40 @@ final class SmpCarDebug {
 		SmpCarVars v = s == null || s.drawn == null ? null : s.drawn.vars();
 		return v == null ? 0 : v.get(name, 0);
 	}
+
+	// ---- where the client has a car's click boxes (vanilla Interaction entities), beside where the car is drawn (tests)
+	private static int useCar;
+	private static double useZ;
+	private static final double[] BOX = new double[5];
+
+	/** BOX = how many Interaction entities are within 12 blocks of that point, the mean of their positions as the pick
+	 * sees them (the entity's own position), and of where this frame would draw them (old to new over the tick). */
+	private static void boxes(final Minecraft mc, final double x, final double z) {
+		java.util.Arrays.fill(BOX, 0);
+		if (mc.level == null) {
+			return;
+		}
+		float part = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+		for (net.minecraft.world.entity.Entity e : mc.level.entitiesForRendering()) {
+			if (e instanceof net.minecraft.world.entity.Interaction && Math.abs(e.getX() - x) < 12 && Math.abs(e.getZ() - z) < 12) {
+				BOX[0]++;
+				BOX[1] += e.getX();
+				BOX[2] += e.getZ();
+				BOX[3] += e.xo + (e.getX() - e.xo) * part;
+				BOX[4] += e.zo + (e.getZ() - e.zo) * part;
+			}
+		}
+		for (int i = 1; i < 5 && BOX[0] > 0; i++) {
+			BOX[i] /= BOX[0];
+		}
+	}
+
+	@JSBody(params = {"t", "id", "n", "x", "z", "lx", "lz"},
+		script = "(window.__smpCarBoxes = window.__smpCarBoxes || []).length < 200000 && window.__smpCarBoxes.push([t, id, n, x, z, lx, lz]);")
+	private static native void boxRow(double t, int id, int n, double x, double z, double lx, double lz);
+
+	@JSBody(params = "s", script = "window.__smpCarUsed = s;")
+	private static native void used(String s);
 
 	@JSBody(params = {"t", "id", "x", "y", "z", "yaw", "speed", "rx", "ry", "rz", "keys", "input"},
 		script = "if (window.__smpCarTrace.length < 200000) { window.__smpCarTrace.push([t, id, x, y, z, yaw, speed, rx, ry, rz, keys, input]); }")
