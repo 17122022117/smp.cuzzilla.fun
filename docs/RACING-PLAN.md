@@ -47,13 +47,11 @@ Everything below is the plan; "Open" at the end lists what needs the owner or th
 ## Car selection
 - Lobby menu (G5: vanilla server dialogs with text buttons, `RaceMenus` + `core/race/RaceMenuPlan`; the chest menus
   were icon-only, car-nerd review G4): quick race, time trial on the last track, proving ground, then track → mode → car.
-  A player seated in a car gets the same menu as a **chest of named items** instead (the car menu on R, a race-again
-  vote while still seated): the client holds a dialog sent to a seated player until they leave the car (e2e G5 runs
-  1-2; open client question, client/UPSTREAM.md § webcraft gaps). Restart and reset are the first two items (clock,
-  arrow), the exit item below, the chest's title names the row. Switch: `race.menus.seated-dialogs: true` once solved.
-  Open (run 3): the chest fails while seated too (any screen; client/UPSTREAM.md), so menus in a car wait for the cars
-  side's fix; the e2e for them is red until then. Open, e2e: the cut test's bot line never left foundry's narrow
-  run-off (2-4.5 blocks at s 597) with time saved; next: the widest built run-off, or place the car on a cut line. The car list shows each of the 11 launch
+  The chest path (`RaceMenus.showChest`: named items, restart and reset first, the exit item below) stays behind
+  `race.menus.seated-dialogs`. Seated players get dialogs too, once the harness reads `__smpScreens` (cars' next head).
+  The "dialogs fail while seated" finding (e2e G5 runs 1-3) came from the harness's late console screen read, not
+  from the client (client/UPSTREAM.md). Open, e2e: the cut test's bot line never left foundry's narrow run-off (2-4.5
+  blocks at s 597) with time saved. Next: the widest built run-off, or place the car on a cut line. The car list shows each of the 11 launch
   cars with its class, top speed road/grass, 0→top, grip/climb words, and the player's best on that track in that car.
 - **Classes** keep races fair (proposal; owner question): **Sport** (thunderclap, vandal), **Road** (diplomat,
   diplomat_estate, highwayman, cagouille), **Off-road** (quad, crocodile, prospector), **Heavy** (hippo, longhauler),

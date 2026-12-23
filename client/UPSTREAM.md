@@ -218,13 +218,8 @@ handlers instead.
   `RaceHud.sidebar`). Evidence: racing e2e run 6 (customName rows: title only, while the server held the rows) against
   run 7 (team prefixes: every row visible; the objective's blank number format is fine). Don't build a customName
   sidebar for this client.
-- **A server dialog sent to a player seated in a car shows only after they leave it** (found 2026-12-24, open
-  question for the client/cars side): racing e2e G5 runs 1-2: the lobby dialog the server showed to our real client
-  while it sat in a race car (CarBot driving) never appeared in 40 s; it came up right after the player left the car
-  (run 2: its exit click reached the server at that moment). Vanilla 26.3 `showDialog` has no riding check (bytecode)
-  and our overlay has no dialog code, so something in the car path holds it (the car client? the seat?). Until solved,
-  racing shows menus to a seated player as a chest (`race.menus.seated-dialogs: false`, RACING-PLAN § Car selection).
-  Run 3 (same day) widened it: a CHEST sent to a seated player fails too (seated with CarBot driving: never shown in
-  20 s; seated with our client driving: the race-again chest opened and closed again at once, no close from racing).
-  So any screen while seated, not just dialogs; G4's chest car menu still opened seated, so something since then (cars
-  protocol 7?) is a suspect. With the cars side; racing's seated-menu e2e waits for its fix.
+- **Not a gap: screens while seated** (2026-12-24, corrected the same day). Racing e2e G5 seemed to show dialogs and
+  chests failing for a player seated in a car. That came from the harness, which read the screen from the console line
+  "frame … screen=": the line reaches the page late, or only at the next input. On cars' build 10, dialogs open in
+  0.02-0.06 s and chests in 0.03-0.05 s, and they stay open when seated (at the wheel or as a passenger). Tests read
+  `window.__smpScreens` (local test pages only; rows [ms, screen, grabbed, riding, js stack]).
