@@ -1108,6 +1108,13 @@ def test_no_two_default_keys_collide():
         assert VANILLA_KEYS[name] == key, f"the boot unbinding of {name} expects {key}, vanilla has {VANILLA_KEYS[name]}"
     # what the unbinding frees is used (otherwise it shouldn't unbind anything): G = fire mode, C = zoom (O = ping, later)
     assert any(v == "G" for v in ours.values()) and ours.get("key.zoom") == "C"
+    # F3 combos sit outside the table above; the one we unbind is F3+X (Improved Transparency froze the game, voice-hud
+    # SmpOptions.frameFixes): it stays unbound every frame, so F3+X never frees a key or does anything
+    import re
+    opts = (SMP / "client" / "overlay" / "target_teavm_263" / "src" / "main" / "java" / "net" / "minecraft" / "client" / "web"
+            / "smp" / "SmpOptions.java").read_text()
+    assert re.search(r"keyDebugSwitchTranslucencyMode;\s*if \(k != null && !k\.isUnbound\(\)\) \{\s*k\.setKey\(InputConstants\.UNKNOWN\)",
+                     opts), "F3+X (keyDebugSwitchTranslucencyMode) is no longer unbound by SmpOptions"
 
 
 def test_the_collision_check_catches_a_clash():
