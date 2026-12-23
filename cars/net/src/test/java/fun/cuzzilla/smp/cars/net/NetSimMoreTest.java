@@ -781,6 +781,10 @@ class NetSimMoreTest {
 
     // ------------------------------------------------------------------ what it costs
 
+    /** The yardstick of {@link #bandwidthAndServerTime}: how many steps, and what one costs on a quiet machine (µs). */
+    private static final int REF_STEPS = 5 * 20 * 120;
+    private static final double REF_STEP = 9.5;
+
     @Test void bandwidthAndServerTime() {
         // The time is this thread's CPU time (Rig.cpuNanos) and the least over passes of the same 20 s, run until the
         // figure has stopped falling: the first passes also pay for the JIT (interpreted and half-compiled code: 150
@@ -789,7 +793,16 @@ class NetSimMoreTest {
         // threads wait for a core like everyone else, so the code is compiled later) read 203.9 and 209.1 µs. Now:
         // until four passes in a row have not improved the best by 3 %, at most 60 passes. Wall time on a busy
         // machine counted its other programs (226 µs at load 25). The bar is what it was.
-        double up = 0, wd = 0, dd = 0, perReport = Double.MAX_VALUE, messages = 0;
+        // That was half of it. In `check` the test JVM carries the coverage agent and shares its cores with the other
+        // builds, and there the figure is flat and high from the first pass (215 212 209 211 206 µs: no JIT to wait
+        // for): a core shared with a neighbour's thread and probes in every branch make all of the code slower, the
+        // physics too. So each pass also times a yardstick right after itself, on the same thread: the same car
+        // alone on the same road for 100 s of the same drive (REF_STEPS physics steps; 9.1 to 9.7 µs each in a plain
+        // JVM on a quiet machine, REF_STEP), and a pass counts as its reading × REF_STEP ÷ the yardstick's, never
+        // more than its reading. The bar, 200 µs, is then in a quiet machine's microseconds: a report may cost 21
+        // physics steps (it costs 5.5 to 6). What this cannot see: the physics itself getting slower (the physics
+        // module times its own steps).
+        double up = 0, wd = 0, dd = 0, perReport = Double.MAX_VALUE, messages = 0, rawBest = 0, stepBest = 0;
         StringBuilder passes = new StringBuilder();
         for (int pass = 0, flat = 0; pass < 60 && flat < 4; pass++) {
             Rig rig = new Rig(42, NetSimTest.arena());
@@ -812,12 +825,24 @@ class NetSimMoreTest {
             wd = (w.down.bytes - wd0) / 20.0;
             dd = (d.down.bytes - dd0) / 20.0;
             messages = (d.up.packets - p0) / 20.0;
-            double took = rig.serverNanos / 1000.0 / Math.max(1, rig.serverCalls);
-            passes.append(f(" %.0f", took));
+            double raw = rig.serverNanos / 1000.0 / Math.max(1, rig.serverCalls);
+            // the yardstick, right after, on the same thread: the same car alone on the same road, 20 s of the same drive
+            PhysCar ref = Bench.car(NetSimTest.arena(), Bench.sedan(), 0, 0, 0);
+            ref.engine(true);
+            long t0 = Rig.cpuNanos();
+            for (int i = 0; i < REF_STEPS; i++) {
+                ref.step(NetSimTest.drive(1 + i % 2400 * Net.STEP));
+            }
+            double step = (Rig.cpuNanos() - t0) / 1000.0 / REF_STEPS, took = raw * Math.min(1, REF_STEP / step);
+            passes.append(f(" %.0f/%.1f", raw, step));
             flat = took < perReport * 0.97 ? 0 : flat + 1;
-            perReport = Math.min(perReport, took);
+            if (took < perReport) {
+                perReport = took;
+                rawBest = raw;
+                stepBest = step;
+            }
         }
-        System.out.println(f("SERVERTIME %.1f µs per report; passes:%s", perReport, passes));
+        System.out.println(f("SERVERTIME %.1f µs per report (as read %.1f, a physics step %.2f: %.1f steps); passes:%s", perReport, rawBest, stepBest, rawBest / stepBest, passes));
         out("### Cost (one car driven for 20 s; the exact state of a four-wheel car is " + fun.cuzzilla.smp.cars.physics.CarState.exactBytes(4) + " bytes)");
         out("");
         out(f("- driver → server: %.0f bytes/s in %.1f messages/s (payload; the exact state dominates)", up, messages));
