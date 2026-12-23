@@ -252,6 +252,7 @@ def trialist(race, driver, built):
     act(race, D, "trial", TRACK)
     seated(race, D)
     yield D
+    close_dialog(driver)
     bot(race, D, "drive", 0, 0, 0)
     act(race, D, "lobby")
     bot(race, D, "off")
@@ -340,6 +341,11 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
         nx, nz = (hz / h, -hx / h) if p[4] >= 0 else (-hz / h, hx / h)
         return p[0] + nx * d, p[2] + nz * d
 
+    span = [p for p in pts if s0 <= p[3] <= s1 and p[6] > 0]
+    off = [p for p in span if min(p[5] + 0.6 * (p[6] - p[5]), p[6] - CLEAR) >= p[5] + CLEAR]
+    print(f"CUT apex s={apex[3]:.0f} curv={apex[4]:.3f}; {len(span)} samples with run-off in ±35, {len(off)} deep enough; "
+          f"run-off (from, to) there: {[(round(p[5], 1), round(p[6], 1)) for p in span]}")
+    assert len(off) >= 5, f"the cut line leaves the road on {len(off)} samples only (run-off too narrow for CLEAR {CLEAR})"
     since = mark(race)
     drv = Pursuit(race, D, pts, v=12.0, lateral=aim)
 
@@ -427,10 +433,34 @@ def dialog_shown(race, drv, since, kind):
     """The server showed `kind` to the driver since `since`, and the client has a dialog screen up: the server's log."""
     scr = wait_for(lambda: ([e for e in events(race, since, "screen", drv.name) if e["kind"] == kind] or [None])[-1],
                    f"the {kind} dialog for {drv.name}", 15)
+    t0 = time.time()                                              # the server has opened it (its log line is in)
+    # (40 s like test_mailbox.open_dialog: a freshly booted headless client under load took > 20 s for its FIRST
+    # dialog there; G5 run 1 here: > 15 s, then it showed after the test had given up)
     wait_for(lambda: drv.g.screens and "Dialog" in drv.g.screens[-1], f"{drv.name}'s client shows the {kind} dialog "
-             f"(screens {drv.g.screens[-4:]})", 15)
+             f"(screens {drv.g.screens[-4:]})", 40)
+    note_delay(kind, time.time() - t0)
     drv.page.wait_for_timeout(500)
     return scr
+
+
+def note_delay(kind, s):
+    """From the server's open to the client's dialog screen, per dialog in order (the first one is slow on a fresh
+    client: is that a one-time load?). Kept beside the shots: dialog-delays.txt."""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    with open(SHOTS / "dialog-delays.txt", "a") as f:
+        f.write(f"{time.strftime('%H:%M:%S')} {kind} {s:.2f} s\n")
+    print(f"DIALOG {kind}: the client showed it {s:.2f} s after the server opened it")
+
+
+def close_dialog(drv):
+    """A dialog is no inventory, so close_any_screen (which asks the server) can't see one: Escape runs its exit
+    button (the server dismisses it). G5 run 1: a lobby dialog that showed late stayed up into the race test, and
+    grab()'s click landed on one of its buttons."""
+    for _ in range(3):
+        if not (drv.g.screens and ("Dialog" in drv.g.screens[-1] or drv.g.screens[-1] == "WaitingForResponseScreen")):
+            return
+        drv.close_screen()
+        drv.page.wait_for_timeout(600)
 
 
 def click_dialog(race, drv, scr, button):
@@ -444,6 +474,7 @@ def click_dialog(race, drv, scr, button):
 
 def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, built):
     driver.close_any_screen()
+    close_dialog(driver)
     since = mark(race)
     bot_off(race, D)                                              # D: our real client drives (keys); R: CarBot
     bot(race, R, "on")
@@ -516,7 +547,8 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
     refused Shift go to RACE_SHOTS for the eye."""
     wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
              "the last race on the track closed (results and the vote take 25 s)", 70)
-    driver.close_any_screen()                                     # the race-again vote: grab() must not click into it
+    driver.close_any_screen()
+    close_dialog(driver)                                          # the race-again vote: grab() must not click into it
     since = mark(race)
     bot_off(race, D)
     bot(race, R, "on")
