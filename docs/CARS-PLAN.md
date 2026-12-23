@@ -3593,3 +3593,42 @@ All seven questions were answered by the owner; these are decided, not proposals
     `test_lean_chains_stay_bounded`, about 4 lean units of roll at 8 m/s², 0.16 of pitch under an 8 m/s² stop, never at
     a clamp, back to 0; § Pack's guard test pins every reader. Still to show: sheets of a steady corner and a hard stop
     for every car.
+
+## § Supervisor hand-over (2026-12-23)
+
+The cars work changed hands on 2026-12-23. What a successor needs that is not in the sections above:
+
+- **State of `cars`.** The last head with the supervisor's own green gate (gradle `check jar` with the pack geometry:
+  640 tests, 0 failed, 0 skipped, run once) is d615a2f: physics (wave 3), netcode protocol 5, pack, the survival layer,
+  the renderer and the driving client. On top of it sits netcode worker 4's protocol 6 (8a615c2), merged as a
+  candidate: its gate result was not in when this was written, the client has not been built or browser-tested with
+  protocol 6, and no protocol-6 site exists. The driving client's last commits (after c7231cda5, up to 917cd95 on its
+  branch) and `integrate` are not merged.
+- **Open, in order.** (1) the gate on the protocol-6 merge; (2) the protocol-6 client build and the 5 s dead-line
+  browser test (red on protocol 5: the picture runs ~30 blocks ahead; bars: within 5 blocks during the stall, within
+  max(before, 2.5) from the return on, under 0.5 within a second, one stall at most one correction); (3) clicking a
+  moving car (below); (4) the driving client's small items (touch Use at the wheel with food in hand, the second-engine
+  arithmetic check reading 5 passed, a car on its side against a block recoverable by a player, driver's-seat pictures
+  without tutorial toasts, no text promising refuelling from the seat); (5) netcode reruns on a real server with a
+  protocol-6 client, the group-of-three exit test's set-up, and the cells never examined (§ Netcode Open); (6) "bad
+  news taken late": the step-stamped `S_MODS` of § Netcode Open is designed, not built (interim pin 99.75, target 1
+  block a minute); (7) merging `integrate`; (8) a passenger's death and a death by gunshot at speed are untested;
+  (9) an end-to-end review of the survival loop and the discovery path, and the credit for the pack's authors;
+  (10) the owner's hand drive (chase camera, first-person arms, idle creep, lights, the truck's grille, the power
+  slide that was not achieved: § Physics hand-over).
+- **Clicking a moving car (ruled, not built).** Measured as a watcher at 10 m/s: the rear door seats 4 of 4 on a good
+  link and 0 of 4 at ping 250, the tail 0 to 1 of 4, and air ahead of the nose seats up to 2 of 4. Vanilla moves the
+  Interaction boxes on the client every third tick with no interpolation, and the server's seat ray uses the pose now.
+  Ruling: the client picks against the car as drawn (the server's click boxes in car coordinates) and sends `C_PICK`
+  (9; `CarCodec.pick(car, button, x, y, z)`, delivered to the plugin as `Host.pick`). The server checks that the car is
+  watched, that the point lies inside the click boxes, reach (vanilla entity reach plus speed × min(measured delay,
+  0.5 s), pinned, with a test that a pick from 12 blocks is refused) and every rule a click meets today; the seat comes
+  from the claimed point; an Interaction click and a pick in one tick count once; nearer blocks and entities on the ray
+  win; a standing car behaves as before. Bars, at no delay, ping 60 and ping 250, at 10 and 15 m/s, 4 goes each: the
+  visible rear door 4 of 4 in that seat, the front door of a two-row car 4 of 4 in the front seat, the visible tail
+  4 of 4, air 0.75 ahead of the nose 0 of 4.
+- **Browsers.** Chromium and Safari are the supported browsers. Firefox is used only as a second engine for the car
+  arithmetic (it matches the JVM bit for bit); no game test runs there. WebKit cannot start on the build machine, so
+  Safari on a phone is unverified.
+- **Rules of the gate.** A red run is reported red with its cause and run once; no bound moves without the written
+  rule and a frame-by-frame reason; a new message type in the simulator draws its loss and jitter from its own stream.
