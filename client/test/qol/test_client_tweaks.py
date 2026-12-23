@@ -313,6 +313,8 @@ def wait_feed(p, pred, what, timeout=5.0):
 
 
 def test_pickup_feed_shows_merges_and_fades(qol, me):
+    from qol.test_inv_buttons import quiet_toasts
+    quiet_toasts(qol, me.page, me.name)                           # no tutorial toast in the picture
     me.page.wait_for_timeout(4000)                                # nothing left from an earlier pickup
     drop_at_feet(qol, "cobblestone", 12)
     wait_feed(me, lambda f: f == ["+12 Cobblestone"], "the first pickup")

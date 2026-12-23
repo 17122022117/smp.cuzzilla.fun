@@ -53,7 +53,7 @@ def two(qol):
 def test_the_ping_key_marks_a_spot_for_a_friend_for_8_seconds(qol, two):
     a, b = two
     a.aim(X, GROUND, Z, at=(X, GROUND, Z + 5))
-    mark = qol.con.mark()
+    mark = qol.con.mark
     a.key("o")
     got = wait_pings(b, lambda l: l, "the ping arrives")
     assert got == [{"name": A, "x": X, "y": GROUND, "z": Z + 5}], got

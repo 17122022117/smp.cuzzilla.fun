@@ -63,7 +63,7 @@ public final class SmpPickupFeed {
 
 	/** The feed's rect {x0, y0, x1, y1} in GUI px (SmpHudKit FEED's shape, see the class comment). */
 	static int[] slot(final int w, final int h) {
-		return new int[] {w / 2 + 60, h / 3, w - 4, h - 61};
+		return new int[] {w / 2 + 60, h / 3, w - 4, h - 78};    // the bottom clear of the action bar (h - 72 .. h - 63)
 	}
 
 	/** Draws the lines; true while any shows (they fade: the HUD must redraw every frame meanwhile). */
