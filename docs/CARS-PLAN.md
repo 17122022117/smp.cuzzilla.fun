@@ -2052,16 +2052,31 @@ before that (links not timed yet, the other driver idle or late).
     few centimetres each way. A sedan has no nose lip and stays at 0.0023. Whether quads should wedge under each other
     at all is a physics question (the lip, `PhysCar.contactBoxes`): **asked**.
   - *The thunderclap floored the moment the cars are placed, 16 blocks apart, ping 250/250: own car 2.1 to 4.0
-    against 1.25 (draws 0, 4, 6, 9; 20/250 on draws 3 and 6, 2.1 / 2.6):* **a real defect, cause not found yet.**
-    Frame by frame (draw 9, driver 1's own car): the drawn car runs on at 12 m/s 2.2 blocks past where its own
-    simulation met the other car at 1.88 s, and the replay that brings it back at 1.92 s is eased out along the cubic:
-    the car is drawn going BACKWARDS at up to 9.7 m/s for 0.2 s (1.6 blocks). A person sees a car bounce back off a
-    head-on that it never went through. Over the 10 draws the size follows when the joint simulation began on the
-    server: 1.25 s → own car 0.43 to 0.50; 1.30 s → 0.3 to 1.2; 1.35 to 1.40 s → 2.1 to 4.0 (contact at about 1.88 s:
-    the strongest car closes 16 blocks fastest). What gates the start that late (20 reports and 16 time echoes per
-    driver, both begun at hello / at the wheel) and why a start 0.5 s before contact at a 0.25 s round trip still
-    leaves the client's prediction without the hit: not yet traced (the client's joint start in `Predictor`). Open,
-    first in line.
+    against 1.25 (draws 0, 4, 6, 9; 20/250 on draws 3 and 6, 2.1 / 2.6):* **a real defect, cause found, NOT fixed
+    (two tries).** Frame by frame (draw 9, driver 1's own car): the drawn car runs on at 12 m/s 2.2 blocks past where
+    its own simulation met the other car at 1.88 s, and the replay that brings it back at 1.92 s is eased out along
+    the cubic: the car is drawn going BACKWARDS at up to 9.7 m/s for 0.2 s (1.6 blocks). A person sees a car bounce
+    back off a head-on it never went through. Over the 10 draws the size follows when the joint simulation began on
+    the server: 1.25 s → own car 0.43 to 0.50; 1.30 s → 0.3 to 1.2; 1.35 to 1.40 s → 2.1 to 4.0 (contact at about
+    1.9 s; the start is gated by the links' timing, 16 echoes from hello). **Cause:** after `S_JOINT` start the
+    client has nothing of the other car until the group's first state, and the group first steps only when both
+    drivers' inputs since the start are in. Draw 9: started 1.42 s, start heard 1.55 s, the server's group stood
+    still until 1.76 s, first state heard 1.90 s, after the contact. So a joint start costs one round trip and a
+    tick before the client predicts the other car. Sedan reproduction (red, not committed: scratchpad
+    `net5/joint-start-test.patch`, `aJointThatBeginsJustBeforeTheHitIsPredictedFromItsStart`: the links count as
+    timed from 24 echoes, the joint begins 1.70 s, contact 1.95 s; own car 3.55 / 3.62 / 7.85 on draws 0 to 2, bar
+    1.25). Tried: (1) the server sends each driver a state right with the start, every car at its last report
+    (flag `JOINT_FIRST`, drawn from its own stream in the simulator): the reproduction passes (0.27 / 0.21 / 0.05) and
+    most floored rows get better (the other car at 120: 0.65 → 0.47; 250: 0.81 → 0.59), but the two reports are of
+    different instants and the client takes them as one: on the 20/250 row the 250 driver's car was put where it was
+    a lateness ago, 1.28 against 1.25 on draw 2. (2) Only a driver whose own report is the newer gets it, the other car
+    brought forward to that instant on its held input: the other driver keeps the defect (scratchpad
+    `net5/joint-start-try2.patch`; it also holds a debug print in `Rig`, not for keeping). **The closure, written
+    down:** the start state carries, for each other car, the instant its state holds in the receiver's own steps; the
+    client's replay from its own report's step brings that car in at that step (its own steps before it are its own
+    history, exactly), and the server brings no car forward. A wire change inside protocol 6 (`S_JOINT` with
+    `JOINT_FIRST`: one i32 per other car) and a `Predictor.replayFrom` change (a body that joins at a step). Then all
+    sweeps. **Asked.**
 - **What the beat did to the draws, looked at frame by frame (netcode worker 4, 2026-12-23).** Every simulated
   network of a run draws from one random sequence, so four more messages a second to each driver moved every draw
   of every table: the 10 draws after protocol 6 are 10 other networks. Checked by sending the beat outside the drawn
