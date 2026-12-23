@@ -48,6 +48,16 @@ final class Rig implements CarServer.Host {
         private int bodySeq = Integer.MAX_VALUE, replayed;
         private final List<Integer> bodySeqs = new ArrayList<>();
 
+        /** The first car step whose true state (body) passes the test (-1: none). */
+        int firstStepWhere(java.util.function.Predicate<Frame> test) {
+            for (int i = 0; i < body.size(); i++) {
+                if (test.test(body.get(i))) {
+                    return bodySeqs.get(i);
+                }
+            }
+            return -1;
+        }
+
         /** When (s) this client's car ran step seq, by its own clock as the simulation ran it (NaN: not one it ran). */
         double stepTime(int seq) {
             for (int i = bodySeqs.size() - 1; i >= 0; i--) {

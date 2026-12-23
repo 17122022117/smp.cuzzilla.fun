@@ -610,6 +610,12 @@ class NetSimMoreTest {
             double worth = 7 * (27 - 12) * (0.85 + 0.1);
             System.out.println(f("MINUTE | %d | misses the bar of %.0f block a minute by %.1f; held to what the grace is worth, %.0f |", k, MINUTE_AHEAD, Math.max(0, ahead - MINUTE_AHEAD), worth));
             assertTrue(ahead <= worth, names[k] + ": ahead of an honest driver after a minute of seven ramps: " + ahead + ", the grace is worth " + worth);
+            if (k < 2) {
+                // since the step-stamped records (protocol 7) there is no grace: the ruled bar holds for these rows.
+                // The two with a claimed lateness keep the pin above: what is left of them is the car clock the clock
+                // rule lets run ahead (1 s once: 25 blocks; 0.12 s every 4 s: 45), not the news (asked, 2026-12-23)
+                assertTrue(ahead <= MINUTE_AHEAD, names[k] + ": ahead of an honest driver after a minute: " + ahead);
+            }
         }
         out("");
     }

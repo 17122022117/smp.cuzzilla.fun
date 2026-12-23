@@ -1957,6 +1957,33 @@ before that (links not timed yet, the other driver idle or late).
   late is inside the agreement for a ramp step (0.75 m/s for 0.1 s: 0.004 block, 0.05 m/s) or gets one correction.
   Left to a cheat: the margin, about 0.15 s and half its claimed ping, about 2 blocks a ramp. Estimate: 150 to 200
   lines and every sweep again; the wire changes, so the protocol number moves.
+  **Built (netcode worker 6, 2026-12-23; protocol 7):** `S_MODS` carries `from`, the car step the record holds from;
+  the client takes it as it runs that step (in a replay too: `Predictor.modsStep`), the server's every run of the car
+  (report re-simulation, its own steps, a joint's steps) takes it at that step, records our base holds are dropped,
+  a correction keeps the later ones on both sides. `modsGraceMs`, `modsLateMs` and the naming rule are gone.
+  `setMods`: from = the driver's step when it hears it, by its clock's low edge (`lateBase`) and the measured round
+  trip, plus one lost segment sent again (TCP's least retransmission timeout, max(200 ms, 1.5 RTT): without it an
+  honest driver at ping 250 with 5 % loss was corrected 14 times in a governor ramp, at ping 120 twice) plus 0.15 s.
+  The margin is no window for a cheat: whoever hears a record sooner must still take it at its step, or is corrected.
+  `setModsAt(car, blob, serverMs)`: for racing, the step that instant is on the car's **race clock**
+  (`serverMs(car, seq)` = seq · step + the clock's low edge, and from a setModsAt on never below what it was then;
+  `CarNet.modsAt` / `CarNet.serverMs` / `CarNet.seq` in smp-polish). Measured (`NetSimRaceTest`, a grid held by
+  topSpeedScale 0 with the engines running, released 2 s after the announcement): pings 20/60/120 (2 %)/250 (5 %)
+  move first on the race clock at 8017-8022 ms for a release at 8000, the server sees each move at 8.029-8.062 s, the
+  60-block lap reads 3892-3897 ms on the race clock at every ping, no correction; a release announced 0.1 s ahead at
+  ping 250: one correction. Bad news: the cheat that takes each lower limit 0.75 s late is now 0.07 blocks behind
+  an honest driver after the minute (was 62.7 ahead), the old row's cheat 268 behind: both held to `MINUTE_AHEAD`.
+  The claimed-lateness rows read +24.8 and +44.7: what the clock rule lets a car clock run ahead (1 s once at ~25
+  m/s; 0.12 s every 4 s), not the news, which was +47 and +49 of their old +73 and +94 (asked).
+  **Inherent: a true-time early start.** The server knows a client's step clock only by its reports' arrival. A client
+  that holds its reports back by d looks d later than it is, so on its own screen it starts up to d sooner (1.5 s at
+  most, the clock rule); one that lets its clock drift ahead within the rule (2 % a second) runs ahead of the race
+  clock by 2 % of the lead (40 ms of 2 s). What the server, the watchers and race timing see comes from its reports:
+  `NetSimRaceTest.aCheatIsNeverReleasedEarlierInServerView` holds the server's first sight of a held-back, a clock-ahead
+  and a drifting cheat to the release (less that drift) and its 60-block lap on the race clock to an honest car's or
+  longer (held back 1.5 s until the release: 4220 ms against 3894; held back 0.75 s: 4052).
+  **Racing's rule:** race timing (start, splits, finish) uses the car's step on the race clock (`serverMs`), or
+  arrival, never a time a client states.
 - **A clock that runs fast (2026-12-23).** A second `rate` correction within 5 s of the last holds the car on the
   server for 5 s whatever the client answers (`rateAgainMs`, `rateHoldMs`). With the client's clock put back by a
   rate correction (see "One stall, one correction" in the rules), a clock running × 1.5 was accepted again for a
