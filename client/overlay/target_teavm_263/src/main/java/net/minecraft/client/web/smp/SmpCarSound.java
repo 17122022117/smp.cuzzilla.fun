@@ -110,7 +110,7 @@ final class SmpCarSound {
 	private static final Map<String, Set> SETS = new HashMap<>();          // by car model; a null value = on its way
 	private static int nextHandle = 1;
 	/** For the tests: loops playing now, one-shots started so far, files asked for, and the loudest engine loop. */
-	static int loops, shots, asked;
+	static int loops, shots, asked, shifts;
 	static String loudest = "";
 	static double loudestGain, loudestRate;
 
@@ -353,6 +353,9 @@ final class SmpCarSound {
 					asked++;
 				} else {
 					shots++;
+					if (file.contains("gearshift")) {
+						shifts++;                        // (for the tests: the pack's gear-change sound)
+					}
 					v.until = now + seconds * 1000 / rate;
 				}
 			}

@@ -75,6 +75,7 @@ class RaceSessionTest {
         List<Out> out = new ArrayList<>();
         run(s, 0, 1.9, out);
         assertTrue(of(out, Kind.GET_READY).isEmpty() && of(out, Kind.LIGHT).isEmpty(), "2 s on the grid first");
+        assertTrue(Double.isNaN(s.goAt()), "lights out isn't known before the lights");
         run(s, 2.0, 4.9, out);
         assertEquals(List.of(3.0, 2.0, 1.0), of(out, Kind.GET_READY).stream().map(Out::value).toList(), "get ready: 3-2-1");
         assertTrue(of(out, Kind.LIGHT).isEmpty());
@@ -84,12 +85,14 @@ class RaceSessionTest {
         assertEquals(5, lights.size());
         assertEquals(List.of(1.0, 2.0, 3.0, 4.0, 5.0), lights.stream().map(Out::value).toList());
         assertEquals(5, s.lights());
+        assertEquals(5.0 + 4 + 1.35, s.goAt(), 1e-9, "lights out known ahead (the release is stamped on it)");
         assertTrue(of(out, Kind.GO).isEmpty());
         run(s, 9.25, 11, out);
         Out go = of(out, Kind.GO).get(0);
         assertEquals(5.0 + 4 + 1.35, go.value(), 1e-9, "lights out exactly after the hold");
         assertEquals(go.value(), s.start(), 1e-9);
         assertEquals(Phase.RACING, s.phase());
+        assertTrue(Double.isNaN(s.goAt()));
     }
 
     /** Car-game review: no jump start at all. The cars are held (engine running, brakes on) from the grid to GO. */

@@ -250,6 +250,14 @@ public final class RaceSession {
         return out;
     }
 
+    /**
+     * Lights out (server seconds), known from the first light on (the random hold is drawn then); NaN outside the
+     * lights. The grid's release is stamped on this instant ahead of time (core.race.RaceStart).
+     */
+    public double goAt() {
+        return phase == Phase.LIGHTS ? phaseAt + 4 * rules.lightInterval() + hold : Double.NaN;
+    }
+
     /** The lights: how many are on (0..5), for the countdown title. */
     public int lights() {
         return phase == Phase.LIGHTS ? lights : 0;

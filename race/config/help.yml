@@ -17,11 +17,12 @@ general-topics:
     shortText: how it works
     permission: bukkit.command.help
     fullText: |
-      the race menu in your hotbar: quick race or time trial on top, one click
-      what an icon is: hover it (phone: tap and hold), click or tap to pick it
+      the race menu in your hotbar: quick race or time trial on top, one tap
+      in a time trial the clock in your hotbar restarts the lap
       the server times every lap: pass every checkpoint in order
       all four wheels off and time gained: time trial, the lap doesn't count; race, 3 warnings then +5 s
       in the car, R (or the car button): restart lap, reset to checkpoint, ready, retire
+      in a race Shift twice leaves it; ⚠ on the board = a track-limits warning
       stuck for 3 s? you're put back at the last checkpoint (in a race, when there's a gap)
       /help modes: time trial, races, the proving ground
       /help driving: the keys

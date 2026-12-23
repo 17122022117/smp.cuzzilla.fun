@@ -7,10 +7,10 @@ import java.util.Set;
 
 /**
  * The ONE place the racing server changes a car's server-owned values (S_MODS), docs/RACING-PLAN.md § Needs 4: the grid
- * hold now, the per-class balance later. S_MODS becomes step-stamped (the cars team's N6); when it does, only this class
- * changes, and the release at GO can be stamped with the step every client applies it on (§ Named limit: the launch
- * step). Until then the release goes out at GO, the same message to every held car on the same server step; it is
- * never staggered by anyone's measured latency (client-influenced: a faked ping would be an invisible jump start).
+ * hold now, the per-class balance later. The grid's release is step-stamped (protocol 7, CarNet.modsAt): announced a
+ * lead ahead (core.race.RaceStart) and taken by every car, on its driver's client and on the server alike, at the step
+ * that is lights out on its race clock, whatever its ping (RACING-PLAN § The start). The instant is the same for every
+ * car; a driver's measured latency only sets how early the announcement goes out, never when their car goes.
  */
 final class RaceMods {
     private final CarNet net;
@@ -26,15 +26,29 @@ final class RaceMods {
         send(car, true);
     }
 
-    /** GO: every held car, in one go (the same server step). */
-    void releaseAll() {
-        for (CarNet.Body car : held) send(car, false);
-        held.clear();
+    /**
+     * The grid's release, announced ahead: each of {@code cars} still held lets go at the step that is {@code serverMs}
+     * (CarNet.clock() ms) on its race clock. Returns the smallest lead a driver got (ms; +inf when no driven car was held),
+     * under 0 = announced too late for that driver (one correction at most, CarServer.setModsAt).
+     */
+    double releaseAt(java.util.Collection<CarNet.Body> cars, double serverMs) {
+        double least = Double.POSITIVE_INFINITY;
+        for (CarNet.Body car : cars) {
+            if (car == null || !held.remove(car)) continue;
+            double lead = net.modsAt(car, blob(car, false), serverMs);
+            if (lead != 0) least = Math.min(least, lead);    // (0: a car nobody drives, it took the values at once)
+        }
+        return least;
+    }
+
+    /** GO, for a car still held then (it was placed after the announcement): it lets go at once. */
+    void releaseNow(java.util.Collection<CarNet.Body> cars) {
+        for (CarNet.Body car : cars) if (car != null) release(car);
     }
 
     /**
-     * One car lets go (the 1 s hold after a reset, docs/RACING-PLAN.md § Car-game review). Never at GO: the start
-     * releases every car together through {@link #releaseAll}.
+     * One car lets go at once (the 1 s hold after a reset, docs/RACING-PLAN.md § Car-game review). Never the start: the
+     * grid lets go together through {@link #releaseAt}.
      */
     void release(CarNet.Body car) {
         if (held.remove(car)) send(car, false);
@@ -50,6 +64,10 @@ final class RaceMods {
     }
 
     private void send(CarNet.Body car, boolean hold) {
-        net.mods(car, PhysCar.modsBlob(RaceHold.mods(car.sim.state(), hold, 1, 1), false, 0));
+        net.mods(car, blob(car, hold));
+    }
+
+    private static byte[] blob(CarNet.Body car, boolean hold) {
+        return PhysCar.modsBlob(RaceHold.mods(car.sim.state(), hold, 1, 1), false, 0);
     }
 }

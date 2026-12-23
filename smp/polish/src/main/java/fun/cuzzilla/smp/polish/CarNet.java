@@ -88,6 +88,8 @@ final class CarNet implements Listener, PluginMessageListener {
         final fun.cuzzilla.smp.polish.core.CarClickBoxes.Placed boxesAt;
         /** The click boxes' size as last sent (see place). */
         double boxWide, boxTall;
+        /** Its speed over the last half second (a pick's reach: core/CarPicks.Recent). */
+        final fun.cuzzilla.smp.polish.core.CarPicks.Recent recent = new fun.cuzzilla.smp.polish.core.CarPicks.Recent();
         /** Tests only (see boxLag): before and after the last placing, and the speed then. */
         double boxLagBefore, boxLagAfter, boxLagSpeed;
         final Set<Long> watchers = new HashSet<>();
@@ -173,9 +175,18 @@ final class CarNet implements Listener, PluginMessageListener {
         default void portal(Body car, Material portal) {
         }
 
-        /** A right-click on the car, from outside or by someone in it. True = that was all it did (nobody gets in). */
-        default boolean click(Body car, Player who) {
+        /**
+         * A right-click on the car, from outside or by someone in it. True = that was all it did (nobody gets in).
+         * {@code at}: where the click met the car (its pick box, car frame about the centre of mass) when the player's
+         * client picked it (C_PICK, a passing car as it is drawn); null = a click on its Interaction boxes, where the
+         * server's own ray from the eye tells.
+         */
+        default boolean click(Body car, Player who, double[] at) {
             return false;
+        }
+
+        /** A left-click on the car the player's client picked (C_PICK attack): what a punch on its boxes does. */
+        default void punched(Body car, Player who) {
         }
 
         /** The menu key, from someone seated in the car. */
@@ -328,6 +339,11 @@ final class CarNet implements Listener, PluginMessageListener {
             }
 
             @Override
+            public void pick(long player, int car, int button, double x, double y, double z) {
+                picked(players.get(player), cars.get(car), button, x, y, z);
+            }
+
+            @Override
             public void horn(int car) {
                 Body b = cars.get(car);
                 if (b != null) {
@@ -407,6 +423,10 @@ final class CarNet implements Listener, PluginMessageListener {
                     }
                 }
                 double ahead = arg.length > 2 ? Double.parseDouble(arg[2]) : 6;
+                if (arg.length > 3 && "race".equals(arg[3])) {     // "... race": the race server's spec (no fuel use, no wear)
+                    spec.fuelIdle = spec.fuelPerBlock = 0;
+                    spec.wearPerMeter = spec.wearPerSlipMeter = 0;
+                }
                 Location at = p.getLocation().add(p.getLocation().getDirection().setY(0).normalize().multiply(ahead));
                 Body b = spawn(at, p.getLocation().getYaw(), spec, arg[1], seats.toArray(new double[0][]));
                 return Map.of("car", b.id, "entity", b.root.getEntityId(), "seats", seats.size());
@@ -463,6 +483,11 @@ final class CarNet implements Listener, PluginMessageListener {
                             "from centre", b == null ? -1 : Math.sqrt(l.distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)))));
                 }
             }, plugin);
+            plugin.testHooks().state("car-picks", a -> {    // the clients' own picks (C_PICK) and what the server judged
+                List<Map<String, Object>> out = new ArrayList<>(pickLog);
+                pickLog.clear();
+                return Map.of("picks", out);
+            });
             plugin.testHooks().state("car-clicks", a -> {
                 List<Map<String, Object>> out = new ArrayList<>(clicks);
                 clicks.clear();
@@ -473,8 +498,19 @@ final class CarNet implements Listener, PluginMessageListener {
             List<Map<String, Object>> out = new ArrayList<>();
             for (Body b : cars.values()) {
                 CarServer.Car c = server.car(b.id);
-                out.add(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver,
+                Map<String, Object> row = new HashMap<>(Map.of("car", b.id, "x", b.at.px, "y", b.at.py, "z", b.at.pz, "speed", b.at.speed(), "mode", c.mode, "driver", c.driver,
                         "watchers", b.watchers.size(), "uuid", b.root.getUniqueId().toString(), "exact", java.util.HexFormat.of().formatHex(b.sim.save())));
+                List<String> by = new ArrayList<>(), serverBy = new ArrayList<>();   // who is kept posted, here and in the netcode
+                players.forEach((id, pl) -> {
+                    if (b.watchers.contains(id)) by.add(pl.getName());
+                    if (server.watches(id, b.id)) serverBy.add(pl.getName());
+                });
+                row.put("watchedBy", by);
+                row.put("serverWatchedBy", serverBy);
+                double[] lo = new double[3], hi = new double[3];                // the pick box (CarPick), in the model's frame (as the seats)
+                fun.cuzzilla.smp.cars.net.CarPick.box(PhysCar.bodySpec(b.spec), lo, hi);
+                row.put("pickBox", List.of(lo[0] + b.spec.comX, lo[1] + b.spec.comY, lo[2] + b.spec.comZ, hi[0] + b.spec.comX, hi[1] + b.spec.comY, hi[2] + b.spec.comZ));
+                out.add(row);
             }
             return Map.of("cars", out, "accepted", server.accepted, "corrected", server.corrected, "dropped", server.dropped,
                     "malformed", server.malformed, "saved", new HashMap<>(savedHex), "restored", new HashMap<>(restoredHex), "tracking", tracked.values().stream().mapToInt(Set::size).sum(), "hello", players.keySet().stream().filter(server::saidHello).count(),
@@ -679,6 +715,11 @@ final class CarNet implements Listener, PluginMessageListener {
         server.nudge(b.id, to, now());
     }
 
+    /** Puts the car somewhere at once, its riders with it (a jump for every picture of it). */
+    void jump(Body b, CarView to) {
+        server.teleport(b.id, to, now());
+    }
+
     /** People push a car nobody drives: the force (N, world axes) for the coming tick; zero ends it. */
     void push(Body b, double x, double z) {
         b.sim.push(x, 0, z);
@@ -732,6 +773,9 @@ final class CarNet implements Listener, PluginMessageListener {
                 e.setPersistent(false);
                 e.setResponsive(true);
                 e.getPersistentDataContainer().set(keyPart, PersistentDataType.INTEGER, id);
+                // which car a box belongs to, for the driving client: it leaves a passing car's boxes to its own pick of
+                // the car as drawn (C_PICK), and must know them (an Interaction has nothing else to tell; never drawn)
+                e.customName(net.kyori.adventure.text.Component.text(BOX_NAME + id));
             });
             byEntity.put(b.boxes[i].getEntityId(), b);
         }
@@ -815,6 +859,37 @@ final class CarNet implements Listener, PluginMessageListener {
     /** Server-owned values changed (fuel, wear, flats, engine allowed): PhysCar.modsBlob(). */
     void mods(Body b, byte[] blob) {
         server.setMods(b.id, blob, now());
+    }
+
+    /**
+     * Racing: the values hold from the step that is {@code serverMs} on the car's race clock ({@link #serverMs}), so
+     * every car of a grid switches at the same server instant whatever its ping (a release: RaceMods' topSpeedScale
+     * back to 1). Call it at least a round trip and a margin ahead; returns the lead its driver gets (ms), 0 for a car
+     * nobody drives (it takes the values at once). See CarServer.setModsAt.
+     */
+    double modsAt(Body b, byte[] blob, double serverMs) {
+        return server.setModsAt(b.id, blob, serverMs, now());
+    }
+
+    /**
+     * THE race clock (CarServer.serverMs): the server time, ms on this plugin's clock ({@link #clock()}), at which the
+     * car's step {@code seq} counts as run. Monotonic in seq; a client that holds its reports back is never credited
+     * earlier than they imply. Race timing (start, splits, finish) reads this, never a time a client states. NaN while
+     * nobody drives the car.
+     */
+    double serverMs(Body b, int seq) {
+        return server.serverMs(b.id, seq);
+    }
+
+    /** The car step of the server's newest state of the car (with {@link #serverMs}: when it was run). */
+    int seq(Body b) {
+        CarServer.Car c = server.car(b.id);
+        return c == null ? 0 : c.now.seq;
+    }
+
+    /** The clock setModsAt and serverMs count in (ms). */
+    static long clock() {
+        return now();
     }
 
     void disable() {
@@ -926,6 +1001,7 @@ final class CarNet implements Listener, PluginMessageListener {
                 }
                 ram(b, now);
             }
+            b.recent.add(b.at.speed());
             if (cars.containsKey(b.id)) {
                 events(b, now);
             }
@@ -1161,12 +1237,20 @@ final class CarNet implements Listener, PluginMessageListener {
         if (b == null || !b.watchers.add(player)) {
             return;
         }
+        CarServer.Car c = server.car(b.id);
+        boolean drives = c != null && c.driver == player;
         server.watch(player, b.id);
         Player p = players.get(player);
         for (int i = 0; p != null && i < b.riders.length; i++) {
             if (b.riders[i] != null) {
                 send(p, CarCodec.seat(b.id, i, b.riders[i].getEntityId()));
             }
+        }
+        if (drives) {
+            // Its client takes S_DRIVE only for a car it knows: the wheel went to it before this (a car placed far away
+            // and the driver seated at once, before Paper tracked it for them), so it is handed over again, after the
+            // car and its seats as on any way in (racing's e2e 2026-12-23: seated, no wheel).
+            server.redrive(b.id, now());
         }
     }
 
@@ -1212,9 +1296,24 @@ final class CarNet implements Listener, PluginMessageListener {
         if (t != null) {
             t.remove(b.id);
         }
+        if (rides(b, e.getPlayer())) {
+            // Never for one of its own riders: Paper untracks and tracks again around a long teleport or a view
+            // distance edge, and the S_REMOVE would take the driver's wheel (and a rider's seat) on their client while
+            // the server keeps them seated. They keep the car until they are out of it (onDismount).
+            return;
+        }
         if (b.watchers.remove(id)) {
             server.unwatch(id, b.id);
         }
+    }
+
+    private static boolean rides(Body b, Player p) {
+        for (Player r : b.riders) {
+            if (r == p) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @EventHandler
@@ -1231,6 +1330,7 @@ final class CarNet implements Listener, PluginMessageListener {
         tracked.remove(id);
         players.remove(id);
         exits.remove(e.getPlayer().getUniqueId());
+        once.forget(e.getPlayer().getUniqueId());
     }
 
     /** Tests only: who simulates the car now (the net layer's mode, by name). */
@@ -1291,7 +1391,10 @@ final class CarNet implements Listener, PluginMessageListener {
         if (ridden(p) == b) {
             return;                                      // (their own car's boxes are hidden from riders: see boxes())
         }
-        if (rules.click(b, p)) {
+        if (!once.first(p.getUniqueId(), 1, Bukkit.getCurrentTick())) {
+            return;                                      // (this press already came as the client's pick: C_PICK)
+        }
+        if (rules.click(b, p, null)) {
             return;
         }
         if (ridden(p) != null) {
@@ -1302,7 +1405,84 @@ final class CarNet implements Listener, PluginMessageListener {
         // event (PlayerInteractAtEntityEvent) was used first, and in the e2e run of 2026-12-22 the server had no
         // position for a click on these Interaction boxes (B got the first free seat instead of the rear door's). Why
         // it didn't arrive wasn't pinned down; the ray needs nothing from the client and it hits the car, not a box
-        Click at = clicked(b, p);
+        seatBy(b, p, clicked(b, p), fun.cuzzilla.smp.polish.core.CarPicks.SEAT_RANGE);
+    }
+
+    /** The name every click box of car {@code id} carries (the driving client reads the id from it). */
+    static final String BOX_NAME = "smp-car ";
+    /** One car click per player and button per tick (an Interaction click and a C_PICK of one press count once). */
+    private final fun.cuzzilla.smp.polish.core.CarPicks.Once once = new fun.cuzzilla.smp.polish.core.CarPicks.Once();
+
+    /** The first car attack of this player in this tick (the survival layer's punch asks: a pick and a box hit count once). */
+    boolean firstAttack(Player p) {
+        return once.first(p.getUniqueId(), 0, Bukkit.getCurrentTick());
+    }
+
+    /** Tests only: the picks this server judged since the last ask (the car-picks test hook). */
+    private final List<Map<String, Object>> pickLog = new ArrayList<>();
+
+    /**
+     * A player's client picked a car as it draws it (C_PICK; docs/CARS-PLAN.md § Driving client, "Clicking a car that
+     * drives past"; the netcode passed it on for a car this player watches, at most one per 50 ms). The point (car
+     * frame about the centre of mass) must lie in the car's pick box and within reach of the eye at the pose the server
+     * holds now (core/CarPicks); then the click does what a click on the car's boxes does, the seat by the claimed point.
+     */
+    void picked(Player p, Body b, int button, double x, double y, double z) {
+        if (p == null || b == null || !p.isOnline() || p.isDead() || p.getGameMode() == org.bukkit.GameMode.SPECTATOR || p.getWorld() != b.world) {
+            return;
+        }
+        boolean use = (button & Net.PICK_USE) != 0;
+        CarView v = b.at;
+        double[] lo = new double[3], hi = new double[3], pt = {x, y, z}, w = new double[3];
+        fun.cuzzilla.smp.cars.net.CarPick.box(PhysCar.bodySpec(b.spec), lo, hi);
+        fun.cuzzilla.smp.cars.net.CarPick.world(x, y, z, v.px, v.py, v.pz, v.qx, v.qy, v.qz, v.qw, w);
+        Location eye = p.getEyeLocation();
+        var range = p.getAttribute(org.bukkit.attribute.Attribute.ENTITY_INTERACTION_RANGE);
+        double reach = range == null ? 3 : range.getValue();
+        double speed = Math.max(v.speed(), b.recent.max());     // (the picture may be half a second old: run 8's braking car)
+        var verdict = (button & Net.PICK_OFF_HAND) != 0 ? null      // (vanilla's click on a car is the main hand's: the boxes ignore the off hand too)
+                : fun.cuzzilla.smp.polish.core.CarPicks.judge(lo, hi, pt, w, new double[] {eye.getX(), eye.getY(), eye.getZ()}, reach, speed, p.getPing());
+        boolean own = ridden(p) == b;
+        boolean first = verdict == fun.cuzzilla.smp.polish.core.CarPicks.Verdict.OK && !own && once.first(p.getUniqueId(), use ? 1 : 0, Bukkit.getCurrentTick());
+        if (plugin.testHooks().active()) {
+            double d = Math.sqrt((w[0] - eye.getX()) * (w[0] - eye.getX()) + (w[1] - eye.getY()) * (w[1] - eye.getY()) + (w[2] - eye.getZ()) * (w[2] - eye.getZ()));
+            Map<String, Object> m = new HashMap<>();
+            m.put("player", p.getName());
+            m.put("car", b.id);
+            m.put("use", use);
+            m.put("verdict", verdict == null ? "OFF_HAND" : verdict.name());
+            m.put("own", own);
+            m.put("first", first);
+            m.put("distance", d);
+            m.put("reach", fun.cuzzilla.smp.polish.core.CarPicks.reach(reach, speed, p.getPing()));
+            m.put("speed", speed);
+            m.put("ping", p.getPing());
+            m.put("point", List.of(x, y, z));
+            m.put("along", z - PhysCar.bodySpec(b.spec).cz);
+            m.put("tick", Bukkit.getCurrentTick());
+            pickLog.add(m);
+            plugin.testHooks().log("SMPCAR", Map.of("event", "pick", "player", p.getName(), "car", b.id, "use", use, "verdict", m.get("verdict"),
+                    "first", first, "along", m.get("along"), "speed", speed, "distance", d));
+        }
+        if (!first) {
+            return;
+        }
+        if (!use) {
+            rules.punched(b, p);
+            return;
+        }
+        if (rules.click(b, p, pt)) {
+            return;
+        }
+        if (ridden(p) != null) {
+            return;                                      // (seat changes: the car menu, C_ENTER)
+        }
+        seatBy(b, p, new Click(new double[] {x + b.spec.comX, y + b.spec.comY, z + b.spec.comZ}, fun.cuzzilla.smp.polish.core.CarSeats.face(pt, lo, hi)),
+                fun.cuzzilla.smp.polish.core.CarPicks.seatRange(speed, p.getPing()));
+    }
+
+    /** The seat by where the click met the car (null: the look missed it), or the line that every seat is taken. */
+    private void seatBy(Body b, Player p, Click at, double range) {
         boolean[] taken = new boolean[b.riders.length];
         for (int i = 0; i < taken.length; i++) {
             taken[i] = b.riders[i] != null;
@@ -1312,7 +1492,7 @@ final class CarNet implements Listener, PluginMessageListener {
             rules.full(b, p);
             return;
         }
-        enter(p, b, seat);
+        enter(p, b, seat, range);
     }
 
     /** Anyone may take any free seat; the driver's first. */
@@ -1332,7 +1512,8 @@ final class CarNet implements Listener, PluginMessageListener {
         double[] o = new double[3], r = new double[3];
         M.unrotate(v.qx, v.qy, v.qz, v.qw, eye.getX() - v.px, eye.getY() - v.py, eye.getZ() - v.pz, o);
         M.unrotate(v.qx, v.qy, v.qz, v.qw, d.getX(), d.getY(), d.getZ(), r);
-        double[] lo = {n.cx - n.hx, n.cy - n.hy - 0.4, n.cz - n.hz}, hi = {n.cx + n.hx, n.cy + n.hy, n.cz + n.hz};
+        double[] lo = new double[3], hi = new double[3];
+        fun.cuzzilla.smp.cars.net.CarPick.box(n, lo, hi);                // (the same box a client's pick is judged against)
         double t = fun.cuzzilla.smp.polish.core.GunMath.rayBox(o[0], o[1], o[2], r[0], r[1], r[2], lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
         if (t < 0) {
             return null;
@@ -1467,6 +1648,11 @@ final class CarNet implements Listener, PluginMessageListener {
     }
 
     void enter(Player p, Body b, int seat) {
+        enter(p, b, seat, fun.cuzzilla.smp.polish.core.CarPicks.SEAT_RANGE);
+    }
+
+    /** As enter, with the car's centre at most {@code range} blocks from the feet (a pick: CarPicks.seatRange). */
+    void enter(Player p, Body b, int seat, double range) {
         boolean change = b != null && ridden(p) == b && seat != 255;    // from one seat of the car to another
         if (change) {
             int from = -1;
@@ -1489,7 +1675,7 @@ final class CarNet implements Listener, PluginMessageListener {
             }
         }
         if (b == null || p.isInsideVehicle() && !change || p.getWorld() != b.world
-                || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > 6 * 6) {
+                || p.getLocation().distanceSquared(new Location(b.world, b.at.px, b.at.py, b.at.pz)) > range * range) {
             return;
         }
         int take = -1;
@@ -1646,6 +1832,11 @@ final class CarNet implements Listener, PluginMessageListener {
                 rules.seat(b, i, p, false);
                 if (i == 0 && cars.containsKey(b.id)) {
                     server.setDriver(b.id, 0, now());    // the car rolls on by itself from here
+                }
+                long id = pid(p);
+                if (!changingSeat.contains(p.getUniqueId()) && !tracked.getOrDefault(id, Set.of()).contains(b.id)
+                        && b.watchers.remove(id)) {
+                    server.unwatch(id, b.id);            // kept while they rode it (onUntrack): Paper no longer shows it them
                 }
             }
         }

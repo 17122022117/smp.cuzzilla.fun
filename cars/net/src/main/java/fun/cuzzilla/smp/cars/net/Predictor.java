@@ -42,8 +42,9 @@ public final class Predictor {
     private boolean forceSend;
     private int ack, contactCar, mods;
     /** Versions still to apply, in the order they came (one may leave out what an earlier one set). */
-    private final java.util.ArrayDeque<byte[]> modsNext = new java.util.ArrayDeque<>();
-    private int modsNewest;
+    /** The server-owned records and the car step each holds from, in step order: taken at that step, in replays too. */
+    private final java.util.ArrayList<int[]> modsAt = new java.util.ArrayList<>();
+    private final java.util.ArrayList<byte[]> modsBlob = new java.util.ArrayList<>();
     private double last = Double.NaN, acc;
     private List<RemoteCar> others;
 
@@ -60,6 +61,15 @@ public final class Predictor {
         // known up to planTo, and after that this one
         int[] held, plan;
         int planTo = Integer.MIN_VALUE, hold;
+        /** A car that comes in at a later step of ours than the replay starts from (JOINT_FIRST): stepped from here. */
+        int joinAt = Integer.MIN_VALUE;
+        /**
+         * Drawn from the snapshots for now (JOINT_FIRST with a report older than ours: its inputs since are a guess):
+         * simulated for our own car's contacts, drawn as the snapshots have it ({@link #shownHeld}) until the group's
+         * first real state, when its picture eases from there into the simulation.
+         */
+        boolean snapHeld, heldSeen;
+        final CarView heldShown = new CarView();
     }
 
     /** Told when a pushed car is no longer ours to simulate: its picture goes back to the snapshots from there. */
@@ -257,31 +267,39 @@ public final class Predictor {
      * next report boundary ({@link #poll}, at most a frame away); the reports from then on carry the version, so the
      * server re-simulates every report with the numbers the client used and nothing has to be corrected.
      */
-    public void mods(int version, byte[] blob) {
-        modsNewest = version;
-        modsNext.add(blob);
-        forceSend = true;
-        if (joint) {
-            takeMods();                                  // (the server's simulation has them already; its states say so)
+    /**
+     * The server's new values, holding from car step {@code from} on. Already past it (heard late): taken now, and kept
+     * for any replay through that step; the server's run takes it at that very step, so we are corrected at most once.
+     */
+    public void mods(int version, int from, byte[] blob) {
+        int i = modsAt.size();
+        while (i > 0 && modsAt.get(i - 1)[0] > from) {
+            i--;
         }
+        modsAt.add(i, new int[] {from, version});
+        modsBlob.add(i, blob);
+        if (from <= cur.seq) {
+            sim.mods(blob);
+            mods = version;
+        }
+        forceSend = true;
     }
 
-    private void takeMods() {
-        for (byte[] b : modsNext) {
-            sim.mods(b);
+    /** Before step {@code seq} is run (the first time or in a replay): the records that hold from it. */
+    private void modsStep(int seq) {
+        for (int i = 0; i < modsAt.size(); i++) {
+            if (modsAt.get(i)[0] == seq) {
+                sim.mods(modsBlob.get(i));
+                mods = modsAt.get(i)[1];
+            }
         }
-        modsNext.clear();
-        mods = modsNewest;
+        while (!modsAt.isEmpty() && modsAt.get(0)[0] < oldest - 1) {   // (no replay reaches back that far)
+            modsAt.remove(0);
+            modsBlob.remove(0);
+        }
     }
 
     private void applyMods() {
-        if (!modsNext.isEmpty()) {
-            for (byte[] b : modsNext) {
-                sim.mods(b);
-            }
-            modsNext.clear();
-            mods = modsNewest;
-        }
         regroup();
     }
 
@@ -365,7 +383,11 @@ public final class Predictor {
         }
         Body b = bodies[i];
         if (handoff != null) {
-            bodyView(b, ba);
+            if (b.snapHeld && b.heldSeen) {
+                ba.set(b.heldShown);
+            } else {
+                bodyView(b, ba);
+            }
             handoff.released(b.car, ba);
         }
         System.arraycopy(bodies, i + 1, bodies, i, nBodies - i - 1);
@@ -392,6 +414,34 @@ public final class Predictor {
 
     public boolean pushes(int car) {
         return find(car) >= 0;
+    }
+
+    /** Is this car drawn from our simulation? (false while its picture is held on the snapshots: {@link #shownHeld}) */
+    public boolean draws(int car) {
+        int i = find(car);
+        return i >= 0 && !bodies[i].snapHeld;
+    }
+
+    /** The car as the snapshots draw it, this frame: where a held picture eases from when it is let go. */
+    public void shownHeld(int car, CarView shown) {
+        int i = find(car);
+        if (i >= 0 && bodies[i].snapHeld) {
+            bodies[i].heldShown.set(shown);
+            bodies[i].heldSeen = true;
+        }
+    }
+
+    private void unhold(Body o) {
+        if (!o.snapHeld) {
+            return;
+        }
+        o.snapHeld = false;
+        if (o.heldSeen) {
+            bodyView0(o, bb);
+            o.blend.clear();
+            o.blend.moved(o.heldShown, bb);
+            o.blend.stretch(M.clamp(Math.sqrt(o.blend.size() / 4), 0.5, 0.75));
+        }
     }
 
     // ------------------------------------------------------------------ the joint simulation
@@ -461,7 +511,6 @@ public final class Predictor {
             }
             sentSeq = Math.max(oldest, Math.min(cur.seq, m.seq));   // every input since the report it starts from
             forceSend = true;
-            takeMods();
             return;
         }
         if (!joint || m.epoch != epoch && (m.flags & Net.JOINT_END) == 0) {
@@ -557,6 +606,11 @@ public final class Predictor {
             lead += ((cur.seq - n) - lead) * (leadKnown ? 0.1 : 1);     // how far ahead of the server's word we run
             leadKnown = true;
         }
+        if ((m.flags & Net.JOINT_FIRST) == 0) {
+            for (int k = 0; k < m.others; k++) {
+                unhold(listed[k]);                       // (the group's first real state: the guess is over)
+            }
+        }
         boolean same = sameSet && n <= cur.seq && n >= oldest && hashes[n & HIST - 1] == hash(m);
         for (int q = n + 1; same && q <= cur.seq; q++) {
             for (int k = 0; same && k < m.others; k++) {
@@ -586,10 +640,25 @@ public final class Predictor {
                 jointWaiting.remove(o);
                 bodies[nBodies++] = o;
             }
-            o.seq = m.otherSeq[k] - n;
+            // (JOINT_FIRST: the other car's state holds at step otherAt of ours, not at n. Before n it is run on alone,
+            // on the input it held, as the server's group runs a car from its report to the group's clock; after n it
+            // comes into our replay at that step.)
+            int at = m.otherAt[k];
+            o.seq = m.otherSeq[k] - at;
             o.sim.load(m.otherExact[k]);
+            o.joinAt = Integer.MIN_VALUE;
+            for (int s = at + 1; s <= n; s++) {
+                o.sim.step(m.otherInput[k]);
+            }
+            if (at > n) {
+                o.joinAt = at + 1;
+            }
+            if (at < n && (m.flags & Net.JOINT_FIRST) != 0 && !had) {
+                o.snapHeld = true;                       // (its inputs from at to now are a guess: drawn from the snapshots)
+                o.heldSeen = false;
+            }
             o.sim.view(o.cur);
-            o.cur.seq = m.otherSeq[k];
+            o.cur.seq = Math.max(n, at) + o.seq;
             o.cur.input = m.otherInput[k];
             o.prev.set(o.cur);
             o.exact = had ? null : NEW;                  // (marks a newcomer until its blend is set, below)
@@ -696,6 +765,7 @@ public final class Predictor {
 
     /** One step of our car and the cars it pushes. */
     private void stepGroup(int input) {
+        modsStep(prev.seq + 1);
         if (joint && nBodies > 0) {                      // every member, the lower car id first (as on the server)
             int step = prev.seq + 1, k = 0;
             boolean placed = false;
@@ -708,6 +778,9 @@ public final class Predictor {
                     gInputs[k] = input;
                     k++;
                     placed = true;
+                }
+                if (o != null && step < o.joinAt) {
+                    continue;                            // (not in it yet: it stands where its state has it)
                 }
                 if (o != null) {
                     int theirs = planned(o, step);
@@ -725,6 +798,9 @@ public final class Predictor {
             push.step(gSims, gSpecs, gInputs, k, first);
             for (int i = 0; i < nBodies; i++) {
                 Body o = bodies[i];
+                if (step < o.joinAt) {
+                    continue;
+                }
                 o.sim.view(o.cur);
                 o.cur.seq = step + o.seq;
                 o.cur.input = o.input;
@@ -971,10 +1047,7 @@ public final class Predictor {
         yours = 0;
         ack = m.id;
         forceSend = true;
-        if (!modsNext.isEmpty()) {                           // the server put these into the state it just sent
-            modsNext.clear();
-            mods = modsNewest;
-        }
+        // (the server's state holds every record from its step or before; later ones are taken at their steps)
         // A takeover from before the step at which we already took one: the same braking, an earlier (or the same)
         // state of it, which we ran on to that step as the server did. It says nothing new; it is answered (ack) and
         // changes nothing. (A line that was dead gives back the takeover and every time it was sent again, one after

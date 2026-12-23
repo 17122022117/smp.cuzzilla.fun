@@ -652,7 +652,10 @@ def first(q, mark, who, hint, timeout=8):
     assert len(got) == 1 and got[0]["channel"] in ("ACTIONBAR", "CHAT"), got
     mm = re.sub(r"</?(?:glow|text|iron)>", "", CONFIG["messages"]["hint-" + hint])
     if "<" not in mm:                                        # (a hint with a placeholder, <owner>: not compared)
-        assert got[0]["plain"].split() == mm.split(), (got[0]["plain"], mm)
+        plain = got[0]["plain"]
+        if got[0]["channel"] == "CHAT":                       # (chat lines carry the [SMP] tag: qol_fixtures checks it)
+            plain = plain.removeprefix("[SMP] ")
+        assert plain.split() == mm.split(), (got[0]["plain"], mm)
     return got[0]
 
 
@@ -1067,23 +1070,27 @@ def test_no_car_hint_names_a_wrong_key():
 
 
 def test_help_cars_names_every_key_the_client_uses(cars):
-    """/help cars as a player gets it (the server's help.yml through our HelpCommand): at most 9 lines, no wrong key,
-    and every car key is on it: R car menu, H horn, K lights, F5 view, Shift gets out, and how to get in (right-click
-    a car to drive it; click a door to take that seat: the supervisor's wording of 2026-12-22)."""
+    """/help cars and /help driving (linked from it) as a player gets them (the server's help.yml through our
+    HelpCommand): each at most 9 lines, no wrong key, and every car key is on one of them: R car menu, H horn, K lights,
+    F5 view, Shift gets out, and how to get in (right-click a car to drive it; click a door to take that seat: the
+    supervisor's wording of 2026-12-22). The page was split into cars / driving / upkeep for main's closed-chat rule."""
     q = cars
     p = q.player(A)
-    mark = q.con.mark
-    p.chat("/help cars")
-    lines = wait(lambda: [l["plain"].lstrip("· ") for l in q.con.logs("SMPHELP", mark) if l["key"] == "help-topic-line"], "the cars page")
-    time.sleep(0.5)
-    lines = [l["plain"].lstrip("· ") for l in q.con.logs("SMPHELP", mark) if l["key"] == "help-topic-line"]
-    text = "\n".join(lines)
-    print("HELP CARS:\n" + text)
-    assert len(lines) <= 9, f"/help cars fits the closed chat (9 lines): {len(lines)}"
+    pages = {}
+    for page in ("cars", "driving"):
+        mark = q.con.mark
+        p.chat(f"/help {page}")
+        wait(lambda: [l for l in q.con.logs("SMPHELP", mark) if l["key"] == "help-topic-line"], f"the {page} page")
+        time.sleep(0.5)
+        pages[page] = [l["plain"].lstrip("· ") for l in q.con.logs("SMPHELP", mark) if l["key"] == "help-topic-line"]
+        print(f"HELP {page.upper()}:\n" + "\n".join(pages[page]))
+        assert len(pages[page]) <= 9, f"/help {page} fits the closed chat (9 lines): {len(pages[page])}"
+    assert any(l.startswith("/help driving") for l in pages["cars"]), "/help cars links /help driving"
+    text = "\n".join(pages["cars"] + pages["driving"])
     assert wrong_keys(text) == [], wrong_keys(text)
     missing = [what for what, rx in (("R car menu", r"\bR car menu"), ("H horn", r"\bH horn"), ("K lights", r"\bK lights"),
                                      ("F5 view", r"\bF5\b"), ("Shift gets out", r"Shift gets out"),
                                      ("right-click a car to drive it", r"right-click a car to drive it"),
                                      ("click a door to take that seat", r"click a door to take that seat"))
                if not re.search(rx, text)]
-    assert not missing, f"/help cars doesn't name: {missing}"
+    assert not missing, f"/help cars + driving don't name: {missing}"

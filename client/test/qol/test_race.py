@@ -252,24 +252,58 @@ def trialist(race, driver, built):
     act(race, D, "trial", TRACK)
     seated(race, D)
     yield D
+    close_dialog(driver)
     bot(race, D, "drive", 0, 0, 0)
     act(race, D, "lobby")
     bot(race, D, "off")
 
 
-def test_the_menus_open_without_chat_or_keys(race, driver, trialist):
-    """The lobby menu and the car menu (what R / the car button / gamepad X open) as screens; pictures for the eye."""
-    act(race, D, "menu")
-    wait_for(lambda: race.test("state", "race")["players"][D]["screen"] == "lobby", "the lobby menu", 10)
-    driver.page.wait_for_timeout(600)
-    shot(driver, "menu-lobby")
+def test_the_menus_are_dialogs_with_text_buttons(race, driver, trialist):
+    """The car menu (what R / the car button / gamepad X open) is a chest of named items while seated: the client holds a
+    dialog sent to a seated player until they leave the car (G5 runs 1-2, open client question), restart and reset in
+    the first two slots, leaving last; a real click on "Reset to checkpoint" resets the car. On foot the lobby is a
+    vanilla dialog with text buttons (car-nerd review G4 item 1), quick race and the last track's time trial first; a
+    real click on a track opens the track dialog (a second dialog: its delay is noted too), its footer goes back."""
     side = run_of(race, D)["sidebar"]
     assert len(side) >= 3, f"the time-trial sidebar: car, best, record (+ medals): {side}"
+    since = mark(race)
     act(race, D, "carmenu")
-    wait_for(lambda: race.test("state", "race")["players"][D]["screen"].startswith("car"), "the car menu", 10)
-    driver.page.wait_for_timeout(600)
+    car = menu_shown(race, driver, since, "car-trial")
+    assert car.get("chest"), f"seated: the chest form {car}"
+    assert car["buttons"] == ["restart_flying", "reset", "restart_standing", "change_car", "other_track", "lobby"], car
     shot(driver, "menu-car")
-    driver.page.keyboard.press("Escape")
+    since = mark(race)
+    click_menu(race, driver, car, "reset")
+    wait_for(lambda: events(race, since, "reset", D), "the reset from the clicked item", 10)
+    wait_for(lambda: not (driver.g.screens and driver.g.screens[-1] == "ContainerScreen"), "the car menu closed after the click", 10)
+    assert run_of(race, D)["carId"] >= 0, "still in the car"
+    bot(race, D, "drive", 0, 0, 0)
+    act(race, D, "lobby")                                         # on foot in the lobby
+    wait_for(lambda: run_of(race, D) is None or run_of(race, D).get("carId", -1) < 0, "out of the car", 15)
+    since = mark(race)
+    act(race, D, "menu")
+    lobby = menu_shown(race, driver, since, "lobby")
+    assert not lobby.get("chest"), f"on foot: a dialog {lobby}"
+    assert lobby["buttons"][:2] == ["quick", "trial_last"], lobby
+    assert "proving" in lobby["buttons"] and any(b.startswith("track:") for b in lobby["buttons"]), lobby
+    shot(driver, "menu-lobby")
+    since = mark(race)
+    click_menu(race, driver, lobby, "track:" + TRACK)
+    track = menu_shown(race, driver, since, "track")
+    shot(driver, "menu-track")
+    click_menu(race, driver, track, track["exit"])                # back: the lobby again
+    close_dialog(driver)
+
+
+def test_the_boss_bar_carries_the_lap_clock_and_seating_says_what_shift_does(race, trialist):
+    """The time trial's per-frame numbers are in the boss bar's title (car-nerd review G4 item 3); right after seating
+    the action bar says what Shift does here, over vanilla's "Press Left Shift to dismount" (item 5)."""
+    import re
+    seated_lines = [e for e in race.logs("SMPRACE") if e["event"] == "seated-line" and e.get("player") == D]
+    assert seated_lines and seated_lines[-1]["key"] == "race-seated-trial", seated_lines[-3:]
+    bar = wait_for(lambda: (run_of(race, D) or {}).get("bar"), "the time-trial boss bar", 10)
+    assert "foundry" in bar.lower() or "lap" in bar.lower(), bar
+    assert re.search(r"lap \d", bar), f"the lap in the boss bar: {bar}"
 
 
 def test_a_bot_lap_in_time_trial_gives_a_valid_time(race, trialist):
@@ -296,17 +330,32 @@ def test_a_corner_cut_over_the_runoff_is_caught(race, trialist):
     #                                          ~0.4 s and sometimes kept a wheel on the kerb; run 7: 75 % deep drove into
     #                                          the run-off's outer edge, stuck again after every reset)
 
-    def aim(p):                                                   # through the run-off, mid-way, near the apex
+    # The cut line from the BUILT cells (race-path: p[5] = the first column off the track along the inside normal, p[6]
+    # = the last column inside the barrier, both from BuiltTrack's cell map, i.e. what was built): the car's centre at
+    # least CLEAR from the road's edge (all four wheels off: half the car's width and a margin) and at least CLEAR from
+    # the barrier, as deep as 60 % between them. Run 8: the old 60 %-of-the-width line met the barrier where the run-off
+    # narrows at the corner's ends and the bot got stuck there. Where the run-off is too narrow for that, the line
+    # stays on the road.
+    CLEAR = 1.4
+
+    def aim(p):                                                   # through the run-off, near the apex
         if not (s0 <= p[3] <= s1) or p[6] <= 0:
+            return p[0], p[2]
+        d = min(p[5] + 0.6 * (p[6] - p[5]), p[6] - CLEAR)
+        if d < p[5] + CLEAR:
             return p[0], p[2]
         i = pts.index(p)
         a, b = pts[i - 1], pts[(i + 1) % len(pts)]
         hx, hz = b[0] - a[0], b[2] - a[2]
         h = math.hypot(hx, hz)
         nx, nz = (hz / h, -hx / h) if p[4] >= 0 else (-hz / h, hx / h)
-        d = p[5] + 0.6 * (p[6] - p[5])
         return p[0] + nx * d, p[2] + nz * d
 
+    span = [p for p in pts if s0 <= p[3] <= s1 and p[6] > 0]
+    off = [p for p in span if min(p[5] + 0.6 * (p[6] - p[5]), p[6] - CLEAR) >= p[5] + CLEAR]
+    print(f"CUT apex s={apex[3]:.0f} curv={apex[4]:.3f}; {len(span)} samples with run-off in ±35, {len(off)} deep enough; "
+          f"run-off (from, to) there: {[(round(p[5], 1), round(p[6], 1)) for p in span]}")
+    assert len(off) >= 5, f"the cut line leaves the road on {len(off)} samples only (run-off too narrow for CLEAR {CLEAR})"
     since = mark(race)
     drv = Pursuit(race, D, pts, v=12.0, lateral=aim)
 
@@ -366,8 +415,100 @@ def shot(g, name):
     g.page.screenshot(path=str(SHOTS / f"{name}.png"))
 
 
+# ---------------------------------------------------------------------------------- G5: racing menus as vanilla dialogs
+DIALOG_HEADER, DIALOG_FOOTER = 33, 33     # GUI px: vanilla's HeaderAndFooterLayout (test_mailbox.dialog_xy)
+
+
+def dialog_xy(p, scr, button):
+    """Page position of a button of a racing dialog (RaceMenus.show), from what the server logged for it: the body's
+    line count, the columns and the buttons in order. Like test_mailbox.dialog_xy: the column hangs from the top (30 px
+    under the 33 px header, higher when the screen is too short) and the exit button sits in the 33 px footer. The body
+    (plain lines, never wrapped at its 300 px) is 9 px a line; the text widget may pad it by up to 4 px top and bottom,
+    so the aim takes the middle (+4): a 20 px button is hit either way. Buttons: 20 px rows, 2 px apart; 220 px wide in
+    one column, 150 px in two."""
+    _, _, w, h = p.gui()
+    cx = w / 2
+    if button == scr["exit"]:
+        return p.gui_xy(cx, h - 22)
+    i, cols = scr["buttons"].index(button), scr["columns"]
+    rows = (len(scr["buttons"]) + cols - 1) // cols
+    body = scr["bodyLines"] * 9 + 4 + 10 if scr["bodyLines"] else 0
+    top = min(DIALOG_HEADER + 30, h - DIALOG_FOOTER - (body + rows * 22 - 2))
+    y = top + body + (i // cols) * 22 + 10
+    x = cx if cols == 1 else cx - (cols * 150 + (cols - 1) * 2) / 2 + (i % cols) * 152 + 75
+    return p.gui_xy(x, y)
+
+
+def dialog_shown(race, drv, since, kind):
+    """The server showed `kind` to the driver since `since`, and the client has a dialog screen up: the server's log."""
+    scr = wait_for(lambda: ([e for e in events(race, since, "screen", drv.name) if e["kind"] == kind] or [None])[-1],
+                   f"the {kind} dialog for {drv.name}", 15)
+    t0 = time.time()                                              # the server has opened it (its log line is in)
+    # (40 s like test_mailbox.open_dialog: a freshly booted headless client under load took > 20 s for its FIRST
+    # dialog there; G5 run 1 here: > 15 s, then it showed after the test had given up)
+    wait_for(lambda: drv.g.screens and "Dialog" in drv.g.screens[-1], f"{drv.name}'s client shows the {kind} dialog "
+             f"(screens {drv.g.screens[-4:]})", 40)
+    note_delay(kind, time.time() - t0)
+    drv.page.wait_for_timeout(500)
+    return scr
+
+
+def note_delay(kind, s):
+    """From the server's open to the client's dialog screen, per dialog in order (the first one is slow on a fresh
+    client: is that a one-time load?). Kept beside the shots: dialog-delays.txt."""
+    SHOTS.mkdir(parents=True, exist_ok=True)
+    with open(SHOTS / "dialog-delays.txt", "a") as f:
+        f.write(f"{time.strftime('%H:%M:%S')} {kind} {s:.2f} s\n")
+    print(f"DIALOG {kind}: the client showed it {s:.2f} s after the server opened it")
+
+
+def close_dialog(drv):
+    """A dialog is no inventory, so close_any_screen (which asks the server) can't see one: Escape runs its exit
+    button (the server dismisses it). G5 run 1: a lobby dialog that showed late stayed up into the race test, and
+    grab()'s click landed on one of its buttons."""
+    for _ in range(3):
+        if not (drv.g.screens and ("Dialog" in drv.g.screens[-1] or drv.g.screens[-1] == "WaitingForResponseScreen")):
+            return
+        drv.close_screen()
+        drv.page.wait_for_timeout(600)
+
+
+def menu_shown(race, drv, since, kind):
+    """A racing menu, as the server logged it: the chest form for a seated player (RaceMenus.showChest), else a dialog."""
+    scr = wait_for(lambda: ([e for e in events(race, since, "screen", drv.name) if e["kind"] == kind] or [None])[-1],
+                   f"the {kind} menu for {drv.name}", 15)
+    if not scr.get("chest"):
+        return dialog_shown(race, drv, since, kind)
+    wait_for(lambda: drv.g.screens and drv.g.screens[-1] == "ContainerScreen",
+             f"{drv.name}'s client shows the {kind} chest (screens {drv.g.screens[-4:]})", 20)
+    drv.page.wait_for_timeout(500)
+    return scr
+
+
+def click_menu(race, drv, scr, button):
+    """A real click on a racing menu's button: an item of the chest form, or a dialog button."""
+    if not scr.get("chest"):
+        return click_dialog(race, drv, scr, button)
+    since = mark(race)
+    slot = scr["exitSlot"] if button == scr["exit"] else scr["slots"][scr["buttons"].index(button)]
+    drv.click(drv.container_slot_xy(scr["rows"], slot))
+    got = wait_for(lambda: events(race, since, "choose", drv.name), f"{drv.name}'s click on {button} ({scr['kind']})", 10)[0]
+    assert got["button"] == button and got["kind"] == scr["kind"], f"clicked {button} on {scr}, the server heard {got}"
+    return got
+
+
+def click_dialog(race, drv, scr, button):
+    """A real click on the button in the driver's client; the server must hear exactly that button."""
+    since = mark(race)
+    drv.click(dialog_xy(drv, scr, button))
+    got = wait_for(lambda: events(race, since, "choose", drv.name), f"{drv.name}'s click on {button} ({scr['kind']})", 10)[0]
+    assert got["button"] == button and got["kind"] == scr["kind"], f"clicked {button} on {scr}, the server heard {got}"
+    return got
+
+
 def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, built):
     driver.close_any_screen()
+    close_dialog(driver)
     since = mark(race)
     bot_off(race, D)                                              # D: our real client drives (keys); R: CarBot
     bot(race, R, "on")
@@ -378,6 +519,11 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     driver.grab()
     driver.page.wait_for_timeout(1500)
     shot(driver, "race-forming")
+    # (after the one-time forming hint when one comes with the seat: the line follows it, RaceGame.seatedLine)
+    lines = wait_for(lambda: [e for e in events(race, since, "seated-line") if e.get("player") == D], "the seated line", 12)
+    assert lines[0]["key"] == "race-seated-forming", f"after seating in a forming race: {lines}"
+    bar = run_of(race, D)["bar"]
+    assert bar.startswith("forming · ") and " ready · " in bar, f"the forming boss bar, short (item 4): {bar}"
     for who in (D, R):
         act(race, who, "ready")
     wait_for(lambda: events(race, since, "grid"), "the grid", 40)
@@ -402,6 +548,8 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
         if not shotted and mine.get("passed", 0) >= 3:               # (along wraps: ~1070 on the grid before the line)
             side = mine["sidebar"]
             assert len(side) == 2 and any(D in l for l in side), f"the race sidebar lists both drivers: {side}"
+            bar = mine["bar"]
+            assert __import__("re").match(r"(Lap \d+/\d+|FINAL LAP) · P\d · \d+:\d\d\.\d", bar), f"the per-frame boss bar (item 3): {bar}"
             shot(driver, "race-hud-mid-lap")
             shotted = True
         time.sleep(0.05)
@@ -413,8 +561,21 @@ def test_a_two_player_race_counts_down_and_gives_results(race, driver, rival, bu
     fin = events(race, since, "finished")
     assert [f["place"] for f in fin] == [1, 2], fin
     assert res["fastest"] > 0
-    driver.page.wait_for_timeout(800)
-    shot(driver, "race-results")
+    at_results = mark(race)
+    t_results = time.time()
+    driver.page.wait_for_timeout(1500)
+    shot(driver, "race-results")                                 # results first: the place title and the chat table
+    assert not events(race, at_results, "vote-open"), "the race-again dialog waits until the results were seen"
+    wait_for(lambda: events(race, at_results, "vote-open"), "the race-again dialog", 15)
+    after = time.time() - t_results
+    assert after >= 5.0, f"the vote opened {after:.1f} s after the results (item 2: ~6-8 s)"
+    vote = menu_shown(race, driver, at_results, "vote")
+    # (the results are in the dialog's body; the chest form, for a driver still seated, has them in the chat table)
+    assert vote["buttons"] == ["vote_same", "vote_next", "lobby"] and (vote.get("chest") or vote["bodyLines"] >= 3), vote
+    shot(driver, "race-vote")
+    click_menu(race, driver, vote, vote["exit"])
+    wait_for(lambda: not (driver.g.screens and ("Dialog" in driver.g.screens[-1] or driver.g.screens[-1] == "ContainerScreen")),
+             "the vote menu closed", 10)
 
 
 def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driver, rival, built):
@@ -422,8 +583,9 @@ def test_shift_in_a_race_is_refused_without_flicker_and_twice_retires(race, driv
     the server, our client keeps the wheel), a second Shift within the window retires. Screenshots before/after the
     refused Shift go to RACE_SHOTS for the eye."""
     wait_for(lambda: not [r for r in game(race)["races"] if r["track"] == TRACK and r["phase"] != "CLOSED"],
-             "the last race on the track closed (results and the vote take 15 s)", 40)
-    driver.close_any_screen()                                     # the race-again vote: grab() must not click into it
+             "the last race on the track closed (results and the vote take 25 s)", 70)
+    driver.close_any_screen()
+    close_dialog(driver)                                          # the race-again vote: grab() must not click into it
     since = mark(race)
     bot_off(race, D)
     bot(race, R, "on")

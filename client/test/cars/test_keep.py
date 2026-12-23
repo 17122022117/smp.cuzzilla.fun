@@ -72,7 +72,8 @@ def test_keep_the_stack_up_to_drive_by_hand(cars, browser):
     uid, name = PLAYERS[0]
     headless = SECONDS > 0
     # the window for a person: on the graphics card (as SMP_GPU=1 gives the suites), at the screen's own size
-    gpu = ["--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist", "--enable-gpu"]
+    # headed window on the desktop: ANGLE OpenGL (Vulkan flags give no WebGL2 on the X11 desktop: "WebGL2 unavailable")
+    gpu = ["--use-angle=gl", "--ignore-gpu-blocklist", "--enable-gpu"]
     window = browser if headless else browser.browser_type.launch(headless=False, args=gpu + ["--start-maximized"])
     ctx = window.new_context(viewport={"width": 1280, "height": 720}) if headless else window.new_context(no_viewport=True)
     try:

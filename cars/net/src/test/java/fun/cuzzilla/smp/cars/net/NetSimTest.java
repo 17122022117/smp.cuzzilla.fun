@@ -62,6 +62,31 @@ class NetSimTest {
         return new Bench.World().wall(-205, -205, -200, 205).wall(60, -205, 65, 205).wall(-205, -205, 205, -200).wall(-205, 200, 205, 205);
     }
 
+    /** Inner faces of the arena's walls (see arena): x = -200 and 60, z = -200 and 200. */
+    private static final double[] FACES_X = {-200, 60}, FACES_Z = {-200, 200};
+    /** A body corner this close to a wall face (blocks): the car is pressed against it. */
+    private static final double AT_WALL = 0.1;
+
+    /** Is the car at {x, z, yaw} (Rig.at) pressed against one of the arena's walls? */
+    static boolean atWall(double[] p, CarSpec s) {
+        double sin = Math.sin(p[2]), cos = Math.cos(p[2]);
+        for (int i = 0; i < 4; i++) {
+            double lx = (i & 1) == 0 ? -s.hx : s.hx, lz = s.cz + ((i & 2) == 0 ? -s.hz : s.hz);
+            double x = p[0] + cos * lx + sin * lz, z = p[1] - sin * lx + cos * lz;
+            for (double f : FACES_X) {
+                if (Math.abs(x - f) < AT_WALL) {
+                    return true;
+                }
+            }
+            for (double f : FACES_Z) {
+                if (Math.abs(z - f) < AT_WALL) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     static final class Cond {
         String name;
         double rtt = 60, jitter = 0.3, loss;
@@ -128,7 +153,8 @@ class NetSimTest {
             }
         }
         r.wall = Rig.compare(seen, truth, r.wallAt - 0.3, r.wallAt + 1.2, dt);
-        r.whole = Rig.compare(seen, truth, 1.5, 24.5, dt);
+        CarSpec spec = PhysCar.netSpec(Bench.sedan());
+        r.whole = Rig.compare(seen, truth, 1.5, 24.5, dt, t -> atWall(Rig.at(truth, t), spec));
         // how much closer to the arena's walls the drawn car got than the true car ever did
         double truest = 0, drawnMost = 0;
         for (Rig.Frame x : truth) {
@@ -194,15 +220,15 @@ class NetSimTest {
     @Test void anHonestDriveIsNeverCorrectedAndLooksSmoothToEveryone() {
         out("### Honest drive (25 s: launch, slalom, full stop, handbrake turn, flat out into a wall)");
         out("");
-        out("| condition | corrections | watcher lag ms | off the true line p95 / max (blocks) | at fixed lag: pos p95 / max (blocks) | heading p95 / max (°) | jerk: drawn ÷ true, hits left out | frame Δv: drawn / true / excess (m/s) | backtrack (blocks) | frames guessed > 50 ms ahead | drawn past the wall (blocks) |");
-        out("|---|---|---|---|---|---|---|---|---|---|---|");
+        out("| condition | corrections | watcher lag ms | off the true line p95 / max (blocks) | at fixed lag: pos p95 / max (blocks) | heading p95 / max (°) | jerk: drawn ÷ true, hits left out (a clean link: frames pressed against a wall too) | frame Δv: drawn / true / excess (m/s) | backtrack (blocks) | frames guessed > 50 ms ahead | drawn past the wall (blocks) | pressed against a wall (out of the jerk): frames, off the true line max (blocks), frame Δv against the true one, worst (m/s) |");
+        out("|---|---|---|---|---|---|---|---|---|---|---|---|");
         List<String> failures = new ArrayList<>();
         for (Cond c : grid()) {
             Result r = honest(c, 42);
             Rig.Report w = r.whole;
-            out(f("| %s | %d | %.0f | %.3f / %.3f | %.3f / %.3f | %.2f / %.2f | %.2f | %.2f / %.2f / %.2f | %.3f | %.1f %% | %.3f |",
-                    c.name, r.driver.corrections, w.lagMs, w.pathP95, w.pathMax, w.errP95, w.errMax, w.headP95, w.headMax, w.jerkRatio,
-                    w.dvMax, w.dvTrueMax, w.dvExcess, w.backtrack, w.guessed * 100, r.pastWall));
+            out(f("| %s | %d | %.0f | %.3f / %.3f | %.3f / %.3f | %.2f / %.2f | %.2f | %.2f / %.2f / %.2f | %.3f | %.1f %% | %.3f | %d, %.3f, %.2f |",
+                    c.name, r.driver.corrections, w.lagMs, w.pathP95, w.pathMax, w.errP95, w.errMax, w.headP95, w.headMax, c.name.contains("loss 0 %") || c.name.contains("fps") ? w.jerkRatioOffWall : w.jerkRatio,
+                    w.dvMax, w.dvTrueMax, w.dvExcess, w.backtrack, w.guessed * 100, r.pastWall, w.wallFrames, w.wallPath, w.wallDv));
             if (System.getenv("CARS_DEBUG") != null) {
                 System.out.println(f("%s: wall at %.2f, worst path at %.3f, worst dv excess at %.3f", c.name, r.wallAt, w.pathMaxAt, w.dvExcessAt));
             }
@@ -217,7 +243,18 @@ class NetSimTest {
             // is as smooth as the car; where snapshots come late, each one that was guessed past is blended back.
             boolean clean = c.name.contains("loss 0 %") || c.name.contains("fps");
             boolean fps = c.name.contains("fps");            // (frames of another length cut the bumps after the wall differently)
-            check(failures, c.name, "jerk ratio", w.jerkRatio, fps ? 1.75 : clean ? c.rtt >= 250 ? 1.65 : 1.25 : 3.65);
+            // On a clean link the frames while the true car is pressed against a wall are left out of the jerk: there the
+            // body's velocity into the wall is not its motion, and the picture's cubic ripples by a millimetre or two at
+            // the snapshot rate (the cagouille slides 5 s along the arena wall: 1.87 with them, 1.11 without, over 10
+            // draws). They are held to their own measures instead, below. On a lossy link the blends dominate and the
+            // bars were set with those frames in (the sedan's bounce off the wall dilutes them: 2.9 → 19.6 at ping 250
+            // with 2 % loss without), so the ratio keeps them there.
+            check(failures, c.name, "jerk ratio", clean ? w.jerkRatioOffWall : w.jerkRatio, fps ? 1.75 : clean ? c.rtt >= 250 ? 1.65 : 1.25 : 3.65);
+            // Pressed against a wall or sliding along it (bumps apart, see Rig.WALL_BUMP): the picture's distance from
+            // the true line and a frame's velocity change against the true one, each held to the worst of six cars × 10
+            // draws and a quarter (clean 0.044 / 0.124, the ripple; lossy 1.00 / 2.31; ping 250 with 5 % loss 1.61 / 5.57)
+            check(failures, c.name, "pressed against a wall: off the true line", w.wallPath, worst ? 2.0 : rough ? 1.25 : 0.055);
+            check(failures, c.name, "pressed against a wall: frame Δv against the true one", w.wallDv, worst ? 7.0 : rough ? 2.9 : 0.16);
             check(failures, c.name, "frame Δv excess", w.dvExcess, worst ? 6.0 : rough ? 2.5 : fps ? 1.2 : 0.5);
             check(failures, c.name, "backtrack", w.backtrack, rough ? 0.25 : 0.02);
             check(failures, c.name, "past the wall", r.pastWall, worst ? 2.5 : rough ? 1.0 : 0.02);

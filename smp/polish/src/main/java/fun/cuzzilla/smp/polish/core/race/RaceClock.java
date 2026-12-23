@@ -1,37 +1,28 @@
 package fun.cuzzilla.smp.polish.core.race;
 
+import java.util.function.DoubleSupplier;
+import java.util.function.IntToDoubleFunction;
+
 /**
- * The one seam where a race car's own step becomes server time (docs/RACING-PLAN.md § Named limit: the timing clock):
- * every start, checkpoint, split, finish and penalty is judged in server view through here, never by a client-stated
- * time or a latency. The cars team's N6 brings {@code CarNet.serverMs(Body, int seq)} (the CarServer's own clock offset
- * for the car); until then {@link Anchored} anchors the car's steps to the server clock at one moment the server chose.
+ * The one seam where a race car's own step becomes server time (docs/RACING-PLAN.md § Timing in server view): every
+ * start, checkpoint, split, finish and penalty is judged in server view through here, never by a client-stated time
+ * or a latency. The source is the cars' race clock, {@code CarNet.serverMs(Body, seq)} (CarServer.serverMs: the car's
+ * step against the low edge of its driver's report timing, never lower than when a release was stamped on it), so a
+ * client that holds its reports back is never credited earlier than they imply.
  */
 public interface RaceClock {
-    /** Server seconds at the end of car step {@code seq} (NaN before the clock knows the car). */
+    /** Server seconds (on the game's clock) at the end of car step {@code seq}; NaN while the car's clock is unknown. */
     double seconds(int seq);
 
     /** Steps per second of the cars' simulation (Net.STEP_HZ). */
     int STEP_HZ = 120;
 
     /**
-     * Interim (named limit): step {@code seq} at server time {@code at}, the rest by the step rate. Anchored at the run's
-     * first pose, and again at a race's GO from the server's current step of the car. A client that held back its sends
-     * at the anchor shifts all its times by up to the clock rule's 1.5 s, until CarNet.serverMs lands.
+     * The race clock read in the game's seconds: {@code serverMs} is CarNet.serverMs for the car (ms on CarNet.clock()),
+     * {@code offsetMs} the game clock's ms minus CarNet.clock()'s now (both run at the same rate; tests jump the game
+     * clock, so it is read at each call).
      */
-    final class Anchored implements RaceClock {
-        private double offset = Double.NaN;
-
-        public void anchor(int seq, double at) {
-            offset = at - seq / (double) STEP_HZ;
-        }
-
-        public boolean anchored() {
-            return !Double.isNaN(offset);
-        }
-
-        @Override
-        public double seconds(int seq) {
-            return seq / (double) STEP_HZ + offset;
-        }
+    static RaceClock served(IntToDoubleFunction serverMs, DoubleSupplier offsetMs) {
+        return seq -> (serverMs.applyAsDouble(seq) + offsetMs.getAsDouble()) / 1000.0;
     }
 }

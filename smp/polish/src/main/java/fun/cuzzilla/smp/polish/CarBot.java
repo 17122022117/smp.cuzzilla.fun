@@ -45,7 +45,7 @@ final class CarBot {
         int drives, corrections, releases, mods, statuses, owns, crashFx, refusedSeen;
         final Map<Integer, Integer> statusFlags = new java.util.TreeMap<>();   // car → its last S_STATUS flags
         final Map<Integer, CarView> seen = new HashMap<>();                    // car → its last picture (ADD, SNAP)
-        int tows, untows, joints, beats;
+        int tows, untows, joints, beats, removes;
         final List<CarCodec.Own> own = new ArrayList<>();
         final List<String> got = new ArrayList<>();
 
@@ -121,8 +121,9 @@ final class CarBot {
                     CarCodec.Mods m = new CarCodec.Mods();
                     CarCodec.readMods(in, m);
                     mods++;
-                    if (pred != null && !cheat.equals("nomods")) pred.mods(m.version, m.blob);
+                    if (pred != null && !cheat.equals("nomods")) pred.mods(m.version, m.from, m.blob);
                 }
+                case Net.S_REMOVE -> removes++;
                 case Net.S_RELEASE -> {
                     pred = null;
                     sim = null;
@@ -217,6 +218,7 @@ final class CarBot {
             m.put("untows", untows);
             m.put("joints", joints);
             m.put("beats", beats);
+            m.put("removes", removes);
             m.put("mirrored", pred == null ? 0 : pred.mirrored);
             Map<String, Object> fl = new LinkedHashMap<>();
             statusFlags.forEach((k, f) -> fl.put(String.valueOf(k), f));

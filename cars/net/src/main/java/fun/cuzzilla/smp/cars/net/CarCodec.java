@@ -284,6 +284,8 @@ public final class CarCodec {
         public final int[] other = new int[Net.JOINT_MAX - 1], otherSeq = new int[Net.JOINT_MAX - 1], otherInput = new int[Net.JOINT_MAX - 1];
         public final byte[][] otherExact = new byte[Net.JOINT_MAX - 1][];
         public final int[] runs = new int[Net.JOINT_MAX - 1];
+        /** JOINT_FIRST only: the step of ours at which each other car's state holds. */
+        public final int[] otherAt = new int[Net.JOINT_MAX - 1];
         public final int[][] runSteps = new int[Net.JOINT_MAX - 1][MAX_RUNS], runInputs = new int[Net.JOINT_MAX - 1][MAX_RUNS];
 
         public int find(int car) {
@@ -317,6 +319,9 @@ public final class CarCodec {
             o.varint(m.other[k]).i32(m.otherSeq[k]).i32(m.otherInput[k]).blob(m.otherExact[k]).u8(m.runs[k]);
             for (int i = 0; i < m.runs[k]; i++) {
                 o.u8(m.runSteps[k][i]).i32(m.runInputs[k][i]);
+            }
+            if ((m.flags & Net.JOINT_FIRST) != 0) {
+                o.i32(m.otherAt[k]);
             }
         }
         return o.bytes();
@@ -371,6 +376,7 @@ public final class CarCodec {
                 m.runSteps[k][i] = in.u8();
                 m.runInputs[k][i] = in.i32();
             }
+            m.otherAt[k] = (m.flags & Net.JOINT_FIRST) != 0 ? in.i32() : m.seq;
         }
         m.others = n;
     }
@@ -612,18 +618,20 @@ public final class CarCodec {
         return new Wire.Out().u8(Net.S_RELEASE).varint(car).bytes();
     }
 
-    public static byte[] mods(int car, int version, byte[] blob) {
-        return new Wire.Out().u8(Net.S_MODS).varint(car).u8(version).blob(blob).bytes();
+    /** Server-owned values that hold from car step {@code from} on (on both sides, in every replay; protocol 7). */
+    public static byte[] mods(int car, int version, int from, byte[] blob) {
+        return new Wire.Out().u8(Net.S_MODS).varint(car).u8(version).i32(from).blob(blob).bytes();
     }
 
     public static final class Mods {
-        public int car, version;
+        public int car, version, from;
         public byte[] blob;
     }
 
     public static void readMods(Wire.In in, Mods m) {
         m.car = in.varint();
         m.version = in.u8();
+        m.from = in.i32();
         m.blob = in.blob(Net.MAX_EXACT);
     }
 

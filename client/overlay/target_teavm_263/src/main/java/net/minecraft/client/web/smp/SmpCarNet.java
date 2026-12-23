@@ -43,6 +43,7 @@ public final class SmpCarNet {
 	static final class Seen {
 		final int id;
 		CarSpec spec;                               // the physics spec the server sent (exact)
+		double[] pickLo, pickHi;                    // the box a click on it is judged against (CarPick.box), car frame
 		SmpCars.Car drawn;                          // the renderer's car we last filled (a new one after a world change)
 		final Map<Integer, Integer> riders = new HashMap<>();   // seat → player entity id
 		double[] spinTurns;                         // per physics wheel: degrees rolled since it appeared (never wrapped)
@@ -97,6 +98,7 @@ public final class SmpCarNet {
 		Camera.webCar = SmpCarNet::frame;
 		Minecraft.webCarArmedClick = SmpCarNet::armedClick;
 		Minecraft.webCarDriver = () -> client != null && client.driving() != 0 && myCar != 0 && !eatsOrDrinks();
+		SmpCarPick.install();
 	}
 
 	static CarClient client() {
@@ -126,7 +128,7 @@ public final class SmpCarNet {
 		}
 	}
 
-	private static void send(final byte[] data) {
+	static void send(final byte[] data) {
 		ClientPacketListener c = Minecraft.getInstance().getConnection();
 		if (c != null) {
 			c.send(new ServerboundCustomPayloadPacket(new DiscardedPayload(CHANNEL, data)));
@@ -144,6 +146,7 @@ public final class SmpCarNet {
 	/** Camera.update, once per rendered frame, after vanilla placed the camera and before anything is drawn. */
 	private static void frame(final Camera camera, final Float partial) {
 		try {
+			SmpCarPick.frame(partial);                 // (the eye and look this frame is drawn from: a click is judged on it)
 			step();
 		} catch (Throwable t) {
 			complain("frame", t);
@@ -242,6 +245,9 @@ public final class SmpCarNet {
 				}
 				Seen s = new Seen(a.car);
 				s.spec = CarSpec.decode(a.physSpec);
+				s.pickLo = new double[3];
+				s.pickHi = new double[3];
+				fun.cuzzilla.smp.cars.net.CarPick.box(fun.cuzzilla.smp.cars.net.PhysCar.bodySpec(s.spec), s.pickLo, s.pickHi);
 				if (old != null) {
 					s.riders.putAll(old.riders);
 					s.status = old.status;
@@ -458,6 +464,7 @@ public final class SmpCarNet {
 			v.fuel = s.spec.fuelCapacity > 0 ? Math.max(0, Math.min(1, own.fuel / s.spec.fuelCapacity)) : 1;
 			// our own crash: every hit against blocks once, from the netcode's latch (the core's own record lasts one
 			// pack tick, less than a frame can be; and a correction that re-runs the crash must not sound again)
+			SmpCarInput.capped(own.rollCapped, now);
 			double hit = client.takeOwnImpact(HIT);
 			if (hit > 1.5) {
 				if (now - s.impactAt >= 0.25) {

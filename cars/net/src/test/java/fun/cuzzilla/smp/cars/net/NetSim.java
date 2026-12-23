@@ -50,7 +50,19 @@ final class NetSim {
 
     private Random draws(byte[] data) {
         int type = data.length == 0 ? 0 : data[0] & 255;
+        if (type == Net.S_JOINT && (jointFlags(data) & Net.JOINT_FIRST) != 0) {
+            type = 256 + Net.JOINT_FIRST;                // (a later message of an old type: its own stream too)
+        }
         return type < OWN_STREAM_FROM ? rng : own.computeIfAbsent(type, k -> new Random(seed * 1000003L + k));
+    }
+
+    /** The flags byte of an S_JOINT: after the type, the car (varint) and the epoch. */
+    private static int jointFlags(byte[] data) {
+        int i = 1;
+        while (i < data.length && (data[i] & 0x80) != 0) {
+            i++;
+        }
+        return i + 2 < data.length ? data[i + 2] & 255 : 0;
     }
 
     void at(double t, Runnable r) {

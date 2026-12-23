@@ -28,6 +28,8 @@ from mcclient import McClient
 from qol_fixtures import Console
 
 SMP = Path(__file__).resolve().parents[2]
+# the protocol version, from the netcode itself (a hard-coded 6 went stale with protocol 7)
+NET_VERSION = int(re.search(r"VERSION = (\d+);", (SMP / "cars/net/src/main/java/fun/cuzzilla/smp/cars/net/Net.java").read_text()).group(1))
 CLASSES = SMP / "smp" / "polish" / "build" / "classes" / "java"
 FLOOR = -60                       # the top of the grass in Minecraft's default flat world
 SPOT = (1000.5, FLOOR, 1000.5)    # away from the spawn, untouched ground
@@ -198,7 +200,8 @@ def test_a_car_on_a_real_server(env):
     adds = watcher.since(t0, "add")
     kinds = sorted(a[3] for a in adds)
     ids = {a[2] for a in adds}
-    assert kinds == ["interaction"] * 3 + ["item_display"] * 3, kinds          # root + 2 seats, 3 click boxes
+    # root + 2 seats; the click boxes are a row of 4 to 6 by the body's length since 8a3cf555 (the sedan: 5)
+    assert kinds == ["interaction"] * 5 + ["item_display"] * 3, kinds
     assert made["entity"] in ids
     REPORT["placed"] = {"entities": kinds, "vanilla packets per second at rest": per_second(watcher, t0 + 1, t0 + 3, ids),
                         "smp:car messages to the vanilla client": sum(1 for p in watcher.payloads if p[1] == "smp:car")}
@@ -224,7 +227,7 @@ def test_a_car_on_a_real_server(env):
     # first as a browser with an older cached client: the survival layer is told once (Rules.mismatched, counted by
     # the test hook) and gets not one car message, whatever it sends
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, version 3 (the one before): not the server's
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, 3]))                 # C_HELLO, an old version: not the server's
     wait(lambda: cars(s)["net"]["outdated"] == 1)
     driver.plugin("smp:car", bytes([0, 0, 0, 0, 2]))
     driver.plugin("smp:car", bytes([2, 1, 255]))                      # C_ENTER car 1, any seat: not read
@@ -233,7 +236,7 @@ def test_a_car_on_a_real_server(env):
     assert cars(s)["net"]["outdated"] == 1, "told once"
     REPORT["outdated client"] = {"car messages": 0, "told": 1}
     t2 = time.time()
-    driver.plugin("smp:car", bytes([0, 0, 0, 0, 6]))                 # C_HELLO, version 6 (Net.VERSION)
+    driver.plugin("smp:car", bytes([0, 0, 0, 0, NET_VERSION]))       # C_HELLO, the server's own version (Net.VERSION)
     wait(lambda: 3 in car_msgs(t2))                                   # S_HELLO (0), then S_ADD (3) for the car it sees
     assert car_msgs(t2)[0] == 0
     t2 = time.time()

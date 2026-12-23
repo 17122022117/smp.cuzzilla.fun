@@ -32,6 +32,8 @@ final class RaceCars implements CarNet.Rules {
     BiConsumer<CarNet.Body, Reset> onReset = (b, r) -> { };
     BiConsumer<CarNet.Body, Player> onMenu = (b, p) -> { };
     BiConsumer<CarNet.Body, Player> onLeft = (b, p) -> { };
+    /** Its driver took the wheel of a race car (each time: also after a placement re-seats them). */
+    BiConsumer<CarNet.Body, Player> onSeated = (b, p) -> { };
     /** Racing: the server's pose of a race car (CarNet's read-only feed; never keep {@code at}, it is reused). */
     BiConsumer<CarNet.Body, fun.cuzzilla.smp.cars.net.CarView> onMoved = (b, at) -> { };
     /** Racing: two race cars touched (the stuck rule waits 1 s after any contact). */
@@ -80,7 +82,7 @@ final class RaceCars implements CarNet.Rules {
         for (CarNet.Body x : net.bodies()) if (x.id == carId) b = x;
         if (p == null || b == null) return Map.of("error", "no such player or car");
         double health = p.getHealth();
-        boolean clickAll = click(b, p);
+        boolean clickAll = click(b, p, null);
         seat(b, 1, p, true);
         seat(b, 0, p, true);
         seat(b, 0, p, false);
@@ -157,7 +159,7 @@ final class RaceCars implements CarNet.Rules {
     // ------------------------------------------------------------------ CarNet.Rules
 
     @Override
-    public boolean click(CarNet.Body car, Player who) {
+    public boolean click(CarNet.Body car, Player who, double[] at) {
         if (car == null || who == null) return true;
         boolean seated = false;
         for (Player r : car.riders) if (r == who) seated = true;
@@ -178,6 +180,7 @@ final class RaceCars implements CarNet.Rules {
             return;
         }
         if (!in && seat == 0 && isRaceCar(car)) onLeft.accept(car, who);
+        if (in && seat == 0 && isRaceCar(car)) onSeated.accept(car, who);
     }
 
     @Override

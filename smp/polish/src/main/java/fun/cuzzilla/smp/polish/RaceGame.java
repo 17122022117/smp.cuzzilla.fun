@@ -13,7 +13,9 @@ import fun.cuzzilla.smp.polish.core.race.LapTime;
 import fun.cuzzilla.smp.polish.core.race.Limits;
 import fun.cuzzilla.smp.polish.core.race.Medals;
 import fun.cuzzilla.smp.polish.core.race.Proving;
+import fun.cuzzilla.smp.polish.core.race.RaceClock;
 import fun.cuzzilla.smp.polish.core.race.RaceSession;
+import fun.cuzzilla.smp.polish.core.race.RaceStart;
 import fun.cuzzilla.smp.polish.core.race.RaceText;
 import fun.cuzzilla.smp.polish.core.race.RaceVote;
 import fun.cuzzilla.smp.polish.core.race.Records;
@@ -74,6 +76,10 @@ final class RaceGame {
         String fastestId;
         double fastest = Double.NaN;
         final List<String> group = new ArrayList<>();
+        /** The results table (chat lines without the tag; the vote dialog's body). */
+        List<Component> resultLines = List.of();
+        /** The grid's release has been announced, stamped on lights out (RaceMods.releaseAt). */
+        boolean announced;
 
         Race(RaceWorld.Track track, String car, String cls, RaceSession s) {
             this.track = track;
@@ -108,6 +114,7 @@ final class RaceGame {
             // below the world is always a reset
             if (r != null && why == RaceCars.Reset.VOID) requestReset(r, "void");
         };
+        cars.onSeated = (b, p) -> Bukkit.getScheduler().runTaskLater(plugin, () -> seatedLine(b, p, 0), 2L);
         cars.onLeft = (b, p) -> {
             RaceRun r = byCar.get(b);
             if (r == null || r.ending) return;
@@ -179,6 +186,9 @@ final class RaceGame {
             case "restart" -> { if (r != null) restart(r, v.length > 2 && v[2].equals("standing")); }
             case "menu" -> racing.menus().lobby(p);
             case "carmenu" -> { if (r != null) racing.menus().carMenu(p, r); }
+            case "choose" -> {
+                if (!racing.menus().choose(p, v[2])) return Map.of("error", "no button " + v[2] + " on " + racing.menus().shown(p));
+            }
             case "lobby" -> { if (r != null) end(r, true); }
             case "vote" -> vote(p, RaceVote.Choice.valueOf(v[2].toUpperCase(Locale.ROOT)));
             default -> {
@@ -381,41 +391,36 @@ final class RaceGame {
         if (p.isInsideVehicle()) net.eject(p);
         p.getInventory().clear();
         racing.giveMenuItem(p);
+        if (mode == RaceRun.Mode.TRIAL) racing.giveRestartItem(p);
         Location loc = new Location(world.world(), at.x(), at.y() + 0.1, at.z(), (float) at.yaw(), 0);
         RaceRun r = new RaceRun(p, t, copy, car, mode);
         runs.put(p.getUniqueId(), r);
         world.world().getChunkAtAsync(loc).thenAccept(c -> {
             if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
-            p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0, 0));
+            p.teleportAsync(loc).thenAccept(ok -> arrive(r, loc, at, ready, 0));
         });
         return r;
     }
 
     /**
-     * Ticks the player stays at the target before the car comes: Paper re-runs the player's entity tracking just after
-     * a long teleport (untrack, track again), and CarNet then sends the car to its own seated driver again WITHOUT
-     * S_DRIVE (e2e 2026-12-23: ADD, DRIVE, REMOVE, ADD, SEAT, so no wheel). Reported to the cars team; until then the
-     * car only exists once that refresh is over. WORKAROUND for that cars bug (RACING-PLAN § Workarounds): remove it
-     * (spawn on the first tick there) once CarNet resends S_DRIVE on a re-watch by the seated driver.
+     * The car once the player is really there (checked each tick, up to 3 s), then the seat (retried behind, logged).
+     * No settling wait: a re-track of the seated driver after the long teleport gets its S_DRIVE again (cars e0e06cfc,
+     * redrive), so the car comes on the first tick the player stands at the target.
      */
-    static final int SETTLE_TICKS = 10;
-
-    /** The car once the player is really there and settled (checked each tick, up to 3 s), then the seat (retried behind, logged). */
-    private void arrive(RaceRun r, Location loc, BuiltTrack.Pose at, java.util.function.Consumer<RaceRun> ready, int ticks, int settled) {
+    private void arrive(RaceRun r, Location loc, BuiltTrack.Pose at, java.util.function.Consumer<RaceRun> ready, int ticks) {
         Player p = r.player;
         if (runs.get(p.getUniqueId()) != r || r.ending || !p.isOnline()) return;
         boolean there = p.getWorld() == loc.getWorld() && p.getLocation().distanceSquared(loc) < 1
                 && loc.getWorld().isChunkLoaded(loc.getBlockX() >> 4, loc.getBlockZ() >> 4);
-        if (!there || settled < SETTLE_TICKS) {
-            if (!there && (ticks == 0 || ticks == 20)) p.teleport(loc);
+        if (!there) {
+            if (ticks == 0 || ticks == 20) p.teleport(loc);
             if (ticks >= 60) {
                 plugin.getLogger().warning("race: " + p.getName() + " never arrived at the track (" + p.getLocation() + ")");
                 plugin.messenger().send(p, "race-seat-failed", Messenger.Channel.CHAT);
                 end(r, true);
                 return;
             }
-            int next = there ? settled + 1 : 0;
-            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, loc, at, ready, ticks + 1, next), 1L);
+            Bukkit.getScheduler().runTaskLater(plugin, () -> arrive(r, loc, at, ready, ticks + 1), 1L);
             return;
         }
         CarNet.Body b = cars.spawn(p, r.car, world.world(), at.x(), at.y(), at.z(), (float) at.yaw());
@@ -425,6 +430,7 @@ final class RaceGame {
             return;
         }
         r.body = b;
+        r.clock = clockOf(b);
         byCar.put(b, r);
         log("arrived", p, Map.of("ticks", ticks));
         if (net.ridden(p) != b) seatLater(r, loc, 1);
@@ -501,11 +507,10 @@ final class RaceGame {
     private void moved(CarNet.Body body, CarView at) {
         RaceRun r = byCar.get(body);
         if (r == null || r.ending) return;
-        double now = now();
-        if (!r.clock.anchored()) r.clock.anchor(at.seq, now);
         if (at.seq <= r.lastSeq) return;
-        r.lastSeq = at.seq;
         double t = r.time(at.seq);
+        if (Double.isNaN(t)) return;                   // the car's race clock isn't known yet (no report from its driver)
+        r.lastSeq = at.seq;
         TrackCourse course = r.track.courses.get(r.copy);
         double along = course.distanceAlong(at.px, at.pz);
         if (r.havePose && t > r.t) {
@@ -567,7 +572,7 @@ final class RaceGame {
         if (step.cut() != null) {
             flash(r, msg("race-cut-trial", ph("s", String.format(Locale.ROOT, "%.1f", step.cut().saved()))), 3);
             RaceHud.sound(r.player, Sound.BLOCK_NOTE_BLOCK_BASS, 0.6f);
-            plugin.hints().offer(r.player, "race-limits");
+            plugin.hints().offer(r.player, "race-limits-trial");
             log("cut", r.player, Map.of("saved", step.cut().saved()));
         }
     }
@@ -577,7 +582,10 @@ final class RaceGame {
         switch (e.kind()) {
             case LAP_START -> r.trace.start(e.time());
             case CHECKPOINT -> {
-                if (!Double.isNaN(e.delta())) RaceHud.sound(p, Sound.BLOCK_NOTE_BLOCK_HAT, e.delta() < 0 ? 1.6f : 1.0f);
+                if (!Double.isNaN(e.delta())) {
+                    RaceHud.sound(p, Sound.BLOCK_NOTE_BLOCK_HAT, e.delta() < 0 ? 1.6f : 1.0f);
+                    flash(r, msg("race-checkpoint", pc("delta", delta(e.delta()))), 2);   // the event; the boss bar keeps it too
+                }
             }
             case SECTOR -> { }
             case LAP -> trialLap(r, e);
@@ -864,11 +872,48 @@ final class RaceGame {
             watch(r, now);
         }
         for (Race race : List.copyOf(races)) {
+            announce(race, now);
             handle(race, race.s.tick(now));
             if (race.vote != null && race.vote.closed(now) && race.s.phase() == RaceSession.Phase.RESULTS) again(race);
         }
         races.removeIf(x -> x.s.phase() == RaceSession.Phase.CLOSED && x.runs.isEmpty());
         if (ticks % 2 == 0) for (RaceRun r : List.copyOf(runs.values())) if (!r.ending) hud(r, now);
+    }
+
+    /**
+     * The grid's release, a lead before lights out (core.race.RaceStart, RACING-PLAN § The start): stamped on every
+     * held car's race clock at the session's lights-out instant, so every car lets go on the same server instant, on
+     * its driver's screen and in server view, whatever its ping. The lead is the slowest link's (the game's ping: it
+     * only moves the announcement, never anyone's release).
+     */
+    private void announce(Race race, double now) {
+        if (race.announced) return;
+        double goAt = race.s.goAt();
+        if (Double.isNaN(goAt)) return;
+        List<CarNet.Body> grid = cars(race);
+        double[] rtts = new double[race.runs.size()];
+        int i = 0;
+        for (RaceRun r : race.runs.values()) rtts[i++] = r.player != null && r.player.isOnline() ? r.player.getPing() : 0;
+        double lead = RaceStart.lead(rtts);
+        if (!RaceStart.announce(now, goAt, lead)) return;
+        race.announced = true;
+        double serverMs = CarNet.clock() + (goAt - now()) * 1000.0;
+        double least = mods.releaseAt(grid, serverMs);
+        log("release-at", null, Map.of("lead_ms", Math.round(lead), "least_ms", Double.isInfinite(least) ? -1 : Math.round(least),
+                "go_in_ms", Math.round((goAt - now()) * 1000.0)));
+        if (least < 0) plugin.getLogger().warning("race: the grid's release reached a driver " + Math.round(-least) + " ms late (announced " + Math.round(lead) + " ms ahead)");
+    }
+
+    /** The race's cars (each run's body, where there is one). */
+    private static List<CarNet.Body> cars(Race race) {
+        List<CarNet.Body> out = new ArrayList<>();
+        for (RaceRun r : race.runs.values()) if (r.body != null) out.add(r.body);
+        return out;
+    }
+
+    /** The race clock of a car: CarNet.serverMs, read in this game's seconds (core.race.RaceClock). */
+    private RaceClock clockOf(CarNet.Body b) {
+        return RaceClock.served(seq -> net.serverMs(b, seq), () -> plugin.clock().millis() - CarNet.clock());
     }
 
     /** Stuck (trying to move, < 1 b/s for 3 s, no contact for 1 s) and, in a race, wrong way for 3 s: a reset. */
@@ -902,42 +947,82 @@ final class RaceGame {
         if (!plugin.hints().holdsActionBar(r.player)) r.player.sendActionBar(c);
     }
 
+    /**
+     * The race HUD (car-nerd review G4 items 3-4): the per-frame numbers (lap, place, lap clock, gaps) live in the boss
+     * bar's title, 10 updates a second; the action bar only carries events (a checkpoint's delta, track limits, an
+     * invalid lap: flash(), sent when they happen) and "waiting for a gap" while that lasts. The sidebar: twice a second.
+     */
     private void hud(RaceRun r, double now) {
         Player p = r.player;
         Race race = race(r);
-        // action bar
-        Component bar;
-        if (!Double.isNaN(r.resetAsked) && r.gapShown) bar = msg("race-gap-wait");
-        else if (!Double.isNaN(r.flashUntil) && now < r.flashUntil && r.flash != null) bar = r.flash;
-        else bar = switch (r.mode) {
-            case TRIAL -> trialBar(r, now);
-            case RACE -> race == null ? null : raceBar(r, race, now);
-            case PROVING -> null;
-        };
-        if (bar != null && !plugin.hints().holdsActionBar(p)) p.sendActionBar(bar);
-        if (ticks % 10 != 0) return;
-        // boss bar + sidebar, twice a second
+        if (!Double.isNaN(r.resetAsked) && r.gapShown && ticks % 20 == 0 && !plugin.hints().holdsActionBar(p))
+            p.sendActionBar(msg("race-gap-wait"));
         switch (r.mode) {
-            case TRIAL -> {
-                Timing tm = r.timing();
-                double best = tm.bestLap();
-                RaceHud.bar(r, msg("race-bar-trial", ph("track", r.track.name), ph("n", Integer.toString(tm.laps() + 1)),
-                        ph("best", LapTime.format(best))), (float) frac(r), BossBar.Color.WHITE);
-                trialSidebar(r);
-            }
-            case RACE -> {
-                if (race != null) {
-                    raceHudBars(r, race, now);
-                    raceSidebar(r, race);
-                }
-            }
+            case TRIAL -> RaceHud.bar(r, trialTitle(r), (float) frac(r), BossBar.Color.WHITE);
+            case RACE -> { if (race != null) raceHudBars(r, race, now); }
+            case PROVING -> RaceHud.bar(r, msg("race-bar-proving", ph("car", carName(r.car))), 1f, BossBar.Color.WHITE);
+        }
+        if (ticks % 10 != 0) return;
+        switch (r.mode) {
+            case TRIAL -> trialSidebar(r);
+            case RACE -> { if (race != null) raceSidebar(r, race); }
             case PROVING -> {
-                RaceHud.bar(r, msg("race-bar-proving", ph("car", carName(r.car))), 1f, BossBar.Color.WHITE);
                 List<Component> lines = new ArrayList<>(provingLog.getOrDefault(r.id, List.of()));
                 if (lines.isEmpty()) lines.add(msg("race-side-proving-empty"));
                 RaceHud.sidebar(p, msg("race-side-title", ph("track", r.track.name)), lines);
             }
         }
+    }
+
+    /**
+     * Right after seating, over vanilla's "Press Left Shift to dismount" (car-nerd review G4 item 5): what Shift does
+     * here. In a running race it takes two presses (RaceCars.mayLeave); forming and the time trial let go on one.
+     */
+    private void seatedLine(CarNet.Body b, Player p, int waited) {
+        RaceRun r = byCar.get(b);
+        if (r == null || r.ending || r.player != p || !p.isOnline() || net.ridden(p) != b) return;
+        if (plugin.hints().holdsActionBar(p)) {
+            // a one-time hint came with the seat (e2e G5 run 2: hint-race-forming): the line follows it, never under it
+            if (waited < 160) Bukkit.getScheduler().runTaskLater(plugin, () -> seatedLine(b, p, waited + 10), 10L);
+            return;
+        }
+        Race race = race(r);
+        String key = switch (r.mode) {
+            case TRIAL -> "race-seated-trial";
+            case PROVING -> "race-seated-proving";
+            case RACE -> race != null && race.s.phase() == RaceSession.Phase.FORMING ? "race-seated-forming" : "race-seated-race";
+        };
+        p.sendActionBar(msg(key));
+        log("seated-line", p, Map.of("key", key));
+    }
+
+    /** The time trial's boss bar: track, lap, the lap clock, the last checkpoint's delta to the best, the best. */
+    private Component trialTitle(RaceRun r) {
+        Timing tm = r.timing();
+        double best = tm.bestLap();
+        Component lap;
+        if (r.standing && Double.isNaN(tm.lapStart())) lap = msg("race-hud-ready");
+        else if (Double.isNaN(tm.lapStart())) lap = msg("race-hud-flying");
+        else {
+            Component clock = msg(tm.invalid() == null ? "race-hud-clock" : "race-hud-clock-invalid", ph("t", RaceText.clock(r.t - tm.lapStart())));
+            lap = msg("race-hud", pc("clock", clock), pc("delta", tm.passed() > 1 ? delta(tm.lastDelta()) : Component.empty()));
+        }
+        return msg("race-bar-trial", ph("track", r.track.name), ph("n", Integer.toString(tm.laps() + 1)), pc("lap", lap),
+                ph("best", LapTime.format(best)));
+    }
+
+    /** "▲ +1.2  ▼ +3.0" for the boss bar: the gap to the car ahead and behind, only the ones there are (core RaceText). */
+    private Component gaps(RaceRun r, Race race, RaceSession.Driver d) {
+        List<String> pos = race.s.positions();
+        int i = pos.indexOf(d.id);
+        String ahead = i > 0 ? RaceText.gap(race.gaps.gap(pos.get(i - 1), d.id)) : "";
+        String behind = i >= 0 && i + 1 < pos.size() ? RaceText.gap(race.gaps.gap(d.id, pos.get(i + 1))) : "";
+        Component gaps = Component.empty();
+        if (!ahead.isEmpty() || !behind.isEmpty()) gaps = gaps.append(msg("race-hud-sep"));
+        if (!ahead.isEmpty()) gaps = gaps.append(msg("race-hud-ahead", ph("g", ahead)));
+        if (!ahead.isEmpty() && !behind.isEmpty()) gaps = gaps.append(Component.text("  "));
+        if (!behind.isEmpty()) gaps = gaps.append(msg("race-hud-behind", ph("g", behind)));
+        return gaps;
     }
 
     /** How far round the lap the car is (0..1), for the boss bar. */
@@ -947,47 +1032,6 @@ final class RaceGame {
         return len <= 0 ? 0 : Math.max(0, Math.min(1, (r.along < 0 ? 0 : r.along) / len));
     }
 
-    private Component trialBar(RaceRun r, double now) {
-        Timing tm = r.timing();
-        if (r.standing && Double.isNaN(tm.lapStart())) return msg("race-hud-ready");
-        double lt = Double.isNaN(tm.lapStart()) ? Double.NaN : r.t - tm.lapStart();
-        if (Double.isNaN(lt)) return msg("race-hud-flying");
-        Component clock = msg(tm.invalid() == null ? "race-hud-clock" : "race-hud-clock-invalid", ph("t", RaceText.clock(lt)));
-        return msg("race-hud", pc("clock", clock), pc("delta", tm.passed() > 1 ? delta(tm.lastDelta()) : Component.empty()));
-    }
-
-    private Component raceBar(RaceRun r, Race race, double now) {
-        RaceSession.Driver d = race.s.driver(r.id.toString());
-        if (d == null) return null;
-        switch (race.s.phase()) {
-            case FORMING -> {
-                return msg(d.ready ? "race-hud-forming-ready" : "race-hud-forming", ph("s", Long.toString((long) Math.ceil(race.s.formingLeft(now)))));
-            }
-            case GRID, LIGHTS -> {
-                return msg("race-hud-held");
-            }
-            case RACING -> { }
-            default -> {
-                return null;
-            }
-        }
-        if (d.finished) return msg("race-hud-finished", ph("place", RaceText.place(race.s.finalPlace(d.id))));
-        if (d.dnf) return null;
-        double lt = r.t - r.timing.lapStart();
-        Component clock = msg("race-hud-clock", ph("t", RaceText.clock(lt)));
-        List<String> pos = race.s.positions();
-        int i = pos.indexOf(d.id);
-        String ahead = i > 0 ? RaceText.gap(race.gaps.gap(pos.get(i - 1), d.id)) : "";
-        String behind = i >= 0 && i + 1 < pos.size() ? RaceText.gap(race.gaps.gap(d.id, pos.get(i + 1))) : "";
-        // "1:17.5  ·  P2  ·  ▲ +1.2  ▼ +3.0": ▲ the gap to the car ahead, ▼ to the car behind, only the ones there are
-        Component gaps = Component.empty();
-        if (!ahead.isEmpty() || !behind.isEmpty()) gaps = gaps.append(msg("race-hud-sep"));
-        if (!ahead.isEmpty()) gaps = gaps.append(msg("race-hud-ahead", ph("g", ahead)));
-        if (!ahead.isEmpty() && !behind.isEmpty()) gaps = gaps.append(Component.text("  "));
-        if (!behind.isEmpty()) gaps = gaps.append(msg("race-hud-behind", ph("g", behind)));
-        return msg("race-hud-race", ph("place", RaceText.place(i + 1)), pc("clock", clock), pc("gaps", gaps));
-    }
-
     private void raceHudBars(RaceRun r, Race race, double now) {
         RaceSession.Driver d = race.s.driver(r.id.toString());
         if (d == null) return;
@@ -995,7 +1039,7 @@ final class RaceGame {
         switch (race.s.phase()) {
             case FORMING -> {
                 long ready = race.s.drivers().stream().filter(x -> x.ready).count();
-                RaceHud.bar(r, msg("race-bar-forming", ph("track", race.track.name), ph("n", Integer.toString(race.s.drivers().size())),
+                RaceHud.bar(r, msg("race-bar-forming", ph("n", Integer.toString(race.s.drivers().size())),
                                 ph("max", Integer.toString(race.s.rules().maxPlayers())), ph("ready", Long.toString(ready)),
                                 ph("s", Long.toString((long) Math.ceil(race.s.formingLeft(now))))),
                         (float) (race.s.formingLeft(now) / race.s.rules().forming()), BossBar.Color.WHITE);
@@ -1005,13 +1049,21 @@ final class RaceGame {
             case RACING -> {
                 int place = race.s.positions().indexOf(d.id) + 1;
                 if (d.finished) {
-                    RaceHud.bar(r, msg("race-bar-finished", ph("place", RaceText.place(race.s.finalPlace(d.id)))), 1f, BossBar.Color.GREEN);
+                    RaceHud.bar(r, msg("race-bar-finished", ph("place", RaceText.place(race.s.finalPlace(d.id))),
+                            ph("t", LapTime.format(d.total(race.s.start())))), 1f, BossBar.Color.GREEN);
+                    return;
+                }
+                if (d.dnf) {
+                    RaceHud.bar(r, msg("race-bar-out"), 1f, BossBar.Color.WHITE);
                     return;
                 }
                 int lap = Math.min(laps, r.timing.laps() + 1);
                 boolean last = lap == laps && race.track.circuit();
-                Component t = last ? msg("race-bar-final", ph("place", RaceText.place(place)))
-                        : msg("race-bar-race", ph("n", Integer.toString(lap)), ph("laps", Integer.toString(laps)), ph("place", RaceText.place(place)));
+                double lt = r.t - r.timing.lapStart();
+                Component clock = msg("race-hud-clock", ph("t", RaceText.clock(Double.isNaN(lt) || lt < 0 ? 0 : lt)));
+                Component t = last ? msg("race-bar-final", ph("place", RaceText.place(place)), pc("clock", clock), pc("gaps", gaps(r, race, d)))
+                        : msg("race-bar-race", ph("n", Integer.toString(lap)), ph("laps", Integer.toString(laps)), ph("place", RaceText.place(place)),
+                                pc("clock", clock), pc("gaps", gaps(r, race, d)));
                 RaceHud.bar(r, t, (float) ((lap - 1 + frac(r)) / laps), last ? BossBar.Color.RED : BossBar.Color.WHITE);
             }
             case RESULTS, CLOSED -> RaceHud.bar(r, msg("race-bar-results", ph("track", race.track.name)), 1f, BossBar.Color.WHITE);
@@ -1225,11 +1277,12 @@ final class RaceGame {
                     log("light", null, Map.of("on", on));
                 }
                 case GO -> {
-                    mods.releaseAll();
+                    if (!race.announced) plugin.getLogger().warning("race: lights out before the grid's release was announced (lights too short for the lead?)");
+                    race.announced = true;
+                    mods.releaseNow(cars(race));                  // only a car placed after the announcement is still held
                     world.lights(race.track, 0);
                     double go = o.value();
                     all(race, r -> {
-                        if (r.lastSeq >= 0) r.clock.anchor(r.lastSeq, now);  // the server's current step of the car, at GO
                         r.timing.startClock(go);
                         r.trace.start(go);
                         r.dirtyLap = true;                         // lap 1 is a standing start: never a record
@@ -1243,7 +1296,8 @@ final class RaceGame {
                         flash(who, msg("race-warning", ph("n", Integer.toString((int) o.value())), ph("max", Integer.toString(race.s.rules().warnings())),
                                 ph("p", Integer.toString((int) race.s.rules().cutPenalty()))), 3);
                         RaceHud.sound(who.player, Sound.BLOCK_NOTE_BLOCK_BASS, 0.8f);
-                        plugin.hints().offer(who.player, "race-limits");
+                        plugin.hints().offer(who.player, "race-limits", ph("n", Integer.toString(race.s.rules().warnings())),
+                                ph("p", Integer.toString((int) race.s.rules().cutPenalty())));
                     }
                 }
                 case PENALTY -> {
@@ -1336,21 +1390,38 @@ final class RaceGame {
             if (f != null) lines.add(msg("race-results-fastest", ph("who", f.name), ph("t", LapTime.format(race.fastest))));
         }
         racing.save();
+        race.resultLines = List.copyOf(lines);
         List<String> group = new ArrayList<>();
+        // results first (car-nerd review G4 item 2): your place and time as a title, the table in chat, and only then,
+        // a few seconds later, the race-again dialog with the table as its body
         all(race, r -> {
             for (Component c : lines) r.player.sendMessage(Brand.tag().append(Component.space()).append(c));
-            int place = race.s.finalPlace(r.id.toString());
-            if (place >= 1 && place <= 3)
-                RaceHud.title(r.player, msg("race-podium", ph("place", RaceText.place(place))), msg("race-podium-sub", ph("track", race.track.name)), 70);
-            plugin.messenger().send(r.player, "race-vote", Messenger.Channel.CHAT);
-            group.add(r.id.toString());
+            String id = r.id.toString();
+            int place = race.s.finalPlace(id);
+            RaceSession.Driver d = race.s.driver(id);
+            boolean out = d == null || d.dnf || !d.finished;
+            Component title = out ? msg("race-results-title-out") : msg("race-results-title", ph("place", RaceText.place(place)), ph("t", LapTime.format(d.total(start))));
+            RaceHud.title(r.player, title, msg("race-podium-sub", ph("track", race.track.name)), 120);
+            group.add(id);
         });
-        race.vote = new RaceVote(group, now, race.s.rules().resultsSeconds());
+        double voteAfter = cfg().getDouble("races.vote-after-seconds", 7);
+        race.vote = new RaceVote(group, now, race.s.rules().resultsSeconds());   // (results-seconds includes vote-after)
         Map<String, String> names = new HashMap<>();
         for (var d : race.s.drivers()) names.put(d.id, d.name);
         log("results", null, Map.of("order", order.stream().map(id -> names.getOrDefault(id, id)).toList(),
                 "fastest", Double.isNaN(race.fastest) ? -1 : race.fastest));
-        Bukkit.getScheduler().runTaskLater(plugin, () -> all(race, r -> racing.menus().vote(r.player)), 40);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (race.vote == null) return;
+            all(race, r -> racing.menus().vote(r.player, race.resultLines));
+            log("vote-open", null, Map.of());
+        }, Math.round(voteAfter * 20));
+    }
+
+    /** The results table of the player's race (empty: none). */
+    List<Component> resultsOf(Player p) {
+        RaceRun r = run(p);
+        Race race = r == null ? null : race(r);
+        return race == null ? List.of() : race.resultLines;
     }
 
     void vote(Player p, RaceVote.Choice c) {
@@ -1470,6 +1541,7 @@ final class RaceGame {
             List<Object> side = new ArrayList<>();                 // what the server shows in the sidebar
             for (Component row : RaceHud.rows(r.player)) side.add(PlainTextComponentSerializer.plainText().serialize(row));
             m.put("sidebar", side);
+            m.put("bar", r.bar == null ? "" : PlainTextComponentSerializer.plainText().serialize(r.bar.name()));
             rs.put(r.name, m);
         }
         out.put("runs", rs);

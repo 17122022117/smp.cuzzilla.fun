@@ -167,6 +167,26 @@ final class Guns implements Listener, PluginMessageListener {
             }
             return Map.of("ok", true, "thrown", thrown, "ms", (System.nanoTime() - t0) / 1_000_000.0, "tick", Bukkit.getCurrentTick());
         });
+        // `state gun-at <shooter> <victim> <seq> [gun]`: the shooter turned to the victim's head and their client's SHOOT
+        // (aimed) from their eye, in one tick: a target in a moving car is where the server has it, not a console round
+        // trip later (cars e2e: a death by gunshot at speed)
+        plugin.testHooks().state("gun-at", a -> {
+            String[] v = a.trim().split("\\s+");
+            Player sh = Bukkit.getPlayerExact(v[0]), vi = Bukkit.getPlayerExact(v[1]);
+            if (sh == null || vi == null) return Map.of("ok", false);
+            Location eye = sh.getEyeLocation();
+            Vector d = vi.getEyeLocation().toVector().subtract(new Vector(0, 0.15, 0)).subtract(eye.toVector());
+            float yaw = (float) Math.toDegrees(Math.atan2(-d.getX(), d.getZ()));
+            float pitch = (float) Math.toDegrees(-Math.atan2(d.getY(), Math.hypot(d.getX(), d.getZ())));
+            sh.setRotation(yaw, pitch);
+            byte[] g = (v.length > 3 ? v[3] : "glock_17").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            java.nio.ByteBuffer bb = java.nio.ByteBuffer.allocate(1 + 4 + 2 + g.length + 24 + 8 + 1 + 4);
+            bb.put((byte) 1).putInt(Integer.parseInt(v[2])).putShort((short) g.length).put(g)
+                    .putDouble(eye.getX()).putDouble(eye.getY()).putDouble(eye.getZ()).putFloat(yaw).putFloat(pitch)
+                    .put((byte) 1).putInt(0);
+            onPluginMessageReceived(CHANNEL, sh, bb.array());
+            return Map.of("ok", true, "yaw", yaw, "pitch", pitch, "tick", Bukkit.getCurrentTick());
+        });
         plugin.testHooks().state("gun-recipes", a -> {        // `state gun-recipes <player>`: which ammo recipes they know
             Player pl = Bukkit.getPlayerExact(a.trim());
             Map<String, Object> out = new LinkedHashMap<>();

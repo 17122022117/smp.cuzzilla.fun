@@ -152,7 +152,6 @@ class NetSimLeanTest {
         if (setup != null) {
             setup.on(r);
         }
-        Collide.Contact c = new Collide.Contact();
         double[] lastMove = {1};
         for (double t = 1; t < until; t += 0.01) {
             double at = t;
@@ -168,12 +167,12 @@ class NetSimLeanTest {
                 if (Double.isNaN(r.ended) && rig.server.jointsEnded > 0) {
                     r.ended = at;
                 }
-                if (x.mode == CarServer.JOINT && y.mode == CarServer.JOINT && Collide.overlap(x.now, x.spec, y.now, y.spec, c)) {
-                    r.deepest = Math.max(r.deepest, c.depth);
-                }
             });
         }
         rig.net.run(until);
+        // (step by step, in the server's joint simulation: its published states, read once a tick, put a car that is
+        // still running alone into the group beside the other car at another instant, and miss a touch of a few steps)
+        r.deepest = rig.server.jointDeepest;
         r.endA = rig.server.car(1).now;
         r.endB = rig.server.car(2).now;
         // the longest the server's car 1 stood without news while a pedal was down (a frozen simulation)
@@ -192,11 +191,33 @@ class NetSimLeanTest {
     }
 
     static double leastGap(Run r, double until) {
-        List<Rig.Frame> au = r.rig.authority.get(1), bu = r.rig.authority.get(2);
+        // Each published state is put at the instant its step stands for, and the second car is read at the first's
+        // instant: two states published at the same tick may be of other instants (a report that came late, a car still
+        // running alone into a joint simulation). In a joint simulation that is the group's clock; outside it, when the
+        // driver's client ran the step (an honest client's step is the server's to the bit; the server's own estimate
+        // of it is a hang's lateness off after a browser hung).
+        List<Rig.Frame> au = r.rig.authority.get(1), bu = new ArrayList<>();
+        for (Rig.Frame f : r.rig.authority.get(2)) {
+            if (f.t >= until) {
+                continue;                                // (the second car, too, only as published before then)
+            }
+            double t = Double.isNaN(f.st) ? r.b.stepTime(f.seq) : f.st;
+            Rig.Frame g = new Rig.Frame();
+            g.t = Double.isNaN(t) ? f.t : t;
+            g.x = f.x;
+            g.z = f.z;
+            g.yaw = f.yaw;
+            g.vx = f.vx;
+            g.vz = f.vz;
+            bu.add(g);
+        }
+        bu.sort((p, q) -> Double.compare(p.t, q.t));
         double least = Double.MAX_VALUE;
         for (Rig.Frame f : au) {
-            if (f.t > 1 && f.t < until && f.t >= bu.get(0).t && f.t <= bu.get(bu.size() - 1).t) {
-                least = Math.min(least, Rig.at(bu, f.t)[1] - f.z - 2 * Bench.NOSE);
+            double t = Double.isNaN(f.st) ? r.a.stepTime(f.seq) : f.st;
+            t = Double.isNaN(t) ? f.t : t;
+            if (f.t > 1 && f.t < until && t >= bu.get(0).t && t <= bu.get(bu.size() - 1).t) {
+                least = Math.min(least, Rig.at(bu, t)[1] - f.z - 2 * Bench.NOSE);
             }
         }
         return least;
@@ -341,9 +362,53 @@ class NetSimLeanTest {
                 // ping gives the engines a different number of idle steps before the pedal (891 to 903 here): the two
                 // cars are the same as each other to the last bit, the launch is not the same from ping to ping
                 // (0.0004 to 0.009 block of 56). The tier-2 sedan idles steadily: there the result is the same digit for digit.
-                assertEquals(first, mid, RealPack.MODEL == null ? 1e-9 : 0.001 * Math.abs(first) + 0.01, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                if (RealPack.MODEL == null) {
+                    assertEquals(first, mid, 1e-9, names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is the same at every ping");
+                } else {
+                    // A real car's idle hunts, so each ping is a different launch, and for a light car that launch
+                    // decides the outcome: two quads in a T-bone end -3.6 to -25.9 blocks by pedals 4 steps apart and
+                    // idles of 954 to 966 steps, with no network at all (netcode worker 5, 2026-12-23; the rig's results
+                    // -3.7 to -14.4 lie inside). Ruled (supervisor, 2026-12-23): held to what the physics alone gives
+                    // for idles within 12 steps of the rows' and pedals up to 4 steps apart; the network may not widen it.
+                    double[] alone = idleRange(k, z2);
+                    assertTrue(mid >= alone[0] - 0.03 * Math.abs(alone[0]) - 0.3 && mid <= alone[1] + 0.03 * Math.abs(alone[1]) + 0.3,
+                            names[k] + ", 100 % against 60 %, ping " + ping[0] + "/" + ping[1] + ": without jitter the result is one the physics alone gives (" + alone[0] + " to " + alone[1] + "): " + mid);
+                }
             }
         }
+    }
+
+    /**
+     * The no-jitter rows with no network: both cars in one simulation from the start, the first pedal after an idle of
+     * 885 to 909 steps (the rows' 891 to 903, give or take), the second up to 4 steps before or after it, 8 s of pedals.
+     * {least, most} of the midpoint then.
+     */
+    private static double[] idleRange(int k, double z2) {
+        CarSpec s = PhysCar.netSpec(Bench.sedan());
+        boolean side = k == 1;
+        int pa = pedal(1), pb = pedal(0.6);
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        CarView va = new CarView(), vb = new CarView();
+        for (int idle = 885; idle <= 909; idle += 2) {
+            for (int dd = -4; dd <= 4; dd++) {
+                Bench.World w = new Bench.World();
+                PhysCar a = Bench.car(w, 0, 0, 0), b = Bench.car(w, 0, z2, side ? Math.PI / 2 : Math.PI);
+                a.engine(true);
+                b.engine(true);
+                Push push = new Push();
+                int end = idle + 8 * Net.STEP_HZ;
+                for (int i = 1; i <= end; i++) {
+                    int ia = i > idle ? pa : 0, ib = i > idle + dd ? pb : 0;
+                    push.step(new CarSim[] {a, b}, new CarSpec[] {s, s}, new int[] {ia, ib}, 2, ia);
+                }
+                a.view(va);
+                b.view(vb);
+                double mid = (va.pz + vb.pz) / 2 - z2 / 2;
+                lo = Math.min(lo, mid);
+                hi = Math.max(hi, mid);
+            }
+        }
+        return new double[] {lo, hi};
     }
 
     private static double turnsAt(List<Rig.Frame> f, double from, double by) {
@@ -440,6 +505,11 @@ class NetSimLeanTest {
      * fast and was put back) made the estimate a second too old: the car drove alone for up to 120 steps. So the estimate
      * is held to when the report came (CarServer.enter, baseRanMs).
      */
+    /** Two cars pressed together come to rest this far into each other with no network (0.0112 to 0.0119, every launch car). */
+    private static final double RESTING = 0.012;
+    /** Group steps in a row two cars that met inside a joint simulation stand deeper than CarServer.DEEP (measured worst + 1). */
+    private static final int DEEP_STEPS = 6;
+
     @Test void aCarComesIntoAJointSimulationAloneOnlyForItsLinksLateness() {
         double z2 = 2 * Bench.NOSE + 0.1;
         // (1.4 s: the pair that stood joined at rest is taken apart during the hang, and comes together again at 2.55 s)
@@ -452,12 +522,26 @@ class NetSimLeanTest {
             String what = "its browser hung for " + hang + " s until just before both floor it nose to nose";
             assertTrue(r.rig.server.jointsBegun >= 1, what + ": they are one simulation");
             assertTrue(r.rig.server.soloLongest <= 30, what + ": the car runs alone for a link's lateness, no more (steps): " + r.rig.server.soloLongest);
-            double gap = leastGap(r, Double.MAX_VALUE);
-            // (pedals at 2 s, one simulation from 2.55 s: the half second between is the judged way, where two floored
-            // sedans stand 0.11 to 0.12 into each other on 10 draws; without the bound: 47 steps alone)
-            // 0.15 is a pin, not a design bar: the measured 0.12 and a margin. Tighten it if the joint simulation
-            // can begin sooner after a hang (the half second is the judged way's, not this test's subject).
-            assertTrue(gap > -0.15, what + ": the two cars never go into or through each other: " + gap);
+            // Before the joint simulation (pedals at 2 s, one simulation from about 2.55 s) is the judged way: the server
+            // holds each car where its driver's last report put it and never steps the two together, so the states are
+            // compared at the instants their steps stand for. Two floored cars stand at most 0.08 to 0.12 into each other
+            // there (the longhauler 0.01; six cars, 10 draws). 0.15 is a pin, not a design bar: tighten it if the joint
+            // simulation can begin sooner after a hang.
+            double judged = leastGap(r, r.began);
+            // In the joint simulation, step by step: the hung car comes in from its last report and runs ALONE up to the
+            // group's clock (a link's lateness, 13 to 21 steps here), on full pedal, through the car it is joining, which
+            // its own simulation does not hold. The first group step finds the two as deep into each other as that run
+            // closed on the other car (thunderclap, draw 2: 20 steps from 1.6 to 3.6 m/s, 0.42 block run, 0.24 deep), and
+            // the contact pushes them apart in a few steps (0.24, 0.12, 0.065, 0.037, 0.024). So the overlap is held to
+            // the distance the car ran alone plus what two cars pressed together rest at (0.011 to 0.012 for every launch
+            // car with no network), and to the steps the push-out took on six cars and 10 draws, plus one.
+            double deep = r.rig.server.jointDeepest, ran = r.rig.server.soloRan;
+            int deepSteps = r.rig.server.jointDeepSteps;
+            out(f("HUNG | %s | the deepest into each other in the joint simulation, step by step %.3f | the hung car ran alone %.3f blocks (%d steps) | steps deeper than %.2f in a row %d | judged way, least gap %.3f",
+                    RealPack.MODEL == null ? "sedan" : RealPack.MODEL, deep, ran, r.rig.server.soloLongest, CarServer.DEEP, deepSteps, judged));
+            assertTrue(judged > -0.15, what + ": before the joint simulation the two cars never go into or through each other: " + judged);
+            assertTrue(deep <= ran + RESTING, what + ": in the joint simulation no deeper into each other than the hung car ran alone: " + deep + " against " + ran);
+            assertTrue(deepSteps <= DEEP_STEPS, what + ": and pushed apart within " + DEEP_STEPS + " steps: " + deepSteps);
             assertEquals(0, r.a.corrections, what + ": the other driver is not corrected");
         }
     }

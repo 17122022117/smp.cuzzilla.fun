@@ -218,3 +218,8 @@ handlers instead.
   `RaceHud.sidebar`). Evidence: racing e2e run 6 (customName rows: title only, while the server held the rows) against
   run 7 (team prefixes: every row visible; the objective's blank number format is fine). Don't build a customName
   sidebar for this client.
+- **Not a gap: screens while seated** (2026-12-24, corrected the same day). Racing e2e G5 seemed to show dialogs and
+  chests failing for a player seated in a car. That came from the harness, which read the screen from the console line
+  "frame … screen=": the line reaches the page late, or only at the next input. On cars' build 10, dialogs open in
+  0.02-0.06 s and chests in 0.03-0.05 s, and they stay open when seated (at the wheel or as a passenger). Tests read
+  `window.__smpScreens` (local test pages only; rows [ms, screen, grabbed, riding, js stack]).
