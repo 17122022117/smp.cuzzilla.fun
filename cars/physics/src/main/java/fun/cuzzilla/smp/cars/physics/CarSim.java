@@ -52,6 +52,8 @@ public final class CarSim {
     double load(int i) { return load[i]; }
     /** Per standing wheel: how much static friction it uses (0 = rolling), its grip, its brake's hold, its axes and arm. */
     private final double[] standing, grip, heldBy, sumF, sumS, invF, invS;
+    /** Per wheel: held by an empty car's parking brake (a locked tyre that never turns: its grip is spec.parkGrip × μN). */
+    private final boolean[] parkLock;
     private final Vec3[] forwardW, sideW, armW;
     /** Per wheel: how steep its ground rises along the car's path (rise per run). */
     private final double[] slope, riseAlong;
@@ -95,7 +97,7 @@ public final class CarSim {
         lastCompression = new double[n];
         slope = new double[n];
         riseAlong = new double[n];
-        standing = new double[n]; grip = new double[n]; heldBy = new double[n];
+        standing = new double[n]; grip = new double[n]; heldBy = new double[n]; parkLock = new boolean[n];
         sumF = new double[n]; sumS = new double[n]; invF = new double[n]; invS = new double[n];
         forwardW = new Vec3[n]; sideW = new Vec3[n]; armW = new Vec3[n];
         double zf = 0, zr = 0;
@@ -302,6 +304,7 @@ public final class CarSim {
             if (flat(s, i)) anyFlat = true;
         }
         speedFactor = grounded > 0 ? speedFactor / grounded : spec.topSpeed;     // the surfaces' mean speed cap
+        double groundSlope = groundSlope(down, fwd);
         if (fluidKind[0] != World.FLUID_NONE && groundDepth > 0.05) speedFactor *= spec.wadingTopSpeed;
 
         // --- pass 2: spring + damper → wheel loads; anti-roll bars
@@ -457,14 +460,14 @@ public final class CarSim {
         idleHold = idle && !creeping ? holdNeed : 0;
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
-            brakeTorque[i] = Math.max(brake * w.brakeNm, coast * Math.min(w.brakeNm, spec.coastBrake * m * g * w.radius / n + Math.abs(fwd.y) * w.brakeNm))
+            brakeTorque[i] = Math.max(brake * w.brakeNm, coast * Math.min(w.brakeNm, spec.coastBrake * m * g * w.radius / n + groundSlope * w.brakeNm))
                     + (hand && w.handbrake ? (in.handbrake ? 1 : park) * handNm : 0)
                     + hillHold * w.radius;
         }
 
         // --- pass 3: tyres
         Vec3 force = new Vec3(pushX, pushY - m * g, pushZ), torque = Vec3.ZERO;
-        double nominal = m * g / n, totalLoad = 0;
+        double nominal = m * g / n, totalLoad = 0, parkSpare = 0;
         for (int i = 0; i < n; i++) totalLoad += load[i];
         for (int i = 0; i < n; i++) {
             CarSpec.Wheel w = spec.wheels[i];
@@ -473,6 +476,7 @@ public final class CarSim {
             double tw = w.steer != 0 ? ackermann(s.steer * w.steer, M.neg(w.x)) : 0;
             s.steerTan[i] = tw;
             standing[i] = 0;
+            parkLock[i] = false;
             if (!contact[i] || load[i] <= 0) {
                 double sp = brakeSpin(s.spin[i] + wheelTorque[i] * DT / Iw, brakeTorque[i], 0, false, Iw, w);
                 s.spin[i] = behindEngine(s, i, sp, 0) * (1 - 0.5 * DT);                      // bearings
@@ -511,11 +515,15 @@ public final class CarSim {
             double sy0 = vlat / D / spec.alphaPeak * stiff, sx0 = M.neg(vlong) / D / spec.kappaPeak * stiff, rho0 = Math.sqrt(sx0 * sx0 + sy0 * sy0);
             double lockNm = rho0 > 1e-9 ? mu * N * curve(rho0, spec.slideRatio) * Math.abs(sx0) / rho0 * R : 0;
             boolean weak = !s.occupied && brakeTorque[i] > 0 && brakeTorque[i] < lockNm;
-            // an empty car's parking brake holding its wheels (not the driver's handbrake): its tyres keep their grip
-            // sliding at a shove's pace (no fall to slideRatio), and the wheel can't spin up, so nothing short of the
-            // car's own mass bounds the force. A resistance that fell with speed made a marginal push knife-edge: the
-            // pair either stopped or broke away, 1 to 50 blocks by millimetres of gap
+            // an empty car's parking brake holding its wheels (not the driver's handbrake): along the car its locked tyres
+            // give one constant resistance, spec.parkGrip × μN, from a standstill through a slide (no static peak, no
+            // fall to slideRatio, and the wheel can't spin up, so only the car's own mass bounds the force). A resistance
+            // that fell with speed made a marginal push knife-edge: the pair either stopped or broke away, 1 to 50 blocks
+            // by millimetres of gap. Sideways the tyre is as before
             boolean parkHold = locked && !in.handbrake && !weak;
+            parkLock[i] = parkHold;
+            double parkF = parkHold ? spec.parkGrip * mu * N : 0;
+            if (parkHold) parkSpare += (1 - spec.parkGrip) * mu * N;
             double wB = weak ? implicitBrake(Iw * w0 / DT + Td + kx * R * vlong, Iw / DT + kx * R * R, brakeTorque[i])
                     : brakeSpin(wLin, brakeTorque[i], vlong, spec.abs && !locked, Iw, w);
 
@@ -537,8 +545,8 @@ public final class CarSim {
                 sx = sxS;
                 rho = rhoS;
             }
-            double F = mu * N * curve(rho, parkHold ? 1 : spec.slideRatio);
-            double fx = rho > 1e-9 ? F * sx / rho : 0, fy = rho > 1e-9 ? M.neg(F) * sy / rho : 0;
+            double F = mu * N * curve(rho, spec.slideRatio);
+            double fx = parkHold ? M.neg(parkF) * Math.signum(vlong) : rho > 1e-9 ? F * sx / rho : 0, fy = rho > 1e-9 ? M.neg(F) * sy / rho : 0;
             // saturated: the spin follows the torque balance explicitly, but never past the linear-region solution
             // (that would flip the slip within one step: the wheel would oscillate, even spin backwards)
             double wNew = wB;
@@ -568,7 +576,7 @@ public final class CarSim {
             double b = clamp(1 - Math.sqrt(vlong * vlong + vlat * vlat) / spec.lowSpeed, 0, 1);
             boolean held = b > 0 && brakeTorque[i] > 0 && wFree == 0 && !weak;
             standing[i] = b;
-            heldBy[i] = held ? brakeTorque[i] / R : 0;
+            heldBy[i] = held ? (parkHold ? parkF : brakeTorque[i] / R) : 0;
             if (b > 0) {
                 grip[i] = b * mu * N * DT;
                 forwardW[i] = f;
@@ -595,6 +603,10 @@ public final class CarSim {
             advanceAngle(s, i);
         }
         s.airborne = grounded == 0;
+        // a parked car on a slope: the locked tyres' grip beyond parkGrip (up to their full μN, what they held before the
+        // parking brake became one constant resistance) holds what the slope pulls ×1.1, as the idle hill hold does. The
+        // slope is the ground's (0 on the flat whatever the body's pitch), so a push on level ground meets parkGrip × μN alone
+        if (parkSpare > 0) idleHold = Math.min(parkSpare, m * g * groundSlope * 1.1);
         finishEngine(s, fwdSpeed);
 
         // --- fluid: buoyancy and drag by depth over the body
@@ -718,7 +730,7 @@ public final class CarSim {
         }
         // a brake too weak to hold: the wheel turns with the car
         for (int i = 0; i < n; i++) {
-            if (standing[i] <= 0 || heldBy[i] <= 0) continue;
+            if (standing[i] <= 0 || heldBy[i] <= 0 || parkLock[i]) continue;   // a parked tyre is locked: it slides
             double cap = heldBy[i] * DT * standing[i];
             if (cap < grip[i] && Math.abs(sumF[i]) >= cap * 0.999)
                 s.spin[i] = vel.add(ang.cross(armW[i])).dot(forwardW[i]) / spec.wheels[i].radius;
@@ -907,6 +919,34 @@ public final class CarSim {
         if (rho <= 1) return rho * (2 - rho);
         double k = Math.min(1, (rho - 1) / 2);
         return 1 - (1 - slide) * k * k;
+    }
+
+    /**
+     * The slope of the ground the car stands on along its length (sine, ≥ 0): the front tyres' contacts against the rear
+     * tyres' (not the body's pitch: a car that sits nose-down on the flat, like the quad with its rider leaning in, stands
+     * on level ground). With an axle off the ground, the body's pitch.
+     */
+    private double groundSlope(Vec3 down, Vec3 fwd) {
+        double fx = 0, fy = 0, fz = 0, rx = 0, ry = 0, rz = 0;
+        int fronts = 0, rears = 0;
+        for (int i = 0; i < n; i++) {
+            if (!contact[i]) continue;
+            Vec3 cp = mountW[i].addScaled(down, dist[i]);
+            if (spec.wheels[i].z >= 0) {
+                fx += cp.x;
+                fy += cp.y;
+                fz += cp.z;
+                fronts++;
+            } else {
+                rx += cp.x;
+                ry += cp.y;
+                rz += cp.z;
+                rears++;
+            }
+        }
+        if (fronts == 0 || rears == 0) return Math.abs(fwd.y);      // (one axle off the ground: the body's pitch)
+        double dx = fx / fronts - rx / rears, rise = fy / fronts - ry / rears, dz = fz / fronts - rz / rears;
+        return Math.abs(rise) / Math.sqrt(dx * dx + rise * rise + dz * dz);
     }
 
     /** A brake weaker than the locked tyre inside the implicit wheel solve: a = the solve's numerator, b its denominator. */

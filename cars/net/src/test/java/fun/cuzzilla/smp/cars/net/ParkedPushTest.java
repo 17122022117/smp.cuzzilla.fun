@@ -84,7 +84,11 @@ class ParkedPushTest {
         assertTrue(lo > 0.1 && hi <= 1.02 * lo, "the speed a pedal holds depends on its history: " + lo + " to " + hi);
     }
 
-    /** The pusher's mean speed 9 to 10.9 s (NetSimCarsTest.push's scene: 60 % from 1 s to 11 s), the pedal off for dip steps from 2.5 s. */
+    /**
+     * The pusher's mean speed 20 to 21.9 s, once steady (NetSimCarsTest.push's scene, 60 % from 1 s, held on), the pedal
+     * off for dip steps from 2.5 s. (With parkGrip 0.71 the pair is still gaining speed at 10 s: 9-10.9 s measured
+     * how soon it got there, not where it settles.) What is left, 1.7 %, is the driven tyres' slip at the rev limiter.
+     */
     static double settled(fun.cuzzilla.smp.cars.physics.CarSpec spec, double pedal, int dip) {
         CarSpec s = PhysCar.netSpec(spec);
         Bench.World w = new Bench.World();
@@ -95,11 +99,11 @@ class ParkedPushTest {
         int from = (int) (2.5 * Net.STEP_HZ);
         double sum = 0;
         int count = 0;
-        for (int i = 1; i <= 11 * Net.STEP_HZ; i++) {
+        for (int i = 1; i <= 22 * Net.STEP_HZ; i++) {
             boolean on = i > Net.STEP_HZ && !(i > from && i <= from + dip);
             int ia = on ? CarInput.pack(pedal, 0, 0, 0) : 0;
             push.step(new CarSim[] {a, b}, new CarSpec[] {s, s}, new int[] {ia, 0}, 2, ia);
-            if (i >= 9 * Net.STEP_HZ) {
+            if (i >= 20 * Net.STEP_HZ) {
                 sum += a.state().vz;
                 count++;
             }
@@ -144,5 +148,39 @@ class ParkedPushTest {
             }
         }
         assertTrue(off.isEmpty(), "coasting: " + off);
+    }
+
+    /**
+     * A car with passengers and nobody at the wheel is a car nobody drives (CarNet: a passenger getting in only wakes
+     * the car; only the driver's seat calls setDriver, the one place a sim is told someone is aboard): the server brings
+     * it to rest as it does an empty car, step for step the same with or without riders, and its sim stays empty.
+     */
+    @Test void aCarWithOnlyPassengersAboardIsDriverless() {
+        double[] empty = rollOut(false), riders = rollOut(true);
+        System.out.printf("PASSENGERS rolled %.4f blocks empty, %.4f with riders; driver %d, occupied %b%n", empty[0], riders[0],
+                (long) riders[1], riders[2] > 0);
+        assertTrue(riders[1] == 0 && riders[2] == 0, "riders made it a driven car: driver " + riders[1] + ", occupied " + riders[2]);
+        assertTrue(empty[0] > 1 && Math.abs(riders[0] - empty[0]) < 1e-3,   // (a wake re-steps a car at rest: µm of settling)
+                "riders changed how it came to rest: " + riders[0] + " against " + empty[0]);
+    }
+
+    /** A car nobody drives set rolling at 8 m/s; passengers get in every half second from 0.3 s: {distance, driver, occupied}. */
+    private static double[] rollOut(boolean passengers) {
+        Rig rig = new Rig(7, new Bench.World());
+        rig.car(1, 0, 0, 0);
+        rig.net.at(0.2, () -> {
+            CarView v = new CarView();
+            v.set(rig.server.car(1).now);
+            v.vz = 8;
+            rig.server.nudge(1, v, rig.ms());
+        });
+        if (passengers) {
+            for (double t = 0.3; t < 10; t += 0.5) {             // (rolling, at rest, asleep)
+                rig.net.at(t, () -> rig.server.wake(1, rig.ms()));
+            }
+        }
+        rig.net.run(10);
+        fun.cuzzilla.smp.cars.physics.CarState st = rig.sims.get(1).state();
+        return new double[] {st.pz, rig.server.car(1).driver, st.occupied ? 1 : 0};
     }
 }
