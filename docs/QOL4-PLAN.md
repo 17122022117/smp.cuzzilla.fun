@@ -19,6 +19,7 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
 
 ## Shared rules (every feature)
 - **Config switch:** `qol4.<feature>.enabled` in config.yml (the existing feature blocks, e.g. `sorting:`, are extended in place).
+  The server group (worker A) uses its own block `qol4-server.<feature>` so the two groups' keys never collide.
 - **Where it works:** `Settings.play(world)`, which covers the season worlds and the test plot. Never in the museum
   (`plugin.museum().here`), the arenas or the deathmatch.
 - **Player text:** goes through `Messenger` (config `messages:`). One-time hints go through `Hints` (brand voice, never
@@ -128,7 +129,7 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
   after armour, time), in memory only. On death it is summed by source. After respawn, chat gets a short block, sent
   together with the grave line (Graves' pending death line comes first, the recap right after):
   - "killed by **Mob/Player** with **[item]**" (hover shows the weapon),
-  - then up to 4 lines like "14♥ Player (5 hits, Diamond Sword) · 3♥ fall · 1♥ fire".
+  - then one line with up to 4 sources like "14♥ Player (5 hits, Diamond Sword) · 3♥ fall · 1♥ fire" (+ "+N more").
   - The hover on the headline shows the timeline.
 - **Edges:** guns (the source is the shooter and the gun's name), indirect kills (knocked off, an arrow then a fall:
   "doomed by"), void, /kill, self-inflicted (own TNT, own bow boost). Deaths in the arenas and deathmatch have their own
@@ -143,7 +144,8 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
   - food eaten, a potion drunk, snowballs, eggs, pearls, wind charges and fireworks thrown or used. Buckets aren't
     refilled: an emptied bucket stays in the slot as an empty bucket.
 - **No dupes:** the move only happens if the slot is still empty on the server at that moment. It is a single
-  `setItem` swap from one slot to the other.
+  `setItem` swap from one slot to the other. A drunk potion / eaten stew leaves its bottle/bowl in the slot: that
+  leftover swaps places with the refill (built 12-23).
 - **Edges:** not while a menu is open, not in creative.
 - **Tests:** unit test for the "best replacement" planner. e2e: place the last block, the next stack appears and the
   count stays exact; break a tool; throw the last pearl; a full inventory; a disconnect on the same tick.
@@ -275,6 +277,14 @@ or assets, and player-facing text never names them. Branch `qol4`. Nothing gets 
   - F1 hides the icons.
 - **Tests:** e2e: two players; A opens chat → B sees typing (icon state hook + a screenshot); A opens a chest → chest
   pose; closing clears it; out of range nothing; the rate limit.
+
+### Built (server group, worker A, 12-23)
+- /help: a new page **Blocks** (slabs, doors, ladders, frames, poser; linked from Building) and **Extras** (portals,
+  pets, death recap, refill, [item]; linked from Survival); the look-at line on Hud. Aliases: portal, pet, recap,
+  refill, slab, door, knock, ladder, frame.
+- The poser is two dialogs: the main one (presets, toggles, a button per part) and one 3-slider dialog per part.
+- e2e: `client/test/qol/test_qol4_server.py`, picture walls in `qol/test_image.py`; unit: `core/Qol4ServerCoreTest`,
+  `ItemCardTest`, `PosesTest`; bot: `test_an_item_card_crosses_with_the_chat_line_and_odd_codes_are_dropped`.
 
 ## Order and staffing
 1. Server-only: 2, 5, 17, 18, 21 (server part), 20, 16, 8, 13 (server part).
